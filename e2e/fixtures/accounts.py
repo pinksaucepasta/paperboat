@@ -7,7 +7,7 @@ address (a registered secret) and the account id.
 
 Cleanup is registered before anything exists: it removes every machine of the account, deletes the account
 (signing in again when the server asks for a recent sign-in) and proves the session is gone. Only the account can
-delete itself, and a pool runner can end under it, so once the sign-up reports the account the controller keeps its
+delete itself, and that machine can go away, so once the sign-up reports the account the controller keeps its
 own copy of the login (0600 under E2E_ACCOUNT_STORE, never in a run directory or a log) until the deletion is proven.
 A deletion that fails is listed as left behind, with the account id and the command that retries it from any runner
 (e2e/tools/delete_account.py).

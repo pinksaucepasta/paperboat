@@ -2,7 +2,6 @@ import { expect, test } from "bun:test"
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
-// @ts-expect-error a build script, plain JavaScript
 import { notices } from "../tools/notices.mjs"
 
 test("every shipped package's licence is in the notices, our own packages only lend their dependencies", () => {

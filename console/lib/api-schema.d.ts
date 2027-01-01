@@ -5808,7 +5808,7 @@ export interface paths {
         };
         /**
          * The uploaded diagnostic bundles still kept, newest first
-         * @description Current active operator account and separate operator session required. See docs/runbooks/operator-admin.md. Audited before disclosure; unavailable auditing fails closed.
+         * @description Current active operator account and separate operator session required. Audited before disclosure; unavailable auditing fails closed.
          */
         get: operations["get_v1_admin_bug_reports"];
         put?: never;

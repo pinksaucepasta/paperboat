@@ -1,5 +1,5 @@
-"""G-39 wraps tools/device-smoke scripts instead of porting them: they run as they are, on the cell's own machine (staged
-the way smoke.sh and gap_rows.sh stage them) or on the controller, and what they print becomes golden asserts.
+"""G-39 wraps checks/ scripts instead of porting them: they run as they are, on the cell's own machine (staged
+there) or on the controller, and what they print becomes golden asserts.
 
 Three shapes of result, all parsed here:
   * a receipt line `{"check": ..., "status": "PASS|FAIL", ...}` (machine_lifecycle.py, reset_lifecycle.py, team_*.py),
@@ -84,7 +84,7 @@ def expect(t, run, what, check=None):
 
 
 def stage(t, device):
-    """tools/device-smoke's python files, unpacked in a private directory of the device (smoke.sh `stage`). -> its path."""
+    """The python files of checks/, unpacked in a private directory of the device. -> its path."""
     directory = getattr(device, 'smoke_tools', None)
     if directory:
         return directory
@@ -97,7 +97,7 @@ def stage(t, device):
 
 
 def run(t, device, script, *args, env=None, input=None, limit=900):
-    """`python3 script args` on the device in the staged directory, as gap_rows.sh runs a row: the device is the one
+    """`python3 script args` on the device in the staged directory: the device is the one
     under test (PB_SMOKE_ALLOW_REAL_HOME), and a row over its limit gets SIGINT first so it can clean up."""
     directory = stage(t, device)
     words = ' '.join(shlex.quote(str(word)) for word in args)
@@ -136,10 +136,10 @@ def latest_registration(t, device, earlier):
 
 def controller(t, script, *args, limit=1800, env=None):
     """A smoke script that runs on this controller (fixture_checks.py, team_business.py): -> Run."""
-    command = ['bash' if script.endswith('.sh') else sys.executable, str(config.DEVICE_SMOKE / script), *map(str, args)]
+    command = [sys.executable, str(config.CHECKS / script), *map(str, args)]
     t.log(f'controller: {script} {" ".join(map(str, args))[:300]}')
     try:
-        done = subprocess.run(command, cwd=config.DEVICE_SMOKE, capture_output=True, text=True, timeout=limit,
+        done = subprocess.run(command, cwd=config.CHECKS, capture_output=True, text=True, timeout=limit,
                               stdin=subprocess.DEVNULL, check=False, env={**os.environ, **(env or {})})
     except subprocess.TimeoutExpired as error:
         out = (error.stdout or b'')
@@ -152,13 +152,13 @@ def controller(t, script, *args, limit=1800, env=None):
 
 # ---- the smoke's non-throwaway fixtures, through config settings
 def smoke_team():
-    return config.setting('E2E_SMOKE_TEAM', 'PAPERBOAT_SMOKE_TEAM')
+    return config.setting('E2E_SMOKE_TEAM')
 
 
 def sso_team():
     """The smoke's SSO fixture team: owned by the operator, its WorkOS organization has the verified domain and the active
     SAML connection of the sso_idp fixture, and it has the SAML add-on."""
-    return config.setting('E2E_SSO_TEAM', 'SMOKE_SSO_TEAM', default='paperboat-smoke-sso')
+    return config.setting('E2E_SSO_TEAM')
 
 
 LOCKS = Path(os.environ.get('E2E_FIXTURE_LOCKS') or Path.home() / '.cache' / 'paperboat-e2e' / 'locks')
@@ -201,11 +201,11 @@ def set_jit(t, token, team, on=True, opener=urllib.request.urlopen):
 
 
 def operator_state():
-    return Path(config.setting('E2E_SMOKE_OPERATOR_STATE', 'SMOKE_OPERATOR_STATE')).expanduser()
+    return Path(config.setting('E2E_SMOKE_OPERATOR_STATE')).expanduser()
 
 
 def member_state():
-    return Path(config.setting('E2E_SMOKE_MEMBER_STATE', 'SMOKE_MEMBER_STATE')).expanduser()
+    return Path(config.setting('E2E_SMOKE_MEMBER_STATE')).expanduser()
 
 
 def s3_keys():
@@ -215,32 +215,23 @@ def s3_keys():
 
 
 def s3_image():
-    return config.setting('E2E_S3_IMAGE', 'SMOKE_F19_S3_IMAGE', default='ghcr.io/versity/versitygw:latest')
+    return config.setting('E2E_S3_IMAGE', default='ghcr.io/versity/versitygw:latest')
 
 
 STRIPE_SETTINGS = (('E2E_STRIPE_SANDBOX_HOST', 'SMOKE_STRIPE_SANDBOX_HOST'),
                    ('E2E_STRIPE_SANDBOX_KEY_FILE', 'SMOKE_STRIPE_SANDBOX_KEY_FILE'))
 
 
-FIXTURE_SETTINGS = ('SMOKE_CONSOLE_ORIGIN', 'SMOKE_PW_CHROMIUM', 'SMOKE_FIXTURE_HOST', 'SMOKE_FIXTURE_PB')
+FIXTURE_SETTINGS = ('SMOKE_FIXTURE_HOST', 'SMOKE_DATABASE_HOST')
 
 
 def require_stripe_sandbox():
     """billing_checks.py's sandbox actions (renewal failure, refund) ssh to the host that holds the sandbox key. Without
-    these two settings the row cannot run them: SETUP-FAIL naming both, never a skip."""
-    missing = []
-    for env, smoke in STRIPE_SETTINGS:
-        try:
-            config.setting(env, smoke)
-        except V.SetupError:
-            missing.append(smoke)
+    its settings the row cannot run them: SETUP-FAIL naming them, never a skip."""
+    # the checks read these as ENV[...]: a missing one would be a KeyError, i.e. a FAIL, not a SETUP-FAIL
+    missing = [name for name in [env for env, _ in STRIPE_SETTINGS] + list(FIXTURE_SETTINGS) if not os.environ.get(name)]
     if missing:
-        raise V.SetupError(f'the Stripe sandbox checks need {" and ".join(missing)} (operator-local targets.json smoke '
-                           'values, or E2E_STRIPE_SANDBOX_HOST / E2E_STRIPE_SANDBOX_KEY_FILE)')
-    # fixture_checks.Machines() reads these as ENV[...]: a missing one would be a KeyError, i.e. a FAIL, not a SETUP-FAIL
-    missing = [name for name in FIXTURE_SETTINGS if not config.setting(name, name, default='')]
-    if missing:
-        raise V.SetupError(f'the billing checks need the smoke settings {", ".join(missing)} (operator-local targets.json)')
+        raise V.SetupError(f'the billing checks need {", ".join(missing)}')
 
 
 def require_s3_keys():
@@ -251,8 +242,9 @@ def require_s3_keys():
 
 
 def stripe_env():
-    """The values billing_checks.py reads as SMOKE_*, as this harness has them (the key file stays a path)."""
-    return {smoke: config.setting(env, smoke) for env, smoke in STRIPE_SETTINGS}
+    """The settings billing_checks.py reads under its own names (the key file stays a path)."""
+    return {**{smoke: config.setting(env) for env, smoke in STRIPE_SETTINGS},
+            'SMOKE_CONSOLE_ORIGIN': config.console_origin(), 'SMOKE_OPERATOR_API': config.api_url()}
 
 
 # ---- a fixture's console session as an Account on the cell's browser runner

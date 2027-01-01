@@ -1,4 +1,4 @@
-"""A real Windows host over ssh (a winpool runner: OpenSSH, an elevated administrator login).
+"""A real Windows host over ssh (OpenSSH, an elevated administrator login).
 
 Every command is one PowerShell script sent on stdin; data a script needs (file bytes, a token) travels base64-encoded
 inside it, never on argv. pb itself is started with .NET's Process so its arguments, stdin, stdout and stderr arrive

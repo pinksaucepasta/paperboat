@@ -3,7 +3,7 @@
 # the same rows, keys and settings, over SFTP, with the real server. The steps are helper/internal/database/machine_test.go. A restore
 # over a database with data and one with a wrong recovery key must be refused. Beside that, a third machine goes back in time.
 set -eu
-cd "$(dirname "$0")/.."
+cd "$(dirname "$0")/../.."
 work=$(mktemp -d) id=pb-restore-$$
 cleanup() { docker rm -fv "$id-old" "$id-new" "$id-back" "$id-sftp" >/dev/null 2>&1; docker network rm "$id" >/dev/null 2>&1
   docker run --rm -v "$work:/work" debian:13 find /work -mindepth 1 -delete; rmdir "$work"; } # root's files

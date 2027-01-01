@@ -8,7 +8,7 @@ import tempfile
 
 from e2e.core import platforms as P, verdict as V
 from e2e.core.meta import golden
-from e2e.fixtures import packed, product_checks
+from e2e.fixtures import product_checks
 from e2e.suites.golden import common, sshsetup
 
 # pb names itself as invoked: `pb ssh trust-host ...`, or on Windows `'C:\...\pb.exe' ssh trust-host ...`
@@ -78,7 +78,6 @@ def rotate_host_key(t, target):
                   '(sudo -n systemctl reload ssh || sudo -n systemctl reload sshd)')
         target.sh('sudo -n sh -c \'rm -f /etc/ssh/ssh_host_*_key /etc/ssh/ssh_host_*_key.pub && ssh-keygen -A\' '
                   f'>/dev/null && {reload}', timeout=90).ok()
-        packed.forget_host_key(target)
     target.daemon_restart()
 
 
@@ -106,7 +105,6 @@ def set_host_key(t, device, private, public):
     device.sh(f'{sudo}install -m 600 -o root {tmp} /etc/ssh/ssh_host_ed25519_key && '
               f'{sudo}install -m 644 -o root {tmp}.pub /etc/ssh/ssh_host_ed25519_key.pub; '
               f'code=$?; rm -f {tmp} {tmp}.pub; [ $code = 0 ] && {reload}', timeout=90).ok()
-    packed.forget_host_key(device)
     device.daemon_restart()
 
 

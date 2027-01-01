@@ -1,15 +1,9 @@
 """The build under test: one per origin/main SHA, cached under ~/e2e-builds/<sha>/ and reused by every cell and later
 run. By default (E2E_BUILD_SOURCE unset or `release`) it is the published, signed release of that commit, downloaded
-and verified, never compiled (from_release). E2E_BUILD_SOURCE=compile builds it on a pool runner or an own build host
-(never on the controller) with tools/device-smoke/build_devices.py. G-25's broken candidates are always compiled, in the
-background (start_broken).
-
-E2E_BUILD_HOST (comma list, only the `build_hosts` of the development targets; unset: none) names own hosts to build on, so a build does not wait for a
-pool runner. The first one the runner tool lets us take and that has Go and 5 GB free is used, else a pool runner.
-These hosts run live pb installs and other work, so they are for building only: BuildHost below is not an
-SshHost, is never claimed as golden (platforms/guard.py keeps refusing the name), and only build_on() gets one. All
-it creates and removes there is its own ~/e2e-build-<sha>[-sabotage]-<pid> directory; its Go cache,
-~/.cache/e2e-go-build, stays for the next build."""
+and verified, never compiled (from_release). E2E_BUILD_SOURCE=compile builds it on a Linux machine of the list (never on
+the controller) with e2e/checks/build_devices.py. G-25's broken candidates are always compiled, in the background
+(start_broken). A build creates and removes its own ~/e2e-build-<sha>[-sabotage]-<pid> directory there; the Go cache,
+~/.cache/e2e-go-build, stays for the next one."""
 import fcntl
 import hashlib
 import json
@@ -25,30 +19,25 @@ import time
 import urllib.request
 
 from e2e.core import config, platforms as P, verdict as V
-from e2e.fixtures import broken_candidate, pool
-from e2e.platforms import guard
-from e2e.platforms.base import Result
-from e2e.platforms.ssh import OPTIONS, control_options
+from e2e.core.context import QUEUE_WAIT
+from e2e.fixtures import broken_candidate, claims
+from e2e.platforms.ssh import control_options
 
 CACHE = Path(os.environ.get('E2E_BUILD_CACHE') or Path.home() / 'e2e-builds')
-DSN_FILE = Path(os.environ.get('PB_DEV_SENTRY_DSN_FILE') or '~/.config/paperboat-dev/glitchtip-dsn-go').expanduser()
+DSN_FILE = os.environ.get('PB_DEV_SENTRY_DSN_FILE') or ''  # optional: compiled builds report to this error tracker
 BINARIES = ('pb-linux-amd64', 'pb-linux-arm64', 'pb-darwin-arm64', 'pb-windows-amd64.exe')
-RELEASE_REPO = os.environ.get('E2E_RELEASE_REPO', 'pinksaucepasta/paperboat')
+RELEASE_REPO = os.environ.get('E2E_RELEASE_REPO') or config.published('release_repo')
 BUILD_SECONDS = 1500
 BROKEN_WAIT_SECONDS = 3 * BUILD_SECONDS + 600  # the three candidates, built one after the other
 RELEASE_TAG = re.compile(r'20\d\d\.\d\d\.\d\d\.(0|[1-9]\d*)')  # the last component is 0-based: 2026.12.11.0 is a real release
 RELEASE_MAX_BYTES = 512 << 20  # as the installer's --max-filesize
-BUILD_HOST_MINUTES = 40
-BUILD_HOST_FREE_KB = 5 * 1024 * 1024
-def allowed_build_hosts():
-    """The only names E2E_BUILD_HOST takes."""
-    return tuple(config.get_setting('build_hosts', []))
+BUILD_FREE_KB = 5 * 1024 * 1024
 
 
 def go_ensure(root):
-    """Shell that puts the exact Go of `root`/.go-version first on PATH (tools/go-ensure.sh: downloaded once per host, checked)."""
-    return f'gobin=$({root}/tools/go-ensure.sh) || exit; export PATH=$gobin:$PATH GOTOOLCHAIN=local; '
-# On a build host: a Go cache of our own, kept between builds. The shared one there can hold other users' entries.
+    """Shell that puts the exact Go of `root`/.go-version first on PATH (tools/dev/go-ensure.sh: downloaded once per host, checked)."""
+    return f'gobin=$({root}/tools/dev/go-ensure.sh) || exit; export PATH=$gobin:$PATH GOTOOLCHAIN=local; '
+# A Go cache of the harness's own, kept between builds.
 OWN_GO_CACHE = 'export GOCACHE="$HOME/.cache/e2e-go-build"; '
 
 
@@ -124,8 +113,8 @@ def gz_fresh(binary, sha):
 
 
 def ensure_gz(binary, sha=None):
-    """`<binary>.gz`, compressed once and reused by every staging of this binary (stage_binary.sh and the
-    Modal copy check the same sidecar): made under an flock beside the binary and published by os.replace,
+    """`<binary>.gz`, compressed once and reused by every staging of this binary (stage_binary.sh
+    checks the same sidecar): made under an flock beside the binary and published by os.replace,
     the sidecar last so a reader never matches a fresh .gz against a stale sha, and rebuilt whenever the
     sidecar does not name the binary's current sha256. -> the .gz path."""
     binary = Path(binary)
@@ -338,35 +327,6 @@ def say(text):
     print(f'{time.strftime("%H:%M:%S", time.gmtime())}Z build: {text}', flush=True)
 
 
-class BuildHost:
-    """ssh to an own build host, for build_on() alone. It has no place for a golden claim (no claimed_as), so every
-    device and every destructive step refuses it."""
-    __slots__ = ('alias',)
-
-    def __init__(self, name):
-        if name not in allowed_build_hosts():
-            raise V.SetupError(f'{str(name)[:40]!r} is not a build host')
-        self.alias = name
-
-    def run(self, command, timeout=60, input=None):
-        started = time.monotonic()
-        data = input.encode() if isinstance(input, str) else input
-        from e2e.platforms import ssh  # here: the platforms import this module's neighbours
-        code, out, err = ssh.run_argv(['ssh', *OPTIONS, *control_options(self.alias), self.alias, command], data, timeout)
-        return Result(code, out.decode(errors='replace'), err.decode(errors='replace'),
-                      time.monotonic() - started, command)
-
-
-def build_hosts():
-    """The names of E2E_BUILD_HOST, in order. Any other name is refused before anything is taken."""
-    names = [name.strip() for name in os.environ.get('E2E_BUILD_HOST', '').split(',') if name.strip()]
-    for name in names:
-        if name not in allowed_build_hosts():
-            allowed = ' and '.join(allowed_build_hosts()) or 'the build_hosts of the development targets'
-            raise V.SetupError(f'E2E_BUILD_HOST names {name[:40]!r}: only {allowed} may build')
-    return list(dict.fromkeys(names))
-
-
 def wanted_go():
     """The one Go version (.go-version at the repo root, the only place it is chosen)."""
     try:
@@ -384,65 +344,34 @@ def unusable(host):
     fields = lines[-1].split()
     if len(fields) < 4 or not fields[3].isdigit():
         return 'its free disk space cannot be read'
-    if int(fields[3]) < BUILD_HOST_FREE_KB:
+    if int(fields[3]) < BUILD_FREE_KB:
         return f'only {int(fields[3]) // 1024} MB free in $HOME, a build needs 5 GB'
     return None
 
 
-def take_build_host(commit):
-    """(claim, BuildHost) of the first free and usable build host, or None."""
-    purpose = f'e2e golden build {commit[:12]}'
-    for name in build_hosts():
-        try:
-            done = pool.run_tool('take', name, str(BUILD_HOST_MINUTES), purpose)
-        except (OSError, subprocess.TimeoutExpired) as problem:
-            say(f'build host {name}: runner take did not run: {type(problem).__name__}')
-            continue
-        if done.returncode or done.stdout.split()[:1] != [name]:
-            say(f'build host {name} is not free (runner take exit {done.returncode})')
-            continue
-        claim = pool.Claim(name, purpose, say)
-        try:
-            host = BuildHost(name)
-            why = unusable(host)
-        except Exception as problem:
-            why = f'{type(problem).__name__}: {problem}'
-        except BaseException:
-            pool.free_quietly(claim, say)
-            raise
-        if why is None:
-            return claim, host
-        say(f'build host {name} is not usable: {why}')
-        pool.free_quietly(claim, say)
-    return None
-
-
-def claim_builder(commit, purpose):
-    """(claim, host) of a machine that builds: a free build host (E2E_BUILD_HOST), else a prepared linuxpool runner. The caller frees the claim."""
-    own = take_build_host(commit)
-    if own:
-        return own
-
+def claim_builder():
+    """(claim, host) of a Linux machine of the list with room to build. The caller frees the claim."""
     def prepare(name):
-        host = pool.golden_host(name)
-        guard.require_wipeable(host)
-        pool.require_lease(host, name, BUILD_SECONDS + 600, say)
+        host = claims.golden_host(name)
+        why = unusable(host)
+        if why:
+            raise V.SetupError(why)
         return host
 
-    return pool.claim_prepared(P.LINUX_POOL, BUILD_SECONDS + 600, purpose, prepare, log=say)
+    [found] = claims.claim(P.LINUX, 1, prepare, claims.clock(QUEUE_WAIT), say)
+    return found
 
 
 def build(commit, sabotage=''):
     api = config.api_url()
-    if not DSN_FILE.is_file():
-        raise V.SetupError(f'test builds must report to the error tracker: {DSN_FILE} is missing')
     label = f'{commit[:12]}{" " + sabotage if sabotage else ""}'
-    claim, host = claim_builder(commit, f'golden build {commit[:12]}')
+    claim, host = claim_builder()
     try:
-        say(f'{label} on {"the build host " if isinstance(host, BuildHost) else ""}{claim.name}')
+        say(f'{label} on {claim.name}')
         return build_on(host, commit, api, sabotage)
     finally:
-        pool.free_quietly(claim, say)  # a build that is ready stays ready, and a failed one says why it failed
+        claims.release([claim], say)  # a build that is ready stays ready, and a failed one says why it failed
+
 
 def build_on(host, commit, api, sabotage=''):
     """Build `commit` on `host`, in a directory of this controller process alone, removed on every way out."""
@@ -477,10 +406,16 @@ def build_in(host, remote, commit, api, sabotage):
                                 capture_output=True, text=True, timeout=900, check=False)
         if synced.returncode:
             raise V.SetupError(f'rsync of the source to {host.alias} failed: {synced.stderr[-500:]}')
-    # the DSN goes over stdin into a 0600 file; it is never printed or put in argv
-    wrote = host.run(f'umask 077; cat > {remote}/dsn', input=DSN_FILE.read_bytes(), timeout=90)
-    if wrote.code:
-        raise V.SetupError('could not place the error tracker DSN file on the build host')
+    tracker = ''
+    if DSN_FILE:
+        # the DSN goes over stdin into a 0600 file; it is never printed or put in argv
+        try:
+            dsn = Path(DSN_FILE).expanduser().read_bytes()
+        except OSError:
+            raise V.SetupError('cannot read the file PB_DEV_SENTRY_DSN_FILE names') from None
+        if host.run(f'umask 077; cat > {remote}/dsn', input=dsn, timeout=90).code:
+            raise V.SetupError('could not place the error tracker DSN file on the build machine')
+        tracker = ' --sentry-dsn-file "$PWD/dsn"'
     patch, revision = '', commit
     if sabotage:
         if host.run(f'cat > {remote}/sabotage.py', input=Path(broken_candidate.__file__).read_bytes(),
@@ -488,11 +423,10 @@ def build_in(host, remote, commit, api, sabotage):
             raise V.SetupError('could not place the sabotage script on the build host')
         patch = f'python3 -I "$PWD/sabotage.py" "$PWD/src" {commit} {shlex.quote(sabotage)}; '
         revision = '"$(git -C src rev-parse HEAD)"'
-    cache = OWN_GO_CACHE if isinstance(host, BuildHost) else ''  # a pool runner keeps its warm one
     script = (f'set -e; cd {remote}; git clone --quiet -b build src.git src; '
-              + go_ensure('src') + cache + 'go version; ' + patch +
-              f'python3 src/tools/device-smoke/build_devices.py --revision {revision} --server-url {shlex.quote(api)} '
-              '--output "$PWD/out" --sentry-dsn-file "$PWD/dsn"; '
+              + go_ensure('src') + OWN_GO_CACHE + 'go version; ' + patch +
+              f'python3 src/e2e/checks/build_devices.py --revision {revision} --server-url {shlex.quote(api)} '
+              f'--output "$PWD/out"{tracker}; '
               'cd out/dev-*; for f in pb-linux-amd64 pb-linux-arm64 pb-darwin-arm64 pb-windows-amd64.exe; do gzip -c -6 "$f" > "$f.gz"; done')
     done = host.run(script, timeout=BUILD_SECONDS)
     if done.code:

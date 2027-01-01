@@ -16,10 +16,10 @@ HELPER_DONE = 420  # the uninstall helper's own bound is HELPER_LIMIT (platforms
 
 
 def device_tool(t, device, script, args, extra=None, timeout=900):
-    """One of the existing Windows desktop checks (tools/device-smoke), pointed at this cell's runner."""
+    """One of the existing Windows desktop checks (checks/), pointed at this cell's runner."""
     environment = dict(os.environ, SMOKE_WINDOWS_SSH=device.host.alias, SMOKE_WINDOWS_PASSWORD='', **(extra or {}))
-    done = subprocess.run([sys.executable, str(config.DEVICE_SMOKE / script), *args], capture_output=True, text=True,
-                          timeout=timeout, env=environment, cwd=config.DEVICE_SMOKE, stdin=subprocess.DEVNULL, check=False)
+    done = subprocess.run([sys.executable, str(config.CHECKS / script), *args], capture_output=True, text=True,
+                          timeout=timeout, env=environment, cwd=config.CHECKS, stdin=subprocess.DEVNULL, check=False)
     output = (done.stdout + done.stderr)[-2500:]
     t.log(f'{script} {" ".join(args[:3])} exit={done.returncode}\n{output}')
     return done.returncode, output

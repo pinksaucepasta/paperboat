@@ -1,4 +1,4 @@
-"""G-31 team extension (wrapping tools/device-smoke): how the two smoke receipts become golden verdicts, the settings the
+"""G-31 team extension (wrapping checks/): how the two smoke receipts become golden verdicts, the settings the
 wrapper needs (refused when missing, never a skip), the console-start adapter, the claim order, and the member vault
 command. The smoke scripts' own logic is theirs to test: nothing of it is repeated here."""
 import json
@@ -88,8 +88,7 @@ class Mapping(unittest.TestCase):
 
 class Wiring(unittest.TestCase):
     def test_the_store_settings_are_required_and_named(self):
-        unset = unittest.mock.Mock(smoke_value=lambda name: '')  # whatever this host's smoke settings and environment hold
-        with unittest.mock.patch.dict(os.environ), unittest.mock.patch.object(config, '_targets', return_value=unset):
+        with unittest.mock.patch.dict(os.environ):
             os.environ.pop('E2E_S3_FIXTURE_HOST', None)
             with self.assertRaisesRegex(V.SetupError, 'E2E_S3_FIXTURE_HOST'):
                 S.s3_fixture.settings()
@@ -141,7 +140,7 @@ class Bridge(unittest.TestCase):
         self.addCleanup(os.environ.pop, 'BRIDGE_DIR', None)
         from e2e.core import config
         import importlib.util
-        spec = importlib.util.spec_from_file_location('bridge', config.DEVICE_SMOKE / 'console_start_bridge.py')
+        spec = importlib.util.spec_from_file_location('bridge', config.CHECKS / 'console_start_bridge.py')
         module = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(module)
         module.put('r1.req', {'team': 'team-x', 'session': 'sess-1'})

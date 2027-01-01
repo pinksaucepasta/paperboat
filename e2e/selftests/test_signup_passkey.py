@@ -1,5 +1,5 @@
 """AuthKit may offer passkey enrollment after the sign-up code (G-42): the shared sign-up form
-of tools/device-smoke/console_signup.mjs skips it, and leaves a page that is not that offer alone. Runs the real module under node."""
+of checks/console_signup.mjs skips it, and leaves a page that is not that offer alone. Runs the real module under node."""
 import json
 import shutil
 import subprocess
@@ -7,7 +7,7 @@ import unittest
 
 from e2e.core import config
 
-MODULE = config.REPO / 'tools' / 'device-smoke' / 'console_signup.mjs'
+MODULE = config.CHECKS / 'console_signup.mjs'
 
 
 def skip(start_url):

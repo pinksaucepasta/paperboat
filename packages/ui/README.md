@@ -44,15 +44,15 @@ lists what it needs.
 
 ## Layout
 
-| Path | What |
-|---|---|
-| `components/` | app frame, lists, dialogs, sign-in and other shared screens |
-| `components/ui/` | shadcn components, as generated |
-| `components/domains/` | the domain pages |
-| `components/selfhost/` | screens for self-hosted servers |
-| `hooks/` | shared React hooks |
-| `lib/` | request handling, formatting, error reporting and runtime settings, tests beside them |
-| `styles/` | the theme: global styles, tokens and fonts |
+| Path                   | What                                                                                  |
+| ---------------------- | ------------------------------------------------------------------------------------- |
+| `components/`          | app frame, lists, dialogs, sign-in and other shared screens                           |
+| `components/ui/`       | shadcn components, as generated                                                       |
+| `components/domains/`  | the domain pages                                                                      |
+| `components/selfhost/` | screens for self-hosted servers                                                       |
+| `hooks/`               | shared React hooks                                                                    |
+| `lib/`                 | request handling, formatting, error reporting and runtime settings, tests beside them |
+| `styles/`              | the theme: global styles, tokens and fonts                                            |
 
 ## Licence
 

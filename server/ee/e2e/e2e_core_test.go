@@ -213,7 +213,7 @@ func (e *e2eCore) updateToHead() {
 	}
 }
 
-// previousPbhProbe runs the previous release's pbh client code (a test binary built from its source by skew_check.sh)
+// previousPbhProbe runs the previous release's pbh client code (a test binary built from its source by tools/release/skew.sh)
 // against this server with the claimed edge installation's node credential. A previous release that predates the
 // probe has no such binary: that one run is skipped, and the next release checks pbh.
 func (e *e2eCore) previousPbhProbe() error {

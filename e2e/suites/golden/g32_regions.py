@@ -55,9 +55,9 @@ def listed(name, default=None):
 
 def settings():
     return {
-        'EU': {'hosts': listed('E2E_G32_EU_HOSTS', 'az-sec-1,az-sec-2'), 'nodes': listed('E2E_G32_EU_NODE'),
+        'EU': {'hosts': listed('E2E_G32_EU_HOSTS'), 'nodes': listed('E2E_G32_EU_NODE'),
                'region': config.setting('E2E_G32_EU_REGION', default='')},
-        'US': {'hosts': listed('E2E_G32_US_HOSTS', 'az-wu2-2'), 'nodes': listed('E2E_G32_US_NODE'),
+        'US': {'hosts': listed('E2E_G32_US_HOSTS'), 'nodes': listed('E2E_G32_US_NODE'),
                'region': config.setting('E2E_G32_US_REGION', default='us')},
     }
 

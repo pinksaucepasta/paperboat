@@ -4,7 +4,7 @@
 # in throwaway Ubuntu and Debian containers against a real SFTP server, and Garage as pbh starts it, as the S3 place.
 # Each step is TestIntegration of the package's test binary. A restore is helper/deploy/test_selfhost_restore.sh.
 set -eu
-cd "$(dirname "$0")/.."
+cd "$(dirname "$0")/../.."
 work=$(mktemp -d) id=pbsh-$$
 cleanup() {
   rc=$?

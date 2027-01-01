@@ -110,7 +110,7 @@ class RequireTest(unittest.TestCase):
         for source in ('deploy/main_commit.py', 'helper/deploy/package-selfhost.sh'):
             (self.author / source).parent.mkdir(parents=True, exist_ok=True)
             shutil.copy(repo / source, self.author / source)
-        for name in ('.gitignore', 'LICENSE', 'relay/tailscale-module/LICENSE'):
+        for name in ('.gitignore', 'LICENSE', 'relay/tailscale-module/LICENSE', 'shared/notices/notices.go'):
             (self.author / name).parent.mkdir(parents=True, exist_ok=True)
             (self.author / name).write_text('.build/\n__pycache__/\n' if name == '.gitignore' else 'license\n')
         (self.author / 'helper' / 'go.mod').write_text('module helper\n')

@@ -1,4 +1,4 @@
-"""pb in a stock distro container on a claimed Linux pool runner. No image of ours, no systemd, root as in
+"""pb in a stock distro container on a claimed Linux machine. No image of ours, no systemd, root as in
 `docker run -it debian`.
 
 Two ways in, both as a user would end up after installing:
@@ -135,7 +135,7 @@ class ContainerDevice(PosixDevice):
     docker = 'sudo -n docker'
 
     def __init__(self, label, platform, host, log=lambda result: None):
-        """host: SshHost of a claimed Linux pool runner."""
+        """host: SshHost of a claimed Linux machine."""
         super().__init__(label, platform, log)
         self.host = host
         self.image = P.CONTAINER_IMAGES[platform]

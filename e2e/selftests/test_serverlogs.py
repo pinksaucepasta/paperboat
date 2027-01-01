@@ -94,6 +94,7 @@ class Collect(unittest.TestCase):
                 raise found
             return subprocess.CompletedProcess(argv, *found)
         with mock.patch.object(serverlogs, 'TOOL', Path(__file__)), mock.patch.object(serverlogs.subprocess, 'run', run), \
+                mock.patch.object(serverlogs, 'EDGES', ('eu-1', 'us-west-1', 'edge1')), \
                 mock.patch.object(serverlogs.build, 'tracker', lambda: where), \
                 mock.patch.dict('os.environ', {}, clear=False):
             serverlogs.collect(self.t, self.directory, 1000.0, 1060.0)

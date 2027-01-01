@@ -1,14 +1,13 @@
-"""Run an existing tools/device-smoke check as one golden step, against the cell's own account and machines.
+"""Run an existing checks/ check as one golden step, against the cell's own account and machines.
 
 The smoke checks keep their logic: they drive the pb that is installed where they run, so on Linux and macOS the files
 they import are copied to the client machine and run there with its python3; on Windows they run on the controller and
-reach pb.exe over ssh exactly as the smoke suite does (PB_SMOKE_WINDOWS_PB, see tools/device-smoke/winhost.py). A check
+reach pb.exe over ssh (PB_SMOKE_WINDOWS_PB, see checks/winhost.py). A check
 passes when it exits 0 and prints its own receipt line {"check": ..., "status": "PASS"}; anything else fails the step with
 the end of its output and the check's own failure files (paperboat-f1-error-*, kept in a scratch TMPDIR that goes with the cell).
 """
 import ast
 import base64
-import contextlib
 import io
 import json
 import os
@@ -30,17 +29,17 @@ DIAGNOSTIC = 'paperboat-f1-error-'  # the smoke's owner-only failure files (pair
 
 
 def closure(*scripts):
-    """The device-smoke files `scripts` import, transitively, by file name (no extension)."""
-    present = {path.stem for path in config.DEVICE_SMOKE.glob('*.py')}
+    """The files `scripts` import, transitively, by file name (no extension)."""
+    present = {path.stem for path in config.CHECKS.glob('*.py')}
     seen, todo = set(), list(scripts)
     while todo:
         name = todo.pop()
         if name in seen:
             continue
         if name not in present:
-            raise V.SetupError(f'no tools/device-smoke/{name}.py')
+            raise V.SetupError(f'no checks/{name}.py')
         seen.add(name)
-        tree = ast.parse((config.DEVICE_SMOKE / f'{name}.py').read_text())
+        tree = ast.parse((config.CHECKS / f'{name}.py').read_text())
         for node in ast.walk(tree):
             if isinstance(node, ast.Import):
                 todo += [alias.name.split('.')[0] for alias in node.names if alias.name.split('.')[0] in present]
@@ -53,7 +52,7 @@ def stage(device, *scripts):
     """Copy the checks and what they import to `device` (a Linux or macOS machine); the directory, or '' on Windows."""
     if device.is_windows:
         return ''
-    files = [(f'{name}.py', config.DEVICE_SMOKE / f'{name}.py') for name in closure(*scripts)]
+    files = [(f'{name}.py', config.CHECKS / f'{name}.py') for name in closure(*scripts)]
 
     def make():
         packed = io.BytesIO()
@@ -112,8 +111,8 @@ def run(t, device, directory, script, args, check, seconds):
     """One smoke check on `device` (staged into `directory` by stage()). -> its receipt; CheckFailed when it did not pass."""
     if device.is_windows:
         with tempfile.TemporaryDirectory(prefix='pbe2e-smoke-') as scratch:  # the check's diagnostics land here, not in /tmp
-            done = subprocess.run([sys.executable, str(config.DEVICE_SMOKE / f'{script}.py'), *map(str, args)],
-                                  capture_output=True, text=True, timeout=seconds, cwd=config.DEVICE_SMOKE,
+            done = subprocess.run([sys.executable, str(config.CHECKS / f'{script}.py'), *map(str, args)],
+                                  capture_output=True, text=True, timeout=seconds, cwd=config.CHECKS,
                                   env=dict(environment(device), TMPDIR=scratch, TEMP=scratch, TMP=scratch),
                                   stdin=subprocess.DEVNULL, check=False)
             code, output = done.returncode, done.stdout + done.stderr
@@ -121,7 +120,6 @@ def run(t, device, directory, script, args, check, seconds):
                 output += f'\n--- {path.name}\n' + path.read_text(errors='replace')[:3000]
         t.log(f'{script} exit={code}\n{output[-2500:]}')
     else:
-        with getattr(device, 'enrolled', contextlib.nullcontext)():  # a Modal sandbox: the service user, as pb's own commands
-            result = device.sh(command(directory, script, args), timeout=seconds)
+        result = device.sh(command(directory, script, args), timeout=seconds)
         code, output = result.code, result.output
     return judge(code, output, check)

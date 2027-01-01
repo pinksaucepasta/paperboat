@@ -1,4 +1,4 @@
-"""The control transport to a pool host: plain ssh, never through pb."""
+"""The control transport to a machine: plain ssh, never through pb."""
 import hashlib
 import os
 from pathlib import Path
@@ -20,11 +20,10 @@ POWERING_OFF = 'System is going down. Unprivileged users are not permitted to lo
 OPTIONS = ['-o', 'BatchMode=yes', '-o', 'ConnectTimeout=20', '-o', 'ServerAliveInterval=30',
            '-o', 'StrictHostKeyChecking=accept-new']
 
-# One master ssh per host on this controller (ControlMaster=auto: the jump leg, ssh -W through the pool jump, is
-# opened once per host instead of once per command, and idles out after 10 minutes). The socket sits in a private,
-# short-named directory (a unix socket path is capped at ~104 bytes) under /tmp, shared by every cell process of
-# this user; it is keyed by the host identity — alias plus the options that pick its configuration (a Modal
-# sandbox's -F file) — so different hosts never share a master and one host's commands always share exactly one.
+# One master ssh per host on this controller (ControlMaster=auto: a jump leg is opened once per host instead of once per
+# command, and idles out after 10 minutes). The socket sits in a private, short-named directory (a unix socket path is
+# capped at ~104 bytes) under /tmp, shared by every cell process of this user; it is keyed by the host identity, alias
+# plus ssh options, so different hosts never share a master and one host's commands always share exactly one.
 CONTROL_DIR = Path(tempfile.gettempdir()) / f'.paperboat-e2e-ssh-{os.getuid()}'
 
 
@@ -39,7 +38,7 @@ def control_options(alias, options=()):
             '-o', 'ControlPersist=600']
 
 
-# The shared jump host sometimes refuses one channel while busy: ssh fails at once with exit 255 and the
+# A busy jump host sometimes refuses one channel: ssh fails at once with exit 255 and the
 # remote command never started. Only this exact refusal is asked again.
 REFUSED = (b'channel 0: open failed: administratively prohibited: open failed', b'stdio forwarding failed')
 REFUSED_RETRIES = 5
@@ -90,10 +89,10 @@ def run_argv(argv, data, timeout, log=lambda text: None):
 
 class SshHost:
     def __init__(self, alias, options=(), claimed_as=None):
-        """claimed_as: the golden machine this host was claimed as (fixtures/pool.golden_host). Without it nothing
-        destructive runs here; and a live host cannot be addressed at all."""
-        guard.refuse_live_alias(alias)
-        self.claimed_as, self.identity_confirmed = claimed_as, False
+        """claimed_as: the listed machine this host was claimed as (fixtures/claims.golden_host). Without it nothing
+        destructive runs here."""
+        guard.require_alias(alias)
+        self.claimed_as = claimed_as
         self.alias = alias
         self.options = [*OPTIONS, *control_options(alias, options), *options]
 

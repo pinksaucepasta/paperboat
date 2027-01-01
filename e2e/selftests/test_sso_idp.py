@@ -124,11 +124,11 @@ class Making(unittest.TestCase):
         freed, engines, error = [], [], None
         t = mock.MagicMock(tag='abc123')
         t.redact = lambda text: text
-        with mock.patch.object(S, 'FIXTURE_DIR', files), mock.patch.object(S, 'idp_host', return_value='idp.example.test'), \
+        with mock.patch.object(S, 'fixture_dir', return_value=files), mock.patch.object(S, 'idp_host', return_value='idp.example.test'), \
                 mock.patch.object(S, 'spki_hash', return_value='h'), \
                 mock.patch.object(config, 'console_origin', return_value=ORIGIN), \
-                mock.patch.object(S, 'claim_runner', return_value=(SimpleNamespace(name='linuxpool-1'), runner)), \
-                mock.patch.object(S.pool, 'free_quietly', lambda claim, log: freed.append(claim.name)), \
+                mock.patch.object(S, 'claim_runner', return_value=(SimpleNamespace(name='linux-1'), runner)), \
+                mock.patch.object(S.claims, 'release', lambda found, log: freed.extend(claim.name for claim in found)), \
                 mock.patch.object(S.browser, 'install_engine', lambda t, alias, engine: engines.append(engine)), \
                 mock.patch.object(S.subprocess, 'run') as local:
             try:
@@ -145,7 +145,7 @@ class Making(unittest.TestCase):
             code=1 if 'console_session.mjs sso' in script else 0, output='', stdout='', stderr='boom')
         t, freed, engines, error = self.run_make(files, runner)
         self.assertIsInstance(error, V.SetupError)
-        self.assertEqual(freed, ['linuxpool-1'])
+        self.assertEqual(freed, ['linux-1'])
         scripts = [call.args[0] for call in runner.run.call_args_list]
         self.assertTrue(any('docker run -d --name g39idp-abc123' in script for script in scripts))
         self.assertIn('rm -f g39idp-abc123', scripts[-1])
@@ -172,11 +172,11 @@ class Making(unittest.TestCase):
         self.assertEqual(json.loads((files / 'out').read_text()), json.loads(state))
         self.assertEqual((files / 'out').stat().st_mode & 0o777, 0o600)
         self.assertFalse((files / 'out.new').exists())
-        self.assertEqual(freed, ['linuxpool-1'])
+        self.assertEqual(freed, ['linux-1'])
         sent = {call.args[0].rsplit('/', 1)[-1].rstrip("'"): call.kwargs.get('input') for call in runner.run.call_args_list
                 if call.args[0].startswith('umask 077; cat > ')}
         self.assertEqual(sent['fixture.json'], (files / 'fixture.json').read_bytes())  # the password travels on stdin
-        self.assertEqual(sent['console_session.mjs'], (S.config.DEVICE_SMOKE / 'console_session.mjs').read_bytes())
+        self.assertEqual(sent['console_session.mjs'], (S.config.CHECKS / 'console_session.mjs').read_bytes())
 
     def test_a_reply_that_is_not_a_storage_state_is_refused_without_echoing_it_and_leaves_no_file(self):
         for reply in ('SECRETCOOKIE', '{"cookies": []}', '{"origins": []}'):
@@ -193,7 +193,7 @@ class Making(unittest.TestCase):
         files = Path(tempfile.mkdtemp())
         for name in ('realm.json', 'tls.crt', 'tls.key', 'fixture.json'):
             (files / name).write_text(json.dumps({'users': {}}) if name == 'fixture.json' else 'x')
-        with mock.patch.object(S, 'FIXTURE_DIR', files), mock.patch.object(S, 'claim_runner') as claim:
+        with mock.patch.object(S, 'fixture_dir', return_value=files), mock.patch.object(S, 'claim_runner') as claim:
             with self.assertRaises(V.SetupError):
                 S.make_session(mock.MagicMock(), str(files / 'out'))
         claim.assert_not_called()
@@ -206,10 +206,10 @@ class Making(unittest.TestCase):
         runner.run.side_effect = lambda script, **k: SimpleNamespace(code=1 if 'docker run' in script else 0, output='')  # Keycloak fails to start
         t = mock.MagicMock(tag='abc123')
         t.redact = lambda text: text
-        with mock.patch.object(S, 'FIXTURE_DIR', files), mock.patch.object(S, 'idp_host', return_value='h.example.test'), \
+        with mock.patch.object(S, 'fixture_dir', return_value=files), mock.patch.object(S, 'idp_host', return_value='h.example.test'), \
                 mock.patch.object(config, 'setting', return_value='/bin/chromium'), \
-                mock.patch.object(S, 'claim_runner', return_value=(SimpleNamespace(name='linuxpool-1'), runner)), \
-                mock.patch.object(S.pool, 'free_quietly'):
+                mock.patch.object(S, 'claim_runner', return_value=(SimpleNamespace(name='linux-1'), runner)), \
+                mock.patch.object(S.claims, 'release'):
             with self.assertRaises(V.SetupError):
                 S.make_session(t, str(files / 'out'))
         for call in runner.run.call_args_list:
