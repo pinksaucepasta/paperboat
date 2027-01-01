@@ -14727,7 +14727,7 @@ export interface components {
              */
             reason: "added" | "case_collision" | "changed" | "concurrent_update" | "delete_modify" | "max_batch_bytes" | "max_file_bytes" | "merge_conflict" | "mode_change" | "owned_by_other_user" | "repository_won" | "source_changed" | "type_change" | "unsafe_permissions" | "unsupported_file_type" | "writable_by_other_users";
             revision?: string;
-            /** @description More about the reason: the owner of a file somebody else owns, or, for repository_won, where the machine keeps the version the repository replaced. */
+            /** @description More about the reason: the owner of a file somebody else owns, the limit a file is over, or, for repository_won, where the machine keeps the version the repository replaced. */
             detail?: string;
         };
         ConfigSyncStatus: {

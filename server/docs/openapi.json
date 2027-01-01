@@ -6612,7 +6612,7 @@
           "detail": {
             "type": "string",
             "maxLength": 256,
-            "description": "More about the reason: the owner of a file somebody else owns, or, for repository_won, where the machine keeps the version the repository replaced."
+            "description": "More about the reason: the owner of a file somebody else owns, the limit a file is over, or, for repository_won, where the machine keeps the version the repository replaced."
           }
         }
       },
