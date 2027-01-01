@@ -21,6 +21,14 @@ import (
 // signed network is spaced and spread over at most 2.5 s, and the rest is this harness and the request itself.
 const removedMemberBound = 5 * time.Second
 
+// savedPolicyGap is how long a member's relayed terminal may stand still when the team saves a policy that changes nothing for them.
+const savedPolicyGap = time.Second
+
+// longestGap prints the longest time between two lines of file sys.argv[1] (nanoseconds each) that ends after sys.argv[2].
+const longestGap = `import sys, time
+at = [int(line) for line in open(sys.argv[1]) if line.strip().isdigit()] + [time.time_ns()]
+print(max(b - a for a, b in zip(at, at[1:]) if b > int(sys.argv[2])))`
+
 // TestE2EMemberRemoved removes a member from the team while they have everything open on the team's computer and measures
 // when the last thing they did still arrived there. What they opened long ago, past the two minutes of its credential, and
 // what they opened just now both end, also when the team's policy was saved many times right before.
@@ -198,6 +206,33 @@ command -v python3`); err != nil {
 		names = append(names, "web")
 	}
 	arriving(names)
+	if how.relayed { // the member has a page of the computer open all the time: each save ends its session
+		e.step("the policy is saved every two seconds while they work", func() error {
+			from := time.Now()
+			for i := range 8 {
+				if err := policy(100 + i); err != nil {
+					return err
+				}
+				time.Sleep(2 * time.Second)
+			}
+			time.Sleep(4 * time.Second) // a relay asks the server every three seconds whom to drop
+			for _, name := range names {
+				out, err := e.docker(host, "python3", "-c", longestGap, "/tmp/arrived-"+name, strconv.FormatInt(from.UnixNano(), 10))
+				if err != nil {
+					return err
+				}
+				gap, err := time.ParseDuration(strings.TrimSpace(out) + "ns")
+				if err != nil {
+					return err
+				}
+				t.Logf("%s: the longest gap while the policy was saved is %s", name, gap.Round(time.Millisecond))
+				if gap > savedPolicyGap {
+					t.Errorf("%s stood still for %s while the policy was saved, which changed nothing for the member", name, gap.Round(time.Millisecond))
+				}
+			}
+			return nil
+		})
+	}
 	e.step("the policy is saved ten times", func() error {
 		for i := range 10 {
 			if err := policy(i + 1); err != nil {
