@@ -65,8 +65,8 @@ export function MachineConfigSync() {
  */
 export function ConfigSync({ machine: tabMachine }: { machine?: Machine }) {
   const { scope, machine } = useListScope(tabMachine)
-  // Until the machine is known a stand-in has its place: the server knows nothing of that one, which says nothing here.
-  const standIn = useMachineLoading()
+  // The form that starts it needs the machine itself, not only its id.
+  const machineLoading = useMachineLoading()
   // Your GitHub accounts and repositories belong to Personal; a team shows the ones it connected instead.
   const workspace = useWorkspace()
   // The cookie's workspace: known in the browser before the session is (the prerendered shell).
@@ -132,13 +132,12 @@ export function ConfigSync({ machine: tabMachine }: { machine?: Machine }) {
   // Remembered, so the line below the list is there before the answer is.
   const lastIdle = useLastCount(`config-idle:${workspaceId}`, idle.data && !q ? plainIdleTotal : undefined)
 
-  if (status.isError && !standIn)
-    return <LoadError what="config sync" error={status.error} retry={() => status.refetch()} />
+  if (status.isError) return <LoadError what="config sync" error={status.error} retry={() => status.refetch()} />
 
   if (scope) {
     return (
       <ListOrEmpty
-        isEmpty={standIn ? undefined : status.data && !environments[0]}
+        isEmpty={machineLoading ? undefined : status.data && !environments[0]}
         empty={<NotSetUp name={machine?.alias ?? "This machine"} machine={machine} />}
       >
         {environments[0] ? (

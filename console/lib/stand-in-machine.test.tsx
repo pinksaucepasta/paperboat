@@ -1,30 +1,47 @@
 import { expect, test } from "bun:test"
-import { hashKey, QueryClient, QueryClientProvider } from "@tanstack/react-query"
+import { hashKey, QueryClient, QueryClientProvider, type QueryKey } from "@tanstack/react-query"
 import { PathParamsContext } from "next/dist/shared/lib/hooks-client-context.shared-runtime"
+import type { ReactNode } from "react"
 import { renderToStaticMarkup } from "react-dom/server"
-import { ServerQueries, workspacesQuery } from "@/lib/api"
+import { machineQuery, ServerQueries, workspacesQuery } from "@/lib/api"
 import { configStatusQuery } from "@/lib/config-sync"
 import { ConfigSync } from "@/components/config/config-sync"
-import { MachineSkeleton, pendingMachine, useCurrentMachine } from "@/components/machine-shell"
+import { MachineSkeleton, useCurrentMachine } from "@/components/machine-shell"
 
-const Tab = () => <ConfigSync machine={useCurrentMachine()} />
-
-test("that the server knows no stand-in machine does not say that the machine syncs no config", () => {
+/** A tab of /machines/m1 before the layout knows the machine; `known`: what the browser has already. */
+const html = (tab: ReactNode, known: [QueryKey, unknown][] = []) => {
   const client = new QueryClient()
-  const status = configStatusQuery({ workspace: "personal", q: "", machine: pendingMachine, page: 1 })
-  client.setQueryData(workspacesQuery.queryKey, [{ id: "personal", kind: "personal" }] as never)
-  client.setQueryData(status.queryKey, { items: [], total: 0, page: 1 } as never)
-  const html = renderToStaticMarkup(
+  for (const [key, data] of known) client.setQueryData(key, data)
+  return renderToStaticMarkup(
     <QueryClientProvider client={client}>
-      <PathParamsContext value={{}}>
-        <ServerQueries value={new Set([workspacesQuery.queryKey, status.queryKey].map((key) => hashKey(key)))}>
-          <MachineSkeleton>
-            <Tab />
-          </MachineSkeleton>
+      <PathParamsContext value={{ machineId: "m1" }}>
+        <ServerQueries value={new Set(known.map(([key]) => hashKey(key)))}>
+          <MachineSkeleton>{tab}</MachineSkeleton>
         </ServerQueries>
       </PathParamsContext>
     </QueryClientProvider>,
   )
+}
+const Told = () => {
+  const { id, alias } = useCurrentMachine()
+  return `tab of ${id} (${alias})`
+}
+
+test("a tab is about the address's machine before that one is loaded, and has all of it where a list does", () => {
+  expect(html(<Told />)).toContain("tab of m1 ()")
+  const homelab = { id: "m1", alias: "homelab", tags: [] }
+  expect(html(<Told />, [[machineQuery("m1").queryKey, homelab]])).toContain("tab of m1 (homelab)")
+})
+
+test("the form that starts config sync waits for the machine itself", () => {
+  const Tab = () => <ConfigSync machine={useCurrentMachine()} />
+  const page = html(<Tab />, [
+    [workspacesQuery.queryKey, [{ id: "personal", kind: "personal" }]],
+    [
+      configStatusQuery({ workspace: "personal", q: "", machine: "m1", page: 1 }).queryKey,
+      { items: [], total: 0, page: 1 },
+    ],
+  ])
   // Not known yet: the page's placeholder is there too, and a script picks the one it was the last time.
-  expect(html).toContain("Files synced")
+  expect(page).toContain("Files synced")
 })

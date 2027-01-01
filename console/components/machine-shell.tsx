@@ -214,14 +214,15 @@ export function MachineSkeleton({ machineId, children }: { machineId?: string; c
   const tab = useSelectedLayoutSegment() ?? ""
   // The tab draws its own loading state: its lists only need the machine's id (and read the rest
   // defensively); Overview checks useMachineLoading.
-  // Before the id is known (the prerendered shell) a stand-in id still draws the machine-scoped columns.
-  const loading = { id: machineId ?? pendingMachine, alias: "", tags: [] } as unknown as Machine
   const personal = useWorkspaceId() === "personal"
   // A machine the list already has shows its name at once, so the list row's name moves into it.
   const routeId = useParams<{ machineId?: string }>().machineId
   const id = machineId ?? routeId
   const known = useMachine(id).data
   const alias = known?.alias
+  // The address's id where there is one, so that what a tab asks is about this machine: of a stand-in the server knows
+  // nothing, which reads as an empty list. The prerendered shell has only the stand-in, for the machine-scoped columns.
+  const loading = known ?? ({ id: id ?? pendingMachine, alias: "", tags: [] } as unknown as Machine)
   const phone = usePhoneBefore()
   // One the list already has opens as its own page: these two have none of the buttons and tabs below.
   if (known && isPhone(known)) return <PhonePage phone={known} />
