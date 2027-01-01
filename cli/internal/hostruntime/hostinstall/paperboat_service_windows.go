@@ -1129,20 +1129,21 @@ func stopInstalledPrograms(stopPaperboat, removeSSHD, terminate func() error) (s
 	return sshdErr, errors.Join(err, terminate())
 }
 
-// IsInstalledImage reports whether image runs from the file at installed. For pb.exe also a pb an update or an install
-// moved aside while it ran (pb.old-<version>.exe, .pb.exe.pb-install-previous, pb.exe.delete-<time>): only SYSTEM and
-// Administrators write that folder.
+// IsInstalledImage reports whether image runs from the file at installed, also one an update or an install moved aside
+// while it ran: pb.old-<version>.exe, .pb.exe.pb-install-previous and pb.exe.delete-<time> for pb.exe,
+// Paperboat.old-<time>.exe for the menu bar app. Only SYSTEM and Administrators write that folder.
 func IsInstalledImage(image, installed string) bool {
 	image, installed = filepath.Clean(image), filepath.Clean(installed)
 	if strings.EqualFold(image, installed) {
 		return true
 	}
+	aside := map[string]string{"pb.exe": "pb.", "paperboat.exe": "paperboat.old-"}[strings.ToLower(filepath.Base(installed))]
 	name := strings.ToLower(strings.TrimPrefix(filepath.Base(image), "."))
-	return strings.EqualFold(filepath.Base(installed), "pb.exe") && strings.EqualFold(filepath.Dir(image), filepath.Dir(installed)) &&
-		strings.HasPrefix(name, "pb.")
+	return aside != "" && strings.EqualFold(filepath.Dir(image), filepath.Dir(installed)) && strings.HasPrefix(name, aside)
 }
 
-// terminateInstalledProcesses ends every process whose image is a pb of the install (IsInstalledImage), except this one and its ancestors.
+// terminateInstalledProcesses ends every process whose image is installed at executable (IsInstalledImage), except this
+// one and its ancestors.
 func terminateInstalledProcesses(executable string) error {
 	snapshot, err := windows.CreateToolhelp32Snapshot(windows.TH32CS_SNAPPROCESS, 0)
 	if err != nil {
@@ -1157,22 +1158,44 @@ func terminateInstalledProcesses(executable string) error {
 	}
 	var result error
 	for _, id := range installedImageCandidates(processes, windows.GetCurrentProcessId(), filepath.Base(executable)) {
-		handle, err := windows.OpenProcess(windows.PROCESS_QUERY_LIMITED_INFORMATION|windows.PROCESS_TERMINATE|windows.SYNCHRONIZE, false, id)
-		if err != nil {
-			continue
+		if err := terminateInstalledProcess(id, executable); err != nil {
+			result = errors.Join(result, fmt.Errorf("ending the %s process %d failed; restart this computer to end it: %w", filepath.Base(executable), id, err))
 		}
-		buffer := make([]uint16, windows.MAX_LONG_PATH)
-		size := uint32(len(buffer))
-		if windows.QueryFullProcessImageName(handle, 0, &buffer[0], &size) == nil && IsInstalledImage(windows.UTF16ToString(buffer[:size]), executable) {
-			if err := windows.TerminateProcess(handle, 1); err == nil {
-				_, _ = windows.WaitForSingleObject(handle, 10_000)
-			} else {
-				result = errors.Join(result, err)
-			}
-		}
-		_ = windows.CloseHandle(handle)
 	}
 	return result
+}
+
+// terminateInstalledProcess ends process id if it runs the installed file, and waits for it.
+func terminateInstalledProcess(id uint32, executable string) error {
+	query, err := windows.OpenProcess(windows.PROCESS_QUERY_LIMITED_INFORMATION, false, id)
+	if errors.Is(err, windows.ERROR_INVALID_PARAMETER) {
+		return nil // it ended
+	}
+	if err != nil {
+		return err
+	}
+	defer windows.CloseHandle(query) // held to the end, so the ID is not reused
+	buffer := make([]uint16, windows.MAX_LONG_PATH)
+	size := uint32(len(buffer))
+	if windows.QueryFullProcessImageName(query, 0, &buffer[0], &size) != nil || !IsInstalledImage(windows.UTF16ToString(buffer[:size]), executable) {
+		return nil
+	}
+	handle, err := windows.OpenProcess(windows.PROCESS_TERMINATE|windows.SYNCHRONIZE, false, id)
+	if err == nil {
+		defer windows.CloseHandle(handle)
+		err = windows.TerminateProcess(handle, 1)
+	}
+	if err != nil {
+		var code uint32
+		if windows.GetExitCodeProcess(query, &code) == nil && code != 259 { // 259: STILL_ACTIVE
+			return nil
+		}
+		return err
+	}
+	if event, err := windows.WaitForSingleObject(handle, 10_000); event != windows.WAIT_OBJECT_0 {
+		return errors.Join(errors.New("it did not end within 10 seconds"), err)
+	}
+	return nil
 }
 
 // removeOwnedTree deletes root, which SYSTEM or Administrators must own, by handle: every directory is listed

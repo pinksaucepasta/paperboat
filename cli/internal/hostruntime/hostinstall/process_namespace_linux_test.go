@@ -35,14 +35,34 @@ func TestProcessScansLeaveOtherNamespacesAlone(t *testing.T) {
 	replaced := procRoot
 	procRoot = root
 	t.Cleanup(func() { procRoot = replaced })
-
-	for what, list := range map[string]func() ([]int, error){
-		"sessions":  func() ([]int, error) { return SessionsProcesses(t.Context(), binary, os.Getuid()) },
-		"uninstall": func() ([]int, error) { return installedProcesses(t.Context(), binary, os.Getuid()) },
-	} {
-		pids, err := list()
-		if err != nil || !slices.Equal(pids, []int{ours}) {
-			t.Errorf("%s scan = %v, %v; want only %d", what, pids, err, ours)
+	check := func(how string) {
+		t.Helper()
+		for what, list := range map[string]func() ([]int, error){
+			"sessions":  func() ([]int, error) { return SessionsProcesses(t.Context(), binary, os.Getuid()) },
+			"uninstall": func() ([]int, error) { return installedProcesses(t.Context(), binary, os.Getuid()) },
+		} {
+			pids, err := list()
+			if err != nil || !slices.Equal(pids, []int{ours}) {
+				t.Errorf("%s: %s scan = %v, %v; want only %d", how, what, pids, err, ours)
+			}
 		}
 	}
+	check("namespace links")
+
+	// Without readable links of its own, the scan still works and still leaves the other namespaces alone.
+	for name, seen := range map[string][2]string{
+		"self": {"1", "host"}, strconv.Itoa(ours): {"1", "host"},
+		strconv.Itoa(container): {"1\t7", "host"}, strconv.Itoa(mounted): {"1", "container"},
+	} {
+		dir := filepath.Join(root, name)
+		for file, content := range map[string]string{"status": "Name:\tpb\nNSpid:\t" + seen[0] + "\n", "mountinfo": seen[1] + "\n"} {
+			if err := os.WriteFile(filepath.Join(dir, file), []byte(content), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	if err := os.RemoveAll(filepath.Join(root, "self", "ns")); err != nil {
+		t.Fatal(err)
+	}
+	check("no namespace links")
 }

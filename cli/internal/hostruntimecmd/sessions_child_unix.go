@@ -59,7 +59,12 @@ func currentSessionsAccount() (sessionsAccount, error) {
 
 // stopUnlistedSessions ends this account's `daemon __sessions` processes of the pb at executable.
 func stopUnlistedSessions(ctx context.Context, executable string) error {
-	pids, err := hostinstall.SessionsProcesses(ctx, executable, os.Geteuid())
+	return stopSessionsOf(ctx, executable, os.Geteuid())
+}
+
+// stopSessionsOf ends uid's `daemon __sessions` processes of the pb at executable.
+func stopSessionsOf(ctx context.Context, executable string, uid int) error {
+	pids, err := hostinstall.SessionsProcesses(ctx, executable, uid)
 	errs := []error{err}
 	for _, pid := range pids {
 		if err := stopSessionsProcess(ctx, pid); err != nil {

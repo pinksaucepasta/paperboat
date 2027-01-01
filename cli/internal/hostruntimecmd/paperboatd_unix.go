@@ -529,7 +529,8 @@ func (p *unixPlatform) StopSessions(ctx context.Context, record statedir.Install
 	defer cancel()
 	command, err := p.command(ctx, record, nil, "daemon", "__sessions", "--stop")
 	if gone := (accountGone{}); errors.As(err, &gone) {
-		return nil // nothing to stop, as for the uninstall (hostinstall.ErrLoginUserGone)
+		// No account to run --stop as, but its processes may still run under the recorded uid.
+		return stopSessionsOf(ctx, p.executable, record.UID)
 	}
 	if err != nil {
 		return err
