@@ -3,9 +3,9 @@
 // Deployed by Workers Builds from git: root directory status, build `bun install --frozen-lockfile && bun run build`,
 // deploy `npx wrangler deploy`, watch paths status/**, brand/**, package.json, bun.lock (the page imports ../brand;
 // brand, marketing and status are one Bun workspace).
-// Secrets (set once, kept across deploys): PROBE_KEYS, ADMIN_TOKEN, CHECKS, MAIL_KEY, STATUS_NODES_TOKEN, ALERTS_TOKEN,
+// Secrets (set once, kept across deploys): PROBE_KEYS, ADMIN_TOKEN, MAIL_KEY, STATUS_NODES_TOKEN, ALERTS_TOKEN,
 // ALERT_MAIL_TO, HOST_KEYS, GITHUB_WEBHOOK_SECRET, SENTRY_DSN.
-// Vars (kept across deploys, set by tools/deploy.sh): RELEASE, PUBLIC_ORIGIN, NET_CHECK_URL, MAIL_HOST, MAIL_USER,
+// Vars (kept across deploys, set by tools/deploy.sh): RELEASE, PUBLIC_ORIGIN, NET_CHECK_URL, CHECKS, MAIL_HOST, MAIL_USER,
 // MAIL_FROM, MAIL_IDEMPOTENCY_HEADER, STATUS_NODES_URL, EDGE_CHECK_URL, EDGE_EXPECT, ACCESS_TEAM, ACCESS_AUD.
 {
   "name": "paperboat-status",

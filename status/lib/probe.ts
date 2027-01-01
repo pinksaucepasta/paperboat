@@ -302,7 +302,7 @@ export async function cloudflareReport(
     try {
       checks = JSON.parse(env.CHECKS ?? "[]")
     } catch {
-      /* a malformed CHECKS secret means this vantage reports nothing; the other vantage points still decide */
+      /* a malformed CHECKS means this vantage reports nothing; the other vantage points still decide */
     }
     const known = unitIds(cat)
     await Promise.all(

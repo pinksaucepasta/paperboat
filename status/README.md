@@ -12,7 +12,7 @@ cron, every minute ──> checks ──> lib/decide.ts ──> D1 ──> page,
 probe devices ── signed reports ──> admin-only results and alerts
 ```
 
-- **The Worker alone decides the public page.** It runs the checks named in the `CHECKS` secret and connects to every
+- **The Worker alone decides the public page.** It runs the checks named in the `CHECKS` variable and connects to every
   node in the server's inventory. Probe devices run user paths; their results only reach the admin view and alerts.
 - **Rules** (`lib/decide.ts` and its tests): three failed checks in a row turn a unit red, five passes in a row turn
   it green, and no result for three minutes shows as delayed, never green. A failure of the Worker's own internet

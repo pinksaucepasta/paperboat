@@ -36,10 +36,11 @@ mail=(); [ ! -f "$cfg/mail.key" ] || mail=(--var "MAIL_HOST:$MAIL_HOST" --var "M
 nodes=(); [ ! -f "$cfg/nodes.token" ] || nodes=(--var "STATUS_NODES_URL:${STATUS_NODES_URL:?STATUS_NODES_URL is needed with nodes.token}")
 edge=(); [ -z "${EDGE_CHECK_URL:-}" ] || edge=(--var "EDGE_CHECK_URL:$EDGE_CHECK_URL" --var "EDGE_EXPECT:${EDGE_EXPECT:-}")
 access=(); [ -z "${ACCESS_AUD:-}" ] || access=(--var "ACCESS_TEAM:${ACCESS_TEAM:?ACCESS_TEAM is needed with ACCESS_AUD}" --var "ACCESS_AUD:$ACCESS_AUD")
+checks=$(python3 -c 'import json, sys; print(json.dumps(json.load(open(sys.argv[1]))))' "$cfg/checks.json") # one line, and refused when it is not JSON
 # Error reports name the build by its commit; the bundle's source maps go to GlitchTip under that release (below), so an event shows the original file:line.
 release=$(git -C "$here" rev-parse HEAD)
 out=$(umask 077; mktemp -d); trap 'rm -rf "$out"' EXIT
-wr deploy --outdir "$out/bundle" --upload-source-maps --var "RELEASE:$release" --var "PUBLIC_ORIGIN:https://$STATUS_HOST" --var "NET_CHECK_URL:$NET_CHECK_URL" ${mail[@]+"${mail[@]}"} ${nodes[@]+"${nodes[@]}"} ${edge[@]+"${edge[@]}"} ${access[@]+"${access[@]}"} >/dev/null
+wr deploy --outdir "$out/bundle" --upload-source-maps --var "RELEASE:$release" --var "PUBLIC_ORIGIN:https://$STATUS_HOST" --var "NET_CHECK_URL:$NET_CHECK_URL" --var "CHECKS:$checks" ${mail[@]+"${mail[@]}"} ${nodes[@]+"${nodes[@]}"} ${edge[@]+"${edge[@]}"} ${access[@]+"${access[@]}"} >/dev/null
 
 # Source maps of the deployed bundle to GlitchTip (project `status`), best effort: a failed upload only warns and the events stay in bundle coordinates.
 # Needs sentry.dsn (its host is the GlitchTip) and glitchtip.token in the config directory, and sentry-cli on PATH (or SENTRY_CLI).
@@ -61,7 +62,7 @@ keys = {os.path.basename(p)[6:-4]: open(p).read().strip() for p in glob.glob(f"{
 bad = [n for n in keys if not re.fullmatch(r"[a-z][a-z0-9]{0,23}", n) or n in ("relay", "edge", "comp", "status", "pair", "cloudflare")]
 if bad:
     sys.exit(f"probe-{bad[0]}.key: not a valid device name (lowercase letters and digits, at most 24, not relay/edge/comp/status/pair/cloudflare)")
-out = {"PROBE_KEYS": json.dumps(keys), "ADMIN_TOKEN": read("admin.token"), "CHECKS": read("checks.json")}
+out = {"PROBE_KEYS": json.dumps(keys), "ADMIN_TOKEN": read("admin.token")}
 if os.path.exists(f"{cfg}/host-deploy.key"):
     key = read("host-deploy.key")
     if len(key) < 32:
