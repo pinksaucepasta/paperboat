@@ -12,7 +12,7 @@ import (
 	"testing"
 
 	"github.com/pinksaucepasta/paperboat/helper/internal/containers"
-	"github.com/pinksaucepasta/paperboat/relay/selfhost"
+	"github.com/pinksaucepasta/paperboat/helper/internal/selfhost"
 )
 
 // A renewal whose answer is lost is tried again with the same key, and the edge signs with the old one until the server has the new one.

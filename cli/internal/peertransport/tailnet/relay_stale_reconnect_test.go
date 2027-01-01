@@ -17,7 +17,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/peertransport/mesh"
 	"github.com/pinksaucepasta/paperboat/shared/peernetwork"
 
-	"github.com/pinksaucepasta/paperboat/relay/derpquic"
+	"github.com/pinksaucepasta/paperboat/shared/derpquic"
 	"tailscale.com/tailcfg"
 	"tailscale.com/types/key"
 )

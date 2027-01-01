@@ -21,7 +21,7 @@ class DomainCheckTest(unittest.TestCase):
             "README.md": "curl https://get.pprbt.dev | sh",
             "cli/docs/pb.1": "ppr.boats",
             "server/docs/runbooks/x.txt": "api.pprbt.dev",
-            "cli/Makefile": "DEFAULT_SERVER_URL ?= https://api.pprbt.dev",
+            "console/.env.example": "NEXT_PUBLIC_DOCS_URL=https://docs.pprbt.dev",
         }), [])
 
 

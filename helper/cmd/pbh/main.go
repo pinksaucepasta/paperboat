@@ -24,9 +24,9 @@ import (
 	"github.com/pinksaucepasta/paperboat/helper/internal/containers"
 	"github.com/pinksaucepasta/paperboat/helper/internal/proxycert"
 	"github.com/pinksaucepasta/paperboat/helper/internal/report"
+	_ "github.com/pinksaucepasta/paperboat/helper/internal/reportcause"
+	"github.com/pinksaucepasta/paperboat/helper/internal/selfhost"
 	"github.com/pinksaucepasta/paperboat/helper/internal/selfupdate"
-	_ "github.com/pinksaucepasta/paperboat/relay/reportcause"
-	"github.com/pinksaucepasta/paperboat/relay/selfhost"
 	"github.com/pinksaucepasta/paperboat/shared/edgeports"
 	"github.com/pinksaucepasta/paperboat/shared/installation"
 	"github.com/pinksaucepasta/paperboat/shared/logging"
@@ -199,7 +199,7 @@ func shown(err error) string {
 }
 
 // observeSelfhost records a self-host failure. A runtime child (relay, edge) that keeps exiting is one event per
-// streak; nil for selfhost_child is a child that stayed up (relay/selfhost supervise) and ends the streak.
+// streak; nil for selfhost_child is a child that stayed up (helper/internal/selfhost supervise) and ends the streak.
 func observeSelfhost(ctx context.Context, reporter *reporting.Reporter, definition string, err error) {
 	ctx = withServerReference(ctx, err)
 	switch {

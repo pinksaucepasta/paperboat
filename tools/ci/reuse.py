@@ -43,7 +43,7 @@ EXTRA = {"shared": ("docs/site/reference",), "cli": ("server/docs", "server/inte
 # A group not named here reads no test file; a module's tests are no input of a group that only builds or reads the module.
 TESTS = {"shared": ("shared",), "cli": ("cli",), "relay": ("relay",), "helper": ("helper",), "server": ("server",),
          "edge": ("edge", "cli/internal/browserterminal"),  # job.sh edge_extras: the drain test binary is built in cli
-         "e2e": ("server", "relay/selfhost"),  # TestE2ECore (server/ee/e2e) builds relay's selfhost test binary
+         "e2e": ("server", "helper/internal/selfhost"),  # TestE2ECore (server/ee/e2e) builds the selfhost test binary
          "e2e-multi": ("server",),  # server/ee/e2e/multi/run.sh builds server/ee/e2e's test binary
          "policy": AREAS,  # check_domains.py scans every tracked file, test_ci_shards.py reads a server test
          "app": ("cli/appcore",), "skip-audit": GO, "platform-shared": ("shared",), "platform-cli": ("cli",), "s4u": ("cli",), "macos-root": ("cli",)}
@@ -66,11 +66,11 @@ WASM = (("js", "wasm"),)
 # group -> (builds, .go files read by path, areas keyed by package: None = every Go area the group reads and does not run the tests of)
 PACKAGE_KEYS = {
     # server/ee/e2e/e2e_core_test.go:417, e2e_update_from_test.go:65 and e2e_update_p3_test.go:169,218 build cli's pb and tools,
-    # e2e_core_edge_test.go:57-59 the edge and relay binaries and relay's selfhost test binary; the test run itself is server/ee/e2e
+    # e2e_core_edge_test.go:57-59 the edge and relay binaries and the selfhost test binary; the test run itself is server/ee/e2e
     # e2e_browser_terminal_test.go builds the browser's WASM
     "e2e": ((Build("cli", ("./cmd/browserterminal-wasm",), WASM), Build("cli", ("./cmd/pb", "./tools/tuf-repository", "./tools/release-plan"), LINUX, E2E_TAGS),
              Build("edge", ("./cmd/paperboat-edge",), AMD64), Build("relay", ("./cmd/paperboat-relay",), AMD64),
-             Build("relay", ("./selfhost",), AMD64, test=True, cgo="1"), Build("server", ("./ee/e2e",), AMD64, ("", "coreedition"), test=True, cgo="1")), (), None),
+             Build("helper", ("./internal/selfhost",), AMD64, test=True, cgo="1"), Build("server", ("./ee/e2e",), AMD64, ("", "coreedition"), test=True, cgo="1")), (), None),
     # server/ee/e2e/multi/run.sh:51 builds pb, :54 the server's test binary
     "e2e-multi": ((PB._replace(targets=AMD64), Build("server", ("./ee/e2e",), AMD64, test=True, cgo="1")), (), None),
     # test_ssh_mac_rows.py reads these; the other smoke tests read no Go file

@@ -1,3 +1,4 @@
+# Built from the repository root: docker build -f relay/deploy/Dockerfile .
 ARG PAPERBOAT_VERSION
 ARG PAPERBOAT_COMMIT
 ARG PAPERBOAT_SENTRY_DSN
@@ -9,12 +10,19 @@ ARG PAPERBOAT_SENTRY_DSN
 ARG TARGETOS
 ARG TARGETARCH
 WORKDIR /src
-COPY . .
+# The workspace chooses the dependency versions, so it needs the go.mod of every module in it.
+COPY go.work go.work.sum ./
+COPY cli/go.mod cli/go.sum cli/
+COPY edge/go.mod edge/go.sum edge/
+COPY helper/go.mod helper/go.sum helper/
+COPY relay/go.mod relay/go.sum relay/
+COPY server/go.mod server/go.sum server/
+COPY shared shared
+COPY relay relay
+COPY tools/release/check-image-args.sh tools/release/
 WORKDIR /src/relay
-RUN printf '%s\n' "${PAPERBOAT_VERSION}" | grep -Eq '^[0-9]{4}\.[0-9]{2}\.[0-9]{2}\.(0|[1-9][0-9]*)$' \
-  && printf '%s\n' "${PAPERBOAT_COMMIT}" | grep -Eq '^[0-9a-f]{40}$' \
-  && case "${PAPERBOAT_SENTRY_DSN}" in '') ;; *[!A-Za-z0-9:/@.-]*) exit 1 ;; esac \
-  && { test -z "${PAPERBOAT_SENTRY_DSN}" || printf '%s\n' "${PAPERBOAT_SENTRY_DSN}" | grep -Eq '^https://[A-Za-z0-9]+@[A-Za-z0-9.-]+(:[0-9]+)?/[A-Za-z0-9/.-]+$'; } \
+RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache/go-build \
+  sh ../tools/release/check-image-args.sh \
   && sentry_release="paperboat-relay:${PAPERBOAT_VERSION}" \
   && CGO_ENABLED=0 GOOS=${TARGETOS} GOARCH=${TARGETARCH} go build -trimpath -ldflags "-s -w -X main.version=${PAPERBOAT_VERSION} -X main.commit=${PAPERBOAT_COMMIT} -X github.com/pinksaucepasta/paperboat/shared/reporting.DefaultDSN=${PAPERBOAT_SENTRY_DSN} -X github.com/pinksaucepasta/paperboat/shared/reporting.DefaultRelease=${sentry_release}" -o /out/paperboat-relay ./cmd/paperboat-relay \
   && { test -z "${PAPERBOAT_SENTRY_DSN}" || grep -qF "${PAPERBOAT_SENTRY_DSN}" /out/paperboat-relay; } \
@@ -23,8 +31,7 @@ RUN printf '%s\n' "${PAPERBOAT_VERSION}" | grep -Eq '^[0-9]{4}\.[0-9]{2}\.[0-9]{
 FROM debian:bookworm-slim@sha256:7b140f374b289a7c2befc338f42ebe6441b7ea838a042bbd5acbfca6ec875818 AS runtime
 ARG PAPERBOAT_VERSION
 ARG PAPERBOAT_COMMIT
-# The deployed commit is checkable on the image itself (OCI image-spec annotation); a build without the
-# full commit is refused.
+# Checked again here: this stage is also built on its own (helper/deploy/test-one-machine.sh), and it names the commit.
 RUN printf '%s\n' "${PAPERBOAT_COMMIT}" | grep -Eq '^[0-9a-f]{40}$'
 LABEL org.opencontainers.image.version="${PAPERBOAT_VERSION}" \
       org.opencontainers.image.revision="${PAPERBOAT_COMMIT}"

@@ -1,18 +1,7 @@
-# Binaries & build output
-*.exe
+# Beside what the root .gitignore covers
 *.dll
 *.so
 *.dylib
-/bin/
-/dist/
-/.codex-build/
-/.build/
-
-# Test & coverage
-*.out
-coverage.*
-
-# Go workspace
 go.work
 go.work.sum
 

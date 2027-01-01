@@ -25,7 +25,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/shared/edgeports"
 )
 
-// The edge half of TestE2ECore: a self-hosted installation (relay/selfhost, the supervisor pbh runs) with the real
+// The edge half of TestE2ECore: a self-hosted installation (helper/internal/selfhost, the supervisor pbh runs) with the real
 // paperboat-edge and paperboat-relay, claimed by the operator as a managed edge, so temporary tunnels, tunnels, sends and
 // relayed native traffic go through it; certificates come from Pebble (Let’s Encrypt's test CA, validation off).
 
@@ -52,7 +52,7 @@ func allocateE2EPorts(t *testing.T, host string, taken ...string) e2ePorts {
 	return e2ePorts{acme: next(), pebbleManagement: next(), listen: strconv.Itoa(edgeports.Claim), tunnelTCP: next(), tunnelQUIC: next(), relayTCP: next(), relayQUIC: next()}
 }
 
-// buildEdge builds the edge and relay binaries and the installation supervisor (relay/selfhost TestE2ESelfhostNode).
+// buildEdge builds the edge and relay binaries and the installation supervisor (helper/internal/selfhost TestE2ESelfhostNode).
 func (e *e2eCore) buildEdge() error {
 	bin := filepath.Join(e.work, "bin")
 	for _, name := range []string{"edge", "relay"} {
@@ -60,7 +60,7 @@ func (e *e2eCore) buildEdge() error {
 			return err
 		}
 	}
-	if _, err := e.run(10*time.Minute, "go", "test", "-C", filepath.Join(e.root, "relay"), "-c", "-o", filepath.Join(e.work, "selfhost-node.test"), "./selfhost"); err != nil {
+	if _, err := e.run(10*time.Minute, "go", "test", "-C", filepath.Join(e.root, "helper"), "-c", "-o", filepath.Join(e.work, "selfhost-node.test"), "./internal/selfhost"); err != nil {
 		return err
 	}
 	if e.previous != "" {

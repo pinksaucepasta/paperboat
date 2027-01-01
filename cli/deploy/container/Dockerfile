@@ -1,31 +1,33 @@
+# Built from the repository root: docker build -f cli/deploy/container/Dockerfile .
 ARG PAPERBOAT_VERSION
+ARG PAPERBOAT_COMMIT
 
-FROM golang:1.27.5-bookworm@sha256:d4287285014a0f2664e06158c254c19ac707abbdc2120e66cf6a5b6b6d29ed8f AS build
+FROM --platform=$BUILDPLATFORM golang:1.27.5-bookworm@sha256:d4287285014a0f2664e06158c254c19ac707abbdc2120e66cf6a5b6b6d29ed8f AS build
 ARG PAPERBOAT_VERSION
-
-# Build context is the repository root (docker build -f cli/deploy/container/Dockerfile .). The cli builds in
-# the Go workspace with the relay and shared modules it imports; the workspace here lists only those three.
+ARG PAPERBOAT_COMMIT
+ARG TARGETOS
+ARG TARGETARCH
 WORKDIR /src
-COPY cli/go.mod cli/go.sum cli/
-COPY relay/go.mod relay/go.sum relay/
-COPY shared/go.mod shared/go.sum shared/
-RUN printf 'go 1.27.5\n\nuse (\n\t./cli\n\t./relay\n\t./shared\n)\n' > go.work \
-  && cd cli && go mod download
-COPY cli cli
-COPY relay relay
+# The workspace here holds only the two modules pb is built from.
+RUN printf 'go 1.27.5\n\nuse (\n\t./cli\n\t./shared\n)\n' > go.work
 COPY shared shared
+COPY cli cli
+COPY tools/release/check-image-args.sh tools/release/
 WORKDIR /src/cli
-RUN printf '%s\n' "${PAPERBOAT_VERSION}" | grep -Eq '^[0-9]{4}\.[0-9]{2}\.[0-9]{2}\.(0|[1-9][0-9]*)$' \
-  && go run github.com/pinksaucepasta/paperboat/shared/notices/gen -goos linux -extra 'upstream/licenses/*' -o ../shared/notices/notices.txt.gz ./cmd/pb \
-  && CGO_ENABLED=0 go build -trimpath -tags notices \
+RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache/go-build \
+  sh ../tools/release/check-image-args.sh \
+  && go run github.com/pinksaucepasta/paperboat/shared/notices/gen -goos "${TARGETOS}" -goarch "${TARGETARCH}" -extra 'upstream/licenses/*' -o ../shared/notices/notices.txt.gz ./cmd/pb \
+  && CGO_ENABLED=0 GOOS=${TARGETOS} GOARCH=${TARGETARCH} go build -trimpath -tags notices \
     -ldflags "-s -w -X github.com/pinksaucepasta/paperboat/cli/internal/buildinfo.Version=${PAPERBOAT_VERSION} -X github.com/pinksaucepasta/paperboat/cli/internal/buildinfo.ProtocolVersion=1" \
     -o /out/pb ./cmd/pb
 
-FROM debian:bookworm-slim@sha256:7b140f374b289a7c2befc338f42ebe6441b7ea838a042bbd5acbfca6ec875818
+FROM debian:bookworm-slim@sha256:7b140f374b289a7c2befc338f42ebe6441b7ea838a042bbd5acbfca6ec875818 AS runtime
 ARG PAPERBOAT_VERSION
-
-LABEL org.opencontainers.image.version="${PAPERBOAT_VERSION}"
-
+ARG PAPERBOAT_COMMIT
+# A build without the full commit is refused.
+RUN printf '%s\n' "${PAPERBOAT_COMMIT}" | grep -Eq '^[0-9a-f]{40}$'
+LABEL org.opencontainers.image.version="${PAPERBOAT_VERSION}" \
+      org.opencontainers.image.revision="${PAPERBOAT_COMMIT}"
 RUN apt-get update \
   && apt-get install -y --no-install-recommends ca-certificates git openssh-server tini \
   && rm -rf /var/lib/apt/lists/* \

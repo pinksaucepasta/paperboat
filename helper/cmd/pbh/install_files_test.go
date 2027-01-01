@@ -14,7 +14,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/pinksaucepasta/paperboat/relay/selfhost"
+	"github.com/pinksaucepasta/paperboat/helper/internal/selfhost"
 )
 
 func writeTestCertificate(t *testing.T, path string, mode os.FileMode) {

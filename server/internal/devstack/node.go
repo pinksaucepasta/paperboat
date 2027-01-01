@@ -26,7 +26,7 @@ type Node struct {
 	ControlCA                   string // the authority of the server's certificate; empty: a public one
 }
 
-// Settings are the installation settings (relay/selfhost Config) of the node.
+// Settings are the installation settings (helper/internal/selfhost Config) of the node.
 func (n Node) Settings() ([]byte, error) {
 	component := func(capability string, tcp, quic int) map[string]any {
 		return map[string]any{"capability": capability, "tcp_port": tcp, "quic_port": quic, "region": n.Region, "failure_domain": cmp.Or(n.Address, n.Region)}

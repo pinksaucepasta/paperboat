@@ -19,9 +19,9 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/helper/internal/containers"
 	"github.com/pinksaucepasta/paperboat/helper/internal/database"
+	"github.com/pinksaucepasta/paperboat/helper/internal/selfhost"
 	"github.com/pinksaucepasta/paperboat/helper/internal/selfupdate"
 	"github.com/pinksaucepasta/paperboat/helper/internal/settings"
-	"github.com/pinksaucepasta/paperboat/relay/selfhost"
 	"github.com/pinksaucepasta/paperboat/shared/installation"
 	"github.com/pinksaucepasta/paperboat/shared/selector"
 )

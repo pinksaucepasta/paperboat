@@ -35,7 +35,6 @@ require (
 	github.com/klauspost/compress v1.20.5
 	github.com/libp2p/go-yamux/v5 v5.1.0
 	github.com/modelcontextprotocol/go-sdk v1.9.1
-	github.com/pinksaucepasta/paperboat/relay v0.20261120.0
 	github.com/pinksaucepasta/paperboat/shared v0.0.0
 	github.com/pressly/goose/v3 v3.27.1
 	github.com/quic-go/quic-go v0.61.0
@@ -51,7 +50,7 @@ require (
 	github.com/xanzy/ssh-agent v0.3.3
 	github.com/zalando/go-keyring v0.2.8
 	go.uber.org/goleak v1.3.0
-	go.yaml.in/yaml/v3 v3.0.5
+	go.yaml.in/yaml/v3 v3.0.6
 	go4.org/mem v0.0.0-20240501181205-ae6ca9944745
 	go4.org/netipx v0.0.0-20260823151212-3075585bcbeb
 	golang.org/x/crypto v0.61.0
@@ -206,7 +205,5 @@ require (
 )
 
 replace github.com/pinksaucepasta/paperboat/shared => ../shared
-
-replace github.com/pinksaucepasta/paperboat/relay => ../relay
 
 replace github.com/quic-go/quic-go => github.com/paperboat-oss/quic-go v0.67.0-paperboat.1

@@ -44,7 +44,8 @@ Build the image from the repository root, then start it. The enrollment token is
 (`pb machine add` prints one); the state volume keeps the enrollment.
 
 ```sh
-docker build -f cli/deploy/container/Dockerfile --build-arg PAPERBOAT_VERSION=<release> -t paperboat .
+docker build -f cli/deploy/container/Dockerfile --build-arg PAPERBOAT_VERSION=<release> \
+  --build-arg PAPERBOAT_COMMIT="$(git rev-parse HEAD)" -t paperboat .
 PAPERBOAT_IMAGE=paperboat PAPERBOAT_CONTROL_URL=<server address> PAPERBOAT_ENROLLMENT_CREDENTIAL=<token> \
   docker compose -f cli/deploy/container/compose.yaml up -d
 ```
@@ -69,13 +70,10 @@ Windows tests need a normal user's logon session, so they run in CI, not over SS
 ```sh
 sh tools/verify-peer-dependencies.sh            # pinned modules and import rules
 sh ../tools/checks/verify-source-policy.sh cli
-sh tools/verify-tidy.sh                         # go.mod and go.sum are tidy
 sh tools/verify-container-image.sh && sh tools/verify-container-compose.sh
 sh ../tools/checks/verify-static-analysis.sh cli
 sh ../tools/checks/verify-vulnerabilities.sh cli
 sh ../tools/checks/verify-licenses.sh cli
-sh tools/run-fuzz-targets.sh                    # every fuzz target, FUZZ_TIME each
-LDFLAGS= sh tools/verify-binary-sizes.sh        # release binaries against tools/binary-size-baseline.tsv
 ```
 
 ### Generated files
@@ -119,7 +117,7 @@ From `cli/`:
 |---|---|
 | Installers people run, and their tests | `install.sh`, `install.ps1`, `install*_test.go`, `container_install_linux_test.go`, `test-install-container.sh`, `test-macos-install-preservation.sh` |
 | Release: build, sign, publish (`.github/workflows/`) | `build-release-asset.sh`, `package-smoke.sh`, `package-smoke.ps1`, `mkwinres/`, `sign-release-assets.sh`, `release-plan/`, `releaseplan/`, [`tuf-repository/`](tools/tuf-repository/README.md), `publish-tuf-origin.sh`, `test-publish-tuf-origin.sh`, `publication_shell_linux_test.go` |
-| Checks (above and CI) | `verify-*.sh`, `verify-license-exceptions.py`, `test_verify_license_exceptions.py`, `binary-size-baseline.tsv`, `run-fuzz-targets.sh` |
+| Checks (above and CI) | `verify-*.sh`, `verify-license-exceptions.py`, `test_verify_license_exceptions.py` |
 | CI test helpers | `root-tests.sh`, `win-test-exec/`, `windows-s4u-qualification.ps1`, `net-blip-refusal/` (golden E2E) |
 | Generators | `metric-schema/`, `mkmakers.py` (`internal/lanscan/makers.bin`) |
 | Run by hand | `guard-fdstore-check.sh` (before a change to the machine guard), `origin-proxy-matrix.sh` with `origin-proxy-matrix/` |

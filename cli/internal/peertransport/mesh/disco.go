@@ -37,7 +37,7 @@ func IsMeowPacket(pkt []byte) bool {
 const meowNonceLen = 8
 
 // newStartID is the start id of an engine of process number process, then random: the number tells which of a machine's two processes
-// during an update is the newer one (relay/derpquic Process), whatever the clock says. An engine made anew in the same process has
+// during an update is the newer one (shared/derpquic Process), whatever the clock says. An engine made anew in the same process has
 // another id and the same number.
 func newStartID(process uint32) (start [meowNonceLen]byte) {
 	_, _ = rand.Read(start[:]) // crypto/rand never fails

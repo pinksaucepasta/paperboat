@@ -4516,7 +4516,6 @@ metric_kind_mismatch
 metric_overflow
 metric_snapshots
 metrics
-metrics-generate
 metrics_dropped
 metrics_enabled
 metrics_rate_limited
@@ -7122,6 +7121,7 @@ runtime_unavailable
 runtime_version
 runtime_versions
 runtime_wildcard
+runtimeargs
 runtimeattachment
 runtimeport
 safe

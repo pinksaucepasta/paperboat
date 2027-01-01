@@ -181,7 +181,15 @@ lint_steps() {
       step "server policy checks, static analysis, reproducible build, binary size, vulnerabilities, licenses"
       apt_install python3-yaml python3-cryptography ripgrep
       check /usr/bin/python3 -m unittest discover -s ../.github/tests -p 'test_*.py'
-      check make -k policy-checks static-analysis reproducible-builds binary-size-check vulnerability-check license-check
+      check env GOWORK=off go build -mod=readonly ./... # the server builds on its own, outside the workspace
+      check ./tools/verify-dependencies.sh
+      check ../tools/checks/verify-source-policy.sh server
+      check ./tools/generate.sh --check
+      check ../tools/checks/verify-static-analysis.sh server
+      check ../tools/checks/verify-reproducible-builds.sh server
+      check ./tools/verify-binary-sizes.sh
+      check ../tools/checks/verify-vulnerabilities.sh server
+      check ../tools/checks/verify-licenses.sh server
       step "server core without server/ee"; check /usr/bin/python3 ../server/tools/check_server_core.py
     else
       step "source policy and static analysis"

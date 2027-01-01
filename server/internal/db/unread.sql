@@ -1,4 +1,4 @@
--- What a migration after the next deploy drops. make generate applies this on top of the migrations, so no generated query
+-- What a migration after the next deploy drops. server/tools/generate.sh applies this on top of the migrations, so no generated query
 -- reads a column or table that is about to go. It is deleted together with that migration.
 -- That migration first replaces every function whose body names one of these (pg_proc.prosrc): PostgreSQL drops the table
 -- without a word and the function fails when called. record_edge_bandwidth (757) is one, and every usage report calls it.

@@ -4,7 +4,7 @@ import (
 	"os"
 	"strings"
 
-	"github.com/pinksaucepasta/paperboat/relay/selfhost"
+	"github.com/pinksaucepasta/paperboat/helper/internal/selfhost"
 )
 
 // hostname is os.Hostname; a variable so a test can name the host.

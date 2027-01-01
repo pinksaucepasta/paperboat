@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/pinksaucepasta/paperboat/relay/derpquic"
+	"github.com/pinksaucepasta/paperboat/shared/derpquic"
 	"github.com/tailscale/wireguard-go/device"
 	//paperboat:allow-source-policy tailscale-import owner=peer-networking reason=upstream-engine-behavior
 	"tailscale.com/disco"

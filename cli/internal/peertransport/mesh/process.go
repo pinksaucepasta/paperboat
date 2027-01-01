@@ -12,7 +12,7 @@ import (
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/filelock"
-	"github.com/pinksaucepasta/paperboat/relay/derpquic"
+	"github.com/pinksaucepasta/paperboat/shared/derpquic"
 	"github.com/pinksaucepasta/paperboat/shared/diagnosticlog"
 	"github.com/tailscale/wireguard-go/device"
 	//paperboat:allow-source-policy tailscale-import owner=peer-networking reason=peer-process-routing
@@ -28,7 +28,7 @@ import (
 )
 
 // During an update a machine's old and new worker serve one key. This engine has its WireGuard session with one of them, and names it
-// on every packet it sends over a relay (relay/derpquic/dupset.go). The question before a dial goes to the newest one, and says
+// on every packet it sends over a relay (shared/derpquic/dupset.go). The question before a dial goes to the newest one, and says
 // which one this engine wants to keep; the newest answers whether that one still lives, which it knows from a lock the system lets go of
 // when a process ends, however it ends. So this engine neither leaves a living process nor waits for a dead one, whatever the relays
 // have seen.

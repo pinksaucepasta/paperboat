@@ -78,6 +78,9 @@ A name nothing reads is refused, so a typo is caught before anything changes.
 |---|---|
 | `cmd/pbh/` | the command |
 | `cmd/paperboat-dev-services/` | file storage, error tracker and watcher for `make dev` |
+| `cmd/paperboat-dev-node/` | the node of `make dev`: one edge and one relay |
+| `internal/selfhost/` | a node's installation: claim, settings and the supervisor of its relay and edge |
+| `internal/reportcause/` | error report causes |
 | `internal/containers/` | the containers of every part |
 | `internal/database/` | PostgreSQL, its backups and restore |
 | `internal/settings/` | the settings file |

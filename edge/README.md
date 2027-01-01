@@ -27,8 +27,8 @@ People run an edge as a node that [`pbh`](../helper/README.md) installs, and `ma
 one. By hand:
 
 ```sh
-make build
-bin/paperboat-edge --node-id <id> --deployment-config /abs/path/deployment.json
+go build -o build/paperboat-edge ./cmd/paperboat-edge
+build/paperboat-edge --node-id <id> --deployment-config /abs/path/deployment.json
 ```
 
 A node that forwards for other nodes listens on every public TCP tunnel port, so give it a high file limit
@@ -39,13 +39,11 @@ A node that forwards for other nodes listens on every public TCP tunnel port, so
 From `edge/`:
 
 ```sh
-make test               # unit tests
-make check              # toolchain, dependency pins, source rules, metrics, format, vet, tests and build
-make metrics-generate   # rewrite docs/metrics.json after a metric changes
+go test ./...
+go run ./tools/metric-schema -write docs/metrics.json    # rewrite the metric list after a metric changes
 ```
 
-`quic-go` and `realclientip-go` are pinned. To upgrade one, read its release notes, change `go.mod` and
-`tools/verify-dependencies.sh` together and run the race tests of the carrier, control, ingress and runtime packages.
+`tools/ci/job.sh edge` at the repository root is CI's whole check.
 
 ## Settings
 
@@ -70,7 +68,15 @@ The `--health-address` listener (loopback) serves `/livez`, `/readyz`, `/diagnos
 | `internal/control/` | the control plane connection |
 | `internal/usage/` | usage accounting |
 | `internal/handover/`, `internal/runtime/` | startup, drain and replacing a running edge |
-| `tools/` | load, conformance and metrics tools |
+| `internal/node/`, `internal/store/` | the node's lifecycle and its saved state |
+| `internal/auth/`, `internal/quicgate/` | connector credentials and QUIC admission limits |
+| `internal/config/`, `internal/maintenance/` | the deployment file and maintenance mode |
+| `internal/telemetry/`, `internal/diagnostics/` | metrics and the health listener |
+| `internal/reportcause/`, `internal/edgeerrors/` | error reports and typed errors |
+| `internal/testedge/`, `internal/contracttest/` | test helpers and shared contract tests |
+| `docs/` | the metric list |
+| `tools/` | the metric list generator |
+| `deploy/` | the container image and an example deployment file |
 
 ## Licence
 

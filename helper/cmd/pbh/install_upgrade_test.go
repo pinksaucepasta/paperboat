@@ -12,7 +12,7 @@ import (
 	"testing"
 
 	"github.com/pinksaucepasta/paperboat/helper/internal/containers"
-	"github.com/pinksaucepasta/paperboat/relay/selfhost"
+	"github.com/pinksaucepasta/paperboat/helper/internal/selfhost"
 )
 
 func TestInstallUpgradeRetainsProtectedSettingsWithoutRepeatingFlags(t *testing.T) {

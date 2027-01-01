@@ -33,3 +33,8 @@ coverage.*
 **/public/third-party-notices*.txt
 /admin/public/
 /app/assets/licenses/go.txt
+
+# A local edge build, and an edge's settings and credentials
+/edge/paperboat-edge
+/edge/deploy/deployment.json
+/edge/deploy/secrets/

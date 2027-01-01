@@ -10,12 +10,12 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parents[2]
 GO = ("cli", "server", "relay", "edge", "helper")
 GO_TOP = {"cmd", "internal", "deploy", "docs", "tools", "testdata", "README.md", "LICENSE", "go.mod", "go.sum", ".gitignore"}
-GO_EXTRA = {"server": {"ee", "sqlc.yaml"}, "cli": {"appcore", "upstream", "sqlc.yaml"}}
+GO_EXTRA = {"server": {"ee", "sqlc.yaml", "AGENTS.md"}, "cli": {"appcore", "upstream", "sqlc.yaml"}}
 WEB = ("console", "admin", "marketing", "status", "brand", "packages/ui")
 SCRIPTS = (".js", ".mjs", ".cjs", ".ts", ".mts", ".py", ".sh")
-# What the tools of a web package read from its top level; worker.ts is wrangler's `main`.
+# What the tools of a web package read from its top level.
 WEB_CONFIG = {"astro.config.ts", "eslint.config.mjs", "instrumentation-client.ts", "instrumentation.ts", "next.config.ts",
-              "postcss.config.mjs", "proxy.ts", "sentry.edge.config.ts", "sentry.server.config.ts", "worker.ts"}
+              "next.shared.ts", "postcss.config.mjs", "proxy.ts"}
 ONCE = ("renovate.json", "Makefile", ".dockerignore")
 
 

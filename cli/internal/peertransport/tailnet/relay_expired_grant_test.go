@@ -8,7 +8,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/shared/peernetwork"
 
-	"github.com/pinksaucepasta/paperboat/relay/derpquic"
+	"github.com/pinksaucepasta/paperboat/shared/derpquic"
 	"github.com/pinksaucepasta/paperboat/shared/serverclock"
 
 	//paperboat:allow-source-policy tailscale-import owner=peer-networking reason=relay-credential-test

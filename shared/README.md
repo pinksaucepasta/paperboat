@@ -50,7 +50,10 @@ None. The code takes its values from the caller.
 | `terminalprotocol/`, `machinechannel/` | terminals and file access between two ends |
 | [`policy/`](policy/README.md) | the access policy file: format and evaluation |
 | [`recipe/`](recipe/README.md) | recipe files for machines that set themselves up |
+| `derpquic/`, `nodetls/` | the relay protocol, client and server, and the certificate a relay is known by |
+| `nodelifecycle/` | a relay's registration, health and drain with the server |
 | `nodemesh/`, `edgelimits/`, `relaylimits/` | what relays and edges agree on |
+| `runtimeargs/` | the startup arguments `pbh` writes for a node's relay and edge |
 | `reporting/`, `redact/` | error reports and what is removed from them |
 | `testdata/` | shared fixtures and vectors |
 | [`telemetry/`](telemetry/contracts.md) | the health report every part publishes |

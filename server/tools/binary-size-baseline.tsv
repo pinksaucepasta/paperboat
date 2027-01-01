@@ -1,4 +1,4 @@
-# Release binary sizes in bytes (platform, architecture, size), checked by tools/checks/verify-binary-sizes.sh.
+# Release binary sizes in bytes (platform, architecture, size), checked by server/tools/verify-binary-sizes.sh.
 # Updating a size requires saying what grew (`go tool nm -size`). The server is this large mostly because
 # shared/dnsrecords brings a library for each of its DNS companies (about 38 MB over Cloudflare alone).
 linux	amd64	90329248

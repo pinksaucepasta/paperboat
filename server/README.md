@@ -34,9 +34,15 @@ the serving one.
 From `server/`:
 
 ```sh
-go test ./...     # PostgreSQL tests are skipped without a database
 go vet ./...
+go test ./...                                            # PostgreSQL tests are skipped without a database
+tools/generate.sh                                        # regenerate database code after changing queries or migrations
+go run ./tools/metric-schema -write docs/metrics.json    # rewrite the metric list after a metric changes
+tools/run-control-storm.sh                               # control plane load test, needs Docker
 ```
+
+CI's whole check (source rules, generated code, static analysis, builds, sizes, vulnerabilities, licences) is
+`tools/ci/job.sh server` at the repository root.
 
 PostgreSQL tests need a disposable PostgreSQL 17 database named `lane_test`, on a server where the role may create
 databases. Never point this at a database you care about: tests erase data. The tests erase whole schemas, so every
@@ -68,8 +74,8 @@ A further server of `ee/` (a server node) also takes `serve --config`, the file 
 | `internal/config/` | defaults and settings |
 | `internal/limits/` | product limits per plan |
 | `deploy/` | the container image and example settings |
-| `docs/` | API description, team roles and audit events |
-| `tools/` | source checks, load runs and the metric schema |
+| `docs/` | API description, metric list, team roles and audit events |
+| `tools/` | code generation and checks |
 
 ## Licence
 

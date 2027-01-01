@@ -17,8 +17,8 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/diagnostics"
 	"github.com/pinksaucepasta/paperboat/cli/internal/errorreport"
 	"github.com/pinksaucepasta/paperboat/cli/internal/peertransport/mesh"
-	"github.com/pinksaucepasta/paperboat/relay/derpquic"
 	"github.com/pinksaucepasta/paperboat/shared/backoff"
+	"github.com/pinksaucepasta/paperboat/shared/derpquic"
 	"github.com/pinksaucepasta/paperboat/shared/diagnosticlog"
 	"github.com/pinksaucepasta/paperboat/shared/safego"
 	"github.com/pinksaucepasta/paperboat/shared/serverclock"
@@ -476,7 +476,7 @@ func (r *regionalRecovery) relaysMoved() {
 }
 
 // relayDown is whether a listener with relays to use holds no relay connection at all. Its home carrier ends when
-// a refused re-admission during an outage latches it (relay/derpquic refused): the reader stops with it and
+// a refused re-admission during an outage latches it (shared/derpquic refused): the reader stops with it and
 // nothing redials it, so a parked listener would stay unreachable inbound until a restart. Local state only: no
 // request is made.
 func (r *regionalRecovery) relayDown() bool {

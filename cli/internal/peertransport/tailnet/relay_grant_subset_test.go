@@ -11,7 +11,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/shared/peernetwork"
 
-	"github.com/pinksaucepasta/paperboat/relay/derpquic"
+	"github.com/pinksaucepasta/paperboat/shared/derpquic"
 )
 
 // An endpoint with more memberships than one relay grant may carry gets them in parts of the same grant. A part

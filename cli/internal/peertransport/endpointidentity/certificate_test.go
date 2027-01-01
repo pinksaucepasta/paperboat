@@ -152,7 +152,7 @@ func TestTLSVerifierSelectsPeerCertificateFromTrustedKeyID(t *testing.T) {
 	}
 }
 
-// Relays (relay/derpquic Verifier) and peers (native boundTLS) refuse a leaf spanning more than 24 h + 1 min.
+// Relays (shared/derpquic Verifier) and peers (native boundTLS) refuse a leaf spanning more than 24 h + 1 min.
 func TestTLSLeafSpanStaysWithinTheRelayBound(t *testing.T) {
 	rootPublic, rootPrivate, _ := ed25519.GenerateKey(rand.Reader)
 	quicPublic, quicPrivate, _ := ed25519.GenerateKey(rand.Reader)

@@ -165,7 +165,7 @@ func TestNewAddressesWaitForAnotherProcess(t *testing.T) {
 	}
 }
 
-// A relay takes the process with the higher first half of its start id for the newer one (relay/derpquic Process): an
+// A relay takes the process with the higher first half of its start id for the newer one (shared/derpquic Process): an
 // engine the old process made anew after the new one started is still the old process's.
 func TestAStartIDNamesItsProcess(t *testing.T) {
 	older, newer, rebuilt := newStartID(255), newStartID(256), newStartID(255)

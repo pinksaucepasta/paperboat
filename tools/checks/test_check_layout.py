@@ -4,7 +4,7 @@ import unittest
 import check_layout
 
 GOOD = ["renovate.json", "Makefile", ".dockerignore", "cli/cmd/pb/main.go", "cli/appcore/a.go", "cli/sqlc.yaml", "server/ee/x.go",
-        "helper/go.mod", "relay/README.md", "console/next.config.ts", "console/tools/check.mjs", "status/worker.ts",
+        "helper/go.mod", "relay/README.md", "console/next.config.ts", "console/tools/check.mjs", "status/lib/worker.ts",
         "packages/ui/lib/a.ts", "shared/policy/README.md"]
 
 

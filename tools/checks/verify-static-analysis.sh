@@ -21,7 +21,7 @@ case $module in
 cli) deadcode_packages='./cmd/... ./internal/... ./tools/... ./appcore/...' ; wasm_packages='./cmd/browserterminal-wasm ./internal/browserterminal ./cmd/environmentvault-wasm' ;; # tools/metric-schema calls telemetry.HistogramBuckets; mobile (linux/android only) calls errorreport.NewReporterOn, inbox.RemoveStaleStaging, networkmonitor.UseInterfaceList
 server) deadcode_packages='./cmd/... ./ee/... ./internal/... ./tools/...'; targets=linux/amd64 ;;
 edge) deadcode_packages='./cmd/... ./internal/... ./tools/...'; targets=linux/amd64 ;;
-relay) deadcode_packages='./... github.com/pinksaucepasta/paperboat/helper/cmd/pbh'; deadcode_filter='^github.com/pinksaucepasta/paperboat/relay'; targets=linux/amd64 ;; # helper/cmd/pbh calls selfhost.RemoveLocal
+relay) deadcode_packages='./cmd/... ./internal/... ./tools/...'; targets=linux/amd64 ;;
 helper) deadcode_packages='./cmd/... ./internal/...'; targets=linux/amd64 ;;
 shared) deadcode_packages= ;; # a library: every exported function is a root for the other modules
 *) echo "static analysis: no deadcode roots defined for $module" >&2; exit 64 ;;
