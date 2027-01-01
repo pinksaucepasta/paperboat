@@ -652,6 +652,11 @@ func (g *guardServer) handle(ctx context.Context, conn controlConn, uid string, 
 		return nil, g.releaseSSHSources(ctx, func(port int, source *sshSource) bool { return port == in.Port && source.owner == conn })
 	case "tunnel_pac":
 		return nil, g.setLeasePAC(conn, in.PAC)
+	case "switch":
+		if len(in.Reader) != 2 || usermode.Enabled() {
+			return nil, errors.New("invalid exit node switch")
+		}
+		return nil, EndDirect(uid, in.Reader[0], in.Reader[1], in.Keep)
 	case "names":
 		if len(in.Names) > MaxRoutedMachines+2*MaxRoutedServices { // a service can have a short name too
 			return nil, errors.New("too many machine names")

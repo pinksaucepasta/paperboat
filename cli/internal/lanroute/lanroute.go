@@ -143,6 +143,8 @@ type ExitRule interface {
 	Off(host string) bool
 	PAC() string
 	Unusable() error
+	// Direct are hosts that stay direct and whose open connections a switch to the exit node leaves alone.
+	Direct() []string
 }
 
 // Routes is what the PAC needs: the exit rule's statements ("" while no exit node is selected). Moved is for pb: the
@@ -151,8 +153,10 @@ type ExitRule interface {
 type Routes struct {
 	Exit string `json:"exit,omitempty"`
 	// ExitNode names the selected exit node ("" for none): another one can have the same statements.
-	ExitNode string            `json:"exit_node,omitempty"`
-	Moved    map[string]string `json:"moved,omitempty"`
+	ExitNode string `json:"exit_node,omitempty"`
+	// ExitDirect is ExitRule.Direct while an exit node is selected.
+	ExitDirect []string          `json:"exit_direct,omitempty"`
+	Moved      map[string]string `json:"moved,omitempty"`
 	// Short are the hosts that are reached as <name>.<domain>, without a machine's name.
 	Short []string `json:"short,omitempty"`
 }
@@ -314,7 +318,7 @@ func (r *Router) LANRoutes(context.Context) (Routes, error) {
 	if r.exit != nil {
 		routes.Exit = r.exit.PAC()
 		if machine, workspace := r.exit.Selected(); routes.Exit != "" {
-			routes.ExitNode = exitNodeID(machine, workspace)
+			routes.ExitNode, routes.ExitDirect = exitNodeID(machine, workspace), r.exit.Direct()
 		}
 	}
 	return routes, nil

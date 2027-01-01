@@ -36,7 +36,7 @@ func (p *AccessProxy) lanRoutes(ctx context.Context) lanroute.Routes {
 	p.lanFailing = err != nil
 	save := err == nil && routes.Exit != p.exitKept // also after a failed write
 	if err == nil {
-		p.lanKnown = lanroute.Routes{Exit: routes.Exit, ExitNode: routes.ExitNode} // Moved is for pb; it must not change the PAC
+		p.lanKnown = lanroute.Routes{Exit: routes.Exit, ExitNode: routes.ExitNode, ExitDirect: routes.ExitDirect} // Moved is for pb; it must not change the PAC
 	}
 	routes = p.lanKnown
 	p.mu.Unlock()

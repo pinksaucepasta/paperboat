@@ -138,6 +138,12 @@ func (r *Rule) Routes(host string) bool {
 	return known && selected && !Excluded(host, local, own)
 }
 
+// Direct is Paperboat's own hosts (Selection.Direct).
+func (r *Rule) Direct() []string {
+	selection, _, _, _ := r.current()
+	return selection.Direct
+}
+
 // Off reports that no exit node is selected and host is one it would take. Only the user's own pb exit off (or sign-out)
 // makes it true: an exit node that is offline or withdrawn stays selected, and a selection that cannot be read counts as one.
 func (r *Rule) Off(host string) bool {

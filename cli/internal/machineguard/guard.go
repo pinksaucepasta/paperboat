@@ -5,6 +5,7 @@ package machineguard
 import (
 	"context"
 	"errors"
+	"net/netip"
 	"time"
 )
 
@@ -123,6 +124,10 @@ type request struct {
 	// PAC is the private-tunnel PAC this daemon's browser gets from the guard's PAC endpoint ("tunnel_pac");
 	// empty withdraws it.
 	PAC string `json:"pac,omitempty"`
+	// Reader is the program's and the proxy's end of a connection a program of this user reads the PAC on, after an exit
+	// node was turned on ("switch"); Keep are the networks that stay direct (EndDirect).
+	Reader []netip.AddrPort `json:"reader,omitempty"`
+	Keep   []netip.Prefix   `json:"keep,omitempty"`
 }
 type response struct {
 	TCPListeners []TCPListener      `json:"tcp_listeners,omitempty"`

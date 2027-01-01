@@ -8,10 +8,13 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net"
 	"net/http"
+	"net/netip"
 	"reflect"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -74,7 +77,10 @@ type AccessProxyConfig struct {
 	AddressFile string
 	Source      AccessSource
 	// LAN, when set, routes published LAN services, subnets and the exit node through this same proxy and PAC.
-	LAN                LANSource
+	LAN LANSource
+	// Switch, when set, ends what the program at the client end of a PAC request has open straight to the internet; direct
+	// are hosts whose connections stay. It is called for each program that reads the PAC after an exit node was turned on.
+	Switch             func(ctx context.Context, client, server netip.AddrPort, direct []string) error
 	MaximumConnections int
 	gate               *peerGate // tests inject a fake owner lookup
 	HeaderTimeout      time.Duration
@@ -109,6 +115,9 @@ type AccessProxy struct {
 	pacRoutes    []AccessRoute // guarded by pacMu: the last list read, and the exit rule published with it
 	pacExit      string
 	pacExitNode  string
+	pacDirect    []string  // the hosts that stay direct beside that exit node
+	pacSwitched  time.Time // when an exit node was turned on
+	endDirect    func(ctx context.Context, client, server netip.AddrPort, direct []string) error
 	mu           sync.Mutex
 	active       map[io.Closer]string // with the exit node of a stream through one, else ""
 	once         sync.Once
@@ -204,7 +213,7 @@ func StartAccessProxy(ctx context.Context, config AccessProxyConfig) (*AccessPro
 	}
 	runContext, cancel := context.WithCancel(ctx)
 	proxy := &AccessProxy{
-		listener: listener, source: config.Source, lan: config.LAN,
+		listener: listener, source: config.Source, lan: config.LAN, endDirect: config.Switch,
 		openWait: config.OpenTimeout, dialDirect: (&net.Dialer{}).DialContext, runContext: runContext, cancel: cancel, done: make(chan error, 1),
 		active: make(map[io.Closer]string), snapshotGate: make(chan struct{}, 1),
 	}
@@ -289,7 +298,9 @@ func (p *AccessProxy) servePAC(writer http.ResponseWriter, request *http.Request
 		}
 		if err := writePAC(writer, payload); err != nil {
 			owner.fail(err)
+			return
 		}
+		p.switchReader(writer, request)
 		return
 	}
 	routes, err := p.snapshot(request.Context())
@@ -311,6 +322,33 @@ func (p *AccessProxy) servePAC(writer http.ResponseWriter, request *http.Request
 		owner.fail(err)
 	}
 }
+
+// switchWindow is how long after an exit node was turned on the programs that read the PAC are switched: a browser that is
+// open reads it at once, or with its next request.
+const switchWindow = 30 * time.Second
+
+// switchReader ends the older connections of a program that has just read the PAC of an exit node turned on. The request
+// stays open meanwhile: its connection is how the program is found.
+func (p *AccessProxy) switchReader(writer http.ResponseWriter, request *http.Request) {
+	p.pacMu.RLock()
+	due, direct := p.pacExitNode != "" && time.Since(p.pacSwitched) < switchWindow, p.pacDirect
+	p.pacMu.RUnlock()
+	if p.endDirect == nil || !due || http.NewResponseController(writer).Flush() != nil {
+		return
+	}
+	client, clientErr := netip.ParseAddrPort(request.RemoteAddr)
+	server, serverErr := netip.ParseAddrPort(p.ProxyAddress)
+	if errors.Join(clientErr, serverErr) != nil {
+		return
+	}
+	ctx, cancel := context.WithTimeout(p.runContext, switchTimeout)
+	defer cancel()
+	if err := p.endDirect(ctx, client, server, direct); err != nil && ctx.Err() == nil {
+		slog.Warn("connections a program had open before the exit node was turned on stay direct until it closes them", "error", err)
+	}
+}
+
+const switchTimeout = 5 * time.Second
 
 func (p *AccessProxy) serveConnect(writer http.ResponseWriter, request *http.Request, owner *accessRequestFailureOwner) bool {
 	if request.Header.Get("Authorization") != "" || request.Header.Get("Proxy-Authorization") != "" || request.Header.Get("Cookie") != "" {
@@ -810,7 +848,10 @@ func (p *AccessProxy) publishPAC(ctx context.Context, installed string) (string,
 	if p.pacBodies == nil {
 		p.pacBodies = make(map[string][]byte)
 	}
-	p.pacRoutes, p.pacExit, p.pacExitNode = routes, lan.Exit, lan.ExitNode
+	if p.pacRoutes != nil && p.pacExit == "" && lan.Exit != "" { // not at the start of this process
+		p.pacSwitched = time.Now()
+	}
+	p.pacRoutes, p.pacExit, p.pacExitNode, p.pacDirect = routes, lan.Exit, lan.ExitNode, lan.ExitDirect
 	if _, exists := p.pacBodies[path]; !exists {
 		p.pacBodies[path] = payload
 	}
@@ -827,6 +868,7 @@ func writePAC(writer http.ResponseWriter, payload []byte) error {
 	writer.Header().Set("Cache-Control", "no-store, max-age=0")
 	writer.Header().Set("Content-Type", "application/x-ns-proxy-autoconfig")
 	writer.Header().Set("X-Content-Type-Options", "nosniff")
+	writer.Header().Set("Content-Length", strconv.Itoa(len(payload))) // the reader has it all before the request ends
 	writer.WriteHeader(http.StatusOK)
 	_, err := writer.Write(payload)
 	return err

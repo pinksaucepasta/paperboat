@@ -24,9 +24,10 @@ func (testExit) Routes(host string) bool {
 	addr, err := netip.ParseAddr(host)
 	return err != nil || !addr.IsPrivate()
 }
-func (testExit) PAC() string     { return "  return proxy;\n" }
-func (testExit) Unusable() error { return nil }
-func (testExit) Off(string) bool { return false }
+func (testExit) PAC() string      { return "  return proxy;\n" }
+func (testExit) Unusable() error  { return nil }
+func (testExit) Direct() []string { return nil }
+func (testExit) Off(string) bool  { return false }
 
 func testRouter() *Router {
 	r := NewRouter(nil)

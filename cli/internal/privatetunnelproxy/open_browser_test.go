@@ -1,6 +1,6 @@
 //go:build darwin || windows
 
-package runtime
+package privatetunnelproxy
 
 import (
 	"context"
@@ -9,7 +9,8 @@ import (
 	"net/netip"
 	"os"
 	"os/exec"
-	goruntime "runtime"
+	"os/user"
+	"runtime"
 	"testing"
 	"time"
 
@@ -18,15 +19,46 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/exitnode"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/privateproxyconfig"
 	"github.com/pinksaucepasta/paperboat/cli/internal/lanroute"
-	"github.com/pinksaucepasta/paperboat/cli/internal/privatetunnelproxy"
+	"github.com/pinksaucepasta/paperboat/cli/internal/machineguard"
 )
 
 type noTunnels struct{}
 
-func (noTunnels) Snapshot(context.Context) ([]privatetunnelproxy.AccessRoute, error) { return nil, nil }
+func (noTunnels) Snapshot(context.Context) ([]AccessRoute, error) { return nil, nil }
 
 func (noTunnels) Open(context.Context, string) (io.ReadWriteCloser, error) {
-	return nil, privatetunnelproxy.ErrAccessForbidden
+	return nil, ErrAccessForbidden
+}
+
+// keptConnection is another program's connection to the same address as the browser's: this test process, which reads no PAC.
+type keptConnection struct{ near, far net.Conn }
+
+func keepOpen(t *testing.T, address string) keptConnection {
+	t.Helper()
+	listener, err := net.Listen("tcp", address)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer listener.Close()
+	near, err := net.Dial("tcp", listener.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	far, err := listener.Accept()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { near.Close(); far.Close() })
+	return keptConnection{near, far}
+}
+
+func (k keptConnection) stillOpen() error {
+	if _, err := k.near.Write([]byte{1}); err != nil {
+		return err
+	}
+	_ = k.far.SetReadDeadline(time.Now().Add(5 * time.Second))
+	_, err := io.ReadFull(k.far, make([]byte, 1))
+	return err
 }
 
 // An open Chrome through pb exit use and pb exit off, with the real selection, rule, proxy and system setting: no page load
@@ -37,7 +69,7 @@ func TestOpenBrowserThroughExitUseAndOff(t *testing.T) {
 		t.Skip("sets the system proxy: CI machines only")
 	}
 	add, remove := []string{"/sbin/ifconfig", "lo0", "alias", ip, "netmask", "255.255.255.255"}, []string{"/sbin/ifconfig", "lo0", "-alias", ip}
-	if goruntime.GOOS == "windows" {
+	if runtime.GOOS == "windows" {
 		add = []string{"netsh", "interface", "ipv4", "add", "address", "Loopback Pseudo-Interface 1", ip, "255.255.255.255"}
 		remove = []string{"netsh", "interface", "ipv4", "delete", "address", "Loopback Pseudo-Interface 1", ip}
 	} else if os.Geteuid() != 0 {
@@ -47,10 +79,19 @@ func TestOpenBrowserThroughExitUseAndOff(t *testing.T) {
 		t.Fatalf("%v: %s", err, out)
 	}
 	t.Cleanup(func() { _ = exec.Command(remove[0], remove[1:]...).Run() })
-	if goruntime.GOOS == "windows" {
+	if runtime.GOOS == "windows" {
 		time.Sleep(4 * time.Second) // the new address is checked for duplicates before it can be used
 	}
 	site := browsertest.NewSite(t, ip)
+	owner, err := user.Current()
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Windows: the browser runs as this user, whom the proxy serves. macOS: as the one who called sudo.
+	gate, uid := newPeerGate(), owner.Uid
+	if runtime.GOOS == "darwin" {
+		gate, uid = &peerGate{}, os.Getenv("SUDO_UID")
+	}
 
 	state := t.TempDir()
 	selection := exitnode.Path(state)
@@ -67,13 +108,16 @@ func TestOpenBrowserThroughExitUseAndOff(t *testing.T) {
 	}
 	// macOS: the setting itself, without the guard that owns it (machineguard's own test has that).
 	manager, err := privateproxyconfig.New(privateproxyconfig.JournalPath(state), privateproxyconfig.NewMacOSAdapter(privateproxyconfig.ExecRunner{}))
-	if goruntime.GOOS == "windows" {
+	if runtime.GOOS == "windows" {
 		manager, err = privateproxyconfig.NewPlatformManager(state)
 	}
 	if err != nil {
 		t.Fatal(err)
 	}
-	service, err := privatetunnelproxy.NewAccessService(privatetunnelproxy.AccessServiceConfig{Proxy: privatetunnelproxy.AccessProxyConfig{Source: noTunnels{}, LAN: router}, Configurator: manager})
+	service, err := NewAccessService(AccessServiceConfig{Proxy: AccessProxyConfig{Source: noTunnels{}, LAN: router, gate: gate,
+		Switch: func(_ context.Context, client, server netip.AddrPort, _ []string) error { // as the guard does it, for the user this runs as
+			return machineguard.EndDirect(uid, client, server, nil)
+		}}, Configurator: manager})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -90,6 +134,8 @@ func TestOpenBrowserThroughExitUseAndOff(t *testing.T) {
 		t.Fatal(err)
 	}
 	time.Sleep(10 * time.Second) // past Chromium's first look at a PAC it knows (8 s); the next is 32 s later
+
+	other := keepOpen(t, net.JoinHostPort(ip, "0"))
 
 	use := func(machine string) func() error {
 		return func() error {
@@ -119,17 +165,18 @@ func TestOpenBrowserThroughExitUseAndOff(t *testing.T) {
 			t.Fatalf("%s: %v", step.name, err)
 		}
 		t.Logf("%s: the open page loads the new way after %s", step.name, took.Round(10*time.Millisecond))
-		if from != browsertest.Direct { // what was open through an exit node is the proxy's to end
-			for what, before := range map[string]int{browsertest.Download: downloads, browsertest.Socket: sockets} {
-				took, err := site.WaitNext(what, step.way, before, 15*time.Second)
-				if err != nil {
-					t.Fatalf("%s: %v", step.name, err)
-				}
-				if open := site.Open(what, from); open != 0 {
-					t.Fatalf("%s: a %s still runs over the %s way", step.name, what, from)
-				}
-				t.Logf("%s: the open %s goes the new way after %s more", step.name, what, took.Round(10*time.Millisecond))
+		for what, before := range map[string]int{browsertest.Download: downloads, browsertest.Socket: sockets} {
+			took, err := site.WaitNext(what, step.way, before, 15*time.Second)
+			if err != nil {
+				t.Fatalf("%s: %v", step.name, err)
 			}
+			if open := site.Open(what, from); open != 0 {
+				t.Fatalf("%s: a %s still runs over the %s way", step.name, what, from)
+			}
+			t.Logf("%s: the open %s goes the new way after %s more", step.name, what, took.Round(10*time.Millisecond))
+		}
+		if err := other.stillOpen(); err != nil {
+			t.Fatalf("%s: a program that does not follow the exit node lost its connection: %v", step.name, err)
 		}
 		time.Sleep(5 * time.Second)
 		if late := site.Failed() - failed; late != 0 {

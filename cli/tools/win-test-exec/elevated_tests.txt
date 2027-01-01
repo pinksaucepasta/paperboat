@@ -237,3 +237,4 @@ TestHealthySetupRestoresCustody
 TestServiceLogIsProtectedAtEveryStart
 TestWindowsPairEnvironmentWritesAsTheUnelevatedUser
 TestOpenBrowserThroughExitUseAndOff
+TestEndDirect
