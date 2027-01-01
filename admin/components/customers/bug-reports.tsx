@@ -50,7 +50,7 @@ export function BugReportsList({ account = "" }: { account?: string }) {
             <Name href={errorHref(r.support_reference)} title={`${r.app ? "The app" : "pb"} on ${r.computer}`} />
           ),
         },
-        { header: "Sent", className: "w-28 sm:w-36", cell: (r) => <Time iso={r.sent_at} relative /> },
+        { header: "Sent", className: "hidden w-36 sm:table-cell", cell: (r) => <Time iso={r.sent_at} relative /> },
         { header: "Size", className: "hidden w-24 sm:table-cell", cell: (r) => formatBytes(r.bytes) },
       ]}
     />
