@@ -34,7 +34,9 @@ join_box() { # container, name, "command": a new container pairs with the owner'
     -v "$root/.dev/check-token:/opt/token:ro" -e SSL_CERT_FILE=/opt/ca.pem python:3.13-slim sleep infinity >/dev/null || fail "no container"
   if [ "${3:-}" = command ]; then # as the console's Add machine shows it
     docker exec "$1" sh -c 'apt-get update -qq && apt-get install -y -qq curl >/dev/null' || fail "no curl"
-    docker exec "$1" sh -c "curl -fsSL https://${add_host%%:*} | PB_TOKEN=\$(cat /opt/token) PB_NAME=$2 sh" || fail "the install command"
+    # curl takes every .localhost name for the computer it runs on, whatever /etc/hosts says.
+    docker exec "$1" sh -c "echo 'resolve = api.localhost:443:$(sed 's/^[^:]*://; s/ $//' <<<"$add_host")' >/root/.curlrc"
+    docker exec "$1" bash -c "set -o pipefail; curl -fsSL https://${add_host%%:*} | PB_TOKEN=\$(cat /opt/token) PB_NAME=$2 sh" || fail "the install command"
     return
   fi
   docker exec "$1" /opt/pb install || fail "pb install"
