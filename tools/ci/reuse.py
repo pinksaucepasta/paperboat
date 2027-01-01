@@ -93,7 +93,7 @@ PACKAGE_KEYS = {
                   Build("server", ("./cmd/paperboat-server",), AMD64)), (), None),
 }
 
-# Data files whose only readers are one package's go:embed (and tools/checks/error-words.py, which writes them): file -> that package's directory.
+# Data files whose only readers are one package's go:embed (and tools/checks/error_words.py, which writes them): file -> that package's directory.
 # A group keyed by package reads one only when a build compiles the package; every program links shared/redact, so the groups that run a
 # module's tests (keyed by module) still read it, and so do the binary groups that build a program (the word list is in the binary).
 EMBEDDED = {"shared/redact/errorwords.txt": "shared/redact", "shared/redact/gopackages.txt": "shared/redact"}

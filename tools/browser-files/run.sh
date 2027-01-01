@@ -9,7 +9,7 @@ trap 'sudo tc qdisc del dev lo root 2>/dev/null || true; kill "${edge:-}" 2>/dev
 (cd cli && go test -c -tags load -o "$work/machine.test" ./internal/browserterminal)
 (cd edge && go test -c -tags load -o "$work/edge.test" ./internal/runtime)
 (cd console && bun install --frozen-lockfile && bun run terminal:wasm)
-mkdir "$work/tools" "$work/run" && (cd "$work/tools" && bun add playwright-core@1.49.1)
+mkdir "$work/tools" "$work/run" && (cd "$work/tools" && bun add playwright-core@1.65.1)
 sudo ip link set lo mtu 1500
 export PAPERBOAT_DRAIN_DIR=$work/run PAPERBOAT_FILES_CONTROL=127.0.0.1:18480 PAPERBOAT_DRAIN_MACHINE_TEST_BINARY=$work/machine.test
 export PLAYWRIGHT=$work/tools/node_modules/playwright-core/index.mjs

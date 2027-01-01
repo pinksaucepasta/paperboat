@@ -1,4 +1,5 @@
 #!/bin/sh
+# Runs govulncheck over the module.
 # usage: tools/checks/verify-vulnerabilities.sh <module>
 set -eu
 . "$(dirname -- "$0")/verify-lib.sh"

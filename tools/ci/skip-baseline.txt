@@ -1,5 +1,5 @@
 # Never-run Go tests when the skip audit started. Ratchet: only delete
-# lines, when a test runs in a CI step or gets an allowlist line naming its job. tools/ci/skip-audit.py fails on new ones.
+# lines, when a test runs in a CI step or gets an allowlist line naming its job. tools/ci/skip_audit.py fails on new ones.
 github.com/pinksaucepasta/paperboat/cli/cmd/environmentvault-wasm TestBuiltWasmInteroperatesWithNativeCode
 github.com/pinksaucepasta/paperboat/cli/cmd/pb TestCommandAPIReporterChild
 github.com/pinksaucepasta/paperboat/cli/cmd/pb TestEnvHookUninstallRemovesThePbFunctionInEveryShell/fish

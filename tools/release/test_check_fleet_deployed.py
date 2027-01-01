@@ -1,3 +1,5 @@
+"""check_fleet_deployed.py: every endpoint must report the release's commit.
+Run: python3 tools/release/test_check_fleet_deployed.py"""
 import io, json, os, sys, unittest
 sys.path.insert(0, os.path.dirname(__file__))
 import check_fleet_deployed as fleet_check

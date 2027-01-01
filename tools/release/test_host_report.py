@@ -1,3 +1,5 @@
+"""host_report.py: what a deploy posts, and how it is signed.
+Run: python3 tools/release/test_host_report.py"""
 import hashlib
 import hmac
 import json

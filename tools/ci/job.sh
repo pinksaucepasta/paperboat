@@ -1,38 +1,43 @@
 #!/usr/bin/env bash
-# The one place the CI checks are written down. .circleci/config.yml runs every Linux job through it and .github/workflows/test.yml runs
-# the macOS and Windows jobs through it, so a step exists once. Nothing here is specific to a CI service except the Go install, which only
-# CircleCI's bare machine needs.
-#   tools/ci/job.sh <job>        env: RUN (go test -run pattern; narrows the run and skips the policy checks), COUNT (go test -count),
-#                             PACKAGES (space-separated go packages; a shard of tools/ci/shards.py, extras run only unsharded)
+# Every CI check, written once: CircleCI runs the Linux jobs through this and .github/workflows/test.yml the macOS and Windows jobs.
+# Without a job it prints this header.
+#
+# usage: tools/ci/job.sh <job>
+# env:   RUN       go test -run pattern; narrows the run and skips the policy checks
+#        COUNT     go test -count
+#        PACKAGES  space-separated go packages (a shard of tools/ci/shards.py; extras run only unsharded)
+#        SHARD, SHARDS  1-based shard and shard count (.circleci/config.yml): cli and server shards test their packages,
+#                       e2e shards run their update-matrix cells (tools/ci/shards.py)
+#
 # Jobs:
-#   shared cli relay edge helper server   one Go module: vet, policy and static analysis, go test -race, and the module's extra suites
-#                                         (LINT_ONLY=1: only gofmt, vet, policy checks and extras, LINT_ONLY=checks or extras: one half; the shards run the tests)
-#   console admin                         bun run check
-#   visual                                RUN=<before>..<after>: every page of console and admin at both commits, and the pixels that differ
-#                                         (tools/ci/web-visual-diff.mjs; PACKAGES=<pattern of page names> narrows it); only when named
-#   smoke                                 the unit tests of e2e/checks, the device scripts of the walk
-#   policy                                the repository's own checks (tools, status, migration numbers, domains, doc links)
-#   scim                                  the team directory against scim2-tester, a real authentik and Google's description
-#   e2e | e2e-multi                       the end-to-end core / three server instances
-#   dev                                   make dev and make start from the first start to the reset (tools/dev/dev-check.sh); only when named
-#   release                               tools/release/release-rehearsal.sh (the whole release deploy on one machine; only when named)
-#   skew                                  the previous release's pb/edge/relay/pbh, console, admin panel and server against this commit, client and schema skew
-#                                         (tools/release/skew.sh on this machine); RUN names the release being tagged, so
-#                                         the previous release is the newest other release tag; only when named
-#   skip-audit                            tools/ci/skip-audit.py over the events of every Go job (gotest-events/<job>/*.jsonl)
-#   platform                              macOS or Windows: MODULE=shared|cli; SHARED_STEPS=false skips go build and go vet;
-#                                         PACKAGES, RACE, NATIVE as in .github/workflows/test.yml
-#   console, admin                        RUN=loading: only tools/ci/web-loading.mjs, what pages show while they load (PACKAGES=<pattern of page
-#                                         names> narrows it); RUN=loading-report: in every look, with pictures, and it never fails
-#   macos-root                            macOS: the cli tests that need root, under sudo (cli/tools/root-tests.sh); RUN narrows it
-# Shard jobs of .circleci/config.yml set SHARD/SHARDS (1-based shard and shard count): cli and server shards test
-# their packages, e2e shards run their update-matrix cells (tools/ci/shards.py).
+#   shared cli relay edge helper server
+#                 one Go module: vet, policy and static analysis, go test -race, and the module's extra suites
+#                 (LINT_ONLY=1: only gofmt, vet, policy checks and extras; LINT_ONLY=checks or extras: one half)
+#   console admin bun run check and what pages show while they load. RUN=loading: only the latter (PACKAGES=<pattern of page
+#                 names> narrows it); RUN=loading-report: in every look, with pictures, and it never fails
+#   policy        the repository's own checks (tools, status, marketing, migration numbers, domains, documentation)
+#   smoke         the unit tests of e2e/checks, the device scripts of the walk
+#   scim          the team directory against scim2-tester, a real authentik and Google's description
+#   core-web      the console, admin and core server images as a self-hoster gets them (tools/ci/web-images.sh)
+#   e2e e2e-multi the end-to-end core; three server instances
+#   skip-audit    fails when a Go test skipped in every job (gotest-events/<job>/*.jsonl, tools/ci/skip_audit.py)
+#   platform      macOS or Windows: MODULE=shared|cli; SHARED_STEPS=false skips go build and go vet; PACKAGES, RACE, NATIVE as
+#                 in .github/workflows/test.yml
+#   macos-root    macOS: the cli tests that need root, under sudo (cli/tools/root-tests.sh); RUN narrows it
+# Only when named:
+#   visual        RUN=<before>..<after>: every page of console and admin at both commits, and the pixels that differ
+#                 (PACKAGES=<pattern of page names> narrows it)
+#   dev           make dev and make start from the first start to the reset (tools/dev/dev-check.sh)
+#   release       the whole release deploy on one machine (tools/release/release-rehearsal.sh)
+#   skew          the previous release's programs and server against this commit (tools/release/skew.sh); RUN names the release
+#                 being tagged, so the previous release is the newest other release tag
+#
 # Every check of a job runs even after one fails; the exit status is 1 when any failed.
 # On CircleCI the saved go test events also become JUnit XML in /tmp/ci-results (junit_results).
 set -uo pipefail
 cd "$(dirname "$0")/../.." || exit 2
 root=$PWD job=${1:-${MODULE:-}} RUN=${RUN:-} COUNT=${COUNT:-1} PACKAGES=${PACKAGES:-} SHARD=${SHARD:-} SHARDS=${SHARDS:-} LINT_ONLY=${LINT_ONLY:-}
-[ -n "$job" ] || { sed -n '2,3p;5,14p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+[ -n "$job" ] || { awk 'NR > 1 { if (!/^#/) exit; sub(/^# ?/, ""); print }' "$root/tools/ci/job.sh" >&2; exit 2; }
 events=$root/gotest-events/${CIRCLE_JOB:-$job}; mkdir -p "$events" # one directory per job name, so shards never share one
 # tools/ci/testwrapper.py records a test that failed and passed on retry here; tools/ci/flaky_issues.py turns each into an issue.
 export PB_FLAKY_DIR=${RUNNER_TEMP:-$root}/flaky; mkdir -p "$PB_FLAKY_DIR"
@@ -496,11 +501,14 @@ policy_job() {
   install_go; apt_install python3-yaml python3-cryptography ripgrep
   check tools/checks/verify-go-version.sh # .go-version, every go.mod and Dockerfile, and this runner's go agree
   check tools/dev/go-ensure.sh --check
-  for d in tools/ci tools/checks tools/release tools/hooks server/tools status/tools; do check python3 -m unittest discover -s "$d" -p 'test_*.py'; done
+  for d in tools/ci tools/checks tools/release tools/hooks cli/tools server/tools status/tools; do check python3 -m unittest discover -s "$d" -p 'test_*.py'; done
   check python3 -m unittest e2e.selftests.test_group e2e.selftests.test_plan e2e.selftests.test_core e2e.selftests.test_g19_sweep e2e.selftests.test_g30_console_pages # the walk's plan and groups, and the sweep's tables against the console (25 s; the whole e2e/selftests discover is 743 s)
+  check python3 tools/checks/check_layout.py
   check python3 tools/checks/check_domains.py
   check python3 tools/checks/check_doc_links.py
-  check python3 tools/checks/error-words.py --check # the word lists against every module's error strings (it was a shared test: shared's group does not read the other modules)
+  check python3 tools/checks/check_doc_envvars.py
+  check python3 tools/checks/check_duplicate_packages.py
+  check python3 tools/checks/error_words.py --check # the word lists against every module's error strings (it was a shared test: shared's group does not read the other modules)
   apt_install shellcheck; check shellcheck helper/deploy/test_selfhost_database.sh helper/deploy/test_selfhost_restore.sh
   check sh helper/deploy/test_selfhost_database.sh # pbh's PostgreSQL, backup places and Garage on real software (Ubuntu and Debian containers)
   check sh helper/deploy/test_selfhost_restore.sh # a backup of one machine restored onto an empty one: same rows, keys and settings
@@ -517,7 +525,7 @@ dev_job() {
   PW_MODULE=/tmp/pw/node_modules/playwright-core/index.mjs check tools/dev/dev-check.sh
 }
 
-e2e_job() { # e2e (TestE2ECore, with the PR-06 throughput run when THROUGHPUT is set) or e2e-multi (server/ee/e2e/multi/run.sh)
+e2e_job() { # e2e (TestE2ECore, with the throughput run when THROUGHPUT is set) or e2e-multi (server/ee/e2e/multi/run.sh)
   shard_plan # SHARD/SHARDS (a shard job) set RUN to the shard's update-matrix cells
   install_go
   start_postgres pg 5432 e2e_test || failed=1
@@ -567,7 +575,7 @@ skip_audit() { # No silent skips: a Go test that skipped in every step and ran i
   [ -z "$RUN" ] || { echo "skip audit: a narrowed run is not audited"; return 0; }
   # A module whose group reused a green result (tools/ci/reuse.py) saved no events: it was audited when it ran, with these inputs.
   compgen -G 'gotest-events/*/*.jsonl' >/dev/null || { echo "skip audit: every Go module reused its green result, nothing to audit"; return 0; }
-  check python3 tools/ci/skip-audit.py tools/ci/skip-allowlist.txt tools/ci/skip-baseline.txt gotest-events/*/*.jsonl
+  check python3 tools/ci/skip_audit.py tools/ci/skip-allowlist.txt tools/ci/skip-baseline.txt gotest-events/*/*.jsonl
 }
 
 scim_job() { # our SCIM server against scim2-tester and a real authentik, and our Google reader against Google's published description

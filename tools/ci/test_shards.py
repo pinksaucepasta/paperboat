@@ -1,3 +1,5 @@
+"""shards.py: every package and matrix cell lands in exactly one shard.
+Run: python3 tools/ci/test_shards.py"""
 import re, sys, unittest
 from pathlib import Path
 

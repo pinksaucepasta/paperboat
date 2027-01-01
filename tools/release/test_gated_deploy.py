@@ -8,8 +8,8 @@ from unittest import mock
 from pathlib import Path
 from types import SimpleNamespace
 
-sys.path.insert(0, str(Path(__file__).parent))  # gated-deploy.py imports its neighbours
-spec = importlib.util.spec_from_file_location('gated', Path(__file__).with_name('gated-deploy.py'))
+sys.path.insert(0, str(Path(__file__).parent))  # gated_deploy.py imports its neighbours
+spec = importlib.util.spec_from_file_location('gated', Path(__file__).with_name('gated_deploy.py'))
 gated = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(gated)
 

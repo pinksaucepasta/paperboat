@@ -1,3 +1,5 @@
+"""api_compat.py: what an old console or admin panel calls must still be there.
+Run: python3 tools/release/test_api_compat.py"""
 import copy
 import json
 import pathlib

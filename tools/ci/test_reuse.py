@@ -1,3 +1,5 @@
+"""reuse.py: a job group is reused only while its inputs are unchanged.
+Run: python3 tools/ci/test_reuse.py"""
 import json, os, re, subprocess, sys, tempfile, unittest
 from pathlib import Path
 
@@ -259,7 +261,7 @@ class Table(unittest.TestCase):
                 base = name.rsplit("/", 1)[1]
                 self.assertTrue(Path(ROOT, name).is_file())
                 self.assertTrue(any(f"//go:embed {base}" in p.read_text() for p in Path(ROOT, package).glob("*.go")))
-                readers = subprocess.run(["git", "grep", "-lF", base, "--", ".", ":!tools/checks/error-words.py", ":!tools/ci/reuse.py", ":!tools/ci/test_reuse.py"],
+                readers = subprocess.run(["git", "grep", "-lF", base, "--", ".", ":!tools/checks/error_words.py", ":!tools/ci/reuse.py", ":!tools/ci/test_reuse.py"],
                                          cwd=ROOT, capture_output=True, text=True).stdout.split()
                 self.assertEqual([r for r in readers if not r.endswith((".md", "errortext.go"))], [], f"{name} is read outside its package")
 

@@ -1,3 +1,5 @@
+"""pg-test-exec.sh with stand-in psql and test binary: which database a package gets.
+Run: python3 tools/ci/test_pg_test_exec.py"""
 import os
 import subprocess
 import tempfile

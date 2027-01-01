@@ -55,7 +55,7 @@ python3 tools/release/release.py <version>                                   # t
 python3 tools/release/direct_checks.py ~/.config/paperboat-release/release.json   # only the checks, changes nothing
 ```
 
-`gated-deploy.py` deploys a server or an edge alone with the same checks and the same rollback.
+`gated_deploy.py` deploys a server or an edge alone with the same checks and the same rollback.
 
 ## Test it
 
@@ -75,7 +75,7 @@ sends the results to the [status page](../../status/README.md).
 | Path | What |
 |---|---|
 | `release.py`, `release_chain.py` | the deploy steps and the phases around them |
-| `gated-deploy.py`, `check-edges.sh` | the deploy of one server or edge |
+| `gated_deploy.py`, `check-edges.sh` | the deploy of one server or edge |
 | `direct_checks.py`, `status_report.py`, `host_report.py` | what is checked and where it is reported |
 | `migration_check.py`, `main_commit.py` | refuse an unsafe migration, and a commit that is not on main |
 | `release-rehearsal.sh`, `fresh-host.sh` | the rehearsal and its throwaway node |

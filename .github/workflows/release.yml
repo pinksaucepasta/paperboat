@@ -362,7 +362,7 @@ jobs:
           SOURCE_SHA: ${{ needs.release-authority.outputs.source_sha }}
         shell: bash
         run: |
-          # Both stages passed, so the schema-skew check of the previous release (tools/release/gated-deploy.py allows a rollback across
+          # Both stages passed, so the schema-skew check of the previous release (tools/release/gated_deploy.py allows a rollback across
           # applied migrations only on a passing paperboat/schema-skew/<previous commit>) is recorded too. The previous release is
           # the newest other release tag, as in tools/ci/job.sh skew.
           prev=$(git ls-remote --tags origin | awk '{print $2}' | sed 's#refs/tags/##; s#\^{}##' | grep -E '^[0-9]{4}\.[0-9]{2}\.[0-9]{2}\.(0|[1-9][0-9]*)$' | grep -vxF "$RELEASE_VERSION" | sort -uV | tail -n1)

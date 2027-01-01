@@ -1,4 +1,4 @@
-"""tools/ci/skip-audit.py: a test that skipped in every CI step and ran in none fails the run (no silent skips)."""
+"""tools/ci/skip_audit.py: a test that skipped in every CI step and ran in none fails the run (no silent skips)."""
 import json
 from pathlib import Path
 import subprocess
@@ -7,8 +7,8 @@ import tempfile
 import unittest
 
 ROOT = Path(__file__).resolve().parents[2]
-AUDIT = ROOT / "tools/ci/skip-audit.py"
-REPORT = ROOT / "tools/ci/gotest-json.py"
+AUDIT = ROOT / "tools/ci/skip_audit.py"
+REPORT = ROOT / "tools/ci/gotest_json.py"
 PERF = ("github.com/pinksaucepasta/paperboat/server/ee/e2e", "TestPerformanceBudgetsOnSeededPostgres",
         "set PAPERBOAT_PERF_DATABASE_DSN to an isolated *_test database to run the performance budgets")
 ROOT_TEST = ("github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/hostinstall",

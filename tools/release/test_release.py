@@ -1,3 +1,5 @@
+"""release.py: the order and gates of a deploy.
+Run: python3 tools/release/test_release.py"""
 import json, os, tempfile, threading, unittest
 from unittest.mock import patch
 from types import SimpleNamespace

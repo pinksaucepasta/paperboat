@@ -1,4 +1,6 @@
 #!/bin/sh
+# The release version format YYYY.MM.DD.X: prints today's current or next version from the release tags, or checks one.
+# usage: tools/release/release-version.sh current | next | validate-format <version> | validate <version>
 set -eu
 
 repository_root=$(CDPATH= cd -- "$(dirname -- "$0")/../.." && pwd)
