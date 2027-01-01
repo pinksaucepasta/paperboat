@@ -147,7 +147,7 @@ start) sets up the first two:
    the same code again for a trust-rotation retry.
 3. The cloud firewall (security group, security list, VPC firewall): pbh cannot change it from the host; it prints
    "allow inbound TCP 7277, 443, 7272, 10000-59999 and UDP 443, 7273 from 0.0.0.0/0 (and ::/0 for IPv6)" (the
-   ports of that node). The managed edges' Oracle Cloud lists must be changed to these ports (they allowed the old ones).
+   ports of that node).
 
 `pbh uninstall` removes exactly what `/var/lib/paperboat-selfhost/hostnet.json` records pbh added (rules, sysctl
 file, and restores the previous outgoing range). `pbh doctor` reports each check and probes reachability of one test

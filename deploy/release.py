@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The release, every step gated (deploy/README.md "Release deploy"). Run on oracle from a checkout of origin/main:
+"""The release, every step gated (deploy/README.md "Release deploy"). Run on the release machine from a checkout of origin/main:
 
   release.py <version>     the whole release: CI check, tag, build, deploy (the steps below), fleet check, publish (release_chain.py);
                            running it again resumes where it stopped

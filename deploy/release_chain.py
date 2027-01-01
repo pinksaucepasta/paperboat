@@ -1,4 +1,4 @@
-"""The whole release as one command, `deploy/release.py <version>` (deploy/README.md "Release deploy"). Run on oracle, from a
+"""The whole release as one command, `deploy/release.py <version>` (deploy/README.md "Release deploy"). Run on the release machine, from a
 checkout of origin/main: it is a stable local process, so it may wait on GitHub runs for hours; no GitHub job ever waits for
 this host or connects to it. Phases, in order; each result is kept in ~/.local/state/paperboat-release/release-<version>.json,
 so running the same command again resumes where it stopped (a finished phase is not repeated; the deploy engine resumes by itself):
