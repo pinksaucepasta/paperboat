@@ -85,7 +85,7 @@ import { PageTitle } from "@/components/page-main"
 import { Table, type Column } from "@/components/data-table"
 
 /**
- * Who can do what, from the server's rules (teams/service.go Mutate, teams-business.md). A member
+ * Who can do what, from the server's rules (teams/service.go Mutate). A member
  * managed by the company directory is removed only there, and can always leave; a role that a group gives changes only there.
  */
 function permissions(actor: TeamRole, target: TeamMember, you: boolean, sells: boolean) {

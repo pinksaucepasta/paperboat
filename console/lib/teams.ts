@@ -27,7 +27,7 @@ export type TeamRole = "owner" | "admin" | "billing" | "auditor" | "member"
  */
 export const teamLive = { inviteRole: true, rename: true, mail: true, businessRoles: true, security: true } as const
 
-/** Role names and what each is for (server/docs/teams-business.md "Roles"). */
+/** Role names and what each is for (server/docs/roles-and-events.md). */
 export const roleLabels: Record<string, string> = {
   owner: "Owner",
   admin: "Admin",
@@ -44,7 +44,7 @@ export const roleDescriptions: Record<string, string> = {
 export const roleOrder: Record<string, number> = { owner: 0, admin: 1, billing: 2, auditor: 3, member: 4 }
 
 /**
- * The roles `actor` may give `target` (teams-business.md): the owner gives any role but owner;
+ * The roles `actor` may give `target`: the owner gives any role but owner;
  * an admin manages only people without member management (not owners or admins) and never makes
  * an admin. Empty when the actor may not change the target's role.
  */

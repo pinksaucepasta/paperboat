@@ -30,7 +30,7 @@ import { useShellState } from "@/lib/use-shell-state"
 
 /*
  * Logs → Streaming: the team's audit log (and, per destination, its network flow logs) sent to a SIEM as it happens, at most one HTTPS and
- * one S3-compatible destination (server/docs/teams-business.md "Streaming to a SIEM"). Owners and
+ * one S3-compatible destination. Owners and
  * admins set them up; auditors see their status.
  */
 

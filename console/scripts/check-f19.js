@@ -36,7 +36,7 @@
   }
 
   try {
-    // Roles: the server's matrix has the five roles of teams-business.md.
+    // Roles: the server's matrix has the five roles of server/docs/roles-and-events.md.
     const roles = await get("team-roles")
     pass(
       "GET /v1/team-roles lists owner, admin, billing, auditor, member",
