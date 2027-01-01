@@ -8,7 +8,7 @@ const hour = 60 * minute
 const day = 24 * hour
 const GB = 1e9
 
-export const selfhostFeatures = ["own_accounts", "mail", "server_storage", "personal_bucket"]
+export const selfhostFeatures = ["own_accounts", "pbh", "mail", "server_storage", "personal_bucket"]
 
 const rules = {
   registrations: "list",

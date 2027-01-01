@@ -4,7 +4,7 @@ import { ArrowsClockwiseIcon, DownloadSimpleIcon, PauseIcon, PlayIcon, TrashIcon
 import { useState } from "react"
 import { ActionDialog } from "@/components/action-dialog"
 import { copyAction, type DialogControl, type RowAction } from "@/components/row-menu"
-import { operatorAction, type ActionHeaders } from "@/lib/api"
+import { useFeature, operatorAction, type ActionHeaders } from "@/lib/api"
 import { serverPath } from "@/components/regions/selfhost"
 import { count } from "@/lib/format"
 import { nothingElse, onNodes, sum, updateOf, type Node, type SelfhostServer, type Server } from "@/lib/servers"
@@ -36,13 +36,17 @@ export function RemoveDialog({
 >) {
   const { server, nodes, host, name } = row
   const machines = sum(nodes, (n) => n.carriers)
+  const pbh = useFeature("pbh")
+  const after = pbh
+    ? "Afterwards run pbh uninstall on it, or, if the machine runs your server too, take node out of PAPERBOAT_PARTS and run pbh apply."
+    : "If pbh installed it, run pbh uninstall on it."
   // Two nodes can have one name: what is typed must name one of them.
   const label = server?.id ?? (host.split(".")[0] || name)
   return (
     <ActionDialog
       {...control}
       title={`Remove ${label}?`}
-      description={`${machines > 0 ? `${count(machines, "machine still uses", "machines still use")} it and lose it now${only ? "" : ": take it out of service first"}. ` : ""}${only ? `${nothingElse} ` : ""}It can’t come back; add it again as a new node. Afterwards run pbh uninstall on it, or, if the machine runs your server too, take node out of PAPERBOAT_PARTS and run pbh apply.`}
+      description={`${machines > 0 ? `${count(machines, "machine still uses", "machines still use")} it and lose it now${only ? "" : ": take it out of service first"}. ` : ""}${only ? `${nothingElse} ` : ""}It can’t come back; add it again as a new node. ${after}`}
       target={server?.server_id ?? nodes[0].id}
       destructive
       reason

@@ -16,7 +16,7 @@ import { DangerButton } from "@/components/danger-button"
 import { Checkbox } from "@/components/ui/checkbox"
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/dialog"
 import { Label } from "@/components/label"
-import { ApiError, operatorAction, useApiQuery, useCan, type Data, type Schemas } from "@/lib/api"
+import { useFeature, ApiError, operatorAction, useApiQuery, useCan, type Data, type Schemas } from "@/lib/api"
 import { formatBytes } from "@/lib/format"
 import { fullestDisk, machineProblemState, partNames, runs, sortedProblems } from "@/lib/main-servers"
 import { useUrlParam } from "@/lib/url-state"
@@ -299,6 +299,7 @@ type Code = { command: string; expires_at: string }
 function AddMachine({ open, onOpenChange }: { open: boolean; onOpenChange: (open: boolean) => void }) {
   const [parts, setParts] = useState<Part[]>([])
   const [code, setCode] = useState<Code>()
+  const pbh = useFeature("pbh")
   const pages = parts.filter((part) => part === "console" || part === "admin")
   if (code)
     return (
@@ -311,7 +312,7 @@ function AddMachine({ open, onOpenChange }: { open: boolean; onOpenChange: (open
           <p className="text-sm text-muted-foreground">
             It works once, until <Time iso={code.expires_at} />.
           </p>
-          {pages.length > 0 && (
+          {pbh && pages.length > 0 && (
             <p className="text-sm text-muted-foreground">
               Moving it from another server? It stays there until the new one is ready. Then take{" "}
               <span className="font-mono text-code">{pages.join(",")}</span> out of PAPERBOAT_PARTS there and run{" "}

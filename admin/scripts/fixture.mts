@@ -2352,8 +2352,8 @@ export function startFixture(port: number) {
             features: own
               ? selfhostFeatures
               : world(session).size === "none"
-                ? ["error_tracker"]
-                : ["billing", "status_page", "releases", "error_tracker", "analytics"],
+                ? ["error_tracker", "pbh"]
+                : ["billing", "status_page", "releases", "error_tracker", "analytics", "pbh"],
             mfa: pending.get(session) ?? "verified",
           },
         })

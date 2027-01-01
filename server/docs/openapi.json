@@ -20641,6 +20641,7 @@
                 "github_token",
                 "mail",
                 "own_accounts",
+                "pbh",
                 "personal_bucket",
                 "releases",
                 "server_nodes",
@@ -26577,10 +26578,9 @@
               "on",
               "off",
               "unknown",
-              "elsewhere",
-              "none"
+              "elsewhere"
             ],
-            "description": "off: the settings file names no place for backups. unknown: the database machine has not reported yet. elsewhere: pbh does not run the database, so it does not back it up. none: pbh did not install this server, so nothing here backs it up."
+            "description": "off: the settings file names no place for backups. unknown: the database machine has not reported yet. elsewhere: pbh does not run the database, so it does not back it up."
           }
         }
       },

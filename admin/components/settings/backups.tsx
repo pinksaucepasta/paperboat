@@ -9,7 +9,7 @@ import { Label } from "@/components/label"
 import { Facts, FactSkeleton, Panel } from "@/components/page"
 import type { DialogControl } from "@/components/row-menu"
 import { Checkbox } from "@/components/ui/checkbox"
-import { operatorAction, useApiQuery, type Schemas } from "@/lib/api"
+import { operatorAction, useApiQuery, useFeature, type Schemas } from "@/lib/api"
 import { useCount } from "@/lib/last-count"
 import { useEditing } from "@/lib/use-editing"
 
@@ -17,7 +17,7 @@ type Plan = Schemas["BackupPlan"]
 
 const path = "/v1/admin/settings/backups"
 const own = "own"
-const states: Plan["state"][] = ["off", "on", "unknown", "elsewhere", "none"]
+const states: Plan["state"][] = ["off", "on", "unknown", "elsewhere"]
 const schedules = [
   { value: "0 * * * *", label: "Every hour" },
   { value: "0 1 * * *", label: "Every day at 01:00" },
@@ -26,6 +26,7 @@ const schedules = [
 
 /** When the database is backed up and for how long; where to stands under "Set during setup". */
 export function Backups() {
+  const pbh = useFeature("pbh")
   const query = useApiQuery<Plan>(["backup-plan"], path)
   const [editing, setEditing] = useEditing(query)
   const plan = query.data
@@ -44,13 +45,13 @@ export function Backups() {
     >
       {query.isError && !plan ? (
         <ErrorBlock what="when backups run" error={query.error} retry={() => query.refetch()} />
+      ) : state !== "on" && !pbh ? (
+        <p className="text-sm text-muted-foreground">
+          Nothing backs up the database: this server wasn’t installed with pbh.
+        </p>
       ) : state === "off" ? (
         <p className="text-sm text-muted-foreground">
           The database is not backed up. Run pbh on its machine and choose where backups go.
-        </p>
-      ) : state === "none" ? (
-        <p className="text-sm text-muted-foreground">
-          Nothing backs up the database: this server wasn’t installed with pbh.
         </p>
       ) : state === "unknown" ? (
         <p className="text-sm text-muted-foreground">The database’s machine has not reported yet.</p>

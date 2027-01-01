@@ -4,12 +4,14 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/auth"
 	"github.com/pinksaucepasta/paperboat/server/internal/operatorauth"
 	"github.com/pinksaucepasta/paperboat/server/internal/signin"
+	"github.com/pinksaucepasta/paperboat/shared/serverfeature"
 )
 
 const operatorSessionCookie = "pb-operator-session"
@@ -114,7 +116,7 @@ func registerOperatorAuthentication(mux *http.ServeMux, opts Options) {
 			return
 		}
 		session, err := service.Login(r.Context(), email, password)
-		if writeOperatorRuleError(w, r, err) {
+		if writeOperatorRuleError(w, r, err, opts.Features) {
 			return
 		}
 		if expectedHTTPErrorOnly(err, operatorauth.ErrInvalid) || expectedHTTPErrorOnly(err, operatorauth.ErrLocked) {
@@ -133,7 +135,7 @@ func registerOperatorAuthentication(mux *http.ServeMux, opts Options) {
 			return
 		}
 		account, state, err := service.AuthenticatePending(r.Context(), operatorCookie(r), "", false)
-		if writeOperatorRuleError(w, r, err) {
+		if writeOperatorRuleError(w, r, err, opts.Features) {
 			return
 		}
 		if expectedHTTPErrorOnly(err, operatorauth.ErrInvalid) {
@@ -183,10 +185,14 @@ func registerOperatorAuthentication(mux *http.ServeMux, opts Options) {
 }
 
 // writeOperatorRuleError answers what the sign-in rules of a server with its own accounts refuse.
-func writeOperatorRuleError(w http.ResponseWriter, r *http.Request, err error) bool {
+func writeOperatorRuleError(w http.ResponseWriter, r *http.Request, err error, features []string) bool {
 	switch {
 	case expectedHTTPErrorOnly(err, operatorauth.ErrAddress):
-		writeError(w, r, 403, "address_not_allowed", "The admin panel does not answer to this address. `pbh admin link` on the server opens it from anywhere.")
+		message := "The admin panel does not answer to this address."
+		if slices.Contains(features, serverfeature.Pbh) {
+			message += " `pbh admin link` on the server opens it from anywhere."
+		}
+		writeError(w, r, 403, "address_not_allowed", message)
 	case expectedHTTPErrorOnly(err, operatorauth.ErrPasswordOff):
 		writeError(w, r, 403, "password_sign_in_off", "Signing in with a password is off. Use a sign-in provider.")
 	default:
@@ -206,7 +212,7 @@ func requireOperator(opts Options, next http.Handler) http.Handler {
 		}
 		unsafe := unsafeMethod(r.Method)
 		account, err := opts.OperatorAuth.Authenticate(r.Context(), operatorCookie(r), r.Header.Get("X-CSRF-Token"), unsafe)
-		if writeOperatorRuleError(w, r, err) {
+		if writeOperatorRuleError(w, r, err, opts.Features) {
 			return
 		}
 		if expectedHTTPErrorOnly(err, operatorauth.ErrInvalid) {
