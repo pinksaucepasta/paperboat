@@ -118,7 +118,7 @@ void main() {
     }
   });
 
-  testWidgets('wallpaper colours are offered on Android 12+ and applied', (
+  testWidgets('wallpaper colours are offered where the OS has them and applied', (
     tester,
   ) async {
     DynamicColorTestingUtils.setMockDynamicColors(

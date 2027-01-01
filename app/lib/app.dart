@@ -51,7 +51,7 @@ class _PaperboatAppState extends State<PaperboatApp>
       models: widget.models,
       child: ListenableBuilder(
         listenable: widget.models.settings,
-        // The dynamic schemes are null before Android 12, off Android, and until the OS answers.
+        // The dynamic schemes are null off Android and until the OS answers.
         builder: (context, _) => DynamicColorBuilder(
           builder: (lightDynamic, darkDynamic) {
             final settings = widget.models.settings;
