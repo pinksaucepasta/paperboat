@@ -16,8 +16,8 @@ export const partNames: Record<PartKind, string> = {
   watcher: "Watcher",
 }
 
-// Order for the Overview Servers panel; "node" lives under Regions and "watcher" is omitted.
-const overviewOrder = ["server", "database", "console", "admin", "storage", "tracker"] as const
+// Order for the Overview Servers panel; "node" lives under Regions.
+const overviewOrder = ["server", "database", "console", "admin", "storage", "tracker", "watcher"] as const
 const levelRank: Record<OpenProblem["level"], number> = { now: 0, today: 1, later: 2 }
 
 export type ServicePart = {
@@ -39,7 +39,7 @@ export function fullestDisk(disks: Machine["disks"]) {
 export const runs = (parts: Machine["parts"]) =>
   parts.map((part, index) => (index ? partNames[part].toLowerCase() : partNames[part])).join(", ")
 
-/** "Server, database, console, admin panel, file storage": only the parts shown under Servers on Overview. */
+/** "Server, database, console, watcher": a machine’s parts as Servers on Overview names them. */
 export const serviceRuns = (parts: Machine["parts"]) => runs(overviewOrder.filter((part) => parts.includes(part)))
 
 /** Open problems ordered worst first, keeping the server's order for ties. */
@@ -62,7 +62,7 @@ export function machineProblemState(
 
 /**
  * One row per machine that runs this installation, plus any database or storage elsewhere.
- * Watcher-only and node-only machines are omitted (nodes live under Regions).
+ * A machine that only watches or only runs a node is omitted (nodes live under Regions).
  * Falls back to the server status row only when no machine reports running the server.
  */
 export function serviceMachines(own: MainServers, server: ServicePart): ServicePart[] {
@@ -70,7 +70,7 @@ export function serviceMachines(own: MainServers, server: ServicePart): ServiceP
   if (!own.machines.some((m) => m.parts.includes("server"))) out.push(server)
   for (const m of own.machines) {
     const note = serviceRuns(m.parts)
-    if (!note) continue
+    if (!m.parts.some((part) => part !== "watcher" && part !== "node")) continue
     const problem = machineProblemState(m.open_problems)
     const [state, tone] = m.silent
       ? (["Not answering", "now"] as const)

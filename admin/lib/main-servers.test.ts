@@ -43,7 +43,7 @@ test("a machine shows its fullest disk", () => {
   expect(fullestDisk([])).toBe("Unknown")
 })
 
-test("one healthy machine running every part yields one row without watcher or node", () => {
+test("one healthy machine running every part yields one row with every part but the node", () => {
   const rows = serviceMachines(
     {
       machines: [
@@ -61,7 +61,7 @@ test("one healthy machine running every part yields one row without watcher or n
     {
       key: "m_1",
       name: "anvit",
-      note: "Server, database, console, admin panel, file storage",
+      note: "Server, database, console, admin panel, file storage, watcher",
       state: "Running",
       tone: "ok",
       href: "/servers?machine=m_1",
