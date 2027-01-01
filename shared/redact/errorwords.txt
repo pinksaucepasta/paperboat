@@ -5728,7 +5728,6 @@ platform_runtime_dns01_v1
 platform_system_v1
 platform_wildcard
 platforms
-play
 please
 pmset
 point
@@ -9173,6 +9172,7 @@ worker_exit
 worker_failed
 worker_fence
 worker_fenced
+worker_file_storage
 worker_fleet_snapshot
 worker_generation
 worker_github_token_notices
