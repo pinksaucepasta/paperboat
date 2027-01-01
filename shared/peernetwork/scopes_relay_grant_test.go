@@ -15,7 +15,7 @@ func sessionScopes(direction string, sessions int, expiry func(int) int64) []Sco
 	return scopes
 }
 
-// reciprocalExpiry is the relay's rule for a pair (relay/derpquic reciprocalScopes, allowedPairExpiry): the latest of
+// reciprocalExpiry is the relay's rule for a pair (shared/derpquic reciprocalScopes, allowedPairExpiry): the latest of
 // min(both expiries) over scopes with the same resource, capability and generation and opposite directions.
 func reciprocalExpiry(a, b []Scope) int64 {
 	var latest int64

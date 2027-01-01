@@ -3,7 +3,7 @@ package nodelifecycle
 import (
 	"testing"
 
-	"github.com/pinksaucepasta/paperboat/relay/derpquic"
+	"github.com/pinksaucepasta/paperboat/shared/derpquic"
 	"github.com/pinksaucepasta/paperboat/shared/nodemetrics"
 )
 

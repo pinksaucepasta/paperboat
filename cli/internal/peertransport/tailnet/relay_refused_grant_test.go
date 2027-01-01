@@ -14,7 +14,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/shared/peernetwork"
 
-	"github.com/pinksaucepasta/paperboat/relay/derpquic"
+	"github.com/pinksaucepasta/paperboat/shared/derpquic"
 )
 
 // A grant the CLI refuses (here: a membership its configuration does not give) makes only that relay unusable:

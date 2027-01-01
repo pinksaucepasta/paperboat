@@ -27,7 +27,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/pinksaucepasta/paperboat/relay/derpquic"
+	"github.com/pinksaucepasta/paperboat/shared/derpquic"
 	"tailscale.com/types/key"
 )
 

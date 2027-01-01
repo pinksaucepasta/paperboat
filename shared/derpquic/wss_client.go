@@ -17,9 +17,9 @@ import (
 	"time"
 
 	"github.com/coder/websocket"
-	"github.com/pinksaucepasta/paperboat/relay/nodetls"
 	"github.com/pinksaucepasta/paperboat/shared/diagnosticlog"
 	"github.com/pinksaucepasta/paperboat/shared/httptransport"
+	"github.com/pinksaucepasta/paperboat/shared/nodetls"
 	"github.com/pinksaucepasta/paperboat/shared/safego"
 	//paperboat:allow-source-policy tailscale-import owner=peer-networking reason=wss-fallback-carrier-client
 	"tailscale.com/derp"

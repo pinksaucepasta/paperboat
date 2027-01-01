@@ -7,7 +7,7 @@ import (
 	"github.com/getsentry/sentry-go"
 )
 
-// The shared tests exercise a service's registered vocabulary the way relay/reportcause registers it.
+// The shared tests exercise a service's registered vocabulary the way relay/internal/reportcause registers it.
 func TestMain(m *testing.M) {
 	gauge := sentry.MetricTypeGauge
 	outcomes := map[string][]string{"outcome": {"success", "rejected"}}

@@ -227,6 +227,7 @@ github.com/pinksaucepasta/paperboat/edge/internal/testedge
 github.com/pinksaucepasta/paperboat/edge/internal/tlscert
 github.com/pinksaucepasta/paperboat/edge/internal/usage
 github.com/pinksaucepasta/paperboat/edge/tools/metric-schema
+github.com/pinksaucepasta/paperboat/helper/cmd/paperboat-dev-node
 github.com/pinksaucepasta/paperboat/helper/cmd/paperboat-dev-services
 github.com/pinksaucepasta/paperboat/helper/cmd/pbh
 github.com/pinksaucepasta/paperboat/helper/docs
@@ -234,16 +235,14 @@ github.com/pinksaucepasta/paperboat/helper/internal/containers
 github.com/pinksaucepasta/paperboat/helper/internal/database
 github.com/pinksaucepasta/paperboat/helper/internal/proxycert
 github.com/pinksaucepasta/paperboat/helper/internal/report
+github.com/pinksaucepasta/paperboat/helper/internal/reportcause
+github.com/pinksaucepasta/paperboat/helper/internal/selfhost
 github.com/pinksaucepasta/paperboat/helper/internal/selfupdate
 github.com/pinksaucepasta/paperboat/helper/internal/settings
 github.com/pinksaucepasta/paperboat/helper/internal/steps
-github.com/pinksaucepasta/paperboat/relay/cmd/paperboat-dev-node
 github.com/pinksaucepasta/paperboat/relay/cmd/paperboat-relay
-github.com/pinksaucepasta/paperboat/relay/derpquic
-github.com/pinksaucepasta/paperboat/relay/nodelifecycle
-github.com/pinksaucepasta/paperboat/relay/nodetls
-github.com/pinksaucepasta/paperboat/relay/reportcause
-github.com/pinksaucepasta/paperboat/relay/selfhost
+github.com/pinksaucepasta/paperboat/relay/internal/reportcause
+github.com/pinksaucepasta/paperboat/relay/tools/metric-schema
 github.com/pinksaucepasta/paperboat/server/cmd/paperboat-dev
 github.com/pinksaucepasta/paperboat/server/cmd/paperboat-server
 github.com/pinksaucepasta/paperboat/server/ee
@@ -407,6 +406,7 @@ github.com/pinksaucepasta/paperboat/shared/cliusage
 github.com/pinksaucepasta/paperboat/shared/clockleeway
 github.com/pinksaucepasta/paperboat/shared/configsync
 github.com/pinksaucepasta/paperboat/shared/connectorprotocol
+github.com/pinksaucepasta/paperboat/shared/derpquic
 github.com/pinksaucepasta/paperboat/shared/devicetype
 github.com/pinksaucepasta/paperboat/shared/diagnosticlog
 github.com/pinksaucepasta/paperboat/shared/dnscap
@@ -438,8 +438,10 @@ github.com/pinksaucepasta/paperboat/shared/metrics
 github.com/pinksaucepasta/paperboat/shared/metrics/schema
 github.com/pinksaucepasta/paperboat/shared/nativeflow
 github.com/pinksaucepasta/paperboat/shared/nativeusage
+github.com/pinksaucepasta/paperboat/shared/nodelifecycle
 github.com/pinksaucepasta/paperboat/shared/nodemesh
 github.com/pinksaucepasta/paperboat/shared/nodemetrics
+github.com/pinksaucepasta/paperboat/shared/nodetls
 github.com/pinksaucepasta/paperboat/shared/notices
 github.com/pinksaucepasta/paperboat/shared/notices/gen
 github.com/pinksaucepasta/paperboat/shared/offlineaudit
@@ -466,6 +468,7 @@ github.com/pinksaucepasta/paperboat/shared/releasepolicy
 github.com/pinksaucepasta/paperboat/shared/remotepath
 github.com/pinksaucepasta/paperboat/shared/reporting
 github.com/pinksaucepasta/paperboat/shared/routeobservation
+github.com/pinksaucepasta/paperboat/shared/runtimeargs
 github.com/pinksaucepasta/paperboat/shared/runtimeattachment
 github.com/pinksaucepasta/paperboat/shared/safego
 github.com/pinksaucepasta/paperboat/shared/schemagen

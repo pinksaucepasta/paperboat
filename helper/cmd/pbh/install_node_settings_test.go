@@ -10,7 +10,7 @@ import (
 	"testing"
 
 	"github.com/pinksaucepasta/paperboat/helper/internal/containers"
-	"github.com/pinksaucepasta/paperboat/relay/selfhost"
+	"github.com/pinksaucepasta/paperboat/helper/internal/selfhost"
 )
 
 // A node that was added with an install command takes its error tracker from the settings file, as a server's machine does.

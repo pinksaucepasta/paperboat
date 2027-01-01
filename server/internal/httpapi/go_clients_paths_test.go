@@ -36,7 +36,7 @@ func TestEveryGoClientPathIsNamedByTheServer(t *testing.T) {
 	}
 	values := regexp.MustCompile(`%[-0-9.]*[sdqv]`)
 	seen := 0
-	for _, root := range []string{"../../../cli/internal/api", "../../../shared/client", "../../../helper", "../../../edge/internal/control", "../../../relay/nodelifecycle"} {
+	for _, root := range []string{"../../../cli/internal/api", "../../../shared/client", "../../../helper", "../../../edge/internal/control", "../../../shared/nodelifecycle"} {
 		for _, written := range writtenPaths(t, root) {
 			path, _, _ := strings.Cut(written.path, "?")
 			path = strings.TrimSuffix(values.ReplaceAllString(path, "{}"), "/")

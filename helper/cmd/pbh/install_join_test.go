@@ -13,7 +13,7 @@ import (
 	"testing"
 
 	"github.com/pinksaucepasta/paperboat/helper/internal/containers"
-	"github.com/pinksaucepasta/paperboat/relay/selfhost"
+	"github.com/pinksaucepasta/paperboat/helper/internal/selfhost"
 )
 
 // joinServer answers POST /v1/selfhost/join: where the server goes, and to an address the refusals in order, then success.

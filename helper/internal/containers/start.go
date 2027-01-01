@@ -14,9 +14,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/pinksaucepasta/paperboat/relay/selfhost"
+	"github.com/pinksaucepasta/paperboat/helper/internal/selfhost"
 	"github.com/pinksaucepasta/paperboat/shared/edgeports"
 	"github.com/pinksaucepasta/paperboat/shared/reporting"
+	"github.com/pinksaucepasta/paperboat/shared/runtimeargs"
 )
 
 func bindMount(path string, readOnly bool) string {
@@ -133,7 +134,7 @@ func sentryEnvironmentLabel(stateDir string) string {
 // generated (the same source the readiness check uses). Empty when it cannot be found: the container then reports
 // without a node tag.
 func capabilityNodeID(stateDir, capability string) string {
-	args, _, err := selfhost.RuntimeArgs([]string{"run", "--state-dir", filepath.Join(stateDir, capability)})
+	args, _, err := runtimeargs.Expand([]string{"run", "--state-dir", filepath.Join(stateDir, capability)})
 	if err != nil {
 		return ""
 	}

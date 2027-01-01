@@ -1024,7 +1024,7 @@ func sharedWith(ctx context.Context, conn dbConn, machine string, accounts []str
 // relayGrants signs one grant per eligible relay node, each for every peer the relay may connect the endpoint with: the relay carries a
 // pair only when both hold a scope for it. A connection of a team goes only over the team's relays and any other only over those of the
 // endpoint's own workspace, so neither ever carries the other's.
-// Relay traffic is never refused for bandwidth (a relay caps each account's speed instead, relay/derpquic).
+// Relay traffic is never refused for bandwidth (a relay caps each account's speed instead, shared/derpquic).
 func (s *NetworkService) relayGrants(nodes []relayNodeRow, self networkBinding, peers []networkPeer, generation int64, now time.Time) ([]string, error) {
 	grants := make([]string, 0, 4)
 	relays := 0

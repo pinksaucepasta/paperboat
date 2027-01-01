@@ -16,7 +16,7 @@ b=github.com/pinksaucepasta/paperboat/cli/internal/buildinfo
 cd "$dest/previous-src/cli" && go build -trimpath -ldflags "-X $b.Version=dev-previous -X $b.Commit=$PREV_SHA -X $b.ProtocolVersion=1" -o "$dest/previous/pb" ./cmd/pb
 cd "$dest/previous-src/edge" && go build -trimpath -o "$dest/previous/paperboat-edge" ./cmd/paperboat-edge
 cd "$dest/previous-src/relay" && go build -trimpath -o "$dest/previous/paperboat-relay" ./cmd/paperboat-relay
-cd "$dest/previous-src/relay" && go test -c -o "$dest/previous/selfhost-node.test" ./selfhost
+cd "$dest/previous-src/helper" && go test -c -o "$dest/previous/selfhost-node.test" ./internal/selfhost
 # pbh: the binary, and its server-facing client code as a test binary the e2e runs against the HEAD server.
 cd "$dest/previous-src/helper" && go build -trimpath -o "$dest/previous/pbh" ./cmd/pbh
 # A previous release without the probe test gets no binary; the e2e then skips the probe.

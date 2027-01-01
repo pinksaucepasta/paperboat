@@ -10,7 +10,7 @@ import (
 	"tailscale.com/tailcfg"
 	"tailscale.com/wgengine/magicsock"
 
-	"github.com/pinksaucepasta/paperboat/relay/derpquic"
+	"github.com/pinksaucepasta/paperboat/shared/derpquic"
 	"github.com/pinksaucepasta/paperboat/shared/peernetwork"
 )
 

@@ -10,7 +10,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/shared/peernetwork"
 
-	"github.com/pinksaucepasta/paperboat/relay/derpquic"
+	"github.com/pinksaucepasta/paperboat/shared/derpquic"
 )
 
 // A team member's CLI holds standing machine_access dial scopes for the shared host and no machine_network scope.

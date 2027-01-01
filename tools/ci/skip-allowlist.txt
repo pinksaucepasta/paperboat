@@ -3,7 +3,7 @@
 # Keep it short and reviewed: a new line needs the job that really executes the test, not "later".
 \b(windows|darwin|macOS)\b.*\b(only|required|requires)\b|\bonly on (windows|darwin|macOS)\b	test.yml platform job (windows-latest, macos-26; tools/ci/job.sh platform)
 TestLiveTunnelEdgeProtocols\b	deploy check on a live published tunnel (S1-09: PAPERBOAT_LIVE_EDGE_URL, run per edge)
-server/ee/e2e TestE2E(Serve|Proxy|Core|Services|TeamServices|PrivateUDP|ScopedToken|ConsoleTunnel|EdgeMoves|TwoAccountsOneNode|UpdateStreams|UpdateIdleStreams|UpdateAccess|RelayRestart|BadNetwork|DeviceTunnel)\b|relay/selfhost TestE2ESelfhostNode\b	tools/ci/job.sh e2e (CircleCI; End-to-end core: TestE2ECore, which runs TestE2EServe and TestE2ESelfhostNode; e2e-multi job: server/ee/e2e/multi/run.sh with TestE2EServe and TestE2EProxy)
+server/ee/e2e TestE2E(Serve|Proxy|Core|Services|TeamServices|PrivateUDP|ScopedToken|ConsoleTunnel|EdgeMoves|TwoAccountsOneNode|UpdateStreams|UpdateIdleStreams|UpdateAccess|RelayRestart|BadNetwork|DeviceTunnel)\b|helper/internal/selfhost TestE2ESelfhostNode\b	tools/ci/job.sh e2e (CircleCI; End-to-end core: TestE2ECore, which runs TestE2EServe and TestE2ESelfhostNode; e2e-multi job: server/ee/e2e/multi/run.sh with TestE2EServe and TestE2EProxy)
 server/ee/e2e TestE2ELinkTiming\b	by hand, RUN='^TestE2ELinkTiming$' tools/ci/job.sh e2e (a measurement of `pb tunnel <port>` and `pb tunnel create` on two commits, never the gate)
 internal/hostruntime/tunnellease TestPrivateTCPAccessOwnerHelper\b	child process: TestPrivateTCPAccessListenerClosesWhenItsOwnerProcessIsKilled re-execs the test binary to run it (go cli job)
 TestBrowserTerminalDrainMachine: .*run by edge/internal/runtime	tools/ci/job.sh edge, drain step (child binary of TestBrowserTerminalDrainAcrossUpdates)
@@ -13,7 +13,7 @@ TestOriginProxyMatrix: .*origin_proxy_matrix\.sh	cli/tools/origin-proxy-matrix.s
 TestQUICCarrierStreamHoldsTheBudgetAtRealRTT: .*race instrumentation	test.yml platform job on Windows (no race detector) on every push to main, and by hand without -race on macOS, Windows and Linux (PR-06)
 TestHoldLeasesForFDStoreHarness: .*guard-fdstore-check	child of cli/tools/guard-fdstore-check.sh (the guard fd-store check in a privileged systemd container, run by hand before a guard change ships)
 TestPbhServerProbe: .*skew gate	tools/release/skew.sh (the job `skew` of release.yml runs it against the previous release)
-TestQUICBulkMeasure: .*set RELAY_QUIC_MEASURE	by hand, RELAY_QUIC_MEASURE=1 go test -run TestQUICBulkMeasure ./derpquic (a log-only A/B measurement, asserts nothing)
+TestQUICBulkMeasure: .*set RELAY_QUIC_MEASURE	by hand, RELAY_QUIC_MEASURE=1 go test -run TestQUICBulkMeasure ./derpquic in shared/ (a log-only A/B measurement, asserts nothing)
 TestStripeSandboxAddon: .*PB_STRIPE_SANDBOX_KEY	by hand with a Stripe test-mode key (a live external service and a secret, so never in CI)
 TestLivePostHogInsights: .*set PAPERBOAT_LIVE_POSTHOG_KEY_FILE	by hand against the live PostHog project (a personal API key, so never in CI)
 TestAttachLatencyOfRenewingFleetOnPostgres: .*set PAPERBOAT_ATTACH_LATENCY	by hand on a staging-sized PostgreSQL, PAPERBOAT_ATTACH_LATENCY=1 (a load measurement, never the gate)

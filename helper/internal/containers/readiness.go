@@ -21,9 +21,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/pinksaucepasta/paperboat/relay/selfhost"
 	"github.com/pinksaucepasta/paperboat/shared/capver"
 	"github.com/pinksaucepasta/paperboat/shared/reporting"
+	"github.com/pinksaucepasta/paperboat/shared/runtimeargs"
 	"github.com/pinksaucepasta/paperboat/shared/supportref"
 )
 
@@ -107,7 +107,7 @@ func NodeIDs(dir string) []string {
 }
 
 func newNodeClient(capability, dir string) (*nodeClient, error) {
-	args, _, err := selfhost.RuntimeArgs([]string{"run", "--state-dir", dir})
+	args, _, err := runtimeargs.Expand([]string{"run", "--state-dir", dir})
 	if err != nil {
 		return nil, err
 	}

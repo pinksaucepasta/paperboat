@@ -15,7 +15,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/pinksaucepasta/paperboat/relay/derpquic"
+	"github.com/pinksaucepasta/paperboat/shared/derpquic"
 )
 
 // A relay that starts during maintenance waits for its end; one that runs closes with the server's answer, reports no

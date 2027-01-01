@@ -9,8 +9,8 @@ import (
 	"testing"
 
 	"github.com/pinksaucepasta/paperboat/helper/internal/containers"
+	"github.com/pinksaucepasta/paperboat/helper/internal/selfhost"
 	"github.com/pinksaucepasta/paperboat/helper/internal/steps"
-	"github.com/pinksaucepasta/paperboat/relay/selfhost"
 )
 
 func TestTheFirstInstallEndsWithTheWayIn(t *testing.T) {

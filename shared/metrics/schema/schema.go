@@ -155,7 +155,7 @@ func Run(args []string, stderr io.Writer, build func() ([]Metric, error), verify
 		return fmt.Errorf("metric schema document could not be read: %w", err)
 	}
 	if !bytes.Equal(current, data) {
-		return fmt.Errorf("%s is stale; run make metrics-generate", path)
+		return fmt.Errorf("%s is stale; run go run ./tools/metric-schema -write docs/metrics.json", path)
 	}
 	if verify == nil {
 		return nil

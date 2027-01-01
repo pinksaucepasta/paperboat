@@ -21,18 +21,18 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/pinksaucepasta/paperboat/relay/derpquic"
-	"github.com/pinksaucepasta/paperboat/relay/nodelifecycle"
-	_ "github.com/pinksaucepasta/paperboat/relay/reportcause"
-	"github.com/pinksaucepasta/paperboat/relay/selfhost"
+	_ "github.com/pinksaucepasta/paperboat/relay/internal/reportcause"
 	"github.com/pinksaucepasta/paperboat/shared/clientreport"
+	"github.com/pinksaucepasta/paperboat/shared/derpquic"
 	"github.com/pinksaucepasta/paperboat/shared/edgeports"
 	"github.com/pinksaucepasta/paperboat/shared/httpaccess"
 	"github.com/pinksaucepasta/paperboat/shared/httptransport"
 	"github.com/pinksaucepasta/paperboat/shared/jwks"
 	"github.com/pinksaucepasta/paperboat/shared/logging"
+	"github.com/pinksaucepasta/paperboat/shared/nodelifecycle"
 	"github.com/pinksaucepasta/paperboat/shared/nodemesh"
 	"github.com/pinksaucepasta/paperboat/shared/reporting"
+	"github.com/pinksaucepasta/paperboat/shared/runtimeargs"
 	"github.com/pinksaucepasta/paperboat/shared/safego"
 	//paperboat:allow-source-policy tailscale-import owner=peer-networking reason=stun-server-and-disco-keys
 	"tailscale.com/net/stunserver"
@@ -59,7 +59,7 @@ func runContext(processCtx context.Context, reporters ...*reporting.Reporter) er
 		fmt.Fprintln(os.Stdout, versionLine())
 		return nil
 	}
-	if generated, handled, err := selfhost.RuntimeArgs(os.Args[1:]); handled {
+	if generated, handled, err := runtimeargs.Expand(os.Args[1:]); handled {
 		if err != nil {
 			return err
 		}

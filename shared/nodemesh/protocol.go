@@ -1,7 +1,7 @@
 // Package nodemesh is the wire contract for the links between Paperboat's managed nodes: edges forwarding a
 // visitor to the edge that holds the carrier, and relays forwarding packets to the relay that holds the
 // destination peer. A node authenticates another by the SPKI pin the server published for it in the peer
-// directory (tls.go), the same anchor the relay uses for clients (relay/nodetls); there is no PKI.
+// directory (tls.go), the same anchor the relay uses for clients (shared/nodetls); there is no PKI.
 package nodemesh
 
 import (

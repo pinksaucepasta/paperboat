@@ -14,8 +14,8 @@ import (
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/helper/internal/containers"
+	"github.com/pinksaucepasta/paperboat/helper/internal/selfhost"
 	"github.com/pinksaucepasta/paperboat/helper/internal/steps"
-	"github.com/pinksaucepasta/paperboat/relay/selfhost"
 )
 
 // serviceCommandTimeout bounds one systemctl call: a stop or restart waits for the edge's drain (serviceStopTimeout).

@@ -49,10 +49,10 @@ import (
 	edgetelemetry "github.com/pinksaucepasta/paperboat/edge/internal/telemetry"
 	"github.com/pinksaucepasta/paperboat/edge/internal/tlscert"
 	"github.com/pinksaucepasta/paperboat/edge/internal/usage"
-	"github.com/pinksaucepasta/paperboat/relay/selfhost"
 	"github.com/pinksaucepasta/paperboat/shared/clientreport"
 	"github.com/pinksaucepasta/paperboat/shared/connectorprotocol"
 	"github.com/pinksaucepasta/paperboat/shared/reporting"
+	"github.com/pinksaucepasta/paperboat/shared/runtimeargs"
 	"github.com/pinksaucepasta/paperboat/shared/runtimeattachment"
 )
 
@@ -162,7 +162,7 @@ func runContext(processCtx context.Context, args []string, reporters ...*reporti
 		fmt.Fprintln(os.Stdout, versionLine())
 		return nil
 	}
-	if generated, handled, err := selfhost.RuntimeArgs(args); handled {
+	if generated, handled, err := runtimeargs.Expand(args); handled {
 		if err != nil {
 			return err
 		}

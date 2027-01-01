@@ -16,7 +16,7 @@ ZERO = "0" * 40
 # The workspaces with a `format:check`, and the files of theirs Prettier and ESLint read.
 WEB_WORKSPACES = ("console", "admin", "packages/ui", "marketing", "status")
 WEB_SUFFIXES = (".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs", ".mts", ".cts", ".json", ".jsonc", ".css", ".astro", ".html")
-POLICY_MODULES = ("cli", "server", "edge", "relay", "shared")
+POLICY_MODULES = ("cli", "server", "edge", "relay", "helper", "shared")
 TIMEOUT = 600
 TOOLS = Path(__file__).resolve().parents[1]
 

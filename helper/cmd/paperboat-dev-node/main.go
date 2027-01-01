@@ -1,5 +1,5 @@
 // Command paperboat-dev-node is the node of `make dev` (server/cmd/paperboat-dev): one edge and one relay, run by the
-// supervisor of a real node (relay/selfhost) without Docker images. It is in no release.
+// supervisor of a real node (helper/internal/selfhost) without Docker images. It is in no release.
 package main
 
 import (
@@ -15,7 +15,7 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/pinksaucepasta/paperboat/relay/selfhost"
+	"github.com/pinksaucepasta/paperboat/helper/internal/selfhost"
 	"github.com/pinksaucepasta/paperboat/shared/safego"
 )
 

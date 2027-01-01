@@ -49,11 +49,11 @@ func (s *settings) groups() []*group {
 	const node = "-X main.version=" + devVersion
 	groups := []*group{
 		{name: "server", modules: []string{"server", "shared"}, programs: []program{{module: "server", pkg: "./cmd/paperboat-dev", file: "paperboat-dev-server", flags: server}}},
-		{name: "node", modules: []string{"edge", "relay", "shared"}, programs: []program{
+		{name: "node", modules: []string{"edge", "relay", "helper", "shared"}, programs: []program{
 			{module: "edge", pkg: "./cmd/paperboat-edge", file: "paperboat-edge", flags: node}, {module: "relay", pkg: "./cmd/paperboat-relay", file: "paperboat-relay", flags: node},
-			{module: "relay", pkg: "./cmd/paperboat-dev-node", file: "paperboat-dev-node"}}},
+			{module: "helper", pkg: "./cmd/paperboat-dev-node", file: "paperboat-dev-node"}}},
 		{name: "pb", modules: []string{"cli", "shared"}, programs: pbs},
-		{name: "services", modules: []string{"helper", "relay", "shared"}, programs: []program{{module: "helper", pkg: "./cmd/paperboat-dev-services", file: "paperboat-dev-services"}}},
+		{name: "services", modules: []string{"helper", "shared"}, programs: []program{{module: "helper", pkg: "./cmd/paperboat-dev-services", file: "paperboat-dev-services"}}},
 	}
 	if s.built {
 		for _, g := range groups {

@@ -319,7 +319,7 @@ func TestPartsWriteToTheLog(t *testing.T) {
 func TestOneVersionWord(t *testing.T) {
 	for _, g := range (&settings{root: t.TempDir(), domain: localDomain}).groups() {
 		for _, p := range g.programs {
-			if p.module != "helper" && p.file != "paperboat-dev-node" && !strings.Contains(p.flags, "ersion="+devVersion) {
+			if p.module != "helper" && !strings.Contains(p.flags, "ersion="+devVersion) {
 				t.Errorf("%s is built without the version %s", p.file, devVersion)
 			}
 		}

@@ -13,7 +13,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/pinksaucepasta/paperboat/relay/derpquic"
+	"github.com/pinksaucepasta/paperboat/shared/derpquic"
 	//paperboat:allow-source-policy tailscale-import owner=peer-networking reason=upstream-engine-behavior
 	"tailscale.com/derp"
 	//paperboat:allow-source-policy tailscale-import owner=peer-networking reason=upstream-engine-behavior
@@ -28,7 +28,7 @@ import (
 	"tailscale.com/wgengine/magicsock"
 )
 
-// testRelay carries packets between engines of this process by the rules of relay/derpquic: to the process a packet names, with the
+// testRelay carries packets between engines of this process by the rules of shared/derpquic: to the process a packet names, with the
 // name of the one that sent it.
 type testRelay struct {
 	mu    sync.Mutex
