@@ -7,6 +7,8 @@ import { Image } from "astro:assets"
 import Icon from "./Icon.astro"
 import names from "../assets/cards/names.png"
 import tunnels from "../assets/cards/tunnels.png"
+import exit from "../assets/cards/exit-node.png"
+import env from "../assets/cards/env.png"
 import phoneFiles from "../assets/cards/phone-files.png"
 import home from "../../../cli/cmd/pb/testdata/tui/home.golden?raw"
 
@@ -20,8 +22,6 @@ const terminal = screen
   .slice(from, to)
   .map((line) => line.replace(/^(.{14}) +/, "$1"))
   .join("\n")
-
-const secrets = ["DATABASE_PASSWORD", "API_KEY", "STRIPE_KEY"]
 ---
 
 <div class="cards">
@@ -42,13 +42,19 @@ const secrets = ["DATABASE_PASSWORD", "API_KEY", "STRIPE_KEY"]
       <p>Open what runs at home or at work from anywhere. Nobody else can.</p>
       <span class="links">
         <a class="d-link" href="/features/private-access/"
-          >Private access <Icon name="arrow-right" class="link-arrow" /></a
-        >
+          >Private access <Icon name="arrow-right" class="link-arrow"
+        /></a>
         <a class="d-link" href="/features/services/">Services <Icon name="arrow-right" class="link-arrow" /></a>
       </span>
     </div>
     <div class="art g-fuji stack">
-      <Image class="shot" src={names} width={420} densities={[1, 2]} alt="Machines in the console, each with a private name" />
+      <Image
+        class="shot"
+        src={names}
+        width={420}
+        densities={[1, 2]}
+        alt="Machines in the console, each with a private name"
+      />
     </div>
   </article>
 
@@ -59,7 +65,13 @@ const secrets = ["DATABASE_PASSWORD", "API_KEY", "STRIPE_KEY"]
       <a class="d-link" href="/features/tunnels/">Tunnels <Icon name="arrow-right" class="link-arrow" /></a>
     </div>
     <div class="art g-tide stack">
-      <Image class="shot" src={tunnels} width={380} densities={[1, 2]} alt="Live tunnels in the console with their addresses" />
+      <Image
+        class="shot"
+        src={tunnels}
+        width={380}
+        densities={[1, 2]}
+        alt="Live tunnels in the console with their addresses"
+      />
     </div>
   </article>
 
@@ -81,11 +93,13 @@ const secrets = ["DATABASE_PASSWORD", "API_KEY", "STRIPE_KEY"]
       <a class="d-link" href="/features/env/">ENV <Icon name="arrow-right" class="link-arrow" /></a>
     </div>
     <div class="art g-ridge stack">
-      {secrets.map((name) => <div class="chip secret d-mono">
-        <Icon name="lock-key" size={18} />
-        <span>{name}</span>
-        <em>••••••••</em>
-      </div>)}
+      <Image
+        class="shot"
+        src={env}
+        width={380}
+        densities={[1, 2]}
+        alt="Variables in the console, their values hidden"
+      />
     </div>
   </article>
 
@@ -95,12 +109,14 @@ const secrets = ["DATABASE_PASSWORD", "API_KEY", "STRIPE_KEY"]
       <p>Send your browser through your own computer. Websites see its address.</p>
       <a class="d-link" href="/features/exit-node/">Exit node <Icon name="arrow-right" class="link-arrow" /></a>
     </div>
-    <div class="art g-kelp route">
-      <div class="stop"><Icon name="coffee" size={26} /><span>Café Wi-Fi</span></div>
-      <i></i>
-      <div class="stop home"><Icon name="house" size={26} /><span>Your home PC</span></div>
-      <i></i>
-      <div class="stop"><Icon name="globe" size={26} /><span>Website</span></div>
+    <div class="art g-kelp stack">
+      <Image
+        class="shot"
+        src={exit}
+        width={380}
+        densities={[1, 2]}
+        alt="An exit node in the console, with the command that turns it on"
+      />
     </div>
   </article>
 </div>
@@ -156,26 +172,6 @@ const secrets = ["DATABASE_PASSWORD", "API_KEY", "STRIPE_KEY"]
     gap: var(--s2);
   }
 
-  .chip,
-  .stop {
-    background: var(--paper);
-    border-radius: 10px;
-    box-shadow: 0 6px 18px rgb(10 40 100 / 0.12);
-  }
-
-  .chip {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    padding: 11px 14px;
-  }
-
-  .chip em {
-    margin-left: auto;
-    font-style: normal;
-    color: var(--fog);
-  }
-
   .shot {
     width: 100%;
     height: auto;
@@ -192,41 +188,6 @@ const secrets = ["DATABASE_PASSWORD", "API_KEY", "STRIPE_KEY"]
     font-size: var(--text-tiny);
     line-height: 1.7;
     box-shadow: 0 10px 28px rgb(10 40 100 / 0.16);
-  }
-
-  .secret em {
-    letter-spacing: 0.05em;
-  }
-
-  .secret span {
-    min-width: 0;
-    overflow-wrap: anywhere;
-  }
-
-  .route {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    justify-content: center;
-  }
-
-  .stop {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    width: min(100%, 220px);
-    padding: 12px 16px;
-  }
-
-  .stop.home {
-    background: var(--cobalt);
-    color: #fff;
-  }
-
-  .route i {
-    width: 3px;
-    height: 24px;
-    background: repeating-linear-gradient(180deg, var(--cobalt) 0 5px, transparent 5px 10px);
   }
 
   @media (max-width: 900px) {
