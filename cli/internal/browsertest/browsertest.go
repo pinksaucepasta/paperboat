@@ -186,7 +186,7 @@ func (s *Site) WaitNext(what, way string, before int, within time.Duration) (tim
 // Proxy is an HTTP proxy whose every connection goes to the site's side for way. It returns its address.
 func (s *Site) Proxy(t testing.TB, way string) string {
 	t.Helper()
-	forward := &httputil.ReverseProxy{Rewrite: func(*httputil.ProxyRequest) {}, FlushInterval: -1, Transport: &http.Transport{
+	forward := &httputil.ReverseProxy{Rewrite: func(r *httputil.ProxyRequest) { r.Out.URL.Scheme = "http" }, FlushInterval: -1, Transport: &http.Transport{
 		DisableKeepAlives: true, DialContext: func(context.Context, string, string) (net.Conn, error) { return s.DialExit(way) }}}
 	proxy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodConnect {

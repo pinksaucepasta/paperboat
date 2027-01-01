@@ -158,7 +158,7 @@ func (directStream) ExitNode() string { return directNode }
 // never take this path. The origin's own cookies and credentials pass through, as through any forward proxy;
 // the proxy's are dropped.
 func (p *AccessProxy) serveForward(writer http.ResponseWriter, request *http.Request, owner *accessRequestFailureOwner) {
-	if request.URL.Scheme != "http" || request.URL.User != nil || p.lan == nil {
+	if scheme := request.URL.Scheme; scheme != "http" && scheme != "ws" || request.URL.User != nil || p.lan == nil {
 		_ = writeAccessProxyError(writer, http.StatusBadRequest)
 		return
 	}
@@ -184,6 +184,7 @@ func (p *AccessProxy) serveForward(writer http.ResponseWriter, request *http.Req
 			out.Out.Header.Del("Proxy-Authorization")
 			out.Out.Header.Del("Proxy-Connection")
 			out.Out.Host = request.Host
+			out.Out.URL.Scheme = "http" // Safari asks for a WebSocket with ws://
 		},
 		Transport: &http.Transport{
 			DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
