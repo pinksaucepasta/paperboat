@@ -428,7 +428,7 @@ a.cell:hover h3 {
 /* A finger needs more room than the words take; the layout stays as it is. */
 @media (pointer: coarse) {
   :is(.front h3, .ledger th, .page-actions, .part-head) a:not(.line-button, .button),
-  footer .lockup {
+  :is(header, footer) .lockup {
     padding-block: 11px;
     margin-block: -11px;
   }
