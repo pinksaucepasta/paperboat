@@ -354,7 +354,9 @@ try {
       }
       // A record's name, and its copy button, come once the domain's zone is known.
       await page
-        .waitForFunction(() => !document.querySelector("[data-dns-record] [data-slot='skeleton']"), null, { timeout: 60_000 })
+        .waitForFunction(() => !document.querySelector("[data-dns-record] [data-slot='skeleton']"), null, {
+          timeout: 60_000,
+        })
         .catch(() => {})
       const text = squash(await panel.innerText())
       check(`${name}/${s}: mentions Cloudflare DNS only`, text.includes(CLOUDFLARE_LINE), text)
