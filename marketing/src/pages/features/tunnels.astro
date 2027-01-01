@@ -51,10 +51,6 @@ const facts = [
 ]
 const faq = [
   {
-    q: "My dev server refuses the name. What now?",
-    a: 'Vite, Next.js, Django and most proxies check the host name. <a href="/docs/put-any-server-behind-paperboat/">Put any server behind Paperboat</a> has the one setting each of them needs.',
-  },
-  {
     q: "Can one tunnel serve several apps?",
     a: "Yes. Send /api to one port and the rest to another, or give each name its own app.",
   },
@@ -69,6 +65,10 @@ const faq = [
   {
     q: "Can I run the tunnel server myself?",
     a: 'Yes, on every plan, with no limit on tunnels or traffic. See <a href="/features/self-hosting/">self-hosting</a>.',
+  },
+  {
+    q: "Vite says “This host is not allowed”. What do I do?",
+    a: 'Start the tunnel with <code>--host-header localhost</code>, or add its address to <code>server.allowedHosts</code> in your Vite config. Django, Rails and others have a list like that too: <a href="/docs/put-any-server-behind-paperboat/">what to set in each</a>.',
   },
 ]
 ---
