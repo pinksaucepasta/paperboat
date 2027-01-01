@@ -27,5 +27,9 @@ test("the worker accepts every method the page calls", () => {
 
 test("the WebAssembly module answers every method the worker passes on", () => {
   // "ready" is the worker's own handshake.
-  expect([...accepted, ...calls, ...messages.filter((t) => t !== "consumed")].filter((n) => n !== "ready" && !wasm.includes(n))).toEqual([])
+  expect(
+    [...accepted, ...calls, ...messages.filter((t) => t !== "consumed")].filter(
+      (n) => n !== "ready" && !wasm.includes(n),
+    ),
+  ).toEqual([])
 })
