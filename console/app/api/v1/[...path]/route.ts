@@ -11,6 +11,7 @@ import { consoleClientIpHeaders } from "@/lib/client-ip"
 import { withDeadline } from "@/lib/deadline"
 import { outageOver, reportOutage } from "@/lib/outage-report"
 import { logFailureLine } from "@/lib/log-line"
+import { wholeJson } from "@/lib/whole-answer"
 
 /**
  * Same-origin relay to the control plane. The control plane authenticates and authorizes
@@ -152,6 +153,7 @@ async function relay(request: Request, { params }: Context): Promise<Response> {
       },
       { deadline: !open && !long },
     )
+    upstream = await wholeJson(upstream)
   } catch (error) {
     // The browser going away (Next's ResponseAborted) is neither an outage nor a failure: nobody reads this answer.
     if (request.signal.aborted) return problem(503, "unavailable", "Paperboat is temporarily unavailable.", reference)

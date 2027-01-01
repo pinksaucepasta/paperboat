@@ -2,6 +2,7 @@ package supportreport
 
 import (
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -28,7 +29,7 @@ func TestClientFailureAsATrackerEvent(t *testing.T) {
 	event.Release = r.Release
 	event = sanitize(event) // the client's filter, on the way out
 	if event == nil || event.Release != r.Release || event.Level != sentry.LevelError || event.Tags["component"] != r.Component || event.Tags["operation"] != "connect" ||
-		event.Tags["code"] != r.Code || event.Tags["error_chain"] != "OpError,Errno" || event.Tags["source_file"] != r.SourceFile || event.Exception[0].Type != "OpError" {
+		event.Tags["code"] != r.Code || event.Tags["error_chain"] != "OpError,Errno" || event.Tags["source_file"] != r.SourceFile || event.Exception[0].Type != r.Code || event.Sdk.Name == "" {
 		t.Fatalf("event %+v", event)
 	}
 	event.Tags["code"] = "ada_failed"
@@ -52,5 +53,34 @@ func TestClientReportsHaveTheirOwnBudget(t *testing.T) {
 	s.CaptureFailure(t.Context(), "paperboat-server", "service_lifecycle", "service_error", "service_failed", errors.New("x"))
 	if len(s.queue) != 1 {
 		t.Fatalf("%d of the server's own failures are queued, want 1", len(s.queue))
+	}
+}
+
+// A node's logged failure says in its title where it happened, not only "errorString: internal".
+func TestNodeLogEventIsNamedByItsSource(t *testing.T) {
+	e := &sentry.Event{Tags: map[string]string{"support_reference": NewReference(), "component": "paperboat-edge", "operation": "service_lifecycle", "stage": "log",
+		"code": "error_log", "cause": "internal", "error_type": "errorString", "source_file": "edge/internal/edgehttp/telemetry.go",
+		"source_function": "requestLifecycle.reportFailure", "source_line": "582"}}
+	out := sanitize(e)
+	if out == nil || len(out.Exception) != 1 || !strings.Contains(out.Exception[0].Value, "requestLifecycle.reportFailure") {
+		t.Fatalf("event %+v", out)
+	}
+}
+
+// Two Go errors that failed at the same place for the same reason are two issues.
+func TestTheErrorTypeIsPartOfTheGroup(t *testing.T) {
+	for component, stage := range map[string]string{"paperboat-server": "service_error", "paperboat-edge": "serve"} {
+		groups := map[string]bool{}
+		for _, errorType := range []string{"errorString", "joinError"} {
+			out := sanitize(&sentry.Event{Tags: map[string]string{"support_reference": NewReference(), "component": component, "operation": "service_lifecycle", "stage": stage,
+				"code": "service_failed", "cause": "internal", "error_type": errorType, "outcome": "failed", "severity": "error"}})
+			if out == nil {
+				t.Fatalf("%s: no event", component)
+			}
+			groups[strings.Join(out.Fingerprint, "/")] = true
+		}
+		if len(groups) != 2 {
+			t.Fatalf("%s groups: %v", component, groups)
+		}
 	}
 }

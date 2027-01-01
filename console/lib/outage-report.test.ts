@@ -220,3 +220,21 @@ describe("flapping", () => {
     expect(events).toHaveLength(2)
   })
 })
+
+// A server that restarts while it answers: the page gets the outage's answer, not half of one it would report.
+test("an answer cut short is the outage, not half an answer", async () => {
+  const cut = new ReadableStream({
+    start: (controller) => controller.error(new TypeError("terminated")),
+  })
+  answer = async () => new Response(cut, { status: 200, headers: { "content-type": "application/json" } })
+  const response = await get()
+  expect(response.status).toBe(503)
+})
+
+// An export holds up to a million rows: it passes on as it comes.
+test("an export streams on, not read whole first", async () => {
+  const rows = new ReadableStream({ start: (controller) => controller.enqueue(new TextEncoder().encode("a,b\n")) })
+  answer = async () => new Response(rows, { headers: { "content-type": "text/csv; charset=utf-8" } })
+  const first = await (await get()).body!.getReader().read()
+  expect(new TextDecoder().decode(first.value)).toBe("a,b\n")
+})

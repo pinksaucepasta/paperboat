@@ -1268,6 +1268,7 @@ client_decode
 client_disconnected
 client_email
 client_gone
+client_hello
 client_helper_read
 client_id
 client_ip
@@ -8364,8 +8365,6 @@ tls-verification
 tls/ssl
 tls1
 tls_decision_invalid
-tls_dispatch
-tls_dispatch_failed
 tls_error
 tls_handshake
 tls_handshake_rate

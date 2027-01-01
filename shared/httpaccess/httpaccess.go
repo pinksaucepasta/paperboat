@@ -8,10 +8,12 @@ package httpaccess
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"io"
+	"log"
 	"log/slog"
 	"net"
 	"net/http"
@@ -439,4 +441,19 @@ func wrapWriter(w http.ResponseWriter) (*recorder, http.ResponseWriter) {
 	}
 	out := &recorder{dst: w}
 	return out, out
+}
+
+// ErrorLog is the ErrorLog of a server anybody reaches: the process's own log, panics included, without what net/http
+// writes for a handshake somebody on the internet broke off or never meant.
+func ErrorLog() *log.Logger {
+	return log.New(strangerHandshakes{log.Writer()}, log.Prefix(), log.Flags())
+}
+
+type strangerHandshakes struct{ next io.Writer }
+
+func (w strangerHandshakes) Write(line []byte) (int, error) {
+	if bytes.Contains(line, []byte("http: TLS handshake error")) {
+		return len(line), nil
+	}
+	return w.next.Write(line)
 }

@@ -291,7 +291,11 @@ func (s *Service) send(ctx context.Context, tx *db.Tx, to []string, subject, kin
 	}
 	for _, p := range list[:min(len(list), mailLines)] {
 		// A time, not an age: a repeated mail must be the same mail.
-		content.Paragraphs = append(content.Paragraphs, fmt.Sprintf("%s. %s Since %s UTC.", p.Title, p.Detail, p.Since.UTC().Format("2 Jan 15:04")))
+		line := fmt.Sprintf("%s. %s Since %s UTC.", p.Title, p.Detail, p.Since.UTC().Format("2 Jan 15:04"))
+		if link := p.link(); link != "" && s.AdminOrigin != "" {
+			line += " " + strings.TrimRight(s.AdminOrigin, "/") + link
+		}
+		content.Paragraphs = append(content.Paragraphs, line)
 	}
 	if len(list) > mailLines {
 		content.Paragraphs = append(content.Paragraphs, fmt.Sprintf("And %d more, on the Problems page of the admin panel.", len(list)-mailLines))

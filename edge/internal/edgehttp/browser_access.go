@@ -368,7 +368,8 @@ func browserError(w http.ResponseWriter, r *http.Request, err error) {
 var errLazyReported = fmt.Errorf("lazy activation is not configured: %w", control.ErrControlUnavailable)
 
 func lazyActivationError(w http.ResponseWriter, r *http.Request, err error) {
-	if errors.Is(err, errLazyReported) {
+	// The app or machine that does not answer is no event of the edge either.
+	if errors.Is(err, errLazyReported) || errors.Is(err, control.ErrLazyOriginUnavailable) || errors.Is(err, control.ErrLazyActivationTimeout) {
 		w = reportedPage{w}
 	}
 	switch {

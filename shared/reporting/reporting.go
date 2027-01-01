@@ -904,6 +904,9 @@ func safeFrame(frame sentry.Frame) sentry.Frame {
 	}
 }
 
+// SDK names the library that sends an event. A filtered event is built anew, and the tracker shows one without it as missing.
+func SDK() sentry.SdkInfo { return sentry.SdkInfo{Name: "sentry.go", Version: sentry.SDKVersion} }
+
 func sanitize(event *sentry.Event, component, release string) *sentry.Event {
 	return sanitizeEnvironment(event, component, release, "")
 }
@@ -944,7 +947,7 @@ func sanitizeEnvironment(event *sentry.Event, component, release, environment st
 	// A recovery keeps its failure's exception and stack, so it lands in the failure's issue.
 	withException := outcome == "failed" || recovery
 	clean := &sentry.Event{
-		EventID: event.EventID, Timestamp: event.Timestamp, Platform: "go",
+		EventID: event.EventID, Timestamp: event.Timestamp, Platform: "go", Sdk: SDK(),
 		Level: level, Message: message, Release: release, Environment: environment,
 		Tags: map[string]string{
 			"component": safeToken(component), "operation": operation, "stage": stage,

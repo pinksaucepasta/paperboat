@@ -28,8 +28,8 @@ const (
 
 var (
 	ErrDataCarrierRouteInvalid     = errors.New("invalid durable data-carrier route")
-	ErrDataCarrierRouteUnavailable = errors.New("durable data-carrier route is unavailable")
-	ErrDataCarrierRouteTransport   = errors.New("durable data-carrier route transport failed")
+	ErrDataCarrierRouteUnavailable = datacarrier.PeerLabel("durable data-carrier route is unavailable")
+	ErrDataCarrierRouteTransport   = datacarrier.PeerLabel("durable data-carrier route transport failed")
 )
 
 // DataCarrierRouteRegistry owns the edge's authenticated connector sessions.

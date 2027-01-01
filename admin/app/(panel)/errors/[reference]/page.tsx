@@ -51,7 +51,10 @@ export default function ErrorPage() {
   const tracked = useCount("tracked", e && Number(Boolean(e.sentry_search_url)), 1)
   const bundle = useCount("bundle", e && Number(Boolean(e.diagnostic_bundle)))
   const failures = useCount("records", e && records.length, 1)
-  const title = e && (latest ? errorWords(latest.code) : e.diagnostic_bundle ? "Diagnostic bundle" : "Nothing recorded")
+  // Named by the failure: the last record of a failure that ended says only that it recovered.
+  const failure = records.findLast((r) => r.outcome !== "success") ?? latest
+  const title =
+    e && (failure ? errorWords(failure.code) : e.diagnostic_bundle ? "Diagnostic bundle" : "Nothing recorded")
   return (
     <Page parent={{ href: "/errors", title: "Errors" }} title={title}>
       {query.isError && !e ? (
@@ -172,7 +175,7 @@ function Bundle({
   )
 }
 
-const unsent = { disabled: "", filtered: "Not sent, it is a known kind", unconfirmed: "Sent" }
+const unsent = { disabled: "", filtered: "Not sent", unconfirmed: "Sent" }
 
 /** The tags of the tracker's event that the record itself says. */
 const recorded = new Set([

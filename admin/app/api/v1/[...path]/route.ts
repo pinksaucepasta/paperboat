@@ -10,6 +10,7 @@ import {
 } from "@/lib/server/control-plane"
 import { outageOver, reportOutage } from "@/lib/outage-report"
 import { consoleClientIpHeaders } from "@/lib/client-ip"
+import { wholeJson } from "@/lib/whole-answer"
 
 // The panel talks to the operator and admin APIs only, and on a server with its own accounts to the few sign-in
 // requests below; everything else on the control plane stays out of reach.
@@ -67,6 +68,7 @@ async function relay(request: NextRequest, { params }: { params: Promise<{ path:
       headers,
       body: unsafe ? await request.arrayBuffer() : undefined,
     })
+    upstream = await wholeJson(upstream)
   } catch (error) {
     const reference = `support_${crypto.randomUUID()}`
     if (!request.signal.aborted) reportOutage("admin-relay", error, reference) // the browser going away is not an outage
@@ -90,11 +92,11 @@ async function relay(request: NextRequest, { params }: { params: Promise<{ path:
       path.join("/"),
     )
   const signOut = request.method === "POST" && path.join("/") === "operator/logout"
-  let body: BodyInit | null = upstream.status === 204 ? null : await upstream.arrayBuffer()
+  let body: BodyInit | null = upstream.body
   let csrfToken: string | undefined
   if (signIn && upstream.ok) {
     // The CSRF token goes into an HttpOnly cookie; the page never sees it.
-    const parsed = JSON.parse(new TextDecoder().decode(body as ArrayBuffer)) as { data?: { csrf_token?: string } }
+    const parsed = JSON.parse(await upstream.text()) as { data?: { csrf_token?: string } }
     csrfToken = parsed.data?.csrf_token
     if (parsed.data) delete parsed.data.csrf_token
     body = JSON.stringify(parsed)

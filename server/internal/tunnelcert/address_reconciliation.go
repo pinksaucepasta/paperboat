@@ -54,6 +54,10 @@ type AddressReconciler struct {
 	provider AddressRecordProvider
 	resolver AddressResolver
 	now      func() time.Time
+
+	mu sync.Mutex
+	// waiting: since when a hostname finds no room for a step; the zero time once that was reported.
+	waiting map[string]time.Time
 }
 
 // The budget statements take their numbers from the two constants in address_admission.go.
@@ -259,7 +263,35 @@ func (r *AddressReconciler) OwnedHostnames(ctx context.Context, owner string) ([
 // provider mutation and resolver verification. Provider errors are returned
 // unchanged so pending publication is never mistaken for readiness.
 func (r *AddressReconciler) Reconcile(ctx context.Context, desired DesiredAddressPublication) error {
-	return r.converge(ctx, desired, false)
+	return r.overdue(desired.Hostname, r.converge(ctx, desired, false))
+}
+
+// stepWaitLimit bounds how long a missing budget or slot counts as waiting: held slots or a spent zone budget would
+// otherwise leave names unpublished in silence.
+const stepWaitLimit = 10 * time.Minute
+
+// overdue turns a wait for a step that lasted longer than stepWaitLimit into a failure, once per wait.
+func (r *AddressReconciler) overdue(hostname string, err error) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	var typed *AddressPublicationError
+	if !errors.As(err, &typed) || typed.Detail != stepBudgetDetail && typed.Detail != stepSlotDetail {
+		delete(r.waiting, hostname)
+		return err
+	}
+	since, ok := r.waiting[hostname]
+	if !ok {
+		if r.waiting == nil {
+			r.waiting = map[string]time.Time{}
+		}
+		r.waiting[hostname] = r.now()
+		return err
+	}
+	if since.IsZero() || r.now().Sub(since) <= stepWaitLimit {
+		return err
+	}
+	r.waiting[hostname] = time.Time{}
+	return addressError(AddressPublicationPending, stepOverdueDetail)
 }
 
 // readbackRequiredDetail marks the pass that changed provider records and stopped to read them back.
@@ -268,6 +300,7 @@ const (
 	notConvergedDetail     = "provider records have not converged"
 	stepBudgetDetail       = "provider step budget unavailable"
 	stepSlotDetail         = "provider concurrency unavailable"
+	stepOverdueDetail      = "no provider step for over ten minutes"
 	resolverWaitDetail     = "authoritative address results have not converged"
 	lookupFailedDetail     = "authoritative address lookup failed"
 )
@@ -275,14 +308,16 @@ const (
 // maxAddressPasses covers replacing every record of a full set of both kinds, one provider mutation per pass.
 const maxAddressPasses = 4*MaxDesiredAddressRecords + 8
 
-// WaitingForDNS reports whether err only means that DNS has not caught up with records the provider
-// holds yet (a normal state for about one TTL after every change), as opposed to a failure.
+// WaitingForDNS reports whether err only means "not yet", as opposed to a failure: DNS has not caught up with records the provider
+// holds (normal for about one TTL after every change), or this server's own pace for the zone has no room for the step right now
+// (normal when a start publishes every name at once).
 func WaitingForDNS(err error) bool {
 	var typed *AddressPublicationError
 	if !errors.As(err, &typed) || typed.Kind != AddressPublicationPending {
 		return false
 	}
 	return typed.Detail == readbackRequiredDetail || typed.Detail == notConvergedDetail || typed.Detail == resolverWaitDetail ||
+		typed.Detail == stepBudgetDetail || typed.Detail == stepSlotDetail ||
 		typed.Detail == lookupFailedDetail && slices.ContainsFunc(typed.Unwrap(), isDNSNotFound)
 }
 

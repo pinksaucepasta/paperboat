@@ -714,7 +714,7 @@ func (w *RouteWorker) recordReconcile(ctx context.Context, err error) {
 	w.mu.Lock()
 	w.lastErr = err
 	w.mu.Unlock()
-	if err != nil && !errors.Is(err, control.ErrCredentialRefused) { // the node worker logs that, on its backoff
+	if err != nil && !errors.Is(err, control.ErrCredentialRefused) && !errors.Is(err, control.ErrMaintenance) { // the node worker logs the first, on its backoff; maintenance is logged once
 		slog.Warn("route_reconcile_failed", "error", err.Error())
 	}
 	// Routes and temporary tunnels served here go stale or missing while this fails: one exception per streak, not per pass. A
@@ -730,12 +730,12 @@ func (w *RouteWorker) recordReconcile(ctx context.Context, err error) {
 	}
 }
 
-// reportRouteReconcileFailure is false once the worker's own context is done or this process is quiet (it released
+// reportRouteReconcileFailure is false during the server's maintenance, and once the worker's own context is done or this process is quiet (it released
 // to its replacement, or has not taken over yet): a control request cut by a process's own handover and shutdown is
 // not a control failure. The context check alone does not cover it, because the handover release (and the drain that follows) comes before
 // the workers' context is cancelled.
 func reportRouteReconcileFailure(ctx context.Context, err error, quiet bool) bool {
-	return err != nil && ctx.Err() == nil && !quiet
+	return err != nil && ctx.Err() == nil && !quiet && !errors.Is(err, control.ErrMaintenance)
 }
 
 // transientControlUnavailable reports whether every leaf of a possibly joined

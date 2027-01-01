@@ -747,16 +747,21 @@ func (s *Service) observeCleanup(ctx context.Context, reference string, failed *
 
 func (s *Service) process(ctx context.Context, value item) {
 	defer s.pending.Add(-1) // Flush waits for a report Run has taken off the queue
+	// The record names an event only when one left for the tracker: the admin panel asks the tracker for every one named.
+	if s.client != nil && value.unexpected && !s.send(value) {
+		value.record.EventID, value.record.Reporting = "", "filtered"
+	}
 	if value.node == "" {
 		s.save(ctx, value.record)
 	}
-	if s.client == nil || !value.unexpected {
-		return
-	}
+}
+
+// send hands the event of value to its tracker; false when none was sent.
+func (s *Service) send(value item) bool {
 	e := NewFaultEvent(value.fault, value.stack)
 	if e == nil {
 		s.sdkSubmissionsDropped.Add(1)
-		return
+		return false
 	}
 	flood := s.flood
 	switch {
@@ -768,7 +773,7 @@ func (s *Service) process(ctx context.Context, value item) {
 	// Two unhealthy routes are two failures: one must not crowd out the other.
 	if ok, _ := flood.Admit(value.fault.Component + "/" + value.fault.Operation + "/" + value.fault.Stage + "/" + value.fault.Code + "/" + value.fault.Cause + "/" + value.fault.Dispatch[routeTemplateTag]); !ok {
 		s.sdkSubmissionsDropped.Add(1)
-		return
+		return false
 	}
 	e.EventID, e.Timestamp, e.Release = sentry.EventID(value.record.EventID), value.record.At, value.record.Release
 	if value.trace != nil {
@@ -779,9 +784,12 @@ func (s *Service) process(ctx context.Context, value item) {
 	}
 	if s.trackerFor(value.fault.Component).CaptureEvent(e, nil, nil) == nil {
 		s.sdkSubmissionsDropped.Add(1)
-	} else if value.fault.sent != nil {
+		return false
+	}
+	if value.fault.sent != nil {
 		value.fault.sent.Store(true)
 	}
+	return true
 }
 
 func (s *Service) save(ctx context.Context, record Record) {
@@ -955,7 +963,7 @@ func sanitize(e *sentry.Event) *sentry.Event {
 	if e.Tags["outcome"] == "success" && e.Tags["severity"] == "info" && len(e.Exception) > 0 && e.Tags["code"] != logCode {
 		level = sentry.LevelInfo // a streak's recovery (Service.captureRecovery): its failure's event at info level
 	}
-	out := &sentry.Event{EventID: e.EventID, Timestamp: e.Timestamp, Level: level, Platform: "go", Release: e.Release, Environment: e.Environment, Tags: map[string]string{}, Fingerprint: []string{"{{ default }}", "paperboat-server", e.Tags["operation"], e.Tags["stage"], e.Tags["code"], e.Tags["cause"]}}
+	out := &sentry.Event{EventID: e.EventID, Timestamp: e.Timestamp, Level: level, Platform: "go", Sdk: reporting.SDK(), Release: e.Release, Environment: e.Environment, Tags: map[string]string{}, Fingerprint: []string{"{{ default }}", "paperboat-server", e.Tags["operation"], e.Tags["stage"], e.Tags["code"], e.Tags["cause"], e.Tags["error_type"]}}
 	if trace := safeTraceContext(e.Contexts["trace"]); len(trace) > 0 {
 		out.Contexts = map[string]sentry.Context{"trace": trace}
 	}
@@ -993,7 +1001,7 @@ func sanitize(e *sentry.Event) *sentry.Event {
 		if i >= 1 {
 			break
 		}
-		out.Exception = append(out.Exception, sentry.Exception{Type: e.Tags["error_type"], Value: e.Tags["cause"], Stacktrace: cleanStack(ex.Stacktrace)})
+		out.Exception = append(out.Exception, sentry.Exception{Type: e.Tags["code"], Value: e.Tags["cause"], Stacktrace: cleanStack(ex.Stacktrace)})
 	}
 	if message := redact.ExportErrorText(e.Tags["error_message"]); message != "" {
 		out.Tags["error_message"] = message

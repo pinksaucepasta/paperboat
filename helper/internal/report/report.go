@@ -4,6 +4,7 @@ package report
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/ed25519"
 	"crypto/x509"
@@ -53,7 +54,9 @@ type Options struct {
 	Version   string
 	// StateDir is pbh's state directory: the node installed there is named in the report, and the watcher keeps its file there.
 	StateDir string
-	Out      io.Writer
+	// NodeDir is where the node's state is when that is not StateDir (make dev).
+	NodeDir string
+	Out     io.Writer
 }
 
 func (o Options) runs(part installation.Part) bool { return slices.Contains(o.Parts, part) }
@@ -317,7 +320,7 @@ func reached(known, local string) string {
 
 // collect reads the machine. What cannot be read is left out and said; the rest is still sent.
 func collect(ctx context.Context, o Options, sampler *nodemetrics.HostSampler, from sources, log *hourly) installation.Report {
-	out := installation.Report{Version: o.Version, Address: reached(o.Address, address(o.ServerURL)), Nodes: containers.NodeIDs(o.StateDir)}
+	out := installation.Report{Version: o.Version, Address: reached(o.Address, address(o.ServerURL)), Nodes: containers.NodeIDs(cmp.Or(o.NodeDir, o.StateDir))}
 	usage, err := sampler.Sample()
 	if err != nil {
 		log.print("machine usage could not be read: " + err.Error())

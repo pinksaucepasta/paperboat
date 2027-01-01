@@ -102,10 +102,20 @@ const LoadingRow = () => (
 )
 
 function What({ problem }: { problem: Problem }) {
+  const link = ownPage(problem.link)
   return (
     <span className="flex min-w-0 flex-1 flex-col">
       <OneLine>
-        <span className="font-medium">{problem.title}</span>{" "}
+        {link ? (
+          <Link
+            href={link}
+            className="rounded-sm font-medium outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring/30"
+          >
+            {problem.title}
+          </Link>
+        ) : (
+          <span className="font-medium">{problem.title}</span>
+        )}{" "}
         <span className="text-xs text-muted-foreground">{problem.detail}</span>
       </OneLine>
     </span>
@@ -113,8 +123,9 @@ function What({ problem }: { problem: Problem }) {
 }
 
 /** A link of the server's own page only: never another address. */
+const ownPage = (link: string | undefined) => (link?.startsWith("/") && !link.startsWith("//") ? link : undefined)
 const openPage = (link: string | undefined) =>
-  link?.startsWith("/") && !link.startsWith("//") ? [{ key: "open", label: "Open", href: link }] : []
+  ownPage(link) ? [{ key: "open", label: "Open", href: ownPage(link) }] : []
 
 function Open({ problem }: { problem: Problem }) {
   const client = useQueryClient()

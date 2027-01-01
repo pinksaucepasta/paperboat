@@ -161,7 +161,7 @@ func serveBrandedPage(conn net.Conn, config *tls.Config, handler http.HandlerFun
 		}
 		handler(w, r)
 	})
-	server := &http.Server{ReadHeaderTimeout: 5 * time.Second, Handler: httpaccess.Wrap(httpaccess.Options{Server: "branded_page", HashHost: true}, named)}
+	server := &http.Server{ReadHeaderTimeout: 5 * time.Second, ErrorLog: httpaccess.ErrorLog(), Handler: httpaccess.Wrap(httpaccess.Options{Server: "branded_page", HashHost: true}, named)}
 	server.SetKeepAlivesEnabled(false)
 	_ = server.Serve(&oneConnListener{conn: tls.Server(conn, config)})
 }

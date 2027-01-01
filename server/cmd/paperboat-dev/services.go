@@ -46,7 +46,7 @@ func servicesDir(dir string) string { return filepath.Join(dir, "services") }
 
 // servicesCommand is the program with what it always needs.
 func (s *settings) servicesCommand(ctx context.Context, command string, secrets ...string) *exec.Cmd {
-	cmd := exec.CommandContext(ctx, s.bin("paperboat-dev-services"), command, "-dir", s.servicesDir(), "-domain", s.domain, "-email", adminEmail,
+	cmd := exec.CommandContext(ctx, s.bin("paperboat-dev-services"), command, "-dir", s.servicesDir(), "-node", filepath.Join(s.dir, "node"), "-domain", s.domain, "-email", adminEmail,
 		"-server", serverAddress, "-address", s.address.String(), "-version", devVersion, fmt.Sprintf("-containers=%t", s.docker))
 	cmd.Env = environment(secrets...)
 	return cmd

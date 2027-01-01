@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -39,16 +40,24 @@ type List struct {
 	Fixed     []Entry   `json:"fixed"`
 }
 
-func (p Problem) entry(now time.Time) Entry {
-	out := Entry{ID: p.ID, Title: p.Title, Detail: p.Detail, Level: p.Level, Since: p.Since.UTC(), Ended: p.Ended}
+// link is the admin panel's page where p is dealt with; "" when there is none.
+func (p Problem) link() string {
+	if issue, ok := strings.CutPrefix(p.Key, "error:"); ok {
+		return "/errors/tracker/" + issue
+	}
 	switch p.Key {
 	case "update:available":
-		out.Link = "/settings?tab=updates"
+		return "/settings?tab=updates"
 	case peopleWaiting:
-		out.Link = "/users?state=waiting"
+		return "/users?state=waiting"
 	case "links:privacy", "storage:none", "storage:key":
-		out.Link = "/settings?tab=server"
+		return "/settings?tab=server"
 	}
+	return ""
+}
+
+func (p Problem) entry(now time.Time) Entry {
+	out := Entry{ID: p.ID, Title: p.Title, Detail: p.Detail, Link: p.link(), Level: p.Level, Since: p.Since.UTC(), Ended: p.Ended}
 	if p.muted(now) {
 		out.MutedUntil = p.MutedUntil
 	}
