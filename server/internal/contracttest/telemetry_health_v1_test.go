@@ -34,7 +34,7 @@ func TestTelemetryHealthV1SchemaVectors(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	vectors, err := readTelemetryHealthVectors(filepath.Join(familyRoot, "fixtures", "health.ndjson"))
+	vectors, err := readTelemetryHealthVectors(filepath.Join("..", "..", "..", "shared", "testdata", "contracts", "telemetry-v1", "fixtures", "health.ndjson"))
 	if err != nil {
 		t.Fatal(err)
 	}

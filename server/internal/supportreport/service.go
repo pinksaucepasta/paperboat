@@ -6,11 +6,6 @@ import (
 	"cmp"
 	"context"
 	"errors"
-	"github.com/pinksaucepasta/paperboat/shared/buildinfo"
-	"github.com/pinksaucepasta/paperboat/shared/clientreport"
-	"github.com/pinksaucepasta/paperboat/shared/httpaccess"
-	"github.com/pinksaucepasta/paperboat/shared/redact"
-	"github.com/pinksaucepasta/paperboat/shared/reporting"
 	"log/slog"
 	"net/http"
 	"regexp"
@@ -25,6 +20,10 @@ import (
 	"github.com/google/uuid"
 	serverdiagnostics "github.com/pinksaucepasta/paperboat/server/internal/diagnostics"
 	"github.com/pinksaucepasta/paperboat/shared/buildinfo"
+	"github.com/pinksaucepasta/paperboat/shared/clientreport"
+	"github.com/pinksaucepasta/paperboat/shared/httpaccess"
+	"github.com/pinksaucepasta/paperboat/shared/redact"
+	"github.com/pinksaucepasta/paperboat/shared/reporting"
 )
 
 const QueueCapacity = 128
