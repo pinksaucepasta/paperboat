@@ -32,6 +32,7 @@ import {
   type Service,
   type SubnetHost,
 } from "@/lib/services"
+import { cursorPageSize } from "@/lib/cursor-pages"
 import { sshName } from "@/lib/ssh-names"
 import { addressTips, computerTitle, phoneAddress, phoneTitle } from "@/lib/machine-addresses"
 import { isWebAddress, publicationsQuery, tunnelAddress } from "@/lib/tunnels"
@@ -251,46 +252,56 @@ export function ServicePanel({
   )
 }
 
-/** The tunnels that forward to an app or device, running or paused; without one, the way to make it. */
+/** Every tunnel that forwards to an app or device, running or paused, and the way to make another one. */
 function Tunnels({ service, machine, onCreate }: { service: Service; machine: Machine; onCreate: () => void }) {
   const ws = useWorkspace()?.id ?? ""
-  const live = useApiQuery({
-    ...publicationsQuery({ workspace: ws, q: "", page: 1, state: "", service: service.id }),
+  const [page, go] = useState(1)
+  const query = useApiQuery({
+    ...publicationsQuery({ workspace: ws, q: "", page, state: "", service: service.id }),
     enabled: Boolean(ws),
   })
   const now = useNow(30_000)
-  const items = live.data?.items ?? []
-  if (!items.length && !canTunnel(machine)) return null
+  const items = query.data?.items ?? []
+  const create = canTunnel(machine)
+  if (!items.length && !query.isError && !create) return null
   return (
     <PanelSection
       title="Tunnels"
       action={
-        !items.length &&
-        live.isSuccess && (
+        create && (
           <Button variant="outline" size="lg" onClick={onCreate}>
+            <PlusIcon data-icon="inline-start" />
             Create tunnel
           </Button>
         )
       }
     >
-      {live.isError && <LoadError what="tunnels" error={live.error} retry={() => live.refetch()} />}
+      {query.isError && !query.data && <LoadError what="tunnels" error={query.error} retry={() => query.refetch()} />}
       {items.length > 0 && (
         <ul className="flex flex-col divide-y divide-divider border-y border-divider">
           {items.map((tunnel) => {
             const address = tunnelAddress(tunnel)
             return (
-              <li key={tunnel.id} className="flex min-h-11 items-center gap-1">
-                <TunnelDot tunnel={tunnel} over={isOver(tunnel, now)} />
-                <Link
-                  href={`/tunnels/${encodeURIComponent(tunnel.id)}`}
-                  title={tunnel.name}
-                  className="min-w-0 flex-1 truncate rounded-md px-2 py-1.5 font-mono text-code outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/30"
-                >
-                  {address || tunnel.name}
-                </Link>
-                <span className="max-w-[40%] shrink-0 truncate text-muted-foreground">
-                  {tunnelStatusCell(tunnel, now)}
-                </span>
+              <li key={tunnel.id} className="flex items-center gap-1 py-2">
+                <div className="flex min-w-0 flex-1 flex-col items-start">
+                  <span className="flex max-w-full items-center gap-2">
+                    <WithDot capitals dot={<TunnelDot tunnel={tunnel} over={isOver(tunnel, now)} />}>
+                      <Link
+                        href={`/tunnels/${encodeURIComponent(tunnel.id)}`}
+                        title={tunnel.name}
+                        className="truncate rounded-sm font-medium outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring/30"
+                      >
+                        {tunnel.name}
+                      </Link>
+                    </WithDot>
+                    <span className="shrink-0 text-xs text-muted-foreground">{tunnelStatusCell(tunnel, now)}</span>
+                  </span>
+                  {address && (
+                    <span className="max-w-full truncate font-mono text-xs text-muted-foreground" title={address}>
+                      {address}
+                    </span>
+                  )}
+                </div>
                 {address && <CopyButton value={address} label={`Copy ${address}`} />}
                 {isWebAddress(address) && <OpenLink href={address} />}
               </li>
@@ -298,6 +309,7 @@ function Tunnels({ service, machine, onCreate }: { service: Service; machine: Ma
           })}
         </ul>
       )}
+      {query.data && <ListPager page={page} size={cursorPageSize} total={query.data.total} go={go} />}
     </PanelSection>
   )
 }
