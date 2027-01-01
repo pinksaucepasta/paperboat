@@ -131,10 +131,10 @@ export const plans = [
     yearly: "$150",
     unit: "a seat",
     bandwidth: "100 GB a seat",
-    machines: "Unlimited",
-    publications: "Unlimited",
-    browserTerminals: "Unlimited",
-    detail: "Members, and lasting access to each other's machines. Try it free for 14 days.",
+    machines: "10,000",
+    publications: "10,000",
+    browserTerminals: "1,000",
+    detail: "Members, and lasting access to each other's machines.",
   },
 ] as const
 
