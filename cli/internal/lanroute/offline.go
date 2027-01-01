@@ -9,7 +9,8 @@ import (
 
 // Listed keeps the short names each machine was last listed with, by workspace and machine ID. The server lists online
 // machines only, so the names of an offline one are these.
-// shortcut: forgotten when the process restarts; the server would have to list the names of offline machines.
+// The daemon keeps them in a file.
+// shortcut: the phone app forgets them when it restarts, until it saves them too.
 type Listed map[[2]string][]string
 
 // record replaces machine's names; one it took over is no longer the earlier machine's.
