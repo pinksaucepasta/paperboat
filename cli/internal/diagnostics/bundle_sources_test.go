@@ -10,7 +10,6 @@ import (
 	"testing"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/diagnostics"
-	"github.com/pinksaucepasta/paperboat/cli/internal/procdiag"
 )
 
 func sourceRecorder(t *testing.T, directory string) *diagnostics.Recorder {
@@ -58,17 +57,9 @@ func bundleEntry(t *testing.T, config diagnostics.BundleConfig, name string) str
 	return ""
 }
 
-func TestTheServicesFailuresAreInTheUsersBundle(t *testing.T) {
-	service := sourceRecorder(t, filepath.Join(t.TempDir(), "diagnostics"))
-	if err := service.Record("update", "rollback_failed", "error", map[string]string{"cause": "resource_exhausted"}); err != nil {
-		t.Fatal(err)
-	}
-	procdiag.SetFailureSource(service.FailureTail)
-	peer := func(_ context.Context, _, item string) (procdiag.Answer, error) { return procdiag.Local(item) }
-	data := procdiag.GatherFailures(context.Background(), peer)
-	data = append(data, []byte("not an event /home/hostile\n")...)
-	got := bundleEntry(t, diagnostics.BundleConfig{ServiceFailures: data}, "service-events.ndjson")
-	if !strings.Contains(got, `"rollback_failed"`) || !strings.Contains(got, `"resource_exhausted"`) || strings.Contains(got, "hostile") {
+func TestOnlyEventsEnterTheBundleFromTheService(t *testing.T) {
+	data := []byte("not an event /home/hostile\n")
+	if got := bundleEntry(t, diagnostics.BundleConfig{ServiceFailures: data}, "service-events.ndjson"); got != "" {
 		t.Fatalf("service events:\n%s", got)
 	}
 }

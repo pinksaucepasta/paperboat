@@ -60,6 +60,8 @@ var operatorPolicies = map[string]operatorPolicy{
 	"POST /v1/admin/updates/runs/{run_id}/continue":                   {"admin", "run_id", "", "update.continued", false},
 	"POST /v1/admin/updates/regions/{region}":                         {"admin", "region", "", "update.region_started", false},
 	"GET /v1/admin/settings/file":                                     {"admin", "", "settings-file", "", false},
+	"GET /v1/admin/bell":                                              {"self", "", "bell", "", false},
+	"PUT /v1/admin/bell/read":                                         {"self", "", "bell", "", false},
 	"GET /v1/admin/problems":                                          {"operations", "", "problems", "", false},
 	"POST /v1/admin/problems/{problem_id}/mute":                       {"operations", "problem_id", "", "problem.muted", false},
 	"GET /v1/admin/main-servers":                                      {"operations", "", "main-servers", "", false},
@@ -232,6 +234,8 @@ func operatorAllowed(role auth.Role, capability string) bool {
 		return role == auth.RoleSupport || role == auth.RoleBilling || role == auth.RoleOperations
 	case "operations":
 		return role == auth.RoleOperations
+	case "self": // what is the operator's own
+		return true
 	}
 	return false
 }

@@ -379,7 +379,7 @@ try {
   await step("the first page is the Overview, and the menu opens every page", async () => {
     await p.goto(ORIGIN)
     await p.waitForURL(`${ORIGIN}/overview`)
-    await p.getByRole("button", { name: "Problems, 3 open" }).click()
+    await p.getByRole("button", { name: "Notices and problems, 4 unread" }).click()
     await shotPair("bell")
     const size = p.viewportSize()
     await p.setViewportSize({ width: 360, height: 780 })
@@ -390,6 +390,16 @@ try {
       gaps.every((gap) => Math.abs(gap - 8) <= 0.5),
       `the bell's gaps on a phone: ${gaps}`,
     )
+    // One notice and one problem read: the notice stays, the problem leaves, and the number follows.
+    const pop = p.locator('[data-slot="popover-content"]')
+    await pop.getByRole("button", { name: "Mark as read" }).first().click()
+    await pop.getByRole("button", { name: "Mark as read" }).first().click()
+    await p.getByRole("button", { name: "Notices and problems, 2 unread" }).waitFor()
+    expect((await pop.locator("[data-notice-read=true]").count()) === 1, "the read notice left the bell")
+    await pop.getByRole("button", { name: "Mark all as read" }).click()
+    await p.getByRole("button", { name: "Notices and problems", exact: true }).waitFor()
+    expect((await pop.locator("[data-notice-read=false]").count()) === 0, "something stayed unread")
+    fixture.world("admin").bell.read = []
     await p.keyboard.press("Escape")
     await p.setViewportSize(size)
     // The menu is a closed sheet on a phone; it stands beside the page again a frame after the window is wide.
@@ -425,7 +435,7 @@ try {
   })
   await step("Overview: the parts of the service, and numbers that open their lists", async () => {
     await open("/overview")
-    await p.getByRole("button", { name: "Problems, 3 open" }).waitFor()
+    await p.getByRole("button", { name: "Notices and problems, 4 unread" }).waitFor()
     expect((await main().locator("[data-open-problems]").count()) === 0, "overview still has a Problems section")
     await main().locator("[data-regions] li").filter({ hasText: "Europe" }).getByText("1 of 3 not answering").waitFor()
     for (const [figure, value, path] of [
@@ -587,7 +597,7 @@ try {
     try {
       await open("/overview")
       const problems = selfhostReads["/v1/admin/problems"].open.length
-      await p.getByRole("button", { name: `Problems, ${problems} open`, exact: true }).waitFor()
+      await p.getByRole("button", { name: `Notices and problems, ${problems} unread`, exact: true }).waitFor()
       expect((await main().locator("[data-open-problems]").count()) === 0, "overview still has a Problems section")
       expect((await p.getByRole("tab", { name: "Status page" }).count()) === 0, "a status page")
       expect(
@@ -1706,6 +1716,7 @@ try {
           open_problems: [
             {
               problem_id: "p_disk",
+              key: "disk:m_anvit:/",
               title: "anvit disk is 93% full",
               detail: "Machine. Full in about 2 days.",
               level: "now",

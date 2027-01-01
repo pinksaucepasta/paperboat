@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/diagnostics"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/adminapi"
 	"github.com/pinksaucepasta/paperboat/cli/internal/localapi"
 	"github.com/pinksaucepasta/paperboat/cli/internal/procdiag"
 	"github.com/pinksaucepasta/paperboat/shared/supportref"
@@ -63,7 +64,7 @@ func (s *diagnosticService) CreateBugreport(ctx context.Context) (diagnostics.Bu
 	drops := procdiag.GatherDrops(ctx, s.peer)
 	return diagnostics.CreateBundle(ctx, diagnostics.BundleConfig{
 		MenuLog:         diagnostics.MenuLogPath(),
-		ServiceFailures: procdiag.GatherFailures(ctx, s.peer),
+		ServiceFailures: procdiag.GatherFailures(ctx, adminapi.Failures),
 		Drops:           &drops,
 		Profiles:        procdiag.GatherProfiles(ctx, s.peer),
 		Directory:       filepath.Join(s.stateRoot, "bugreports"),

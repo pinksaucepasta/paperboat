@@ -23,7 +23,7 @@ var errWindowsUserStateRefused = errors.New("a Paperboat user state path is outs
 // of the profile through a link. A link that stays inside the profile, or an unusual owner, is the user's own
 // setup and never a reason to leave pb's state behind. It cannot stop a link planted after the check, which is
 // why the removal runs as the user and administrator rights are used only by handle (retryWindowsRemoval).
-// Below the path nothing is followed: os.RemoveAll removes a link as an entry, and removePathPreserving refuses
+// Below the path nothing is followed: os.RemoveAll removes a link as an entry, and ownedpaths.Remove refuses
 // to descend into one.
 func checkWindowsUserStatePath(profile, path string) error {
 	current := filepath.Clean(profile)
@@ -40,7 +40,7 @@ func checkWindowsUserStatePath(profile, path string) error {
 		if err != nil {
 			return err
 		}
-		if link, err := unsafeCleanupPathTraversal(current, info); err != nil {
+		if link, err := ownedpaths.IsLink(current, info); err != nil {
 			return err
 		} else if link && !linkStaysInProfile(profile, current) {
 			return errWindowsUserStateRefused
@@ -109,7 +109,7 @@ func retryWindowsRemoval(ctx context.Context, profile, path string, preserved []
 			}
 			checked = true
 			edges.afterUserStateCheck()
-			return removePathPreserving(path, preserved)
+			return ownedpaths.Remove(path, preserved)
 		})
 		if checked && errors.Is(last, fs.ErrPermission) {
 			last = edges.removeStateElevated(path, preserved)

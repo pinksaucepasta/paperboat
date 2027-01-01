@@ -17,6 +17,7 @@ const machine = (over: Partial<Machine> & Pick<Machine, "machine_id" | "name" | 
 })
 
 const problem = (over: Partial<OpenProblem> & Pick<OpenProblem, "problem_id" | "title" | "level">): OpenProblem => ({
+  key: over.problem_id,
   detail: "Machine.",
   since: "2026-12-29T10:00:00Z",
   ...over,

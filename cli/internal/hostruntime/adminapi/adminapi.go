@@ -47,6 +47,7 @@ const (
 	OpUpdateFrom        Op = "update-from"         // install a release file an administrator names (rootupdate verifies it)
 	OpJoinVersion       Op = "join-version"        // bring a computer that belongs nowhere up to the version of the server it joins
 	OpTrust             Op = "trust"               // re-run the machine guard's browser certificate trust (its own domain; no args)
+	OpFailures          Op = "failures"            // paperboatd's and the machine guard's recorded warnings and errors, for a bug report
 	// This installation's own host worker only (refusal): macOS hides the neighbour table from, and may keep the local
 	// network from, a program that does not run as root.
 	OpLANScan Op = "lan-scan" // look for hosts on this Mac's networks (warm, or one neighbour's MAC; macOS only)
@@ -79,7 +80,7 @@ var Required = map[Op]Role{
 	OpOnline: RoleUser, OpOffline: RoleUser, OpRestartHost: RoleUser, OpReset: RoleUser, OpRepair: RoleUser, OpUpdateNow: RoleUser, OpToServerVersion: RoleUser,
 	OpKeepAwake: RoleUser, OpSSHAuthorizedKeys: RoleUser, OpUpdateSettings: RoleUser, OpSetRoute: RoleUser, OpUpdateFrom: RoleAdmin, OpJoinVersion: RoleAdmin, OpTrust: RoleAdmin,
 	OpUninstall: RoleAdmin, OpSetUser: RoleAdmin, OpRecipeBind: RoleAdmin,
-	OpBindOwner: RoleUser, OpLANScan: RoleUser, OpLANOpen: RoleUser,
+	OpBindOwner: RoleUser, OpLANScan: RoleUser, OpLANOpen: RoleUser, OpFailures: RoleUser,
 }
 
 // Allowed reports whether role may run op.

@@ -473,6 +473,7 @@ status_tests() { # the status Worker's own tests and type check (status/lib/deci
   install_chromium
   in_dir status node dev/check-problems.mjs /tmp/ci-output/shots
   step "status: build"; in_dir status bun run build
+  step "status: the page in a browser"; in_dir status timeout 600 node dev/check-page.mjs /tmp/ci-output/shots/status-page
 }
 
 marketing_tests() { # after status_tests, whose bun and `bun install` it uses

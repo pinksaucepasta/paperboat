@@ -49,8 +49,8 @@ func (s *Service) NoticeTx(ctx context.Context, tx *db.Tx, userID, what string, 
 	return err
 }
 
-// AdminPanelNoticeTx tells an admin that how they sign in to the admin panel changed. Only by mail: the console says nothing about the
-// panel, whose audit log has every change.
+// AdminPanelNoticeTx mails an admin that how they sign in to the admin panel changed. Never a notice in the console: the
+// panel has its own bell.
 func (s *Service) AdminPanelNoticeTx(ctx context.Context, tx *db.Tx, userID, what string, more ...string) error {
 	_, err := s.mailNoticeTx(ctx, tx, userID, what, more)
 	return err

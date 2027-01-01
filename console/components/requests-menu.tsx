@@ -4,6 +4,7 @@ import { useMutation, useQueries, useQueryClient } from "@tanstack/react-query"
 import { useState } from "react"
 import { toast } from "sonner"
 import { BellEmpty, BellMenu } from "@/components/bell-menu"
+import { BellRow, bellRowClass } from "@/components/bell-row"
 import { ListPager } from "@/components/list-pager"
 import { Time } from "@/components/time"
 import { PageTabs, tabPanelProps } from "@/components/page-tabs"
@@ -133,8 +134,6 @@ function RequestList({
   )
 }
 
-const rowClass = "flex flex-col gap-2 border-b border-divider py-3 last:border-b-0"
-
 function Answer({
   pending,
   error,
@@ -188,7 +187,7 @@ function FileRequest({ request }: { request: InboxRequest }) {
   })
   const size = formatBytes(request.total_bytes)
   return (
-    <div className={rowClass}>
+    <div className={bellRowClass}>
       <div className="flex min-w-0 flex-col gap-0.5">
         <RequestFileName request={request} />
         <span className="text-xs text-muted-foreground">
@@ -226,7 +225,7 @@ function InvitationRequest({ invitation }: { invitation: TeamInvitation }) {
     },
   })
   return (
-    <div className={rowClass}>
+    <div className={bellRowClass}>
       <div className="flex min-w-0 flex-col gap-0.5">
         <span className="truncate">
           Join <span className="font-medium">{invitation.team_id}</span> as{" "}
@@ -268,7 +267,7 @@ function MachineRequestRow({ row }: { row: MachineRequest }) {
     },
   })
   return (
-    <div className={rowClass}>
+    <div className={bellRowClass}>
       <span className="truncate">
         <span className="font-medium">{row.request.alias}</span> wants to join{" "}
         <span className="font-medium">{row.team.display_name || row.team.team_id}</span>
@@ -281,7 +280,7 @@ function MachineRequestRow({ row }: { row: MachineRequest }) {
 function PasskeyOffer({ add }: { add: () => void }) {
   const skip = usePasskeyChange(answerPasskeyOffer)
   return (
-    <div className={rowClass}>
+    <div className={bellRowClass}>
       <span>Unlock your vault with a passkey</span>
       {skip.error && (
         <span className="text-xs text-destructive">
@@ -336,7 +335,7 @@ function ConfigSyncRequestRow({ row }: { row: ConfigTeamSyncRequest }) {
   const machine = row.machine_name || row.machine_id
   const detail = teamRequestDetail(row)
   return (
-    <div className={rowClass}>
+    <div className={bellRowClass}>
       <div className="flex min-w-0 flex-col gap-0.5">
         <span className="truncate" title={`${team} wants to sync its config to ${machine}`}>
           <span className="font-medium">{team}</span> wants to sync its config to{" "}
@@ -388,41 +387,22 @@ function Notices({ notices, unread }: { notices: AnnouncementNotice[]; unread: n
         </Button>
       )}
       {notices.map((notice) => (
-        <div key={notice.id} className={rowClass} data-notice-read={notice.read}>
-          <div className="flex min-w-0 items-baseline gap-2">
-            {!notice.read && (
-              <span className="size-2 shrink-0 self-center rounded-full bg-primary">
-                <span className="sr-only">Unread</span>
-              </span>
-            )}
-            <span className={notice.read ? "min-w-0 break-words" : "min-w-0 font-medium break-words"} data-sentence>
-              {notice.title}
-            </span>
-          </div>
-          {notice.body && (
-            <p className="break-words text-muted-foreground" data-sentence>
-              {notice.body}
-            </p>
-          )}
-          <div className="flex items-center gap-3 text-xs text-muted-foreground">
-            <Time iso={notice.sent_at} relative />
-            {notice.link_url && (
+        <BellRow
+          key={notice.id}
+          read={notice.read}
+          title={notice.title}
+          body={notice.body}
+          at={notice.sent_at}
+          link={
+            notice.link_url && (
               <span onClickCapture={() => !notice.read && read.mutate([notice.id])}>
                 <AnnouncementLink url={notice.link_url}>Learn more</AnnouncementLink>
               </span>
-            )}
-            {!notice.read && (
-              <Button
-                variant="secondary"
-                className="ml-auto"
-                disabled={read.isPending}
-                onClick={() => read.mutate([notice.id])}
-              >
-                Mark as read
-              </Button>
-            )}
-          </div>
-        </div>
+            )
+          }
+          pending={read.isPending}
+          onRead={() => read.mutate([notice.id])}
+        />
       ))}
     </div>
   )

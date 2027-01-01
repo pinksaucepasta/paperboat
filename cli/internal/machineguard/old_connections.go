@@ -61,10 +61,16 @@ func EndDirect(uid string, client, server netip.AddrPort, keep []netip.Prefix) e
 		noteStillDirect(uid, err)
 		return err
 	}
+	endDirectSoon(uid, run, keep)
+	return nil
+}
+
+// endDirectSoon is EndDirect for a program that is known.
+func endDirectSoon(uid string, run programRun, keep []netip.Prefix) {
 	switching.Lock()
 	defer switching.Unlock()
 	if switching.runs[run] {
-		return nil
+		return
 	}
 	if switching.runs == nil {
 		switching.runs = map[programRun]bool{}
@@ -81,7 +87,6 @@ func EndDirect(uid string, client, server netip.AddrPort, keep []netip.Prefix) e
 		}
 		noteStillDirect(uid, err)
 	})
-	return nil
 }
 
 // stillDirect is when a switch of each user's programs last failed (RuntimeStatus.StillDirect).

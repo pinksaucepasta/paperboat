@@ -253,17 +253,17 @@ func productionConfigRepository(homeRoot, assignmentRoot, credentialRoot string,
 		return source, err
 	}
 	makeRepository := func(name, repositoryID string, mode configsync.AssignmentMode, direction string, merge bool, pushBaselinePath, pullBaselinePath string) (*configsync.GitRepository, *configsync.PlaintextWorkspaceReconciler, error) {
-		stateRoot := filepath.Join(assignmentRoot, name)
-		if err := os.MkdirAll(stateRoot, 0o700); err != nil {
+		repositoryState := filepath.Join(assignmentRoot, name)
+		if err := os.MkdirAll(repositoryState, 0o700); err != nil {
 			return nil, nil, err
 		}
 		child := descriptor
 		child.RepositoryID, child.Mode = repositoryID, mode
-		reconciler, err := configsync.NewPlaintextWorkspaceReconciler(configsync.WorkspaceReconcilerConfig{HomeRoot: homeRoot, StateRoot: stateRoot, ComparisonStatusPath: filepath.Join(assignmentRoot, "status.json"), Descriptor: child, MachineSource: machineSource, ApprovedConfiguration: &descriptor, SharedSource: sharedSource, Resolutions: client, MergeConcurrentEdits: merge, PushBaselinePath: pushBaselinePath, PullBaselinePath: pullBaselinePath})
+		reconciler, err := configsync.NewPlaintextWorkspaceReconciler(configsync.WorkspaceReconcilerConfig{HomeRoot: homeRoot, StateRoot: repositoryState, ComparisonStatusPath: filepath.Join(assignmentRoot, "status.json"), Descriptor: child, MachineSource: machineSource, ApprovedConfiguration: &descriptor, SharedSource: sharedSource, Resolutions: client, MergeConcurrentEdits: merge, PushBaselinePath: pushBaselinePath, PullBaselinePath: pullBaselinePath})
 		if err != nil {
 			return nil, nil, err
 		}
-		repository, err := configsync.NewGitRepository(configsync.GitRepositoryConfig{Root: filepath.Join(stateRoot, "repository"), CredentialRoot: credentialRoot, Access: configsync.DirectionalRepositoryAccess{Client: client, Direction: direction}, Reconciler: reconciler, PushTarget: direction == "push"})
+		repository, err := configsync.NewGitRepository(configsync.GitRepositoryConfig{Root: filepath.Join(repositoryState, "repository"), CredentialRoot: credentialRoot, Access: configsync.DirectionalRepositoryAccess{Client: client, Direction: direction}, Reconciler: reconciler, PushTarget: direction == "push"})
 		return repository, reconciler, err
 	}
 	if descriptor.Mode == configsync.ModePullOnly {

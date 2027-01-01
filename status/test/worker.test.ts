@@ -1742,3 +1742,55 @@ test("prunes run once an hour; the page reads past days from the hourly copy and
   await evaluate(db, t + 3_700_000) // hour 9: over an hour old, deleted
   assert.equal(await stored(), 0)
 })
+
+test("each region has its own uptime: one down leaves the others up; a region gone leaves the page at once and its counts after 14 days", async () => {
+  const ids = ["europe", "india", "us"]
+  await setNodes(ids.map((id) => node(id, "relay", id))) // regions nobody named: the server sends the id
+  for (const t of ["reports", "uptime_day", "unit_state"]) await db.prepare(`DELETE FROM ${t}`).run()
+  await db.prepare("DELETE FROM kv WHERE k IN ('uptime_minute', 'uptime_past', 'pruned_hour')").run()
+  const start = 20_000
+  for (let i = start; i < start + 5; i++) await minuteOf(i)
+  let cs: Awaited<ReturnType<typeof minuteOf>> = []
+  for (let i = start + 5; i < start + 9; i++) cs = await minuteOf(i, { cloudflare: ["relay:india"] })
+  const relays = cs.find((c) => c.id === "relays")!
+  assert.equal(relays.state, "degraded")
+  assert.deepEqual(
+    relays.units.map((u) => [u.name, u.state]),
+    [
+      ["Europe", "operational"],
+      ["India", "major"],
+      ["US", "operational"],
+    ],
+  )
+  const [europe, india] = relays.units
+  assert.equal(europe.impact, undefined)
+  assert.equal(india.impact, "Connections through India may fail. Direct connections still work.")
+  assert.equal(india.since, T0 + (start + 7) * 60_000 + 5_000) // the third failed check
+  const down = (u: typeof india) => u.days!.reduce((n, d) => n + d.down, 0)
+  assert.deepEqual([down(europe), down(india)], [0, 2])
+
+  const rows = async () =>
+    (
+      await db
+        .prepare("SELECT DISTINCT component FROM uptime_day WHERE component LIKE '%:region:%' ORDER BY component")
+        .all<{ component: string }>()
+    ).results.map((r) => r.component.split(":")[2])
+  await setNodes([node("europe", "relay", "Frankfurt"), node("us", "relay", "us"), node("ap", "relay", "ap")])
+  cs = await minuteOf(start + 9)
+  assert.deepEqual(
+    cs.find((c) => c.id === "relays")!.units.map((u) => [u.name, u.state]),
+    [
+      ["Frankfurt", "operational"], // renamed in the admin panel: same region, same history
+      ["US", "operational"],
+      ["AP", "new"],
+    ],
+  )
+  assert.equal(await db.prepare("SELECT 1 AS x FROM unit_state WHERE unit = 'relays:region:india'").first(), null)
+  assert.deepEqual(await rows(), ["europe", "india", "us"]) // kept for now
+  await minuteOf(start + 15 * 1440)
+  assert.ok(!(await rows()).includes("india"))
+  assert.ok((await rows()).includes("europe"))
+  for (const t of ["reports", "uptime_day", "unit_state"]) await db.prepare(`DELETE FROM ${t}`).run()
+  await db.prepare("DELETE FROM kv WHERE k IN ('uptime_minute', 'uptime_past', 'pruned_hour')").run()
+  await setNodes(NODES)
+})

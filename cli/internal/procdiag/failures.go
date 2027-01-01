@@ -50,15 +50,12 @@ func localFailures() (Answer, error) {
 	}
 }
 
-// GatherFailures asks hostd, whose log also holds the machine guard's, for its recorded failures. The bundle checks
-// each record before it takes it.
-func GatherFailures(ctx context.Context, peer Peer) []byte {
-	if peer == nil {
-		return nil
-	}
+// GatherFailures reads what ask answers, paperboatd's recorded failures. Without paperboatd there are none. The bundle
+// checks each record before it takes it.
+func GatherFailures(ctx context.Context, ask func(context.Context) (Answer, error)) []byte {
 	ctx, cancel := context.WithTimeout(ctx, peerCallTimeout)
 	defer cancel()
-	answer, err := peer(ctx, ProcessHostd, ItemFailures)
+	answer, err := ask(ctx)
 	if err != nil || !answer.Valid() || len(answer.Data) == 0 {
 		return nil
 	}

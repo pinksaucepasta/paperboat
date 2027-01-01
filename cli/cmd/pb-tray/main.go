@@ -20,6 +20,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/filelock"
 	"github.com/pinksaucepasta/paperboat/cli/internal/processlaunch"
 	"github.com/pinksaucepasta/paperboat/cli/internal/tray"
+	"github.com/pinksaucepasta/paperboat/cli/internal/userpaths"
 )
 
 // backend is the OS's status item and menu. run blocks on the main thread until quit.
@@ -110,25 +111,22 @@ func waitReplaced(path string, started os.FileInfo) {
 	}
 }
 
-// appDir is this account's folder for the app's lock and log.
-func appDir() (string, error) {
-	//paperboat:allow-source-policy raw-user-path owner=menubar reason=per-account-single-instance-lock
-	dir, err := os.UserCacheDir()
+// appFile is where name belongs in this account's cache folder; its folder exists.
+func appFile(name string) (string, error) {
+	path, err := userpaths.Cache(name)
 	if err != nil {
 		return "", err
 	}
-	dir = filepath.Join(dir, "Paperboat")
-	return dir, os.MkdirAll(dir, 0o700)
+	return path, os.MkdirAll(filepath.Dir(path), 0o700)
 }
 
-// logToFile sends the app's log (and its feed's errors) to menu.log in appDir, started afresh past 1 MiB: a login
+// logToFile sends the app's log (and its feed's errors) to menu.log, started afresh past 1 MiB: a login
 // item's stderr goes nowhere.
 func logToFile() {
-	dir, err := appDir()
+	path, err := appFile("menu.log")
 	if err != nil {
 		return
 	}
-	path := filepath.Join(dir, "menu.log")
 	flags := os.O_CREATE | os.O_WRONLY | os.O_APPEND
 	if info, err := os.Stat(path); err == nil && info.Size() > 1<<20 {
 		flags |= os.O_TRUNC
@@ -186,13 +184,13 @@ func runDemo(name string, open, notify bool) {
 // singleInstance holds a per-account lock for the app's lifetime: a second start (login item plus a click on the
 // app) exits at once.
 func singleInstance() (func() error, error) {
-	dir, err := appDir()
+	path, err := appFile("menu.lock")
 	if err != nil {
 		return nil, err
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
 	defer cancel()
-	release, err := filelock.Lock(ctx, filepath.Join(dir, "menu.lock"))
+	release, err := filelock.Lock(ctx, path)
 	if err != nil {
 		return nil, errors.New("the Paperboat menu is already running for this account")
 	}

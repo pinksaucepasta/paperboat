@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"net/netip"
+	"slices"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
@@ -14,7 +15,12 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/machineguard/wfp"
 )
 
-var setTCPEntry = windows.NewLazySystemDLL("iphlpapi.dll").NewProc("SetTcpEntry")
+var (
+	getExtendedUDPTable = windows.NewLazySystemDLL("iphlpapi.dll").NewProc("GetExtendedUdpTable")
+	setTCPEntry         = windows.NewLazySystemDLL("iphlpapi.dll").NewProc("SetTcpEntry")
+)
+
+const udpTableOwnerPID = 1 // UDP_TABLE_OWNER_PID
 
 func programAt(uid string, tuple socketTuple) (programRun, error) {
 	rows, err := lookupTCPOwners(tuple)
@@ -44,8 +50,8 @@ func processStart(pid uint32) (uint64, error) {
 	return uint64(created.HighDateTime)<<32 | uint64(created.LowDateTime), nil
 }
 
-// connectionsOf is a program's TCP connections. Windows lists a UDP socket without its far end: endConnections stops HTTP/3 for
-// the whole program.
+// connectionsOf is a program's TCP connections. Windows lists a UDP socket without its far end: endConnections stops HTTP/3 from
+// each of them.
 func connectionsOf(run programRun) ([]openConnection, error) {
 	if started, err := processStart(run.pid); err != nil || started != run.started {
 		return nil, errors.Join(errAttributionNotFound, err)
@@ -70,7 +76,7 @@ func connectionsOf(run programRun) ([]openConnection, error) {
 }
 
 // endConnections resets the connections: IPv4 ones in the TCP table, IPv6 ones, which that cannot change, by a filter on
-// exactly each of them, beside one on the program's HTTP/3.
+// exactly each of them, beside one on HTTP/3 from the program's UDP ports.
 func endConnections(run programRun, open []openConnection) error {
 	var failed error
 	var v6 []wfp.Connection
@@ -85,30 +91,29 @@ func endConnections(run programRun, open []openConnection) error {
 			}
 		}
 	}
-	path, user, err := programOf(run)
-	if err != nil {
-		return errors.Join(failed, err)
-	}
-	return errors.Join(failed, wfp.End(path, user, v6))
+	quic, err := udpPorts(run)
+	return errors.Join(failed, err, wfp.End(quic, v6))
 }
 
-// programOf is the file and the user of a program that still runs.
-func programOf(run programRun) (path, user string, resultErr error) {
+// udpPorts is the local ports of the UDP sockets of a program that still runs.
+func udpPorts(run programRun) ([]uint16, error) {
+	var ports []uint16
+	for _, family := range []struct{ id, length, port uint32 }{{windows.AF_INET, 12, 4}, {windows.AF_INET6, 28, 20}} { // MIB_UDPROW_OWNER_PID, MIB_UDP6ROW_OWNER_PID
+		table, err := readOwnerTable(getExtendedUDPTable, family.id, udpTableOwnerPID)
+		if err != nil {
+			return nil, err
+		}
+		rows := table[4:]
+		for count := binary.LittleEndian.Uint32(table); count > 0 && len(rows) >= int(family.length); count, rows = count-1, rows[family.length:] {
+			if port := binary.BigEndian.Uint16(rows[family.port:]); binary.LittleEndian.Uint32(rows[family.port+4:]) == run.pid && !slices.Contains(ports, port) {
+				ports = append(ports, port)
+			}
+		}
+	}
 	if started, err := processStart(run.pid); err != nil || started != run.started {
-		return "", "", errors.Join(errAttributionNotFound, err)
+		return nil, errors.Join(errAttributionNotFound, err)
 	}
-	process, err := windows.OpenProcess(windows.PROCESS_QUERY_LIMITED_INFORMATION, false, run.pid)
-	if err != nil {
-		return "", "", err
-	}
-	defer windows.CloseHandle(process)
-	name := make([]uint16, windows.MAX_LONG_PATH)
-	size := uint32(len(name))
-	if err := windows.QueryFullProcessImageName(process, 0, &name[0], &size); err != nil {
-		return "", "", err
-	}
-	user, err = processUserSID(run.pid, int64(run.started))
-	return windows.UTF16ToString(name[:size]), user, err
+	return ports, nil
 }
 
 func resetIPv4(tuple socketTuple) error {

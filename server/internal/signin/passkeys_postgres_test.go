@@ -553,7 +553,7 @@ func TestTheNoticeOfANewPasswordNamesThePasskeysThatStay(t *testing.T) {
 	}
 }
 
-// A change that only the admin panel knows is not news for the console: without a mail it stands in the panel's audit log alone.
+// A change that only the admin panel knows is not news for the console: without a mail nothing is written here.
 func TestTheConsoleSaysNothingAboutTheAdminPanel(t *testing.T) {
 	s, ctx := testService(t)
 	admin, _ := s.admin(t, ctx)

@@ -30,6 +30,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/inbox"
 	"github.com/pinksaucepasta/paperboat/cli/internal/localapi"
 	"github.com/pinksaucepasta/paperboat/cli/internal/managedssh"
+	"github.com/pinksaucepasta/paperboat/cli/internal/ownedpaths"
 	"github.com/pinksaucepasta/paperboat/cli/internal/peertransport/tailnet"
 	"github.com/pinksaucepasta/paperboat/cli/internal/shorttemp"
 	"github.com/pinksaucepasta/paperboat/cli/internal/tunnel"
@@ -236,7 +237,7 @@ func TestRemovePathPreservingKeepsNestedInboxAndRemovesOtherState(t *testing.T) 
 			t.Fatal(err)
 		}
 	}
-	if err := removePathPreserving(root, []string{inboxPath}); err != nil {
+	if err := ownedpaths.Remove(root, []string{inboxPath}); err != nil {
 		t.Fatal(err)
 	}
 	if content, err := os.ReadFile(sentinel); err != nil || string(content) != "user content" {
@@ -259,7 +260,7 @@ func TestRemovePathPreservingNeverRemovesCleanupRootInsideInbox(t *testing.T) {
 	if err := os.WriteFile(sentinel, []byte("keep"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := removePathPreserving(stateRoot, []string{inboxPath}); err != nil {
+	if err := ownedpaths.Remove(stateRoot, []string{inboxPath}); err != nil {
 		t.Fatal(err)
 	}
 	if content, err := os.ReadFile(sentinel); err != nil || string(content) != "keep" {
@@ -273,7 +274,7 @@ func TestRemovePathPreservingRemovesDanglingPaperboatSymlink(t *testing.T) {
 	if err := os.Symlink(filepath.Join(root, "missing-paperboat-binary"), link); err != nil {
 		t.Skipf("symlinks unavailable: %v", err)
 	}
-	if err := removePathPreserving(link, nil); err != nil {
+	if err := ownedpaths.Remove(link, nil); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := os.Lstat(link); !errors.Is(err, os.ErrNotExist) {
@@ -294,7 +295,7 @@ func TestRemovePathPreservingRefusesSymlinkAncestorOfInbox(t *testing.T) {
 	if err := os.Symlink(external, root); err != nil {
 		t.Fatal(err)
 	}
-	err := removePathPreserving(root, []string{filepath.Join(root, "Inbox")})
+	err := ownedpaths.Remove(root, []string{filepath.Join(root, "Inbox")})
 	if err == nil || !strings.Contains(err.Error(), "unsafe Paperboat cleanup path") {
 		t.Fatalf("symlink ancestor error = %v", err)
 	}

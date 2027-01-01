@@ -76,7 +76,7 @@ func preferenceChanges(before, after preferences.Document) []string {
 	l.list("Home item shown", "Home item hidden", "Home items reordered",
 		orderedPreferenceIDs(home, a.TUI.HomeOrder, a.TUI.HomeHidden), orderedPreferenceIDs(home, b.TUI.HomeOrder, b.TUI.HomeHidden),
 		func(id string) string { return titles[id] })
-	for _, table := range []struct{ id, name string }{{"machines", "Machine"}, {"sessions", "Session"}, {"tunnels", "Tunnel"}} {
+	for _, table := range []struct{ id, name string }{{"machines", "Machine"}, {"sessions", "Session"}} {
 		l.list(table.name+" detail shown", table.name+" detail hidden", table.name+" details reordered", a.TUI.Columns[table.id], b.TUI.Columns[table.id], same)
 	}
 	l.list("Tunnel panel shown", "Tunnel panel hidden", "Tunnel panels reordered", a.TUI.TunnelPanels, b.TUI.TunnelPanels, same)

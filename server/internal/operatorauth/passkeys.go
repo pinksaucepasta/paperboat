@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 
+	"github.com/pinksaucepasta/paperboat/server/internal/announcements"
 	"github.com/pinksaucepasta/paperboat/server/internal/audit"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/passkeys"
@@ -104,8 +105,15 @@ func (s *Service) changePasskeys(ctx context.Context, token, csrf string, change
 			return ErrMFAState
 		}
 		notice, err := change(ctx, tx, p)
-		if err != nil || notice == "" || s.Notice == nil || p.holder == p.operatorID {
+		if err != nil || notice == "" {
 			return err
+		}
+		// The panel's own bell always has it; the mail goes to an operator who is an account.
+		if err = announcements.AdminNoticeTx(ctx, tx, p.operatorID, notice, "Not you? Check your passkeys.", "/settings?tab=me"); err != nil {
+			return err
+		}
+		if s.Notice == nil || p.holder == p.operatorID {
+			return nil
 		}
 		return s.Notice(ctx, tx, p.holder, notice, "You find your passkeys for it in its settings, under My sign-in.")
 	})

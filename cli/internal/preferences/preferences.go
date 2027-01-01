@@ -52,13 +52,13 @@ func Default() Document {
 	return Document{Version: 1, TUI: TUI{
 		Theme: "terminal", Density: "comfortable", Mouse: "on",
 		Keys:         map[string]string{"up": "up", "down": "down", "select": "enter", "back": "esc", "tunnel_open": "o", "tunnel_background": "b", "tunnel_permanent": "t", "tunnel_stop": "s"},
-		Columns:      map[string][]string{"machines": {"status", "platform"}, "sessions": {"machine", "state"}, "tunnels": {"state", "access", "endpoint"}},
+		Columns:      map[string][]string{"machines": {"status", "platform"}, "sessions": {"machine", "state"}},
 		TunnelPanels: []string{"target", "access", "expiry", "domains"},
 	}}
 }
 
 var homeIDs = []string{"sessions", "machines", "share", "send", "services", "exit-node", "all-sessions", "environment-variables", "transfers", "inbox", "team", "doctor", "settings"}
-var columnIDs = map[string][]string{"machines": {"status", "platform", "id"}, "sessions": {"machine", "state", "id"}, "tunnels": {"state", "access", "endpoint", "id"}}
+var columnIDs = map[string][]string{"machines": {"status", "platform", "id"}, "sessions": {"machine", "state", "id"}}
 var tunnelPanelIDs = []string{"target", "access", "expiry", "domains"}
 
 func ColumnIDs(resource string) []string { return slices.Clone(columnIDs[resource]) }
@@ -173,9 +173,81 @@ func Load(path string) (document Document, resultErr error) {
 		return Document{}, &InvalidError{cause: err}
 	}
 	if err := Validate(doc); err != nil {
-		return Document{}, &InvalidError{cause: err}
+		if doc.Version != 1 {
+			return Document{}, &InvalidError{cause: err}
+		}
+		// The error comes with what can still be used, for callers that must go on.
+		return Effective(usable(doc)), &InvalidError{cause: err}
 	}
 	return Effective(doc), nil
+}
+
+// usable keeps each value of doc that Validate takes; every other one stays at its default.
+func usable(doc Document) Document {
+	result := Document{Version: 1}
+	try := func(change func(*Document)) {
+		next := Clone(result)
+		change(&next)
+		if Validate(next) == nil {
+			result = next
+		}
+	}
+	for name, shortcut := range doc.Shortcuts {
+		try(func(d *Document) {
+			if d.Shortcuts == nil {
+				d.Shortcuts = map[string]Shortcut{}
+			}
+			d.Shortcuts[name] = shortcut
+		})
+	}
+	for command, flags := range doc.Defaults {
+		try(func(d *Document) {
+			if d.Defaults == nil {
+				d.Defaults = map[string]map[string]string{}
+			}
+			d.Defaults[command] = flags
+		})
+	}
+	try(func(d *Document) { d.TUI.Theme = doc.TUI.Theme })
+	try(func(d *Document) { d.TUI.Accent = doc.TUI.Accent })
+	try(func(d *Document) { d.TUI.Density = doc.TUI.Density })
+	try(func(d *Document) { d.TUI.Mouse = doc.TUI.Mouse })
+	for action, key := range doc.TUI.Keys {
+		try(func(d *Document) {
+			if d.TUI.Keys == nil {
+				d.TUI.Keys = map[string]string{}
+			}
+			d.TUI.Keys[action] = key
+		})
+	}
+	for _, id := range doc.TUI.HomeOrder {
+		try(func(d *Document) { d.TUI.HomeOrder = append(d.TUI.HomeOrder, id) })
+	}
+	for _, id := range doc.TUI.HomeHidden {
+		try(func(d *Document) { d.TUI.HomeHidden = append(d.TUI.HomeHidden, id) })
+	}
+	for _, name := range doc.TUI.Favorites {
+		try(func(d *Document) { d.TUI.Favorites = append(d.TUI.Favorites, name) })
+	}
+	for table, columns := range doc.TUI.Columns {
+		set := func(d *Document, values []string) {
+			if d.TUI.Columns == nil {
+				d.TUI.Columns = map[string][]string{}
+			}
+			d.TUI.Columns[table] = values
+		}
+		try(func(d *Document) { set(d, []string{}) })
+		for _, column := range columns {
+			try(func(d *Document) { set(d, append(d.TUI.Columns[table], column)) })
+		}
+	}
+	if doc.TUI.TunnelPanels != nil {
+		result.TUI.TunnelPanels = []string{}
+		for _, panel := range doc.TUI.TunnelPanels {
+			try(func(d *Document) { d.TUI.TunnelPanels = append(d.TUI.TunnelPanels, panel) })
+		}
+	}
+	return result
 }
 
 func encoded(doc Document) ([]byte, error) {

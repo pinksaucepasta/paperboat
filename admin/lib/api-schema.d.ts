@@ -11179,6 +11179,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/admin/bell": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The operator's own notices of the admin panel and what they marked as read */
+        get: operations["get_v1_admin_bell"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/bell/read": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Keep what the operator has read in the admin panel's bell */
+        put: operations["put_v1_admin_bell_read"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/admin/problems": {
         parameters: {
             query?: never;
@@ -20086,6 +20120,8 @@ export interface components {
         };
         InstallationProblem: {
             problem_id: string;
+            /** @description The same when the problem comes back. */
+            key: string;
             title: string;
             detail: string;
             /** @description A page of the admin panel. */
@@ -20603,6 +20639,25 @@ export interface components {
             people?: number;
             /** @description The e-mails of the first two. */
             names?: string[];
+        };
+        AdminBellMark: {
+            key: string;
+            /** Format: date-time */
+            since: string;
+            /** @enum {string} */
+            level: "now" | "today" | "later";
+        };
+        AdminBell: {
+            notices: {
+                id: string;
+                title: string;
+                body: string;
+                link_url?: string;
+                /** Format: date-time */
+                sent_at: string;
+                read: boolean;
+            }[];
+            read: components["schemas"]["AdminBellMark"][];
         };
     };
     responses: {
@@ -47662,6 +47717,72 @@ export interface operations {
                         data: components["schemas"]["MainServers"];
                     };
                 };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            429: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    get_v1_admin_bell: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Result in a data envelope. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["AdminBell"];
+                    };
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            429: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    put_v1_admin_bell_read: {
+        parameters: {
+            query?: never;
+            header: {
+                "Operator-Target": string;
+                "Operator-Reason"?: string;
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    marks: components["schemas"]["AdminBellMark"][];
+                    /** @description marks is every entry of the bell that is read; older marks are removed. */
+                    complete: boolean;
+                };
+            };
+        };
+        responses: {
+            /** @description Kept. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             400: components["responses"]["Error"];
             401: components["responses"]["Error"];

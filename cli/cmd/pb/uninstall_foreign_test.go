@@ -8,6 +8,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/pinksaucepasta/paperboat/cli/internal/ownedpaths"
 )
 
 // Only what Paperboat creates is removed; other files in its directories, such as the user's own credentials, stay and
@@ -20,20 +22,16 @@ func TestUserStateRemovalLeavesWhatPaperboatDidNotCreate(t *testing.T) {
 	root, outside := filepath.Join(base, "config", "paperboat"), filepath.Join(base, "outside")
 	h32 := strings.Repeat("ab", 16)
 	owned := []string{
-		"config.json", ".config.json123456", "config.json.workspaces/x.json",
-		"config.json.confirmation.json.ABC234", "config.preferences.json", "config.preferences.json.lock", "telemetry.jsonl", "telemetry.jsonl.4",
-		"credentials-location.json", "config-sync.jsonc", "env-hook.json", "recipe-key.json", "recipe-apply.json", "daemon.lock.owner.json.new", "runtime/carrier-0-offline-audit.json", "runtime/hostd/fence.json", "replaces-machine.json", "dns.json", ".paperboat-" + h32,
+		"config.json", ".config.json123456", "config.json.workspaces/x.json", "config.preferences.json", "config.preferences.json.lock",
+		"telemetry.jsonl", "telemetry.jsonl.4", "credentials-location.json", "config-sync.jsonc", "env-hook.json", "recipe-key.json",
+		"recipe-apply.json", "replaces-machine.json", "installation-id", "menu.json", "menu.log", "menu.lock", ".paperboat-" + h32,
 		"credentials/profiles/" + h32 + ".json", "credentials/profiles/" + h32 + ".json.lock.d/owner.json", "credentials/profiles/" + h32 + ".json.refresh.json",
 		"credentials/transactions/" + h32 + ".json", "credentials/pending-revocations/" + h32 + "-" + h32 + ".json", "credentials/secrets/profile-x.secret",
 		"credentials/" + h32 + h32 + ".dpapi", "credentials/" + h32 + h32 + ".dpapi.lock", "credentials/network-fingerprint-secret.lock.d/owner.json",
 		"credentials/environment-vaults/environment-password-vault-v2-x.sealed.lock.d.stale-1-2/owner.json",
-		"file-index.json", "update-policy/" + h32 + h32 + ".json", "install.lock", "daemon.lock", "daemon.sock.lock", "diagnostics/events-1-00.ndjson",
-		"bugreports/bugreport-s.zip", "elevation/request-x/helper.exe", "machineguard/trusted-ca/a.pem", "paperboatd.log.1",
-		"runtime/state.db-wal", "runtime/carrier-0-bandwidth-usage.json", "runtime/bandwidth-usage-flows.json", "runtime/carrier-0-bandwidth-usage-flows.json", "runtime/.runtime-identity-renewal.lock", "runtime/authorization/carrier-0-jwks.json", "runtime/peer-network/secrets/x",
-		"runtime/workflows/tunnel-create/" + h32 + h32 + ".json.lock", "state/runtime/workflows/tunnel-create/" + h32 + h32 + ".json",
-		"state/machine-inventory.json", "state/run/local-api.sock",
+		"elevation/request-x/helper.exe", "machineguard/trusted-ca/a.pem", "machineguard/not-in-any-list/x",
 	}
-	foreign := []string{"operator.password", "config.json.bak", "notes/todo.txt", "credentials/aws.key", "credentials/profiles/mine.json", "runtime/mine.db", "state/mine.txt", "diagnostics/mine.log", "elevation/mine"}
+	foreign := []string{"operator.password", "config.json.bak", "notes/todo.txt", "credentials/aws.key", "credentials/profiles/mine.json", "elevation/mine", "diagnostics/mine.log", "runtime/mine.db"}
 	for _, name := range append(slices.Clone(owned), foreign...) {
 		path := filepath.Join(root, filepath.FromSlash(name))
 		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
@@ -51,7 +49,7 @@ func TestUserStateRemovalLeavesWhatPaperboatDidNotCreate(t *testing.T) {
 		t.Fatal(err)
 	}
 	links := true
-	for _, link := range []string{"mine-link", "run", filepath.Join("runtime", "updates")} {
+	for _, link := range []string{"mine-link", "menu.json.lock", filepath.Join("elevation", "request-link")} {
 		if err := os.Symlink(outside, filepath.Join(root, link)); err != nil {
 			if runtime.GOOS != "windows" {
 				t.Fatal(err)
@@ -63,27 +61,27 @@ func TestUserStateRemovalLeavesWhatPaperboatDidNotCreate(t *testing.T) {
 	for _, name := range foreign {
 		want = append(want, filepath.Join(root, filepath.FromSlash(name)))
 	}
-	want[2] = filepath.Join(root, "notes")
+	for index, folder := range map[int]string{2: "notes", 6: "diagnostics", 7: "runtime"} { // a folder that is not Paperboat's is one entry
+		want[index] = filepath.Join(root, folder)
+	}
 	if links {
 		want = append(want, filepath.Join(root, "mine-link"))
 	}
 	slices.Sort(want)
-	if got := foreignUserPaths([]string{root, filepath.Join(root, "runtime")}, nil); !slices.Equal(got, want) {
+	if got := ownedpaths.Foreign([]string{root, filepath.Join(root, "credentials")}, nil); !slices.Equal(got, want) {
 		t.Fatalf("reported as left:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
 	}
 	if runtime.GOOS == "darwin" || runtime.GOOS == "windows" { // one directory in two spellings is listed once
-		other := filepath.Join(filepath.Dir(root), "Paperboat", "runtime")
-		if got := foreignUserPaths([]string{root, other}, nil); len(got) != len(want) {
+		other := filepath.Join(filepath.Dir(root), "Paperboat", "credentials")
+		if got := ownedpaths.Foreign([]string{root, other}, nil); len(got) != len(want) {
 			t.Fatalf("reported twice: %v", got)
 		}
 	}
-	// A reset keeps the pairing note and the diagnostics; what the user has beside them is reported all the same.
-	kept := []string{filepath.Join(root, "replaces-machine.json"), filepath.Join(root, "diagnostics")}
-	besides := slices.DeleteFunc(slices.Clone(want), func(path string) bool { return pathWithinOrEqual(kept[1], path) })
-	if got := foreignUserPaths([]string{root}, kept); !slices.Equal(got, besides) {
-		t.Fatalf("reset reported as left:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(besides, "\n"))
+	// What is kept is never reported as somebody else's.
+	if got := ownedpaths.Foreign([]string{root}, []string{filepath.Join(root, "notes")}); slices.Contains(got, filepath.Join(root, "notes")) {
+		t.Fatalf("kept folder reported as left: %v", got)
 	}
-	if err := removePathPreserving(root, nil); err != nil {
+	if err := ownedpaths.Remove(root, nil); err != nil {
 		t.Fatal(err)
 	}
 	for _, name := range owned {
@@ -96,7 +94,7 @@ func TestUserStateRemovalLeavesWhatPaperboatDidNotCreate(t *testing.T) {
 			t.Errorf("foreign %s: %v", path, err)
 		}
 	}
-	for _, gone := range []string{"run", "update-policy", filepath.Join("runtime", "updates"), filepath.Join("credentials", "secrets")} {
+	for _, gone := range []string{"menu.json.lock", "machineguard", filepath.Join("elevation", "request-link"), filepath.Join("credentials", "secrets")} {
 		if _, err := os.Lstat(filepath.Join(root, gone)); links && !errors.Is(err, os.ErrNotExist) {
 			t.Errorf("%s survived: %v", gone, err)
 		}
@@ -107,7 +105,7 @@ func TestUserStateRemovalLeavesWhatPaperboatDidNotCreate(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if err := removePathPreserving(root, nil); err != nil {
+	if err := ownedpaths.Remove(root, nil); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := os.Lstat(root); !errors.Is(err, os.ErrNotExist) {
@@ -123,7 +121,7 @@ func TestUserStateRemovalLeavesWhatPaperboatDidNotCreate(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if err := removePathPreserving(custom, nil); err != nil {
+	if err := ownedpaths.Remove(custom, nil); err != nil {
 		t.Fatal(err)
 	}
 	if entries, err := os.ReadDir(custom); err != nil || len(entries) != 1 || entries[0].Name() != "thesis.txt" {
@@ -138,10 +136,10 @@ func TestUserStateRemovalLeavesWhatPaperboatDidNotCreate(t *testing.T) {
 		if err := os.Symlink(outside, linked); err != nil {
 			t.Fatal(err)
 		}
-		if err := removePathPreserving(linked, nil); err != nil {
+		if err := ownedpaths.Remove(linked, nil); err != nil {
 			t.Fatal(err)
 		}
-		if got := foreignUserPaths([]string{linked}, nil); !slices.Equal(got, []string{linked}) {
+		if got := ownedpaths.Foreign([]string{linked}, nil); !slices.Equal(got, []string{linked}) {
 			t.Fatalf("linked root reported as %v", got)
 		}
 		if _, err := os.Lstat(sentinel); err != nil {

@@ -25,7 +25,8 @@ const (
 const (
 	ItemDrops   = "drops"
 	ItemVersion = "version"
-	// ItemFailures asks for the newest warnings and errors the process recorded, as diagnostic events.
+	// ItemFailures is the newest warnings and errors the process recorded, as diagnostic events. Only paperboatd is asked,
+	// on its admin socket, so a peer cannot ask for it.
 	ItemFailures = "failures"
 )
 
@@ -110,7 +111,7 @@ func (a Answer) Valid() bool {
 
 // ValidItem reports whether item can be asked for.
 func ValidItem(item string) bool {
-	return item == ItemDrops || item == ItemVersion || item == ItemFailures || validProfile(item)
+	return item == ItemDrops || item == ItemVersion || validProfile(item)
 }
 
 // Local answers for this process.

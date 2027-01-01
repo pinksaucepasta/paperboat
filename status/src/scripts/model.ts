@@ -12,10 +12,15 @@ export interface Day {
   down: number
   delayed: number
 }
+/** A check, or a region row: only a region has `days`. */
 export interface Unit {
   id: string
   name: string
   state: State
+  since?: number
+  impact?: string
+  days?: Day[]
+  uptime?: number | null
 }
 export interface Component {
   id: string

@@ -138,6 +138,12 @@ func TestRoleMatrixPerOperation(t *testing.T) {
 			sup := &fakeSupervisor{}
 			response := handle(context.Background(), as(role), Request{Op: op, Args: validArgs(op)}, sup, make(chan struct{}, 1))
 			want := need == RoleOther || need == RoleUser && role != RoleOther || need == RoleAdmin && role == RoleAdmin
+			if want && op == OpFailures { // the service answers it itself
+				if !response.OK || len(sup.called()) != 0 {
+					t.Errorf("%s as %s: want allowed, got %+v calls %v", op, role, response, sup.called())
+				}
+				continue
+			}
 			if want {
 				if !response.OK || len(sup.called()) != 1 || sup.called()[0] != op {
 					t.Errorf("%s as %s: want allowed and called, got %+v calls %v", op, role, response, sup.called())

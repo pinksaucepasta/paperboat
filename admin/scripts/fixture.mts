@@ -457,7 +457,17 @@ function worldOf(size: "many" | "one" | "none") {
     level: "now" | "today" | "later",
     since: number,
     muted = 0,
-  ) => ({ seq, title, detail, link: "", level, since: Date.now() - since, ended: null as number | null, muted })
+  ) => ({
+    seq,
+    key: `problem:${seq}`,
+    title,
+    detail,
+    link: "",
+    level,
+    since: Date.now() - since,
+    ended: null as number | null,
+    muted,
+  })
   return {
     size,
     users: some(120, user),
@@ -736,6 +746,21 @@ function worldOf(size: "many" | "one" | "none") {
     } as Record<string, Partial<S["AdminClientUpdatePolicy"]>>,
     emergency: { ready: false, own: false, run: undefined as S["BreakGlassRun"] | undefined },
     maintenance: { on: false, text: "", servers: 3, servers_on: 0, servers_on_by_file: [] } as S["MaintenanceStatus"],
+    bell: {
+      notices: has
+        ? [
+            {
+              id: "ann_passkey",
+              title: "A passkey for the admin panel was added",
+              body: "Not you? Check your passkeys.",
+              link_url: "/settings?tab=me",
+              sent_at: new Date(Date.now() - 12 * minute).toISOString(),
+              read: false,
+            },
+          ]
+        : [],
+      read: [],
+    } as S["AdminBell"],
     problems: has
       ? [
           problem(
@@ -1054,6 +1079,8 @@ function read(w: World, url: URL, session: string): unknown {
   const p = url.pathname.replace("/v1/admin/", "")
   const [area, id, sub] = p.split("/").map(decodeURIComponent)
   switch (area) {
+    case "bell":
+      return w.bell
     case "users":
       return id === "invitations" && !sub
         ? paged(
@@ -2218,7 +2245,7 @@ const policies = [
 }))
 if (policies.length < 80) throw new Error(`read only ${policies.length} rules from the server's source`)
 const allowed = (role: Role, may: string) =>
-  role === "admin" || role === may || (may === "support" && role === "billing") || may === "machines"
+  role === "admin" || role === may || (may === "support" && role === "billing") || may === "machines" || may === "self"
 
 const operators: Record<string, { email: string; name: string; role: Role }> = {
   admin: { email: "root@example.test", name: "Ravi Menon", role: "admin" },
@@ -2434,6 +2461,11 @@ export function startFixture(port: number) {
           `Confirm Operator-Target: got "${change.target}", want "${wanted}".`,
         )
       if (policy.reason && !change.reason) return refused(400, "operator_reason_required", "Say why.")
+      // What one operator read is theirs alone; it is no change to the installation.
+      if (url.pathname === "/v1/admin/bell/read") {
+        world(session).bell.read = body.marks as S["AdminBellMark"][]
+        return send(204, undefined)
+      }
       writes.push(change)
       answer(write(world(session), change))
     })

@@ -285,11 +285,18 @@ func editPreferenceOrder(c *cobra.Command, title string, all []string, labels ma
 	}
 }
 
+func accentDescription(tui preferences.TUI) string {
+	if tui.Theme == "mono" {
+		return orNone(tui.Accent) + " · not used with the mono theme"
+	}
+	return orNone(tui.Accent)
+}
+
 func editPreferenceAppearance(c *cobra.Command, doc *preferences.Document) error {
 	baseCtx := c.Context()
 	for {
 		c.SetContext(preferences.WithContext(baseCtx, *doc))
-		item, err := chooseHomeActionIn(c, "Appearance", "How pb's own screens look. A change shows here at once; other pb commands follow after Save.", []selector.Item{{ID: "theme", Title: "Theme", Description: doc.TUI.Theme}, {ID: "accent", Title: "Accent color", Description: orNone(doc.TUI.Accent)}, {ID: "density", Title: "List density", Description: doc.TUI.Density}, {ID: "mouse", Title: "Mouse", Description: doc.TUI.Mouse + " · click selects, double-click opens"}, {ID: "done", Title: "Done", Action: true}})
+		item, err := chooseHomeActionIn(c, "Appearance", "How pb's own screens look. A change shows here at once; other pb commands follow after Save.", []selector.Item{{ID: "theme", Title: "Theme", Description: doc.TUI.Theme}, {ID: "accent", Title: "Accent color", Description: accentDescription(doc.TUI)}, {ID: "density", Title: "List density", Description: doc.TUI.Density}, {ID: "mouse", Title: "Mouse", Description: doc.TUI.Mouse + " · click selects, double-click opens"}, {ID: "done", Title: "Done", Action: true}})
 		if err != nil {
 			return err
 		}
@@ -368,11 +375,11 @@ func editPreferenceKeys(c *cobra.Command, doc *preferences.Document) error {
 	}
 }
 
-var preferenceColumnCatalog = map[string][]string{"machines": preferences.ColumnIDs("machines"), "sessions": preferences.ColumnIDs("sessions"), "tunnels": preferences.ColumnIDs("tunnels")}
+var preferenceColumnCatalog = map[string][]string{"machines": preferences.ColumnIDs("machines"), "sessions": preferences.ColumnIDs("sessions")}
 
 func editPreferenceFields(c *cobra.Command, doc *preferences.Document) error {
 	for {
-		choice, err := chooseHomeActionIn(c, "Columns & panels", "The lists pb shows and the screen of a running tunnel.", []selector.Item{{ID: "machines", Title: "Machine details"}, {ID: "sessions", Title: "Session details"}, {ID: "tunnels", Title: "Tunnel list details"}, {ID: "panels", Title: "Live tunnel panels", Description: "URL, status, errors, and controls always remain visible"}, {ID: "done", Title: "Done", Action: true}})
+		choice, err := chooseHomeActionIn(c, "Columns & panels", "The lists pb shows and the screen of a running tunnel.", []selector.Item{{ID: "machines", Title: "Machine details"}, {ID: "sessions", Title: "Session details"}, {ID: "panels", Title: "Live tunnel panels", Description: "URL, status, errors, and controls always remain visible"}, {ID: "done", Title: "Done", Action: true}})
 		if err != nil {
 			return err
 		}
