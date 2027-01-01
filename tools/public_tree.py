@@ -10,7 +10,11 @@ import argparse, concurrent.futures, hashlib, itertools, os, pathlib, re, shutil
 
 LEAVE_OUT = ("AGENTS.md", "CHECKLIST.md", "PLAN.md", "WHITEBOARD.md", "admin/AGENTS.md", "console/AGENTS.md", "console/NOTES.md",
              "tools/device-smoke/results", "tools/device-smoke/test_runner_board.py",
+             "tools/progress.py", "tools/test_progress.py",  # renders CHECKLIST.md
              "tools/public_tree.py", "tools/test_public_tree.py")
+
+# The word swap would rename a package in these ("@prettier/plugin-hermes") and break a locked install.
+LOCK_FILES = ("bun.lock", "go.sum", "go.work.sum")
 
 
 def rename(data: bytes, old: bytes, new: bytes) -> bytes:
@@ -34,7 +38,7 @@ def rewrite(path, dest, old, new, words, refuse):
     if b"\0" in data:
         return False, []
     out = rename(data, old.encode(), new.encode()) if old.encode() in data else data
-    if words:  # one pass, longest first: "x-parser x-parser" keeps a package that carries a machine's name
+    if words and os.path.basename(path) not in LOCK_FILES:  # one pass, longest first: "x-parser x-parser" keeps a package that carries a machine's name
         by = {old.encode(): word.encode() for old, word in words}
         any_word = b"|".join(re.escape(w) for w in sorted(by, key=len, reverse=True))
         out = re.sub(rb"(?<![A-Za-z0-9])(%s)(?![A-Za-z0-9])" % any_word, lambda m: by[m[1]], out)

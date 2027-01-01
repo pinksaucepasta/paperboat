@@ -366,13 +366,13 @@ const event = (i: number): S["OperatorAuditEvent"] => {
       area: "account",
       actor: {
         kind: "user",
-        id: "user_f430af19-db74-4e36-8600-c860ff209681",
+        id: "user_10000000-0000-4000-8000-000000000042",
         email: mail(11),
         display_name: names[11],
       },
       target: {
         kind: "user",
-        id: "user_f430af19-db74-4e36-8600-c860ff209681",
+        id: "user_10000000-0000-4000-8000-000000000042",
         name: mail(11),
         display_name: names[11],
       },

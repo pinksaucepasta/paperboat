@@ -99,7 +99,7 @@ func TestOfflineAuthorizerJudgesTheDeadlineOnTheServerClock(t *testing.T) {
 func TestStandingRuleExecHasAValidENVLaunchBinding(t *testing.T) {
 	plain, _ := net.Pipe()
 	defer plain.Close()
-	authorizer, err := newOfflineAuthorizer(&dispatchOfflineConn{Conn: plain, peer: NativeDispatchOfflinePeer{AccountID: "user_5ae46801-d921-4983-be1c-db50ad886304", EndpointID: "cli_peer", PaperboatAnswering: true}, header: streamauth.Header{Consumer: "exec", OperationID: "op-1", DeadlineUnix: time.Now().Add(time.Minute).Unix()}})
+	authorizer, err := newOfflineAuthorizer(&dispatchOfflineConn{Conn: plain, peer: NativeDispatchOfflinePeer{AccountID: "user_10000000-0000-4000-8000-000000000041", EndpointID: "cli_peer", PaperboatAnswering: true}, header: streamauth.Header{Consumer: "exec", OperationID: "op-1", DeadlineUnix: time.Now().Add(time.Minute).Unix()}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -108,7 +108,7 @@ func TestStandingRuleExecHasAValidENVLaunchBinding(t *testing.T) {
 		t.Fatal(err)
 	}
 	binding, ok := envinject.LaunchContextFrom(envinject.WithLaunchContext(context.Background(), got.WorkspaceID, got.ActorAccountID))
-	if !ok || binding.WorkspaceID != "" || binding.ActorAccountID != "user_5ae46801-d921-4983-be1c-db50ad886304" {
+	if !ok || binding.WorkspaceID != "" || binding.ActorAccountID != "user_10000000-0000-4000-8000-000000000041" {
 		t.Fatalf("launch binding = %+v ok=%v", binding, ok)
 	}
 }

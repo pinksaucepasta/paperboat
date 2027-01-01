@@ -5,7 +5,8 @@ exec, SSH/SCP/rsync, file transfer, tunnels, and encrypted environment
 variables. Connections are end-to-end encrypted and peer-to-peer where the network allows.
 Paperboat runs in userspace, so it works alongside your existing VPN instead of replacing it.
 
-Paperboat is in beta. Linux (amd64 and arm64), macOS (Apple Silicon) and Windows (amd64 and arm64) are supported.
+Paperboat is in beta. Linux (amd64 and arm64), macOS (Apple Silicon) and Windows (amd64 and arm64) are supported,
+with an Android app for your phone.
 
 ## Using
 
@@ -22,7 +23,7 @@ pb tunnel 3000       # share a local port with a tunnel that ends by itself
 The [install guide](cli/docs/install.md), [CLI guide](cli/docs/cli.md) and
 [command reference](cli/docs/cli/README.md) cover the rest; [how Paperboat protects your machines](cli/docs/threat-model.md)
 says what is encrypted and what is not. To run all of Paperboat on your own machine, see
-[self-hosting](docs/self-hosting.md); to host only the relay or the edge, see [`helper/`](helper/README.md).
+[self-hosting](docs/self-hosting.md); to add a relay and tunnel edge of your own, see [`helper/`](helper/README.md).
 Release notes are in [CHANGELOG.md](CHANGELOG.md).
 
 ## Repository
@@ -33,10 +34,15 @@ Release notes are in [CHANGELOG.md](CHANGELOG.md).
 | `server/` | control plane: accounts, teams, authorization |
 | `relay/` | relay used when a direct connection is not possible |
 | `edge/` | edge for tunnels |
-| `helper/` | `pbh`, installs and manages a self-hosted relay and edge |
+| `helper/` | `pbh`, installs and manages a self-hosted Paperboat, or only a relay and edge for one |
 | `shared/` | Go packages used by more than one of the above |
 | `console/` | web console (Next.js) |
+| `admin/` | admin panel of whoever runs the server (Next.js) |
+| `packages/ui/` | what console and admin share |
+| `mobile/` | Android app (Flutter) |
 | `marketing/` | website (Astro) |
+| `status/` | status page (Cloudflare Worker) |
+| `deploy/`, `tools/`, `e2e/` | releases, CI and end-to-end tests |
 
 ## Building
 

@@ -208,8 +208,8 @@ request or service reference carry that one.
 
 ## Release deploy (one command, every step gated)
 
-One command on oracle runs the whole release and exits: **`python3 deploy/release.py <version>`** (from a checkout of
-origin/main; config `~/.config/paperboat-release/release.json`). Oracle is a stable local process, so it may wait on
+One command on the release machine runs the whole release and exits: **`python3 deploy/release.py <version>`** (from a checkout of
+origin/main; config `~/.config/paperboat-release/release.json`). It is a stable local process, so it may wait on
 GitHub runs for hours; no GitHub job waits for it or connects to our hosts. Phases, in order (`deploy/release_chain.py`):
 
 1. **ci**: main's HEAD must have a fully green `CI` check (macOS, Windows, every CircleCI job); it is waited for (60 min at most) and a red one refuses (exit 3). Nothing is tagged before.
@@ -222,7 +222,7 @@ GitHub runs for hours; no GitHub job waits for it or connects to our hosts. Phas
    (qualified bytes, signed SHA256SUMS, file schemas). The run ends; nothing is public.
 3. **build**: release.py polls that run until it ends and requires it green.
 4. **deploy**: the steps below with the run's images (ghcr, by tag) and `pb-linux-*` artifacts; the server host pulls the private
-   `server-ee` image with oracle's GitHub login for the length of the deploy. Red: that step is rolled back, the draft stays unpublished,
+   `server-ee` image with the release machine's GitHub login for the length of the deploy. Red: that step is rolled back, the draft stays unpublished,
    exit 1/2/3.
 5. **fleet**: `tools/check_fleet_deployed.py`: the public version endpoints (server `/v1/server-version`, each region's edge
    `/version` on its infrastructure host and relay `/version` on the WSS port, console `/api/version`; the repository variable
@@ -619,12 +619,10 @@ its own self-hosted servers; never mixed). What the system does without help:
   managed edge, a self-hosted one another selected installation, otherwise it keeps the remaining
   edge (`worker_edge_sets`).
 
-Flood and DDoS layers (spark plan `research-edge-ddos-abuse.md`): provider scrubbing for volume, then
+Flood and DDoS layers: provider scrubbing for volume, then
 pbh's nftables guard per source address (`helper/cmd/pbh/edge_guard.go`), then the edge's per-address and
 per-name limits, then byte pacing per publication and account (`edge_ingress_limits`). Paperboat-run edges only: a customer-owned self-hosted edge is sent the zero set and enforces none of them. A null-routed
-edge drops out of DNS within the 60 s TTL like any other dead edge. Gap (2026-11-11): the managed
-pair is build-host and database-test-host, and both run at Oracle Cloud (AS31898), so one provider-wide null-route or
-outage takes both; the fallback needs a host at a second provider to close it.
+edge drops out of DNS within the 60 s TTL like any other dead edge.
 
 Abuse and takedowns (edge abuse plan 3.6): anyone reports a link with `POST /v1/abuse-reports` (no account;
 the marketing form posts there; the support email is server config `mail.support_email`, served as
@@ -647,48 +645,6 @@ Checking by hand: `control_tunnel_nodes` (state, `last_heartbeat_at`), `workspac
 `failure_code`). The server trusts forwarded client addresses only from `trusted_proxy_cidrs`: pbh's own proxy on
 loopback, which replaces `X-Forwarded-For` with the address that connected to it; pbh sets it, the settings file
 cannot.
-
-## Shared endpoint engine: rehearsal plan and chaos-test spec (PLAN.md 3a; no code yet)
-
-**Migration rehearsal (every migration of the series).** Copy production into a scratch PostgreSQL
-(`deploy/rehearse-migrations.sh`: a fresh dump restored with `--no-owner`); run `db.Migrate` against it and assert:
-goose version, row counts of `tunnels`, `tunnel_routes`, `tunnel_domains`, `tunnel_config_generations` equal the
-`endpoints`/`endpoint_routes`/`endpoint_hostnames` counts for kind=tunnel, ids unchanged, every live
-`edge_dns_publications` hostname still maps to exactly one endpoint, no orphan certificate distribution, live temporary tunnel leases
-ended with `terminal_state` set. Take the lock-heavy statements (`ALTER`/`DROP` on `user_machines`, `tunnels`,
-`temporary_leases`) from the 115 experience: a DROP COLUMN on a busy table deadlocked once, so give each such step a
-`lock_timeout` and retry the rollout; migrations stay transactional. Keep the previous image running as the rollback target.
-
-**Chaos test (kill one edge mid-traffic).** Fixture: an account edge set of two edges, one agent with 2 carriers per edge,
-one temporary tunnel and one tunnel with an HTTP route and a private_tcp route, a client holding 20 requests per second and one long
-stream on each. Steps: (1) stop edge A's process; assert within 15 s the DNS record lists only B, in-flight streams on A
-reset (no hang), new requests succeed on B with zero failures after the record change plus TTL; (2) keep A down 10 min
-(fake clock): the set replaces A with C, the agent opens carriers to C, assignments appear on C, the record lists B and C;
-(3) A returns with a new process epoch: it is not in the set, serves nothing, and its stale assignments are removed on its
-first snapshot; (4) kill B instead and repeat; (5) kill the agent's active carrier on one edge: the warm carrier takes the
-streams, no route change, no DNS change. Pass criteria: no request fails after convergence, no endpoint is ever listed on
-an edge without a ready assignment, no goroutine/stream leak on the edge (leak test), observed state matches desired
-within one pull interval. Runs in the isolated test PostgreSQL with in-process edges; the device smoke suite repeats (1) once
-against the real pair.
-
-## Public Suffix List entry for the temporary/tunnel domain (filed by the owner after the landing page is live)
-
-Browser access works without the listing (host-only `__Host-` cookies plus the edge's same-site request checks);
-the listing adds browser-level isolation between temporary tunnels and needs no code change.
-
-1. Prove control of the domain: add a TXT record `_psl.pprbt.app` whose value is the URL of the pull request
-   (`https://github.com/publicsuffix/list/pull/<number>`), in the zone that serves `pprbt.app`.
-2. Open a pull request against `publicsuffix/list`, adding `pprbt.app` in the PRIVATE DOMAINS section, in
-   alphabetical position, with the block comment:
-   ```
-   // Paperboat : https://paperboat.cloud
-   // Submitted by Paperboat <contact address of the owner>
-   pprbt.app
-   ```
-   Description: what the domain serves (user-controlled temporary and lasting tunnel subdomains of one service, so every
-   label is a separate security boundary), the organisation's site, that the domain is registered for at least two
-   years, and a link to the `_psl` TXT record check (`dig +short TXT _psl.pprbt.app`).
-3. Publication takes weeks; browsers pick it up with their releases. Nothing in Paperboat waits for it.
 
 ## Pull-request submission gate (R-01)
 

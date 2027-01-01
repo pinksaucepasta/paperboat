@@ -17,7 +17,7 @@ class PublicTree(unittest.TestCase):
             "shared/go.mod": "module github.com/oldorg/boat/shared\n\nreplace x => github.com/oldorg/fork v1\n",
             "cli/a.go": 'package a\n\nimport (\n\t"github.com/nn/x"\n\t"github.com/oldorg/boat/shared/y"\n)\n\nvar _, _ = x.A, y.B\n',
             "install.sh": "repo=oldorg/boat\nother=oldorg/boat-tunnel\n",
-            "PLAN.md": "notes", "tools/device-smoke/results/r.md": "notes", "hosts_test.txt": "ssh devbox devbox2 devbox-parser\n",
+            "PLAN.md": "notes", "tools/device-smoke/results/r.md": "notes", "hosts_test.txt": "ssh devbox devbox2 devbox-parser\n", "bun.lock": "plugin-devbox\n",
             "cli/internal/machineguard/a.go": 'package g\n\nimport _ "github.com/oldorg/boat/shared"\n',
             "cli/internal/machineguard/revision.go": 'package g\n\nconst RevisionSourceSHA256 = "00"\n',
         }
@@ -44,6 +44,7 @@ class PublicTree(unittest.TestCase):
         self.assertIn('\t"github.com/ab/boat/shared/y"\n\t"github.com/nn/x"\n', (self.out / "cli/a.go").read_text())
         self.assertEqual((self.out / "install.sh").read_text(), "repo=ab/boat\nother=oldorg/boat-tunnel\n")
         self.assertEqual((self.out / "hosts_test.txt").read_text(), "ssh linux1 devbox2 devbox-parser\n")
+        self.assertEqual((self.out / "bun.lock").read_text(), "plugin-devbox\n")
         guard = self.out / "cli/internal/machineguard"
         want = hashlib.sha256(b"a.go\n" + (guard / "a.go").read_bytes()).hexdigest()
         self.assertIn(want, (guard / "revision.go").read_text())
