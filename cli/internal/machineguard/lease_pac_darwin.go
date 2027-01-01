@@ -108,9 +108,7 @@ func (g *guardServer) switchReaders(owner func(*http.Request) (uint32, error), n
 		if !ok || due.pac == "" || clientErr != nil {
 			return
 		}
-		if err := EndDirect(uid, client, server, due.keep); err != nil {
-			reportStillDirect(err)
-		}
+		_ = EndDirect(uid, client, server, due.keep) // notes its failure
 	})
 }
 

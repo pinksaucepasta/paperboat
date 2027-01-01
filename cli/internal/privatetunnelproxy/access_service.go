@@ -218,11 +218,15 @@ func (s *AccessService) monitor(ctx context.Context, proxy *AccessProxy, done ch
 		if ctx.Err() != nil {
 			return
 		}
-		if !time.Now().Before(told) {
-			proxy.endOtherExits(ctx)
+		routes := proxy.readRoutes(ctx)
+		changed := routes.ExitNode != exit
+		if changed {
+			exit, told = routes.ExitNode, time.Now().Add(browserReadsPAC)
+		} else if !time.Now().Before(told) {
+			proxy.endOtherExits(exit) // also when no browser can be told: the proxy itself takes the new way
 		}
 		// Only the server is asked less often after failures: an exit node chosen or turned off here is not kept waiting.
-		if time.Now().Before(due) && !proxy.exitChanged(ctx) {
+		if time.Now().Before(due) && !proxy.exitChanged(routes) {
 			timer.Reset(s.config.PollInterval)
 			continue
 		}
@@ -274,8 +278,8 @@ func (s *AccessService) monitor(ctx context.Context, proxy *AccessProxy, done ch
 			errorreport.Current().Lifecycle(ctx, "config", "tunnel_attachment", "recovered", "success")
 		}
 		cancel()
-		if err == nil && proxy.publishedExit() != exit {
-			exit, told = proxy.publishedExit(), time.Now().Add(browserReadsPAC)
+		if changed {
+			told = time.Now().Add(browserReadsPAC)
 		}
 		// A failing poll backs off (a revoked or signed-out machine would otherwise ask the
 		// server every few seconds forever); the first success returns to the normal cadence.
@@ -288,7 +292,7 @@ func (s *AccessService) monitor(ctx context.Context, proxy *AccessProxy, done ch
 	}
 }
 
-// browserReadsPAC is how long an open browser gets to read the PAC after the system setting changed (Chromium: at most
+// browserReadsPAC is how long an open browser gets to read the PAC after the system setting changed (at most
 // 250 ms of waiting, then one loopback request). Connections on the old way end after it: a browser that has not read the
 // new PAC yet would only open them the old way again.
 var browserReadsPAC = 1500 * time.Millisecond

@@ -556,7 +556,7 @@ func TestBrowserWithTheOldPACGoesDirectOnlyWhenTheExitIsOff(t *testing.T) {
 		_, err := reader.ReadByte()
 		return err
 	}
-	proxy.endOtherExits(t.Context())
+	proxy.endOtherExits(proxy.readRoutes(t.Context()).ExitNode)
 	if err := alive(); err != nil {
 		t.Fatalf("a direct connection ended while the exit node is off: %v", err)
 	}
@@ -566,7 +566,7 @@ func TestBrowserWithTheOldPACGoesDirectOnlyWhenTheExitIsOff(t *testing.T) {
 	if _, err := proxy.publishPAC(t.Context(), ""); err != nil {
 		t.Fatal(err)
 	}
-	proxy.endOtherExits(t.Context())
+	proxy.endOtherExits(proxy.readRoutes(t.Context()).ExitNode)
 	if alive() == nil {
 		t.Fatal("a direct connection goes on after an exit node is selected")
 	}
@@ -606,6 +606,35 @@ func TestTurningAnExitNodeOnSwitchesThePACsReaders(t *testing.T) {
 		_ = response.Body.Close()
 		if switched != step.want {
 			t.Fatalf("exit %q: switched %d times, want %d", step.routes.ExitNode, switched, step.want)
+		}
+	}
+}
+
+// Where no browser setting can be made (another proxy is set, or no desktop), programs use the proxy's address: their streams
+// through a former exit node end all the same.
+func TestStreamsOfAFormerExitNodeEndWithoutABrowserSetting(t *testing.T) {
+	lan := exitTestSource{&lanTestSource{routes: lanroute.Routes{Exit: "  return proxy; // exit\n", ExitNode: "personal/a"}}}
+	nothing := errors.New("no setting here")
+	service, err := NewAccessService(AccessServiceConfig{Proxy: AccessProxyConfig{Source: &accessTestSource{}, LAN: lan}, PollInterval: 20 * time.Millisecond,
+		Configurator: &accessConfiguratorStub{installErr: nothing, refreshErr: nothing}, NoDesktop: func(err error) bool { return errors.Is(err, nothing) }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := service.Start(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	defer service.Shutdown(context.Background())
+	for _, next := range []lanroute.Routes{{Exit: "  return proxy; // exit\n", ExitNode: "personal/b"}, {}} {
+		status, conn, reader := connect(t, service.proxy, "news.example.org:443")
+		if status != http.StatusOK {
+			t.Fatalf("status %d", status)
+		}
+		lan.mu.Lock()
+		lan.routes = next
+		lan.mu.Unlock()
+		_ = conn.SetReadDeadline(time.Now().Add(10 * time.Second))
+		if _, err := reader.ReadByte(); err == nil || errors.Is(err, os.ErrDeadlineExceeded) {
+			t.Fatalf("a stream through the former exit node goes on after %q is chosen: %v", next.ExitNode, err)
 		}
 	}
 }

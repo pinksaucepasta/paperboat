@@ -44,7 +44,7 @@ func TestHoldConnection(t *testing.T) {
 // The program that read the PAC loses what it has open to a public address, also while it only receives, and nothing else
 // of it; another program's connection to the same address stays, and another user's program is refused.
 func TestEndDirect(t *testing.T) {
-	const ip = "203.0.113.9" // for documentation (RFC 5737)
+	const ip, ip6 = "203.0.113.9", "2001:db8::9" // for documentation (RFC 5737, RFC 3849)
 	if os.Getenv("CI") == "" || runtime.GOOS != "windows" && os.Geteuid() != 0 {
 		t.Skip("adds an address and ends connections: root on a CI machine")
 	}
@@ -56,10 +56,23 @@ func TestEndDirect(t *testing.T) {
 		add = []string{"netsh", "interface", "ipv4", "add", "address", "Loopback Pseudo-Interface 1", ip, "255.255.255.255"}
 		remove = []string{"netsh", "interface", "ipv4", "delete", "address", "Loopback Pseudo-Interface 1", ip}
 	}
-	if out, err := exec.Command(add[0], add[1:]...).CombinedOutput(); err != nil {
-		t.Fatalf("%v: %s", err, out)
+	add6, remove6 := []string{"ip", "address", "add", ip6 + "/128", "dev", "lo", "nodad"}, []string{"ip", "address", "del", ip6 + "/128", "dev", "lo"}
+	switch runtime.GOOS {
+	case "darwin":
+		add6, remove6 = []string{"/sbin/ifconfig", "lo0", "inet6", ip6, "prefixlen", "128", "alias"}, []string{"/sbin/ifconfig", "lo0", "inet6", ip6, "-alias"}
+	case "windows":
+		add6 = []string{"netsh", "interface", "ipv6", "add", "address", "Loopback Pseudo-Interface 1", ip6 + "/128"}
+		remove6 = []string{"netsh", "interface", "ipv6", "delete", "address", "Loopback Pseudo-Interface 1", ip6}
 	}
-	t.Cleanup(func() { _ = exec.Command(remove[0], remove[1:]...).Run() })
+	for _, command := range [][]string{add, add6} {
+		if out, err := exec.Command(command[0], command[1:]...).CombinedOutput(); err != nil {
+			t.Fatalf("%v: %v: %s", command, err, out)
+		}
+	}
+	t.Cleanup(func() {
+		_ = exec.Command(remove[0], remove[1:]...).Run()
+		_ = exec.Command(remove6[0], remove6[1:]...).Run()
+	})
 	if runtime.GOOS == "windows" {
 		time.Sleep(4 * time.Second) // the new address is checked for duplicates before it can be used
 	}
@@ -96,6 +109,40 @@ func TestEndDirect(t *testing.T) {
 				return
 			}
 			time.Sleep(5 * time.Millisecond)
+		}
+	}
+
+	// What a browser opens beside TCP over IPv4. Windows ends these at their next packet.
+	others := map[string]net.Conn{"an IPv6 connection": dial("tcp", serve(net.JoinHostPort(ip6, "0"), echo))}
+	for name, address := range map[string]string{"HTTP/3 over IPv4": ip, "HTTP/3 over IPv6": ip6} {
+		far, err := net.ListenPacket("udp", net.JoinHostPort(address, "443"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = far.Close() })
+		go func() {
+			data := make([]byte, 64)
+			for {
+				n, from, err := far.ReadFrom(data)
+				if err != nil {
+					return
+				}
+				_, _ = far.WriteTo(data[:n], from)
+			}
+		}()
+		others[name] = dial("udp", net.JoinHostPort(address, "443"))
+	}
+	echoes := func(conn net.Conn) error {
+		_ = conn.SetDeadline(time.Now().Add(time.Second))
+		if _, err := conn.Write([]byte{1}); err != nil {
+			return err
+		}
+		_, err := conn.Read(make([]byte, 1))
+		return err
+	}
+	for name, conn := range others {
+		if err := echoes(conn); err != nil {
+			t.Fatalf("%s before the switch: %v", name, err)
 		}
 	}
 
@@ -166,6 +213,19 @@ func TestEndDirect(t *testing.T) {
 		case <-time.After(10 * time.Second):
 			t.Fatalf("%s did not end", name)
 		}
+	}
+	for name, conn := range others {
+		err := echoes(conn)
+		for deadline := time.Now().Add(5 * time.Second); err == nil && time.Now().Before(deadline); err = echoes(conn) {
+			time.Sleep(50 * time.Millisecond)
+		}
+		if err == nil {
+			t.Fatalf("%s goes on", name)
+		}
+		t.Logf("%s ended: %v", name, err)
+	}
+	if mayBeDirect(me.Uid) {
+		t.Fatal("the switch says that it left something")
 	}
 	otherAnswers()
 	for _, conn := range []net.Conn{local, reader} {

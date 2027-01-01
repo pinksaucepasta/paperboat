@@ -17,6 +17,7 @@ import (
 )
 
 const (
+	tcpSynSent       = 2
 	sockDestroy      = 21 // SOCK_DESTROY (linux/sock_diag.h)
 	inetDiagSockID   = 48 // sizeof(struct inet_diag_sockid)
 	maxDiagDumpBytes = 64 << 20
@@ -101,7 +102,7 @@ func connectionsOf(run programRun) ([]openConnection, error) {
 			request := inetDiagRequest(socketTuple{Source: netip.AddrPortFrom(netip.IPv4Unspecified(), 0), Destination: netip.AddrPortFrom(netip.IPv4Unspecified(), 0)}, 1)
 			binary.NativeEndian.PutUint16(request[6:], unix.NLM_F_REQUEST|unix.NLM_F_DUMP)
 			request[unix.NLMSG_HDRLEN], request[unix.NLMSG_HDRLEN+1] = family, protocol
-			binary.NativeEndian.PutUint32(request[unix.NLMSG_HDRLEN+4:], 1<<tcpEstablished) // for UDP: connected
+			binary.NativeEndian.PutUint32(request[unix.NLMSG_HDRLEN+4:], 1<<tcpEstablished|1<<tcpSynSent) // for UDP: connected
 			err := sockDiag(request, func(data []byte) error {
 				owner, err := parseInetDiagMessage(data)
 				if err == nil && sockets[owner.Inode] {
@@ -117,9 +118,9 @@ func connectionsOf(run programRun) ([]openConnection, error) {
 	return open, nil
 }
 
-// endConnections aborts each connection in the kernel: the program reads an error at once. One that is gone is no failure,
-// and a kernel without SOCK_DESTROY leaves them open.
-func endConnections(open []openConnection) {
+// endConnections aborts each connection in the kernel: the program reads an error at once. One that is gone is no failure; a
+// kernel without SOCK_DESTROY leaves them open.
+func endConnections(_ programRun, open []openConnection) (failed error) {
 	for _, connection := range open {
 		request := make([]byte, unix.NLMSG_HDRLEN+inetDiagReqLen)
 		binary.NativeEndian.PutUint32(request[0:], uint32(len(request)))
@@ -132,8 +133,11 @@ func endConnections(open []openConnection) {
 		}
 		binary.NativeEndian.PutUint32(request[unix.NLMSG_HDRLEN+4:], ^uint32(0))
 		copy(request[unix.NLMSG_HDRLEN+8:], connection.id[1:])
-		_ = sockDiag(request, func([]byte) error { return nil })
+		if err := sockDiag(request, func([]byte) error { return nil }); !errors.Is(err, unix.ENOENT) {
+			failed = errors.Join(failed, err)
+		}
 	}
+	return failed
 }
 
 // sockDiag sends one request and hands every answer to each until the kernel is done.

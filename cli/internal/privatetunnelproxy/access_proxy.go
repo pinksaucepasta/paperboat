@@ -486,10 +486,9 @@ func (p *AccessProxy) trackExit(local, remote io.Closer) {
 	}
 }
 
-// endOtherExits ends the streams through every exit node but the published one: programs connect again on the way that is
-// chosen now. While the choice is changing again it leaves them to the next call.
-func (p *AccessProxy) endOtherExits(ctx context.Context) {
-	current := p.publishedExit()
+// endOtherExits ends the streams through every exit node but current, the daemon's choice: programs connect again on the way
+// that is chosen now.
+func (p *AccessProxy) endOtherExits(current string) {
 	var old []io.Closer
 	p.mu.Lock()
 	for closer, node := range p.active {
@@ -498,9 +497,6 @@ func (p *AccessProxy) endOtherExits(ctx context.Context) {
 		}
 	}
 	p.mu.Unlock()
-	if len(old) == 0 || p.exitChanged(ctx) {
-		return
-	}
 	for _, closer := range old {
 		_ = closer.Close() // relay reports its own failures
 	}
@@ -782,11 +778,14 @@ func (p *AccessProxy) snapshot(ctx context.Context) ([]AccessRoute, error) {
 	return p.source.Snapshot(ctx)
 }
 
-// exitChanged reports whether the exit node or its rule is another one than the published PAC has.
-func (p *AccessProxy) exitChanged(ctx context.Context) bool {
+func (p *AccessProxy) readRoutes(ctx context.Context) lanroute.Routes {
 	reading, done := context.WithTimeout(ctx, publishReadTimeout)
 	defer done()
-	routes := p.lanRoutes(reading)
+	return p.lanRoutes(reading)
+}
+
+// exitChanged reports whether the exit node or its rule is another one than the published PAC has.
+func (p *AccessProxy) exitChanged(routes lanroute.Routes) bool {
 	p.pacMu.RLock()
 	defer p.pacMu.RUnlock()
 	return routes.Exit != p.pacExit || routes.ExitNode != p.pacExitNode
@@ -805,9 +804,7 @@ const publishReadTimeout = 5 * time.Second
 // publishPAC retains the installed and candidate revisions for refresh rollback.
 // Its digest covers only sorted routing tuples, never authority or expiration.
 func (p *AccessProxy) publishPAC(ctx context.Context, installed string) (string, error) {
-	reading, done := context.WithTimeout(ctx, publishReadTimeout)
-	lan := p.lanRoutes(reading)
-	done()
+	lan := p.readRoutes(ctx)
 	// A list that hangs must not use up the caller's time: the exit rule is published without it (below).
 	listing, cancel := context.WithTimeout(ctx, publishReadTimeout)
 	routes, err := p.snapshot(listing)

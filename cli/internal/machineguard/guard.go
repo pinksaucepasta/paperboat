@@ -166,6 +166,9 @@ type RuntimeStatus struct {
 	// Refused is the last program the guard kept from this user's private addresses within refusedShownFor, in words
 	// (user mode, where the guard checks every caller itself).
 	Refused string `json:"refused,omitempty"`
+	// StillDirect: an exit node was turned on a moment ago, and a connection one of this user's programs had open may still go
+	// straight to the internet.
+	StillDirect bool `json:"still_direct,omitempty"`
 	// Features names the protocol additions this guard understands; a client sends a request field only when
 	// its guard lists the feature, since an older guard decodes requests strictly.
 	Features []string `json:"features,omitempty"`

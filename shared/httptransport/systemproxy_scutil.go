@@ -103,10 +103,7 @@ func withGeneration(result ProxySnapshot) ProxySnapshot {
 // LeasePACPort, kept equal by TestLeasePACIsKnownAsOurs); it must never make pb refuse its
 // own traffic. Any other PAC, loopback or not, is the user's: a company's local proxy agent
 // may serve its PAC from this computer.
-const (
-	LeasePACPort = 17391
-	LeasePACPath = "/proxy.pac"
-)
+const LeasePACPort = 17391
 
 // hostdPACPath is the revisioned PAC path of a user's own proxy (Linux, Windows) and of the guard (macOS): "/proxy-" and
 // 64 hex digits, on any port.
@@ -119,7 +116,7 @@ func IsOwnPAC(raw string) bool {
 	if err != nil || u.Hostname() != "127.0.0.1" || *u != (url.URL{Scheme: "http", Host: u.Host, Path: u.Path}) {
 		return false
 	}
-	return u.Port() == strconv.Itoa(LeasePACPort) && u.Path == LeasePACPath || u.Port() != "" && hostdPACPath.MatchString(u.Path)
+	return u.Port() != "" && hostdPACPath.MatchString(u.Path)
 }
 
 func normalizeNativeExceptions(value string) string {

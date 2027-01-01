@@ -1,4 +1,4 @@
-//go:build darwin || windows
+//go:build linux || darwin || windows
 
 package privatetunnelproxy
 
@@ -72,7 +72,10 @@ func TestOpenBrowserThroughExitUseAndOff(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		add = []string{"netsh", "interface", "ipv4", "add", "address", "Loopback Pseudo-Interface 1", ip, "255.255.255.255"}
 		remove = []string{"netsh", "interface", "ipv4", "delete", "address", "Loopback Pseudo-Interface 1", ip}
-	} else if os.Geteuid() != 0 {
+	} else if runtime.GOOS == "linux" {
+		add, remove = []string{"ip", "address", "add", ip + "/32", "dev", "lo"}, []string{"ip", "address", "del", ip + "/32", "dev", "lo"}
+	}
+	if runtime.GOOS != "windows" && os.Geteuid() != 0 {
 		t.Skip("setting the proxy needs root")
 	}
 	if out, err := exec.Command(add[0], add[1:]...).CombinedOutput(); err != nil {
@@ -87,7 +90,7 @@ func TestOpenBrowserThroughExitUseAndOff(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Windows: the browser runs as this user, whom the proxy serves. macOS: as the one who called sudo.
+	// Windows, Linux: the browser runs as this user, whom the proxy serves. macOS: as the one who called sudo.
 	gate, uid := newPeerGate(), owner.Uid
 	if runtime.GOOS == "darwin" {
 		gate, uid = &peerGate{}, os.Getenv("SUDO_UID")
@@ -108,7 +111,7 @@ func TestOpenBrowserThroughExitUseAndOff(t *testing.T) {
 	}
 	// macOS: the setting itself, without the guard that owns it (machineguard's own test has that).
 	manager, err := privateproxyconfig.New(privateproxyconfig.JournalPath(state), privateproxyconfig.NewMacOSAdapter(privateproxyconfig.ExecRunner{}))
-	if runtime.GOOS == "windows" {
+	if runtime.GOOS != "darwin" {
 		manager, err = privateproxyconfig.NewPlatformManager(state)
 	}
 	if err != nil {

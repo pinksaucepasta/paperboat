@@ -57,6 +57,7 @@ func EndDirect(uid string, client, server netip.AddrPort, keep []netip.Prefix) e
 	}
 	run, err := programAt(uid, socketTuple{Source: client, Destination: server})
 	if err != nil {
+		noteStillDirect(uid, err)
 		return err
 	}
 	switching.Lock()
@@ -74,17 +75,42 @@ func EndDirect(uid string, client, server netip.AddrPort, keep []netip.Prefix) e
 		delete(switching.runs, run)
 		switching.Unlock()
 		open, err := connectionsOf(run)
-		if err != nil { // the program is gone, or the system does not say: its connections stay
-			reportStillDirect(err)
-			return
+		if err == nil {
+			err = endConnections(run, slices.DeleteFunc(open, func(c openConnection) bool { return !c.direct(keep) }))
 		}
-		endConnections(slices.DeleteFunc(open, func(c openConnection) bool { return !c.direct(keep) }))
+		noteStillDirect(uid, err)
 	})
 	return nil
 }
 
-func reportStillDirect(err error) {
-	fmt.Fprintf(os.Stderr, "connections a program had open before the exit node was turned on stay direct until it closes them: %v\n", err)
+// stillDirect is when a switch of each user's programs last failed (RuntimeStatus.StillDirect).
+var stillDirect struct {
+	sync.Mutex
+	at map[string]time.Time
+}
+
+// stillDirectShownFor is how long pb exit says that a connection may still be direct.
+const stillDirectShownFor = 10 * time.Minute
+
+// noteStillDirect records a switch that left connections open; a program that is gone, or is not uid's, left none.
+func noteStillDirect(uid string, err error) {
+	if err == nil || errors.Is(err, errOtherUsersProgram) || errors.Is(err, errAttributionNotFound) {
+		return
+	}
+	fmt.Fprintf(os.Stderr, "connections a program had open before the exit node was turned on may stay direct until it closes them: %v\n", err)
+	stillDirect.Lock()
+	defer stillDirect.Unlock()
+	if stillDirect.at == nil {
+		stillDirect.at = map[string]time.Time{}
+	}
+	stillDirect.at[uid] = time.Now()
+}
+
+func mayBeDirect(uid string) bool {
+	stillDirect.Lock()
+	defer stillDirect.Unlock()
+	at, ok := stillDirect.at[uid]
+	return ok && time.Since(at) < stillDirectShownFor
 }
 
 // direct reports whether the exit node would carry c now: TCP, or HTTP/3, to a public address outside keep.

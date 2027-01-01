@@ -222,9 +222,9 @@ func (s *Site) OpenChrome(t testing.TB) {
 		}
 		user := strconv.Itoa(uid)
 		arguments = append([]string{"/bin/launchctl", "asuser", user, "/usr/bin/sudo", "-n", "-u", "#" + user}, arguments...)
-		t.Cleanup(func() { _ = exec.Command("/usr/bin/pkill", "-f", profile).Run() })
+		t.Cleanup(func() { _ = exec.Command("/usr/bin/pkill", "-f", profile).Run() }) // other-os: macOS
 	}
-	command := exec.Command(arguments[0], arguments[1:]...)
+	command := exec.Command(arguments[0], arguments[1:]...) // hidden: a headless browser, in tests only
 	output, err := os.Create(profile + ".log")
 	if err != nil {
 		t.Fatal(err)

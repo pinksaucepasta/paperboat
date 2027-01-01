@@ -75,30 +75,38 @@ func connectionsOf(run programRun) ([]openConnection, error) {
 }
 
 // endConnections resets each connection, and again at the byte it expects by then while it is still open.
-func endConnections(open []openConnection) {
+func endConnections(_ programRun, open []openConnection) error {
+	if len(open) == 0 {
+		return nil
+	}
 	loopback, err := openLoopback()
 	if err != nil {
-		reportStillDirect(err)
-		return
+		return err
 	}
 	defer unix.Close(loopback)
 	for try := 0; try < resetTries && len(open) > 0; try++ {
 		left := map[socketTuple]bool{}
 		for _, connection := range open {
 			if _, err := unix.Write(loopback, endingPacket(connection)); err != nil {
-				reportStillDirect(err)
-				return
+				return err
 			}
 			left[connection.socketTuple] = !connection.udp
 		}
 		time.Sleep(resetPause)
 		open = nil
-		_ = eachPCB(true, func(p pcb) {
+		err := eachPCB(true, func(p pcb) {
 			if left[p.tuple] && livePCBState(p.state) {
 				open = append(open, openConnection{socketTuple: p.tuple, seq: p.next})
 			}
 		})
+		if err != nil {
+			return err
+		}
 	}
+	if len(open) > 0 {
+		return errors.New("a connection outran its reset")
+	}
+	return nil
 }
 
 // openLoopback opens a packet device that writes to lo0.

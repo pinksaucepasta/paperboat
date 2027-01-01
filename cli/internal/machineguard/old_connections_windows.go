@@ -44,8 +44,8 @@ func processStart(pid uint32) (uint64, error) {
 	return uint64(created.HighDateTime)<<32 | uint64(created.LowDateTime), nil
 }
 
-// connectionsOf is a program's TCP connections. shortcut: Windows lists a UDP socket without its remote end, so an HTTP/3
-// connection stays until the browser closes it; take the filter layer's flow list if that ever matters.
+// connectionsOf is a program's TCP connections. Windows lists a UDP socket without its far end: endConnections stops HTTP/3 for
+// the whole program.
 func connectionsOf(run programRun) ([]openConnection, error) {
 	if started, err := processStart(run.pid); err != nil || started != run.started {
 		return nil, errors.Join(errAttributionNotFound, err)
@@ -70,19 +70,45 @@ func connectionsOf(run programRun) ([]openConnection, error) {
 }
 
 // endConnections resets the connections: IPv4 ones in the TCP table, IPv6 ones, which that cannot change, by a filter on
-// exactly each of them.
-func endConnections(open []openConnection) {
+// exactly each of them, beside one on the program's HTTP/3.
+func endConnections(run programRun, open []openConnection) error {
+	var failed error
 	var v6 []wfp.Connection
 	for _, connection := range open {
 		if !connection.Source.Addr().Is4() {
 			v6 = append(v6, wfp.Connection{Local: connection.Source, Remote: connection.Destination})
 			continue
 		}
-		_ = resetIPv4(connection.socketTuple) // one that ended meanwhile
+		if err := resetIPv4(connection.socketTuple); err != nil {
+			if left, _ := lookupTCPOwners(connection.socketTuple); len(left) > 0 { // else it ended meanwhile
+				failed = errors.Join(failed, err)
+			}
+		}
 	}
-	if len(v6) > 0 {
-		_ = wfp.End(v6)
+	path, user, err := programOf(run)
+	if err != nil {
+		return errors.Join(failed, err)
 	}
+	return errors.Join(failed, wfp.End(path, user, v6))
+}
+
+// programOf is the file and the user of a program that still runs.
+func programOf(run programRun) (path, user string, resultErr error) {
+	if started, err := processStart(run.pid); err != nil || started != run.started {
+		return "", "", errors.Join(errAttributionNotFound, err)
+	}
+	process, err := windows.OpenProcess(windows.PROCESS_QUERY_LIMITED_INFORMATION, false, run.pid)
+	if err != nil {
+		return "", "", err
+	}
+	defer windows.CloseHandle(process)
+	name := make([]uint16, windows.MAX_LONG_PATH)
+	size := uint32(len(name))
+	if err := windows.QueryFullProcessImageName(process, 0, &name[0], &size); err != nil {
+		return "", "", err
+	}
+	user, err = processUserSID(run.pid, int64(run.started))
+	return windows.UTF16ToString(name[:size]), user, err
 }
 
 func resetIPv4(tuple socketTuple) error {
