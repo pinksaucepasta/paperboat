@@ -1,0 +1,25 @@
+---
+/** A section of an inner page: what it says, at the right where more is, and below it what proves it. */
+import { linkTarget } from "../../site"
+interface Props {
+  id: string
+  title: string
+  lead?: string
+  link?: readonly [string, string]
+  dark?: boolean
+}
+const { id, title, lead, link, dark = false } = Astro.props
+---
+
+<section class:list={{ dark }} aria-labelledby={id}>
+  <div class="sheet">
+    <div class="part-head">
+      <div>
+        <h2 id={id}>{title}</h2>
+        {lead && <p class="lead" set:html={lead} />}
+      </div>
+      {link && <a class="line-button" href={link[1]} {...linkTarget(link[1])}>{link[0]}</a>}
+    </div>
+    <slot />
+  </div>
+</section>

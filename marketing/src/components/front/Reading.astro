@@ -1,0 +1,124 @@
+---
+/** A long text: its contents stay at the left while the sections (`<section id>` with an `h2`) pass at the right. */
+interface Props {
+  /** [id, label] of each section, in order. */
+  sections: readonly (readonly string[])[]
+}
+const { sections } = Astro.props
+---
+
+<section>
+  <div class="sheet reading">
+    <nav aria-label="On this page">
+      <div class="stay">
+        <ol>
+          {sections.map(([id, label]) => <li><a href={`#${id}`}>{label}</a></li>)}
+        </ol>
+        <slot name="aside" />
+      </div>
+    </nav>
+    <div class="body"><slot /></div>
+  </div>
+</section>
+
+<style>
+  .reading {
+    display: grid;
+    grid-template-columns: 320px minmax(0, 1fr);
+  }
+
+  .stay {
+    position: sticky;
+    top: var(--header);
+    max-height: calc(100vh - var(--header));
+    overflow-y: auto;
+    padding: 32px var(--pad);
+    font-size: var(--text-ui);
+  }
+
+  ol {
+    display: grid;
+  }
+
+  li a {
+    display: flex;
+    align-items: center;
+    min-height: 34px;
+  }
+
+  nav a:hover {
+    color: var(--ink);
+  }
+
+  .body {
+    min-width: 0;
+    border-left: 1px solid var(--line);
+  }
+
+  .body > :global(section) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--s4);
+    padding: clamp(32px, 3.6vw, 48px) var(--pad);
+  }
+
+  .body > :global(section + section) {
+    border-top: 1px solid var(--line);
+  }
+
+  .body :global(h2) {
+    max-width: none;
+    font-size: calc(var(--text-h3) * 1.2);
+    letter-spacing: -0.02em;
+  }
+
+  .body :global(h3) {
+    margin-top: var(--s3);
+  }
+
+  .body :global(p),
+  .body :global(.prose),
+  .body :global(.lede) {
+    max-width: 44em;
+    font-size: var(--text-body);
+    line-height: 1.6;
+    text-wrap: pretty;
+  }
+
+  .body :global(:is(p, li, td) a) {
+    color: var(--ink);
+    text-decoration: underline;
+    text-decoration-color: currentColor;
+    text-underline-offset: 3px;
+  }
+
+  /* A long flag goes on in the next line on a phone. */
+  .body :global(:is(p, td, th) code) {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
+  @media (max-width: 960px) {
+    .reading {
+      grid-template-columns: minmax(0, 1fr);
+    }
+
+    .stay {
+      position: static;
+      max-height: none;
+      padding-block: 20px;
+    }
+
+    .body {
+      border-top: 1px solid var(--line);
+      border-left: 0;
+    }
+  }
+
+  @media (min-width: 560px) and (max-width: 960px) {
+    ol {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      column-gap: var(--s5);
+    }
+  }
+</style>

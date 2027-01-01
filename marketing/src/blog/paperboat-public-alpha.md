@@ -4,7 +4,7 @@ description: Anyone can now sign up and use Paperboat. What works today, what ma
 date: 2026-12-01
 ---
 
-Paperboat is open to everyone as a public alpha. Install it on two of your machines and you can use each one like it's right in front of you: terminals that keep running, files, private addresses for every port, and links you can share.
+Paperboat is open to everyone as a public alpha. Install it on your machines and you can use each one like it's right in front of you: terminals that keep running, files, private addresses for every port, and links you can share.
 
 ## What you can do today
 
@@ -24,8 +24,8 @@ Native connections between your machines are end-to-end encrypted, and peer to p
 
 ## Get started
 
-Paperboat is free for personal use, with no card needed. Copy the install command from the [home page](/#install), run it on this machine, then on a second one. [Pricing](/pricing/) has the plans for teams.
+Paperboat is free for personal use, with no card needed. Copy the install command from the [home page](/#install) and run it on each machine you want to reach. [Pricing](/pricing/) has the plans for teams.
 
 ## Tell us what breaks
 
-You'll find rough edges. When you do, open an issue on [GitHub](https://github.com/paperboat-oss), and tell us what you expected and what happened instead.
+You'll find rough edges. When you do, [tell us](/contact/) what you expected and what happened instead.

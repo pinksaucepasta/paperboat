@@ -1,71 +1,69 @@
 ---
 import Feature from "../../layouts/Feature.astro"
-import Row from "../../components/Row.astro"
-import { samlAddon, auditRetention, flowLogRetention, plans, schemaUrl } from "../../site"
+import Shot from "../../components/front/Shot.astro"
+import Part from "../../components/front/Part.astro"
+import Cells from "../../components/front/Cells.astro"
+import Facts from "../../components/front/Facts.astro"
+import Piece from "../../components/front/Piece.astro"
+import Split from "../../components/front/Split.astro"
+import { auditRetention, docsUrl, flowLogRetention, plans, samlAddon, schemaUrl } from "../../site"
 
+const basics = [
+  ["Membership opens nothing", "A new member sees the team. Each machine is given to them on purpose."],
+  ["One permission at a time", "A terminal on staging, files on the build server, port 5432 on the database."],
+  ["For a month, or for good", "Take a permission back, and open connections end too."],
+  ["Gone when they leave", "Remove someone, and their access and their API tokens stop."],
+] as const
+const access = [
+  ["Six permissions", "Terminal, commands, SSH, files, tunnels and private ports, for each person and machine."],
+  ["Machines stay yours", "Share your own machine with the team, or hand it over so that it stays when you leave."],
+  ["New machines wait", "A machine that a member adds needs an admin's yes, unless you turn that off."],
+] as const
+const rules = [
+  ["Who gains, who loses", "Before you save, you see everyone whose access a change moves."],
+  ["Tests in the file", "Write down who must never get in. A change that lets them in isn't saved."],
+  ["Every version kept", "Go back to any of the last 100."],
+] as const
+const log = [
+  ["Refusals too", "Who was turned away, from which machine, and which rule did it."],
+  ["Never the contents", "No terminal output, keystrokes, file names or secrets."],
+  ["To your own system", "As CSV or JSON, or streamed over HTTPS or to an S3 bucket."],
+] as const
+const roles = [
+  ["Owner", "Everything. There is one, and the role can be handed over."],
+  ["Admin", "Members, settings, security, the rules and the log."],
+  ["Billing", "Payment."],
+  ["Auditor", "Reads what an admin reads. Changes nothing."],
+  ["Member", "Sees the team, and uses what a rule gives them."],
+]
+const facts = [
+  ["Price", `${plans[2].price} a seat each month, or ${plans[2].yearly} a year.`],
+  ["Company sign-in", `OpenID Connect is included. SAML is ${samlAddon.price}.`],
+  ["Directory sync", "SCIM 2.0 from Okta, Entra ID and others, or Google."],
+  ["Activity log", `${auditRetention[2]}. On Free ${auditRetention[0]}, on Pro ${auditRetention[1]}.`],
+  ["Network log", `${flowLogRetention[2]}. On Pro ${flowLogRetention[1]}, on Free not kept.`],
+]
 const faq = [
   {
-    q: "Does joining a team give someone access to my machines?",
-    a: "No. Membership grants nothing by itself. A machine is shared with a team on purpose, and each person's access to it is a rule you can read.",
+    q: "Do I need the Team plan for rules and API tokens?",
+    a: "No. On Free and Pro they work for your own machines, for example to give a CI job commands on one machine and nothing else.",
   },
   {
-    q: "Do I need the Team plan for tags, rules and API tokens?",
-    a: `No. They work on Free and Pro too, for example to give a CI token nothing but commands on machines tagged ci. Team adds members, roles, audit log export, company sign-in and directory sync.`,
+    q: "What can someone with a terminal do?",
+    a: "Everything the account that installed Paperboat there can do. A permission decides whether they get in, and isn't a sandbox.",
   },
   {
-    q: "Can an AI agent write the policy file?",
-    a: `Yes. Give your agent the <a href="${schemaUrl("policy")}" target="_blank" rel="noopener">policy schema</a>, or have it run <code>pb policy schema</code>: every key and example, exact.`,
+    q: "Can members see each other's terminals?",
+    a: "No. Only when the person who opened it shares it.",
   },
   {
-    q: "What happens when someone leaves?",
-    a: "Remove them, or let directory sync do it. Their team access ends at once and their team API tokens stop working.",
+    q: "What happens when our identity provider is down?",
+    a: "The owner and up to five people you name get in without it. The log records each time they do.",
   },
   {
-    q: "Which identity providers work for single sign-on?",
-    a: `Any SAML or OpenID Connect provider, including Okta, Microsoft Entra ID and Google Workspace, on a team of any size. OpenID Connect is included in Team; SAML is an add-on (${samlAddon.price}).`,
+    q: "Can an AI agent write the rules?",
+    a: `Yes, from the <a href="${schemaUrl("policy")}" target="_blank" rel="noopener">schema</a>. You still see who gains and loses access before you save.`,
   },
-  {
-    q: "What does the audit log record?",
-    a: `Who did what to which machine or setting, whether it was allowed, and from where. Never terminal contents, file contents or secrets. It is kept ${auditRetention[0]} on Free, ${auditRetention[1]} on Pro and ${auditRetention[2]} on Team.`,
-  },
-  {
-    q: "Where can I send the audit log?",
-    a: "On Team, to an HTTPS address of yours, where each batch is signed, or to an S3-compatible bucket. You can also export it as CSV or JSON.",
-  },
-  {
-    q: "Can I see who connected to what?",
-    a: `Yes, on Pro and Team. The network log lists each connection: who, which machine and port, when, how much, and by which path. It is kept ${flowLogRetention[1]} on Pro and ${flowLogRetention[2]} on Team, and never holds the contents.`,
-  },
-  {
-    q: "What stops a bad change to the rules?",
-    a: "Tests in the file itself. Write down who must and must not get in, and a change that breaks one is not saved. Before you save, you see who gains and who loses access, and you can go back to any earlier version.",
-  },
-  {
-    q: "How is a team billed?",
-    a: `${plans[2].price} per seat a month, or ${plans[2].yearly} a year.`,
-  },
-]
-
-const uses = [
-  {
-    title: "A contractor for a month",
-    text: "A terminal on one staging machine, nothing else. Take it back in one step when the job is done.",
-  },
-  { title: "CI and agents", text: "An API token that can run commands on machines tagged ci, and do nothing more." },
-  { title: "An audit", text: "Who did what to which machine, and whether it was allowed. Export it for whoever asks." },
-  {
-    title: "Someone leaves",
-    text: "Remove them, or let directory sync do it. Their access to your machines ends at once.",
-  },
-]
-
-const permissions: [string, boolean][] = [
-  ["Terminal", true],
-  ["Commands", true],
-  ["SSH", false],
-  ["Files", true],
-  ["Tunnels", false],
-  ["Ports", true],
 ]
 ---
 
@@ -73,337 +71,52 @@ const permissions: [string, boolean][] = [
   slug="teams"
   title="Zero-trust access for teams | Paperboat"
   description="Zero-trust access for your team: rules per person, machine and action, a policy you can read and an audit log."
-  headline="Share machines with your team"
+  headline="Share machines with your team, not passwords"
+  lead="Give each person a terminal here and a database port there. What no rule allows is refused, also inside the network."
+  docs="/teams"
+  scene="fuji"
+  facts={facts}
   faq={faq}
   related={["recordings", "ssh", "private-access"]}
-  compare={["teleport", "tailscale", "netbird"]}
-  uses={uses}
+  compare="teleport"
 >
-  <p slot="lede">
-    Zero-trust access: being on the network gives nothing, and what no rule allows is denied. Give each person a
-    terminal here, a database port there. Each machine makes its own keys.
-  </p>
+  <Shot
+    slot="visual"
+    name="team-dark"
+    alt="The team Acme in the console: eight members with their roles, among them an owner, two admins and a billing admin"
+  />
+  <Cells slot="first" items={basics} />
 
-  <div slot="visual" class="stage hv">
-    <div class="d-float grant">
-      <div class="fhead"><b>group:dev on tag:staging</b><span>5 machines</span></div>
-      <ul class="perms">
-        {permissions.map(([name, on]) => <li>
-          <span>{name}</span>
-          <em class:list={{ on }}>{on ? "allowed" : "no"}</em>
-        </li>)}
-      </ul>
-    </div>
-    <div class="hv-side">
-      <div class="d-float why">
-        <p class="d-mono q">Can maya run commands on db?</p>
-        <p class="no-answer"><b>Denied.</b> No rule matches.</p>
-      </div>
-      <div class="d-float why">
-        <p class="d-mono q">Can maya open a terminal on staging-2?</p>
-        <p class="yes-answer"><b>Allowed</b> by group:dev on tag:staging</p>
-      </div>
-    </div>
-  </div>
+  <Part id="access-title" title="Decide for each machine">
+    <Split items={access} scene="dunes">
+      <Piece name="access" label="Who may use the machine staging-1, and what each of them may do there" />
+    </Split>
+  </Part>
 
-  <Row
+  <Part
     id="rules-title"
-    title="Rules you can read"
-    points={[
-      "Groups of people, tags of machines",
-      "Ask why, and the answer names the rule",
-      "Tests in the file stop a change that lets the wrong person in",
-    ]}
+    title="Or write rules for all of them"
+    lead="One file says who may do what, in groups of people and tags of machines. It fits on a screen, and anyone can check it."
+    link={["Read about the file", `${docsUrl}/policy-file`]}
+    dark
   >
-    <p>
-      Access lives in one short file. A machine is shared with the team on purpose, and each person's access to it is a
-      rule you can read.
-    </p>
-    <Fragment slot="stage">
-      <div class="solo">
-        <div class="d-float rulebook">
-          <div class="fhead"><b>Rules · acme</b><span>3</span></div>
-          <ol>
-            <li><em class="g">group:ops</em><span>terminal, commands</span><em class="t">tag:prod</em></li>
-            <li><em class="g">group:dev</em><span>terminal, files, ports</span><em class="t">tag:staging</em></li>
-            <li><em class="g">group:qa</em><span>commands</span><em class="t">tag:ci</em></li>
-          </ol>
-        </div>
-      </div>
-    </Fragment>
-  </Row>
+    <div class="scene whole wide g-tide">
+      <Shot name="policy" alt="The policy file of a team in the console: groups, tags, three rules and two tests" />
+    </div>
+    <Cells items={rules} />
+  </Part>
 
-  <Row
-    id="roles-title"
-    title="Roles for everyone"
-    flip
-    points={["Owners, admins, billing, auditors and members", "Each sees what their job needs", "And nothing more"]}
-  >
-    <p>The person who pays and the person who checks the log each get a role that fits their job.</p>
-    <Fragment slot="stage">
-      <div class="solo">
-        <div class="d-float roles">
-          <div class="fhead"><b>People · acme</b><span>6</span></div>
-          <ul class="kv">
-            <li><span>ana</span><code>owner</code></li>
-            <li><span>raj</span><code>admin</code></li>
-            <li><span>li</span><code>billing</code></li>
-            <li><span>sam</span><code>auditor</code></li>
-            <li><span>maya, tom</span><code>member</code></li>
-          </ul>
-        </div>
-      </div>
-    </Fragment>
-  </Row>
+  <Part id="log-title" title="Know who did what">
+    <div class="scene whole wide g-sage">
+      <Shot
+        name="logs-dark"
+        alt="The activity of a team in the console: who opened access to which machine, and one person who was refused"
+      />
+    </div>
+    <Cells items={log} />
+  </Part>
 
-  <Row
-    id="audit-title"
-    title="Every action in the log"
-    points={[
-      "Who did what to which machine, and whether it was allowed",
-      "Never terminal contents, file contents or secrets",
-      `Kept ${auditRetention[0]} on Free, ${auditRetention[1]} on Pro, ${auditRetention[2]} on Team`,
-    ]}
-  >
-    <p>
-      Someone opened a terminal, sent a file or changed a rule. It's in the log. Export it, or have it sent to your own
-      server or S3 bucket.
-    </p>
-    <Fragment slot="stage">
-      <div class="solo">
-        <div class="d-float">
-          <div class="fhead"><b>Activity · acme</b><span>last hour</span></div>
-          <ul class="log">
-            <li>
-              <span class="time">09:12</span><span class="who">maya</span
-              ><span class="what">opened a terminal on staging</span><span class="good">allowed</span>
-            </li>
-            <li>
-              <span class="time">09:14</span><span class="who">maya</span><span class="what">ran a command on db</span
-              ><span class="bad">denied</span>
-            </li>
-            <li>
-              <span class="time">09:20</span><span class="who">raj</span><span class="what">changed a rule</span
-              ><span class="good">allowed</span>
-            </li>
-            <li>
-              <span class="time">09:31</span><span class="who">ci</span
-              ><span class="what">ran a command on build-01</span><span class="good">allowed</span>
-            </li>
-            <li>
-              <span class="time">09:40</span><span class="who">ana</span><span class="what">removed sam from acme</span
-              ><span class="good">allowed</span>
-            </li>
-          </ul>
-        </div>
-      </div>
-    </Fragment>
-  </Row>
-
-  <Row
-    id="sso-title"
-    title="Sign-in from your identity provider"
-    flip
-    points={[
-      "Any SAML or OpenID Connect provider",
-      "Okta, Microsoft Entra ID, Google Workspace",
-      `OpenID Connect and SCIM included in Team, SAML ${samlAddon.price}`,
-    ]}
-  >
-    <p>
-      People sign in with the company account they already have. With directory sync, removing someone there removes
-      them here: their access ends and their team API tokens stop working.
-    </p>
-    <Fragment slot="stage">
-      <div class="flow">
-        <div class="d-float idp">
-          <p class="d-mono">Identity provider</p>
-          <ul>
-            <li>Okta</li>
-            <li>Microsoft Entra ID</li>
-            <li>Google Workspace</li>
-          </ul>
-        </div>
-        <svg
-          class="to"
-          width="40"
-          height="24"
-          viewBox="0 0 40 24"
-          fill="none"
-          stroke="currentColor"
-          stroke-width="1.6"
-          aria-hidden="true"
-        >
-          <path d="M2 12h34M28 5l8 7-8 7" />
-        </svg>
-        <div class="d-float out">
-          <div class="fhead"><b>sam left the company</b></div>
-          <ul class="kv">
-            <li><span>Removed from acme</span><code class="good">done</code></li>
-            <li><span>Access to machines</span><code class="good">ended</code></li>
-            <li><span>Team API tokens</span><code class="good">stopped</code></li>
-          </ul>
-        </div>
-      </div>
-    </Fragment>
-  </Row>
+  <Part id="sign-in-title" title="Roles for running the team" lead="A role never gives access to a machine.">
+    <Facts rows={roles} label="The five roles in a team" />
+  </Part>
 </Feature>
-
-<style>
-  .hv {
-    display: grid;
-    gap: 20px;
-    align-items: center;
-    padding: 28px;
-    min-height: 0;
-  }
-
-  @media (min-width: 860px) {
-    .hv {
-      grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-    }
-  }
-
-  .perms {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    column-gap: 24px;
-    padding: 6px 16px 10px;
-  }
-
-  .perms li {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    padding: 9px 0;
-    border-bottom: 0.5px solid var(--rule);
-    font-size: var(--text-small);
-  }
-
-  .perms em {
-    font-style: normal;
-    font-size: var(--text-tiny);
-    color: #9a9ca3;
-  }
-
-  .perms em.on {
-    color: var(--cobalt);
-  }
-
-  .hv-side {
-    display: grid;
-    gap: 14px;
-  }
-
-  .why {
-    padding: 14px 16px;
-    font-size: var(--text-small);
-  }
-
-  .why .q {
-    font-size: var(--text-tiny);
-    color: #8a8d94;
-  }
-
-  .why p + p {
-    margin-top: 6px;
-  }
-
-  .why b {
-    margin-right: 4px;
-    font-weight: 500;
-  }
-
-  .no-answer b {
-    color: #b42318;
-  }
-
-  .yes-answer b {
-    color: #1f8a4c;
-  }
-
-  .rulebook ol {
-    padding: 4px 16px 8px;
-  }
-
-  .rulebook li {
-    display: grid;
-    grid-template-columns: auto 1fr auto;
-    gap: 12px;
-    align-items: center;
-    padding: 12px 0;
-    border-bottom: 0.5px solid var(--rule);
-    font-size: var(--text-small);
-  }
-
-  .rulebook li:last-child {
-    border: 0;
-  }
-
-  .rulebook span {
-    color: var(--fog);
-    text-align: center;
-  }
-
-  .rulebook em {
-    font-style: normal;
-    font-family: var(--font-mono);
-    font-size: var(--text-tiny);
-    color: var(--ink);
-  }
-
-  .roles {
-    font-size: var(--text-small);
-  }
-
-  .log .who {
-    width: 40px;
-  }
-
-  .flow {
-    position: absolute;
-    inset: 32px;
-    display: grid;
-    grid-template-columns: minmax(0, 4fr) auto minmax(0, 5fr);
-    gap: 14px;
-    align-items: center;
-  }
-
-  .idp {
-    padding: 14px 16px;
-    font-size: var(--text-small);
-  }
-
-  .idp p {
-    font-size: var(--text-tiny);
-    color: #8a8d94;
-  }
-
-  .idp li {
-    padding: 7px 0;
-    border-bottom: 0.5px solid var(--rule);
-  }
-
-  .idp li:last-child {
-    border: 0;
-  }
-
-  .to {
-    color: #8a8d94;
-  }
-
-  @media (max-width: 620px) {
-    .flow {
-      position: static;
-    }
-
-    .flow {
-      grid-template-columns: 1fr;
-    }
-
-    .to {
-      justify-self: center;
-      transform: rotate(90deg);
-    }
-  }
-</style>

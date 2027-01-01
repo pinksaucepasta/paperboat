@@ -1,5 +1,7 @@
 /** Structured data shared by pages (schema.org). Plain text only: answers with HTML are stripped. */
-import type { Question } from "./components/Faq.astro"
+
+/** A question people ask; the answer may hold links and commands. */
+export type Question = { q: string; a: string }
 
 const text = (html: string) => html.replace(/<[^>]+>/g, "")
 

@@ -1,0 +1,76 @@
+---
+/** A section of text: its heading at the left, what it says at the right. */
+interface Props {
+  id: string
+  title: string
+  dark?: boolean
+}
+const { id, title, dark = false } = Astro.props
+---
+
+<section class:list={{ dark }} aria-labelledby={id}>
+  <div class="sheet words">
+    <h2 id={id}>{title}</h2>
+    <div class="text"><slot /></div>
+  </div>
+</section>
+
+<style>
+  .words {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
+  }
+
+  .words h2 {
+    padding: clamp(40px, 5vw, 64px) var(--pad);
+  }
+
+  .text {
+    display: grid;
+    gap: 1.1em;
+    align-content: start;
+    padding: clamp(44px, 5.4vw, 70px) var(--pad) clamp(40px, 5vw, 64px);
+    border-left: 1px solid var(--line);
+    font-size: var(--text-lede);
+    line-height: 1.6;
+  }
+
+  .text :global(p) {
+    max-width: 38em;
+    text-wrap: pretty;
+  }
+
+  .text :global(a) {
+    color: var(--ink);
+    text-decoration: underline;
+    text-underline-offset: 3px;
+  }
+
+  .text :global(strong) {
+    font-weight: 500;
+    color: var(--ink);
+  }
+
+  .text :global(ul) {
+    display: grid;
+    gap: 0.6em;
+    max-width: 38em;
+    padding-left: 1.1em;
+    list-style: disc;
+  }
+
+  @media (max-width: 960px) {
+    .words {
+      grid-template-columns: minmax(0, 1fr);
+    }
+
+    .words h2 {
+      padding-bottom: 0;
+    }
+
+    .text {
+      padding-top: 20px;
+      border-left: 0;
+    }
+  }
+</style>
