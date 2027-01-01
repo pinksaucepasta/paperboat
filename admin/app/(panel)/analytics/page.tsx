@@ -208,7 +208,7 @@ function Website({ d, product }: { d?: Site; product: { data?: Console; isPendin
           ]}
         />
       )}
-      <div className="grid gap-x-10 gap-y-8 md:grid-cols-2">
+      <div className="grid grid-cols-1 gap-x-10 gap-y-8 md:grid-cols-2">
         <TopList title="Pages" info="Visits that opened the page." empty="No visits yet." rows={d?.pages} />
         <TopList
           title="Sources"
@@ -315,7 +315,7 @@ function Product({ d, firstUse }: { d?: Console; firstUse: boolean }) {
           }
         />
       )}
-      <div className="grid gap-x-10 gap-y-8 md:grid-cols-2">
+      <div className="grid grid-cols-1 gap-x-10 gap-y-8 md:grid-cols-2">
         <TopList
           title="What they use"
           info={`Of the ${formatCount(d?.active_accounts ?? 0)} people active in this period, how many used each.`}

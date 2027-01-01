@@ -2,7 +2,7 @@ package operator
 
 import (
 	"context"
-	"github.com/pinksaucepasta/paperboat/shared/paging"
+	"net/netip"
 	"slices"
 	"time"
 
@@ -11,6 +11,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/auth"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/ipblocks"
+	"github.com/pinksaucepasta/paperboat/shared/paging"
 )
 
 // RecentIP is an address an account signed in or logged in from, with when it was last seen and how often.
@@ -20,6 +21,8 @@ type RecentIP struct {
 	Count    int64     `json:"count"`
 	// Blocked: a running block contains the address.
 	Blocked bool `json:"blocked"`
+	// Own: the installation itself, which no block may touch.
+	Own bool `json:"own"`
 }
 
 // AccountIPs are the addresses of an account's recent sign-ins, sign-ups and CLI logins, read from the audit log (whose
@@ -78,7 +81,15 @@ func readAccountIPs(ctx context.Context, tx *db.Tx, account string) (AccountIPs,
 	}
 	slices.SortFunc(out.IPs, func(a, b RecentIP) int { return b.LastSeen.Compare(a.LastSeen) })
 	out.IPs = out.IPs[:min(len(out.IPs), maxRecentIPs)]
+	own, err := ipblocks.Own(ctx, tx)
+	if err != nil {
+		return out, err
+	}
 	for i := range out.IPs {
+		if addr, err := netip.ParseAddr(out.IPs[i].IP); err == nil {
+			addr = addr.Unmap().WithZone("")
+			out.IPs[i].Own = ipblocks.Overlaps(own, netip.PrefixFrom(addr, addr.BitLen()))
+		}
 		err = ipblocks.Check(ctx, tx, out.IPs[i].IP)
 		out.IPs[i].Blocked = err == ipblocks.ErrBlocked
 		if err != nil && err != ipblocks.ErrBlocked {

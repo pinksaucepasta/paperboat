@@ -28,7 +28,7 @@ function Addresses({ id, chosen, onChange }: { id: string; chosen: string[]; onC
     ["account-ips", id],
     `/v1/admin/accounts/${encodeURIComponent(id)}/ips`,
   )
-  const list = read.data?.ips ?? []
+  const list = read.data?.ips.filter((v) => !v.own) ?? []
   if (read.isPending) return <KeptPart name="addresses" />
   if (list.length === 0) return null
   return (

@@ -21684,7 +21684,8 @@
           "ip",
           "last_seen",
           "count",
-          "blocked"
+          "blocked",
+          "own"
         ],
         "properties": {
           "ip": {
@@ -21701,6 +21702,10 @@
           "blocked": {
             "type": "boolean",
             "description": "A running block contains the address."
+          },
+          "own": {
+            "type": "boolean",
+            "description": "The installation itself: no block may contain it."
           }
         }
       },
@@ -26572,9 +26577,10 @@
               "on",
               "off",
               "unknown",
-              "elsewhere"
+              "elsewhere",
+              "none"
             ],
-            "description": "off: the settings file names no place for backups. unknown: the database machine has not reported yet. elsewhere: pbh does not run the database, so it does not back it up."
+            "description": "off: the settings file names no place for backups. unknown: the database machine has not reported yet. elsewhere: pbh does not run the database, so it does not back it up. none: pbh did not install this server, so nothing here backs it up."
           }
         }
       },

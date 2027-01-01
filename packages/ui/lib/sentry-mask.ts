@@ -103,14 +103,15 @@ const routeSegment = /^(?:v\d{1,2}|[a-z][a-z_-]{0,40}|\[[.\w-]{1,40}\]|:\w{1,40}
 export function routeName(name: string | undefined, source?: string): string | undefined {
   if (!name) return undefined
   if (source === "url") return "[unparameterized url]"
-  const space = /^[A-Z]+ /.test(name) ? name.indexOf(" ") : -1
-  const path = name.slice(space + 1).replace(/[?#].*$/, "")
-  const clean = path
-    .split("/")
-    .map((part) => (part === "" || routeSegment.test(part) ? part : "[id]"))
+  const [, middleware, method, path] = /^(middleware )?([A-Z]+ )?([^]*)$/.exec(name)!
+  let parts = path.replace(/[?#].*$/, "").split("/")
+  // Next names middleware by the address asked for, not by a route: past its first part, any part can be a name.
+  if (middleware && parts.length > 2) parts = [...parts.slice(0, 2), "*"]
+  const clean = parts
+    .map((part) => (part === "" || part === "*" || routeSegment.test(part) ? part : "[id]"))
     .join("/")
     .slice(0, 200)
-  return space > 0 ? `${name.slice(0, space)} ${clean}` : clean
+  return `${middleware ?? ""}${method ?? ""}${clean}`
 }
 
 /** The SDK's beforeSendTransaction: the route name, ids, operation names, status and timings; never span descriptions or data (URLs, queries, headers). */

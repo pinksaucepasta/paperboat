@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/analytics"
+	"github.com/pinksaucepasta/paperboat/server/internal/backupplan"
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/filestorage"
@@ -170,9 +171,17 @@ func testOperatorBackupPlan(t *testing.T, store *db.DB,
 
 	call("GET", "", 200, `"schedule":"0 1 * * *","any_second":false,"keep_days":14`)
 	exec(`INSERT INTO installation_machines(machine_id,name,parts,public_key) VALUES('machine_backup_plan','db',ARRAY['database'],decode(md5(random()::text)||md5(random()::text),'hex'))`)
-	call("GET", "", 200, `"state":"unknown"`) // not "off": its pbh has said nothing yet
+	// The test server is a development one, which answers none; read is what a server that pbh installed answers.
+	read := func(want string) {
+		t.Helper()
+		if plan, err := backupplan.Read(t.Context(), store.Pool()); err != nil || plan.State != want {
+			t.Fatalf("state %q (%v), want %s", plan.State, err, want)
+		}
+		call("GET", "", 200, `"state":"none"`)
+	}
+	read(backupplan.Unknown) // not "off": its pbh has said nothing yet
 	exec(`UPDATE installation_machines SET last_report_at=now() WHERE machine_id='machine_backup_plan'`)
-	call("GET", "", 200, `"state":"off"`)
+	read(backupplan.Off)
 	exec(`UPDATE installation_machines SET report='{"backup":{"checked_at":"2026-12-30T00:00:00Z"}}' WHERE machine_id='machine_backup_plan'`)
 	call("GET", "", 200, `"state":"on"`)
 	for body, want := range map[string]string{

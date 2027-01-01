@@ -243,11 +243,11 @@ The admin panel shows "Banned" and the reason on the user and team pages and lis
 IP blocks (`GET/POST /v1/admin/ip-blocks`, `POST /v1/admin/ip-blocks/{id}/remove`; admin only): a block is an address or CIDR (IPv4
 not wider than /8, IPv6 not wider than /16) with the operator's reason and an optional end (`ends_at`). While one runs, sign-up,
 sign-in (WorkOS callback) and CLI login (device authorize and token poll, API-token sessions) from inside it answer 403 `ip_blocked`;
-existing sessions are not cut by address. Operator login is deliberately not blocked by address, so an operator can always lift a block; blocked attempts leave no audit row (the recent-addresses list shows only addresses of sign-ins that happened). The address is the trusted client address the server derives behind its proxy
+existing sessions are not cut by address. A range that takes in loopback, link-local, the unspecified address, or an address of the installation's machines or nodes is refused (400); private networks can be blocked. Operator login is deliberately not blocked by address, so an operator can always lift a block; blocked attempts leave no audit row (the recent-addresses list shows only addresses of sign-ins that happened). The address is the trusted client address the server derives behind its proxy
 (`PAPERBOAT_TRUSTED_PROXY_CIDRS`; the rightmost `X-Forwarded-For` entry inside the trusted ranges, never a client-supplied header).
 `GET /v1/admin/accounts/{id}/ips` (admin only) lists the addresses of the account's recent sign-ins, sign-ups and CLI logins, read from
 the audit log (recent rows and packed chunks), so they exist for as long as the audit log keeps events (the plan's audit retention); each is marked when
-a running block contains it. Blocks and ranges are audited (`ip.blocked`, `ip.unblocked`).
+a running block contains it, and `own` marks the installation itself, which the ban dialog leaves out. Blocks and ranges are audited (`ip.blocked`, `ip.unblocked`).
 Relay drain stops new scheduling; resume requires a new heartbeat before ready.
 
 Draining a managed node has two actions. **Drain** (`drain`) stops new connections: the node leaves placement and the

@@ -312,3 +312,14 @@ func TestPartsWriteToTheLog(t *testing.T) {
 		t.Fatalf("a full log does not start anew: %v, %q", err, raw)
 	}
 }
+
+// Updates, Errors, Servers and Machines read their version from these programs: one word for all.
+func TestOneVersionWord(t *testing.T) {
+	for _, g := range (&settings{root: t.TempDir(), domain: localDomain}).groups() {
+		for _, p := range g.programs {
+			if p.module != "helper" && p.file != "paperboat-dev-node" && !strings.Contains(p.flags, "ersion="+devVersion) {
+				t.Errorf("%s is built without the version %s", p.file, devVersion)
+			}
+		}
+	}
+}

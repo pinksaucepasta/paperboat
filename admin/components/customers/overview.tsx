@@ -96,7 +96,7 @@ export function Usage({ query }: { query: UseQueryResult<Entitlements, ApiError>
       {query.isError && !query.data ? (
         <ErrorBlock what="the usage" error={query.error} retry={() => query.refetch()} />
       ) : (
-        <div ref={rows} className="grid border-t border-divider sm:grid-cols-2 sm:gap-x-10">
+        <div ref={rows} className="grid grid-cols-1 border-t border-divider sm:grid-cols-2 sm:gap-x-10">
           {known
             ? known.map((row) => <UsedRow key={row.label} {...row} />)
             : Array.from({ length }, (_, n) => (

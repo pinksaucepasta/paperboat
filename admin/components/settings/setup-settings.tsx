@@ -24,7 +24,7 @@ export function SetupSettings() {
         <ErrorBlock what="what was set during setup" error={file.error} retry={() => file.refetch()} />
       ) : (
         // In line with Facts above, or as wide as the longest name; on a phone the value goes under.
-        <dl className="grid border-t border-divider text-sm sm:grid-cols-[minmax(11rem,max-content)_minmax(0,1fr)] sm:gap-x-4">
+        <dl className="grid grid-cols-1 border-t border-divider text-sm sm:grid-cols-[minmax(11rem,max-content)_minmax(0,1fr)] sm:gap-x-4">
           {!settings &&
             Array.from({ length }, (_, n) => (
               <div

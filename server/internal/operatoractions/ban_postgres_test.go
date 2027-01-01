@@ -96,7 +96,7 @@ SELECT sha256(convert_to('t'||$1,'UTF8')),user_id,'shared_'||$1,role,generation,
 	}
 	exec(`UPDATE paperboat.operator_accounts SET user_id=NULL WHERE id=$1`, admin)
 
-	ban := Input{Revision: version(), Subscriptions: "period_end", BlockIPs: []string{"203.0.113.0/24", "2001:db8:99::/48"}}
+	ban := Input{Revision: version(), Subscriptions: "period_end", BlockIPs: []string{"198.19.113.0/24", "2001:db8:99::/48"}}
 	res, err := run(admin, "ban-"+x, "account_ban", user, ban)
 	if err != nil || res.State != "suspended" || res.Teams != 2 {
 		t.Fatalf("ban: %+v %v", res, err)
@@ -145,7 +145,7 @@ SELECT sha256(convert_to('t'||$1,'UTF8')),user_id,'shared_'||$1,role,generation,
 	if n := count(`SELECT count(*) FROM paperboat.account_deletion_jobs WHERE user_id=$1 AND kind='stripe_cancel_at_period_end' AND target IN ('sub_p_'||$1,'sub_t_'||$2)`, user, team); n != 2 {
 		t.Fatalf("%d period-end jobs, want 2 (the account's and the team's subscription)", n)
 	}
-	if n := count(`SELECT count(*) FROM paperboat.ip_blocks WHERE reason=$1 AND revoked_at IS NULL AND cidr IN ('203.0.113.0/24','2001:db8:99::/48')`, "ban:"+x); n != 2 {
+	if n := count(`SELECT count(*) FROM paperboat.ip_blocks WHERE reason=$1 AND revoked_at IS NULL AND cidr IN ('198.19.113.0/24','2001:db8:99::/48')`, "ban:"+x); n != 2 {
 		t.Fatalf("%d networks blocked, want 2", n)
 	}
 	if n := count(`SELECT count(*) FROM paperboat.audit_events WHERE event_type='user.banned' AND resource_id=$1 AND metadata->>'subscriptions'='period_end'`, user); n != 1 {
@@ -187,7 +187,7 @@ SELECT sha256(convert_to('t'||$1,'UTF8')),user_id,'shared_'||$1,role,generation,
 	if n := count(`SELECT count(*) FROM paperboat.account_deletion_jobs WHERE user_id=$1 AND kind='stripe_subscription' AND target='sub_t_'||$2`, user, team); n != 1 {
 		t.Fatalf("%d immediate-cancel jobs", n)
 	}
-	if _, err = run(admin, "team-ban-ips-"+x, "team_ban", solo, Input{Revision: 1, BlockIPs: []string{"203.0.113.9"}}); !errors.Is(err, ErrInvalid) {
+	if _, err = run(admin, "team-ban-ips-"+x, "team_ban", solo, Input{Revision: 1, BlockIPs: []string{"198.19.113.9"}}); !errors.Is(err, ErrInvalid) {
 		t.Fatalf("a team ban with networks: %v", err)
 	}
 	if res, err = run(admin, "team-unban-"+x, "team_unban", team, Input{Revision: generation + 1}); err != nil || res.State != "active" {
@@ -229,7 +229,7 @@ func TestIPBlockThroughReceipts(t *testing.T) {
 		return s.Execute(ctx, actor, key, kind, target, "ipb:"+x, in)
 	}
 	ends := time.Now().Add(24 * time.Hour).UTC().Format(time.RFC3339)
-	if _, err := run(support, "ip-support-"+x, "ip_block_add", "ip-blocks", Input{CIDR: "198.51.100.0/24"}); !errors.Is(err, ErrForbidden) {
+	if _, err := run(support, "ip-support-"+x, "ip_block_add", "ip-blocks", Input{CIDR: "198.19.100.0/24"}); !errors.Is(err, ErrForbidden) {
 		t.Fatalf("a non-admin blocked a network: %v", err)
 	}
 	for name, in := range map[string]Input{
@@ -238,35 +238,35 @@ func TestIPBlockThroughReceipts(t *testing.T) {
 		"whole internet": {CIDR: "0.0.0.0/0"},
 		"too wide":       {CIDR: "10.0.0.0/7"},
 		"too wide IPv6":  {CIDR: "2000::/15"},
-		"past end":       {CIDR: "198.51.100.0/24", EndsAt: time.Now().Add(-time.Hour).UTC().Format(time.RFC3339)},
-		"bad end":        {CIDR: "198.51.100.0/24", EndsAt: "soon"},
-		"revision":       {CIDR: "198.51.100.0/24", Revision: 1},
-		"plan fields":    {CIDR: "198.51.100.0/24", ProductCode: "pro"},
+		"past end":       {CIDR: "198.19.100.0/24", EndsAt: time.Now().Add(-time.Hour).UTC().Format(time.RFC3339)},
+		"bad end":        {CIDR: "198.19.100.0/24", EndsAt: "soon"},
+		"revision":       {CIDR: "198.19.100.0/24", Revision: 1},
+		"plan fields":    {CIDR: "198.19.100.0/24", ProductCode: "pro"},
 	} {
 		if _, err := run(admin, "ip-bad-"+name+x, "ip_block_add", "ip-blocks", in); !errors.Is(err, ErrInvalid) {
 			t.Fatalf("%s: %v", name, err)
 		}
 	}
 	// A bare address is a single-address block; a mapped IPv6 address blocks the IPv4 one.
-	one, err := run(admin, "ip-one-"+x, "ip_block_add", "ip-blocks", Input{CIDR: "::ffff:198.51.100.7", EndsAt: ends})
+	one, err := run(admin, "ip-one-"+x, "ip_block_add", "ip-blocks", Input{CIDR: "::ffff:198.19.100.7", EndsAt: ends})
 	if err != nil || one.State != "blocked" || one.ResourceID == "" || one.ExpiresAt == nil {
 		t.Fatalf("add: %+v %v", one, err)
 	}
 	var cidr string
-	if err = store.SQL().QueryRowContext(ctx, `SELECT cidr::text FROM paperboat.ip_blocks WHERE id=$1`, one.ResourceID).Scan(&cidr); err != nil || cidr != "198.51.100.7/32" {
+	if err = store.SQL().QueryRowContext(ctx, `SELECT cidr::text FROM paperboat.ip_blocks WHERE id=$1`, one.ResourceID).Scan(&cidr); err != nil || cidr != "198.19.100.7/32" {
 		t.Fatalf("stored %q %v", cidr, err)
 	}
-	if _, err = run(admin, "ip-dup-"+x, "ip_block_add", "ip-blocks", Input{CIDR: "198.51.100.7"}); !errors.Is(err, ErrConflict) {
+	if _, err = run(admin, "ip-dup-"+x, "ip_block_add", "ip-blocks", Input{CIDR: "198.19.100.7"}); !errors.Is(err, ErrConflict) {
 		t.Fatalf("a duplicate: %v", err)
 	}
-	if replay, err := run(admin, "ip-one-"+x, "ip_block_add", "ip-blocks", Input{CIDR: "::ffff:198.51.100.7", EndsAt: ends}); err != nil || replay.ResourceID != one.ResourceID {
+	if replay, err := run(admin, "ip-one-"+x, "ip_block_add", "ip-blocks", Input{CIDR: "::ffff:198.19.100.7", EndsAt: ends}); err != nil || replay.ResourceID != one.ResourceID {
 		t.Fatalf("replay: %+v %v", replay, err)
 	}
 	// A block that ran out is replaced by a new one of the same range.
 	if _, err = store.SQL().ExecContext(ctx, `UPDATE paperboat.ip_blocks SET expires_at=now()-interval '1 second' WHERE id=$1`, one.ResourceID); err != nil {
 		t.Fatal(err)
 	}
-	again, err := run(admin, "ip-again-"+x, "ip_block_add", "ip-blocks", Input{CIDR: "198.51.100.7"})
+	again, err := run(admin, "ip-again-"+x, "ip_block_add", "ip-blocks", Input{CIDR: "198.19.100.7"})
 	if err != nil || again.ResourceID == one.ResourceID {
 		t.Fatalf("re-adding an expired block: %+v %v", again, err)
 	}

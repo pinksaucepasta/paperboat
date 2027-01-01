@@ -18853,6 +18853,8 @@ export interface components {
             count: number;
             /** @description A running block contains the address. */
             blocked: boolean;
+            /** @description The installation itself: no block may contain it. */
+            own: boolean;
         };
         OperatorAccountIPs: {
             account_id: string;
@@ -20314,10 +20316,10 @@ export interface components {
             /** @description Days backups are kept. */
             keep_days: number;
             /**
-             * @description off: the settings file names no place for backups. unknown: the database machine has not reported yet. elsewhere: pbh does not run the database, so it does not back it up.
+             * @description off: the settings file names no place for backups. unknown: the database machine has not reported yet. elsewhere: pbh does not run the database, so it does not back it up. none: pbh did not install this server, so nothing here backs it up.
              * @enum {string}
              */
-            state: "on" | "off" | "unknown" | "elsewhere";
+            state: "on" | "off" | "unknown" | "elsewhere" | "none";
         };
         Analytics: {
             /** @description Where the events of the server and the console go, an https address without a path; empty: nowhere. */

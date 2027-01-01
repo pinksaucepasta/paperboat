@@ -29,6 +29,8 @@ var (
 	ErrConflict  = errors.New("operator action conflict")
 	// ErrStaff: whoever can open the admin panel, yourself included, is taken out of it before they can be banned.
 	ErrStaff = errors.New("the account can open the admin panel")
+	// ErrOwnAddress: a network block would shut the installation out of itself.
+	ErrOwnAddress = errors.New("the range has this installation's own addresses in it")
 )
 
 type Input struct {

@@ -50,6 +50,7 @@ func TestBanFieldsRecentAddressesAndBlockList(t *testing.T) {
 	for i, ip := range []string{"203.0.113.9", "198.51.100.4", "203.0.113.9"} {
 		exec(`INSERT INTO audit_events(id,actor_user_id,actor_type,event_type,resource_type,resource_id,client_ip,created_at) VALUES($1,$2,'user','user.signed_in','user',$2,$3,now()-($4||' minutes')::interval)`, "aud_bn_"+suffix+string(rune('a'+i)), bannedID, ip, fmt.Sprint(10-i))
 	}
+	exec(`INSERT INTO audit_events(id,actor_user_id,actor_type,event_type,resource_type,resource_id,client_ip,created_at) VALUES($1,$2,'user','user.signed_in','user',$2,'127.0.0.1',now()-interval '30 minutes')`, "aud_bn_lo_"+suffix, bannedID)
 	exec(`INSERT INTO audit_events(id,actor_user_id,actor_type,event_type,resource_type,resource_id,client_ip) VALUES($1,$2,'user','user.signed_out','user',$2,'192.0.2.50')`, "aud_bn_out_"+suffix, bannedID)
 	for i, kind := range []string{"device_sign_in.completed", "cli.approved", "api_token.signed_in", "recipe.session_started"} {
 		exec(`INSERT INTO audit_events(id,actor_user_id,actor_type,event_type,resource_type,resource_id,client_ip,created_at) VALUES($1,$2,'user',$3,'client_session','s',$4,now()-interval '20 minutes')`, fmt.Sprintf("aud_bn_k%d_%s", i, suffix), bannedID, kind, fmt.Sprintf("192.0.2.%d", 100+i))
@@ -103,7 +104,7 @@ func TestBanFieldsRecentAddressesAndBlockList(t *testing.T) {
 	// Recent addresses: grouped, newest first, only sign-in kinds, with the covering block marked; admin only.
 	v, err = service.Read(ctx, admin, "account_ips", bannedID, "", 10)
 	ips := v.(AccountIPs).IPs
-	if err != nil || len(ips) != 6 || ips[0].IP != "203.0.113.9" || ips[0].Count != 2 || !ips[0].Blocked || ips[1].IP != "198.51.100.4" || ips[1].Blocked {
+	if err != nil || len(ips) != 7 || !ips[6].Own || ips[0].Own || ips[0].IP != "203.0.113.9" || ips[0].Count != 2 || !ips[0].Blocked || ips[1].IP != "198.51.100.4" || ips[1].Blocked {
 		t.Fatalf("recent addresses: %+v %v", v, err)
 	}
 	for _, kind := range []string{"account_ips", "blocks"} {

@@ -44,10 +44,13 @@ func (s *settings) groups() []*group {
 		pb.file, pb.environment = "pb-linux", []string{"GOOS=linux"}
 		pbs = append(pbs, pb)
 	}
+	// The server, edge and relay say the same version as pb and the machine's report.
+	const server = "-X github.com/pinksaucepasta/paperboat/server/internal/buildinfo.Version=" + devVersion
+	const node = "-X main.version=" + devVersion
 	groups := []*group{
-		{name: "server", modules: []string{"server", "shared"}, programs: []program{{module: "server", pkg: "./cmd/paperboat-dev", file: "paperboat-dev-server"}}},
+		{name: "server", modules: []string{"server", "shared"}, programs: []program{{module: "server", pkg: "./cmd/paperboat-dev", file: "paperboat-dev-server", flags: server}}},
 		{name: "node", modules: []string{"edge", "relay", "shared"}, programs: []program{
-			{module: "edge", pkg: "./cmd/paperboat-edge", file: "paperboat-edge"}, {module: "relay", pkg: "./cmd/paperboat-relay", file: "paperboat-relay"},
+			{module: "edge", pkg: "./cmd/paperboat-edge", file: "paperboat-edge", flags: node}, {module: "relay", pkg: "./cmd/paperboat-relay", file: "paperboat-relay", flags: node},
 			{module: "relay", pkg: "./cmd/paperboat-dev-node", file: "paperboat-dev-node"}}},
 		{name: "pb", modules: []string{"cli", "shared"}, programs: pbs},
 		{name: "services", modules: []string{"helper", "relay", "shared"}, programs: []program{{module: "helper", pkg: "./cmd/paperboat-dev-services", file: "paperboat-dev-services"}}},
