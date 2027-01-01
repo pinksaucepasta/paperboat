@@ -62,7 +62,8 @@ type Escalator struct {
 	Args        []string // the command's own arguments, without the program name
 	Rerun       func(ctx context.Context, executable string, args []string) (int, error)
 	Stderr      io.Writer
-	recipe      bool // the refused request is a recipe bind (Do sets it)
+	rerunArgs   []string // for the re-run only, not for the command it prints
+	recipe      bool     // the refused request is a recipe bind (Do sets it)
 }
 
 // rerunTimeout bounds an elevated re-run, prompt included; the re-run bounds its own work.
@@ -72,6 +73,11 @@ var assumeYes bool
 
 // AssumeYes makes a later elevated re-run carry --yes: the person already confirmed in this process.
 func AssumeYes() { assumeYes = true }
+
+var rerunArgs []string
+
+// AddRerunArgs gives a later elevated re-run arguments a person would not type, such as this process's environment.
+func AddRerunArgs(args ...string) { rerunArgs = append(rerunArgs, args...) }
 
 // Default is the production escalator for this process (os.Args).
 func Default() Escalator {
@@ -88,6 +94,7 @@ func Default() Escalator {
 		Executable:  os.Executable,
 		Args:        args,
 		Rerun:       rerunElevated,
+		rerunArgs:   rerunArgs,
 		Stderr:      os.Stderr,
 	}
 }
@@ -185,7 +192,7 @@ func (e Escalator) escalate(ctx context.Context, roleErr *adminapi.RoleError) er
 				return rerunRecipe(ctx, executable, args, unattended)
 			}
 		}
-		code, err := rerun(rerunCtx, executable, e.Args)
+		code, err := rerun(rerunCtx, executable, append(slices.Clone(e.Args), e.rerunArgs...))
 		if errors.Is(err, exec.ErrNotFound) && runtime.GOOS != "windows" {
 			return sudoMissing(executable, e.Args, errors.Join(roleErr, err))
 		}

@@ -157,7 +157,7 @@ func TestUninstallPurgeUserPaperboatStateLockedKeyringWarnsAndDoesNotFail(t *tes
 	for _, want := range []string{
 		"The desktop keyring is locked, so any saved Paperboat sign-in stays there",
 		"stays there",
-		"run `pb uninstall` again to remove it",
+		"Unlock it and remove the entries",
 	} {
 		if !strings.Contains(stderr.String(), want) {
 			t.Fatalf("stderr = %q, want it to contain %q", stderr.String(), want)

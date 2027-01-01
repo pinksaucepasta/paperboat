@@ -35,7 +35,7 @@ func TestRootUninstallRemovesTheServerRecordAsTheLoginUser(t *testing.T) {
 	parent.Flags().String("server", "", "")
 	t.Setenv("HTTPS_PROXY", "http://proxy.example.test:3128")
 	t.Setenv("PAPERBOAT_TOKEN_FILE", "/root/secret")
-	child := serverRecordCommand(context.Background(), actionContext(parent, nil), "/usr/local/bin/pb", account)
+	child := loginUserStep(context.Background(), actionContext(parent, nil), "/usr/local/bin/pb", account, serverRecordCommandName)
 	if want := []string{"/usr/local/bin/pb", "uninstall", serverRecordCommandName, "--config", "/home/alice/.config/paperboat/other.json"}; !slices.Equal(child.Args, want) {
 		t.Fatalf("args = %q, want %q", child.Args, want)
 	}
@@ -46,7 +46,7 @@ func TestRootUninstallRemovesTheServerRecordAsTheLoginUser(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := serverRecordCommand(context.Background(), actionContext(relative, nil), "/usr/local/bin/pb", account).Args; got[len(got)-1] != filepath.Join(wd, "custom.json") {
+	if got := loginUserStep(context.Background(), actionContext(relative, nil), "/usr/local/bin/pb", account, serverRecordCommandName).Args; got[len(got)-1] != filepath.Join(wd, "custom.json") {
 		t.Fatalf("a relative --config must reach the step (run in /) as an absolute path: %q", got)
 	}
 	credential := child.SysProcAttr.Credential

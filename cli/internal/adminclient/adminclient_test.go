@@ -3,6 +3,7 @@ package adminclient
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os/exec"
 	"path/filepath"
 	"runtime"
@@ -162,6 +163,22 @@ func TestAssumeYesAddsYesToTheRerun(t *testing.T) {
 	AssumeYes()
 	if args := Default().Args; !slices.Contains(args, "--yes") {
 		t.Fatalf("args %q", args)
+	}
+}
+
+// The re-run carries this process's folders; the command a person is told to type does not.
+func TestRerunArgsReachOnlyTheRerun(t *testing.T) {
+	t.Cleanup(func() { rerunArgs = nil })
+	AddRerunArgs("--account-env=")
+	withSudo(t, true)
+	for _, interactive := range []bool{true, false} {
+		var reran []string
+		e := escalatorFor(&adminapi.RoleError{Need: adminapi.RoleAdmin}, interactive, &reran)
+		e.rerunArgs = Default().rerunArgs
+		_, err := e.Do(context.Background(), adminapi.Request{Op: adminapi.OpUninstall})
+		if slices.Contains(reran, "--account-env=") != interactive || strings.Contains(fmt.Sprint(err), "account-env") {
+			t.Fatalf("interactive %v: reran %q, err %v", interactive, reran, err)
+		}
 	}
 }
 

@@ -112,8 +112,13 @@ func freshEnrollmentResetCommand() *cobra.Command {
 			}
 			preserved, _ := freshResetPreserved(command) // an unproven Inbox fails the cleanup itself
 			foreign := foreignPathsOf(command, preserved)
+			outOfReach := signInsOutOfReach(command) // asked before the wipe takes the profile that says so
 			if err := installDependenciesOf(command.Context()).freshCleanup(command); err != nil {
 				return err
+			}
+			signInNote, err := removeSavedSignIns(outOfReach)
+			if err != nil { // the reset itself is done
+				signInNote = fmt.Sprintf("Your saved Paperboat sign-in could not be removed (%v). Remove the entries named \"paperboat\" from your keychain or keyring.", err)
 			}
 			if err := source.Verify(executable); err != nil {
 				return machineReplacementError{step: replaceStepVerifyCLI, cause: err}
@@ -122,6 +127,9 @@ func freshEnrollmentResetCommand() *cobra.Command {
 			foreign = stillPresent(foreign)
 			if len(foreign) > 0 {
 				result["left_in_place"] = foreign
+			}
+			if signInNote != "" {
+				result["notes"] = []string{signInNote}
 			}
 			if replaced != "" {
 				result["replaces_machine_id"] = replaced
@@ -133,6 +141,9 @@ func freshEnrollmentResetCommand() *cobra.Command {
 				return err
 			}
 			printForeignPaths(command.OutOrStdout(), foreign)
+			if signInNote != "" {
+				fmt.Fprintln(command.OutOrStdout(), signInNote)
+			}
 			if tokenFile == "" {
 				return nil
 			}

@@ -46,6 +46,8 @@ func TestUninstallStillCallsEveryG07CleanupStep(t *testing.T) {
 		{"uninstallCommand", "refuseForegroundDaemonAsPID1"},
 		{"uninstallCommand", "stopForegroundDaemons"}, // a no-systemd pb daemon --foreground outlives OpUninstall
 		{"uninstallCommand", "RemoveUserSupervisor"},  // the detached user supervisor's definition
+		{"uninstallCommand", "cleanAccount"},          // AI agents, sign-ins and folders in the login user's account
+		{"uninstallCommand", "AddRerunArgs"},          // where that account really keeps them
 		{"purgeUserPaperboatState", "removeSessionOwnerRuntime"},
 	} {
 		if !callsIn(t, "uninstall_command.go", want.fn, want.call) {
