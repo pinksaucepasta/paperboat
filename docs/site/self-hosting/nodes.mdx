@@ -1,0 +1,52 @@
+---
+title: "Nodes and regions"
+description: "Add, check, take out of service and remove relays and tunnel edges."
+---
+
+A **node** is a server that runs a relay, a tunnel edge or both. A **region** is a group of nodes in one place. See [Words we use](/glossary).
+
+On your own Paperboat you manage nodes in the admin panel, under **Regions**. On a Paperboat account you manage your own nodes in the console, under **Network**.
+
+## Add a node
+
+1. Open the region (**Regions** in the admin panel, **Network** in the console) and click **Add node**.
+2. Choose what it runs: relay, tunnel edge or both.
+3. Copy the command and run it on the new server. The server needs a public IP address and the [ports](/self-hosting#which-machine-needs-which-port) for what it runs. The join token is valid for one hour.
+4. On the new server, run `pbh doctor`. It checks that the parts run and that tunnel ports are reachable from outside.
+
+Running `pbh install` again on a machine that has a node upgrades it and keeps its data.
+
+## Check that machines use it
+
+```sh
+pb edge list                  # the regions and nodes your tunnels are served from
+pb relay list                 # the relays of your workspace
+pb ping my-server             # direct, or through a relay
+pb doctor my-server           # the connection, and what to do
+```
+
+On a Paperboat account, web tunnels on your own nodes need your own domain: see [Tunnels](/tunnels#your-own-edges).
+
+## Take a node out of service
+
+In the admin panel, open the node's menu and choose **Take out of service**. Machines move to other nodes within 90 seconds. **Put back in service** returns it. Do this before you restart or replace a server.
+
+## Remove a node
+
+1. Take it out of service first, if machines still use it.
+2. Choose **Remove node** in its menu (admin panel) or on its panel (console). A removed node cannot come back; add it again as a new node.
+3. On the server, run:
+
+   ```sh
+   pbh uninstall --remove-data
+   ```
+
+To remove only the node from your main server, take `node` out of `PAPERBOAT_PARTS`, run `pbh apply`, and remove it in the panel.
+
+## Put other parts on other machines
+
+In the admin panel open **Servers**, **Add server**, tick what it runs and run the command on that machine. Ports 80 and 443 must be open there (not needed for the watcher).
+
+To move a part off the main machine, add the new one first, then remove the part from `PAPERBOAT_PARTS` and run `pbh apply`. For file storage and the error tracker, remove the part first. The old storage files can no longer be opened after that, so move them or use your own S3 storage (see [Mail, sign-in and storage](/self-hosting/admin-settings#file-storage)).
+
+For a database of your own, take `database` out of `PAPERBOAT_PARTS` and set `PAPERBOAT_DATABASE_DSN` (PostgreSQL 17 or newer).

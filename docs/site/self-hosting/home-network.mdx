@@ -1,0 +1,39 @@
+---
+title: "Home network or existing proxy"
+description: "What works behind a router or next to another web server, and what does not."
+---
+
+## Behind a home router
+
+Paperboat needs a public address that reaches the machine. On a home network:
+
+1. Your internet provider must give you a public IP address. Behind carrier-grade NAT there is none, and a node or a whole server there does not work.
+2. On the router, forward the [ports](/self-hosting#open-these-ports) to the server.
+3. If the address `pbh` finds is not the one others use, set `PAPERBOAT_ADDRESS` to your public address.
+4. Run `pbh doctor`.
+
+<Warning>
+A node announced from a private address (`192.168.x.x`, `10.x.x.x`, a container) is refused. Use an address that stays the same.
+</Warning>
+
+## Next to another web server
+
+Paperboat does not run behind your own web server. It needs ports 80 and 443 of the machine for itself. If nginx, Apache or Caddy already holds them, `pbh` says so.
+
+You can go the other way round: let Paperboat hold the ports and serve your other websites.
+
+1. Make your website listen on a local port, such as `127.0.0.1:8000`.
+2. Create `/etc/paperboat/sites/shop.caddy`:
+
+   ```text
+   shop.example.com {
+       reverse_proxy 127.0.0.1:8000
+   }
+   ```
+
+3. Point `shop.example.com` at the machine yourself.
+4. Run `pbh apply`.
+
+Only HTTPS on port 443, and only whole names that Paperboat does not use. `pbh uninstall` leaves these files.
+
+If you want only Paperboat's relays and edges near your home, use a [node](/self-hosting/nodes) on a server with a public address.

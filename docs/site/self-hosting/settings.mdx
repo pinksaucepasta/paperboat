@@ -1,0 +1,178 @@
+---
+title: "Settings reference"
+description: "Every name /etc/paperboat/paperboat.env accepts."
+---
+
+The settings file is `/etc/paperboat/paperboat.env`, owned by `root`, mode `0600`: one `NAME=value` per line, comments on their own line starting with `#`. Change it, then run `pbh apply`. To check without changing anything, run `pbh apply --check`.
+
+- `pbh` refuses names it does not know, and names it sets itself.
+- A name marked **file** in the tables also works as `NAME_FILE=/path`. Such values are copied where only `pbh` and the server read them; they never appear in a command line.
+- Most installations need only the names in [Install](/self-hosting/install#without-questions). The admin panel shows what the file says, without secrets, under **Set during setup**.
+
+## This machine and the installation
+
+| Name | Meaning | Default | File |
+|---|---|---|---|
+| `PAPERBOAT_PARTS` | What runs on this machine, separated by commas: `database`, `storage`, `tracker`, `server`, `console`, `admin`, `node`, `watcher`. | none, required | |
+| `PAPERBOAT_DOMAIN` | Your domain. It cannot change later. The API is at `api.<domain>`. | none, required with the server | |
+| `PAPERBOAT_OPERATOR_EMAIL` | First administrator; also used for certificates. | none, required with the server | |
+| `PAPERBOAT_SERVER_URL` | Your server's address, on a machine that does not run it. | none | |
+| `PAPERBOAT_ADDRESS` | Where others reach this machine. | the public address found automatically | |
+| `PAPERBOAT_SELFHOST_ADDRESS_URL` | A web address that answers with this machine's public address. | built in | |
+| `PAPERBOAT_REGION_NAME` | Display name of the first region, such as `Frankfurt`. | asked at setup | |
+| `PAPERBOAT_REGION_ID` | ID of the first region, such as `frankfurt`. Fixed once created. | asked at setup | |
+| `PAPERBOAT_NODE_ID` | ID of this machine's node, such as `frankfurt-1`. Fixed once created. | asked at setup | |
+| `PAPERBOAT_DATABASE_CLIENTS` | For a database alone on its machine: the server machines it lets in, separated by commas. | none | |
+| `PAPERBOAT_DNS_PROVIDER` | Your DNS company. Its own fields are `PAPERBOAT_DNS_<FIELD>`, see [DNS providers](/self-hosting/dns-providers). | none | fields |
+| `PAPERBOAT_SERVER_IMAGE` | The server image to run, without a version. | the image of the release | |
+| `PAPERBOAT_REGISTRY_USER` | User for a private image registry. Goes with the token. | none | |
+| `PAPERBOAT_REGISTRY_TOKEN` | Token for that registry. | none | file |
+| `PAPERBOAT_RELEASE_CHANNEL` | `stable`, or `next` for early releases. | `stable` | |
+| `PAPERBOAT_UPGRADE_HOLD` | How long each traffic step of an update lasts. | `2m` | |
+| `PAPERBOAT_UPGRADE_STEPS` | Traffic steps of an update, in percent; 100% always follows. | `5,25,50` | |
+| `PAPERBOAT_HTTP_PROXY` | Internet proxy for plain HTTP, such as `http://proxy.example.com:3128`. | none | |
+| `PAPERBOAT_HTTPS_PROXY` | Internet proxy for HTTPS. | none | |
+| `PAPERBOAT_NO_PROXY` | Addresses that go around the proxy. | none | |
+| `PAPERBOAT_LOG_MAX_SIZE` | Largest size of the logs, such as `32G` or `500M`, at least `256M`. | `32G` | |
+| `PAPERBOAT_LOG_KEEP_FREE` | Disk space the logs always leave free. | `10G`, at most a fifth of the disk | |
+| `PAPERBOAT_DEBUG` | `1` makes `pbh` print more. | off | |
+| `PAPERBOAT_TELEMETRY` | `off`: `pbh` and the node's programs send no reports of their own errors. | on | |
+| `PAPERBOAT_REPORTING_REQUIRED` | Says that the relay and edge are expected to report errors. `pbh` handles it; leave it unset. | off | |
+
+## Addresses
+
+The server derives all of these from `PAPERBOAT_DOMAIN`. Set one only to use another name.
+
+| Name | Meaning | Default | File |
+|---|---|---|---|
+| `PAPERBOAT_PUBLIC_BASE_URL` | The API's address. | `https://api.<domain>` | |
+| `PAPERBOAT_BROWSER_LOGIN_ORIGIN` | The console's address. Several, separated by commas, may sign in; the first is the one links use. | `https://app.<domain>` | |
+| `PAPERBOAT_ADMIN_ORIGIN` | The admin panel's address. | `https://admin.<domain>` | |
+| `PAPERBOAT_ALLOWED_ORIGINS` | Web pages that may call the API, separated by commas. | console and admin panel | |
+| `PAPERBOAT_TUNNEL_BASE_DOMAIN` | Domain of tunnel addresses. | `tunnel.<domain>` | |
+| `PAPERBOAT_RUNTIME_BASE_DOMAIN` | Domain of machine connections. | `runtime.<domain>` | |
+| `PAPERBOAT_LOCAL_ACCESS_BASE_DOMAIN` | Domain for private machine names. | `ppr.boats` | |
+| `PAPERBOAT_SSH_ENDINGS` | Extra endings for SSH names, separated by commas; the first is shown. | none | |
+| `PAPERBOAT_MAIL_SITE_URL` | Your own public website, if mail and pages should link to one. | none | |
+| `PAPERBOAT_RELEASE_BASE_URL` | Where releases of `pb` are downloaded from. | built in | |
+
+## Database
+
+| Name | Meaning | Default | File |
+|---|---|---|---|
+| `PAPERBOAT_DATABASE_DSN` | Connection string of your own PostgreSQL 17 or newer. Only without the `database` part. | the database `pbh` runs | file |
+| `PAPERBOAT_DATABASE_DIRECT_DSN` | Connection without a pooler, if the one above goes through one. | same as above | file |
+| `PAPERBOAT_DATABASE_REPLICA_DSN` | Read replica. | none | file |
+| `PAPERBOAT_DATABASE_STARTUP_PARAMS` | `false` only behind a pooler that refuses connection startup settings. | `true` | |
+| `PAPERBOAT_ERROR_TRACKER_DATABASE_DSN` | The error tracker's own database, when you have to make it on your database server. | made by `pbh` | file |
+
+## Backups
+
+Only when `pbh` runs the database. A second place takes the same names with `PAPERBOAT_BACKUP_ALSO_TO_` instead of `PAPERBOAT_BACKUP_TO_`. See [Back up and restore](/self-hosting/backups).
+
+| Name | Meaning | For `TYPE` | File |
+|---|---|---|---|
+| `PAPERBOAT_BACKUP_TO_TYPE` | `s3`, `azure`, `gcs`, `sftp`, `disk` or `none`. | all | file |
+| `PAPERBOAT_BACKUP_TO_PATH` | Subfolder for the backups. Default `/paperboat`. | all | file |
+| `PAPERBOAT_BACKUP_TO_ENDPOINT` | Address of the storage. Required for `s3`; for `azure` only for another cloud. | `s3`, `azure` | file |
+| `PAPERBOAT_BACKUP_TO_REGION` | Region of the bucket. | `s3` | file |
+| `PAPERBOAT_BACKUP_TO_BUCKET` | Bucket name. | `s3`, `gcs` | file |
+| `PAPERBOAT_BACKUP_TO_ACCESS_KEY` | Access key ID. | `s3` | file |
+| `PAPERBOAT_BACKUP_TO_SECRET_KEY` | Secret access key. | `s3` | file |
+| `PAPERBOAT_BACKUP_TO_PATH_STYLE` | `true` to put the bucket name in the path. | `s3` | file |
+| `PAPERBOAT_BACKUP_TO_ACCOUNT` | Storage account name. | `azure` | file |
+| `PAPERBOAT_BACKUP_TO_CONTAINER` | Container name. | `azure` | file |
+| `PAPERBOAT_BACKUP_TO_KEY` | Azure access key, or the service account's JSON key for `gcs` (use the file form). | `azure`, `gcs` | file |
+| `PAPERBOAT_BACKUP_TO_HOST` | SFTP server. | `sftp` | file |
+| `PAPERBOAT_BACKUP_TO_PORT` | SFTP port. Default `22`. | `sftp` | file |
+| `PAPERBOAT_BACKUP_TO_USER` | SFTP user. | `sftp` | file |
+| `PAPERBOAT_BACKUP_TO_PRIVATE_KEY` | Private SSH key without passphrase (use the file form). | `sftp` | file |
+| `PAPERBOAT_BACKUP_TO_HOST_KEY` | The server's public host key: type, a space, the key. | `sftp` | file |
+| `PAPERBOAT_BACKUP_TO_DIR` | Folder on a mounted disk. | `disk` | file |
+
+## Errors and logs
+
+| Name | Meaning | Default | File |
+|---|---|---|---|
+| `PAPERBOAT_ERROR_TRACKER_HOST` | Public name of the error tracker `pbh` runs. | `errors.<domain>` | |
+| `PAPERBOAT_SENTRY_DSN` | Your own error tracker, instead of the `tracker` part. | none | file |
+| `PAPERBOAT_SENTRY_API_BASE_URL` | Address of that tracker's API, for the **Errors** page. | set by `pbh` for its own | |
+| `PAPERBOAT_SENTRY_ORGANIZATION` | Organisation in that tracker. | none | |
+| `PAPERBOAT_SENTRY_PROJECTS` | Projects the **Errors** page reads, separated by commas. | none | |
+| `PAPERBOAT_SENTRY_API_TOKEN` | Token for that API. | none | file |
+| `PAPERBOAT_SENTRY_REGION` | Region label on reports. Goes with the instance. | none | |
+| `PAPERBOAT_SENTRY_INSTANCE` | Instance label on reports, `slot-01` to `slot-64`. | none | |
+| `PAPERBOAT_LOG_LEVEL` | `debug`, `info`, `warn` or `error`. | `info` | |
+
+## GitHub App
+
+The admin panel can set these under **Settings**, **GitHub**.
+
+| Name | Meaning | Default | File |
+|---|---|---|---|
+| `PAPERBOAT_GITHUB_APP_ID` | App ID. | none | |
+| `PAPERBOAT_GITHUB_APP_SLUG` | App name in its address. | none | |
+| `PAPERBOAT_GITHUB_CLIENT_ID` | Client ID. | none | file |
+| `PAPERBOAT_GITHUB_CLIENT_SECRET` | Client secret. | none | file |
+| `PAPERBOAT_GITHUB_APP_PRIVATE_KEY` | Private key. | none | file |
+
+## Keys
+
+The server makes these itself and keeps them on its machine. Set them only if you manage keys yourself.
+
+| Name | Meaning | Default | File |
+|---|---|---|---|
+| `PAPERBOAT_ENCRYPTION_KEY` | Key for stored secrets. | made by the server | file |
+| `PAPERBOAT_SESSION_KEYS` | Keys for sign-ins, separated by commas. | made by the server | file |
+| `PAPERBOAT_MINT_SIGNING_KEYS` | Keys that sign machine credentials. | made by the server | file |
+| `PAPERBOAT_MINT_ACTIVE_KEY_ID` | Which signing key is in use. | `current` | |
+| `PAPERBOAT_MINT_WITHDRAWN_KEY_IDS` | Signing keys that no longer count, separated by commas. | none | |
+| `PAPERBOAT_CONSOLE_CLIENT_IP_KEY` | Key with which the console vouches for visitors' addresses. | made by `pbh` | file |
+| `PAPERBOAT_EDGE_CONTROL_CREDENTIAL` | Credential for tunnel edges that `pbh` does not run. | made by the server | file |
+| `PAPERBOAT_STATUS_NODES_TOKEN` | Token with which a status page reads the state of your nodes. | none | file |
+| `PAPERBOAT_STATUS_ADMIN_URL` | A status page the admin panel writes on. | none | |
+| `PAPERBOAT_STATUS_ADMIN_TOKEN` | Token for that page. | none | file |
+| `PAPERBOAT_SMTP_IDEMPOTENCY_HEADER` | Mail header by which your mail service drops a mail it already took. | none | |
+
+## Certificates
+
+The server takes these from your domain and DNS provider. Leave them unset.
+
+| Name | Meaning | Default | File |
+|---|---|---|---|
+| `PAPERBOAT_CERTIFICATES_ENABLED` | Whether the server obtains certificates. | on | |
+| `PAPERBOAT_CERTIFICATES_CHALLENGE` | `dns-01`, or `http-01`. | `dns-01` | |
+| `PAPERBOAT_CERTIFICATES_DIRECTORY_URL` | Certificate authority's ACME directory. | Let's Encrypt | |
+| `PAPERBOAT_CERTIFICATES_ACCOUNT_EMAIL` | Email for the certificate account. | none | |
+| `PAPERBOAT_CERTIFICATES_ACCOUNT_KID` | Account ID at the authority. | none | |
+| `PAPERBOAT_CERTIFICATES_ACCOUNT_KEY_REFERENCE` | Where the account key is kept. | made by the server | |
+| `PAPERBOAT_CERTIFICATES_MASTER_KEY_REFERENCE` | Where the key that seals certificate keys is kept. | made by the server | |
+| `PAPERBOAT_CERTIFICATES_DISTRIBUTION_CREDENTIAL_REFERENCE` | Where the credential for handing certificates to edges is kept. | made by the server | |
+| `PAPERBOAT_CERTIFICATES_OWNER_ID` | Name of this server in certificate work. | made by the server | |
+| `PAPERBOAT_CERTIFICATES_ISSUER` | Name of the certificate authority. | `letsencrypt` | |
+| `PAPERBOAT_CERTIFICATES_CAA_RESOLVER` | DNS resolver (`host:port`) for CAA checks. | `1.1.1.1:53` | |
+| `PAPERBOAT_CERTIFICATES_MANAGE_EDGE_WILDCARDS` | The server makes the address records of your nodes. | on with a DNS provider | |
+| `PAPERBOAT_CERTIFICATES_DNS_PROVIDER` | `PAPERBOAT_DNS_PROVIDER` takes its place. | from `PAPERBOAT_DNS_PROVIDER` | |
+| `PAPERBOAT_CERTIFICATES_DNS_SETTINGS` | The `PAPERBOAT_DNS_<FIELD>` lines take its place. | from those lines | file |
+
+## Used by Paperboat's hosted service
+
+These connect a server to the sign-in and payment providers of the hosted service. Leave them unset.
+
+| Name | Meaning | Default | File |
+|---|---|---|---|
+| `PAPERBOAT_WORKOS_CLIENT_ID` | WorkOS client ID. | none | file |
+| `PAPERBOAT_WORKOS_API_KEY` | WorkOS API key. | none | file |
+| `PAPERBOAT_WORKOS_ACTIONS_SECRET` | WorkOS actions secret. | none | file |
+| `PAPERBOAT_MCP_AUTHORIZATION_SERVER` | Sign-in server for hosted AI agents; needs WorkOS. | none | |
+| `PAPERBOAT_STRIPE_API_KEY` | Stripe API key. | none | file |
+| `PAPERBOAT_STRIPE_WEBHOOK_SECRET` | Stripe webhook secret. | none | file |
+| `PAPERBOAT_STRIPE_PERSONAL_PORTAL_CONFIGURATION_ID` | Stripe billing portal for personal accounts. | none | |
+| `PAPERBOAT_STRIPE_TEAM_PORTAL_CONFIGURATION_ID` | Stripe billing portal for teams. | none | |
+| `PAPERBOAT_STRIPE_DASHBOARD_URL` | Stripe dashboard the admin panel links to. | none | |
+| `PAPERBOAT_BILLING_STRIPE_TAX` | `true` to let Stripe calculate tax. | `false` | |
+| `PAPERBOAT_TEST_FIXTURES_TOKEN` | Used by Paperboat's own tests. | none | file |
+
+## Names `pbh` sets itself
+
+The file may not contain these: `PAPERBOAT_ENV`, `PAPERBOAT_HTTP_ADDRESS`, `PAPERBOAT_STATE_DIRECTORY`, `PAPERBOAT_RELEASE_DIRECTORY`, `PAPERBOAT_TRUSTED_PROXY_CIDRS`, `PAPERBOAT_SENTRY_ENABLED`, `PAPERBOAT_SENTRY_INTERNAL_ADDRESS`, `PAPERBOAT_SENTRY_PROJECT_DSNS`, and every `PAPERBOAT_DIAGNOSTICS_` name. Use the admin panel for your own S3 storage.

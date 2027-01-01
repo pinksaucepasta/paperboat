@@ -1,0 +1,18 @@
+---
+title: "Updates"
+description: "Update your own Paperboat without downtime."
+---
+
+```sh
+pbh update
+pbh update --to <version>
+pbh update --abort
+```
+
+The server is updated without downtime: the new server starts beside the old one and takes 5%, 25%, 50% and 100% of requests, two minutes each. Any failed check, or `pbh update --abort`, sends all requests back to the old server.
+
+Before it starts, the new version checks your settings file against the database. It prints a restore point (UTC) you can return to with `pbh restore --to`. Going back to an older version is refused if the database has already changed beyond it, unless you pass `--schema-skew-ok`. `--hold` and `--steps` change the pace, `--force` skips the steps. On a machine without room for two servers, `--short-stop` stops the old one first.
+
+Machines with a node are updated one after the other; terminals keep running.
+
+Daily automatic updates are off. Turn them on in the admin panel under **Settings**, **Updates**. `PAPERBOAT_RELEASE_CHANNEL=next` in the settings file lets `pbh update` take early releases.

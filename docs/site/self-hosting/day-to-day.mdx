@@ -1,0 +1,39 @@
+---
+title: "Day to day"
+description: "Status, logs, checks, health addresses and reports."
+---
+
+```sh
+pbh status                     # the service
+pbh doctor                     # each part, names and tunnel ports
+pbh logs --follow server       # also: console, admin, proxy, storage, tracker, relay, edge, database
+pbh restart
+pbh maintenance on --text "Back soon"
+pbh maintenance off
+```
+
+`pbh status` only shows that the service runs. `pbh doctor` checks that it works. Every failed check names the fix.
+
+## Health and metrics
+
+| Address | Answers | Who may read it |
+|---|---|---|
+| `https://api.example.com/healthz` | The server is up. | Anyone. |
+| `https://api.example.com/readyz` | The server can take requests. | Anyone. |
+| `http://127.0.0.1:8080/metrics` | Counters as JSON. | Only the server's own machine. A request through the HTTPS proxy is refused. |
+
+Point your monitoring at `/healthz` or `/readyz`. Both also answer during maintenance. During some updates the server listens on port `8081` instead of `8080`.
+
+## Errors and logs
+
+The `tracker` part is an error tracker at `errors.example.com`, used by the admin panel's **Errors** page. It is limited to 512 MB of memory and 5 GB of database, keeps errors 30 days and log lines 7, and its lines hold no addresses, names or paths. Leave the part out to run none, or set `PAPERBOAT_SENTRY_DSN` to use your own.
+
+The host's journal keeps the logs. `PAPERBOAT_LOG_MAX_SIZE` and `PAPERBOAT_LOG_KEEP_FREE` size it.
+
+## Reports to Paperboat
+
+`pbh` reports its own errors without host names, addresses, paths or settings. Turn it off with `PAPERBOAT_TELEMETRY=off` in the file, or `--no-telemetry` on `pbh setup`.
+
+## Bug reports
+
+Your users run `pb bugreport` and send you the reference it prints. See [Troubleshooting](/troubleshooting#send-a-bug-report).

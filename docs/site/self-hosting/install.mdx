@@ -1,0 +1,83 @@
+---
+title: "Install on a fresh server"
+description: "From an empty Linux server to your own Paperboat."
+---
+
+Before you start, have [what you need](/self-hosting#what-you-need): a Linux server with a public address, a domain at a [supported DNS provider](/self-hosting/dns-providers), and an API token or key for that provider.
+
+## Steps
+
+1. Sign in to the server as a user with `sudo`.
+2. Run the installer:
+
+   ```sh
+   curl -fsSL https://get.pprbt.dev/selfhost | sh
+   ```
+
+   It installs `pbh` and starts `pbh setup`.
+3. Choose **New installation**. Setup then asks for:
+   - what runs on this machine,
+   - your domain,
+   - a region name and ID, such as `Frankfurt` and `frankfurt`, and a node ID such as `frankfurt-1`,
+   - your DNS provider and its token (checked at once),
+   - the first administrator's email,
+   - the database, and where backups go.
+
+   `Esc` goes back one question.
+4. Check the summary and choose **Install now**.
+5. Write down the **recovery key** for your backups. It is shown once.
+6. At the end, open the one-time **Admin panel** link and make your account. The link works for one hour. Add a computer from the console: **Machines**, **Add machine**.
+7. Open the ports `pbh` lists in your provider's firewall, then run `pbh doctor`.
+
+<Warning>
+The region ID, the node ID and the domain cannot change later. Region and node IDs become addresses such as `frankfurt-1.example.com`.
+</Warning>
+
+Run the installer again to continue an unfinished setup. Later, `pbh` alone opens its home screen.
+
+## Without questions
+
+Write `/etc/paperboat/paperboat.env` (owner `root`, mode `0600`), then run:
+
+```sh
+pbh apply --check     # check, change nothing
+pbh apply             # make the machine match the file
+pbh admin link        # link for the first administrator
+```
+
+A full example for one machine:
+
+```sh
+PAPERBOAT_PARTS=server,console,admin,storage,database,node,tracker,watcher
+PAPERBOAT_DOMAIN=example.com
+PAPERBOAT_OPERATOR_EMAIL=admin@example.com
+PAPERBOAT_DNS_PROVIDER=cloudflare
+PAPERBOAT_DNS_API_TOKEN_FILE=/etc/paperboat/dns-token
+PAPERBOAT_REGION_NAME=Frankfurt
+PAPERBOAT_REGION_ID=frankfurt
+PAPERBOAT_NODE_ID=frankfurt-1
+PAPERBOAT_BACKUP_TO_TYPE=none
+```
+
+Every name is in the [settings reference](/self-hosting/settings). `pbh apply` ends with `0` on success and `4` when Paperboat runs but a later step failed: fix it and run it again.
+
+For a private network without public certificates, use `pbh apply --tls internal`, and trust the printed CA on every client.
+
+## First administrator
+
+```sh
+pbh admin link
+```
+
+The link works once, for an hour. Use it also if you are locked out (`--reset-second-factor`).
+
+Passwords have at least 12 characters, and administrators add a second factor.
+
+## Remove
+
+```sh
+pbh uninstall                 # stops and removes; keeps identity and settings
+pbh uninstall --remove-data   # deletes them too, for good
+```
+
+A database you brought yourself is never touched.

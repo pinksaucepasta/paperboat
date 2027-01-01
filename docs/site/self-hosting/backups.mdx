@@ -1,0 +1,57 @@
+---
+title: "Back up and restore"
+description: "Back up the database, copy your files, and bring a dead server back."
+---
+
+## Set up backups
+
+If `pbh` runs your database, set where backups go in `PAPERBOAT_BACKUP_TO_TYPE` (`s3`, `azure`, `gcs`, `sftp`, `disk` or `none`), with the matching `PAPERBOAT_BACKUP_TO_*` settings in the [settings reference](/self-hosting/settings#backups). `pbh setup` asks for them.
+
+<Warning>
+The first time, `pbh` shows a **recovery key** once. Store it somewhere else. Nobody can restore without it.
+</Warning>
+
+Backups run daily at 01:00 and are kept 14 days. Change this in the admin panel under **Settings**, **Server**, **Backups**.
+
+Backups contain the **database only**. Copy your file storage, with recordings, yourself: the folder `/var/lib/paperboat-selfhost/storage`, or your own S3 bucket. A database you brought yourself, you back up yourself.
+
+A second backup place is set with `PAPERBOAT_BACKUP_ALSO_TO_*`.
+
+## The server died
+
+1. Make sure the old machine is off. Two servers must never run at once.
+2. On a new server, run the installer:
+
+   ```sh
+   curl -fsSL https://get.pprbt.dev/selfhost | sh
+   ```
+
+3. Choose **Restore from a backup**.
+4. Give the place of the backups and the recovery key. `pbh` installs the version that made the backup and checks it.
+5. When asked, copy the old machine's file folder to the same place on the new one. If you keep files in your own S3 bucket, there is nothing to copy.
+6. Sign in at `app.example.com` (your domain).
+7. Run `pbh doctor` and check that the names point to the new machine.
+
+Computers and phones reconnect by themselves. Then move to the newest version with `pbh update`.
+
+<Warning>
+Test this once before you need it.
+</Warning>
+
+Without questions:
+
+```sh
+pbh restore --from restore.env --recovery-key-file key.txt
+```
+
+## Go back in time
+
+On a running server:
+
+```sh
+pbh restore --to '2027-01-01 12:00'
+```
+
+The time is the machine's own. Files are not part of it. If the server does not work with the earlier database, the present one comes back; otherwise it is kept for a week.
+
+If a restore was cut off, `pbh restore --undo` returns to what was there before.
