@@ -141,6 +141,7 @@ test("tunnelStatusCell is never empty: problem, then end time, then one-word sta
   for (const [over, want] of [
     [{ summary_code: "pending" }, "Connecting"],
     [{ summary_code: "connecting" }, "Starting"],
+    [{ summary_code: "connector_offline" }, "Offline"],
     [{ summary_code: "something_new" as Tunnel["summary_code"] }, "Not ready"],
     [{ desired_state: "paused" as const, summary_code: "ready" }, "Paused"],
   ] as const) {

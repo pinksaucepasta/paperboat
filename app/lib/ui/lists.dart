@@ -60,6 +60,7 @@ StateText tunnelState(String state, String status) => switch (state) {
       Tone.warn,
     ),
     'address_pending' => ('Address not ready yet', Tone.warn),
+    'connector_offline' => ('Offline', Tone.idle),
     'region_down' => ('Region is down', Tone.warn),
     'owner_disconnected' => ('Machine disconnected', Tone.warn),
     // A temporary tunnel's own states.

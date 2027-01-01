@@ -450,12 +450,16 @@ async function table(context, page, view) {
     await page.setViewportSize({ width, height: 900 })
     const row = page.getByRole("row").filter({ hasText: "cameras" })
     await row.getByText("via victus-win").waitFor()
-    if (width >= 1024) {
-      pass(`${width}: every port is shown`, await whole(row.getByText("22, 5000, 5001, 8080")))
-      pass(`${width}: the machine under the name is whole`, await whole(row.getByText("via victus-win")))
-    }
+    if (width >= 1024) pass(`${width}: every port is shown`, await whole(row.getByText("22, 5000, 5001, 8080")))
+    pass(`${width}: the machine under the name is whole`, await whole(row.getByText("via victus-win")))
     await shot(page, `services-table-${width}`)
   }
+  if (view !== "1440") return
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await visit(page, "/tunnels")
+  for (const text of ["Anyone with the link", "Anyone with the address", "eu.tunnel.example.test:25565"])
+    pass(`the tunnels table shows all of “${text}”`, await whole(page.getByRole("row").getByText(text, { exact: true }).first()))
+  await shot(page, "tunnels-table-1440")
 }
 
 /** Deleted recordings are listed only when the filter asks, also when the workspace has no other. */

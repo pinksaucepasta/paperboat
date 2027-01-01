@@ -374,6 +374,20 @@ func (r *SQLRepository) decoratePublicEndpoints(ctx context.Context, tunnels []d
 		ids[i] = t.ID
 		index[t.ID] = i
 	}
+	// What waits for a machine that is away says so; a state of its region or domain below goes before it.
+	rows, err := r.db.Pool().Query(ctx, `SELECT t.id FROM paperboat.tunnels t JOIN paperboat.user_machines m ON m.id=t.created_by_host_id WHERE t.id=ANY($1::text[]) AND NOT m.online`, ids)
+	if err != nil {
+		return err
+	}
+	away, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		return err
+	}
+	for _, id := range away {
+		if t := &tunnels[index[id]]; t.DesiredState == DesiredActive && t.SummaryCode == "pending" {
+			t.SummaryCode = connectorOffline
+		}
+	}
 	details, err := tunnelstore.PublicEndpoints(ctx, r.db.Pool(), ids)
 	if err != nil {
 		return err

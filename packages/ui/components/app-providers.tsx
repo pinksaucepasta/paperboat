@@ -3,6 +3,7 @@
 import { QueryClient, QueryClientProvider, type MutationCache } from "@tanstack/react-query"
 import { ThemeProvider } from "next-themes"
 import { useEffect, useState } from "react"
+import { StartError } from "@/components/start-error"
 import { Toaster } from "@/components/ui/sonner"
 import { TooltipProvider } from "@/components/ui/tooltip"
 import { worthRetrying } from "@/lib/api-error"
@@ -30,6 +31,7 @@ export function AppProviders({ mutations, children }: { mutations?: () => Mutati
           {/* No button looks ready before it works (globals.css, data-waiting). */}
           {!hydrated && <script data-waiting dangerouslySetInnerHTML={{ __html: noFocusYet }} />}
           {children}
+          <StartError />
           <Toaster position="bottom-center" />
         </TooltipProvider>
       </QueryClientProvider>

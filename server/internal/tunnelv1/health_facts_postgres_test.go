@@ -112,6 +112,11 @@ VALUES ($1,$2,$3,$4,$5,'exact','dns-challenge://test','stable.example.test','gen
 		if facts, err = f.repository.HealthFacts(ctx, account, tunnel, now.Add(2*time.Hour)); err != nil || facts.HostConnected != online {
 			t.Fatalf("dead edge, machine online=%v: %+v err=%v", online, facts, err)
 		}
+		// The list says so too, and not that it is still connecting.
+		want := map[bool]string{true: "pending", false: connectorOffline}[online]
+		if views, err := f.repository.Views(ctx, []string{tunnel}); err != nil || views[tunnel].SummaryCode != want {
+			t.Fatalf("machine online=%v is listed as %q, want %q (err %v)", online, views[tunnel].SummaryCode, want, err)
+		}
 	}
 	exec(`UPDATE paperboat.runtime_carrier_attachments SET expires_at=$2::timestamptz+interval '1 hour' WHERE route_id=$1`, carrierRoute, now)
 	exec(`INSERT INTO paperboat.endpoint_edge_assignments(route_id,endpoint_id,edge_node_id,edge_process_epoch,carrier_session_id,observed_ready,observed_at) VALUES($1,$2,$3,$4,$5,true,$6)`, route, tunnel, node, epoch, session, now)

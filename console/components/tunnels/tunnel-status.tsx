@@ -44,6 +44,8 @@ export function tunnelState(tunnel: Tunnel): { healthy: boolean; label: string }
       return { healthy: false, label: "Connecting" }
     case "connecting": // a temporary one
       return { healthy: false, label: "Starting" }
+    case "connector_offline":
+      return { healthy: false, label: "Offline" }
     case "origin_unavailable":
       return { healthy: false, label: "App not responding" }
     case "owner_disconnected":
@@ -80,7 +82,7 @@ const stateOf = (tunnel: Tunnel, over: boolean) => (over ? { healthy: false, lab
 export function TunnelDot({ tunnel, over }: { tunnel: Tunnel; over: boolean }) {
   const { healthy, label } = stateOf(tunnel, over)
   return (
-    <HoverTip label={label} content={<StatusDot online={healthy} warn={label !== "Paused" && label !== "Ended"} />} />
+    <HoverTip label={label} content={<StatusDot online={healthy} warn={!["Paused", "Ended", "Offline"].includes(label)} />} />
   )
 }
 

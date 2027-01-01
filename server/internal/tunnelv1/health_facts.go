@@ -149,6 +149,9 @@ func (r *SQLRepository) HealthFacts(ctx context.Context, accountID, tunnelID str
 	return facts, nil
 }
 
+// connectorOffline: the machine that runs the tunnel is away.
+const connectorOffline = "connector_offline"
+
 // explainHealth refines a projected health view with live facts. It never makes a healthy tunnel
 // look worse than the facts support, and it only replaces the generic "pending" and "not ready"
 // explanations with the specific cause and what to do about it.
@@ -215,8 +218,8 @@ func explainHealth(view HealthView, facts HealthFacts) HealthView {
 	}
 	switch {
 	case !facts.EngineServed && !facts.HostConnected:
-		view.Dimensions.Service = HealthDimension{Status: "down", Code: "connector_offline"}
-		return set("connector_offline", "The Paperboat host that runs this tunnel is offline or its service is stopped.",
+		view.Dimensions.Service = HealthDimension{Status: "down", Code: connectorOffline}
+		return set(connectorOffline, "The Paperboat host that runs this tunnel is offline or its service is stopped.",
 			"Make sure the machine is on and online (`pb ls`), then run `pb doctor` on it; the tunnel reconnects by itself.", true)
 	case !facts.EdgeReady:
 		view.Dimensions.Edge = HealthDimension{Status: "down", Code: "edge_unavailable"}

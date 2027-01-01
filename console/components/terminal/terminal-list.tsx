@@ -233,7 +233,11 @@ export function TerminalList({ machine: tabMachine }: { machine?: Machine }) {
       loading: (row) => (
         <>
           <TextSkeleton line="h-5" className="w-48" />
-          {!offline && hasLine(row) && <TextSkeleton line="text-xs" className="w-32" />}
+          {!offline && hasLine(row) && (
+            <div data-line={`{path}:${view}-lines`}>
+              <TextSkeleton line="text-xs" className="w-32" />
+            </div>
+          )}
         </>
       ),
       cell: (listed) => (

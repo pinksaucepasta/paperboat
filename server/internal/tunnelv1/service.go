@@ -724,7 +724,7 @@ func projectHealth(tunnel dbsqlc.Tunnel, protocols []string, correlationID strin
 		Update:      HealthDimension{Status: "not_applicable", Code: "no_update"},
 	}
 	overallCode := tunnel.SummaryCode
-	if overallCode == "" || overallCode == "pending" {
+	if overallCode == "" || overallCode == "pending" || overallCode == connectorOffline { // the live facts say why
 		overallCode = "tunnel_pending"
 	}
 	summary := "Tunnel is waiting for a connector and origin readiness check."

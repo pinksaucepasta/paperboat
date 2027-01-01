@@ -3,21 +3,23 @@
 import { fillKey } from "@/lib/last-count"
 import { useShellHtml } from "@/lib/use-shell-state"
 
-/** An inline script that calls `then(n, s)` with the count kept under `key` (null when there is none) and its own element. */
+/** An inline script that runs `then` with `n`, the count kept under `key` (null when there is none), `s`, its own element, and `k`, `fillKey`. */
 export const withCount = (key: string, then: string) =>
-  `try{(function(n,s){${then}})(localStorage.getItem("pb-rows:"+(${fillKey})(${JSON.stringify(key)})),document.currentScript)}catch(e){}`
+  `try{(function(s,k){var n=localStorage.getItem("pb-rows:"+k(${JSON.stringify(key)}));${then}})(document.currentScript,${fillKey})}catch(e){}`
 
 /**
  * Inside the static shell's `<tbody>`, after its placeholder rows: draws as many as the list had last time
  * (`useLastCount`; `list` is that hook's key), before anything is painted. A group drawn without rows copies its table's
- * first one.
+ * first one. A second line in `data-line` stays on the rows that had one: that attribute is the key of a bit per row, for 30 rows.
  */
 export function ShellRowCount({ list }: { list: string }) {
   if (!useShellHtml()) return null
   const script = withCount(
     list,
-    `if(n===null)return;var b=s.parentNode,r=b.rows,f=r[0]||b.parentNode.querySelector("tbody tr");n=Math.min(n,50);` +
-      `while(r.length>n)r[r.length-1].remove();while(f&&r.length<n)b.insertBefore(f.cloneNode(true),s)`,
+    `var b=s.parentNode,r=b.rows,f=r[0]||b.parentNode.querySelector("tbody tr");` +
+      `if(n!==null){n=Math.min(n,50);while(r.length>n)r[r.length-1].remove();while(f&&r.length<n)b.insertBefore(f.cloneNode(true),s)}` +
+      `[].forEach.call(r,function(w,i){w.querySelectorAll("[data-line]").forEach(function(l){` +
+      `var m=localStorage.getItem("pb-rows:"+k(l.dataset.line));if(m!==null&&(i>29||!(m>>i&1)))l.remove()})})`,
   )
   // A function's source differs between the server's build and the browser's.
   return <script suppressHydrationWarning dangerouslySetInnerHTML={{ __html: script }} />
