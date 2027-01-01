@@ -38,6 +38,8 @@ export function ListOrEmpty({
       )}
       {both && (
         <script
+          // A function's source differs between the server's build and the browser's.
+          suppressHydrationWarning
           dangerouslySetInnerHTML={{
             __html: withCount(
               name,

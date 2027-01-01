@@ -57,21 +57,21 @@ async function createNamed(input: Parameters<typeof createTunnel>[0]) {
 /**
  * The one way to share something running on a machine: type its port, and the dialog follows it until its address
  * answers, then hands you the address. The machine creates the tunnel itself (the control plane accepts only its
- * signed request), and an address on your domain is added to it. With `published` it shares that app or device of `machine`.
+ * signed request), and an address on your domain is added to it. It opens on `service`, an app or device of `machine`.
  */
 export function NewTunnelDialog({
   machine,
-  published,
+  service: from,
   onClose,
 }: {
   machine?: Machine
-  published?: PublishedService
+  service?: PublishedService
   onClose: () => void
 }) {
   const queryClient = useQueryClient()
   const workspace = useWorkspace()
-  const settings = useLinkSettings(machine, published)
-  const { temporary, target, port, service, access, hours, subdomain, hostname } = settings
+  const settings = useLinkSettings(machine, from)
+  const { published, temporary, target, port, service, access, hours, subdomain, hostname } = settings
 
   // The plan has no public ports at all, and none of what a tunnel asks is needed.
   const none = useFullPlan(service) === 0

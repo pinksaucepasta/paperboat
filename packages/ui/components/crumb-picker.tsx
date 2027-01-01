@@ -51,6 +51,8 @@ export function CrumbSkeleton({ name, className }: { name: string; className: st
       </span>
       {shell && (
         <script
+          // A function's source differs between the server's build and the browser's.
+          suppressHydrationWarning
           dangerouslySetInnerHTML={{ __html: withCount(key, `if(n)s.previousElementSibling.style.width=n+"px"`) }}
         />
       )}

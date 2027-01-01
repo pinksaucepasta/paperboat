@@ -19,7 +19,8 @@ export function ShellRowCount({ list }: { list: string }) {
     `if(n===null)return;var b=s.parentNode,r=b.rows,f=r[0]||b.parentNode.querySelector("tbody tr");n=Math.min(n,50);` +
       `while(r.length>n)r[r.length-1].remove();while(f&&r.length<n)b.insertBefore(f.cloneNode(true),s)`,
   )
-  return <script dangerouslySetInnerHTML={{ __html: script }} />
+  // A function's source differs between the server's build and the browser's.
+  return <script suppressHydrationWarning dangerouslySetInnerHTML={{ __html: script }} />
 }
 
 /**

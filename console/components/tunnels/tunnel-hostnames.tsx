@@ -42,9 +42,9 @@ import { allServicesQuery } from "@/lib/services"
 import { usableDomains, workspaceDomainsQuery } from "@/lib/workspace-domains"
 import { cn } from "@/lib/utils"
 import { useDebounced } from "@/hooks/use-debounced"
-import { Choice, type Option } from "@/components/choice"
+import { FixedField } from "@/components/crumb-picker"
 import { TextButton } from "@/components/text-button"
-import { serviceType, typeLabels } from "@/components/services/service-types"
+import { canForwardTo, MachineChoice } from "@/components/tunnels/machine-choice"
 import { nameProblem, nameRules, ownNamePattern, useOurDomain } from "@/components/tunnels/link-settings"
 import { FieldName } from "@/components/fields"
 import {
@@ -485,22 +485,15 @@ export function RouteDialog({
   const service =
     typedService ??
     (udp && !udp.origin.service ? udp.origin.address : present?.origin ? serviceText(present.origin) : "")
-  const alias = useMachine(tunnel.created_by_host_id).data?.alias ?? "The tunnel’s machine"
+  const machine = useMachine(tunnel.created_by_host_id).data
   const published = useApiQuery({
     ...allServicesQuery(workspace, tunnel.created_by_host_id, ""),
     enabled: Boolean(workspace),
-  }).data?.items.filter((each) => each.kind !== "subnet" && each.scope !== "all_machines" && each.reachable_by_you)
-  const targets: Option[] = [
-    { value: "", label: alias },
-    ...(published ?? []).map((each) => ({
-      value: each.id,
-      label: each.name,
-      detail: typeLabels[serviceType(each.kind)],
-    })),
-  ]
+  }).data?.items.filter(canForwardTo)
   const leadsTo = present?.origin.service
-  if (target && !targets.some((each) => each.value === target))
-    targets.push({ value: target, label: (leadsTo?.id === target && leadsTo.name) || "No longer published" })
+  const targetName =
+    published?.find((each) => each.id === target)?.name ??
+    ((leadsTo?.id === target && leadsTo.name) || "No longer published")
   const unreachable = route?.protocol === "tcp_private" // made with pb and opened with it
   const kind: Service = web
     ? "web"
@@ -511,11 +504,7 @@ export function RouteDialog({
   const hasPorts = routes?.some(publicPort)
   const domains = useApiQuery(domainsQuery(tunnel.id)).data
   const region = useRegion("route", !web && !route && !hasPorts)
-  const origin = parseService(
-    service,
-    kind,
-    target ? { id: target, name: targets.find((each) => each.value === target)?.label } : undefined,
-  )
+  const origin = parseService(service, kind, target ? { id: target, name: targetName } : undefined)
   const portNumber = origin?.service?.port ?? Number(origin?.address.split(":").pop())
   const pathValue = web && path.trim() ? (path.trim().startsWith("/") ? path.trim() : `/${path.trim()}`) : null
   const global = web && !address.domain && Boolean(ours)
@@ -720,33 +709,37 @@ export function RouteDialog({
             className={cn("grid gap-3", web || route ? "grid-cols-2" : "grid-cols-[minmax(0,1fr)_minmax(0,1fr)_5rem]")}
           >
             <Field className="min-w-0 gap-1.5">
-              <FieldLabel>Service</FieldLabel>
-              <Choice
-                field
-                name="hostname-target"
-                title="Service"
-                value={target}
-                options={targets}
-                onChange={(next) => {
-                  const picked = published?.find((each) => each.id === next)
-                  setTarget(next)
+              <FieldLabel>Forwards to</FieldLabel>
+              <MachineChoice
+                value={machine}
+                only={machine ?? null}
+                service={target ? { id: target, name: targetName } : undefined}
+                services={published ?? []}
+                usable={() => true}
+                onChange={(_, picked) => {
+                  setTarget(picked?.id ?? "")
                   setService(String(picked?.port ?? onlyPort(picked?.ports) ?? ""))
                 }}
               />
             </Field>
             <Field data-invalid={Boolean(problems.service)} className="min-w-0 gap-1.5">
               <FieldLabel htmlFor="hostname-service">Port</FieldLabel>
-              <Input
-                id="hostname-service"
-                autoFocus={Boolean(route) || !web}
-                placeholder={target ? examplePorts[kind] : `localhost:${examplePorts[kind]}`}
-                value={service}
-                onChange={(event) => setService(event.target.value)}
-                aria-invalid={Boolean(problems.service)}
-                className="font-mono"
-                autoComplete="off"
-                spellCheck={false}
-              />
+              {/* An app is one port; a machine or device has many. */}
+              {published?.find((each) => each.id === target)?.port ? (
+                <FixedField>{service}</FixedField>
+              ) : (
+                <Input
+                  id="hostname-service"
+                  autoFocus={Boolean(route) || !web}
+                  placeholder={target ? examplePorts[kind] : `localhost:${examplePorts[kind]}`}
+                  value={service}
+                  onChange={(event) => setService(event.target.value)}
+                  aria-invalid={Boolean(problems.service)}
+                  className="font-mono"
+                  autoComplete="off"
+                  spellCheck={false}
+                />
+              )}
               {problems.service && <FieldError>{problems.service}</FieldError>}
             </Field>
             {!web && !route && <ProtocolChoice value={kind} onChange={setProtocol} />}

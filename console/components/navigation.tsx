@@ -32,6 +32,8 @@ export function Navigation({ pathname }: { pathname: string | null }) {
       {/* The first HTML is the same for every server: one that sells nothing had no Billing the last time. */}
       {!hydrated && (
         <script
+          // A function's source differs between the server's build and the browser's.
+          suppressHydrationWarning
           dangerouslySetInnerHTML={{
             __html: withCount(
               "feature:billing",

@@ -134,6 +134,8 @@ export function PageTabs<Id extends string>({
       {/* The same in the first HTML, before anything is painted, and again with the web font, which can come before React. */}
       {!useHydrated() && (
         <script
+          // A function's source differs between the server's build and the browser's.
+          suppressHydrationWarning
           dangerouslySetInnerHTML={{
             __html:
               `try{(function(show,bar){show(bar);document.fonts.ready.then(function(){show(bar)})})` +

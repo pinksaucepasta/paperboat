@@ -323,7 +323,7 @@ export function ServicesView({ machine }: { machine?: Machine }) {
       {shared && sharedBy && (
         <NewTunnelDialog
           machine={sharedBy}
-          published={shared}
+          service={shared}
           onClose={() => {
             setSharing(null)
             tunnelDone()

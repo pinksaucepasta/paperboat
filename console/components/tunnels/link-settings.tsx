@@ -3,7 +3,7 @@
 import { useQuery } from "@tanstack/react-query"
 import { clientConfigQuery, meQuery, useApiQuery, useMachines, useWorkspace, type Machine } from "@/lib/api"
 import { onlyPort } from "@/lib/service-commands"
-import type { Service as PublishedService } from "@/lib/services"
+import { allServicesQuery, type Service as PublishedService } from "@/lib/services"
 import { newSubdomainQuery, wellFormedSubdomain } from "@/lib/tunnels"
 import { useDebounced } from "@/hooks/use-debounced"
 import { usableDomains, workspaceDomainsQuery, type WorkspaceDomain } from "@/lib/workspace-domains"
@@ -28,15 +28,14 @@ import {
   useRegion,
   type Service,
 } from "@/components/tunnels/port-service"
-import { serviceType, typeLabels } from "@/components/services/service-types"
 import { Field, FieldError, FieldLabel } from "@/components/ui/field"
 import { useShellState } from "@/lib/use-shell-state"
 import { cn } from "@/lib/utils"
 
 /*
  * What New tunnel asks; only the port has to be typed. On your own machine it becomes a tunnel resource; a machine
- * shared with you cannot sign one, so a web app there gets a temporary tunnel. Opened on a published app or device,
- * that is what it shares.
+ * shared with you cannot sign one, so a web app there gets a temporary tunnel. It forwards to the machine itself, or to
+ * an app or device published on it.
  */
 
 /** How long it lasts, in hours; "0" is no limit. */
@@ -58,11 +57,19 @@ export const madeUpName = (machine: string, port: number, hostname?: string) => 
   return hostname ? word.slice(0, 60) : `${word.slice(0, 50).replace(/[.-]+$/, "") || "tunnel"}-${port}`
 }
 
-export function useLinkSettings(machine?: Machine, published?: PublishedService) {
+export function useLinkSettings(machine?: Machine, from?: PublishedService) {
   const workspace = useWorkspace()
   const machines = useMachines(true)
   const me = useApiQuery(meQuery).data
   const [chosen, setMachine] = useShellState<Machine | undefined>("tunnels/new-tunnel.tsx:chosen", machine)
+  const [published, setPublished] = useShellState<PublishedService | undefined>(
+    "tunnels/new-tunnel.tsx:published",
+    from,
+  )
+  const services = useApiQuery({
+    ...allServicesQuery(workspace?.id ?? "", undefined, ""),
+    enabled: Boolean(workspace),
+  }).data?.items
   const port = usePort(String(published?.port ?? onlyPort(published?.ports) ?? ""))
   const [web, setWeb] = useShellState("tunnels/new-tunnel.tsx:web", true)
   const [protocol, setProtocol] = useShellState<Service | undefined>("tunnels/new-tunnel.tsx:protocol", undefined)
@@ -95,11 +102,18 @@ export function useLinkSettings(machine?: Machine, published?: PublishedService)
   const full = useFullPlan(service) !== undefined
   return {
     published,
+    services: services ?? [],
     temporary,
     mine,
     usable,
     target,
     setMachine,
+    forwardTo: (next: Machine, to?: PublishedService) => {
+      setMachine(next)
+      setPublished(to)
+      // A service brings its port; the one typed for a machine stays with the next machine.
+      if (to || published) port.set(String(to?.port ?? onlyPort(to?.ports) ?? ""))
+    },
     port,
     /** Shown once Create was pressed; a wrong port also while it is typed. */
     portProblem: tried || port.text ? portProblem : undefined,
@@ -246,25 +260,23 @@ export function LinkSettings({ settings }: { settings: ReturnType<typeof useLink
           )}
         >
           <Field className="min-w-0 gap-1.5">
-            <FieldLabel>{published ? typeLabels[serviceType(published.kind)] : "Machine"}</FieldLabel>
-            {published ? (
-              <FixedField>{published.name}</FixedField>
-            ) : (
-              <MachineChoice
-                value={settings.target}
-                onChange={settings.setMachine}
-                usable={settings.usable}
-                why={(machine) =>
-                  !canTunnel(machine)
-                    ? undefined
-                    : refused(machine)
-                      ? "No access"
-                      : settings.mine(machine) || service === "web"
-                        ? undefined
-                        : "Not yours"
-                }
-              />
-            )}
+            <FieldLabel>Forwards to</FieldLabel>
+            <MachineChoice
+              value={settings.target}
+              service={published}
+              services={settings.services}
+              onChange={settings.forwardTo}
+              usable={settings.usable}
+              why={(machine) =>
+                !canTunnel(machine)
+                  ? undefined
+                  : refused(machine)
+                    ? "No access"
+                    : settings.mine(machine) || service === "web"
+                      ? undefined
+                      : "Not yours"
+              }
+            />
           </Field>
           {service !== "web" && published?.kind !== "host_port" && (
             <ProtocolChoice value={service} onChange={settings.setProtocol} />

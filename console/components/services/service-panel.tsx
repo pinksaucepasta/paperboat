@@ -35,6 +35,7 @@ import {
 import { sshName } from "@/lib/ssh-names"
 import { addressTips, computerTitle, phoneAddress, phoneTitle } from "@/lib/machine-addresses"
 import { isWebAddress, publicationsQuery, tunnelAddress } from "@/lib/tunnels"
+import { useNow } from "@/lib/use-now"
 import { useTimeFormat } from "@/lib/use-time-format"
 import { cn } from "@/lib/utils"
 import { CommandBlock } from "@/components/command-block"
@@ -55,6 +56,7 @@ import { FieldError } from "@/components/ui/field"
 import { Button } from "@/components/button"
 import { Input } from "@/components/input"
 import { canTunnel } from "@/components/tunnels/machine-choice"
+import { isOver, TunnelDot, tunnelStatusCell } from "@/components/tunnels/tunnel-status"
 import { SheetHeader, SheetTitle } from "@/components/sheet"
 import { TextButton } from "@/components/text-button"
 
@@ -249,13 +251,14 @@ export function ServicePanel({
   )
 }
 
-/** The addresses an app or device has on the internet, from the machine that publishes it; without one, the way to get it. */
+/** The tunnels that forward to an app or device, running or paused; without one, the way to make it. */
 function Tunnels({ service, machine, onCreate }: { service: Service; machine: Machine; onCreate: () => void }) {
   const ws = useWorkspace()?.id ?? ""
   const live = useApiQuery({
-    ...publicationsQuery({ workspace: ws, q: "", page: 1, state: "live", service: service.id }),
+    ...publicationsQuery({ workspace: ws, q: "", page: 1, state: "", service: service.id }),
     enabled: Boolean(ws),
   })
+  const now = useNow(30_000)
   const items = live.data?.items ?? []
   if (!items.length && !canTunnel(machine)) return null
   return (
@@ -263,26 +266,31 @@ function Tunnels({ service, machine, onCreate }: { service: Service; machine: Ma
       title="Tunnels"
       action={
         !items.length &&
-        !live.isPending && (
+        live.isSuccess && (
           <Button variant="outline" size="lg" onClick={onCreate}>
             Create tunnel
           </Button>
         )
       }
     >
+      {live.isError && <LoadError what="tunnels" error={live.error} retry={() => live.refetch()} />}
       {items.length > 0 && (
         <ul className="flex flex-col divide-y divide-divider border-y border-divider">
           {items.map((tunnel) => {
             const address = tunnelAddress(tunnel)
             return (
               <li key={tunnel.id} className="flex min-h-11 items-center gap-1">
+                <TunnelDot tunnel={tunnel} over={isOver(tunnel, now)} />
                 <Link
                   href={`/tunnels/${encodeURIComponent(tunnel.id)}`}
                   title={tunnel.name}
-                  className="-ml-2.5 min-w-0 flex-1 truncate rounded-md py-1.5 pr-2 pl-2.5 font-mono text-code outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/30"
+                  className="min-w-0 flex-1 truncate rounded-md px-2 py-1.5 font-mono text-code outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/30"
                 >
                   {address || tunnel.name}
                 </Link>
+                <span className="max-w-[40%] shrink-0 truncate text-muted-foreground">
+                  {tunnelStatusCell(tunnel, now)}
+                </span>
                 {address && <CopyButton value={address} label={`Copy ${address}`} />}
                 {isWebAddress(address) && <OpenLink href={address} />}
               </li>
