@@ -189,5 +189,13 @@ func TestRestoredListenerReachesRelaysThatArriveAfterStart(t *testing.T) {
 		if got := e.prepares.Load() - quiet; got < 15 || got > 18 {
 			t.Fatalf("the home and a relay to keep were asked %d times in 4 min, want each every 30 s", got)
 		}
+		// A network change ends the connection: it is back before the next ping is due.
+		quiet = e.prepares.Load()
+		e.connected.Store(false)
+		time.Sleep(11 * time.Second)
+		synctest.Wait()
+		if !e.connected.Load() || e.prepares.Load() == quiet {
+			t.Fatal("the home's ended connection was not noticed")
+		}
 	})
 }

@@ -2,6 +2,7 @@ package tailnet
 
 import (
 	"context"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -54,8 +55,15 @@ func (r *regionalRecovery) keepRelays(lifetime context.Context) {
 	for {
 		nodes, _, _, _ := r.snapshot()
 		home := r.authority.HomeRelay().NodeID
+		if i := slices.IndexFunc(nodes, func(n RegionalNode) bool { return n.NodeID == home }); i > 0 {
+			nodes[0], nodes[i] = nodes[i], nodes[0] // first: a silent relay takes its whole timeout
+		}
 		for _, node := range nodes {
-			if !node.Keep && node.NodeID != home || time.Since(pinged[node.NodeID]) < keptRelayPing {
+			if !node.Keep && node.NodeID != home {
+				continue
+			}
+			// A network change ends connections, and the engine brings back only its own choice.
+			if time.Since(pinged[node.NodeID]) < keptRelayPing && r.engine.RelayTransport(regionalID(node.NodeID)) != "" {
 				continue
 			}
 			ctx, cancel := context.WithTimeout(lifetime, regionalProbeTimeout)
