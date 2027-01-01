@@ -55,7 +55,7 @@ var local = []netip.Prefix{
 func Own(ctx context.Context, tx *db.Tx) ([]netip.Prefix, error) {
 	rows, err := tx.Query(ctx, `SELECT address FROM installation_machines
  UNION SELECT host(a.ip) FROM control_tunnel_nodes n CROSS JOIN LATERAL (VALUES (n.public_ingress_ipv4),(n.public_ingress_ipv6)) a(ip)
- WHERE a.ip IS NOT NULL AND n.state<>'retired' AND NOT EXISTS(SELECT 1 FROM selfhost_installations i WHERE i.node_id=n.id AND i.scope_kind<>'global')`)
+ WHERE a.ip IS NOT NULL AND n.state<>'retired' AND EXISTS(SELECT 1 FROM selfhost_installations i WHERE i.node_id=n.id AND i.scope_kind='global')`)
 	if err != nil {
 		return nil, err
 	}

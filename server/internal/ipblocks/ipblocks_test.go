@@ -2,6 +2,7 @@ package ipblocks
 
 import (
 	"context"
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"os"
@@ -14,12 +15,12 @@ import (
 
 func TestParseMasksAndBoundsRanges(t *testing.T) {
 	for in, want := range map[string]string{
-		"203.0.113.9":         "203.0.113.9/32",
-		"203.0.113.77/24":     "203.0.113.0/24",
-		"::ffff:203.0.113.9":  "203.0.113.9/32",
+		"198.19.113.9":        "198.19.113.9/32",
+		"198.19.113.77/24":    "198.19.113.0/24",
+		"::ffff:198.19.113.9": "198.19.113.9/32",
 		"2001:db8:77:5::1":    "2001:db8:77:5::1/128",
 		"2001:db8:77:5::1/48": "2001:db8:77::/48",
-		"  198.51.100.0/8 ":   "198.0.0.0/8",
+		"  198.19.100.0/8 ":   "198.0.0.0/8",
 		"2000::/16":           "2000::/16",
 	} {
 		got, err := Parse(in)
@@ -27,7 +28,7 @@ func TestParseMasksAndBoundsRanges(t *testing.T) {
 			t.Fatalf("Parse(%q) = %v, %v; want %s", in, got, err, want)
 		}
 	}
-	for _, in := range []string{"", "banana", "0.0.0.0/0", "10.0.0.0/7", "::/0", "2000::/15", "203.0.113.9%eth0", "203.0.113.0/33"} {
+	for _, in := range []string{"", "banana", "0.0.0.0/0", "10.0.0.0/7", "::/0", "2000::/15", "198.19.113.9%eth0", "198.19.113.0/33"} {
 		if _, err := Parse(in); !errors.Is(err, ErrInvalid) {
 			t.Fatalf("Parse(%q) = %v, want ErrInvalid", in, err)
 		}
@@ -81,7 +82,8 @@ func TestBlocksMatchRangesExpireAndLiftPostgres(t *testing.T) {
 	// The installation itself is never blocked: this computer, its link, no address, its machines, and any range with one of
 	// them in it. Private networks can be: a self-hosted server has visitors from there.
 	machine := "machine_" + reason
-	if _, err = store.SQL().ExecContext(ctx, `INSERT INTO paperboat.installation_machines(machine_id,name,parts,public_key,address) VALUES($1,'own','{watcher}',sha256($1::bytea),'198.18.7.7')`, machine); err != nil {
+	key := sha256.Sum256([]byte(machine))
+	if _, err = store.SQL().ExecContext(ctx, `INSERT INTO paperboat.installation_machines(machine_id,name,parts,public_key,address) VALUES($1,'own','{watcher}',$2,'198.18.7.7')`, machine, key[:]); err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() {
@@ -101,13 +103,13 @@ func TestBlocksMatchRangesExpireAndLiftPostgres(t *testing.T) {
 	}
 	add("10.77.0.0/16", nil)
 	add("fd12:3456::/32", nil)
-	v4 := add("203.0.113.0/24", nil)
+	v4 := add("198.19.113.0/24", nil)
 	add("2001:db8:77::/48", nil)
-	add("198.51.100.7", nil)
+	add("198.19.100.7", nil)
 	for ip, want := range map[string]bool{
-		"203.0.113.1": true, "203.0.113.254": true, "203.0.114.1": false, "::ffff:203.0.113.9": true,
+		"198.19.113.1": true, "198.19.113.254": true, "198.19.114.1": false, "::ffff:198.19.113.9": true,
 		"2001:db8:77::1": true, "2001:db8:77:ffff::9": true, "2001:db8:78::1": false, "2001:DB8:77::2": true,
-		"198.51.100.7": true, "198.51.100.8": false, "": false, "not-an-ip": false, "fe80::1%eth0": false,
+		"198.19.100.7": true, "198.19.100.8": false, "": false, "not-an-ip": false, "fe80::1%eth0": false,
 	} {
 		if got := blocked(ip); got != want {
 			t.Fatalf("blocked(%q) = %v, want %v", ip, got, want)
@@ -115,7 +117,7 @@ func TestBlocksMatchRangesExpireAndLiftPostgres(t *testing.T) {
 	}
 
 	// A block that ran out refuses nothing and is replaced by a new block of the same range; a running one is ErrExists.
-	prefix, _ := Parse("203.0.113.0/24")
+	prefix, _ := Parse("198.19.113.0/24")
 	if err = store.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
 		_, err := AddTx(ctx, tx, "operator_x", prefix, reason, nil)
 		return err
@@ -125,12 +127,12 @@ func TestBlocksMatchRangesExpireAndLiftPostgres(t *testing.T) {
 	if _, err = store.SQL().ExecContext(ctx, `UPDATE paperboat.ip_blocks SET expires_at=now()-interval '1 second' WHERE id=$1`, v4.ID); err != nil {
 		t.Fatal(err)
 	}
-	if blocked("203.0.113.1") {
+	if blocked("198.19.113.1") {
 		t.Fatal("an expired block still refuses")
 	}
 	soon := time.Now().Add(time.Hour)
-	again := add("203.0.113.0/24", &soon)
-	if !blocked("203.0.113.1") || again.ID == v4.ID {
+	again := add("198.19.113.0/24", &soon)
+	if !blocked("198.19.113.1") || again.ID == v4.ID {
 		t.Fatal("the replacement does not refuse")
 	}
 	past := time.Now().Add(-time.Minute)
@@ -148,7 +150,7 @@ func TestBlocksMatchRangesExpireAndLiftPostgres(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if blocked("203.0.113.1") {
+	if blocked("198.19.113.1") {
 		t.Fatal("a lifted block still refuses")
 	}
 	for _, id := range []string{again.ID, v4.ID, "ipb_missing"} {
