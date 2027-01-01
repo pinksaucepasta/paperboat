@@ -22,8 +22,7 @@ import (
 )
 
 // mapPeerSnapshot maps every peer's address into this computer's loopback range. A peer whose address is invalid or
-// cannot be mapped is left out and reported in the returned error; the other peers keep their access (one bad entry
-// used to withdraw every route).
+// cannot be mapped is left out and reported in the returned error; the other peers keep their access.
 func mapPeerSnapshot(peers []*daemonrpc.PeerUpdate, cidr string) ([]*daemonrpc.PeerUpdate, error) {
 	if cidr == "" {
 		cidr = machineloopback.DefaultCIDR
@@ -43,7 +42,7 @@ func mapPeerSnapshot(peers []*daemonrpc.PeerUpdate, cidr string) ([]*daemonrpc.P
 			}
 			local, err := machineloopback.MapCanonical(canonical, cidr)
 			if err != nil {
-				// A server older than this pb (before migration 565) still leases 127.100.0.x: pb doctor says so.
+				// A server that still leases 127.100.0.x: pb doctor says so.
 				skipped = append(skipped, coordinatorFailure("machine snapshot address could not be mapped", localAccessReason("a machine's address is outside the machine block 127.100.1.1 - 127.100.127.254"), err))
 				continue
 			}
@@ -95,9 +94,8 @@ func (c *Coordinator) connectGuardLocked(ctx context.Context) (guardedNameClient
 	return connected, nil
 }
 
-// transientGuardFailure is a guard that stopped answering (timeout or closed connection), as when it restarts;
-// a refusal or the reconcile's own cancellation is not retried. Prior art: netbird
-// client/internal/routemanager/systemops/systemops_bsd.go retryFetchRIB retries only a named transient error.
+// transientGuardFailure is a guard that stopped answering (timeout or closed connection), as when it restarts; a
+// refusal or the reconcile's own cancellation is not retried.
 func transientGuardFailure(ctx context.Context, err error) bool {
 	if ctx.Err() != nil {
 		return false
@@ -176,9 +174,8 @@ func (c *Coordinator) replaceGuardedRoutesLocked(ctx context.Context, peers []*d
 		c.resetNameGenerationLocked(ctx)
 		return err
 	}
-	// pb reset re-pairs a machine as a new record at the old record's server address. Close the listeners of
-	// machines that left the snapshot and release their claims before acquiring, so the new record gets the
-	// address pb machine list shows (smoke 1127: the guard still saw the old claim active and gave .37, not .29).
+	// pb reset re-pairs a machine as a new record at the old record's server address. Close the listeners of machines that
+	// left the snapshot and release their claims before acquiring, so the new record gets the address pb machine list shows.
 	present := make(map[string]bool, len(peers))
 	for _, peer := range peers {
 		if peer != nil {
@@ -248,10 +245,7 @@ func (c *Coordinator) replaceGuardedRoutesLocked(ctx context.Context, peers []*d
 		if browserReady && named {
 			// Names come from the server's service list, for listed ports only: a name grants no access.
 			listed := c.portNames[peer.GetPeerId()]
-			frontDesk := listed.FrontDesk.Port
-			if frontDesk == 0 {
-				frontDesk = 80
-			}
+			frontDesk := listed.FrontDesk()
 			lower := strings.ToLower(alias)
 			for _, named := range listed.PortNames { // a name whose port the machine does not publish gets no route
 				if !slices.Contains(ports, int32(named.Port)) && !slices.Contains(peer.GetUDPPorts(), int32(named.Port)) {
@@ -273,7 +267,7 @@ func (c *Coordinator) replaceGuardedRoutesLocked(ctx context.Context, peers []*d
 					continue
 				}
 				browserRoutes[name] = splitdns.BrowserRoute{Address: ip, Port: port, MachineID: peer.GetPeerId(), HTTPS: port == 443}
-				if port == frontDesk {
+				if port == frontDesk.Port {
 					pattern, err := splitdns.BrowserWildcardPattern(lower, c.localDomain())
 					if err != nil {
 						c.resetNameGenerationLocked(ctx)
@@ -281,7 +275,7 @@ func (c *Coordinator) replaceGuardedRoutesLocked(ctx context.Context, peers []*d
 					}
 					if aliasSet.add(pattern, name) {
 						desk := browserRoutes[name]
-						desk.HTTPS = listed.FrontDesk.Scheme == "https" || listed.FrontDesk.Scheme == "" && port == 443
+						desk.HTTPS = frontDesk.Scheme == "https"
 						browserRoutes[pattern] = desk
 					}
 				}
@@ -352,7 +346,7 @@ func (c *Coordinator) replaceGuardedRoutesLocked(ctx context.Context, peers []*d
 	if c.cfg.IssueCertificate != nil || localCertificates {
 		c.addServiceBrowserRoutesLocked(servicePeers, machineNames, browserRoutes, &aliasSet)
 	}
-	// <name>.<domain> opens the named port unless a machine has that name: the machine wins.
+	// <name>.<domain> opens the named port, unless a machine somebody shares has that name.
 	for _, named := range topLevel {
 		host := named[0] + "." + c.localDomain()
 		if _, exists := browserRoutes[host]; exists || c.machineAliases[named[0]] > 0 || named[0] == "gateway" {
@@ -417,8 +411,8 @@ func (c *Coordinator) replaceGuardedRoutesLocked(ctx context.Context, peers []*d
 	// that, so the policy and aliases are a stage of their own.
 	ctx, cancelRest := c.stageCtx(c.cfg.ReconcileTimeout)
 	defer cancelRest()
-	// One policy transaction for every listener acquired above (one WFP Apply for N peers on Windows; Windows test machine
-	// with ~20 peers timed out applying one per acquire). Until it lands the new addresses stay denied.
+	// One policy transaction for every listener acquired above: applying one per acquire times out with many peers. Until
+	// it lands the new addresses stay denied.
 	if err := nameClient.ApplyPolicy(ctx); err != nil {
 		c.resetNameGenerationLocked(ctx)
 		return coordinatorOperationFailure("native_listener", err)

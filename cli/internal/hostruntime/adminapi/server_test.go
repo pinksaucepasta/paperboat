@@ -162,8 +162,8 @@ func as(role Role) peer {
 // hostWorkerPID is the process fakeSupervisor takes for the host worker.
 const hostWorkerPID = 4242
 
-// Trust is per OS user (Tailscale's model): only the recorded login user's own processes (elevated or not) pin the
-// owner. Another OS user, or an administrator who is not the login user, is refused before the supervisor sees it.
+// Trust is per OS user: only the recorded login user's own processes (elevated or not) pin the owner.
+// Another OS user or administrator is refused before the supervisor sees it.
 func TestOnlyTheLoginUserCanBindTheOwner(t *testing.T) {
 	bind := Request{Op: OpBindOwner, Args: validArgs(OpBindOwner)}
 	anotherAdministrator := func() caller { return caller{role: RoleAdmin, pid: hostWorkerPID} }

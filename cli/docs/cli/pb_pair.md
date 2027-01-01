@@ -4,11 +4,9 @@ Pair this machine from a recipe token or a one-shot enrollment token
 
 ### Synopsis
 
-Pair this machine from a recipe token or a one-shot enrollment token
-
 Pair from a recipe token (the argument, or PB_RECIPE in the environment): the machine joins as the recipe says (tags, reach, ENV, config, tunnels) with no prompt, and running it again on a paired machine does nothing. Or enroll with a one-shot token from the dashboard Add machine command or pb machine add, optionally reading it from a private file. pb login is the way to add a computer with browser approval. Name, shell, and state-root options target the local installation; enrollment binds a new machine identity to the account.
 
-JSON output is supported with --json.
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
 
 ```
 pb pair [pbr_…] [flags]
@@ -33,15 +31,6 @@ pb pair [pbr_…] [flags]
       --name string                    machine name
       --state-root string              runtime state directory
       --yes                            Windows, in an elevated terminal: trust the token's account for managed SSH without asking (needs --account)
-```
-
-### Options inherited from parent commands
-
-```
-      --config string      path to the CLI config file
-      --no-customization   ignore local shortcuts, command defaults, and TUI preferences
-      --server string      paperboat-server base URL override
-      --workspace string   resource workspace selector: personal or a team slug
 ```
 
 ### SEE ALSO

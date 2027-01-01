@@ -41,7 +41,7 @@ func machinesDialer(t *testing.T, secure bool) (func(context.Context, string, st
 }
 
 // The service pools are keyed by address and port. When an address starts leading to another machine, no connection
-// made toward the old one may carry a request again (phone gateway review, 2026-12-15).
+// made toward the old one may carry a request again.
 func TestRouteChangeNeverReusesAConnectionToTheOldMachine(t *testing.T) {
 	dial, dials := machinesDialer(t, false)
 	address := netip.MustParseAddr("127.100.1.2")

@@ -37,8 +37,8 @@ func TestCurrentUserServiceConfigKeepsConfigPath(t *testing.T) {
 	}
 }
 
-// Hydrogen, 12-08: a daemon started by pb login inside a container lost PAPERBOAT_USER_MODE, so its container-mode
-// branches never ran. The service environment carries it from the supervisor's children.
+// A daemon started by pb login inside a container needs PAPERBOAT_USER_MODE for its container-mode branches. The
+// service environment carries it from the supervisor's children.
 func TestCurrentUserServiceConfigKeepsContainerMode(t *testing.T) {
 	t.Setenv(usermode.Env, "1")
 	executable, err := os.Executable()

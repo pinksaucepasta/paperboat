@@ -10,7 +10,7 @@ TOOLS = pathlib.Path(__file__).resolve().parent
 BOARD = '''#!/bin/bash
 echo "$*" >> "$STUB_LOG"
 [ "$1" = guard ] || exit 0
-[ "$STUB_STATE" != other ] || { echo "held by another lane" >&2; exit 3; }
+[ "$STUB_STATE" != other ] || { echo "held by another job" >&2; exit 3; }
 echo "$STUB_STATE"
 '''
 
@@ -23,7 +23,7 @@ class BoardGuardTest(unittest.TestCase):
             board.chmod(0o755)
             log.touch()
             script = f'set -euo pipefail; . {TOOLS}/runner-board.sh; board_may_take={may_take}; ' \
-                     'board_guard "lane: run" linuxpool-54; echo ran; board_release'
+                     'board_guard "job: run" linuxpool-54; echo ran; board_release'
             done = subprocess.run(['bash', '-c', script], capture_output=True, text=True, timeout=30,
                                   env=dict(os.environ, PB_RUNNER=str(board), STUB_STATE=state, STUB_LOG=str(log)))
             return done, [line.split()[0] for line in log.read_text().splitlines()]

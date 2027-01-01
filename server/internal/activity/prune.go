@@ -7,6 +7,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/server/internal/audit"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
+	"github.com/pinksaucepasta/paperboat/server/internal/logdays"
 )
 
 // PruneBatch bounds one prune transaction.
@@ -33,16 +34,20 @@ func (s *Service) Prune(ctx context.Context) (int64, error) {
 		if err := tx.QueryRow(ctx, `SELECT now() FROM set_config('paperboat.audit_prune','on',true)`).Scan(&now); err != nil {
 			return err
 		}
+		cfg, err := logdays.Current(ctx, tx, s.cfg)
+		if err != nil {
+			return err
+		}
 		// Everything past the longest retention; then personal workspaces past Pro's; then personal workspaces on Free past
 		// Free's. The last is audit_retention_class()='free' as a set: the function ran once per paid event on every prune.
 		for _, step := range []struct {
 			workspaces string
 			retention  time.Duration
 		}{
-			{`true`, s.cfg.AuditRetentionTeam},
-			{`{workspace} LIKE 'personal:%'`, s.cfg.AuditRetentionPro},
+			{`true`, cfg.AuditRetentionTeam},
+			{`{workspace} LIKE 'personal:%'`, cfg.AuditRetentionPro},
 			{`{workspace} LIKE 'personal:%' AND {workspace} NOT IN (SELECT 'personal:'||w.user_id FROM billing_workspaces w WHERE w.team_id IS NULL AND w.user_id IS NOT NULL
-  AND billing_workspace_paid_until(w)>now())`, s.cfg.AuditRetentionFree},
+  AND billing_workspace_paid_until(w)>now())`, cfg.AuditRetentionFree},
 		} {
 			cutoff := now.Add(-step.retention)
 			for _, query := range []string{

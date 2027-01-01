@@ -10,13 +10,14 @@ import '../format.dart';
 import 'choose_machine_sheet.dart';
 import 'file_icon.dart';
 
-/// What a row says under a name: what a folder holds or a file's size, when it arrived, then [more].
+/// What a row says under a name: what a folder holds or a file's size, when it arrived, who sent it, then [more].
 String rowDetails(RemoteFile file, [List<String> more = const []]) => [
   if (file.folder && file.items > 0)
     '${file.items}${file.items >= 1000 ? '+' : ''} ${file.items == 1 ? 'item' : 'items'}'
   else if (!file.folder && formatBytes(file.size).isNotEmpty)
     formatBytes(file.size),
   if (file.receivedAt case final at?) relativeTime(at, DateTime.now()),
+  if (file.from.isNotEmpty) 'From ${file.from}',
   ...more,
 ].join(' · ');
 
@@ -171,6 +172,42 @@ class SelectionBar extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Says that [what], hidden already, is deleted, everywhere in Files: Undo shows it again, and it is deleted for good
+/// when the message goes away or the app leaves the screen, which may be its end.
+/// [commit] answers why something could not be deleted.
+void deleteWithUndo(
+  BuildContext context,
+  String what, {
+  required VoidCallback undo,
+  required Future<String?> Function() commit,
+}) {
+  final messenger = ScaffoldMessenger.of(context)..removeCurrentSnackBar();
+  final app = AppLifecycleListener(onHide: messenger.removeCurrentSnackBar);
+  final done = messenger
+      .showSnackBar(
+        SnackBar(
+          content: Text('Deleted $what'),
+          persist: false,
+          action: SnackBarAction(label: 'Undo', onPressed: undo),
+        ),
+      )
+      .closed
+      .then((reason) async {
+        app.dispose();
+        if (reason == SnackBarClosedReason.action) return;
+        String? failed;
+        try {
+          failed = await commit();
+        } catch (e) {
+          failed = errorText(e);
+        }
+        if (failed != null) {
+          messenger.showSnackBar(SnackBar(content: Text(failed)));
+        }
+      });
+  AppScope.read(context).files.deleting(done, messenger.removeCurrentSnackBar);
 }
 
 /// Runs a call on files received on this phone and says why when it fails.

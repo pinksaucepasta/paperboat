@@ -10,16 +10,10 @@ import (
 	"testing"
 )
 
-// A cold database applies ~470 migrations, minutes under -race on a loaded host. A test that migrates with the same
-// context it made for its body (`ctx, cancel := context.WithTimeout(...)` then db.Migrate(ctx, store)) lets that cost
-// eat the body's budget, and the first test of every package failed "run migrations: context deadline exceeded" 1 run
-// in 20. Migrate with context.Background() (go test -timeout bounds it) or a context used for nothing else.
-//
-// A heuristic on one function body: it flags db.Migrate(V, ...) when V is assigned from context.WithTimeout/WithDeadline
-// in the same function and V is referenced anywhere else (by name, so a shadowing variable in a nested literal counts as
-// the same one), and when V is a parameter of the function (a fixture helper cannot see the caller's deadline: the
-// apitokens helper spent its caller's 60 s on 536 migrations). It does not see a context built by a helper or derived
-// through context.WithCancel(parent).
+// Migrations take minutes under -race on a loaded host, so migrating with the test body's timeout context eats the
+// body's budget. Migrate with context.Background() or a context used for nothing else. The check is a heuristic on one
+// function body: it flags db.Migrate(V, ...) when V comes from context.WithTimeout/WithDeadline and is used elsewhere,
+// or is a parameter. It does not see contexts built by helpers or derived with context.WithCancel.
 func TestMigrateDoesNotShareATestDeadline(t *testing.T) {
 	fset := token.NewFileSet()
 	err := filepath.WalkDir("../..", func(path string, entry fs.DirEntry, err error) error {

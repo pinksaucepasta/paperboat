@@ -15,7 +15,7 @@ import (
 var (
 	ErrInvalid   = errors.New("invalid workspace selector")
 	ErrForbidden = errors.New("workspace is unavailable to this account")
-	// ErrSSORequired: the team requires a recent SSO sign-in (PLAN F19-04). It is also an
+	// ErrSSORequired: the team requires a recent SSO sign-in. It is also an
 	// ErrForbidden and a teams.ErrSSORequired, so every existing caller still refuses.
 	ErrSSORequired error = ssoRequired{}
 )
@@ -78,13 +78,9 @@ func Pinned(ctx context.Context) (Scope, bool) {
 	return scope, ok
 }
 
-// Validate checks current account status and exact team membership. Team
-// subscription entitlement is checked by each resource authority that uses it.
-//
-// It runs before nearly every workspace-scoped request and decides nothing it writes, so it reads one snapshot
-// without the team lock: holding that server-wide lock made every account's requests wait behind any team change
-// or team read in progress. Only a team that requires SSO needs a write (the sign-in check records a bypass), in
-// its own transaction.
+// Validate checks account status and exact team membership; entitlement is checked by each resource authority.
+// It runs before nearly every workspace-scoped request, so it reads one snapshot without the team lock. Only a team
+// that requires SSO needs a write (recording a bypass), in its own transaction.
 func Validate(ctx context.Context, database *db.DB, account string, scope Scope) error {
 	if database == nil {
 		return ErrForbidden
@@ -154,7 +150,8 @@ func checkTx(ctx context.Context, tx *db.Tx, account string, scope Scope) (ssoRe
 	if !member {
 		return false, ErrForbidden
 	}
-	return ssoRequired, nil
+	// An agent may have been removed from a team that asks for no sign-in.
+	return ssoRequired || db.Credential(ctx) != "", nil
 }
 
 func validScope(scope Scope) bool {

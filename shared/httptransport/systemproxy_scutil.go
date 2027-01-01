@@ -22,10 +22,9 @@ var scutilWarn = struct {
 	log func(string, ...any)
 }{log: diagnosticlog.TryWarn}
 
-// snapshotFromScutil turns one `scutil --proxy` run into a snapshot. A failed run is "no proxy" (direct), logged
-// at most once a minute, like Tailscale's system-proxy lookup (ref/tailscale/net/tshttpproxy/tshttpproxy.go):
-// a scutil hiccup must not fail every API call. A successful run with an unsupported config (PACOnly) still
-// refuses, through the snapshot.
+// snapshotFromScutil turns one `scutil --proxy` run into a snapshot. A failed run is "no proxy" (direct),
+// logged at most once a minute: a scutil hiccup must not fail every API call. A successful run with an
+// unsupported config (PACOnly) still refuses, through the snapshot.
 func snapshotFromScutil(output []byte, err error) ProxySnapshot {
 	if err == nil {
 		return parseScutilProxy(string(output))
@@ -39,10 +38,8 @@ func snapshotFromScutil(output []byte, err error) ProxySnapshot {
 	return ProxySnapshot{}
 }
 
-// parseScutilProxy reads `scutil --proxy` output (a CF dictionary dump), the
-// cgo-free way to read macOS network proxy settings; Tailscale also shells out
-// to scutil (ref/tailscale/net/dns/manager_darwin.go). It is untagged so it is
-// tested on every OS.
+// parseScutilProxy reads `scutil --proxy` output (a CF dictionary dump), the cgo-free way to read macOS
+// proxy settings. It is untagged so it is tested on every OS.
 func parseScutilProxy(output string) ProxySnapshot {
 	values := map[string]string{}
 	var exceptions []string
@@ -103,7 +100,7 @@ func withGeneration(result ProxySnapshot) ProxySnapshot {
 }
 
 // Paperboat's own machine guard serves one PAC on loopback for private temporary tunnels (cli/internal/machineguard
-// LeasePACPort and leasePACPath, kept equal by TestLeasePACMatchesTheGuard); it must never make pb refuse its
+// LeasePACPort, kept equal by TestLeasePACIsKnownAsOurs); it must never make pb refuse its
 // own traffic. Any other PAC, loopback or not, is the user's: a company's local proxy agent
 // may serve its PAC from this computer.
 const (
@@ -111,10 +108,11 @@ const (
 	LeasePACPath = "/proxy.pac"
 )
 
-// hostdPACPath is the revisioned PAC path of a user's own proxy (Linux, Windows): "/proxy-" and a SHA-256, on any port.
+// hostdPACPath is the revisioned PAC path of a user's own proxy (Linux, Windows) and of the guard (macOS): "/proxy-" and
+// 64 hex digits, on any port.
 var hostdPACPath = lazyre.New(`^/proxy-[0-9a-f]{64}\.pac$`)
 
-// IsOwnPAC reports the guard's exact PAC URL or a user's own proxy's. Userinfo, a query or a fragment make it someone
+// IsOwnPAC reports the guard's PAC URL or a user's own proxy's. Userinfo, a query or a fragment make it someone
 // else's PAC, even on the guard's port. privateproxyconfig uses it to leave every other enabled PAC in place.
 func IsOwnPAC(raw string) bool {
 	u, err := url.Parse(raw)

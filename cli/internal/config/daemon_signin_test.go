@@ -145,8 +145,7 @@ func checkSignInUnlocking(store ProfileStore, issuer string) error {
 	if err == nil || !stdinIsTerminal() {
 		return err
 	}
-	// User decision 2026-11-21: at a terminal, unlock in place. `security` asks for the password on the
-	// terminal itself; pb never sees it.
+	// At a terminal, unlock in place: `security` asks for the password itself; pb never sees it.
 	if unlockErr := unlockKeychain(); unlockErr != nil {
 		return errors.Join(err, unlockErr)
 	}

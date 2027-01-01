@@ -39,8 +39,7 @@ func callsIn(t *testing.T, file, fn, name string) bool {
 	return false
 }
 
-// The G-07 cleanup steps are unit-tested on their own; this keeps uninstall calling them (deleting a call left every
-// unit test green while the E2E cleanup failed).
+// The cleanup steps are unit-tested on their own; this keeps uninstall calling them.
 func TestUninstallStillCallsEveryG07CleanupStep(t *testing.T) {
 	for _, want := range []struct{ fn, call string }{
 		{"uninstallCommand", "stopServiceForUninstall"}, // paperboatd stops both children (OpUninstall)

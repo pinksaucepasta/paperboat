@@ -14,6 +14,7 @@ import (
 	"net/netip"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"sort"
 	"strconv"
@@ -81,7 +82,10 @@ type guardServer struct {
 	certificateGate chan struct{}
 	certificates    map[controlConn]map[string]cachedCertificate
 	private         privateDomains
-	leasePAC        map[controlConn]string
+	leasePAC        []registeredPAC        // oldest first
+	pacChanged      chan struct{}          // holds one: what a user is served changed (announceLeasePAC); macOS only
+	switches        map[string]armedSwitch // by uid; macOS only
+	sshSources      map[int]*sshSource     // managed SSH connections by their source port on 127.0.0.1 (macOS)
 	// policyPending marks leases acquired since the last installed policy: an acquire only binds, and the
 	// daemon's one "apply" per reconcile installs the policy of all of them in one transaction (one WFP Apply
 	// for N peers, not N). Until then the new addresses stay denied (fail closed). One flag for the whole guard:
@@ -302,9 +306,9 @@ func (g *guardServer) releaseUnclaimed() {
 	}
 }
 
-// retireListeners ends listeners already removed from g.leases and withdraws their rules. Where the rules match
-// sockets by owner uid (macOS, closeAfterRules), the rules go first and the sockets close after, so no rule ever
-// names a port whose guard socket is gone (L9 D1); elsewhere the sockets shut down first, as before.
+// retireListeners ends listeners already removed from g.leases and withdraws their rules. Where the rules match sockets
+// by owner uid (macOS, closeAfterRules), the rules go first and the sockets close after, so no rule ever names a port
+// whose guard socket is gone; elsewhere the sockets shut down first.
 func (g *guardServer) retireListeners(ctx context.Context, listeners []net.Listener, apply bool) error {
 	var err error
 	shutdown := func() {
@@ -340,6 +344,9 @@ func (g *guardServer) closeOwned() error {
 		retired = append(retired, lease.listener)
 	}
 	g.leases = kept
+	for _, source := range g.sshSources { // their rules go with the leases'; their connections go on
+		source.released, source.owner = true, nil
+	}
 	g.names = map[controlConn]map[string]string{}
 	shutdownCtx, shutdownCancel := context.WithTimeout(context.Background(), 5*time.Second)
 	// With no lease left the rules are the fail-closed set (block lines only), loaded before the sockets close.
@@ -434,9 +441,8 @@ func (g *guardServer) serveConnection(ctx context.Context, conn controlConn) {
 	}
 }
 
-// awaitDeparture waits, with g.mu released, until owner's leases are withdrawn; false if ctx ended first or owner
-// is not a served connection. Prior art: tailscale ipn/ipnserver/server.go blocks a new client until the previous
-// one's teardown finished (actor waiting on the old one's done channel).
+// awaitDeparture waits, with g.mu released, until owner's leases are withdrawn; false if ctx ended first or owner is
+// not a served connection.
 func (g *guardServer) awaitDeparture(ctx context.Context, owner controlConn) bool {
 	departed, ok := g.departed[owner]
 	if !ok {
@@ -532,25 +538,6 @@ func validAddressInCIDR(ip, cidr string) bool {
 	return machineloopback.MachineHost(address)
 }
 
-// validOwnedLoopbackAddress is used only to retire addresses recorded in the guard's protected alias journal, so
-// cleanup can remove only recorded aliases inside the machine range.
-func validOwnedLoopbackAddress(ip string) bool {
-	address, err := netip.ParseAddr(ip)
-	if err != nil || !address.Is4() {
-		return false
-	}
-	octets := address.As4()
-	if octets[3] == 0 || octets[3] == 255 {
-		return false
-	}
-	for _, value := range protectedLoopbackCIDRs() {
-		prefix, err := machineloopback.Prefix(value)
-		if err == nil && prefix.Contains(address) {
-			return true
-		}
-	}
-	return false
-}
 func (g *guardServer) handle(ctx context.Context, conn controlConn, uid string, in request) (net.Listener, error) {
 	if in.Protocol != "" && in.Protocol != "udp" {
 		return nil, errors.New("invalid protected listener protocol")
@@ -613,12 +600,7 @@ func (g *guardServer) handle(ctx context.Context, conn controlConn, uid string, 
 		}
 		lease := &guardedLease{hostname: in.Hostname, ip: in.IP, port: in.Port, udp: udp, uid: uid, owner: conn, listener: listener}
 		g.leases[key] = lease
-		// shortcut: a lease that cannot be stored still serves; it only is not kept across a guard replacement.
-		// Nor is a UDP one: it queues nothing for the next guard, and its daemon binds it again within seconds.
-		if size := g.storedNameSize(lease); size > 0 && !udp && storeLease(lease) == nil {
-			lease.storedName = size
-			g.storedNames += size
-		}
+		g.store(lease)
 		g.policyPending = true
 		return listener, nil
 	case "apply":
@@ -627,6 +609,7 @@ func (g *guardServer) handle(ctx context.Context, conn controlConn, uid string, 
 		if err := g.persist(); err != nil {
 			return nil, err
 		}
+		g.storeRest()
 		return nil, g.ensurePolicy(ctx)
 	case "release":
 		if in.IP == splitdns.BrowserGatewayIP && gatewayRouting {
@@ -665,10 +648,22 @@ func (g *guardServer) handle(ctx context.Context, conn controlConn, uid string, 
 		return nil, g.persist()
 	case "aliases":
 		return nil, g.replaceAliases(ctx, conn, uid, in.Names)
+	case "ssh_source":
+		return g.openSSHSource(ctx, conn, uid, in.IP, in.Port)
+	case "ssh_source_release":
+		return nil, g.releaseSSHSources(ctx, func(port int, source *sshSource) bool { return port == in.Port && source.owner == conn })
 	case "tunnel_pac":
 		return nil, g.setLeasePAC(conn, in.PAC)
+	case "switch":
+		if runtime.GOOS == "darwin" { // the request's reader is hostd: the programs read the PAC here
+			return nil, g.armSwitch(uid, in.Keep)
+		}
+		if len(in.Reader) != 2 || usermode.Enabled() {
+			return nil, errors.New("invalid exit node switch")
+		}
+		return nil, EndDirect(uid, in.Reader[0], in.Reader[1], in.Keep)
 	case "names":
-		if len(in.Names) > MaxRoutedMachines+MaxRoutedServices {
+		if len(in.Names) > MaxRoutedMachines+2*MaxRoutedServices { // a service can have a short name too
 			return nil, errors.New("too many machine names")
 		}
 		domain, err := localBrowserDomain(g.cfg.StateDir)
@@ -680,7 +675,8 @@ func (g *guardServer) handle(ctx context.Context, conn controlConn, uid string, 
 		served := g.servedNames(conn)
 	names:
 		for name, ip := range in.Names {
-			if !validLeaseName(name, ip, domain, g.cfg.LoopbackCIDR) && (!validSubdomainName(name, domain) || !validAddressInCIDR(ip, g.cfg.LoopbackCIDR)) {
+			short := validName(name, domain) && validServiceAddressText(ip) // served decides whether it is a LAN host's
+			if !short && !validLeaseName(name, ip, domain, g.cfg.LoopbackCIDR) && (!validSubdomainName(name, domain) || !validAddressInCIDR(ip, g.cfg.LoopbackCIDR)) {
 				return nil, errors.New("invalid machine name")
 			}
 			if !served[[2]string{name, ip}] {
@@ -688,8 +684,8 @@ func (g *guardServer) handle(ctx context.Context, conn controlConn, uid string, 
 				continue
 			}
 			// Publications are keyed by (uid, hostname): every OS user keeps the same short names and the routed
-			// gateway sends each connection to its own user's daemon (multi-account hosts, PLAN 3b). Only another
-			// connection of the same user (or any other connection where the gateway is not routed) clashes.
+			// gateway sends each connection to its own user's daemon. Only another connection of the same user (or any
+			// other connection where the gateway is not routed) clashes.
 			for other, names := range g.names {
 				if other == conn || (gatewayRouting && g.connections[other] != uid) {
 					continue
@@ -722,8 +718,8 @@ func (g *guardServer) persist() error {
 	if err != nil {
 		return err
 	}
-	// Every acquire persists under g.mu; on slow storage an unchanged rewrite (two fsyncs) held up all guard requests
-	// past their 5 s deadline. Same as tailscale ipn/store FileStore.WriteState.
+	// Every acquire persists under g.mu, and on slow storage an unchanged rewrite (two fsyncs) holds up all guard
+	// requests past their deadline, so unchanged state is not rewritten.
 	if bytes.Equal(data, g.persisted) {
 		return nil
 	}
@@ -769,7 +765,7 @@ func (g *guardServer) withdraw(ctx context.Context, conn controlConn) {
 	delete(g.names, conn)
 	delete(g.aliases, conn)
 	delete(g.certificates, conn)
-	delete(g.leasePAC, conn)
+	g.dropLeasePAC(conn)
 	// If nft updates fail, retained kernel rules still demand the root-marked
 	// listener; shutting down the shared listening socket disables every SCM_RIGHTS copy.
 	// Existing unmarked replacement sockets still fail the retained SYN mark rule.
@@ -780,6 +776,7 @@ func (g *guardServer) withdraw(ctx context.Context, conn controlConn) {
 			g.fail(err)
 		}
 	}
+	_ = g.releaseSSHSources(cleanupCtx, func(_ int, source *sshSource) bool { return source.owner == conn })
 }
 
 // servedNames is every (hostname, address) conn holds a listener for. The browser gateway's own address is never a
@@ -789,6 +786,7 @@ func (g *guardServer) servedNames(conn controlConn) map[[2]string]bool {
 	for _, lease := range g.leases {
 		if lease.owner == conn {
 			served[[2]string{lease.hostname, lease.ip}] = true
+			served[[2]string{shortServiceName(lease.hostname, lease.ip), lease.ip}] = true
 		}
 	}
 	return served
@@ -851,6 +849,31 @@ func (g *guardServer) removeUnservedNames(conn controlConn) bool {
 	return changed
 }
 
+// store keeps a lease's socket for the next guard. One that cannot be kept serves all the same, and its daemon binds it
+// again within seconds of a guard's replacement: a UDP one, which queues nothing, and those past maxStoredLeaseNames.
+func (g *guardServer) store(lease *guardedLease) {
+	if lease.udp || lease.storedName != 0 {
+		return
+	}
+	if _, route := lease.listener.(*gatewayRoute); route {
+		return // its gateway's shared socket is stored
+	}
+	if size := g.storedNameSize(lease); size > 0 && storeLease(lease) == nil {
+		lease.storedName = size
+		g.storedNames += size
+	}
+}
+
+// storeRest tries again for the sockets that could not be stored when they were opened: the store failed, or had no room.
+func (g *guardServer) storeRest() {
+	for _, lease := range g.leases {
+		g.store(lease)
+	}
+	for _, gateway := range g.gateways {
+		gateway.store()
+	}
+}
+
 // storedNameSize is what lease adds to the stored names, or 0 when it no longer fits.
 func (g *guardServer) storedNameSize(lease *guardedLease) int {
 	size := len(leaseFDName(lease)) + 1
@@ -881,9 +904,7 @@ func (g *guardServer) fail(err error) {
 }
 
 // watchPolicy puts the policy back within policyCheckInterval of another program removing it: the daemon's apply
-// installs only new leases, so nothing else would until a lease changes. Prior art: Mullvad re-asserts PF enable,
-// anchor and rules on every apply_policy (talpid-core/src/firewall/macos.rs:79-82); Tailscale's ensurePFAnchorRef
-// reads the root rules and reloads only when its reference is missing (wgengine/router/osrouter/router_freebsd.go:235).
+// installs only new leases, so nothing else would until a lease changes.
 func (g *guardServer) watchPolicy(ctx context.Context) {
 	ticker := time.NewTicker(policyCheckInterval)
 	defer ticker.Stop()
@@ -912,7 +933,7 @@ func (g *guardServer) ensurePolicy(ctx context.Context) error {
 		return g.applyRules(ctx)
 	}
 	leases := g.sortedLeases()
-	intact, checkErr := policyIntact(ctx, g.cfg, leases)
+	intact, checkErr := policyIntact(ctx, g.policyConfig(), leases)
 	if checkErr == nil && intact {
 		return nil
 	}
@@ -949,6 +970,13 @@ func (g *guardServer) sortedLeases() []*guardedLease {
 	return leases
 }
 
+// policyConfig is cfg with the rules this guard's managed SSH connections need now. Registry lock held.
+func (g *guardServer) policyConfig() Config {
+	cfg := g.cfg
+	cfg.sshRules = g.sshRules()
+	return cfg
+}
+
 func (g *guardServer) applyRules(ctx context.Context) error {
 	leases := g.sortedLeases()
 	if !g.rulesSkipped && usermode.Enabled() { // no root, no rules: checkedListener checks every caller instead
@@ -958,7 +986,7 @@ func (g *guardServer) applyRules(ctx context.Context) error {
 	if g.rulesSkipped {
 		return nil
 	}
-	if err := applyPolicy(ctx, g.cfg, leases); err != nil {
+	if err := applyPolicy(ctx, g.policyConfig(), leases); err != nil {
 		if !g.cfg.Container || g.rulesApplied {
 			return err // a later failure with the table in the kernel is a real failure, never a fallback
 		}
@@ -969,6 +997,7 @@ func (g *guardServer) applyRules(ctx context.Context) error {
 	}
 	g.policyPending = false
 	g.rulesApplied = !g.rulesSkipped
+	g.closeReleasedSSHSources()
 	return nil
 }
 
@@ -1003,7 +1032,7 @@ func guardFeatures() []string {
 
 func gatewayRouteKey(key, uid string) string { return key + "#" + uid }
 
-// acquireGatewayRoute registers uid's daemon on a gateway port shared by every OS user (F23-01). Called under g.mu.
+// acquireGatewayRoute registers uid's daemon on a gateway port shared by every OS user. Called under g.mu.
 func (g *guardServer) acquireGatewayRoute(ctx context.Context, conn controlConn, uid string, in request) (net.Listener, error) {
 	if !in.Handoff {
 		return nil, listenerRefusal{reason: "this machine guard routes the browser gateway by OS user; update pb for this user"}
@@ -1024,8 +1053,8 @@ func (g *guardServer) acquireGatewayRoute(ctx context.Context, conn controlConn,
 	return route, nil
 }
 
-// nameKey is the reservation key of a machine name or browser alias. Where the gateway is routed by uid (F23-01) a
-// name belongs to one OS user's namespace only: two users may both have Linux test machine.<domain>, each reaching their own
+// nameKey is the reservation key of a machine name or browser alias. Where the gateway is routed by uid a name belongs
+// to one OS user's namespace only: two users may both have the same <machine>.<domain>, each reaching their own
 // machine. Elsewhere a name is reserved for the whole host.
 func nameKey(uid, hostname string) string {
 	if gatewayRouting {
@@ -1041,6 +1070,9 @@ func (g *guardServer) sameNamespace(conn controlConn, uid string) bool {
 
 // listenersFull reports whether uid, or the whole host, holds all the listeners it may.
 func (g *guardServer) listenersFull(uid string) bool {
+	if len(g.leases) < maxUserListeners {
+		return false
+	}
 	owned := 0
 	for _, lease := range g.leases {
 		if lease.uid == uid {
@@ -1055,7 +1087,7 @@ func (g *guardServer) listenersFull(uid string) bool {
 func (g *guardServer) reserveName(uid, hostname string) error {
 	key := nameKey(uid, hostname)
 	atLimit := func() bool {
-		return !has(g.reserved.Names, key) && (len(g.reserved.Names) >= maxHostNames || g.ownedNames(uid) >= maxUserNames)
+		return !has(g.reserved.Names, key) && (len(g.reserved.Names) >= maxHostNames || len(g.reserved.Names) >= maxUserNames && g.ownedNames(uid) >= maxUserNames)
 	}
 	if g.listenersFull(uid) {
 		return listenerRefusal{reason: "machine guard reservation limit reached for this OS user"}

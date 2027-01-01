@@ -19,8 +19,8 @@ type failingAuth struct{ err error }
 
 func (a failingAuth) Credential() (config.Credential, error) { return config.Credential{}, a.err }
 
-// An offline dial survives an access token whose refresh cannot reach Paperboat (F5-08 M: a client whose 10-minute
-// token expired during the outage could not start `pb ssh`); an online dial and any other failure still stop.
+// An offline dial survives an access token whose refresh cannot reach Paperboat; an online dial and any other failure
+// still stop.
 func TestDialCredentialOfflineSurvivesUnreachableRefresh(t *testing.T) {
 	unreachable := &auth.CredentialFailure{Cause: fmt.Errorf("refresh Paperboat session: %w", &clientapi.CallFailure{Message: "paperboat-server request failed", Err: &url.Error{Op: "Post", URL: "https://example.test/refresh", Err: errors.New("connect: invalid argument")}})}
 	for _, test := range []struct {
@@ -66,8 +66,8 @@ func (a blockingStoredAuth) StoredCredential() (config.Credential, error) {
 	return *a.stored, nil
 }
 
-// P-23 (G-46 r24 macOS #1, support_b718d84a): late in an API outage the client's token entered its refresh window, the
-// next offline pb exec waited 28.6 s in that refresh and its 10 s stream open failed with "service is not ready yet".
+// Late in an API outage the client's token enters its refresh window; an offline exec must not wait out that refresh
+// and fail with "service is not ready yet".
 func TestOfflineDialNeverWaitsOutABlockedRefresh(t *testing.T) {
 	previous := offlineCredentialWait
 	offlineCredentialWait = 100 * time.Millisecond

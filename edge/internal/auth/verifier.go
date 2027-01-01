@@ -77,6 +77,9 @@ type claims struct {
 	AccessMode             string   `json:"access_mode,omitempty"`
 	ExpectedGeneration     int64    `json:"expected_generation,omitempty"`
 	RequestHash            string   `json:"request_hash,omitempty"`
+	DeliveryClientID       string   `json:"delivery_client_id,omitempty"`
+	TransferMode           string   `json:"transfer_mode,omitempty"`
+	MaxBytes               int64    `json:"max_bytes,omitempty"`
 	IntentID               string   `json:"intent_id"`
 	EndpointID             string   `json:"endpoint_id"`
 	PeerEndpointID         string   `json:"peer_endpoint_id"`
@@ -119,6 +122,8 @@ func (v *Verifier) VerifyHelperAccess(ctx context.Context, token string) (admiss
 		wantScopes = []string{"file:transfer"}
 	case "tunnel_create":
 		wantScopes = []string{"tunnel:create"}
+	case "config_plan":
+		wantScopes = []string{"config:plan"}
 	case "inbox_size":
 		wantScopes = []string{"inbox:size"}
 	case "inbox_hold":
@@ -135,9 +140,17 @@ func (v *Verifier) VerifyHelperAccess(ctx context.Context, token string) (admiss
 			return admission.Claims{}, invalid()
 		}
 	}
-	// The inbox and tunnel_create credentials are control-plane-to-host credentials: they bind the authenticated user but,
+	// Only a hold names a delivery, the app that may collect it and its largest size; the machine enforces them.
+	if parsed.CredentialClass == "inbox_hold" {
+		if parsed.SessionID == "" || parsed.DeliveryClientID == "" || parsed.TransferMode != "automatic" || parsed.MaxBytes < 1 {
+			return admission.Claims{}, invalid()
+		}
+	} else if parsed.DeliveryClientID != "" || parsed.TransferMode != "" || parsed.MaxBytes != 0 {
+		return admission.Claims{}, invalid()
+	}
+	// The inbox, tunnel_create and config_plan credentials are control-plane-to-host credentials: they bind the authenticated user but,
 	// coming from a console request, no CLI client session. Interactive terminal and transfer credentials bind one.
-	requiresClientSession := parsed.CredentialClass != "tunnel_create" && parsed.CredentialClass != "browser_terminal_operation" && !strings.HasPrefix(parsed.CredentialClass, "inbox_")
+	requiresClientSession := parsed.CredentialClass != "tunnel_create" && parsed.CredentialClass != "config_plan" && parsed.CredentialClass != "browser_terminal_operation" && !strings.HasPrefix(parsed.CredentialClass, "inbox_")
 	if parsed.CredentialClass == "browser_terminal_operation" {
 		digest, e := base64url.Decode(parsed.BrowserPublicKeySHA256)
 		if e != nil || len(digest) != 32 || parsed.BrowserAttachmentID == "" || parsed.SessionID == "" || parsed.ExpectedGeneration < 1 || parsed.PolicyGeneration < 1 || parsed.CLIClientSessionID != "" || parsed.SourceMachineID != "" || parsed.AccountID != parsed.UserID || parsed.Subject != parsed.UserID {

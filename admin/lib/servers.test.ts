@@ -1,5 +1,13 @@
 import { expect, test } from "bun:test"
-import { mainCommand, serversOf, stateOf, updateOf, type Node, type SelfhostServer } from "@/lib/servers"
+import {
+  mainCommand,
+  serversOf,
+  stateOf,
+  updateOf,
+  validServerNumber,
+  type Node,
+  type SelfhostServer,
+} from "@/lib/servers"
 
 const node = (over: Partial<Node>): Node =>
   ({
@@ -12,6 +20,7 @@ const node = (over: Partial<Node>): Node =>
     carriers: 0,
     bytes_month: 0,
     revision: 1,
+    drained: over.state === "draining",
     ...over,
   }) as Node
 const server = (over: Partial<SelfhostServer>): SelfhostServer =>
@@ -27,16 +36,12 @@ const server = (over: Partial<SelfhostServer>): SelfhostServer =>
 
 test("a server's two nodes are one row under its name, and nodes of no server share a row by address", () => {
   const rows = serversOf(
-    [
-      node({ id: "relay", site: "Helsinki" }),
-      node({ id: "edge", site: "Helsinki" }),
-      node({ id: "x", endpoint_host: "eu-oslo-1.example.test" }),
-    ],
+    [node({ id: "relay" }), node({ id: "edge" }), node({ id: "x", endpoint_host: "eu-oslo-1.example.test" })],
     [server({})],
   )
-  expect(rows.map((r) => [r.name, r.city, r.nodes.length, Boolean(r.server)])).toEqual([
-    ["eu-oslo-1.example.test", undefined, 1, false],
-    ["Helsinki 1", "Helsinki", 2, true],
+  expect(rows.map((r) => [r.name, r.nodes.length, Boolean(r.server)])).toEqual([
+    ["eu-oslo-1.example.test", 1, false],
+    ["Helsinki 1", 2, true],
   ])
 })
 
@@ -49,6 +54,7 @@ test("a server's state is that of its worst job, taking it out is not being down
   expect(state([{}, { in_rotation: false }])).toBe("busy")
   expect(state([{ state: "draining", carriers: 3 }, { state: "draining" }])).toBe("emptying")
   expect(state([{ state: "draining" }, { state: "draining" }])).toBe("out")
+  expect(state([{ ready: false, state: "offline", drained: true }])).toBe("out")
   expect(
     state([
       { ready: false, state: "offline" },
@@ -78,4 +84,9 @@ test("the command for another server of the control plane", () => {
   expect(mainCommand("hel", "2", "s.example.test")).toBe(
     "paperboat-server enroll-node -region hel -instance slot-02 -host s.example.test -config-out /etc/paperboat/node.json",
   )
+})
+
+test("a server number is a whole number from 1 to 64", () => {
+  for (const good of ["1", "01", "9", "10", "64"]) expect(validServerNumber(good)).toBe(true)
+  for (const bad of ["", "0", "00", "65", "99", "001", "-1", "1.5", "a"]) expect(validServerNumber(bad)).toBe(false)
 })

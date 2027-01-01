@@ -10,7 +10,7 @@ import (
 )
 
 // The workspace preference directory gets its own protected DACL naming the user, so an elevated session that created it
-// cannot lock a normal console out of `pb connect` (X-24).
+// cannot lock a normal console out of `pb connect`.
 func TestWorkspaceRecordDirectoryHasProtectedUserACL(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "config.json.workspaces", "record.json")
 	if err := writeWorkspaceRecord(path, workspaceEnvironmentFile{Version: workspacePreferenceVersion, MachineID: "m1"}); err != nil {

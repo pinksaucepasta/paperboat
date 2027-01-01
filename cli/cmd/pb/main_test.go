@@ -525,7 +525,7 @@ func TestGroupsExecuteDeclaredFlagsIntoActions(t *testing.T) {
 	}
 }
 
-// F14-09/C216: an unreadable --from source is refused with what is wrong and what to run, before any request is made, not
+// An unreadable --from source is refused with what is wrong and what to run, before any request is made, not
 // with the generic "could not finish the command".
 func TestUpdateRefusesAnUnreadableSourceWithAClearMessage(t *testing.T) {
 	run := func(args ...string) error {
@@ -568,7 +568,7 @@ func TestUpdateRefusesAnUnreadableSourceWithAClearMessage(t *testing.T) {
 	}
 }
 
-// C217 on Windows: a release with no build for this platform is named, not "could not finish the command".
+// On Windows, a release with no build for this platform is named.
 func TestUpdateCheckAndBundleNameAnUnpublishedPlatform(t *testing.T) {
 	err := releaseCheckError(bootstrap.ErrReleasePlatformUnpublished)
 	message := userFacingError(err)
@@ -584,8 +584,8 @@ func TestUpdateCheckAndBundleNameAnUnpublishedPlatform(t *testing.T) {
 	}
 }
 
-// Canary update 11-26: during the 10-minute stability window `pb update` and `pb update status` said only
-// "pending"; they now say the update is finishing its health check and roughly how long is left.
+// During the stability window `pb update` and `pb update status` say the update is finishing its health check and
+// roughly how long is left.
 func TestActivationFinishingTextSaysTimeLeft(t *testing.T) {
 	now := time.Date(2026, 11, 26, 8, 44, 0, 0, time.UTC)
 	for _, c := range []struct {
@@ -603,8 +603,7 @@ func TestActivationFinishingTextSaysTimeLeft(t *testing.T) {
 	}
 }
 
-// A rolled-back update says which version failed, where and when, and offers the retry (canary
-// 2026-11-26: status said only "failed (drain_failed)", update_available was false, doctor was green).
+// A rolled-back update says which version failed, where and when, and offers the retry.
 func TestDoctorUpdateActivationPendingSaysFinishing(t *testing.T) {
 	now := time.Date(2026, 11, 26, 8, 44, 0, 0, time.UTC)
 	check := doctorUpdateActivationPending("2026.11.30.2", now.Add(5*time.Minute), now)

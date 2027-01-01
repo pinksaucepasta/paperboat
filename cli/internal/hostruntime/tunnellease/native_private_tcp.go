@@ -69,6 +69,8 @@ type NativePrivateTCPAccessConfig struct {
 	Grants NativePrivateGrantIssuer
 	// DialSession opens a session to the grant's machine at the installation generation the grant names.
 	DialSession func(ctx context.Context, machineID string, generation uint64) (NativePrivateSession, error)
+	// DialKnown is DialSession without a new grant, and without the server: an exit node in use goes on with it. nil: it does not.
+	DialKnown func(ctx context.Context, machineID string, generation uint64) (NativePrivateSession, error)
 	// DialPackets is DialSession for a session that carries UDP packets; nil offers no UDP.
 	DialPackets  func(ctx context.Context, machineID string, generation uint64) (NativePrivateSession, error)
 	Now          func() time.Time
@@ -82,7 +84,10 @@ type NativePrivateSession interface {
 
 // NativePrivateTCPAccess is injectable into stable hostd. It owns no network
 // engine: Task 20 supplies the one shared native session owner.
-type NativePrivateTCPAccess struct{ config NativePrivateTCPAccessConfig }
+type NativePrivateTCPAccess struct {
+	config NativePrivateTCPAccessConfig
+	exits  exitAccess
+}
 
 func NewNativePrivateTCPAccess(config NativePrivateTCPAccessConfig) (*NativePrivateTCPAccess, error) {
 	if config.Grants == nil || config.DialSession == nil {
@@ -119,24 +124,30 @@ func (a *NativePrivateTCPAccess) openStream(ctx context.Context, operationID str
 	if err != nil {
 		return nil, "", nativePrivateTCPFailed(ctx, "grant_issue", err)
 	}
+	conn, err := a.openHeader(ctx, header, grant, dial)
+	return conn, streamID, err
+}
+
+// openHeader opens header's stream on the grant's machine and waits for the machine's answer.
+func (a *NativePrivateTCPAccess) openHeader(ctx context.Context, header streamauth.Header, grant api.NativePrivateGrant, dial func(context.Context, string, uint64) (NativePrivateSession, error)) (*nativePrivateTCPConnection, error) {
 	if grant.Target.InstallationGeneration < 1 {
-		return nil, "", nativePrivateTCPFailed(ctx, "grant_issue", errNativePrivateGrantInstallation)
+		return nil, nativePrivateTCPFailed(ctx, "grant_issue", errNativePrivateGrantInstallation)
 	}
 	if dial == nil {
-		return nil, "", nativePrivateTCPFailed(ctx, "peer_connect", ErrPrivateTCPClientInvalid)
+		return nil, nativePrivateTCPFailed(ctx, "peer_connect", ErrPrivateTCPClientInvalid)
 	}
 	session, err := dial(ctx, grant.Target.MachineID, uint64(grant.Target.InstallationGeneration))
 	if err != nil {
-		return nil, "", nativePrivateTCPFailed(ctx, "peer_connect", err)
+		return nil, nativePrivateTCPFailed(ctx, "peer_connect", err)
 	}
 	connection, err := session.OpenAuthorized(ctx, header, grant.Target.AccessSessionID, "private_access")
 	if err != nil {
 		_ = session.Close()
-		return nil, "", nativePrivateTCPFailed(ctx, "stream_open", err)
+		return nil, nativePrivateTCPFailed(ctx, "stream_open", err)
 	}
 	stopCancel := context.AfterFunc(ctx, func() { _ = connection.Close(); _ = session.Close() })
 	defer stopCancel()
-	// A socket deadline runs on the local clock; the grant's expiry is the server's (F21-02).
+	// A socket deadline runs on the local clock; the grant's expiry is the server's.
 	wait := grant.ExpiresAt.Sub(a.config.Now())
 	if wait > 10*time.Second {
 		wait = 10 * time.Second
@@ -145,7 +156,7 @@ func (a *NativePrivateTCPAccess) openStream(ctx context.Context, operationID str
 	if err = connection.SetReadDeadline(deadline); err != nil {
 		_ = connection.Close()
 		_ = session.Close()
-		return nil, "", nativePrivateTCPFailed(ctx, "target_connect", err)
+		return nil, nativePrivateTCPFailed(ctx, "target_connect", err)
 	}
 	var ready [1]byte
 	_, err = io.ReadFull(connection, ready[:])
@@ -162,14 +173,14 @@ func (a *NativePrivateTCPAccess) openStream(ctx context.Context, operationID str
 				err = errors.Join(err, failure) // the machine was reached; its target was not
 			}
 		}
-		return nil, "", nativePrivateTCPFailed(ctx, "target_connect", err)
+		return nil, nativePrivateTCPFailed(ctx, "target_connect", err)
 	}
 	if ctx.Err() != nil {
 		_ = connection.Close()
 		_ = session.Close()
-		return nil, "", nativePrivateTCPFailed(ctx, "target_connect", ctx.Err())
+		return nil, nativePrivateTCPFailed(ctx, "target_connect", ctx.Err())
 	}
-	return &nativePrivateTCPConnection{Conn: connection, session: session}, streamID, nil
+	return &nativePrivateTCPConnection{Conn: connection, session: session}, nil
 }
 
 func mapNativePrivateTCPAccessError(err error) error {
@@ -244,6 +255,17 @@ func (a *NativePrivateTCPAccess) DialMachine(ctx context.Context, machineID stri
 	return a.openGrant(ctx, operation, grant)
 }
 
+// BlockedPort asks the server, once, whether an access rule closes a machine's port to this user; nil for every other answer.
+func BlockedPort(ctx context.Context, grants NativePrivateGrantIssuer, machineID string, port int) *lanroute.Refusal {
+	_, err := grants.IssueNativePrivateGrant(ctx, api.NativePrivateGrantRequest{OperationID: nativePrivateOperationID(), ResourceKind: "machine_service", ResourceID: machineID, RouteID: "tcp:" + strconv.Itoa(port), Protocol: "tcp"})
+	return lanroute.PortBlocked(err, port)
+}
+
+// BlockedPort is BlockedPort with this access's own grants.
+func (a *NativePrivateTCPAccess) BlockedPort(ctx context.Context, machineID string, port int) *lanroute.Refusal {
+	return BlockedPort(ctx, a.config.Grants, machineID, port)
+}
+
 // machineGrant obtains access to one port of a machine, in one protocol.
 func (a *NativePrivateTCPAccess) machineGrant(ctx context.Context, machineID string, port int, protocol string) (string, api.NativePrivateGrant, error) {
 	var none api.NativePrivateGrant
@@ -272,6 +294,9 @@ func (a *NativePrivateTCPAccess) machineGrant(ctx context.Context, machineID str
 		if due := lanroute.SignInDue(failure); due != nil {
 			return "", none, due
 		}
+		if blocked := lanroute.PortBlocked(failure, port); blocked != nil {
+			return "", none, blocked
+		}
 		return "", none, failure
 	}
 	raw, err := grant.Binding()
@@ -286,17 +311,25 @@ func (a *NativePrivateTCPAccess) machineGrant(ctx context.Context, machineID str
 }
 
 // DialLAN obtains a fresh grant for one LAN target (a published service's host:port, or an exit node's destination) and
-// opens a stream through its machine, which checks and dials it (CONTRACT §4). It is the route table's lanroute.Dialer.
+// opens a stream through its machine, which checks and dials it. It is the route table's lanroute.Dialer.
 func (a *NativePrivateTCPAccess) DialLAN(ctx context.Context, target lanroute.Target) (net.Conn, error) {
+	if target.Kind == nativeprivate.KindExit {
+		return a.dialExit(ctx, target)
+	}
+	conn, _, err := a.dialGranted(ctx, target)
+	return conn, err
+}
+
+func (a *NativePrivateTCPAccess) dialGranted(ctx context.Context, target lanroute.Target) (net.Conn, api.NativePrivateGrant, error) {
 	operation, grant, err := a.lanGrant(ctx, target, "tcp")
 	if err != nil {
-		return nil, err
+		return nil, grant, err
 	}
 	conn, err := a.openGrant(ctx, operation, grant)
 	if err != nil {
-		return nil, lanDialError(err)
+		return nil, grant, lanDialError(err)
 	}
-	return conn, nil
+	return conn, grant, nil
 }
 
 // lanGrant obtains access to one LAN target, in one protocol.
@@ -307,7 +340,7 @@ func (a *NativePrivateTCPAccess) lanGrant(ctx context.Context, target lanroute.T
 		return "", none, ErrPrivateTCPClientInvalid
 	}
 	operation := nativePrivateOperationID()
-	request := api.NativePrivateGrantRequest{OperationID: operation, ResourceKind: target.Kind, ResourceID: target.MachineID, RouteID: protocol + ":" + port, Protocol: protocol, ServiceID: target.ServiceID, TargetAddress: target.Address}
+	request := api.NativePrivateGrantRequest{OperationID: operation, ResourceKind: target.Kind, ResourceID: target.MachineID, RouteID: protocol + ":" + port, Protocol: protocol, ServiceID: target.ServiceID, TargetAddress: target.Address, Workspace: target.Workspace}
 	grant, err := a.issue(ctx, request)
 	if err != nil {
 		return "", none, lanDialError(nativePrivateTCPFailed(ctx, "grant_issue", err))
@@ -337,6 +370,12 @@ func lanDialError(err error) error {
 		return errors.Join(err, lanroute.ErrBlocked)
 	case errors.As(err, &refused) && refused.Status == http.StatusForbidden:
 		return errors.Join(err, lanroute.ErrNoAccess)
+	case errors.As(err, &target) && target == nativeprivate.TargetMoved:
+		return errors.Join(err, lanroute.ErrMoved)
+	case errors.As(err, &target) && target == nativeprivate.TargetElsewhere:
+		return errors.Join(err, lanroute.ErrElsewhere)
+	case errors.As(err, &target) && target == nativeprivate.TargetTwoNetworks:
+		return errors.Join(err, lanroute.ErrTwoNetworks)
 	case errors.As(err, &target) && target == nativeprivate.TargetRefused:
 		return errors.Join(err, lanroute.ErrPortClosed)
 	case errors.As(err, &target):

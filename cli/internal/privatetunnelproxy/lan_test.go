@@ -8,11 +8,14 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/netip"
 	"net/url"
+	"os"
 	"strconv"
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/lanroute"
 )
@@ -393,5 +396,216 @@ func TestLANRequestsFailClosedWhileLeaseRoutesAreUnknown(t *testing.T) {
 	_ = response.Body.Close()
 	if status, _, _ := connect(t, proxy, "nas.home.example.test:22"); response.StatusCode != http.StatusServiceUnavailable || status != http.StatusServiceUnavailable || len(lan.openedHosts()) != 0 {
 		t.Fatalf("GET status=%d CONNECT status=%d opened=%v", response.StatusCode, status, lan.openedHosts())
+	}
+}
+
+// Once the tunnel list was read, hosts it does not name go on through an exit node in use while the server is away; a
+// tunnel's host is still refused.
+func TestExitInUseGoesOnWhileTheServerIsAway(t *testing.T) {
+	lan, source := &lanTestSource{}, &accessTestSource{routes: []AccessRoute{{MatchType: AccessMatchExact, Hostname: "app.tunnel.example.test"}}}
+	proxy, err := StartAccessProxy(t.Context(), AccessProxyConfig{Source: source, LAN: lan})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = proxy.Close() })
+	if _, err := proxy.publishPAC(t.Context(), ""); err != nil {
+		t.Fatal(err)
+	}
+	source.mu.Lock()
+	source.snapshot = ErrAccessTemporarilyUnavailable
+	source.mu.Unlock()
+	if status, _, _ := connect(t, proxy, "new.example.org:443"); status != http.StatusOK {
+		t.Fatalf("a new destination: status %d", status)
+	}
+	if status, _, _ := connect(t, proxy, "app.tunnel.example.test:80"); status == http.StatusOK || len(lan.openedHosts()) != 1 {
+		t.Fatalf("a tunnel's host went out: status %d, opened %v", status, lan.openedHosts())
+	}
+	source.mu.Lock()
+	source.snapshot = ErrAccessAuthentication
+	source.mu.Unlock()
+	if status, _, _ := connect(t, proxy, "new.example.org:443"); status == http.StatusOK {
+		t.Fatal("a refused sign-in counts as a server that is away")
+	}
+}
+
+// exitTestStream is a stream through an exit node, as localapi returns it.
+type exitTestStream struct {
+	net.Conn
+	node string
+}
+
+func (s exitTestStream) ExitNode() string { return s.node }
+
+// exitTestSource opens every host through the exit node that is selected.
+type exitTestSource struct{ *lanTestSource }
+
+func (s exitTestSource) OpenLAN(ctx context.Context, host string, port uint16) (net.Conn, error) {
+	conn, err := s.lanTestSource.OpenLAN(ctx, host, port)
+	routes, _ := s.LANRoutes(ctx)
+	if err != nil || host == "nas.home.example.test" {
+		return conn, err
+	}
+	return exitTestStream{conn, routes.ExitNode}, nil
+}
+
+// Streams of an exit node end after another one is chosen or it is turned off, once browsers could read the new PAC; a
+// stream to a published service goes on.
+func TestStreamsOfAFormerExitNodeEnd(t *testing.T) {
+	lan := exitTestSource{&lanTestSource{routes: lanroute.Routes{Exit: "  return proxy; // exit\n", ExitNode: "personal/a"}}}
+	configurator := &accessConfiguratorStub{}
+	service, err := NewAccessService(AccessServiceConfig{Proxy: AccessProxyConfig{Source: &accessTestSource{}, LAN: lan}, Configurator: configurator, PollInterval: 20 * time.Millisecond})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := service.Start(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	defer service.Shutdown(context.Background())
+	proxy := service.proxy
+	open := func(host string) (net.Conn, *bufio.Reader) {
+		t.Helper()
+		status, conn, reader := connect(t, proxy, host+":443")
+		if status != http.StatusOK {
+			t.Fatalf("CONNECT %s: %d", host, status)
+		}
+		return conn, reader
+	}
+	ended := func(conn net.Conn, reader *bufio.Reader) bool {
+		_ = conn.SetReadDeadline(time.Now().Add(5 * time.Second))
+		_, err := reader.ReadByte()
+		return err != nil && !errors.Is(err, os.ErrDeadlineExceeded)
+	}
+	url, _ := service.PACURL()
+	published, publishedReader := open("nas.home.example.test")
+	first, firstReader := open("news.example.org")
+	choose := func(routes lanroute.Routes) time.Time {
+		lan.mu.Lock()
+		defer lan.mu.Unlock()
+		lan.routes = routes
+		return time.Now()
+	}
+	changed := choose(lanroute.Routes{Exit: "  return proxy; // exit\n", ExitNode: "personal/b"})
+	if !ended(first, firstReader) {
+		t.Fatal("a stream goes on through the exit node used before")
+	}
+	if took := time.Since(changed); took < browserReadsPAC {
+		t.Fatalf("ended after %s, before browsers could read the new PAC", took)
+	}
+	if now, _ := service.PACURL(); now != url {
+		t.Fatal("another exit node with the same rule made every browser read its PAC again")
+	}
+	second, secondReader := open("news.example.org")
+	choose(lanroute.Routes{})
+	if !ended(second, secondReader) {
+		t.Fatal("a stream goes on through the exit node that is turned off")
+	}
+	if _, err := published.Write([]byte("x")); err != nil {
+		t.Fatal(err)
+	}
+	if b, err := publishedReader.ReadByte(); err != nil || b != 'x' {
+		t.Fatalf("a stream to a published service ended too: %v", err)
+	}
+}
+
+// A browser that still has the PAC from before pb exit off is connected directly; every other refusal stays one, a program
+// set to the SOCKS5 address never goes direct, and the direct connections end once an exit node is selected.
+func TestBrowserWithTheOldPACGoesDirectOnlyWhenTheExitIsOff(t *testing.T) {
+	origin, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer origin.Close()
+	go func() {
+		for {
+			conn, err := origin.Accept()
+			if err != nil {
+				return
+			}
+			go func() { defer conn.Close(); _, _ = io.Copy(conn, conn) }()
+		}
+	}()
+	refused := func(reason error) error { return &lanroute.Refusal{Err: reason, Message: "refused"} }
+	lan := &lanTestSource{refuse: map[string]error{
+		"off.example.org": refused(lanroute.ErrExitOff), "offline.example.org": refused(lanroute.ErrOffline),
+		"withdrawn.example.org": refused(lanroute.ErrNoAccess), "unrouted.example.org": refused(lanroute.ErrNotRouted),
+		"unknown.example.org": errors.New("the daemon does not answer"),
+	}}
+	proxy := startLANProxy(t, lan)
+	var dialed []string
+	proxy.dialDirect = func(ctx context.Context, network, address string) (net.Conn, error) {
+		dialed = append(dialed, address)
+		return (&net.Dialer{}).DialContext(ctx, network, origin.Addr().String())
+	}
+	for _, host := range []string{"offline", "withdrawn", "unrouted", "unknown"} {
+		if status, _, _ := connect(t, proxy, host+".example.org:443"); status == http.StatusOK || len(dialed) != 0 {
+			t.Fatalf("%s: status %d, went direct to %v", host, status, dialed)
+		}
+	}
+	if reply, _ := socksDial(t, proxy.ProxyAddress, socksDomain("off.example.org", 443)); reply == 0 || len(dialed) != 0 {
+		t.Fatalf("SOCKS5: reply %d, went direct to %v", reply, dialed)
+	}
+	status, conn, reader := connect(t, proxy, "off.example.org:443")
+	if status != http.StatusOK || len(dialed) != 1 || dialed[0] != "off.example.org:443" {
+		t.Fatalf("status %d, direct %v", status, dialed)
+	}
+	alive := func() error {
+		_ = conn.SetDeadline(time.Now().Add(5 * time.Second))
+		if _, err := conn.Write([]byte("x")); err != nil {
+			return err
+		}
+		_, err := reader.ReadByte()
+		return err
+	}
+	proxy.endOtherExits(t.Context())
+	if err := alive(); err != nil {
+		t.Fatalf("a direct connection ended while the exit node is off: %v", err)
+	}
+	lan.mu.Lock()
+	lan.routes = lanroute.Routes{Exit: "  return proxy; // exit\n", ExitNode: "personal/a"}
+	lan.mu.Unlock()
+	if _, err := proxy.publishPAC(t.Context(), ""); err != nil {
+		t.Fatal(err)
+	}
+	proxy.endOtherExits(t.Context())
+	if alive() == nil {
+		t.Fatal("a direct connection goes on after an exit node is selected")
+	}
+}
+
+// Who reads the PAC of an exit node just turned on is switched, also when there is no tunnel; not at the start of the
+// process with one that was on already, and not for the PAC after it is off.
+func TestTurningAnExitNodeOnSwitchesThePACsReaders(t *testing.T) {
+	on := lanroute.Routes{Exit: "  return proxy;\n", ExitNode: "mch_exit", ExitDirect: []string{"api.example.test"}}
+	lan, switched := &lanTestSource{routes: on}, 0
+	proxy, err := StartAccessProxy(t.Context(), AccessProxyConfig{Source: &accessTestSource{}, LAN: lan, Switch: func(_ context.Context, client, _ netip.AddrPort, direct []string) error {
+		if !client.IsValid() || len(direct) != 1 || direct[0] != "api.example.test" {
+			t.Errorf("switch of %v keeping %v", client, direct)
+		}
+		switched++
+		return nil
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer proxy.Close()
+	pac := ""
+	for _, step := range []struct {
+		routes lanroute.Routes
+		want   int
+	}{{on, 0}, {lanroute.Routes{}, 0}, {on, 1}, {lanroute.Routes{}, 1}} {
+		lan.mu.Lock()
+		lan.routes = step.routes
+		lan.mu.Unlock()
+		if pac, err = proxy.publishPAC(t.Context(), pac); err != nil {
+			t.Fatal(err)
+		}
+		response, err := http.Get(pac)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = response.Body.Close()
+		if switched != step.want {
+			t.Fatalf("exit %q: switched %d times, want %d", step.routes.ExitNode, switched, step.want)
+		}
 	}
 }

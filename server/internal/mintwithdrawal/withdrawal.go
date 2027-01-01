@@ -1,11 +1,7 @@
-// Package mintwithdrawal takes mint signing keys out of service while the server runs (F21-08).
+// Package mintwithdrawal takes mint signing keys out of service while the server runs.
 // A withdrawal is one row in paperboat.mint_withdrawn_keys plus a notification in the same
 // transaction; every server process listens, reloads the set and hands it to its mint.Provider,
 // which refuses the key at once and publishes it in withdrawn_key_ids for edges and hosts.
-//
-// Prior art: teleport lib/services/watcher.go (CA changes reach every auth server through a
-// backend watch, not a restart) and lib/auth/rotate.go (a key leaves service by a state change
-// the verifiers read).
 package mintwithdrawal
 
 import (

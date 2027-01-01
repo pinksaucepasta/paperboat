@@ -137,10 +137,9 @@ func TestWindowsOperatorGate(t *testing.T) {
 	}
 }
 
-// win-diff-1 W8: the login user whose user\ was lost (a partial reset or uninstall) was refused every gated command
-// until a reinstall. Only an account that may list Base() sees user\ missing, so it is the login user and is let in,
-// while Base() keeps its protected DACL and root\ is there; otherwise it fails closed. Another account, denied
-// Base() itself, is still refused (by name only while the service answers).
+// A login user whose user\\ was lost (a partial reset or uninstall) is let in: only an account that may list Base()
+// sees it missing. It needs Base() to keep its protected DACL and root\\ to be there, else it fails closed. Another
+// account, denied Base() itself, is still refused (by name only while the service answers).
 func TestWindowsOperatorGateLetsTheLoginUserInWithoutUserDir(t *testing.T) {
 	base := fakeInstall(t, true)
 	if err := os.Remove(filepath.Join(base, "user")); err != nil {

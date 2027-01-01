@@ -6,8 +6,7 @@ import (
 	"testing"
 )
 
-// The team-rotate document used to say confirm_total_loss with omitempty on the server and without it in the
-// client; the one shared tag always carries it, so a false is present on the wire.
+// The team-rotate document always carries confirm_total_loss, so a false is present on the wire.
 func TestTeamRotateAlwaysCarriesConfirmTotalLoss(t *testing.T) {
 	raw, err := json.Marshal(VaultTeamRotate{})
 	if err != nil || !strings.Contains(string(raw), `"confirm_total_loss":false`) {

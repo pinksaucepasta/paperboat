@@ -17,8 +17,6 @@ interface Props {
   steps: Step[]
   /** Where this is typed, shown in the title bar ("On your laptop"). */
   where?: string
-  /** Kept for callers whose output is a table; every window keeps its columns now. */
-  table?: boolean
   class?: string
 }
 const { steps, where, class: className } = Astro.props

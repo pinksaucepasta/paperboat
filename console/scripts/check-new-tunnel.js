@@ -1,9 +1,5 @@
-// Browser check for F7-06. Paste into the console of a signed-in tab on /tunnels (Personal
-// workspace) with a service listening on the machine (set window.__port, default 18088; the
-// machine is the dialog's default, or the one named in window.__machine). Creates a tunnel that ends after 1 hour from the New tunnel dialog, checks the
-// list (address, forwards-to, end time, Live), deletes it from the row menu and checks the server
-// ends it, and leaves nothing running. The address stays in `window.__tunnelAddress` so a caller can
-// confirm from outside the page (curl) that it served before the end and no longer serves after. Prints the steps.
+// Browser check of New tunnel: create with a 1 hour end, check the list, delete. Paste into a signed-in tab on /tunnels with
+// a service listening on window.__port (default 18088) of window.__machine. window.__tunnelAddress lets a caller curl it.
 ;(async () => {
   const port = window.__port ?? "18088"
   delete window.__port

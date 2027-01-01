@@ -4,6 +4,7 @@ import (
 	"net/url"
 	"runtime"
 	"strings"
+	"time"
 	"unicode"
 	"unicode/utf8"
 )
@@ -16,6 +17,19 @@ type identificationTracker struct {
 	state     byte
 	overflow  bool
 	payload   []byte
+	status    programStatus
+}
+
+// newIdentification follows what process says about itself.
+func newIdentification(process PTYProcess) identificationTracker {
+	tracker := identificationTracker{}
+	if groups, ok := process.(interface{ ForegroundGroup() int }); ok {
+		tracker.status.foreground = groups.ForegroundGroup
+	}
+	if groups, ok := process.(interface{ GroupEnded(int) bool }); ok {
+		tracker.status.ended = groups.GroupEnded
+	}
+	return tracker
 }
 
 const maxIdentificationSequence = 8192
@@ -44,6 +58,9 @@ func (t *identificationTracker) Consume(data []byte) {
 			case 'P', '_', '^', 'X':
 				t.state = identificationString
 			case 0x1b: // remain in escape state
+			case 'c': // full reset
+				t.status.reset()
+				t.state = identificationGround
 			default:
 				t.state = identificationGround
 			}
@@ -105,6 +122,7 @@ func (t *identificationTracker) finish() {
 	if !t.overflow && utf8.Valid(t.payload) {
 		code, value, ok := strings.Cut(string(t.payload), ";")
 		if ok {
+			t.status.osc(code, value, time.Now())
 			switch code {
 			case "0", "2":
 				t.title = cleanIdentification(value, 128)

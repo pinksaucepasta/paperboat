@@ -222,7 +222,7 @@ func tcpPair(t *testing.T) (*net.TCPConn, *net.TCPConn) {
 	return dialed.(*net.TCPConn), accepted.(*net.TCPConn)
 }
 
-// Audit T3: a public TCP stream stays open while data moves either way and is closed cleanly
+// A public TCP stream stays open while data moves either way and is closed cleanly
 // (EOF on both peers, never a reset) once both sides are silent for the idle timeout.
 func TestPublicTCPIdleTimeoutClosesQuietStreamsCleanly(t *testing.T) {
 	client, accepted := tcpPair(t)
@@ -281,8 +281,8 @@ func TestPublicTCPIdleTimeoutClosesQuietStreamsCleanly(t *testing.T) {
 	}
 }
 
-// PLAN 3a 4.4: a public TCP stream on an agent's runtime carrier (an engine replica) starts with the
-// client's bytes; the edge authorized it and the agent has no authority to check a preface against.
+// A public TCP stream on an agent's runtime carrier starts with the client's bytes: the edge authorized it
+// and the agent has no authority to check a preface against.
 func TestForwardPublicTCPOnAnEngineCarrierSendsNoDecisionPreface(t *testing.T) {
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
@@ -350,9 +350,8 @@ func TestForwardPublicTCPOnAnEngineCarrierSendsNoDecisionPreface(t *testing.T) {
 	}
 }
 
-// PLAN 3a 4.4: on an engine carrier a restricted HTTP stream (one admitted by a viewer's browser
-// decision) opens as http_browser so the agent reads and re-checks the decision; public streams and
-// connector carriers keep their protocol's kind.
+// On an engine carrier a restricted HTTP stream (admitted by a viewer's browser decision) opens as
+// http_browser so the agent re-checks the decision; other streams keep their protocol's kind.
 func TestEngineRestrictedHTTPStreamsOpenAsHTTPBrowser(t *testing.T) {
 	browser := context.WithValue(context.Background(), browserDecisionKey{}, connectorprotocol.IngressDecision{})
 	engine, connectorEntry := &dataCarrierRouteEntry{}, &dataCarrierRouteEntry{}

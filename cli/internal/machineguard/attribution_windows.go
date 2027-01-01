@@ -13,11 +13,10 @@ import (
 	"golang.org/x/sys/windows"
 )
 
-// Windows attribution (F23-01, F23-02). The kernel's TCP table names the process that bound each connection and
-// when (GetExtendedTcpTable, read as tailscale net/netstat/netstat_windows.go does); the OS user is that
-// process's token user. A pid alone is not an identity: Windows gives it to a new process once the old one is
-// gone, while a socket another process inherited keeps naming it. So a process created after the bind is refused
-// (the creation-time check of tailscale util/winutil/restartmgr_windows.go).
+// Windows attribution. The kernel's TCP table names the process that bound each connection and when
+// (GetExtendedTcpTable); the OS user is that process's token user. A pid alone is not an identity: Windows gives it to
+// a new process once the old one is gone, while a socket another process inherited keeps naming it. So a process
+// created after the bind is refused.
 
 const (
 	tcpTableOwnerModuleConnections = 7        // TCP_TABLE_OWNER_MODULE_CONNECTIONS
@@ -117,6 +116,11 @@ func readTCPTable(family uint32) ([]byte, error) {
 
 // matchTCPOwners returns the rows of a MIB_TCPTABLE_OWNER_MODULE whose connecting socket is tuple.
 func matchTCPOwners(table []byte, tuple socketTuple) ([]tcpOwner, error) {
+	return tcpOwners(table, tuple.Source.Addr().Is6(), func(row tcpOwner) bool { return row.Tuple == tuple })
+}
+
+// tcpOwners is the rows of a MIB_TCPTABLE_OWNER_MODULE, or of the IPv6 one, that wanted takes.
+func tcpOwners(table []byte, v6 bool, wanted func(tcpOwner) bool) ([]tcpOwner, error) {
 	if len(table) < tcpTableHeaderLen {
 		return nil, errors.New("short TCP connection table")
 	}
@@ -125,7 +129,7 @@ func matchTCPOwners(table []byte, tuple socketTuple) ([]tcpOwner, error) {
 	// Row layouts (tcpmib.h), little-endian words, addresses and ports in network byte order. IPv4: state, local
 	// address, local port, remote address, remote port, pid, bind time. IPv6: local address, scope, port, remote
 	// address, scope, port, state, pid, bind time.
-	length, v6 := tcpRowOwnerModuleLen, tuple.Source.Addr().Is6()
+	length := tcpRowOwnerModuleLen
 	if v6 {
 		length = tcp6RowOwnerModuleLen
 	}
@@ -146,13 +150,13 @@ func matchTCPOwners(table []byte, tuple socketTuple) ([]tcpOwner, error) {
 			remote = netip.AddrPortFrom(netip.AddrFrom4([4]byte(rows[12:16])), binary.BigEndian.Uint16(rows[16:18]))
 			state, pid, bound = binary.LittleEndian.Uint32(rows), binary.LittleEndian.Uint32(rows[20:]), int64(binary.LittleEndian.Uint64(rows[24:]))
 		}
-		if local != tuple.Source || remote != tuple.Destination {
-			continue
-		}
-		owners = append(owners, tcpOwner{bound: bound, socketOwner: socketOwner{
-			Tuple: tuple, UID: pid,
+		row := tcpOwner{bound: bound, socketOwner: socketOwner{
+			Tuple: socketTuple{Source: local, Destination: remote}, UID: pid,
 			Established: state == tcpStateEstablished, Live: state >= tcpStateEstablished && state <= tcpStateCloseWait,
-		}})
+		}}
+		if wanted(row) {
+			owners = append(owners, row)
+		}
 	}
 	return owners, nil
 }

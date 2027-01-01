@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/pinksaucepasta/paperboat/shared/tunnelrouterules"
+	"github.com/pinksaucepasta/paperboat/shared/tunnelv1"
 )
 
 // ListTunnelsV1 is one page of every tunnel of the workspace, what is live first. A state (live, paused or ended) filters
@@ -67,6 +68,11 @@ func (c *Client) GetTunnelV1(ctx context.Context, id string) (Tunnel, error) {
 	return out, e
 }
 func (c *Client) CreateTunnelV1(ctx context.Context, in TunnelCreateInput, key string) (TunnelMutation, error) {
+	return c.CreateTunnelAskedV1(ctx, in, key, "")
+}
+
+// CreateTunnelAskedV1 is CreateTunnelV1 for the person whose request reached this machine with the credential askedBy.
+func (c *Client) CreateTunnelAskedV1(ctx context.Context, in TunnelCreateInput, key, askedBy string) (TunnelMutation, error) {
 	if err := c.bindCreateWorkspace(&in.Workspace); err != nil {
 		return TunnelMutation{}, err
 	}
@@ -76,6 +82,9 @@ func (c *Client) CreateTunnelV1(ctx context.Context, in TunnelCreateInput, key s
 	h, e := mutationHeaders("", key)
 	if e != nil {
 		return TunnelMutation{}, e
+	}
+	if askedBy != "" {
+		h.Set(tunnelv1.AskedByHeader, askedBy)
 	}
 	var out TunnelMutation
 	// Same Idempotency-Key on every attempt: a create refused by a restarting server is repeated, never doubled.

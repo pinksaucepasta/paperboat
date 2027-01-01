@@ -1,9 +1,8 @@
 package cloud.paperboat.app.terminal
 
 /**
- * The web links printed in the terminal's screen text, newest first, each once. Like ConnectBot's URL scan
- * (ui/components/UrlScanDialog.kt lists what the console scanned); only http and https are offered because
- * those are the only ones the view opens.
+ * The web links printed in the terminal's screen text, newest first, each once. Only http and https are offered
+ * because those are the only ones the view opens.
  */
 internal object TerminalLinks {
   const val MAX_LINKS = 200

@@ -104,7 +104,8 @@ func (s *Service) issueFileTransferDescriptor(ctx context.Context, userID, sourc
 		return FileTransferDescriptor{}, ErrMachineOffline
 	}
 	var acceptedRequest *teaminbox.Request
-	if destination.UserID != userID {
+	// A team's machine takes files from whoever the team gives them (machineForCapability above); a person approves for their own.
+	if !destination.OwnerTeamID.Valid && destination.UserID != userID {
 		if s.teamInbox == nil || requestID == "" || manifestDigest == "" {
 			return FileTransferDescriptor{}, teaminbox.ErrPending
 		}
@@ -304,7 +305,7 @@ func (s *Service) createSharedTerminalAccessSession(ctx context.Context, in dbsq
 		}
 		var ready bool
 		if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM cli_client_sessions cli JOIN user_machines target ON target.id=$4 WHERE cli.id=$3 AND cli.user_id=$1 AND cli.state='active' AND cli.revoked_at IS NULL
- AND CASE WHEN $2='' THEN cli.device_type='app' ELSE EXISTS(SELECT 1 FROM user_machines source WHERE source.id=$2 AND source.user_id=$1 AND source.deleted_at IS NULL AND source.revoked_at IS NULL) END
+ AND CASE WHEN $2='' THEN cli.device_type='app' ELSE EXISTS(SELECT 1 FROM user_machines m WHERE m.id=$2 AND `+actsFromSQL("$1")+`) END
  AND target.state='online' AND target.online AND target.deleted_at IS NULL AND target.revoked_at IS NULL AND target.configured_capabilities @> ARRAY['terminal_host'] AND target.observed_capabilities @> ARRAY['terminal_host'])`, in.UserID, sourceMachineID, in.CLIClientSessionID, in.UserMachineID).Scan(&ready); err != nil {
 			return err
 		}
@@ -382,9 +383,8 @@ func (s *Service) ConnectTerminalSession(ctx context.Context, userID, sourceMach
 		return ConnectionDescriptor{}, errors.New("user-machine credential issuer is unavailable")
 	}
 	// This descriptor is only for native clients (pb, the app): their streams run peer to peer or over a relay, so it
-	// needs no edge route (as tsnet dials a peer in process, ~/ref/tailscale/tsnet/tsnet.go Server.Dial). The attach
-	// starts the shell itself (create-or-get); a pending create is settled when the host reports the session
-	// (RecordTerminalStates), not here, so a client that never attaches leaves it for the worker.
+	// needs no edge route. The attach starts the shell itself (create-or-get); a pending create is settled when the
+	// host reports the session (RecordTerminalStates), not here, so a client that never attaches leaves it for the worker.
 	input := access.CredentialInput{UserID: userID, MachineID: row.ID, EnvironmentID: row.EnvironmentID, SourceMachineID: sourceMachineID, CLIClientSessionID: cliClientSessionID, ExpiresAt: expires}
 	accessSessionID := newID("session")
 	input.AccessSessionID = accessSessionID
@@ -393,8 +393,21 @@ func (s *Service) ConnectTerminalSession(ctx context.Context, userID, sourceMach
 		personal = personal && scope.TeamID == ""
 	}
 	// Files and private access ride along only where the policy gives them (a deny beats the owner too) and the
-	// request's API token or recipe covers them.
+	// request's API token or recipe covers them. On a team's machine only files: its private access is given port by port,
+	// in sessions of its own.
 	var filesAllowed, privateAllowed bool
+	if row.OwnerTeamID.Valid {
+		if err := s.db.Pool().QueryRow(ctx, `SELECT paperboat.team_machine_capability_allowed($1,$2,$3,'files')`, userID, row.OwnerTeamID.String, row.ID).Scan(&filesAllowed); err != nil {
+			return ConnectionDescriptor{}, err
+		}
+		if filesAllowed {
+			held, err := s.heldToCredential(ctx, row.ID, "files")
+			if err != nil {
+				return ConnectionDescriptor{}, err
+			}
+			filesAllowed = held
+		}
+	}
 	if personal {
 		if err := s.db.Pool().QueryRow(ctx, `SELECT paperboat.machine_capability_allowed($1,$2,'files'),paperboat.machine_capability_allowed($1,$2,'private_access')`, userID, row.ID).Scan(&filesAllowed, &privateAllowed); err != nil {
 			return ConnectionDescriptor{}, err
@@ -517,8 +530,4 @@ func (s *Service) terminalSession(ctx context.Context, userID, userMachineID, se
 		return dbsqlc.UserMachineTerminalSession{}, ErrTerminalSessionNotFound
 	}
 	return row, err
-}
-
-func (s *Service) Approve(ctx context.Context, userID, userCode string) (UserMachine, error) {
-	return s.approve(ctx, userID, userCode)
 }

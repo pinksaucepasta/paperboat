@@ -13,9 +13,7 @@ import javax.crypto.spec.GCMParameterSpec
 
 /**
  * The device's secret store: sign-in tokens, peer identity seeds and the WireGuard key, each sealed with an AES-256-GCM
- * key that never leaves the Android Keystore. Same shape as tailscale-android's encrypted state store
- * (~/ref/tailscale-android/libtailscale/store.go:11-16, backed by EncryptedSharedPreferences), without the deprecated
- * androidx.security wrapper. Values are never logged.
+ * key that never leaves the Android Keystore. Values are never logged.
  */
 class KeystoreSecrets(context: Context) {
     private val prefs: SharedPreferences = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)

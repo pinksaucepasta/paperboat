@@ -39,16 +39,18 @@ func resolveSSHCommandTarget(ctx *command.Context, requested string) (*api.Clien
 		return nil, api.UserMachine{}, api.ManagedSSHTarget{}, errors.New("machine has no active runtime generation")
 	}
 	target, err := client.ManagedSSHTarget(ctx.Context, machine.ID, uint64(machine.InstallationGeneration))
+	if err == nil && target.OSUser == "" { // this person may only read the port
+		err = &api.APIError{Status: http.StatusNotFound}
+	}
 	if err != nil {
 		return nil, machine, api.ManagedSSHTarget{}, sshTargetLookupError(requested, api.ForMachine(err, machine.Alias))
 	}
 	return client, machine, target, nil
 }
 
-// sshTargetLookupError says why a machine can have no SSH target for this account when the server answers 404.
-// The server gives the same 404 for a missing target and a refused permission so nothing leaks, hence the
-// causes are listed; the generic "resource not found" gave the user nothing to act on (X-28, an OS user
-// that pairs without a target: a name with a quote or wildcard managed SSH cannot carry).
+// sshTargetLookupError says why a machine can have no SSH target for this account when the server answers 404. The
+// server gives the same 404 for a missing target and a refused permission so nothing leaks, hence the causes are
+// listed.
 func sshTargetLookupError(alias string, err error) error {
 	var refused *api.APIError
 	if !errors.As(err, &refused) || refused.Status != http.StatusNotFound {
@@ -59,7 +61,7 @@ func sshTargetLookupError(alias string, err error) error {
 }
 
 // resolveSSHCommandTargetWarm resolves the machine and its SSH target from the daemon's snapshot, which the
-// machine-events topics keep current, so a connection asks Paperboat nothing (F5-07). Without a ready daemon
+// machine-events topics keep current, so a connection asks Paperboat nothing. Without a ready daemon
 // entry it asks the server.
 func resolveSSHCommandTargetWarm(ctx *command.Context, requested string) (*api.Client, api.UserMachine, api.ManagedSSHTarget, error) {
 	d, err := buildDeps(ctx)
@@ -170,14 +172,10 @@ func pendingSSHDescriptor(machine api.UserMachine, operationID string) api.SSHDe
 const sshHostKeysRefreshTimeout = 5 * time.Second
 
 // freshenSSHHostKeys keeps the known-hosts file OpenSSH reads in step with machine. The daemon writes that file from
-// its inventory, so until its next refresh OpenSSH ends with a bare "Host key verification failed." for (1) a machine
-// that is not in the inventory yet (added since the last refresh, so resolved from the server: inInventory false) and
-// (2) one that published its SSH host keys after the last refresh (sshd installed after pairing, a first set). A first
-// set is not a changed key (the server activates it, as at pairing), so the connection asks the daemon for one
-// refresh now instead of waiting for its event. A machine resolved from the server whose keys the file already holds
-// (the daemon's snapshot was not ready yet, as just after a restart) needs none: that refresh waited the whole 5 s
-// while the restarted daemon started (G-47). The returned bool is true when the machine has no host keys, which the
-// caller names.
+// its inventory, so until its next refresh OpenSSH would fail host key verification for a machine added since, or one
+// that published its first host keys since. A first set is not a changed key, so the connection asks the daemon for one
+// refresh now. A machine whose keys the file already holds needs none. The returned bool is true when the machine has
+// no host keys, which the caller names.
 func freshenSSHHostKeys(ctx context.Context, machine api.UserMachine, host string, port uint16, inInventory bool, resolve func() (api.UserMachine, error)) (api.UserMachine, bool) {
 	if len(machine.SSHHostKeys) > 0 && (inInventory || sshKnownHostsHold(ctx, host, port, machine.SSHHostKeys)) {
 		return machine, false

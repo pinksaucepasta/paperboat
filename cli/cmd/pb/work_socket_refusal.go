@@ -22,7 +22,7 @@ var (
 	}
 )
 
-// workSocketRefusal explains a work socket this account cannot reach (Fable A6): another local account cannot even
+// workSocketRefusal explains a work socket this account cannot reach: another local account cannot even
 // connect to it (RunDir/user is the login user's, 0700), so the CLI asks paperboatd's status, which anyone may, and
 // says who uses Paperboat here, or that the machine is offline. nil when paperboatd does not answer or neither
 // applies; the caller keeps its own message then.

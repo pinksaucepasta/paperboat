@@ -5,7 +5,7 @@
 #   pair    nothing on A or B changes for good. Rows run on B with A as the peer.
 #   update  updates A back and forth (SMOKE_GAP_OTHER is a different official release); B is the peer. The account
 #           needs one free temporary tunnel and one free tunnel (plan limit on running ones).
-#   revoke  LAST: B revokes A's machine record (F3-20), then A shows what a revoked machine says (F2-05).
+#   revoke  LAST: B revokes A's machine record, then A shows what a revoked machine says.
 # Every row runs even after a failure; exit 1 when any failed. SMOKE_GAP_ROWS="a b" runs only those rows. A row over its
 # time limit gets SIGINT, so the check still removes the tunnels, temporary tunnels and tokens it made.
 set -uo pipefail
@@ -48,7 +48,7 @@ case $GROUP in
     row team-commands "$B" 200 '' "python3 team_commands.py --team $TEAM --mail-domain '$MAIL_DOMAIN'"
     row https-front-desk "$B" 320 '' "python3 https_front_desk.py $AN"
     row config-sync-lifecycle "$B" 1500 '' "python3 config_sync_lifecycle.py $BN"
-    # F8-09..F8-12 (the other scenarios of the same script) are the billing-policy-tunnels lane's tunnel-origin row
+    # The other scenarios of the same script run in the tunnel-origin row.
     row temporary-origin "$B" 600 '' 'python3 tunnel_origin_rows.py --pb /usr/local/bin/pb --out /tmp/pbts/temporary-origin.jsonl --only temporary'
     ;;
   update)

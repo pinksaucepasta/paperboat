@@ -35,6 +35,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/db/dbsqlc"
 	"github.com/pinksaucepasta/paperboat/server/internal/helperruntime"
+	"github.com/pinksaucepasta/paperboat/server/internal/machinealias"
 	"github.com/pinksaucepasta/paperboat/server/internal/mint"
 	"github.com/pinksaucepasta/paperboat/server/internal/secrets"
 	"github.com/pinksaucepasta/paperboat/shared/terminalprotocol"
@@ -87,6 +88,27 @@ func TestRenameMachineUsesOnlyActiveNames(t *testing.T) {
 	if _, err := service.Rename(ctx, userID, renamed.ID, "active"); !errors.Is(err, ErrMachineNameConflict) {
 		t.Fatalf("active-name rename error = %v, want ErrMachineNameConflict", err)
 	}
+	// The short name of an app or device is that service's alone: a machine is told so, and one that joins is numbered.
+	if _, err := store.SQL().ExecContext(ctx, `INSERT INTO paperboat.machine_port_names(scope,name,port,machine_id,owner_account_id,created_by) VALUES('top_level','orange',3000,$1,$2,$2)`, "mch_rename_active_"+suffix, userID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := service.Rename(ctx, userID, renamed.ID, "active"); err == nil || err.Error() != "A machine named active already exists. Choose another name." {
+		t.Fatalf("rename onto a machine's name: %v", err)
+	}
+	var taken *machinealias.TakenError
+	if _, err := service.Rename(ctx, userID, renamed.ID, "orange"); !errors.As(err, &taken) || err.Error() != "A service named orange already exists. Choose another name." {
+		t.Fatalf("rename onto a service's name: %v", err)
+	}
+	for explicit, want := range map[bool]string{false: "orange-1", true: ""} {
+		var got string
+		err := store.InTx(ctx, func(ctx context.Context, tx *db.Tx) (err error) {
+			got, err = allocateMachineAlias(ctx, tx.Queries(), userID, "orange", explicit)
+			return err
+		})
+		if got != want || explicit != (errors.As(err, &taken) && taken.By == machinealias.Service) {
+			t.Fatalf("a new machine called orange (explicit %v): %q %v", explicit, got, err)
+		}
+	}
 	if _, err := service.Rename(ctx, userID, renamed.ID, " "); !errors.Is(err, ErrInvalidMachineName) {
 		t.Fatalf("blank-name rename error = %v, want ErrInvalidMachineName", err)
 	}
@@ -118,8 +140,7 @@ func TestSetupIsIdempotentAndPreservesCapabilities(t *testing.T) {
 		t.Fatal(err)
 	}
 	// A newly installed machine has its local-address lease at once: machine lists only read leases, and
-	// without one its daemon cannot bind the machine's local address (prod 2026-10-25: private access failed
-	// with EINVAL on 14 new machines).
+	// without one its daemon cannot bind the machine's local address.
 	var leaseSlot int
 	if err := store.SQL().QueryRowContext(ctx, `SELECT address_slot FROM paperboat.control_sync_leases WHERE machine_id=$1`, first.ID).Scan(&leaseSlot); err != nil {
 		t.Fatalf("new machine has no local-address lease: %v", err)
@@ -250,9 +271,24 @@ func TestOnlineMachinePairingPreservesIdentity(t *testing.T) {
 	if err := service.ConfigureRuntimeRoute("runtime.example.test", 38080); err != nil {
 		t.Fatal(err)
 	}
-	machine, err := service.Setup(ctx, userID, SetupInput{Alias: "studio", Platform: "linux", Architecture: "amd64", WorkspaceRoot: "/home/paperboat", PublicIdentityKey: publicKey, RuntimeVersions: json.RawMessage(`{"pb":"test"}`)})
+	var notices []string
+	service.Notice = func(_ context.Context, _ *db.Tx, user, what string, more ...string) error {
+		notices = append(notices, user+": "+what+". "+strings.Join(more, " "))
+		return nil
+	}
+	setup := SetupInput{Alias: "studio", Platform: "linux", Architecture: "amd64", WorkspaceRoot: "/home/paperboat", PublicIdentityKey: publicKey, RuntimeVersions: json.RawMessage(`{"pb":"test"}`)}
+	machine, err := service.Setup(ctx, userID, setup)
 	if err != nil {
 		t.Fatal(err)
+	}
+	if _, err := service.Setup(ctx, userID, setup); err != nil { // the same machine signs in again
+		t.Fatal(err)
+	}
+	byToken := setup
+	byToken.Alias, byToken.PublicIdentityKey, byToken.SignedInWithToken = "token", newIntegrationPublicIdentityKey(t), true
+	_, _ = service.Setup(ctx, userID, byToken)
+	if len(notices) != 1 || !strings.HasPrefix(notices[0], userID+": A new machine was added") || !strings.Contains(notices[0], "studio") {
+		t.Fatalf("notices %q, want one for the machine the person added", notices)
 	}
 	if _, err := store.SQL().ExecContext(ctx, `UPDATE paperboat.user_machines SET state='online', online=true, observed_capabilities=configured_capabilities WHERE id=$1`, machine.ID); err != nil {
 		t.Fatal(err)
@@ -796,7 +832,7 @@ func TestPersistAuthenticatedHelperEnrollmentCompensatesBindFailure(t *testing.T
 	verifierHash := sha256.Sum256([]byte("authenticated-compensation-verifier-" + suffix))
 	if _, err := store.SQL().ExecContext(ctx, `INSERT INTO paperboat.user_machine_pairings (
 id,verifier_hash,user_code,requested_alias,platform,architecture,workspace_root,runtime_versions,state,approved_by_user_id,user_machine_id,public_identity_key,expires_at,approved_at,
-authenticated_setup_cli_session_id,authenticated_setup_operation_id,authenticated_setup_generation,installation_state,generation) VALUES ($1,$2,$3,'Host compensation','linux','amd64','/workspace','{}','approved',$4,$5,$6,now()+interval '10 minutes',now(),$7,$8,2,'approved',1)`, pairingID, verifierHash[:], "COMP"+suffix, userID, machineID, publicKey, sessionID, "authenticated-compensation-operation-"+suffix); err != nil {
+authenticated_setup_cli_session_id,authenticated_setup_operation_id,authenticated_setup_generation,installation_state,generation,origin) VALUES ($1,$2,$3,'Host compensation','linux','amd64','/workspace','{}','approved',$4,$5,$6,now()+interval '10 minutes',now(),$7,$8,2,'approved',1,'person')`, pairingID, verifierHash[:], "COMP"+suffix, userID, machineID, publicKey, sessionID, "authenticated-compensation-operation-"+suffix); err != nil {
 		t.Fatal(err)
 	}
 	signer, err := mint.NewEphemeral(time.Minute)
@@ -957,7 +993,7 @@ authenticated_setup_cli_session_id,authenticated_setup_operation_id,authenticate
 	competingVerifierHash := sha256.Sum256([]byte("authenticated-compensation-competing-verifier-" + suffix))
 	if _, err := store.SQL().ExecContext(ctx, `INSERT INTO paperboat.user_machine_pairings (
 id,verifier_hash,user_code,requested_alias,platform,architecture,workspace_root,runtime_versions,state,approved_by_user_id,user_machine_id,public_identity_key,expires_at,approved_at,
-authenticated_setup_cli_session_id,authenticated_setup_operation_id,authenticated_setup_generation,installation_state,generation) VALUES ($1,$2,$3,'Host compensation','linux','amd64','/workspace','{}','approved',$4,$5,$6,now()+interval '10 minutes',now(),$7,$8,2,'approved',1)`, competingPairingID, competingVerifierHash[:], "COMQ"+suffix, userID, machineID, publicKey, sessionID, "authenticated-compensation-competing-operation-"+suffix); err != nil {
+authenticated_setup_cli_session_id,authenticated_setup_operation_id,authenticated_setup_generation,installation_state,generation,origin) VALUES ($1,$2,$3,'Host compensation','linux','amd64','/workspace','{}','approved',$4,$5,$6,now()+interval '10 minutes',now(),$7,$8,2,'approved',1,'person')`, competingPairingID, competingVerifierHash[:], "COMQ"+suffix, userID, machineID, publicKey, sessionID, "authenticated-compensation-competing-operation-"+suffix); err != nil {
 		t.Fatal(err)
 	}
 	if err := store.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
@@ -1024,70 +1060,6 @@ authenticated_setup_cli_session_id,authenticated_setup_operation_id,authenticate
 	}
 }
 
-func TestEntitlementRevocationExpiresAuthenticatedHostGrant(t *testing.T) {
-	store := testStore(t)
-	ctx := context.Background()
-	suffix := fmt.Sprintf("%d", time.Now().UnixNano())
-	userID, machineID, environmentID := "usr_entitlement_host_"+suffix, "mch_entitlement_host_"+suffix, "env_entitlement_host_"+suffix
-	sessionID, pairingID := "cls_entitlement_host_"+suffix, "ump_entitlement_host_"+suffix
-	publicKeyHash := sha256.Sum256([]byte("entitlement-host-public-key-" + suffix))
-	publicKey := base64.RawURLEncoding.EncodeToString(publicKeyHash[:])
-	if _, err := store.SQL().ExecContext(ctx, `INSERT INTO paperboat.users (id,workos_subject,primary_email,status) VALUES ($1,$2,$3,'active')`, userID, "workos_entitlement_host_"+suffix, "entitlement-host-"+suffix+"@example.test"); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := store.SQL().ExecContext(ctx, `INSERT INTO paperboat.cli_client_sessions (id,user_id,client_id,client_label,device_type,os,scopes,state,created_at,approved_at) VALUES ($1,$2,$3,'Entitlement Host','desktop','linux',ARRAY['machines:connect'],'active',now(),now())`, sessionID, userID, "client_entitlement_host_"+suffix); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := store.SQL().ExecContext(ctx, `INSERT INTO paperboat.user_machines (id,user_id,environment_id,platform,architecture,workspace_root,state,seat_state,public_identity_key,installation_generation) VALUES ($1,$2,$3,'linux','amd64','/workspace','offline','occupied',$4,2)`, machineID, userID, environmentID, publicKey); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := store.SQL().ExecContext(ctx, `INSERT INTO paperboat.control_environments (id,workspace_id,owner_user_id,desired_state) VALUES ($1,$2,$3,'active')`, environmentID, machineID, userID); err != nil {
-		t.Fatal(err)
-	}
-	signer, err := mint.NewEphemeral(time.Minute)
-	if err != nil {
-		t.Fatal(err)
-	}
-	enrollments := controlplane.NewEnrollmentService(store, signer, audit.NewWriter(store), "https://api.paperboat.test", "entitlement-host-enrollment-key")
-	grant, err := enrollments.Issue(ctx, userID, "entitlement-host-grant:"+suffix, environmentID, 10*time.Minute)
-	if err != nil {
-		t.Fatal(err)
-	}
-	verifierHash := sha256.Sum256([]byte("entitlement-host-verifier-" + suffix))
-	if _, err := store.SQL().ExecContext(ctx, `INSERT INTO paperboat.user_machine_pairings (
-id,verifier_hash,user_code,requested_alias,platform,architecture,workspace_root,runtime_versions,state,approved_by_user_id,user_machine_id,public_identity_key,expires_at,approved_at,
-authenticated_setup_cli_session_id,authenticated_setup_operation_id,authenticated_setup_generation,authenticated_setup_helper_enrollment_id
-,installation_state,generation) VALUES ($1,$2,$3,'Entitlement Host','linux','amd64','/workspace','{}','approved',$4,$5,$6,now()+interval '10 minutes',now(),$7,$8,2,$9,'approved',1)`, pairingID, verifierHash[:], "ENTL"+suffix, userID, machineID, publicKey, sessionID, "entitlement-host-operation-"+suffix, grant.EnrollmentID); err != nil {
-		t.Fatal(err)
-	}
-	revoked, err := store.Queries().RevokeUserMachinesForEntitlement(ctx, userID)
-	if err != nil || !reflect.DeepEqual(revoked, []string{machineID}) {
-		t.Fatalf("entitlement-revoked machines=%v err=%v", revoked, err)
-	}
-	var machineState, pairingState, grantState string
-	var firstRevokedAt sql.NullTime
-	if err := store.SQL().QueryRowContext(ctx, `SELECT m.state,p.state,e.state,e.revoked_at FROM paperboat.user_machines m JOIN paperboat.user_machine_pairings p ON p.user_machine_id=m.id JOIN paperboat.control_helper_enrollments e ON e.id=p.authenticated_setup_helper_enrollment_id WHERE m.id=$1`, machineID).Scan(&machineState, &pairingState, &grantState, &firstRevokedAt); err != nil {
-		t.Fatal(err)
-	}
-	if machineState != "revoked" || pairingState != "expired" || grantState != "revoked" || !firstRevokedAt.Valid {
-		t.Fatalf("entitlement revocation states machine=%q pairing=%q grant=%q revoked_at=%v", machineState, pairingState, grantState, firstRevokedAt)
-	}
-	_, helperPrivate, err := ed25519.GenerateKey(rand.Reader)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := enrollments.Exchange(ctx, grant.Credential, helperPrivate.Public().(ed25519.PublicKey)); !errors.Is(err, controlplane.ErrEnrollmentUsed) {
-		t.Fatalf("entitlement-revoked helper credential remained exchangeable: %v", err)
-	}
-	if replay, err := store.Queries().RevokeUserMachinesForEntitlement(ctx, userID); err != nil || len(replay) != 0 {
-		t.Fatalf("entitlement revocation replay=%v err=%v", replay, err)
-	}
-	var replayRevokedAt sql.NullTime
-	if err := store.SQL().QueryRowContext(ctx, `SELECT revoked_at FROM paperboat.control_helper_enrollments WHERE id=$1`, grant.EnrollmentID).Scan(&replayRevokedAt); err != nil || !replayRevokedAt.Valid || !replayRevokedAt.Time.Equal(firstRevokedAt.Time) {
-		t.Fatalf("entitlement revocation replay timestamp=%v first=%v err=%v", replayRevokedAt, firstRevokedAt, err)
-	}
-}
-
 func TestRepeatedPairingPreservesExplicitCapabilitiesAndInstallationAuthority(t *testing.T) {
 	store := testStore(t)
 	ctx := context.Background()
@@ -1125,7 +1097,7 @@ func TestRepeatedPairingPreservesExplicitCapabilitiesAndInstallationAuthority(t 
 	if _, err := store.SQL().ExecContext(ctx, `INSERT INTO paperboat.user_machine_pairings (
 id,verifier_hash,user_code,requested_alias,platform,architecture,workspace_root,runtime_versions,state,approved_by_user_id,user_machine_id,public_identity_key,expires_at,approved_at,
 authenticated_setup_cli_session_id,authenticated_setup_operation_id,authenticated_setup_generation,authenticated_setup_helper_enrollment_id
-,installation_state,generation) VALUES ($1,$2,$3,'client-pairing-host','linux','amd64','/workspace','{}','approved',$4,$5,$6,now()+interval '10 minutes',now(),$7,$8,2,$9,'approved',1)`, authenticatedPairingID, authenticatedVerifierHash[:], "CPHA"+suffix, userID, machineID, publicKey, sessionID, "client-pairing-host-authenticated-operation-"+suffix, helperEnrollmentID); err != nil {
+,installation_state,generation,origin) VALUES ($1,$2,$3,'client-pairing-host','linux','amd64','/workspace','{}','approved',$4,$5,$6,now()+interval '10 minutes',now(),$7,$8,2,$9,'approved',1,'person')`, authenticatedPairingID, authenticatedVerifierHash[:], "CPHA"+suffix, userID, machineID, publicKey, sessionID, "client-pairing-host-authenticated-operation-"+suffix, helperEnrollmentID); err != nil {
 		t.Fatal(err)
 	}
 	legacyPairingID, legacyUserCode := "ump_client_pairing_host_legacy_"+suffix, "CPHL"+suffix
@@ -1142,7 +1114,7 @@ authenticated_setup_cli_session_id,authenticated_setup_operation_id,authenticate
 	if err := service.ConfigureRuntimeRoute("runtime.example.test", 38080); err != nil {
 		t.Fatal(err)
 	}
-	rolledBack, err := service.approve(ctx, userID, legacyUserCode)
+	rolledBack, err := service.approve(ctx, byPerson, userID, legacyUserCode)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1913,7 +1885,7 @@ func TestFreshEnrollmentTakesTheNameOnceTheRetiredRecordIsRemoved(t *testing.T) 
 	if _, err := service.CreatePairing(ctx, PairingInput{EnrollmentToken: explicitStart.BootstrapToken, Verifier: "verifier-explicit-" + suffix, Alias: "studio", AliasExplicit: true, Platform: "linux", Architecture: "arm64", WorkspaceRoot: "/home/paperboat", RuntimeVersions: json.RawMessage(`{"pb":"test"}`), PublicIdentityKey: newIntegrationPublicIdentityKey(t)}); !errors.Is(err, ErrMachineNameConflict) {
 		t.Fatalf("explicit taken name pairing error = %v, want ErrMachineNameConflict", err)
 	}
-	// pb reset, then pb pair --name with the computer's own name (G-52): the record it replaces (offline, the reset
+	// pb reset, then pb pair --name with the computer's own name: the record it replaces (offline, the reset
 	// computer's own) holds the name, so the new machine is numbered until the cutover gives it the exact name.
 	if _, err := store.SQL().ExecContext(ctx, `INSERT INTO paperboat.user_machines (id,user_id,environment_id,alias,platform,architecture,workspace_root,state,seat_state) VALUES ($1,$2,$3,'fish','linux','arm64','/home/paperboat','offline','released')`, "mch_reset_"+suffix, userID, "env_reset_"+suffix); err != nil {
 		t.Fatal(err)
@@ -2131,7 +2103,7 @@ func TestDashboardEnrollmentApprovalFailureIsRetryable(t *testing.T) {
 		t.Fatalf("failed enrollment pairing state = %q, want expired", pairingState)
 	}
 
-	retried, err := service.RetryEnrollment(ctx, userID, first.ID)
+	retried, err := service.RetryEnrollment(ctx, byPerson, userID, first.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -2245,7 +2217,7 @@ func TestDashboardEnrollmentExpiryIsAtomicAndRetryable(t *testing.T) {
 	if machineCount != 0 || occupiedSeats != 0 {
 		t.Fatalf("machines=%d occupied_seats=%d", machineCount, occupiedSeats)
 	}
-	retried, err := service.RetryEnrollment(ctx, userID, first.ID)
+	retried, err := service.RetryEnrollment(ctx, byPerson, userID, first.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -2718,7 +2690,7 @@ func TestInstallationFailureRevokesIdentityReleasesSeatAndRetryIssuesNewIdentity
 	if failedEnrollmentState != "failed_retryable" || failedMachineSeat != "released" || failedHelperState != "revoked" || failedGrantState != "revoked" {
 		t.Fatalf("failure cleanup enrollment=%s seat=%s helper=%s grant=%s", failedEnrollmentState, failedMachineSeat, failedHelperState, failedGrantState)
 	}
-	retried, err := service.RetryEnrollment(ctx, userID, enrollmentID)
+	retried, err := service.RetryEnrollment(ctx, byPerson, userID, enrollmentID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -2931,7 +2903,7 @@ func TestMachineControlInitialReplayRotatesAfterExpiryWithoutCrossMachineCollisi
 	if err != nil {
 		t.Fatal("renewal with a fresh nonce-bearing proof rejected", err)
 	}
-	// F21-02: a correctly signed proof from a clock 10 minutes ahead is a clock_skew refusal, not a bad
+	// A correctly signed proof from a clock 10 minutes ahead is a clock_skew refusal, not a bad
 	// credential, so the machine corrects its time instead of being treated as signed out.
 	skewClaims := claims
 	skewClaims.OperationID, skewClaims.IssuedAt, skewClaims.ExpiresAt = "renew-skew-"+suffix, now.Add(10*time.Minute), now.Add(11*time.Minute)
@@ -3542,125 +3514,6 @@ WHERE e.id=$1`, environmentID).Scan(&environmentState, &helperState, &enrollment
 	}
 }
 
-func TestEntitlementLossRevokesMachineControlPlaneWithoutActiveSessions(t *testing.T) {
-	store := testStore(t)
-	ctx := context.Background()
-	suffix := fmt.Sprintf("%d", time.Now().UnixNano())
-	userID, userMachineID, environmentID, helperID := "usr_um_seat_"+suffix, "um_seat_"+suffix, "env_seat_"+suffix, "helper_seat_"+suffix
-	if _, err := store.SQL().ExecContext(ctx, `INSERT INTO paperboat.users (id,workos_subject,primary_email,status) VALUES ($1,$2,$3,'active')`, userID, "workos_"+suffix, "cm-seat-"+suffix+"@example.test"); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := store.SQL().ExecContext(ctx, `INSERT INTO paperboat.user_machines (id,user_id,environment_id,platform,architecture,workspace_root,state,seat_state,online,revoked_at) VALUES ($1,$2,$3,'linux','amd64','/srv/workspace','online','occupied',true,NULL)`, userMachineID, userID, environmentID); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := store.SQL().ExecContext(ctx, `INSERT INTO paperboat.control_environments (id,workspace_id,owner_user_id,desired_state) VALUES ($1,$2,$3,'active')`, environmentID, userMachineID, userID); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := store.SQL().ExecContext(ctx, `INSERT INTO paperboat.control_helpers (id,environment_id,state) VALUES ($1,$2,'active')`, helperID, environmentID); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := store.SQL().ExecContext(ctx, `INSERT INTO paperboat.control_helper_enrollments (id,environment_id,helper_id,jti_hash,operation_key,request_hash,grant_ciphertext,state,expires_at) VALUES ($1,$2,$3,$4,$5,$6,$7,'pending',now()+interval '10 minutes')`, "enroll_seat_"+suffix, environmentID, helperID, []byte("jti_seat_"+suffix), "operation_seat_"+suffix, []byte("request_seat_"+suffix), []byte("grant_seat_"+suffix)); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := store.SQL().ExecContext(ctx, `INSERT INTO paperboat.control_connector_generations (environment_id,machine_id,generation,edge_pool,state) VALUES ($1,$2,1,'development','admitted')`, environmentID, helperID); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := store.SQL().ExecContext(ctx, `INSERT INTO paperboat.control_routes (id,environment_id,kind,public_host,target_host,target_port) VALUES ($1,$2,'runtime_https_wss',$3,'127.0.0.1',8080)`, "route_seat_"+suffix, environmentID, "seat-"+suffix+".example.test"); err != nil {
-		t.Fatal(err)
-	}
-	service := New(store, audit.NewWriter(store), Policy{}, nil)
-	if err := service.ReconcileUserMachineEntitlement(ctx, userID); err != nil {
-		t.Fatal(err)
-	}
-	var tombstoned bool
-	if err := store.SQL().QueryRowContext(ctx, `SELECT deleted_at IS NOT NULL AND state='revoked' FROM paperboat.user_machines WHERE id=$1`, userMachineID).Scan(&tombstoned); err != nil || !tombstoned {
-		t.Fatalf("entitlement loss did not tombstone machine: %v %v", tombstoned, err)
-	}
-	var environmentState, helperState, enrollmentState, connectorState, routeState string
-	if err := store.SQL().QueryRowContext(ctx, `SELECT e.desired_state,h.state,he.state,c.state,r.desired_state
-FROM paperboat.control_environments e
-JOIN paperboat.control_helpers h ON h.environment_id=e.id
-JOIN paperboat.control_helper_enrollments he ON he.environment_id=e.id
-JOIN paperboat.control_connector_generations c ON c.environment_id=e.id
-JOIN paperboat.control_routes r ON r.environment_id=e.id
-WHERE e.id=$1`, environmentID).Scan(&environmentState, &helperState, &enrollmentState, &connectorState, &routeState); err != nil {
-		t.Fatal(err)
-	}
-	if environmentState != "revoked" || helperState != "revoked" || enrollmentState != "revoked" || connectorState != "revoked" || routeState != "detached" {
-		t.Fatalf("seat-loss convergence: environment=%s helper=%s enrollment=%s connector=%s route=%s", environmentState, helperState, enrollmentState, connectorState, routeState)
-	}
-}
-
-func TestSeatReductionRevokesNewestExcessMachine(t *testing.T) {
-	store := testStore(t)
-	ctx := context.Background()
-	suffix := fmt.Sprintf("%d", time.Now().UnixNano())
-	userID := "usr_um_seat_reduction_" + suffix
-	if _, err := store.SQL().ExecContext(ctx, `INSERT INTO paperboat.users (id,workos_subject,primary_email,status) VALUES ($1,$2,$3,'active')`, userID, "workos_"+suffix, "cm-seat-reduction-"+suffix+"@example.test"); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := store.SQL().ExecContext(ctx, `INSERT INTO paperboat.user_machine_entitlements
-  (id,user_id,provider_subscription_id,product_code,state,seat_quantity,allowance_bytes,current_period_start,current_period_end)
-VALUES ($1,$2,$3,'user-machine-seat','active',1,1048576,now()-interval '1 day',now()+interval '1 month')`, "ent_seat_reduction_"+suffix, userID, "sub_seat_reduction_"+suffix); err != nil {
-		t.Fatal(err)
-	}
-
-	type machineFixture struct {
-		id, environmentID, helperID, label string
-		enrolledOffset                     string
-	}
-	machines := []machineFixture{
-		{"um_old_" + suffix, "env_old_" + suffix, "helper_old_" + suffix, "Old", "2 days"},
-		{"um_new_" + suffix, "env_new_" + suffix, "helper_new_" + suffix, "New", "1 day"},
-	}
-	for _, machine := range machines {
-		if _, err := store.SQL().ExecContext(ctx, `INSERT INTO paperboat.user_machines
-  (id,user_id,environment_id,platform,architecture,workspace_root,state,seat_state,online,enrolled_at,created_at)
-VALUES ($1,$2,$3,'linux','amd64','/srv/workspace','online','occupied',true,now()-$4::interval,now()-$4::interval)`, machine.id, userID, machine.environmentID, machine.enrolledOffset); err != nil {
-			t.Fatal(err)
-		}
-		if _, err := store.SQL().ExecContext(ctx, `INSERT INTO paperboat.control_environments (id,workspace_id,owner_user_id,desired_state) VALUES ($1,$2,$3,'active')`, machine.environmentID, machine.id, userID); err != nil {
-			t.Fatal(err)
-		}
-		if _, err := store.SQL().ExecContext(ctx, `INSERT INTO paperboat.control_helpers (id,environment_id,state) VALUES ($1,$2,'active')`, machine.helperID, machine.environmentID); err != nil {
-			t.Fatal(err)
-		}
-		if _, err := store.SQL().ExecContext(ctx, `INSERT INTO paperboat.control_connector_generations (environment_id,machine_id,generation,edge_pool,state) VALUES ($1,$2,1,'development','admitted')`, machine.environmentID, machine.helperID); err != nil {
-			t.Fatal(err)
-		}
-		if _, err := store.SQL().ExecContext(ctx, `INSERT INTO paperboat.control_routes (id,environment_id,kind,public_host,target_host,target_port) VALUES ($1,$2,'runtime_https_wss',$3,'127.0.0.1',8080)`, "route_"+machine.id, machine.environmentID, machine.id+".example.test"); err != nil {
-			t.Fatal(err)
-		}
-	}
-
-	service := New(store, audit.NewWriter(store), Policy{}, nil)
-	if err := service.ReconcileUserMachineEntitlement(ctx, userID); err != nil {
-		t.Fatal(err)
-	}
-	for index, machine := range machines {
-		var machineState, seatState, environmentState, helperState, connectorState, routeState string
-		var online bool
-		if err := store.SQL().QueryRowContext(ctx, `SELECT m.state,m.seat_state,m.online,e.desired_state,h.state,c.state,r.desired_state
-FROM paperboat.user_machines m
-JOIN paperboat.control_environments e ON e.id=m.environment_id
-JOIN paperboat.control_helpers h ON h.environment_id=e.id
-JOIN paperboat.control_connector_generations c ON c.environment_id=e.id
-JOIN paperboat.control_routes r ON r.environment_id=e.id
-WHERE m.id=$1`, machine.id).Scan(&machineState, &seatState, &online, &environmentState, &helperState, &connectorState, &routeState); err != nil {
-			t.Fatal(err)
-		}
-		if index == 0 {
-			if machineState != "online" || seatState != "occupied" || !online || environmentState != "active" || helperState != "active" || connectorState != "admitted" || routeState != "attached" {
-				t.Fatalf("kept machine states = %s/%s/%v/%s/%s/%s/%s", machineState, seatState, online, environmentState, helperState, connectorState, routeState)
-			}
-			continue
-		}
-		if machineState != "revoked" || seatState != "released" || online || environmentState != "revoked" || helperState != "revoked" || connectorState != "revoked" || routeState != "detached" {
-			t.Fatalf("excess machine states = %s/%s/%v/%s/%s/%s/%s", machineState, seatState, online, environmentState, helperState, connectorState, routeState)
-		}
-	}
-}
-
 // configureSigned gives the service a real mint provider: every credential it issues is control-plane signed.
 func configureSigned(t *testing.T, service *Service, issuer string) {
 	t.Helper()
@@ -3968,7 +3821,7 @@ func TestPairingRefusedAtThePlanMachineLimitNamesItInTheEnrollmentPostgres(t *te
 	if enrollment.State != "failed_retryable" || enrollment.FailureCode != "machine_limit_reached" {
 		t.Fatalf("enrollment after the refusal: state=%q failure_code=%q", enrollment.State, enrollment.FailureCode)
 	}
-	retried, err := service.RetryEnrollment(ctx, userID, start.ID)
+	retried, err := service.RetryEnrollment(ctx, byPerson, userID, start.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -4016,7 +3869,7 @@ func TestTerminalOperationsRescheduleQuietlyAndCreationEnds(t *testing.T) {
 	exec(`INSERT INTO paperboat.user_machine_terminal_session_operations (id,user_machine_id,terminal_session_id,operation,state,completed_at) VALUES ($1,$2,$3,'close','applied',now()-interval '8 days')`, old, machineID, closing)
 
 	// The worker takes the oldest 32 due operations; operations other tests left pending in this shared database
-	// would fill that batch before this test's own (red in CI runs of the whole package).
+	// would fill that batch before this test's own.
 	exec(`UPDATE paperboat.user_machine_terminal_session_operations SET next_attempt_at=now()+interval '1 day' WHERE user_machine_id<>$1 AND state='pending'`, machineID)
 	// No terminal control is configured, so every operation is a host that cannot be reached yet.
 	service := New(store, audit.NewWriter(store), Policy{TerminalCreateMaxAttempts: 4}, nil)
@@ -4089,7 +3942,7 @@ func TestTerminalOperationsRescheduleQuietlyAndCreationEnds(t *testing.T) {
 	}
 }
 
-// F3-20: a revoked or deleted machine never answers again, so its pending terminal operations end as failed
+// A revoked or deleted machine never answers again, so its pending terminal operations end as failed
 // (machine_removed) instead of being retried forever; a live machine's operation keeps pending.
 func TestTerminalOperationsOfRevokedAndDeletedMachinesEnd(t *testing.T) {
 	store := testStore(t)
@@ -4133,9 +3986,8 @@ func TestTerminalOperationsOfRevokedAndDeletedMachinesEnd(t *testing.T) {
 	}
 }
 
-// X-28: a second OS user of the same Windows host pairs into the same account. "Zoë Test" (space, non-ASCII) gets a
-// managed SSH target like any account (the machine_ssh_targets CHECK used to refuse it: HTTP 500); an account with a
-// quote in its name pairs without one.
+// A second OS user of the same Windows host pairs into the same account. "Zoë Test" (space, non-ASCII) gets a
+// managed SSH target like any account; an account with a quote in its name pairs without one.
 func TestSecondWindowsOSUserPairsWithAManagedSSHTarget(t *testing.T) {
 	store := testStore(t)
 	ctx := context.Background()

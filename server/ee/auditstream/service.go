@@ -1,6 +1,5 @@
-// Package auditstream streams a team's audit log to its SIEM (PLAN F19-10): HTTPS (signed NDJSON
-// batches, optional auth header, for Splunk HEC, Datadog, Elastic, Axiom, Cribl, Panther or any
-// webhook) and S3-compatible storage (gzip NDJSON objects). Delivery is at least once and in
+// Package auditstream streams a team's audit log to its SIEM: HTTPS (signed NDJSON batches, optional
+// auth header) and S3-compatible storage (gzip NDJSON objects). Delivery is at least once and in
 // order, with a cursor per destination and retries with backoff.
 package auditstream
 
@@ -88,18 +87,17 @@ type activityLog interface {
 }
 
 type Service struct {
-	db          *db.DB
-	log         activityLog
-	cfg         config.Business
-	key         string
-	mail        config.TransactionalMail
-	mailEnabled bool
-	client      func() httpDoer
-	now         func() time.Time
+	db     *db.DB
+	log    activityLog
+	cfg    config.Business
+	key    string
+	mail   config.TransactionalMail
+	client func() httpDoer
+	now    func() time.Time
 }
 
-func New(store *db.DB, log *activity.Service, cfg config.Business, key string, mail config.TransactionalMail, mailEnabled bool) *Service {
-	return &Service{db: store, log: log, cfg: cfg, key: key, mail: mail, mailEnabled: mailEnabled,
+func New(store *db.DB, log *activity.Service, cfg config.Business, key string, mail config.TransactionalMail) *Service {
+	return &Service{db: store, log: log, cfg: cfg, key: key, mail: mail,
 		client: func() httpDoer { return publicdial.Client(15 * time.Second) }, now: time.Now}
 }
 

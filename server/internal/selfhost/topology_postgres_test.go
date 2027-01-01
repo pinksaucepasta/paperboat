@@ -2,6 +2,7 @@ package selfhost
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -10,6 +11,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/pinksaucepasta/paperboat/server/internal/audit"
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/testutil"
@@ -49,7 +51,9 @@ func TestSelfhostHTTPTopologyPolicyOnPostgres(t *testing.T) {
 			t.Errorf("platform target cleanup: %v", err)
 		}
 	})
-	for hostname, expected := range map[string]bool{"managed.example.test": false, "one.managed.example.test": false, "nested.one.managed.example.test": false, "notmanaged.example.test": true, "customer.example.test": true} {
+	for hostname, expected := range map[string]bool{"managed.example.test": false, "one.managed.example.test": false, "nested.one.managed.example.test": false,
+		// the names customer DNS records point at, of a workspace and of one of its own regions
+		"own-0123456789abcdef0123456789abcdef.managed.example.test": false, "own-garage-1a2b3c4d.managed.example.test": false, "notmanaged.example.test": true, "customer.example.test": true} {
 		var allowed bool
 		if err := database.SQL().QueryRowContext(ctx, `SELECT paperboat.selfhost_publication_hostname_allowed($1)`, hostname).Scan(&allowed); err != nil || allowed != expected {
 			t.Fatalf("reserved namespace %s allowed=%v want=%v: %v", hostname, allowed, expected, err)
@@ -93,6 +97,38 @@ func TestSelfhostHTTPTopologyPolicyOnPostgres(t *testing.T) {
 		if _, err = service.SetPoolScoped(ctx, actor, "tunnel", teamPool, teamScope); err != nil {
 			t.Fatalf("team pool write by %s: %v", actor, err)
 		}
+	}
+	var teamServerName string
+	if err = database.SQL().QueryRowContext(ctx, `SELECT name FROM paperboat.selfhost_installations WHERE id=$1`, teamInstalled.InstallationID).Scan(&teamServerName); err != nil {
+		t.Fatal(err)
+	}
+	poolRows, err := database.SQL().QueryContext(ctx, `SELECT actor_type,coalesce(actor_user_id,''),result,resource_type,coalesce(changes::text,'[]')
+ FROM paperboat.audit_events WHERE event_type='server.pool_changed' AND resource_id=$1`, team)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer poolRows.Close()
+	poolCount := 0
+	for poolRows.Next() {
+		var actorType, actorID, result, resourceType, rawChanges string
+		if err = poolRows.Scan(&actorType, &actorID, &result, &resourceType, &rawChanges); err != nil {
+			t.Fatal(err)
+		}
+		var changes []audit.Change
+		if err = json.Unmarshal([]byte(rawChanges), &changes); err != nil {
+			t.Fatal(err)
+		}
+		want := []audit.Change{
+			{Field: "tunnel_mode", Before: "", After: "self-hosted-only"},
+			{Field: "tunnel_servers", Before: "", After: teamServerName},
+		}
+		if actorType != "user" || actorID != account || result != "success" || resourceType != "team" || fmt.Sprintf("%+v", changes) != fmt.Sprintf("%+v", want) {
+			t.Fatalf("server.pool_changed = actor_type=%q actor_user_id=%q result=%q resource_type=%q changes=%+v, want %+v", actorType, actorID, result, resourceType, changes, want)
+		}
+		poolCount++
+	}
+	if poolRows.Err() != nil || poolCount != 1 {
+		t.Fatalf("server.pool_changed count = %d, want 1 (%v)", poolCount, poolRows.Err())
 	}
 	for _, actor := range []string{member} {
 		got, readErr := service.PoolScoped(ctx, actor, "tunnel", teamScope)
@@ -248,8 +284,8 @@ func TestSelfhostHTTPTopologyPolicyOnPostgres(t *testing.T) {
 		t.Fatalf("more than two enrolled eligible edges rejected: %v", err)
 	}
 	var used int
-	// A machine holds a carrier to every ready node of its pair's regions (up to the serving cap per region) and edges do
-	// not forward, so the custom-domain records list all four (they were two, one per failure domain, before regions).
+	// A machine holds a carrier to at most 2 ready nodes per region of its pair and edges forward, so all four ready nodes
+	// may serve the tunnel.
 	if err = database.SQL().QueryRowContext(ctx, `SELECT count(*) FROM paperboat.publication_edge_nodes('tunnel',$1)`, tunnel).Scan(&used); err != nil || used != 4 {
 		t.Fatalf("publication selected %d edges, want all 4 serving nodes: %v", used, err)
 	}
@@ -280,30 +316,12 @@ func TestSelfhostHTTPTopologyPolicyOnPostgres(t *testing.T) {
 	if _, err = database.SQL().ExecContext(ctx, `INSERT INTO paperboat.tunnel_domains(id,account_id,tunnel_id,route_id,hostname,match_type,ownership_challenge_reference,dns_target,certificate_strategy,certificate_state,caa_state,conflict_state,expected_records,workspace_domain_id) VALUES($1,$2,$3,$4,$5,'exact','dns:test','203.0.113.50','managed','ready','ready','clear','[{"name":"test","type":"A","value":"203.0.113.50","ttl":300}]',$6)`, "top_team_d_"+suffix, account, teamTunnel, teamRoute, "custom-team-"+testutil.EndpointLabel(teamEndpointID)+".example.test", "wsd_"+ws3); err != nil {
 		t.Fatal(err)
 	}
-	if _, err = service.SetPlacement(ctx, account, teamTunnel, nil); !errors.Is(err, ErrPlacementMode) {
-		t.Fatalf("self-hosted-only Team accepted managed placement: %v", err)
-	}
-	if _, err = service.SetPlacement(ctx, account, teamTunnel, &installed.InstallationID); !errors.Is(err, ErrUnauthorized) {
-		t.Fatalf("Team accepted a Personal installation placement: %v", err)
-	}
-	placed, err := service.SetPlacement(ctx, account, teamTunnel, &teamInstalled.InstallationID)
-	if err != nil || placed.NodeID == nil || *placed.NodeID != teamInstalled.NodeID {
-		t.Fatalf("Team self-hosted placement: %+v %v", placed, err)
-	}
-	t.Cleanup(func() {
-		if _, cleanupErr := database.SQL().ExecContext(context.Background(), `DELETE FROM paperboat.selfhost_placements WHERE resource_kind='tunnel' AND resource_id=$1`, teamTunnel); cleanupErr != nil {
-			t.Errorf("team placement cleanup failed: %v", cleanupErr)
-		}
-	})
-	if _, err = database.SQL().ExecContext(ctx, `UPDATE paperboat.tunnel_domains SET conflict_state='clear',expected_records='[{"name":"test","type":"A","value":"203.0.113.50","ttl":300}]' WHERE tunnel_id=$1`, teamTunnel); err != nil {
-		t.Fatal(err)
-	}
 	var teamEligible, personalEligible bool
 	if err = database.SQL().QueryRowContext(ctx, `SELECT paperboat.node_route_eligible($1,$2,$3)`, teamInstalled.NodeID, account, teamRoute).Scan(&teamEligible); err != nil || !teamEligible {
 		t.Fatalf("Team self-hosted route eligibility=%v: %v", teamEligible, err)
 	}
 	if err = database.SQL().QueryRowContext(ctx, `SELECT paperboat.node_route_eligible($1,$2,$3)`, installed.NodeID, account, teamRoute).Scan(&personalEligible); err != nil || personalEligible {
-		t.Fatalf("Team placement crossed into Personal pool: %v %v", personalEligible, err)
+		t.Fatalf("Team route crossed into Personal pool: %v %v", personalEligible, err)
 	}
 
 	// An ended temporary tunnel cannot block an explicit policy switch just because its

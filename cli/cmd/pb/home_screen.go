@@ -6,7 +6,6 @@ import (
 	"os"
 	"strings"
 
-	"github.com/charmbracelet/x/ansi"
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 	"github.com/pinksaucepasta/paperboat/cli/internal/buildinfo"
 	"github.com/pinksaucepasta/paperboat/shared/selector"
@@ -226,20 +225,7 @@ func maskEmail(value string) string {
 }
 
 func brandDisplay(version, account string) string {
-	art := selector.Boat
-	details := []string{"Paperboat", "Version " + version, account}
-	artWidth := 0
-	for _, line := range art {
-		artWidth = max(artWidth, ansi.StringWidth(line))
-	}
-	lines := make([]string, len(art))
-	for index, line := range art {
-		lines[index] = line
-		if details[index] != "" {
-			lines[index] += strings.Repeat(" ", artWidth-ansi.StringWidth(line)+3) + details[index]
-		}
-	}
-	return strings.Join(lines, "\n")
+	return selector.Brand("Paperboat", "Version "+version, account)
 }
 
 func backendForCommand(command *cobra.Command) (*api.Client, error) {

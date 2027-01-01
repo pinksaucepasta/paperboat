@@ -12,7 +12,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 )
 
-// F21-157: the first-operator bootstrap replays its serializable transaction after one 40001
+// The first-operator bootstrap replays its serializable transaction after one 40001
 // instead of answering an error, and still consumes the bootstrap exactly once.
 func TestSetupSurvivesOneSerializationFailureOnPostgres(t *testing.T) {
 	dsn := os.Getenv("PAPERBOAT_TEST_DATABASE_DSN")
@@ -74,9 +74,16 @@ func TestSetupSurvivesOneSerializationFailureOnPostgres(t *testing.T) {
 			t.Fatalf("Setup without the server's token: %v", err)
 		}
 	}
+	// Nor does the sign-in page say that the first setup is still open.
+	if _, err = s.Login(ctx, email, "a sufficiently long operator password"); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("sign-in before the setup: %v", err)
+	}
 	session, err := s.Setup(ctx, email, setupToken, "a sufficiently long operator password", "Root Operator")
 	if err != nil {
 		t.Fatalf("Setup after one forced 40001: %v", err)
+	}
+	if session.MFA != MFAEnroll {
+		t.Fatalf("the first operator has to set up an authenticator: %q", session.MFA)
 	}
 	if session.Account.Email != email {
 		t.Fatalf("session account %q", session.Account.Email)

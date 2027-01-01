@@ -26,17 +26,20 @@ type Read struct {
 	OldestFirst bool
 
 	workspace *string
-	request   string   // the request that wrote the events
 	where     []string // for the rows, with the args
 	args      []any
 	match     []func(*Head) bool // the same conditions for the unpacked events
+	whole     []func(*Row) bool  // conditions on what a chunk's head does not hold
 	terms     [][]int32          // a chunk holding a match has one of each group
 }
 
-// InWorkspace limits r to one workspace key (team:<id>, personal:<account>).
+// InWorkspace limits r to what the people of one workspace key (team:<id>, personal:<account>) may see: its events,
+// without those of what only Paperboat's own staff do.
 func (r *Read) InWorkspace(key string) {
 	r.workspace = &key
 	r.where = append(r.where, `activity_workspace_id=`+r.arg(key))
+	staff := TypesIn(Operators)
+	r.Filter(`event_type<>ALL(?::text[])`, staff, func(e *Head) bool { return !slices.Contains(staff, e.EventType) })
 }
 
 // Own limits a read to what one person did, and to what happened on machines of theirs since each is theirs.
@@ -73,14 +76,49 @@ func (r *Read) Filter(sql string, arg any, match func(*Head) bool, terms ...int3
 }
 
 // OfRequest limits r to the events one request wrote.
-// shortcut: the id is not in a chunk's head, so every chunk in range is opened; name it in terms if the search gets slow.
 func (r *Read) OfRequest(id string) {
-	r.request = id
+	r.whole = append(r.whole, func(e *Row) bool { return requestOf(e) == id })
 	r.where = append(r.where, `coalesce(metadata->>'request_id',request_id)=`+r.arg(id))
+	r.terms = append(r.terms, []int32{Term(TermRequest, id)})
+}
+
+// OfAccessSession limits r to the events of one connection's access session.
+// shortcut: as OfRequest; a reader narrows the machine and the time too.
+func (r *Read) OfAccessSession(id string) {
+	r.whole = append(r.whole, func(e *Row) bool {
+		var meta struct {
+			ID string `json:"access_session_id"`
+		}
+		return json.Unmarshal([]byte(e.Metadata), &meta) == nil && meta.ID == id
+	})
+	r.where = append(r.where, `metadata->>'access_session_id'=`+r.arg(id))
+}
+
+// background are the connections and what runs by itself, and the second record of an action that has a row already.
+// Lists leave them out unless they are asked for; they stay recorded, exported and filterable (area Automatic). A
+// refused one stays in the list.
+var background = []string{
+	"agent.tool_called", "cli.approved", "device_sign_in.completed",
+	"config.lease_acquired", "config.lease_busy", "config.lease_lost", "config.lease_released", "config.lease_renewed",
+	"machine.access_ended", "machine.access_started", "machine.installation_prepared", "machine.installation_resumed",
+	"machine.installation_retried", "machine.setup_resumed",
+	"network_certificate.registered", "network_certificate.renewed", "network_certificate.revoked",
+	"network_identity.renewed", "network_identity.requested", "network_keys.registered", "network_keys.rotated",
+	"private_access.granted", "private_access.used", "sdk.authorized", "sdk.operation_ended",
+	"ssh.host_keys_seen", "ssh.registered", "ssh.registered_again", "ssh.user_key_rotated",
+	"terminal.deleted", "terminal.ended", "terminal.join_authorized", "terminal.started",
+}
+
+// LeaveOutBackground limits r to the other events, the refused ones and those of shown.
+func (r *Read) LeaveOutBackground(shown []string) {
+	left := slices.DeleteFunc(slices.Clone(background), func(t string) bool { return slices.Contains(shown, t) })
+	r.Filter(`(event_type<>ALL(?::text[]) OR result='denied')`, left, func(e *Head) bool {
+		return e.Result == ResultDenied || !slices.Contains(left, e.EventType)
+	})
 }
 
 // requestOf is the request that wrote the event, as the log shows it.
-func requestOf(r Row) string {
+func requestOf(r *Row) string {
 	var meta struct {
 		RequestID string `json:"request_id"`
 	}
@@ -143,7 +181,7 @@ type chunk struct {
 // chunks visits, in r's order, the chunks that can hold a selected event, until visit returns false. Chunks of one
 // workspace hardly overlap, those of different workspaces do.
 func (r Read) chunks(ctx context.Context, tx *db.Tx, counting bool, visit func(chunk) (bool, error)) error {
-	whole := []string{strconv.FormatBool(counting && len(r.match) == 0 && r.request == "")}
+	whole := []string{strconv.FormatBool(counting && len(r.match) == 0 && len(r.whole) == 0)}
 	r.where, r.args = nil, nil // of the rows; from here on of the chunks
 	if r.workspace != nil {
 		r.where = append(r.where, `workspace_id=`+r.arg(*r.workspace))
@@ -224,8 +262,8 @@ func (r *Read) unpack(c chunk) ([]Row, error) {
 	for i := range events {
 		forget(&events[i])
 	}
-	if r.request != "" {
-		events = slices.DeleteFunc(events, func(e Row) bool { return requestOf(e) != r.request })
+	for _, match := range r.whole {
+		events = slices.DeleteFunc(events, func(e Row) bool { return !match(&e) })
 	}
 	return events, nil
 }
@@ -310,4 +348,25 @@ func (r Read) PackedTx(ctx context.Context, tx *db.Tx, visit func(Row)) error {
 		}
 		return true, err
 	})
+}
+
+// EachTx visits every selected event, in no order.
+func (r Read) EachTx(ctx context.Context, tx *db.Tx, visit func(Row)) error {
+	from, args := r.rows()
+	rows, err := tx.Query(ctx, `SELECT `+rowColumns+from, args...)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		event, err := scanRow(rows)
+		if err != nil {
+			return err
+		}
+		visit(event)
+	}
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	return r.PackedTx(ctx, tx, visit)
 }

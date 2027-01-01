@@ -45,7 +45,7 @@ type SharedTerminalSharing struct {
 }
 
 // SharedTerminalSession is what the server knows of a terminal. Its title, current folder, foreground program and the
-// people attached are only the machine's to say, to the viewer itself (terminalDetailGrants).
+// people attached are only the machine's to say, to the viewer itself (TerminalDetailGrants).
 type SharedTerminalSession struct {
 	ID   string `json:"id"`
 	Name string `json:"name"`
@@ -63,7 +63,8 @@ type SharedTerminalSession struct {
 	ClosedAt     *time.Time           `json:"closed_at,omitempty"`
 	ClosedReason string               `json:"closed_reason,omitempty"`
 	Target       SharedTerminalTarget `json:"target"`
-	OwnerAccount string               `json:"owner_account"`
+	// OwnerAccount is the opener's account; for who does not manage the session, their terminaldetails.PersonID.
+	OwnerAccount string `json:"owner_account"`
 	// OwnerTeamID is the team that owns the session (set when it runs on a team machine in a team workspace); the
 	// console offers recording by hand to its owner only when it is set.
 	OwnerTeamID string                `json:"owner_team_id,omitempty"`
@@ -71,10 +72,20 @@ type SharedTerminalSession struct {
 	Role        string                `json:"role"`
 	BrowserOnly bool                  `json:"browser_only"`
 	Sharing     SharedTerminalSharing `json:"sharing"`
-	// People name the accounts and guests who may be attached, for the owner's view of one session: the machine alone
-	// says who is (shared/terminaldetails), by id.
+	// InUse is whether anybody is attached to the running session, as its host last reported. It is false for a viewer
+	// who may not know who is attached (one with a browser link alone).
+	InUse bool `json:"in_use"`
+	// People name the accounts and guests who may be attached, in the view of one session: the machine alone says who is
+	// (shared/terminaldetails), by id.
 	People            []SessionPerson `json:"people,omitempty"`
 	RuntimeGeneration uint64          `json:"-"`
+}
+
+// HideOwner keeps the opener's account from who does not manage the session.
+func (v *SharedTerminalSession) HideOwner() {
+	if !v.CanManage {
+		v.OwnerAccount = terminaldetails.PersonID(v.ID, v.OwnerAccount)
+	}
 }
 
 func (s *Service) TerminalSessionCatalog(ctx context.Context, account string) ([]SharedTerminalSession, error) {
@@ -108,6 +119,7 @@ const terminalInventoryQuery = `WITH browser_policies AS (
  WHERE target.owner_account<>$1 AND target.deleted_at IS NULL AND target.desired_state='open'
  AND target.runtime_state NOT IN ('closed','exited','deleted')
  AND (p.team_id IS NULL OR EXISTS(SELECT 1 FROM team_members owner_member WHERE owner_member.team_id=p.team_id AND owner_member.account_id=target.owner_account AND owner_member.active))
+ AND terminal_policy_role($1,p.id,NULL) IS DISTINCT FROM 'none'
 ), own_machines AS MATERIALIZED (
  -- the account's own terminals, while it may use terminals on their machine: asked once per machine, not per terminal
  SELECT id FROM (SELECT DISTINCT user_machine_id id FROM user_machine_terminal_sessions WHERE owner_account=$1 AND deleted_at IS NULL AND ($2::text[] IS NULL OR id=ANY($2)) AND ($9='' OR user_machine_id=$9) OFFSET 0) own
@@ -119,11 +131,15 @@ const terminalInventoryQuery = `WITH browser_policies AS (
  SELECT s.* FROM (SELECT id FROM browser_candidates UNION SELECT b.resource_id FROM team_members tm JOIN team_resource_bindings b ON b.team_id=tm.team_id AND b.resource_kind='terminal_session' AND b.active
   WHERE tm.account_id=$1 AND tm.active) shared JOIN user_machine_terminal_sessions s ON s.id=shared.id WHERE s.owner_account<>$1 AND s.deleted_at IS NULL
 ), sessions AS (
- SELECT s.id,s.name,s.desired_state,s.runtime_state,s.last_activity_at,s.closed_at,s.closed_reason,s.is_default,s.created_at,s.updated_at,s.owner_account,s.owner_team_id,'machine'::text kind,m.id target_id,m.alias target_name,m.id machine_id,m.environment_id,m.installation_generation,m.state,m.online,m.configured_capabilities @> ARRAY['terminal_host'] AND m.observed_capabilities @> ARRAY['terminal_host'] terminal_ready,coalesce(s.last_runtime_sync_at > now()-` + terminalReportFreshSQL + `,false) host_confirmed,s.runtime_generation FROM candidates s JOIN user_machines m ON m.id=s.user_machine_id WHERE m.deleted_at IS NULL)
-	 SELECT x.id,x.name,x.desired_state,x.runtime_state,x.last_activity_at,x.closed_at,x.closed_reason,x.is_default,x.owner_account,x.kind,x.target_id,x.target_name,x.machine_id,x.environment_id,x.installation_generation,x.state,x.online,x.terminal_ready,x.host_confirmed,x.runtime_generation,coalesce(b.team_id,''),coalesce(t.generation,0),r.role,x.owner_account=$1,EXISTS(SELECT 1 FROM team_terminal_session_grants ag WHERE ag.team_id=b.team_id AND ag.terminal_session_id=x.id AND ag.audience='all_members' AND ag.active),bc.id IS NOT NULL,x.created_at,x.updated_at,coalesce(x.owner_team_id,''),count(*) OVER()
+ SELECT s.id,s.name,s.desired_state,s.runtime_state,s.last_activity_at,s.closed_at,s.closed_reason,s.is_default,s.created_at,s.updated_at,s.owner_account,s.owner_team_id,'machine'::text kind,m.id target_id,m.alias target_name,m.id machine_id,m.environment_id,m.installation_generation,m.state,m.online,m.configured_capabilities @> ARRAY['terminal_host'] AND m.observed_capabilities @> ARRAY['terminal_host'] terminal_ready,coalesce(s.last_runtime_sync_at > now()-` + terminalReportFreshSQL + `,false) host_confirmed,s.runtime_generation,s.in_use FROM candidates s JOIN user_machines m ON m.id=s.user_machine_id WHERE m.deleted_at IS NULL)
+	 SELECT x.id,x.name,x.desired_state,x.runtime_state,x.last_activity_at,x.closed_at,x.closed_reason,x.is_default,x.owner_account,x.kind,x.target_id,x.target_name,x.machine_id,x.environment_id,x.installation_generation,x.state,x.online,x.terminal_ready,x.host_confirmed,x.runtime_generation,u.in_use,coalesce(b.team_id,''),coalesce(t.generation,0),r.role,x.owner_account=$1,EXISTS(SELECT 1 FROM team_terminal_session_grants ag WHERE ag.team_id=b.team_id AND ag.terminal_session_id=x.id AND ag.audience='all_members' AND ag.active),bc.id IS NOT NULL,x.created_at,x.updated_at,coalesce(x.owner_team_id,''),count(*) OVER()
 	 FROM sessions x LEFT JOIN team_resource_bindings b ON b.resource_kind='terminal_session' AND b.resource_id=x.id AND b.active LEFT JOIN teams t ON t.team_id=b.team_id AND t.deleted_at IS NULL
 	 LEFT JOIN browser_candidates bc ON bc.id=x.id
 	 CROSS JOIN LATERAL (SELECT CASE WHEN x.owner_account=$1 THEN 'owner' ELSE coalesce(terminal_session_role($1,x.id),'') END role OFFSET 0) r
+	 -- as terminalDisplayState: running is confirmed by the host, away is what lists show "unavailable"
+	 CROSS JOIN LATERAL (SELECT coalesce(x.online AND x.terminal_ready,false) AND x.host_confirmed AND x.desired_state='open' AND x.runtime_state='running' running) h
+	 CROSS JOIN LATERAL (SELECT h.running AND x.in_use AND r.role IN ('owner','viewer','interactive') in_use,
+	  NOT h.running AND x.desired_state='open' AND x.runtime_state NOT IN ('closed','exited','deleted','failed','close_failed','closing') away) u
 	WHERE ($2::text[] IS NULL OR x.id=ANY($2))
 	  AND (NOT $3::boolean
 	    OR ($4::text IS NULL AND x.owner_account=$1 AND x.owner_team_id IS NULL)
@@ -164,6 +180,10 @@ func (s *Service) terminalSessionInventory(ctx context.Context, account string, 
 	order := "lower(x.name),x.id"
 	if (opts.Closed != nil && *opts.Closed) || opts.State == "closed" {
 		order = "coalesce(x.closed_at,x.updated_at) DESC,x.id"
+	} else if opts.Closed != nil {
+		// The open terminals: those somebody is in, then the others, then those of a machine that is offline or not
+		// answering.
+		order = "CASE WHEN u.in_use THEN 0 WHEN u.away THEN 2 ELSE 1 END," + order
 	}
 	var out []SharedTerminalSession
 	var total int
@@ -192,7 +212,7 @@ func (s *Service) terminalSessionInventory(ctx context.Context, account string, 
 			var hostConfirmed bool
 			var reportedGeneration sql.NullInt64
 			var browserCandidate bool
-			if err = rows.Scan(&v.ID, &v.Name, &v.DesiredState, &runtimeState, &lastActive, &closedAt, &closedReason, &isDefault, &v.OwnerAccount, &v.Target.Kind, &v.Target.ID, &v.Target.Name, &v.Target.MachineID, &v.Target.EnvironmentID, &v.Target.MachineGeneration, &state, &online, &observedTerminal, &hostConfirmed, &reportedGeneration, &v.Sharing.TeamID, &v.Sharing.Generation, &role, &v.CanManage, &allMembers, &browserCandidate, &v.CreatedAt, &v.UpdatedAt, &v.OwnerTeamID, &total); err != nil {
+			if err = rows.Scan(&v.ID, &v.Name, &v.DesiredState, &runtimeState, &lastActive, &closedAt, &closedReason, &isDefault, &v.OwnerAccount, &v.Target.Kind, &v.Target.ID, &v.Target.Name, &v.Target.MachineID, &v.Target.EnvironmentID, &v.Target.MachineGeneration, &state, &online, &observedTerminal, &hostConfirmed, &reportedGeneration, &v.InUse, &v.Sharing.TeamID, &v.Sharing.Generation, &role, &v.CanManage, &allMembers, &browserCandidate, &v.CreatedAt, &v.UpdatedAt, &v.OwnerTeamID, &total); err != nil {
 				rows.Close()
 				return err
 			}
@@ -325,9 +345,10 @@ func (s *Service) TerminalSessionSharing(ctx context.Context, account, sessionID
 	if item, err = s.observeTerminalState(ctx, item); err != nil {
 		return item, err
 	}
-	if item.CanManage && !terminalSessionRuntimeClosed(item.RuntimeState) {
-		item.People, err = s.terminalPeople(ctx, item.OwnerAccount, item.ID)
+	if !terminalSessionRuntimeClosed(item.RuntimeState) {
+		item.People, err = s.terminalPeople(ctx, item.OwnerAccount, account, item.ID)
 	}
+	item.HideOwner()
 	return item, err
 }
 
@@ -363,7 +384,7 @@ func (s *Service) observeTerminalState(ctx context.Context, item SharedTerminalS
 	snap, err := s.hostTerminalSnapshot(ctx, host, item.OwnerAccount, item.Target.MachineID, item.ID)
 	if err != nil {
 		// A live look that failed outweighs the host's earlier report: it no longer promises running.
-		item.State = terminalDisplayState(item.DesiredState, item.RuntimeState, false)
+		item.State, item.InUse = terminalDisplayState(item.DesiredState, item.RuntimeState, false), false
 		if errors.Is(err, ErrTerminalSessionNotFound) {
 			if closed, markErr := s.markConfirmedTerminalSessionAbsent(ctx, item.ID); markErr == nil && closed {
 				item.RuntimeState, item.State = "closed", "closed"
@@ -379,6 +400,7 @@ func (s *Service) observeTerminalState(ctx context.Context, item SharedTerminalS
 	item.ExpiresAt = terminalSessionExpiresAt(snap.State, closedAt)
 	item.RuntimeState, item.RuntimeGeneration = snap.State, snap.Generation
 	item.State = terminalDisplayState(item.DesiredState, snap.State, true)
+	item.InUse = item.InUse && item.State == "running"
 	if terminalSessionRuntimeClosed(snap.State) {
 		item.Sharing = SharedTerminalSharing{Audience: "none", Grants: []SharedTerminalGrant{}, RecentOutputWarning: terminalRecentOutputWarning}
 	}
@@ -445,37 +467,6 @@ func (s *Service) EndTerminalSessionSharing(ctx context.Context, account, sessio
 		return SharedTerminalSession{}, err
 	}
 	if _, err := teams.NewService(s.db).EndTerminalSessionSharing(ctx, account, team, sessionID, operation, expected); err != nil && !(stopped && errors.Is(err, teams.ErrNotFound)) {
-		return SharedTerminalSession{}, err
-	}
-	return s.TerminalSessionSharing(ctx, account, sessionID)
-}
-func (s *Service) RemoveTerminalParticipant(ctx context.Context, account, sessionID, target, operation string, expected uint64) (SharedTerminalSession, error) {
-	// Personal owners can manage a Team grant on their Personal terminal, while
-	// exact catalog authorization still fences terminals from other workspaces.
-	current, err := s.TerminalSessionSharing(ctx, account, sessionID)
-	if err != nil {
-		return SharedTerminalSession{}, err
-	}
-	if !current.CanManage {
-		return SharedTerminalSession{}, ErrTerminalSessionNotFound
-	}
-
-	// A guest who joined with the join code is a session of this terminal, not an account: removing
-	// it deletes the session, which ends its connection at the next ticket check; no team is involved.
-	removed, err := s.db.SQL().ExecContext(ctx, `DELETE FROM terminal_guest_sessions WHERE terminal_session_id=$1 AND id=$2`, sessionID, target)
-	if err != nil {
-		return SharedTerminalSession{}, err
-	}
-	if n, _ := removed.RowsAffected(); n > 0 {
-		return s.TerminalSessionSharing(ctx, account, sessionID)
-	}
-
-	var team string
-	workspaceSet, workspaceTeamID := machineaccess.WorkspaceTeam(ctx)
-	if err := s.db.SQL().QueryRowContext(ctx, `SELECT team_id FROM team_resource_bindings WHERE resource_kind='terminal_session' AND resource_id=$1 AND active AND owner_account=$2 AND (NOT $3::boolean OR $4::text IS NULL OR team_id=$4)`, sessionID, account, workspaceSet, workspaceTeamID).Scan(&team); err != nil {
-		return SharedTerminalSession{}, ErrTerminalSessionNotFound
-	}
-	if _, err := teams.NewService(s.db).RemoveTerminalParticipant(ctx, account, team, sessionID, target, operation, expected); err != nil {
 		return SharedTerminalSession{}, err
 	}
 	return s.TerminalSessionSharing(ctx, account, sessionID)

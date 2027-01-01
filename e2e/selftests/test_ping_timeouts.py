@@ -1,5 +1,5 @@
 """pb ping refuses a --timeout above 1m as invalid arguments (cli/cmd/pb/ping_command.go): every row's ping stays
-within it. G-59 and G-60 asked for 90s, so each failed on exit 2 before any network was tried (golden 2026-12-17)."""
+within it. G-59 and G-60 asked for 90s, so each failed on exit 2 before any network was tried."""
 import re
 import unittest
 from pathlib import Path

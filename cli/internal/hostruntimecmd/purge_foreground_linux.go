@@ -21,9 +21,9 @@ var foregroundPurgeAsRoot = func() bool { return os.Geteuid() == 0 }
 // foregroundBinary is where pb install puts pb on a machine without systemd (installBinaryOnly, as root).
 var foregroundBinary = "/usr/local/bin/pb"
 
-// foregroundStatePaths is a unit-less supervisor's state: its socket-owner runtime directory, statedir.Base() and
-// RunDir(). The binary is not among them: it may be the pb running this step (G-07). An installed machine's layout,
-// binary included, is removed by hostinstall.Uninstall after paperboatd's OpUninstall.
+// foregroundStatePaths is a unit-less supervisor's state: its runtime directory, statedir.Base() and
+// RunDir(). Not the binary, which may be the pb running this step. An installed machine's layout is
+// removed by hostinstall.Uninstall.
 func foregroundStatePaths() []string {
 	return []string{filepath.Join(os.TempDir(), "paperboat-"+strconv.Itoa(os.Geteuid())), statedir.Base(), statedir.RunDir()}
 }
@@ -95,9 +95,9 @@ func remainingContainerPath(path string) bool {
 	return true
 }
 
-// ForegroundBinaryLeft names the pb a non-root uninstall must remove on a machine without systemd: the account's own
-// ~/.local/bin/pb in user mode, else the container's root-owned one, which it cannot remove (empty when there is none,
-// or when root runs it): uninstall must not report success over it (G-07 user mode).
+// ForegroundBinaryLeft names the pb a non-root uninstall must remove without systemd: the account's own
+// ~/.local/bin/pb in user mode, else the container's root-owned one, which it cannot remove, so
+// uninstall must not report success over it. Empty when there is none or root runs it.
 func ForegroundBinaryLeft() string {
 	if foregroundPurgeAsRoot() || !NoSystemd() {
 		return ""

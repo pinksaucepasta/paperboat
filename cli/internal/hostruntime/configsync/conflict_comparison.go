@@ -211,12 +211,12 @@ func (r *PlaintextWorkspaceReconciler) loadComparisonState(ctx context.Context, 
 	if err != nil {
 		return status, nil, err
 	}
-	effective, err := MergeSourceConfigs(shared, r.machineSource, r.descriptor.MachineAlias)
+	effective, err := MergeAssignedConfigs(shared, r.machineSource, r.descriptor.MachineAlias, r.homeRoot, r.descriptor.TeamPolicy, r.descriptor.ReadOnly)
 	if err != nil {
 		return status, nil, err
 	}
 	approved := r.approvedConfiguration
-	if !effective.Enabled || effective.Revision != approved.ConfigurationRevision || ProjectionRevision(effective.Mode, effective.AutomaticUpdates, effective.PathRules) != ProjectionRevision(approved.Mode, approved.AutomaticUpdates, approved.PathRules) || !r.targetsMatch(effective) {
+	if effective.Revision != approved.ConfigurationRevision || ProjectionRevision(effective.Mode, effective.AutomaticUpdates, effective.PathRules) != ProjectionRevision(approved.Mode, approved.AutomaticUpdates, approved.PathRules) || !r.targetsMatch(effective) {
 		return status, nil, ErrConfigurationChanged
 	}
 	mapping, err := ResolveEffectiveConfig(r.homeRoot, effective)

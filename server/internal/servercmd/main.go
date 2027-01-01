@@ -93,7 +93,7 @@ func run(args []string, stdout, stderr io.Writer) error {
 
 const adminUsage = "usage: paperboat-server admin mint-key withdraw [flags] | admin operator-setup-token [-config path] | admin link [-email address] [-reset-second-factor] [-config path] | admin machine-code -parts PARTS [-command] [-config path]"
 
-// runAdminWithdrawMintKey takes a mint signing key out of service on every running server (F21-08).
+// runAdminWithdrawMintKey takes a mint signing key out of service on every running server.
 func runAdminWithdrawMintKey(args []string, stdout, stderr io.Writer) error {
 	fs := flag.NewFlagSet("admin mint-key withdraw", flag.ContinueOnError)
 	fs.SetOutput(stderr)
@@ -198,10 +198,7 @@ func runAdminLink(args []string, stdout, stderr io.Writer) error {
 			return err
 		}
 		if used {
-			_, err = fmt.Fprintln(stdout, "There is an admin already, so the setup token no longer works. Sign in to the admin panel with that account.")
-			return err
-		}
-		if _, err := fmt.Fprintln(stdout, "The first admin signs in to the admin panel with this setup token:"); err != nil {
+			_, err = fmt.Fprintln(stdout, "There is an admin already, so the first admin's link no longer works. Sign in to the admin panel with that account.")
 			return err
 		}
 		return runAdminOperatorSetupToken(nil, stdout, stderr)
@@ -267,7 +264,7 @@ func setupTokenUsed() (used bool, err error) {
 	return used, err
 }
 
-// runAdminOperatorSetupToken prints what the first operator enters on the admin panel's sign-in page.
+// runAdminOperatorSetupToken prints the link that makes the first operator.
 func runAdminOperatorSetupToken(args []string, stdout, stderr io.Writer) error {
 	fs := flag.NewFlagSet("admin operator-setup-token", flag.ContinueOnError)
 	fs.SetOutput(stderr)
@@ -282,21 +279,19 @@ func runAdminOperatorSetupToken(args []string, stdout, stderr io.Writer) error {
 	if cfg.OperatorBootstrapEmail == "" || cfg.Secrets.EncryptionKey == "" {
 		return errors.New("PAPERBOAT_OPERATOR_EMAIL and PAPERBOAT_ENCRYPTION_KEY must be set as they are for the running server")
 	}
-	token, err := (&operatorauth.Service{BootstrapEmail: cfg.OperatorBootstrapEmail, SecretKey: cfg.Secrets.EncryptionKey}).SetupToken()
+	if cfg.HTTP.AdminOrigin == "" {
+		return errors.New("set PAPERBOAT_ADMIN_ORIGIN or PAPERBOAT_DOMAIN, so that the link leads to the admin panel")
+	}
+	link, err := (&operatorauth.Service{BootstrapEmail: cfg.OperatorBootstrapEmail, SecretKey: cfg.Secrets.EncryptionKey}).SetupLink(cfg.HTTP.AdminOrigin)
 	if err != nil {
 		return err
 	}
-	_, err = fmt.Fprintln(stdout, token)
+	_, err = fmt.Fprintf(stdout, "%s\nIt makes the first admin, and works until there is one. Give it to nobody else.\n", link)
 	return err
 }
 
 func runMigrate(args []string, stdout, stderr io.Writer) error {
-	run := func(ctx context.Context, store *db.DB) error {
-		if err := db.Migrate(ctx, store); err != nil {
-			return err
-		}
-		return db.SealPlainRows(ctx, store)
-	}
+	run := db.Migrate
 	if len(args) > 0 && args[0] == "--pre-deploy" { // the canary and rollout phase: post-deployment migrations wait for the promote
 		run, args = db.MigratePreDeploy, args[1:]
 	}
@@ -309,7 +304,6 @@ func runMigrate(args []string, stdout, stderr io.Writer) error {
 		return err
 	}
 	defer store.Close()
-	store.SetEncryptionKey(cfg.Secrets.EncryptionKey)
 	if err := run(context.Background(), store); err != nil {
 		return err
 	}
@@ -451,10 +445,24 @@ func runServe(args []string, stdout, stderr io.Writer) error {
 		return err
 	}
 	logBridge.Attach(server.LogSink())
-	if err := server.Run(ctx); err != nil && !errors.Is(err, context.Canceled) {
+	err = server.Run(ctx)
+	if errors.Is(err, app.ErrRestart) {
+		return startAgain()
+	}
+	if err != nil && !errors.Is(err, context.Canceled) {
 		return err
 	}
 	return nil
+}
+
+// startAgain replaces this process with a new one of the same program, arguments and environment, so whatever watches it
+// (a container, pbh, systemd) sees one server that goes on running.
+func startAgain() error {
+	self, err := os.Executable()
+	if err == nil {
+		err = syscall.Exec(self, os.Args, os.Environ())
+	}
+	return fmt.Errorf("the server's keys changed and it could not start again by itself; start it: %w", err)
 }
 
 func printUsage(w io.Writer) {

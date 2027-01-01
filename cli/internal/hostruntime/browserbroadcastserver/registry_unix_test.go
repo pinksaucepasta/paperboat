@@ -766,7 +766,7 @@ func TestPublisherStreamOutlivesTheJoiningRequest(t *testing.T) {
 }
 
 // A flood that outruns the edge stream drops the shared output's backlog; the registry counts it, so browser streams
-// send a fresh screen even when no later record would show them the gap (W9: the page stalled ~0.1 MB in).
+// send a fresh screen even when no later record would show them the gap.
 func TestSharedOutputCountsDroppedBacklogs(t *testing.T) {
 	manager, sessionID, generation, registry := newPublisherTestSession(t)
 	reader, writer := io.Pipe()
@@ -814,7 +814,7 @@ func (p *recordingPublisher) Close() error { p.closed.Store(true); return nil }
 
 // A machine holds a carrier on each edge of its pair and each edge forwards only what its own carrier receives, so a
 // browser on either edge must get the output on its carrier. One chosen publisher left browsers on the other edge
-// attached but silent until a reload happened to land on the chosen edge (console terminal, COV-C C1).
+// attached but silent until a reload happened to land on the chosen edge.
 func TestEveryCarrierFeedsItsOwnBrowsers(t *testing.T) {
 	manager, sessionID, generation, registry := newPublisherTestSession(t)
 	streams := map[string]*recordingPublisher{"edge_a": {}, "edge_b": {}}

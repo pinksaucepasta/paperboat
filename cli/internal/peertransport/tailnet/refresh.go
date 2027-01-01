@@ -319,6 +319,7 @@ func (a *Authority) refresh(ctx context.Context, client NetworkAPI, since time.T
 		request := api.PeerNetworkConfigurationRequest{OperationID: "operation_" + operation.String(), AdmittedScopes: a.AdmittedScopes()}
 		request.Endpoints = a.endpointReportDue()
 		request.HomeRelay = a.homeRelayReport()
+		a.saveHome(request.HomeRelay)
 		request.Authority = api.PeerNetworkAuthorityUntilRevoked
 		// A base is named only for the configuration in force here: a restarted process has it on disk but not loaded.
 		if generation := peernetwork.ConfigurationGeneration(held); !full && a.inForce(generation) {

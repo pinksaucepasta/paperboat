@@ -16,14 +16,15 @@ branches and by hand with workflow_dispatch); never on shared or production host
 1. builds `libghostty-vt.so` for each ABI (`tool/build-libghostty-android.sh`, zig),
 2. builds the Go core into `android/app/libs/core.aar` (`tool/build-core.sh`, gomobile, stamped `dev-<sha>`),
 3. builds one universal APK (arm64 and x86_64) with the build-time values below,
-4. uploads the Dart debug symbols and the R8 map to GlitchTip project `mobile`,
-5. runs the Kotlin JVM tests and publishes artifact `paperboat-android-apk` (`app-debug-key.apk` + `SHA256SUMS`).
+4. runs the Kotlin JVM tests and publishes artifact `paperboat-android-apk` (`app-debug-key.apk` + `SHA256SUMS`).
 
 Build-time values (`--dart-define`), from repository variables, never from code:
 `PAPERBOAT_SERVER_URL` (`vars.PAPERBOAT_DEFAULT_SERVER_URL`), `PAPERBOAT_MOBILE_DSN` (`vars.SENTRY_DSN_MOBILE`,
 empty turns error reporting off) and `PAPERBOAT_RELEASE`. The Go core also gets
 `PAPERBOAT_DEFAULT_LOCAL_ACCESS_DOMAIN`, the domain servers of people's own have by default (`tool/build-core.sh`; a
-release fails without it). Symbol upload uses secret `GLITCHTIP_MOBILE_UPLOAD_TOKEN`.
+release fails without it); the APK build also sets `PAPERBOAT_APP_DOWNLOAD_URL` (the latest release's APK in the
+building repository), which the update banner's button opens. Errors name their file and line by
+themselves (no split debug info, no renaming by R8): the app also reports to servers of people's own, which have no symbols of ours.
 
 Both workflows build through `.github/actions/android-apk`. A branch build is signed with the Android debug key and named
 for it. A release tag's build (`release.yml`) is signed with Paperboat's own key by `tool/sign-apk.sh`, in a job of its own,

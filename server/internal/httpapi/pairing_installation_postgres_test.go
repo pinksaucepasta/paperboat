@@ -7,6 +7,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"github.com/pinksaucepasta/paperboat/server/internal/auth"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -80,7 +81,7 @@ func TestTokenPairingAnswersItsInstallation(t *testing.T) {
 	owner := "first-login-" + f.suffix
 	f.exec(`INSERT INTO users(id,workos_subject,primary_email,status) VALUES($1,$1,$1||'@example.test','active')`, owner)
 	f.exec(`INSERT INTO user_machine_entitlements(id,user_id,provider_subscription_id,product_code,state,seat_quantity,allowance_bytes,current_period_start,current_period_end) VALUES($1,$1,$1,'connected-test','active',1,1048576,now()-interval '1 hour',now()+interval '1 hour')`, owner)
-	enrollment, err := service.StartEnrollment(f.ctx, owner, owner)
+	enrollment, err := service.StartEnrollmentWithOptions(f.ctx, owner, owner, usermachines.EnrollmentOptions{Origin: auth.ByPerson()})
 	if err != nil {
 		t.Fatal(err)
 	}

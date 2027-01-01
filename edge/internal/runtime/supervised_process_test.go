@@ -7,8 +7,8 @@ import (
 	"time"
 )
 
-// newTestSupervisedProcess builds a SupervisedProcess directly (its
-// constructor was deleted as dead) with the same spec validation.
+// newTestSupervisedProcess builds a SupervisedProcess directly
+// with the same spec validation.
 func newTestSupervisedProcess(t *testing.T, spec ProcessSpec) *SupervisedProcess {
 	t.Helper()
 	if _, err := NewProcess(spec); err != nil {
@@ -20,7 +20,7 @@ func newTestSupervisedProcess(t *testing.T, spec ProcessSpec) *SupervisedProcess
 	return &SupervisedProcess{spec: spec, done: make(chan struct{}), wake: make(chan struct{})}
 }
 
-// supervisedRunning mirrors the deleted SupervisedProcess.Running via its fields.
+// supervisedRunning reports whether the process is running, via its fields.
 func supervisedRunning(p *SupervisedProcess) bool {
 	select {
 	case <-p.Done():

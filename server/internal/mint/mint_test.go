@@ -594,7 +594,7 @@ func TestSignHealthUsesDedicatedTypeAndScope(t *testing.T) {
 func TestFileTransferCredentialIsSessionAndClientBound(t *testing.T) {
 	provider, _ := New([]Key{{ID: "transfer-key", PrivateKey: testKey(10)}}, "transfer-key", time.Minute)
 	now := time.Unix(1_700_000_000, 0)
-	input := CredentialInput{Issuer: "https://api.example.test", Audience: "paperboat-machine", Subject: "usr_1", JTI: "jti_transfer_1", IssuedAt: now, ExpiresAt: now.Add(5 * time.Minute), CredentialClass: "file_transfer", TransferMode: TransferModeAutomatic, MaxBytes: 1, Scopes: []string{"file:transfer"}, EnvironmentID: "env_1", MachineID: "machine_1", SourceMachineID: "machine_source", UserID: "usr_1", CLIClientSessionID: "cli_1", SessionID: "ses_1"}
+	input := CredentialInput{Issuer: "https://api.example.test", Audience: "paperboat-machine", Subject: "usr_1", JTI: "jti_transfer_1", IssuedAt: now, ExpiresAt: now.Add(5 * time.Minute), CredentialClass: "file_transfer", TransferMode: TransferModeAutomatic, MaxBytes: 1, Scopes: []string{"file:transfer"}, EnvironmentID: "env_1", MachineID: "machine_1", SourceMachineID: "machine_source", UserID: "usr_1", CLIClientSessionID: "cli_1", SessionID: "ses_1", Name: "Ana", SourceMachineName: "laptop"}
 	token, err := provider.SignCredential(input)
 	if err != nil {
 		t.Fatal(err)
@@ -603,7 +603,7 @@ func TestFileTransferCredentialIsSessionAndClientBound(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if claims.CLIClientSessionID != "cli_1" || claims.SessionID != "ses_1" || len(claims.Scopes) != 1 || claims.Scopes[0] != "file:transfer" {
+	if claims.CLIClientSessionID != "cli_1" || claims.SessionID != "ses_1" || len(claims.Scopes) != 1 || claims.Scopes[0] != "file:transfer" || claims.Name != "Ana" || claims.SourceMachineName != "laptop" {
 		t.Fatalf("claims=%#v", claims)
 	}
 	input.Scopes = []string{"file:stage"}
@@ -926,7 +926,7 @@ func TestInboxCredentialsBindOneFileOneOperationAndAreNotInterchangeable(t *test
 	}
 }
 
-// Prior art: teleport lib/auth/rotate.go (signing keys leave service through a phased change).
+// Signing keys leave service through a phased change.
 func TestWithdrawnKeyIsRefusedAtOnceAndPublished(t *testing.T) {
 	now := time.Date(2026, 7, 20, 12, 0, 0, 0, time.UTC)
 	const issuer = "https://api.example.test"
@@ -997,8 +997,7 @@ func TestMaxAgeIsRequired(t *testing.T) {
 	}
 }
 
-// Prior art: tailscale control/controlclient/map.go (a held long-poll answers with the changes since the
-// node's last map); here every answer, including "unchanged", is signed and bound to its request.
+// Every answer, including "unchanged", is signed and bound to its request.
 func TestSignMachineEventsCarriesKindTopicsAndRequestBinding(t *testing.T) {
 	provider, err := New([]Key{{ID: "events-key", PrivateKey: testKey(14)}}, "events-key", time.Hour)
 	if err != nil {
@@ -1158,42 +1157,44 @@ func TestRetiredConnectorAdmissionClassIsNotSigned(t *testing.T) {
 	}
 }
 
-// A tunnel_create credential names one machine, the person it belongs to and one request body, for at most two minutes.
-func TestTunnelCreateCredentialIsBoundToMachinePersonAndBody(t *testing.T) {
+// A tunnel_create or config_plan credential names one machine, the person it belongs to and one request body, for at most two minutes.
+func TestMachineRequestCredentialIsBoundToMachinePersonAndBody(t *testing.T) {
 	now := time.Now().UTC().Truncate(time.Second)
 	provider, err := NewEphemeral(time.Hour)
 	if err != nil {
 		t.Fatal(err)
 	}
-	valid := CredentialInput{
-		Issuer: "https://api.example.test", Audience: "paperboat-machine", Subject: "user_1", JTI: "jti_tunnel_1",
-		IssuedAt: now, ExpiresAt: now.Add(time.Minute), CredentialClass: "tunnel_create", Scopes: []string{"tunnel:create"},
-		EnvironmentID: "env_1", AccountID: "user_1", MachineID: "machine_1", UserID: "user_1", ActorID: "user_1",
-		OperationID: "operation_1", IdempotencyKey: "key_1", RequestHash: strings.Repeat("a", 64), RequestID: "request_1", CorrelationID: "correlation_1",
-	}
-	token, err := provider.SignCredential(valid)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if claims, err := provider.VerifyCredential(token, valid.Issuer, "tunnel_create", now); err != nil || claims.MachineID != "machine_1" || claims.RequestHash != valid.RequestHash || claims.IdempotencyKey != "key_1" {
-		t.Fatalf("claims=%+v err=%v", claims, err)
-	}
-	if _, err := provider.VerifyCredential(token, valid.Issuer, "file_transfer", now); err == nil {
-		t.Error("tunnel_create verified as file_transfer")
-	}
-	for name, change := range map[string]func(*CredentialInput){
-		"no machine":       func(in *CredentialInput) { in.MachineID = "" },
-		"someone else":     func(in *CredentialInput) { in.ActorID = "user_2" },
-		"no body":          func(in *CredentialInput) { in.RequestHash = "" },
-		"no request key":   func(in *CredentialInput) { in.IdempotencyKey = "" },
-		"no operation":     func(in *CredentialInput) { in.OperationID = "" },
-		"another scope":    func(in *CredentialInput) { in.Scopes = []string{"file:transfer"} },
-		"valid for longer": func(in *CredentialInput) { in.ExpiresAt = now.Add(10 * time.Minute) },
-	} {
-		invalid := valid
-		change(&invalid)
-		if _, err := provider.SignCredential(invalid); err == nil {
-			t.Errorf("%s accepted", name)
+	for class, scope := range map[string]string{"tunnel_create": "tunnel:create", "config_plan": "config:plan"} {
+		valid := CredentialInput{
+			Issuer: "https://api.example.test", Audience: "paperboat-machine", Subject: "user_1", JTI: "jti_tunnel_1",
+			IssuedAt: now, ExpiresAt: now.Add(time.Minute), CredentialClass: class, Scopes: []string{scope},
+			EnvironmentID: "env_1", AccountID: "user_1", MachineID: "machine_1", UserID: "user_1", ActorID: "user_1",
+			OperationID: "operation_1", IdempotencyKey: "key_1", RequestHash: strings.Repeat("a", 64), RequestID: "request_1", CorrelationID: "correlation_1",
+		}
+		token, err := provider.SignCredential(valid)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if claims, err := provider.VerifyCredential(token, valid.Issuer, class, now); err != nil || claims.MachineID != "machine_1" || claims.RequestHash != valid.RequestHash || claims.IdempotencyKey != "key_1" {
+			t.Fatalf("claims=%+v err=%v", claims, err)
+		}
+		if _, err := provider.VerifyCredential(token, valid.Issuer, "file_transfer", now); err == nil {
+			t.Errorf("%s verified as file_transfer", class)
+		}
+		for name, change := range map[string]func(*CredentialInput){
+			"no machine":       func(in *CredentialInput) { in.MachineID = "" },
+			"someone else":     func(in *CredentialInput) { in.ActorID = "user_2" },
+			"no body":          func(in *CredentialInput) { in.RequestHash = "" },
+			"no request key":   func(in *CredentialInput) { in.IdempotencyKey = "" },
+			"no operation":     func(in *CredentialInput) { in.OperationID = "" },
+			"another scope":    func(in *CredentialInput) { in.Scopes = []string{"file:transfer"} },
+			"valid for longer": func(in *CredentialInput) { in.ExpiresAt = now.Add(10 * time.Minute) },
+		} {
+			invalid := valid
+			change(&invalid)
+			if _, err := provider.SignCredential(invalid); err == nil {
+				t.Errorf("%s: %s accepted", class, name)
+			}
 		}
 	}
 }

@@ -17,14 +17,9 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
 )
 
-// Restored from main 15fc66e584 (task39_native_unix_test.go:510
-// TestTask39CustomNativeInstalledLifecycle): a failed candidate changes neither installed bytes nor the
-// protected declaration, and the original installation recovers. Main's gate needed a real enrolled custom
-// installation (PAPERBOAT_TASK39_NATIVE_UID, root, a pb39 account); the one-service installer runs the same
-// transaction against a fake service manager here with the REAL supplied-executable verification
-// (suppliedExecutableProblem + length/SHA-256, supplied_executable_unix.go:53-88) and the real install undo
-// (paperboatd_unix.go:287-302, 522-556). Guards: supplied_executable_unix.go:81 (approved-bytes check),
-// paperboatd_unix.go:287-302 (undo on failure), paperboatd_unix.go:539-545 (previous file restored).
+// A failed candidate changes neither the installed bytes nor the protected declaration, and the
+// original installation recovers: the real supplied-executable check and install undo, against a fake
+// service manager.
 func TestTask39CustomNativeInstalledLifecycle(t *testing.T) {
 	h, _ := testHost(t, runtime.GOOS)
 	h.copyExecutable = copySuppliedExecutable

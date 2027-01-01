@@ -8,7 +8,7 @@ import (
 	"time"
 )
 
-// F21-159: the lock excludes a second holder (the kernel drops it when a process dies, which Close models),
+// The lock excludes a second holder (the kernel drops it when a process dies, which Close models),
 // waits only as long as its context, and is free again after release.
 func TestLockExcludesAndIsBoundedByTheContext(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "journal.lock")

@@ -14,7 +14,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/shared/installation"
 )
 
-// The console or the admin panel on a machine without the server: its container and Caddy, nothing else. They run as beside the
+// The console, the admin panel or the file storage on a machine without the server: its container and Caddy, nothing else. They run as beside the
 // server (web.go), with a configuration of their own and the certificate the server makes for the machine (proxycert).
 
 const pagesFile = "pages.json"
@@ -24,18 +24,26 @@ func IsPage(part installation.Part) bool {
 	return part == installation.Console || part == installation.Admin
 }
 
+// CanLeave reports whether part can be taken out of the settings file again: a page, and what the server also has elsewhere or goes without.
+func CanLeave(part installation.Part) bool {
+	return IsPage(part) || part == installation.Storage || part == installation.Tracker
+}
+
 // PagesInstalled reports whether dir runs pages without the server.
 func PagesInstalled(dir string) bool { return fileExists(filepath.Join(dir, pagesFile)) }
 
 // PagesConfig is the configuration of a machine that serves pages of the installation at server, https://api.<domain>.
-func PagesConfig(server string, images ServerImages, internalCA, behindEdge bool) (ServerConfig, error) {
+func PagesConfig(server string, images ServerImages, storage, tracker, internalCA, behindEdge bool) (ServerConfig, error) {
 	domain, ok := strings.CutPrefix(server, "https://api.")
-	c := ServerConfig{PagesOnly: true, Domain: domain, TLS: TLSACME, Images: images, BehindEdge: behindEdge}
+	c := ServerConfig{PagesOnly: true, Domain: domain, TLS: TLSACME, Images: images, Storage: storage, BehindEdge: behindEdge}
 	if internalCA {
 		c.TLS = TLSInternal
 	}
+	if tracker {
+		c.Tracker = "errors." + domain // until the server's machine says its name
+	}
 	if !ok {
-		return c, fmt.Errorf("the server's address %s is not https://api. and a domain, so the pages have no name", server)
+		return c, fmt.Errorf("the server's address %s must be https://api. and a domain, so that the pages can have their names", server)
 	}
 	return c, c.Validate()
 }
@@ -45,7 +53,7 @@ func SavePages(dir string, c ServerConfig, controlCA string) error {
 	if err := c.Validate(); err != nil {
 		return err
 	}
-	if key, err := ConsoleKey(dir, false); err != nil || key == "" {
+	if key, err := ConsoleKey(dir, false); (err != nil || key == "") && c.Images.Console+c.Images.Admin != "" {
 		return errors.New("this machine has no key for its visitors' addresses: run pbh apply on the server's machine, then remove this one in the admin panel and add it again")
 	}
 	if controlCA != "" {
@@ -125,6 +133,16 @@ func ServePages(ctx context.Context, dir string, out io.Writer) (result error) {
 	}
 	s := &serverRuntime{dir: dir, c: c, owner: installationOwner(dir), journald: journaldAvailable(ctx), out: out}
 	s.status("starting", "", "")
+	if c.Storage {
+		go s.keepStorage(ctx)
+	} else if err := stopOwned(ctx, serverContainer(s.owner, "storage"), s.owner, serverStopSeconds); err != nil { // its files stay
+		fmt.Fprintln(out, "The file storage was not stopped:", err)
+	}
+	if c.Tracker != "" {
+		go s.keepTracker(ctx)
+	} else if err := stopOwned(ctx, serverContainer(s.owner, "tracker"), s.owner, serverStopSeconds); err != nil { // likewise
+		fmt.Fprintln(out, "The error tracker was not stopped:", err)
+	}
 	defer func() {
 		if ctx.Err() != nil {
 			result = nil
@@ -140,36 +158,59 @@ func ServePages(ctx context.Context, dir string, out io.Writer) (result error) {
 	return s.supervise(ctx)
 }
 
-// ClaimPages tells the server that the pages this machine got with its last line answer here, so their names may point to it.
+// ClaimPages tells the server that the pages this machine got with its last line answer here, so their names may point to it, and gives
+// it the keys of the file storage it got.
 func ClaimPages(ctx context.Context, dir string) error {
 	m, err := LoadMachine(dir)
 	if err != nil || len(m.Taking) == 0 {
 		return err
 	}
-	if err := m.post(ctx, dir, pagesPath, map[string][]installation.Part{"serve": m.Taking}, &struct{}{}); err != nil {
+	isStorage := func(part installation.Part) bool { return part == installation.Storage }
+	in := map[string]any{"serve": slices.DeleteFunc(slices.Clone(m.Taking), isStorage)}
+	if slices.ContainsFunc(m.Taking, isStorage) {
+		keys, err := readStorageKeys(dir)
+		if err != nil {
+			return err
+		}
+		in["storage"] = installation.StorageKeys{Region: storageRegion, Bucket: keys.Bucket, AccessKey: keys.AccessKey, SecretKey: keys.SecretKey}
+	}
+	if err := m.post(ctx, dir, pagesPath, in, &struct{}{}); err != nil {
 		return err
 	}
 	m.Taking = nil
 	return m.save(dir)
 }
 
-// PageSettings asks the server for the settings of the pages on this machine, by their names in the settings file.
-func (m Machine) PageSettings(ctx context.Context, dir string) (map[string]string, error) {
+// PageSettings asks the server for the settings of the pages on this machine, by their names in the settings file, and for what its error
+// tracker needs, nil until the server has it.
+func (m Machine) PageSettings(ctx context.Context, dir string) (map[string]string, *installation.TrackerSetup, error) {
 	var out struct {
 		Data struct {
-			Settings map[string]string `json:"settings"`
+			Settings map[string]string          `json:"settings"`
+			Tracker  *installation.TrackerSetup `json:"tracker"`
 		} `json:"data"`
 	}
 	err := m.post(ctx, dir, pagesPath, struct{}{}, &out)
-	return out.Data.Settings, err
+	return out.Data.Settings, out.Data.Tracker, err
 }
 
-// LeavePages tells the server that this machine no longer runs pages.
-func (m Machine) LeavePages(ctx context.Context, dir string, pages []installation.Part) (Machine, error) {
-	if err := m.post(ctx, dir, pagesPath, map[string][]installation.Part{"leave": pages}, &struct{}{}); err != nil {
+// ForgetNode removes the node from the local machine record. The server has
+// no endpoint for a machine to deregister its node (the pages endpoint
+// accepts pages only), so the record is corrected here; the node's record
+// on the server is removed in the console or the admin panel, as pbh
+// uninstall already asks.
+func (m Machine) ForgetNode(dir string) (Machine, error) {
+	gone := func(part installation.Part) bool { return part == installation.Node }
+	m.Parts, m.Taking = slices.DeleteFunc(m.Parts, gone), slices.DeleteFunc(m.Taking, gone)
+	return m, m.save(dir)
+}
+
+// LeaveParts tells the server that this machine no longer runs parts that CanLeave.
+func (m Machine) LeaveParts(ctx context.Context, dir string, parts []installation.Part) (Machine, error) {
+	if err := m.post(ctx, dir, pagesPath, map[string][]installation.Part{"leave": parts}, &struct{}{}); err != nil {
 		return m, err
 	}
-	gone := func(part installation.Part) bool { return slices.Contains(pages, part) }
+	gone := func(part installation.Part) bool { return slices.Contains(parts, part) }
 	m.Parts, m.Taking = slices.DeleteFunc(m.Parts, gone), slices.DeleteFunc(m.Taking, gone)
 	return m, m.save(dir)
 }

@@ -14,16 +14,11 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/db/dbsqlc"
 )
 
-// Prod 2026-11-19: a machine with ~16k active, expired access sessions (an agent opening sessions all day; expired ones
-// stay active for the retention period) could not be revoked: the session cascade ran 15 s inside the revoke's first
-// statement while the account's peer writes queued behind it. On a 100-machine account whose revoked machine holds
-// 20,000 active sessions (all but 100 expired), with peer config writes and SSH CA authority locks running on other
-// machines, the revoke revokes every unexpired session of that machine and no other without touching the expired ones (the
-// worker's next tick retires them in batches), keeps the usage
-// authority of expired sessions as it was, and bumps the client endpoint's peer generation. The concurrent writers all
-// resume once it committed, and a second machine's revoke commits while the first's final delete is under way: all are
-// observed with barriers (completed writes, committed state, rows left untouched), not elapsed-time bounds, which
-// storage stalls trip.
+// Expired sessions stay active for the retention period, so a machine can hold many thousands. Revoking one with 20,000
+// (all but 100 expired), while peer config writes and SSH CA locks run on other machines, must revoke every unexpired
+// session of that machine and no other, leave the expired ones to the worker's batches and their usage authority as it
+// was, and bump the client endpoint's peer generation. A second machine's revoke commits during the first's final
+// delete. Observed with barriers, not time bounds, which storage stalls trip.
 func TestRevokeMachineWithManyAccessSessionsOnPostgres(t *testing.T) {
 	store := testStore(t)
 	ctx := t.Context()
@@ -71,8 +66,8 @@ SELECT 'control_plane_signed',$1||'_s_'||g,$1,$2,u.environment_id,$3,'',now()+$6
 	sessions(machine(0), 1, 17700, "-1 hour")
 	sessions(machine(0), 17701, 20000, "1 hour")
 	sessions(machine(1), 1, 10, "1 hour")
-	// A second big machine, revoked while the worker hard-deletes the first (prod: canary-b-old's revoke took 9.9 s
-	// behind canary-a-old's final delete and deadlocked with it).
+	// A second big machine, revoked while the worker hard-deletes the first: the revoke must neither queue behind the
+	// final delete nor deadlock with it.
 	sessions(machine(87), 1, 8600, "-1 hour")
 	sessions(machine(87), 8601, 8700, "1 hour")
 	var cliGeneration int64
@@ -80,7 +75,7 @@ SELECT 'control_plane_signed',$1||'_s_'||g,$1,$2,u.environment_id,$3,'',now()+$6
 		t.Fatal(err)
 	}
 
-	// Concurrent peer writes of the account, as captured on prod: config generation bumps and SSH CA authority locks.
+	// Concurrent peer writes of the account: config generation bumps and SSH CA authority locks.
 	loadCtx, stopLoad := context.WithCancel(ctx)
 	var load sync.WaitGroup
 	var writes atomic.Int64
@@ -136,8 +131,8 @@ SELECT 'control_plane_signed',$1||'_s_'||g,$1,$2,u.environment_id,$3,'',now()+$6
 	if err != nil {
 		t.Fatalf("revoke failed after %v: %v", took, err)
 	}
-	// A writer may wait for the revoke's transaction; none may stay blocked once it committed (prod: the writers queued
-	// behind the cascade). No elapsed-time window: storage flush stalls delay a write, they do not wedge it.
+	// A writer may wait for the revoke's transaction; none may stay blocked once it committed.
+	// No elapsed-time window: storage flush stalls delay a write, they do not wedge it.
 	waitFor("every concurrent writer to complete a write after the revoke committed", func() bool {
 		for w := range before {
 			if each[w].Load() == before[w] {
@@ -162,8 +157,8 @@ SELECT 'control_plane_signed',$1||'_s_'||g,$1,$2,u.environment_id,$3,'',now()+$6
 	if n := count(`SELECT count(*) FROM paperboat.user_machine_access_sessions WHERE user_machine_id=$1 AND state<>'revoked' AND expires_at>now()`, machine(0)); n != 0 {
 		t.Fatalf("%d unexpired sessions of the revoked machine are not revoked", n)
 	}
-	// The revoke's own work is bounded: it did not touch the 17,700 expired sessions (prod: the cascade over all of
-	// them ran 15 s in one statement). Left for the worker, they are what makes it fast, whatever the storage speed.
+	// The revoke's own work is bounded: it did not touch the 17,700 expired sessions, which a single cascade would
+	// spend seconds on. Left for the worker, they are what makes it fast, whatever the storage speed.
 	if n := count(`SELECT count(*) FROM paperboat.user_machine_access_sessions WHERE user_machine_id=$1 AND state<>'revoked' AND expires_at<=now()`, machine(0)); n != 17700 {
 		t.Fatalf("the revoke rewrote expired sessions: %d of 17700 are left for the worker", n)
 	}
@@ -191,12 +186,9 @@ WHERE s.user_machine_id=$1 AND a.expires_at IS DISTINCT FROM least(s.expires_at,
 	if err := store.SQL().QueryRowContext(ctx, `SELECT state FROM paperboat.user_machines WHERE id=$1`, machine(0)).Scan(&state); err != nil || state.String != "disconnected" {
 		t.Fatalf("machine state %q (%v)", state.String, err)
 	}
-	// The final hard delete removes the machine's 20,000 sessions in bounded transactions, then the machine row
-	// (one statement over all of them ran prod out of predicate locks), within one worker tick. A user's revoke of
-	// another machine takes the account's removal lock between two of those transactions: it must commit while the
-	// final delete is still under way, not queue behind all of it (prod: 9.9 s behind canary-a-old's final delete).
-	// The final delete is held after its first batch committed (a seam between two batch transactions, no lock held):
-	// the second machine's revoke must complete while it is held, which is "it does not queue behind the whole delete".
+	// The final hard delete removes 20,000 sessions in bounded transactions, then the machine row, within one worker tick.
+	// A revoke of another machine takes the account's removal lock between two of them: held after its first batch, the
+	// final delete must not make that revoke queue behind the whole of it.
 	held, release := make(chan struct{}), make(chan struct{})
 	var holdOnce, releaseOnce sync.Once
 	releaseDelete := func() { releaseOnce.Do(func() { close(release) }) }

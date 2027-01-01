@@ -14,11 +14,9 @@ import cloud.paperboat.app.core.SignInBrowser
 import org.json.JSONObject
 
 /**
- * Files on their way (CONTRACT.md §1 Events). The core's `transfers` event (what is moving now, over every send,
- * download and background receive) alone drives [TransferService], which keeps the process in the foreground with one
- * progress notification, so a transfer survives the app going to the background (LocalSend's dataSync foreground
- * service). Each `transfer` that ends while the screen is not showing becomes a notification of its own, as
- * tailscale-android's files channel. Main thread only (CoreHolder delivers events there).
+ * Files on their way (CONTRACT.md §1 Events). The core's `transfers` event alone drives [TransferService], so a transfer
+ * survives the app going to the background. Each `transfer` that ends while the screen is not showing becomes a
+ * notification of its own. Main thread only (CoreHolder delivers events there).
  */
 object Transfers {
     /** The last `transfers` event. */

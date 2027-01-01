@@ -70,7 +70,7 @@ func newInventoryServer(t *testing.T, byWorkspace map[string][]api.UserMachine, 
 		case "/v1/tunnels":
 			data = map[string]any{"items": []any{}, "next_cursor": ""}
 		case "/v1/terminal-sessions":
-			data = map[string]any{"sessions": []any{}, "pagination": page}
+			data = map[string]any{"items": []any{}, "pagination": page}
 		default:
 			t.Errorf("unexpected request %s", r.URL.RequestURI())
 		}
@@ -274,7 +274,7 @@ func TestNamesAppliedFromTheHeldCopyKeepPortsAndStay(t *testing.T) {
 	expect("after a service list")
 }
 
-// An unreadable saved workspace is reported by the pass, as before.
+// An unreadable saved workspace is reported by the pass.
 func TestReconcileReportsAnUnreadableWorkspace(t *testing.T) {
 	r := &inventoryReconciler{coordinator: startedCoordinator(t), teams: &teamSharedMachines{}, workspace: func() (string, error) { return personalWorkspace, errors.New("unreadable") }}
 	var pending localdaemon.LocalAccessPendingError

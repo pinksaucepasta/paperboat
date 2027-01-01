@@ -19,7 +19,7 @@ import time
 
 from e2e.core import verdict as V
 
-READY_BOUND = 420   # seconds from `az vm start` until ssh answers (measured ~67 s for Linux; Windows boots slower)
+READY_BOUND = 420 # seconds from `az vm start` until ssh answers (Windows boots slower than Linux)
 STOP_BOUND = 600
 RUNNING = 'VM running'
 DEALLOCATED = 'VM deallocated'

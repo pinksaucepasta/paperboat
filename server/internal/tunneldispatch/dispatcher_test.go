@@ -29,7 +29,7 @@ func dispatcherTo(t *testing.T, handler func(http.ResponseWriter, *http.Request,
 	}
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { handler(w, r, signer) }))
 	t.Cleanup(server.Close)
-	return &Dispatcher{signer: signer, issuer: testIssuer, client: server.Client(), resolve: func(context.Context, Request) (route, error) {
+	return &Dispatcher{signer: signer, issuer: testIssuer, client: server.Client(), resolve: func(context.Context, Request, call) (route, error) {
 		return route{EnvironmentID: "env_1", BaseURL: server.URL}, nil
 	}}
 }
@@ -86,7 +86,7 @@ func TestCreateTellsARefusalFromAMachineThatFailed(t *testing.T) {
 
 func TestCreateAsksNoMachineThePersonMayNotUse(t *testing.T) {
 	dispatcher := dispatcherTo(t, func(http.ResponseWriter, *http.Request, *mint.Provider) { t.Error("a machine was asked") })
-	dispatcher.resolve = func(context.Context, Request) (route, error) { return route{}, ErrMachineOffline }
+	dispatcher.resolve = func(context.Context, Request, call) (route, error) { return route{}, ErrMachineOffline }
 	if _, err := dispatcher.Create(t.Context(), createRequest()); !errors.Is(err, ErrMachineOffline) {
 		t.Fatal(err)
 	}

@@ -2,8 +2,9 @@
 """F11-04 the team policy chooses a machine's config repository, on one paired machine.
 
 Runs ON the paired machine: `python3 config_team_rule.py TEAM`. The account must administer TEAM. The machine is shared
-into the team, the team's policy gets a config_sync rule (a local bare repository, no other allowed), and everything is
-put back at the end. The rule covers machine:*, so it also reaches the team's other shared machines while the check runs.
+into the team, a local bare repository is connected for the team and the team's policy gets a config_sync rule naming it
+(no other allowed), and all but the team's connection is put back at the end: only the console removes that, and every
+run with the same path uses the same one. The rule covers machine:*, so it also reaches the team's other shared machines while the check runs.
 
 Checks (one PASS/FAIL line each, JSON summary at the end):
   F11-04 team-rule-save      the machine is shared and the policy saved with the rule
@@ -68,7 +69,7 @@ def bare_files(content):
 
 
 def with_rule(policy, repository):
-    """The policy file with a first config_sync rule that locks every machine to `repository`."""
+    """The policy file with a first config_sync rule that locks every machine to the repository of that name."""
     plain = re.sub(STRING + r'|//[^\n]*|/\*.*?\*/', lambda m: m[1] or '', policy, flags=re.S)
     plain = re.sub(STRING + r'|,(?=\s*[\]}])', lambda m: m[1] or '', plain)
     document = json.loads(plain.strip() or '{}')
@@ -83,7 +84,10 @@ def main():
     machine = registration()['machine_id']
     device = winhost.device()
     root = (device.runtime_dir() if device else Path.home() / '.cache') / ('pb-team-rule-%d' % time.time())
-    repositories = {name: root / (name + '.git') for name in ('rule', 'other')}
+    # The team's repository keeps its address, so another run connects the same one again.
+    repositories = {'rule': root.parent / 'pb-team-rule' / 'rule.git', 'other': root / 'other.git'}
+    chosen = 'pb-team-rule-' + hashlib.sha256(str(repositories['rule']).encode()).hexdigest()[:8]
+    other = root.name + '-other'
     written, state = [], {}
 
     def save():
@@ -98,21 +102,22 @@ def main():
             (repository / 'refs' / 'tags').mkdir(parents=True, exist_ok=True)
         done('team', 'machine', 'share', team, machine)
         state['shared'] = True
+        done('config', 'repository', 'connect', str(repositories['rule']), '--name', chosen, '--workspace', team)
         state['policy'] = done('policy', 'get', '--workspace', team)
-        done('policy', 'set', '-', '--yes', '--workspace', team, stdin=with_rule(state['policy'], str(repositories['rule'])))
+        done('policy', 'set', '-', '--yes', '--workspace', team, stdin=with_rule(state['policy'], chosen))
         return 'shared and saved'
     check('F11-04 team-rule-save', save)
 
     def apply():
         out = done('config', 'sync', 'apply', '--yes')
-        wanted = 'Repository: %s (chosen by the policy of team %s rule for machine:*)' % (repositories['rule'], team)
+        wanted = 'Repository: %s (chosen by the policy of team %s rule for machine:*)' % (chosen, team)
         assert wanted in out, out[-400:]
         return 'the rule\'s repository, no other offered'
     check('F11-04 team-rule-apply', apply)
 
     def refusal():
-        done('config', 'repository', 'connect', str(repositories['other']), '--name', 'pb-team-rule-other')
-        out = pb('config', 'sync', 'apply', '--repository', 'pb-team-rule-other', '--yes')
+        done('config', 'repository', 'connect', str(repositories['other']), '--name', other)
+        out = pb('config', 'sync', 'apply', '--repository', other, '--yes')
         said = out.stdout + out.stderr
         assert out.returncode != 0, 'another repository was applied'
         assert 'repository_not_allowed' in said or "chooses this machine's config repository" in said, said[-400:]
@@ -139,11 +144,12 @@ def main():
             if item.get('external_ref') in ours:
                 attempt('repository', lambda item=item: api_token_request('/v1/config-repositories/' + item['id'], 'DELETE'))
         if device:
-            # shortcut: the emptied directories stay in the device's runtime directory, remove them if they pile up.
+            # The emptied directories stay in the device's runtime directory, remove them if they pile up.
             for path in written:
                 path.unlink()
         else:
             shutil.rmtree(root, ignore_errors=True)
+            shutil.rmtree(repositories['rule'].parent, ignore_errors=True)
         assert not failed, '; '.join(failed)
         return 'put back'
     check('F11-04 team-rule-restore', restore)

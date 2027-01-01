@@ -1,5 +1,5 @@
 #!/bin/sh
-# C066: a changed SSH host key is refused, `pb ssh trust-host --fingerprint` accepts exactly the pending one,
+# A changed SSH host key is refused, `pb ssh trust-host --fingerprint` accepts exactly the pending one,
 # and managed SSH works again. A throwaway container machine (with sshd) is the target; its host keys are
 # regenerated inside the container, so no real machine's SSH identity is touched.
 #   DOCKER="sudo -n docker" tools/qualify-ssh-trust-host.sh --pb /path/to/arm64/pb --owner-command "ssh -o BatchMode=yes user@host"

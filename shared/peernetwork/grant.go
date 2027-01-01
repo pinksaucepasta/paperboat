@@ -17,9 +17,8 @@ import (
 	"github.com/pinksaucepasta/paperboat/shared/relaylimits"
 )
 
-// The relay grant (relaygrant.go) is checked by one rule everywhere: the relay and the CLI call RelayGrant.Check after
-// the signature, the mint before signing, so no side can emit or expect a value the other refuses (as Tailscale's
-// tailcfg is the one wire contract of control, clients and DERP).
+// The relay grant (relaygrant.go) is checked by one rule everywhere: the relay and CLI call RelayGrant.Check
+// after the signature, the mint before signing, so no side emits a value the other refuses.
 const (
 	// MaxClockSkew tolerates issuer clock drift without extending a signed expiry.
 	MaxClockSkew = clockleeway.Leeway
@@ -36,7 +35,7 @@ var ErrInvalidDocument = errors.New("peer network document is invalid")
 func invalid(step string) error { return fmt.Errorf("%s: %w", step, ErrInvalidDocument) }
 
 // DecodeSigned decodes the claims of a signed document exactly: an unknown claim could be a restriction this
-// build does not understand (AGENTS.md), and trailing data is refused.
+// build does not understand, and trailing data is refused.
 func DecodeSigned(raw []byte, out any) error {
 	d := json.NewDecoder(bytes.NewReader(raw))
 	d.DisallowUnknownFields()
@@ -49,10 +48,9 @@ func DecodeSigned(raw []byte, out any) error {
 	return nil
 }
 
-// DropUnknownScopes removes the memberships whose kind or capability this build does not know (a newer server's), so
-// they authorize nothing here instead of failing the whole grant; Tailscale clients ignore capabilities they do not
-// know the same way. Receivers call it before Check; the mint never does, so the server cannot sign a scope no
-// receiver of its build knows.
+// DropUnknownScopes removes the memberships whose kind or capability this build does not know, so they
+// authorize nothing here instead of failing the whole grant. Receivers call it before Check; the mint never
+// does, so the server cannot sign a scope no receiver of its build knows.
 func (g *RelayGrant) DropUnknownScopes() {
 	g.Memberships = knownScopes(g.Memberships)
 }

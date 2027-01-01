@@ -20,7 +20,7 @@ func TestLinuxInstallerRunsTheVerifiedProductAndRejectsAWrongDigest(t *testing.T
 			output, err := r.run(t, []string{"--no-setup"}, "PB_TEST_LOG="+log, "PB_TEST_BIN="+bin)
 			calls, _ := os.ReadFile(log)
 			if !valid {
-				if err == nil || len(calls) != 0 || !strings.Contains(output, "product digest mismatch") {
+				if err == nil || len(calls) != 0 || !strings.Contains(output, "does not match its signed checksum") {
 					t.Fatalf("unverified payload executed: %v %s %s", err, calls, output)
 				}
 				return

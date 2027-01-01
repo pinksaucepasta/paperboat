@@ -12,10 +12,9 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 )
 
-// An idle machine heartbeats every few seconds. Before, each heartbeat rewrote its user_machines row two or three
-// times (presence, diagnostics), ~2,600 row versions an hour on staging (PLAN 3b). An unchanged heartbeat
-// now leaves the row untouched (same xmin); last_seen_at is refreshed once per presence interval without a version
-// bump; a real change (offline to online, new diagnostics) still writes and bumps the version.
+// An idle machine heartbeats every few seconds. An unchanged heartbeat leaves its user_machines row untouched
+// (same xmin); last_seen_at is refreshed once per presence interval without a version bump; a real change
+// (offline to online, new diagnostics) still writes and bumps the version.
 func TestUnchangedHeartbeatWritesNoMachineRowOnPostgres(t *testing.T) {
 	dsn := os.Getenv("PAPERBOAT_TEST_DATABASE_DSN")
 	if dsn == "" {
@@ -68,7 +67,7 @@ VALUES($1,$2,$3,'hb-'||$4,'linux','amd64','/w','offline','occupied',false)`, mac
 
 	heartbeat(idle, 1) // offline to online: a real change
 	online := read()
-	// F21-19: 1,000 unchanged observations write no row.
+	// 1,000 unchanged observations write no row.
 	const unchanged = 1000
 	for range unchanged {
 		heartbeat(idle, 1)

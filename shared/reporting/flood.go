@@ -14,15 +14,11 @@ import (
 // FloodStateFile is the name of a flood guard's state file in a binary's durable state directory.
 const FloodStateFile = "sentry-flood.json"
 
-// Flood limits. Sentry's free plan holds 5,000 errors a month (about seven an hour for the whole fleet); on
-// 2026-11-05 one crash-looping daemon (systemd RestartSec=5s, a new process every 5 s, so no per-process counter
-// ever filled) sent 4,135 identical events and blocked every error for the rest of the month.
-//
-// One process, or every process sharing a state file, sends at most floodHourlyEvents error events in any hour. That
-// is split into two allowances that never borrow from each other: explicit failure reports (Admit) and the log
-// bridge's events (AdmitLog), so a burst of logged errors cannot hold back a crash or fault report. Each allowance
-// is a token bucket that holds half of it and refills the other half over an hour, so no hour can pass more than
-// the whole of it.
+// Flood limits. The error tracker's quota is small and shared by the whole fleet, and a crash loop starts a
+// new process each time, so no per-process counter fills. One process, or all sharing a state file, sends
+// at most floodHourlyEvents error events an hour, split into two allowances that never borrow: explicit
+// failure reports (Admit) and log events (AdmitLog). Each is a token bucket holding half of it and refilling
+// the other half over an hour.
 const (
 	floodHourlyEvents    = 30 // errors of every kind in any hour:
 	logHourlyEvents      = 10 // the log bridge's events,
@@ -38,15 +34,10 @@ const (
 	floodMaxLen   = 64 << 10 // a state file larger than this is ignored
 )
 
-// FloodGuard decides whether an error event may be sent. Its per-key limit follows Tailscale's RateLimitedFnWithClock
-// (github.com/tailscale/tailscale, types/logger/logger.go): a token bucket with a burst and a refill rate per key
-// (their format string; here a fault, or the source file and line of a log call), a bounded LRU of those buckets,
-// and a count of what was held back, reported once the key passes again. Here that summary is a tag on the next
-// event that passes, not a separate "[RATELIMIT]" line, which would spend quota; their wait for two tokens before
-// unblocking, which keeps those lines from alternating with messages, is therefore not needed. One more bucket
-// for all keys together is the hourly cap. With a state file the buckets survive a restart, which is what stops a
-// crash-loop; without one (or when the file cannot be written, for example on a read-only file system) they live
-// for the process.
+// FloodGuard decides whether an error event may be sent: a token bucket per key (a fault, or the file and
+// line of a log call) in a bounded LRU, a count of what was held back, added as a tag to the next event that
+// passes, and one bucket over all keys as the hourly cap. With a state file the buckets survive a restart,
+// which is what stops a crash loop; without one they live for the process.
 type FloodGuard struct {
 	mu     sync.Mutex
 	path   string

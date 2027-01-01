@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"slices"
 	"strconv"
 	"strings"
 
@@ -19,98 +18,40 @@ func yesOrNo(yes, no string) []selector.Item {
 	return []selector.Item{{ID: "yes", Title: yes}, {ID: "no", Title: no}}
 }
 
-// backups asks when the database is copied and where to. The place is tried before it is kept.
+// backups asks where the copies of the database go. When, and for how long, is set in the admin panel. The place is tried before it
+// is kept.
 func (a asker) backups(ctx context.Context, file *settings.File) error {
 	next, err := settings.Parse(file.Text()) // Esc in between changes nothing
 	if err != nil {
 		return err
 	}
-	if err := a.schedule(next); err != nil {
+	if err := a.place(ctx, next, true, a.testPlace); err != nil {
 		return err
-	}
-	if next.Get(installation.BackupSchedule) != "none" {
-		if err := a.place(ctx, next, a.testPlace); err != nil {
-			return err
-		}
 	}
 	*file = *next
 	return nil
 }
 
-func (a asker) schedule(file *settings.File) error {
-	selected := file.Get(installation.BackupSchedule)
-	if selected == "" {
-		selected = "daily"
-	} else if !slices.Contains([]string{"none", "hourly", "daily", "weekly"}, selected) {
-		selected = "own"
-	}
-	when, err := a.choose("How often should the database be backed up?", "Accounts, computers and settings. Files are not included.", selected, []selector.Item{
-		{ID: "daily", Title: "Every day"}, {ID: "hourly", Title: "Every hour"}, {ID: "weekly", Title: "Every week"}, {ID: "own", Title: "Custom schedule"},
-		{ID: "none", Title: "Never", Description: "If this disk dies, everything is lost"},
-	})
-	if err != nil {
-		return err
-	}
-	if when == "none" {
-		fmt.Fprintln(a.out, "No backups: if this disk dies, everything is lost.")
-		return errors.Join(dropBackups(file), file.Set(installation.BackupSchedule, "none"))
-	}
-	if when == "own" {
-		initial := file.Get(installation.BackupSchedule)
-		if selected != "own" {
-			initial = "0 */6 * * *"
-		}
-		if when, err = a.text("When should backups run?", "A cron schedule, such as 0 */6 * * * for every six hours.", initial, goodSchedule); err != nil {
-			return err
-		}
-	}
-	every := "no"
-	if file.Get(installation.BackupAnySecond) == "true" {
-		every = "yes"
-	}
-	if every, err = a.choose("Also save every change between backups?", "You can then go back to any second.", every,
-		yesOrNo("Yes", "No")); err != nil {
-		return err
-	}
-	days, second := file.Get(installation.BackupKeepDays), ""
-	if every == "yes" {
-		second = "true"
-	}
-	if days == "" {
-		if days = "14"; second != "" {
-			days = "28"
-		}
-	}
-	if days, err = a.text("How many days should backups be kept?", "", days, func(v string) error {
-		if n, err := strconv.Atoi(strings.TrimSpace(v)); err != nil || n < 1 || n > 3650 {
-			return errors.New("write a number of days from 1 to 3650")
-		}
-		return nil
-	}); err != nil {
-		return err
-	}
-	return errors.Join(file.Set(installation.BackupSchedule, strings.TrimSpace(when)), file.Set(installation.BackupAnySecond, second),
-		file.Set(installation.BackupKeepDays, strings.TrimSpace(days)))
-}
-
-func goodSchedule(v string) error {
-	_, err := database.ParseBackups(func(name string) (string, error) {
-		return map[string]string{installation.BackupSchedule: strings.TrimSpace(v), installation.BackupToPrefix + "TYPE": "disk", installation.BackupToPrefix + "DIR": "/mnt"}[name], nil
-	})
-	return err
-}
-
-// place asks where the backups are until try accepts it.
-func (a asker) place(ctx context.Context, file *settings.File, try func(context.Context, database.Backups) error) error {
+// place asks where the backups are until try accepts it; orNone also offers to have none.
+func (a asker) place(ctx context.Context, file *settings.File, orNone bool, try func(context.Context, database.Backups) error) error {
 	kind := file.Get(installation.BackupToPrefix + "TYPE")
 	for {
 		var rows []selector.Item
 		for _, t := range database.PlaceTypes {
 			rows = append(rows, selector.Item{ID: t, Title: placeLabels[t], Description: placeAbout[t]})
 		}
-		next, err := a.choose("Where should backups be stored?", "", kind, rows)
+		about := ""
+		if orNone {
+			about = "The database: accounts, computers and settings, not files. Every day, kept for 14 days; change that in the admin panel."
+			rows = append(rows, selector.Item{ID: database.NoPlace, Title: "Nowhere", Description: "If this disk dies, everything is lost"})
+		}
+		next, err := a.choose("Where should backups be stored?", about, kind, rows)
 		if err != nil {
 			return err
+		}
+		if next == database.NoPlace {
+			fmt.Fprintln(a.out, "No backups: if this disk dies, everything is lost.")
+			return errors.Join(dropBackups(file), file.Set(installation.BackupToPrefix+"TYPE", next))
 		}
 		if next != kind {
 			if err := dropSettings(file, func(name string) bool { return strings.HasPrefix(name, installation.BackupToPrefix) }); err != nil {

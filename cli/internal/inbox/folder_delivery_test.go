@@ -6,6 +6,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"strings"
 	"syscall"
 	"testing"
 	"time"
@@ -68,7 +69,7 @@ func folderInbox(t *testing.T, data []byte) (*Inbox, *fakeClient, string, filetr
 	return receiver, client, receiver.config.Path, item
 }
 
-// names lists what root holds besides the Inbox's receipt journal and its lock.
+// names lists what root holds besides the Inbox's receipt journal and the locks.
 func names(t *testing.T, root string) []string {
 	t.Helper()
 	entries, err := os.ReadDir(root)
@@ -77,7 +78,7 @@ func names(t *testing.T, root string) []string {
 	}
 	var found []string
 	for _, entry := range entries {
-		if name := entry.Name(); name != journalName && name != journalLockName {
+		if name := entry.Name(); name != journalName && !(OwnedFileName(name) && strings.HasSuffix(name, transferLockSuffix)) {
 			found = append(found, name)
 		}
 	}

@@ -39,7 +39,7 @@ func TestSystemManualDirectoryRejectsUnsafeAncestor(t *testing.T) {
 
 // The guard above only protects production if the root install step routes through it: installServiceAsRoot
 // must call installSystemManuals (which prepares the directory) for the system manual directory, never
-// documentation.Install directly below an unchecked ancestor (M7 SEC 9fb wiring survivor). InstallService has
+// documentation.Install directly below an unchecked ancestor. InstallService has
 // no test seam — it copies the binary, writes the unit and starts it — so the wiring is pinned in the source,
 // as windows_ssh_before_runtime_windows_test.go pins its install ordering.
 func TestInstallServiceAsRootUsesGuardedManualInstall(t *testing.T) {

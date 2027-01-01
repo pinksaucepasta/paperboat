@@ -8,6 +8,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
+	"github.com/pinksaucepasta/paperboat/server/internal/transactionalmail"
 	"github.com/pinksaucepasta/paperboat/server/internal/workers"
 	"github.com/pinksaucepasta/paperboat/shared/smtpmail"
 )
@@ -33,7 +34,7 @@ type ReceiptWorker struct {
 }
 
 func NewReceiptWorker(service *Service, sender ReceiptSender, interval time.Duration) (*ReceiptWorker, error) {
-	if service == nil {
+	if service == nil || sender == nil {
 		return nil, ErrInvalid
 	}
 	if interval <= 0 {
@@ -83,12 +84,15 @@ func (w *ReceiptWorker) DeliverOne(ctx context.Context) error {
 		return err
 	}
 	_ = recipient
-	message := ReceiptMessage{IdempotencyKey: requestID, Date: queuedAt, To: email, Subject: "Files received in your Paperboat Inbox", Text: fmt.Sprintf("Paperboat received %d file(s) from an authorized teammate. Open your Paperboat Inbox to view them.", fileCount)}
-	var providerID string
-	var sendErr error
-	mailOff := w.sender == nil // a normal state, not a failure: the files are in the inbox
-	if !mailOff {
-		providerID, sendErr = w.sender.SendReceipt(ctx, message)
+	noun, it := "file", "it"
+	if fileCount != 1 {
+		noun, it = "files", "them"
+	}
+	message := ReceiptMessage{IdempotencyKey: requestID, Date: queuedAt, To: email, Subject: "Files received in your Paperboat Inbox", Text: fmt.Sprintf("You received %d %s from a teammate. Open your Paperboat Inbox to view %s.", fileCount, noun, it)}
+	providerID, sendErr := w.sender.SendReceipt(ctx, message)
+	mailOff := errors.Is(sendErr, transactionalmail.ErrOff) // a normal state, not a failure: the files are in the inbox
+	if mailOff {
+		sendErr = nil
 	}
 	// The answer is noted even when the server is told to stop meanwhile: a receipt noted as unsent goes out twice.
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)

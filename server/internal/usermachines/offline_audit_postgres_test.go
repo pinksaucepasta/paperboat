@@ -10,7 +10,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/teams"
 )
 
-// F21-11: a host's offline session events land once each in the audit log of the workspace that decides that access,
+// A host's offline session events land once each in the audit log of the workspace that decides that access,
 // marked origin=offline; a re-upload is counted as duplicates; invalid events and a revoked machine are refused.
 func TestOfflineAuditBacklogLandsOnceInTheDecidingWorkspacePostgres(t *testing.T) {
 	f := newWorkspaceMachineFixture(t)
@@ -140,7 +140,7 @@ func TestOfflineAuditBacklogLandsOnceInTheDecidingWorkspacePostgres(t *testing.T
 	}
 }
 
-// PLAN 3b D1: managed SSH has no server admission, so the host reports every SSH session, online or offline, through
+// Managed SSH has no server admission, so the host reports every SSH session, online or offline, through
 // the same endpoint: a start and its end, and a refusal with a typed reason.
 func TestSSHSessionEventsLandInTheAuditLogOfTheDecidingWorkspacePostgres(t *testing.T) {
 	f := newWorkspaceMachineFixture(t)

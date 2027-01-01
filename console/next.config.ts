@@ -38,7 +38,7 @@ const csp = [
   "script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'" +
     (process.env.NODE_ENV === "production" ? "" : " 'unsafe-eval'"),
   "style-src 'self' 'unsafe-inline'",
-  // Pictures from other hosts (a GitHub avatar); like Tailscale's console. connect-src reaches any https host already.
+  // Pictures from other hosts (a GitHub avatar); connect-src reaches any https host already.
   "img-src 'self' data: blob: https:",
   // A bundler may start a worker from a blob.
   "worker-src 'self' blob:",
@@ -81,7 +81,7 @@ const nextConfig: NextConfig = {
   allowedDevOrigins: publicHost ? [publicHost] : [],
   // The Funnel serves the dev server for review; the badge covers real UI. Errors still overlay.
   devIndicators: false,
-  // The tunnel edge sends signed-out browsers to <console>/.paperboat/access/login (F7-03).
+  // The tunnel edge sends signed-out browsers to <console>/.paperboat/access/login.
   async rewrites() {
     return [{ source: "/.paperboat/access/login", destination: "/access-login" }]
   },
@@ -106,6 +106,7 @@ const nextConfig: NextConfig = {
           // Never the path or query; the origin stays, because the edge's sign-in callback checks it.
           { key: "Referrer-Policy", value: "strict-origin" },
           { key: "X-Frame-Options", value: "DENY" },
+          ...(release ? [{ key: "X-Paperboat-Build", value: release }] : []),
         ],
       },
       // A shared recording's address holds its key behind the "#": nothing of the address goes to anyone.

@@ -13,8 +13,7 @@ import (
 
 const unreachableSentenceTail = "It may be offline, or its network or Paperboat service is not ready yet. Check that its Runtime is ready in `pb status`, then retry."
 
-// G-12: an exec to an offline machine said "the target machine"; it now names the machine the command targeted, and
-// keeps the rest of the sentence.
+// An exec to an offline machine names the machine the command targeted and keeps the rest of the sentence.
 func TestUnreachableMachineMessageNamesTheTarget(t *testing.T) {
 	refusal := &localapi.RemoteError{StatusCode: http.StatusServiceUnavailable, Code: "peer_transport_unavailable", Message: "private detail"}
 	machine := api.UserMachine{ID: "machine-id-1", Alias: "peer-356a9e-4a00"}

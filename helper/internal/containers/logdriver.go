@@ -14,12 +14,10 @@ import (
 	"time"
 )
 
-// One logging rule for every container of pbh's parts. Their logs must outlive a container, because every
-// deploy recreates it, so they go to the host journal through Docker's journald driver. pbh sizes that journal from
-// PAPERBOAT_LOG_MAX_SIZE and PAPERBOAT_LOG_KEEP_FREE: a size cap with the oldest lines dropped first and no age limit,
-// and it never fills the disk past the free-space floor. Docker's json-file logs (NetBird's and Coolify's choice:
-// infrastructure_files/docker-compose.yml.tmpl, app/Actions/Server/InstallDocker.php) are capped too, but they are
-// deleted with the container. They are the fallback when the host has no journald.
+// One logging rule for every container of pbh's parts: logs go to the host journal (journald driver), so
+// they outlive the container every deploy recreates. pbh sizes the journal from PAPERBOAT_LOG_MAX_SIZE and
+// PAPERBOAT_LOG_KEEP_FREE: oldest lines dropped first, no age limit, never past the free-space floor.
+// Docker's json-file logs, deleted with the container, are the fallback without journald.
 var (
 	journalSocket = "/run/systemd/journal/socket"
 	journalDir    = "/var/log/journal"
@@ -32,17 +30,17 @@ var (
 const (
 	MaxSizeEnv  = "PAPERBOAT_LOG_MAX_SIZE"
 	KeepFreeEnv = "PAPERBOAT_LOG_KEEP_FREE"
-	// A week of server logs was 27 GiB on 2026-11-30 (137,000 lines an hour, 1,274 bytes each in the journal).
+	// Server logs can reach gigabytes a day.
 	defaultMaxSize  = 32 << 30
 	defaultKeepFree = 10 << 30
 	minMaxSize      = 256 << 20
-	// journald also keeps at most SystemMaxFiles files (default 100), and production rotated at about 56 MiB a file:
-	// 100 files held 5 GiB, 2.2 days, under a 32 GiB cap (2026-12-14). One file per 8 MiB of cap lets the size bind.
+	// journald also keeps at most SystemMaxFiles files (default 100), which can bind long before the size cap;
+	// one file per 8 MiB of cap lets the size bind.
 	journalFileFloor = 8 << 20
 )
 
 // Components are the names whose logs pbh tags: the journal finds them with `journalctl -t paperboat-<name>`.
-var Components = []string{"server", "console", "admin", "proxy", "storage", "relay", "edge"}
+var Components = []string{"server", "console", "admin", "proxy", "storage", "tracker", "relay", "edge"}
 
 // Logging is a container's Docker logging, in the form compose.yaml takes it.
 type Logging struct {
@@ -169,8 +167,8 @@ RateLimitBurst=100000
 `, MaxSizeEnv, KeepFreeEnv, l.MaxSize, l.KeepFree, l.maxFiles())
 }
 
-// syslogRuleText keeps the tagged lines out of /var/log/syslog: journald forwards every line to rsyslog, which would
-// store the server's a second time (about 1.2 GB a day on 2026-11-30) under its own, unrelated rotation.
+// syslogRuleText keeps the tagged lines out of /var/log/syslog: rsyslog would store the server's logs a
+// second time under its own rotation.
 func syslogRuleText() string {
 	text := "# Written by pbh: the journal keeps these lines.\n"
 	for _, c := range Components {

@@ -213,9 +213,8 @@ def directory_group_audit(t, admin, token, team, put=put_directory):
         put(token, team, {group['id']: original})
 
 
-# The server polls WorkOS events every 5s (WorkOSEventPoll, server/internal/config/business.go; teamidentity
-# Interval), but a SCIM change waits for WorkOS to emit the event and one batched reconcile on top of that poll:
-# live F19-06 completions took 7-52s (CHECKLIST), so the bound is 90s, the same as the JIT wait in sso_login.
+# The server polls WorkOS events every 5s, but a SCIM change waits for WorkOS to emit the event and one
+# batched reconcile on top; live completions can take most of a minute, so the bound is 90s, like the JIT wait.
 DIRECTORY_SYNC_BOUND = 90
 SCIM_DIR = Path('~/test-scim')  # DIR/endpoint + DIR/token of scim_idp.py; read there, never here
 

@@ -52,6 +52,7 @@ for (const route of [
   "/environment",
   "/environment/settings",
   "/access",
+  "/account",
   "/domains",
   "/recordings",
 ])
@@ -60,6 +61,7 @@ for (const route of [
 const checks = [
   ["check-edge-switch", ["check-edge-switch.mjs"]],
   ["check-services", ["check-services.mjs"]],
+  ["check-sessions", ["check-sessions.mjs"]],
   ["check-layout", ["check-layout.mjs"]],
   ["check-network-latency", ["run-console-check.mjs", "check-network-latency.js", "/machines/m1"]],
   [

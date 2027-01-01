@@ -2,7 +2,7 @@
 //
 // Server credentials carry absolute expiry times and machine proofs carry the local time; the server
 // accepts proofs within ±60 s. A machine whose clock is a minute or more off would treat fresh grants
-// as expired and have its proofs refused. Like Tailscale's clockDelta, the offset is learned from the
+// as expired and have its proofs refused. The offset is learned from the
 // Date of every Paperboat server response and applied to proofs and expiry checks once it reaches
 // Threshold; below it the local clock is used as it is.
 package serverclock
@@ -32,7 +32,7 @@ const maxRoundTrip = 10 * time.Second
 var offset atomic.Int64
 
 // reference is the local clock when the offset was learned: the monotonic reading says how long ago, the
-// wall reading shows whether the local clock was stepped since (X-27: a clock set back makes the learned offset wrong).
+// wall reading shows whether the local clock was stepped since: a clock set back makes the learned offset wrong.
 type reference struct {
 	mono time.Time
 	wall int64

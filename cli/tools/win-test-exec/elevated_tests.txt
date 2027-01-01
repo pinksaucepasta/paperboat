@@ -8,6 +8,7 @@ TestCertificateForTheBareDomainNeedsOnlyTheOwnedGateway
 TestCertificateCachePrunesWithdrawnAliasesAndRefreshesCRL
 TestCertificateRequiresExactAliasAndGatewayOwnership
 TestCertificateWaitCancelsWithoutBlockingRegistry
+TestCertificatesOfAnAppOnAnotherDevice
 TestConfigDirectoryCreatedFromElevatedTokenIsOwnedByTheUser
 TestElevatedBaseIgnoresUserModeVariables
 TestExecutableDirectoryOwnedByAnotherAccountIsRefusedUnchanged
@@ -38,6 +39,8 @@ TestPaperboatdPinsTheSetBeforeWritingIt
 TestPaperboatdSSHKeysAndUpdateSettings
 TestPaperboatdSetUserAndUninstallForgetTheOwner
 TestPaperboatdWritesOnlyVerifiedCASets
+TestPaperboatdTrustsTheAccountTheServerKeepsAPairedMachineUnder
+TestSshdRecipeOwnerPinsOnlyAValidAccountOnSSHKeysPlatform
 TestPendingRevocationMutationMigratesLegacyNetworkDirectoryBeforeLock
 TestPersistFirewallOwnershipDisablesThePrivateOnlyInstallerRule
 TestPrepareWindowsStateDirsLeavesUserFilesAlone
@@ -89,10 +92,10 @@ TestWindowsMachineScopeSetDoesNotMutateForeignOwnedDirectory
 TestWindowsMachineScopeSetDoesNotMutateForeignOwnedRoot
 TestWindowsQuarantinedReleaseRetriedManually
 TestWindowsServiceStartWaitErrorNamesTheStuckService
-TestCovR3Win02WindowsUninstallHelperGatesCredentialPurgeOnSystemPurge
-TestCovR3Win04RunUnelevatedRunsHelperWithoutElevation
-TestCovR3Win04RunUnelevatedFailureCarriesOnlyTheFirst256OutputBytes
-TestCovR3Win11ListenAdminJoinsReadyError
+TestWindowsUninstallHelperGatesCredentialPurgeOnSystemPurge
+TestRunUnelevatedRunsHelperWithoutElevation
+TestRunUnelevatedFailureCarriesOnlyTheFirst256OutputBytes
+TestListenAdminJoinsReadyError
 TestWindowsUninstallHelperFilesAreWrittenWithTheUsersRights
 TestWindowsUninstallPlanIsProtectedBoundedAndHelperIsNonRecursive
 TestWindowsUserStateOwnedByAdministratorsIsRemoved
@@ -111,10 +114,9 @@ TestGuardRefusesMoreThanTheCeilingAndKeepsWhatItServed
 TestGuardQuotasBoundOneUserAndLeaveRoomForOthers
 TestStoredLeaseNamesFitOneEnvironmentString
 TestReleaseAllWithdrawsOnlyTheCallersListenersInOnePolicyChange
-# Skipped for want of an elevated token until listed here (2026-11-24: they ran nowhere). Some change real machine state
-# (WFP filters, ProgramData, a scheduled task, a machine-wide purge) and clean up: run them only on a throwaway runner
-# or a winpool machine with no Paperboat installed.
-# Tried and left out (still skip or fail on a plain elevated runner): TestElevatedAdministratorLocalCAState (needs a
+# Elevated-token tests are listed here. Some change real machine state (WFP filters, ProgramData, a scheduled task, a
+# machine-wide purge) and clean up: run them only on a throwaway runner or a machine with no Paperboat installed.
+# Not listed (they skip or fail on a plain elevated runner): TestElevatedAdministratorLocalCAState (needs a
 # LocalSystem-protected machine guard directory), TestWindowsRepositoryCredentialExistingForeignOwnerRejected (needs a
 # token whose default owner is not the user).
 TestApplyLetsAnyUserConnectToTheGateway
@@ -234,3 +236,5 @@ TestPrepareWindowsStateDirsGivesTheLoginUserItsTreeBack
 TestHealthySetupRestoresCustody
 TestServiceLogIsProtectedAtEveryStart
 TestWindowsPairEnvironmentWritesAsTheUnelevatedUser
+TestOpenBrowserThroughExitUseAndOff
+TestEndDirect

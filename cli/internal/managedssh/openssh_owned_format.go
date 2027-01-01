@@ -8,7 +8,6 @@ import (
 	"strconv"
 	"strings"
 	"unicode"
-	"unicode/utf8"
 
 	"github.com/pinksaucepasta/paperboat/shared/sshnames"
 )
@@ -31,7 +30,10 @@ import (
 //	                                      published LAN hosts: transport only, the user's own known_hosts
 //	    ProxyCommand ...
 //	    KnownHostsCommand ...             the key the user accepted under another ending (LANKnownHosts)
-//	Host *.<ending> ... <alias>.<other domain> ... !*.*.<ending> ...
+//	Host <service>.<ending> ...           LAN hosts named without a machine: the same rules, by name
+//	    ProxyCommand ... --service
+//	    KnownHostsCommand ... --service
+//	Host *.<ending> ... <alias>.<other domain> ... !*.*.<ending> ... !<service>.<ending> ...
 //	                                      machines: transport and host-key trust for every user
 //	    ProxyCommand ...
 //	    KnownHostsCommand ...
@@ -44,7 +46,9 @@ import (
 // Any other OS user reaches the machine over the same ProxyCommand and authenticates with their own
 // key, agent or password: nothing here forces or offers the managed key to them.
 type ownedOpenSSH struct {
-	Targets           []OpenSSHAliasTarget
+	Targets []OpenSSHAliasTarget
+	// ShortHosts are the LAN hosts reached as <name>.<ending>, none of them a machine's name.
+	ShortHosts        []string
 	ProxyCommand      string
 	KnownHostsCommand string
 	// LANKnownHostsCommand answers for published LAN hosts only.
@@ -57,9 +61,12 @@ type ownedOpenSSH struct {
 	CertificateCommand string
 }
 
+// maxOpenSSHConfigSize bounds each file pb reads in ~/.ssh. A thousand machines are about 2 MB, and the transaction journal
+// holds the fragment twice, encoded.
+const maxOpenSSHConfigSize = 32 << 20
+
 // CanonicalizeHostname no: with it on, OpenSSH parses the config a second time (its final pass) and runs the Match exec
-// certificate helper again, a whole pb process per connection (P-15: 0.7-1.4 s); Tailscale turns it off for its own
-// ssh too (~/ref/tailscale/cmd/tailscale/cli/ssh.go:114, tailscale#10348).
+// certificate helper again, a whole pb process per connection.
 const ownedOpenSSHTransport = "    StrictHostKeyChecking yes\n    CheckHostIP no\n    UserKnownHostsFile none\n    GlobalKnownHostsFile none\n    CanonicalizeHostname no\n"
 
 const ownedOpenSSHManagedAuth = "    IdentitiesOnly yes\n    BatchMode yes\n    PasswordAuthentication no\n    KbdInteractiveAuthentication no\n"
@@ -109,7 +116,7 @@ func certificateMatchCommand(command, host string) string {
 
 // certificateHelperSkip is the Match criterion that skips the certificate helper for a connection `pb ssh` started: pb ssh
 // made the certificate file fresh in its own process and set CertificateReadyEnvironment, so OpenSSH starts no second pb
-// (P-15: each helper is a cold pb process). The managed options sit in their own Match group, which applies either way.
+// (each helper is a cold pb process). The managed options sit in their own Match group, which applies either way.
 // A plain ssh has no such variable and runs the helper, so its first connection and one after the certificate expired
 // still get a certificate (the daemon renews only certificates in use). Windows has no printenv, and pb ssh there
 // connects to 127.0.0.1, which no `Match host` group matches, so it has no skip.
@@ -131,25 +138,28 @@ func validCertificateCommand(command string) bool {
 }
 
 // matchUserPattern is the `Match user` pattern list for a registered account: the account as registered and, for an
-// AnyCaseUser target, its lowercase, uppercase and capitalized spellings (the ones people type). shortcut: a mixed
-// spelling such as "tester" is not covered; OpenSSH has no case-insensitive pattern, upgrade only if one appears.
+// AnyCaseUser target, its lowercase and uppercase spellings and those with a capital first letter and at most one more
+// ("Tester", "JohnSmith"): OpenSSH has no case-insensitive pattern, and "?" for each letter would take other accounts of
+// the same length. Two capitals anywhere would be 210 spellings of a long name, 9 KB for each machine.
 func matchUserPattern(target OpenSSHAliasTarget) string {
 	patterns := []string{target.User}
 	if target.AnyCaseUser {
 		lower := strings.ToLower(target.User)
-		for _, spelling := range []string{lower, strings.ToUpper(target.User), capitalized(lower)} {
+		add := func(spelling string) {
 			if !slices.Contains(patterns, spelling) {
 				patterns = append(patterns, spelling)
 			}
 		}
+		add(lower)
+		add(strings.ToUpper(target.User))
+		letters := []rune(lower)
+		for second := range letters {
+			spelling := slices.Clone(letters)
+			spelling[0], spelling[second] = unicode.ToUpper(spelling[0]), unicode.ToUpper(spelling[second])
+			add(string(spelling))
+		}
 	}
 	return strings.Join(patterns, ",")
-}
-
-// capitalized upper-cases the first letter, not the first byte: a name can start with a multi-byte letter.
-func capitalized(value string) string {
-	first, size := utf8.DecodeRuneInString(value)
-	return string(unicode.ToUpper(first)) + value[size:]
 }
 
 // prefixed puts prefix before every ending, for a Host line.
@@ -166,6 +176,21 @@ func domainHosts(prefix string, endings sshnames.Endings) string {
 		}
 	}
 	return hosts.String()
+}
+
+// shortHostPatterns are the Host patterns of the short names, and the same negated. machines has the canonical names of the
+// machines: one of those as a LAN host would take a machine's pinned host keys away.
+func shortHostPatterns(endings sshnames.Endings, names []string, machines map[string]struct{}) (hosts, negated string, err error) {
+	for _, name := range names {
+		canonical, nameErr := AliasHost(name, endings.Canonical())
+		if _, machine := machines[canonical]; nameErr != nil || machine || allDigits(name) {
+			return "", "", ErrOpenSSHConfigConflict
+		}
+		for _, host := range endings.Hosts(name) {
+			hosts, negated = hosts+" "+host, negated+" !"+host
+		}
+	}
+	return hosts, negated, nil
 }
 
 // formatOwnedOpenSSH renders the fragment. Callers validate the inputs first.
@@ -194,8 +219,15 @@ func formatOwnedOpenSSH(endings sshnames.Endings, owned ownedOpenSSH) ([]byte, e
 	}
 	out.WriteString("Host " + prefixed("*.*.", endings) + domainHosts("*.", endings) + "\n    ProxyCommand " + owned.ProxyCommand + "\n")
 	out.WriteString("    KnownHostsCommand " + owned.LANKnownHostsCommand + "\n")
-	// Prior art: teleport/lib/config/openssh/openssh.go:59 (`Host *.<cluster> !<proxy>` excludes hosts by negation).
-	out.WriteString("Host " + prefixed("*.", endings) + domainHosts("", endings) + " " + prefixed("!*.*.", endings) + "\n")
+	shortHosts, notShort, err := shortHostPatterns(endings, owned.ShortHosts, seen)
+	if err != nil {
+		return nil, err
+	}
+	if shortHosts != "" {
+		out.WriteString("Host" + shortHosts + "\n    ProxyCommand " + owned.ProxyCommand + ServiceArgument + "\n")
+		out.WriteString("    KnownHostsCommand " + owned.LANKnownHostsCommand + ServiceArgument + "\n")
+	}
+	out.WriteString("Host " + prefixed("*.", endings) + domainHosts("", endings) + " " + prefixed("!*.*.", endings) + notShort + "\n")
 	out.WriteString("    ProxyCommand " + owned.ProxyCommand + "\n")
 	out.WriteString("    KnownHostsCommand " + owned.KnownHostsCommand + "\n")
 	out.WriteString(ownedOpenSSHTransport)
@@ -234,7 +266,20 @@ func parseOwnedOpenSSH(value []byte, endings sshnames.Endings) (ownedOpenSSH, bo
 		return ownedOpenSSH{}, false
 	}
 	owned.LANKnownHostsCommand = strings.TrimPrefix(lines[index+2], "    KnownHostsCommand ")
+	proxy := strings.TrimPrefix(lines[index+1], "    ProxyCommand ")
 	index += 3
+	if lines[index+1] == "    ProxyCommand "+proxy+ServiceArgument && index+5 < len(lines) {
+		for _, host := range strings.Fields(lines[index])[1:] {
+			name, err := ParseShortServiceHost(host, endings)
+			if err != nil {
+				return ownedOpenSSH{}, false
+			}
+			if !slices.Contains(owned.ShortHosts, name) {
+				owned.ShortHosts = append(owned.ShortHosts, name)
+			}
+		}
+		index += 3
+	}
 	if !strings.HasPrefix(lines[index+1], "    ProxyCommand ") || !strings.HasPrefix(lines[index+2], "    KnownHostsCommand ") {
 		return ownedOpenSSH{}, false
 	}

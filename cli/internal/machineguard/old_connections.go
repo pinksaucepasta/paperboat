@@ -1,0 +1,95 @@
+//go:build linux || darwin || windows
+
+package machineguard
+
+import (
+	"errors"
+	"fmt"
+	"net/netip"
+	"os"
+	"slices"
+	"sync"
+	"time"
+
+	"github.com/pinksaucepasta/paperboat/shared/lanaddr"
+	"github.com/pinksaucepasta/paperboat/shared/safego"
+)
+
+// Turning an exit node on switches a browser that is open at once: the program that reads the new PAC connects through the
+// exit node from then on, and EndDirect ends what it still has open straight to the internet, so that it starts again on
+// the new way. Every other program keeps its connections: one that never reads the PAC does not follow the exit node.
+
+// switchDelay is between a program reading the PAC and the end of its older connections: it has taken the new way by then.
+const switchDelay = time.Second
+
+// maxKeptNetworks bounds the networks a request names as not to be touched.
+const maxKeptNetworks = 256
+
+var (
+	errOtherUsersProgram = errors.New("the program that read the PAC is not this user's")
+	errTooManyKept       = errors.New("too many networks to keep")
+)
+
+// programRun is one run of a program: its pid is given to another once it is gone.
+type programRun struct {
+	pid     uint32
+	started uint64
+}
+
+// openConnection is one connection of a program, with what this system needs to end it.
+type openConnection struct {
+	socketTuple
+	udp bool
+	id  []byte // Linux: inet_diag_sockid
+	seq uint32 // macOS: the next byte a TCP connection expects
+}
+
+var switching struct {
+	sync.Mutex
+	runs map[programRun]bool
+}
+
+// EndDirect ends, after switchDelay, the connections straight to the internet of uid's program at the client end of reader,
+// a connection it reads the PAC on. keep are networks that stay direct. A program is switched once at a time.
+func EndDirect(uid string, client, server netip.AddrPort, keep []netip.Prefix) error {
+	if len(keep) > maxKeptNetworks {
+		return errTooManyKept
+	}
+	run, err := programAt(uid, socketTuple{Source: client, Destination: server})
+	if err != nil {
+		return err
+	}
+	switching.Lock()
+	defer switching.Unlock()
+	if switching.runs[run] {
+		return nil
+	}
+	if switching.runs == nil {
+		switching.runs = map[programRun]bool{}
+	}
+	switching.runs[run] = true
+	time.AfterFunc(switchDelay, func() {
+		defer safego.Report()
+		switching.Lock()
+		delete(switching.runs, run)
+		switching.Unlock()
+		open, err := connectionsOf(run)
+		if err != nil { // the program is gone, or the system does not say: its connections stay
+			reportStillDirect(err)
+			return
+		}
+		endConnections(slices.DeleteFunc(open, func(c openConnection) bool { return !c.direct(keep) }))
+	})
+	return nil
+}
+
+func reportStillDirect(err error) {
+	fmt.Fprintf(os.Stderr, "connections a program had open before the exit node was turned on stay direct until it closes them: %v\n", err)
+}
+
+// direct reports whether the exit node would carry c now: TCP, or HTTP/3, to a public address outside keep.
+func (c openConnection) direct(keep []netip.Prefix) bool {
+	to := c.Destination.Addr().Unmap()
+	_, private := lanaddr.PublicOnly(to)
+	return !private && (!c.udp || c.Destination.Port() == 443) && !slices.ContainsFunc(keep, func(p netip.Prefix) bool { return p.Contains(to) })
+}

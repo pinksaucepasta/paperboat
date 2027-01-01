@@ -1,10 +1,6 @@
-// Browser check that every machine shows its device icon in the list and that the Edit dialog's device type picker saves.
-// It runs the console from this checkout against a stub control plane (no real server, nothing is changed) with one machine
-// of each device type: the list's icons, the picker's "Automatic (<detected>)" first choice, choosing a type sends
-// PATCH {"device_type": id}, choosing Automatic sends {"device_type": ""}.
-// usage: [SHOTS=<dir>] node scripts/check-device-type.mjs     PW_MODULE=<playwright-core index.js> PW_CHROMIUM=<chrome path> when not installed
-// SHOTS writes console-devices-list.png (the list with all twelve types) and console-devices-picker.png (the picker open).
-// Exits 1 when a step fails.
+// Browser check of the device icons and the Edit dialog's device type picker, against a stub control plane.
+// usage: [SHOTS=<dir>] [PW_MODULE=<playwright-core index.js>] [PW_CHROMIUM=<chrome>] node scripts/check-device-type.mjs
+// SHOTS writes pictures of the list and the picker. Exits 1 when a step fails.
 import { createServer } from "node:http"
 import { readFileSync, mkdirSync } from "node:fs"
 import { spawn } from "node:child_process"
@@ -53,6 +49,7 @@ const machines = ids.map((id, i) =>
     state: "active",
     online: true,
     can_manage: true,
+    can_maintain: true,
     device_type: id,
     device_type_detected: id,
     device_type_override: null,
@@ -86,6 +83,7 @@ const answers = (path, method, body) => {
         status: "active",
         role: "user",
         workos_subject: "sub_1",
+        hide_email: false,
       },
       workspaces: {
         items: [
@@ -99,7 +97,8 @@ const answers = (path, method, body) => {
         ...list,
         items: machines,
         total: machines.length,
-        pagination: { ...list.pagination, total: machines.length },
+        // One page: the synthesised next_offset (0) would send every list reader round again.
+        pagination: { ...list.pagination, total: machines.length, next_offset: null },
       },
     }[path] ??
     fromSpec(path)
@@ -174,7 +173,7 @@ try {
       return button && Object.keys(button).some((key) => key.startsWith("__reactProps$"))
     }, `Actions for box-${id}`)
     await page.getByRole("button", { name: `Actions for box-${id}` }).click()
-    await page.getByRole("menuitem", { name: "Edit…" }).click()
+    await page.getByRole("menuitem", { name: "Edit" }).click()
     return page.getByRole("dialog")
   }
   const choose = async (dialog, name, shot) => {

@@ -203,9 +203,15 @@ func shareWithOptions(command *cobra.Command, target string, defaults policy.Def
 // linkMenu is one link: copy it first, everything else below.
 func linkMenu(command *cobra.Command, link shareLink) error {
 	for {
+		title := firstNonEmpty(link.url, link.name)
+		subtitle := facts("Who can open it: "+link.who(), link.name, link.target, link.lifetime(), link.stateLabel())
+		if link.ended() {
+			title = firstNonEmpty(strings.TrimPrefix(link.url, "https://"), link.name)
+			subtitle = facts(link.name, link.target, link.stateLabel())
+		}
 		selection, err := homeDependenciesOf(command.Context()).menu(selector.Options{
-			Context: command.Context(), Stdin: os.Stdin, Output: command.ErrOrStderr(), Title: firstNonEmpty(link.url, link.name),
-			Subtitle: facts("Who can open it: "+link.who(), link.name, link.target, link.lifetime(), link.stateLabel()), Items: linkItems(link),
+			Context: command.Context(), Stdin: os.Stdin, Output: command.ErrOrStderr(), Title: title,
+			Subtitle: subtitle, Items: linkItems(link),
 		})
 		if err != nil {
 			return err
@@ -227,6 +233,10 @@ func linkMenu(command *cobra.Command, link shareLink) error {
 }
 
 func linkItems(link shareLink) []selector.Item {
+	details := selector.Item{ID: "status", Title: "Details", Description: "Address, health and expiry"}
+	if link.ended() {
+		return []selector.Item{details}
+	}
 	items := []selector.Item{{ID: "copy", Title: "Copy link"}, {ID: "open", Title: "Open in browser"}}
 	if link.url != "" && !strings.HasPrefix(link.url, "https://") {
 		items = []selector.Item{{ID: "copy", Title: "Copy address"}} // host:port of a TCP or UDP tunnel
@@ -235,6 +245,9 @@ func linkItems(link shareLink) []selector.Item {
 		items = nil // a tunnel on the workspace's own relay has no address until a domain is attached
 	}
 	if link.temporary {
+		if link.byPlan {
+			items = append(items, tunnelToggleItem(true))
+		}
 		change := selector.Item{ID: "change", Title: "Change", Description: "Who can open it"}
 		if link.here && !isSharedFile(link.target) { // a new lifetime is a new link, which only the computer with the app can make
 			change.Description += ", how long"
@@ -245,7 +258,7 @@ func linkItems(link shareLink) []selector.Item {
 			items = append(items, selector.Item{ID: "permanent", Title: "Make permanent", Description: "The same link without a time limit"})
 		}
 		return append(items,
-			selector.Item{ID: "status", Title: "Details", Description: "Address, health and expiry"},
+			details,
 			selector.Item{ID: "stop", Title: "Stop sharing", Description: "The link stops working"},
 		)
 	}
@@ -287,12 +300,12 @@ func runLinkAction(command *cobra.Command, link shareLink, action string) (share
 	case "delete": // the CLI asks, naming the tunnel and what is removed
 		return link, true, runConfirmingHomeResult(command, []string{"tunnel", "delete", link.id, "--wait"})
 	case "pause", "resume":
-		if err := confirmHomeAction(command, strings.ToUpper(action[:1])+action[1:]+" "+link.name+"?", tunnelToggleItem(action == "resume").Description); err != nil {
+		if err := confirmHomeAction(command, strings.ToUpper(action[:1])+action[1:]+" "+firstNonEmpty(link.name, link.url)+"?", tunnelToggleItem(action == "resume").Description); err != nil {
 			return link, false, err
 		}
 		err := runHomeResult(command, []string{"tunnel", action, link.id, "--wait"})
 		if err == nil {
-			link.state = map[string]string{"pause": "paused", "resume": "active"}[action]
+			link.state, link.byPlan = map[string]string{"pause": "paused", "resume": "active"}[action], false
 		}
 		return link, false, err
 	}

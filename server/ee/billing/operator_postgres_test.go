@@ -134,7 +134,7 @@ func TestNewServerFillsItsCataloguePostgres(t *testing.T) {
 	stripe.byKey["paperboat-pro-month"] = billing.StripePrice{ID: "price_found_" + stripe.prefix, ProductID: "paperboat_pro", Currency: "usd", Interval: "month", UnitAmount: 900, Active: true}
 
 	// An add-on found at another amount than the settings name is made anew.
-	stripe.byKey["paperboat-addon-sso-month"] = billing.StripePrice{ID: "price_old_" + stripe.prefix, ProductID: "paperboat_addon_sso", Currency: "usd", Interval: "month", UnitAmount: 1, Active: true}
+	stripe.byKey["paperboat-addon-saml-month"] = billing.StripePrice{ID: "price_old_" + stripe.prefix, ProductID: "paperboat_addon_saml", Currency: "usd", Interval: "month", UnitAmount: 1, Active: true}
 
 	// Two servers start at once.
 	var wait sync.WaitGroup
@@ -156,7 +156,7 @@ func TestNewServerFillsItsCataloguePostgres(t *testing.T) {
 			t.Errorf("the catalogue has no %s", code)
 		}
 	}
-	if len(first) != len(want) || first["pro-month"] != "price_found_"+stripe.prefix || first["addon-sso-month"] == "price_old_"+stripe.prefix || len(stripe.made) != len(want)-1 {
+	if len(first) != len(want) || first["pro-month"] != "price_found_"+stripe.prefix || first["addon-saml-month"] == "price_old_"+stripe.prefix || len(stripe.made) != len(want)-1 {
 		t.Fatalf("catalogue %v, %d prices made; want %d products and only the missing prices made", first, len(stripe.made), len(want))
 	}
 	if !slices.Contains(stripe.portals["bpc_personal"], first["pro-year"]) || !slices.Contains(stripe.portals["bpc_team"], first["team-year"]) || len(stripe.portals["bpc_personal"]) != 2 {

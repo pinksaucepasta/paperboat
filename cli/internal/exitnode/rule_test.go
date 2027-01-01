@@ -6,6 +6,7 @@ import (
 	"net"
 	"net/netip"
 	"os"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -17,7 +18,19 @@ import (
 )
 
 func exitSnapshot(exitNode bool) []api.MachineServicesMachine {
-	return []api.MachineServicesMachine{{MachineID: "mch_exit1", Alias: "exit-box", ExitNode: exitNode}}
+	if !exitNode {
+		return offeredIn()
+	}
+	return offeredIn("personal")
+}
+
+func offeredIn(workspaces ...string) []api.MachineServicesMachine {
+	return []api.MachineServicesMachine{{MachineID: "mch_exit1", Alias: "exit-box", ExitNode: len(workspaces) > 0, ExitWorkspaces: workspaces}}
+}
+
+func selectedMachine(r *Rule) string {
+	machine, _ := r.Selected()
+	return machine
 }
 
 func exitMachines(online bool) []api.UserMachine {
@@ -34,8 +47,11 @@ func TestSelectedExitRefusesInsteadOfGoingDirect(t *testing.T) {
 	rule := NewRule(path, func() ([]netip.Prefix, bool) { return networks, readable }, func(s Status) { reported = append(reported, s.State) })
 	dialed := 0
 	router := lanroute.NewRouter(func(_ context.Context, target lanroute.Target) (net.Conn, error) {
+		if target.Offline { // not in use just before
+			return nil, lanroute.ErrOffline
+		}
 		dialed++
-		if target.Kind != lanroute.KindExit || target.MachineID != "mch_exit1" || target.Address != "example.com:443" {
+		if target.Kind != lanroute.KindExit || target.MachineID != "mch_exit1" || target.Workspace != "personal" || target.Address != "example.com:443" {
 			t.Errorf("target %+v", target)
 		}
 		near, far := net.Pipe()
@@ -57,6 +73,9 @@ func TestSelectedExitRefusesInsteadOfGoingDirect(t *testing.T) {
 		if !errors.Is(err, want) || (want == nil) != (dialed == before+1) {
 			t.Fatalf("%s: err=%v want %v, dialed %d", step, err, want, dialed-before)
 		}
+		if errors.Is(err, lanroute.ErrExitOff) {
+			t.Fatalf("%s: a selected exit node counts as off", step)
+		}
 		if want != nil && !strings.Contains(err.Error(), "pb exit off") {
 			t.Fatalf("%s: %q does not say how to go direct again", step, err)
 		}
@@ -66,16 +85,22 @@ func TestSelectedExitRefusesInsteadOfGoingDirect(t *testing.T) {
 			}
 		}
 	}
-	direct := func(step string) {
+	direct := func(step string, off bool) {
 		t.Helper()
+		if _, err := router.Resolve("example.com", 443); errors.Is(err, lanroute.ErrExitOff) != off {
+			t.Fatalf("%s: the proxy may connect directly for a browser with the old PAC: %v, want %v", step, err, off)
+		}
+		if _, err := router.Resolve("192.168.1.10", 443); errors.Is(err, lanroute.ErrExitOff) {
+			t.Fatalf("%s: the proxy would dial the local network", step)
+		}
 		routes, _ := router.LANRoutes(t.Context())
-		if _, err := router.Resolve("example.com", 443); !errors.Is(err, lanroute.ErrNotRouted) || routes.Exit != "" || rule.MachineID() != "" {
+		if _, err := router.Resolve("example.com", 443); !errors.Is(err, lanroute.ErrNotRouted) || routes.Exit != "" || selectedMachine(rule) != "" {
 			t.Fatalf("%s: still routed: %v exit=%q", step, err, routes.Exit)
 		}
 	}
 
-	direct("nothing selected")
-	if err := Save(path, Selection{MachineID: "mch_exit1", Alias: "exit-box", SelectedAt: time.Now(), Direct: []string{"console.example.org"}}); err != nil {
+	direct("nothing selected", true)
+	if err := Save(path, Selection{MachineID: "mch_exit1", Alias: "exit-box", Workspace: "personal", SelectedAt: time.Now(), Direct: []string{"console.example.org"}}); err != nil {
 		t.Fatal(err)
 	}
 	routed("before the first list: the server decides", nil)
@@ -90,6 +115,8 @@ func TestSelectedExitRefusesInsteadOfGoingDirect(t *testing.T) {
 	routed("back online", nil)
 	rule.Observe(exitMachines(true), exitSnapshot(false), "example.test")
 	routed("offer withdrawn", lanroute.ErrNoAccess)
+	rule.Observe(exitMachines(true), offeredIn("team-b"), "example.test")
+	routed("offered only in another workspace", lanroute.ErrNoAccess)
 	rule.Observe(exitMachines(true), exitSnapshot(true), "example.test")
 	routed("offered again", nil)
 
@@ -107,11 +134,11 @@ func TestSelectedExitRefusesInsteadOfGoingDirect(t *testing.T) {
 	if _, err := Clear(path); err != nil {
 		t.Fatal(err)
 	}
-	direct("pb exit off")
+	direct("pb exit off", true)
 	if err := os.WriteFile(path, []byte("{broken"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	direct("corrupt selection")
+	direct("unreadable after off: the PAC stays direct, the proxy refuses", false)
 
 	if want := []State{Active, Offline, Active, NotAllowed, Active, Off}; !slices.Equal(reported, want) {
 		t.Fatalf("reported %v, want %v", reported, want)
@@ -122,17 +149,17 @@ func TestSelectedExitRefusesInsteadOfGoingDirect(t *testing.T) {
 func TestUnreadableSelectionNeverGoesDirect(t *testing.T) {
 	path := Path(t.TempDir())
 	none := func() ([]netip.Prefix, bool) { return nil, true }
-	if err := Save(path, Selection{MachineID: "mch_exit1", Alias: "exit-box", SelectedAt: time.Now()}); err != nil {
+	if err := Save(path, Selection{MachineID: "mch_exit1", Alias: "exit-box", Workspace: "personal", SelectedAt: time.Now()}); err != nil {
 		t.Fatal(err)
 	}
 	rule := NewRule(path, none, nil)
-	if rule.MachineID() != "mch_exit1" {
+	if selectedMachine(rule) != "mch_exit1" {
 		t.Fatal("not selected")
 	}
 	if err := os.WriteFile(path, []byte("{"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if rule.MachineID() != "mch_exit1" || rule.PAC() == "" {
+	if selectedMachine(rule) != "mch_exit1" || rule.PAC() == "" {
 		t.Fatal("a damaged file dropped the exit node")
 	}
 	fresh := NewRule(path, none, nil)
@@ -160,7 +187,7 @@ func TestRuleListsTheNodesAndReportsChanges(t *testing.T) {
 			t.Errorf("%s: changed %v", step.name, changed)
 		}
 		nodes := rule.Nodes()
-		if len(nodes) != step.listed || step.listed == 1 && nodes[0] != (localapi.ExitNode{ID: "mch_exit1", Name: "exit-box", Online: step.online}) {
+		if len(nodes) != step.listed || step.listed == 1 && !reflect.DeepEqual(nodes[0], localapi.ExitNode{ID: "mch_exit1", Name: "exit-box", Online: step.online, Workspaces: []string{"personal"}}) {
 			t.Errorf("%s: nodes %+v", step.name, nodes)
 		}
 	}

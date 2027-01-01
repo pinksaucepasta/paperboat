@@ -14,8 +14,9 @@ import (
 
 const testSlot = `C:\Program Files\Paperboat\bin\pb.exe`
 
-// P-08: one predicate decides whether PaperboatSshd is Paperboat's. The slot pb.exe with the exact shim arguments as
-// LocalSystem is accepted (an older pb at the slot too: pb update replaces the file in place); every other image is not.
+// One predicate decides whether PaperboatSshd is Paperboat's. The slot pb.exe with the exact shim arguments as
+// LocalSystem is accepted (an older pb at the slot too: pb update replaces the file in place); every other image is
+// not.
 func TestPaperboatWindowsServiceImage(t *testing.T) {
 	owned := `"` + testSlot + `" daemon __windows-sshd-service`
 	config := DefaultConfig(nil)

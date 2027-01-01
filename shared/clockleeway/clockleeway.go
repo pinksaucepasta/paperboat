@@ -1,6 +1,5 @@
-// Package clockleeway is the one allowance for a machine whose clock is off when a validity window
-// (certificate, grant) is checked, before serverclock has learned the offset from a server response.
-// Like Teleport's certificate clock-skew allowance; a clock further off fails loudly (`pb doctor`,
+// Package clockleeway is the one allowance for a machine whose clock is off when a validity window is
+// checked, before serverclock has learned the offset. A clock further off fails loudly (`pb doctor`,
 // clock_skew). It has no imports so the browser (TinyGo) build can use it.
 package clockleeway
 

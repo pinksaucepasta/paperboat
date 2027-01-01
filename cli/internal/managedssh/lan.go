@@ -36,6 +36,20 @@ func ParseServiceHost(host string, endings sshnames.Endings) (service, machine s
 	return service, machine, nil
 }
 
+// ServiceArgument is what the fragment adds to pb's commands for a LAN host named <service>.<ending>. Its name looks like a
+// machine's, so the command says which one OpenSSH applied the rules of: with it pb never connects to a machine, whose
+// host key the LAN host rules would not check, and without it never to a LAN host.
+const ServiceArgument = " --service"
+
+// ParseShortServiceHost accepts a LAN host's workspace name, <service>.<ending>.
+func ParseShortServiceHost(host string, endings sshnames.Endings) (string, error) {
+	name, err := ParseAliasHost(host, endings)
+	if err != nil || allDigits(name) {
+		return "", ErrServiceHostInvalid
+	}
+	return name, nil
+}
+
 func allDigits(value string) bool {
 	return strings.Trim(value, "0123456789") == ""
 }

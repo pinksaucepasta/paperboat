@@ -23,7 +23,7 @@ func TestIsForegroundDaemonMatchesOnlyPbDaemonForeground(t *testing.T) {
 	}
 }
 
-// Coordinator decision 12-01: a container whose PID 1 is pb's foreground daemon refuses uninstall, removing nothing.
+// A container whose PID 1 is pb's foreground daemon refuses uninstall, removing nothing.
 func TestUninstallRefusesWhenPbIsTheContainersMainProcess(t *testing.T) {
 	previous := listForegroundDaemons
 	listForegroundDaemons = func() []foregroundDaemon { return []foregroundDaemon{{pid: 1, pgid: 1}} }
@@ -33,8 +33,8 @@ func TestUninstallRefusesWhenPbIsTheContainersMainProcess(t *testing.T) {
 	}
 }
 
-// golden G-07 --user container: a `pb daemon --foreground` started in a terminal kept running through uninstall with
-// its hostd and session owner, and rewrote its state. Uninstall stops its whole process group.
+// In a --user container, uninstall stops the whole process group of a `pb daemon --foreground` started in a terminal,
+// with its hostd and session owner.
 func TestStopForegroundDaemonsEndsTheDaemonsProcessGroup(t *testing.T) {
 	leader := exec.Command("/bin/sh", "-c", "sleep 300 & wait")
 	leader.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}

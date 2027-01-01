@@ -3,6 +3,7 @@ package containers
 import (
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"syscall"
@@ -13,13 +14,16 @@ import (
 func TestAPageAloneRunsWithoutAnythingOfTheServer(t *testing.T) {
 	dir := t.TempDir()
 	images := ServerImages{Proxy: "registry.example.test/caddy:2", Console: "registry.example.test/console:1"}
-	if _, err := PagesConfig("https://boat.example.test", images, false, false); err == nil {
+	if _, err := PagesConfig("https://boat.example.test", images, false, false, false, false); err == nil {
 		t.Error("a server without api. in its name was accepted")
 	}
-	if _, err := PagesConfig("https://api.boat.example.test", ServerImages{Proxy: images.Proxy}, false, false); err == nil {
+	if _, err := PagesConfig("https://api.boat.example.test", ServerImages{Proxy: images.Proxy}, false, false, false, false); err == nil {
 		t.Error("a machine without a page was accepted")
 	}
-	c, err := PagesConfig("https://api.boat.example.test", images, false, true)
+	if files, err := PagesConfig("https://api.boat.example.test", ServerImages{Proxy: images.Proxy}, true, false, false, false); err != nil || SavePages(t.TempDir(), files, "") != nil || !slices.Equal(files.Hosts(), []string{"s3.boat.example.test"}) {
+		t.Errorf("a file storage alone: %+v %v", files, err)
+	}
+	c, err := PagesConfig("https://api.boat.example.test", images, false, false, false, true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -39,7 +43,7 @@ func TestAPageAloneRunsWithoutAnythingOfTheServer(t *testing.T) {
 	if info, statErr := os.Stat(pageCAFile(dir)); err != nil || statErr != nil || info.Mode().Perm() != 0o644 {
 		t.Fatalf("the page's user cannot read the server's CA: %v %v %v", info, err, statErr)
 	}
-	if got, err := LoadProxyConfig(dir); err != nil || got != c || !PagesInstalled(dir) || ServerInstalled(dir) {
+	if got, err := LoadProxyConfig(dir); err != nil || !reflect.DeepEqual(got, c) || !PagesInstalled(dir) || ServerInstalled(dir) {
 		t.Fatalf("%+v %v", got, err)
 	}
 	if !slices.Equal(c.Hosts(), []string{"app.boat.example.test"}) {

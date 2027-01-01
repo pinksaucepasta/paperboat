@@ -35,6 +35,7 @@ var roleRequests = []struct{ method, path, body, allowed string }{
 	{"GET", "/v1/teams/roles-team/recordings", "", "OABUM"},
 	{"GET", "/v1/teams/roles-team/recording-key", "", "OABUM"},
 	{"GET", "/v1/teams/roles-team/identity", "", "OAU"},
+	{"GET", "/v1/teams/roles-team/identity/log", "", "OAU"},
 	{"GET", "/v1/teams/roles-team/audit-streams", "", "OAU"},
 	{"GET", "/v1/billing/workspaces/teams/roles-team", "", "OABUM"},
 	{"GET", "/v1/billing/workspaces/teams/roles-team/products", "", "OABUM"},
@@ -62,10 +63,16 @@ var roleRequests = []struct{ method, path, body, allowed string }{
 	{"POST", "/v1/teams/roles-team/actions", `{"operation_id":"%s","expected_generation":0,"action":"role","account_id":"roles_extra","role":"admin"}`, "O"},
 	{"POST", "/v1/teams/roles-team/actions", `{"operation_id":"%s","expected_generation":0,"action":"delete","confirmation":"wrong"}`, "O"},
 	{"POST", "/v1/teams/roles-team/invitations", `{"operation_id":"%s","expected_generation":0,"email":"new-%s@example.test","role":"member"}`, "OA"},
+	{"POST", "/v1/teams/roles-team/machine-access", `{"operation_id":"%s","expected_generation":0,"machine_id":"roles_machine","everyone":true,"add":["terminal"]}`, "OA"},
 	{"POST", "/v1/teams/roles-team/machine-grants", `{"operation_id":"%s","expected_generation":0,"machine_id":"roles_machine","audience":"all_members","capabilities":["terminal"],"active":true}`, "OA"},
 	{"PUT", "/v1/teams/roles-team/identity/sso", `{"jit":false}`, "OA"},
 	{"PUT", "/v1/teams/roles-team/identity/exempt", `{"account_id":"roles_nobody","exempt":true}`, "OA"},
 	{"PUT", "/v1/teams/roles-team/identity/directory", `{"mapped_only":false}`, "OA"},
+	{"POST", "/v1/teams/roles-team/identity/scim/tokens", ``, "OA"},
+	{"DELETE", "/v1/teams/roles-team/identity/scim/tokens/none", ``, "OA"},
+	{"PUT", "/v1/teams/roles-team/identity/google", `{"key":""}`, "OA"},
+	{"POST", "/v1/teams/roles-team/identity/google/read", `{"confirm":false}`, "OA"},
+	{"DELETE", "/v1/teams/roles-team/identity/scim", ``, "OA"},
 	{"PUT", "/v1/teams/roles-team/audit-streams/https", `{"url":"not-a-url"}`, "OA"},
 	{"POST", "/v1/workspaces/roles-team/policy/validate", `{"policy":"{}"}`, "OAU"},
 	{"POST", "/v1/workspaces/roles-team/policy/explain", `{"src":"user:roles_owner@example.test","dst":"machine:team-box","action":"terminal"}`, "OAU"},
@@ -160,7 +167,8 @@ func TestTeamRolesOverConsoleRoutes(t *testing.T) {
 			if answer.Error.Code != "" {
 				line += " " + answer.Error.Code
 			}
-			refused := recorder.Code == http.StatusForbidden || recorder.Code == http.StatusNotFound
+			// Whoever hears that SCIM is off was allowed to turn it off: the role before them did.
+			refused := recorder.Code == http.StatusForbidden || recorder.Code == http.StatusNotFound && answer.Error.Code != "scim_off"
 			if recorder.Code == http.StatusUnauthorized || refused == strings.Contains(c.allowed, role.letter) {
 				t.Errorf("%s %s as %s: %d %s, allowed roles are %s", c.method, c.path, role.account, recorder.Code, answer.Error.Code, c.allowed)
 			}

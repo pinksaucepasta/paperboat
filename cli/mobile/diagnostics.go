@@ -22,9 +22,7 @@ import (
 
 // Report a problem: the same redacted diagnostic bundle `pb bugreport` uploads (internal/bugreport.Run), made from the
 // failures this app recorded, sent with the signed-in account, and answered with the support reference the person
-// quotes. Prior art for a report path in a VPN app: the references' log viewers export or share a log
-// (WireGuard LogViewerActivity.kt:114-149, Mullvad ViewLogsScreen.kt:83-109, NetBird TroubleshootFragment.java:236-325);
-// Paperboat sends the bundle to support instead, so there is no file for the person to hand around.
+// quotes. There is no file for the person to hand around.
 
 const (
 	// bundleTimeout bounds making and uploading one bundle.
@@ -43,9 +41,8 @@ var recording struct {
 	restore  func()
 }
 
-// startDiagnostics records every failure the core reports (errorreport fault observer, as pb's process diagnostics do:
-// cmd/pb/process_diagnostics.go:79) into a bounded ring under dataDir. A core opened again replaces the earlier one's
-// recorder and keeps its history, because both write the same directory.
+// startDiagnostics records every failure the core reports (errorreport fault observer, as pb's process diagnostics do)
+// into a bounded ring under dataDir. A core opened again replaces the earlier recorder and keeps its history.
 func (c *Core) startDiagnostics() {
 	recording.mu.Lock()
 	defer recording.mu.Unlock()

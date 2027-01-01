@@ -68,7 +68,7 @@ class Steps:
     def result(self, check, summary):
         text = '\n'.join('%s %s %s | %s' % ('PASS' if ok else 'FAIL', cell, step, detail) for cell, step, ok, detail in self.rows)
         failed = ['%s %s (%s)' % (cell, step, detail[:80]) for cell, step, ok, detail in self.rows if not ok]
-        log = fx.keep(check, text)  # every step with its numbers, passing runs too: the evidence for the checklist cells
+        log = fx.keep(check, text)  # every step with its numbers, passing runs too: the evidence
         if self.rows and not failed:
             return True, '%s; %d/%d steps, log %s' % (summary, len(self.rows), len(self.rows), log)
         return False, '%d/%d steps failed: %s log %s' % (len(failed), len(self.rows), '; '.join(failed)[:260] or 'no step ran', log)

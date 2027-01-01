@@ -40,7 +40,7 @@ def command(pb, *args):
 
 
 def inventory(pb, target, environment=None):
-    # --all: the default list is one page of 50, and a session past it read as already gone (F21-164 left 39 live).
+    # --all: the default list is one page of 50, and a session past it would read as already gone.
     code, receipt = command(pb, "list", target, "--all")
     actual = receipt.get("environment", {}).get("id")
     sessions = receipt.get("sessions")
@@ -80,9 +80,8 @@ def cleanup(pb, target, name):
         raise CleanupError('the session id is invalid')
     if owned[0].get("state") != "closed":
         mutate(pb, "close", target, environment, session)
-        # A close the host refuses under load (its 32 operation slots full: retryable) is applied by the server's worker
-        # with 1, 2, 4, 8, 16 s backoff (usermachines retryTerminalSessionOperation), so 30 s was too short on a loaded
-        # host (F21-164: 5 of 91 showed closed ~10 s later). One host close takes at most ~12 s.
+        # A close the host refuses under load (its operation slots full: retryable) is retried by the server's worker with 1, 2,
+        # 4, 8, 16 s backoff (usermachines retryTerminalSessionOperation), so allow for all of them.
         deadline = time.monotonic() + 120
         while True:
             _, sessions = inventory(pb, target, environment)

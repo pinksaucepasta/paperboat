@@ -49,7 +49,7 @@ func TestDoctorNamesAFailingHostStepUntilItRecovers(t *testing.T) {
 		t.Fatal(err)
 	}
 	report, output := run()
-	// A failed optional component degrades only that item (decided 2026-11-05): a warning, not an unhealthy machine.
+	// A failed optional component degrades only that item: a warning, not an unhealthy machine.
 	if report.Overall != "degraded" || !strings.Contains(output, "! This computer  The host runtime reports a failing step (edge): Host component peer_transport failed to start: peer registration refused") ||
 		!strings.Contains(output, "Paperboat retries this on its own.") {
 		t.Fatalf("failing host step: overall=%s output:\n%s", report.Overall, output)
@@ -62,9 +62,8 @@ func TestDoctorNamesAFailingHostStepUntilItRecovers(t *testing.T) {
 	}
 }
 
-// A failed optional host component degrades only that item (a test Mac: tunnel_recovery could not set the
-// system proxy as a standard user, and doctor called the whole machine unhealthy). A dimension that is down
-// still fails local_state.
+// A failed optional host component (such as a system proxy a standard user may not set) degrades only that item. A
+// dimension that is down still fails local_state.
 func TestDoctorHostStepsWarnsForADegradedComponentAndFailsWhenDown(t *testing.T) {
 	degraded := typedhealth.Alert{Dimension: typedhealth.DimensionOrigin, Status: typedhealth.StatusDegraded, Code: "start_failed",
 		Summary: "Host component tunnel_recovery failed to start: private proxy configuration failed", RepairAction: "Restart the Paperboat host service, then run pb doctor again."}

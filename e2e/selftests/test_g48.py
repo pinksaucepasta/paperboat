@@ -97,7 +97,7 @@ class Scripts(unittest.TestCase):
 
     def test_the_machine_file_pulls_both_files_into_out(self):
         data = json.loads(S.machine_file('repo-1', '/x/out'))
-        self.assertEqual(data['pull'], {'repository_id': 'repo-1'})
+        self.assertEqual(data['pull'], {'repository': 'repo-1'})
         self.assertEqual(data['paths']['cfg/ok.bin']['local_path'], '/x/out/ok.bin')
         self.assertEqual(data['paths']['cfg/big.bin']['local_path'], '/x/out/big.bin')
 

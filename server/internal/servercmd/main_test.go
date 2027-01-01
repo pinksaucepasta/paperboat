@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"net/url"
 	"slices"
 	"strings"
 	"testing"
@@ -21,20 +22,28 @@ func TestRunAdminRejectsUnknownOperation(t *testing.T) {
 	}
 }
 
-func TestAdminOperatorSetupTokenIsTheRunningServers(t *testing.T) {
+func TestAdminOperatorSetupTokenPrintsTheFirstOperatorsLink(t *testing.T) {
 	t.Setenv("PAPERBOAT_OPERATOR_EMAIL", "")
 	t.Setenv("PAPERBOAT_ENCRYPTION_KEY", "test-encryption-key-0123456789abcdef")
 	if err := runAdmin([]string{"operator-setup-token"}, &bytes.Buffer{}, &bytes.Buffer{}); err == nil || !strings.Contains(err.Error(), "PAPERBOAT_OPERATOR_EMAIL") {
 		t.Fatalf("without an operator email = %v", err)
 	}
 	t.Setenv("PAPERBOAT_OPERATOR_EMAIL", "ops@example.test")
+	t.Setenv("PAPERBOAT_ADMIN_ORIGIN", "https://admin.example.test")
 	var out bytes.Buffer
 	if err := runAdmin([]string{"operator-setup-token"}, &out, &bytes.Buffer{}); err != nil {
 		t.Fatal(err)
 	}
-	want, _ := (&operatorauth.Service{BootstrapEmail: "ops@example.test", SecretKey: "test-encryption-key-0123456789abcdef"}).SetupToken()
-	if strings.TrimSpace(out.String()) != want {
-		t.Fatalf("printed %q, the server wants %q", out.String(), want)
+	service := &operatorauth.Service{BootstrapEmail: "ops@example.test", SecretKey: "test-encryption-key-0123456789abcdef"}
+	token, _ := service.SetupToken()
+	link, _, _ := strings.Cut(out.String(), "\n")
+	at, err := url.Parse(link)
+	if err != nil || at.Host != "admin.example.test" || at.Path != "/login" || at.RawQuery != "" {
+		t.Fatalf("printed %q", out.String())
+	}
+	// The page reads both after the #, which no server gets.
+	if held, err := url.ParseQuery(at.EscapedFragment()); err != nil || held.Get("invite") != token || held.Get("email") != "ops@example.test" {
+		t.Fatalf("the link holds %v (%v)", held, err)
 	}
 }
 
@@ -80,7 +89,7 @@ func TestVersionNamesTheSourceCommit(t *testing.T) {
 	}
 }
 
-func TestAdminLinkIsTheSetupTokenWithoutOwnAccountsOnPostgres(t *testing.T) {
+func TestAdminLinkIsTheFirstOperatorsWithoutOwnAccountsOnPostgres(t *testing.T) {
 	store := testDatabase(t)
 	forget := func() {
 		if _, err := store.Pool().Exec(context.Background(), `DELETE FROM paperboat.operator_bootstrap`); err != nil {
@@ -92,12 +101,13 @@ func TestAdminLinkIsTheSetupTokenWithoutOwnAccountsOnPostgres(t *testing.T) {
 	t.Cleanup(func() { edition = before })
 	edition = app.Edition{Parts: func(app.Core) (app.Parts, error) { return app.Parts{}, nil }}
 	t.Setenv("PAPERBOAT_OPERATOR_EMAIL", "ops@example.test")
+	t.Setenv("PAPERBOAT_ADMIN_ORIGIN", "https://admin.example.test")
 	t.Setenv("PAPERBOAT_ENCRYPTION_KEY", strings.Repeat("ab", 32))
 	var link, token bytes.Buffer
 	if err := errors.Join(runAdminLink(nil, &link, &bytes.Buffer{}), runAdminOperatorSetupToken(nil, &token, &bytes.Buffer{})); err != nil {
 		t.Fatal(err)
 	}
-	if token.Len() == 0 || !strings.HasSuffix(link.String(), "setup token:\n"+token.String()) {
+	if token.Len() == 0 || link.String() != token.String() {
 		t.Errorf("%q", link.String())
 	}
 	if err := runAdminLink([]string{"-email", "a@example.test"}, &link, &link); err == nil {

@@ -2,7 +2,7 @@
 
 import { useMutation, useQueryClient } from "@tanstack/react-query"
 import { toast } from "sonner"
-import { useApiQuery, type Machine } from "@/lib/api"
+import { useApiQuery, useWorkspace, type Machine } from "@/lib/api"
 import { frontDeskQuery, saveFrontDesk, validPort, type FrontDesk as Desk } from "@/lib/services"
 import { Choice } from "@/components/choice"
 import { errorToastOf } from "@/components/error-reference"
@@ -10,7 +10,7 @@ import { EditPencil, InPlaceButtons, inPlaceInput } from "@/components/in-place"
 import { InfoTip } from "@/components/info-tip"
 import { useCurrentMachine, useMachineLoading } from "@/components/machine-shell"
 import { Input } from "@/components/input"
-import { Skeleton } from "@/components/ui/skeleton"
+import { TextSkeleton } from "@/components/skeletons"
 import { useShellState } from "@/lib/use-shell-state"
 
 const schemes = [
@@ -30,33 +30,45 @@ export const FrontDeskTip = () => (
 export function FrontDesk() {
   const machine = useCurrentMachine()
   const loading = useMachineLoading()
-  const desk = useApiQuery({ ...frontDeskQuery(machine.id), enabled: !loading })
+  const workspace = useWorkspace()?.id ?? ""
+  const desk = useApiQuery({ ...frontDeskQuery(workspace, machine.id), enabled: Boolean(workspace) && !loading })
   // undefined: not edited yet; false: an edit just closed.
   const [editing, setEditing] = useShellState<boolean>("front-desk.tsx:editing")
   if (desk.isError) return <span className="text-destructive">Couldn’t load the front desk.</span>
-  if (!desk.data) return <Skeleton className="h-4 w-24" />
-  if (editing) return <Editor machine={machine} current={desk.data} onDone={() => setEditing(false)} />
+  if (!desk.data) return <TextSkeleton line={machine.can_maintain ? "h-8" : "font-mono text-code"} className="w-24" />
+  if (editing)
+    return <Editor workspace={workspace} machine={machine} current={desk.data} onDone={() => setEditing(false)} />
   return (
     <div className="group/title flex min-w-0 items-center gap-1">
       <span className="font-mono text-code whitespace-nowrap">
         {desk.data.scheme} on {desk.data.port}
       </span>
-      {machine.can_manage && (
+      {machine.can_maintain && (
         <EditPencil label="Edit front desk" returned={editing === false} onClick={() => setEditing(true)} />
       )}
     </div>
   )
 }
 
-function Editor({ machine, current, onDone }: { machine: Machine; current: Desk; onDone: () => void }) {
+function Editor({
+  workspace,
+  machine,
+  current,
+  onDone,
+}: {
+  workspace: string
+  machine: Machine
+  current: Desk
+  onDone: () => void
+}) {
   const queryClient = useQueryClient()
   const [portText, setPortText] = useShellState("front-desk.tsx:portText", String(current.port))
   const [scheme, setScheme] = useShellState("front-desk.tsx:scheme", current.scheme)
   const port = Number(portText)
   const save = useMutation({
-    mutationFn: () => saveFrontDesk(machine.id, { port, scheme }),
+    mutationFn: () => saveFrontDesk(workspace, machine.id, { port, scheme }),
     onSuccess: (saved) => {
-      queryClient.setQueryData(frontDeskQuery(machine.id).queryKey, saved)
+      queryClient.setQueryData(frontDeskQuery(workspace, machine.id).queryKey, saved)
       toast.success(`Front desk set to ${saved.scheme} on ${saved.port}`)
       onDone()
     },

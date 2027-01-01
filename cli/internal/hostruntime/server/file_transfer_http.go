@@ -514,6 +514,7 @@ func (h *FileTransferHandler) serveComplete(writer http.ResponseWriter, request 
 			writeFileTransferError(request.Context(), "delivery", writer, requestID, err)
 			return
 		}
+		_ = inbox.NoteSender(published, authorization.Sender) // never fails a delivery
 		result.Result.Path = published
 		if result.Result.FileID, err = inbox.FileID(filepath.Dir(published), filepath.Base(published)); err != nil {
 			writeFileTransferError(request.Context(), "delivery", writer, requestID, err)

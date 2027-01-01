@@ -19,8 +19,8 @@ func (f maxAgeFetcher) Fetch(context.Context) (io.ReadCloser, time.Duration, err
 	return io.NopCloser(strings.NewReader(f.body())), f.maxAge, nil
 }
 
-// F21-18: the server says how long its key set stays current (Cache-Control max-age, one hour), bounded to
-// a minute..an hour; without it the configured lifetime applies.
+// The server says how long its key set stays current (Cache-Control max-age), bounded to a minute up
+// to an hour; without it the configured lifetime applies.
 func TestCacheControlMaxAgeIsBounded(t *testing.T) {
 	for header, want := range map[string]time.Duration{
 		"public, max-age=3600": time.Hour, "max-age=86400": time.Hour, "max-age=5": time.Minute,

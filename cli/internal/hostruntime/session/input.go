@@ -46,6 +46,8 @@ type InputKey struct {
 	// InputSequence.
 	InputSequence uint64
 	InputID       string
+	// Lease is the attach the input came through (0: not checked). It is no part of the input's identity.
+	Lease uint64
 }
 
 type InputDecision struct {
@@ -53,9 +55,9 @@ type InputDecision struct {
 	InputSequence uint64      `json:"input_sequence"`
 	BytesWritten  int         `json:"bytes_written"`
 	WriteError    string      `json:"write_error,omitempty"`
-	// InterruptThrough and InterruptDiscarded answer a lone Ctrl-C (always, whatever the terminal mode): everything
-	// published up to InterruptThrough predates it, and Discarded says the sender's queued output up to there was
-	// dropped and replaced by a screen. The client holds output from sending the key until this arrives (F3-11).
+	// InterruptThrough and InterruptDiscarded answer a lone Ctrl-C, whatever the terminal mode: everything
+	// published up to InterruptThrough predates it, and Discarded says the queued output up to there was
+	// replaced by a screen. The client holds output until this arrives.
 	InterruptThrough   uint64 `json:"interrupt_through,omitempty"`
 	InterruptDiscarded bool   `json:"interrupt_discarded,omitempty"`
 	hash               [sha256.Size]byte
@@ -102,7 +104,7 @@ func (j *InputJournal) SetGeneration(generation uint64) {
 // InputDecisionWindow is how many recent sequenced decisions are kept per client, attachment and
 // generation. A sequenced client resends only input it has not seen decided, which is never more than
 // its outstanding window; an older sequence is refused as out of order, never written twice. Without the
-// window a session refused all input after MaxInputDecisions writes (audit H2).
+// window a session refused all input after MaxInputDecisions writes.
 const InputDecisionWindow = 256
 
 // forgetBeforeWindowLocked drops the sequenced decision that just left the window; j.mu is held.
@@ -115,6 +117,12 @@ func (j *InputJournal) forgetBeforeWindowLocked(key InputKey) {
 }
 
 func (j *InputJournal) Write(key InputKey, data []byte, writer InputWriter) (InputDecision, error) {
+	return j.writeHeld(key, data, writer, func() error { return nil })
+}
+
+// writeHeld is Write for input whose link must still hold its attachment when the input is recorded, so that nothing is
+// added behind the LastSequence a newer link was given.
+func (j *InputJournal) writeHeld(key InputKey, data []byte, writer InputWriter, held func() error) (InputDecision, error) {
 	key, legacy := normalizeInputKey(key)
 	if key.ClientID == "" || key.AttachmentID == "" || key.Generation == 0 || (key.InputSequence == 0 && key.InputID == "") || writer == nil {
 		return InputDecision{}, ErrInvalidInput
@@ -152,6 +160,10 @@ func (j *InputJournal) Write(key InputKey, data []byte, writer InputWriter) (Inp
 				return InputDecision{}, ErrInputSequence
 			}
 		}
+	}
+	if err := held(); err != nil {
+		j.mu.Unlock()
+		return InputDecision{}, err
 	}
 	// Reserve the identity before touching the PTY. A process crash, worker
 	// replacement, or short write therefore leaves an explicit uncertain
@@ -216,6 +228,7 @@ func (j *InputJournal) LastSequence(clientID, attachmentID string, generation ui
 }
 
 func normalizeInputKey(key InputKey) (InputKey, bool) {
+	key.Lease = 0
 	if key.InputSequence != 0 {
 		key.InputID = ""
 		return key, false

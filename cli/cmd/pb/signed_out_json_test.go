@@ -15,7 +15,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/shorttemp"
 )
 
-// Signed out, every command's --json refusal is authentication_required with the sign-in step (G-54).
+// Signed out, every command's --json refusal is authentication_required with the sign-in step.
 func TestSignedOutJSONRefusalIsAuthenticationRequired(t *testing.T) {
 	for _, command := range [][]string{
 		{"machine", "list"},

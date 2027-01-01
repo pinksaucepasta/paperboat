@@ -19,7 +19,7 @@ type Product = Schemas["AdminBillingProduct"]
 type Plan = Schemas["AdminPlan"]
 
 const names = { free: "Free", pro: "Pro", team: "Team" } satisfies Record<Plan["plan"], string>
-const addons = { sso: "SSO", scim: "SCIM", sso_scim: "SSO + SCIM" }
+const addons = { saml: "SAML" }
 
 function planPrice(p: Plan): string {
   if (p.plan === "free") return "Free"
@@ -135,6 +135,7 @@ function PlanDialog({ plan, ...control }: { plan: Plan } & DialogControl) {
       title={names[plan.plan]}
       target={plan.plan}
       submitLabel="Save"
+      pendingLabel="Saving…"
       valid={next.ok && next.changed}
       run={(h) =>
         operatorAction("PUT", `/v1/admin/plans/${plan.plan}`, h, {
@@ -178,7 +179,7 @@ function PlanName({ plan }: { plan: Plan }) {
 
 /** What we sell and what is included. */
 export function Plans() {
-  const products = useAllPages<Product>("/v1/admin/billing/products", "products")
+  const products = useAllPages<Product>("/v1/admin/billing/products")
   const plans = useApiQuery<Data<"/v1/admin/plans">>(["plans"], "/v1/admin/plans")
   const failed = [products, plans].find((q) => q.isError && !q.data)
   if (failed?.error) return <ErrorBlock what="the plans" error={failed.error} retry={() => failed.refetch()} />
@@ -196,7 +197,7 @@ export function Plans() {
             { header: "Price", cell: (p) => <Price text={planPrice(p)} /> },
             {
               header: "Traffic included",
-              className: "hidden w-44 sm:table-cell",
+              className: "hidden w-44 sm:table-cell xl:w-[18%]",
               cell: (p) => `${formatBytes(p.limits.traffic_bytes)}${p.plan === "team" ? " per seat" : ""}`,
             },
           ]}

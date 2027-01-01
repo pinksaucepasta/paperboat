@@ -14,8 +14,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/usermode"
 )
 
-// pb install on a machine without systemd copies the pb and changes nothing else (main 15fc66e584
-// TestInstallBinaryOnlyCopiesThePbAndNothingElse).
+// pb install on a machine without systemd copies the pb and changes nothing else.
 func TestInstallBinaryOnlyCopiesThePbAndNothingElse(t *testing.T) {
 	root, err := filepath.EvalSymlinks(t.TempDir()) // macOS TempDir is under /var, a link to /private/var
 	if err != nil {
@@ -103,8 +102,8 @@ func TestInstallBinaryOnlyRefusalSaysWhatToDo(t *testing.T) {
 	}
 }
 
-// In user mode (no systemd, no system install, not root) pb install puts pb in the account's own ~/.local/bin, so an
-// account without sudo installs and pairs (container, 2026-12-14).
+// In user mode pb install puts pb in the account's ~/.local/bin, so an account without sudo installs
+// and pairs.
 func TestInstallBinaryOnlyUserModeNeedsNoAdministrator(t *testing.T) {
 	if os.Geteuid() == 0 {
 		t.Skip("user mode is never on for root")

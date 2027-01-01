@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"strings"
 	"time"
+
+	"github.com/pinksaucepasta/paperboat/shared/installation"
 )
 
 // The backup checks of a self-hosted database, with limits that follow its schedule.
@@ -24,8 +26,8 @@ type limits struct {
 
 func limitsFor(b Backups) limits {
 	interval := 24 * time.Hour
-	if c, err := parseCron(b.Schedule); err == nil {
-		interval = c.interval()
+	if every, err := installation.ScheduleInterval(b.Schedule); err == nil {
+		interval = every
 	}
 	l := limits{failedGrowth: 3, walFraction: 0.20, backupAge: interval + 6*time.Hour, fullAge: max(7*24*time.Hour, interval) + 24*time.Hour}
 	if interval <= time.Hour {

@@ -15,9 +15,9 @@ const (
 
 var canonicalPrefix = netip.MustParsePrefix(CanonicalCIDR)
 
-// MachineHost reports whether the low 16 bits of address are a machine's: x.y.1.1 .. x.y.127.254. The rest of the
-// /16 is reserved: x.y.0.0/24 for Paperboat's local services (the browser gateway at .0.1) and x.y.128.0/17 for
-// agentless devices. The server allocates only this block (migration 565).
+// MachineHost reports whether the low 16 bits of address are a machine's: x.y.1.1 .. x.y.127.254. The rest of the /16
+// is reserved: x.y.0.0/24 for Paperboat's local services (the browser gateway at .0.1) and x.y.128.0/17 for agentless
+// devices. The server allocates only this block.
 func MachineHost(address netip.Addr) bool {
 	if !address.Is4() {
 		return false

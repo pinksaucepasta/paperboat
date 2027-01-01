@@ -13,9 +13,8 @@ import (
 
 // Sends from a team-owned machine (F12: `pb send` from test-pa to test-pb answered 403 after both
 // moved to the team). The source follows the descriptor rule (own personal machine or a machine of a team the
-// sender belongs to). Between machines the sender enrolled, no approval is needed; to a machine another member
-// enrolled, that member approves (a departed enroller makes it forbidden, see the lifecycle test); a non-member
-// cannot send from the team's machine.
+// sender belongs to). A team's machine takes files from every member with the files grant, whoever enrolled it; a
+// non-member cannot send from the team's machine.
 func TestPostgresMemberSendsBetweenTeamOwnedMachines(t *testing.T) {
 	store := inboxTestStore(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
@@ -61,11 +60,7 @@ func TestPostgresMemberSendsBetweenTeamOwnedMachines(t *testing.T) {
 	}
 	service, _ := New(store, config.Default().Access.FileTransfer)
 	send := func(sender, id string) (Request, error) {
-		var list []byte // only a send to a teammate carries one
-		if sender != owner {
-			list = sealedList()
-		}
-		return service.Create(ctx, RequestInput{RequestID: "tir_" + id + "_" + suffix, OperationID: "op_" + id + "_" + suffix, SenderAccount: sender, SourceMachineID: source, DestinationMachineID: destination, BatchID: "fb_" + id + "_" + suffix, SealedManifest: list, FileCount: 1, TotalBytes: 5, ExpiresAt: time.Now().UTC().Add(time.Hour)})
+		return service.Create(ctx, RequestInput{RequestID: "tir_" + id + "_" + suffix, OperationID: "op_" + id + "_" + suffix, SenderAccount: sender, SourceMachineID: source, DestinationMachineID: destination, BatchID: "fb_" + id + "_" + suffix, FileCount: 1, TotalBytes: 5, ExpiresAt: time.Now().UTC().Add(time.Hour)})
 	}
 	// The enroller of both team machines (the case) sends between them without an approval step.
 	request, err := send(owner, "enroller")
@@ -75,9 +70,9 @@ func TestPostgresMemberSendsBetweenTeamOwnedMachines(t *testing.T) {
 	if request.Status != "not_required" {
 		t.Fatalf("send between one's own team machines needs no approval, got %q", request.Status)
 	}
-	// Another member may send from the team machine too; it goes to the destination's enroller for approval.
-	if request, err = send(member, "member"); err != nil || request.Status != "pending" || request.RecipientAccount != owner {
-		t.Fatalf("member send to the enroller's team machine = %+v, %v; want pending for the enroller", request, err)
+	// Another member may send from the team machine too; the destination's enroller is not asked.
+	if request, err = send(member, "member"); err != nil || request.Status != "not_required" {
+		t.Fatalf("member send to a team's machine = %+v, %v; want not_required", request, err)
 	}
 	if _, err = send(stranger, "stranger"); !errors.Is(err, ErrForbidden) {
 		t.Fatalf("non-member send from the team's machine = %v, want forbidden", err)

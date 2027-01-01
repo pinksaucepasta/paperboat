@@ -5,8 +5,7 @@ import (
 	"testing"
 )
 
-// X-25: the server and the CLI accept any text a person types as a session name; the host used to refuse everything but
-// [a-z0-9_-], so a named create was rejected on every attempt until the server gave up.
+// The server and CLI accept any text a person types as a session name, so the host must too.
 func TestValidSessionNameTakesTextAPersonTypes(t *testing.T) {
 	for _, name := range []string{"build", "Zoë build 1", "x25 sp ünï", "a.b", "UPPER", "default", strings.Repeat("é", 64)} {
 		if !ValidSessionName(name) {

@@ -233,8 +233,10 @@ func (s *Service) GetPasswordVault(ctx context.Context, accountID string) (Passw
 	return parsed.metadata.Head, nil
 }
 
-func (s *Service) PutPasswordVault(ctx context.Context, accountID string, raw []byte) (PasswordVaultHead, error) {
-	if s.passwordVaultIssuer == "" || !validIdentifier(accountID) {
+// PutPasswordVault commits the vault's next version. passkeys are the account's, wrapped for the password this version sets.
+func (s *Service) PutPasswordVault(ctx context.Context, accountID string, raw []byte, passkeys ...VaultPasskeyWrap) (PasswordVaultHead, error) {
+	if s.passwordVaultIssuer == "" || !validIdentifier(accountID) || len(passkeys) > MaximumVaultPasskeys ||
+		slices.ContainsFunc(passkeys, func(p VaultPasskeyWrap) bool { return len(p.WrappedKey) != vaultprotocol.WrappedKeyBytes }) {
 		return PasswordVaultHead{}, ErrProtocolInvalid
 	}
 	incoming, err := parsePasswordVault(raw, s.passwordVaultIssuer, accountID)
@@ -279,6 +281,15 @@ func (s *Service) PutPasswordVault(ctx context.Context, accountID string, raw []
 		}
 		if command.RowsAffected() != 1 {
 			return ErrPasswordVaultConflict
+		}
+		if incoming.metadata.PasswordEpoch != current.metadata.PasswordEpoch {
+			if err := rewrapPasskeysTx(ctx, tx, accountID, passkeys); err != nil {
+				return err
+			}
+		}
+		// The client rewrites the vault for its own bookkeeping too; only these are the person's doing.
+		if incoming.metadata.PasswordEpoch != current.metadata.PasswordEpoch || incoming.metadata.RecoveryEpoch != current.metadata.RecoveryEpoch {
+			return recordPersonalEnvTx(ctx, tx, accountID, "vault.password_changed", incoming.metadata.Head.DocumentID)
 		}
 		return nil
 	})

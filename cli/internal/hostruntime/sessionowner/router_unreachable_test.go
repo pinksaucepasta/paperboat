@@ -4,6 +4,7 @@ package sessionowner
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"os"
 	"testing"
@@ -41,12 +42,22 @@ func TestRouterServesActiveGenerationWhenPreviousOwnerCannotStart(t *testing.T) 
 	if err != nil || created.ID == "" {
 		t.Fatalf("create with unreachable previous owner: %#v err=%v", created, err)
 	}
-	listed := remote.List()
+	listed, all := listThroughBridge(t, remote)
+	if all {
+		t.Fatal("the list without the old owner's terminals claims to be whole")
+	}
 	if err := remote.LastError(); err != nil || len(listed) != 1 || listed[0].ID != created.ID {
 		t.Fatalf("list=%#v err=%v", listed, err)
 	}
 	if snapshot, err := remote.Snapshot(created.ID); err != nil || snapshot.ID != created.ID {
 		t.Fatalf("snapshot=%#v err=%v", snapshot, err)
+	}
+	// Once its process has ended no shell of it is left: what is missing is over, though it never starts again.
+	router.archive = func(_ context.Context, gen string, _ bool) (workloadbridge.ArchiveMetadata, error) {
+		return workloadbridge.ArchiveMetadata{Generation: gen, Ended: true}, nil
+	}
+	if _, all := listThroughBridge(t, remote); !all {
+		t.Fatal("an owner that has ended keeps the list from being whole")
 	}
 }
 
@@ -75,6 +86,9 @@ func TestRouterAdmitsNewSessionsWhenRetiredGenerationsRetainClosedRecords(t *tes
 	if err != nil {
 		t.Fatal(err)
 	}
+	if _, all := listThroughBridge(t, remote); !all {
+		t.Fatal("a whole list says that it lacks terminals")
+	}
 	for _, name := range []string{"live-one", "live-two"} {
 		if _, err := remote.Create(context.Background(), session.CreateRequest{Name: name, Command: routerShellCommand(shell, activeWorkspace, "exec sleep 60")}); err != nil {
 			t.Fatalf("create %s beside retired closed records: %v", name, err)
@@ -83,4 +97,16 @@ func TestRouterAdmitsNewSessionsWhenRetiredGenerationsRetainClosedRecords(t *tes
 	if _, err := remote.Create(context.Background(), session.CreateRequest{Name: "live-three", Command: routerShellCommand(shell, activeWorkspace, "exec sleep 60")}); !errors.Is(err, session.ErrResourceLimit) {
 		t.Fatalf("live-session limit not enforced: %v", err)
 	}
+}
+
+// listThroughBridge is the list as the runtime reads it: from the process that routes, over the workload bridge.
+func listThroughBridge(t *testing.T, routed session.Service) ([]session.Snapshot, bool) {
+	t.Helper()
+	runtime, err := session.NewRemoteManager(func(ctx context.Context, op string, body json.RawMessage) (json.RawMessage, error) {
+		return session.ServeRemoteCall(ctx, routed, op, body)
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return runtime.ListAll()
 }

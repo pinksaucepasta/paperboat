@@ -14,7 +14,7 @@ import (
 	"github.com/spf13/cobra"
 )
 
-func teamsScript(t *testing.T, fake *covR2HomeCAPI, steps ...menuStep) (*menuScript, *cobra.Command) {
+func teamsScript(t *testing.T, fake *homeAPI, steps ...menuStep) (*menuScript, *cobra.Command) {
 	t.Helper()
 	script := &menuScript{t: t, steps: steps, answers: map[string]string{}}
 	command := script.command(t.Context())
@@ -34,7 +34,7 @@ func wantCanceled(t *testing.T, err error) {
 }
 
 func TestTeamsListInvitationsFirst(t *testing.T) {
-	fake := &covR2HomeCAPI{
+	fake := &homeAPI{
 		teams:       []api.Team{{TeamID: "team_1", MemberCount: 1}, {TeamID: "team_2", Name: "Beta", MyRole: "owner", MemberCount: 9, Suspended: true}},
 		invitations: []api.TeamInvitation{{InvitationID: "inv_1", TeamID: "team_9", CreatedByEmail: "ana@example.test", ExpiresAt: time.Now().Add(48 * time.Hour)}},
 	}
@@ -67,7 +67,7 @@ func TestTeamsListInvitationsFirst(t *testing.T) {
 }
 
 func TestTeamsLoadFailureIsReturned(t *testing.T) {
-	script, command := teamsScript(t, &covR2HomeCAPI{failTeams: true})
+	script, command := teamsScript(t, &homeAPI{failTeams: true})
 	if err := actionHomeTeams(command); err == nil || errors.Is(err, selector.ErrCanceled) {
 		t.Fatalf("err = %v, want the failure to list teams", err)
 	}
@@ -110,7 +110,7 @@ func TestTeamMenuRunsTeamCommands(t *testing.T) {
 		"keep member":       {steps: []menuStep{{pick: "members"}, {pick: "acct_2"}, {pick: "remove"}, {cancel: true}}, asked: []string{"Remove Ana?"}},
 	} {
 		t.Run(name, func(t *testing.T) {
-			fake := &covR2HomeCAPI{invitations: invitations, members: []api.TeamMember{{AccountID: "acct_2", DisplayName: "Ana", Email: "ana@example.test", Role: "member", Active: true}, {AccountID: "acct_3", Role: "member"}}}
+			fake := &homeAPI{invitations: invitations, members: []api.TeamMember{{AccountID: "acct_2", DisplayName: "Ana", Email: "ana@example.test", Role: "member", Active: true}, {AccountID: "acct_3", Role: "member"}}}
 			script, command := teamsScript(t, fake, test.steps...)
 			script.yes, script.answers["Invite to Alpha"] = test.yes, "  person@example.test  "
 			wantCanceled(t, actionHomeTeam(command, team))
@@ -124,8 +124,22 @@ func TestTeamMenuRunsTeamCommands(t *testing.T) {
 	}
 }
 
+// A key pasted for a team's repository stays on a removed member's computer, so removing them says so, only then.
+func TestRemovingAMemberNamesTheKeysTheyHad(t *testing.T) {
+	const kept = "Their computer has the key to acme/config. You can replace it on GitHub."
+	for _, byKey := range []bool{true, false} {
+		fake := &homeAPI{members: []api.TeamMember{{AccountID: "acct_2", DisplayName: "Ana", Role: "member", Active: true}},
+			keyed: []api.TeamRepository{{DisplayName: "acme/config", AccessToken: byKey}, {DisplayName: "acme/app"}}}
+		script, command := teamsScript(t, fake, menuStep{pick: "acct_2"}, menuStep{pick: "remove"}, menuStep{cancel: true})
+		wantCanceled(t, actionHomeMembers(command, api.Team{TeamID: "team_1", MyRole: "owner"}))
+		if strings.Contains(script.explained, kept) != byKey {
+			t.Errorf("connected with a key %t: %q", byKey, script.explained)
+		}
+	}
+}
+
 func TestTeamMembersAreNamedAndReadOnlyForMembers(t *testing.T) {
-	fake := &covR2HomeCAPI{members: []api.TeamMember{{AccountID: "acct_2", DisplayName: "Ana", Email: "ana@example.test", Role: "admin", Active: true}, {AccountID: "acct_3", Role: "member"}}}
+	fake := &homeAPI{members: []api.TeamMember{{AccountID: "acct_2", DisplayName: "Ana", Email: "ana@example.test", Role: "admin", Active: true}, {AccountID: "acct_3", Role: "member"}}}
 	script, command := teamsScript(t, fake, menuStep{pick: "acct_2"})
 	wantCanceled(t, actionHomeMembers(command, api.Team{TeamID: "team_1", MyRole: "member"}))
 	if rows := script.menus[0].Items; len(rows) != 1 || rows[0].Title != "Ana" || rows[0].Description != "admin · ana@example.test" {
@@ -138,7 +152,7 @@ func TestTeamMembersAreNamedAndReadOnlyForMembers(t *testing.T) {
 
 func TestLeaveTeamClosesItsMenuAndFailuresStay(t *testing.T) {
 	team := api.Team{TeamID: "team_1", MyRole: "member"}
-	script, command := teamsScript(t, &covR2HomeCAPI{}, menuStep{pick: "leave"})
+	script, command := teamsScript(t, &homeAPI{}, menuStep{pick: "leave"})
 	script.yes = true
 	if err := actionHomeTeam(command, team); err != nil {
 		t.Fatalf("leaving = %v, want the team's menu closed", err)
@@ -147,7 +161,7 @@ func TestLeaveTeamClosesItsMenuAndFailuresStay(t *testing.T) {
 		t.Fatalf("ran %v", script.runs)
 	}
 
-	script, command = teamsScript(t, &covR2HomeCAPI{}, menuStep{pick: "leave"})
+	script, command = teamsScript(t, &homeAPI{}, menuStep{pick: "leave"})
 	script.yes = true
 	script.output = func([]string) (string, error) {
 		return "", &api.APIError{Status: http.StatusConflict, Code: "version_conflict", ServerMessage: "leave rejected by the server"}
@@ -157,7 +171,7 @@ func TestLeaveTeamClosesItsMenuAndFailuresStay(t *testing.T) {
 		t.Errorf("failure shown %d times over menus %v, want once and the menu again", len(script.shown), script.titles)
 	}
 
-	script, command = teamsScript(t, &covR2HomeCAPI{}, menuStep{pick: "access"})
+	script, command = teamsScript(t, &homeAPI{}, menuStep{pick: "access"})
 	script.output = func([]string) (string, error) { return "", selector.ErrInterrupted }
 	if err := actionHomeTeam(command, team); !errors.Is(err, selector.ErrInterrupted) {
 		t.Fatalf("err = %v, want Ctrl+C to leave every menu", err)
@@ -176,7 +190,7 @@ func TestReceivedInvitationAnswers(t *testing.T) {
 		"keep waiting": {pick: "decline", asked: []string{"Decline the invitation?"}},
 	} {
 		t.Run(name, func(t *testing.T) {
-			fake := &covR2HomeCAPI{invitations: []api.TeamInvitation{{InvitationID: "inv_1", TeamID: "team_9"}}}
+			fake := &homeAPI{invitations: []api.TeamInvitation{{InvitationID: "inv_1", TeamID: "team_9"}}}
 			script, command := teamsScript(t, fake, menuStep{pick: test.pick})
 			script.yes = test.yes
 			wantCanceled(t, actionHomeInvitations(command))
@@ -198,11 +212,15 @@ func TestReceivedInvitationAnswers(t *testing.T) {
 }
 
 func TestInboxNamesSenderAndFiles(t *testing.T) {
-	request := api.TeamInboxRequest{RequestID: "req_1", SenderAccount: "acct_2", DecisionGeneration: 4, FileCount: 2, TotalBytes: 2 << 20, Files: []api.TeamInboxFile{{Basename: "report.pdf", Size: 1 << 20}, {Basename: "b.txt", Size: 1 << 20}}}
-	view := teamInboxView{pending: []api.TeamInboxRequest{request}, sender: func(api.TeamInboxRequest) string { return "ana@example.test" }}
-	row := teamInboxItems(view)[0]
-	if !strings.HasPrefix(row.Title, "report.pdf and 1 more, ") || !strings.HasPrefix(row.Description, "from ana@example.test · expires ") {
+	request := api.TeamInboxRequest{RequestID: "req_1", SenderAccount: "acct_2", SenderName: "Ana", DecisionGeneration: 4, FileCount: 2, TotalBytes: 2 << 20, Files: []api.TeamInboxFile{{Basename: "report.pdf", Size: 1 << 20}, {Basename: "b.txt", Size: 1 << 20}}}
+	row := teamInboxItems([]api.TeamInboxRequest{request})[0]
+	if !strings.HasPrefix(row.Title, "report.pdf and 1 more, ") || !strings.HasPrefix(row.Description, "from Ana · expires ") {
 		t.Errorf("row = %+v", row)
+	}
+	unnamed := request
+	unnamed.SenderName = ""
+	if row := teamInboxItems([]api.TeamInboxRequest{unnamed})[0]; !strings.HasPrefix(row.Description, "from a teammate · ") {
+		t.Errorf("a request without a name reads %q", row.Description)
 	}
 	other := request
 	other.FileCount, other.TotalBytes = 1, 1<<20
@@ -210,8 +228,8 @@ func TestInboxNamesSenderAndFiles(t *testing.T) {
 	if got := inboxFilesSummary(other); got != "1 file, "+transferSize(1<<20)+" declared, but the file list differs" {
 		t.Errorf("a list that is not what was declared reads %q", got)
 	}
-	script, command := teamsScript(t, &covR2HomeCAPI{}, menuStep{pick: "details"}, menuStep{pick: "approve"})
-	if err := answerInboxRequest(command, nil, request, "ana@example.test"); err != nil {
+	script, command := teamsScript(t, &homeAPI{}, menuStep{pick: "details"}, menuStep{pick: "approve"})
+	if err := answerInboxRequest(command, nil, request); err != nil {
 		t.Fatal(err)
 	}
 	if want := [][]string{{"inbox", "approve", "req_1", "--generation", "4"}}; !reflect.DeepEqual(script.runs, want) || len(script.shown) != 1 {

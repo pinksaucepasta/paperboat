@@ -3,14 +3,13 @@ package selfhost
 import (
 	"context"
 	"database/sql"
-	"encoding/base64"
-	"encoding/json"
 	"errors"
 	"strings"
 	"time"
 	"unicode/utf8"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/teams"
+	"github.com/pinksaucepasta/paperboat/shared/paging"
 )
 
 type InventoryOptions struct {
@@ -24,30 +23,21 @@ type InventoryOptions struct {
 	// After continues the list after the row a previous page's next_cursor named; used instead of Offset.
 	After string
 }
-type InventoryPagination struct {
-	Limit      int  `json:"limit"`
-	Offset     int  `json:"offset"`
-	Total      int  `json:"total"`
-	NextOffset *int `json:"next_offset"`
-	// NextCursor is the keyset position of the page after this one, in the list's sort order.
-	NextCursor string `json:"next_cursor,omitempty"`
-}
 type InventoryCounts struct {
 	Ready    int `json:"ready"`
 	Enrolled int `json:"enrolled"`
 	Pending  int `json:"pending"`
 }
 type InstallationInventory struct {
-	Installations []Installation      `json:"installations"`
-	Pagination    InventoryPagination `json:"pagination"`
-	Counts        InventoryCounts     `json:"counts"`
+	paging.Page[Installation]
+	Counts InventoryCounts `json:"counts"`
 }
 
 func (o InventoryOptions) normalized() (InventoryOptions, error) {
 	if o.Limit == 0 {
-		o.Limit = 50
+		o.Limit = paging.DefaultLimit
 	}
-	if o.Limit < 1 || o.Limit > 200 || o.Offset < 0 || o.Offset > 2147483647 || !utf8.ValidString(o.Q) || len(o.Q) > 160 || strings.ContainsRune(o.Q, '\x00') || !utf8.ValidString(o.Region) || len(o.Region) > 128 || strings.ContainsRune(o.Region, '\x00') || (o.Capability != "" && o.Capability != "relay" && o.Capability != "tunnel") || (o.EnrollmentState != "" && o.EnrollmentState != "pending" && o.EnrollmentState != "enrolled") || (o.After != "" && o.Offset != 0) || len(o.After) > 512 {
+	if o.Limit < 1 || o.Limit > paging.MaximumLimit || o.Offset < 0 || o.Offset > 2147483647 || !utf8.ValidString(o.Q) || len(o.Q) > 160 || strings.ContainsRune(o.Q, '\x00') || !utf8.ValidString(o.Region) || len(o.Region) > 128 || strings.ContainsRune(o.Region, '\x00') || (o.Capability != "" && o.Capability != "relay" && o.Capability != "tunnel") || (o.EnrollmentState != "" && o.EnrollmentState != "pending" && o.EnrollmentState != "enrolled") || (o.After != "" && o.Offset != 0) {
 		return o, ErrInvalid
 	}
 	return o, nil
@@ -56,18 +46,20 @@ func (o InventoryOptions) normalized() (InventoryOptions, error) {
 // installationMineSQL joins, as mine, the workspace through which the reader has installation i: every account that has a node lists it as
 // its own. $1 is operator, $2 the reader; $3 says whether only the workspace $4,$5 is wanted.
 const (
-	installationMineSQL = ` LEFT JOIN (SELECT DISTINCT ON (s.installation_id) s.installation_id,s.scope_kind,s.scope_id FROM paperboat.selfhost_node_scopes s
+	installationMineSQL = ` LEFT JOIN (SELECT DISTINCT ON (s.installation_id) s.installation_id,s.scope_kind,s.scope_id,s.region,s.name,s.created_at FROM paperboat.selfhost_node_scopes s
  WHERE s.scope_id IS DISTINCT FROM s.server_id AND (NOT $3::boolean OR (s.scope_kind=$4::text AND s.scope_id=$5::text))
   AND ($1::boolean OR paperboat.selfhost_scope_visible(s.scope_kind,s.scope_id,$2::text))
   AND ($1::boolean OR $3::boolean OR s.scope_kind<>'team' OR paperboat.team_member_sso_ok(s.scope_id,$2::text))
  ORDER BY s.installation_id,s.owner DESC,s.scope_kind,s.scope_id) mine ON mine.installation_id=i.id`
 	installationWorkspaceSQL = `coalesce(mine.scope_kind,i.scope_kind) AS scope_kind,coalesce(mine.scope_id,i.scope_id) AS scope_id`
+	installationRegionSQL    = `coalesce(mine.region,n.region,'')`
+	installationNameSQL      = `coalesce(mine.name,i.name)` // i's own only where mine is none: a node for everyone
 	installationListedSQL    = `i.state='active' AND CASE WHEN $1::boolean AND (NOT $3::boolean OR $4::text='global') THEN NOT $3::boolean OR i.scope_kind='global'
  ELSE mine.installation_id IS NOT NULL END`
 )
 
 const installationInventorySQL = `WITH visible AS (
- SELECT i.id,i.node_id,coalesce(n.endpoint_host,'') AS endpoint_host,coalesce(n.region,'') AS region,i.name,i.capability,` + installationWorkspaceSQL + `,i.claim_complete,i.created_at,n.last_heartbeat_at,
+ SELECT i.id,i.node_id,coalesce(n.endpoint_host,'') AS endpoint_host,` + installationRegionSQL + ` AS region,` + installationNameSQL + ` AS name,i.capability,` + installationWorkspaceSQL + `,i.claim_complete,coalesce(mine.created_at,i.created_at) AS created_at,n.last_heartbeat_at,
  (n.state='draining' OR (n.state='offline' AND n.drain_deadline IS NOT NULL)) AS draining,CASE WHEN (n.state='draining' OR (n.state='offline' AND n.drain_deadline IS NOT NULL)) THEN n.drain_deadline END AS drain_deadline,
  coalesce(c.version,'') AS version,
  u.id AS update_id,u.target_version AS update_target,u.state AS update_state,u.detail AS update_detail,u.support_reference AS update_reference,u.updated_at AS update_at,
@@ -85,7 +77,7 @@ const installationInventorySQL = `WITH visible AS (
 // ListScopedInventory authorizes before discovery and counts and reads the page
 // in one consistent snapshot. Public discovery is never admission-limited.
 func (s *Service) ListScopedInventory(ctx context.Context, actor string, scope Scope, operator bool, options InventoryOptions) (result InstallationInventory, returnErr error) {
-	out := InstallationInventory{Installations: []Installation{}}
+	out := InstallationInventory{Page: paging.New[Installation](nil)}
 	options, err := options.normalized()
 	if err != nil {
 		return out, err
@@ -106,8 +98,8 @@ func (s *Service) ListScopedInventory(ctx context.Context, actor string, scope S
 	}
 	defer func() { returnErr = withTransactionRollbackFailure("list_inventory", returnErr, tx.Rollback()) }()
 	args := []any{operator, actor, filtered, scope.Kind, scope.ID, options.Q, options.Capability, options.EnrollmentState, options.Ready, options.Region}
-	out.Pagination = InventoryPagination{Limit: options.Limit, Offset: options.Offset}
-	err = tx.QueryRowContext(ctx, installationInventorySQL+`SELECT count(*),count(*) FILTER(WHERE ready),count(*) FILTER(WHERE claim_complete),count(*) FILTER(WHERE NOT claim_complete) FROM filtered`, args...).Scan(&out.Pagination.Total, &out.Counts.Ready, &out.Counts.Enrolled, &out.Counts.Pending)
+	var total int
+	err = tx.QueryRowContext(ctx, installationInventorySQL+`SELECT count(*),count(*) FILTER(WHERE ready),count(*) FILTER(WHERE claim_complete),count(*) FILTER(WHERE NOT claim_complete) FROM filtered`, args...).Scan(&total, &out.Counts.Ready, &out.Counts.Enrolled, &out.Counts.Pending)
 	if err != nil {
 		return out, err
 	}
@@ -115,7 +107,12 @@ func (s *Service) ListScopedInventory(ctx context.Context, actor string, scope S
 	if options.Newest {
 		order, keyed = "created_at DESC,id DESC", `($13::timestamptz IS NULL OR (created_at,id)<($13,$14::text))`
 	}
-	after, err := decodeInventoryCursor(options.After, options.Newest)
+	// The cursor is a position in this reader's view of one workspace, in one order.
+	list := paging.List{Name: "installations-by-name", Owner: actor + "/" + scope.Kind + "/" + scope.ID}
+	if options.Newest {
+		list.Name = "installations-newest"
+	}
+	after, err := decodeInventoryCursor(list, options.After, options.Newest)
 	argc := 3 - btoi(options.Newest)
 	if err != nil {
 		return out, err
@@ -146,7 +143,7 @@ func (s *Service) ListScopedInventory(ctx context.Context, actor string, scope S
 		if i.Capability == "tunnel" {
 			i.TrustNotice = "Browser HTTP TLS terminates on this node; origin TLS pass-through remains origin-terminated."
 		}
-		out.Installations = append(out.Installations, i)
+		out.Items = append(out.Items, i)
 		created = append(created, at)
 	}
 	err = rows.Err()
@@ -155,19 +152,22 @@ func (s *Service) ListScopedInventory(ctx context.Context, actor string, scope S
 		return out, err
 	}
 	// The page read one row past the limit: another follows when it is there.
-	if len(out.Installations) > options.Limit {
-		out.Installations, created = out.Installations[:options.Limit], created[:options.Limit]
-		last := out.Installations[options.Limit-1]
+	items, more := out.Items, len(out.Items) > options.Limit
+	if more {
+		items = items[:options.Limit]
+	}
+	// next_offset is for a reader that pages by offset; one that continues by cursor has none.
+	out.Page = paging.ByOffset(items, options.Limit, options.Offset, total)
+	if !more || options.After != "" {
+		out.Pagination.NextOffset = nil
+	}
+	if more {
+		last := items[options.Limit-1]
 		key := []string{last.Name, last.Capability, last.InstallationID}
 		if options.Newest {
 			key = []string{created[options.Limit-1].UTC().Format(time.RFC3339Nano), last.InstallationID}
 		}
-		raw, _ := json.Marshal(key)
-		out.Pagination.NextCursor = base64.RawURLEncoding.EncodeToString(raw)
-		if options.After == "" {
-			next := options.Offset + options.Limit
-			out.Pagination.NextOffset = &next
-		}
+		out.NextCursor = list.Cursor(key...)
 	}
 	return out, tx.Commit()
 }
@@ -183,7 +183,7 @@ func (s *Service) GetInstallation(ctx context.Context, actor, id string, operato
 		return i, ErrInvalid
 	}
 	var complete bool
-	err := s.database.SQL().QueryRowContext(ctx, `SELECT i.id,i.node_id,coalesce(n.endpoint_host,''),coalesce(n.region,''),i.name,i.capability,`+installationWorkspaceSQL+`,i.claim_complete,
+	err := s.database.SQL().QueryRowContext(ctx, `SELECT i.id,i.node_id,coalesce(n.endpoint_host,''),`+installationRegionSQL+`,`+installationNameSQL+`,i.capability,`+installationWorkspaceSQL+`,i.claim_complete,
  `+installationReadySQL+`,n.last_heartbeat_at,`+installationDrainSQL+`
  FROM paperboat.selfhost_installations i JOIN paperboat.control_tunnel_nodes n ON n.id=i.node_id`+installationMineSQL+`
  WHERE i.id=$6 AND i.state='active' AND CASE WHEN $1::boolean THEN i.scope_kind='global' ELSE mine.installation_id IS NOT NULL END`, operator, actor, false, "", "", id).Scan(&i.InstallationID, &i.NodeID, &i.EndpointHost, &i.Region, &i.Name, &i.Capability, &i.ScopeKind, &i.ScopeID, &complete, &i.Ready, &i.LastHeartbeat, &i.Draining, &i.DrainDeadline)
@@ -221,14 +221,10 @@ func (s *Service) installationMissing(ctx context.Context, actor, id string, ope
 }
 
 // decodeInventoryCursor returns the three cursor arguments of the list's order (nil for the first page).
-func decodeInventoryCursor(cursor string, newest bool) ([3]any, error) {
+func decodeInventoryCursor(list paging.List, cursor string, newest bool) ([3]any, error) {
 	var out [3]any
-	if cursor == "" {
-		return out, nil
-	}
-	raw, err := base64.RawURLEncoding.DecodeString(cursor)
-	var key []string
-	if err != nil || json.Unmarshal(raw, &key) != nil || len(key) != 3-btoi(newest) {
+	key, err := list.Position(cursor, 3-btoi(newest))
+	if err != nil {
 		return out, ErrInvalid
 	}
 	for i, part := range key {
@@ -237,7 +233,7 @@ func decodeInventoryCursor(cursor string, newest bool) ([3]any, error) {
 		}
 		out[i] = part
 	}
-	if newest {
+	if newest && key != nil {
 		if _, err := time.Parse(time.RFC3339Nano, key[0]); err != nil {
 			return out, ErrInvalid
 		}

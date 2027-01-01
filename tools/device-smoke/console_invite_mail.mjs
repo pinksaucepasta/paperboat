@@ -1,4 +1,4 @@
-// F12-02-mail-live: the team invitation email arrives, is sent again from the console, and its link opens the console
+// The team invitation email arrives, is sent again from the console, and its link opens the console
 // Team page after sign-up. The only address invited is a disposable inbox this run creates (console_signup.mjs).
 //   run:     node console_invite_mail.mjs run TEAM DIR
 //   cleanup: node console_invite_mail.mjs cleanup TEAM DIR   cancels this run's pending invitation, by its exact id

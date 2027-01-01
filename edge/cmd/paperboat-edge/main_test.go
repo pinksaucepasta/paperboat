@@ -191,8 +191,8 @@ type upgradeOrigin struct {
 func (o *upgradeOrigin) Write(payload []byte) (int, error) { return o.written.Write(payload) }
 func (o *upgradeOrigin) Close() error                      { return nil }
 
-// A WebSocket upgrade through the live composition must carry client bytes to
-// the origin: the carrier telemetry stream used to refuse every write on a 101.
+// A WebSocket upgrade through the live composition carries client bytes to the origin (the carrier
+// telemetry stream must allow writes on a 101).
 func TestLiveCarrierCompositionCarriesClientBytesAfterUpgrade(t *testing.T) {
 	metrics := edgetelemetry.NewMetrics()
 	events, err := sharedtelemetry.NewEventLogWithQueue(64, 64)
@@ -235,8 +235,9 @@ func TestLiveCarrierCompositionCarriesClientBytesAfterUpgrade(t *testing.T) {
 	_ = response.Body.Close()
 }
 
-// A Caddy/Traefik origin behind a tunnel retries ACME HTTP-01 forever; the edge answers its validation
-// with a 404 its client logs, instead of redirecting it into the tunnel. Other port-80 requests go to HTTPS.
+// An origin's own web server behind a tunnel retries ACME HTTP-01 forever; the edge answers its
+// validation with a 404 its client logs, instead of redirecting it into the tunnel.
+// Other port-80 requests go to HTTPS.
 func TestPortEightyAnswersOriginACMEInsteadOfRedirecting(t *testing.T) {
 	handler := portEightyHandler()
 	recorder := httptest.NewRecorder()
@@ -251,8 +252,8 @@ func TestPortEightyAnswersOriginACMEInsteadOfRedirecting(t *testing.T) {
 	}
 }
 
-// The port 80 listener is the HTTP-01 handler in front of portEightyHandler, as main wires it: an origin's ACME
-// validation for a name the edge issued no response for reaches the explanation, not a bare 404 (F8-12).
+// The port 80 listener is the HTTP-01 handler in front of portEightyHandler, as main wires it: an origin's
+// ACME validation for a name the edge issued no response for gets the explanation, not a bare 404.
 func TestPortEightyListenerExplainsOriginACMEBehindTheIssuedResponses(t *testing.T) {
 	handler := (&control.IngressAuthority{}).HTTP01Handler(portEightyHandler())
 	recorder := httptest.NewRecorder()
