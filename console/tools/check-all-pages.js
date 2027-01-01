@@ -188,7 +188,8 @@
       else if (!human)
         flag(route, "failed call without a visible message", `${failure.status} ${failure.code} ${failure.url}`)
     }
-    for (const anchor of document.querySelectorAll("a[href]")) {
+    // The hidden error of a page that could not start links to the page itself.
+    for (const anchor of document.querySelectorAll("a[href]:not([data-start-error] a)")) {
       const href = anchor.getAttribute("href")
       if (href === "#" || href === "" || /^javascript:/i.test(href))
         flag(route, "dead link", `"${anchor.textContent.trim().slice(0, 40)}" -> ${href}`)
