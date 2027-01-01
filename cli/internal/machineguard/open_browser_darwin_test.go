@@ -6,6 +6,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
@@ -130,8 +131,8 @@ func exitPAC(proxy string) string {
 		"  var proxy = \"PROXY " + proxy + "\";\n  return proxy;\n  return 'DIRECT';\n}\n"
 }
 
-// The guard's proxy gives a program's connection to the proxy of its user; a user without a PAC goes directly, but not to this
-// computer's own services, and one whose daemon is away nowhere.
+// The guard's proxy gives a program's connection to the proxy of its user; a user without a PAC goes directly, to this
+// computer's own services as themselves, and one whose daemon is away nowhere.
 func TestSystemProxyKeepsUsersApart(t *testing.T) {
 	uid := os.Getenv("SUDO_UID")
 	if os.Getenv("GITHUB_ACTIONS") != "true" || os.Geteuid() != 0 || uid == "" {
@@ -183,7 +184,29 @@ func TestSystemProxyKeepsUsersApart(t *testing.T) {
 			}
 		}
 	}
-	check("a service of this computer", uid, "")
+	// A service of this computer is reached, and sees the user, not root.
+	own := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		tuple, err := clientTuple(r.Context().Value(leaseConnKey{}).(net.Conn))
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		seen, err := attributeOwner(tuple, platformLookupOwners)
+		_, _ = fmt.Fprint(w, seen, err)
+	}))
+	own.Config.ConnContext = func(ctx context.Context, c net.Conn) context.Context {
+		return context.WithValue(ctx, leaseConnKey{}, c)
+	}
+	own.Start()
+	t.Cleanup(own.Close)
+	for _, user := range []string{uid, "0"} {
+		for _, way := range []string{"-sf", "-sfp"} {
+			out, err := exec.Command("/usr/bin/sudo", "-n", "-u", "#"+user, "/usr/bin/curl", way, "-m", "10", "--noproxy", "", "-x", "http://"+systemProxyAddress, own.URL+"/").Output()
+			if string(out) != user+" <nil>" {
+				t.Fatalf("this computer's own service, user %s, curl %s: seen as %q (%v)", user, way, out, err)
+			}
+		}
+	}
 	real := ofThisComputer
 	ofThisComputer = func(netip.Addr) bool { return false }
 	t.Cleanup(func() { ofThisComputer = real })

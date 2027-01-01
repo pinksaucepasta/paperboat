@@ -12,9 +12,12 @@ import (
 	"net/http/httputil"
 	"net/netip"
 	"os"
+	"os/exec"
+	"os/user"
 	"slices"
 	"strconv"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -50,6 +53,9 @@ func (g *guardServer) startSystemProxy() (func(), error) {
 		Handler:           http.HandlerFunc(serveDirect),
 		ReadHeaderTimeout: 10 * time.Second,
 		IdleTimeout:       90 * time.Second,
+		ConnContext: func(ctx context.Context, c net.Conn) context.Context {
+			return context.WithValue(ctx, directUserKey{}, c.(*ownedConn).uid)
+		},
 	}
 	go func() {
 		defer safego.Report()
@@ -238,20 +244,91 @@ func copyBothWays(local net.Conn, from io.Reader, remote net.Conn) {
 	_ = remote.Close()
 }
 
-// dialDirect connects for a user without a PAC. The far end sees root: this computer's own services, which may trust that,
-// are refused.
+// directUserKey holds the uid whose program a request of the direct proxy is from.
+type directUserKey struct{}
+
+// dialDirect connects for a user without a PAC. The far end sees root; this computer's own services, which may trust that,
+// are connected to as the user.
 func dialDirect(ctx context.Context, _, address string) (net.Conn, error) {
+	var own atomic.Pointer[netip.AddrPort]
 	dialer := net.Dialer{Timeout: systemDialTimeout, Control: func(_, address string, _ syscall.RawConn) error {
 		to, err := netip.ParseAddrPort(address)
-		if err != nil || ofThisComputer(to.Addr().Unmap()) {
-			return errors.Join(errOfThisComputer, err)
+		if err != nil {
+			return err
+		}
+		if ofThisComputer(to.Addr().Unmap()) {
+			own.Store(&to)
+			return errOfThisComputer
 		}
 		return nil
 	}}
-	return dialer.DialContext(ctx, "tcp", address)
+	conn, err := dialer.DialContext(ctx, "tcp", address)
+	to := own.Load()
+	uid, known := ctx.Value(directUserKey{}).(string)
+	if err == nil || to == nil || !known {
+		return conn, err
+	}
+	return dialAs(uid, *to)
 }
 
 var errOfThisComputer = errors.New("the address is this computer's own")
+
+// userConn is a connection a process of the user holds.
+type userConn struct {
+	*net.UnixConn
+	process *os.Process
+}
+
+func (c userConn) Close() error {
+	_ = c.process.Kill()
+	return c.UnixConn.Close()
+}
+
+// dialAs connects to an address of this computer as uid: on macOS a socket is its process's, so a process of theirs makes it.
+func dialAs(uid string, to netip.AddrPort) (net.Conn, error) {
+	account, err := user.LookupId(uid)
+	if err != nil {
+		return nil, err
+	}
+	userID, err := strconv.ParseUint(account.Uid, 10, 32)
+	if err != nil {
+		return nil, err
+	}
+	groupID, err := strconv.ParseUint(account.Gid, 10, 32)
+	if err != nil {
+		return nil, err
+	}
+	syscall.ForkLock.RLock()
+	pair, err := unix.Socketpair(unix.AF_UNIX, unix.SOCK_STREAM, 0)
+	if err == nil {
+		unix.CloseOnExec(pair[0])
+		unix.CloseOnExec(pair[1])
+	}
+	syscall.ForkLock.RUnlock()
+	if err != nil {
+		return nil, err
+	}
+	ours, theirs := os.NewFile(uintptr(pair[0]), "user connection"), os.NewFile(uintptr(pair[1]), "user connection")
+	defer theirs.Close()
+	conn, err := net.FileConn(ours)
+	_ = ours.Close()
+	if err != nil {
+		return nil, err
+	}
+	command := exec.Command("/usr/bin/nc", "-n", "-G", strconv.Itoa(int(systemDialTimeout/time.Second)), to.Addr().String(), strconv.Itoa(int(to.Port())))
+	command.Dir, command.Env = "/", []string{}
+	command.Stdin, command.Stdout = theirs, theirs
+	command.SysProcAttr = &syscall.SysProcAttr{Credential: &syscall.Credential{Uid: uint32(userID), Gid: uint32(groupID)}}
+	if err := command.Start(); err != nil {
+		_ = conn.Close()
+		return nil, err
+	}
+	go func() {
+		defer safego.Report()
+		_ = command.Wait()
+	}()
+	return userConn{conn.(*net.UnixConn), command.Process}, nil
+}
 
 // ofThisComputer is replaced in a test.
 var ofThisComputer = func(ip netip.Addr) bool {
