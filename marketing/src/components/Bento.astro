@@ -1,13 +1,26 @@
 ---
-/** Six features, each one title, a sentence or two and a drawn picture that explains itself. */
+/**
+ * Six features, each one title, a sentence or two and the real thing: pb's own home screen, crops of the console and of
+ * the phone app, all with sample data.
+ */
+import { Image } from "astro:assets"
 import Icon from "./Icon.astro"
-import { localDomain, tunnelDomain } from "../site"
+import names from "../assets/cards/names.png"
+import tunnels from "../assets/cards/tunnels.png"
+import phoneFiles from "../assets/cards/phone-files.png"
+import home from "../../../cli/cmd/pb/testdata/tui/home.golden?raw"
 
-const names: [string, string, string][] = [
-  ["image", "Photos on the NAS", `photos.${localDomain}`],
-  ["desktop", "App on your desk PC", `3000.studio.${localDomain}`],
-  ["printer", "Office printer", `printer.${localDomain}`],
-]
+// The screen exactly as pb draws it (the file its own test compares with), colours left out, down to the machines.
+const screen = home.replace(/\x1b\[[0-9;]*m/g, "").split("\n")
+const from = screen.findIndex((line) => line.includes("Running sessions"))
+const to = screen.findIndex((line) => line.includes("laptop (this computer)"))
+if (from < 0 || to < 0) throw new Error("Bento: pb's home screen changed, cut it again")
+// The second column moves left, so that it fits a card: the names shown here are short.
+const terminal = screen
+  .slice(from, to)
+  .map((line) => line.replace(/^(.{14}) +/, "$1"))
+  .join("\n")
+
 const secrets = ["DATABASE_PASSWORD", "API_KEY", "STRIPE_KEY"]
 ---
 
@@ -19,12 +32,7 @@ const secrets = ["DATABASE_PASSWORD", "API_KEY", "STRIPE_KEY"]
       <a class="d-link" href="/features/terminal/">Terminals <Icon name="arrow-right" class="link-arrow" /></a>
     </div>
     <div class="art g-harbor stack">
-      <div class="chip asleep"><Icon name="laptop" size={20} /><span>Your laptop</span><em>closed</em></div>
-      <div class="screen">
-        <p><span>studio</span><em class="live">still running</em></p>
-        <p class="task">Training the model</p>
-        <div class="progress"><i></i></div>
-      </div>
+      <pre class="tui d-mono" aria-label="pb's home screen: running sessions and machines">{terminal}</pre>
     </div>
   </article>
 
@@ -40,10 +48,7 @@ const secrets = ["DATABASE_PASSWORD", "API_KEY", "STRIPE_KEY"]
       </span>
     </div>
     <div class="art g-fuji stack">
-      {names.map(([icon, what, address]) => <div class="chip named">
-        <Icon name={icon} size={20} />
-        <span>{what}<small class="d-mono">{address}</small></span>
-      </div>)}
+      <Image class="shot" src={names} width={420} densities={[1, 2]} alt="Machines in the console, each with a private name" />
     </div>
   </article>
 
@@ -54,14 +59,7 @@ const secrets = ["DATABASE_PASSWORD", "API_KEY", "STRIPE_KEY"]
       <a class="d-link" href="/features/tunnels/">Tunnels <Icon name="arrow-right" class="link-arrow" /></a>
     </div>
     <div class="art g-tide stack">
-      <div class="panel">
-        <p class="url d-mono"><Icon name="globe" size={14} />quiet-river-4821.{tunnelDomain}</p>
-        <ul class="d-mono">
-          <li><b>GET</b><span>/</span><em>200</em></li>
-          <li><b>POST</b><span>/signup</span><em class="bad">500</em></li>
-          <li class="again"><Icon name="arrow-clockwise" size={14} /><span>Send again</span><em>200</em></li>
-        </ul>
-      </div>
+      <Image class="shot" src={tunnels} width={380} densities={[1, 2]} alt="Live tunnels in the console with their addresses" />
     </div>
   </article>
 
@@ -71,17 +69,8 @@ const secrets = ["DATABASE_PASSWORD", "API_KEY", "STRIPE_KEY"]
       <p>From your computer or your phone. The Android app has your terminals too.</p>
       <a class="d-link" href="/features/files/">Files <Icon name="arrow-right" class="link-arrow" /></a>
     </div>
-    <div class="art g-sage send">
-      <div class="phone">
-        <Icon name="image" size={28} />
-        <span>beach.jpg</span>
-      </div>
-      <span class="way"><Icon name="arrow-right" size={28} /></span>
-      <div class="computer">
-        <Icon name="desktop" size={40} />
-        <span>studio</span>
-        <em><Icon name="check" size={12} /> received</em>
-      </div>
+    <div class="art g-sage stack">
+      <Image class="shot" src={phoneFiles} width={360} densities={[1, 2]} alt="Files received in the Android app" />
     </div>
   </article>
 
@@ -168,13 +157,10 @@ const secrets = ["DATABASE_PASSWORD", "API_KEY", "STRIPE_KEY"]
   }
 
   .chip,
-  .panel,
-  .phone,
-  .computer,
   .stop {
-    background: rgb(255 255 255 / 0.92);
+    background: var(--paper);
     border-radius: 10px;
-    box-shadow: 0 8px 24px rgb(0 30 80 / 0.16);
+    box-shadow: 0 6px 18px rgb(10 40 100 / 0.12);
   }
 
   .chip {
@@ -190,145 +176,22 @@ const secrets = ["DATABASE_PASSWORD", "API_KEY", "STRIPE_KEY"]
     color: var(--fog);
   }
 
-  .asleep {
-    align-self: flex-start;
-    gap: 10px;
-    opacity: 0.65;
-  }
-
-  .asleep em {
-    margin-left: var(--s3);
-  }
-
-  .named span {
-    display: grid;
-    min-width: 0;
-  }
-
-  .named small {
-    overflow-wrap: anywhere;
-    font-size: var(--text-tiny);
-    color: var(--cobalt);
-  }
-
-  .screen {
-    padding: 14px 16px 18px;
+  .shot {
+    width: 100%;
+    height: auto;
     border-radius: 10px;
-    background: rgb(14 15 17 / 0.94);
-    color: #d9dbe0;
-    box-shadow: 0 16px 40px rgb(0 0 20 / 0.4);
+    box-shadow: 0 10px 28px rgb(10 40 100 / 0.16);
   }
 
-  .screen p {
-    display: flex;
-    justify-content: space-between;
-    gap: var(--s3);
-  }
-
-  .screen em {
-    font-style: normal;
-    color: #6fd49a;
-  }
-
-  .task {
-    margin-top: var(--s4);
-  }
-
-  .progress {
-    height: 8px;
-    margin-top: var(--s2);
-    border-radius: 4px;
-    background: #2a2c31;
-  }
-
-  .progress i {
-    display: block;
-    width: 78%;
-    height: 100%;
-    border-radius: 4px;
-    background: #6fd49a;
-  }
-
-  .panel {
+  .tui {
     overflow: hidden;
+    padding: 16px 14px;
+    border-radius: 10px;
+    background: #0e0f11;
+    color: #d9dbe0;
     font-size: var(--text-tiny);
-  }
-
-  .url {
-    display: flex;
-    align-items: center;
-    gap: var(--s2);
-    padding: 12px 14px;
-    border-bottom: 0.5px solid var(--rule);
-    overflow-wrap: anywhere;
-  }
-
-  .panel li {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    padding: 11px 14px;
-  }
-
-  .panel b {
-    width: 34px;
-    font-weight: 500;
-    color: var(--cobalt);
-  }
-
-  .panel em {
-    margin-left: auto;
-    font-style: normal;
-    color: #1f8a4c;
-  }
-
-  .panel .bad {
-    color: #b42318;
-  }
-
-  .again {
-    background: #eef2ff;
-    color: var(--cobalt);
-  }
-
-  .send {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    gap: var(--s3);
-  }
-
-  .phone,
-  .computer {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    justify-content: center;
-    gap: var(--s2);
-  }
-
-  .phone {
-    width: 104px;
-    height: 180px;
-    border: 5px solid #15161a;
-    border-radius: 20px;
-  }
-
-  .computer {
-    width: 128px;
-    padding: var(--s4) var(--s2);
-  }
-
-  .computer em {
-    display: inline-flex;
-    align-items: center;
-    gap: 4px;
-    font-style: normal;
-    color: #1f8a4c;
-  }
-
-  .way {
-    color: #fff;
+    line-height: 1.7;
+    box-shadow: 0 10px 28px rgb(10 40 100 / 0.16);
   }
 
   .secret em {
@@ -363,7 +226,7 @@ const secrets = ["DATABASE_PASSWORD", "API_KEY", "STRIPE_KEY"]
   .route i {
     width: 3px;
     height: 24px;
-    background: repeating-linear-gradient(180deg, #fff 0 5px, transparent 5px 10px);
+    background: repeating-linear-gradient(180deg, var(--cobalt) 0 5px, transparent 5px 10px);
   }
 
   @media (max-width: 900px) {
