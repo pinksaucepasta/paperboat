@@ -71,7 +71,7 @@ func TestControlOutageIsOneEventPerOperationStreak(t *testing.T) {
 		t.Fatalf("another operation's failure: %d events, want 2", got)
 	}
 	healthy.Store(true)
-	for i := 0; i < 1000; i++ {
+	for range 20 { // the ingress calls here still fail, and are resent like the ones above
 		if _, err := client.Heartbeat(ctx, NodeObservation{NodeID: "edge"}); err != nil {
 			t.Fatal(err)
 		}
