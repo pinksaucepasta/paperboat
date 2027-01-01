@@ -1,0 +1,112 @@
+---
+title: "Config sync"
+description: "Keep settings files the same on your machines, through a Git repository."
+---
+
+Config sync copies files you choose, such as shell and editor settings, between your machines through a Git repository.
+
+<Warning>
+Files are stored as plain text in the repository. Anyone who can open it can read them, old versions included. Put secrets in [ENV](/env), not here.
+</Warning>
+
+## 1. Connect a repository
+
+In the console open **Config sync** and connect a GitHub repository, or from a terminal any Git repository:
+
+```sh
+pb config repository connect git@git.example.com:you/dotfiles.git --name dotfiles
+pb config repository list
+```
+
+The address can be SSH, HTTPS, HTTP or a folder on this computer. The repository needs at least one commit. SSH and private HTTPS repositories need a credentials file (`--credentials-file`), saved only on this machine.
+
+## 2. Choose the files
+
+Nothing is synced until you name it. Create the file for this machine:
+
+```sh
+pb config sync init
+pb config sync path     # where it is
+```
+
+Edit it. It is JSON that allows comments:
+
+```jsonc
+{
+  "pull": { "repository": "dotfiles" },
+  "paths": {
+    "shell/zshrc": { "local_path": "~/.zshrc", "kind": "file" },
+    "editor": {
+      "local_path": "~/.config/editor",
+      "kind": "directory",
+      "include": ["*.json"]
+    }
+  }
+}
+```
+
+## 3. Check and start
+
+```sh
+pb config sync validate
+pb config sync apply
+pb config status
+```
+
+`apply` shows what will happen and asks before it starts. Scripts use `--yes`.
+
+## Keys of the file
+
+| Key | Values | Default |
+|---|---|---|
+| `pull` | `{ "repository", "url", "branch" }`. `repository` is the connected name. | |
+| `push` | Same. | The pull repository. |
+| `mode` | `pull_only`, `push_only`, `bidirectional` | `bidirectional` |
+| `automatic_updates` | `true` applies repository changes without asking. | `false` |
+| `on_conflict` | `ask`, `repository_wins` | `ask` |
+| `paths` | Repository path to `{ "local_path", "kind", "include", "exclude" }`. `kind` is `file` or `directory`; `include` and `exclude` only for directories. `local_path` is absolute or starts with `~` or `%APPDATA%`. | |
+| `os` | `linux`, `darwin` (macOS), `windows`: settings for that system. Shared file only. | |
+| `machine` | Settings by machine name. Shared file only. | |
+| `$schema` | Ignored. | |
+
+There are two files. The **shared file**, `.paperboat/config-sync.jsonc` in the repository, applies to all machines and can have `os` and `machine` sections. This machine's own file wins over it. Print the JSON Schema with `pb config sync schema`.
+
+Some files are never synced, among them `.ssh`, `.gnupg`, `.aws`, `.kube`, `.env`, `.netrc`, credentials files, databases, logs and shell history.
+
+Limits: at most 256 paths, 64 include and exclude patterns per path, and a repository of at most 64 MiB and 10,000 objects (16 MiB per file).
+
+## Changes and conflicts
+
+By default, changes coming from the repository wait for you:
+
+```sh
+pb config approve my-server
+```
+
+If a file changed on both sides, nothing is overwritten:
+
+```sh
+pb config conflict list my-server
+pb config conflict show my-server shell/zshrc
+pb config conflict resolve my-server shell/zshrc --keep machine      # or: repository
+```
+
+`repository_wins` takes the repository's version and keeps your copy.
+
+To overwrite in one direction: `pb config force pull my-server` or `pb config force push my-server`.
+
+## Stop
+
+```sh
+pb config unassign my-server
+```
+
+The repository and your files stay.
+
+## In the console
+
+**Config sync** shows every machine, its repository, direction, status and last sync. A machine's page has **Start syncing**, **Approve**, **Pull**, **Push**, **Stop syncing**, and shows **Conflicts**, **Waiting for approval**, **Skipped** and **Replaced**.
+
+## In a team
+
+Owners and admins connect **Team repositories**. Machines can only read them. The [policy file](/policy-file#config_sync) says which machines use which repository. A member accepts on their own machine before it starts.

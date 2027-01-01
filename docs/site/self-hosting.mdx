@@ -1,0 +1,148 @@
+---
+title: "Self-hosting"
+description: "Run Paperboat, or only its relays and edges, on your own servers with pbh."
+---
+
+`pbh` installs and manages Paperboat on a Linux server. You can run:
+
+- **only a node** (relay and tunnel edge) for your Paperboat account, or
+- **the whole of Paperboat** under your own domain.
+
+A server you run has no plan limits.
+
+## What you need
+
+- Linux on amd64 or arm64: Ubuntu 22.04, 24.04 or 26.04, or Debian 12 or 13.
+- `sudo`, systemd and Docker (the installer adds Docker if it is missing).
+- A public IP address. A node on a private address (a home LAN, a container) is refused.
+- For the whole of Paperboat: a domain (or a part of one) at a DNS provider Paperboat supports, such as Cloudflare, with an API token that may edit the zone (Cloudflare: **Zone / DNS / Edit** and **Zone / Zone / Read**). Paperboat makes every DNS record itself.
+
+### Open these ports
+
+For a machine that runs everything:
+
+| Port | Use |
+|---|---|
+| TCP 80, 443 | Web, certificates |
+| UDP 443 | HTTP/3 |
+| TCP 7272, 7274, 7277 | Connections, relay, adding machines |
+| UDP 7273, 7274, 7275 | Connections, relay |
+| TCP and UDP 10000–59999 | Public TCP and UDP tunnels |
+| ICMP | Recommended |
+
+## Install the whole of Paperboat
+
+Run the self-host installer. Get its address from the Paperboat website.
+
+```sh
+curl -fsSL <self-host-install-address> | sh
+```
+
+It installs `pbh` and starts `pbh setup`, which asks: **New installation**, **Restore from a backup**, or **Join my existing installation**. Run it again to continue an unfinished setup. Later, `pbh` alone opens its home screen.
+
+### Without questions
+
+Write `/etc/paperboat/paperboat.env` (owner `root`, mode `0600`), then:
+
+```sh
+pbh apply --check     # check, change nothing
+pbh apply             # make the machine match the file
+pbh admin link        # link for the first administrator
+```
+
+The file holds `KEY=value` lines; secrets can be given as `NAME_FILE=/path`. Key settings:
+
+| Setting | Meaning |
+|---|---|
+| `PAPERBOAT_DOMAIN` | Your domain. It cannot be changed later. The API is at `api.<domain>`. |
+| `PAPERBOAT_OPERATOR_EMAIL` | First administrator; also used for certificates. |
+| `PAPERBOAT_DNS_PROVIDER`, `PAPERBOAT_DNS_API_TOKEN_FILE` | DNS provider and token. |
+| `PAPERBOAT_PARTS` | What this machine runs: `database`, `storage`, `tracker`, `server`, `console`, `admin`, `node`, `watcher`. |
+| `PAPERBOAT_LOCAL_ACCESS_BASE_DOMAIN` | Domain for private machine names (default `ppr.boats`). |
+| `PAPERBOAT_REGION_NAME`, `PAPERBOAT_REGION_ID`, `PAPERBOAT_NODE_ID` | First region and node. IDs cannot change later. |
+
+For a private network without public certificates, use `pbh apply --tls internal`, and trust the printed CA on every client.
+
+## First administrator
+
+```sh
+pbh admin link
+```
+
+The link works once, for an hour. Use it also if you are locked out (`--reset-second-factor`).
+
+## Add a node
+
+In the admin panel (your own Paperboat) open **Regions**, your region, **Add node**. On a Paperboat account, open **Network** in the console, your region, **Add node**. Run the command it shows on the new server. The join token is valid for one hour.
+
+A node can run a relay, a tunnel edge or both; choose it where you copied the command. Running `pbh install` again on a machine that has a node upgrades it and keeps its data.
+
+## Put other parts on other machines
+
+In the admin panel open **Servers**, **Add server**, tick what it runs and run the command on that machine. Ports 80 and 443 must be open there (not needed for the watcher).
+
+To move a part off the main machine, add the new one first, then remove the part from `PAPERBOAT_PARTS` and run `pbh apply`. For file storage and the error tracker, remove the part first. The old storage files can no longer be opened after that, so move them or use your own S3 storage (admin panel, **Settings**, **Server**).
+
+For a database of your own, take `database` out of `PAPERBOAT_PARTS` and set `PAPERBOAT_DATABASE_DSN` (PostgreSQL 17 or newer).
+
+## Update
+
+```sh
+pbh update
+pbh update --to <version>
+pbh update --abort
+```
+
+The server is updated without downtime: the new server starts beside the old one and takes 5%, 25%, 50% and 100% of requests, two minutes each. Any failed check sends all requests back to the old server. Daily automatic updates are off; turn them on in the admin panel under **Settings**, **Updates**.
+
+## Day to day
+
+```sh
+pbh status
+pbh doctor
+pbh logs --follow server
+pbh restart
+pbh maintenance on --text "Back soon"
+pbh maintenance off
+```
+
+## Backups
+
+If `pbh` runs your database, set where backups go in `PAPERBOAT_BACKUP_TO_TYPE` (`s3`, `azure`, `gcs`, `sftp`, `disk` or `none`), with the matching `PAPERBOAT_BACKUP_TO_*` settings.
+
+<Warning>
+The first time, `pbh` shows a **recovery key** once. Store it somewhere else. Nobody can restore without it.
+</Warning>
+
+Backups run daily at 01:00 and are kept 14 days (change this in the admin panel). They contain the **database only**. Copy your file storage, with recordings, yourself. A database you brought yourself, you back up yourself.
+
+### Restore
+
+On a new machine: switch the old one off, run the installer, choose **Restore from a backup**, and give the place and the recovery key.
+
+Without questions:
+
+```sh
+pbh restore --from restore.env --recovery-key-file key.txt
+```
+
+To go back in time on a running server:
+
+```sh
+pbh restore --to '2027-01-01 12:00'
+```
+
+## Remove
+
+```sh
+pbh uninstall                 # stops and removes; keeps identity and settings
+pbh uninstall --remove-data   # deletes them too, for good
+```
+
+A database you brought yourself is never touched. To remove only the node, take `node` out of `PAPERBOAT_PARTS`, run `pbh apply`, and remove the node in the console or admin panel.
+
+## Reports to Paperboat
+
+`pbh` reports its own errors without host names, addresses, paths or settings. Turn it off with `PAPERBOAT_TELEMETRY=off` in the file, or `--no-telemetry` on `pbh setup`.
+
+All commands: [pbh reference](/reference/pbh).

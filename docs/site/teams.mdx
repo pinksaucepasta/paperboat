@@ -1,0 +1,132 @@
+---
+title: "Teams, people and access"
+description: "Invite people and decide who may use which machine."
+---
+
+You always have a **Personal** workspace. A **team** is another workspace, with its own members, machines and rules. Teams need the [Team plan](/plans).
+
+Being a member gives no access to any machine. Access comes from the [policy file](/policy-file) and explicit grants.
+
+## Switch workspace
+
+```sh
+pb switch <team>
+pb ls --workspace <team>
+```
+
+## Create a team
+
+```sh
+pb team create <team> --name "My team" --seats 3 --interval month --accept-terms
+```
+
+It prints a payment link and waits until you paid. `--accept-terms` agrees to the terms it prints; payments are not refunded except where the law requires it. In the console, open **Team**.
+
+On a self-hosted server there is nothing to buy: run `pb team create <team>`.
+
+## Invite people
+
+```sh
+pb team invite <team> ann@example.com
+```
+
+Or in the console: **Team**, **Members**, **Invite members**. An invitation lasts 30 days and uses a seat while it is pending. Inviting again sends it again.
+
+The person runs:
+
+```sh
+pb team invitations
+pb team accept <invitation>
+pb team decline <invitation>
+```
+
+## Roles
+
+Roles are about running the team. They do not give access to machines.
+
+| Role | Can |
+|---|---|
+| owner | Everything. There is one; hand it over with `pb team transfer`. |
+| admin | Manage members, settings and security, read and stream the audit log. |
+| billing | Manage payment. |
+| auditor | Read the audit log. |
+| member | See the team. |
+
+```sh
+pb team role <team> ann@example.com admin
+pb team remove <team> ann@example.com
+pb team leave <team>
+pb team delete <team>
+```
+
+Only the owner makes admins. Removing someone ends their access to the team, but does not take back files or secrets they already received.
+
+## Team machines
+
+```sh
+pb team machine share <team> <machine-id>          # your machine stays yours
+pb team machine unshare <team> <machine-id>
+pb team machine transfer-to-team <team> <machine-id>
+pb team machine transfer-to-personal <team> <machine-id>
+pb team machine remove <team> <machine-id>
+```
+
+Get machine IDs with `pb ls --wide`.
+
+New machines that members add wait for an owner or admin, unless the policy says otherwise:
+
+```sh
+pb team machine requests <team>
+pb team machine approve <team> <machine-id>
+pb team machine decline <team> <machine-id>
+```
+
+In the console these are under **Machines waiting**.
+
+## Give access
+
+The usual way is a rule in the [policy file](/policy-file). For one machine you can also grant directly:
+
+```sh
+pb team machine grant <team> <machine-id> --member ann@example.com --capability terminal,exec
+pb team machine grant <team> <machine-id> --all-members --capability files
+```
+
+Capabilities: `terminal`, `exec`, `managed_ssh`, `files`, `tunnel_manage`, `private_access`. The list replaces the earlier one for that member.
+
+Private access to teammates' machines is also off until you set `allow_private_access` in the policy (or turn it on in the team settings).
+
+## Company sign-in (SSO)
+
+Connect your identity provider (SAML or OpenID Connect; Okta, Entra ID, Google Workspace and others):
+
+```sh
+pb team sso setup <team> --step domain    # verify your domain
+pb team sso setup <team> --step sso       # connect the provider
+pb team sso status <team>
+pb team sso enforce <team> on --session 7d
+```
+
+`enforce` lists who would lose access before it turns on. The owner is always exempt; a few more members can be (`pb team sso exempt <team> <account>`). SAML is a paid add-on. In the console: **Team**, **Security**.
+
+## Directory sync (SCIM)
+
+Your identity provider adds and removes members for you.
+
+```sh
+pb team scim token <team>          # address and token for your provider
+pb team scim map <team> <group> admin
+pb team scim status <team>
+```
+
+Removing someone in the provider removes them from the team at once and ends their sessions.
+
+## Audit log
+
+```sh
+pb team activity <team>
+pb team activity <team> --actor ann@example.com --since 7d
+pb team activity export <team> --format csv -o activity.csv
+```
+
+Owners, admins and auditors see everything. In the console: **Logs**, **Activity** (members see their own events there). Events are kept 30 days on Free, 90 on Pro and 365 on Team. Team can stream them to your own log system.
