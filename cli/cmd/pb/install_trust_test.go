@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"os/exec"
@@ -155,7 +156,7 @@ func TestTrustCommandIsIdempotentAndReportsPendingAsAWarning(t *testing.T) {
 	}
 	run := func(trusted bool) (string, string, error) {
 		installedGuardStatus = func(context.Context) (machineguard.RuntimeStatus, error) {
-			return machineguard.RuntimeStatus{Ready: true, TrustReady: trusted, BrowserDomain: "example.test"}, nil
+			return machineguard.RuntimeStatus{Ready: true, TrustReady: trusted, BrowserDomain: "example.test", RootCA: []byte("root certificate")}, nil
 		}
 		command := trustCommand()
 		var out, errOut bytes.Buffer
@@ -165,9 +166,24 @@ func TestTrustCommandIsIdempotentAndReportsPendingAsAWarning(t *testing.T) {
 		err := command.Execute()
 		return out.String(), errOut.String(), err
 	}
-	if out, _, err := run(true); err != nil || out != "Browser HTTPS is already set up.\n" || retries != 0 {
+	stores, storeErr := 0, error(nil)
+	restoreStores := installBrowserStores
+	t.Cleanup(func() { installBrowserStores = restoreStores })
+	installBrowserStores = func(_ context.Context, root []byte) error {
+		if string(root) != "root certificate" {
+			t.Errorf("browser stores got %q", root)
+		}
+		stores++
+		return storeErr
+	}
+	if out, _, err := run(true); err != nil || out != "Browser HTTPS is already set up.\n" || retries != 0 || stores != 1 {
 		t.Fatalf("already trusted: out %q err %v retries %d", out, err, retries)
 	}
+	storeErr = errors.New("install certutil")
+	if out, _, err := run(true); err == nil || out != "" || !strings.Contains(userFacingError(err), "install certutil") {
+		t.Fatalf("a browser that does not trust it: out %q err %v", out, err)
+	}
+	storeErr = nil
 	if out, _, err := run(false); err != nil || out != "Browser HTTPS is set up.\n" || retries != 1 {
 		t.Fatalf("approved: out %q err %v retries %d", out, err, retries)
 	}

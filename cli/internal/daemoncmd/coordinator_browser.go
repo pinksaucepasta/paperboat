@@ -482,7 +482,11 @@ func (c *Coordinator) issueBrowserCertificate(ctx context.Context, client guarde
 	trustCtx, cancel := context.WithTimeout(ctx, browserTrustBudget)
 	defer cancel()
 	if err = machineguard.InstallUserTrust(trustCtx, bundle.RootCAPEM); err != nil {
-		return tls.Certificate{}, fmt.Errorf("install browser certificate trust: %w", err)
+		if os.Geteuid() != 0 {
+			return tls.Certificate{}, fmt.Errorf("install browser certificate trust: %w", err)
+		}
+		// root's programs trust the system's list; only a browser root starts itself misses it, and pb trust names why.
+		diagnosticlog.TryWarn("root's browsers do not trust the local certificate", "error", err)
 	}
 	return cert, nil
 }

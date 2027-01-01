@@ -443,6 +443,7 @@ approved_files
 approved_version
 apps
 apps_unavailable
+arch
 architecture
 archive
 archived
@@ -869,6 +870,7 @@ browseraccess
 browserbroadcast
 browserbroadcastserver
 browseringress
+browsers
 browserterminal
 bucket
 bucket_check_failed
@@ -2661,6 +2663,7 @@ favorite_resource_not_found
 favorites
 feature
 feature_used
+fedora
 feed
 fell
 fence
@@ -3911,6 +3914,7 @@ letter
 letters
 level
 levels
+libnss
 licence
 licensed
 lies
@@ -4431,6 +4435,7 @@ max_per_member
 max_pred_locks_per_transaction
 max_quantity
 max_queries
+max_request_bytes
 max_rules
 max_seconds
 max_segments
@@ -4888,6 +4893,7 @@ notifier
 notify
 now
 nss
+nss-tools
 ntp
 nul
 null
@@ -6725,6 +6731,7 @@ request_match
 request_oauth_on_install
 request_received
 request_sha256
+request_size_limit_applied
 request_timeout
 request_timeout_seconds
 request_too_large

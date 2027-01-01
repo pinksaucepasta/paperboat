@@ -8,7 +8,6 @@ import (
 	"encoding/pem"
 	"errors"
 	"fmt"
-	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -185,9 +184,9 @@ func TestLinuxUserTrustInstallsAndRemovesExactOwnedRoot(t *testing.T) {
 	}
 }
 
-// root's browser trust is the system store the machine guard installs: as root every user-trust entry point succeeds
-// without an NSS command and leaves the home directory untouched (the unprivileged test above covers the user path).
-func TestLinuxUserTrustIsSystemTrustForRoot(t *testing.T) {
+// root in a container starts browsers too: Chrome's database in root's home gets the certificate, whatever HOME the service was
+// started with, and the cleanup takes it away again.
+func TestLinuxUserTrustForRoot(t *testing.T) {
 	if os.Geteuid() != 0 {
 		t.Skip("needs root; runs in cli/tools/root-tests.sh")
 	}
@@ -196,40 +195,39 @@ func TestLinuxUserTrustIsSystemTrustForRoot(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	home := t.TempDir()
+	home, bin := t.TempDir(), t.TempDir()
 	t.Setenv("HOME", home)
 	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, ".config"))
-	if err = os.MkdirAll(filepath.Join(home, ".mozilla", "firefox", "profile.default"), 0700); err != nil {
+	t.Setenv("XDG_DATA_HOME", "")
+	t.Setenv("PATH", bin)
+	if err = os.WriteFile(filepath.Join(bin, "certutil"), []byte("#!/bin/sh\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	before := linuxTrustTree(t, home)
-	commands := 0
-	run := func(context.Context, ...string) ([]byte, error) { commands++; return nil, nil }
-	for name, call := range map[string]func() error{
-		"install":        func() error { return installLinuxUserTrust(t.Context(), rootPEM, run) },
-		"cleanup":        func() error { return cleanupLinuxUserTrust(t.Context(), run) },
-		"cleanup except": func() error { return cleanupLinuxUserTrustExcept(t.Context(), root, run) },
-		"remove receipt": func() error { return removeLinuxUserTrustReceipt(t.Context(), root, run) },
-	} {
-		if err := call(); err != nil {
-			t.Fatalf("%s as root: %v", name, err)
+	database := filepath.Join(home, ".pki", "nssdb")
+	if err = os.MkdirAll(database, 0700); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"cert9.db", "key4.db", "pkcs11.txt"} {
+		if err = os.WriteFile(filepath.Join(database, name), nil, 0600); err != nil {
+			t.Fatal(err)
 		}
 	}
-	if commands != 0 || linuxTrustTree(t, home) != before {
-		t.Fatalf("root user trust touched things: %d NSS commands, tree changed=%v", commands, linuxTrustTree(t, home) != before)
-	}
-}
-
-func linuxTrustTree(t *testing.T, home string) string {
-	t.Helper()
-	var paths []string
-	if err := filepath.WalkDir(home, func(path string, _ fs.DirEntry, err error) error {
-		paths = append(paths, path)
-		return err
-	}); err != nil {
+	fake := &fakeNSSDatabase{}
+	if err = installLinuxUserTrust(t.Context(), rootPEM, fake.run); err != nil {
 		t.Fatal(err)
 	}
-	return strings.Join(paths, "\n")
+	if present, err := nssLocalRootTrusted(t.Context(), database, root, fake.run); err != nil || !present {
+		t.Fatalf("root's Chrome does not trust the certificate: %t %v", present, err)
+	}
+	if err = cleanupLinuxUserTrust(t.Context(), fake.run); err != nil || len(fake.certificates) != 0 {
+		t.Fatalf("after the cleanup: %d certificates, %v", len(fake.certificates), err)
+	}
+	if err = os.Chown(home, 12345, 12345); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := currentUserHome(); err != nil || got == home {
+		t.Fatalf("root uses another user's home: %s %v", got, err)
+	}
 }
 
 func TestLinuxFirefoxProfileIndexAllowsOrdinaryReadPermissions(t *testing.T) {

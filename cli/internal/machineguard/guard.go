@@ -163,6 +163,8 @@ type RuntimeStatus struct {
 	GatewayRefusals map[string]uint64 `json:"gateway_refusals,omitempty"`
 	// CABundle is the certificate list of a guard without root: the system's plus its local CA (CABundleEnvironment).
 	CABundle string `json:"ca_bundle,omitempty"`
+	// RootCA is the public certificate of this computer's local CA, for the browser stores only the user's own programs write.
+	RootCA []byte `json:"root_ca,omitempty"`
 	// Refused is the last program the guard kept from this user's private addresses within refusedShownFor, in words
 	// (user mode, where the guard checks every caller itself).
 	Refused string `json:"refused,omitempty"`
