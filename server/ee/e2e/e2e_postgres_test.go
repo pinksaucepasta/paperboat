@@ -14,12 +14,14 @@ import (
 	"encoding/pem"
 	"io"
 	"log/slog"
+	"net"
 	"net/http"
 	"net/http/httputil"
 	"net/url"
 	"os"
 	"os/signal"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"syscall"
 	"testing"
@@ -82,7 +84,7 @@ func TestE2EServe(t *testing.T) {
 	}
 	// TestE2EAppCore's job starts a Garage (tools/ci-job.sh start_garage): where problem reports are uploaded.
 	if at := os.Getenv("PAPERBOAT_TEST_GARAGE_ADDRESS"); at != "" {
-		cfg.Diagnostics.ObjectEndpoint, cfg.Diagnostics.ObjectInternalAddress = "http://"+at, at
+		cfg.Diagnostics.ObjectEndpoint, cfg.Diagnostics.ObjectInternalAddress = garageFront(t, base, at), at
 		cfg.Diagnostics.ObjectRegion, cfg.Diagnostics.ObjectBucket, cfg.Diagnostics.ForcePathStyle = "garage", os.Getenv("PAPERBOAT_TEST_GARAGE_BUCKET"), true
 		cfg.Secrets.DiagnosticsAccessKey, cfg.Secrets.DiagnosticsSecretKey = os.Getenv("PAPERBOAT_TEST_GARAGE_ACCESS_KEY"), os.Getenv("PAPERBOAT_TEST_GARAGE_SECRET_KEY")
 	}
@@ -334,3 +336,24 @@ func (r *statusRecorder) Write(b []byte) (int, error) {
 	return r.ResponseWriter.Write(b)
 }
 func (r *statusRecorder) Unwrap() http.ResponseWriter { return r.ResponseWriter }
+
+// garageFront serves the Garage at address over HTTPS on the server's name, as pbh does: upload links must be https.
+func garageFront(t *testing.T, base, address string) string {
+	at, err := url.Parse(base)
+	if err != nil {
+		t.Fatal(err)
+	}
+	certificate, err := tls.LoadX509KeyPair(os.Getenv("PAPERBOAT_E2E_TLS_CERT"), os.Getenv("PAPERBOAT_E2E_TLS_KEY"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	listener, err := tls.Listen("tcp", "127.0.0.1:0", &tls.Config{Certificates: []tls.Certificate{certificate}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The request's Host stays: the links are signed for it.
+	front := &http.Server{ReadHeaderTimeout: 10 * time.Second, Handler: &httputil.ReverseProxy{Director: func(r *http.Request) { r.URL.Scheme, r.URL.Host = "http", address }}}
+	go func() { _ = front.Serve(listener) }()
+	t.Cleanup(func() { _ = front.Close() })
+	return "https://" + net.JoinHostPort(at.Hostname(), strconv.Itoa(listener.Addr().(*net.TCPAddr).Port))
+}
