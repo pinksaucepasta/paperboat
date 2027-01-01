@@ -50,28 +50,28 @@ export const ngrok: Product = {
     },
     {
       label: "See and replay requests",
-      them: { text: "Yes, local and cloud inspector; kept 24 to 72 hours", source: sources.inspector },
-      us: "Yes, logs, inspector and replay, on every plan",
+      them: { text: "Yes, kept for 24 to 72 hours", source: sources.inspector },
+      us: "Yes, with replay, on every plan",
     },
     {
       label: "Your own domains",
-      them: { text: "Pay-as-you-go plan, $0.01 per active hour", source: sources.pricing },
+      them: { text: "Pay-as-you-go, $0.01 per active hour", source: sources.pricing },
       us: "Yes, on every plan",
     },
     {
       label: "Protocols",
       them: { text: "HTTP, TCP and TLS; TLS on paid plans", source: sources.pricing },
-      us: "HTTP/1–3, WebSocket, gRPC, TLS passthrough, TCP and UDP",
+      us: "HTTP/1–3, WebSocket, gRPC, TLS, TCP, UDP",
     },
     {
       label: "Links just for you or your team",
       them: { text: "Yes, with OAuth, basic auth or IP rules", source: sources.policy },
-      us: "Yes, just you, people you name, or your team",
+      us: "Yes, for you, listed people or your team",
     },
     {
       label: "Keeps a terminal running",
       them: { text: "No", source: sources.agent },
-      us: "Yes, sessions keep running on the machine",
+      us: "Yes, on the machine",
     },
     {
       label: "SSH",
@@ -86,12 +86,12 @@ export const ngrok: Product = {
     {
       label: "Run it yourself",
       them: { text: "No", source: sources.agent },
-      us: "All of Paperboat, free, or only your own region",
+      us: "All of it, free, or only your own region",
     },
     {
       label: "How you pay",
       them: { text: "A plan plus usage: hours, data and requests", source: sources.pricing },
-      us: "By bandwidth through our servers; Team per seat",
+      us: "By bandwidth; Team per seat",
     },
   ],
   gains: [
@@ -172,7 +172,7 @@ export const ngrok: Product = {
     containers: ["Yes, the agent needs no extra privileges", "docker"],
     setup_one_line: ["Per machine: install, add an authtoken", "authtokens"],
     encryption_native: ["n/a"],
-    encryption_public: ["TLS ends at ngrok; end-to-end TLS optional", "tls"],
+    encryption_public: ["Ends at ngrok; end-to-end optional", "tls"],
     teams: ["Yes, 3 users on Pay-as-you-go, then $5", "pricing"],
     sso: ["SAML and OIDC $10 a user; SCIM $15", "pricing"],
     audit_log: ["Yes, in the $15 a user governance add-on", "pricing"],
@@ -186,7 +186,7 @@ export const ngrok: Product = {
     updates: ["n/a"],
     automation: ["Yes, a REST API", "api"],
     mcp: ["Yes, to manage your ngrok account", "mcp"],
-    platforms: ["Linux, macOS, Windows, FreeBSD, Docker", "download"],
+    platforms: ["Linux, macOS, Windows, FreeBSD", "download"],
     pricing_model: ["A plan plus usage: hours, data, requests", "pricing"],
     free_tier: ["3 endpoints, 1 GB out, 20k requests", "free"],
   }),

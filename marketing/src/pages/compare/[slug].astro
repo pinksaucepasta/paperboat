@@ -103,7 +103,7 @@ const schema = [
       <ol class="steps">
         {product.switching.map((step) => <li>
           <p>{step.text}</p>
-          {step.code && <code>{step.code}</code>}
+          {step.code?.split("\n").map((line) => <code>{line}</code>)}
         </li>)}
       </ol>
     </Part>
