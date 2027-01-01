@@ -29,11 +29,11 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/server/internal/app"
 	"github.com/pinksaucepasta/paperboat/server/internal/auth"
-	"github.com/pinksaucepasta/paperboat/server/internal/buildinfo"
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/testutil"
 	"github.com/pinksaucepasta/paperboat/server/internal/tunnelcert"
+	"github.com/pinksaucepasta/paperboat/shared/buildinfo"
 )
 
 // TestE2EServe is the server half of the CI end-to-end job (server/ee/e2e/multi/run.sh): the real application on PostgreSQL behind

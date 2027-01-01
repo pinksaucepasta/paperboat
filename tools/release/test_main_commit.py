@@ -135,7 +135,7 @@ class RequireTest(unittest.TestCase):
                                   env=env, capture_output=True, text=True)
         done = package()
         self.assertEqual(done.returncode, 0, done.stderr)
-        self.assertIn('-X main.commit=' + git(self.clone, 'rev-parse', 'HEAD') + ' ', built.read_text())
+        self.assertIn('-X github.com/pinksaucepasta/paperboat/shared/buildinfo.Commit=' + git(self.clone, 'rev-parse', 'HEAD') + ' ', built.read_text())
         # The images are in the package itself, so the package's signature covers their content.
         listed = tarfile.open(output / 'paperboat-selfhost-linux-amd64.tar.gz').extractfile('images.json').read()
         self.assertEqual(json.loads(listed), {'version': '2026.01.02.3', 'images': images})
@@ -162,11 +162,11 @@ class RequireTest(unittest.TestCase):
 class ImageFilesTest(unittest.TestCase):
     def test_every_service_image_labels_and_stamps_the_commit_it_was_built_from(self):
         repo = Path(__file__).resolve().parents[2]
-        for service, variable in (('server', 'internal/buildinfo.Commit'), ('edge', 'main.commit'), ('relay', 'main.commit')):
+        for service in ('server', 'edge', 'relay'):
             text = (repo / service / 'deploy' / 'Dockerfile').read_text()
             build, runtime = text.split('AS runtime')
             self.assertIn('ARG PAPERBOAT_COMMIT\n', build.split('\nFROM ')[1], service)  # declared in the build stage
-            self.assertIn(variable + '=${PAPERBOAT_COMMIT} ', build, service)
+            self.assertIn('shared/buildinfo.Commit=${PAPERBOAT_COMMIT} ', build, service)
             self.assertIn('org.opencontainers.image.revision="${PAPERBOAT_COMMIT}"', runtime, service)
             self.assertIn('sh ../tools/release/check-image-args.sh', build, service)
             self.assertIn("\"${PAPERBOAT_COMMIT}\" | grep -Eq '^[0-9a-f]{40}$'", runtime, service)

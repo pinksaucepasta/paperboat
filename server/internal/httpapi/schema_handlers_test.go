@@ -7,7 +7,7 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	"github.com/pinksaucepasta/paperboat/server/internal/buildinfo"
+	"github.com/pinksaucepasta/paperboat/shared/buildinfo"
 	"github.com/pinksaucepasta/paperboat/shared/schemagen"
 )
 

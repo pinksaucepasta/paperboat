@@ -54,7 +54,7 @@ server_new=127.0.0.1:5000/paperboat-server:new@$(docker image inspect -f '{{rang
 id() { docker image inspect -f '{{.Id}}' "$1"; }
 relay_old=$(id rehearsal-relay:old) relay_new=$(id rehearsal-relay:new) edge_old=$(id rehearsal-edge:old) edge_new=$(id rehearsal-edge:new)
 printf '{"version":"2026.01.01.1","images":{"server":"%s@%s","caddy":"%s"}}\n' "$current" "$current_digest" "$proxy_image" > /tmp/images.json
-(cd "$repo/helper" && CGO_ENABLED=0 go build -trimpath -o /tmp/pbh -ldflags "-X main.version=2026.01.01.1 -X main.commit=$commit \
+(cd "$repo/helper" && CGO_ENABLED=0 go build -trimpath -o /tmp/pbh -ldflags "-X github.com/pinksaucepasta/paperboat/shared/buildinfo.Version=2026.01.01.1 -X github.com/pinksaucepasta/paperboat/shared/buildinfo.Commit=$commit \
   -X main.defaultAddressURL=https://$api/selfhost/address -X main.defaultReleaseURL=https://get.$domain/tuf" ./cmd/pbh)
 sudo install -D -m 0755 /tmp/pbh /usr/local/lib/paperboat-selfhost/pbh && sudo install -m 0755 /tmp/pbh /usr/local/bin/pbh
 sudo install -m 0644 /tmp/images.json /usr/local/lib/paperboat-selfhost/images.json

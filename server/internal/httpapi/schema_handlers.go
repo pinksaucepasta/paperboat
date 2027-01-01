@@ -3,7 +3,7 @@ package httpapi
 import (
 	"net/http"
 
-	"github.com/pinksaucepasta/paperboat/server/internal/buildinfo"
+	"github.com/pinksaucepasta/paperboat/shared/buildinfo"
 	"github.com/pinksaucepasta/paperboat/shared/configsync"
 	"github.com/pinksaucepasta/paperboat/shared/policy"
 	"github.com/pinksaucepasta/paperboat/shared/recipe"

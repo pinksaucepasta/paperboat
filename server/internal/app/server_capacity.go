@@ -6,9 +6,9 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/pinksaucepasta/paperboat/server/internal/buildinfo"
 	"github.com/pinksaucepasta/paperboat/server/internal/controlplane"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
+	"github.com/pinksaucepasta/paperboat/shared/buildinfo"
 	"github.com/pinksaucepasta/paperboat/shared/nodemetrics"
 )
 

@@ -17,9 +17,9 @@ import (
 	mcpsdkauth "github.com/modelcontextprotocol/go-sdk/auth"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/modelcontextprotocol/go-sdk/oauthex"
+	"github.com/pinksaucepasta/paperboat/shared/buildinfo"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/auth"
-	"github.com/pinksaucepasta/paperboat/server/internal/buildinfo"
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
 	"github.com/pinksaucepasta/paperboat/server/internal/mcpauth"
 	"github.com/pinksaucepasta/paperboat/server/internal/ratelimit"

@@ -3,7 +3,7 @@ package config
 import (
 	"testing"
 
-	"github.com/pinksaucepasta/paperboat/server/internal/buildinfo"
+	"github.com/pinksaucepasta/paperboat/shared/buildinfo"
 )
 
 func TestInstallLinesNameEveryServerButTheOneThatPublishesTheReleases(t *testing.T) {

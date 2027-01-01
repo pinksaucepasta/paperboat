@@ -18,7 +18,6 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/server/internal/app"
 	"github.com/pinksaucepasta/paperboat/server/internal/audit"
-	"github.com/pinksaucepasta/paperboat/server/internal/buildinfo"
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/installation"
@@ -27,6 +26,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/signin"
 	"github.com/pinksaucepasta/paperboat/server/internal/signinlinks"
 	"github.com/pinksaucepasta/paperboat/server/internal/supportreport"
+	"github.com/pinksaucepasta/paperboat/shared/buildinfo"
 	"github.com/pinksaucepasta/paperboat/shared/logging"
 	"github.com/pinksaucepasta/paperboat/shared/reporting"
 	"github.com/pinksaucepasta/paperboat/shared/safego"
@@ -53,11 +53,7 @@ func run(args []string, stdout, stderr io.Writer) error {
 
 	switch args[1] {
 	case "version", "--version":
-		revision := ""
-		if buildinfo.Commit != "unknown" && buildinfo.Commit != "" {
-			revision = " (revision " + buildinfo.Commit + ")"
-		}
-		_, err := fmt.Fprintf(stdout, "paperboat-server %s%s\n", buildinfo.Version, revision)
+		_, err := fmt.Fprintln(stdout, buildinfo.Line("paperboat-server"))
 		return err
 	case "serve":
 		return runServe(args[2:], stdout, stderr)

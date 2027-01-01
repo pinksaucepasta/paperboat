@@ -8,7 +8,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/pinksaucepasta/paperboat/server/internal/buildinfo"
+	"github.com/pinksaucepasta/paperboat/shared/buildinfo"
 	"github.com/pinksaucepasta/paperboat/shared/installline"
 	"github.com/pinksaucepasta/paperboat/shared/releaseindex"
 	"github.com/pinksaucepasta/paperboat/shared/sshnames"

@@ -283,7 +283,6 @@ github.com/pinksaucepasta/paperboat/server/internal/breakglass
 github.com/pinksaucepasta/paperboat/server/internal/browseraccess
 github.com/pinksaucepasta/paperboat/server/internal/browseringress
 github.com/pinksaucepasta/paperboat/server/internal/browserterminal
-github.com/pinksaucepasta/paperboat/server/internal/buildinfo
 github.com/pinksaucepasta/paperboat/server/internal/canonicaljson
 github.com/pinksaucepasta/paperboat/server/internal/carrierauth
 github.com/pinksaucepasta/paperboat/server/internal/clientupdate
@@ -395,6 +394,7 @@ github.com/pinksaucepasta/paperboat/shared/admission
 github.com/pinksaucepasta/paperboat/shared/backoff
 github.com/pinksaucepasta/paperboat/shared/base64url
 github.com/pinksaucepasta/paperboat/shared/boundedread
+github.com/pinksaucepasta/paperboat/shared/buildinfo
 github.com/pinksaucepasta/paperboat/shared/capver
 github.com/pinksaucepasta/paperboat/shared/carriertunnel
 github.com/pinksaucepasta/paperboat/shared/certrenewal

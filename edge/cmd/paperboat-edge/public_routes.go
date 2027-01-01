@@ -10,6 +10,7 @@ import (
 	"net/url"
 	"strings"
 
+	"github.com/pinksaucepasta/paperboat/shared/buildinfo"
 	"github.com/pinksaucepasta/paperboat/shared/httpaccess"
 	"github.com/pinksaucepasta/paperboat/shared/reporting"
 )
@@ -65,7 +66,7 @@ func publicIngressHandler(infrastructureHost, healthAddress string, next http.Ha
 			if request.URL.Path == "/version" && (request.Method == http.MethodGet || request.Method == http.MethodHead) {
 				body, _ := json.Marshal(struct {
 					Commit string `json:"commit"`
-				}{commit})
+				}{buildinfo.Commit})
 				writer.Header().Set("Content-Type", "application/json")
 				writer.Header().Set("Cache-Control", "no-store")
 				if request.Method == http.MethodGet {

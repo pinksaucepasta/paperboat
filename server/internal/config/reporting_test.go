@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/pinksaucepasta/paperboat/server/internal/buildinfo"
+	"github.com/pinksaucepasta/paperboat/shared/buildinfo"
 )
 
 func TestReportingDefaultsValidationAndRedaction(t *testing.T) {

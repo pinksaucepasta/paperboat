@@ -11,8 +11,8 @@ import (
 	"testing"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/app"
-	"github.com/pinksaucepasta/paperboat/server/internal/buildinfo"
 	"github.com/pinksaucepasta/paperboat/server/internal/operatorauth"
+	"github.com/pinksaucepasta/paperboat/shared/buildinfo"
 )
 
 func TestRunAdminRejectsUnknownOperation(t *testing.T) {

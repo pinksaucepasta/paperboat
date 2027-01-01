@@ -27,6 +27,7 @@ import (
 	_ "github.com/pinksaucepasta/paperboat/helper/internal/reportcause"
 	"github.com/pinksaucepasta/paperboat/helper/internal/selfhost"
 	"github.com/pinksaucepasta/paperboat/helper/internal/selfupdate"
+	"github.com/pinksaucepasta/paperboat/shared/buildinfo"
 	"github.com/pinksaucepasta/paperboat/shared/edgeports"
 	"github.com/pinksaucepasta/paperboat/shared/installation"
 	"github.com/pinksaucepasta/paperboat/shared/logging"
@@ -37,17 +38,8 @@ import (
 	"github.com/spf13/cobra"
 )
 
-var version = "development"
-
-// commit is the 40-hex source commit, set by deploy/package-selfhost.sh; empty in a local build.
-var commit string
-
-func versionLine() string {
-	if commit == "" {
-		return "pbh " + version
-	}
-	return "pbh " + version + " (revision " + commit + ")"
-}
+// version is this pbh's release; the update tests set older and newer ones.
+var version = buildinfo.Version
 
 // Official helper packages receive the configured address endpoint at build time.
 var defaultAddressURL string

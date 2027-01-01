@@ -12,6 +12,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/helper/internal/containers"
 	"github.com/pinksaucepasta/paperboat/helper/internal/database"
+	"github.com/pinksaucepasta/paperboat/shared/buildinfo"
 	"github.com/pinksaucepasta/paperboat/shared/cliusage"
 	"github.com/pinksaucepasta/paperboat/shared/notices"
 	"github.com/spf13/cobra"
@@ -124,7 +125,7 @@ after the new server took every request (do not roll back).`,
 		Args:          cobra.ArbitraryArgs,
 		SilenceUsage:  true,
 		SilenceErrors: true,
-		Version:       versionLine(),
+		Version:       buildinfo.Line("pbh"),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if len(args) > 0 {
 				return unknownCommandUsage(args[0])
@@ -325,7 +326,7 @@ here before updating it. With --licenses it prints the licences of the open-sour
 				_, err = io.WriteString(cmd.OutOrStdout(), text)
 				return err
 			}
-			fmt.Fprintln(cmd.OutOrStdout(), versionLine())
+			fmt.Fprintln(cmd.OutOrStdout(), buildinfo.Line("pbh"))
 			return nil
 		},
 	}

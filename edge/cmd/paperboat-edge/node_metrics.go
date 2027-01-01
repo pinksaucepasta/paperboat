@@ -4,6 +4,7 @@ import (
 	"time"
 
 	edgetelemetry "github.com/pinksaucepasta/paperboat/edge/internal/telemetry"
+	"github.com/pinksaucepasta/paperboat/shared/buildinfo"
 	"github.com/pinksaucepasta/paperboat/shared/nodemetrics"
 )
 
@@ -13,6 +14,6 @@ func nodeMetrics() func(time.Time) *nodemetrics.Report {
 	return func(at time.Time) *nodemetrics.Report {
 		cpu, rss := sampler.Sample(at)
 		in, out := edgetelemetry.TrafficTotals()
-		return &nodemetrics.Report{Version: version, CPUPercent: cpu, RSSBytes: rss, BytesIn: in, BytesOut: out}
+		return &nodemetrics.Report{Version: buildinfo.Version, CPUPercent: cpu, RSSBytes: rss, BytesIn: in, BytesOut: out}
 	}
 }

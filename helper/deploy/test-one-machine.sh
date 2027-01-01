@@ -90,7 +90,7 @@ v1=2026.12.24.1 v2=2026.12.24.2 v3=2026.12.24.3 shared=github.com/pinksaucepasta
 for v in "$v1" "$v3"; do
   mkdir -p "$work/$v"
   (cd "$root/server" && CGO_ENABLED=0 go build -trimpath \
-    -ldflags "-X $server/internal/buildinfo.Version=$v -X $server/internal/config.DefaultReleaseBaseURL=https://get.example.test" -o "$work/$v/paperboat-server" ./cmd/paperboat-server)
+    -ldflags "-X $shared/buildinfo.Version=$v -X $server/internal/config.DefaultReleaseBaseURL=https://get.example.test" -o "$work/$v/paperboat-server" ./cmd/paperboat-server)
   printf 'FROM debian:bookworm-slim\nRUN apt-get update && apt-get install -y --no-install-recommends ca-certificates tini\nCOPY paperboat-server /usr/local/bin/\nENTRYPOINT ["/usr/bin/tini", "--"]\n' >"$work/$v/Dockerfile"
 done
 # The certificate of the registry and of the release feed, which this machine trusts.
@@ -104,11 +104,11 @@ docker run -d --name pb-test-registry -p 127.0.0.1:5000:5000 -v "$work/htpasswd:
 registry=127.0.0.1:5000/pb-test image=$registry/server
 mkdir -p "$work/hosted" # our own cloud's edition
 (cd "$root/server" && CGO_ENABLED=0 go build -trimpath \
-  -ldflags "-X $server/internal/buildinfo.Version=$v1 -X $server/internal/config.DefaultReleaseBaseURL=https://get.example.test" -o "$work/hosted/paperboat-server" ./ee/cmd/paperboat-server)
+  -ldflags "-X $shared/buildinfo.Version=$v1 -X $server/internal/config.DefaultReleaseBaseURL=https://get.example.test" -o "$work/hosted/paperboat-server" ./ee/cmd/paperboat-server)
 cp "$work/$v1/Dockerfile" "$work/hosted/"
 for role in relay edge; do
   mkdir -p "$work/$role"
-  (cd "$root/$role" && CGO_ENABLED=0 go build -trimpath -ldflags "-X main.version=2026.12.24.1 -X main.commit=$(git rev-parse HEAD)" -o "$work/$role/paperboat-$role" "./cmd/paperboat-$role")
+  (cd "$root/$role" && CGO_ENABLED=0 go build -trimpath -ldflags "-X github.com/pinksaucepasta/paperboat/shared/buildinfo.Version=2026.12.24.1 -X github.com/pinksaucepasta/paperboat/shared/buildinfo.Commit=$(git rev-parse HEAD)" -o "$work/$role/paperboat-$role" "./cmd/paperboat-$role")
   # the published image's last stage around the binary that was just built
   sed -n '/ AS runtime$/,$p' "$root/$role/deploy/Dockerfile" | sed -E '/licenses\.txt/d; s#^COPY --from=[a-z-]+ /out/#COPY #' >"$work/$role/Dockerfile"
   docker build -q -t "$registry/$role:1" --build-arg PAPERBOAT_VERSION=2026.12.24.1 --build-arg PAPERBOAT_COMMIT="$(git rev-parse HEAD)" "$work/$role" >/dev/null
@@ -159,7 +159,7 @@ mkdir -p "$work/feed"
 PAPERBOAT_TUF_ONLINE_KEY=$(cat "$work/keys/online.key") && export PAPERBOAT_TUF_ONLINE_KEY
 "$work/tuf" init -repository "$work/feed/tuf" -trusted-root "$work/keys/root.json"
 pbh_of() { # VERSION OUT [RELEASE HOST]
-  (cd "$root/helper" && CGO_ENABLED=0 go build -trimpath -tags e2etest -ldflags "-X main.version=$1 -X main.defaultReleaseURL=https://${3:-$feed}/tuf \
+  (cd "$root/helper" && CGO_ENABLED=0 go build -trimpath -tags e2etest -ldflags "-X github.com/pinksaucepasta/paperboat/shared/buildinfo.Version=$1 -X main.defaultReleaseURL=https://${3:-$feed}/tuf \
     -X $shared/releaseindex.e2eDownloadHost=$feed -X $shared/tufroot.e2eRoot=$(base64 -w0 <"$work/keys/root.json")" -o "$2" ./cmd/pbh)
 }
 release() { # VERSION: signs it as the newest release

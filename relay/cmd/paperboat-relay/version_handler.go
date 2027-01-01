@@ -3,6 +3,8 @@ package main
 import (
 	"encoding/json"
 	"net/http"
+
+	"github.com/pinksaucepasta/paperboat/shared/buildinfo"
 )
 
 // versionHandler answers GET/HEAD /version with the build's source commit and nothing else, so a release check can
@@ -13,7 +15,7 @@ func versionHandler(next http.Handler) http.Handler {
 		if (r.Method == http.MethodGet || r.Method == http.MethodHead) && r.URL.Path == "/version" && r.Header.Get("Upgrade") == "" {
 			body, _ := json.Marshal(struct {
 				Commit string `json:"commit"`
-			}{commit})
+			}{buildinfo.Commit})
 			w.Header().Set("Content-Type", "application/json")
 			w.Header().Set("Cache-Control", "no-store")
 			if r.Method == http.MethodGet {

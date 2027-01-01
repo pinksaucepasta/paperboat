@@ -12,6 +12,7 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"github.com/pinksaucepasta/paperboat/shared/buildinfo"
 	"github.com/pinksaucepasta/paperboat/shared/reporting"
 )
 
@@ -107,9 +108,9 @@ func TestPublicIngressFailureIsSafeAndRecovers(t *testing.T) {
 }
 
 func TestPublicIngressReportsOnlyTheBuildCommitOnTheInfrastructureHost(t *testing.T) {
-	saved := commit
-	commit = strings.Repeat("b", 40)
-	t.Cleanup(func() { commit = saved })
+	saved := buildinfo.Commit
+	buildinfo.Commit = strings.Repeat("b", 40)
+	t.Cleanup(func() { buildinfo.Commit = saved })
 	next := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusAccepted) })
 	handler := publicIngressHandler("infra.example.test", "127.0.0.1:1", next, nil)
 	for _, tc := range []struct {

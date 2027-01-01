@@ -24,6 +24,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/pinksaucepasta/paperboat/shared/buildinfo"
 	"github.com/pinksaucepasta/paperboat/shared/edgeports"
 	"github.com/pinksaucepasta/paperboat/shared/health"
 	"github.com/pinksaucepasta/paperboat/shared/logging"
@@ -55,11 +56,6 @@ import (
 	"github.com/pinksaucepasta/paperboat/shared/runtimeargs"
 	"github.com/pinksaucepasta/paperboat/shared/runtimeattachment"
 )
-
-var version = "development"
-
-// commit is the 40-hex source commit, set by the image build; empty in a local build.
-var commit string
 
 func main() {
 	reporter, err := reporting.NewNode(clientreport.Edge, clientreport.NewNodeSender())
@@ -150,16 +146,9 @@ func failureStage(definition string) string {
 	}
 }
 
-func versionLine() string {
-	if commit == "" {
-		return "paperboat-edge " + version
-	}
-	return "paperboat-edge " + version + " (revision " + commit + ")"
-}
-
 func runContext(processCtx context.Context, args []string, reporters ...*reporting.Reporter) error {
 	if len(args) == 1 && (args[0] == "version" || args[0] == "--version") {
-		fmt.Fprintln(os.Stdout, versionLine())
+		fmt.Fprintln(os.Stdout, buildinfo.Line("paperboat-edge"))
 		return nil
 	}
 	if generated, handled, err := runtimeargs.Expand(args); handled {

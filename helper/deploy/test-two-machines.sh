@@ -20,8 +20,8 @@ diagnose() {
 trap 'rc=$?; [ $rc -eq 0 ] || diagnose; docker rm -fv machine-b pb-test-postgres pb-test-registry >/dev/null 2>&1 || true; exit $rc' EXIT
 
 step "build pbh, the server and the console"
-(cd "$root/server" && CGO_ENABLED=0 go build -trimpath -ldflags "-X github.com/pinksaucepasta/paperboat/server/internal/buildinfo.Version=$version -X github.com/pinksaucepasta/paperboat/server/internal/config.DefaultReleaseBaseURL=https://get.example.test" -o "$work/server/paperboat-server" ./cmd/paperboat-server)
-(cd "$root/helper" && CGO_ENABLED=0 go build -trimpath -ldflags "-X main.version=$version" -o "$work/pbh" ./cmd/pbh)
+(cd "$root/server" && CGO_ENABLED=0 go build -trimpath -ldflags "-X github.com/pinksaucepasta/paperboat/shared/buildinfo.Version=$version -X github.com/pinksaucepasta/paperboat/server/internal/config.DefaultReleaseBaseURL=https://get.example.test" -o "$work/server/paperboat-server" ./cmd/paperboat-server)
+(cd "$root/helper" && CGO_ENABLED=0 go build -trimpath -ldflags "-X github.com/pinksaucepasta/paperboat/shared/buildinfo.Version=$version" -o "$work/pbh" ./cmd/pbh)
 printf 'FROM debian:bookworm-slim\nRUN apt-get update && apt-get install -y --no-install-recommends ca-certificates tini && ln -s %s /etc/ssl/certs/test-ca.pem\nCOPY paperboat-server /usr/local/bin/\nENTRYPOINT ["/usr/bin/tini", "--"]\n' "$state/server/data/test-ca.crt" >"$work/server/Dockerfile" # the last test puts a CA there
 docker run -d --name pb-test-registry -p 127.0.0.1:5000:5000 registry:2 >/dev/null
 registry=127.0.0.1:5000/pb-test

@@ -75,19 +75,6 @@ func TestRelayReadinessRejectsFailureAndCancellation(t *testing.T) {
 	}
 }
 
-func TestVersionNamesTheSourceCommit(t *testing.T) {
-	saved, savedCommit := version, commit
-	t.Cleanup(func() { version, commit = saved, savedCommit })
-	version, commit = "2026.01.02.3", ""
-	if got := versionLine(); got != "paperboat-relay 2026.01.02.3" {
-		t.Fatal(got)
-	}
-	commit = strings.Repeat("a", 40)
-	if got := versionLine(); got != "paperboat-relay 2026.01.02.3 (revision "+commit+")" {
-		t.Fatal(got)
-	}
-}
-
 // The carrier-tunnel listener trusts the address its peer names, so it may only listen on loopback.
 func TestRelayRefusesANonLoopbackTunnelListener(t *testing.T) {
 	originalArgs := os.Args

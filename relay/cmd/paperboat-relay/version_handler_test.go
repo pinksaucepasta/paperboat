@@ -5,12 +5,14 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+
+	"github.com/pinksaucepasta/paperboat/shared/buildinfo"
 )
 
 func TestVersionHandlerAnswersOnlyAPlainVersionRequest(t *testing.T) {
-	saved := commit
-	commit = strings.Repeat("a", 40)
-	t.Cleanup(func() { commit = saved })
+	saved := buildinfo.Commit
+	buildinfo.Commit = strings.Repeat("a", 40)
+	t.Cleanup(func() { buildinfo.Commit = saved })
 	handler := versionHandler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "relay authorization required", http.StatusUnauthorized)
 	}))

@@ -22,6 +22,7 @@ import (
 	"time"
 
 	_ "github.com/pinksaucepasta/paperboat/relay/internal/reportcause"
+	"github.com/pinksaucepasta/paperboat/shared/buildinfo"
 	"github.com/pinksaucepasta/paperboat/shared/clientreport"
 	"github.com/pinksaucepasta/paperboat/shared/derpquic"
 	"github.com/pinksaucepasta/paperboat/shared/edgeports"
@@ -38,25 +39,13 @@ import (
 	"tailscale.com/net/stunserver"
 )
 
-var version = "development"
-
-// commit is the 40-hex source commit, set by the image build; empty in a local build.
-var commit string
-
-func versionLine() string {
-	if commit == "" {
-		return "paperboat-relay " + version
-	}
-	return "paperboat-relay " + version + " (revision " + commit + ")"
-}
-
 func runContext(processCtx context.Context, reporters ...*reporting.Reporter) error {
 	var reporter *reporting.Reporter
 	if len(reporters) > 0 {
 		reporter = reporters[0]
 	}
 	if len(os.Args) == 2 && (os.Args[1] == "version" || os.Args[1] == "--version") {
-		fmt.Fprintln(os.Stdout, versionLine())
+		fmt.Fprintln(os.Stdout, buildinfo.Line("paperboat-relay"))
 		return nil
 	}
 	if generated, handled, err := runtimeargs.Expand(os.Args[1:]); handled {
@@ -159,7 +148,7 @@ func runContext(processCtx context.Context, reporters ...*reporting.Reporter) er
 	if reporter != nil {
 		controlTrace = reporter.ControlTrace
 	}
-	control, err := nodelifecycle.New(nodelifecycle.Config{URL: *controlURL, Credential: strings.TrimSpace(string(credential)), NodeID: *node, Version: version, Trust: trust, ServingSPKISHA256: nodemesh.SPKIPin(leaf), ExpectedGeneration: *generation, StatePath: *nodeState, HTTP: controlHTTP, ControlTrace: controlTrace, ControlFailure: func(ctx context.Context, reference string, err error) {
+	control, err := nodelifecycle.New(nodelifecycle.Config{URL: *controlURL, Credential: strings.TrimSpace(string(credential)), NodeID: *node, Version: buildinfo.Version, Trust: trust, ServingSPKISHA256: nodemesh.SPKIPin(leaf), ExpectedGeneration: *generation, StatePath: *nodeState, HTTP: controlHTTP, ControlTrace: controlTrace, ControlFailure: func(ctx context.Context, reference string, err error) {
 		reporter.ControlFailure(ctx, "relay_control", reference, err)
 	}, ControlRecovered: func() { reporter.ControlRecovered("relay_control") }, LeaseResult: func(ctx context.Context, err error) {
 		reportStreak(ctx, reporter, "", "relay_lease", err)
