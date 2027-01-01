@@ -1,0 +1,33 @@
+---
+title: "A fleet of servers without screens"
+description: "Set up many servers with one file and one token."
+---
+
+1. Write `fleet.jsonc`:
+
+   ```jsonc
+   {
+     "tags": ["fleet"],
+     "max_machines": 20
+   }
+   ```
+
+2. Create the recipe:
+
+   ```sh
+   pb recipe create -f fleet.jsonc
+   ```
+
+3. Copy the token it shows, once, into your secret store as `PB_RECIPE`.
+4. On each server, as `root` or with `sudo` without a password:
+
+   ```sh
+   curl -fsSL https://get.pprbt.dev | PB_RECIPE="$PB_RECIPE" sh
+   ```
+
+5. See them arrive with `pb ls`.
+6. Run a command on one: `pb exec web-1 -- uptime`.
+7. Send them variables or settings by adding `env` or `config` to the recipe, then `pb recipe update -f fleet.jsonc`.
+8. If the token leaked, `pb recipe rotate fleet`. `pb recipe revoke fleet` removes every machine that used it.
+
+More keys, such as `remove_after_offline` and `tunnels`: [Recipes](/recipes).

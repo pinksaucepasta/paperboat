@@ -1,0 +1,99 @@
+---
+title: "DNS providers"
+description: "Every DNS company pbh can use, and what it asks for."
+---
+
+Paperboat makes all its DNS records itself, so it needs a key that may change your zone. `pbh setup` finds your provider from the domain's name servers when it can, asks for the fields below and checks them at once.
+
+In the [settings file](/self-hosting/settings), set `PAPERBOAT_DNS_PROVIDER` to the name in the second column, and one line for each field. Any field also works as `NAME_FILE=/path`. A field that asks for a file takes the path in `..._FILE`.
+
+A Cloudflare token needs **Zone / DNS / Edit** and **Zone / Zone / Read**:
+
+```sh
+PAPERBOAT_DNS_PROVIDER=cloudflare
+PAPERBOAT_DNS_API_TOKEN_FILE=/etc/paperboat/dns-token
+```
+
+| Provider | `PAPERBOAT_DNS_PROVIDER` | What it asks for |
+|---|---|---|
+| Alibaba Cloud DNS | `alidns` | Access key ID: `PAPERBOAT_DNS_ACCESS_KEY_ID`<br />Access key secret: `PAPERBOAT_DNS_ACCESS_KEY_SECRET`<br />Region (optional): `PAPERBOAT_DNS_REGION_ID` |
+| ALL-INKL | `all-inkl` | KAS user name: `PAPERBOAT_DNS_KAS_USERNAME`<br />KAS password: `PAPERBOAT_DNS_KAS_PASSWORD` |
+| Amazon Route 53 | `route53` | Access key ID: `PAPERBOAT_DNS_ACCESS_KEY_ID`<br />Secret access key: `PAPERBOAT_DNS_SECRET_ACCESS_KEY`<br />Region (optional): `PAPERBOAT_DNS_REGION`<br />Hosted zone ID (optional): `PAPERBOAT_DNS_HOSTED_ZONE_ID` |
+| ArvanCloud | `arvancloud` | API key: `PAPERBOAT_DNS_AUTH_API_KEY` |
+| AutoDNS (InterNetX) | `autodns` | User name: `PAPERBOAT_DNS_USERNAME`<br />Password: `PAPERBOAT_DNS_PASSWORD` |
+| Azure DNS | `azure` | Subscription ID: `PAPERBOAT_DNS_SUBSCRIPTION_ID`<br />Resource group: `PAPERBOAT_DNS_RESOURCE_GROUP_NAME`<br />Directory (tenant) ID: `PAPERBOAT_DNS_TENANT_ID`<br />Application (client) ID: `PAPERBOAT_DNS_CLIENT_ID`<br />Client secret: `PAPERBOAT_DNS_CLIENT_SECRET` |
+| BinaryLane | `binarylane` | API token: `PAPERBOAT_DNS_API_TOKEN` |
+| BlueCat Address Manager | `bluecat` | Server address, such as https://bluecat.example.com: `PAPERBOAT_DNS_SERVER_URL`<br />User name: `PAPERBOAT_DNS_USERNAME`<br />Password: `PAPERBOAT_DNS_PASSWORD`<br />View, when the domain is in more than one (optional): `PAPERBOAT_DNS_VIEW_NAME` |
+| bunny.net | `bunny` | API key: `PAPERBOAT_DNS_ACCESS_KEY` |
+| Cloudflare | `cloudflare` | API token (Zone / DNS / Edit and Zone / Zone / Read): `PAPERBOAT_DNS_API_TOKEN` |
+| ClouDNS | `cloudns` | API user ID, unless you use a sub-user (optional): `PAPERBOAT_DNS_AUTH_ID`<br />API sub-user ID, when you use one (optional): `PAPERBOAT_DNS_SUB_AUTH_ID`<br />API password: `PAPERBOAT_DNS_AUTH_PASSWORD` |
+| ConnByte | `connbyte` | API token: `PAPERBOAT_DNS_API_TOKEN` |
+| ConoHa | `conoha` | Tenant ID: `PAPERBOAT_DNS_API_TENANT_ID`<br />API user ID: `PAPERBOAT_DNS_API_USER_ID`<br />API password: `PAPERBOAT_DNS_API_PASSWORD`<br />Region (optional): `PAPERBOAT_DNS_REGION` |
+| deSEC | `desec` | Token: `PAPERBOAT_DNS_TOKEN` |
+| DigitalOcean | `digitalocean` | API token: `PAPERBOAT_DNS_AUTH_TOKEN` |
+| Dinahosting | `dinahosting` | User name: `PAPERBOAT_DNS_USERNAME`<br />Password: `PAPERBOAT_DNS_PASSWORD` |
+| DirectAdmin | `directadmin` | Server address, such as https://da.example.com:2222: `PAPERBOAT_DNS_HOST`<br />User name: `PAPERBOAT_DNS_USER`<br />Login key: `PAPERBOAT_DNS_LOGIN_KEY` |
+| DNS Made Easy | `dnsmadeeasy` | API key: `PAPERBOAT_DNS_API_KEY`<br />Secret key: `PAPERBOAT_DNS_SECRET_KEY` |
+| DNS UPDATE with one TSIG line | `dnsupdate` | Name server and port: `PAPERBOAT_DNS_ADDR`<br />TSIG key as algorithm:name:secret: `PAPERBOAT_DNS_TSIG` |
+| DNSExit | `dnsexit` | API key: `PAPERBOAT_DNS_API_KEY` |
+| DNSimple | `dnsimple` | API access token: `PAPERBOAT_DNS_API_ACCESS_TOKEN`<br />Account ID (optional): `PAPERBOAT_DNS_ACCOUNT_ID` |
+| Domain Chief | `domainchief` | API token: `PAPERBOAT_DNS_API_TOKEN` |
+| Domeneshop | `domainnameshop` | API token: `PAPERBOAT_DNS_API_TOKEN`<br />API secret: `PAPERBOAT_DNS_API_SECRET` |
+| Dynu | `dynu` | API key: `PAPERBOAT_DNS_API_TOKEN`<br />Your domain as Dynu lists it: `PAPERBOAT_DNS_OWN_DOMAIN` |
+| dynv6 | `dynv6` | HTTP token: `PAPERBOAT_DNS_TOKEN` |
+| easyDNS | `easydns` | API token: `PAPERBOAT_DNS_API_TOKEN`<br />API key: `PAPERBOAT_DNS_API_KEY` |
+| enum | `enum` | API key: `PAPERBOAT_DNS_API_KEY`<br />Project ID: `PAPERBOAT_DNS_PROJECT_ID` |
+| Gandi | `gandi` | Personal access token: `PAPERBOAT_DNS_BEARER_TOKEN`<br />Organisation (sharing) ID (optional): `PAPERBOAT_DNS_SHARING_ID` |
+| Gcore | `gcore` | API key: `PAPERBOAT_DNS_API_KEY` |
+| GleSYS | `glesys` | Project: `PAPERBOAT_DNS_PROJECT`<br />API key: `PAPERBOAT_DNS_API_KEY` |
+| GoDaddy | `godaddy` | API key and secret as key:secret: `PAPERBOAT_DNS_API_TOKEN` |
+| Google Cloud DNS | `googleclouddns` | Project ID: `PAPERBOAT_DNS_GCP_PROJECT`<br />File with the service account's JSON key: `PAPERBOAT_DNS_GCP_APPLICATION_DEFAULT_FILE` |
+| Hetzner | `hetzner` | API token of the project in Hetzner Console: `PAPERBOAT_DNS_API_TOKEN`<br />The token needs Read & Write. |
+| hoster.by | `hosterby` | Access key: `PAPERBOAT_DNS_ACCESS_KEY`<br />Secret key: `PAPERBOAT_DNS_SECRET_KEY` |
+| http.net | `httpnet` | API key: `PAPERBOAT_DNS_AUTH_TOKEN` |
+| Huawei Cloud DNS | `huaweicloud` | Access key ID: `PAPERBOAT_DNS_ACCESS_KEY_ID`<br />Secret access key: `PAPERBOAT_DNS_SECRET_ACCESS_KEY`<br />Region (optional): `PAPERBOAT_DNS_REGION_ID` |
+| Infomaniak | `infomaniak` | API token: `PAPERBOAT_DNS_API_TOKEN` |
+| INWX | `inwx` | User name: `PAPERBOAT_DNS_USERNAME`<br />Password: `PAPERBOAT_DNS_PASSWORD`<br />Two-factor secret (optional): `PAPERBOAT_DNS_SHARED_SECRET` |
+| IONOS | `ionos` | API key as prefix.secret: `PAPERBOAT_DNS_AUTH_API_TOKEN` |
+| Linode (Akamai) | `linode` | API token: `PAPERBOAT_DNS_API_TOKEN` |
+| Loopia | `loopia` | API user name: `PAPERBOAT_DNS_USERNAME`<br />API password: `PAPERBOAT_DNS_PASSWORD`<br />Customer number (optional): `PAPERBOAT_DNS_CUSTOMER` |
+| LuaDNS | `luadns` | E-mail address: `PAPERBOAT_DNS_EMAIL`<br />API key: `PAPERBOAT_DNS_API_KEY` |
+| Mail-in-a-Box | `mailinabox` | Admin address, such as https://box.example.com/admin: `PAPERBOAT_DNS_API_URL`<br />E-mail address: `PAPERBOAT_DNS_EMAIL_ADDRESS`<br />Password: `PAPERBOAT_DNS_PASSWORD`<br />Two-factor secret (optional): `PAPERBOAT_DNS_TOTP_SECRET` |
+| Metaname | `metaname` | API key: `PAPERBOAT_DNS_API_KEY`<br />Account reference: `PAPERBOAT_DNS_ACCOUNT_REFERENCE` |
+| mijn.host | `mijnhost` | API key: `PAPERBOAT_DNS_API_KEY` |
+| mittwald | `mittwald` | API token: `PAPERBOAT_DNS_API_TOKEN` |
+| Muumuu Domain | `muumuu` | API token: `PAPERBOAT_DNS_API_TOKEN` |
+| Mythic Beasts | `mythicbeasts` | Key ID: `PAPERBOAT_DNS_KEY_ID`<br />Secret: `PAPERBOAT_DNS_SECRET` |
+| Name.com | `namedotcom` | API token: `PAPERBOAT_DNS_API_TOKEN`<br />User name: `PAPERBOAT_DNS_USER` |
+| Namecheap | `namecheap` | API key: `PAPERBOAT_DNS_API_KEY`<br />User name: `PAPERBOAT_DNS_USER`<br />This machine's address, as allowed at Namecheap (optional): `PAPERBOAT_DNS_CLIENT_IP`<br />API access must be switched on, and this machine's address allowed. |
+| NameOcean | `nameocean` | API key: `PAPERBOAT_DNS_API_KEY` |
+| NameSilo | `namesilo` | API key: `PAPERBOAT_DNS_API_TOKEN` |
+| NearlyFreeSpeech.NET | `nfsn` | User name: `PAPERBOAT_DNS_LOGIN`<br />API key: `PAPERBOAT_DNS_API_KEY` |
+| NEOSERV | `neoserv` | User name: `PAPERBOAT_DNS_USERNAME`<br />Password: `PAPERBOAT_DNS_PASSWORD`<br />Two-factor secret (optional): `PAPERBOAT_DNS_TOTP_SECRET` |
+| netcup | `netcup` | Customer number: `PAPERBOAT_DNS_CUSTOMER_NUMBER`<br />API key: `PAPERBOAT_DNS_API_KEY`<br />API password: `PAPERBOAT_DNS_API_PASSWORD` |
+| Netlify | `netlify` | Personal access token: `PAPERBOAT_DNS_PERSONAL_ACCESS_TOKEN` |
+| Netnod | `netnod` | API token: `PAPERBOAT_DNS_API_TOKEN` |
+| Njalla | `njalla` | API token: `PAPERBOAT_DNS_API_TOKEN` |
+| NodeRings | `noderings` | API token: `PAPERBOAT_DNS_API_TOKEN`<br />Organisation ID, when the token has more than one (optional): `PAPERBOAT_DNS_ORGANIZATION_ID` |
+| Oracle Cloud DNS | `oraclecloud` | Tenancy OCID: `PAPERBOAT_DNS_TENANCY_OCID`<br />User OCID: `PAPERBOAT_DNS_USER_OCID`<br />Fingerprint of the key: `PAPERBOAT_DNS_FINGERPRINT`<br />Region: `PAPERBOAT_DNS_REGION`<br />File with the private key: `PAPERBOAT_DNS_PRIVATE_KEY_FILE`<br />Passphrase of the key (optional): `PAPERBOAT_DNS_PRIVATE_KEY_PASSPHRASE`<br />Compartment OCID (optional): `PAPERBOAT_DNS_COMPARTMENT_ID` |
+| OVHcloud | `ovh` | API region, such as ovh-eu: `PAPERBOAT_DNS_ENDPOINT`<br />Application key: `PAPERBOAT_DNS_APPLICATION_KEY`<br />Application secret: `PAPERBOAT_DNS_APPLICATION_SECRET`<br />Consumer key: `PAPERBOAT_DNS_CONSUMER_KEY` |
+| ParsPack | `parspack` | API token: `PAPERBOAT_DNS_API_TOKEN` |
+| Porkbun | `porkbun` | API key: `PAPERBOAT_DNS_API_KEY`<br />Secret API key: `PAPERBOAT_DNS_API_SECRET_KEY`<br />API access must be switched on for the domain. |
+| PowerDNS | `powerdns` | Address of its API, such as http://127.0.0.1:8081: `PAPERBOAT_DNS_SERVER_URL`<br />Server ID (optional): `PAPERBOAT_DNS_SERVER_ID`<br />API key: `PAPERBOAT_DNS_API_TOKEN` |
+| regfish | `regfish` | API key: `PAPERBOAT_DNS_API_TOKEN` |
+| Scaleway | `scaleway` | Secret key: `PAPERBOAT_DNS_SECRET_KEY`<br />Organisation ID: `PAPERBOAT_DNS_ORGANIZATION_ID` |
+| Selectel | `selectel` | Service user name: `PAPERBOAT_DNS_USER`<br />Service user password: `PAPERBOAT_DNS_PASSWORD`<br />Account ID: `PAPERBOAT_DNS_ACCOUNT_ID`<br />Project name, not its ID: `PAPERBOAT_DNS_PROJECT_NAME` |
+| Servercow | `servercow` | API user name: `PAPERBOAT_DNS_USERNAME`<br />API password: `PAPERBOAT_DNS_PASSWORD` |
+| Simply.com | `simplydotcom` | API key: `PAPERBOAT_DNS_API_KEY` |
+| Spaceship | `spaceship` | API key: `PAPERBOAT_DNS_API_KEY`<br />API secret: `PAPERBOAT_DNS_API_SECRET` |
+| Tecnocratica (Neodigit) | `tecnocratica` | API token: `PAPERBOAT_DNS_API_TOKEN` |
+| Tencent Cloud DNSPod | `tencentcloud` | Secret ID: `PAPERBOAT_DNS_SECRET_ID`<br />Secret key: `PAPERBOAT_DNS_SECRET_KEY`<br />Region (optional): `PAPERBOAT_DNS_REGION` |
+| Tencent EdgeOne | `edgeone` | Secret ID: `PAPERBOAT_DNS_SECRET_ID`<br />Secret key: `PAPERBOAT_DNS_SECRET_KEY`<br />Region (optional): `PAPERBOAT_DNS_REGION` |
+| The Little Host | `thelittlehost` | API token: `PAPERBOAT_DNS_API_TOKEN` |
+| Timeweb Cloud | `timeweb` | API token: `PAPERBOAT_DNS_API_TOKEN` |
+| TransIP | `transip` | User name: `PAPERBOAT_DNS_LOGIN`<br />File with the private key: `PAPERBOAT_DNS_PRIVATE_KEY_FILE` |
+| Vercel | `vercel` | API token: `PAPERBOAT_DNS_AUTH_API_TOKEN` |
+| Vultr | `vultr` | API key: `PAPERBOAT_DNS_API_TOKEN` |
+| WEDOS | `wedos` | User name: `PAPERBOAT_DNS_USERNAME`<br />WAPI password: `PAPERBOAT_DNS_PASSWORD` |
+| West.cn | `westcn` | User name: `PAPERBOAT_DNS_USERNAME`<br />API password: `PAPERBOAT_DNS_API_PASSWORD` |
+| Your own name server (RFC 2136) | `rfc2136` | Name server and port: `PAPERBOAT_DNS_SERVER`<br />Name of the TSIG key: `PAPERBOAT_DNS_KEY_NAME`<br />Algorithm of the TSIG key, such as hmac-sha256: `PAPERBOAT_DNS_KEY_ALG`<br />TSIG key: `PAPERBOAT_DNS_KEY` |

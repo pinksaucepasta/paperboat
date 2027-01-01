@@ -1,0 +1,57 @@
+---
+title: "API tokens"
+description: "Let a script act for you, with only the access it needs."
+---
+
+An API token lets a script or service call Paperboat as you, in one workspace, until it expires or you revoke it. It can never do more than you can.
+
+## Create one
+
+```sh
+pb api-token create deploy
+pb api-token create ci --expires 30d --scope '[{"dst":["tag:ci"],"allow":["exec"]}]'
+pb api-token create audit --permission logs=read --permission machines=read
+```
+
+In the console open **Access**, **API tokens**.
+
+<Warning>
+The secret is shown once. Store it right away, as a secret of your CI or password manager.
+</Warning>
+
+A token expires after 90 days unless you set `--expires`, at most 365 days. A person has at most 100 tokens per workspace.
+
+## Narrow what it may do
+
+| Option | Effect |
+|---|---|
+| `--scope` or `--scope-file` | A list of `{ "dst", "allow", "ports" }` entries, using the [policy](/policy-file) names. The token sees and uses only what they cover. |
+| `--permission` | Opens an area of the workspace: `machines`, `tunnels`, `recipes`, `config_sync`, `env`, `access_policy`, `members` or `regions_domains` with `=read` or `=change`, and `logs=read`. |
+
+A token with neither may do what you may, except buying, sign-in settings, making tokens, making or changing recipes, and deleting or giving away a team. `recipes=change` only revokes recipes.
+
+## Use it
+
+Sign a computer or script in without a browser:
+
+```sh
+export PAPERBOAT_API_TOKEN="$CI_SECRET"
+pb login
+```
+
+or pass it on standard input with `pb login --api-token -`, so that it stays out of the command line. `pb` does not save the token; the session ends when the token is revoked or expires.
+
+## List and revoke
+
+```sh
+pb api-token list
+pb api-token revoke deploy
+```
+
+Owners and admins see and can revoke every member's tokens. Requests with a revoked token fail from then on. Token use shows in the [audit log](/audit-log).
+
+## With Require SSO
+
+In a team that [requires SSO](/company-sign-in#require-sso), tokens made right after a company sign-in keep working. Older ones need one approval in the console, under **Access**.
+
+All options: [`pb api-token`](/reference/pb/api-token).

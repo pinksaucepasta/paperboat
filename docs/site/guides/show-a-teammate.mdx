@@ -1,0 +1,30 @@
+---
+title: "Show a teammate your app"
+description: "Give one person a link to an app running on your machine."
+---
+
+Your teammate needs a Paperboat account with their email address. They install nothing.
+
+1. Start your app, for example on port `3000`.
+2. Make a link that only you and they can open:
+
+   ```sh
+   pb tunnel 3000 --allow ann@example.com
+   ```
+
+3. Send them the address it prints.
+4. They open it and sign in with that email.
+5. To keep it running after you close the terminal, press `b`, or start with `--background`.
+6. To keep it for good, press `t`, or make a lasting tunnel:
+
+   ```sh
+   pb tunnel create web 3000 --allow ann@example.com
+   ```
+
+7. To remove their access: `pb tunnel access web --remove ann@example.com`.
+
+<Warning>
+A web link is decrypted at Paperboat's edge. It is not end-to-end encrypted. See [Security](/security).
+</Warning>
+
+To open it to your whole team instead, use `--team` and give members access on the tunnel's page in the console, under **Team**. See [Tunnels](/tunnels#who-can-open-a-link).

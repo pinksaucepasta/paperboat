@@ -30,6 +30,23 @@ You install one program, `pb`, on every computer you want to reach and on every 
 - Terminals, SSH and file transfers between your machines are end-to-end encrypted. Not everything is: a public web link is decrypted at Paperboat's edge. See [Security and privacy](/security).
 - Paperboat runs next to your VPN. It does not replace it.
 
+```mermaid
+flowchart LR
+  you["Your computer or phone"]
+  visitor["A visitor's browser"]
+  browser["Your browser<br/>(web terminal)"]
+  relay["Relay<br/>sees only ciphertext"]
+  edge["Edge"]
+  machine["Your machine"]
+  you -->|"direct: end-to-end encrypted"| machine
+  you -->|"end-to-end encrypted"| relay --> machine
+  browser -->|"end-to-end encrypted"| edge --> machine
+  visitor -->|"HTTPS"| edge
+  edge -->|"web tunnel: decrypted at the edge,<br/>encrypted again"| machine
+```
+
+Which part can read what: [Security and privacy](/security).
+
 ## What it runs on
 
 | System | Supported |

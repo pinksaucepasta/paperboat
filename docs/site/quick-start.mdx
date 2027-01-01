@@ -7,29 +7,36 @@ You need two machines: the one you sit at and one you want to reach.
 
 ## 1. Install and sign in
 
-Copy the install command from the Paperboat website or from the web console (**Machines**, then **Add machine**). It looks like this, with the real install address in place of `<install-address>`:
+Run the install command for your system. The web console also shows it under **Machines**, **Add machine**.
 
 <Tabs>
   <Tab title="Linux">
     ```sh
-    curl -fsSL <install-address> | sh
+    curl -fsSL https://get.pprbt.dev | sh
     ```
   </Tab>
   <Tab title="macOS">
     ```sh
-    curl -fsSL <install-address> | sh
+    curl -fsSL https://get.pprbt.dev | sh
     ```
   </Tab>
   <Tab title="Windows">
     In PowerShell:
 
     ```powershell
-    irm <install-address> | iex
+    irm https://get.pprbt.dev | iex
     ```
+  </Tab>
+  <Tab title="Phone (Android)">
+    1. Download `app-release.apk` from a Paperboat release and open it on the phone. Allow installing from this source.
+    2. Open the app and tap **Sign in**. It shows a code and opens your browser.
+    3. Check the code and approve.
+
+    A phone reaches your machines; other machines cannot open terminals on it. See [Phone app](/phone-app).
   </Tab>
 </Tabs>
 
-The installer:
+On a computer, the installer:
 
 1. Downloads `pb` and checks its signature. If the check fails, nothing is installed.
 2. Installs the background service. It asks for administrator rights when it needs them (`sudo` or `doas` on Linux and macOS, a Windows prompt on Windows).
@@ -50,7 +57,7 @@ More about installing:
 
 - The program comes from the release on GitHub. The installer checks the release signature before it trusts any file; it installs OpenSSH for that if needed, or uses `openssl`.
 - `PB_VERSION=<version>` installs a certain version. Running the installer again upgrades and keeps your settings.
-- Windows programs are not Authenticode-signed, so a `pb.exe` you download by hand may trigger SmartScreen.
+- Use the install command on Windows. Windows programs are not Authenticode-signed, so a `pb.exe` you download by hand may trigger SmartScreen.
 - On a Mac you are asked to approve a local certificate. If you miss it, run `pb trust` at the Mac.
 
 `pb auth status` shows who is signed in. `pb login` again changes nothing; `--reauth` signs in again, `--change-account` switches account.

@@ -1,0 +1,60 @@
+---
+title: "Mail, sign-in and storage"
+description: "What you set in the admin panel of your own Paperboat."
+---
+
+Open the admin panel at `admin.example.com` (your domain). The server settings are under **Settings**, **Server**; sign-in is under **Settings**, **Sign-in**.
+
+## Mail
+
+1. Under **Settings**, **Server**, in **Mail**, click **Set mail server**.
+2. Fill in:
+
+   | Field | What |
+   |---|---|
+   | **Mail server** | The host, such as `smtp.example.com`. |
+   | **Port** | `587 (STARTTLS)` or `465 (TLS)`. |
+   | **User name** | The account at your mail server. |
+   | **Password** | Its password. |
+   | **Sender** | The address mail comes from, such as `paperboat@example.com`. |
+
+3. Click **Save**.
+4. Click **Send test mail** and wait until it arrives before you rely on invitations.
+
+Without a mail server, Paperboat sends no mail and shows invitation and reset links for you to copy.
+
+## Links
+
+Under **Settings**, **Server**, **Links**: the support email, privacy policy and status page that people see.
+
+## File storage
+
+Recordings, waiting files and support files are kept in **File storage**, under **Settings**, **Server**. With Paperboat's own storage (the `storage` part), there is nothing to set. For your own S3 storage, click **Set storage** or **Change**, then enter the endpoint, region, bucket, access key ID and secret access key. Turn on **Path-style addresses** if your storage needs it. Changing the storage does not move old files; the panel says what stays behind.
+
+## Who may join
+
+At first only invited people may join. Under **Settings**, **Sign-in**, **Who may join**, choose:
+
+| Setting | Choices |
+|---|---|
+| **New accounts** | Only people you invite; people you invite and emails or IP ranges you list; or everyone. |
+| **Approval** | An admin approves them, or automatic. |
+| **Who can create teams** | Admins only, or everyone. |
+
+Approve waiting people under **Users**. **Allowed IP addresses** limits where people and admins sign in from.
+
+## Your own sign-in provider
+
+Under **Settings**, **Sign-in**, **Sign-in providers**, click **Add provider**. Enter the issuer address, client ID and client secret from your provider, and give the provider the callback address and the admin callback address from the provider's menu. Under **Signing in** you can require a second factor, set how long people stay signed in, and turn passwords off.
+
+Team sign-in with SSO is separate: see [Company sign-in](/company-sign-in).
+
+## GitHub, analytics and backups
+
+- **GitHub App**: **Settings**, **GitHub**. Used to connect repositories for [Config sync](/config-sync).
+- **Analytics** (PostHog) and **Backups** (how often and how long): **Settings**, **Server**.
+
+## Phone app and computers
+
+- On the phone app's sign-in screen, choose **Use a different server** and enter `https://api.example.com`.
+- The command from your console moves a computer from another server to yours.

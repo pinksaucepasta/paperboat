@@ -30,11 +30,11 @@ pb status
 | This computer was removed from the account | `pb login --fresh` |
 | The server no longer supports this version | `pb update` |
 | A machine is offline | Turn it on; run `pb daemon start` and `pb doctor` on it. |
-| A connection uses a relay or WebSocket | Allow outgoing UDP on your network; Paperboat retries by itself. |
+| A connection uses a relay or WebSocket | Allow outgoing UDP on your network; Paperboat retries by itself. See [What your network must allow](/network-requirements). |
 | Private names do not resolve | Your router or Pi-hole may block private answers: allow the domain, or use the address from `pb resolve <machine>` with `pb access machine`. |
 | The browser does not trust a private name | `pb trust` (on a Mac, at the Mac itself; on Linux with `sudo`). |
 | A network sign-in page (hotel, café) | Finish it in your browser. |
-| A proxy blocks the server | Set `HTTPS_PROXY` with user and password if needed, or remove a proxy that does not work. |
+| A proxy blocks the server | Set `HTTPS_PROXY` with user and password if needed (the background service reads `PAPERBOAT_HTTPS_PROXY`), or remove a proxy that does not work. See [What your network must allow](/network-requirements#proxy). |
 | "Local command preferences ... are invalid" | `pb config customize reset`, or add `--no-customization`. |
 | "a command may or may not have run" | Check the machine with `pb status` before you run it again. |
 
