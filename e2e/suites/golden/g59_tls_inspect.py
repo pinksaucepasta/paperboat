@@ -1,4 +1,4 @@
-"""G-59: behind a TLS-inspecting proxy and firewall (tools/tls-inspect/), temporary tunnels, tunnels, ssh and exec use the 443 HTTPS tunnel."""
+"""G-59: behind a TLS-inspecting proxy and firewall (fixtures/tls-inspect/), temporary tunnels, tunnels, ssh and exec use the 443 HTTPS tunnel."""
 import json
 import re
 import shlex
@@ -22,7 +22,7 @@ PROXY_ENV = {
     'http_proxy': PROXY_URL,
     'no_proxy': NO_PROXY,
 }
-RIG_DIR = config.REPO / 'tools' / 'tls-inspect'
+RIG_DIR = config.REPO / 'e2e' / 'fixtures' / 'tls-inspect'
 RIG_FILES = ('rig.sh', 'rig.ps1', 'addon.py')
 TUNNEL_LABEL = re.compile(r'[a-z0-9](?:[a-z0-9-]*[a-z0-9])?-[a-z0-9](?:[a-z0-9-]*[a-z0-9])?')
 SERVE_BOUND = 120
@@ -80,12 +80,12 @@ def tunnel_connect_problems(connects, base_domain):
 
 
 def stage_rig(device):
-    """Copy tools/tls-inspect/{rig.sh,rig.ps1,addon.py} onto `device` -> staged directory path."""
+    """Copy fixtures/tls-inspect/{rig.sh,rig.ps1,addon.py} onto `device` -> staged directory path."""
     sources = {}
     for name in RIG_FILES:
         path = RIG_DIR / name
         if not path.is_file():
-            raise V.SetupError(f'missing {path}: the TLS rig lives in-tree at tools/tls-inspect/ in this checkout')
+            raise V.SetupError(f'missing {path}: the TLS rig lives in-tree at fixtures/tls-inspect/ in this checkout')
         sources[name] = path.read_bytes()
     directory = device.path(device.workdir, 'tls-inspect')
     if device.is_windows:

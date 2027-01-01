@@ -67,8 +67,8 @@ func firewallStatePath(config Config) string {
 
 // firewallOwnershipPlan claims every enabled OpenSSH allow rule the package install added, on any profile: the
 // installer's rule names %ProgramFiles%\OpenSSH\sshd.exe, which only Paperboat's loopback sshd runs once keepServices
-// has put back an existing sshd service, and that sshd needs no rule (Windows Firewall does not filter loopback;
-// ref/tailscale/wf/firewall.go permitLoopback). Rules that were there before stay the administrator's.
+// has put back an existing sshd service, and that sshd needs no rule (Windows Firewall does not filter loopback). Rules
+// that were there before stay the administrator's.
 func firewallOwnershipPlan(before, after FirewallSnapshot) []OwnedFirewallRule {
 	existing := make(map[string]FirewallRule, len(before.OpenSSHInbound))
 	for _, rule := range before.OpenSSHInbound {
@@ -228,8 +228,8 @@ func RemovePaperboatState(ctx context.Context, config Config) error {
 	if err := validate(config); err != nil {
 		return err
 	}
-	// Access state (authorized_keys, host keys, config) goes even when the service or a firewall rule
-	// could not be removed: a leftover root made the next install refuse it (Windows test machine, second user).
+	// Access state (authorized_keys, host keys, config) goes even when the service or a firewall rule could not be
+	// removed: a leftover root would make the next install refuse it.
 	result := errors.Join(RemoveServiceOwned(ctx, config), removeMSIDirectory()) // a killed install's download
 	var firewallErr error
 	state, exists, stateErr := readFirewallState(config)

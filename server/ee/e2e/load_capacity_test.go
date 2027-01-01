@@ -2,11 +2,11 @@
 
 package e2e
 
-// TestCapacityRun answers "do N machines fit on these hosts" (tools/loadtest/run-capacity.sh limits the containers): N machines
+// TestCapacityRun answers "do N machines fit on these hosts" (server/tools/load/run-capacity.sh limits the containers): N machines
 // at rest with the edges that poll and report their carriers, a server restart under them, and a busy hour on top. Every
-// request is the real one, signed as pb signs it. A machine at rest sends what a quiet live machine sent (2026-12-22, 52
-// requests in 15 minutes) as far as cli still sends it: one held events wait, the hourly net under the topics, its network
-// configuration and its daemon's machine list. What a topic announces is asked for when it moves (told).
+// request is the real one, signed as pb signs it. A machine at rest sends what a quiet live one sends: one held events
+// wait, the hourly net under the topics, its network configuration and its daemon's machine list. What a topic announces
+// is asked for when it moves (told).
 
 import (
 	"bytes"
@@ -559,7 +559,7 @@ func capacityMemory(container string) string {
 func TestCapacityRun(t *testing.T) {
 	base, server, postgres := os.Getenv("PAPERBOAT_FLEET_URL"), os.Getenv("PAPERBOAT_CAPACITY_SERVER"), os.Getenv("PAPERBOAT_FLEET_PG_CONTAINER")
 	if base == "" || server == "" || postgres == "" {
-		t.Skip("run tools/loadtest/run-capacity.sh")
+		t.Skip("run server/tools/load/run-capacity.sh")
 	}
 	store, err := db.Open(config.Database{Driver: "postgres", DSN: fleetDSN(t)})
 	if err != nil {

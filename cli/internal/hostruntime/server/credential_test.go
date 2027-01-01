@@ -42,6 +42,7 @@ func TestCredentialAuthorizerReturnsStableBoundIdentity(t *testing.T) {
 	}
 	claims.JTI, claims.IssuedAt, claims.ExpiresAt = "jti_2", 50, 150
 	claims.AssignmentID = "asn_2"
+	claims.Name, claims.SourceMachineName = "Ana", "laptop" // a new name is no other sender
 	// A renewed signed credential is admitted on a new authenticated connection.
 	renewed := CredentialAuthorizer{Token: authorizer.Token, Verifier: authorizer.Verifier, Resolver: authorizer.Resolver}
 	second, err := renewed.Authorize(context.Background(), protocol.Frame{Capability: "terminal.v1"})
@@ -50,6 +51,9 @@ func TestCredentialAuthorizerReturnsStableBoundIdentity(t *testing.T) {
 	}
 	if first.JournalBinding == "" || first.JournalBinding != second.JournalBinding {
 		t.Fatalf("renewed binding first=%q second=%q", first.JournalBinding, second.JournalBinding)
+	}
+	if second.Sender.String() != "Ana on laptop" {
+		t.Fatalf("sender = %+v", second.Sender)
 	}
 	if first.ResourceID != "asn_1" || second.ResourceID != "asn_2" {
 		t.Fatalf("credential-instance resource changed: first=%q second=%q", first.ResourceID, second.ResourceID)

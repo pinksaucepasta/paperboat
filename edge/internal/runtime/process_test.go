@@ -11,8 +11,7 @@ import (
 	"time"
 )
 
-// processRunning reports whether the process's Done channel is still open
-// (the Process.Running method was deleted as dead).
+// processRunning reports whether the process's Done channel is still open.
 func processRunning(p *Process) bool {
 	select {
 	case <-p.Done():
@@ -105,7 +104,7 @@ func TestProcessHelper(t *testing.T) {
 	select {}
 }
 
-// Code review (process.go:48): a canceled Start spawns no child, and a cancel during the startup
+// A canceled Start spawns no child, and a cancel during the startup
 // grace kills and reaps the child instead of reporting it started.
 func TestProcessStartHonorsCancellation(t *testing.T) {
 	spec := ProcessSpec{Name: "test", Path: os.Args[0], Args: []string{"-test.run=TestProcessHelper", "--", "ignore"}, Env: append(os.Environ(), "PAPERBOAT_PROCESS_HELPER=1"), MaxOutputBytes: 1024, StartupGrace: 10 * time.Second}
@@ -138,7 +137,7 @@ func TestProcessStartHonorsCancellation(t *testing.T) {
 	}
 }
 
-// Code review (supervised_process.go:97): the restart delay grows by doubling up to its cap and
+// The restart delay grows by doubling up to its cap and
 // never wraps to zero or a negative value however many restarts came before.
 func TestRestartDelaySaturatesAtItsCap(t *testing.T) {
 	for _, c := range []struct {

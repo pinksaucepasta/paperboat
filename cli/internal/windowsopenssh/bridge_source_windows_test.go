@@ -33,7 +33,7 @@ func TestRealWindowsSSHDTakesManagedCertificatesOnlyFromTheBridge(t *testing.T) 
 		}
 	}
 	if sshdPath == "" && runtime.GOARCH == "arm64" {
-		// GitHub's ARM image has no sshd, and tools/win-test.sh takes a skipped elevated test for one that is gone.
+		// GitHub's ARM image has no sshd, and tools/ci/windows-test.sh takes a skipped elevated test for one that is gone.
 		t.Run("login", func(t *testing.T) { t.Skip("sshd.exe is not installed") })
 		return
 	}

@@ -94,7 +94,7 @@ func TestFailStreakReportsRepeatedNetworkCauseAndIgnoresCancel(t *testing.T) {
 func TestControlFailureStreakPerCall(t *testing.T) {
 	reporter, events, local := recordingReporter(t)
 	ctx := context.Background()
-	failure := errors.New("control answered 500")
+	failure := errors.New("control sent no lease")
 	for i := 0; i < 1000; i++ {
 		reporter.ControlFailure(ctx, "/v1/edge/ingress", Reference(), failure)
 		reporter.ControlRecovered("/v1/edge/nodes/heartbeat")
@@ -111,6 +111,41 @@ func TestControlFailureStreakPerCall(t *testing.T) {
 		t.Fatalf("recoveries=%d failures=%d", n, failures)
 	}
 }
+
+// What the server answered with a failure is the server's to report: a node records it and sends nothing. No answer is the node's.
+func TestControlFailureTheServerAnsweredIsNotReportedAgain(t *testing.T) {
+	reporter, events, local := recordingReporter(t)
+	ctx := context.Background()
+	for _, status := range []int{http.StatusTooManyRequests, http.StatusInternalServerError, http.StatusServiceUnavailable} {
+		for range 10 {
+			reporter.ControlFailure(ctx, "relay_control", Reference(), fmt.Errorf("control request: %w", answeredWith{status, true}))
+		}
+	}
+	if got := events(); got != 0 || len(*local) != 30 {
+		t.Fatalf("30 answered failures: %d events and %d local records, want 0 and 30", got, len(*local))
+	}
+	for range 10 {
+		reporter.ControlFailure(ctx, "/v1/edge/ingress", Reference(), os.ErrDeadlineExceeded)
+	}
+	if got := events(); got != 1 {
+		t.Fatalf("a server that does not answer: %d events, want 1", got)
+	}
+	for range 10 {
+		reporter.ControlFailure(ctx, "relay_control", Reference(), answeredWith{http.StatusBadGateway, false})
+	}
+	if got := events(); got != 2 {
+		t.Fatalf("a proxy's 502 while the server is down: %d events, want 2", got)
+	}
+}
+
+type answeredWith struct {
+	status   int
+	byServer bool
+}
+
+func (answeredWith) Error() string              { return "the server refused" }
+func (a answeredWith) DiagnosticStatus() int    { return a.status }
+func (a answeredWith) DiagnosticAnswered() bool { return a.byServer }
 
 // Wrapper-found 5xx: one event per server, status and code streak.
 func TestHTTPFailureStreak(t *testing.T) {

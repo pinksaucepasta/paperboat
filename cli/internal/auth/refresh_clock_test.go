@@ -11,8 +11,8 @@ import (
 	"github.com/pinksaucepasta/paperboat/shared/serverclock"
 )
 
-// X-27: access tokens expire on the server's clock (every check uses serverclock.Now), so a refreshed token's expiry is
-// computed on it: on a local clock 10 min ahead it was stored 10 min late and the expired token was sent, refused 401.
+// Access tokens expire on the server's clock (serverclock.Now), so a refreshed token's expiry is
+// computed on it: a skewed local clock must not keep an expired token.
 func TestRefreshedCredentialExpiresOnTheServerClock(t *testing.T) {
 	t.Cleanup(func() { serverclock.Observe(time.Now().UTC().Format(http.TimeFormat), time.Now(), time.Now()) })
 	serverclock.Observe(time.Now().Add(-10*time.Minute).UTC().Format(http.TimeFormat), time.Now(), time.Now())

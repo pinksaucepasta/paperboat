@@ -9,7 +9,7 @@ import (
 )
 
 // IdempotencyStore binds an idempotency key to one request fingerprint until it expires, across every server
-// instance (F21-54). Bind reports false when the key is already bound to a different, unexpired fingerprint.
+// instance. Bind reports false when the key is already bound to a different, unexpired fingerprint.
 type IdempotencyStore interface {
 	Bind(ctx context.Context, accountID, sessionID, key, fingerprint string, expires time.Time) (bool, error)
 }

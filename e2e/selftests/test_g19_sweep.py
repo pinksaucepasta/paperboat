@@ -131,7 +131,7 @@ class Routes(unittest.TestCase):
 
 @unittest.skipUnless(NODE, 'no node on this host')
 class Reauth(unittest.TestCase):
-    """/account/delete sends an old sign-in to the hosted sign-in on purpose: the sweep counts that as loaded (G-19 2026-12-03)."""
+    """/account/delete sends an old sign-in to the hosted sign-in on purpose: the sweep counts that as loaded (G-19)."""
     def test_reauth_routes_are_swept_routes(self):
         self.assertEqual(set(node('s.REAUTH')) - set(node('s.ROUTES')), set())
         self.assertIn('/account/delete', node('s.REAUTH'))

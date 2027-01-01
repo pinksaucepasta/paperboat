@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/atomicfile"
 	"github.com/pinksaucepasta/paperboat/cli/internal/buildinfo"
@@ -65,36 +66,40 @@ type Config struct {
 	// AgentSkill is "off" when pb must not keep its skill in the AI agents' folders (internal/agentskill). Set with
 	// `pb config set agent-skill`.
 	AgentSkill string `json:"agent_skill,omitempty"`
+	// ClaudeConfigDirs are the CLAUDE_CONFIG_DIRs pb commands saw in the person's shells (one for each Claude account), the
+	// newest last, for the service, which has no such variable: the skill goes there too.
+	ClaudeConfigDirs []string `json:"claude_config_dirs,omitempty"`
 
 	// path is where this config was loaded from (or would be written to).
 	path                  string `json:"-"`
 	dialRetriesConfigured bool
 	// serverSaved: someone named the server, ServerURL is not only the build's default filled in.
 	serverSaved bool
+	// fileBar is the file's status bar when it has a wrong value: Save writes it back unchanged.
+	fileBar    *StatusBarConfig
+	barProblem error
 }
 
 // StatusBarConfig controls the optional local status line. It has no effect on
 // the remote terminal byte stream.
 type StatusBarConfig struct {
-	// Mode is auto, on, or off. Auto enables only on compatible interactive terminals.
+	// Mode is auto or off. Auto enables only on compatible interactive terminals.
 	Mode string `json:"mode,omitempty"`
 	// Fullscreen controls whether the bar hides while a remote application owns
 	// the terminal's alternate screen. Hide is the safe default.
 	Fullscreen string `json:"fullscreen,omitempty"`
-	// Theme is terminal, dark, light, or mono. Terminal inherits the user's
+	// Theme is terminal, dark, or light. Terminal inherits the user's
 	// configured terminal foreground and background colors.
 	Theme string `json:"theme,omitempty"`
-	// Privacy hides environment, session, credits, and storage values.
-	Privacy bool `json:"privacy,omitempty"`
-	// TerminalTitle publishes environment/session context in the terminal title.
+	// TerminalTitle publishes the computer and terminal names in the terminal title.
 	TerminalTitle bool `json:"terminal_title,omitempty"`
 	// Colors optionally override semantic colors supplied by the selected theme.
 	Colors StatusBarColors `json:"colors,omitempty"`
 	// NoticeSeconds controls how long non-error event notices remain visible.
 	NoticeSeconds int `json:"notice_seconds,omitempty"`
 	// Left, Center, and Right select ordered widgets for each status-bar region.
-	// Supported widgets: project, session, connection, activity, config_sync,
-	// credits, and storage. An explicit empty list hides that region.
+	// Supported widgets: computer, terminal, connection, and activity.
+	// An explicit empty list hides that region.
 	Left   []string `json:"left"`
 	Center []string `json:"center"`
 	Right  []string `json:"right"`
@@ -175,7 +180,7 @@ type ConnectConfig struct {
 	DialRetrySeconds    int `json:"dial_retry_seconds,omitempty"`
 	// TerminalOutputQueueChunks bounds buffered remote output events: pb connect's queue between the link and the screen and the
 	// daemon's queue before its local stream. What waits there is painted after a Ctrl-C however slow the screen is, so it
-	// stays at a couple of chunks (X-24: 256 chunks of 32 KiB were 8 MB, 14 s on a console painting 600 KB/s).
+	// stays at a couple of chunks.
 	TerminalOutputQueueChunks int `json:"terminal_output_queue_chunks,omitempty"`
 	// TerminalOutputBatchMilliseconds coalesces animation bursts before local rendering.
 	TerminalOutputBatchMilliseconds int `json:"terminal_output_batch_milliseconds,omitempty"`
@@ -207,9 +212,9 @@ const (
 )
 
 var (
-	DefaultStatusBarLeft   = []string{"project", "session"}
+	DefaultStatusBarLeft   = []string{"computer", "terminal"}
 	DefaultStatusBarCenter = []string{"activity"}
-	DefaultStatusBarRight  = []string{"credits", "connection"}
+	DefaultStatusBarRight  = []string{"connection"}
 )
 
 // DefaultStatusBarConfig returns an independent copy of the product defaults.
@@ -234,6 +239,20 @@ var TerminalEnv = []string{
 	"LANG",
 	"LC_ALL",
 	"LC_CTYPE",
+}
+
+// Warn tells the person about a config value pb did not take; warnedStatusBars says it once for each file.
+var (
+	Warn             = func(message string) { fmt.Fprintln(os.Stderr, message) }
+	warnedStatusBars sync.Map
+)
+
+// StatusBarProblem is why the file's status bar is not in use, or nil.
+func (c *Config) StatusBarProblem() error { return c.barProblem }
+
+// SetStatusBar replaces the status bar, also one the file holds that pb did not take.
+func (c *Config) SetStatusBar(bar StatusBarConfig) {
+	c.StatusBar, c.fileBar, c.barProblem = bar, nil, nil
 }
 
 // Path returns the resolved config file location.
@@ -294,6 +313,15 @@ func Load(path string) (*Config, error) {
 
 	cfg.serverSaved = strings.TrimSpace(cfg.ServerURL) != ""
 	cfg.applyDefaults()
+	// A wrong status bar value never stops pb: the default bar is used and the file keeps its own until reset.
+	if problem := cfg.StatusBar.validate(); problem != nil {
+		fileBar := cfg.StatusBar
+		cfg.StatusBar = DefaultStatusBarConfig()
+		cfg.fileBar, cfg.barProblem = &fileBar, fmt.Errorf("%s: %w; the default status bar is used. Run `pb config status-bar reset` to repair it.", path, problem)
+		if _, warned := warnedStatusBars.LoadOrStore(path, true); !warned {
+			Warn(cfg.barProblem.Error())
+		}
+	}
 	if err := cfg.Validate(); err != nil {
 		return nil, err
 	}
@@ -404,41 +432,45 @@ func (c *Config) Validate() error {
 	if c.Connect.InputPartialFlushMilliseconds < 0 {
 		return fmt.Errorf("connect.input_partial_flush_milliseconds cannot be negative")
 	}
-	switch strings.ToLower(strings.TrimSpace(c.StatusBar.Mode)) {
-	case "auto", "on", "off":
+	return c.StatusBar.validate()
+}
+
+func (s StatusBarConfig) validate() error {
+	switch strings.ToLower(strings.TrimSpace(s.Mode)) {
+	case "auto", "off":
 	default:
-		return fmt.Errorf("status_bar.mode must be auto, on, or off")
+		return fmt.Errorf("status_bar.mode must be auto or off, not %q", s.Mode)
 	}
-	switch strings.ToLower(strings.TrimSpace(c.StatusBar.Fullscreen)) {
+	switch strings.ToLower(strings.TrimSpace(s.Fullscreen)) {
 	case "hide", "show":
 	default:
 		return fmt.Errorf("status_bar.fullscreen must be hide or show")
 	}
-	switch strings.ToLower(strings.TrimSpace(c.StatusBar.Theme)) {
-	case "terminal", "dark", "light", "mono":
+	switch strings.ToLower(strings.TrimSpace(s.Theme)) {
+	case "terminal", "dark", "light":
 	default:
-		return fmt.Errorf("status_bar.theme must be terminal, dark, light, or mono")
+		return fmt.Errorf("status_bar.theme must be terminal, dark, or light, not %q", s.Theme)
 	}
-	if c.StatusBar.NoticeSeconds < 1 || c.StatusBar.NoticeSeconds > 60 {
+	if s.NoticeSeconds < 1 || s.NoticeSeconds > 60 {
 		return fmt.Errorf("status_bar.notice_seconds must be between 1 and 60")
 	}
 	for field, value := range map[string]string{
-		"foreground": c.StatusBar.Colors.Foreground,
-		"background": c.StatusBar.Colors.Background,
-		"accent":     c.StatusBar.Colors.Accent,
-		"warning":    c.StatusBar.Colors.Warning,
-		"error":      c.StatusBar.Colors.Error,
+		"foreground": s.Colors.Foreground,
+		"background": s.Colors.Background,
+		"accent":     s.Colors.Accent,
+		"warning":    s.Colors.Warning,
+		"error":      s.Colors.Error,
 	} {
 		if !validStatusColor(value) {
 			return fmt.Errorf("status_bar.colors.%s must be an ANSI color name or #RRGGBB", field)
 		}
 	}
-	seen := make(map[string]string, len(c.StatusBar.Left)+len(c.StatusBar.Center)+len(c.StatusBar.Right))
-	for region, widgets := range map[string][]string{"left": c.StatusBar.Left, "center": c.StatusBar.Center, "right": c.StatusBar.Right} {
+	seen := make(map[string]string, len(s.Left)+len(s.Center)+len(s.Right))
+	for region, widgets := range map[string][]string{"left": s.Left, "center": s.Center, "right": s.Right} {
 		for _, widget := range widgets {
 			widget = strings.ToLower(strings.TrimSpace(widget))
 			switch widget {
-			case "project", "session", "connection", "activity", "config_sync", "credits", "storage":
+			case "computer", "terminal", "connection", "activity":
 			default:
 				return fmt.Errorf("status_bar.%s has unsupported widget %q", region, widget)
 			}
@@ -528,6 +560,9 @@ func (c *Config) Save() error {
 	file := *c
 	if !c.serverSaved { // a setting changed before any sign-in: the default filled in is nobody's choice of a server
 		file.ServerURL = ""
+	}
+	if c.fileBar != nil {
+		file.StatusBar = *c.fileBar
 	}
 	data, err := json.MarshalIndent(file, "", "  ")
 	if err != nil {

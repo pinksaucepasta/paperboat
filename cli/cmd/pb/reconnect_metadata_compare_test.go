@@ -11,8 +11,8 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/peertransport/native"
 )
 
-// G-22 (11-30): the host logged "config comparison failed" but the record kept no fields (the message had no owner
-// here), so the failed step was lost; "native stream admission refused" lost its reason the same way.
+// A logged "config comparison failed" or "native stream admission refused" keeps its fields, so the failed step and the
+// reason are not lost.
 func TestComparisonAndAdmissionFailuresKeepTheirFields(t *testing.T) {
 	cases := []struct {
 		message string

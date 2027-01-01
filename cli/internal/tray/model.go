@@ -31,6 +31,10 @@ type Workspace struct {
 	Name   string `json:"name"`
 	Kind   string `json:"kind"`
 	Active bool   `json:"active"`
+	// NeedsSignIn: the team wants a company sign-in the account does not have.
+	NeedsSignIn bool `json:"needs_sign_in,omitempty"`
+	// SignedInUntil is when the one it has runs out.
+	SignedInUntil *time.Time `json:"signed_in_until,omitempty"`
 }
 
 // Update is the part of paperboatd's update state (adminapi OpUpdateState, rootupdate.Status) the menu shows.
@@ -78,6 +82,7 @@ type State struct {
 	Owner       string
 	OpenAtLogin bool
 	Report      Report // the last "Report a Problem" run
+	Switch      Switch // the last click on the connection switch
 	Version     string // this app's version
 	Now         time.Time
 }
@@ -90,11 +95,20 @@ type Exit struct {
 	Browser   string
 }
 
+// Switch is the last click on the connection switch, while it is not done yet or after it failed.
+type Switch struct {
+	Pending bool   // On is asked for and not reached: the menu shows it instead of Service
+	On      bool   // what the click asked for
+	Error   string // why it failed, "" when it did not
+	Click   int    // its number (Request.Click), so the app knows a menu older than its last click
+}
+
 // Report is where a problem report stands: running, sent (its support reference) or failed (why). The zero value is
 // "none yet". The menu shows it as a row, because an OS notification can be switched off.
 type Report struct {
 	Sending   bool
 	Reference string
+	Next      string // what to do with the reference
 	Error     string
 }
 
@@ -128,6 +142,7 @@ type Menu struct {
 	Icon    Icon   `json:"icon"`
 	Tooltip string `json:"tooltip"`
 	Items   []Item `json:"items"`
+	Click   int    `json:"click,omitempty"` // the last switch click this menu knows of (Latch)
 }
 
 // MaxMachines is how many machines the submenu lists before "Show all in Console…": a native menu stays usable
@@ -165,26 +180,25 @@ func sep() Item { return Item{Separator: true} }
 // Build turns a state into the menu. It is a pure function: same state, same menu.
 func Build(s State) Menu {
 	status, icon := headline(s)
-	m := Menu{Icon: icon, Tooltip: "Paperboat: " + status + exitTooltip(s)}
+	m := Menu{Icon: icon, Tooltip: "Paperboat: " + status + exitTooltip(s), Click: s.Switch.Click}
 	add := func(items ...Item) { m.Items = append(m.Items, items...) }
-	// One switch row, as in Tailscale's macOS menu: the app name, its status underneath and a switch that connects
-	// or disconnects. Where there is nothing to switch the status is a plain label.
+	// One switch row: the app name, its status underneath and a switch that connects or disconnects. Where there is
+	// nothing to switch the status is a plain label.
 	switched := s.Service != ServiceMissing && s.Controls && (s.SignedIn || s.Service != ServiceReady)
 	if switched {
-		id, on := ActionDisconnect, s.Service != ServiceOff
-		if !on {
-			id = ActionConnect
+		on := s.Service != ServiceOff
+		if s.Switch.Pending {
+			on = s.Switch.On
 		}
-		add(Item{ID: id, Title: "Paperboat", Subtitle: status, Switch: true, Checked: on})
+		add(Item{ID: SwitchAction(!on), Title: "Paperboat", Subtitle: status, Switch: true, Checked: on})
+		if s.Switch.Error != "" {
+			add(note(s.Switch.Error))
+		}
 	} else {
 		add(Item{Title: status, Disabled: true})
 	}
 	for _, line := range healthLines(s) {
-		item := Item{Title: shorten(line, maxHealthLine), Disabled: true}
-		if item.Title != line {
-			item.Tooltip = line
-		}
-		add(item)
+		add(note(line))
 	}
 	if warning := exitWarning(s); warning.Title != "" {
 		add(warning)
@@ -221,11 +235,42 @@ func Build(s State) Menu {
 	return m
 }
 
+// SwitchAction is the action that turns the connection on or off.
+func SwitchAction(on bool) string {
+	if on {
+		return ActionConnect
+	}
+	return ActionDisconnect
+}
+
+// switching is the status line from a click on the switch until its state is reached.
+func switching(on bool) string {
+	if on {
+		return "Connecting…"
+	}
+	return "Disconnecting…"
+}
+
+// note is a label row, cut to keep the menu narrow, whole in its tooltip.
+func note(line string) Item {
+	item := Item{Title: shorten(line, maxHealthLine), Disabled: true}
+	if item.Title != line {
+		item.Tooltip = line
+	}
+	return item
+}
+
 // headline is the first row and the icon. Order: what blocks use first, then what needs attention, then updates.
 func headline(s State) (string, Icon) {
 	switch {
 	case s.Service == ServiceMissing:
 		return "Paperboat isn't running", IconOff
+	case s.Switch.Pending:
+		return switching(s.Switch.On), IconConnecting
+	case s.Controls && s.Switch.Error != "" && s.Switch.On:
+		return "Couldn't connect", IconAttention
+	case s.Controls && s.Switch.Error != "":
+		return "Couldn't disconnect", IconAttention
 	case s.Service == ServiceOff:
 		return "Disconnected", IconOff
 	case s.Service == ServiceStarting:
@@ -323,7 +368,11 @@ func accountItems(s State) []Item {
 		var children []Item
 		active := ""
 		for _, w := range s.Workspace {
-			children = append(children, Item{ID: ActionWorkspace + ":" + w.ID, Title: w.Name, Checkbox: true, Checked: w.Active})
+			name := w.Name
+			if w.NeedsSignIn || w.SignedInUntil != nil && !s.Now.Before(*w.SignedInUntil) {
+				name += " (needs company sign-in)"
+			}
+			children = append(children, Item{ID: ActionWorkspace + ":" + w.ID, Title: name, Checkbox: true, Checked: w.Active})
 			if w.Active {
 				active = w.Name
 			}
@@ -504,8 +553,8 @@ func updateItems(s State) []Item {
 	stays := func(title, tooltip string) []Item { return []Item{{Title: title, Tooltip: tooltip, Disabled: true}} }
 	switch u.State {
 	case "newer":
-		return stays("Newer than your server: ask your admin",
-			"pb "+u.Version+" is newer than your server ("+u.ServerVersion+"). Ask your admin to update it.")
+		return stays("Newer than your server",
+			"pb "+u.Version+" is newer than your server ("+u.ServerVersion+") and stays as it is.")
 	case "withdrawn":
 		return stays(u.ServerVersion+" was withdrawn: tell your admin",
 			u.ServerVersion+" was withdrawn. Your admin must update the server.")
@@ -554,7 +603,7 @@ func reportItems(r Report) []Item {
 	case r.Sending:
 		return []Item{{Title: "Sending problem report…", Disabled: true}}
 	case r.Reference != "":
-		return []Item{{ID: ActionCopyReport, Title: "Report sent: " + r.Reference + " (copy)", Tooltip: "Give support this reference"}}
+		return []Item{{ID: ActionCopyReport, Title: "Report sent: " + r.Reference + " (copy)", Tooltip: r.Next}}
 	case r.Error != "":
 		return []Item{{ID: ActionReport, Title: "Report failed: " + shorten(r.Error, 70) + " (click to retry)", Tooltip: r.Error}}
 	}

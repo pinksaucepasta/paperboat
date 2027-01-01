@@ -1,22 +1,4 @@
 {
- "source": [
-  "/home/ubuntu/e2e-runs/confirm/mac",
-  "/home/ubuntu/e2e-runs/confirm/windows",
-  "/home/ubuntu/e2e-runs/confirm/linux",
-  "/home/ubuntu/e2e-runs/confirm/containers",
-  "/home/ubuntu/e2e-runs/confirm/held25",
-  "/home/ubuntu/e2e-runs/confirm/rr-web",
-  "/home/ubuntu/e2e-runs/confirm/rr-mac",
-  "/home/ubuntu/e2e-runs/confirm/rr-linux",
-  "/home/ubuntu/e2e-runs/confirm/rr-win",
-  "/home/ubuntu/e2e-runs/confirm/rr-g07",
-  "/home/ubuntu/e2e-runs/confirm/rr-g25w",
-  "/home/ubuntu/e2e-runs/confirm/web",
-  "/home/ubuntu/e2e-runs/confirm/g32",
-  "/home/ubuntu/e2e-runs/20261202T151551Z-3929615",
-  "/home/ubuntu/e2e-runs/20261202T172208Z-218110",
-  "/home/ubuntu/e2e-runs/20261202T172232Z-220022"
- ],
  "rows": {
   "G-03/linux": {
    "steps": 105,

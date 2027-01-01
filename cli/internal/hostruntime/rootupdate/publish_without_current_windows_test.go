@@ -11,13 +11,8 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
 )
 
-// Restored from main 15fc66e584 TestWindowsRuntimeSlotRotationWithoutCurrentKeepsTheRollback
-// (staged_runtime_windows_test.go:175) onto the one-slot updater: publishing the staged image when no current
-// pb.exe exists must not delete the only good rollback image. Here the rollback image is pb.previous in the
-// update directory (saved by savePrevious, replace.go), separate from the slot swapIn rotates (replace_windows.go
-// swapIn ignores ErrNotExist when moving the absent pb.exe aside): a publish into an empty bin folder installs the
-// new pb.exe and leaves pb.previous exactly as it was. Elevated (testRoot, like
-// TestWindowsSavePreviousFailureKeepsTheRollbackImage).
+// Publishing the staged image when no current pb.exe exists installs it and leaves pb.previous, the
+// only good rollback image, as it was. Needs elevation.
 func TestWindowsPublishWithoutCurrentKeepsTheRollbackImage(t *testing.T) {
 	testRoot(t)
 	previousSource := filepath.Join(t.TempDir(), "pb.exe")

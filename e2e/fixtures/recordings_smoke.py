@@ -1,4 +1,4 @@
-"""tools/device-smoke/recordings_lifecycle.py, run as it is on the controller against the row's own client (controller_pb.Client).
+"""checks/recordings_lifecycle.py, run as it is on the controller against the row's own client (controller_pb.Client).
 One smoke phase per call, so each phase is its own golden step. The smoke's receipt is its last JSON line:
 {"check": "recordings", "status": "PASS", "phases": [...]}; a crash, a non-zero exit, no receipt, a status other than PASS or a
 phase missing from the receipt fails the step."""
@@ -51,7 +51,7 @@ def judge(phase, code, output):
 
 def command(phase, team, target, vault_file=None):
     """The smoke's argv: its own script, the team, the machine (id or alias) and, for replay, the vault password file."""
-    argv = [sys.executable, str(config.DEVICE_SMOKE / 'recordings_lifecycle.py'), target, '--team', team, '--only', phase]
+    argv = [sys.executable, str(config.CHECKS / 'recordings_lifecycle.py'), target, '--team', team, '--only', phase]
     if vault_file is not None:
         argv += ['--vault-password-file', str(vault_file)]
     return argv
@@ -61,7 +61,7 @@ def run_phase(t, client, phase, team, target, vault_file):
     """One phase of the smoke on the controller, under the client's own HOME. -> the receipt."""
     try:
         done = subprocess.run(command(phase, team, target, vault_file), capture_output=True, text=True, timeout=SECONDS,
-                              env=client.env(), cwd=config.DEVICE_SMOKE, stdin=subprocess.DEVNULL, check=False)
+                              env=client.env(), cwd=config.CHECKS, stdin=subprocess.DEVNULL, check=False)
     except subprocess.TimeoutExpired as error:
         raise V.CheckFailed(f'recordings_lifecycle --only {phase} did not finish in {SECONDS} s') from error
     output = done.stdout + done.stderr

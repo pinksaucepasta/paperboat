@@ -108,7 +108,7 @@ func TestNextChannelLifecycle(t *testing.T) {
 	if err := release("2026.12.03.1", "next"); err != nil {
 		t.Fatal(err)
 	}
-	if err := release("2026.12.04.1", "next"); err != nil { // 2026.12.03.1 never went green
+	if err := release("2026.12.04.1", "next"); err != nil { // the earlier release never went to stable
 		t.Fatal(err)
 	}
 	expect("a red release is replaced in next", map[string]string{"stable": "2026.12.02.1", "next": "2026.12.04.1", "selfhost-stable": "2026.12.02.1", "selfhost-next": "2026.12.04.1"})

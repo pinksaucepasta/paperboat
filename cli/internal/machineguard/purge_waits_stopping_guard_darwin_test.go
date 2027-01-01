@@ -10,10 +10,8 @@ import (
 	"time"
 )
 
-// Restored from main 15fc66e584 purge_darwin_test.go TestPurgeDarwinWaitsForAGuardThatWritesWhileItStops: a guard
-// still ending after paperboatd's stop writes its last diagnostics into its state (a test Mac kept one root-owned
-// events file after pb uninstall). Purge waits for its state lock, then removes everything. On main the wait was on
-// launchd listing the job; the guard has no job now, so the stopping guard holds its state lock instead.
+// A guard still ending after paperboatd's stop writes its last diagnostics into its state. Purge waits for its state
+// lock, then removes everything, so no root-owned file is left behind.
 func TestPurgeDarwinWaitsForAGuardThatWritesWhileItStops(t *testing.T) {
 	f := newDarwinPurgeFixture(t)
 	if err := os.MkdirAll(f.paths.StateDir, 0o700); err != nil {

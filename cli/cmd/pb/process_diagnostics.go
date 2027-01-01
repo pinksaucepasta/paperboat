@@ -11,7 +11,6 @@ import (
 	"runtime"
 	"slices"
 	"strconv"
-	"strings"
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/causetext"
@@ -22,6 +21,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/usermode"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntimecmd"
 	"github.com/pinksaucepasta/paperboat/cli/internal/localapi"
+	"github.com/pinksaucepasta/paperboat/cli/internal/procdiag"
 	"github.com/pinksaucepasta/paperboat/cli/internal/windows/elevation"
 	"github.com/pinksaucepasta/paperboat/shared/diagnosticlog"
 	"github.com/pinksaucepasta/paperboat/shared/logging"
@@ -52,9 +52,9 @@ func openProcessDiagnostics(ctx context.Context, args []string, reporter *errorr
 			directory = foregroundDiagnosticsDirectory(command, args)
 		}
 		if directory == "" && notInstalled() {
-			// Before `pb install` nobody may create the state directory: no disk diagnostics, and nothing to warn
-			// about. Checked before creating, not after a failure: any user may create C:\ProgramData\Paperboat, and
-			// the installer then refuses a folder another account owns (golden G-06, 2026-12-17).
+			// Before `pb install` nobody may create the state directory: no disk diagnostics, and nothing to warn about. Checked
+			// before creating: any user may create C:\\ProgramData\\Paperboat, and the installer then refuses a folder another
+			// account owns.
 			recorder = diagnostics.NewMemoryRecorder()
 		} else {
 			if directory == "" {
@@ -69,6 +69,7 @@ func openProcessDiagnostics(ctx context.Context, args []string, reporter *errorr
 	if storageErr != nil {
 		recorder = diagnostics.NewMemoryRecorder()
 	}
+	procdiag.SetFailureSource(recorder.FailureTail)
 	ctx = diagnostics.WithRecorder(ctx, recorder)
 	restoreLogger := configureProcessLogging(args, recorder, supportref.FromContext(ctx), reporter)
 	role := "pb"
@@ -142,8 +143,8 @@ func daemonReportHandOff(ctx context.Context) func(context.Context, [][]byte) er
 const reportHandOffDial = 100 * time.Millisecond
 
 const (
-	// Longer than the 2 s event transport timeout, so an exception captured at the end of a long command (a 90 s
-	// pairing readiness wait) is not dropped mid-send at exit (2026.12.01.1: no event for a printed reference).
+	// Longer than the 2 s event transport timeout, so an exception captured at the end of a long command is not dropped
+	// mid-send at exit.
 	exportShutdownLimit = 4 * time.Second
 	saveShutdownLimit   = 2 * time.Second
 )
@@ -249,18 +250,7 @@ func (h processDiagnosticHandler) Handle(ctx context.Context, record slog.Record
 		severity = "warning"
 	}
 	fields := map[string]string{"component": h.component, "operation": "log"}
-	if record.PC != 0 {
-		frame, _ := runtime.CallersFrames([]uintptr{record.PC}).Next()
-		if file := sourceIdentifier(filepath.Base(frame.File), 128); file != "" {
-			fields["source_file"] = file
-		}
-		if function := sourceIdentifier(frame.Function, 128); function != "" {
-			fields["source_function"] = function
-		}
-		if frame.Line > 0 {
-			fields["source_line"] = strconv.Itoa(frame.Line)
-		}
-	}
+	diagnostics.SourceFields(record, fields)
 	reference := supportref.FromContext(ctx)
 	if reference == "" {
 		reference = h.reference
@@ -275,32 +265,13 @@ func (h processDiagnosticHandler) Handle(ctx context.Context, record slog.Record
 	if retainHTTPEnd(record, fields) {
 		return h.recorder.RecordWithSupportReference("local_http", "http_end", severity, reference, fields)
 	}
-	// Record.Message and Attrs may contain upstream URLs, credentials, payloads,
-	// or arbitrary LogValuers. Never resolve, format, retain or export them.
-	return h.recorder.RecordWithSupportReference("logging", "unclassified_log", severity, reference, fields)
+	return diagnostics.LogHandler{Recorder: h.recorder, Component: h.component, Reference: h.reference}.Handle(ctx, record)
 }
 
 func (h processDiagnosticHandler) WithAttrs([]slog.Attr) slog.Handler { return h }
 func (h processDiagnosticHandler) WithGroup(string) slog.Handler      { return h }
 
-func sourceIdentifier(value string, maximum int) string {
-	if index := strings.LastIndexByte(value, '/'); index >= 0 {
-		value = value[index+1:]
-	}
-	value = strings.Map(func(r rune) rune {
-		if r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || strings.ContainsRune("_.-", r) {
-			return r
-		}
-		return -1
-	}, value)
-	if len(value) > maximum {
-		value = value[:maximum]
-	}
-	return value
-}
-
-// diagnosticStorageWarning names the directory that could not hold this process's diagnostics and why (it said
-// neither, and on Windows 2026-12-14 every service child printed it while the real failure went unrecorded).
+// diagnosticStorageWarning names the directory that could not hold this process's diagnostics, and why.
 func diagnosticStorageWarning(directory string, err error, reference string) string {
 	if directory == "" {
 		directory = "the diagnostics directory"
@@ -351,15 +322,11 @@ func diagnosticsStayInMemory(command *cobra.Command, args []string, goos string)
 	return false
 }
 
-// rootDiagnosticsDirectory is where a root process on Linux or macOS (paperboatd, `sudo pb ...`) keeps its
-// diagnostics: root/diagnostics of an installed machine, never anything under user/ (AMENDMENT 1 B8). A directory
-// root created there (user/runtime/daemon/diagnostics) left the login user unable to create its own state. root
-// reports whether the process is such a root process; before an install there is no root/ and the diagnostics stay
-// in memory.
-// notInstalled: a system layout (not user mode) with no root/ yet. Before `pb install` no account may create anything
-// in the state directory, so diagnostics stay in memory, without a warning on every command. Windows too: an elevated
-// pb asks for root\diagnostics (rootDiagnosticsDirectory), so `pb --version` in an admin shell or on a GitHub runner
-// warned before install (release 2026.12.17.0's Windows package smoke).
+// rootDiagnosticsDirectory is where a root process (paperboatd, `sudo pb ...`, an elevated pb) keeps its diagnostics:
+// root/diagnostics of an installed machine, never anything under user/, which would leave the login user unable to
+// create its own state. root reports whether the process is such a root process.
+// notInstalled: a system layout with no root/ yet. Before `pb install` no account may create anything in the state
+// directory, so diagnostics stay in memory, without a warning.
 func notInstalled() bool {
 	if usermode.Enabled() {
 		return false
@@ -371,8 +338,8 @@ func notInstalled() bool {
 func rootDiagnosticsDirectory(ctx context.Context) (directory string, root bool, err error) {
 	privileged := hostDependenciesOf(ctx).euid() == 0
 	if runtime.GOOS == "windows" {
-		// paperboatd (LocalSystem) and an elevated pb: their user\runtime\daemon\diagnostics left the login user's
-		// runtime\ owned by SYSTEM (fresh Windows installs 2026-12-14: sessions custody refused, diagnostics unsaved).
+		// paperboatd (LocalSystem) and an elevated pb: diagnostics under user\ would leave the login user's runtime\ owned by
+		// SYSTEM.
 		privileged = statedir.Privileged()
 	}
 	if !privileged || usermode.Enabled() {

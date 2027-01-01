@@ -20,12 +20,9 @@ const (
 	streakOverflow   = "\x00overflow"
 )
 
-// Streaks tells the first failure of each kind in a repeating failure (a loop's retries, a dependency every request
-// needs) from its repeats, so the tracker gets one event per kind and streak, not one per attempt, and the streak's
-// end one recovery grouped with the failure that was sent: Tailscale's per-format rate limit (types/logger/logger.go
-// RateLimitedFnWithClock) and cloudflared's ignoredErrors keep a retry loop out of their logs and tracker the same
-// way, and Tailscale's health Tracker.SetUnhealthy/SetHealthy raises a warnable once and clears it on recovery. It is
-// the one owner of every streak's state. The zero value is ready.
+// Streaks tells the first failure of each kind in a repeating failure from its repeats, so the tracker gets
+// one event per kind and streak, and the streak's end one recovery grouped with it. It is the one owner of
+// every streak's state. The zero value is ready.
 type Streaks struct {
 	mu      sync.Mutex
 	failing atomic.Int32 // keys in a streak: Recover on a success path is one atomic load when nothing fails
@@ -47,8 +44,10 @@ type streak struct {
 type StreakFailure struct {
 	Record bool // the streak's first failure of this kind: record it; the others are repeats
 	Raise  bool // and send it as an exception
-	owner  *Streaks
-	streak *streak
+	// Failures counts the streak's failures with this one.
+	Failures uint64
+	owner    *Streaks
+	streak   *streak
 }
 
 // StreakEnd is a streak that Recover ended: Failures is 0 when the key was not failing.
@@ -102,20 +101,20 @@ func (s *Streaks) fail(key, kind string, expected, raise, quiet bool) StreakFail
 	st.failures++
 	st.last = now
 	if expected && st.failures < 2 {
-		return StreakFailure{}
+		return StreakFailure{Failures: st.failures}
 	}
 	if len(st.kinds) >= streakKinds && !slices.Contains(st.kinds, kind) {
 		kind = streakOverflow
 	}
 	if slices.Contains(st.kinds, kind) {
-		return StreakFailure{}
+		return StreakFailure{Failures: st.failures}
 	}
 	st.kinds = append(st.kinds, kind)
 	raise = raise && st.raised < streakExceptions
 	if raise {
 		st.raised++
 	}
-	return StreakFailure{Record: true, Raise: raise, owner: s, streak: st}
+	return StreakFailure{Record: true, Raise: raise, Failures: st.failures, owner: s, streak: st}
 }
 
 // Keep holds failure as the one the streak's recovery is grouped with: its first recorded failure, replaced by its

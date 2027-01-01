@@ -55,6 +55,11 @@ var Rules = map[string]Rule{
 	"certificate_expired":  {Now, 0},
 	"storage_down":         {Now, 3 * time.Minute},
 	"storage_high":         {Today, 3 * time.Minute},
+	"update_available":     {Later, 0},
+	"privacy_missing":      {Today, 0},
+	"storage_missing":      {Today, 0},
+	"storage_key_lost":     {Today, 0},
+	"people_waiting":       {Later, 0}, // has its own mail (mailWaiting)
 }
 
 // Percent full, and the points it must fall below its line before the problem is over.
@@ -84,7 +89,7 @@ const (
 	morningUTC = 150 * time.Minute
 )
 
-// A certificate is renewed when a third of its life is left (Caddy). These are far past that.
+// A certificate is renewed when a third of its life is left. These are far past that.
 const (
 	certificateLife = 90 * 24 * time.Hour // when its start is not known
 	expiringWithin  = 14 * 24 * time.Hour // or a quarter of its life, when that is less
@@ -140,13 +145,45 @@ type Update struct {
 	At         time.Time
 }
 
+// AvailableUpdate is a newer release reported by pbh when automatic updates are off.
+type AvailableUpdate struct {
+	Version string
+}
+
+// Waiting is how many people wait for approval, and when the newest made their account.
+type Waiting struct {
+	Count  int
+	Newest time.Time
+}
+
+func (w Waiting) title() string {
+	if w.Count == 1 {
+		return "1 person waits for approval"
+	}
+	return strconv.Itoa(w.Count) + " people wait for approval"
+}
+
+// peopleWaiting is the key of their problem: one for all of them.
+const peopleWaiting = "people:waiting"
+
 // World is everything the rules look at.
 type World struct {
-	Now      time.Time
-	Machines []Machine
-	Nodes    []Node
-	Counts   map[string]int64 // stuck work, and "ports:<region>" in percent
-	Updates  []Update
+	Now             time.Time
+	Machines        []Machine
+	Nodes           []Node
+	Counts          map[string]int64 // stuck work, and "ports:<region>" in percent
+	Updates         []Update
+	AvailableUpdate *AvailableUpdate
+	// NoPrivacy: this server sells plans, which needs a privacy policy, and nobody set its address.
+	NoPrivacy bool
+	// NoStorage: nobody set where files are stored, and pbh runs no storage beside the server.
+	NoStorage bool
+	// Plans: workspaces keep recordings and waiting files elsewhere, so only support files miss it.
+	Plans bool
+	// StorageKeyLost: the stored secret key can no longer be decrypted (ownstorage.ErrKeyLost).
+	StorageKeyLost bool
+	// Waiting are the people an admin has to let in (auth.StatusWaiting).
+	Waiting Waiting
 	// Storage is nil when this server has no file storage to check.
 	Storage *bool // answers
 	// Errors is what the error tracker said; nil when this server has none.
@@ -163,6 +200,7 @@ type Finding struct {
 	Level                      Level
 	After                      time.Duration
 	Since                      time.Time // zero: now
+	Renews                     bool      // a later Since replaces the kept one: something was added to the problem
 }
 
 // clip shortens s to at most limit characters: names and causes come from machines, and the panel's fields are bounded.
@@ -427,6 +465,27 @@ func Findings(w World) []Finding {
 	if w.Storage != nil && !*w.Storage {
 		out = append(out, finding("storage_down", "storage", "storage", "File storage does not answer", "Storage. The server cannot reach it.", time.Time{}))
 	}
+	if w.NoStorage {
+		missing := "Recordings, waiting files and support files"
+		if w.Plans {
+			missing = "Support files"
+		}
+		out = append(out, finding("storage_missing", "storage:none", "storage", "There is no file storage", "Settings, Server. "+missing+" have no place to go.", time.Time{}))
+	}
+	if w.StorageKeyLost {
+		out = append(out, finding("storage_key_lost", "storage:key", "storage", "The file storage needs its secret key again", "Settings, Server. The saved key can no longer be read, so no file is stored or opened.", time.Time{}))
+	}
+	if w.Waiting.Count > 0 {
+		out = append(out, finding("people_waiting", peopleWaiting, "users", w.Waiting.title(), "Users. Approve or decline them.", time.Time{}))
+	}
+	if w.NoPrivacy {
+		out = append(out, finding("privacy_missing", "links:privacy", "links", "The privacy policy has no address", "Settings, Server. A server that sells plans must link one.", time.Time{}))
+	}
+	if w.AvailableUpdate != nil && w.AvailableUpdate.Version != "" {
+		out = append(out, finding("update_available", "update:available", "updates",
+			"Version "+w.AvailableUpdate.Version+" is available",
+			"Updates. Automatic updates are off. Open Settings, Updates to install it.", time.Time{}))
+	}
 	return append(out, errorFindings(w)...)
 }
 
@@ -491,12 +550,16 @@ func Advance(open []Problem, found []Finding, w World) Step {
 				next.Since = f.Since
 			}
 		}
+		// The database keeps microseconds.
+		if since := f.Since.Truncate(time.Microsecond); f.Renews && since.After(next.Since) {
+			next.Since = since
+		}
 		next.Key, next.Source, next.Title, next.Detail, next.Level = f.Key, f.Source, f.Title, f.Detail, f.Level
 		next.Shown = p.Shown || w.Now.Sub(next.Since) >= f.After
 		switch {
 		case !known:
 			step.Insert = append(step.Insert, next)
-		case p.Title != next.Title || p.Detail != next.Detail || p.Level != next.Level || p.Shown != next.Shown:
+		case p.Title != next.Title || p.Detail != next.Detail || p.Level != next.Level || p.Shown != next.Shown || !p.Since.Equal(next.Since):
 			step.Update = append(step.Update, next)
 		}
 	}

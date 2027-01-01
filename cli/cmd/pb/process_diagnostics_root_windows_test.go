@@ -16,9 +16,8 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/localapi"
 )
 
-// An elevated pb or paperboatd (LocalSystem) keeps its diagnostics in root\, never under user\: their
-// user\runtime\daemon\diagnostics left runtime\ owned by SYSTEM, so the login user's sessions owner and diagnostics
-// were refused on every fresh Windows install (2026-12-14).
+// An elevated pb or paperboatd (LocalSystem) keeps its diagnostics in root\, never under user\: that would leave
+// runtime\ owned by SYSTEM and refuse the login user's sessions owner and diagnostics.
 func TestPrivilegedWindowsDiagnosticsStayOutOfUserDir(t *testing.T) {
 	if !statedir.Privileged() {
 		t.Skip("needs an elevated process")
@@ -62,9 +61,8 @@ func TestNotInstalledOnWindowsWithoutRootDir(t *testing.T) {
 	}
 }
 
-// Before `pb install` an elevated pb (an admin shell, a GitHub runner: the release's Windows package smoke runs
-// `pb --version` there) keeps its diagnostics in memory without a word: root\ does not exist yet. It printed "Local
-// diagnostics could not be saved ... paperboat is not installed" on stderr, which failed the 2026.12.17.0 smoke.
+// Before `pb install` an elevated pb (an admin shell, a CI runner) keeps its diagnostics in memory without a warning on
+// stderr: root\\ does not exist yet.
 func TestElevatedWindowsPbIsSilentBeforeInstall(t *testing.T) {
 	if !statedir.Privileged() {
 		t.Skip("needs an elevated process")

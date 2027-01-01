@@ -12,9 +12,9 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 )
 
-// Every heartbeat repeats the lazy runtime observation. Before, each one rewrote lazy_runtime_owners to extend a
-// 30 s lease (~900 row versions an hour per machine on staging, PLAN 3b). Now the same runtime renews the lease only
-// once less than half is left; a new boot is written at once and an older boot or a revoked machine still conflicts.
+// Every heartbeat repeats the lazy runtime observation; rewriting lazy_runtime_owners each time would cost hundreds of
+// row versions an hour per machine. The same runtime renews the lease only once less than half is left; a new boot is
+// written at once and an older boot or a revoked machine still conflicts.
 func TestUnchangedLazyRuntimeObservationWritesNoRowOnPostgres(t *testing.T) {
 	dsn := os.Getenv("PAPERBOAT_TEST_DATABASE_DSN")
 	if dsn == "" {

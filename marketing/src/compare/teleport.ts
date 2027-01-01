@@ -76,7 +76,7 @@ export const teleport: Product = {
     {
       label: "Single sign-on",
       them: { text: "GitHub in Community; SAML and OIDC in Enterprise", source: sources.matrix },
-      us: "SAML, OIDC and SCIM, as Team add-ons",
+      us: "OIDC and SCIM on Team, SAML as an add-on",
     },
     {
       label: "Audit log and SIEM export",

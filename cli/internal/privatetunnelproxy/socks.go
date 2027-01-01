@@ -17,9 +17,8 @@ import (
 )
 
 // SOCKS5 (RFC 1928) on the proxy's own port, for apps that do not follow the PAC. The first byte of a connection says
-// which protocol it speaks, as in tailscale net/proxymux/mux.go; the messages follow net/socks5/socks5.go there. Only
-// CONNECT without authentication is served: names travel to the far side and are never resolved on this computer, and
-// every request takes the same openRoute as an HTTP CONNECT.
+// which protocol it speaks. Only CONNECT without authentication is served: names travel to the far side and are never
+// resolved on this computer, and every request takes the same openRoute as an HTTP CONNECT.
 const (
 	socksVersion       = 5
 	socksNoAuth        = 0
@@ -164,7 +163,7 @@ func (p *AccessProxy) serveSOCKS(conn net.Conn, timeout time.Duration) {
 	if conn.SetDeadline(time.Time{}) != nil {
 		return
 	}
-	remote, cancel, err := p.openRoute(owner.ctx, host, port)
+	remote, cancel, err := p.openRoute(owner.ctx, host, port, p.openLAN)
 	if err != nil {
 		owner.fail(err)
 		_ = conn.SetWriteDeadline(time.Now().Add(timeout))

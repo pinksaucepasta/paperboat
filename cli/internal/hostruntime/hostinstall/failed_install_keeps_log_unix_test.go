@@ -13,8 +13,8 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
 )
 
-// A failed first install rolls back everything it made except paperboatd's log, which holds why the service did not
-// start (macOS 2026-12-11: the rollback deleted root/paperboatd.log with the host child's fork/exec error in it).
+// A failed first install rolls back everything it made except paperboatd's log, which holds why the
+// service did not start.
 func TestAFailedFirstInstallKeepsThePaperboatdLog(t *testing.T) {
 	h, _ := testHost(t, "linux")
 	log := filepath.Join(statedir.RootDir(), "paperboatd.log")

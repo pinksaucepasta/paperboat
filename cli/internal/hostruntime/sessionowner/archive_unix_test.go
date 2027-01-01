@@ -50,7 +50,7 @@ func TestArchivedHistoryAdmitsNewTerminalWithoutNativeStartup(t *testing.T) {
 	if e = os.Mkdir(runtimeRoot, 0700); e != nil {
 		t.Fatal(e)
 	}
-	// Publish through the real PublishSessions (report T5(3)): statedir points at this fixture, so the
+	// Publish through the real PublishSessions: statedir points at this fixture, so the
 	// catalog is the production SessionsCatalogRoot under it.
 	restore := statedir.SetBaseForTest(filepath.Join(root, "state"), filepath.Join(root, "run"))
 	t.Cleanup(restore)

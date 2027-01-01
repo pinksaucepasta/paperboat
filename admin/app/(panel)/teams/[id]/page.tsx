@@ -48,6 +48,7 @@ export default function TeamPage() {
       ? `/v1/admin/billing/workspaces/${encodeURIComponent(`team:${id}`)}/entitlements`
       : null,
   )
+  const allowed = entitlements.data ?? (entitlements.isLoading || !t ? undefined : null)
   const shown = tabs.filter((tab) => admin || !adminTabs.includes(tab))
   const [tab, setTab] = useTab(shown)
   const [dialog, setDialog] = useState<"ban" | "unban" | "give">()
@@ -66,7 +67,7 @@ export default function TeamPage() {
               t
                 ? [
                     <>
-                      Owned by <Owner key="o" person={t.owner} />
+                      Owned by <Owner key="o" person={t.owner} withEmail />
                     </>,
                     sells && planName(t.plan),
                     <>
@@ -77,24 +78,22 @@ export default function TeamPage() {
                 : []
             }
           >
-            {sells && admin && billing && t && !t.suspended && !t.deleted_at && (
-              <Button size="lg" onClick={() => setDialog("give")}>
+            {sells && admin && billing && !t?.suspended && !t?.deleted_at && (
+              <Button size="lg" disabled={!t} onClick={() => setDialog("give")}>
                 Give plan or allowance
               </Button>
             )}
-            {t && <ActionMenu label="More" actions={[copyAction("team ID", id)]} />}
+            <ActionMenu label="More" actions={[copyAction("team ID", id)]} />
           </RecordHeader>
-          {t && (
-            <CustomerAttention
-              scope="team"
-              id={id}
-              customer={t}
-              banned={Boolean(t.banned_at)}
-              entitlements={entitlements.data}
-              unban={() => setDialog("unban")}
-              give={() => setDialog("give")}
-            />
-          )}
+          <CustomerAttention
+            scope="team"
+            id={id}
+            customer={t}
+            banned={Boolean(t?.banned_at)}
+            entitlements={allowed}
+            unban={() => setDialog("unban")}
+            give={() => setDialog("give")}
+          />
           <Tabbed
             label="Team"
             value={tab}
@@ -112,17 +111,18 @@ export default function TeamPage() {
                     {admin && !t?.deleted_at && <Usage query={entitlements} />}
                     <Plan record={t} team />
                     <Allowances
-                      entitlements={entitlements.data}
-                      plan={t?.billing && { billing: t.billing, name: teamName(t) }}
+                      entitlements={allowed}
+                      plan={t && (t.billing ? { billing: t.billing, name: teamName(t) } : null)}
                     />
                   </>
                 )}
-                {admin && t && !t.deleted_at && !t.banned_at && (
+                {admin && !t?.deleted_at && !t?.banned_at && (
                   <DangerZone>
                     <DangerRow
                       title="Ban"
                       description="Its members lose access and its tunnels stop. Its data is kept."
                       action="Ban"
+                      disabled={!t}
                       onAction={() => setDialog("ban")}
                     />
                   </DangerZone>

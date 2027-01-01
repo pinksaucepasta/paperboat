@@ -78,7 +78,7 @@ func exportRuntime(ctx context.Context, dir string, s Setup, r Registration, usa
 		if err := writeFile(filepath.Join(dir, "revocations.json"), revocations); err != nil {
 			return err
 		}
-		deployment := map[string]any{"self_hosted": s.ScopeType != "global", "browser_access_enabled": s.BrowserAccess, "control_url": s.ControlURL, "credential_issuer": s.ControlURL, "control_credential_file": filepath.Join(dir, "runtime.credential"), "control_ca_file": s.ControlCA, "jwks_file": filepath.Join(dir, "jwks.json"), "revocations_file": filepath.Join(dir, "revocations.json"), "usage_signing_key_file": filepath.Join(dir, "usage.key"), "infrastructure_tls_cert_file": s.TLSCert, "infrastructure_tls_key_file": s.TLSKey, "connector_advertise_host": s.EndpointHost, "carrier_tcp_listen_address": listenAddress(s.ListenHost, s.TCPPort), "carrier_quic_listen_address": listenAddress(s.ListenHost, s.QUICPort), "public_https_listen_address": listenAddress(s.ListenHost, 443), "private_https_listen_address": fmt.Sprintf("127.0.0.1:%d", edgeports.EdgePrivateHTTPS), "public_http_listen_address": listenAddress(s.ListenHost, 80), "tunnel_base_domain": s.TunnelDomain, "runtime_base_domain": s.RuntimeDomain, "control_interval": int64(5 * time.Second), "control_timeout": int64(5 * time.Second), "max_body_bytes": int64(50 << 20), "max_header_bytes": int64(32 << 10)}
+		deployment := map[string]any{"self_hosted": s.ScopeType != "global", "browser_access_enabled": s.BrowserAccess, "control_url": s.ControlURL, "credential_issuer": s.ControlURL, "control_credential_file": filepath.Join(dir, "runtime.credential"), "control_ca_file": s.ControlCA, "jwks_file": filepath.Join(dir, "jwks.json"), "revocations_file": filepath.Join(dir, "revocations.json"), "usage_signing_key_file": filepath.Join(dir, "usage.key"), "infrastructure_tls_cert_file": s.TLSCert, "infrastructure_tls_key_file": s.TLSKey, "connector_advertise_host": s.EndpointHost, "carrier_tcp_listen_address": listenAddress(s.ListenHost, s.TCPPort), "carrier_quic_listen_address": listenAddress(s.ListenHost, s.QUICPort), "public_https_listen_address": listenAddress(s.ListenHost, 443), "private_https_listen_address": fmt.Sprintf("127.0.0.1:%d", edgeports.EdgePrivateHTTPS), "public_http_listen_address": listenAddress(s.ListenHost, 80), "tunnel_base_domain": s.TunnelDomain, "runtime_base_domain": s.RuntimeDomain, "control_interval": int64(5 * time.Second), "control_timeout": int64(5 * time.Second), "max_header_bytes": int64(32 << 10)}
 		if s.BrowserLoginOrigin != "" { // what the 2026.11.16.2 edge image requires with browser access (see Config)
 			deployment["browser_login_origin"] = s.BrowserLoginOrigin
 		}
@@ -103,10 +103,10 @@ func RuntimeArgs(args []string) ([]string, bool, error) {
 		e = json.Unmarshal(b, &out)
 	}
 	if e != nil {
-		return nil, true, fmt.Errorf("cannot read generated runtime arguments; finish claiming this installation in the dashboard: %w", e)
+		return nil, true, fmt.Errorf("cannot read the node's startup settings; finish adding this node in the console or the admin panel: %w", e)
 	}
 	if len(out) == 0 {
-		return nil, true, errors.New("cannot read generated runtime arguments; finish claiming this installation in the dashboard")
+		return nil, true, errors.New("cannot read the node's startup settings; finish adding this node in the console or the admin panel")
 	}
 	return out, true, nil
 }

@@ -76,9 +76,8 @@ func TestConcurrentLayerLaunchesShareOneRoundTrip(t *testing.T) {
 	}
 }
 
-// A daemon restart in an outage left the host warm on a silently dead connection: the first exec waited its whole 5 s
-// ENV budget (7.65 s measured). With the last context Paperboat sent for that launch context the host serves the launch
-// from it after a short wait and keeps refreshing; a refusing answer (pending delivery) is kept the same way.
+// With the last context Paperboat sent for a launch context, the host serves the launch from it after
+// a short wait and keeps refreshing; a refusing answer is kept the same way.
 func TestLayerLaunchUsesTheLastAnswerWhilePaperboatIsSilent(t *testing.T) {
 	t.Setenv("DBUS_SESSION_BUS_ADDRESS", "")
 	registration := layerRegistration(t)

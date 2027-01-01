@@ -71,6 +71,8 @@ export interface ComponentSpec {
   id: string
   name: string
   note: string
+  /** What does not work while a region of this component is not well; "{region}" is its name. */
+  impact?: { major: string; degraded: string }
   units: UnitSpec[]
   nodes?: NodeUnits
   admin?: true
@@ -80,7 +82,7 @@ export interface StatusNode {
   role: "edge" | "relay"
   region: string
   region_name: string
-  site: string
+  name: string
   host: string
   tcp_port: number
 }
@@ -116,7 +118,16 @@ export interface PublicComponent {
   note: string
   state: Shown
   since: number
-  units: { id: string; name: string; state: UnitState }[]
+  /** The component's checks, and one row per region. Only a region row has `days` (and is shown on the page): the checks are for the admin view. */
+  units: {
+    id: string
+    name: string
+    state: Shown
+    since?: number
+    impact?: string
+    days?: UptimeDay[]
+    uptime?: number | null
+  }[]
   days: UptimeDay[]
   uptime: number | null
 }

@@ -8,7 +8,7 @@ import (
 
 func TestSelfHostedWithoutManagedDomainsFailsClosed(t *testing.T) {
 	nextCalls := 0
-	policy, err := New(Config{SelfHosted: true, MaxHeaderBytes: 4096, MaxBodyBytes: 1024}, http.HandlerFunc(func(http.ResponseWriter, *http.Request) { nextCalls++ }))
+	policy, err := New(Config{SelfHosted: true, MaxHeaderBytes: 4096}, http.HandlerFunc(func(http.ResponseWriter, *http.Request) { nextCalls++ }))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -23,7 +23,7 @@ func TestSelfHostedWithoutManagedDomainsFailsClosed(t *testing.T) {
 	if nextCalls != 0 {
 		t.Fatal("unconfigured host was forwarded")
 	}
-	if _, err := New(Config{MaxHeaderBytes: 4096, MaxBodyBytes: 1024}, http.HandlerFunc(func(http.ResponseWriter, *http.Request) {})); err == nil {
+	if _, err := New(Config{MaxHeaderBytes: 4096}, http.HandlerFunc(func(http.ResponseWriter, *http.Request) {})); err == nil {
 		t.Fatal("managed edge accepted unconfigured domains")
 	}
 }

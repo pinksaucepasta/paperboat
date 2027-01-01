@@ -91,13 +91,8 @@ func childEnv(t *testing.T, p *unixPlatform, account childAccount, record stated
 	return values
 }
 
-// The one child environment carries exactly what the children read, and nothing else of paperboatd's: the key set
-// is closed, so a variable a child needs that goes missing (the container e2e: PAPERBOAT_SHELL, the proxy policy)
-// or a root variable that leaks fails here. Readers: HOME/USER/LOGNAME/SHELL/PATH the terminals and exec
-// (process.BaseEnvironment) and the sessions child (sessions_child_unix.go); PAPERBOAT_SHELL the worker's machine
-// shell (runtime/production_unix.go); PAPERBOAT_CONTROL_URL the worker and the host child's enrollment;
-// PAPERBOAT_LOGIN_USER requireLoginUser; PAPERBOAT_SUPERVISED the children's own supervisor check; adminEnvironment
-// the worker's transport (production_unix.go productionTransport) and config sync; user mode's statedir.Base.
+// The child environment is a closed set: a variable a child needs that goes missing, or a root variable
+// that leaks, fails here.
 func TestChildEnvironmentCarriesWhatEveryChildReads(t *testing.T) {
 	// A root paperboatd's own environment: the service manager's (administrator settings) plus what must not cross.
 	// The empty login.defs path is made before TMPDIR is pointed at a root-only directory below.
@@ -287,8 +282,8 @@ func TestHostPipeCarriesTheSessionsRequest(t *testing.T) {
 	if err != nil || line != "sessions failed starting the sessions process failed: no such user\n" {
 		t.Fatalf("the host child read %q, %v; want the failure and its cause", line, err)
 	}
-	// The answer's write deadline is gone once it passed: the next install's "retire" still reaches the child
-	// (canary-t 2026-12-17: "telling the host child to hand over failed: write unix @->@: i/o timeout").
+	// The answer's write deadline is gone once it passed: the next install's "retire" still reaches the
+	// child.
 	time.Sleep(2 * sessionsAnswerLimit)
 	if err := host.Retire(); err != nil {
 		t.Fatalf("retire after a sessions answer: %v", err)
@@ -326,7 +321,7 @@ func TestKeepAwakeOpDrivesTheApplier(t *testing.T) {
 // account and the control URL from its own environment.
 func TestReadOrCreateInstall(t *testing.T) {
 	if os.Geteuid() != 0 {
-		t.Setenv(usermode.Env, "1") // declared first: statedir resolves user mode only once it is set (P1)
+		t.Setenv(usermode.Env, "1") // declared first: statedir resolves user mode only once it is set
 	}
 	t.Setenv(localtestroot.EnvName, t.TempDir())
 	environ := func(values map[string]string) func(string) string {

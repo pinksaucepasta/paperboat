@@ -8,15 +8,8 @@ import (
 	"testing"
 )
 
-// Restored from main 15fc66e584 TestWindowsHostServicesInstallSSHBeforeStartingRuntime, adapted to the
-// one-service model: the old executeWindowsServiceInstallPlan(ssh, recover, runtime, cleanupSSH) ordering
-// boundary was deleted with windows_service_plan.go in the p6 rewrite (bcb3b983ee), and InstallService is one
-// long function with no step seam, so the order is checked in its source, as
-// service_windows_test.go:TestWindowsControllerInspectChecksSCMBeforeMissingDeclaration does for its plan.
-// PaperboatSshd must be set up (and its failure returned) before the Paperboat service is started:
-// hostinstall/paperboat_service_windows.go InstallService, setupWindowsSSHD at line 219 before
-// startWindowsService at line 222. The WU branch's TestWindowsInstallStopsAtAFailedSSHSetupAndNamesTheStep
-// covers the same order behaviourally on that branch's seams; this pins it on the tip's code.
+// PaperboatSshd must be set up, and its failure returned, before the Paperboat service is started.
+// InstallService has no step seam, so the order is checked in its source.
 func TestWindowsHostServicesInstallSSHBeforeStartingRuntime(t *testing.T) {
 	source, err := os.ReadFile("paperboat_service_windows.go")
 	if err != nil {

@@ -11,34 +11,32 @@ import (
 	"golang.org/x/sys/windows"
 )
 
-// stillActive is the exit code GetExitCodeProcess gives a process that has not exited (STILL_ACTIVE).
-const stillActive = 259
-
 // IsParentProcessElevated reports whether the process that started this one has a full administrator token: an
 // elevated terminal, an administrator's SSH session, CI. A UAC re-run, and runas started by a standard process, have
 // that medium-integrity caller as their parent (AppInfo sets it), so they answer false; so does a parent that exited,
 // whose id may already belong to a newer process.
 func IsParentProcessElevated() bool {
-	parent, ok := openParent(0)
+	parent, ok := openParent(windows.SYNCHRONIZE)
 	if !ok {
 		return false
 	}
 	defer windows.CloseHandle(parent)
 	// An exited process stays openable, with a readable token, while any handle to it is open (an antivirus scan, a
 	// tracer: briefly, at random), so a parent that exited is not always refused by openParent (#157).
-	// shortcut: a parent that exited with code 259 (STILL_ACTIVE) reads as active here; needs a lingering handle and an elevated parent, so rare; upgrade by also waiting on the process handle.
-	var exitCode uint32
-	if windows.GetExitCodeProcess(parent, &exitCode) != nil || exitCode != stillActive {
-		return false
-	}
-	return processElevated(parent)
+	return running(parent) && processElevated(parent)
+}
+
+// running reports whether process, opened with SYNCHRONIZE, has not exited. Its exit code cannot say: a process may exit
+// with 259, the code of one that runs.
+func running(process windows.Handle) bool {
+	event, err := windows.WaitForSingleObject(process, 0)
+	return err == nil && event == uint32(windows.WAIT_TIMEOUT)
 }
 
 // WatchElevatingParent calls cancel when the unelevated pb that re-ran this one through UAC (RerunElevated) ends:
 // its Ctrl-C, its bound or its crash must not leave this elevated pb running unattended. That medium-integrity
-// caller cannot end or job this high-integrity process (AppInfo hands it a limited handle), so this side watches, as
-// tailscaled's subprocess watches its parent (cmd/tailscaled/tailscaled_windows.go, stdin EOF). Only an unelevated
-// parent running this same executable is watched: an elevated terminal, a service or Explorer never is.
+// caller cannot end or job this high-integrity process (AppInfo hands it a limited handle), so this side watches (stdin EOF).
+// Only an unelevated parent running this same executable is watched: an elevated terminal, a service or Explorer never is.
 func WatchElevatingParent(cancel func()) {
 	if !IsCurrentProcessElevated() {
 		return

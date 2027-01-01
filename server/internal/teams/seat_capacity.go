@@ -21,6 +21,17 @@ func SeatUsageTx(ctx context.Context, tx *db.Tx, team string) (int, error) {
 }
 
 func reserveInvitationSeatTx(ctx context.Context, tx *db.Tx, team string) error {
+	return seatsTx(ctx, tx, team, 1)
+}
+
+// SeatsCoverTx refuses with ErrSeatRequired when the team has more members and open invitations than seats: somebody else took
+// the one that was bought for whom the caller just let in.
+func SeatsCoverTx(ctx context.Context, tx *db.Tx, team string) error {
+	return seatsTx(ctx, tx, team, 0)
+}
+
+// seatsTx refuses with ErrSeatRequired when the seats do not cover everybody and more people.
+func seatsTx(ctx context.Context, tx *db.Tx, team string, more int) error {
 	used, err := SeatUsageTx(ctx, tx, team)
 	if err != nil {
 		return err
@@ -41,7 +52,7 @@ func reserveInvitationSeatTx(ctx context.Context, tx *db.Tx, team string) error 
 	} else if planlimits.NoPlans() {
 		return nil // no seats are sold; the member ceiling applies
 	}
-	if used >= capacity {
+	if used+more > capacity {
 		return ErrSeatRequired
 	}
 	return nil

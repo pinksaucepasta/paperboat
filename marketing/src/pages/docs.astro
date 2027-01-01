@@ -5,7 +5,7 @@ import Term from "../components/Term.astro"
 import Install from "../components/Install.astro"
 import Closing from "../components/Closing.astro"
 import { features } from "../features"
-import { tunnelDomain, sourceUrl } from "../site"
+import { tunnelDomain, docsUrl, linkTarget } from "../site"
 import { breadcrumbSchema } from "../schema"
 
 const steps = [
@@ -54,7 +54,7 @@ const help = [
   ],
   [
     "pb bugreport",
-    "Builds a diagnostic bundle with secrets and contents removed, for a support request, and uploads it (--local keeps it on this computer).",
+    "Builds a diagnostic bundle with secrets and contents removed, for a support request, and uploads it (--local keeps it on this computer). The server deletes an uploaded bundle after 14 days.",
   ],
   ["pb update", "Updates now. By default pb updates itself at 04:00 local time; pb update settings changes that."],
   ["pb completion zsh", "Shell completion for zsh (also bash and fish), including your machine names."],
@@ -126,7 +126,7 @@ const help = [
         <h2 class="h2" id="help-title">Getting help</h2>
         <p class="lede">
           Every command explains itself. You can also read
-          <a href={`${sourceUrl}/tree/main/cli/docs/cli`} target="_blank" rel="noopener">every command online</a>.
+          <a href={`${docsUrl.replace(/\/+$/, "")}/reference/pb`} {...linkTarget(docsUrl)}>every command online</a>.
         </p>
       </header>
       <table class="facts">

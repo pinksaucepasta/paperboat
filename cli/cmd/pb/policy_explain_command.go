@@ -41,6 +41,12 @@ owners, admins and auditors anyone's.`, Example: "  pb policy explain\n  pb poli
 			return err
 		}
 		explanation, err := client.ExplainPolicy(command.Context(), workspace, request)
+		if details, ok := api.PolicyDetails(err, "invalid_policy"); ok && len(details.Errors) > 0 {
+			if request.Policy == "" { // the saved policy is valid: a name in the question is not
+				return localArgumentError(details.Errors[0].Message)
+			}
+			printPolicyErrors(command.ErrOrStderr(), details.Errors)
+		}
 		if err != nil {
 			return err
 		}
@@ -49,8 +55,8 @@ owners, admins and auditors anyone's.`, Example: "  pb policy explain\n  pb poli
 		}
 		return printExplanation(command.OutOrStdout(), explanation)
 	}}
-	command.Flags().String("src", "", "who: user:<email>")
-	command.Flags().String("dst", "", "what: machine:<alias>, tunnel:<name>, tag:<tag>")
+	command.Flags().String("src", "", "who: user:<email>, or the email alone")
+	command.Flags().String("dst", "", "what: machine:<alias>, tunnel:<name>, tag:<tag>, service:<machine>/<name>, service:<machine>/<network>/<IP or range>")
 	command.Flags().String("action", "", "the action, such as exec or private_access")
 	command.Flags().Int("port", 0, "the port, for private_access")
 	command.Flags().String("file", "", "explain a draft policy file instead of the saved policy")
@@ -95,6 +101,9 @@ func printExplanation(w io.Writer, explanation api.PolicyExplanation) error {
 		fmt.Fprintln(writer, "SUBJECT\tTARGET\tACTION\tPORTS\tREASON\tRULES")
 		for _, row := range table.rows {
 			ports, rules := row.Ports, strings.Join(row.Rules, ",")
+			if len(row.Except) > 0 {
+				row.Target += " except " + strings.Join(row.Except, ", ")
+			}
 			fmt.Fprintf(writer, "%s\t%s\t%s\t%s\t%s\t%s\n", row.Subject, row.Target, row.Action, dashIfEmpty(ports), row.Reason, dashIfEmpty(rules))
 		}
 		if err := writer.Flush(); err != nil {

@@ -13,7 +13,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/rootupdate"
 )
 
-// pb doctor --repair restarts the host child of the running build: it is asked first, as before an update (DrainForSwap),
+// pb doctor --repair restarts the host child of the running build: it is asked first, the same as before an update (DrainForSwap),
 // and a refusal stops the repair before anything restarts.
 func TestPaperboatdRepairAsksTheHostChildBeforeTheRestart(t *testing.T) {
 	platform := &fakePlatform{root: true}

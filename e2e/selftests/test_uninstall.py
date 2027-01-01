@@ -18,7 +18,7 @@ from e2e.platforms import base, guard, linux, macos, pblogs, windows
 from e2e.platforms.container import ContainerDevice
 from e2e.platforms.linux import LinuxDevice
 from e2e.platforms.windows import WindowsDevice
-from e2e.selftests.test_mac_last import World, synthetic
+from e2e.selftests.world import World, synthetic
 
 STATE = 'state /home/runner/.local/state/paperboat'
 UNINSTALL = 'uninstall --yes'
@@ -26,7 +26,6 @@ UNINSTALL = 'uninstall --yes'
 
 class Clock:
     """Minutes pass at every look, so a wait for leftovers ends at once."""
-
     def __init__(self):
         self.now = 0
 
@@ -46,7 +45,6 @@ def is_log_read(script):
 
 class Shell:
     """What the scripted machine answers; every command is kept in order."""
-
     def script(self, host):
         self.sent, self.left, self.after, self.code = [], [], [], 0
         self.during_uninstall = lambda: None
@@ -115,7 +113,7 @@ class Cell(unittest.TestCase):
             self.addCleanup(patcher.stop)
 
     def make(self, platform, label, host, log):
-        host.claimed_as, host.alias = 'linuxpool-1', 'linuxpool-1'
+        host.claimed_as, host.alias = 'linux-1', 'linux-1'
         self.machine = self.driver(label, platform, host, log)
         return self.machine
 
@@ -208,7 +206,6 @@ KEPT = f'{{"inbox_preserved":true,"inbox_kept":["{HOME}/Inbox"],"uninstalled":tr
 
 class TheInbox(Cell):
     """Every row's cleanup: an Inbox with no user file goes with ~/Paperboat; one with a file stays, and is named."""
-
     def judged(self, before, after, receipt='the receipt'):
         def body(t, device):
             device.inbox, device.receipt = [before, after], receipt
@@ -303,7 +300,6 @@ class AsTheTestLeftItOnWindows(AsTheTestLeftIt):
 
 class CannotBeChecked(Cell):
     """No fault of pb, and no PASS either: a cell whose uninstall could not be checked is SETUP-FAIL."""
-
     def test_a_machine_that_does_not_answer(self):
         def body(t, device):
             device.after = [STATE]
@@ -319,15 +315,6 @@ class CannotBeChecked(Cell):
             device.after = [STATE]
             device.during_uninstall = lambda: setattr(device.host.probe, 'return_value', False)
         self.assert_not_judged(self.run_cell(body), 'does not answer')
-
-    def test_a_lease_that_is_over(self):
-        def body(t, device):
-            device.after = [STATE]
-            later = time.time() + 10_000
-            patcher = mock.patch.object(uninstall, 'time', mock.Mock(time=lambda: later))
-            patcher.start()
-            self.addCleanup(patcher.stop)
-        self.assert_not_judged(self.run_cell(body), 'lease is over')
 
     def test_ssh_failing_is_not_pb_failing(self):
         self.assert_not_judged(self.run_cell(lambda t, device: setattr(device, 'code', 255)), 'exit 255')
@@ -372,7 +359,6 @@ class CannotBeChecked(Cell):
 
 class NotChecked(Cell):
     """Where there is nothing to hold pb to, the verdict stays what the row made it."""
-
     def test_a_setup_fail_cell_stays_setup_fail(self):
         def body(t, device):
             device.after, device.code = [STATE], 1
@@ -535,10 +521,9 @@ class Time:
 
 class ThirtySecondsAfter(unittest.TestCase):
     """Linux, macOS and containers: nothing may be left 30 s after `pb uninstall` returned."""
-
     def read(self, gone_after, busy=0):
         clock, looks = Time(), []
-        device = LinuxDevice('x', P.LINUX, mock.Mock(claimed_as='linuxpool-1', alias='linuxpool-1'))
+        device = LinuxDevice('x', P.LINUX, mock.Mock(claimed_as='linux-1', alias='linux-1'))
 
         def command(script, **_):
             clock.sleep(7)  # the command itself takes time: the 30 s count from its return
@@ -558,7 +543,7 @@ class ThirtySecondsAfter(unittest.TestCase):
     def test_linux_uninstall_runs_the_sudo_command_pb_prints(self):
         # The system install is root's: the harness user's own unprivileged run is refused ("This needs an
         # administrator. Run: sudo -- ..."), so the driver's uninstall is that exact sudo command.
-        device = LinuxDevice('x', P.LINUX, mock.Mock(claimed_as='linuxpool-1', alias='linuxpool-1'))
+        device = LinuxDevice('x', P.LINUX, mock.Mock(claimed_as='linux-1', alias='linux-1'))
         sent = []
 
         def command(script, **_):
@@ -572,7 +557,7 @@ class ThirtySecondsAfter(unittest.TestCase):
     def test_macos_uninstall_runs_the_sudo_command_pb_prints_at_either_path(self):
         # macOS has the same refusal; the install is /usr/local/bin/pb linked to the binary under /Library, so the
         # driver's uninstall is the sudo command for whichever of the two paths is there.
-        device = macos.MacDevice('x', P.MACOS, mock.Mock(claimed_as='macpool-1', alias='macpool-1'))
+        device = macos.MacDevice('x', P.MACOS, mock.Mock(claimed_as='mac-1', alias='mac-1'))
         sent = []
 
         def command(script, **_):
@@ -653,7 +638,7 @@ class WhatCountsAsInstalled(unittest.TestCase):
 
 
 class Containers(unittest.TestCase):
-    def box(self, claimed_as='linuxpool-1'):
+    def box(self, claimed_as='linux-1'):
         host = mock.Mock(claimed_as=claimed_as, alias=claimed_as)
         box = ContainerDevice('target-debian', P.DEBIAN, host)
         box.created = True
@@ -736,7 +721,7 @@ class Containers(unittest.TestCase):
         box = self.box(claimed_as=None)
         t = mock.Mock(record={'verdict': V.PASS, 'sabotage': ''})
         box.answers = lambda: True
-        uninstall.check(t, box, mock.Mock(lease_end=None))
+        uninstall.check(t, box)
         self.assertEqual(self.ran, [])
         t.cleanup_failure.assert_not_called()
         self.assertIn('could not run: SetupError', t.note.call_args.args[1])
@@ -744,7 +729,6 @@ class Containers(unittest.TestCase):
 
 class ContainerUserLeftovers(unittest.TestCase):
     """The real in-container check, run by sh over a made-up filesystem: an ordinary user's directories count too."""
-
     def left(self, *present, xdg=None):
         with tempfile.TemporaryDirectory() as made:
             for path in present:
@@ -787,7 +771,6 @@ class ContainerUserLeftovers(unittest.TestCase):
 
 class TeamMemberDeletion(unittest.TestCase):
     """Deleting an account takes its machines off the server: not before cleanup has checked them."""
-
     def deletions(self, owner_first):
         t = T(synthetic(lambda t: None), P.MACOS, 'run', 1, Path(tempfile.mkdtemp()))
         order = []

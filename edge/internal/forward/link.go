@@ -6,7 +6,10 @@ import (
 	"crypto/x509"
 	"errors"
 	"fmt"
+	"iter"
+	"maps"
 	"net"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -220,14 +223,11 @@ func (m *Mesh) accept(ctx context.Context, raw net.Conn) error {
 	return nil
 }
 
-// install makes l the link to its peer's process, if the peer is still in the current directory with the pin, address
-// and process epoch l was made with: the check runs under the lock applyPeers also takes, so a handshake that began
-// before a peer was removed or rekeyed cannot install after.
-//
-// Links are kept per process instance: during an edge swap the old and the new process of a node each keep their own
-// link and announce their own holdings, and neither refuses the other, as Tailscale's DERP server keeps every
-// connection of a key (derpserver.go dupClientSet, registerClient). Only two links to the same instance, dialled from
-// both sides at once, are a duplicate: the link the lower node id dialled wins on both sides.
+// install makes l the link to its peer's process if the peer is still in the directory with the same pin,
+// address and process epoch, checked under applyPeers' lock so an old handshake cannot install late.
+// Links are kept per process instance: during an edge swap the old and new process of a node each keep
+// their own. Two links to one instance, dialled from both sides at once, are a duplicate: the one the
+// lower node id dialled wins on both sides.
 func (m *Mesh) install(l *link) (*link, bool) {
 	key := Source{Node: l.peer.NodeID, Instance: l.instance}
 	m.mu.Lock()
@@ -252,13 +252,17 @@ func (m *Mesh) install(l *link) (*link, bool) {
 			// Dialled from both sides at once: the peer may have installed l first and forwarded visitors over it:
 			// serve them, then close it.
 			m.wg.Go(func() { m.runLink(ctx, l) })
-			m.wg.Go(func() { m.drainLink(ctx, l) })
+			m.drain(ctx, l)
 			if old.dialer == m.cfg.NodeID {
 				// The peer dials us only when it has no live link: ours may be half-open (dead at the peer). Check it
 				// now instead of waiting for keepalive, so the peer's next dial is installed.
 				m.wg.Go(func() { probeLink(old) })
 			}
+			surplus := m.surplusLinks(l.peer.NodeID)
 			m.mu.Unlock()
+			for _, link := range surplus {
+				_ = link.sess.Close()
+			}
 			return old, false
 		}
 	}
@@ -268,10 +272,45 @@ func (m *Mesh) install(l *link) (*link, bool) {
 	m.links[key] = l
 	m.wg.Go(func() { m.runLink(ctx, l) })
 	if old != nil {
-		m.wg.Go(func() { m.drainLink(ctx, old) })
+		m.drain(ctx, old)
 	}
+	surplus := m.surplusLinks(l.peer.NodeID)
 	m.mu.Unlock()
+	for _, old := range surplus {
+		_ = old.sess.Close()
+	}
 	return l, true
+}
+
+// maxNodeLinks is how many processes of one node may be linked: the two of an edge swap, and room for ones that died and are not
+// noticed yet. The peer names its process itself, so without a bound it could hold any number of links.
+const maxNodeLinks = 4
+
+// surplusLinks are node's oldest links over maxNodeLinks, of the kept and of the draining ones, also those that are closing
+// already. Caller holds m.mu.
+func (m *Mesh) surplusLinks(node string) []*link {
+	oldest := func(all iter.Seq[*link]) []*link {
+		var links []*link
+		for l := range all {
+			if l.peer.NodeID == node {
+				links = append(links, l)
+			}
+		}
+		slices.SortFunc(links, func(a, b *link) int { return a.started.Compare(b.started) })
+		return links[:max(0, len(links)-maxNodeLinks)]
+	}
+	return append(oldest(maps.Values(m.links)), oldest(maps.Keys(m.draining))...)
+}
+
+// drain lets the visitors on l finish and closes it. Caller holds m.mu.
+func (m *Mesh) drain(ctx context.Context, l *link) {
+	m.draining[l] = true
+	m.wg.Go(func() {
+		m.drainLink(ctx, l)
+		m.mu.Lock()
+		delete(m.draining, l)
+		m.mu.Unlock()
+	})
 }
 
 // duplicateDrain bounds how long the losing one of two links to the same process (dialled from both sides at once)
@@ -292,18 +331,16 @@ func probeLink(l *link) {
 	}
 }
 
-// drainLink closes a losing duplicate once no visitor forwarded over it in either direction has been open for
-// duplicateQuiet, at most
-// duplicateDrain, at once when the mesh stops or its peer leaves the directory or changes. It is never current, so
-// nothing new is forwarded over it from this side; the peer moves to the kept link when it installs it.
-// Prior art: Tailscale DERP keeps a replaced connection of a key serving until it closes (derpserver.go dupClientSet).
+// drainLink closes a losing duplicate once no visitor forwarded over it has been open for duplicateQuiet,
+// at most duplicateDrain, and at once when the mesh stops or its peer leaves or changes. Nothing new is
+// forwarded over it from this side; the peer moves to the kept link when it installs it.
 func (m *Mesh) drainLink(ctx context.Context, l *link) {
 	deadline := time.NewTimer(duplicateDrain)
 	defer deadline.Stop()
 	tick := time.NewTicker(50 * time.Millisecond)
 	defer tick.Stop()
 	quietSince := time.Now()
-	for {
+	for !l.sess.IsClosed() {
 		if l.active.Load() > 0 || l.outbound.Load() > 0 {
 			quietSince = time.Now()
 		} else if time.Since(quietSince) >= duplicateQuiet {
@@ -330,7 +367,9 @@ func (m *Mesh) runLink(ctx context.Context, l *link) {
 		defer time.AfterFunc(time.Until(l.notAfter), func() { _ = l.sess.Close() }).Stop()
 	}
 	var streams sync.WaitGroup
-	streams.Go(func() { m.sendWatch(ctx, l) })
+	if !m.cfg.ByWorkspace {
+		streams.Go(func() { m.sendWatch(ctx, l) })
+	}
 	for {
 		st, err := l.sess.AcceptStream()
 		if err != nil {

@@ -276,12 +276,9 @@ export function firstNodes(nodes: StatusNode[], quiet: Set<string>): StatusNode[
 }
 
 /**
- * The cron Worker's own vantage point, after its own internet check (rule 2): plain HTTP fetches of the CHECKS targets, and one check
- * per managed node (the server's inventory). An edge is asked over TLS for the name it serves (EDGE_CHECK_URL), at the node's own
- * address: valid certificate, a 2xx answer holding EDGE_EXPECT; without EDGE_CHECK_URL it is a TCP connect. A relay is a TCP connect
- * only: its certificate is private (self-signed, its identity is the key the signed relay set pins) and a Worker's connect() judges
- * certificates against public CAs only, with no way to pin a key or skip validation (README "What the Worker checks"), so it could not
- * tell a healthy relay from a broken one by the handshake. The probe device checks the relay's pin and its 401 body.
+ * The cron Worker's own vantage point: HTTP fetches of the CHECKS targets and one check per managed node. An edge is
+ * asked over TLS when EDGE_CHECK_URL is set, else by TCP connect. A relay is a TCP connect only: its certificate is
+ * pinned by key and a Worker's connect() cannot pin or skip validation; the probe device checks the pin.
  */
 export async function cloudflareReport(
   env: Env,

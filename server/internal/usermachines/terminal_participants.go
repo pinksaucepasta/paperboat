@@ -2,19 +2,25 @@ package usermachines
 
 import (
 	"context"
+	"strings"
 
 	"github.com/jackc/pgx/v5"
+
+	"github.com/pinksaucepasta/paperboat/shared/terminaldetails"
 )
 
 // SessionPerson names someone who may be attached to a terminal. The machine says who is, by these ids and only to the
-// viewer (shared/terminaldetails); the names are the server's own, and only the session's owner gets them.
+// viewer (shared/terminaldetails); the names are the server's own. Only the session's owner gets accounts and emails.
 type SessionPerson struct {
-	// AccountID is an account, or the guest session of someone who joined with the code.
+	// AccountID is an account, or the guest session of someone who joined with the code; for who does not manage the
+	// session, somebody else's is their terminaldetails.PersonID.
 	AccountID string `json:"account_id"`
 	// Kind is "member" for a signed-in account and "guest" for someone who joined with the code.
 	Kind        string `json:"kind"`
 	DisplayName string `json:"display_name"`
-	Email       string `json:"email,omitempty"`
+	// SignedIn is a guest named by the account they were signed in to, not by themselves.
+	SignedIn bool   `json:"signed_in,omitempty"`
+	Email    string `json:"email,omitempty"`
 }
 
 // The people the server let into the terminal: its owner, guests who joined with the code, browsers whose ticket was
@@ -24,6 +30,7 @@ const terminalPeopleSQL = `
 SELECT ids.id,
        CASE WHEN g.id IS NOT NULL THEN 'guest' ELSE 'member' END,
        coalesce(g.display_name, u.display_name, ''),
+       coalesce(g.signed_in, false),
        CASE WHEN u.id IS NULL THEN ''
             WHEN u.id = $1 THEN u.primary_email
             WHEN EXISTS (SELECT 1 FROM team_members viewer JOIN team_members other ON other.team_id = viewer.team_id
@@ -41,11 +48,24 @@ LEFT JOIN terminal_guest_sessions g ON g.id = ids.id AND g.terminal_session_id =
 LEFT JOIN users u ON u.id = ids.id AND g.id IS NULL
 ORDER BY ids.id LIMIT 512`
 
-// terminalPeople names the people of owner's session.
-func (s *Service) terminalPeople(ctx context.Context, owner, sessionID string) ([]SessionPerson, error) {
+// terminalPeople names the people of owner's session to viewer, an account or a guest session in it.
+func (s *Service) terminalPeople(ctx context.Context, owner, viewer, sessionID string) ([]SessionPerson, error) {
 	rows, err := s.db.Pool().Query(ctx, terminalPeopleSQL, owner, sessionID)
 	if err != nil {
 		return nil, err
 	}
-	return pgx.CollectRows(rows, pgx.RowToStructByPos[SessionPerson])
+	people, err := pgx.CollectRows(rows, pgx.RowToStructByPos[SessionPerson])
+	if err != nil || viewer == owner {
+		return people, err
+	}
+	for i := range people {
+		person := &people[i]
+		if person.Email = ""; strings.Contains(person.DisplayName, "@") { // an address somebody took for their name
+			person.DisplayName = ""
+		}
+		if person.AccountID != viewer {
+			person.AccountID = terminaldetails.PersonID(sessionID, person.AccountID)
+		}
+	}
+	return people, nil
 }

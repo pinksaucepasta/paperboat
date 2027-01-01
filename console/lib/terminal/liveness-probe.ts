@@ -2,10 +2,8 @@
 export const probeDeadlineMs = 5000
 
 /**
- * One heartbeat probe in flight at a time. A tab shown again, a window focused or a network back can find a
- * connection that died without a close (sleep, VPN change, black hole): `start` sends the probe, `answered`
- * clears it, and `onSilent` runs when nothing came back in time. The deadline starts at the send, so time spent
- * hidden never counts, and nothing runs on a timer loop.
+ * One heartbeat probe in flight at a time, to find a connection that died without a close: `start` sends, `answered`
+ * clears, `onSilent` runs if nothing came back. The deadline starts at the send, so hidden time never counts.
  */
 export function createLivenessProbe(
   send: () => Promise<string | undefined>,

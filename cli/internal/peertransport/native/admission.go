@@ -40,6 +40,12 @@ func OrderlyStreamReset(err error) bool {
 	return ok && reset != nil && (reset.ErrorCode == 0 || reset.ErrorCode == StreamAborted)
 }
 
+// StreamGivenUp reports whether err holds such a reset: the other side closed or abandoned the stream itself.
+func StreamGivenUp(err error) bool {
+	var reset *quic.StreamError
+	return errors.As(err, &reset) && OrderlyStreamReset(reset)
+}
+
 type AdmissionRefusal struct {
 	Code quic.StreamErrorCode
 	Err  error

@@ -1,0 +1,51 @@
+---
+title: "Phone app"
+description: "Paperboat on Android."
+---
+
+The app is for **Android** (13 or newer, 64-bit). There is no iPhone or iPad app.
+
+## Get it
+
+Download `app-release.apk` from a Paperboat release (the same release as `pb`) and open it on the phone. Your phone will ask you to allow installing from this source. It is not in an app store.
+
+When the app is too old for your server, it shows an update banner.
+
+## Sign in
+
+1. Open the app. You may set a **Machine name**.
+2. Tap **Sign in**. It shows a code and opens your browser.
+3. Check the code and approve.
+
+No browser on the device, such as a TV? Use **Use another device** to scan a QR code.
+
+For your own server, tap **Use a different server** and enter its address.
+
+The phone then appears in your machine list. It uses Paperboat; other machines cannot open terminals on it.
+
+## What you can do
+
+| Screen | Use |
+|---|---|
+| **Machines** | Your machines, with **Terminals**, **Services**, **Tunnels** and **Files** for each. |
+| **Terminals** | Open and new terminals, with extra keys, search and themes. |
+| **Tunnels** | Your tunnels and who can open them. |
+| **Files** | Send and share files, and the Inbox. |
+| **Usage** | Your limits and use. |
+| **Settings** | Theme, reports, exit node, about. |
+
+The menu also has **Console**, which opens the web console.
+
+## Reach your machines from other apps
+
+Turn on the VPN switch at the top of **Machines**. Other apps can then open your machines at `100.127.x.y` (the same last two numbers as the `127.100.x.y` address on a computer) and by their private names. Ping does not work over it; TCP and UDP do.
+
+## Files
+
+Files sent to your phone are saved to **Downloads/Paperboat**, or a folder you choose. Files sent to a phone wait on another machine until you open the app.
+
+## Notifications and updates
+
+When files are sent to a closed app, Google's push service wakes it with an empty message; there is nothing to set up. Without Google Play services, files arrive when you open the app. The update banner opens the latest release's app file.
+
+32-bit phones are not supported. A test build (signed with a debug key) cannot be updated to a released one: uninstall it first.

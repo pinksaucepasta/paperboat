@@ -67,7 +67,7 @@ func TestRunUpdateSucceedsRollsBackAndRefusesUnsigned(t *testing.T) {
 	// the previous files would make the service go back across post-deployment migrations.
 	var served updateRecord
 	err = runUpdate(context.Background(), fakeUpdate(&served, nil, fmt.Errorf("pbh install: %w: HTTPS late", errServed)))
-	if err == nil || served.restored || !slices.Equal(served.settled, []bool{false}) || served.states[len(served.states)-1] != "failed" || !strings.Contains(served.detail, "fix forward") {
+	if err == nil || served.restored || !slices.Equal(served.settled, []bool{false}) || served.states[len(served.states)-1] != "failed" || !strings.Contains(served.detail, "newer release") {
 		t.Fatalf("served: %v %+v", err, served)
 	}
 
@@ -264,25 +264,21 @@ func TestAServerAsksOnlyForANewerVersionOrTakesItsOwnUpdateBack(t *testing.T) {
 		}
 	}
 	version = v2
-	if err := keepWayBack(dir, v2, v3, now); err != nil {
+	until := now.Add(20 * 24 * time.Hour) // as the server named it for a region of nine nodes
+	if err := keepWayBack(dir, v2, v3, until); err != nil {
 		t.Fatal(err)
 	}
 	if !may(v3, v2, now.Add(time.Hour)) {
 		t.Error("the server cannot take its own update back")
 	}
-	// The first of three nodes, when the third fails at the end of its watch.
-	longest := containers.UpgradeRequest{Hold: 23*time.Hour + 59*time.Minute}
-	if err := longest.Validate(); err != nil {
-		t.Fatal(err)
+	if !may(v3, v2, until.Add(-time.Minute)) {
+		t.Error("the region cannot go back for as long as the server named")
 	}
-	if !may(v3, v2, now.Add(3*(longest.Hold+time.Hour))) {
-		t.Error("with a hold of 23:59 the region cannot go back")
-	}
-	if may(v3, v1, now) || may(v3, v2, now.Add(wayBackFor+time.Minute)) || may(v2, v1, now) {
+	if may(v3, v1, now) || may(v3, v2, until) || may(v2, v1, now) {
 		t.Error("the way back leads further than the last update")
 	}
 	version = v3
-	if err := keepWayBack(dir, v3, v2, now); err != nil {
+	if err := keepWayBack(dir, v3, v2, until); err != nil {
 		t.Fatal(err)
 	}
 	if may(v3, v2, now) {

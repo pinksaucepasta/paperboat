@@ -117,12 +117,7 @@ func setTrayRunValue(command string) error {
 
 // removeTray stops every running copy of the app and removes it, its Run value and its Start menu shortcut.
 func removeTray(context.Context) error {
-	result := terminateInstalledProcesses(trayWindowsExecutable())
-	// Copies moved aside by an update may still run (until their restart): stop them too.
-	replaced, _ := filepath.Glob(filepath.Join(filepath.Dir(trayWindowsExecutable()), "Paperboat.old-*.exe"))
-	for _, path := range replaced {
-		result = errors.Join(result, terminateInstalledProcesses(path))
-	}
+	result := terminateInstalledProcesses(trayWindowsExecutable()) // also a copy an update moved aside
 	if key, err := registry.OpenKey(registry.LOCAL_MACHINE, trayRunKey, registry.SET_VALUE); err == nil {
 		if err := key.DeleteValue(trayRunValue); err != nil && !errors.Is(err, registry.ErrNotExist) {
 			result = errors.Join(result, err)

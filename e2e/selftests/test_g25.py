@@ -28,7 +28,7 @@ def script_of(stdin):
 
 
 class Host:
-    alias = claimed_as = 'winpool-1'
+    alias = claimed_as = 'win-1'
 
     def __init__(self, stdout='', stderr='', code=0):
         self.answer, self.sent = (code, stdout, stderr), []
@@ -46,7 +46,7 @@ class Install(unittest.TestCase):
 
     def install(self, **answer):
         host = Host(**answer)
-        device = windows.WindowsDevice('machine-winpool-1', 'windows', host, lambda r: self.t.command('machine', r))
+        device = windows.WindowsDevice('machine-win-1', 'windows', host, lambda r: self.t.command('machine', r))
         done = devices.published_paired_install(self.t, device, 'https://get.example.test', 'g25-box', TOKEN,
                                                 environment={'PB_VERSION': '2026.11.18.1'})
         return host, device, done

@@ -21,20 +21,26 @@ import (
 func (t *PeerTerminalTunnel) DialPrivateSession(ctx context.Context, machineID string, generation uint64) (tunnellease.NativePrivateSession, error) {
 	// Machine access carries authorized raw TCP streams. The tunnel class
 	// negotiates HTTP/3 and is dispatched to a different host handler.
-	return t.dialPrivate(ctx, machineID, generation, peerquic.ClassInteractive)
+	return t.dialPrivate(ctx, machineID, generation, peerquic.ClassInteractive, false)
+}
+
+// DialPrivateKnown is DialPrivateSession without a grant just issued: a machine of the signed network this computer
+// already has is dialed without asking Paperboat, which may be away.
+func (t *PeerTerminalTunnel) DialPrivateKnown(ctx context.Context, machineID string, generation uint64) (tunnellease.NativePrivateSession, error) {
+	return t.dialPrivate(ctx, machineID, generation, peerquic.ClassInteractive, true)
 }
 
 // DialPrivatePackets is DialPrivateSession for UDP ports: their packets have an association of their own, so a flood of
 // them never holds up a terminal's.
 func (t *PeerTerminalTunnel) DialPrivatePackets(ctx context.Context, machineID string, generation uint64) (tunnellease.NativePrivateSession, error) {
-	return t.dialPrivate(ctx, machineID, generation, peerquic.ClassDatagram)
+	return t.dialPrivate(ctx, machineID, generation, peerquic.ClassDatagram, false)
 }
 
-func (t *PeerTerminalTunnel) dialPrivate(ctx context.Context, machineID string, generation uint64, class peerquic.Class) (tunnellease.NativePrivateSession, error) {
+func (t *PeerTerminalTunnel) dialPrivate(ctx context.Context, machineID string, generation uint64, class peerquic.Class, known bool) (tunnellease.NativePrivateSession, error) {
 	if t == nil || ctx == nil || machineID == "" || generation == 0 {
 		return nil, ErrPeerTerminalInvalid
 	}
-	credential, err := t.config.Auth.Credential()
+	credential, err := dialCredential(ctx, t.config.Auth, known, &t.offlineAsk)
 	if err != nil {
 		return nil, err
 	}
@@ -51,7 +57,11 @@ func (t *PeerTerminalTunnel) dialPrivate(ctx context.Context, machineID string, 
 	if err != nil {
 		return nil, err
 	}
-	runtime, consumed, err := t.acquireNativeRuntime(ctx, profile.Account.ID, profile.CLIClientSessionID, identity, nil)
+	var admitted func(*tailnet.Authority) bool // nil: a refresh fetches the scope of the new grant
+	if known {
+		admitted = func(network *tailnet.Authority) bool { _, err := network.Descriptor(machineID); return err == nil }
+	}
+	runtime, consumed, err := t.acquireNativeRuntime(ctx, profile.Account.ID, profile.CLIClientSessionID, identity, admitted)
 	if !consumed {
 		identity.Clear()
 	}

@@ -16,8 +16,8 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
 )
 
-// P7 review (Windows swap): when both moves fail and the installed path is left empty, the kept previous version
-// is put back; before, pending.json was cleared and the machine had no pb at all.
+// Windows swap: when both moves fail and the installed path is left empty, the kept previous version
+// is put back, or the machine has no pb at all.
 func TestSwapThatLeavesNoBinaryRestoresThePreviousVersion(t *testing.T) {
 	h := setup(t, oldVersion)
 	original := swapStaged
@@ -55,7 +55,7 @@ func TestSwapThatLeavesNoBinaryKeepsPendingWhenRestoreFails(t *testing.T) {
 	}
 }
 
-// P7 review: user mode (or a build with no release source) never acts on update state at start.
+// User mode (or a build with no release source) never acts on update state at start.
 func TestEarlyStartAndConfirmDoNothingWhenUnsupported(t *testing.T) {
 	h := setup(t, oldVersion)
 	if _, err := New(h.deps).Now(context.Background()); err != nil {
@@ -78,7 +78,7 @@ func TestEarlyStartAndConfirmDoNothingWhenUnsupported(t *testing.T) {
 	}
 }
 
-// Fable D1: BeforeRestart (the machine guard's fail-closed) runs before every restart, update and rollback.
+// BeforeRestart (the machine guard's fail-closed) runs before every restart, update and rollback.
 func TestBeforeRestartRunsBeforeEveryRestart(t *testing.T) {
 	h := setup(t, oldVersion)
 	var mu sync.Mutex
@@ -123,8 +123,8 @@ func validPending(from, to string) Pending {
 	return Pending{From: from, To: to, At: time.Now(), PreviousSHA256: hex.EncodeToString(sum[:]), PreviousLength: int64(len("old binary"))}
 }
 
-// P7 DeepSeek review: a reboot or service stop while the new version waits for its host child is not an early
-// death. Before, the next start counted 2, rolled back the healthy version and marked it bad.
+// A reboot or service stop while the new version waits for its host child is not an early
+// death. Otherwise the next start counts 2, rolls back the healthy version and marks it bad.
 func TestOrderlyStopDuringConfirmDoesNotRollBack(t *testing.T) {
 	h := setup(t, oldVersion)
 	if _, err := New(h.deps).Now(context.Background()); err != nil {
@@ -152,7 +152,7 @@ func TestOrderlyStopDuringConfirmDoesNotRollBack(t *testing.T) {
 	}
 }
 
-// P7 DeepSeek review: `pb update` while this start confirms the previous update must not replace pending.json or
+// `pb update` while this start confirms the previous update must not replace pending.json or
 // pb.previous under it.
 func TestApplyRefusedWhileConfirmRuns(t *testing.T) {
 	h := setup(t, oldVersion)
@@ -182,8 +182,8 @@ func TestApplyRefusedWhileConfirmRuns(t *testing.T) {
 	}
 }
 
-// P7 DeepSeek review: a pending record without the previous version's digest is never acted on; before, the
-// rollback copied whatever pb.previous held over the installed binary unverified.
+// A pending record without the previous version's digest is never acted on; a rollback
+// would copy whatever pb.previous holds over the installed binary unverified.
 func TestPendingWithoutPreviousDigestIsNeverRestored(t *testing.T) {
 	h := setup(t, newVersion)
 	if err := os.WriteFile(PreviousBinary(), []byte("unverified"), 0o755); err != nil {

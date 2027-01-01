@@ -1,4 +1,4 @@
-"""Run the device-smoke workspace, auth, setup and reset checks for G-52 on the cell's own machine and account.
+"""Run the checks workspace, auth, setup and reset checks for G-52 on the cell's own machine and account.
 
 The checks keep their logic (smokerun.stage copies them; smokerun.judge reads their receipts). This module adds what
 G-52 needs on top: the environment each check is given (PB_SMOKE_ALLOW_REAL_HOME for the device under test, the
@@ -39,8 +39,8 @@ def run_script(device, directory, script, args, env, seconds, scratch=None):
     if device.is_windows:
         with contextlib.ExitStack() as stack:
             scratch = scratch or stack.enter_context(tempfile.TemporaryDirectory(prefix='pbe2e-smoke-'))
-            done = subprocess.run([sys.executable, str(config.DEVICE_SMOKE / f'{script}.py'), *map(str, args)],
-                                  capture_output=True, text=True, timeout=seconds, cwd=config.DEVICE_SMOKE,
+            done = subprocess.run([sys.executable, str(config.CHECKS / f'{script}.py'), *map(str, args)],
+                                  capture_output=True, text=True, timeout=seconds, cwd=config.CHECKS,
                                   env=dict(smokerun.environment(device), **env, TMPDIR=scratch, TEMP=scratch, TMP=scratch),
                                   stdin=subprocess.DEVNULL, check=False)
             output = done.stdout + done.stderr
@@ -85,8 +85,8 @@ class Background:
             self.out_path = Path(self.scratch) / 'out'
             self.out_file = open(self.out_path, 'w')
             self.process = subprocess.Popen(
-                [sys.executable, str(config.DEVICE_SMOKE / f'{script}.py'), target, str(self.url_path)],
-                stdout=self.out_file, stderr=subprocess.STDOUT, cwd=config.DEVICE_SMOKE,
+                [sys.executable, str(config.CHECKS / f'{script}.py'), target, str(self.url_path)],
+                stdout=self.out_file, stderr=subprocess.STDOUT, cwd=config.CHECKS,
                 env=dict(smokerun.environment(device), **self.env), stdin=subprocess.DEVNULL)
         else:
             command = smokerun.command(directory, script, [target, self.url])

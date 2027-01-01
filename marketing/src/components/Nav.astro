@@ -3,7 +3,7 @@ import Lockup from "../../../brand/src/components/Lockup.astro"
 import Icon from "./Icon.astro"
 import { posts } from "../blog"
 import { boatPath } from "../site"
-import { consoleUrl, githubPath, sourceUrl } from "../site"
+import { consoleUrl, githubPath, linkTarget, sourceUrl } from "../site"
 import { features, featureGroups, useCases } from "../features"
 import { topLinks } from "../nav"
 const here = Astro.url.pathname
@@ -35,7 +35,12 @@ const menuColumns = [work, setup, online]
         Features
         <Icon name="caret-down" size={12} class="caret" />
       </button>
-      {topLinks.map((link) => <a class="nav-link wide-only" href={link.href} aria-current={current(link.href)}>
+      {topLinks.map((link) => <a
+        class="nav-link wide-only"
+        href={link.href}
+        {...linkTarget(link.href)}
+        aria-current={current(link.href)}
+      >
         {link.label}
       </a>)}
     </nav>
@@ -87,7 +92,7 @@ const menuColumns = [work, setup, online]
       </div>)}
       <ul class="menu-top">
         {topLinks.map((link) => <li>
-          <a class="menu-item" href={link.href}>
+          <a class="menu-item" href={link.href} {...linkTarget(link.href)}>
             <span class="menu-name">{link.label}</span>
           </a>
         </li>)}
@@ -115,7 +120,7 @@ const menuColumns = [work, setup, online]
 </header>
 
 <script is:inline define:vars={{ consoleUrl }}>
-  // Ask the console (same site, so its session cookie goes along) whether the visitor is signed in; tailscale.com's self/external design.
+  // Ask the console (same site, so its session cookie goes along) whether the visitor is signed in.
   fetch(new URL("/api/self/external", consoleUrl), { credentials: "include", signal: AbortSignal.timeout(3000) })
     .then((response) => (response.ok ? response.json() : null))
     .then((body) => {

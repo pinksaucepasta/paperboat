@@ -10,7 +10,7 @@ import (
 // Without billing every plan's setting is the most there is, and what the edges are sent stays valid.
 func TestWithoutPlansIncludesEverything(t *testing.T) {
 	c := Default().WithoutPlans()
-	if err := c.EdgeIngressLimits.Validate(); err != nil || c.EdgeIngressLimits.FreeRequests != (edgelimits.FreeRequests{}) || c.EdgeIngressLimits.Account != edgelimits.Default().Account {
+	if err := c.EdgeIngressLimits.Validate(); err != nil || c.EdgeIngressLimits.Account != edgelimits.Default().Account || c.EdgeIngressLimits.MaxRequestBytes != 0 {
 		t.Fatalf("edge limits = %+v, %v", c.EdgeIngressLimits, err)
 	}
 	b := c.Business

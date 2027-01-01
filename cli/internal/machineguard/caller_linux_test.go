@@ -64,7 +64,7 @@ func TestCheckCaller(t *testing.T) {
 	}
 }
 
-// inUserMode makes this process a guard without root. As root (tools/cli-root-tests.sh) user mode is always off.
+// inUserMode makes this process a guard without root. As root (cli/tools/root-tests.sh) user mode is always off.
 func inUserMode(t *testing.T) {
 	t.Helper()
 	if os.Geteuid() == 0 {

@@ -77,7 +77,7 @@ func TestHeldBrowserTerminalCrossesAWorkerHandover(t *testing.T) {
 			admissions := 0
 			policy, err := New(Config{
 				TunnelBaseDomain: "tunnels.example.test", RuntimeBaseDomain: "runtime.example.test",
-				MaxHeaderBytes: 4096, MaxBodyBytes: 4096, Routes: NewRuntimeRouteMatcher(registry),
+				MaxHeaderBytes: 4096, Routes: NewRuntimeRouteMatcher(registry),
 				RuntimeCarrierTransport: browserTerminalTestRoundTripper{target: hostURL}, BrowserTerminalHub: hub,
 				BrowserTerminal: browserTerminalAdmissionFunc(func(context.Context, string, string, string) (control.BrowserTerminalAdmission, error) {
 					admissions++
@@ -207,11 +207,9 @@ func registerWhenSubscribed(t *testing.T, ctx context.Context, hub *BrowserTermi
 	}
 }
 
-// An edge install keeps every machine generation, so a released edge process marks its hub with HandOver: whichever
-// ends a browser terminal next, the host's carrier detaching after the drain's goaway (live, 2026-11-09: it came
-// before any timer and ended the terminal as a plain drop, 1006) or the grace running out, the browser gets exactly one
-// typed "moved" close (4301, before the process exits), and its reattach continues with the next record, nothing
-// repeated and nothing lost.
+// An edge install keeps every machine generation, so a released process marks its hub with HandOver:
+// whether the host's carrier detaches first or the grace runs out, the browser gets exactly one typed
+// "moved" close (4301), and its reattach continues with the next record, nothing repeated or lost.
 func TestHandOverEndsBrowserTerminalsMovedAndReattachContinues(t *testing.T) {
 	for _, end := range []string{"carrier detaches first", "grace ends first", "revoked while handing over"} {
 		t.Run(end, func(t *testing.T) { handOverEndsBrowserTerminalsMoved(t, end) })
@@ -304,7 +302,7 @@ func handOverEndsBrowserTerminalsMoved(t *testing.T, mode string) {
 	admissions := 0
 	policy, err := New(Config{
 		TunnelBaseDomain: "tunnels.example.test", RuntimeBaseDomain: "runtime.example.test",
-		MaxHeaderBytes: 4096, MaxBodyBytes: 4096, Routes: NewRuntimeRouteMatcher(registry),
+		MaxHeaderBytes: 4096, Routes: NewRuntimeRouteMatcher(registry),
 		RuntimeCarrierTransport: browserTerminalTestRoundTripper{target: hostURL}, BrowserTerminalHub: hub,
 		BrowserTerminal: browserTerminalAdmissionFunc(func(context.Context, string, string, string) (control.BrowserTerminalAdmission, error) {
 			admissions++

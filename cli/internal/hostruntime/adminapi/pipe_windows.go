@@ -173,7 +173,7 @@ var dialAdmin = func(ctx context.Context) (net.Conn, error) {
 	return conn, nil
 }
 
-// verifyServerProcess checks that the process serving the pipe runs as SYSTEM (Fable B11). An unelevated client
+// verifyServerProcess checks that the process serving the pipe runs as SYSTEM. An unelevated client
 // usually may not open a SYSTEM process's token; then the descriptor check (owner SYSTEM/Administrators, exclusive
 // DACL, first instance) is what proves the server, since no ordinary account can create such a pipe.
 func verifyServerProcess(conn net.Conn) error {

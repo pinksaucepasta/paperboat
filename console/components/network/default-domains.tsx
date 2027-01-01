@@ -3,7 +3,7 @@
 import { clientConfigQuery, useApiQuery } from "@/lib/api"
 import { CopyRow } from "@/components/copy-button"
 import { Section } from "@/components/section"
-import { Skeleton } from "@/components/ui/skeleton"
+import { TextSkeleton } from "@/components/skeletons"
 
 /** Your default domains, from the server's configuration: where machines and tunnels are opened. */
 export function DefaultDomains() {
@@ -35,7 +35,7 @@ export function DefaultDomains() {
           </div>
           <div className="min-w-0 sm:w-1/2">
             {domain === undefined ? (
-              <Skeleton className="my-2 h-4 w-40" />
+              <TextSkeleton line="my-1.5 font-mono text-code" className="w-40" />
             ) : (
               domain && <CopyRow value={domain} className="-ml-2.5 font-mono text-code sm:ml-0" />
             )}

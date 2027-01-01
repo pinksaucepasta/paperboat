@@ -11,8 +11,8 @@ import (
 	"time"
 )
 
-// F14-05 (the metadata half of "tampered metadata or file rejected"): the update client refuses signed metadata whose bytes
-// were altered, signed with the wrong key, or older than what it already trusts.
+// The update client refuses signed metadata that was altered, signed with the wrong key, or older than
+// what it already trusts.
 
 // Every metadata document is checked on its own: altering one signature byte of any of them refuses the update.
 func TestFetchVerifiedArtifactRejectsTamperedMetadata(t *testing.T) {

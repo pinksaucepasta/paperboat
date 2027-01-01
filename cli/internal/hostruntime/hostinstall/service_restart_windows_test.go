@@ -128,8 +128,8 @@ func TestHelperStopsSlowlyAsTheTestService(t *testing.T) {
 	_ = svc.Run("", slowStopHandler{})
 }
 
-// win-diff-1 W7 (review): paperboatd's restart of PaperboatSshd after an update started it while a stop was still
-// pending (the start fails, SSH stays down) once the caller's deadline ran out. The pending stop is waited out under
+// paperboatd's restart of PaperboatSshd after an update must not start it while a stop is still
+// pending (the start fails and SSH stays down), even once the caller's deadline has run out. The pending stop is waited out under
 // its own bound and the service runs again; a stopped one is started too (a failed update may have stopped it).
 func TestRestartOwnedServiceWaitsOutAPendingStop(t *testing.T) {
 	if allowed, err := checkAdministrator(); err != nil {
@@ -192,7 +192,7 @@ func TestHelperStaysStartPendingAsTheTestService(t *testing.T) {
 	_ = svc.Run("", stuckStartHandler{})
 }
 
-// A Windows test machine's upgrade hung with a service in StartPending and the install said only "context deadline
+// An upgrade that hangs with a service in StartPending must not say only "context deadline
 // exceeded": the error names the service, the state it is stuck in and how to look at it.
 func TestWindowsServiceStartWaitErrorNamesTheStuckService(t *testing.T) {
 	if allowed, err := checkAdministrator(); err != nil {

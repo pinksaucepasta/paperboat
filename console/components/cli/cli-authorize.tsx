@@ -5,6 +5,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { useRouter, useSearchParams } from "next/navigation"
 import { useState } from "react"
 import { api, ApiError, useApiQuery, workspacesQuery, type Data, type Workspace } from "@/lib/api"
+import { Email } from "@/components/email"
 import { BrandScreen, Heading, Outcome, brandPrimary, brandSecondary } from "@/components/brand-screen"
 import { Button } from "@/components/button"
 import { Field, FieldDescription, FieldLabel } from "@/components/ui/field"
@@ -13,6 +14,7 @@ import { NewMachineAccess } from "@/components/team/new-machine-access"
 import { WorkspacePicker } from "@/components/workspace-picker"
 import { useTrack } from "@/lib/analytics"
 import { ErrorMessage } from "@/components/error-reference"
+import { signInPath } from "@/lib/api-error"
 
 type DeviceRequest = Data<"/v1/auth/device/requests/{user_code}">
 
@@ -26,6 +28,38 @@ const requestPath = (code: string) => `auth/device/requests/${encodeURIComponent
 export function CliAuthorize() {
   const code = useSearchParams().get("code")?.trim().toUpperCase() ?? ""
   return <BrandScreen>{code ? <Request code={code} /> : <CodeForm />}</BrandScreen>
+}
+
+/** To what the computer belongs now: your personal account, or a team. */
+export function WhoseComputer({
+  computer,
+  enroll,
+  team,
+  email,
+}: {
+  computer: string
+  enroll: boolean
+  team?: string
+  email: string
+}) {
+  const address = <Email value={email} revealable />
+  if (!enroll)
+    return (
+      <>
+        {computer} is signed in as {address}.
+      </>
+    )
+  if (!team)
+    return (
+      <>
+        {computer} now belongs to your personal account, {address}.
+      </>
+    )
+  return (
+    <>
+      {computer} now belongs to the team {team}. You are signed in as {address}.
+    </>
+  )
 }
 
 function CodeForm() {
@@ -105,8 +139,13 @@ function Request({ code }: { code: string }) {
           `${data.client_label} is waiting for an owner or admin of ${workspaceName(data.workspace_id)} to approve it. You can close this tab and return to your terminal.`
         ) : (
           <>
-            Return to your terminal; {data.client_label} is {data.enroll ? "added" : "signed in"} as{" "}
-            {data.account.email}. You can close this tab.
+            <WhoseComputer
+              computer={data.client_label}
+              enroll={data.enroll}
+              team={data.workspace_id === "personal" ? undefined : workspaceName(data.workspace_id)}
+              email={data.account.email}
+            />{" "}
+            You can close this tab and return to your terminal.
           </>
         )}
       </Outcome>
@@ -121,6 +160,8 @@ function Request({ code }: { code: string }) {
   }
   if (data.state === "expired") return <Expired />
 
+  if (data.confirm_email) return <ConfirmEmail email={data.account.email} code={code} />
+
   return (
     <Pending
       data={data}
@@ -131,6 +172,32 @@ function Request({ code }: { code: string }) {
       error={decide.isError ? decide.error : undefined}
       onDecide={(decision, workspaceId) => decide.mutate({ decision, workspaceId })}
     />
+  )
+}
+
+/** A company's sign-in made this account: its person signs in to it once, comes back here and then adds the computer. */
+function ConfirmEmail({ email, code }: { email: string; code: string }) {
+  return (
+    <div className="flex flex-col gap-5">
+      <Heading
+        title="Confirm your email first"
+        text={
+          <>
+            Sign in once with <Email value={email} revealable className="font-medium break-words text-white" />. Then
+            you can add this computer.
+          </>
+        }
+      />
+      <Button
+        size="lg"
+        className={brandPrimary}
+        nativeButton={false}
+        render={<a href={signInPath(`/cli/authorize?code=${encodeURIComponent(code)}`)} />}
+      >
+        Sign in
+      </Button>
+      <p className="text-sm text-white/75">Only your company’s page opens? Contact support.</p>
+    </div>
   )
 }
 
@@ -160,12 +227,12 @@ function Pending({
   return (
     <div className="flex flex-col gap-5">
       <Heading
-        title={data.enroll ? "Add this computer to Paperboat?" : "Sign in again?"}
+        title={data.enroll ? "Add this computer?" : "Sign in again?"}
         text={
           <>
             <span className="font-medium text-white">{device}</span>{" "}
             {data.enroll ? "wants to join your Paperboat account" : "wants to sign in to your Paperboat account"}{" "}
-            <span className="font-medium text-white">{data.account.email}</span>.
+            <Email value={data.account.email} revealable className="font-medium text-white" />.
           </>
         }
       />
@@ -205,20 +272,20 @@ function Pending({
       <div className="flex gap-2">
         <Button
           size="lg"
-          className={`flex-1 ${brandPrimary}`}
-          disabled={busy}
-          onClick={() => onDecide("approve", data.enroll ? workspaceId : undefined)}
-        >
-          {data.enroll ? "Add" : "Sign in"}
-        </Button>
-        <Button
-          size="lg"
-          variant="secondary"
+          variant="outline"
           className={`flex-1 ${brandSecondary}`}
           disabled={busy}
           onClick={() => onDecide("deny")}
         >
           Deny
+        </Button>
+        <Button
+          size="lg"
+          className={`flex-1 ${brandPrimary}`}
+          disabled={busy}
+          onClick={() => onDecide("approve", data.enroll ? workspaceId : undefined)}
+        >
+          {data.enroll ? "Add" : "Sign in"}
         </Button>
       </div>
     </div>

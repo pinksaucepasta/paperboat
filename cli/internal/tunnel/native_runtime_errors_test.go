@@ -73,7 +73,7 @@ func TestCLINativePeerEventsIgnoreCancellationAndUnknownKinds(t *testing.T) {
 	privateCause := errors.New("private peer identity and transport detail")
 	observeCLINativePeerEvent(native.Event{
 		Kind: "dial_failed",
-		Err:  errors.Join(context.Canceled, syscall.Errno(5), privateCause), // EIO on the Linux test host.
+		Err:  errors.Join(context.Canceled, syscall.Errno(5), privateCause), // EIO on Linux.
 	})
 	if len(observed) != 1 {
 		t.Fatalf("mixed cancellation and native failure produced %d faults, want one", len(observed))

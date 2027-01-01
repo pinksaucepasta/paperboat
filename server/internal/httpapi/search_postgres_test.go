@@ -57,6 +57,11 @@ func TestSearchShowsOnlyWhatTheReaderMayOpen(t *testing.T) {
 			t.Fatalf("%v\n%s", err, query)
 		}
 	}
+	store.SetEncryptionKey("test-encryption-key")
+	sealed, err := store.SealRecipe("", []byte(`{"expires":"90d"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
 	x := fmt.Sprint(time.Now().UnixNano())
 	owner, member, stranger, team := "sro"+x, "srm"+x, "srs"+x, "srt-"+x
 	exec(`INSERT INTO users(id,workos_subject,primary_email,display_name,status) SELECT u,u,u||'@example.test',u,'active' FROM unnest($1::text[]) u`, []string{owner, member, stranger})
@@ -88,7 +93,7 @@ func TestSearchShowsOnlyWhatTheReaderMayOpen(t *testing.T) {
 		}
 		exec(`INSERT INTO workspace_domains(id,account_id,owner_team_id,hostname,challenge_reference,ownership_state,created_by_actor_id) VALUES($1,$2,nullif($3,''),$4,'x','verified',$2)`, id["domain"], account, team, name+".example.test")
 		exec(`INSERT INTO machine_port_names(id,scope,name,port,owner_account_id,owner_team_id,created_by) VALUES($1,'all_machines',$2,3000,CASE WHEN $4='' THEN $3 END,nullif($4,''),$3)`, id["port_name"], name, account, team)
-		exec(`INSERT INTO recipes(id,token_id,account_id,team_id,name,source,canonical,auth_hash,expires_at) VALUES($1,$1,$2,nullif($3,''),$4,'','{}'::jsonb,sha256(convert_to($1,'UTF8')),now()+interval '1 hour')`, id["recipe"], account, team, name)
+		exec(`INSERT INTO recipes(id,token_id,account_id,team_id,name,sealed,auth_hash,expires_at) VALUES($1,$1,$2,nullif($3,''),$4,$5,sha256(convert_to($1,'UTF8')),now()+interval '1 hour')`, id["recipe"], account, team, name, sealed)
 		exec(`INSERT INTO api_tokens(id,account_id,team_id,name,secret_hash,expires_at) VALUES($1,$2,nullif($3,''),$4,sha256(convert_to($1,'UTF8')),now()+interval '1 hour')`, id["api_token"], account, team, name)
 		scope := team
 		if scope == "" {

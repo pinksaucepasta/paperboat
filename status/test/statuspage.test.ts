@@ -122,7 +122,9 @@ test("all green: summary, status and components match the recorded responses, ke
   await healthy()
   const summary = await json("/api/v2/summary.json")
   assert.deepEqual(Object.keys(summary), ["page", "components", "incidents", "scheduled_maintenances", "status"])
-  sameShape(summary, { ...recorded.summary, incidents: [], scheduled_maintenances: [] }, "summary")
+  // A group has one key more than a plain component: each is held against its own recording.
+  const plain = (b: any) => ({ ...b, components: b.components.filter((c: any) => !c.group) }) // eslint-disable-line
+  sameShape(plain(summary), { ...recorded.summary, incidents: [], scheduled_maintenances: [] }, "summary")
   assert.deepEqual(summary.page, {
     id: "paperboat",
     name: "Paperboat",
@@ -135,12 +137,13 @@ test("all green: summary, status and components match the recorded responses, ke
   assert.ok(
     summary.components.length > 0 && summary.components.every((c: { status: string }) => c.status === "operational"),
   )
+  const top = summary.components.filter((c: any) => c.group_id === null) // eslint-disable-line
   assert.deepEqual(
-    summary.components.map((c: { position: number }) => c.position),
-    summary.components.map((_: unknown, i: number) => i + 1),
+    top.map((c: { position: number }) => c.position),
+    top.map((_: unknown, i: number) => i + 1),
   )
   sameShape(await json("/api/v2/status.json"), recorded.status, "status")
-  sameShape(await json("/api/v2/components.json"), recorded.components, "components")
+  sameShape(plain(await json("/api/v2/components.json")), recorded.components, "components")
   for (const p of [
     "/api/v2/incidents.json",
     "/api/v2/incidents/unresolved.json",
@@ -153,6 +156,39 @@ test("all green: summary, status and components match the recorded responses, ke
     assert.deepEqual(body.incidents ?? body.scheduled_maintenances, [], p)
   }
   timestamps(summary, "summary")
+})
+
+test("a component with regions is a Statuspage group: its regions follow it, named, with group_id", () => {
+  const since = Date.UTC(2026, 11, 1)
+  const region = (id: string, name: string, state: string) => ({ id, name, state, since, days: [], uptime: null })
+  const relays = {
+    id: "relays",
+    name: "Relays",
+    note: "n",
+    state: "degraded",
+    since,
+    days: [],
+    uptime: null,
+    units: [
+      { id: "check", name: "A check", state: "operational" }, // no days: never published
+      region("relays:region:europe", "Europe", "operational"),
+      region("relays:region:india", "India", "major"),
+      region("relays:region:ap", "AP", "new"),
+    ],
+  }
+  const snap = { at: since, public: { components: [relays], incidents: [], maintenance: [] } }
+  const out = bodies(snap as never, "https://status.example.test", since) as any // eslint-disable-line
+  const [group, ...children] = out["/api/v2/components.json"].components
+  sameShape(group, recorded.grouped.group, "group")
+  for (const c of children) sameShape(c, recorded.grouped.child, "child")
+  assert.deepEqual(group.components, ["relays:region:europe", "relays:region:india"])
+  assert.deepEqual(
+    children.map((c: any) => [c.id, c.name, c.status, c.group_id, c.position]), // eslint-disable-line
+    [
+      ["relays:region:europe", "Europe", "operational", "relays", 1],
+      ["relays:region:india", "India", "major_outage", "relays", 2],
+    ],
+  )
 })
 
 test("stale data is still a 200 with the last known state and the real updated_at, never a 503", async () => {

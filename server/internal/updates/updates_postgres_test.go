@@ -282,6 +282,20 @@ func TestTheServersUpdateMayTakeAllItsHolds(t *testing.T) {
 	w.shows("failed; Backup updated " + v1 + "; Server failed " + v1 + "; us waiting " + v1 + "; eu waiting " + v1 + "; Console waiting " + v1)
 }
 
+// The first node of a region must still go back when the last one fails at the end of its watch.
+func TestTheWayBackLastsAsLongAsTheRegionsUpdate(t *testing.T) {
+	r := run{hold: 24 * time.Hour, steps: []step{{part: "server", machine: "main"}, {part: "region", region: "us", node: "us-1"}}}
+	for range 9 {
+		r.steps = append(r.steps, step{part: "region", region: "eu", node: "eu"})
+	}
+	if got := r.wayBack(r.steps[2]); got < 9*2*r.hold || got > 9*2*r.hold+24*time.Hour {
+		t.Fatalf("nine nodes watched for a day each: %v", got)
+	}
+	if got := r.wayBack(r.steps[1]); got != 7*24*time.Hour {
+		t.Fatalf("one node: %v, want a week", got)
+	}
+}
+
 func TestARegionGoesBackAsAWhole(t *testing.T) {
 	w := newWorld(t)
 	w.start("upd_test_region_1")

@@ -1,6 +1,5 @@
-// Package appidentity tells an app on this machine who is connecting to it over private access: in headers on HTTP
-// requests and, for everything else, by the connection's address (pb whois). It does what tailscale serve's
-// Tailscale-User-* headers and tailscale whois do (tailscale ipn/ipnlocal/serve.go, addTailscaleIdentityHeaders).
+// Package appidentity tells an app on this machine who is connecting to it over private access: in
+// headers on HTTP requests and, for everything else, by the connection's address (pb whois).
 package appidentity
 
 import (
@@ -62,8 +61,8 @@ func FromContext(ctx context.Context) Visitor {
 	return who
 }
 
-// Set names the visitor in a request's headers. A value outside printable ASCII is encoded as RFC 2047 says, as
-// tailscale serve does. The caller drops what the other side sent first (Strip).
+// Set names the visitor in a request's headers. A value outside printable ASCII is encoded per
+// RFC 2047. The caller drops what the other side sent first (Strip).
 func (v Visitor) Set(header http.Header) {
 	for name, value := range map[string]string{"Paperboat-User-Id": v.UserID, "Paperboat-User-Email": v.Email, "Paperboat-User-Name": v.Name, "Paperboat-Token-Name": v.Token} {
 		if value != "" {

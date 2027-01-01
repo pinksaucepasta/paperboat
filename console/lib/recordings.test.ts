@@ -9,8 +9,10 @@ import {
   recordingControlSentence,
   recordingNeedsAdmin,
   recordingNeedsEnv,
+  recordingNeedsViewerEnv,
   recordingNeedsViewer,
   recordingScope,
+  recordingsPoll,
   recordingsQuery,
   recordingWorkspaceFor,
   recordsSessions,
@@ -20,6 +22,7 @@ import {
   toBase64,
 } from "@/lib/recordings"
 import { ApiError } from "@/lib/api"
+import { sampleFor } from "@/lib/api-sample"
 
 test("an asciicast v2 recording parses into timed output and resize events", () => {
   const cast = parseCast(
@@ -121,9 +124,11 @@ test("recordsSessions reads the parsed policy, not its text", () => {
 test("starting a recording with no ENV vault refuses with the ENV sentence and makes no key", async () => {
   const realFetch = globalThis.fetch
   const requests: string[] = []
+  let me = "usr_1"
   // The team has no recording key and its one viewer has no ENV vault, so the key cannot be made.
   globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
     requests.push(`${init?.method ?? "GET"} ${String(input)}`)
+    if (String(input).endsWith("/me")) return Response.json({ data: sampleFor("GET /v1/me", { id: me }) })
     return new Response(
       JSON.stringify({ data: { key: null, can_create: true, viewers: [{ account_id: "usr_1", has_grant: false }] } }),
       { status: 200, headers: { "content-type": "application/json" } },
@@ -131,6 +136,11 @@ test("starting a recording with no ENV vault refuses with the ENV sentence and m
   }) as typeof fetch
   try {
     await expect(startRecording(async () => "recording_key_unavailable", "team-1")).rejects.toThrow(recordingNeedsEnv)
+    // Somebody else's password would be needed: choosing one here would not help.
+    me = "usr_2"
+    await expect(startRecording(async () => "recording_key_unavailable", "team-1")).rejects.toThrow(
+      recordingNeedsViewerEnv,
+    )
     expect(requests.every((request) => request.startsWith("GET "))).toBe(true)
   } finally {
     globalThis.fetch = realFetch
@@ -162,10 +172,12 @@ test("the recordings query asks the server for one kind and keys it apart", asyn
   const urls: string[] = []
   globalThis.fetch = (async (url: string) => {
     urls.push(String(url))
-    return Response.json({ data: { recordings: [], total: 0 } })
+    return Response.json({
+      data: { items: [], total: 0, pagination: { limit: 50, offset: 50, total: 0, next_offset: null } },
+    })
   }) as unknown as typeof fetch
   try {
-    for (const kind of [undefined, "exec"] as const) {
+    for (const kind of [undefined, "exec", "deleted"] as const) {
       const options = recordingsQuery("t1", "m1", 2, kind)
       await (options.queryFn as (context: { signal: AbortSignal }) => Promise<unknown>)({
         signal: new AbortController().signal,
@@ -177,19 +189,26 @@ test("the recordings query asks the server for one kind and keys it apart", asyn
   expect(urls).toEqual([
     "/api/v1/teams/t1/recordings?limit=50&offset=50&machine=m1",
     "/api/v1/teams/t1/recordings?limit=50&offset=50&machine=m1&kind=exec",
+    "/api/v1/teams/t1/recordings?limit=50&offset=50&machine=m1&deleted=true",
   ])
   expect(recordingsQuery("t1", "m1", 2).queryKey).not.toEqual(recordingsQuery("t1", "m1", 2, "exec").queryKey)
 })
 
-// P-12: the machine records under recording_team (server MachinePolicy); the console must make or use that same key.
-test("a personal machine shared into a team records with the team's key, not a personal one", () => {
-  expect(recordingWorkspaceFor({ owner_account: "acct-me", recording_team_id: "team-1" }, "acct-me")).toBe("team-1")
+test("the recordings list refreshes every 3 s while one is recording, else every 15 s", () => {
+  expect(recordingsPoll(undefined)).toBe(15_000)
+  expect(recordingsPoll([])).toBe(15_000)
+  expect(recordingsPoll([{ state: "ended" }])).toBe(15_000)
+  expect(recordingsPoll([{ state: "ended" }, { state: "recording" }])).toBe(3_000)
+})
+
+// A machine can be in Personal and shared into teams at once: a terminal records in the workspace it was opened in.
+test("a terminal records with the key of the workspace it was opened in", () => {
+  expect(recordingWorkspaceFor({ owner_account: "acct-me", owner_team_id: "team-1" }, "acct-me")).toBe("team-1")
+  expect(recordingWorkspaceFor({ owner_account: "acct-other", owner_team_id: "team-1" }, "acct-me")).toBe("team-1")
   expect(recordingWorkspaceFor({ owner_account: "acct-me" }, "acct-me")).toBe("personal")
-  expect(recordingWorkspaceFor({ owner_team_id: "team-2" }, "acct-me")).toBe("team-2")
-  // Someone else's personal machine: only its owner can make that key.
+  // Someone else's personal terminal: only they can make that key.
   expect(recordingWorkspaceFor({ owner_account: "acct-other" }, "acct-me")).toBeUndefined()
-  expect(recordingWorkspaceFor({ owner_account: "acct-me", recording_team_id: "team-1" }, undefined)).toBeUndefined()
-  expect(recordingWorkspaceFor(undefined, "acct-me")).toBeUndefined()
+  expect(recordingWorkspaceFor({ owner_account: "acct-me" }, undefined)).toBeUndefined()
 })
 
 test("a member who cannot make the team's first key is told who can", async () => {

@@ -207,9 +207,8 @@ func runHostdWith(ctx context.Context, output io.Writer, config HostChildHostd, 
 			if err != nil {
 				return runtimeFailure("hostd handover listener stopped", err)
 			}
-			// Teleport's parent Shutdown once the child signalled readiness (lib/service/signals.go): stop accepting,
-			// drain, exit 0. A stop signal to this generation, or paperboatd stopping the one that took over (offline,
-			// set-user, reset, uninstall: its handover socket goes away), ends the drain and the worker is killed.
+			// Once the child signalled readiness: stop accepting, drain, exit 0. A stop signal to this generation,
+			// or paperboatd stopping the one that took over, ends the drain and the worker is killed.
 			drainCtx, cancel := context.WithTimeout(ctx, runtimewire.DrainLimit)
 			defer cancel()
 			go watchSuccessor(drainCtx, hostdproto.HandoverPath(socket), cancel)
@@ -233,7 +232,7 @@ func runHostdWith(ctx context.Context, output io.Writer, config HostChildHostd, 
 			// The tick's own timestamp can predate a freeze; the gap check needs the time the checker really ran.
 			if liveness.silent(server.Status(), time.Now()) {
 				owned.dumpActiveStacks(ctx, os.Stderr)
-				// Alive but frozen serves nobody either (test-l2, 2026-11-13: offline 2.5 h).
+				// Alive but frozen serves nobody either.
 				return errors.Join(runtimeFailure("the runtime worker stopped sending heartbeats", errWorkerSilent), notifier.Degraded("runtime worker stopped sending heartbeats"))
 			}
 		case <-watchdog:
@@ -262,7 +261,7 @@ func runWorkerWith(ctx context.Context, args []string, input io.Reader, output, 
 	if flags.Parse(args) != nil || flags.NArg() != 0 || !filepath.IsAbs(*socket) || (*tokenPath == "" && *tokenFD < 0) || (*tokenPath != "" && *tokenFD >= 0) || (*tokenPath != "" && !filepath.IsAbs(*tokenPath)) || *workerID == "" || *version == "" || *apiMin == 0 || *apiMin > 1024 || *apiMax < *apiMin || *apiMax > 1024 || *heartbeat < time.Second || *heartbeat > time.Minute {
 		return errors.New("invalid worker invocation")
 	}
-	// SIGQUIT is hostd's graceful drain after a handover (nginx's QUIT).
+	// SIGQUIT is hostd's graceful drain after a handover.
 	quit := make(chan os.Signal, 1)
 	signal.Notify(quit, syscall.SIGQUIT)
 	defer signal.Stop(quit)

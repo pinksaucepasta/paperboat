@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -82,7 +83,7 @@ func TestTerminalSharingReturnsOutputErrorsBeforeReportingSuccessOrMutating(t *t
 		case r.Method == http.MethodGet && r.URL.Path == "/v1/workspaces":
 			writeTestWorkspaces(t, w, "personal")
 		case r.Method == http.MethodGet && r.URL.Path == "/v1/terminal-sessions":
-			writeAPIData(t, w, map[string]any{"sessions": []any{state}, "pagination": map[string]any{"limit": echoedLimit(r), "offset": 0, "total": 1, "next_offset": nil}})
+			writeAPIData(t, w, map[string]any{"items": []any{state}, "pagination": map[string]any{"limit": echoedLimit(r), "offset": 0, "total": 1, "next_offset": nil}})
 		case r.Method == http.MethodGet && r.URL.Path == "/v1/terminal-sessions/ses_1/sharing":
 			writeAPIData(t, w, state)
 		case r.Method == http.MethodPost && r.URL.Path == "/v1/terminal-sessions/ses_1/sharing":
@@ -137,5 +138,37 @@ func TestTerminalSharingReturnsOutputErrorsBeforeReportingSuccessOrMutating(t *t
 	}
 	if len(faults) != 1 {
 		t.Fatalf("share fault observations = %d, want one", len(faults))
+	}
+}
+
+// Without a team, share changes what somebody who already has access may do, and only when the role is said.
+func TestShareChangesTheRoleOfSomebodyInTheTerminal(t *testing.T) {
+	dir := t.TempDir()
+	configPath := filepath.Join(dir, "config.json")
+	var asked []string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPut {
+			body, _ := io.ReadAll(r.Body)
+			asked = append(asked, r.URL.Path+" "+strings.TrimSpace(string(body)))
+		}
+		writeAPIData(t, w, map[string]any{"id": "ses_1", "name": "shared", "state": "closed", "role": "owner", "can_manage": true, "sharing": map[string]any{"audience": "none"}})
+	}))
+	defer server.Close()
+	writeTestProfile(t, dir, configPath, server.URL)
+	share := func(flags ...string) (int, string) {
+		var out bytes.Buffer
+		return run(context.Background(), append([]string{"--config", configPath, "session", "share", "ses_1"}, flags...), &out, &out), out.String()
+	}
+	if code, out := share("--member", "guest_1"); code != 2 || !strings.Contains(out, "share requires") || len(asked) != 0 {
+		t.Fatalf("without a role: code %d, asked %v: %s", code, asked, out)
+	}
+	for _, role := range []string{"interactive", "viewer"} {
+		if code, out := share("--member", "guest_1", "--role", role); code != 0 {
+			t.Fatalf("%s: code %d: %s", role, code, out)
+		}
+	}
+	const path = "/v1/terminal-sessions/ses_1/participants/guest_1/role "
+	if want := []string{path + `{"confirm_interactive_access":true,"role":"interactive"}`, path + `{"confirm_interactive_access":false,"role":"viewer"}`}; !slices.Equal(asked, want) {
+		t.Fatalf("asked %v, want %v", asked, want)
 	}
 }

@@ -128,9 +128,18 @@ func (r *SQLRepository) UpdateTargetPort(ctx context.Context, request UpdateTarg
 			return err
 		}
 		q := tx.Queries()
-		if _, err := q.ResolveMachineSSHManagementAuthorityForUpdate(ctx, dbsqlc.ResolveMachineSSHManagementAuthorityForUpdateParams{MachineID: request.UserMachineID, UserID: request.ActorUserID, MachineGeneration: int64(request.MachineGeneration)}); err != nil {
+		if _, err := q.ResolveMachineSSHPortAuthorityForUpdate(ctx, dbsqlc.ResolveMachineSSHPortAuthorityForUpdateParams{MachineID: request.UserMachineID, UserID: request.ActorUserID, MachineGeneration: int64(request.MachineGeneration)}); err != nil {
 			return authorityError(err)
 		}
+		uses, err := usesSSH(ctx, q, request.ActorUserID, request.UserMachineID, request.MachineGeneration)
+		if err != nil {
+			return err
+		}
+		defer func() {
+			if !uses {
+				result.OSUser = ""
+			}
+		}()
 		operation, err := managedOperationReplay(ctx, q, request.OperationID, request.ActorUserID, "target_update", requestHash)
 		if err != nil {
 			return err
@@ -194,13 +203,32 @@ func (r *SQLRepository) GetTarget(ctx context.Context, request GetTargetRequest)
 		if row.MachineGeneration != int64(request.MachineGeneration) {
 			return ErrUnavailable
 		}
-		if _, err := q.ResolveMachineSSHUseAuthority(ctx, dbsqlc.ResolveMachineSSHUseAuthorityParams{MachineID: request.UserMachineID, UserID: request.ActorUserID, MachineGeneration: int64(request.MachineGeneration)}); err != nil {
-			return authorityError(err)
+		uses, err := usesSSH(ctx, q, request.ActorUserID, request.UserMachineID, request.MachineGeneration)
+		if err != nil {
+			return err
+		}
+		if !uses {
+			if _, err := q.ResolveMachineSSHPortAuthority(ctx, dbsqlc.ResolveMachineSSHPortAuthorityParams{MachineID: request.UserMachineID, UserID: request.ActorUserID, MachineGeneration: int64(request.MachineGeneration)}); err != nil {
+				return authorityError(err)
+			}
 		}
 		result, err = machineTargetFromRow(row)
+		if !uses {
+			result.OSUser = ""
+		}
 		return err
 	})
 	return result, err
+}
+
+// usesSSH reports whether actor may use managed SSH on this installation of the machine. Who may only change the port
+// gets the target without its OS user.
+func usesSSH(ctx context.Context, q *dbsqlc.Queries, actor, machine string, generation uint64) (bool, error) {
+	_, err := q.ResolveMachineSSHUseAuthority(ctx, dbsqlc.ResolveMachineSSHUseAuthorityParams{MachineID: machine, UserID: actor, MachineGeneration: int64(generation)})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return false, nil
+	}
+	return err == nil, err
 }
 
 func (r *SQLRepository) ObserveHost(ctx context.Context, request ObserveHostRequest, proposed HostKeySet) (HostKeySet, error) {
@@ -478,7 +506,7 @@ func (r *SQLRepository) PromoteHost(ctx context.Context, request PromoteHostRequ
 			return err
 		}
 		// The host installs authorized keys for the new set on its next reconcile; wake it now (it listens to
-		// machine_access), or pb ssh was refused for about a minute after pb ssh trust-host (Linux test machine 2026-10-27).
+		// machine_access), or pb ssh is refused until then after pb ssh trust-host.
 		if err := machineevents.Publish(ctx, tx, []string{request.UserMachineID}, machineevents.TopicMachineAccess); err != nil {
 			return err
 		}

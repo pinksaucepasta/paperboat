@@ -47,8 +47,8 @@ func TestValidateRejectsUnsafeLimits(t *testing.T) {
 	}
 }
 
-// 2026-10-23: native terminals have no plan limit; the machine's protection ceiling is 256
-// and the message at the ceiling names it and the way out.
+// Native terminals have no plan limit; the message at the machine's protection ceiling names it and
+// the way out.
 func TestTerminalCeilingMessageNamesTheCeiling(t *testing.T) {
 	if DefaultResources.MaxSessions != 256 {
 		t.Fatalf("terminal ceiling = %d, want 256", DefaultResources.MaxSessions)

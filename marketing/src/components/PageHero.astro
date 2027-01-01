@@ -3,6 +3,8 @@
  * The top of a redesigned inner page: a wash in the page's own colour, the h1, a sentence or two,
  * the two buttons, and the page's own picture in a white frame (slot "visual") or, unframed, the default slot.
  */
+import { docsUrl, linkTarget } from "../site"
+
 interface Props {
   title: string
   /** The wash, as a CSS colour. */
@@ -19,7 +21,7 @@ const { title, tint, narrow = false } = Astro.props
     <div class="hero-lede"><slot name="lede" /></div>
     <div class="hero-actions">
       <a class="button button-primary" href="#get-started">Get started free</a>
-      <a class="button button-quiet" href="/docs/">Read the docs</a>
+      <a class="button button-quiet" href={docsUrl} {...linkTarget(docsUrl)}>Read the docs</a>
     </div>
   </div>
   <div class="wrap">

@@ -14,10 +14,9 @@ import (
 	wire "github.com/pinksaucepasta/paperboat/shared/machineservices"
 )
 
-// An idle machine polls its service policy and reports the same snapshot every few seconds. Before, each poll
-// rewrote machine_service_discovery_policies and each report rewrote machine_service_snapshots to extend a 30 s
-// lease (~1,700 + ~900 row versions an hour per machine on staging, PLAN 3b). Now an unchanged policy is read, an
-// unchanged report renews the stored lease only once less than half is left, and a stale generation still conflicts.
+// An idle machine polls its service policy and reports the same snapshot every few seconds. An unchanged policy
+// is only read, an unchanged report renews the stored lease only once less than half is left, and a stale
+// generation still conflicts.
 func TestUnchangedServicePolicyAndSnapshotWriteNoRowsOnPostgres(t *testing.T) {
 	dsn := os.Getenv("PAPERBOAT_TEST_DATABASE_DSN")
 	if dsn == "" {

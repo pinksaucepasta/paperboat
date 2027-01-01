@@ -9,7 +9,9 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/server/internal/credentials"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
+	"github.com/pinksaucepasta/paperboat/server/internal/operatorauth"
 	"github.com/pinksaucepasta/paperboat/server/internal/signinrules"
+	"github.com/pinksaucepasta/paperboat/server/internal/transactionalmail"
 )
 
 // ProviderName is a provider as the sign-in page lists it.
@@ -24,6 +26,7 @@ type Options struct {
 	Registrations string         `json:"registrations"`
 	Providers     []ProviderName `json:"providers"`
 	Mail          bool           `json:"mail"`
+	Passkeys      bool           `json:"passkeys"`
 }
 
 func (s *Service) Options(ctx context.Context) (Options, error) {
@@ -31,7 +34,10 @@ func (s *Service) Options(ctx context.Context) (Options, error) {
 	if err != nil {
 		return Options{}, err
 	}
-	out := Options{Password: rules.Password, Registrations: rules.Registrations, Providers: []ProviderName{}, Mail: s.Mail.Enabled()}
+	out := Options{Password: rules.Password, Registrations: rules.Registrations, Providers: []ProviderName{}, Passkeys: rules.Password && s.Passkeys != nil}
+	if out.Mail, err = transactionalmail.On(ctx, s.Store.Pool()); err != nil {
+		return Options{}, err
+	}
 	rows, err := s.Store.Pool().Query(ctx, `SELECT id,name FROM paperboat.sign_in_providers WHERE enabled ORDER BY name,id LIMIT $1`, maxProviders)
 	if err != nil {
 		return Options{}, err
@@ -69,10 +75,13 @@ type ConnectedMethod struct {
 func (s *Service) Methods(ctx context.Context, userID string) (out Methods, err error) {
 	err = s.Store.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
 		out = Methods{Providers: []ConnectedMethod{}}
-		if err := tx.QueryRow(ctx, `SELECT password_hash IS NOT NULL FROM user_credentials WHERE user_id=$1`, userID).Scan(&out.Password); err != nil {
+		rules, err := signinrules.Read(ctx, tx)
+		if err != nil {
 			return err
 		}
-		var err error
+		if err = tx.QueryRow(ctx, `SELECT $2::boolean AND password_hash IS NOT NULL FROM user_credentials WHERE user_id=$1`, userID, rules.Password).Scan(&out.Password); err != nil {
+			return err
+		}
 		if out.SecondFactor.On, err = credentials.People.Enrolled(ctx, tx, userID); err != nil {
 			return err
 		}
@@ -143,12 +152,29 @@ func (s *Service) EndSignIn(ctx context.Context, userID, id string) error {
 	return err
 }
 
+// EndSignInGroup signs the person out of every non-current session sharing the client label of id.
+func (s *Service) EndSignInGroup(ctx context.Context, userID, keep, id string) error {
+	var found bool
+	err := s.Store.InTx(ctx, func(ctx context.Context, tx *db.Tx) (err error) {
+		found, err = s.Devices.EndSignInGroupTx(ctx, tx, userID, keep, id)
+		return err
+	})
+	if err == nil && !found {
+		return ErrNotFound
+	}
+	return err
+}
+
 // EndOtherSignIns signs the person out everywhere but here.
 func (s *Service) EndOtherSignIns(ctx context.Context, userID, sessionID string) error {
 	return s.Store.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
-		if err := s.endSignInsTx(ctx, tx, userID, sessionID); err != nil {
+		ended, err := s.Devices.EndSignInsTx(ctx, tx, userID, sessionID)
+		if err != nil {
 			return err
 		}
-		return s.eventTx(ctx, tx, userID, "user.signed_out_elsewhere", nil)
+		if err := operatorauth.EndSessionsTx(ctx, tx, userID); err != nil {
+			return err
+		}
+		return s.eventTx(ctx, tx, userID, "user.signed_out_elsewhere", map[string]any{"count": ended})
 	})
 }

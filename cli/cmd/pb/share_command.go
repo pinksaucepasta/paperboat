@@ -34,7 +34,7 @@ func shareCommand() *cobra.Command {
 	command.Flags().SortFlags = false
 	addAudienceFlags(command)
 	command.Flags().Duration("ttl", shareLifetime, "how long the link stays up, such as 30m or 24h; at most 24h")
-	command.Flags().String("on", "", "machine of yours that gets the files and serves the link (default: this computer)")
+	command.Flags().String("on", "", "machine of yours, or a team's you manage, that gets the files and serves the link (default: this computer)")
 	command.Flags().Bool("json", false, "print the link as JSON to stdout and progress events to stderr")
 	return command
 }
@@ -185,11 +185,13 @@ func shareMachine(run sendRun) (machine api.UserMachine, known bool, err error) 
 	name, _ := run.command.Flags().GetString("on")
 	if strings.TrimSpace(name) == "" {
 		if run.command.Flags().Changed("on") {
-			return api.UserMachine{}, false, localArgumentError("--on needs the name of a machine of yours.")
+			return api.UserMachine{}, false, localArgumentError("--on needs the name of a machine of yours, or of a team's you manage.")
 		}
 		name = run.sourceMachineID
 	}
-	if machine, known = resolveWarmUserMachine(ctx, name); !known {
+	// The daemon's copy does not say who manages a team's machine.
+	if machine, known = resolveWarmUserMachine(ctx, name); !known || machine.OwnerTeamID != "" && machine.ID != run.sourceMachineID {
+		known = false
 		if machine, err = resolveUserMachine(ctx, run.client, name); err != nil {
 			return api.UserMachine{}, false, err
 		}
@@ -197,11 +199,15 @@ func shareMachine(run sendRun) (machine api.UserMachine, known bool, err error) 
 	return machine, known, shareMachineRefusal(machine, run.sourceMachineID, signedInAccount(run.command).ID)
 }
 
+// shareMachineRefusal is the console's rule (share-dialog.tsx destinationsOf): one's own machine, or a team's one manages
+// where the policy leaves them tunnels and files.
 func shareMachineRefusal(machine api.UserMachine, thisMachine, account string) error {
 	switch {
 	case machine.ID == thisMachine:
 		return nil
-	case account == "" || machine.OwnerAccount != account:
+	case machine.OwnerTeamID != "" && (!machine.CanManage || machine.PolicyOff("tunnel_manage") || machine.PolicyOff("files")):
+		return localArgumentError(machine.Alias + " is your team's, and you may not share links from it. Nothing was sent. An owner or admin of the team can. Name a machine of your own with --on, or leave it out to share from this computer.")
+	case machine.OwnerTeamID == "" && (account == "" || machine.OwnerAccount != account):
 		return localArgumentError(machine.Alias + " is not a machine of yours, so it cannot serve your link. Nothing was sent. Name one of your own with --on, or leave it out to share from this computer.")
 	case !machine.Online:
 		return usageError{err: errors.New("the machine that would serve the link is offline"), refusal: true,

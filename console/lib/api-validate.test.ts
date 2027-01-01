@@ -152,6 +152,7 @@ describe("api() at the boundary", () => {
     status: "active",
     role: "user",
     workos_subject: "user_1",
+    hide_email: false,
   }
 
   test("returns the data of a right answer and ignores extra fields", async () => {
@@ -163,16 +164,16 @@ describe("api() at the boundary", () => {
     const error = (await api("me").catch((e) => e)) as ApiError
     expect(error).toBeInstanceOf(ApiError)
     expect(error.code).toBe("invalid_response")
-    expect(error.message).toContain("GET /v1/me: data.id should be string, got number")
+    expect(error.cause).toContain("GET /v1/me: data.id should be string, got number")
   })
   test("a missing required field fails the same way", async () => {
     answer({ ...me, id: undefined })
     const error = (await api("me").catch((e) => e)) as ApiError
     expect(error.code).toBe("invalid_response")
-    expect(error.message).toContain("data.id is missing")
+    expect(error.cause).toContain("data.id is missing")
   })
   test("checked() is the same boundary for readers that do not use api()", () => {
-    expect(() => checked("GET", "me", { ...me, id: 1 })).toThrow("GET /v1/me: data.id should be string, got number")
+    expect(() => checked("GET", "me", { ...me, id: 1 })).toThrow("couldn’t be read")
     expect(checked("GET", "me", me)).toBe(me)
   })
 })

@@ -10,12 +10,10 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/service"
 )
 
-// StartStoppedService starts paperboatd's installed unit when the service manager has it stopped (systemctl stop,
-// launchctl bootout), the way install starts it, and waits until paperboatd answers (pb doctor --repair, P-14). A
-// running unit is not started again but is waited for the same way: launchd reports a job loaded while paperboatd
-// restarts (after an update or a crash) before its admin socket listens. Without systemd (a container) there is no
-// unit and nothing to do. A missing unit is ErrNotInstalled; starting needs root (ErrNotPrivileged), checking and
-// waiting do not.
+// StartStoppedService starts paperboatd's installed unit when the service manager has it stopped and
+// waits until paperboatd answers. A running unit is only waited for: launchd reports a job loaded
+// before its admin socket listens. Without systemd (a container) there is nothing to do. A missing
+// unit is ErrNotInstalled; starting needs root (ErrNotPrivileged), checking and waiting do not.
 func StartStoppedService(ctx context.Context) error {
 	return newUnixHost().startStopped(ctx, os.Geteuid())
 }

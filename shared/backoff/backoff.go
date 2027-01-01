@@ -1,6 +1,5 @@
-// Package backoff is the one retry schedule for control-plane calls: doubling waits with
-// multiplicative jitter, the shape tailscaled uses (util/backoff), so machines that failed together
-// (a server deploy drops every connection at once) do not retry together.
+// Package backoff is the one retry schedule for control-plane calls: doubling waits with multiplicative
+// jitter, so machines that failed together (a server deploy drops every connection) do not retry together.
 package backoff
 
 import (

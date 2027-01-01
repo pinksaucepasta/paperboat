@@ -94,7 +94,7 @@ func TestCarrierTunnelHandlerIsAheadOfRoutes(t *testing.T) {
 	}
 }
 
-// carrierTunnelTLS serves the tunnel name only with the platform wildcard config, and every other name as before.
+// carrierTunnelTLS serves the tunnel name only with the platform wildcard config, and every other name with the base config.
 func TestCarrierTunnelTLSUsesTheWildcard(t *testing.T) {
 	wildcard, base := &tls.Certificate{}, &tls.Certificate{}
 	config := carrierTunnelTLS("eu-alpha-c.runtime.example.test",

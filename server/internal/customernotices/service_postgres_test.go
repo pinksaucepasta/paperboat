@@ -13,6 +13,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/announcements"
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
+	"github.com/pinksaucepasta/paperboat/server/internal/transactionalmail/mailtest"
 )
 
 func testDB(t *testing.T) *db.DB {
@@ -78,7 +79,8 @@ func TestSendReachesTheAudienceOnce(t *testing.T) {
 	if _, err := s.Send(ctx, operator, "key-"+x, price); !errors.Is(err, ErrMailOff) {
 		t.Fatalf("send without mail configured: %v", err)
 	}
-	s.ConfigureMail(config.TransactionalMail{From: "Paperboat <noreply@example.test>"}, true)
+	s.ConfigureMail(config.TransactionalMail{})
+	t.Cleanup(mailtest.On(t, store))
 	preview := price
 	preview.DryRun = true
 	out, err := s.Send(ctx, operator, "preview-"+x, preview)
@@ -123,8 +125,8 @@ func TestSendReachesTheAudienceOnce(t *testing.T) {
 	if _, err = s.Send(ctx, operator, "breach2-"+x, breach); !errors.Is(err, announcements.ErrInvalid) {
 		t.Fatalf("a team that does not exist: %v", err)
 	}
-	page, _, err := s.List(ctx, 0, 100)
-	if err != nil || len(page) < 2 {
-		t.Fatalf("list = %d err=%v", len(page), err)
+	page, err := s.List(ctx, "", 100)
+	if err != nil || len(page.Items) < 2 {
+		t.Fatalf("list = %d err=%v", len(page.Items), err)
 	}
 }

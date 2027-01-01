@@ -114,6 +114,36 @@ func (c *Caller) collect(ctx context.Context, list List, filters map[string][]st
 	return paged(all, limit, offset), nil
 }
 
+// all reads every page of an offset list: an answer never silently stops at the first page.
+func (c *Caller) all(ctx context.Context, query url.Values, segments ...string) ([]row, error) {
+	if query == nil {
+		query = url.Values{}
+	}
+	query.Set("limit", "200")
+	items := []row{}
+	for offset := 0; ; {
+		var page struct {
+			Items      []row `json:"items"`
+			Pagination struct {
+				NextOffset *int `json:"next_offset"`
+			} `json:"pagination"`
+		}
+		query.Set("offset", strconv.Itoa(offset))
+		if err := c.get(ctx, &page, query, segments...); err != nil {
+			return nil, err
+		}
+		items = append(items, page.Items...)
+		next := page.Pagination.NextOffset
+		if next == nil {
+			return items, nil
+		}
+		if *next <= offset {
+			return nil, errors.New("the list's pages did not advance")
+		}
+		offset = *next
+	}
+}
+
 func paged(all []row, limit, offset int) Page {
 	page := Page{offset: offset}
 	if offset < len(all) {
@@ -140,7 +170,7 @@ func newestFirst(name string) func(a, b row) int {
 	return func(a, b row) int { return strings.Compare(text(b, name), text(a, name)) }
 }
 
-// resolveMachines turns names or IDs into machines, in order: an exact ID wins, else the one machine of that name.
+// machines turns names or IDs into machines, in order: an exact ID wins, else the one machine of that name.
 func (c *Caller) machines(ctx context.Context, refs []string) ([]row, error) {
 	out := make([]row, 0, len(refs))
 	for _, ref := range refs {

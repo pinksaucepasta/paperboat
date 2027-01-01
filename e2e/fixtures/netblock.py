@@ -26,7 +26,7 @@ import time
 from urllib.parse import urlsplit
 
 from e2e.core import config, verdict as V
-from e2e.fixtures import pool
+from e2e.fixtures import claims
 from e2e.platforms import guard
 
 TTL = 600          # the machine's own timer: longer than any row keeps a block, short enough to free a lost host
@@ -234,7 +234,7 @@ def recover(directory, announce=lambda text: None):
     failed = []
     for entry in left:
         try:
-            host = pool.golden_host(entry['host'])
+            host = claims.golden_host(entry['host'])
             guard.require_wipeable(host)
             lift(entry, _over_ssh(host))
             announce(f'removed the network block a dead cell left on {entry["host"]}')
@@ -268,7 +268,7 @@ def _read_script(names):
              'if command -v resolvectl >/dev/null; then resolvectl dns 2>/dev/null | sed -n "s/^[^:]*: *//p" '
              '| tr " " "\\n" | sed -n "s/^\\([0-9a-fA-F].*\\)/dns \\1/p"; fi',
              '{ ip -o route show default; ip -o -6 route show default; } | sed -n "s/.* via \\([^ ]*\\).*/gateway \\1/p"',
-             # the machine's own ssh connections, both ways: the controller's and, on a pool runner, the jump host's
+             # the machine's own ssh connections, both ways: the controller's and a jump host's
              'sudo -n ss -Htnp state established | awk \'/"ssh/ {print "ssh", $4}\'',
              'echo end']
     return '\n'.join(lines)

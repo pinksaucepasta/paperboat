@@ -11,7 +11,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/localdaemon"
 )
 
-// F19-07: a new sign-in restarts the daemon through the service (as pairing does), never a stop that the following
+// A new sign-in restarts the daemon through the service (as pairing does), never a stop that the following
 // check-only install step leaves stopped.
 func TestNewSignInRestartsTheDaemonService(t *testing.T) {
 	oldReplace, oldStop, oldInspect := replaceDaemonForSignIn, stopDaemonForNewSignIn, inspectDaemonForSignIn

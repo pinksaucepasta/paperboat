@@ -84,7 +84,7 @@ func TestUnavailableRouteHostServesBrandedBadGateway(t *testing.T) {
 	unavailable := &route.UnavailableHosts{}
 	unavailable.Replace([]string{"down.tunnels.example.test"})
 	policy, err := New(Config{TunnelBaseDomain: "tunnels.example.test", RuntimeBaseDomain: "runtime.example.test",
-		MaxHeaderBytes: 4096, MaxBodyBytes: 4096, Routes: routes, RouteUnavailable: unavailable.Has}, http.NotFoundHandler())
+		MaxHeaderBytes: 4096, Routes: routes, RouteUnavailable: unavailable.Has}, http.NotFoundHandler())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -135,16 +135,17 @@ func TestHoldForRouteWaitsOnlyWithinTheGrace(t *testing.T) {
 // X-Paperboat-Reference header and in the edge log line are one value; the page keeps the brand screen in both color schemes.
 func TestErrorPageTitleReferenceAndDarkMode(t *testing.T) {
 	titles := map[int]string{
-		400: "This link doesn't work", 401: "Sign in to continue", 403: "You don't have access to this app",
-		404: "Page not found", 409: "Paperboat couldn't finish this request", 413: "Request too large",
-		429: "Too many requests", 502: "This app isn't responding", 503: "Paperboat couldn't finish this request",
-		504: "Paperboat couldn't finish this request",
+		400: "This link doesn’t work", 401: "Sign in to continue", 403: "You don’t have access to this app",
+		404: "Page not found", 409: "Paperboat couldn’t finish this request", 413: "Request too large",
+		429: "Too many requests", 502: "This app isn’t responding", 503: "This app isn’t available right now",
+		504: "This app isn’t available right now",
 	}
 	actions := map[int]string{401: "Sign in", 409: "Try again", 429: "Try again", 502: "Try again", 503: "Try again", 504: "Try again"}
 	reference := regexp.MustCompile(`^support_[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$`)
 	// Other tests share the package's 4xx sampler; this one needs every line.
 	sampler := fourxxSample
 	fourxxSample = &sampledLog{limit: 1 << 20}
+	notFoundNoted = hostMinute{}
 	defer func() { fourxxSample = sampler }()
 	for status, title := range titles {
 		var logged bytes.Buffer
@@ -259,6 +260,7 @@ func TestNewReferenceFallsBackWhenRandomFails(t *testing.T) {
 func TestErrorPageNotesItsReferenceForTheControlPlane(t *testing.T) {
 	sampler := fourxxSample
 	fourxxSample = &sampledLog{limit: 1 << 20}
+	notFoundNoted = hostMinute{}
 	defer func() { fourxxSample = sampler }()
 	edgetelemetry.TakeErrorPages()
 	var out bytes.Buffer
@@ -283,6 +285,28 @@ func TestErrorPageNotesItsReferenceForTheControlPlane(t *testing.T) {
 	}
 	if again := edgetelemetry.TakeErrorPages(); len(again) != 0 {
 		t.Fatalf("pages noted twice: %v", again)
+	}
+}
+
+// A flood of "not found" pages costs the server one row per address and minute, and a bounded number of addresses.
+func TestNotFoundReferencesAreBoundedPerAddressAndMinute(t *testing.T) {
+	var m hostMinute
+	now := time.Unix(6000, 0)
+	if !m.allow("app.example.test", now) || m.allow("APP.example.test", now.Add(time.Second)) || !m.allow("app.example.test", now.Add(time.Minute)) {
+		t.Fatal("want one per address and minute")
+	}
+	allowed := 0
+	for i := range 10 * notFoundPerMinute {
+		if m.allow(strconv.Itoa(i), now.Add(2*time.Minute)) {
+			allowed++
+		}
+	}
+	if allowed != notFoundPerMinute {
+		t.Fatalf("%d addresses in one minute, want %d", allowed, notFoundPerMinute)
+	}
+	inner := &requestResponseWriter{ResponseWriter: httptest.NewRecorder(), host: "a.example.test"}
+	if writerHost(reportedPage{inner}) != "a.example.test" || writerHost(namedNotFound{ResponseWriter: httptest.NewRecorder(), host: "b.example.test"}) != "b.example.test" {
+		t.Fatal("the address is not found through the response writers")
 	}
 }
 

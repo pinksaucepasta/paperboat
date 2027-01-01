@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"os"
-	"strings"
 	"testing"
 	"time"
 
@@ -49,14 +48,6 @@ func TestRestoreRaisesIssuerEpochOnPostgres(t *testing.T) {
 		t.Fatal(err)
 	}
 	epochSQL := string(raw)
-	// Our own cloud's script has the same statement until it moves to pbh.
-	script, err := os.ReadFile("../../../deploy/pgbackrest/backup.sh")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if at := strings.Index(epochSQL, "DO $$"); at < 0 || !strings.Contains(string(script), "\n"+epochSQL[at:]+"ISSUER_EPOCH\n") {
-		t.Fatal("deploy/pgbackrest/backup.sh raises other counters than issuer_epoch.sql")
-	}
 	raise := func() {
 		t.Helper()
 		if _, err := store.SQL().ExecContext(ctx, epochSQL); err != nil {

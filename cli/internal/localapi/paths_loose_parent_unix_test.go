@@ -8,10 +8,8 @@ import (
 	"testing"
 )
 
-// Restored from main 15fc66e584 paths_unix_test.go TestResolvePathsAcceptsLooseUserParents: how the user set up the
-// folders above Paperboat's own (a 0777 parent) never blocks it and is never changed, while Paperboat's own state
-// directory is made 0700 and put back to 0700 when loosened later. Main reached the parent through XDG_STATE_HOME;
-// the layout is now statedir's, and PAPERBOAT_RUNTIME_STATE_ROOT is the user-chosen parent.
+// How the user set up the folders above Paperboat's own (a 0777 parent) never blocks it and is never changed, while
+// Paperboat's own state directory is made 0700 and put back to 0700 when loosened later.
 func TestResolvePathsAcceptsLooseUserParents(t *testing.T) {
 	if os.Geteuid() == 0 {
 		t.Skip("root ignores the override")

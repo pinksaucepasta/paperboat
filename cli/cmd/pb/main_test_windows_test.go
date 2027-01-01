@@ -25,6 +25,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/installsource"
 	"github.com/pinksaucepasta/paperboat/cli/internal/localapi"
 	"github.com/pinksaucepasta/paperboat/cli/internal/localdaemon"
+	"github.com/pinksaucepasta/paperboat/cli/internal/ownedpaths"
 	"github.com/pinksaucepasta/paperboat/cli/internal/shorttemp"
 	"github.com/pinksaucepasta/paperboat/cli/internal/windows/elevation"
 	"github.com/pinksaucepasta/paperboat/shared/supportref"
@@ -309,9 +310,9 @@ func TestWindowsUninstallRequiresConfirmedDaemonStopBeforeProductRemoval(t *test
 	}
 }
 
-// Security review, 2026-11-10: the elevated helper registered its directory, which the user can swap for a
-// junction, for deletion at restart; Windows deletes those paths as LocalSystem. The removal is now a command in
-// the user's own registry that runs as the user at the next sign-in, and nothing is left for the restart.
+// The uninstall helper's directory, which the user can swap for a junction, must not be registered for deletion at
+// restart (Windows deletes those paths as LocalSystem). The removal is a command in the user's own registry that runs
+// as the user at the next sign-in.
 func TestWindowsUninstallHelperDirectoryRemovalIsTheUsersNotARestartDelete(t *testing.T) {
 	runOnceKey := `Software\Paperboat Test\RunOnce ` + strconv.Itoa(os.Getpid())
 	t.Cleanup(func() { _ = registry.DeleteKey(registry.CURRENT_USER, runOnceKey) })
@@ -408,7 +409,7 @@ func TestRecoverExpiredWindowsUninstallHelpersRemovesOnlyValidatedInactiveRecord
 	if err := protectWindowsUninstallPath(directory, true); err != nil {
 		t.Fatal(err)
 	}
-	now := time.Now().UTC().Add(-10 * time.Minute)
+	now := time.Now().UTC().Add(-2 * elevation.PurgeDuration)
 	statusPath := filepath.Join(directory, "status.json")
 	plan := windowsUninstallPlan{Schema: windowsUninstallPlanSchema, SupportReference: supportref.New(), ProcessIDs: []uint32{4242}, StatusPath: statusPath, CreatedAt: now, ExpiresAt: now.Add(elevation.PurgeDuration)}
 	if err := writeProtectedWindowsUninstallJSON(filepath.Join(directory, "plan.json"), plan); err != nil {
@@ -450,7 +451,7 @@ func TestRecoverExpiredWindowsUninstallHelpersRefusesActiveOrMalformedRecords(t 
 	if err := protectWindowsUninstallPath(directory, true); err != nil {
 		t.Fatal(err)
 	}
-	now := time.Now().UTC().Add(-10 * time.Minute)
+	now := time.Now().UTC().Add(-2 * elevation.PurgeDuration)
 	statusPath := filepath.Join(directory, "status.json")
 	plan := windowsUninstallPlan{Schema: windowsUninstallPlanSchema, SupportReference: supportref.New(), ProcessIDs: []uint32{4343}, StatusPath: statusPath, CreatedAt: now, ExpiresAt: now.Add(elevation.PurgeDuration)}
 	if err := writeProtectedWindowsUninstallJSON(filepath.Join(directory, "plan.json"), plan); err != nil {
@@ -530,7 +531,7 @@ func TestCopyWindowsUninstallHelperVerifiesExactBytes(t *testing.T) {
 
 func TestRemovePathPreservingIsCaseInsensitiveOnWindows(t *testing.T) {
 	root := filepath.Join(t.TempDir(), "Paperboat")
-	inboxPath := filepath.Join(root, "State", "Paperboat Inbox")
+	inboxPath := filepath.Join(root, "MachineGuard", "Paperboat Inbox")
 	if err := os.MkdirAll(inboxPath, 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -541,7 +542,7 @@ func TestRemovePathPreservingIsCaseInsensitiveOnWindows(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(root, "Config.json"), []byte("remove"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := removePathPreserving(strings.ToUpper(root), []string{strings.ToLower(inboxPath)}); err != nil {
+	if err := ownedpaths.Remove(strings.ToUpper(root), []string{strings.ToLower(inboxPath)}); err != nil {
 		t.Fatal(err)
 	}
 	if content, err := os.ReadFile(sentinel); err != nil || string(content) != "keep" {
@@ -553,7 +554,7 @@ func TestRemovePathPreservingIsCaseInsensitiveOnWindows(t *testing.T) {
 }
 
 func TestFilesystemRootRejectsWindowsDriveAndUNCShare(t *testing.T) {
-	if !filesystemRoot(`C:\`) || !filesystemRoot(`\\server\share\`) || filesystemRoot(`C:\Paperboat`) {
+	if !ownedpaths.FilesystemRoot(`C:\`) || !ownedpaths.FilesystemRoot(`\\server\share\`) || ownedpaths.FilesystemRoot(`C:\Paperboat`) {
 		t.Fatal("Windows filesystem-root detection accepted a destructive cleanup target")
 	}
 }

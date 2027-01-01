@@ -5,6 +5,7 @@ import (
 	"errors"
 	"syscall"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/errorreport"
@@ -98,5 +99,37 @@ func TestTerminalAuxiliaryReplacementDoesNotDelayReadyTerminal(t *testing.T) {
 	case <-freshDone:
 	default:
 		t.Fatal("terminal exit did not join auxiliary setup")
+	}
+}
+
+func TestTransferSetupIsTriedAgainUntilItWorks(t *testing.T) {
+	notReady := errors.New("the machine is still starting")
+	for name, test := range map[string]struct {
+		works, calls int // the call that works, the calls made
+		failure      error
+	}{
+		"machine comes back": {works: 4, calls: 4, failure: notReady},
+		"stays unavailable":  {calls: 8, failure: notReady},
+		"access withdrawn":   {calls: 1, failure: accessEndedError{reason: "access ended", cause: notReady}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				var worker terminalInboxWorker
+				calls, shown := 0, 0
+				worker.start(t.Context(), func(ctx context.Context) error {
+					return retryTransferSetup(ctx, func(context.Context) error {
+						if calls++; calls == test.works {
+							return nil
+						}
+						return test.failure
+					})
+				}, func(error) { shown++ })
+				time.Sleep(10 * time.Minute)
+				worker.stop()
+				if calls != test.calls || (shown == 1) != (test.works == 0) || shown > 1 {
+					t.Fatalf("%d calls, shown %d times", calls, shown)
+				}
+			})
+		})
 	}
 }

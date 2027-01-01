@@ -92,3 +92,24 @@ func TestParsePCBListAttributesOnlyAnExactKnownLayout(t *testing.T) {
 		t.Fatalf("a truncated buffer must fail closed, err=%v", err)
 	}
 }
+
+// A connection list names the process and the byte a reset must name; the UDP list has no TCP record.
+func TestReadPCBListNamesTheProcess(t *testing.T) {
+	tuple := socketTuple{Source: netip.MustParseAddrPort("192.0.2.5:50000"), Destination: netip.MustParseAddrPort("203.0.113.9:443")}
+	list := pcbBuffer(104, [3]any{tuple, uint32(501), uint32(4)})
+	binary.LittleEndian.PutUint32(list[24+104+68:], 77)          // so_last_pid
+	binary.LittleEndian.PutUint32(list[24+104+104+32+80:], 1234) // rcv_nxt
+	binary.LittleEndian.PutUint32(list[24+104+104+32+52:], 5678) // snd_max
+	var found []pcb
+	if err := readPCBList(list, true, func(p pcb) { found = append(found, p) }); err != nil || len(found) != 1 || found[0] != (pcb{tuple, 501, 77, 4, 1234, 5678}) {
+		t.Fatalf("TCP: %+v %v", found, err)
+	}
+	if err := readPCBList(list, false, func(pcb) {}); !errors.Is(err, errPCBLayout) {
+		t.Fatalf("a TCP list read as UDP: %v", err)
+	}
+	udp := append(append([]byte{}, list[:24+104+104+32]...), list[len(list)-24:]...)
+	found = nil
+	if err := readPCBList(udp, false, func(p pcb) { found = append(found, p) }); err != nil || len(found) != 1 || found[0] != (pcb{tuple, 501, 77, 0, 0, 0}) {
+		t.Fatalf("UDP: %+v %v", found, err)
+	}
+}

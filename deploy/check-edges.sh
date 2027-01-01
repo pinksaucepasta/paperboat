@@ -56,7 +56,7 @@ trap 'exit 1' INT TERM
 # Follow each edge container's log from the window start until the gate stops; a replaced container's
 # follower ends by itself when that container exits, after its last line. The followers run as root, so the
 # script's own kill cannot reach them: each runs under `timeout`, and the exit trap pkills them through sudo
-# (a surviving follower held the ssh session open for 30 min on 2026-11-05).
+# (a surviving follower holds the ssh session open).
 for edge in "$@"; do
 	target=${edge%%=*}
 	on "$target" "since=$start; stop=$stopfile; seen=' '; end=\$((\$(date +%s) + 3600))

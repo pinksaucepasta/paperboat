@@ -8,8 +8,8 @@ import (
 	"github.com/pinksaucepasta/paperboat/shared/serverclock"
 )
 
-// TestRelativeTimeIsOnTheServerClock: a machine whose clock is 10 minutes ahead learns the server's time and must
-// show a session created 5 minutes ago on the server as 5m, not 15m (X-27); a future expiry reads "in", not "now".
+// TestRelativeTimeIsOnTheServerClock: a machine whose clock is 10 minutes ahead learns the server's time and must show
+// a session created 5 minutes ago on the server as 5m, not 15m; a future expiry reads "in", not "now".
 func TestRelativeTimeIsOnTheServerClock(t *testing.T) {
 	sent := time.Now()
 	serverNow := sent.Add(-10 * time.Minute) // the server is 10 minutes behind this machine

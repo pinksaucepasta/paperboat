@@ -43,6 +43,9 @@ func (e *Error) Error() string {
 }
 func (e *Error) Unwrap() error { return e.Cause }
 
+// LinkEndReason names this refusal in the record of the connection it ended (errorreport.LinkEndReason).
+func (e *Error) LinkEndReason() string { return string(e.Code) }
+
 type Frame struct {
 	Type        string          `json:"type"`
 	RequestID   string          `json:"request_id"`

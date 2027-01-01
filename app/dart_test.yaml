@@ -1,0 +1,2 @@
+tags:
+  render: # the screen renders: run on purpose, not in CI

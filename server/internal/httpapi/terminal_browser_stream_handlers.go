@@ -46,12 +46,12 @@ func writeTerminalBrowserTicket(w http.ResponseWriter, r *http.Request, signer b
 	case errors.Is(err, teams.ErrSSORequired):
 		writeWorkspaceError(w, r, workspace.ErrSSORequired)
 	case expectedHTTPErrorOnly(err, browserterminal.ErrBrowserKeyInvalid):
-		writeError(w, r, http.StatusBadRequest, "invalid_browser_key", "Create a new browser terminal key and retry.")
+		writeError(w, r, http.StatusBadRequest, "invalid_browser_key", "This connection's key is not valid. Open the terminal again.")
 	case expectedHTTPErrorOnly(err, browserterminal.ErrSessionInactive):
-		writeError(w, r, http.StatusUnauthorized, "unauthenticated", "A browser sign-in is required.")
+		writeError(w, r, http.StatusUnauthorized, "unauthenticated", "Your sign-in has ended. Sign in again.")
 	case errors.As(err, &pending) && expectedHTTPErrorOnly(err, pending):
 		w.Header().Set("Retry-After", strconv.Itoa(int(pending.RetryAfter/time.Second)))
-		writeError(w, r, http.StatusTooManyRequests, "too_many_pending_tickets", "This browser has too many terminal connections starting at once. It will retry shortly.")
+		writeError(w, r, http.StatusTooManyRequests, "too_many_pending_tickets", "Too many of your terminal connections are starting at once. Try again shortly.")
 	case expectedHTTPErrorOnly(err, browserterminal.ErrSessionClosed):
 		writeError(w, r, http.StatusConflict, "terminal_session_closed", "This terminal has closed or is unavailable.")
 	case expectedHTTPErrorOnly(err, browserterminal.ErrMachineEdgeUnavailable):
@@ -59,7 +59,7 @@ func writeTerminalBrowserTicket(w http.ResponseWriter, r *http.Request, signer b
 	case expectedHTTPErrorOnly(err, browserterminal.ErrForbidden, browserterminal.ErrTicketInvalid):
 		writeError(w, r, http.StatusNotFound, "terminal_session_not_found", "This terminal doesn't exist or isn't shared with you.")
 	case err != nil:
-		writeError(w, r, http.StatusServiceUnavailable, "terminal_unavailable", "Browser terminal is temporarily unavailable. Retry shortly.", err)
+		writeError(w, r, http.StatusServiceUnavailable, "terminal_unavailable", "This terminal is temporarily unavailable. Retry shortly.", err)
 	default:
 		if signer == nil {
 			writeError(w, r, http.StatusServiceUnavailable, "terminal_unavailable", "Machine identity is temporarily unavailable.")

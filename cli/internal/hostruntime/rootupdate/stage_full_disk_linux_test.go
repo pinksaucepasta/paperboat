@@ -16,9 +16,8 @@ import (
 	"testing"
 )
 
-// F14-03 (restored from main's TestStageBinaryOnAFullDiskIsRefusedAndKeepsThePreviousBinary): staging an update on a
-// really full filesystem (kernel ENOSPC on a tiny tmpfs, no write seam) is refused as the disk's fault, not an
-// invalid release; the installed binary beside it is byte-for-byte untouched and no partial staging file remains.
+// Staging on a really full filesystem (ENOSPC on a tiny tmpfs) is refused as the disk's fault, not an
+// invalid release; the installed binary is untouched and no partial file remains.
 func TestStagingOnAFullDiskIsRefusedAndKeepsTheInstalledBinary(t *testing.T) {
 	if os.Geteuid() != 0 {
 		t.Skip("mounting a small filesystem requires root")

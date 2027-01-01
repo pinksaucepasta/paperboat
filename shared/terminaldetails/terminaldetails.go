@@ -23,9 +23,11 @@ const (
 	// Action is the one request, on a native stream and on the browser's machine channel.
 	Action = "terminal-details"
 
-	// ScopeRead reads the details. ScopePeople adds who is attached; someone who holds only a browser link has no such scope.
+	// ScopeRead reads the details. ScopePeople adds who is attached, for who manages the terminals, and ScopeOthers for
+	// who does not: other people's accounts are then PersonIDs. Someone who holds only a browser link has neither.
 	ScopeRead   = "terminal:details"
 	ScopePeople = "terminal:people"
+	ScopeOthers = "terminal:others"
 
 	// GrantLifetime bounds how long a withdrawn access still reads.
 	GrantLifetime = time.Minute
@@ -33,17 +35,24 @@ const (
 	MaxSessions = 32
 )
 
-// Scopes are the scopes of a grant.
-func Scopes(people bool) []string {
-	if people {
-		return []string{ScopeRead, ScopePeople}
+// Scopes are the scopes of a grant; people is ScopePeople, ScopeOthers or "".
+func Scopes(people string) []string {
+	if people == "" {
+		return []string{ScopeRead}
 	}
-	return []string{ScopeRead}
+	return []string{ScopeRead, people}
+}
+
+// PersonID stands for an account in one terminal towards people who do not manage it: the machine names who is attached by
+// it and the server gives the name that goes with it, so that nobody learns another's account.
+func PersonID(session, account string) string {
+	sum := sha256.Sum256([]byte(session + "\x00" + account))
+	return "person_" + hex.EncodeToString(sum[:8])
 }
 
 // ValidScopes reports whether scopes are those of one kind of grant.
 func ValidScopes(scopes []string) bool {
-	return slices.Equal(scopes, Scopes(false)) || slices.Equal(scopes, Scopes(true)) || slices.Equal(scopes, []string{ScopeFiles})
+	return slices.Equal(scopes, Scopes("")) || slices.Equal(scopes, Scopes(ScopePeople)) || slices.Equal(scopes, Scopes(ScopeOthers)) || slices.Equal(scopes, []string{ScopeFiles})
 }
 
 // SessionsHash is the grant's request hash: it names exactly the terminals of one request, in its order.
@@ -77,6 +86,7 @@ func (a Answer) Of(sessions []string) map[string]Session {
 		}
 		one.Title, one.ForegroundProcess = Text(one.Title, 128), Text(one.ForegroundProcess, 128)
 		one.StartedIn, one.CurrentDirectory = Text(one.StartedIn, 1024), Text(one.CurrentDirectory, 1024)
+		one.Status = one.Status.Clean()
 		out[one.SessionID] = one
 	}
 	return out
@@ -102,10 +112,38 @@ type Session struct {
 	StartedIn         string `json:"started_in,omitempty"`
 	CurrentDirectory  string `json:"current_directory,omitempty"`
 	ForegroundProcess string `json:"foreground_process,omitempty"`
-	Columns           int    `json:"columns,omitempty"`
-	Rows              int    `json:"rows,omitempty"`
-	// Participants is absent without ScopePeople, and empty when nobody is attached.
+	// Status is what the program says about its work, absent when it says nothing.
+	Status  *Status `json:"status,omitempty"`
+	Columns int     `json:"columns,omitempty"`
+	Rows    int     `json:"rows,omitempty"`
+	// Participants is absent without ScopePeople and ScopeOthers, and empty when nobody is attached.
 	Participants *[]Participant `json:"participants,omitempty"`
+}
+
+// The states of a terminal's program, as people read them.
+const (
+	StatusWorking  = "working"
+	StatusNeedsYou = "needs_you"
+	StatusDone     = "done"
+	StatusFailed   = "failed"
+)
+
+// Status is what the program in a terminal says about its own work (OSC 7501 and its older relatives).
+type Status struct {
+	State string `json:"state"`
+	// Kind is what it needs a person for: permission, question or auth; empty when it did not say.
+	Kind string `json:"kind,omitempty"`
+	// App is the program's own identifier ("claude-code").
+	App     string `json:"app,omitempty"`
+	Message string `json:"message,omitempty"`
+}
+
+// Clean is a machine's status ready to show; nil when it is none we know.
+func (s *Status) Clean() *Status {
+	if s == nil || !slices.Contains([]string{StatusWorking, StatusNeedsYou, StatusDone, StatusFailed}, s.State) {
+		return nil
+	}
+	return &Status{State: s.State, Kind: Text(s.Kind, 32), App: Text(s.App, 32), Message: Text(s.Message, 256)}
 }
 
 type Participant struct {
@@ -114,6 +152,7 @@ type Participant struct {
 	ClientID     string    `json:"client_id"`
 	Role         string    `json:"role"`
 	ConnectedAt  time.Time `json:"connected_at"`
+	Typing       bool      `json:"typing,omitempty"`
 }
 
 // Grant is the server's answer for one machine: ask it for exactly SessionIDs, or Lists, with Credential. The rest is what a native

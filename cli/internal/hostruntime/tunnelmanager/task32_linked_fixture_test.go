@@ -69,14 +69,14 @@ type task32OriginObservation struct {
 	BodySHA256 string `json:"body_sha256"`
 }
 
-// TestTask32LinkedOwnerFixture runs a real shared daemon inspector service and
+// TestLinkedOwnerFixture runs a real shared daemon inspector service and
 // two production-compatible owner carrier clients. Live authorization always
 // uses the enrolled machine proof supplied by the PG authority fixture.
-func TestTask32LinkedOwnerFixture(t *testing.T) {
-	descriptorPath, edgeReadyPath := strings.TrimSpace(os.Getenv("PAPERBOAT_TASK32_DESCRIPTOR")), strings.TrimSpace(os.Getenv("PAPERBOAT_TASK32_EDGE_READY"))
-	readyPath, stopPath := strings.TrimSpace(os.Getenv("PAPERBOAT_TASK32_OWNER_READY")), strings.TrimSpace(os.Getenv("PAPERBOAT_TASK32_STOP"))
-	evidencePath := strings.TrimSpace(os.Getenv("PAPERBOAT_TASK32_EVIDENCE"))
-	reseedPath := strings.TrimSpace(os.Getenv("PAPERBOAT_TASK32_RESEED"))
+func TestLinkedOwnerFixture(t *testing.T) {
+	descriptorPath, edgeReadyPath := strings.TrimSpace(os.Getenv("PAPERBOAT_TEST_LINKED_DESCRIPTOR")), strings.TrimSpace(os.Getenv("PAPERBOAT_TEST_LINKED_EDGE_READY"))
+	readyPath, stopPath := strings.TrimSpace(os.Getenv("PAPERBOAT_TEST_LINKED_OWNER_READY")), strings.TrimSpace(os.Getenv("PAPERBOAT_TEST_LINKED_STOP"))
+	evidencePath := strings.TrimSpace(os.Getenv("PAPERBOAT_TEST_LINKED_EVIDENCE"))
+	reseedPath := strings.TrimSpace(os.Getenv("PAPERBOAT_TEST_LINKED_RESEED"))
 	if descriptorPath == "" || edgeReadyPath == "" || readyPath == "" || stopPath == "" || evidencePath == "" || reseedPath == "" {
 		t.Skip("set task32 descriptor, ready and stop paths")
 	}

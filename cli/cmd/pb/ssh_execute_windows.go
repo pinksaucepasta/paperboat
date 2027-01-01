@@ -152,8 +152,8 @@ func executeManagedSSH(cobraCommand *cobra.Command, ctx *command.Context, client
 }
 
 // writeWindowsSSHKnownHosts writes the machine's host keys, named by its alias (the connection sets HostKeyAlias), to a
-// file for ssh.exe, as Tailscale writes known_hosts from its CLI (~/ref/tailscale/cmd/tailscale/cli/ssh.go:99-102),
-// so OpenSSH starts no pb KnownHostsCommand. The keys come from the daemon's machine list, else from the server.
+// file for ssh.exe, so OpenSSH starts no pb KnownHostsCommand. The keys come from the daemon's machine list, else from
+// the server.
 func writeWindowsSSHKnownHosts(ctx context.Context, client *api.Client, machine api.UserMachine, destination managedssh.Destination) (string, error) {
 	hostKeys := machine.SSHHostKeys
 	if len(hostKeys) == 0 {

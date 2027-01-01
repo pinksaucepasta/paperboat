@@ -122,7 +122,7 @@ class ResetRecovery(unittest.TestCase):
 
 
 class MacTrust(unittest.TestCase):
-    """G-52 macOS #1/#3 (golden 2026-12-17): setup recovery was "not healthy" only because the browser certificate
+    """G-52 macOS #1/#3: setup recovery was "not healthy" only because the browser certificate
     waited for approval at the Mac's screen. The row approves it as the person there would, and restores the right."""
 
     class Device:

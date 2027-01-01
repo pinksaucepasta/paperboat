@@ -98,3 +98,24 @@ func TestNetworkChangeWakesTheRelayProbe(t *testing.T) {
 		t.Fatal("a network change did not wake the relay probe")
 	}
 }
+
+// A relay that carries only the connections to a team's machines is never the home, however near it is: other peers cannot reach it.
+func TestAPartialRelayIsNeverHome(t *testing.T) {
+	a := &Authority{}
+	a.relay.nodes = map[tailcfg.DERPRegionID]RegionalNode{1: {NodeID: "team", Partial: true}, 2: {NodeID: "all"}}
+	a.SetRelayLatencies(time.Now(), []string{"team", "all"}, map[string]time.Duration{"team": time.Millisecond, "all": 90 * time.Millisecond})
+	if got := a.relay.probes.preferred; got != "all" {
+		t.Fatalf("home relay %q", got)
+	}
+	nodes := []RegionalNode{{NodeID: "team", Partial: true}, {NodeID: "all"}}
+	listener := &Authority{}
+	listener.relay.home = regionalID("team")
+	if got := listener.homeFor(nodes, ""); got != "all" {
+		t.Fatalf("home relay %q of a listener whose home became partial", got)
+	}
+	for _, fallback := range []string{"", "team", "all"} { // before the first probes
+		if got := (&Authority{}).homeFor(nodes, fallback); got != "all" {
+			t.Fatalf("home relay %q with the fallback %q", got, fallback)
+		}
+	}
+}

@@ -151,10 +151,6 @@ class Runner(unittest.TestCase):
 
 class StartOrder(unittest.TestCase):
     """`e2e run` starts the longest cells first, so that the tail of a run is short. Which cells run does not change."""
-    DATA = {'cells': {'G-03/linux': {'p95': 562}, 'G-03/macos': {'p95': 653}, 'G-01/web': {'p95': 506},
-                      'G-05/macos': {'p95': 653}, 'G-08/linux': {'p95': 1200}},
-            'tests': {'G-08': {'p95': 1000}, 'G-09': {'p95': 400}}}
-
     def tests(self):
         def test(test_id, platforms, timeout):
             return dataclasses.replace(declare(lambda t: None), id=test_id, platforms=tuple(platforms), timeout=timeout)
@@ -165,18 +161,7 @@ class StartOrder(unittest.TestCase):
 
     def order(self, copies=3, **selection):
         return [(test.id, platform, copy)
-                for test, platform, copy in runner.plan(self.tests(), copies=copies, data=self.DATA, **selection)]
-
-    def test_unmeasured_rows_first_by_declared_timeout_then_measured_longest_first_ties_by_id(self):
-        rows = list(dict.fromkeys((test_id, platform) for test_id, platform, _ in self.order()))
-        self.assertEqual(rows, [
-            ('G-33', P.MACOS), ('G-33', P.WINDOWS),            # no measurement: declared 2100 s
-            ('G-02', P.LINUX), ('G-02', P.WINDOWS),            # no measurement: declared 900 s
-            ('G-08', P.LINUX),                                 # p95 1200 of its own
-            ('G-08', P.DEBIAN),                                # none of its own: the row's 1000
-            ('G-03', P.MACOS), ('G-05', P.MACOS),              # 653 each: by id
-            ('G-03', P.LINUX), ('G-01', P.WEB),                # 562, 506
-            ('G-09', P.LINUX)])                                # the row's 400
+                for test, platform, copy in runner.plan(self.tests(), copies=copies, **selection)]
 
     def test_the_copies_of_a_row_stay_together_in_copy_order(self):
         order = self.order()
@@ -190,18 +175,13 @@ class StartOrder(unittest.TestCase):
         every = [(tests[test_id], platform, copy) for test_id in tests for platform in tests[test_id].platforms
                  for copy in (1, 2, 3)]
         by_id = lambda cells: sorted(cells, key=lambda cell: (cell[0].id, cell[1], cell[2]))
-        self.assertEqual(by_id(runner.plan(tests, copies=3, data=self.DATA)), by_id(every))
-        self.assertEqual(len(runner.plan(tests, ['G-03', 'G-33'], [P.MACOS], 2, data=self.DATA)), 4)
+        self.assertEqual(by_id(runner.plan(tests, copies=3)), by_id(every))
+        self.assertEqual(len(runner.plan(tests, ['G-03', 'G-33'], [P.MACOS], 2)), 4)
 
-    def test_with_no_durations_every_row_goes_by_its_declared_timeout_then_id(self):
-        empty = {'cells': {}, 'tests': {}}
-        order = [(test.id, platform) for test, platform, copy in runner.plan(self.tests(), copies=1, data=empty)]
+    def test_rows_go_by_their_declared_timeout_then_id(self):
+        order = [(test.id, platform) for test, platform, copy in runner.plan(self.tests(), copies=1)]
         self.assertEqual([test_id for test_id, _ in order],
                          ['G-33', 'G-33', 'G-08', 'G-08', 'G-02', 'G-02', 'G-03', 'G-03', 'G-05', 'G-01', 'G-09'])
-
-    def test_a_durations_file_that_cannot_be_read_does_not_stop_the_plan(self):
-        with mock.patch.object(runner.durations, 'load', side_effect=OSError('gone')):
-            self.assertEqual(len(runner.plan(self.tests(), copies=1)), 11)
 
     def test_the_result_tables_stay_sorted_by_id(self):
         records = [{'id': test_id, 'platform': platform, 'copy': 1, 'verdict': V.PASS}

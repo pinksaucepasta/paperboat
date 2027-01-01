@@ -7,12 +7,9 @@ import (
 	"time"
 )
 
-// WarmPolicies fills the policy cache for up to limit online machines before the server reports ready. After a
-// restart the cache is empty and every machine reconnects at once, each needing a document built from PostgreSQL
-// (~300 ms on a large team); the warm-up builds them with bounded concurrency first, for the key an idle daemon asks
-// with (until-revoked authority, no admitted scopes). A document built here is the one the machine's first refresh
-// finds, exactly as if an earlier refresh had built it. It waits for the LISTEN session (a document is stored only
-// while one is attached) and returns the number cached; ctx bounds it all, and anything not built is built on demand.
+// WarmPolicies fills the policy cache for up to limit online machines before the server reports ready, so the reconnect
+// after a restart does not build every document at once. It builds them as an idle daemon asks, with bounded
+// concurrency, waits for the LISTEN session and returns the number cached; anything not built is built on demand.
 func (s *NetworkService) WarmPolicies(ctx context.Context, limit, workers int) (int, error) {
 	if limit < 1 || workers < 1 {
 		return 0, ErrInvalid

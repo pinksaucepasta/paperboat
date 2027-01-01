@@ -1,0 +1,15 @@
+name: Documentation
+description: Something in the docs is wrong or missing
+labels: ["kind: docs", "state: needs triage"]
+body:
+  - type: input
+    id: page
+    attributes:
+      label: Which page?
+      description: A link or the file name.
+  - type: textarea
+    id: problem
+    attributes:
+      label: What is wrong or missing?
+    validations:
+      required: true

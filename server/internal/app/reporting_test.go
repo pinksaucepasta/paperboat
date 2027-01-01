@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"github.com/pinksaucepasta/paperboat/shared/health"
+	"github.com/pinksaucepasta/paperboat/shared/reporting"
 	sharedtelemetry "github.com/pinksaucepasta/paperboat/shared/telemetry"
 	"io"
 	"log/slog"
@@ -327,6 +328,9 @@ func TestTelemetryObserverDrainsBeforeReporterAdmissionCloses(t *testing.T) {
 		close(entered)
 		<-release
 		reporter.ObserveEvent(event)
+		if reporter.AdmitLine() { // what the program logs until then goes out too
+			reporter.CaptureLine(reporting.Line{Level: "error", Message: "http_end", Reference: event.CorrelationID})
+		}
 	})
 	ref := supportreport.NewReference()
 	if _, err := events.Record(sharedtelemetry.EventInput{
@@ -362,18 +366,13 @@ func TestTelemetryObserverDrainsBeforeReporterAdmissionCloses(t *testing.T) {
 		t.Fatal("telemetry and reporter did not drain")
 	}
 	deadline := time.After(3 * time.Second)
-	for {
+	for metric, line := false, false; !metric || !line; {
 		select {
 		case envelope := <-envelopes:
-			if !strings.Contains(envelope, `"type":"log"`) {
-				continue
-			}
-			if !strings.Contains(envelope, "http_billing") || !strings.Contains(envelope, ref) {
-				t.Fatalf("drained operation telemetry missing from Sentry envelope: %s", envelope)
-			}
-			return
+			metric = metric || strings.Contains(envelope, "http_billing")
+			line = line || strings.Contains(envelope, `"type":"log"`) && strings.Contains(envelope, "http_end") && strings.Contains(envelope, ref)
 		case <-deadline:
-			t.Fatal("accepted operation telemetry was not exported before reporter shutdown")
+			t.Fatalf("not everything was exported before reporter shutdown: metric %v, log line %v", metric, line)
 		}
 	}
 }

@@ -50,8 +50,8 @@ func (task40BrowserClock) Now() time.Time { return time.Now().UTC() }
 // This opt-in held fixture exposes the real PTY/dispatcher/WebSocket boundary.
 // The control-plane fixture supplies an actual signed owner credential; no
 // participant metadata or successful authorization is manufactured here.
-func TestTask40HoldBrowserRuntime(t *testing.T) {
-	input := os.Getenv("PAPERBOAT_TASK40_BROWSER_RUNTIME")
+func TestHoldBrowserRuntime(t *testing.T) {
+	input := os.Getenv("PAPERBOAT_TEST_SHARING_BROWSER_RUNTIME")
 	if input == "" {
 		t.Skip("private Task40 browser runtime fixture is opt-in")
 	}
@@ -73,13 +73,13 @@ func TestTask40HoldBrowserRuntime(t *testing.T) {
 	if err != nil || json.Unmarshal(encoded, &in) != nil {
 		t.Fatal("runtime fixture input unavailable or invalid")
 	}
-	approvedHost := os.Getenv("PAPERBOAT_TASK40_RUNTIME_HOST")
+	approvedHost := os.Getenv("PAPERBOAT_TEST_SHARING_RUNTIME_HOST")
 	if in.ListenAddress != "127.0.0.1:0" &&
 		(net.ParseIP(approvedHost) == nil ||
 			(in.ListenAddress != net.JoinHostPort(approvedHost, "15442") && in.ListenAddress != net.JoinHostPort(approvedHost, "15443"))) {
 		t.Fatal("runtime must bind the configured fixture address or ephemeral loopback")
 	}
-	dashboardHost := os.Getenv("PAPERBOAT_TASK40_DASHBOARD_HOST")
+	dashboardHost := os.Getenv("PAPERBOAT_TEST_SHARING_DASHBOARD_HOST")
 	key, err := base64.RawURLEncoding.DecodeString(in.PublicKey)
 	if err != nil || len(key) != ed25519.PublicKeySize {
 		t.Fatal("invalid authority public key")

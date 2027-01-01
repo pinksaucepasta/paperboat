@@ -1,6 +1,7 @@
-// Package ownedpaths is the one list of the names Paperboat creates in a user's Paperboat directories (configuration,
-// credentials, state, cache, logs, runtime). `pb uninstall` and `pb reset` remove exactly these and leave everything
-// else, so a new file or directory in one of those places must be added here in the same commit.
+// Package ownedpaths says what `pb uninstall` and `pb reset` may remove from a person's folders. Everything in
+// statedir.Base() is Paperboat's and is not listed. The names here are the ones Paperboat uses where a person may keep
+// files too: its folders in the account's configuration and cache folders (userpaths hands out no other name there) and
+// the folders a person names (--state-root, auth.profile_dir).
 package ownedpaths
 
 import (
@@ -9,22 +10,19 @@ import (
 	"runtime"
 	"strings"
 
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
 	"github.com/pinksaucepasta/paperboat/shared/lazyre"
 )
 
 // Tree maps the name patterns (path.Match, lower case) of a directory's owned entries to what they hold. A nil Tree is
-// a file, or a directory whose names are generated at run time and which Paperboat alone fills: all of it is owned.
+// owned whole: a file, or a folder only Paperboat fills.
 type Tree map[string]Tree
 
 // hex32 is a generated name of 16 bytes in hex.
 var hex32 = strings.Repeat("[0-9a-f]", 32)
 
-var diagnostics = Tree{
-	"writer.lock": nil, "events-*": nil, "sentry-flood.json": nil, ".sentry-flood-*": nil,
-	"last-unexpected-failure.txt": nil, "last-daemon-failure.txt": nil, "last-setup-failure.json": nil, "last-diagnostics-failure.txt": nil, ".last-diagnostics-failure.txt-*": nil,
-}
-
-// profile is auth.profile_dir (default <config>/credentials).
+// profile is auth.profile_dir. A person may keep own credentials in a folder of that name, so its folders are not
+// owned whole.
 var profile = Tree{
 	// <issuer key>.json, its journal and its locks
 	"profiles":                    {hex32 + ".json": nil, hex32 + ".json.*": nil},
@@ -46,70 +44,43 @@ var hostRuntime = Tree{
 	"machine-control.json": nil, ".machine-control-*": nil, "network-fingerprint-secret.json": nil,
 	".network-fingerprint-secret-*": nil, "peer-endpoint.json": nil, ".peer-endpoint-*": nil,
 	"renewal-refused.json": nil, "renewal-backoff.json": nil, ".runtime-identity-renewal.lock": nil,
-	"bandwidth-usage.json": nil, "*-bandwidth-usage.json": nil, "bandwidth-usage-flows.json": nil, "*-bandwidth-usage-flows.json": nil, "*-offline-audit.json": nil, "*-offline-audit.json.adopt": nil, "bootstrap-resume.json": nil, "enrollment-token": nil,
+	"bandwidth-usage.json": nil, "bandwidth-usage-flows.json": nil, "bootstrap-resume.json": nil,
 	"state.db": nil, "state.db-wal": nil, "state.db-shm": nil, "state.db-journal": nil, "state.db.reset-*": nil,
-	"hostd-startup-error.log": nil, "carrier-startup-error.log": nil, "availability-policy.json": nil,
-	"authorization": {"jwks.json": nil, "*-jwks.json": nil},
-	"runtime":       nil, "recordings": nil, "file-transfers": nil, "tunnel": nil, "private-access": nil,
-	"origin-credentials": nil, "config-sync": nil, "environment": nil, "peer-network": nil, "agent": nil,
-	"updates": nil, "session-owners": nil, "workflows": {"tunnel-create": nil}, "hostd": {"fence.json": nil, "owner-stopped": nil, "goodbye": nil},
+	"authorization": {"jwks.json": nil, "managed-ssh-ca-set.json": nil},
+	"workflows":     {"tunnel-create": nil},
+	"run":           {"pb.sock": nil, "daemon.sock": nil, "paperboat-ssh-agent.sock": nil, "ssh_known_hosts": nil},
+	"daemon":        nil, "hostd": nil, "runtime": nil, "recordings": nil, "file-transfers": nil, "inbox-sums": nil, "tunnel": nil,
+	"private-access": nil, "origin-credentials": nil, "config-sync": nil, "environment": nil, "peer-network": nil, "agent": nil,
+	"updates": nil, "session-owners": nil,
 }
 
-// app is <config|state|cache|data|logs|run>/paperboat. Several of these are one directory on macOS and Windows.
+// app is a folder named paperboat in the account's configuration or cache folder, or a configuration folder a person names.
 var app = Tree{
-	"config.json": nil, "*.json.workspaces": nil,
-	"*.json.confirmation.json.*": nil, "*.preferences.json": nil,
-	"credentials-location.json": nil, "telemetry.jsonl": nil, "telemetry.jsonl.[0-9]*": nil,
-	"config-sync.jsonc": nil, "env-hook.json": nil, "recipe-env.json": nil, "env-hook.json.pending": nil, "recipe-env.json.pending": nil, "recipe-key.json": nil, "recipe-apply.json": nil,
-	"replaces-machine.json": nil, "dns.json": nil,
-	"credentials":     profile,
-	"machineguard":    {"trusted-ca": nil},
-	"file-index.json": nil,
-	"update-policy":   {hex32 + hex32 + ".json": nil, hex32 + hex32 + "-client-caps.json": nil}, // cmd/pb client_caps.go
-	"daemon.lock":     nil, "daemon.lock.owner.json": nil, "install.lock": nil, "machine-inventory.json": nil,
-	"daemon.sock": nil, "local-api.sock": nil, "paperboat-ssh-agent.sock": nil, "ssh_known_hosts": nil,
-	"run":         {"user": nil, "local-api.sock": nil, "paperboat-ssh-agent.sock": nil, "ssh_known_hosts": nil, "daemon.sock": nil}, // user: statedir.RunDir() in a container without root
-	"diagnostics": diagnostics,
-	"bugreports":  {"bugreport-*.zip": nil},
-	"runtime":     hostRuntime,
-	"elevation":   {"request-*": nil},
-
-	"paperboatd.log": nil, "paperboatd.log.1": nil,
-}
-
-// userState is statedir.UserDir() (<base>/user): everything the login user's own processes write there.
-var userState = Tree{
-	"config":      app,
-	"runtime":     union(hostRuntime, Tree{"daemon": app}), // the host runtime's state and the local API's (localapi.CurrentPaths)
-	"logs":        nil,
-	"diagnostics": diagnostics,
-}
-
-func init() {
-	// macOS and Windows keep the local daemon's state in <app>/state; Linux keeps it in <app> itself.
-	app["state"] = app
+	"config.json": nil, "*.json.workspaces": nil, "*.preferences.json": nil, "credentials-location.json": nil,
+	"telemetry.jsonl": nil, "telemetry.jsonl.[0-9]*": nil, "config-sync.jsonc": nil, "installation-id": nil,
+	"env-hook.json": nil, "env-hook.json.pending": nil, "recipe-env.json": nil, "recipe-env.json.pending": nil,
+	"recipe-key.json": nil, "recipe-apply.json": nil, "replaces-machine.json": nil, "bugreport-recording.json": nil,
+	"menu.json": nil, "menu.log": nil, "menu.lock": nil, "paperboat.png": nil, // the menu bar app
+	"machineguard": nil, "elevation": {"request-*": nil},
+	"credentials": profile,
 }
 
 // ForRoot is what Paperboat owns in the removal root at directory.
 func ForRoot(directory string) Tree {
-	name := strings.ToLower(filepath.Base(directory))
-	switch name {
-	case "paperboat", "state", "run":
-		if name == "paperboat" {
-			return app
-		}
-		return union(app, hostRuntime, profile) // also a --state-root or profile directory of that name
-	case "credentials":
-		return union(profile, hostRuntime)
-	case "config":
-		return app // statedir.ConfigDir() (<base>/user/config) holds what <config>/paperboat held
-	case "user":
-		return userState
+	if Within(statedir.Base(), directory) {
+		return nil
 	}
-	if child, ok := app.Child(name); ok && child != nil && name != "runtime" {
-		return child
+	if strings.EqualFold(filepath.Base(directory), "paperboat") {
+		return app
 	}
 	return union(hostRuntime, profile)
+}
+
+// UserFile reports whether name may be created in Paperboat's folder in an account's configuration or cache folder.
+func UserFile(name string) bool {
+	first, _, _ := strings.Cut(filepath.ToSlash(name), "/")
+	_, ok := app.Child(first)
+	return ok
 }
 
 func union(trees ...Tree) Tree {

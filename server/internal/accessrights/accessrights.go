@@ -21,7 +21,7 @@ var actions = map[string]string{"tunnel": "tunnel_manage"}
 type Resource struct {
 	Kind    string // as teams share it (team_resource_bindings.resource_kind)
 	ID      string
-	Owner   string // the account that made it
+	Owner   string // the account it is stored under: on a personal machine the one that made it
 	Machine string // the machine it is on
 	Action  string // the machine capability that manages this kind there (actions)
 }
@@ -42,7 +42,7 @@ type Right struct {
 // Of is actor's right, on current facts when q is the transaction that makes the change.
 //
 // On a team's machine the right to manage that kind of thing there decides, the same decision that lets somebody edit or
-// stop it; having made it counts for nothing. A person has to change it there (Person): without one, somebody who manages
+// stop it; having made it counts for nothing, and who added the machine even less. A person has to change it there (Person): without one, somebody who manages
 // it still sees their own. On a personal machine it is its maker's alone. On both, an owner or admin of a team it is shared
 // with has the right too, whatever the policy says.
 func Of(ctx context.Context, q interface {
@@ -52,10 +52,10 @@ func Of(ctx context.Context, q interface {
 		return Right{}, ErrNoRight
 	}
 	var right Right
-	var active, manages bool
+	var active, manages, made bool
 	var adminTeam string
 	err := q.QueryRow(ctx, `SELECT coalesce(m.owner_team_id,''), m.user_id,
- (SELECT count(*)=2 FROM (VALUES ($1::text),($2::text)) who(id) JOIN paperboat.users u ON u.id=who.id AND u.status='active'),
+ EXISTS(SELECT 1 FROM paperboat.users u WHERE u.id=$1 AND u.status='active') AND (m.owner_team_id IS NOT NULL OR EXISTS(SELECT 1 FROM paperboat.users u WHERE u.id=$2 AND u.status='active')),
  -- A tunnel has its own management decision, which asks the same policy action.
  coalesce(CASE WHEN m.owner_team_id IS NULL THEN false WHEN $3::text='tunnel' THEN paperboat.tunnel_management_allowed($1,$4)
   ELSE paperboat.machine_capability_allowed($1,m.id,$6::text) END,false),
@@ -63,9 +63,10 @@ func Of(ctx context.Context, q interface {
   LEFT JOIN paperboat.team_members p ON p.team_id=t.team_id AND p.account_id=$1 AND p.active
   WHERE b.resource_kind=$3 AND b.resource_id=$4 AND b.owner_account=$2 AND b.active AND t.deleted_at IS NULL AND NOT t.suspended
    AND paperboat.team_role_allows(CASE WHEN t.owner_account=$1 THEN 'owner' ELSE p.role END,'settings.manage')
-  ORDER BY paperboat.team_member_sso_ok(t.team_id,$1) DESC,t.team_id LIMIT 1),'')
+  ORDER BY paperboat.team_member_sso_ok(t.team_id,$1) DESC,t.team_id LIMIT 1),''),
+ CASE WHEN m.owner_team_id IS NOT NULL AND $3::text='tunnel' THEN coalesce(paperboat.tunnel_maker($4)=$1,false) ELSE $1::text=$2::text END
 FROM paperboat.user_machines m WHERE m.id=$5`, actor, r.Owner, r.Kind, r.ID, r.Machine, r.Action).
-		Scan(&right.Team, &right.MachineOwner, &active, &manages, &adminTeam)
+		Scan(&right.Team, &right.MachineOwner, &active, &manages, &adminTeam, &made)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Right{}, ErrNoRight
 	}
@@ -82,11 +83,11 @@ FROM paperboat.user_machines m WHERE m.id=$5`, actor, r.Owner, r.Kind, r.ID, r.M
 		return right, nil
 	}
 	right.Manages = manages
-	if !manages || !person && actor != r.Owner {
+	if !manages || !person && !made {
 		right.AdminTeam = adminTeam
 	}
 	right.Change = person && active && (manages || admin)
-	right.See = right.Change || active && (admin || manages && actor == r.Owner)
+	right.See = right.Change || active && (admin || manages && made)
 	return right, nil
 }
 

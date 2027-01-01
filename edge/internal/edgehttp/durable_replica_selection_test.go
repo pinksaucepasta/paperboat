@@ -392,9 +392,8 @@ func TestDurableNewerCarrierTakesNewRequestsWhileOpenStreamsFinish(t *testing.T)
 	}
 }
 
-// pb update, 2026-12-24: the next worker's carrier connects before its machine serves the route and ends every stream
-// until then. Requests stay on the old worker's carrier until the next one confirmed the route; with the old one gone they
-// wait for that confirmation.
+// During a machine update the next worker's carrier connects before it serves the route. Requests stay on
+// the old worker's carrier until the next one confirmed the route; with the old one gone they wait for it.
 func TestDurableRequestsWaitForTheNextWorkerToConfirmTheRoute(t *testing.T) {
 	rule := replicaRule()
 	rule.AccessMode = "public"

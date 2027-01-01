@@ -55,7 +55,7 @@ func TestAccountCredentialFailureKeepsPurposeAndIndependentCauses(t *testing.T) 
 			if test.name == "missing account token and IO" && !errors.Is(test.err, syscall.EIO) {
 				t.Fatal("original IO cause lost")
 			}
-			if test.name == "private pairing token" && !strings.Contains(message, "not paired for private transport") {
+			if test.name == "private pairing token" && !strings.Contains(message, "not paired yet") {
 				t.Fatal("private custody guidance changed")
 			}
 		})
@@ -131,7 +131,7 @@ func TestUnreadableCredentialStoreNamesTheKeychain(t *testing.T) {
 	if got := credentialStoreRecoveryFor("darwin"); !strings.Contains(got, "security unlock-keychain") || !strings.Contains(got, "pb exec") {
 		t.Fatalf("macOS recovery = %q", got)
 	}
-	// oracle 12-07: Linux showed the macOS keychain text.
+	// Linux must not show the macOS keychain text.
 	for _, goos := range []string{"linux", "windows"} {
 		if got := credentialStoreRecoveryFor(goos); strings.Contains(got, "keychain") || strings.Contains(got, "macOS") {
 			t.Fatalf("%s recovery = %q", goos, got)

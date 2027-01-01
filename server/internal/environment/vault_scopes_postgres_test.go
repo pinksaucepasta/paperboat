@@ -12,9 +12,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/pinksaucepasta/paperboat/server/internal/auth"
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/teams"
+	"github.com/pinksaucepasta/paperboat/server/internal/workspace"
 	"github.com/pinksaucepasta/paperboat/shared/hybridkem/hybridkemtest"
 	"github.com/pinksaucepasta/paperboat/shared/vaultprotocol"
 )
@@ -261,6 +263,17 @@ func TestPostgresVaultScopesTeamRotationAndReconciliation(t *testing.T) {
 	if err != nil || len(inbox) != 1 {
 		t.Fatal("missing individual grant", err)
 	}
+	for pin, want := range map[string]int{team: 1, "another-team": 0} { // a team's API token sees that team's key only
+		token := auth.WithAPIToken(workspace.WithPin(ctx, workspace.Scope{ID: pin, TeamID: pin}), "token")
+		if got, err := service.ListVaultGrants(token, member); err != nil || len(got) != want {
+			t.Fatalf("grants listed to a token of %s: count=%d err=%v", pin, len(got), err)
+		}
+		if want == 0 {
+			if err := service.AcknowledgeVaultGrant(token, member, inbox[0].DocumentID, DocumentID(memberRaw)); !errors.Is(err, ErrNotFound) {
+				t.Fatalf("another team's token acknowledged the grant: %v", err)
+			}
+		}
+	}
 	setPaidPeriod(`now()-interval '1 second'`)
 	if expired, err := service.ListVaultGrants(ctx, member); err != nil || len(expired) != 0 {
 		t.Fatalf("expired team delivered pending grant: count=%d err=%v", len(expired), err)
@@ -437,9 +450,15 @@ func TestPostgresVaultScopesTeamRotationAndReconciliation(t *testing.T) {
 	if _, err := service.ResetPersonalVault(ctx, owner, reset); !errors.Is(err, ErrPrecondition) {
 		t.Fatal("incomplete reset accepted", err)
 	}
+	if err := service.AddVaultPasskey(ctx, owner, passkeyFixture(t, owner, "before-reset", third.Head.DocumentID)); err != nil {
+		t.Fatal(err)
+	}
 	reset.ScopeEnvelopes = []string{b64Vault(replacement)}
 	if _, err := service.ResetPersonalVault(ctx, owner, reset); err != nil {
 		t.Fatal(err)
+	}
+	if out, err := service.VaultPasskeys(ctx, owner); err != nil || len(out.Passkeys) != 0 {
+		t.Fatal("a passkey of the old vault survived its reset", err)
 	}
 	inventory, err = service.GetVaultPersonalScopes(ctx, owner)
 	if err != nil || inventory.KeyEpoch != 2 || inventory.Scopes[0].KeyEpoch != 2 {

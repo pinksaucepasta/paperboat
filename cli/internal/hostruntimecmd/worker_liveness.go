@@ -21,13 +21,9 @@ const workerLivenessInterval = 5 * time.Second
 // heartbeats (a 30 s bridge health call, its retry, then the 15 s Windows heartbeat: 75 s).
 const workerFrozenAfter = 2 * time.Minute
 
-// workerLiveness reports an active worker whose heartbeat has not advanced for
-// workerFrozenAfter of hostd's own (monotonic) running time. A suspended machine
-// resumes both processes, so the heartbeat moves again before that.
-//
-// A freeze of the whole process (SIGSTOP, VM pause, memory thrash) stops the checker too: when its own
-// tick gap exceeds the deadline it restarts the clock instead of blaming the worker, as Tailscale treats a
-// wall-clock jump as the host sleeping, not a network fault (net/netmon/netmon.go, majorTimeJumpThreshold).
+// workerLiveness reports an active worker whose heartbeat has not advanced for workerFrozenAfter of
+// hostd's monotonic running time. When the whole process froze (SIGSTOP, VM pause, thrash) the
+// checker sees its own tick gap and restarts the clock instead of blaming the worker.
 type workerLiveness struct {
 	epoch     uint64
 	heartbeat int64

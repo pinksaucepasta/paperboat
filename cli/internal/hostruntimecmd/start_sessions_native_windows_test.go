@@ -21,7 +21,7 @@ import (
 	"golang.org/x/sys/windows"
 )
 
-// Run by tools/windows-s4u-qualification.ps1 as LocalSystem (a scheduled task) with a throwaway local user that has no session.
+// Run by cli/tools/windows-s4u-qualification.ps1 as LocalSystem (a scheduled task) with a throwaway local user that has no session.
 var (
 	sessionsOwnerSIDFlag = flag.String("s4u-owner-sid", "", "SID of the throwaway login user")
 	sessionsStateFlag    = flag.String("s4u-state", "", "absolute directory used as the state root of the test")
