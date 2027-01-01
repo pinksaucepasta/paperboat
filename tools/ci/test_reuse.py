@@ -33,7 +33,7 @@ class Keys(unittest.TestCase):
         files = {f"{a}/file.txt": "1" for a in reuse.AREAS} | {"tools/x.sh": "1", "go.work": "1", "package.json": "1", "bun.lock": "1", "turbo.json": "1",
                                                                    "server/docs/openapi.json": "1", "helper/deploy/install.sh": "1",
                                                                    "server/internal/httpapi/operator_handlers.go": "1"} | {f"{d}/a_test.go": "1" for d in (
-            "cli/cmd/pb", "cli/internal/browserterminal", "shared", "relay", "relay/selfhost", "server", "edge")}
+            "cli/cmd/pb", "cli/internal/browserterminal", "shared", "relay", "helper/internal/selfhost", "server", "edge")}
         files |= {f"{m}/go.mod": subprocess.run(["git", "show", f"HEAD:{m}/go.mod"], cwd=ROOT, capture_output=True, text=True, check=True).stdout for m in GO_MODULES}
         self.cwd = os.getcwd()
         os.chdir(self.dir.name)
@@ -70,7 +70,7 @@ class Keys(unittest.TestCase):
         for path, readers in (("shared/a_test.go", {"shared", "platform-shared", "policy", "skip-audit"}),
                               ("server/a_test.go", {"server", "e2e", "e2e-multi", "policy", "skip-audit"}),
                               ("relay/a_test.go", {"relay", "policy", "skip-audit"}),
-                              ("relay/selfhost/a_test.go", {"relay", "e2e", "policy", "skip-audit"}),  # e2e builds relay's selfhost test binary
+                              ("helper/internal/selfhost/a_test.go", {"helper", "e2e", "policy", "skip-audit"}),  # e2e builds pbh's selfhost test binary
                               ("edge/a_test.go", {"edge", "policy", "skip-audit"})):
             with self.subTest(path=path):
                 self.assertEqual(self.changed(path), readers)
@@ -79,8 +79,8 @@ class Keys(unittest.TestCase):
     def test_a_shared_change_reruns_every_group_that_imports_it(self):
         self.assertEqual(self.changed("shared/file.txt"), ALL - {"admin"})  # admin reads no Go module
 
-    def test_a_relay_change_reaches_cli_edge_helper_and_through_them_the_rest(self):
-        self.assertEqual(self.changed("relay/file.txt"), ALL - {"shared", "platform-shared", "admin"})
+    def test_a_relay_change_reaches_only_the_groups_that_build_or_run_the_relay(self):
+        self.assertEqual(self.changed("relay/file.txt"), {"relay", "e2e", "e2e-multi", "policy", "skip-audit"})
 
     def test_a_server_change_reruns_server_and_the_e2e_but_not_the_modules_that_read_only_its_documents(self):
         self.assertEqual(self.changed("server/file.txt"), {"server", "core-web", "policy", "e2e", "e2e-multi", "skip-audit"})
