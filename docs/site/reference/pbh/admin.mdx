@@ -1,0 +1,50 @@
+---
+title: "pbh admin"
+description: "Print an admin panel link or a machine install command"
+---
+
+{/* Generated from the commands' --help texts. Do not edit. */}
+
+Print a one-time link into the admin panel (pbh admin link), for the first admin or one who is
+locked out, or print the install command that adds another machine (pbh admin machine). Both
+work once and expire after an hour, and both need root on the server's machine.
+
+```sh
+pbh admin [flags]
+```
+
+## pbh admin link
+
+Print a one-time link into the admin panel: for the first admin while there is none, otherwise for an admin who is
+locked out. It works once, for one hour. With the error tracker on this machine it also prints the link to choose a password there,
+which works once, for three days. Run it on the machine of the server; where only the error tracker runs, it prints that link alone. Needs root (it re-runs itself with sudo).
+
+```sh
+pbh admin link [flags]
+```
+
+**Options**
+
+- `--email <value>`: the admin's address, such as you@example.test (default: `PAPERBOAT_OPERATOR_EMAIL`)
+- `--reset-second-factor`: also remove the admin's second factor; they set up a new one
+- `--state-dir <value>`: installation state directory (default `/var/lib/paperboat-selfhost`)
+
+## pbh admin machine
+
+Print the command that adds another machine for the console, the admin panel or the watcher, as "Add server" in the
+admin panel does: for when the admin panel itself goes there. It works once, for one hour. Run it on the machine of the server.
+Needs root (it re-runs itself with sudo).
+
+```sh
+pbh admin machine <parts> [flags]
+```
+
+**Examples**
+
+```sh
+pbh admin machine console,admin
+```
+
+**Options**
+
+- `--state-dir <value>`: installation state directory (default `/var/lib/paperboat-selfhost`)

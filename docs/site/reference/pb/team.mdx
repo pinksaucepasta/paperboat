@@ -1,0 +1,888 @@
+---
+title: "pb team"
+description: "Manage teams, members and permissions"
+---
+
+{/* Generated from the commands' --help texts. Do not edit. */}
+
+Manage teams and explicit resource permissions. Owners appoint admins, transfer ownership, delete teams and reset ENV. Admins manage ordinary members and grants; ENV rotation requires authorized keys. Owners must transfer ownership before leaving. Removal ends team access and adopted defaults; independently granted Git access and previously received files or secrets remain. Team deletion revokes team-owned machines and preserves personal resources. Membership alone does not grant machine use, ENV values or tunnels. Mutations use the current team generation to reject stale edits; read pb team get before retrying a conflicting change.
+
+```sh
+pb team [flags]
+```
+
+**Examples**
+
+```sh
+pb team list
+pb team get acme
+pb team invite acme ana@example.test
+```
+
+## pb team accept
+
+Accept an invitation addressed to this account and join the team. Find the invitation ID
+with pb team invitations. The command prints the team as it is after you joined.
+
+```sh
+pb team accept <invitation> [flags]
+```
+
+**Examples**
+
+```sh
+pb team invitations
+pb team accept inv_abc123
+```
+
+**Options**
+
+- `--json`: print canonical JSON
+
+## pb team activity
+
+Search the team audit log, newest first. Owners, admins and auditors can read it. Filter by actor (account ID, email or API token), action or action prefix, target, result (success or denied) and time range, or search text. Each event shows when, who, what, the result and the target. Use `--json` for the documented event shape and the next page cursor.
+
+Events are kept for 30 days on the Free plan, 90 days on Pro and a year on Team, and as long as its admin sets on a self-hosted server; export them with pb team activity export.
+
+```sh
+pb team activity <team> [flags]
+```
+
+**Examples**
+
+```sh
+pb team activity acme --limit 20
+pb team activity acme --action billing --since 7d
+pb team activity acme --result denied --json
+```
+
+**Options**
+
+- `--action <value>`: action, or a prefix such as team or billing
+- `--actor <value>`: account ID, email or API token ID
+- `--cursor <value>`: next\_cursor from the previous page
+- `--json`: print the events as JSON, with next\_cursor
+- `--limit <int>`: maximum events, from 1 to 200 (default `50`)
+- `--result <value>`: success or denied
+- `--search <value>`: text in the action, target name or actor email
+- `--since <value>`: start: RFC 3339 time or a duration ago such as 24h or 7d
+- `--target <value>`: target resource or machine ID
+- `--until <value>`: end: RFC 3339 time or a duration ago
+
+### pb team activity export
+
+Download every audit log event that matches the filters, newest first, as a CSV file or as one JSON object per line, for an archive or a SIEM. The same filters as pb team activity apply. The file is written to a temporary name and renamed when complete, so a failed download never leaves a partial file. Each export is itself recorded in the audit log.
+
+```sh
+pb team activity export <team> [flags]
+```
+
+**Examples**
+
+```sh
+pb team activity export acme --output activity.csv
+```
+
+**Options**
+
+- `--action <value>`: action, or a prefix such as team or billing
+- `--actor <value>`: account ID, email or API token ID
+- `--format <value>`: csv or jsonl (default `csv`)
+- `-o, --output <value>`: file to write, or - for standard output
+- `--result <value>`: success or denied
+- `--search <value>`: text in the action, target name or actor email
+- `--since <value>`: start: RFC 3339 time or a duration ago such as 24h or 7d
+- `--target <value>`: target resource or machine ID
+- `--until <value>`: end: RFC 3339 time or a duration ago
+
+## pb team attach
+
+Attach one of your personal tunnels to the team so team grants can refer to it,
+or detach it with `--active`=false. Only tunnels can be attached.
+Pass `--generation` with the number from pb team get to refuse the change if the team has
+changed since.
+
+```sh
+pb team attach <team> tunnel <resource> [flags]
+```
+
+**Examples**
+
+```sh
+pb team attach acme tunnel blog
+pb team attach acme tunnel blog --active=false
+```
+
+**Options**
+
+- `--active`: attach resource; set false to detach (default `true`)
+- `--generation <uint>`: refuse the change unless this is the team's current generation (default: the current one)
+- `--json`: print canonical JSON
+
+## pb team bucket
+
+A team connects its own S3-compatible bucket. It holds the recordings of closed terminals, so they replay when their machine is offline, and files sent to a teammate's offline machine, for up to 30 days. Paperboat stores the access key encrypted and only signs short-lived links; everything in the bucket is encrypted before it leaves the machine, and the bucket's own security is the team's. To play a recording in the browser, the bucket's CORS settings must allow GET from the console's address.
+
+```sh
+pb team bucket [flags]
+```
+
+### pb team bucket get
+
+Show the team's bucket: its endpoint, region, bucket name, folder prefix, access key ID and when Paperboat last wrote, read and deleted a check object in it. The secret access key is stored encrypted and is never shown, by this command or anywhere else.
+
+```sh
+pb team bucket get <team> [flags]
+```
+
+**Examples**
+
+```sh
+pb team bucket get acme
+```
+
+**Options**
+
+- `--json`: print JSON
+
+### pb team bucket remove
+
+Disconnect the team's bucket. Paperboat forgets the stored access key and stops giving machines and browsers links to it. What the bucket already holds stays there for the team to manage, and terminal recordings stay on their machines, where they can still be replayed while the machine is online.
+
+```sh
+pb team bucket remove <team> [flags]
+```
+
+**Examples**
+
+```sh
+pb team bucket remove acme
+```
+
+**Options**
+
+- `--json`: print JSON
+
+### pb team bucket set
+
+Save the bucket after Paperboat writes, reads back and deletes a small check object in it; a failing step is named and nothing is saved. Give the secret access key on standard input (`--secret-access-key-stdin`), never as an argument; leave it out to keep the stored key while the endpoint stays the same. For browser replay, the bucket's CORS settings must allow GET from the console's address.
+
+```sh
+pb team bucket set <team> [flags]
+```
+
+**Examples**
+
+```sh
+pb team bucket set acme --endpoint https://s3.example.com --region eu-1 --bucket acme-files --access-key-id KEYID
+```
+
+**Options**
+
+- `--access-key-id <value>`: access key ID
+- `--bucket <value>`: bucket name
+- `--endpoint <value>`: https address of the S3 service, without a path
+- `--json`: print JSON
+- `--path-style`: address the bucket in the URL path (MinIO and some other services)
+- `--prefix <value>`: optional folder inside the bucket
+- `--region <value>`: region of the bucket
+- `--secret-access-key-stdin`: read the secret access key from standard input
+
+## pb team cancel-invite
+
+Cancel an invitation that has not been accepted yet, so it can no longer be used. Team
+administrators can cancel invitations of their team; find the ID with pb team invitations &lt;team&gt;.
+Pass `--generation` with the number from pb team get to refuse the change if the team has
+changed since.
+
+```sh
+pb team cancel-invite <team> <invitation> [flags]
+```
+
+**Examples**
+
+```sh
+pb team invitations acme
+pb team cancel-invite acme inv_abc123
+```
+
+**Options**
+
+- `--generation <uint>`: refuse the change unless this is the team's current generation (default: the current one)
+- `--json`: print canonical JSON
+
+## pb team create
+
+Create a team. The command prints a Checkout link, opens it in a
+browser when it can, and then waits until payment completes and the team exists. The owner uses
+one of the seats. Use `--name` for the name people see, such as "Acme Inc" (default: the team ID).
+
+Paying needs your agreement to the no-refund terms: without `--accept-terms` the command prints
+them and stops. Add `--accept-terms` to agree and continue.
+
+Use `--no-wait` to print the link and return. Ctrl+C or `--wait-timeout` stops only the waiting; the
+team is still created once you pay, and pb team get shows it. Running the same command again
+reuses the same order instead of billing twice.
+
+On a server with its own accounts there is nothing to buy: the team is created at once, and
+`--seats`, `--interval`, `--accept-terms`, `--no-wait` and `--wait-timeout` are refused.
+
+```sh
+pb team create <team> [flags]
+```
+
+**Examples**
+
+```sh
+pb team create acme --name "Acme Inc" --seats 5 --accept-terms
+pb team create acme --seats 5 --interval year --no-wait --accept-terms
+pb team create acme --json
+```
+
+**Options**
+
+- `--accept-terms`: agree to the no-refund terms the command prints; required to pay
+- `--interval <value>`: billing interval: month or year (default `month`)
+- `--json`: print canonical JSON
+- `--name <value>`: the name people see, such as "Acme Inc" (default: the team ID)
+- `--no-wait`: print the Checkout link and return without waiting for payment
+- `--seats <int>`: seats to buy, including the owner's (default `1`)
+- `--wait-timeout <duration>`: how long to wait for payment before returning (default `15m0s`)
+
+## pb team decline
+
+Decline an invitation addressed to this account, so you do not join the team. The invitation
+ID comes from pb team invitations. Invitations addressed to other accounts cannot be declined.
+
+```sh
+pb team decline <invitation> [flags]
+```
+
+**Examples**
+
+```sh
+pb team invitations
+pb team decline inv_abc123
+```
+
+**Options**
+
+- `--json`: print canonical JSON
+
+## pb team delete
+
+Delete a team. Team-owned machines are revoked; personal resources stay with their owners.
+Check pb team get first for machines and attached resources.
+
+In a terminal pb asks you to type the team's name; a script passes `--yes`.
+Pass `--generation` with the number from pb team get to refuse the change if the team has
+changed since.
+
+```sh
+pb team delete <team> [flags]
+```
+
+**Examples**
+
+```sh
+pb team delete acme
+```
+
+**Options**
+
+- `--generation <uint>`: refuse the change unless this is the team's current generation (default: the current one)
+- `--json`: print canonical JSON
+- `--yes`: do not ask for confirmation
+
+## pb team get
+
+Show one team: its owner, current generation, state (active, suspended or deleted), the
+members and resource grants, the machines shared with or owned by the team, and the team's ENV
+status.
+
+```sh
+pb team get <team> [flags]
+```
+
+**Examples**
+
+```sh
+pb team get acme
+pb team get acme --json
+```
+
+**Options**
+
+- `--json`: print canonical JSON
+
+## pb team grant
+
+Give one member a permission on one resource, or revoke it with `--active`=false. The
+permission is read or write for an ENV vault (env), and use, manage, inspect or replay for a
+tunnel. Each permission stands alone: manage does not imply inspect, and inspect does
+not imply replay. Team membership alone grants none of them.
+Pass `--generation` with the number from pb team get to refuse the change if the team has
+changed since.
+
+```sh
+pb team grant <team> <account> <env|tunnel> <resource> <permission> [flags]
+```
+
+**Examples**
+
+```sh
+pb team grant acme ana@example.test env vault1 read
+pb team grant acme ana@example.test tunnel blog manage
+pb team grant acme ana@example.test tunnel blog manage --active=false
+```
+
+**Options**
+
+- `--active`: grant permission; set false to revoke (default `true`)
+- `--generation <uint>`: refuse the change unless this is the team's current generation (default: the current one)
+- `--json`: print canonical JSON
+
+## pb team invitation
+
+Show one invitation you received or administer, as JSON. The invitation ID comes from pb team
+invitations. This only displays it; use accept, decline or cancel-invite to act on it.
+
+```sh
+pb team invitation <invitation> [flags]
+```
+
+**Examples**
+
+```sh
+pb team invitation inv_abc123
+```
+
+## pb team invitations
+
+List pending invitations: the ones addressed to you, or with a team argument the ones
+that team has outstanding (owners and admins). Each line shows invitation ID, team, recipient,
+state and expiry. Filter with `--q` (email or ID); the list stops at `--limit` unless you pass `--all`.
+
+```sh
+pb team invitations [team] [flags]
+```
+
+**Examples**
+
+```sh
+pb team invitations
+pb team invitations acme --q ana
+pb team invitations --all --json
+```
+
+**Options**
+
+- `--all`: show every item, up to 10000
+- `--json`: print canonical JSON
+- `--limit <int>`: show at most this many items (1-200) (default `50`)
+- `--q <value>`: filter by email or ID
+
+## pb team invite
+
+Invite a person by email address. They do not need an account yet: they sign in, verify
+that email address, then accept the invitation. The invitation is for the member role and
+expires; change the role afterwards with pb team role.
+
+The team needs a spare seat, otherwise the invitation is refused and you must add seats first.
+
+On a server without plans there are no seats, so an invitation is not refused for one.
+Pass `--generation` with the number from pb team get to refuse the change if the team has
+changed since.
+
+```sh
+pb team invite <team> <email> [flags]
+```
+
+**Examples**
+
+```sh
+pb team get acme
+pb team invite acme ana@example.test
+```
+
+**Options**
+
+- `--generation <uint>`: refuse the change unless this is the team's current generation (default: the current one)
+- `--json`: print canonical JSON
+
+## pb team leave
+
+Leave a team yourself. An owner must transfer ownership first (pb team transfer) before
+leaving.
+Pass `--generation` with the number from pb team get to refuse the change if the team has
+changed since.
+
+```sh
+pb team leave <team> [flags]
+```
+
+**Examples**
+
+```sh
+pb team leave acme
+```
+
+**Options**
+
+- `--generation <uint>`: refuse the change unless this is the team's current generation (default: the current one)
+- `--json`: print canonical JSON
+
+## pb team list
+
+List the teams this account belongs to: your role, and how many members and machines each
+has. Use pb team get for the members, permissions and machines themselves.
+
+```sh
+pb team list [flags]
+```
+
+**Examples**
+
+```sh
+pb team list
+pb team list --json
+```
+
+**Options**
+
+- `--json`: print canonical JSON
+
+## pb team machine
+
+Share a personal enrollment, or explicitly transfer it to a team and back. Each teammate uses their own PB account and starts separate terminal sessions. All remote work runs as the enrolled OS user, so it shares that user's OS file and process permissions. Tunnel management covers existing private/team tunnels; create tunnels locally on the target machine. Machine grants do not grant ENV administration, public publication, resharing, or attachment to another person's terminal.
+
+```sh
+pb team machine [flags]
+```
+
+**Examples**
+
+```sh
+pb team machine share acme m_abc123
+pb team machine grant acme m_abc123 --all-members --capability terminal
+pb team machine requests acme
+```
+
+### pb team machine approve
+
+Accept a machine a member asked to add to the team (see pb team machine requests). Only
+owners and admins can. `--generation` is optional here: without it the command uses the team's
+current generation.
+
+```sh
+pb team machine approve <team> <machine-id> [flags]
+```
+
+**Examples**
+
+```sh
+pb team machine requests acme
+pb team machine approve acme m_abc123
+```
+
+**Options**
+
+- `--generation <uint>`: refuse the change unless this is the team's current generation (default: the current one)
+- `--json`: print canonical JSON
+
+### pb team machine decline
+
+Decline a machine a member asked to add to the team. Only owners and admins can.
+`--generation` is optional: without it the command uses the team's current generation.
+
+```sh
+pb team machine decline <team> <machine-id> [flags]
+```
+
+**Examples**
+
+```sh
+pb team machine decline acme m_abc123
+```
+
+**Options**
+
+- `--generation <uint>`: refuse the change unless this is the team's current generation (default: the current one)
+- `--json`: print canonical JSON
+
+### pb team machine grant
+
+Set the complete capability list for one all-member or selected-member grant. Effective access is the union of both grants. Use `--active`=false to revoke this grant. Team roles alone do not grant machine use.
+
+Set the complete machine capability list for one member or all members at the expected team generation. `--active` can withdraw a grant; omitted capabilities are not implied.
+
+A personal machine can be shared with a team while ownership stays personal, or explicitly transferred to team ownership and back to the personal account that enrolled it. Sharing and capability grants are separate decisions. Removing a team-owned machine revokes its enrollment; unsharing a personal machine withdraws that team's access.
+
+```sh
+pb team machine grant <team> <machine-id> [flags]
+```
+
+**Examples**
+
+```sh
+pb team machine grant acme m_abc123 --all-members --capability terminal --capability exec
+pb team machine grant acme m_abc123 --member ana --capability terminal
+pb team machine grant acme m_abc123 --all-members --capability terminal --active=false
+```
+
+**Options**
+
+- `--active`: set false to revoke this grant (default `true`)
+- `--all-members`: grant every current and future accepted team member
+- `--capability <value>`: exact capabilities: terminal,exec,managed\_ssh,files,tunnel\_manage,private\_access
+- `--generation <uint>`: refuse the change unless this is the team's current generation (default: the current one)
+- `--json`: print canonical JSON
+- `--member <value>`: grant only this member (email address or account ID)
+
+### pb team machine remove
+
+Revoke a team-owned machine's enrollment without handing it to a person. This cannot be
+undone: in a terminal pb asks you to type the machine's name; a script passes `--yes`. If the machine
+was lost or compromised, rotate the team's ENV keys afterwards.
+Pass `--generation` with the number from pb team get to refuse the change if the team has
+changed since.
+
+```sh
+pb team machine remove <team> <machine-id> [flags]
+```
+
+**Examples**
+
+```sh
+pb team machine remove acme m_abc123
+```
+
+**Options**
+
+- `--generation <uint>`: refuse the change unless this is the team's current generation (default: the current one)
+- `--json`: print canonical JSON
+- `--yes`: do not ask for confirmation
+
+### pb team machine requests
+
+List machines waiting for an owner or admin to accept them, one line each with machine ID,
+name, state and who asked. Prints "No machines are waiting." when there are none.
+
+```sh
+pb team machine requests <team> [flags]
+```
+
+**Examples**
+
+```sh
+pb team machine requests acme
+pb team machine requests acme --json
+```
+
+**Options**
+
+- `--json`: print JSON
+
+### pb team machine share
+
+Share your personal machine with the team. You keep ownership; sharing alone lets nobody
+use the machine, so add a grant with pb team machine grant. If the team requires approval for
+new machines (approve\_new\_machines in its access policy), the machine waits until an owner or admin accepts it.
+Pass `--generation` with the number from pb team get to refuse the change if the team has
+changed since.
+
+```sh
+pb team machine share <team> <machine-id> [flags]
+```
+
+**Examples**
+
+```sh
+pb team machine share acme m_abc123
+```
+
+**Options**
+
+- `--generation <uint>`: refuse the change unless this is the team's current generation (default: the current one)
+- `--json`: print canonical JSON
+
+### pb team machine transfer-to-personal
+
+Return a team-owned machine to the personal account that enrolled it. pb asks first;
+a script passes `--yes`.
+Pass `--generation` with the number from pb team get to refuse the change if the team has
+changed since.
+
+```sh
+pb team machine transfer-to-personal <team> <machine-id> [flags]
+```
+
+**Examples**
+
+```sh
+pb team machine transfer-to-personal acme m_abc123
+```
+
+**Options**
+
+- `--generation <uint>`: refuse the change unless this is the team's current generation (default: the current one)
+- `--json`: print canonical JSON
+- `--yes`: do not ask for confirmation
+
+### pb team machine transfer-to-team
+
+Give ownership of a machine you enrolled to the team. This changes who owns and can
+revoke the machine, so pb asks first; a script passes `--yes`.
+Pass `--generation` with the number from pb team get to refuse the change if the team has
+changed since.
+
+```sh
+pb team machine transfer-to-team <team> <machine-id> [flags]
+```
+
+**Examples**
+
+```sh
+pb team machine transfer-to-team acme m_abc123
+```
+
+**Options**
+
+- `--generation <uint>`: refuse the change unless this is the team's current generation (default: the current one)
+- `--json`: print canonical JSON
+- `--yes`: do not ask for confirmation
+
+### pb team machine unshare
+
+Withdraw the team's access to a machine of yours. Its grants end, the services published on
+it in that team are removed, and you stay the owner.
+Pass `--generation` with the number from pb team get to refuse the change if the team has
+changed since.
+
+```sh
+pb team machine unshare <team> <machine-id> [flags]
+```
+
+**Examples**
+
+```sh
+pb team machine unshare acme m_abc123
+```
+
+**Options**
+
+- `--generation <uint>`: refuse the change unless this is the team's current generation (default: the current one)
+- `--json`: print canonical JSON
+
+## pb team remove
+
+Remove a member from the team. Their team access and adopted defaults end at once.
+Independently granted Git access and files or secrets they already received remain with them.
+Pass `--generation` with the number from pb team get to refuse the change if the team has
+changed since.
+
+```sh
+pb team remove <team> <account> [flags]
+```
+
+**Examples**
+
+```sh
+pb team remove acme ana@example.test
+```
+
+**Options**
+
+- `--generation <uint>`: refuse the change unless this is the team's current generation (default: the current one)
+- `--json`: print canonical JSON
+
+## pb team role
+
+Change one member's role: admin, billing, auditor or member. Admins may only change
+billing admins, auditors and members; appointing admins is an owner's job. The role changes who
+manages the team, not the resource grants the member already has.
+Pass `--generation` with the number from pb team get to refuse the change if the team has
+changed since.
+
+```sh
+pb team role <team> <account> <admin|billing|auditor|member> [flags]
+```
+
+**Examples**
+
+```sh
+pb team role acme ana@example.test auditor
+```
+
+**Options**
+
+- `--generation <uint>`: refuse the change unless this is the team's current generation (default: the current one)
+- `--json`: print canonical JSON
+
+## pb team scim
+
+People and groups from your company for a team: Okta, Microsoft Entra ID or another provider adds, updates and removes members over SCIM. Map its groups to team roles. Deactivating or removing someone there removes them from the team at once and ends their open sessions; their private account stays.
+
+```sh
+pb team scim [flags]
+```
+
+### pb team scim map
+
+Map a group of your company, by name or ID, to a team role: admin, billing, auditor or member, or none to remove the mapping. Someone in several mapped groups gets the highest role. With `--mapped-only`, only people in mapped groups join, and everyone else your provider manages is removed. The role of these members changes only through the groups.
+
+```sh
+pb team scim map <team> <group> <admin|billing|auditor|member|none> [flags]
+```
+
+**Examples**
+
+```sh
+pb team scim map acme Engineering member
+```
+
+**Options**
+
+- `--json`: print JSON
+- `--mapped-only`: only people in mapped groups join
+
+### pb team scim status
+
+Show whether SCIM is on, the address for your provider, the number of people it sent, when they were last applied and any problem, whether only people in mapped groups join, and every group with the team role it gives. Owners, admins and auditors can read it. Use `--json` for every field.
+
+```sh
+pb team scim status <team> [flags]
+```
+
+**Examples**
+
+```sh
+pb team scim status acme
+```
+
+**Options**
+
+- `--json`: print JSON
+
+### pb team scim token
+
+Create a token for your identity provider and print it with the address to enter there. It is shown only once. The first token turns SCIM on. A team can have two, so that you can enter the new one before you remove the old one on the team's Security page.
+
+```sh
+pb team scim token <team> [flags]
+```
+
+**Examples**
+
+```sh
+pb team scim token acme
+```
+
+**Options**
+
+- `--json`: print JSON
+
+## pb team sso
+
+Single sign-on for a team through WorkOS, with SAML or OpenID Connect and any identity provider such as Okta, Entra ID or Google Workspace. Verify your domain, connect the identity provider in the WorkOS Admin Portal, then optionally require SSO so members reach the team only after signing in through it. The owner and SSO-exempt members are the break-glass accounts.
+
+```sh
+pb team sso [flags]
+```
+
+### pb team sso enforce
+
+Turn Require SSO on or off. When on, members reach the team only after an SSO sign-in within the SSO session length, set with `--session`. Turning it on first lists the members who would lose access until they sign in through SSO and asks; a script gets the exact command with `--confirm` to proceed. Open terminals and private access end soon after a member's sign-in runs out.
+
+```sh
+pb team sso enforce <team> <on|off> [flags]
+```
+
+**Examples**
+
+```sh
+pb team sso enforce acme on
+```
+
+**Options**
+
+- `--confirm <value>`: the review code printed when turning Require SSO on
+- `--json`: print JSON
+- `--session <value>`: SSO session length, e.g. 24h or 7d (from 1 to 30 days)
+
+### pb team sso exempt
+
+Mark a member as SSO exempt so they keep access to the team without SSO, for contractors and emergency admins, or remove the mark with `--remove`. The owner is always exempt. Only a few members may be exempt, and every access without SSO is recorded in the audit log once a day per person.
+
+```sh
+pb team sso exempt <team> <account> [flags]
+```
+
+**Examples**
+
+```sh
+pb team sso exempt acme account_abc123
+```
+
+**Options**
+
+- `--json`: print JSON
+- `--remove`: remove the exemption
+
+### pb team sso setup
+
+Print, and open in a browser where possible, a short-lived WorkOS Admin Portal link for one setup step. Use `--step` domain to verify a domain with a DNS TXT record, then `--step` sso to connect the identity provider with the guide for your provider. The team needs enough seats; the first run creates its WorkOS organization.
+
+```sh
+pb team sso setup <team> [flags]
+```
+
+**Examples**
+
+```sh
+pb team sso setup acme
+```
+
+**Options**
+
+- `--step <value>`: domain (verify a domain) or sso (connect the identity provider) (default `sso`)
+
+### pb team sso status
+
+Show the team's single sign-on state as last read from WorkOS: the identity provider connection and its state, verified and pending domains, whether Require SSO is on and its SSO session length, JIT provisioning, and the members marked SSO exempt. Owners, admins and auditors can read it. Use `--json` for every field.
+
+```sh
+pb team sso status <team> [flags]
+```
+
+**Examples**
+
+```sh
+pb team sso status acme
+```
+
+**Options**
+
+- `--json`: print JSON
+
+## pb team transfer
+
+Transfer team ownership to another member's account. Only an owner can transfer ownership.
+Pass `--generation` with the number from pb team get to refuse the change if the team has
+changed since.
+
+```sh
+pb team transfer <team> <account> [flags]
+```
+
+**Examples**
+
+```sh
+pb team transfer acme ana@example.test
+```
+
+**Options**
+
+- `--generation <uint>`: refuse the change unless this is the team's current generation (default: the current one)
+- `--json`: print canonical JSON

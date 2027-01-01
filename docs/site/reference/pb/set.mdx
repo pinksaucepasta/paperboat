@@ -1,0 +1,17 @@
+---
+title: "pb set"
+description: "Change which account uses Paperboat on this computer (administrator)"
+---
+
+{/* Generated from the commands' --help texts. Do not edit. */}
+
+Change which local account uses Paperboat on this computer (administrator only). The Paperboat service stops its host and terminals, hands the state directory to the named account, records it in the install record and starts again as that account. Run it with sudo, or from an administrator terminal on Windows.
+
+```sh
+pb set --user NAME [flags]
+```
+
+**Options**
+
+- `--json`: print JSON
+- `--user <value>`: the local account that uses Paperboat on this computer

@@ -9,7 +9,7 @@ Preview it with Mintlify's command line:
 cd docs/site && npx mint dev
 ```
 
-`site/reference/pb.mdx` and `site/reference/pbh.mdx` are generated from the commands' help texts. Do not edit them; after
+`site/reference/` is generated from the commands' help texts. Do not edit it; after
 changing a command, run in `cli/` or `helper/`:
 
 ```sh

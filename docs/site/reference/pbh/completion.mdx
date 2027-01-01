@@ -1,0 +1,109 @@
+---
+title: "pbh completion"
+description: "Generate the autocompletion script for the specified shell"
+---
+
+{/* Generated from the commands' --help texts. Do not edit. */}
+
+Generate the autocompletion script for bash, fish, powershell or zsh and print it to standard output. Follow the selected subcommand's installation instructions; generating a script does not modify your shell configuration.
+
+```sh
+pbh completion [flags]
+```
+
+## pbh completion bash
+
+Generate the autocompletion script for the bash shell.
+
+This script depends on the 'bash-completion' package.
+If it is not installed already, you can install it via your OS's package manager.
+
+To load completions in your current shell session:
+
+	source &lt;(pbh completion bash)
+
+To load completions for every new session, execute once:
+
+#### Linux:
+
+	pbh completion bash &gt; /etc/bash\_completion.d/pbh
+
+You will need to start a new shell for this setup to take effect.
+
+```sh
+pbh completion bash
+```
+
+**Options**
+
+- `--no-descriptions`: disable completion descriptions
+
+## pbh completion fish
+
+Generate the autocompletion script for the fish shell.
+
+To load completions in your current shell session:
+
+	pbh completion fish | source
+
+To load completions for every new session, execute once:
+
+	pbh completion fish &gt; ~/.config/fish/completions/pbh.fish
+
+You will need to start a new shell for this setup to take effect.
+
+```sh
+pbh completion fish [flags]
+```
+
+**Options**
+
+- `--no-descriptions`: disable completion descriptions
+
+## pbh completion powershell
+
+Generate the autocompletion script for powershell.
+
+To load completions in your current shell session:
+
+	pbh completion powershell | Out-String | Invoke-Expression
+
+To load completions for every new session, add the output of the above command
+to your powershell profile.
+
+```sh
+pbh completion powershell [flags]
+```
+
+**Options**
+
+- `--no-descriptions`: disable completion descriptions
+
+## pbh completion zsh
+
+Generate the autocompletion script for the zsh shell.
+
+If shell completion is not already enabled in your environment you will need
+to enable it.  You can execute the following once:
+
+	echo "autoload -U compinit; compinit" &gt;&gt; ~/.zshrc
+
+To load completions in your current shell session:
+
+	source &lt;(pbh completion zsh)
+
+To load completions for every new session, execute once:
+
+#### Linux:
+
+	pbh completion zsh &gt; "\$&#123;fpath\[1\]&#125;/\_pbh"
+
+You will need to start a new shell for this setup to take effect.
+
+```sh
+pbh completion zsh [flags]
+```
+
+**Options**
+
+- `--no-descriptions`: disable completion descriptions

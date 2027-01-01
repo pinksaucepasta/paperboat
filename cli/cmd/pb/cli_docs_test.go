@@ -10,7 +10,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/shared/clidocs"
 )
 
-var updateCLIReference = flag.Bool("update-cli-docs", false, "regenerate the checked-in man pages")
+var updateCLIReference = flag.Bool("update-cli-docs", false, "regenerate the checked-in man pages and the site's command reference")
 
 // Generate from the production command tree without executing commands, loading
 // preferences, accessing credentials, or contacting a daemon or server.
@@ -38,7 +38,7 @@ func TestCLIReference(t *testing.T) {
 		}
 	}
 	// Remove obsolete pages when commands disappear.
-	for _, pattern := range []string{"man/man1/*.1"} {
+	for _, pattern := range []string{"man/man1/*.1", "../../../docs/site/reference/pb/*.mdx"} {
 		paths, err := filepath.Glob(filepath.Join(base, filepath.FromSlash(pattern)))
 		if err != nil {
 			t.Fatal(err)

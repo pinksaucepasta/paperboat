@@ -1,0 +1,53 @@
+---
+title: "pb edge"
+description: "Inspect the regions tunnels are served from"
+---
+
+{/* Generated from the commands' --help texts. Do not edit. */}
+
+Inspect the regions that serve the active workspace's tunnels: Paperboat's
+regions, or the regions of the self-hosted servers you selected. Listing a region never grants
+a route admission.
+
+```sh
+pb edge [flags]
+```
+
+**Examples**
+
+```sh
+pb edge list
+pb edge list --workspace acme --json
+```
+
+## pb edge list
+
+List the regions tunnels are served from for the active
+workspace. Managed-only mode lists Paperboat's regions. Self-hosted-only mode
+lists only your own servers, one row per server under the region you gave it,
+including ones that are currently unavailable. It never falls back to
+Paperboat's regions. Self-hosted browser publications require a verified
+customer domain and a ready certificate.
+
+Listing a region never guarantees admission for a particular route; domain and
+route authorization still apply.
+
+The table identifies each region's name, source and status. A region is ready
+while any of its servers is. Use `--json` for paperboat.edge-list/v1 output with
+the active workspace's pool mode and region list.
+
+```sh
+pb edge list [flags]
+```
+
+**Examples**
+
+```sh
+pb edge list
+pb edge list --workspace acme
+pb edge list --json
+```
+
+**Options**
+
+- `--json`: print JSON

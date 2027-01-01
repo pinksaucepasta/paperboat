@@ -1,0 +1,37 @@
+---
+title: "pb ls"
+description: "List your machines (short for pb machine list)"
+---
+
+{/* Generated from the commands' --help texts. Do not edit. */}
+
+The same as pb machine list. List your machines and app machines, online ones first, one per line: name,
+state, when it was last seen and its system. Owner, tags and what you may do show when they differ between
+machines; `--wide` always shows them, with the IDs. Filter with `--tag` (repeat it to require several tags),
+`--owner`, `--q` and `--state`. The list stops at `--limit` unless you pass `--all`, and says how many
+more exist.
+
+With `--json` the output is &#123;"version", "machines", "total"&#125;.
+
+```sh
+pb ls [flags]
+```
+
+**Examples**
+
+```sh
+pb ls
+pb ls --tag prod --tag ci
+pb ls --state offline --json
+```
+
+**Options**
+
+- `--all`: show every item, up to 10000
+- `--json`: print JSON
+- `--limit <int>`: show at most this many items (1-200) (default `50`)
+- `--owner <value>`: filter owner: mine, shared, or an authorized account ID
+- `--q <value>`: filter by resource name or ID
+- `--state <value>`: filter by resource state
+- `--tag <value>`: only machines with this tag (repeat for several)
+- `--wide`: add IDs and what you may do on each machine

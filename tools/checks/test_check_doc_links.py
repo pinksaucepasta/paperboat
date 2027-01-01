@@ -40,8 +40,7 @@ class DocLinksTest(unittest.TestCase):
             root = Path(directory)
             files = {"brand/public/favicon.svg": "icon", "docs/site/favicon.svg": "icon",
                      "brand/src/brand.ts": 'export const boatPath =\n  "M1 2 Z"\n'}
-            files |= {copy: '<path d="M1 2 Z"/>' for copy in ("docs/site/logo/light.svg", "docs/site/logo/dark.svg",
-                                                              "console/app/icon.svg", "admin/app/icon.svg")}
+            files |= {copy: '<path d="M1 2 Z"/>' for copy in ("console/app/icon.svg", "admin/app/icon.svg")}
             for name, text in files.items():
                 (root / name).parent.mkdir(parents=True, exist_ok=True)
                 (root / name).write_text(text)
@@ -50,6 +49,18 @@ class DocLinksTest(unittest.TestCase):
             (root / "admin/app/icon.svg").write_text("<path/>")
             self.assertEqual([line.split(":")[0] for line in check_doc_links.brand_copies(root)],
                              ["docs/site/favicon.svg", "admin/app/icon.svg"])
+
+    def test_the_site_menu_and_its_pages_agree(self):
+        with tempfile.TemporaryDirectory() as directory:
+            site = Path(directory, "docs/site")
+            (site / "reference").mkdir(parents=True)
+            (site / "docs.json").write_text(
+                '{"navigation": {"groups": [{"pages": ["index", "gone", {"group": "More", "pages": ["reference/a"]}]}]}}')
+            (site / "index.mdx").write_text("[a](/reference/a#x) [b](/nowhere)")
+            (site / "reference/a.mdx").write_text("")
+            (site / "lost.mdx").write_text("")
+            self.assertEqual(check_doc_links.site_pages(Path(directory)), [
+                "docs/site/lost.mdx: not in docs.json", "docs/site/docs.json: gone has no page", "docs/site/index.mdx:1: /nowhere"])
 
     def test_the_pull_request_template_links_from_the_pull_request(self):
         files = {".github/pull_request_template.md": "[a](../blob/main/CLA.md) [b](../blob/main/gone.md)"}

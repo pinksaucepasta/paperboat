@@ -1,0 +1,183 @@
+---
+title: "pb policy"
+description: "Read, test and change the workspace access policy"
+---
+
+{/* Generated from the commands' --help texts. Do not edit. */}
+
+The workspace policy is one file that says who may reach which machines
+and tunnels, and how. Read it with get, check a draft with test, see what a
+change would do with set `--dry-run`, save it with set, explain any decision
+with explain, and go back to an earlier version with restore. Every save that
+changes anyone's access shows the changes and asks for confirmation.
+
+```sh
+pb policy [flags]
+```
+
+## pb policy explain
+
+Explain an access decision. With `--src`, `--dst` and `--action`, print whether it
+is allowed, the reason and the rules that decided it. With `--dst` and `--action`
+only, list who can do it; with `--src` only, list what that user can do; with
+nothing, list what you can do. `--file` explains a draft instead of the saved
+policy and `--api-token` narrows the answer to one of your API tokens. Members
+can explain their own access under the saved policy, without rule numbers;
+owners, admins and auditors anyone's.
+
+```sh
+pb policy explain [flags]
+```
+
+**Examples**
+
+```sh
+pb policy explain
+pb policy explain --src user:ana@example.test --dst machine:db --action private_access --port 5432
+pb policy explain --dst machine:db --action exec
+pb policy explain --src user:ana@example.test --file draft.jsonc
+```
+
+**Options**
+
+- `--action <value>`: the action, such as exec or private\_access
+- `--api-token <value>`: narrow the answer to one of your API tokens, by name
+- `--dst <value>`: what: machine:&lt;alias&gt;, tunnel:&lt;name&gt;, tag:&lt;tag&gt;, service:&lt;machine&gt;/&lt;name&gt;, service:&lt;machine&gt;/&lt;network&gt;/&lt;IP or range&gt;
+- `--file <value>`: explain a draft policy file instead of the saved policy
+- `--json`: print JSON
+- `--port <int>`: the port, for private\_access
+- `--src <value>`: who: user:&lt;email&gt;, or the email alone
+
+## pb policy get
+
+Print the saved policy file of the active workspace exactly as it was saved,
+comments included, so it can be edited and saved again with pb policy set.
+Use `--version` to print an earlier version; pb policy versions lists them. With
+`--json`, print the whole policy record: version, digest, author and the names
+the policy may use.
+
+```sh
+pb policy get [flags]
+```
+
+**Examples**
+
+```sh
+pb policy get > policy.jsonc
+pb policy get --version 3
+pb policy get --json
+```
+
+**Options**
+
+- `--json`: print JSON
+- `--version <int>`: print this saved version instead of the current one
+
+## pb policy restore
+
+Save an earlier policy version as the new current version. The history keeps
+every version, so a restore can itself be undone. When the restore changes
+anyone's access, the changes are printed and must be confirmed; `--yes` confirms
+them without asking. pb policy versions lists the versions.
+
+```sh
+pb policy restore <version> [flags]
+```
+
+**Examples**
+
+```sh
+pb policy restore 3
+pb policy restore 3 --yes --message "undo"
+```
+
+**Options**
+
+- `--message <value>`: describe the restore in the version history
+- `--yes`: confirm the printed access changes without asking
+
+## pb policy schema
+
+Print the JSON Schema of the workspace policy file, for editors that check and
+complete the file as you type. The schema is built into pb, so this command
+works offline and needs no sign-in; its \$id names this release, and the server of
+the same release serves the same file. Each release also publishes it as policy.schema.json.
+
+```sh
+pb policy schema [flags]
+```
+
+**Examples**
+
+```sh
+pb policy schema > policy.schema.json
+```
+
+## pb policy set
+
+Check a policy file locally, validate it on the server against the saved
+policy, print any errors, test results and the access each change grants or
+removes, then save it. A save that changes anyone's access asks for
+confirmation; `--yes` confirms the printed changes without asking. `--dry-run`
+stops after validation. Use - to read the file from standard input.
+
+```sh
+pb policy set <file|-> [flags]
+```
+
+**Examples**
+
+```sh
+pb policy set policy.jsonc
+pb policy set policy.jsonc --dry-run
+pb policy get | pb policy set - --yes --message "tidy"
+```
+
+**Options**
+
+- `--dry-run`: validate and print the changes without saving
+- `--message <value>`: describe the change in the version history
+- `--yes`: confirm the printed access changes without asking
+
+## pb policy test
+
+Validate a policy file on the server without saving it, run the tests it
+contains and print errors, test results and the access changes against the
+saved policy. Without a file, the saved policy is tested. The command exits
+with status 0 only when the policy is valid and every test passes.
+
+```sh
+pb policy test [file] [flags]
+```
+
+**Examples**
+
+```sh
+pb policy test
+pb policy test policy.jsonc
+```
+
+## pb policy versions
+
+List the saved versions of the workspace policy, newest first (the latest 50;
+`--limit` or `--all` for more), with who
+saved it, when, how (saved, restored, rewritten or migrated), how many access
+grants it added and removed, and its message. Print one with pb policy get
+`--version` N and go back to one with pb policy restore N.
+
+```sh
+pb policy versions [flags]
+```
+
+**Examples**
+
+```sh
+pb policy versions
+pb policy versions --json
+```
+
+**Options**
+
+- `--all`: show every item, up to 10000
+- `--json`: print JSON
+- `--limit <int>`: show at most this many items (1-200) (default `50`)

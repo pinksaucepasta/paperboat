@@ -1,0 +1,220 @@
+---
+title: "pb session"
+description: "List, reopen, share and close terminal sessions"
+---
+
+{/* Generated from the commands' --help texts. Do not edit. */}
+
+List, attach, rename, close, or delete durable terminal sessions, and manage exact session sharing. Use `--all` only on commands that expose it and inspect the affected environment first.
+
+```sh
+pb session [flags]
+```
+
+## pb session attach
+
+Choose a durable session on a machine and attach the local terminal. If several sessions exist, select the exact one; status-bar options affect only this terminal presentation. `--record` records the terminal from here on; one that has ended starts again, recorded from its first output.
+
+```sh
+pb session attach [machine] [session] [flags]
+```
+
+**Options**
+
+- `--debug`: show the pb versions used by this terminal session
+- `--record`: record this terminal, or do not open it
+- `--status-bar <value>`: status bar for this attach: auto or off
+- `--status-bar-fullscreen <value>`: status bar in full-screen applications: hide or show
+- `--status-bar-theme <value>`: status bar theme: terminal, dark, or light
+
+## pb session close
+
+Close one selected terminal session or every applicable session with `--all`. Closing ends the remote process and deletes its recent output; the closed record remains temporarily. It asks before changing anything; pass `--yes` to skip the question, and without a terminal the command needs `--yes`.
+
+```sh
+pb session close <machine> [<session>] [flags]
+```
+
+**Examples**
+
+```sh
+pb session close Studio sess-1234
+pb session close Studio --all
+pb session close Studio --all --yes
+```
+
+**Options**
+
+- `--all`: close all sessions on the machine
+- `--json`: print JSON
+- `--yes`: do not ask for confirmation
+
+## pb session delete
+
+Delete a closed non-default terminal session record, or use `--all` for all such records on the machine. Close a running terminal first. It asks before deleting; pass `--yes` to skip the question, and without a terminal the command needs `--yes`.
+
+```sh
+pb session delete <machine> [<session>] [flags]
+```
+
+**Examples**
+
+```sh
+pb session delete Studio sess-1234
+pb session delete Studio --all --yes
+```
+
+**Options**
+
+- `--all`: delete all sessions on the machine
+- `--json`: print JSON
+- `--yes`: do not ask for confirmation
+
+## pb session join
+
+Join a terminal somebody shares with you, by its session ID or by the link you were sent. It works for a terminal shared with your team, with you, or with your email. For any other, pb asks for the join code; a script sends the code on standard input. You watch or type as its owner chose, and an email or a code opens that one terminal, never its machine.
+
+```sh
+pb session join <session-id|link> [flags]
+```
+
+**Examples**
+
+```sh
+pb session join session_abc123
+pb session join https://console.example.com/terminal/session_abc123
+```
+
+## pb session list
+
+Without a machine, list the sessions on every machine of the workspace (the same list on every computer); with one, only that machine's. Shows the automatic application title or foreground process and current directory where observed. “Started in” labels the launch directory when current metadata is unavailable. `--wide` adds the session ID; choose an exact session ID for attach, rename, close, or sharing.
+
+```sh
+pb session list [machine] [flags]
+```
+
+**Options**
+
+- `--all`: show every item, up to 10000
+- `--closed`: filter explicitly by closed state
+- `--json`: print JSON
+- `--limit <int>`: show at most this many items (1-200) (default `50`)
+- `--owner <value>`: filter owner: mine, shared, or an authorized account ID
+- `--q <value>`: filter by resource name or ID
+- `--state <value>`: filter by resource state
+- `--wide`: include immutable IDs
+
+## pb session participants
+
+Show current participants and sharing grants for one session. Use this to review access before removing a teammate or ending sharing. Change access with pb session share and pb session remove.
+
+```sh
+pb session participants <session-id> [flags]
+```
+
+**Examples**
+
+```sh
+pb session participants session_abc123
+```
+
+**Options**
+
+- `--json`: print canonical JSON
+
+## pb session remove
+
+Remove one teammate from a session, including access that came through an all-team grant, or one guest who joined with a code (by the ID `pb session participants` shows). The join code then lets nobody new in, and people who are already in stay. The owner's session remains active for other authorized participants.
+
+```sh
+pb session remove <session-id> <account-id> [flags]
+```
+
+**Examples**
+
+```sh
+pb session remove session_abc123 account_abc123
+```
+
+**Options**
+
+- `--json`: print canonical JSON
+
+## pb session rename
+
+Change the display name of one durable session. This is an identity label, not a bulk rename; the default session cannot be renamed. Use pb session list `--wide` to find the session ID of an exact session.
+
+```sh
+pb session rename <machine> <session> <new-name> [flags]
+```
+
+**Examples**
+
+```sh
+pb session rename Studio sess-1234 demo
+```
+
+**Options**
+
+- `--json`: print JSON
+
+## pb session share
+
+Sharing includes up to 64 KiB of recent output, further bounded by attachment capacity, then live output. Recent output may reveal secrets regardless of ENV permissions. Interactive typing may interleave in host receive order and uses the shell's OS permissions.
+
+Grant a named teammate or team viewer or interactive access to one exact session. `--all` selects the all-team audience; `--role` controls whether the recipient can type. Without `--team`, `--member` and `--role` change what somebody who already has access can do, also a guest who joined with a code (by the ID `pb session participants` shows). After somebody is lowered to viewer, the join code lets new guests only watch.
+
+```sh
+pb session share <session-id> [flags]
+```
+
+**Examples**
+
+```sh
+pb session share session_abc123 --team acme --member account_abc123 --role viewer
+pb session share session_abc123 --member account_abc123 --role interactive
+```
+
+**Options**
+
+- `--all`: share with all team members
+- `--json`: print canonical JSON
+- `--member <value>`: account ID of a teammate, or an ID that pb session participants shows
+- `--role <value>`: viewer or interactive (default `viewer`)
+- `--team <value>`: team ID; leave out to change the role of somebody who already has access
+
+## pb session shared
+
+List sessions you own and sessions explicitly shared with you. This inventory shows access, not a blanket right to all sessions on a team machine.
+
+```sh
+pb session shared [flags]
+```
+
+**Options**
+
+- `--all`: show every item, up to 10000
+- `--closed`: filter explicitly by closed state
+- `--json`: print canonical JSON
+- `--limit <int>`: show at most this many items (1-200) (default `50`)
+- `--owner <value>`: filter owner: mine, shared, or an authorized account ID
+- `--q <value>`: filter by resource name or ID
+- `--state <value>`: filter by resource state
+
+## pb session unshare
+
+End sharing for one session while preserving the owner's terminal and history. Teammates lose the shared grant, and guests who joined with a code are disconnected, also after the code stopped letting new people join.
+
+```sh
+pb session unshare <session-id> [flags]
+```
+
+**Examples**
+
+```sh
+pb session unshare session_abc123
+```
+
+**Options**
+
+- `--json`: print canonical JSON

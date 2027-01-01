@@ -1,0 +1,639 @@
+---
+title: "pb config"
+description: "Change settings, shortcuts and config sync"
+---
+
+{/* Generated from the commands' --help texts. Do not edit. */}
+
+Show local configuration and synchronization commands. Use show for effective values, path for the active file, and status for repository synchronization. Configuration commands distinguish local CLI settings from synchronized repository content; synchronization reports conflicts instead of silently overwriting one side. Interactive terminals open local config controls.
+
+```sh
+pb config [flags]
+```
+
+## pb config approve
+
+Approve the pull revision currently under review for the selected machine. This applies the reviewed revision; it does not approve an unrelated later repository change.
+
+```sh
+pb config approve <machine> [flags]
+```
+
+**Examples**
+
+```sh
+pb config approve homelab
+```
+
+**Options**
+
+- `--json`: print JSON
+
+## pb config conflict
+
+List current path conflicts and inspect one with show. Edit the file on the machine if needed, then resolve the exact current path by choosing the machine or repository version.
+
+```sh
+pb config conflict [flags]
+```
+
+### pb config conflict list
+
+List unresolved paths for one machine or across assigned machines. Each entry identifies the path that needs review before synchronization can continue.
+
+Conflicts identify exact paths whose local and repository versions cannot be merged automatically. Review the affected path before choosing a side; resolution records a deliberate decision for the next synchronization step.
+
+```sh
+pb config conflict list [machine] [flags]
+```
+
+**Options**
+
+- `--json`: print JSON
+
+### pb config conflict resolve
+
+Resolve one exact path with `--keep` to select the machine or repository version. Edit the file on the machine first if needed; the chosen direction is recorded for the next synchronization step.
+
+Conflicts identify exact paths whose local and repository versions cannot be merged automatically. Review the affected path before choosing a side; resolution records a deliberate decision for the next synchronization step.
+
+```sh
+pb config conflict resolve <machine> <path> [flags]
+```
+
+**Examples**
+
+```sh
+pb config conflict resolve homelab .zshrc --keep machine
+pb config conflict resolve homelab .zshrc --keep repository
+```
+
+**Options**
+
+- `--json`: print JSON
+- `--keep <value>`: version to keep: machine or repository
+
+### pb config conflict show
+
+Display the path, reason and current status for one conflict on a machine. Edit the file on the machine if needed, then choose which version to keep with resolve.
+
+Conflicts identify exact paths whose local and repository versions cannot be merged automatically. Review the affected path before choosing a side; resolution records a deliberate decision for the next synchronization step.
+
+```sh
+pb config conflict show <machine> <path> [flags]
+```
+
+**Examples**
+
+```sh
+pb config conflict show homelab .zshrc
+```
+
+**Options**
+
+- `--json`: print JSON
+
+## pb config customize
+
+Local shortcuts, command defaults, themes, accent colors, keybindings,
+list density, home order and visibility, favorite actions, columns and tunnel panels.
+Edit them with pb config. In the editor, changes stay in a draft until Save changes; leaving a changed draft asks whether to save it.
+Preferences are stored alongside the selected CLI config in a .preferences.json file.
+They are local only and are not synchronized to the account.
+
+Shortcuts invoke supported PB commands only. &#123;1&#125;, &#123;2&#125;, etc. substitute positional
+arguments literally; &#123;args&#125; inserts remaining arguments as a whole template token.
+There is no shell evaluation or recursive shortcut expansion. Built-in names are
+reserved. Explicit flags override configured defaults. Use explain to inspect an
+invocation without executing it. Use `--no-customization` to bypass preferences.
+
+Themes are terminal, dark, light and mono. Arrow keys, Enter, Escape and Ctrl+C stay
+available. Settings cannot be hidden. Temporary tunnel URL, status, errors
+and controls remain visible even when optional panels are hidden.
+
+The editor validates changes and detects concurrent saves. Invalid preferences can
+be repaired with import or reset; these commands remain available without loading
+the invalid file.
+
+```sh
+pb config customize [flags]
+```
+
+**Examples**
+
+```sh
+pb config customize path
+pb config customize show --json
+pb config customize explain -- mac -- uptime
+pb config customize import ./preferences.json
+pb config customize reset
+```
+
+### pb config customize explain
+
+Expand the supplied command arguments using the current local shortcuts and defaults without running the result. Place arguments after -- so they are interpreted as the proposed command.
+
+Customization is local to this CLI installation. It can change shortcuts, command defaults, and terminal appearance without changing account credentials or remote resources. Validate or explain preferences before applying an unfamiliar document.
+
+```sh
+pb config customize explain -- <arguments...> [flags]
+```
+
+**Examples**
+
+```sh
+pb config customize explain -- connect homelab
+```
+
+**Options**
+
+- `--json`: print machine-readable JSON
+
+### pb config customize import
+
+Validate the JSON preferences document, then replace local customization with its contents. A failed validation leaves the current preferences in place.
+
+Customization is local to this CLI installation. It can change shortcuts, command defaults, and terminal appearance without changing account credentials or remote resources. Validate or explain preferences before applying an unfamiliar document.
+
+```sh
+pb config customize import <file> [flags]
+```
+
+**Examples**
+
+```sh
+pb config customize import preferences.json
+```
+
+**Options**
+
+- `--json`: print machine-readable JSON
+
+### pb config customize path
+
+Print the location of the local customization document. Use this path when editing or backing up preferences outside the CLI.
+
+Customization is local to this CLI installation. It can change shortcuts, command defaults, and terminal appearance without changing account credentials or remote resources. Validate or explain preferences before applying an unfamiliar document.
+
+```sh
+pb config customize path [flags]
+```
+
+**Options**
+
+- `--json`: print machine-readable JSON
+
+### pb config customize reset
+
+Remove local shortcuts, command defaults, and appearance choices. This preserves sign-in credentials, configured server, and remote resource state; the confirmation asks before the reset.
+
+Customization is local to this CLI installation. It can change shortcuts, command defaults, and terminal appearance without changing account credentials or remote resources. Validate or explain preferences before applying an unfamiliar document.
+
+```sh
+pb config customize reset [flags]
+```
+
+**Options**
+
+- `--json`: print machine-readable JSON
+- `--yes`: do not ask for confirmation
+
+### pb config customize show
+
+Show the effective local preference document, including current shortcuts and appearance settings. The command does not execute any customized command.
+
+Customization is local to this CLI installation. It can change shortcuts, command defaults, and terminal appearance without changing account credentials or remote resources. Validate or explain preferences before applying an unfamiliar document.
+
+```sh
+pb config customize show [flags]
+```
+
+**Options**
+
+- `--json`: print machine-readable JSON
+
+### pb config customize validate
+
+Check the current preference document for invalid keys, values, and command expansions. Validation does not execute a shortcut or change preferences.
+
+Customization is local to this CLI installation. It can change shortcuts, command defaults, and terminal appearance without changing account credentials or remote resources. Validate or explain preferences before applying an unfamiliar document.
+
+```sh
+pb config customize validate [flags]
+```
+
+**Options**
+
+- `--json`: print machine-readable JSON
+
+## pb config force
+
+Force one pull or push direction for the named machine, optionally limited to a path. This bypasses the normal conflict choice for that scope; the confirmation names the direction.
+
+```sh
+pb config force <pull|push> <machine> [path] [flags]
+```
+
+**Examples**
+
+```sh
+pb config force pull homelab
+pb config force push homelab .zshrc --yes
+```
+
+**Options**
+
+- `--json`: print JSON
+- `--yes`: do not ask for confirmation
+
+## pb config local-access
+
+Show the domains this computer uses for private addresses such as https://3000.homelab.&lt;domain&gt;. A workspace adds its own with `pb domain add <domain> --for private`; every computer and app machine of the workspace then uses it by itself.
+
+```sh
+pb config local-access [flags]
+```
+
+### pb config local-access show
+
+Show the domains this computer uses for private addresses, and for each private domain whether it works here. This is a read-only view: it changes nothing.
+
+```sh
+pb config local-access show [flags]
+```
+
+**Options**
+
+- `--json`: print JSON
+
+## pb config path
+
+Print the active CLI configuration file path. The result identifies local settings, not a synchronized repository or ENV vault file. Use pb config show for the effective values in that file.
+
+```sh
+pb config path [flags]
+```
+
+**Options**
+
+- `--json`: print JSON
+
+## pb config repository
+
+Connect a Git repository to your account, inspect registered repositories, and configure authentication separately on this machine. Connecting a repository does not select local files; define explicit machine path rules before enabling synchronization.
+
+```sh
+pb config repository [flags]
+```
+
+### pb config repository connect
+
+Check, then register an HTTPS, HTTP, SSH URL or absolute local Git path without embedded credentials. The repository is read first: it must have the branch with a commit, and a .paperboat/config-sync.jsonc on it, if present, must be valid. HTTP(S) and local repositories are read anonymously unless `--credentials-file` gives a profile (required for SSH); that profile is then saved on this machine. `--name` is what the config files call it; without it, the last part of the address. With `--workspace` &lt;team&gt; an owner or admin connects it for the team, whose policy can then give it to machines; each machine reads it with its own credentials, so none are saved.
+
+```sh
+pb config repository connect <url-or-absolute-path> [flags]
+```
+
+**Examples**
+
+```sh
+pb config repository connect https://git.example.com/me/dotfiles.git --name dotfiles
+```
+
+**Options**
+
+- `--branch <value>`: Git branch (default `main`)
+- `--credentials-file <value>`: private credential profile used to check the repository and saved on this machine; - for stdin (required for SSH)
+- `--json`: print JSON
+- `--name <value>`: name the config files use (default: the last part of the address)
+
+### pb config repository credentials
+
+Set or remove a private authentication profile for a custom Git repository on this machine. Profiles remain local to the machine and are configured independently from repository registration and the paths selected for synchronization.
+
+```sh
+pb config repository credentials [flags]
+```
+
+#### pb config repository credentials remove
+
+Find a custom Git repository by its name and remove this machine's saved authentication profile. The repository registration and its content remain available; configure another profile before operations that require private repository authentication.
+
+```sh
+pb config repository credentials remove <repository> [flags]
+```
+
+**Examples**
+
+```sh
+pb config repository credentials remove dotfiles
+```
+
+**Options**
+
+- `--json`: print JSON
+
+#### pb config repository credentials set
+
+Find a custom Git repository by its name and read its authentication profile from `--file`. Use `--file` - for stdin. The profile is validated and stored privately on this machine for repository access.
+
+```sh
+pb config repository credentials set <repository> [flags]
+```
+
+**Examples**
+
+```sh
+pb config repository credentials set dotfiles --file credentials.json
+```
+
+**Options**
+
+- `--file <value>`: private profile file; use - for stdin
+- `--json`: print JSON
+
+### pb config repository list
+
+List the connected repositories available to your signed-in account, including their stable IDs, display names, and providers. Commands and config sync files name a repository by its display name.
+
+```sh
+pb config repository list [flags]
+```
+
+**Options**
+
+- `--all`: show every item, up to 10000
+- `--json`: print JSON
+- `--limit <int>`: show at most this many items (1-200) (default `50`)
+- `--owner <value>`: filter owner: mine, shared, or an authorized account ID
+- `--q <value>`: filter by resource name or ID
+- `--state <value>`: filter by resource state
+
+## pb config set
+
+Set one local configuration key of this CLI installation. The keys are server (the
+Paperboat server URL: absolute http or https, without credentials, query or fragment),
+ssh-target-port (1-65535, the port registered for this machine's managed SSH target),
+agent-skill (on or off; on by default) and telemetry (on, off or default; on in release builds). Telemetry sends crash reports and anonymous
+failure counts (fixed failure codes per release and OS; never your email, machine names, paths,
+addresses or content) so failures are fixed without you reporting them. With a server of your own the crash
+reports go to that server, and nothing goes to Paperboat. Off sends nothing, for this
+CLI and the running daemon at once, without a restart (its other service processes within 30 s; they
+drop what they had queued, and turning it back on resumes); local logs keep working and support is best-effort.
+`PB_TELEMETRY`=0 (or the older `PB_SENTRY_ENABLED`=false) does the same for one process; the
+environment wins over the config (`PB_TELEMETRY` first). route names the server route requests take (default).
+pb status and pb doctor show the current choice. Check the effective value afterwards with pb config show; pb config unset
+&lt;key&gt; puts any of these back to its default.
+
+pb keeps a skill for AI agents (Claude Code, Codex, Cursor and others) in ~/.agents/skills/paperboat, and in
+the folders of Claude Code, Antigravity and Kiro when they are used here. It teaches them to use pb and gives them no
+access of its own. agent-skill off removes it and keeps it away. A copy you changed is yours: pb neither updates nor removes it.
+
+```sh
+pb config set <key> <value> [flags]
+```
+
+**Examples**
+
+```sh
+pb config set server https://api.example.test
+pb config set ssh-target-port 2222
+pb config set telemetry off
+pb config set agent-skill off
+pb config set server https://api.example.test --json
+```
+
+**Options**
+
+- `--json`: print JSON
+
+## pb config show
+
+Show effective local configuration after defaults and file settings are applied. Lines that pb config set cannot change say where they are set. Credentials and ENV secret values are not included in this output.
+
+```sh
+pb config show [flags]
+```
+
+**Options**
+
+- `--json`: print JSON
+
+## pb config status
+
+Report synchronization state and any pending review or conflict for one machine or all assignments. Use this before approving or forcing a direction. Run pb doctor for a deeper check of this machine.
+
+```sh
+pb config status [machine] [flags]
+```
+
+**Options**
+
+- `--json`: print JSON
+
+## pb config status-bar
+
+Inspect, set, preview, or reset local status-bar preferences. These settings affect interactive terminal display and do not modify remote shell state. Preview renders the bar at a width without connecting.
+
+```sh
+pb config status-bar [flags]
+```
+
+### pb config status-bar preview
+
+Render the current status bar at the requested width without opening a remote session. Use it to check truncation and theme choices before connecting.
+
+The status bar is rendered by the interactive terminal client. Preferences affect local presentation and do not change remote sessions. Use preview to inspect the result before relying on a theme or width setting.
+
+```sh
+pb config status-bar preview [flags]
+```
+
+**Options**
+
+- `--width <int>`: preview width (20-500 columns)
+
+### pb config status-bar reset
+
+Restore the built-in status-bar preferences. This only changes local presentation and leaves account, terminal sessions, and remote configuration intact.
+
+The status bar is rendered by the interactive terminal client. Preferences affect local presentation and do not change remote sessions. Use preview to inspect the result before relying on a theme or width setting.
+
+```sh
+pb config status-bar reset [flags]
+```
+
+**Options**
+
+- `--json`: print JSON
+
+### pb config status-bar set
+
+Set one status-bar preference by key and value. Preview the result before using it in a full-screen terminal application.
+
+The status bar is rendered by the interactive terminal client. Preferences affect local presentation and do not change remote sessions. Use preview to inspect the result before relying on a theme or width setting.
+
+```sh
+pb config status-bar set <key> <value> [flags]
+```
+
+**Examples**
+
+```sh
+pb config status-bar set mode auto
+pb config status-bar set theme dark
+```
+
+**Options**
+
+- `--json`: print JSON
+
+### pb config status-bar show
+
+Show the effective status-bar settings, including defaults and local overrides. This is read-only and does not attach to a session.
+
+The status bar is rendered by the interactive terminal client. Preferences affect local presentation and do not change remote sessions. Use preview to inspect the result before relying on a theme or width setting.
+
+```sh
+pb config status-bar show [flags]
+```
+
+**Options**
+
+- `--json`: print JSON
+
+## pb config sync
+
+Inspect, initialize, validate, or apply this machine's authoritative configuration file. The file defines repository choices and explicit path rules. Validate the effective configuration before applying a confirmed change to the enrolled machine's synchronization assignment.
+
+```sh
+pb config sync [flags]
+```
+
+**Examples**
+
+```sh
+pb config sync path
+pb config sync validate
+pb config sync apply
+```
+
+### pb config sync apply
+
+Read and resolve the machine configuration, preview its effective assignment, then apply the reviewed revision. It asks before changing anything; pass `--yes` to skip the question, and without a terminal the command needs `--yes`. Synced files are plaintext in Git, and prior content remains in repository history.
+
+```sh
+pb config sync apply [flags]
+```
+
+**Examples**
+
+```sh
+pb config sync apply
+pb config sync apply --yes
+```
+
+**Options**
+
+- `--json`: print safe effective projection as JSON
+- `--repository <value>`: name of the connected repository to start with (pb config repository list)
+- `--yes`: do not ask for confirmation
+
+### pb config sync init
+
+Create a protected empty machine configuration at its authoritative local path. An existing file is preserved and reported as an error. Edit the created file to define repository choices and explicit synchronization path rules.
+
+```sh
+pb config sync init [flags]
+```
+
+**Options**
+
+- `--json`: print the initialized path as JSON
+
+### pb config sync path
+
+Print the authoritative local machine configuration path so you can edit or inspect the source file. This command only resolves the location; it does not create a file or change the machine's synchronization assignment.
+
+```sh
+pb config sync path [flags]
+```
+
+**Options**
+
+- `--json`: print the authoritative path as JSON
+
+### pb config sync schema
+
+Print the JSON Schema of config-sync.jsonc, the shared file in a repository and a
+machine's own file, for editors and AI agents that write it. The schema is built into pb,
+so this command works offline and needs no sign-in. Its \$id names this release; each
+release also publishes it as config-sync.schema.json, which a file's "\$schema" key can point at.
+
+```sh
+pb config sync schema [flags]
+```
+
+**Examples**
+
+```sh
+pb config sync schema > config-sync.schema.json
+```
+
+### pb config sync validate
+
+Read this machine's configuration, resolve its repositories and explicit mapped paths, and preview the safe effective synchronization projection. Use `--repository` with the name of a connected repository to select the first one. Validation does not apply a new machine assignment or start synchronization.
+
+```sh
+pb config sync validate [flags]
+```
+
+**Examples**
+
+```sh
+pb config sync validate
+pb config sync validate --repository config-repo --json
+```
+
+**Options**
+
+- `--json`: print safe effective projection as JSON
+- `--repository <value>`: name of the connected repository to start with (pb config repository list)
+
+## pb config unassign
+
+Remove a repository assignment from the selected machine. The repository and its content remain; the confirmation names the local synchronization change. Check pb config status afterwards to confirm the assignment is gone.
+
+```sh
+pb config unassign <machine> [flags]
+```
+
+**Examples**
+
+```sh
+pb config unassign homelab
+```
+
+**Options**
+
+- `--json`: print JSON
+- `--yes`: do not ask for confirmation
+
+## pb config unset
+
+Put one key of pb config set back to its default: server, ssh-target-port, telemetry, agent-skill or route. Unsetting server does not revoke the current account session.
+
+```sh
+pb config unset <key> [flags]
+```
+
+**Examples**
+
+```sh
+pb config unset route
+pb config unset telemetry --json
+```
+
+**Options**
+
+- `--json`: print JSON

@@ -1,0 +1,93 @@
+---
+title: "pb account"
+description: "Manage your Paperboat account"
+---
+
+{/* Generated from the commands' --help texts. Do not edit. */}
+
+Commands for your Paperboat account itself, as opposed to its machines, teams or sessions. Deleting the account removes everything it owns and is done only in the Paperboat console, where you confirm it with your email; `pb account delete` prints the link.
+
+```sh
+pb account [flags]
+```
+
+## pb account bucket
+
+On a self-hosted server without plans, recordings and files waiting for your offline machines are kept on the server's own storage. Connect your own S3-compatible bucket to keep your personal workspace's there instead. Paperboat stores the access key encrypted and only signs short-lived links; everything in the bucket is encrypted before it leaves the machine, and the bucket's own security is yours. To play a recording in the browser, the bucket's CORS settings must allow GET from the console's address.
+
+```sh
+pb account bucket [flags]
+```
+
+### pb account bucket get
+
+Show your own bucket: its endpoint, region, bucket name, folder prefix, access key ID and when Paperboat last checked it. The secret access key is never shown.
+
+```sh
+pb account bucket get [flags]
+```
+
+**Examples**
+
+```sh
+pb account bucket get
+```
+
+**Options**
+
+- `--json`: print JSON
+
+### pb account bucket remove
+
+Disconnect your own bucket. Paperboat forgets the stored access key; what the bucket already holds stays there. New recordings and waiting files then go to the server's storage, where the server has one.
+
+```sh
+pb account bucket remove [flags]
+```
+
+**Examples**
+
+```sh
+pb account bucket remove
+```
+
+**Options**
+
+- `--json`: print JSON
+
+### pb account bucket set
+
+Save your bucket after Paperboat writes, reads back and deletes a small check object in it; a failing step is named and nothing is saved. Give the secret access key on standard input (`--secret-access-key-stdin`), never as an argument; leave it out to keep the stored key while the endpoint stays the same.
+
+```sh
+pb account bucket set [flags]
+```
+
+**Examples**
+
+```sh
+pb account bucket set --endpoint https://s3.example.com --region eu-1 --bucket my-files --access-key-id KEYID
+```
+
+**Options**
+
+- `--access-key-id <value>`: access key ID
+- `--bucket <value>`: bucket name
+- `--endpoint <value>`: https address of the S3 service, without a path
+- `--json`: print JSON
+- `--path-style`: address the bucket in the URL path (MinIO and some other services)
+- `--prefix <value>`: optional folder inside the bucket
+- `--region <value>`: region of the bucket
+- `--secret-access-key-stdin`: read the secret access key from standard input
+
+## pb account delete
+
+Deleting your Paperboat account removes your machines, sessions and data and cannot be undone. It is done in the Paperboat console, where you confirm it with your email; pb prints the link.
+
+```sh
+pb account delete [flags]
+```
+
+**Options**
+
+- `--json`: print JSON

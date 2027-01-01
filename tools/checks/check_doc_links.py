@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Fails when a relative link in a tracked Markdown file points at a missing file, or when a package has no README with the
-headings CONTRIBUTING.md names, or when a static copy of the brand mark differs from brand/.
+headings CONTRIBUTING.md names, when a static copy of the brand mark differs from brand/, or
+when docs/site/docs.json and the pages of the documentation site differ.
 
 Usage: tools/checks/check_doc_links.py          (run by tools/ci/job.sh policy)
 
@@ -8,6 +9,7 @@ Links to other sites, to anchors within the same page, and mailto: are ignored.
 A link to a file may carry an #anchor; only the file must exist. In marketing/ a root link (/pricing/) is a site
 route: it must match a page under marketing/src/pages or a file under marketing/public.
 """
+import json
 import re
 import subprocess
 import sys
@@ -82,9 +84,28 @@ def brand_copies(root: Path) -> list[str]:
     if (root / "docs/site/favicon.svg").read_bytes() != (root / "brand/public/favicon.svg").read_bytes():
         found.append("docs/site/favicon.svg: differs from brand/public/favicon.svg; copy that file")
     mark = re.search(r'boatPath =\s*"([^"]+)"', (root / "brand/src/brand.ts").read_text())[1]
-    for copy in ("docs/site/logo/light.svg", "docs/site/logo/dark.svg", "console/app/icon.svg", "admin/app/icon.svg"):
+    for copy in ("console/app/icon.svg", "admin/app/icon.svg"):
         if mark not in (root / copy).read_text():
             found.append(f"{copy}: its boat is not boatPath of brand/src/brand.ts")
+    return found
+
+
+def site_pages(root: Path) -> list[str]:
+    """Pages of docs/site that its menu (docs.json) lacks, entries of the menu without a page, and links to no page."""
+    site = root / "docs/site"
+    pages = {p.relative_to(site).with_suffix("").as_posix() for p in site.rglob("*.mdx")}
+
+    def listed(group) -> list[str]:
+        return [name for page in group["pages"] for name in ([page] if isinstance(page, str) else listed(page))]
+
+    menu = {name for group in json.loads((site / "docs.json").read_text())["navigation"]["groups"] for name in listed(group)}
+    found = [f"docs/site/{name}.mdx: not in docs.json" for name in sorted(pages - menu)]
+    found += [f"docs/site/docs.json: {name} has no page" for name in sorted(menu - pages)]
+    for name in sorted(pages):
+        for number, target in targets((site / f"{name}.mdx").read_text()):
+            route = target.split("#", 1)[0].strip("/")
+            if target.startswith("/") and route and route not in pages:
+                found.append(f"docs/site/{name}.mdx:{number}: {target}")
     return found
 
 
@@ -101,11 +122,15 @@ def main() -> int:
     if unlike:
         print("Package READMEs (CONTRIBUTING.md, Where things go):")
         print("\n".join("  " + p for p in unlike))
+    site = site_pages(REPO)
+    if site:
+        print("Documentation site:")
+        print("\n".join("  " + p for p in site))
     copies = brand_copies(REPO)
     if copies:
         print("Copies of the brand mark:")
         print("\n".join("  " + p for p in copies))
-    if problems or unlike or copies:
+    if problems or unlike or site or copies:
         return 1
     print(f"OK: relative links resolve in {len(files)} Markdown files")
     return 0

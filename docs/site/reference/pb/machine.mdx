@@ -1,0 +1,193 @@
+---
+title: "pb machine"
+description: "List, add, rename and remove machines"
+---
+
+{/* Generated from the commands' --help texts. Do not edit. */}
+
+List and manage the machines enrolled in your account: print the command that enrolls a new
+one (add), rename it, choose whether it may sleep (availability), tag it, or revoke it. To turn
+a service off on a machine, deny it in the policy (a rule &#123;"src": \["\*"\], "dst": \["machine:NAME"\], "deny": \[...\]&#125; saved with pb policy set). These commands name any enrolled machine by name
+or ID; pb setup is what configures the machine you are sitting at. Revoking disconnects the
+enrollment, it does not just hide the machine from the list.
+
+In an interactive terminal, pb machine with no subcommand opens the machine picker. Elsewhere it
+prints this help.
+
+```sh
+pb machine [flags]
+```
+
+**Examples**
+
+```sh
+pb machine list
+pb machine add --name db-1
+pb machine revoke old-laptop
+```
+
+## pb machine add
+
+Print the one-shot commands that enroll a new machine: one for Linux and macOS, one for
+Windows. Run the printed command on the new machine soon after: the enrollment token in it is
+single-use and expires (`--json` shows expires\_at). With `--workspace` the token
+is for that workspace. `--name` suggests the machine's hostname.
+
+In a terminal pb then waits and says when the machine joined; Ctrl+C stops waiting and the
+printed command stays valid. In a script (or with `--json`) it prints the commands and ends.
+
+If the printed commands cannot be shown, the unused enrollment is cancelled again.
+
+```sh
+pb machine add [flags]
+```
+
+**Examples**
+
+```sh
+pb machine add
+pb machine add --name db-1
+pb machine add --workspace acme --json
+```
+
+**Options**
+
+- `--json`: print JSON
+- `--name <value>`: optional machine hostname
+
+## pb machine availability
+
+Choose whether a machine may sleep. `--mode` allow-sleep lets it sleep when idle; `--mode`
+keep-awake keeps it available while idle, which can raise battery use and heat and keep a laptop
+awake with the lid closed, so pb prints a one-line note when you choose it.
+
+The setting is saved first. The command then waits up to 5 seconds for the machine to report
+that it applied it and says either "applied" or "saved" with the reason (for example while the
+machine is offline).
+
+```sh
+pb machine availability <machine> [flags]
+```
+
+**Examples**
+
+```sh
+pb machine availability db --mode keep-awake
+pb machine availability db --mode allow-sleep
+```
+
+**Options**
+
+- `--json`: print JSON
+- `--mode <value>`: availability mode: allow-sleep or keep-awake
+
+## pb machine list
+
+List your machines and app machines, online ones first, one per line: name,
+state, when it was last seen and its system. Owner, tags and what you may do show when they differ between
+machines; `--wide` always shows them, with the IDs. Filter with `--tag` (repeat it to require several tags),
+`--owner`, `--q` and `--state`. The list stops at `--limit` unless you pass `--all`, and says how many
+more exist.
+
+With `--json` the output is &#123;"version", "machines", "total"&#125;.
+
+```sh
+pb machine list [flags]
+```
+
+**Examples**
+
+```sh
+pb machine list
+pb machine list --tag prod --tag ci
+pb machine list --state offline --json
+```
+
+**Options**
+
+- `--all`: show every item, up to 10000
+- `--json`: print JSON
+- `--limit <int>`: show at most this many items (1-200) (default `50`)
+- `--owner <value>`: filter owner: mine, shared, or an authorized account ID
+- `--q <value>`: filter by resource name or ID
+- `--state <value>`: filter by resource state
+- `--tag <value>`: only machines with this tag (repeat for several)
+- `--wide`: add IDs and what you may do on each machine
+
+## pb machine rename
+
+Rename a machine, selected by its current name or ID. Any name works: it is
+lowercased, accents are dropped and other characters become hyphens ("Zoë's Mac" becomes
+zoes-mac); the assigned name is printed. An app machine keeps its name as typed. Its ID and grants
+stay as they are. Afterwards the local machine list refreshes, so the new name resolves at once.
+
+```sh
+pb machine rename <machine> <name> [flags]
+```
+
+**Examples**
+
+```sh
+pb machine rename old-name db-1
+pb machine rename m_abc123 db-1 --json
+```
+
+**Options**
+
+- `--json`: print JSON
+
+## pb machine revoke
+
+Disconnect a machine and revoke its enrollment: its credentials lose authority and it
+leaves your list. Revoking is not undone; the machine has to be enrolled again.
+
+In a terminal pb asks you to type the machine's name. Pass `--yes` in scripts; without a terminal
+the command needs `--yes`.
+
+Revoking an app machine signs its Paperboat app out and drops the files waiting for it.
+
+Revoking a machine that is already disconnected reports success. If the machine was lost or
+compromised, rotate your ENV keys afterwards.
+
+```sh
+pb machine revoke <machine> [flags]
+```
+
+**Examples**
+
+```sh
+pb machine revoke old-laptop
+pb machine revoke old-laptop --yes --json
+```
+
+**Options**
+
+- `--json`: print JSON
+- `--yes`: do not ask for confirmation
+
+## pb machine tag
+
+Show a machine's tags, or change them in the active workspace's policy: add
+or remove tags, or set the full list. Tags are tag:&lt;name&gt; (the tag: prefix may be
+left out). A tag that does not exist yet is created; a tag left with no machines
+is removed unless a rule uses it. A change that gives or takes anyone's access
+(rules on the tag) is printed and must be confirmed; `--yes` confirms it. Members
+may tag only machines they shared.
+
+```sh
+pb machine tag <machine> [add|remove|set] [tag...] [flags]
+```
+
+**Examples**
+
+```sh
+pb machine tag db
+pb machine tag db add prod ci
+pb machine tag db remove ci --yes
+pb machine tag db set prod
+```
+
+**Options**
+
+- `--json`: print JSON
+- `--yes`: confirm the printed access changes without asking

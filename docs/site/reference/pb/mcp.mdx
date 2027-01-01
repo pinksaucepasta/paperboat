@@ -1,0 +1,110 @@
+---
+title: "pb mcp"
+description: "Let AI agents use Paperboat on this computer"
+---
+
+{/* Generated from the commands' --help texts. Do not edit. */}
+
+Serve Paperboat to an AI agent (Claude Code, Codex, Cursor, VS Code and others) as a local MCP server.
+The agent uses this computer's pb sign-in, so it can do what you can do with pb and nothing more. Set it up with
+pb mcp install; you do not need to run pb mcp yourself.
+
+The agent gets tools to run commands on your machines, read and write files, see and use your terminals, and
+look at or change machines, tunnels, temporary tunnels, services, access and teams. Which calls ask you first is set in
+your agent: pb tells it which tools only read and which can lose something.
+
+In a terminal the agent sees the screen as you do and types only where you could. It never changes the
+terminal's size, and People in the console shows it as an AI agent. A terminal it opens stays open for you.
+Terminal contents go from the machine to this computer end-to-end encrypted. Values that look like secrets are
+hidden from the agent.
+
+The agent also sees what your terminals show: title, folder, running program and how many are attached. pb reads
+that from the machine itself, end-to-end encrypted. An agent connected to Paperboat's web address instead gets
+only a terminal's name, machine, state and last activity.
+
+`--read-only` serves only tools that change nothing. `--toolsets` and `--tools` serve fewer tools. `--tool-search`
+keeps the list short and lets the agent look tools up, which saves context in clients that load every tool.
+
+`--http` serves the same tools on a local address instead of standard input and output, for agents that cannot
+start a program. It listens on this computer only and every request needs the token pb prints, or the one in
+`PB_MCP_TOKEN` (32 characters or more).
+
+```sh
+pb mcp [flags]
+```
+
+**Examples**
+
+```sh
+pb mcp install claude-code
+pb mcp --read-only
+pb mcp --toolsets machines,exec,files
+pb mcp --http 127.0.0.1:7340
+```
+
+**Options**
+
+- `--http <value>`: serve on this local address (such as 127.0.0.1:7340) instead of standard input and output
+- `--read-only`: serve only tools that change nothing
+- `--tool-search`: list only a search tool; the agent looks the others up
+- `--tools <value>`: serve only these tools: names or patterns (comma-separated, e.g. exec,tunnel\_\*)
+- `--toolsets <value>`: serve only these areas (comma-separated, e.g. machines,exec,files,tunnels)
+
+## pb mcp install
+
+Add Paperboat to the settings of one or more AI agents: claude-code, claude-desktop, codex, cursor, vscode, copilot-cli, antigravity, gemini-cli, devin-desktop, zed, opencode, kilo, cline, kiro, junie, goose, amp, warp, droid, grok, qwen-code, kimi-code, auggie, lm-studio, visual-studio.
+
+The change is one entry named "paperboat". Everything else in the file stays as it is, comments included, and a file pb
+cannot edit safely is left alone. Running it again is safe. `--dry-run` shows the change and writes nothing;
+pb mcp uninstall takes the entry out again.
+
+The agent starts pb mcp on this computer and uses your pb sign-in. With `--hosted` it connects to Paperboat's server
+instead and you sign in once in the browser: that works for agents that do not run on this computer, but has no
+tools to run commands or read files. `--read-only`, `--toolsets`, `--tools` and `--tool-search` limit what the agent gets
+(see pb mcp `--help`).
+
+```sh
+pb mcp install <agent...> [flags]
+```
+
+**Examples**
+
+```sh
+pb mcp install claude-code
+pb mcp install codex cursor --read-only
+pb mcp install vscode --toolsets machines,exec,files
+pb mcp install claude-code --hosted
+pb mcp install zed --dry-run
+```
+
+**Options**
+
+- `--dry-run`: show the change without writing it
+- `--hosted`: connect to Paperboat's server instead of running pb mcp here
+- `--json`: print JSON
+- `--name <value>`: name of the entry, to keep several (for example one per `--config`) (default `paperboat`)
+- `--read-only`: serve only tools that change nothing
+- `--tool-search`: list only a search tool; the agent looks the others up
+- `--tools <value>`: serve only these tools: names or patterns (comma-separated, e.g. exec,tunnel\_\*)
+- `--toolsets <value>`: serve only these areas (comma-separated, e.g. machines,exec,files,tunnels)
+
+## pb mcp uninstall
+
+Remove the entry pb mcp install added from the settings of one or more AI agents: claude-code, claude-desktop, codex, cursor, vscode, copilot-cli, antigravity, gemini-cli, devin-desktop, zed, opencode, kilo, cline, kiro, junie, goose, amp, warp, droid, grok, qwen-code, kimi-code, auggie, lm-studio, visual-studio. Everything else in the file stays as it is.
+
+```sh
+pb mcp uninstall <agent...> [flags]
+```
+
+**Examples**
+
+```sh
+pb mcp uninstall claude-code
+pb mcp uninstall codex cursor --dry-run
+```
+
+**Options**
+
+- `--dry-run`: show the change without writing it
+- `--json`: print JSON
+- `--name <value>`: name of the entry, to keep several (for example one per `--config`) (default `paperboat`)

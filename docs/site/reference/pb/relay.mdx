@@ -1,0 +1,55 @@
+---
+title: "pb relay"
+description: "List the relays your connections may use"
+---
+
+{/* Generated from the commands' --help texts. Do not edit. */}
+
+Inspect the relays this computer can use. A relay carries traffic between machines when
+they cannot reach each other directly. The list follows your account's relay choice:
+Paperboat's relays and your own, only your own, or only Paperboat's, and shows how long
+this machine took to reach each one.
+
+```sh
+pb relay [flags]
+```
+
+**Examples**
+
+```sh
+pb relay list
+pb relay list --json
+```
+
+## pb relay list
+
+List the relays this computer can use: Paperboat's relay regions from the signed network
+authority and your own relays. Paperboat's relays are shown once per region; your own
+relays are listed by name. In mixed mode both appear. In self-hosted-only mode only your
+own relays appear, including unavailable ones, and Paperboat's regions are never used
+instead. In managed-only mode only Paperboat's relay regions appear.
+
+STATUS is reported\_ready when the control plane lists a relay of the region ready and either
+its signed observation is under 15 seconds old or this machine reached it within the last
+5 minutes; it is not a live connection test. LATENCY is the best connect time this
+machine last measured to the region's relays, as its daemon reported it (measured about every
+15 minutes, shown while under an hour old). It is "-" until a measurement exists. The numbers
+are for display and never choose a path.
+
+Sign-in and the local daemon are required. With `--json` the output is paperboat.relay-list/v1:
+the pool mode and the relays, each with latency\_ms once measured.
+
+```sh
+pb relay list [flags]
+```
+
+**Examples**
+
+```sh
+pb relay list
+pb relay list --json
+```
+
+**Options**
+
+- `--json`: print JSON

@@ -1,0 +1,29 @@
+---
+title: "pbh logs"
+description: "Show the logs of the parts here, or of one (--follow, --since, --lines)"
+---
+
+{/* Generated from the commands' --help texts. Do not edit. */}
+
+Show the logs of the parts on this machine. Name one (server|console|admin|proxy|storage|tracker|relay|edge|database), or none
+for all of them, each line marked with its part. `--lines` (default 200, at most 10000) bounds what is read and `--since`
+(for example 10m) the containers' lines; the database's log is a file, so only `--lines` bounds it. `--follow` keeps
+streaming until interrupted. Needs root (it re-runs itself with sudo).
+
+```sh
+pbh logs [part] [flags]
+```
+
+**Examples**
+
+```sh
+pbh logs --since 1h server
+pbh logs --follow relay
+```
+
+**Options**
+
+- `--follow`: keep streaming new lines until interrupted
+- `--lines <int>`: most recent lines to show per component (at most 10000) (default `200`)
+- `--since <duration>`: only lines newer than this, for example 10m or 2h
+- `--state-dir <value>`: installation state directory (default `/var/lib/paperboat-selfhost`)

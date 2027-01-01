@@ -1,0 +1,170 @@
+---
+title: "pb recipe"
+description: "Create and manage recipes that pair and set up machines"
+---
+
+{/* Generated from the commands' --help texts. Do not edit. */}
+
+A recipe is a small JSON file (with comments, .jsonc) that says what happens on a machine when it
+joins: its tags, what it may reach, which ENV vaults it reads, which repository it
+pulls config from, which tunnel it opens, and when it is removed. Create
+one with pb recipe create -f ci.jsonc; the printed token, set as `PB_RECIPE`, pairs and
+sets up a machine with one command and no prompt.
+
+```sh
+pb recipe [flags]
+```
+
+## pb recipe create
+
+Create a recipe from a .jsonc file (JSON with comments); its name is the file's base name (ci.jsonc
+makes ci). The file is checked on this computer first, with file:line:col errors.
+The token is made here and printed once: save it as the secret `PB_RECIPE`. Paperboat
+stores only a hash of it, and holds no key to the ENV vaults the recipe reads.
+
+```sh
+pb recipe create -f <file> [flags]
+```
+
+**Examples**
+
+```sh
+pb recipe create -f ci.jsonc
+pb recipe create -f ci.jsonc --workspace acme
+```
+
+**Options**
+
+- `-f, --file <value>`: the recipe file (.jsonc)
+- `--json`: print JSON (the token included, once)
+
+## pb recipe list
+
+List the recipes of the active workspace (or `--workspace`) with their tags, how many
+machines each has paired (of its max\_machines), when its token expires and when it
+was last used. Tokens are never shown again after create and rotate; the list prints
+only their public id.
+
+```sh
+pb recipe list [flags]
+```
+
+**Examples**
+
+```sh
+pb recipe list
+pb recipe list --json
+```
+
+**Options**
+
+- `--json`: print JSON
+
+## pb recipe revoke
+
+Revoke a recipe: its token stops working and every machine paired from it is
+removed. In a terminal pb shows what changes and asks you to type the recipe's
+name. In a script it prints a confirmation code; run it again with `--confirm` &lt;code&gt;,
+which applies exactly the version that was shown. Use pb recipe rotate instead to
+replace a leaked token and keep the machines.
+
+```sh
+pb recipe revoke <name> [flags]
+```
+
+**Examples**
+
+```sh
+pb recipe revoke ci
+pb recipe revoke ci --confirm 7RT2WD
+```
+
+**Options**
+
+- `--confirm <value>`: the confirmation code a script got from the run without `--confirm`
+- `--json`: print JSON
+
+## pb recipe rotate
+
+Give a recipe a new token. The old token stops working at once; machines already
+paired from it keep running. In a terminal pb shows what changes and asks. In a
+script it prints a confirmation code; run it again with `--confirm` &lt;code&gt;, which
+applies exactly the version that was shown. The new token is printed once:
+replace `PB_RECIPE` everywhere the old one is stored.
+
+```sh
+pb recipe rotate <name> [flags]
+```
+
+**Examples**
+
+```sh
+pb recipe rotate ci
+pb recipe rotate ci --confirm K3M9QX
+```
+
+**Options**
+
+- `--confirm <value>`: the confirmation code a script got from the run without `--confirm`
+- `--json`: print JSON (the new token included, once)
+
+## pb recipe schema
+
+Print the JSON Schema of the recipe file, for editors and AI agents that write it.
+The schema is built into pb, so this command works offline and needs no sign-in.
+Its \$id names this release; each release also publishes it as recipe.schema.json,
+which a file's "\$schema" key can point at.
+
+```sh
+pb recipe schema [flags]
+```
+
+**Examples**
+
+```sh
+pb recipe schema > recipe.schema.json
+```
+
+## pb recipe show
+
+Show one recipe: its revision, public token id, expiry and creator, the file as it
+was created or last updated (comments kept), and every machine paired from it with
+whether it is online, which revision it applied and any section that failed to
+apply.
+
+```sh
+pb recipe show <name> [flags]
+```
+
+**Examples**
+
+```sh
+pb recipe show ci
+pb recipe show ci --json
+```
+
+**Options**
+
+- `--json`: print JSON
+
+## pb recipe update
+
+Change a recipe to what its file now says; the recipe is named by the file's base
+name. The token stays the same. Online machines from the recipe apply the new
+revision at once (tags change server-side; ENV, config and tunnel sections
+are created, changed or removed on each machine).
+
+```sh
+pb recipe update -f <file> [flags]
+```
+
+**Examples**
+
+```sh
+pb recipe update -f ci.jsonc
+```
+
+**Options**
+
+- `-f, --file <value>`: the recipe file (.jsonc)
+- `--json`: print JSON

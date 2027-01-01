@@ -1,0 +1,23 @@
+---
+title: "pb sftp"
+description: "Run sftp with Paperboat machine resolution"
+---
+
+{/* Generated from the commands' --help texts. Do not edit. */}
+
+Run the system sftp with Paperboat machine names. Every argument is passed to sftp
+unchanged; pb parses no flags of its own. The destination is the first argument that is not an
+option (after -- if present), written \[user@\]machine with an optional :path, and it is replaced
+with the machine's managed SSH address. Host identity checks stay on.
+
+```sh
+pb sftp <standard sftp arguments...> [flags]
+```
+
+**Examples**
+
+```sh
+pb sftp homelab
+pb sftp deploy@homelab:/srv/app
+pb sftp -P 2222 homelab
+```

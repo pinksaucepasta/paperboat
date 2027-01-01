@@ -82,7 +82,7 @@ From `cli/`:
 
 | Files | Command |
 |---|---|
-| `internal/manpages/man/`, `../docs/site/reference/pb.mdx` | `go test ./cmd/pb -run TestCLIReference -update-cli-docs` |
+| `internal/manpages/man/`, `../docs/site/reference/pb*` | `go test ./cmd/pb -run TestCLIReference -update-cli-docs` |
 | `docs/metrics.json` | `go run ./tools/metric-schema -write docs/metrics.json` |
 | `internal/hostruntime/store/storesqlc/` | `go run github.com/sqlc-dev/sqlc/cmd/sqlc@v1.30.0 generate` |
 | `internal/machineguard/wfp/zsyscall_windows.go` | `go run golang.org/x/sys/windows/mkwinsyscall -output internal/machineguard/wfp/zsyscall_windows.go internal/machineguard/wfp/syscall_windows.go` |

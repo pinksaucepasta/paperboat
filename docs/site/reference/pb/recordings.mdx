@@ -1,0 +1,277 @@
+---
+title: "pb recordings"
+description: "List and replay terminal recordings"
+---
+
+{/* Generated from the commands' --help texts. Do not edit. */}
+
+List, replay and export terminal recordings, and start or stop recording a session you are
+attached to. Team recordings are made on the recorded machine and stay there, encrypted for the
+team; the team's bucket can hold an archived copy. Replay and export are audited by Paperboat
+before any data moves, come encrypted from the bucket, or from the machine when the bucket does
+not hold the whole recording, and are decrypted on your computer with your unlocked ENV vault (pb env unlock).
+
+The policy action record covers Paperboat terminals and pb exec, not ssh, scp, sftp or rsync. On a server without plans, a finished recording is copied to the server's own storage by itself,
+when that storage is set up, and it plays from there first.
+
+```sh
+pb recordings [flags]
+```
+
+**Examples**
+
+```sh
+pb recordings list
+pb recordings play rec_abc123 --speed 2
+pb recordings export rec_abc123 -o session.cast
+pb recordings share rec_abc123 --allow ana@example.com
+```
+
+## pb recordings export
+
+Write one recording as an asciicast v2 file that standard players read. -o names the file;
+without it the recording goes to standard output. The file is created readable by you only and
+an existing file is never overwritten; a partial file is removed if the export fails. Like a
+replay, the export is audited and needs your unlocked ENV vault. A whole copy
+in the bucket is read first, else the machine's. `--archive` reads what the bucket holds of a
+recording that is not all there, for when the machine is offline.
+
+On a server without plans the bucket is the server's own storage.
+
+```sh
+pb recordings export <recording-id> [flags]
+```
+
+**Examples**
+
+```sh
+pb recordings export rec_abc123 -o session.cast
+pb recordings export rec_abc123 --archive > session.cast
+```
+
+**Options**
+
+- `--archive`: read what the bucket holds, also when it is not the whole recording
+- `-o, --output <value>`: file to write; standard output when omitted
+
+## pb recordings key
+
+Manage the team recording key that terminal recordings are sealed to. A team member who holds a copy of the current key can replace it with `pb recordings key replace`: the new key is made and signed on this computer, and machines accept it only through that signature.
+
+```sh
+pb recordings key [flags]
+```
+
+### pb recordings key replace
+
+Replace the team's recording key.
+
+The new key is made and signed here with your ENV vault: only a member who holds a copy of the current key can sign the next one, so machines follow it through the signed chain and never because the server says so. Everyone who can replay gets a copy of the new key, and older recordings stay readable through a link sealed to it. The key and its private halves never leave this computer in plaintext.
+
+Needs the security permission on the team and an unlocked ENV vault (`pb env unlock`).
+
+```sh
+pb recordings key replace [flags]
+```
+
+**Options**
+
+- `--json`: print JSON
+- `--team <value>`: team whose key to replace; defaults to the active workspace
+- `--yes`: do not ask for confirmation
+
+### pb recordings key reset
+
+Reset the team's recording key when nobody holds it any more.
+
+Only the team owner can. The new key is made here and signed with your ENV vault's writer key, the identity the ENV team-vault reset uses; machines accept it only because that signature verifies under the key they pinned for the team, never because the server says so. Everyone who can replay gets a copy of the new key. Recordings made before cannot be opened by anyone, you included: use `pb recordings key replace` instead while any member still holds the key.
+
+Needs an unlocked ENV vault (`pb env unlock`).
+
+```sh
+pb recordings key reset [flags]
+```
+
+**Options**
+
+- `--json`: print JSON
+- `--team <value>`: team whose key to reset; defaults to the active workspace
+- `--yes`: do not ask for confirmation
+
+### pb recordings key status
+
+Show the state of the team's recording key without changing it: the current generation (0 when the team has none yet; it is created when the first recording starts), whether you hold a copy of it, and which viewers with an ENV vault still wait for a copy. No key material is printed.
+
+```sh
+pb recordings key status [flags]
+```
+
+**Options**
+
+- `--json`: print JSON
+- `--team <value>`: team to show; defaults to the active workspace
+
+## pb recordings list
+
+List recordings you may replay, one per line: ID, machine, start time, length (or
+"recording" while it runs), kind (terminal or exec), trigger and state (with "shared" while a link
+opens it), then what it is called and
+what ran in it (a command line, or a terminal's title); a pb exec recording also shows the OS user
+and the exit code. Names and command lines are sealed to the recording key: they show when your ENV
+vault is unlocked and holds that key, else "(locked)" (`--json` adds them as "name" and "command").
+Team admins see all of a team's recordings;
+other members see the ones they may replay. `--team` defaults to the active workspace (in
+Personal, your own); `--machine` limits the list to one machine ID. Deleted recordings are left out;
+`--deleted` lists them instead. The list stops at `--limit` unless you pass `--all`.
+
+```sh
+pb recordings list [flags]
+```
+
+**Examples**
+
+```sh
+pb recordings list
+pb recordings list --team acme --machine m_abc123
+pb recordings list --json
+```
+
+**Options**
+
+- `--all`: show every item, up to 10000
+- `--deleted`: list the deleted recordings instead
+- `--json`: print JSON
+- `--limit <int>`: show at most this many items (1-200) (default `50`)
+- `--machine <value>`: only this machine's recordings (machine id)
+- `--team <value>`: team whose recordings to list; defaults to the active workspace (personal: your own)
+
+## pb recordings play
+
+Replay one recording in this terminal at its recorded pace. `--speed` scales the pace and
+`--idle-limit` caps any pause between frames (default 2s); both must be positive. The replay
+is audited and needs your ENV vault unlocked; if it is locked the command says to run
+pb env unlock. A whole copy in the bucket is played first, else the
+machine's. `--archive` plays what the bucket holds of a recording that is not all there, for when
+the machine is offline.
+
+On a server without plans the bucket is the server's own storage.
+
+```sh
+pb recordings play <recording-id> [flags]
+```
+
+**Examples**
+
+```sh
+pb recordings play rec_abc123
+pb recordings play rec_abc123 --speed 2 --idle-limit 1s
+pb recordings play rec_abc123 --archive
+```
+
+**Options**
+
+- `--archive`: replay what the bucket holds, also when it is not the whole recording
+- `--idle-limit <duration>`: longest pause between frames (default `2s`)
+- `--speed <float>`: playback speed (default `1`)
+
+## pb recordings share
+
+Share one finished recording by link. `--allow` lets the people you name open it after they sign in
+with that email address; `--team` lets the members of the recording's team open it after they sign in;
+`--public` lets anyone who has the link open it. The workspace's plan and policy (recording\_sharing)
+may refuse some of these. The link works for 7 days unless `--ttl` says otherwise. Plan limits apply only on a server with plans.
+
+Without `--public`, `--team`, `--allow`, `--remove` or `--ttl` the command prints the link a shared recording already
+has. With them it changes who can open that link and until when: `--allow` and `--remove` add to and
+take from the list, and the link stays the same.
+
+The link opens this recording and nothing else of your account. The part after the # is its key:
+it is made on your computer with your unlocked ENV vault (pb env unlock) and Paperboat never sees
+it, so send the whole link. Viewers see everything shown in the recording and can keep a copy.
+
+```sh
+pb recordings share <recording-id> [flags]
+```
+
+**Examples**
+
+```sh
+pb recordings share rec_abc123 --allow ana@example.com
+pb recordings share rec_abc123 --public --ttl 24h
+pb recordings share rec_abc123
+```
+
+**Options**
+
+- `--public`: let anyone with the link open it
+- `--team`: let the members of the recording's team open it, after signing in
+- `--allow <value>`: let these people open it, after signing in: email addresses or \*@domain (comma-separated or repeatable)
+- `--remove <value>`: take these people off the list (comma-separated or repeatable)
+- `--ttl <duration>`: how long the link works, such as 24h; 0 for until you stop it (default `168h0m0s`)
+- `--json`: print JSON
+
+### pb recordings share stop
+
+Stop sharing a recording. Its link stops opening at once, also for whoever is loading it now;
+sharing it again makes a new link. The recording itself stays, and people who already watched it
+may have kept a copy.
+
+```sh
+pb recordings share stop <recording-id> [flags]
+```
+
+**Examples**
+
+```sh
+pb recordings share stop rec_abc123
+```
+
+**Options**
+
+- `--json`: print JSON
+
+## pb recordings start
+
+Start recording the terminal session that a pb connect on this computer is attached to.
+Everyone attached sees a REC mark while it records. The session ID is optional; name it when
+you are attached to more than one session.
+
+You record your own machines on every plan; a team's machines need the Team plan, and the team
+may let only its admins start. The first recording sets up its encryption key, and asks for a
+environment password if you have none. A refusal says why and what to do.
+
+```sh
+pb recordings start [session-id] [flags]
+```
+
+**Examples**
+
+```sh
+pb recordings start
+pb recordings start S123 --json
+```
+
+**Options**
+
+- `--json`: print JSON
+
+## pb recordings stop
+
+Stop recording the terminal session that a pb connect on this computer is attached to. The
+session ID is optional; name it when you are attached to more than one session. A recording a
+rule started can only be stopped by an admin.
+
+```sh
+pb recordings stop [session-id] [flags]
+```
+
+**Examples**
+
+```sh
+pb recordings stop
+pb recordings stop S123 --json
+```
+
+**Options**
+
+- `--json`: print JSON

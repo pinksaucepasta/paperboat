@@ -1,0 +1,186 @@
+---
+title: "pb inbox"
+description: "See files sent to you and answer requests"
+---
+
+{/* Generated from the commands' --help texts. Do not edit. */}
+
+Manage this machine's Paperboat Inbox, where files sent to it arrive. Three settings and one
+queue live here: the local directory received files are written to (path, set, reset), the
+account's rule for team file requests (policy), and the team file requests waiting for your
+decision (requests, approve, decline). Files stay in the Inbox until you remove them. Sending
+is pb send.
+
+```sh
+pb inbox [flags]
+```
+
+**Examples**
+
+```sh
+pb inbox path
+pb inbox requests
+pb inbox policy automatic
+```
+
+## pb inbox approve
+
+Approve one pending team file request. The sender can then deliver exactly the files in the
+request, no others. File names are checked against this computer's rules first, and a request
+this system cannot store is refused before it is approved.
+
+`--generation` is optional: without it the command uses the request's current generation. Pass it
+to approve only if the request has not changed since you looked at it.
+
+```sh
+pb inbox approve <request-id> [flags]
+```
+
+**Examples**
+
+```sh
+pb inbox requests
+pb inbox approve request_abc123
+```
+
+**Options**
+
+- `--generation <uint>`: expected request generation (default: the request's current one)
+- `--json`: print JSON
+
+## pb inbox decline
+
+Decline one pending team file request. The sender is told it was declined and cannot
+deliver those files. `--generation` is optional: without it the command uses the request's
+current generation.
+
+```sh
+pb inbox decline <request-id> [flags]
+```
+
+**Examples**
+
+```sh
+pb inbox decline request_abc123
+pb inbox decline request_abc123 --json
+```
+
+**Options**
+
+- `--generation <uint>`: expected request generation (default: the request's current one)
+- `--json`: print JSON
+
+## pb inbox path
+
+Print the directory on this machine where received files are written. It is a setting of
+this machine only and has nothing to do with where your own sends go.
+
+```sh
+pb inbox path [flags]
+```
+
+**Examples**
+
+```sh
+pb inbox path
+pb inbox path --json
+```
+
+**Options**
+
+- `--json`: print JSON
+
+## pb inbox policy
+
+Show or set how team file requests are accepted. With no argument it prints the current
+setting. manual means you approve each request yourself; automatic accepts them. The setting is
+account-wide, not per machine.
+
+Setting the policy also sets the receipt email to match `--receipt-email`: pass it to send
+receipt email, leave it out to turn receipt email off.
+
+```sh
+pb inbox policy [manual|automatic] [flags]
+```
+
+**Examples**
+
+```sh
+pb inbox policy
+pb inbox policy automatic
+pb inbox policy manual --receipt-email
+```
+
+**Options**
+
+- `--json`: print JSON
+- `--receipt-email`: send receipt email (applies when setting acceptance; omitted turns it off)
+
+## pb inbox requests
+
+List team file requests, one per line: request ID, sender account, number of files,
+status and expiry. A request is a sender asking to deliver an exact set of files; approve or
+decline it by its request ID. Filter with `--owner`, `--q` and `--state`; the list stops at `--limit`
+unless you pass `--all`.
+
+```sh
+pb inbox requests [flags]
+```
+
+**Examples**
+
+```sh
+pb inbox requests
+pb inbox requests --state pending --json
+```
+
+**Options**
+
+- `--all`: show every item, up to 10000
+- `--json`: print JSON
+- `--limit <int>`: show at most this many items (1-200) (default `50`)
+- `--owner <value>`: filter owner: mine, shared, or an authorized account ID
+- `--q <value>`: filter by resource name or ID
+- `--state <value>`: filter by resource state
+
+## pb inbox reset
+
+Restore the default receiving directory for future files: Paperboat in your Downloads folder,
+~/Paperboat/Inbox on a Mac. Files already delivered stay where they are, and the account's
+team request policy is unchanged. Use pb inbox set to choose another directory.
+
+```sh
+pb inbox reset [flags]
+```
+
+**Examples**
+
+```sh
+pb inbox reset
+```
+
+**Options**
+
+- `--json`: print JSON
+
+## pb inbox set
+
+Set the directory received files are written to. Give a full path on this computer, written
+the way this computer writes paths; ~ at the start means your home directory. A relative path is
+refused. The directory is created if it does not exist and must be writable only by you.
+Files already delivered stay where they are.
+
+```sh
+pb inbox set <directory> [flags]
+```
+
+**Examples**
+
+```sh
+pb inbox set ~/Inbox
+pb inbox set /srv/incoming --json
+```
+
+**Options**
+
+- `--json`: print JSON

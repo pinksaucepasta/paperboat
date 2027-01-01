@@ -1,0 +1,30 @@
+---
+title: "pb pair"
+description: "Pair this machine from a recipe token or a one-shot enrollment token"
+---
+
+{/* Generated from the commands' --help texts. Do not edit. */}
+
+Pair from a recipe token (the argument, or `PB_RECIPE` in the environment): the machine joins as the recipe says (tags, reach, ENV, config, tunnels) with no prompt, and running it again on a paired machine does nothing. Or enroll with a one-shot token from the dashboard Add machine command or pb machine add, optionally reading it from a private file. pb login is the way to add a computer with browser approval. Name, shell, and state-root options target the local installation; enrollment binds a new machine identity to the account.
+
+```sh
+pb pair [pbr_…] [flags]
+```
+
+**Examples**
+
+```sh
+pb pair pbr_k7f3q9xa2m_...
+PB_RECIPE=pbr_k7f3q9xa2m_... pb pair
+pb pair --enrollment-token-file /root/pb-token
+```
+
+**Options**
+
+- `--account <value>`: Windows: the account id `--yes` must match
+- `--enrollment-token <value>`: single-use pairing token
+- `--enrollment-token-file <value>`: absolute protected file containing a single-use pairing token
+- `--json`: print JSON
+- `--name <value>`: machine name
+- `--state-root <value>`: runtime state directory
+- `--yes`: Windows, in an elevated terminal: trust the token's account for managed SSH without asking (needs `--account`)

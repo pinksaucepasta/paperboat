@@ -1,0 +1,24 @@
+---
+title: "pb auth"
+description: "Show and manage the signed-in account"
+---
+
+{/* Generated from the commands' --help texts. Do not edit. */}
+
+Sign-in credentials are stored in the selected local profile for its configured Paperboat server; a missing or rejected session must be repaired with pb login before protected resources can be used. Use status to inspect the active profile. Sign in with pb login, sign out with pb logout and choose Personal or a team with pb switch. Installation tokens remain part of machine setup, not interactive login.
+
+```sh
+pb auth [flags]
+```
+
+## pb auth status
+
+Report the active account and session for the configured server. Use this before an account-scoped operation to check which identity the CLI will use. With no active session it says so; sign in with pb login.
+
+```sh
+pb auth status [flags]
+```
+
+**Options**
+
+- `--json`: print JSON

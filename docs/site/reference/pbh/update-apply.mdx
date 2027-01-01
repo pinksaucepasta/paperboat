@@ -1,0 +1,25 @@
+---
+title: "pbh update-apply"
+description: "Run the update an Update button asked for (the service starts this)"
+---
+
+{/* Generated from the commands' --help texts. Do not edit. */}
+
+Run the update the console or the admin panel requested for this node, reporting each step to it. The service starts this in
+its own systemd unit; run pbh update to update by hand.
+
+```sh
+pbh update-apply [flags]
+```
+
+**Examples**
+
+```sh
+pbh update-apply --request REQUEST --to VERSION
+```
+
+**Options**
+
+- `--request <value>`: update request id
+- `--state-dir <value>`: installation state directory (default `/var/lib/paperboat-selfhost`)
+- `--to <value>`: release version

@@ -1,0 +1,25 @@
+---
+title: "pb uninstall"
+description: "Completely remove Paperboat from this machine"
+---
+
+{/* Generated from the commands' --help texts. Do not edit. */}
+
+Remove Paperboat services, binaries, credentials, configuration, and runtime state. It asks once in a terminal; `--yes` skips the question (required without a terminal). An Inbox that holds received files is kept, and uninstall names it; an empty Inbox is removed. Inspect retained account resources separately. On Windows, when Paperboat installed Microsoft OpenSSH during pairing, it is kept and one line says so: "Kept OpenSSH (C:\Program Files\OpenSSH): other programs may use it. Remove it from Settings &gt; Apps if you don't need it." (JSON: openssh\_kept and openssh\_path).
+
+```sh
+pb uninstall [flags]
+```
+
+**Examples**
+
+```sh
+pb uninstall
+pb uninstall --yes
+```
+
+**Options**
+
+- `--json`: print JSON
+- `--state-root <value>`: additional Paperboat runtime state directory to remove
+- `-y, --yes`: remove without asking

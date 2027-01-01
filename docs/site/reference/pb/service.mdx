@@ -1,0 +1,205 @@
+---
+title: "pb service"
+description: "Publish Services: names for ports and LAN hosts of a machine"
+---
+
+{/* Generated from the commands' --help texts. Do not edit. */}
+
+Publish and manage Services: names for ports and LAN hosts of a machine. Use publish, ls, rename and unpublish; target changes the address of a published host, ports adds or removes ports, and hosts lists what a published network contains.
+
+```sh
+pb service [flags]
+```
+
+## pb service hosts
+
+List the hosts of a published subnet with the 127.100.128.x address each one has on your
+computers. Hosts appear when the machine finds them or when someone first uses them. Name an IP
+address in the subnet to give that host an address now. &lt;subnet&gt; is &lt;name&gt;.&lt;machine&gt; or its id.
+
+```sh
+pb service hosts <subnet> [ip] [flags]
+```
+
+**Examples**
+
+```sh
+pb service hosts office.homelab
+pb service hosts office.homelab 192.168.1.50
+```
+
+**Options**
+
+- `--json`: print JSON
+
+## pb service ls
+
+List published services with the address to use: a 127.100.128.x address for a host, which works
+in every app on this computer, or a browser address for a port. Name a machine to list only its
+services; pb service hosts lists a subnet's hosts.
+
+```sh
+pb service ls [machine] [flags]
+```
+
+**Examples**
+
+```sh
+pb service ls
+pb service ls homelab --json
+```
+
+**Options**
+
+- `--json`: print JSON
+
+## pb service ports
+
+A published host's address listens on the ports the service lists: the ones you gave, the ones
+found on the host when it was published, and the ones it announced. Add the port an app uses with
+pb service ports add; remove one with pb service ports remove. Access rules decide who may connect.
+&lt;service&gt; is its name in pb service ls, or its id.
+
+```sh
+pb service ports [flags]
+```
+
+### pb service ports add
+
+Make a published service open these ports. Ports are numbers from 1 to 65535, with /udp for a UDP port; the service keeps its other ports. &lt;service&gt; is its name in pb service ls, or its id, and it must be a LAN host or network service.
+
+```sh
+pb service ports add <service> <port>... [flags]
+```
+
+**Examples**
+
+```sh
+pb service ports add nas.homelab 5000 53/udp
+```
+
+**Options**
+
+- `--json`: print JSON
+
+### pb service ports remove
+
+Stop a published service opening these ports. Ports are numbers from 1 to 65535, with /udp for a UDP port; the service keeps its other ports. &lt;service&gt; is its name in pb service ls, or its id, and it must be a LAN host or network service.
+
+```sh
+pb service ports remove <service> <port>... [flags]
+```
+
+**Examples**
+
+```sh
+pb service ports remove nas.homelab 5000 53/udp
+```
+
+**Options**
+
+- `--json`: print JSON
+
+## pb service publish
+
+Publish something a machine can reach, so you can use it from your other machines.
+
+A port number names one of the machine's own ports (`--name` is required). An IP address or a
+DNS name publishes one host on the machine's network. A subnet such as 192.168.1.0/24 publishes
+every host in it: pb scans it, and each host gets its own address when it is found or first used.
+
+Every published host gets a 127.100.128.x address that works in every app on your computers:
+browsers, ssh, databases. pb prints it with ready commands for the ports it finds; add a port
+with `--ports` or pb service ports add. A host also has the name &lt;name&gt;.&lt;domain&gt; for browsers
+(https) and ssh, or &lt;name&gt;.&lt;machine&gt;.&lt;domain&gt; with `--scope` machine. In a team only admins can
+set the short name; for others the default is the name under the machine.
+
+With `--on`, the port is an app's on another device: a host you published on this machine, by its
+name, or a host in a subnet you published, by its address. Only that port opens, in a browser, at
+&lt;name&gt;.&lt;host&gt;.&lt;domain&gt;, or at &lt;name&gt;.&lt;domain&gt; with `--scope` top-level. It ends when the host or
+subnet it is on is unpublished.
+
+Only you can reach a new service until an access rule allows others. pb discover lists the hosts
+a machine sees.
+
+```sh
+pb service publish <machine> <port|ip|host|subnet> [flags]
+```
+
+**Examples**
+
+```sh
+pb service publish homelab 3000 --name app
+pb service publish homelab 8000 --name lanapp --on nas
+pb service publish homelab 192.168.1.20 --name nas --ports 22,80,443
+pb service publish homelab 192.168.1.20 --name nas --scope machine
+pb service publish homelab 192.168.1.0/24
+```
+
+**Options**
+
+- `--json`: print JSON
+- `--name <value>`: the service name (a DNS label)
+- `--on <value>`: for a port: the published host it is on, or the address of a host in a published subnet
+- `--ports <value>`: ports of a LAN service, such as 22,80,8000-8100,53/udp; common ports found on the host are added
+- `--scope <value>`: the address to show: machine (&lt;name&gt;.&lt;machine&gt;, a port's default), top-level (&lt;name&gt; alone, a host's default) or, for a port, all-machines; &lt;name&gt;.&lt;machine&gt; always works
+
+## pb service rename
+
+Give a published service a new name. &lt;service&gt; is its name in pb service ls, or its id. The
+old address stops working at once and the new one takes its place; who may reach the
+service does not change.
+
+```sh
+pb service rename <service> <new-name> [flags]
+```
+
+**Examples**
+
+```sh
+pb service rename nas.homelab files
+```
+
+**Options**
+
+- `--json`: print JSON
+
+## pb service target
+
+Point a published host at another IP address or DNS name on its machine's network.
+&lt;service&gt; is &lt;name&gt;.&lt;machine&gt; or its id. Its name, its 127.100.128.x address, who may
+reach it and the ports you added stay; the other ports are found again.
+
+```sh
+pb service target <service> <ip|host> [flags]
+```
+
+**Examples**
+
+```sh
+pb service target nas.homelab 192.168.1.40
+```
+
+**Options**
+
+- `--json`: print JSON
+
+## pb service unpublish
+
+Remove a published service. &lt;service&gt; is its name in pb service ls, or its id. Its address
+stops working for everyone at once; the port, host or network itself is not touched,
+and you can publish it again.
+
+```sh
+pb service unpublish <service> [flags]
+```
+
+**Examples**
+
+```sh
+pb service unpublish nas.homelab
+```
+
+**Options**
+
+- `--json`: print JSON

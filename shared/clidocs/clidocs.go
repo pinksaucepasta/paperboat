@@ -1,5 +1,5 @@
-// Package clidocs generates the man pages of a Cobra command tree: pb's and pbh's are the same
-// pages in the same shape, from the same texts the commands print for --help.
+// Package clidocs generates the man pages and the documentation site's command reference of a Cobra command tree: pb's
+// and pbh's have the same shape, from the same texts the commands print for --help.
 package clidocs
 
 import (
@@ -23,17 +23,16 @@ var manItalics = regexp.MustCompile(`\\fI(.*?)\\fP`)
 // would change every page on every regeneration.
 var manDate = regexp.MustCompile(`(?m)^(\.TH "[^"]*" "[^"]*" )"[^"]*"`)
 
-// Generate renders one man page per available command of root, and the documentation site's one page for the tool. The
-// returned map is keyed by slash path under the module's internal/manpages directory ("man/man1/pb-team-list.1"). A command whose description
-// is too thin to stand alone is reported in the error, with its page still generated.
+// Generate renders one man page per available command of root, and for the documentation site an overview of the tool
+// with one page per first-level command. The returned map is keyed by slash path under the module's internal/manpages
+// directory ("man/man1/pb-team-list.1"). A command whose description is too thin to stand alone is reported in the
+// error, with its page still generated.
 func Generate(root *cobra.Command, manual string) (map[string][]byte, error) {
 	root.InitDefaultHelpCmd()
 	root.InitDefaultCompletionCmd()
 	files := map[string][]byte{}
 	var short []string
-	var page strings.Builder
-	fmt.Fprintf(&page, "---\ntitle: \"%s commands\"\ndescription: \"Every %s command and option.\"\n---\n\n"+
-		"{/* Generated from the commands' --help texts. Do not edit. */}\n", root.Name(), root.Name())
+	site := newSite(root)
 	var globals []string // read before the walk, which hides them while it is inside a command
 	root.PersistentFlags().VisitAll(func(flag *pflag.Flag) {
 		if !flag.Hidden {
@@ -57,6 +56,7 @@ func Generate(root *cobra.Command, manual string) (map[string][]byte, error) {
 		if c.Long == "" {
 			c.Long = c.Short
 		}
+		site.add(c)
 		if c != root {
 			// The global options are hidden below, so the page says they
 			// apply here too and where they are documented.
@@ -86,7 +86,6 @@ func Generate(root *cobra.Command, manual string) (map[string][]byte, error) {
 				short = append(short, c.CommandPath()+" man synopsis lost an argument placeholder")
 			}
 			files["man/man1/"+name+".1"] = manPage
-			writeSection(&page, c)
 		}
 		for _, child := range c.Commands() {
 			visit(child)
@@ -96,26 +95,14 @@ func Generate(root *cobra.Command, manual string) (map[string][]byte, error) {
 		}
 	}
 	visit(root)
-	// Relative to a module's internal/manpages directory, like every other key.
-	files["../../../docs/site/reference/"+root.Name()+".mdx"] = []byte(page.String())
+	for name, page := range site.pages() {
+		files[siteDir+name] = []byte(page)
+	}
 	if len(short) > 0 {
 		sort.Strings(short)
 		return files, fmt.Errorf("%s", strings.Join(short, "\n"))
 	}
 	return files, nil
-}
-
-// writeSection adds one command to the site page. The texts are plain terminal
-// text, so they stay in a code block, where MDX reads no <argument> as a tag.
-func writeSection(page *strings.Builder, c *cobra.Command) {
-	fmt.Fprintf(page, "\n## `%s`\n\n````text\n%s\n\nUsage:\n  %s\n", c.CommandPath(), strings.TrimSpace(c.Long), c.UseLine())
-	if c.Example != "" {
-		fmt.Fprintf(page, "\nExamples:\n%s\n", strings.TrimRight(c.Example, "\n"))
-	}
-	if flags := c.NonInheritedFlags().FlagUsages() + c.InheritedFlags().FlagUsages(); flags != "" {
-		fmt.Fprintf(page, "\nOptions:\n%s", flags)
-	}
-	page.WriteString("````\n")
 }
 
 // Cobra's man converter treats unescaped <argument> as an HTML tag and drops

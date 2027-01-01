@@ -1,0 +1,97 @@
+---
+title: "pb api-token"
+description: "Create, list and revoke workspace API tokens"
+---
+
+{/* Generated from the commands' --help texts. Do not edit. */}
+
+An API token lets a script or service call the Paperboat API as you, in one
+workspace, until it expires or is revoked. A scope narrows what it may do using
+the policy's names; a scope never gives more access than you have. The secret
+is shown once, when the token is created.
+
+```sh
+pb api-token [flags]
+```
+
+## pb api-token create
+
+Create an API token in the active workspace that acts as you until it
+expires. `--expires` sets its lifetime in days (default 90d). `--scope` or
+`--scope-file` narrows it to a JSON list of &#123;"dst", "allow", "ports"&#125; entries
+using the policy's names: the token then sees and uses only what they cover.
+`--permission` opens an area of the workspace, and may be repeated: machines,
+tunnels, recipes, config\_sync, env, access\_policy, members or regions\_domains
+with =read or =change, and logs=read. A token with neither may do what you may,
+except buying, sign-in settings, making tokens, making or changing recipes, and
+deleting or giving away a team. recipes=change revokes recipes only; making,
+changing or rotating one needs you to sign in.
+The secret is printed once; store it right away.
+
+```sh
+pb api-token create <name> [flags]
+```
+
+**Examples**
+
+```sh
+pb api-token create deploy
+pb api-token create ci --expires 30d --scope '[{"dst":["tag:ci"],"allow":["exec"]}]'
+pb api-token create audit --permission logs=read --permission machines=read
+pb api-token create ci --json
+```
+
+**Options**
+
+- `--expires <value>`: lifetime in days, such as 30d (default `90d`)
+- `--json`: print JSON, including the secret
+- `--permission <stringToString>`: an area and level the token gets, such as logs=read
+- `--scope <value>`: JSON list of &#123;dst, allow, ports&#125; entries that narrow the token
+- `--scope-file <value>`: read the scope from a JSON file
+
+## pb api-token list
+
+List the API tokens of the active workspace: your own, or every member's when
+you are an owner or admin. The table shows each token's name, id, creator,
+expiry, last use, state and whether a scope narrows it. Secrets are never
+shown again after creation.
+
+```sh
+pb api-token list [flags]
+```
+
+**Examples**
+
+```sh
+pb api-token list
+pb api-token list --all
+pb api-token list --json
+```
+
+**Options**
+
+- `--all`: show every item, up to 10000
+- `--json`: print JSON
+- `--limit <int>`: show at most this many items (1-200) (default `50`)
+
+## pb api-token revoke
+
+Revoke an API token by name or id. Requests that use it fail from then on.
+You can revoke your own tokens; owners and admins can revoke any member's.
+A name shared by several members' tokens must be given as an id. Without
+`--yes`, the command asks for confirmation first.
+
+```sh
+pb api-token revoke <name|id> [flags]
+```
+
+**Examples**
+
+```sh
+pb api-token revoke deploy
+pb api-token revoke apitok_123 --yes
+```
+
+**Options**
+
+- `--yes`: revoke without asking

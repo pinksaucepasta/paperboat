@@ -10,7 +10,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/shared/clidocs"
 )
 
-var updateCLIReference = flag.Bool("update-cli-docs", false, "regenerate the checked-in man pages")
+var updateCLIReference = flag.Bool("update-cli-docs", false, "regenerate the checked-in man pages and the site's command reference")
 
 // The pbh man pages are generated from the same command tree `pbh --help`
 // prints, exactly like pb's.
@@ -35,7 +35,7 @@ func TestCLIReference(t *testing.T) {
 			t.Errorf("%s is missing or stale; run go test ./cmd/pbh -run TestCLIReference -update-cli-docs", name)
 		}
 	}
-	for _, pattern := range []string{"man/man1/*.1"} {
+	for _, pattern := range []string{"man/man1/*.1", "../../../docs/site/reference/pbh/*.mdx"} {
 		paths, err := filepath.Glob(filepath.Join(base, filepath.FromSlash(pattern)))
 		if err != nil {
 			t.Fatal(err)

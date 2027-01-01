@@ -1,0 +1,31 @@
+---
+title: "pb wait"
+description: "Wait for a machine readiness condition"
+---
+
+{/* Generated from the commands' --help texts. Do not edit. */}
+
+Wait until a machine satisfies a readiness condition chosen with `--for`. runtime waits for an
+eligible runtime that is ready or degraded. transport (the default) also probes an authenticated
+connection to the machine. ssh also waits for managed SSH to be ready. `--timeout` bounds the wait
+(up to 24h); mere connectivity is never treated as readiness.
+
+Exit status: 0 ready, 203 timed out, 205 cancelled, 1 any other failure.
+
+```sh
+pb wait <machine> [flags]
+```
+
+**Examples**
+
+```sh
+pb wait studio
+pb wait studio --for ssh --timeout 10m
+pb wait studio --json
+```
+
+**Options**
+
+- `--for <value>`: readiness condition: runtime, transport, or ssh (default `transport`)
+- `--json`: print JSON
+- `--timeout <duration>`: maximum time to wait (default `5m0s`)

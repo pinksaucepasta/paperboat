@@ -1,0 +1,29 @@
+---
+title: "pb new"
+description: "Open a fresh terminal on this machine in the current directory"
+---
+
+{/* Generated from the commands' --help texts. Do not edit. */}
+
+Create and attach a fresh durable terminal on this enrolled machine in the current directory. Its runtime must be running and the selected workspace must authorize this machine. Use `--name` to name the new session; use pb session attach to reconnect later. `--record` records it from its first output, or opens nothing.
+
+```sh
+pb new [flags]
+```
+
+**Examples**
+
+```sh
+pb new
+pb new --name demo
+pb new --record
+```
+
+**Options**
+
+- `--debug`: show the pb versions used by this terminal session
+- `--name <value>`: name for the fresh terminal session
+- `--record`: record this terminal, or do not open it
+- `--status-bar <value>`: status bar for this attach: auto or off
+- `--status-bar-fullscreen <value>`: status bar in full-screen applications: hide or show
+- `--status-bar-theme <value>`: status bar theme: terminal, dark, or light

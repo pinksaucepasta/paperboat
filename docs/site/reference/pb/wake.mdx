@@ -1,0 +1,24 @@
+---
+title: "pb wake"
+description: "Wake a published LAN host with Wake-on-LAN"
+---
+
+{/* Generated from the commands' --help texts. Do not edit. */}
+
+Ask the machine that published a LAN host to send it a Wake-on-LAN magic packet. The
+machine must be online on the same network as the host. It learns how to wake the host the
+first time it sees it turned on. &lt;service&gt; is its name in pb service ls, or its id.
+
+```sh
+pb wake <service> [flags]
+```
+
+**Examples**
+
+```sh
+pb wake nas.homelab
+```
+
+**Options**
+
+- `--json`: print JSON

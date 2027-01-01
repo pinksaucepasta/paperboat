@@ -1,0 +1,35 @@
+---
+title: "pb port"
+description: "Set a machine's front desk"
+---
+
+{/* Generated from the commands' --help texts. Do not edit. */}
+
+Choose where unnamed addresses of a machine go: its front desk, usually a reverse proxy.
+Names for single ports are published as Services with pb service publish &lt;machine&gt; &lt;port&gt; `--name` &lt;name&gt;;
+this group only holds the front-desk setting.
+
+```sh
+pb port [flags]
+```
+
+## pb port front-desk
+
+A machine's front desk is the port where &lt;name&gt;.&lt;machine&gt;.&lt;domain&gt; goes when no
+port has that name: a reverse proxy such as Coolify, Traefik or Caddy. The default is
+port 80 over http. Machine managers set it; the scheme defaults to https for port 443.
+
+```sh
+pb port front-desk <machine> [<port> [http|https]] [flags]
+```
+
+**Examples**
+
+```sh
+pb port front-desk homelab
+pb port front-desk homelab 443 https
+```
+
+**Options**
+
+- `--json`: print JSON

@@ -1,0 +1,33 @@
+---
+title: "pb bugreport"
+description: "Upload a redacted diagnostic bundle and print its support reference"
+---
+
+{/* Generated from the commands' --help texts. Do not edit. */}
+
+Collect a bounded, redacted diagnostic bundle for support. The bundle holds a manifest,
+recent events, redacted events and status. Plain pb bugreport uploads it
+and prints the support reference, who to give it to, and the categories and bytes it sent. The
+server deletes an uploaded bundle after 14 days. `--record`
+starts recording, you reproduce the issue and press Enter, then it uploads; while recording, this
+computer traces every operation, tagged with the reference. `--local` keeps the bundle on this
+computer only: nothing is sent or traced, and the command prints where the bundle is.
+
+```sh
+pb bugreport [flags]
+```
+
+**Examples**
+
+```sh
+pb bugreport
+pb bugreport --record
+pb bugreport --local
+pb bugreport --json
+```
+
+**Options**
+
+- `--json`: print JSON
+- `--local`: keep the bundle on this computer: send nothing, trace nothing
+- `--record`: record while you reproduce the issue, then upload (traces this computer meanwhile)

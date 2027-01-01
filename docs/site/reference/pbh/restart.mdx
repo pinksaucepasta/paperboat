@@ -1,0 +1,24 @@
+---
+title: "pbh restart"
+description: "Restart the service, or only one part"
+---
+
+{/* Generated from the commands' --help texts. Do not edit. */}
+
+Restart the paperboat-selfhost service, or only one part when named (server|console|admin|proxy|storage|tracker|relay|edge|database);
+restart waits until a named container runs. Needs root (it re-runs itself with sudo).
+
+```sh
+pbh restart [part] [flags]
+```
+
+**Examples**
+
+```sh
+pbh restart
+pbh restart edge
+```
+
+**Options**
+
+- `--state-dir <value>`: installation state directory (default `/var/lib/paperboat-selfhost`)

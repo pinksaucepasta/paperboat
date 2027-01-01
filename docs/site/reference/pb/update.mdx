@@ -1,0 +1,96 @@
+---
+title: "pb update"
+description: "Update pb to the version your server runs"
+---
+
+{/* Generated from the commands' --help texts. Do not edit. */}
+
+Go up to the version of pb your server runs, now. The files are the signed Paperboat release, never the server's own. The Paperboat service confirms the new version is healthy and rolls back if not. pb update status shows the installed version, the last update and the schedule; pb update settings changes the schedule. pb never goes to an older version by itself: `--to-server-version` does it after a question (`--yes` skips it), only between versions that keep their data in the same format. `--from` PATH installs from a local file (never a URL) and needs an administrator; root must own the file and no other account may write it. An official .pb-update bundle (pb update bundle) is verified by its signed release metadata, like a download, and a release its publisher paused or withdrew is refused. A plain pb build has no such proof: on Linux and macOS it is trusted only because of that ownership, and Windows also checks its signature. With `--from`, `--force` also installs a release or build that is not newer or, on Windows, an unsigned build; it never skips a bundle's signed checks.
+
+```sh
+pb update [flags]
+```
+
+**Options**
+
+- `--force`: with `--from`, also install a release or build that is not newer or, on Windows, an unsigned build (no effect without `--from`)
+- `--from <value>`: install from a local file (needs an administrator): an official .pb-update bundle (verified by its signed proof), or a pb build (Linux/macOS trust it by root ownership, Windows also checks its signature)
+- `--json`: print JSON
+- `--to-server-version`: go to the version your server runs, also when it is older than this one (asks first)
+- `--yes`: do not ask before ending open connections or going to an older version
+
+## pb update bundle
+
+Save the official release for this platform together with its existing signed metadata to a new .pb-update file. Transfer that file to an offline machine and install with pb update `--from`. The receiver verifies signatures, expiration, artifact integrity and its retained rollback floors; no extra release asset is published. An interrupted signed update must finish its online recovery before offline installation.
+
+Updates use signed release metadata and preserve artifact authenticity and rollback protection. Check asks your server which version it runs; status reports the installed updater state. A failed update should leave the known installation usable and report a recovery action.
+
+```sh
+pb update bundle --output <file.pb-update> [flags]
+```
+
+**Options**
+
+- `--json`: print JSON
+- `--output <value>`: new .pb-update file for this platform
+
+## pb update check
+
+Ask your server which version of pb it runs and check it in the signed release metadata, without installing it. The result can report availability and trust errors separately from installed state.
+
+Updates use signed release metadata and preserve artifact authenticity and rollback protection. Check asks your server which version it runs; status reports the installed updater state. A failed update should leave the known installation usable and report a recovery action.
+
+```sh
+pb update check [flags]
+```
+
+**Options**
+
+- `--json`: print JSON
+
+## pb update settings
+
+Show or change this machine's automatic update schedule.
+
+Official installations enable scheduled updates by default. Custom builds require
+a fresh official installation before they can use updates. Scheduled updates
+download and verify releases ahead of the maintenance time, then install at that time
+using the machine's local clock. The default maintenance time is 04:00.
+
+Disabling automatic updates keeps availability checks enabled but leaves
+downloads and installation to manual commands. Manual update check, download,
+and install commands remain available either way. These settings apply to the
+machine, independently of the selected account.
+
+```sh
+pb update settings [flags]
+```
+
+**Examples**
+
+```sh
+pb update settings
+pb update settings --auto=false
+pb update settings --auto=true --time 22:15
+pb update settings --time 04:30 --json
+```
+
+**Options**
+
+- `--auto`: enable or disable scheduled downloads and installs
+- `--json`: print JSON
+- `--time <value>`: set the machine-local daily update time (HH:MM)
+
+## pb update status
+
+Show the installed release and updater state, including any pending or failed transition. This reads local update state rather than downloading and installing a new release.
+
+Updates use signed release metadata and preserve artifact authenticity and rollback protection. Check asks your server which version it runs; status reports the installed updater state. A failed update should leave the known installation usable and report a recovery action.
+
+```sh
+pb update status [flags]
+```
+
+**Options**
+
+- `--json`: print JSON

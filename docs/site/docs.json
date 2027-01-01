@@ -4,10 +4,26 @@
   "name": "Paperboat",
   "description": "Reach your own machines from anywhere: terminal, SSH, files, tunnels and more.",
   "colors": { "primary": "#1d52eb", "light": "#4275f8", "dark": "#0f3dd8" },
-  "background": { "color": { "light": "#fafaf9", "dark": "#141414" } },
+  "background": { "color": { "light": "#ffffff", "dark": "#121212" } },
   "fonts": { "heading": { "family": "Figtree" }, "body": { "family": "Geist" } },
   "logo": { "light": "/logo/light.svg", "dark": "/logo/dark.svg" },
   "favicon": "/favicon.svg",
+  "navbar": {
+    "links": [
+      { "label": "Website", "href": "https://paperboat.cloud" },
+      { "label": "Pricing", "href": "https://paperboat.cloud/pricing/" },
+      { "label": "GitHub", "icon": "github", "href": "https://github.com/paperboat-oss/paperboat" }
+    ],
+    "primary": { "type": "button", "label": "Console", "href": "https://app.paperboat.cloud" }
+  },
+  "footer": {
+    "socials": {
+      "website": "https://paperboat.cloud",
+      "github": "https://github.com/paperboat-oss/paperboat",
+      "discord": "https://discord.gg/wzXs2HXBRq",
+      "x": "https://x.com/ppr_bt"
+    }
+  },
   "navigation": {
     "groups": [
       { "group": "Start", "pages": ["index", "quick-start", "machines"] },
@@ -17,7 +33,96 @@
       { "group": "Teams", "pages": ["teams", "policy-file", "company-sign-in", "audit-log"] },
       { "group": "Apps and agents", "pages": ["ai-agents", "phone-app", "menu-bar-app"] },
       { "group": "Run it yourself", "pages": ["self-hosting"] },
-      { "group": "Reference and help", "pages": ["security", "plans", "troubleshooting", "reference/pb", "reference/pbh"] }
+      { "group": "Help", "pages": ["troubleshooting", "security", "plans"] },
+      {
+        "group": "Reference",
+        "pages": [
+          {
+            "group": "pb commands",
+            "pages": [
+              "reference/pb",
+              "reference/pb/access",
+              "reference/pb/account",
+              "reference/pb/api-token",
+              "reference/pb/auth",
+              "reference/pb/bugreport",
+              "reference/pb/completion",
+              "reference/pb/config",
+              "reference/pb/connect",
+              "reference/pb/daemon",
+              "reference/pb/discover",
+              "reference/pb/doctor",
+              "reference/pb/domain",
+              "reference/pb/edge",
+              "reference/pb/env",
+              "reference/pb/exec",
+              "reference/pb/exit",
+              "reference/pb/inbox",
+              "reference/pb/install",
+              "reference/pb/login",
+              "reference/pb/logout",
+              "reference/pb/ls",
+              "reference/pb/machine",
+              "reference/pb/mcp",
+              "reference/pb/new",
+              "reference/pb/pair",
+              "reference/pb/ping",
+              "reference/pb/policy",
+              "reference/pb/port",
+              "reference/pb/recipe",
+              "reference/pb/recordings",
+              "reference/pb/relay",
+              "reference/pb/reset",
+              "reference/pb/resolve",
+              "reference/pb/rsync",
+              "reference/pb/scp",
+              "reference/pb/send",
+              "reference/pb/service",
+              "reference/pb/session",
+              "reference/pb/set",
+              "reference/pb/setup",
+              "reference/pb/sftp",
+              "reference/pb/share",
+              "reference/pb/ssh",
+              "reference/pb/status",
+              "reference/pb/switch",
+              "reference/pb/team",
+              "reference/pb/trust",
+              "reference/pb/tunnel",
+              "reference/pb/uninstall",
+              "reference/pb/update",
+              "reference/pb/version",
+              "reference/pb/wait",
+              "reference/pb/wake",
+              "reference/pb/whois"
+            ]
+          },
+          {
+            "group": "pbh commands",
+            "pages": [
+              "reference/pbh",
+              "reference/pbh/admin",
+              "reference/pbh/apply",
+              "reference/pbh/check-host",
+              "reference/pbh/completion",
+              "reference/pbh/doctor",
+              "reference/pbh/install",
+              "reference/pbh/journal",
+              "reference/pbh/logs",
+              "reference/pbh/maintenance",
+              "reference/pbh/restart",
+              "reference/pbh/restore",
+              "reference/pbh/serve",
+              "reference/pbh/setup",
+              "reference/pbh/status",
+              "reference/pbh/uninstall",
+              "reference/pbh/update",
+              "reference/pbh/update-apply",
+              "reference/pbh/version"
+            ]
+          }
+        ]
+      }
     ]
   }
 }
