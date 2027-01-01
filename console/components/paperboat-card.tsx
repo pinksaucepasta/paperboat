@@ -197,9 +197,8 @@ function Sea({ at, version }: { at: Date; version: string | undefined }) {
       </div>
       <div className="relative p-3 @min-[260px]:p-4" data-sky-words>
         {/* Three lines on a narrow card and two on a wide one, so that the words stay large and clear of the boat. */}
-        <p className="text-[length:min(1.25rem,calc((100cqw-1.5rem)/6))] leading-[1.15] font-semibold tracking-tight whitespace-nowrap">
-          Thank you <br className="@min-[260px]:hidden" />
-          for <br className="@max-[260px]:hidden" />
+        <p className="text-[length:min(1.25rem,calc((100cqw-1.5rem)/7))] leading-[1.15] font-semibold tracking-tight whitespace-nowrap">
+          Thank you for <br />
           choosing <br className="@min-[260px]:hidden" />
           Paperboat
         </p>
