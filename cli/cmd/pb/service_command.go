@@ -432,18 +432,24 @@ func refusalError(message string) error {
 	return usageError{err: errors.New(message), publicMessage: message, refusal: true}
 }
 
-// resolveService finds one service by id or by one of its names.
+// resolveService finds one service by id, by one of its names, or by its name without the machine when only one has it.
 func resolveService(ctx context.Context, client *api.Client, ref string) (api.Service, error) {
 	name := bareMachineName(ctx, nil, ref) // <name>.<machine>, with any ending
 	services, err := client.ListServices(ctx, "")
 	if err != nil {
 		return api.Service{}, friendlyCommandError(err)
 	}
-	var matches []api.Service
+	var matches, short []api.Service
 	for _, s := range services {
+		if strings.EqualFold(s.Name, name) {
+			short = append(short, s)
+		}
 		if s.ID == ref || strings.EqualFold(serviceName(s), name) || slices.ContainsFunc(s.Names, func(other string) bool { return strings.EqualFold(other, name) }) || strings.EqualFold(s.FQDN, ref) {
 			matches = append(matches, s)
 		}
+	}
+	if len(matches) == 0 { // a full name or id wins over another service's short name
+		matches = short
 	}
 	switch len(matches) {
 	case 1:
@@ -451,7 +457,11 @@ func resolveService(ctx context.Context, client *api.Client, ref string) (api.Se
 	case 0:
 		return api.Service{}, refusalError("no service with that name or id here; pb service ls shows the services")
 	}
-	return api.Service{}, refusalError("that name matches several services; use the service id from pb service ls --json")
+	choices := make([]string, 0, len(matches))
+	for _, s := range matches {
+		choices = append(choices, serviceName(s)+" ("+s.ID+")")
+	}
+	return api.Service{}, refusalError("that name matches several services: " + strings.Join(choices, ", ") + "; use one of these names or ids")
 }
 
 func serviceRenameCommand() *cobra.Command {
