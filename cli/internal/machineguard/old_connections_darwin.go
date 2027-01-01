@@ -78,13 +78,17 @@ func connectionsOf(run programRun) ([]openConnection, error) {
 func endConnections(open []openConnection) {
 	loopback, err := openLoopback()
 	if err != nil {
+		reportStillDirect(err)
 		return
 	}
 	defer unix.Close(loopback)
 	for try := 0; try < resetTries && len(open) > 0; try++ {
 		left := map[socketTuple]bool{}
 		for _, connection := range open {
-			_, _ = unix.Write(loopback, endingPacket(connection))
+			if _, err := unix.Write(loopback, endingPacket(connection)); err != nil {
+				reportStillDirect(err)
+				return
+			}
 			left[connection.socketTuple] = !connection.udp
 		}
 		time.Sleep(resetPause)
@@ -113,6 +117,10 @@ func openLoopback() (int, error) {
 		if _, _, errno := unix.Syscall(unix.SYS_IOCTL, uintptr(fd), unix.BIOCSETIF, uintptr(unsafe.Pointer(&request[0]))); errno != 0 {
 			unix.Close(fd)
 			return -1, errno
+		}
+		if err := unix.IoctlSetPointerInt(fd, unix.BIOCSHDRCMPLT, 1); err != nil { // the packet is written as it is
+			unix.Close(fd)
+			return -1, err
 		}
 		return fd, nil
 	}

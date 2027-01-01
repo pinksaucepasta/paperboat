@@ -846,7 +846,7 @@ func (p *AccessProxy) publishPAC(ctx context.Context, installed string) (string,
 	if p.pacBodies == nil {
 		p.pacBodies = make(map[string][]byte)
 	}
-	if p.pacRoutes != nil && p.pacExit == "" && lan.Exit != "" { // not at the start of this process
+	if installed != "" && p.pacExit == "" && lan.Exit != "" { // not at the start of this process
 		p.pacSwitched = time.Now()
 	}
 	p.pacRoutes, p.pacExit, p.pacExitNode, p.pacDirect = routes, lan.Exit, lan.ExitNode, lan.ExitDirect

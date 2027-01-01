@@ -55,9 +55,20 @@ type Site struct {
 	open    map[string]int
 }
 
+// oneAtATime is taken by the test that has a site: each changes the one system proxy setting, and packages run side by side.
+const oneAtATime = "127.0.0.1:17399"
+
 // NewSite serves on ip, an address of this computer that no PAC or browser takes for a local one.
 func NewSite(t testing.TB, ip string) *Site {
 	t.Helper()
+	turn, err := net.Listen("tcp", oneAtATime)
+	for start := time.Now(); err != nil; turn, err = net.Listen("tcp", oneAtATime) {
+		if time.Since(start) > 5*time.Minute {
+			t.Fatal(err)
+		}
+		time.Sleep(time.Second)
+	}
+	t.Cleanup(func() { _ = turn.Close() })
 	s := &Site{servers: map[string]*httptest.Server{}, started: map[string]int{}, open: map[string]int{}}
 	listener, err := net.Listen("tcp", net.JoinHostPort(ip, "0"))
 	if err != nil {

@@ -8,6 +8,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"os"
 	"strconv"
@@ -568,5 +569,43 @@ func TestBrowserWithTheOldPACGoesDirectOnlyWhenTheExitIsOff(t *testing.T) {
 	proxy.endOtherExits(t.Context())
 	if alive() == nil {
 		t.Fatal("a direct connection goes on after an exit node is selected")
+	}
+}
+
+// Who reads the PAC of an exit node just turned on is switched, also when there is no tunnel; not at the start of the
+// process with one that was on already, and not for the PAC after it is off.
+func TestTurningAnExitNodeOnSwitchesThePACsReaders(t *testing.T) {
+	on := lanroute.Routes{Exit: "  return proxy;\n", ExitNode: "mch_exit", ExitDirect: []string{"api.example.test"}}
+	lan, switched := &lanTestSource{routes: on}, 0
+	proxy, err := StartAccessProxy(t.Context(), AccessProxyConfig{Source: &accessTestSource{}, LAN: lan, Switch: func(_ context.Context, client, _ netip.AddrPort, direct []string) error {
+		if !client.IsValid() || len(direct) != 1 || direct[0] != "api.example.test" {
+			t.Errorf("switch of %v keeping %v", client, direct)
+		}
+		switched++
+		return nil
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer proxy.Close()
+	pac := ""
+	for _, step := range []struct {
+		routes lanroute.Routes
+		want   int
+	}{{on, 0}, {lanroute.Routes{}, 0}, {on, 1}, {lanroute.Routes{}, 1}} {
+		lan.mu.Lock()
+		lan.routes = step.routes
+		lan.mu.Unlock()
+		if pac, err = proxy.publishPAC(t.Context(), pac); err != nil {
+			t.Fatal(err)
+		}
+		response, err := http.Get(pac)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = response.Body.Close()
+		if switched != step.want {
+			t.Fatalf("exit %q: switched %d times, want %d", step.routes.ExitNode, switched, step.want)
+		}
 	}
 }

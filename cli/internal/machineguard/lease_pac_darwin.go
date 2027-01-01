@@ -109,7 +109,7 @@ func (g *guardServer) switchReaders(owner func(*http.Request) (uint32, error), n
 			return
 		}
 		if err := EndDirect(uid, client, server, due.keep); err != nil {
-			fmt.Fprintf(os.Stderr, "connections a program had open before the exit node was turned on stay direct until it closes them: %v\n", err)
+			reportStillDirect(err)
 		}
 	})
 }

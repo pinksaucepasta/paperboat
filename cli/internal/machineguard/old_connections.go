@@ -4,7 +4,9 @@ package machineguard
 
 import (
 	"errors"
+	"fmt"
 	"net/netip"
+	"os"
 	"slices"
 	"sync"
 	"time"
@@ -72,12 +74,17 @@ func EndDirect(uid string, client, server netip.AddrPort, keep []netip.Prefix) e
 		delete(switching.runs, run)
 		switching.Unlock()
 		open, err := connectionsOf(run)
-		if err != nil {
-			return // the program is gone, or the system does not say: its connections stay
+		if err != nil { // the program is gone, or the system does not say: its connections stay
+			reportStillDirect(err)
+			return
 		}
 		endConnections(slices.DeleteFunc(open, func(c openConnection) bool { return !c.direct(keep) }))
 	})
 	return nil
+}
+
+func reportStillDirect(err error) {
+	fmt.Fprintf(os.Stderr, "connections a program had open before the exit node was turned on stay direct until it closes them: %v\n", err)
 }
 
 // direct reports whether the exit node would carry c now: TCP, or HTTP/3, to a public address outside keep.

@@ -17,16 +17,26 @@ import (
 
 const holdAddressEnv = "PAPERBOAT_TEST_HOLD_ADDRESS"
 
-// TestHoldConnection is the other program of TestEndDirect: it echoes each byte of stdin over one connection.
+// TestHoldConnection is the other program of TestEndDirect: it echoes each byte of stdin over one connection, whose both
+// ends are its own.
 func TestHoldConnection(t *testing.T) {
 	address := os.Getenv(holdAddressEnv)
 	if address == "" {
 		t.Skip("run by TestEndDirect")
 	}
-	conn, err := net.Dial("tcp", address)
+	listener, err := net.Listen("tcp", address)
 	if err != nil {
 		t.Fatal(err)
 	}
+	conn, err := net.Dial("tcp", listener.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	far, err := listener.Accept()
+	if err != nil {
+		t.Fatal(err)
+	}
+	go func() { _, _ = io.Copy(far, far) }()
 	go func() { _, _ = io.Copy(conn, os.Stdin) }()
 	_, _ = io.Copy(os.Stdout, conn)
 }
@@ -94,7 +104,7 @@ func TestEndDirect(t *testing.T) {
 	reader := dial("tcp", serve("127.0.0.1:0", echo))
 
 	other := exec.Command(os.Args[0], "-test.run=^TestHoldConnection$")
-	other.Env = append(os.Environ(), holdAddressEnv+"="+public)
+	other.Env = append(os.Environ(), holdAddressEnv+"="+net.JoinHostPort(ip, "0"))
 	in, _ := other.StdinPipe()
 	out, _ := other.StdoutPipe()
 	if err := other.Start(); err != nil {
