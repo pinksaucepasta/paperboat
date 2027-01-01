@@ -581,7 +581,7 @@ func TestResolveServiceByItsShortName(t *testing.T) {
 	deps := tunnelCommandFixture(t, func(w http.ResponseWriter, r *http.Request) {
 		_, _ = io.WriteString(w, `{"data":{"items":[`+strings.Join([]string{
 			service("svc_1", "camera", "camera.homelab"), service("svc_2", "nas", "nas.homelab"), service("svc_3", "nas", "nas.attic"),
-			service("svc_4", "web", "web.homelab"), service("svc_5", "web", "web")}, ",")+`],"total":5,"limit":100,"offset":0,"next_offset":null}}`)
+			service("svc_4", "web", "web.homelab"), service("svc_5", "web", "web")}, ",")+`],"pagination":{"limit":200,"offset":0,"total":5,"next_offset":null}}}`)
 	})
 	client, err := deps.client(nil)
 	if err != nil {

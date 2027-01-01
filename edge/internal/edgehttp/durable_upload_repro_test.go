@@ -87,6 +87,7 @@ func upload(t *testing.T, server *httptest.Server, http2, chunked bool, size int
 		request.ContentLength = size
 	}
 	transport := server.Client().Transport.(*http.Transport).Clone()
+	transport.TLSClientConfig.NextProtos = nil // the server client's own list offers HTTP/2 first
 	transport.Protocols = new(http.Protocols)
 	transport.Protocols.SetHTTP1(!http2)
 	transport.Protocols.SetHTTP2(http2)
