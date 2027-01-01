@@ -27,3 +27,15 @@ func TestDefaultDrainWindowIsSixtySeconds(t *testing.T) {
 		t.Fatalf("default drain window %v, want 1m", got)
 	}
 }
+
+func TestStopBound(t *testing.T) {
+	if got := drainWindowFor(stopBound(config.DefaultShutdownTimeout, true)); got != 5*time.Second {
+		t.Errorf("drain in front of a server = %s", got)
+	}
+	if got := stopBound(config.DefaultShutdownTimeout, false); got != config.DefaultShutdownTimeout {
+		t.Errorf("bound of an edge alone = %s", got)
+	}
+	if got := stopBound(time.Second, true); got != time.Second {
+		t.Errorf("a shorter bound grew to %s", got)
+	}
+}
