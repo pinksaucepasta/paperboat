@@ -217,7 +217,7 @@ export type Fact =
 /** Label and value rows of one record (a fourth part stands for the label while that is unknown), two columns on a wide screen unless they stand in a dialog (`single`). */
 export function Facts({ rows, single }: { rows: Fact[]; single?: boolean }) {
   return (
-    <dl className={cn("grid border-t border-divider", !single && "sm:grid-cols-2 sm:gap-x-10")}>
+    <dl className={cn("grid grid-cols-1 border-t border-divider", !single && "sm:grid-cols-2 sm:gap-x-10")}>
       {rows.map(
         (row) =>
           row && (
