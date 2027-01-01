@@ -3,7 +3,9 @@ import type { Operator } from "@/lib/api"
 import { firstReads } from "@/lib/first-reads"
 
 const as = (role: string, features = ["billing"]) => ({ role, features }) as Operator
-const paths = (page: string, operator: Operator) => firstReads(page, operator).map((read) => read.path)
+const bar = "/v1/admin/maintenance"
+const all = (page: string, operator: Operator) => firstReads(page, operator).map((read) => read.path)
+const paths = (page: string, operator: Operator) => all(page, operator).filter((path) => path !== bar)
 
 test("the server reads ahead only what the page asks and the role may see", () => {
   expect(paths("/users/usr_1", as("admin"))).toEqual([
@@ -22,4 +24,7 @@ test("the server reads ahead only what the page asks and the role may see", () =
   expect(paths("/settings?tab=sign-in", as("support", ["own_accounts"]))).toEqual([])
   expect(paths("/users", as("admin"))).toEqual([])
   expect(paths("/users/%E0", as("admin"))).toEqual([])
+  // The maintenance switch, for those who may read it.
+  expect(all("/users", as("admin"))).toEqual([bar])
+  expect(all("/users", as("support"))).toEqual([])
 })

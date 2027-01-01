@@ -16,14 +16,24 @@ function readable(id: string): string | undefined {
  * the same (useApiQuery), and for whatever is missing here.
  */
 export function firstReads(pathAndQuery: string, operator: Operator): { key: string[]; path: string }[] {
+  const may = (what: keyof typeof can) =>
+    (can[what] as string[]).includes(operator.role) && (what !== "billing" || operator.features.includes("billing"))
+  // The maintenance bar stands above every page.
+  const bar = may("admin") ? [{ key: ["maintenance"], path: "/v1/admin/maintenance" }] : []
+  return [...bar, ...pageReads(pathAndQuery, operator, may)]
+}
+
+function pageReads(
+  pathAndQuery: string,
+  operator: Operator,
+  may: (what: keyof typeof can) => boolean,
+): { key: string[]; path: string }[] {
   const { pathname, searchParams } = new URL(pathAndQuery, "http://page")
   const [, section, id, more] = pathname.split("/")
   const plain = readable(id ?? "")
   if (plain === undefined) return []
   const tab = searchParams.get("tab")
   const sells = operator.features.includes("billing")
-  const may = (what: keyof typeof can) =>
-    (can[what] as string[]).includes(operator.role) && (what !== "billing" || sells)
   if ((section === "users" || section === "teams") && id && !more) {
     const [scope, record, key] = section === "users" ? ["personal", "accounts", "account"] : ["team", "teams", "team"]
     const workspace = encodeURIComponent(`${scope}:${plain}`)
