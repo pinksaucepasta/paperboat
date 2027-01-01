@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -21,20 +22,15 @@ const removedMemberBound = 5 * time.Second
 // TestE2EMemberRemoved removes a member from the team while they have everything open on the team's computer and measures
 // when the last thing they did still arrived there. What they opened long ago, past the two minutes of its credential, and
 // what they opened just now both end, also when the team's policy was saved many times right before.
-func TestE2EMemberRemoved(t *testing.T) { removeMember(t, removal{old: true}) }
+func TestE2EMemberRemoved(t *testing.T) { removeMember(t, removal{}) }
 
-// The computer is a member's own, shared with the team.
-func TestE2EMemberRemovedShared(t *testing.T) { removeMember(t, removal{shared: true}) }
-
-// Both sides talk through the relay.
-func TestE2EMemberRemovedRelayed(t *testing.T) { removeMember(t, removal{shared: true, relayed: true}) }
-
-// Both computers are containers, whose main command is pb daemon --foreground.
-func TestE2EMemberRemovedContainers(t *testing.T) {
-	removeMember(t, removal{shared: true, containers: true})
+// Both computers are containers whose main command is pb daemon --foreground, the team's is a member's own, shared with it,
+// they talk through the relay, and the team's computer had just lost the server for a while.
+func TestE2EMemberRemovedAfterAnOutage(t *testing.T) {
+	removeMember(t, removal{shared: true, relayed: true, containers: true, outage: true})
 }
 
-type removal struct{ old, shared, relayed, containers bool }
+type removal struct{ shared, relayed, containers, outage bool }
 
 func removeMember(t *testing.T, how removal) {
 	const owner, host, member = "e2e-a", "e2e-t", "e2e-d"
@@ -117,13 +113,33 @@ command -v python3`); err != nil {
 	// Each types a line every 0.2 s, and the team's computer writes down when it got it.
 	const lines = `while :; do echo tick || exit; sleep 0.2; done`
 	var names []string
-	open, closed := 0, make(chan struct{}, 8)
+	open, closed := 0, make(chan struct{}, 10)
 	start := func(round string) {
+		var joined string
+		e.step("the owner shares a terminal of theirs", func() error {
+			created, err := e.apiOf(e.ownerAuth)(http.MethodPost, "/v1/machines/"+machine.id+"/terminal-sessions", map[string]any{"name": "shared" + round})
+			if err != nil {
+				return err
+			}
+			joined, _ = created["id"].(string)
+			return waitFor(time.Minute, func() error {
+				out, err := e.pb(owner, "session", "share", joined, "--team", e2eTeam, "--all", "--role", "interactive")
+				if err != nil {
+					err = fmt.Errorf("%w: %s", err, lastBytes(out, 300))
+				}
+				return err
+			})
+		})
+		// What a person types: a command that writes down when it ran.
+		typed := func(name, command string) string {
+			return `(sleep 8; while :; do printf 'date +%%s%%N >>/tmp/arrived-` + name + round + `\n' || exit; sleep 0.2; done) | script -qec '` + command + `' /dev/null`
+		}
 		receive := func(name string) string {
 			return `while read -r l; do date +%s%N >>/tmp/arrived-` + name + round + `; done`
 		}
 		for name, command := range map[string]string{
-			"terminal": `(sleep 8; while :; do printf 'date +%%s%%N >>/tmp/arrived-terminal` + round + `\n' || exit; sleep 0.2; done) | script -qec 'pb connect ` + host + `' /dev/null`,
+			"terminal": typed("terminal", "pb connect "+host),
+			"joined":   typed("joined", "pb session join "+joined),
 			"exec":     `(` + lines + `) | pb exec ` + host + ` -- sh -c '` + receive("exec") + `'`,
 			"ssh":      `(` + lines + `) | pb ssh ` + host + ` -- -o BatchMode=yes "` + receive("ssh") + `"`,
 		} {
@@ -165,16 +181,12 @@ command -v python3`); err != nil {
 	if how.relayed {
 		e.step("only the relay is left", e.blockDirect)
 	}
-	if how.old {
-		start("-old")
-	}
+	start("-old")
 	go func() {
 		_, _ = e.run(12*time.Minute, "docker", "exec", "-u", "pbt", e.ctr(member), "bash", "-c", "while :; do curl -s -m 2 http://"+machine.address+":8080/ >/dev/null; sleep 0.2; done")
 	}()
-	if how.old {
-		arriving(names)
-		time.Sleep(admission.DefaultLifetime + 20*time.Second)
-	}
+	arriving(names)
+	time.Sleep(admission.DefaultLifetime + 20*time.Second)
 	start("-new")
 	if !how.containers {
 		names = append(names, "web")
@@ -190,6 +202,25 @@ command -v python3`); err != nil {
 	})
 	arriving(names)
 
+	server := func(machine, action string) error {
+		for _, rule := range [][]string{{"INPUT", "-s", e.gateway, "--sport"}, {"OUTPUT", "-d", e.gateway, "--dport"}} {
+			if _, err := e.docker(machine, "iptables", action, rule[0], "-p", "tcp", rule[1], rule[2], rule[3], e.port, "-j", "DROP"); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+	// The member's pb hears of it too and would hang up by itself. The computer has to end everything without its help.
+	e.step("the member's computer hears nothing from the server", func() error { return server(member, "-I") })
+	if how.outage {
+		e.step("the computer is without the server for a while", func() error {
+			if err := server(host, "-I"); err != nil {
+				return err
+			}
+			time.Sleep(45 * time.Second)
+			return server(host, "-D")
+		})
+	}
 	var removed time.Time
 	e.step("the member is removed", func() error {
 		err := e.teamWrite(owner, "team", "remove", e2eTeam, e.who.Member.ID)
