@@ -11,7 +11,6 @@ import FeatureCells from "../components/FeatureCells.astro"
 import Versus from "../components/Versus.astro"
 import NightEnd from "../components/NightEnd.astro"
 import { softwareSchema } from "../schema"
-import { features } from "../features"
 import { products } from "../compare-data"
 
 const description =
@@ -68,7 +67,7 @@ const versus = ["tailscale", "ngrok", "cloudflare-tunnel", "teleport", "netbird"
     <section class="wrap block" aria-labelledby="all-title">
       <div class="d-head">
         <h2 class="d-title" id="all-title">Everything in one install</h2>
-        <p>{features.length} features on Linux, macOS and Windows.</p>
+        <p>On Linux, macOS and Windows.</p>
       </div>
       <FeatureCells />
     </section>

@@ -13,12 +13,11 @@ const group = (title: string): Group => ({
   title,
   items: features.filter((item) => item.group === title).map((item) => ({ ...item, href: `/features/${item.slug}/` })),
 })
-const [work, online, setup] = featureGroups.map(group)
-setup.items.push({ href: "/apps/", name: "Apps", line: "Menu bar, web console and Android" })
+const menuColumns = featureGroups.map(group)
+const apps = { href: "/apps/", name: "Apps", line: "Menu bar, web console and Android" }
+const more = [apps, ...group("More").items]
 const cases = useCases.map((item) => ({ ...item, href: `/use-cases/${item.slug}/` }))
-// The short "Put things online" column goes last, with the newest blog post under it.
 const [latest] = await posts()
-const menuColumns = [work, setup, online]
 ---
 
 <header class="nav" data-nav>
@@ -69,7 +68,7 @@ const menuColumns = [work, setup, online]
 
   <div class="menu" id="nav-menu" hidden>
     <div class="menu-inner">
-      {menuColumns.map((group, index) => <div class="menu-group">
+      {menuColumns.map((group) => <div class="menu-group">
         <p class="menu-title d-mono">{group.title}</p>
         <ul>
           {group.items.map((item) => <li>
@@ -79,17 +78,26 @@ const menuColumns = [work, setup, online]
             </a>
           </li>)}
         </ul>
-        {index === menuColumns.length - 1 && <a class="spot" href={`/blog/${latest.id}/`}>
+      </div>)}
+      <div class="menu-more">
+        <a class="spot" href={`/blog/${latest.id}/`}>
           <span class="spot-art" aria-hidden="true">
             <svg viewBox="0 0 600 360"><path fill-rule="evenodd" fill="currentColor" d={boatPath} /></svg>
           </span>
           <span class="spot-text">
             <span class="spot-tag d-mono">From the blog</span>
             <span class="menu-name">{latest.data.title}</span>
-            <span class="menu-line">{latest.data.description}</span>
           </span>
-        </a>}
-      </div>)}
+        </a>
+        <ul class="more-links">
+          {more.map((item) => <li>
+            <a class="menu-item" href={item.href}>
+              <span class="menu-name">{item.name}</span>
+              <span class="menu-line">{item.line}</span>
+            </a>
+          </li>)}
+        </ul>
+      </div>
       <ul class="menu-top">
         {topLinks.map((link) => <li>
           <a class="menu-item" href={link.href} {...linkTarget(link.href)}>
@@ -351,6 +359,11 @@ const menuColumns = [work, setup, online]
     display: none;
   }
 
+  .more-links {
+    display: grid;
+    align-content: start;
+  }
+
   .menu-foot {
     order: 1;
     display: grid;
@@ -439,9 +452,26 @@ const menuColumns = [work, setup, online]
       display: block;
     }
 
-    .spot {
-      display: block;
+    .menu-more {
+      grid-column: 1 / -1;
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      align-items: center;
+      gap: 0 var(--s6);
       margin-top: var(--s4);
+      padding-top: var(--s4);
+      border-top: 0.5px solid var(--rule);
+    }
+
+    .more-links {
+      grid-column: span 2;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 0 var(--s6);
+    }
+
+    .spot {
+      display: flex;
+      align-items: center;
       border: 0.5px solid var(--rule);
       border-radius: 12px;
       overflow: hidden;
@@ -456,21 +486,24 @@ const menuColumns = [work, setup, online]
     /* The app icon: the white boat on the logo's blue gradient. */
     .spot-art {
       display: grid;
+      flex: none;
+      align-self: stretch;
       place-items: center;
-      height: 112px;
+      width: 72px;
+      min-height: 64px;
       background: linear-gradient(to bottom, #4275f8, #1d52eb 55%, #0f3dd8);
       color: #fff;
     }
 
     .spot-art svg {
-      width: 64px;
+      width: 40px;
       filter: drop-shadow(0 2px 4px rgb(0 0 40 / 0.25));
     }
 
     .spot-text {
       display: grid;
       gap: 2px;
-      padding: 14px 16px 16px;
+      padding: 10px 14px;
     }
 
     .spot-tag {

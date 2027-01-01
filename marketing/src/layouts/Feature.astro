@@ -41,7 +41,12 @@ const {
   how = "How it works.",
 } = Astro.props
 const item = feature(slug)
-const tints = { "Work on your machines": "#e3e9fb", "Put things online": "#fcebdc", "Set up and share": "#dff1e6" }
+const tints = {
+  "Work on your machines": "#e3e9fb",
+  "Connect and publish": "#fcebdc",
+  "Set up and share": "#dff1e6",
+  More: "#e3e9fb",
+}
 const schema = [
   breadcrumbSchema(Astro.site, [
     ["Features", "/features/"],

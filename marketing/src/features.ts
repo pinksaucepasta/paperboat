@@ -11,8 +11,11 @@ export type Feature = {
   command: string
   /** Phosphor icon name, shown beside the feature in lists. */
   icon: string
-  group: "Work on your machines" | "Put things online" | "Set up and share"
+  group: (typeof featureGroups)[number] | "More"
 }
+
+/** The three groups of the menu, the features index and the home page; "More" is the short row under them. */
+export const featureGroups = ["Work on your machines", "Connect and publish", "Set up and share"] as const
 
 export const features: Feature[] = [
   {
@@ -48,14 +51,6 @@ export const features: Feature[] = [
     group: "Work on your machines",
   },
   {
-    slug: "private-access",
-    icon: "lock-key",
-    name: "Private access",
-    line: "Every port, and the whole network around a machine, just for you.",
-    command: "pb resolve studio",
-    group: "Work on your machines",
-  },
-  {
     slug: "recordings",
     icon: "record",
     name: "Recordings",
@@ -64,20 +59,36 @@ export const features: Feature[] = [
     group: "Work on your machines",
   },
   {
+    slug: "private-access",
+    icon: "lock-key",
+    name: "Private access",
+    line: "Every port on your machines, by name, just for you.",
+    command: "pb resolve studio",
+    group: "Connect and publish",
+  },
+  {
+    slug: "services",
+    icon: "share-network",
+    name: "Services",
+    line: "A private name for a port, a NAS or a whole network.",
+    command: "pb service publish homelab 8096 --name jellyfin",
+    group: "Connect and publish",
+  },
+  {
+    slug: "exit-node",
+    icon: "globe",
+    name: "Exit node",
+    line: "Browse the internet through one of your own machines.",
+    command: "pb exit use homelab",
+    group: "Connect and publish",
+  },
+  {
     slug: "tunnels",
     icon: "plugs-connected",
     name: "Tunnels",
     line: "Put a web app, a TCP or a UDP service online, for an hour or for good.",
     command: "pb 3000",
-    group: "Put things online",
-  },
-  {
-    slug: "self-hosting",
-    icon: "hard-drives",
-    name: "Self-hosting",
-    line: "Run all of Paperboat yourself, or only your own region.",
-    command: "pbh status",
-    group: "Put things online",
+    group: "Connect and publish",
   },
   {
     slug: "env",
@@ -125,11 +136,18 @@ export const features: Feature[] = [
     name: "Web console",
     line: "All your machines, terminals and links in a browser tab.",
     command: "pb machine add",
-    group: "Set up and share",
+    group: "More",
+  },
+  {
+    slug: "self-hosting",
+    icon: "hard-drives",
+    name: "Self-hosting",
+    line: "Run all of Paperboat yourself, or only your own region.",
+    command: "pbh status",
+    group: "More",
   },
 ]
 
-export const featureGroups = ["Work on your machines", "Put things online", "Set up and share"] as const
 export const feature = (slug: string) => {
   const found = features.find((item) => item.slug === slug)
   if (!found) throw new Error(`features: unknown feature ${slug}`)

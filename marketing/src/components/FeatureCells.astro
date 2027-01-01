@@ -1,54 +1,63 @@
 ---
-import Icon from "./Icon.astro"
-/** Every feature as one cell of a hairline grid, then the install cell. */
-import Install from "./Install.astro"
-import { features } from "../features"
+/** Every feature, one column per group, then a short row and what is coming. */
+import { features, featureGroups } from "../features"
 
-// In the order people reach for them; the line is the short one this grid has room for.
-const cells: [string, string][] = [
-  ["terminal", "A shell that keeps running when you close the laptop."],
-  ["private-access", "Every port and the network around it, just for you."],
-  ["tunnels", "Put a web app, TCP or UDP online in one command."],
-  ["ssh", "ssh, scp and rsync to every machine, no keys to copy."],
-  ["files", "Send files to any machine. They land in its Inbox."],
-  ["env", "Secrets on every machine, encrypted on yours."],
-  ["recipes", "One machine or hundreds, ready from the start."],
-  ["mcp", "Let AI agents use your machines, with your say."],
-  ["teams", "Share machines, one permission at a time."],
-  ["console", "All your machines, terminals and links in a browser tab."],
-  ["exec", "Run a command on another machine, get the result back."],
-  ["config-sync", "The same dotfiles everywhere, from your own Git repo."],
-  ["recordings", "Record a terminal or pb exec session and play it back later."],
-  ["self-hosting", "Run your own region. Its traffic is never counted."],
-]
-const items = cells.map(([slug, line]) => {
-  const feature = features.find((item) => item.slug === slug)
-  if (!feature) throw new Error(`FeatureCells: no feature ${slug}`)
-  return { ...feature, line }
+// The short line this grid has room for, where the feature's own is longer.
+const lines: Record<string, string> = {
+  terminal: "A shell that keeps running when you close the laptop.",
+  exec: "Run a command on another machine, get the result back.",
+  ssh: "ssh, scp and rsync to every machine, no keys to copy.",
+  files: "Send files to any machine. They land in its Inbox.",
+  recordings: "Record a terminal or pb exec session and play it back later.",
+  "private-access": "Every port on your machines, by name, just for you.",
+  services: "Name a port, a NAS or a whole network.",
+  "exit-node": "Browse through one of your own machines.",
+  tunnels: "Put a web app, TCP or UDP online, and inspect its requests.",
+  env: "Secrets on every machine, encrypted on yours.",
+  "config-sync": "The same dotfiles everywhere, from your own Git repo.",
+  recipes: "One machine or hundreds, ready from the start.",
+  teams: "Share machines, one permission at a time.",
+  mcp: "Let AI agents use your machines, with your say.",
+  console: "All your machines, terminals and links in a browser tab.",
+  "self-hosting": "All of Paperboat on your own servers, free.",
+}
+const cell = (item: (typeof features)[number]) => ({
+  name: item.name,
+  line: lines[item.slug] ?? item.line,
+  href: `/features/${item.slug}/`,
 })
+const columns = featureGroups.map((title) => ({ title, cells: features.filter((f) => f.group === title).map(cell) }))
+const more = [
+  { name: "Apps", line: "Menu bar, web console and Android.", href: "/apps/" },
+  ...features.filter((f) => f.group === "More").map(cell),
+]
 ---
 
 <div class="cells">
-  {items.map((item) => <a class="cell" href={`/features/${item.slug}/`}>
-    <b>{item.name}</b>
-    <span class="line">{item.line}</span>
-  </a>)}
-  <div class="free">
-    <div class="free-top">
-      <div>
-        <b>One command installs all of it.</b>
-        <p>No card needed.</p>
-      </div>
-      <a href="/pricing/">See pricing <Icon name="arrow-right" class="link-arrow" /></a>
+  {columns.map((column) => <div class="column">
+    <h3 class="group d-mono">{column.title}</h3>
+    {column.cells.map((item) => <a class="cell" href={item.href}>
+      <b>{item.name}</b>
+      <span class="line">{item.line}</span>
+    </a>)}
+  </div>)}
+  <div class="more">
+    {more.map((item) => <a class="cell" href={item.href}>
+      <b>{item.name}</b>
+      <span class="line">{item.line}</span>
+    </a>)}
+    <div class="soon">
+      <span class="tag d-mono">Coming soon</span>
+      <b>MCP gateway</b>
+      <b>Screen sharing and access</b>
     </div>
-    <Install tone="dark" />
   </div>
 </div>
 
 <style>
   .cells {
     display: grid;
-    grid-template-columns: repeat(4, minmax(0, 1fr));
+    grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: 0.5px;
     margin-top: var(--s7);
     background: var(--rule);
@@ -57,7 +66,29 @@ const items = cells.map(([slug, line]) => {
     overflow: hidden;
   }
 
+  .column {
+    display: flex;
+    flex-direction: column;
+    gap: 0.5px;
+  }
+
+  .group {
+    padding: var(--s3) var(--s5);
+    background: var(--ground);
+    font-size: var(--text-tiny);
+    font-weight: 500;
+    color: var(--fog);
+  }
+
+  .more {
+    grid-column: 1 / -1;
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 0.5px;
+  }
+
   .cell {
+    flex: 1;
     display: flex;
     flex-direction: column;
     padding: var(--s5);
@@ -69,7 +100,7 @@ const items = cells.map(([slug, line]) => {
     background: #fbfbfa;
   }
 
-  .cell b {
+  b {
     font-weight: 600;
     color: var(--ink);
   }
@@ -81,55 +112,33 @@ const items = cells.map(([slug, line]) => {
     color: var(--fog);
   }
 
-  .free {
-    grid-column: span 2;
+  .soon {
     display: flex;
     flex-direction: column;
-    justify-content: space-between;
-    gap: 18px;
+    gap: var(--s1);
     padding: var(--s5);
     background: #0e0f11;
+  }
+
+  .soon b {
     color: #fff;
   }
 
-  .free-top {
-    display: flex;
-    flex-wrap: wrap;
-    justify-content: space-between;
-    align-items: flex-start;
-    gap: var(--s4);
-  }
-
-  .free b {
-    font-size: var(--text-body);
-    font-weight: 600;
-  }
-
-  .free p {
-    margin-top: var(--s1);
-    font-size: var(--text-code);
+  .tag {
+    font-size: var(--text-tiny);
     color: #a2a5ab;
   }
 
-  .free-top a {
-    font-size: var(--text-small);
-    font-weight: 500;
-    white-space: nowrap;
-  }
-
   @media (max-width: 900px) {
-    .cells {
+    .more {
       grid-template-columns: repeat(2, minmax(0, 1fr));
     }
   }
 
-  @media (max-width: 620px) {
-    .cells {
+  @media (max-width: 760px) {
+    .cells,
+    .more {
       grid-template-columns: minmax(0, 1fr);
-    }
-
-    .free {
-      grid-column: auto;
     }
   }
 </style>

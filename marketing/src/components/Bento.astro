@@ -78,7 +78,7 @@ epoch 32/40  <span class="ok">━━━━━━━━━━━━━━━━�
       <div>
         <h3>Share what you're building.</h3>
         <p>
-          Localhost on a public link in one command. Turn on capture and every request is kept, so you can replay it.
+          Localhost on a public link in one command. The request inspector keeps each request, so you can replay it.
         </p>
         <a class="d-link" href="/features/tunnels/">Tunnels <Icon name="arrow-right" class="link-arrow" /></a>
       </div>
@@ -118,6 +118,39 @@ epoch 32/40  <span class="ok">━━━━━━━━━━━━━━━━�
           <span class="tick">✓</span><span>{text}<b>{strong}</b></span>
         </li>)}
       </ul>
+    </div>
+  </article>
+
+  <article class="d-card wide">
+    <div class="head">
+      <div>
+        <h3>A NAS, a printer, a whole network.</h3>
+        <p>
+          Publish a port, a device or a subnet through one machine, and use it by a private name. The devices need
+          nothing installed.
+        </p>
+      </div>
+      <a class="d-link" href="/features/services/">Services <Icon name="arrow-right" class="link-arrow" /></a>
+    </div>
+    <div class="art g-sage addr-art">
+      {[`nas.${localDomain}`, `jellyfin.homelab.${localDomain}`, `home.homelab.${localDomain}`].map((host) => (
+        <div class="glass d-mono">{host}</div>
+      ))}
+    </div>
+  </article>
+
+  <article class="d-card">
+    <div class="head">
+      <div>
+        <h3>Browse from home.</h3>
+        <p>Make one of your machines an exit node, and websites see its address.</p>
+        <a class="d-link" href="/features/exit-node/">Exit node <Icon name="arrow-right" class="link-arrow" /></a>
+      </div>
+    </div>
+    <div class="art g-harbor exit-art">
+      <pre class="recipe-term"><span class="prompt">$</span> pb exit use homelab
+<span class="dim"># back to your own network</span>
+<span class="prompt">$</span> pb exit off</pre>
     </div>
   </article>
 
@@ -310,6 +343,17 @@ ok</pre>
 
   .addr-art span {
     color: #9a9ca3;
+  }
+
+  .exit-art {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: var(--s5);
+  }
+
+  .exit-art .recipe-term {
+    flex: 1;
   }
 
   .prev-art {
