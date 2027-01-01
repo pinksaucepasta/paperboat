@@ -16,7 +16,7 @@ import (
 
 type joinTestConn struct{ tunnel.Conn }
 
-// F3-06: the join printed "Shared terminal … view only" before connecting, so a join stuck in
+// The join printed "Shared terminal … view only" before connecting, so a join stuck in
 // the native dial looked attached for 90 s. The banner may only follow a connected dial.
 func TestSharedJoinAnnouncesTheTerminalOnlyAfterItConnects(t *testing.T) {
 	info := resolver.ConnectInfo{Terminal: &resolver.TerminalTarget{}}
@@ -40,7 +40,7 @@ func TestSharedJoinAnnouncesTheTerminalOnlyAfterItConnects(t *testing.T) {
 	}
 }
 
-// F3-06 (user decision 2026-10-23): an owner's upgrade to interactive reaches a joined teammate
+// An owner's upgrade to interactive reaches a joined teammate
 // within seconds, without a rejoin. The watcher redials only when the role differs.
 func TestWatchSharedRoleRedialsWhenTheRoleChanges(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
@@ -99,7 +99,7 @@ func (r *recordingSessionCloser) CloseUserMachineTerminalSession(_ context.Conte
 	return api.TerminalSessionCloseResult{}, r.err
 }
 
-// F3-05: a terminal the machine refused (for example at its ceiling) after the server created
+// A terminal the machine refused (for example at its ceiling) after the server created
 // its row must not stay live on the server; connect closes the session it created.
 func TestCloseAbandonedSessionClosesTheCreatedSession(t *testing.T) {
 	closer := &recordingSessionCloser{}

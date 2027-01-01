@@ -8,8 +8,10 @@ import (
 	"path/filepath"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
+	"github.com/fsnotify/fsnotify"
 	runtimeidentity "github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/identity"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/machineevents"
 )
@@ -24,44 +26,55 @@ func signalled(t *testing.T, signals <-chan struct{}, within time.Duration) bool
 	}
 }
 
-// Regenerating the keys (delete, then create one file after another) is one signal after the burst; files that
-// are not host public keys signal nothing; the signal comes within the quiet period, not at a poll interval.
+// Regenerating the keys (one file after another, each within the quiet period) is one signal, quiet after the last change;
+// files that are not host public keys signal nothing. On the test's own clock: a runner that stalls between two writes
+// makes two bursts of one.
 func TestHostKeyWatchSignalsOncePerBurstOfKeyChanges(t *testing.T) {
-	dir := t.TempDir()
-	signals, err := watchHostKeyFiles(t.Context(), dir, 100*time.Millisecond)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(dir, "sshd_config"), []byte("x"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(dir, "ssh_host_rsa_key"), []byte("private"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if signalled(t, signals, 300*time.Millisecond) {
-		t.Fatal("a file that is not a host public key signalled")
-	}
-	start := time.Now()
-	for _, name := range []string{"ssh_host_rsa_key.pub", "ssh_host_ecdsa_key.pub", "ssh_host_ed25519_key.pub"} {
-		if err := os.WriteFile(filepath.Join(dir, name), []byte("key"), 0o644); err != nil {
+	synctest.Test(t, func(t *testing.T) {
+		ctx, cancel := context.WithCancel(t.Context())
+		events, signals := make(chan fsnotify.Event), make(chan struct{}, 1)
+		go signalKeyBursts(ctx, "/keys", sshHostKeyQuiet, events, nil, signals)
+		defer cancel()
+		change := func(name string, op fsnotify.Op) { events <- fsnotify.Event{Name: "/keys/" + name, Op: op} }
+		change("sshd_config", fsnotify.Write)
+		change("ssh_host_rsa_key", fsnotify.Write)
+		if signalled(t, signals, time.Hour) {
+			t.Fatal("a file that is not a host public key signalled")
+		}
+		for range 2 {
+			for _, name := range []string{"ssh_host_rsa_key.pub", "ssh_host_ecdsa_key.pub", "ssh_host_ed25519_key.pub"} {
+				time.Sleep(sshHostKeyQuiet - time.Millisecond)
+				change(name, fsnotify.Remove)
+				change(name, fsnotify.Create)
+			}
+			last := time.Now()
+			if !signalled(t, signals, time.Hour) || time.Since(last) != sshHostKeyQuiet {
+				t.Fatalf("the burst signalled %v after its last change, want %v", time.Since(last), sshHostKeyQuiet)
+			}
+			if signalled(t, signals, time.Hour) {
+				t.Fatal("one burst signalled twice")
+			}
+		}
+	})
+}
+
+// On the real file system: a key file written and one removed each signal.
+func TestHostKeyWatchSeesWrittenAndRemovedKeys(t *testing.T) {
+	key := filepath.Join(t.TempDir(), "ssh_host_ed25519_key.pub")
+	for _, change := range []func() error{
+		func() error { return os.WriteFile(key, []byte("key"), 0o644) },
+		func() error { return os.Remove(key) },
+	} {
+		signals, err := watchHostKeyFiles(t.Context(), filepath.Dir(key), 10*time.Millisecond) // a new one: no signal of the change before
+		if err != nil {
 			t.Fatal(err)
 		}
-		time.Sleep(30 * time.Millisecond)
-	}
-	if !signalled(t, signals, 2*time.Second) {
-		t.Fatal("a regenerated key set did not signal")
-	}
-	if elapsed := time.Since(start); elapsed > time.Second {
-		t.Fatalf("the signal took %v", elapsed)
-	}
-	if signalled(t, signals, 400*time.Millisecond) {
-		t.Fatal("one burst signalled twice")
-	}
-	if err := os.Remove(filepath.Join(dir, "ssh_host_ed25519_key.pub")); err != nil {
-		t.Fatal(err)
-	}
-	if !signalled(t, signals, 2*time.Second) {
-		t.Fatal("a removed key did not signal")
+		if err := change(); err != nil {
+			t.Fatal(err)
+		}
+		if !signalled(t, signals, 10*time.Second) {
+			t.Fatal("a changed key did not signal")
+		}
 	}
 }
 

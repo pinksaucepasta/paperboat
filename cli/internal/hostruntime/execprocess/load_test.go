@@ -1,12 +1,12 @@
 //go:build load && (darwin || linux || windows)
 
-// Load checks for remote exec on one host (PLAN 3b, scale matrix): the 32 concurrent executions the host allows,
-// all printing output into the durable store, a clear capacity error for the next one, then 2,000 short executions
-// through 32 workers (churn past the 1,024 retained operations), and no goroutine or descriptor leak afterwards.
+// Load checks for remote exec on one host: the 32 concurrent executions the host allows, all printing
+// into the durable store, a clear capacity error for the next one, then 2,000 short executions
+// through 32 workers, and no goroutine or descriptor leak afterwards.
 //
 //	go test -tags load -run TestLoad -v ./internal/hostruntime/execprocess/
 //
-// Per-OS commands and the descriptor (handle) count live in load_unix_test.go and load_windows_test.go.
+// Per-OS commands and the descriptor count live in load_unix_test.go and load_windows_test.go.
 package execprocess
 
 import (

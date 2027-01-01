@@ -126,7 +126,7 @@ func (noHolder) Forward(context.Context, net.Conn, string) error {
 func TestBrandedPageNamesTheAnsweringNode(t *testing.T) {
 	withNodeName(t, "europe-helsinki-1")
 	match, _ := browserTestMatch()
-	clientTLS, serverTLS, _, _, _ := task24Certificates(t, match.Host)
+	clientTLS, serverTLS, _, _, _ := httpCertificates(t, match.Host)
 	clientTLS.ServerName = match.Host
 	raw, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {

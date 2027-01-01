@@ -10,8 +10,8 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/ownedpaths"
 )
 
-// Security review, 2026-11-10: the part of the Windows uninstall that runs with administrator rights in a
-// directory the user can write must not resolve a path or follow a link.
+// The part of the Windows uninstall that runs with administrator rights in a directory the user can write must not
+// resolve a path or follow a link.
 func TestRemoveBelowDirectoryFollowsNoLinkAndKeepsTheInbox(t *testing.T) {
 	base, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {

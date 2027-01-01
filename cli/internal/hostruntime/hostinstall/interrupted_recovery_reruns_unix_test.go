@@ -13,15 +13,9 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
 )
 
-// Restored from main 15fc66e584 TestInterruptedRecoveryRunsAgainFromTheTop
-// (recover_interrupted_unix_test.go:129), ported to the one-service tip. The journal-based recovery was deleted
-// in 7e7743aea6 (recover_interrupted_unix.go); a SIGKILLed install has no automatic rollback (writer G4's note).
-// The tip's retry-from-the-top state is the set of files a killed install left (candidate binary, record and
-// unit, previous files hard-linked aside by replaceFile, paperboatd_unix.go:522): a recovery install that fails
-// midway undoes itself in install()'s defer (paperboatd_unix.go:287), renaming every aside back over its path
-// before starting the previous service (paperboatd_unix.go:546), so the killed attempt's files are exactly
-// restored and a later install reruns the whole overwrite from the top. Once that install completes,
-// finishReplace (paperboatd_unix.go:423,559) has dropped the asides and a further install changes nothing.
+// A killed install leaves candidate files and kept previous copies. A recovery install that fails
+// midway undoes itself, putting every kept copy back before starting the previous service, so a later
+// install reruns the overwrite from the top; once one completes, a further install changes nothing.
 func TestInterruptedRecoveryRunsAgainFromTheTop(t *testing.T) {
 	h, _ := testHost(t, "linux")
 	source := sourceBinary(t)

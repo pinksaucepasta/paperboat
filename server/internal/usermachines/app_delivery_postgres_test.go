@@ -3,12 +3,14 @@ package usermachines
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"slices"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/pinksaucepasta/paperboat/server/internal/audit"
 	"github.com/pinksaucepasta/paperboat/server/internal/auth"
 	"github.com/pinksaucepasta/paperboat/server/internal/controlplane"
 	"github.com/pinksaucepasta/paperboat/server/internal/teaminbox"
@@ -37,8 +39,7 @@ func TestAppDeliveryHeldForTheAccountsOnlineAppPostgres(t *testing.T) {
 	t.Cleanup(func() {
 		_, _ = f.store.SQL().ExecContext(context.Background(), `DELETE FROM paperboat.phone_deliveries WHERE user_id=ANY($1::text[])`, []string{f.account, mate})
 	})
-	exec(`UPDATE paperboat.cli_client_sessions SET last_used_at=now() WHERE id=ANY($1::text[])`, []string{app, mateApp})
-	exec(`UPDATE paperboat.cli_client_sessions SET last_used_at=now()-interval '1 hour' WHERE id=$1`, stale)
+	exec(`UPDATE paperboat.phones SET seen_at=now() WHERE session_id=ANY($1::text[])`, []string{app, mateApp})
 	exec(`UPDATE paperboat.control_tunnel_nodes SET last_heartbeat_at=now() WHERE id IN(SELECT edge_node_id FROM paperboat.control_connector_generations WHERE machine_id=$1)`, f.machine)
 	exec(`UPDATE paperboat.control_tunnel_nodes SET carriers_reported_at=now() WHERE id IN (SELECT edge_node_id FROM paperboat.runtime_carrier_attachments WHERE machine_id=$1)`, f.machine)
 
@@ -176,6 +177,30 @@ func TestAppDeliveryHeldForTheAccountsOnlineAppPostgres(t *testing.T) {
 	if got, err := f.service.Phone(ctx, f.account, phoneID(stale)); err != nil || len(got.Phone.Waiting) != 1 || got.Phone.Waiting[0].ID != waiting.DeliveryID || got.Phone.Waiting[0].FileCount != 3 || got.Phone.Waiting[0].ExpiresAt.IsZero() {
 		t.Fatalf("what waits = %+v, %v", got.Phone, err)
 	}
+	// What its sender reads: the machine is on and the phone was just woken; a minute later it is overdue, until the
+	// phone, heard from again, is taking the files.
+	overdue := func() bool {
+		t.Helper()
+		got, err := f.service.Phone(ctx, f.account, phoneID(stale))
+		if err != nil || len(got.Phone.Waiting) != 1 || !got.Phone.Waiting[0].MachineOnline {
+			t.Fatalf("what waits = %+v, %v", got.Phone, err)
+		}
+		return got.Phone.Waiting[0].Overdue
+	}
+	if overdue() {
+		t.Fatal("a phone just woken is overdue")
+	}
+	exec(`UPDATE paperboat.phone_deliveries SET kept_at=now()-interval '2 minutes' WHERE id=$1`, waiting.DeliveryID)
+	if !overdue() {
+		t.Fatal("a phone that has not collected for two minutes is not overdue")
+	}
+	if _, err := f.service.CollectAppDelivery(ctx, f.account, stale, waiting.DeliveryID); err != nil || !overdue() {
+		t.Fatalf("a silent phone that once began is not overdue: %v", err)
+	}
+	exec(`UPDATE paperboat.phones SET seen_at=now() WHERE session_id=$1`, stale)
+	if overdue() {
+		t.Fatal("a phone collecting the files is overdue")
+	}
 	// Cancel is its owner's, and names the phone.
 	for _, other := range [][2]string{{"acct_other", phoneID(stale)}, {f.account, phoneID(app)}} {
 		if err := f.service.CancelAppDelivery(ctx, other[0], other[1], waiting.DeliveryID); !errors.Is(err, ErrNotFound) {
@@ -229,6 +254,48 @@ func TestAppDeliveryHeldForTheAccountsOnlineAppPostgres(t *testing.T) {
 	if err := f.store.SQL().QueryRowContext(f.ctx, `SELECT count(*) FROM paperboat.phone_deliveries WHERE id=$1`, expired.DeliveryID).Scan(&left); err != nil || left != 0 {
 		t.Fatalf("expired delivery kept: %d %v", left, err)
 	}
+	checkFileEvent := func(event, deliveryID, appID string, wantFiles int64) {
+		t.Helper()
+		rows, err := f.store.SQL().QueryContext(f.ctx, `SELECT actor_type,coalesce(actor_user_id,''),result,resource_type,resource_id,coalesce(metadata->>'machine_id',''),coalesce(metadata->>'count','0'),coalesce(targets::text,'[]')
+ FROM paperboat.audit_events WHERE event_type=$1 AND idempotency_key=$2`, event, event+":"+deliveryID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer rows.Close()
+		count := 0
+		for rows.Next() {
+			var actorType, actorID, result, resourceType, resourceID, machineID, rawFiles, rawTargets string
+			if err := rows.Scan(&actorType, &actorID, &result, &resourceType, &resourceID, &machineID, &rawFiles, &rawTargets); err != nil {
+				t.Fatal(err)
+			}
+			var files int64
+			if err := json.Unmarshal([]byte(rawFiles), &files); err != nil {
+				t.Fatal(err)
+			}
+			var targets []audit.Target
+			if err := json.Unmarshal([]byte(rawTargets), &targets); err != nil {
+				t.Fatal(err)
+			}
+			// Compare Type and ID only: the DB trigger fills the source machine's Name with its alias.
+			for i := range targets {
+				targets[i].Name = ""
+			}
+			if actorType != "user" || actorID != f.account || result != "success" || resourceType != "personal_inbox" || resourceID != f.account || machineID != f.machine || files != wantFiles || !slices.Equal(targets, []audit.Target{{Type: "machine", ID: appID}, {Type: "machine", ID: f.machine}}) {
+				t.Fatalf("%s row = actor_type=%q actor_user_id=%q result=%q resource=%s/%s machine=%q count=%d targets=%+v", event, actorType, actorID, result, resourceType, resourceID, machineID, files, targets)
+			}
+			count++
+		}
+		if rows.Err() != nil || count != 1 {
+			t.Fatalf("%s count for %s = %d, want 1 (%v)", event, deliveryID, count, rows.Err())
+		}
+	}
+	checkFileEvent("file.requested", waiting.DeliveryID, phoneID(stale), 3)
+	checkFileEvent("file.canceled", waiting.DeliveryID, phoneID(stale), 3)
+	var waitingReceived int
+	if err := f.store.SQL().QueryRowContext(f.ctx, `SELECT count(*) FROM paperboat.audit_events WHERE event_type='file.received' AND idempotency_key=$1`, "file.received:"+waiting.DeliveryID).Scan(&waitingReceived); err != nil || waitingReceived != 0 {
+		t.Fatalf("canceled delivery wrote %d file.received rows (%v)", waitingReceived, err)
+	}
+	checkFileEvent("file.received", grant.DeliveryID, phoneID(app), 2)
 }
 
 // One phone of the account sends to another: the upload goes to a machine the account owns, as the sending phone's own
@@ -367,7 +434,7 @@ func TestAppDeliveryLimitHoldsUnderConcurrentSendsPostgres(t *testing.T) {
 		t.Fatalf("%d deliveries wait (%v); want %d", waiting, err, maxAppDeliveries)
 	}
 	// An Inbox send takes its place before the machine copies the file: refused here, nothing was copied.
-	if id, _, err := f.service.PrepareInboxAppDelivery(f.ctx, f.account, app, f.machine); !errors.Is(err, ErrAppDeliveryLimit) || id != "" {
+	if id, _, err := f.service.PrepareInboxAppDelivery(f.ctx, f.account, app, f.machine, ""); !errors.Is(err, ErrAppDeliveryLimit) || id != "" {
 		t.Fatalf("an Inbox send past the limit was given %q, %v", id, err)
 	}
 	if err := f.service.FinishAppDelivery(f.ctx, f.account, app, "delivery_last_"+f.suffix); err != nil {
@@ -375,17 +442,54 @@ func TestAppDeliveryLimitHoldsUnderConcurrentSendsPostgres(t *testing.T) {
 	}
 	f.service.fileTransferPolicy.RetentionSeconds = 604800
 	f.service.fileTransferPolicy.AutomaticMaxBatchBytes = 2000
-	id, maxBytes, err := f.service.PrepareInboxAppDelivery(f.ctx, f.account, app, f.machine)
+	id, maxBytes, err := f.service.PrepareInboxAppDelivery(f.ctx, f.account, app, f.machine, "")
 	if err != nil || maxBytes != 2000 {
 		t.Fatalf("an Inbox send up to %d bytes, %v; want the policy's Automatic bound", maxBytes, err)
 	}
+	// Asked about again while the machine copies: the same place. An id that is no send of this app is none.
+	if again, _, err := f.service.PrepareInboxAppDelivery(f.ctx, f.account, app, f.machine, id); err != nil || again != id {
+		t.Fatalf("asked again: %q, %v, want %q", again, err, id)
+	}
+	if _, _, err := f.service.PrepareInboxAppDelivery(f.ctx, f.account, app, f.machine, "delivery_made_up"); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("a made-up delivery: %v", err)
+	}
+	// While the machine copies, the phone neither sees nor collects it: it has no size yet.
+	listed := func() bool {
+		t.Helper()
+		list, err := f.service.AppDeliveries(f.ctx, f.account, "app_limit_"+f.suffix)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return slices.ContainsFunc(list, func(d AppDelivery) bool { return d.ID == id })
+	}
+	if _, err := f.service.CollectAppDelivery(f.ctx, f.account, "app_limit_"+f.suffix, id); !errors.Is(err, ErrNotFound) || listed() {
+		t.Fatalf("a send whose file is still being copied was collected: %v", err)
+	}
 	if err := f.service.RecordInboxAppDelivery(f.ctx, f.account, app, id, 42); err != nil {
 		t.Fatal(err)
+	}
+	if !listed() {
+		t.Fatal("a copied file is not listed for its phone")
 	}
 	var size int64
 	var lasts float64
 	if err := f.store.SQL().QueryRowContext(f.ctx, `SELECT total_bytes,extract(epoch FROM expires_at-now()) FROM paperboat.phone_deliveries WHERE id=$1`, id).Scan(&size, &lasts); err != nil || size != 42 || lasts < 600000 {
 		t.Fatalf("the recorded send: %d bytes for %v s, %v", size, lasts, err)
+	}
+	// A copy that fails after the phone asked for it was no send: nothing says it was received.
+	if err := f.service.FinishAppDelivery(f.ctx, f.account, app, id); err != nil {
+		t.Fatal(err)
+	}
+	if id, _, err = f.service.PrepareInboxAppDelivery(f.ctx, f.account, app, f.machine, ""); err != nil {
+		t.Fatal(err)
+	}
+	_, _ = f.service.CollectAppDelivery(f.ctx, f.account, "app_limit_"+f.suffix, id)
+	if err := f.service.FinishAppDelivery(f.ctx, f.account, app, id); err != nil {
+		t.Fatal(err)
+	}
+	var told int
+	if err := f.store.SQL().QueryRowContext(f.ctx, `SELECT count(*) FROM paperboat.audit_events WHERE idempotency_key LIKE '%:'||$1`, id).Scan(&told); err != nil || told != 0 {
+		t.Fatalf("a failed copy wrote %d file events (%v), want none", told, err)
 	}
 	var indexed bool
 	if err := f.store.SQL().QueryRowContext(f.ctx, `SELECT EXISTS(SELECT 1 FROM pg_indexes WHERE schemaname='paperboat' AND tablename='phone_deliveries' AND indexdef LIKE '%(user_id)')`).Scan(&indexed); err != nil || !indexed {
@@ -464,8 +568,7 @@ func TestBrowserAppDeliveryHeldUnderOwnTerminalSessionPostgres(t *testing.T) {
 			_, _ = f.store.SQL().ExecContext(context.Background(), `DELETE FROM paperboat.user_machine_terminal_sessions WHERE id=$1`, id)
 		}
 	})
-	exec(`UPDATE paperboat.cli_client_sessions SET last_used_at=now() WHERE id=ANY($1::text[])`, []string{app, mateApp})
-	exec(`UPDATE paperboat.cli_client_sessions SET last_used_at=now()-interval '1 hour' WHERE id=$1`, stale)
+	exec(`UPDATE paperboat.phones SET seen_at=now() WHERE session_id=ANY($1::text[])`, []string{app, mateApp})
 	exec(`UPDATE paperboat.control_tunnel_nodes SET last_heartbeat_at=now() WHERE id IN(SELECT edge_node_id FROM paperboat.control_connector_generations WHERE machine_id=$1)`, f.machine)
 	exec(`UPDATE paperboat.control_tunnel_nodes SET carriers_reported_at=now() WHERE id IN (SELECT edge_node_id FROM paperboat.runtime_carrier_attachments WHERE machine_id=$1)`, f.machine)
 	for name, owner := range map[string]string{"own": f.account, "closed": f.account, "exited": f.account, "mate": mate} {
@@ -505,7 +608,7 @@ func TestBrowserAppDeliveryHeldUnderOwnTerminalSessionPostgres(t *testing.T) {
 	// delivery has expired.
 	other := "app_bd_other_" + f.suffix
 	addCLISession(t, f, other, f.account, "app")
-	exec(`UPDATE paperboat.cli_client_sessions SET last_used_at=now() WHERE id=$1`, other)
+	exec(`UPDATE paperboat.phones SET seen_at=now() WHERE session_id=$1`, other)
 	if _, err := f.service.HoldBrowserAppDelivery(ctx, f.account, phoneID(other), sessions["own"], 1, intent); !errors.Is(err, ErrAppDeliveryTaken) {
 		t.Fatalf("a second app took the session's delivery: %v", err)
 	}
@@ -661,7 +764,7 @@ func TestHoldFilesPolicyCountsForPhonesPostgres(t *testing.T) {
 	if _, err := f.store.SQL().ExecContext(f.ctx, `UPDATE paperboat.workspace_policies SET source=$2 WHERE team_id=$1`, f.teamOne, `{"hold_files":"own","rules":[]}`); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := f.service.PrepareInboxAppDelivery(f.ctx, mate, app, f.machine); !errors.Is(err, teaminbox.ErrHoldRefused) {
+	if _, _, err := f.service.PrepareInboxAppDelivery(f.ctx, mate, app, f.machine, ""); !errors.Is(err, teaminbox.ErrHoldRefused) {
 		t.Errorf("hold on a team machine = %v, want ErrHoldRefused", err)
 	}
 	if list, err := f.service.AppDeliveries(f.ctx, mate, session); err != nil || len(list) != 0 {

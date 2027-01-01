@@ -1,4 +1,5 @@
 import type { Metadata } from "next"
+import { wholeList } from "@/lib/offset-page"
 import { queryKeys } from "@/lib/query-keys"
 import { sections } from "@/lib/sections"
 import { UrlScope } from "@/components/list-toolbar"
@@ -12,9 +13,14 @@ export const metadata: Metadata = { title: sections.files.title }
 // Requests and transfers sit above the Inbox; read on the server, they don't push it down on load.
 const reads: PageReads = (workspace, search) => [
   {
-    key: queryKeys.inboxRequests(workspace),
-    path: `team-inbox/requests?${new URLSearchParams({ workspace })}`,
-    field: "requests",
+    key: [...queryKeys.inboxRequests(workspace), "for-me"],
+    path: `team-inbox/requests?${new URLSearchParams({ workspace, state: "pending", owner: "mine", limit: "200" })}`,
+    select: wholeList,
+  },
+  {
+    key: [...queryKeys.inboxRequests(workspace), "transfers"],
+    path: `team-inbox/requests?${new URLSearchParams({ workspace, state: "transfer", limit: "200" })}`,
+    select: wholeList,
   },
   readMachines(workspace),
   readGeneration,

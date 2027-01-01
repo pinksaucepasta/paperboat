@@ -10,9 +10,8 @@ import (
 	"time"
 )
 
-// F21-159: the PID in a lock's owner record may now belong to a different process. A live process that started
-// before the lock was created is the owner (not stale); one that started after the lock was created is a
-// recycled PID (stale), which kill(pid, 0) alone cannot tell apart.
+// The PID in a lock's owner record may now belong to another process. A process that started before
+// the lock was created is the owner; one that started after is a recycled PID (stale).
 func TestSharedLockIsNotTrustedAcrossAReusedPID(t *testing.T) {
 	hostname, _ := os.Hostname()
 	check := func(created time.Time) bool {

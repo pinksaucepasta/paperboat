@@ -14,11 +14,9 @@ import (
 	"golang.org/x/sys/windows"
 )
 
-// The machine lock is a pipe under ProtectedPrefix\Administrators per state root (elevated:
-// cli/tools/win-test-exec/elevated_tests.txt): held while its handle is open, refused to a second taker, free again
-// once closed; nobody may connect to it; Wait is bounded and takes it once released. Mutation that fails it: tryMachine
-// creating the pipe without FILE_FLAG_FIRST_PIPE_INSTANCE (the second Try joins the first's pipe and takes the lock
-// too), or with a DACL granting SYSTEM or Administrators access (the client connects).
+// The machine lock is a pipe under ProtectedPrefix\Administrators per state root (needs elevation):
+// held while its handle is open, refused to a second taker, free once closed; nobody may connect to
+// it; Wait is bounded and takes it once released.
 func TestTheMachineLockIsAProtectedPipe(t *testing.T) {
 	t.Setenv(localtestroot.EnvName, t.TempDir())
 	if !strings.HasPrefix(name(), `\\.\pipe\ProtectedPrefix\Administrators\`) {
@@ -67,12 +65,9 @@ func TestTheMachineLockIsAProtectedPipe(t *testing.T) {
 	_ = last()
 }
 
-// A standard user (the token UAC gives a non-elevated session) can neither create the lock's name, so no squatting
-// with a DACL of its own, nor take the lock; but it sees an install that holds it as busy, not as an opaque error
-// (elevated: the test holds the lock as an administrator, then impersonates the unelevated token).
-// Mutation that fails it: tryMachine treating access denied as a plain error (the standard user's Try fails instead
-// of busy), or as always busy (a free lock reads as busy), or a lock name outside the protected prefix (the
-// standard user creates it).
+// A standard user can neither create the lock's name nor take the lock, but sees an install that
+// holds it as busy, not as an opaque error (the test holds it elevated, then impersonates the
+// unelevated token).
 func TestAStandardUserSeesTheLockHeldButCannotTakeOrSquatIt(t *testing.T) {
 	t.Setenv(localtestroot.EnvName, t.TempDir())
 	release, err := Try()

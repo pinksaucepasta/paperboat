@@ -45,9 +45,8 @@ func doctorWithoutADaemon(t *testing.T, ctx context.Context, goos string, args .
 	return code, stdout.String(), stderr.String()
 }
 
-// Windows test machine 2026-11-10: an update killed after it stopped the services left no local daemon, and plain `pb doctor`
-// said only "Paperboat could not finish the command". Windows cannot restart the service from an ordinary command,
-// so doctor reports it as a failing check with the repair, in the shape Linux reports a stopped host service.
+// With no local daemon (an update stopped the services), plain `pb doctor` reports a failing check with the repair:
+// Windows cannot restart the service from an ordinary command.
 func TestWindowsDoctorReportsAStoppedLocalServiceWithTheRepair(t *testing.T) {
 	state := filepath.Join(commandRuntimeTestRoot(t), "host-state")
 	if err := os.Mkdir(state, 0o700); err != nil {

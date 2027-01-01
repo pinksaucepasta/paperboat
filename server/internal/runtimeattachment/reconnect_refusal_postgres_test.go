@@ -7,7 +7,7 @@ import (
 	runtimewire "github.com/pinksaucepasta/paperboat/shared/runtimeattachment"
 )
 
-// L42 (staging drill F21-17): a pull that reaches the server before a reconnecting edge's heartbeat is refused as
+// A pull that reaches the server before a reconnecting edge's heartbeat is refused as
 // retryable instead of answered without the edge's carriers; once the heartbeat lands it is answered in full.
 func TestPullRefusedUntilReconnectingEdgeHeartbeatsOnPostgres(t *testing.T) {
 	f := newAgentFixture(t, "reconnect")

@@ -14,6 +14,7 @@ import (
 
 	clientapi "github.com/pinksaucepasta/paperboat/shared/client/api"
 	"github.com/pinksaucepasta/paperboat/shared/remotepath"
+	"github.com/pinksaucepasta/paperboat/shared/terminaldetails"
 )
 
 type TransferDestinationDefault struct {
@@ -56,23 +57,25 @@ func (c *Client) ClearTerminalSessionTransferDestination(ctx context.Context, se
 // TerminalSession is a machine's session. Its title, folders, program, size and attached count come from the machine
 // (Describe); the server does not know them.
 type TerminalSession struct {
-	Title             string           `json:"title"`
-	CurrentDirectory  string           `json:"current_directory,omitempty"`
-	ForegroundProcess string           `json:"foreground_process,omitempty"`
-	StartedIn         string           `json:"started_in"`
-	Machine           string           `json:"machine"`
-	ID                string           `json:"id"`
-	Name              string           `json:"name"`
-	Named             bool             `json:"named"` // a person chose Name
-	IsDefault         bool             `json:"is_default"`
-	State             string           `json:"state"`
-	AttachedCount     *int             `json:"attached_count"`
-	Columns           *int             `json:"columns,omitempty"`
-	Rows              *int             `json:"rows,omitempty"`
-	LastActiveAt      *time.Time       `json:"last_active_at"`
-	CreatedAt         time.Time        `json:"created_at"`
-	UpdatedAt         time.Time        `json:"updated_at"`
-	EvictedSession    *TerminalSession `json:"evicted_session,omitempty"`
+	Title             string `json:"title"`
+	CurrentDirectory  string `json:"current_directory,omitempty"`
+	ForegroundProcess string `json:"foreground_process,omitempty"`
+	// Status is what its program says about its work; absent when it says nothing.
+	Status         *terminaldetails.Status `json:"status,omitempty"`
+	StartedIn      string                  `json:"started_in"`
+	Machine        string                  `json:"machine"`
+	ID             string                  `json:"id"`
+	Name           string                  `json:"name"`
+	Named          bool                    `json:"named"` // a person chose Name
+	IsDefault      bool                    `json:"is_default"`
+	State          string                  `json:"state"`
+	AttachedCount  *int                    `json:"attached_count"`
+	Columns        *int                    `json:"columns,omitempty"`
+	Rows           *int                    `json:"rows,omitempty"`
+	LastActiveAt   *time.Time              `json:"last_active_at"`
+	CreatedAt      time.Time               `json:"created_at"`
+	UpdatedAt      time.Time               `json:"updated_at"`
+	EvictedSession *TerminalSession        `json:"evicted_session,omitempty"`
 }
 
 // AuthMaterial is short-lived auth material scoped by paperboat-server for a
@@ -149,8 +152,7 @@ func (c *Client) UserMachineConnectionDescriptorWithSessionCreate(ctx context.Co
 		TerminalSession TerminalSession      `json:"terminal_session"`
 	}
 	create := map[string]any{"name": name, "idempotency_key": idempotencyKey, "client_starts": clientStarts}
-	// A 503 under a burst of opens (F21-164: 1 in 100 printed "temporarily unavailable") is asked again: the
-	// idempotency key resolves a repeat to the same session.
+	// A busy 503 is asked again: the idempotency key resolves a repeat to the same session.
 	err := c.doIssuance(ctx, http.MethodPost, "/v1/machines/"+url.PathEscape(machineID)+"/connection-descriptor", map[string]any{
 		"source_machine_id": c.sourceMachineID,
 		"create_session":    create,
@@ -182,8 +184,7 @@ func (c *Client) UserMachineConnectionDescriptorForSession(ctx context.Context, 
 	if values != nil {
 		body = values
 	}
-	// A busy 503 is asked again (F21-164: 9 of 50 viewers joining one session at once exited "temporarily
-	// unavailable"); a repeat only issues the connection again.
+	// A busy 503 is asked again: a repeat only issues the connection again.
 	err := c.doIssuance(ctx, http.MethodPost, "/v1/machines/"+url.PathEscape(machineID)+"/connection-descriptor", body, &out, false)
 	if err == nil {
 		err = NormalizeConnectionDescriptor(&out)
@@ -232,8 +233,8 @@ func (c *Client) MachineFileTransferDescriptor(ctx context.Context, destinationM
 	return c.MachineFileTransferDescriptorForRequest(ctx, destinationMachineID, sourceMachineID, sessionID, "", "", TransferDeclaration{})
 }
 
-// TransferDeclaration is what a send declares for its credential (PLAN 3b File transfer modes): the mode and the
-// batch total in bytes. The server signs an automatic credential with max_bytes = Bytes. Zero declares nothing.
+// TransferDeclaration is what a send declares for its credential: the mode and the batch total in
+// bytes. The server signs an automatic credential with max_bytes = Bytes. Zero declares nothing.
 type TransferDeclaration struct {
 	Mode  string
 	Bytes int64
@@ -304,13 +305,13 @@ func (c *Client) ListUserMachineTerminalSessions(ctx context.Context, machineID 
 	return c.ListUserMachineTerminalSessionsFiltered(ctx, machineID, nil)
 }
 
-// ListUserMachineTerminalSessionsPage reads at most maxItems sessions and the server's total (PQ-04).
+// ListUserMachineTerminalSessionsPage reads at most maxItems sessions and the server's total.
 func (c *Client) ListUserMachineTerminalSessionsPage(ctx context.Context, machineID string, filters url.Values, maxItems int) ([]TerminalSession, int, error) {
-	return clientapi.CollectOffsetInventoryPage[TerminalSession](ctx, c.retryingInventoryRequest(), "/v1/machines/"+url.PathEscape(machineID)+"/terminal-sessions", "items", filters, maxItems)
+	return clientapi.CollectOffsetInventoryPage[TerminalSession](ctx, c.retryingInventoryRequest(), "/v1/machines/"+url.PathEscape(machineID)+"/terminal-sessions", filters, maxItems)
 }
 
 func (c *Client) ListUserMachineTerminalSessionsFiltered(ctx context.Context, machineID string, filters url.Values) ([]TerminalSession, error) {
-	return clientapi.CollectOffsetInventory[TerminalSession](ctx, c.retryingInventoryRequest(), "/v1/machines/"+url.PathEscape(machineID)+"/terminal-sessions", "items", filters)
+	return clientapi.CollectOffsetInventory[TerminalSession](ctx, c.retryingInventoryRequest(), "/v1/machines/"+url.PathEscape(machineID)+"/terminal-sessions", filters)
 }
 
 func (c *Client) CreateUserMachineTerminalSession(ctx context.Context, machineID, name, idempotencyKey string) (TerminalSession, error) {
@@ -381,6 +382,11 @@ func (c *Client) TerminalTheme(ctx context.Context) (string, error) {
 	}
 	err := c.do(ctx, http.MethodGet, "/v1/me/preferences", nil, &out)
 	return out.TerminalTheme, err
+}
+
+// SetHideEmail changes only whether the console and the phone app hide the account's email (PATCH /v1/me/preferences).
+func (c *Client) SetHideEmail(ctx context.Context, on bool) error {
+	return c.do(ctx, http.MethodPatch, "/v1/me/preferences", map[string]bool{"hide_email": on}, &struct{}{})
 }
 
 // SetTerminalTheme changes only the account's default terminal theme (PATCH /v1/me/preferences).

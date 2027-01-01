@@ -15,9 +15,7 @@ import (
 	"github.com/spf13/cobra"
 )
 
-// `sudo pb uninstall` removes the server record with the login user's sign-in (old operatorServerRecordCommand,
-// 5de27f71b6 uninstall_operator_unix.go:106): root's own credential store has none, so in-process the record was
-// always kept.
+// `sudo pb uninstall` removes the server record with the login user's sign-in: root's own credential store has none.
 func TestRootUninstallRemovesTheServerRecordAsTheLoginUser(t *testing.T) {
 	account := statedir.Install{LoginUser: "alice", UID: 1000, GID: 1001, Home: "/home/alice"}
 	previousUser, previousAs := serverRecordLoginUser, removeServerRecordAs

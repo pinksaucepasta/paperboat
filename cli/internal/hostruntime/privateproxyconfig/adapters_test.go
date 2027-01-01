@@ -373,7 +373,7 @@ func TestAdaptersPreserveSnapshotParserCausesWithoutPrivateText(t *testing.T) {
 }
 
 // A company PAC that is already enabled is never replaced: the machine would go DIRECT, which a TLS-inspecting
-// company firewall blocks. Services without a PAC, or with Paperboat's own, are managed and restored as before.
+// company firewall blocks. Services without a PAC, or with Paperboat's own, are managed and restored.
 func TestManagerMacLeavesCompanyPACInPlace(t *testing.T) {
 	ctx := t.Context()
 	pac := "http://127.0.0.1:17391/proxy.pac"

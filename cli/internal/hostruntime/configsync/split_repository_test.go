@@ -38,9 +38,8 @@ func (r *forcePushPull) ForcePushPendingForOtherHalf(context.Context) (string, e
 	return r.pending, r.err
 }
 
-// P-11 (G-22 windows): with a force push of the whole configuration pending, the pull half pulled a newer
-// repository version over the machine files first and the push half then had nothing to publish. The pull
-// half now sits that pass out, its baseline untouched.
+// With a force push of the whole configuration pending, the pull half must not pull a newer repository
+// version over the machine files first: it sits that pass out, its baseline untouched.
 func TestSplitRepositorySkipsThePullWhileAForcePushIsPending(t *testing.T) {
 	for _, test := range []struct {
 		name    string

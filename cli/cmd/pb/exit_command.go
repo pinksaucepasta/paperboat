@@ -24,8 +24,8 @@ import (
 	"github.com/spf13/cobra"
 )
 
-// exitCobraCommand is the one `pb exit` parent: use/off/status pick this computer's exit node; offer/stop
-// (machine managers) say which machines may be one. Prior art: tailscale cmd/tailscale/cli/exitnode.go.
+// exitCobraCommand is the one `pb exit` parent: use/off/status pick this computer's exit node; offer/stop (machine
+// managers) say which machines may be one.
 func exitCobraCommand() *cobra.Command {
 	exit := &cobra.Command{Use: "exit", Short: "Send browser traffic through one of your machines", Long: `Use a machine as an exit node: web browsing and apps that use the system proxy on this
 computer then reach the internet through that machine. Other apps keep using your own
@@ -69,7 +69,7 @@ place, and web browsing then does not go through the machine.`, Example: "  pb e
 			if machineErr != nil {
 				return friendlyCommandError(machineErr)
 			}
-			allowed, err := exitNodeAllowed(services, servicesErr, machine.ID)
+			allowed, err := exitNodeAllowed(services, servicesErr, machine.ID, client.Workspace())
 			if err != nil {
 				return err
 			}
@@ -84,7 +84,7 @@ place, and web browsing then does not go through the machine.`, Example: "  pb e
 			if configurationErr != nil {
 				return friendlyCommandError(configurationErr)
 			}
-			selection := exitnode.Selection{MachineID: machine.ID, Alias: machine.Alias, SelectedAt: time.Now().UTC(),
+			selection := exitnode.Selection{MachineID: machine.ID, Alias: machine.Alias, Workspace: client.Workspace(), SelectedAt: time.Now().UTC(),
 				Direct: hostNames(client.ServerURL(), configuration.ConsoleURL, configuration.MachinesURL)}
 			if err := exitnode.Save(path, selection); err != nil {
 				return err
@@ -100,9 +100,10 @@ func exitOfferCommand(offer bool) *cobra.Command {
 	if offer {
 		use, short, done = "offer <machine>", "Offer a machine as an exit node", "is offered as an exit node"
 	}
-	long := `Machine managers only. The machine must be online for the offer to take effect. Who may use it is decided by the exit_node policy action; the machine's owner may always use it.`
+	long := `Machine managers only. The offer is for the active workspace, or the one --workspace names, and for no other the
+machine is in. The machine must be online for the offer to take effect. Who may use it is decided by the exit_node policy action; the machine's owner may always use it.`
 	if !offer {
-		long = `Machine managers only. Withdraw the machine's offer as an exit node: what the people using it as
+		long = `Machine managers only. Withdraw the machine's offer as an exit node in the active workspace, or the one --workspace names: what the people using it as
 their exit node send through it is blocked at once, until they run pb exit off. The machine itself is not touched, and you can offer it again later.`
 	}
 	command := &cobra.Command{Use: use, Short: short, Long: long, Example: "  pb exit " + strings.Fields(use)[0] + " homelab",
@@ -176,28 +177,37 @@ func exitNodeStatus(command *cobra.Command, args []string) (exitnode.Status, err
 		return exitnode.Status{}, err
 	}
 	services, err := client.MachineServices(command.Context())
-	allowed, err := exitNodeAllowed(services, err, selection.MachineID)
+	allowed, err := exitNodeAllowed(services, err, selection.MachineID, selection.Workspace)
 	if err != nil || allowed {
 		return exitnode.Evaluate(selection, true, allowed, true), err
 	}
 	// The answer lists only machines that are online: an exit node missing from it may just be offline.
-	machine, err := client.GetUserMachine(command.Context(), selection.MachineID)
+	lookup, err := client.ForWorkspace(selection.Workspace)
+	if err != nil {
+		return exitnode.Status{}, fmt.Errorf("read exit node %s: %w", selection.Alias, err)
+	}
+	machine, err := lookup.GetUserMachine(command.Context(), selection.MachineID)
 	var refused *api.APIError
-	if err != nil && !(errors.As(err, &refused) && refused.Status == http.StatusNotFound) {
+	if errors.As(err, &refused) && refused.Code == api.TeamSSORequiredCode {
+		return exitnode.WaitsForSignIn(selection, refused.Error()), nil
+	}
+	var noWorkspace *api.WorkspaceAccessError
+	if err != nil && !errors.As(err, &noWorkspace) && !(errors.As(err, &refused) && refused.Status == http.StatusNotFound) {
 		return exitnode.Status{}, fmt.Errorf("read exit node %s: %w", selection.Alias, err)
 	}
 	offline := err == nil && !machine.Online
 	return exitnode.Evaluate(selection, true, offline, false), nil
 }
 
-// exitNodeAllowed is the viewer snapshot's answer: the machine is online and offered, and the policy allows this user exit_node.
-func exitNodeAllowed(items []api.MachineServicesMachine, err error, machineID string) (bool, error) {
+// exitNodeAllowed is the viewer snapshot's answer: the machine is online and offered, and the policy allows this user exit_node,
+// in workspace.
+func exitNodeAllowed(items []api.MachineServicesMachine, err error, machineID, workspace string) (bool, error) {
 	if err != nil {
 		return false, fmt.Errorf("read which exit nodes you may use: %w", err)
 	}
 	for _, item := range items {
 		if item.MachineID == machineID {
-			return item.ExitNode, nil
+			return slices.Contains(item.ExitWorkspaces, workspace), nil
 		}
 	}
 	return false, nil
@@ -254,7 +264,7 @@ func writeExitNodeLine(ctx context.Context, w io.Writer, account *localapi.Accou
 	}
 	allowed, online := false, false
 	for _, node := range account.ExitNodes {
-		if node.ID == selection.MachineID {
+		if node.ID == selection.MachineID && slices.Contains(node.Workspaces, selection.Workspace) {
 			allowed, online = true, node.Online
 		}
 	}
@@ -302,6 +312,8 @@ func doctorExitNodeCheck(status exitnode.Status, err error) doctorpkg.Check {
 		check.Status = doctorpkg.StatusPass
 	case status.State == exitnode.Active:
 		check.Recovery, check.Fix = "Run `pb exit status` for what goes through it, or `pb exit off` to stop using it.", "pb exit status"
+	case status.State == exitnode.SignInDue:
+		check.Recovery, check.Fix = "Run `pb switch` and choose the team to sign in again, or `pb exit off` to stop using it.", "pb switch"
 	default:
 		check.Recovery, check.Fix = "Bring "+status.Machine+" back online, or run `pb exit off` to stop using it.", "pb exit off"
 	}

@@ -3,7 +3,6 @@ package usermachines
 import (
 	"context"
 	"crypto/sha256"
-	"encoding/json"
 	"errors"
 	"testing"
 	"time"
@@ -21,11 +20,8 @@ func sdkSession(t *testing.T, f workspaceMachineFixture, capability string) (con
 	if err != nil {
 		t.Fatal(err)
 	}
-	entry := map[string]any{"dst": []string{"machine:" + f.machine}, "allow": []string{capability}}
-	if capability == "private_access" {
-		entry["ports"] = []int{5432}
-	}
-	canonical, err := json.Marshal(map[string]any{"expires": "90d", "reach": []map[string]any{entry}})
+	f.store.SetEncryptionKey("test-encryption-key")
+	sealed, err := f.store.SealRecipe("", []byte(`{"expires":"90d"}`))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -44,7 +40,7 @@ func sdkSession(t *testing.T, f workspaceMachineFixture, capability string) (con
 		q    string
 		args []any
 	}{
-		{`INSERT INTO paperboat.recipes(id,token_id,account_id,name,source,canonical,auth_hash,expires_at) VALUES($1,$5,$2,'sdk-'||substr(md5($1),1,8),'',$4,$3,now()+interval '1 hour')`, []any{token, f.account, hash[:], canonical, tokenID}},
+		{`INSERT INTO paperboat.recipes(id,token_id,account_id,name,auth_hash,sealed,expires_at) VALUES($1,$4,$2,'sdk-'||substr(md5($1),1,8),$3,$5,now()+interval '1 hour')`, []any{token, f.account, hash[:], tokenID, sealed}},
 		{`INSERT INTO paperboat.recipe_reach_rules(recipe_id,entry,target_kind,target_id,action,ports) VALUES($1,0,'machine',$2,$3,'[5432,5433)')`, []any{token, f.machine, capability}},
 		{`INSERT INTO paperboat.cli_client_sessions(id,user_id,client_id,client_label,device_type,os,scopes,state,created_at,approved_at,recipe_id) VALUES($1,$2,'sdk','sdk','container','linux','{machines:connect}','active',now(),now(),$3)`, []any{session, f.account, token}},
 	} {
@@ -85,7 +81,7 @@ func TestSDKSessionExecSourceAuthorization(t *testing.T) {
 		})
 	}
 	// A recipe session bound to its paired machine may name it as the source; it still may not name
-	// another machine (production 2026-11-05: every token pb exec on a paired machine was refused).
+	// another machine.
 	if _, err := f.store.SQL().ExecContext(ctx, `UPDATE paperboat.cli_client_sessions SET user_machine_id=$2 WHERE id=$1`, session, source); err != nil {
 		t.Fatal(err)
 	}

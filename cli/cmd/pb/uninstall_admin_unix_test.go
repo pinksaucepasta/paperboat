@@ -10,9 +10,8 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/adminapi"
 )
 
-// golden G-07: a user-mode install (a container run with --user, no system service) whose paperboatd is not running
-// asked for sudo to uninstall, which a stock container does not have. User mode removes the user's own install
-// without sudo; an ordinary account outside user mode is still escalated.
+// A user-mode install (a container run with --user, no system service) is removed without sudo, which a stock container
+// does not have; an ordinary account outside user mode is still escalated.
 func TestUninstallOfAUserModeInstallWithTheServiceDownNeedsNoSudo(t *testing.T) {
 	originalDo, originalAdmin, originalRequire, originalUserMode := adminDo, processIsAdmin, requireAdmin, userMode
 	t.Cleanup(func() {

@@ -18,7 +18,7 @@ import (
 )
 
 // the session package's terminalCleanupSequence: leave the alternate screen, mouse and paste modes, show the cursor.
-const detachCleanupSequence = "\x1b[?1000l\x1b[?1002l\x1b[?1003l\x1b[?1006l\x1b[?1015l\x1b[?2004l\x1b[?1049l\x1b[?25h"
+const detachCleanupSequence = "\x1b[=0u\x1b[>4m\x1b[0m\x1b[?1000l\x1b[?1002l\x1b[?1003l\x1b[?1006l\x1b[?1015l\x1b[?2004l\x1b[?1049l\x1b[=0u\x1b[>4m\x1b[0m\x1b[?25h"
 
 // fakeAttachedLink is an attached terminal link: its remote session outlives it, and closing it makes Wait report
 // the cancelled reattach's 130, as tunnel.ReconnectingConn does.
@@ -50,8 +50,8 @@ func (b *lockedBuffer) Write(p []byte) (int, error) {
 }
 func (b *lockedBuffer) String() string { b.mu.Lock(); defer b.mu.Unlock(); return b.buf.String() }
 
-// G-11: on a terminal, Enter ~ . detaches: pb exits 0 and restores the terminal (the cleanup sequence after the
-// session), and the remote session stays alive (only the attached link closes). It exited 130.
+// On a terminal, Enter ~ . detaches: pb exits 0 and restores the terminal (the cleanup sequence after the session), and
+// the remote session stays alive (only the attached link closes).
 func TestUserDetachOnATerminalExitsZeroAndRestoresTheTerminal(t *testing.T) {
 	master, terminal, err := pty.Open()
 	if err != nil {

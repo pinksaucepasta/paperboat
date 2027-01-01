@@ -11,10 +11,8 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/protocol"
 )
 
-// excludeCompressionSeries drops the process-wide terminal-compression projection from a snapshot.
-// The deleted protocol.ResetTerminalCompressionMetrics used to zero those counters per test; with no
-// live reset, tests that assert an exact recorded series set filter the projection out (its own
-// coverage is TestTerminalCompressionMetricsUseOnlyBoundedLabels).
+// excludeCompressionSeries drops the process-wide terminal-compression counters, which cannot be reset
+// per test, from a snapshot; they have their own test.
 func excludeCompressionSeries(series []Series) []Series {
 	kept := make([]Series, 0, len(series))
 	for _, sample := range series {

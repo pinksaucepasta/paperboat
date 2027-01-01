@@ -1,10 +1,7 @@
-// Scripted browser check of maintenance mode in the console: it starts while a dialog is half filled and covers the page, asks
-// once per wait and not per query, ends by itself, on focus and on "Try again", and leaves the form, the session and what is
-// stored as they were; a fresh load, a sign-in and a sign-in's return show the same page. It runs the BUILT console over
-// scripts/pages-stub.mjs (no real server).
-//   build first:  bunx next build
-//   run:          PW_MODULE=<playwright-core index.mjs> PW_CHROMIUM=<chromium> node scripts/check-maintenance.mjs [screenshot dir]
-// Prints PASS/FAIL per step and exits 1 when one failed.
+// Browser check of maintenance mode on the built console over scripts/pages-stub.mjs: it covers the page, ends by itself
+// and leaves forms and the session as they were.
+//   build first: bunx next build
+//   run: PW_MODULE=<playwright-core index.mjs> PW_CHROMIUM=<chromium> node scripts/check-maintenance.mjs [screenshot dir]
 import { spawn } from "node:child_process"
 import { mkdirSync } from "node:fs"
 import { createServer } from "node:http"
@@ -156,7 +153,7 @@ await step(
     await page.keyboard.press("Escape")
     await page.keyboard.press("Escape")
     const before = state.refused.length
-    await page.getByRole("button", { name: "Try again" }).click()
+    await page.getByRole("button", { name: "Retry" }).click()
     await until(() => state.refused.length === before + 1, "Try again did not ask")
     await page.keyboard.press("Enter")
     await until(() => state.refused.length === before + 2, "Enter on Try again did not ask")
@@ -189,7 +186,7 @@ await step("a change that is refused keeps its form and says that nothing was ch
     .click()
   await page.goto(`${ORIGIN}/account`)
   state.on = false
-  await page.getByRole("button", { name: "Try again" }).click()
+  await page.getByRole("button", { name: "Retry" }).click()
   await cover(page).waitFor({ state: "detached" })
   await page.context().close()
 })

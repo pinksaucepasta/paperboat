@@ -11,7 +11,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/shared/telemetry/safe"
 )
 
-// errorCodeOf mirrors the deleted errorCodeOf for these assertions.
+// errorCodeOf returns the typed safe error code carried by err, or "" for other errors.
 func errorCodeOf(err error) safe.ErrorCode {
 	var typed *safe.Error
 	if errors.As(err, &typed) && typed != nil {

@@ -9,7 +9,7 @@ import (
 	"testing"
 )
 
-// A service runs with umask 077; replacing a mapped file must keep the destination's own permission bits (X-04).
+// A service runs with umask 077; replacing a mapped file must keep the destination's permission bits.
 func TestSecureWriteFileKeepsTheBitsOfAnExistingDestinationUnderAStrictUmask(t *testing.T) {
 	old := syscall.Umask(0o077)
 	defer syscall.Umask(old)

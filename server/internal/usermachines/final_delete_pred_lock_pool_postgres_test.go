@@ -14,14 +14,11 @@ import (
 // times the pool's per-transaction limit at once; one unbounded cascade statement held thousands.
 const finalDeleteSIReadLockBound = 100
 
-// Prod 2026-11-19 12:09Z: the worker's final `DELETE FROM user_machines` of canary-b-old (18k access sessions) failed
-// with "out of shared memory" (max_pred_locks_per_transaction), because the FK cascade removed every session in one
-// SERIALIZABLE statement. finalDeleteMachine now removes the child rows in bounded transactions first. This test needs a
-// PostgreSQL with a tiny predicate-lock pool (see the skip message). A machine with 18,000 sessions shaped like
-// canary-b-old (mostly expired but still active, some revoked, a few live) is revoked, then final-deleted by the worker
-// tick while a serializable reader keeps the pool full (400 ms held, 300 ms free, repeating) and enrollments and the
-// edge-set reconcile run. The tick must delete the machine and every child row, in bounded time, with no error and a
-// bounded number of predicate locks.
+// finalDeleteMachine removes a machine's child rows in bounded transactions, because one SERIALIZABLE cascade over
+// thousands of sessions runs Postgres out of predicate locks. A machine with 18,000 sessions is revoked and
+// final-deleted by the worker tick while a serializable reader keeps the pool full and enrollments and the edge-set
+// reconcile run: every row must go, in bounded time, with no error and few predicate locks. Needs a PostgreSQL with a
+// tiny predicate-lock pool (see the skip message).
 func TestFinalDeleteOfAMachineWithManySessionsCompletesWhenThePredicateLockPoolIsSmallOnPostgres(t *testing.T) {
 	store := testStore(t)
 	ctx := t.Context()

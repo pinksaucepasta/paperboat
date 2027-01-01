@@ -12,7 +12,7 @@ SKIP (exit 0, receipt {"ok": true, "skipped": true, "reason": ...}): a region wi
 the temporary tunnel down, so fewer than two --node arguments, or a node the operator does not list or does not report ready, skips with the reason.
 Steps (each asserted; a failing step stops the run, and the node is resumed on the way out):
   serve-all  every node serves the temporary tunnel when the request is pinned to its address (curl --resolve): the machine holds a
-             carrier to every node of the region
+             carrier to at most 2 nodes of the region
   dns-all    (--check-dns, needs PAPERBOAT_CERTIFICATES_MANAGE_EDGE_WILDCARDS) the temporary tunnel host resolves to every node address
   drain      Drain node A: it shows `draining`; a connection opened to A before keeps working (existing ones finish); the
              other node keeps serving; with --check-dns A's address leaves DNS; unpinned requests never fail
@@ -89,8 +89,9 @@ class Operator:
         if data['data'].get('mfa') != 'verify' or not secret:
             raise Fail('the operator needs a second factor: put the authenticator key on line 3 of the credential file')
         for offset in (0, 1):  # a code works once per 30 s step: the next step's code is accepted too
-            status, _ = self.call('POST', '/v1/operator/mfa/verify', {'code': totp(secret, offset)})
+            status, data = self.call('POST', '/v1/operator/mfa/verify', {'code': totp(secret, offset)})
             if status == 200:
+                self.csrf = data['data']['csrf_token']
                 return
         raise Fail('the operator second factor was refused (HTTP %s)' % status)
 
@@ -99,13 +100,13 @@ class Operator:
         after = ''
         while True:
             status, data = self.call('GET', '/v1/admin/nodes?limit=100%s%s' % (
-                '&region=' + region if region else '', '&after=' + after if after else ''))
+                '&region=' + region if region else '', '&cursor=' + after if after else ''))
             if status != 200:
                 raise Fail('listing nodes failed (HTTP %s)' % status)
             for item in data['data']['items']:
                 if item['id'] == node_id:
                     return item
-            after = data['data'].get('next_after')
+            after = data['data'].get('next_cursor')
             if not after:
                 raise Fail('node %s is not in the operator list' % node_id)
 

@@ -1,20 +1,17 @@
 package httpapi
 
 import (
+	"github.com/pinksaucepasta/paperboat/shared/paging"
 	"net/http"
 	"reflect"
-	"strconv"
 )
 
-func operatorPageLimit(w http.ResponseWriter, r *http.Request, max int) (int, bool) {
-	limit := min(50, max)
-	if raw := r.URL.Query().Get("limit"); raw != "" {
-		n, e := strconv.Atoi(raw)
-		if e != nil || n < 1 || n > max {
-			writeError(w, r, 400, "invalid_request", "Limit must be between 1 and "+strconv.Itoa(max)+".")
-			return 0, false
-		}
-		limit = n
+// operatorPageLimit reads an admin list's ?limit and answers a bad one.
+func operatorPageLimit(w http.ResponseWriter, r *http.Request) (int, bool) {
+	limit, err := paging.Limit(r.URL.Query())
+	if err != nil {
+		writeError(w, r, 400, "invalid_request", "Limit must be between 1 and 200.")
+		return 0, false
 	}
 	return limit, true
 }

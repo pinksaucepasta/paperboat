@@ -22,7 +22,7 @@ import (
 )
 
 // TestBrowserFilesLoad is the edge of tools/loadtest/browser-files.sh: this edge, with the production terminal cap, between a real
-// Chrome and a real machine (cli cmd/browserterminal-wasm TestBrowserFilesMachine). It serves until the machine side ends.
+// Chrome and a real machine (cli internal/browserterminal TestBrowserFilesMachine). It serves until the machine side ends.
 func TestBrowserFilesLoad(t *testing.T) {
 	dir, binary := os.Getenv("PAPERBOAT_DRAIN_DIR"), os.Getenv("PAPERBOAT_DRAIN_MACHINE_TEST_BINARY")
 	if dir == "" || binary == "" {

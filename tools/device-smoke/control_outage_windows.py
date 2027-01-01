@@ -38,8 +38,8 @@ class Env:
         self.ips = sorted({info[4][0] for info in socket.getaddrinfo(self.api, None, socket.AF_INET)})
 
     stem, echo, enter = "windows", "cmd /c echo", "r"  # what runs and presses Enter on this target (a Mac overrides them)
-    prompt = r"[A-Za-z]:\\[^\r\n]*>"  # the cmd.exe prompt: the terminal takes 30-60 s to attach in an outage, typing earlier loses Enter
-    probe, answer = "%%SystemRoot%%", "C:\\Windows"  # typed into the terminal's shell (cmd.exe: doubled for printf) and what only that shell prints; the terminal session has no %OS%
+    prompt = r"[A-Za-z]:\\[^\r\n]*>"  # the Windows shell's prompt: the terminal takes 30-60 s to attach in an outage, typing earlier loses Enter
+    probe, answer = "$env:SystemRoot", "C:\\Windows"  # typed into the terminal's shell (PowerShell) and what only that shell prints
 
     def long_command(self, seconds):
         return f"cmd /c 'echo started & ping -n {seconds} 127.0.0.1 >nul & echo long-lw-done'"
@@ -131,12 +131,11 @@ print("PASS" if ok else f"FAIL ({stage})", seen)
 
 def terminal_lw(env, marker):
     """A new `pb connect` to the Windows machine: wait for its prompt (the terminal takes 30-60 s to attach in an outage; typing
-    earlier reaches a not yet raw tty and Enter is lost), type a command and look for its result (the terminal shell is cmd.exe: the
-    typed text shows %SystemRoot%, only the shell on the machine prints C:\\Windows)."""
+    earlier reaches a not yet raw tty and Enter is lost), type a command and look for its result (the terminal shell is PowerShell: the
+    typed text shows $env:SystemRoot, only the shell on the machine prints C:\\Windows)."""
     encoded = base64.b64encode(TERMINAL_PROBE.encode()).decode()
     env.ct(L, f"echo {encoded} | base64 -d > /tmp/term-probe.py", 30)
-    probe = env.probe.replace("%%", "%")
-    rc, out = env.ct(L, f"python3 /tmp/term-probe.py {W} {marker} '{probe}' '{env.answer}' '{getattr(env, 'prompt', '.')}'", 170)
+    rc, out = env.ct(L, f"python3 /tmp/term-probe.py {W} {marker} '{env.probe}' '{env.answer}' '{getattr(env, 'prompt', '.')}'", 170)
     return out.strip().startswith("PASS"), out.strip()[:700]
 
 
@@ -242,7 +241,7 @@ def revoke(env, args):
         time.sleep(30)
         ok, detail = exec_rw(env, "revoke-in-outage")
         if not ok and ("not ready yet" in detail or "could not reach" in detail or "could not open" in detail):
-            # the relay drops a revoked machine's grant at once (PLAN 3b point 7); only a direct path can still serve R from W's rules
+            # the relay drops a revoked machine's grant at once; only a direct path can still serve R from W's rules
             ok, detail = True, "R is already cut off at the relay (relay path): " + detail[:100]
         res.add("during the outage R is still served from W's rules (direct path) or already cut off at the relay (relay path)", ok, detail)
     finally:

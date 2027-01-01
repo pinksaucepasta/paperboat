@@ -16,9 +16,8 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/protocol"
 )
 
-// F3-11 on the wire: a program that floods output and never reads stdin (yes) must not stop the connection taking
-// input. A real client writes with a 10 s bound and drops the connection when a write cannot finish, so every input
-// frame of a 256 KiB paste must be taken promptly, and the Ctrl-C after it must stop the program.
+// A program that floods output and never reads stdin must not stop the connection taking input: every
+// frame of a large paste is taken promptly, and the Ctrl-C after it stops the program.
 func TestFloodingProgramStillTakesPasteAndCtrlC(t *testing.T) {
 	if _, err := os.Stat("/bin/sh"); err != nil {
 		t.Skip("requires /bin/sh")

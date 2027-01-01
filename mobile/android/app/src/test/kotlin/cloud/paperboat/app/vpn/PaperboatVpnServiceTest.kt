@@ -34,7 +34,7 @@ class PaperboatVpnServiceTest {
 
     private fun idle() = shadowOf(Looper.getMainLooper()).idle()
 
-    /** Tailscale's login hold (App.kt:620-635): foreground while the browser is in front, gone when sign-in ends. */
+    /** The login hold: foreground while the browser is in front, gone when sign-in ends. */
     @Test
     fun aSignInHoldsTheProcessInTheForegroundUntilItEnds() {
         val (token, controller) = held()

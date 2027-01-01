@@ -28,9 +28,8 @@ func markPending(t *testing.T) {
 	}
 }
 
-// A reinstall killed after it replaced the binary, the record and the unit is undone at paperboatd's next start
-// (old RecoverInterrupted, 5de27f71b6 recover_interrupted_unix.go:37), once: the previous files are back and no
-// kept copy or mark is left.
+// A reinstall killed after it replaced the binary, record and unit is undone once at paperboatd's next
+// start: the previous files are back and no kept copy or mark is left.
 func TestKilledReinstallIsUndoneAtTheNextStart(t *testing.T) {
 	h, _ := testHost(t, "linux")
 	useHost(t, h)

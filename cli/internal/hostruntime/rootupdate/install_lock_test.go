@@ -10,16 +10,14 @@ import (
 	"testing"
 	"time"
 
+	"github.com/pinksaucepasta/paperboat/cli/internal/diagnostics/diagnosticstest"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/installlock"
 	"github.com/pinksaucepasta/paperboat/cli/internal/localtestroot"
 )
 
-// Main 15fc66e584 TestExplicitUpdateWaitsForAnotherInstallsRootStep and TestSuppliedUpdateCommitSaysWhatItWaitsForAndIsBounded
-// (hostinstall/supplied_lock_unix_test.go:52,91). The updater and pb install both replaced pb: the updater now takes
-// the install lock pb install and pb uninstall hold. Held, it says once what it waits for, waits at most
-// installLockWait and then refuses with installlock.ErrBusy before staging anything; let go of meanwhile, the update
-// goes on, and releases the lock when it ends. Mutation that fails it: install without lockInstall (the update goes
-// on to ErrNoRestart while the lock is held), or lockInstall without installLockWait (the first call never returns).
+// The updater takes the install lock pb install and pb uninstall hold. While held it says once what it
+// waits for, waits at most installLockWait, then refuses with installlock.ErrBusy before staging; if
+// released meanwhile, the update goes on.
 func TestAnUpdateWaitsForAnInstallAndIsBounded(t *testing.T) {
 	root := t.TempDir()
 	t.Setenv(localtestroot.EnvName, filepath.Clean(root))
@@ -76,11 +74,28 @@ func TestARollbackDuringAnInstallChangesNothingAndDoesNotWait(t *testing.T) {
 	defer release()
 	u := &Updater{deps: Deps{Version: "2026.12.10.1", Log: slog.New(slog.DiscardHandler), Now: time.Now}}
 	start := time.Now()
-	err = u.rollback(t.Context(), binary, Pending{From: "2026.12.9.1", To: "2026.12.10.1", Source: sourceSupplied}, "not ready", true)
+	err = u.rollback(t.Context(), binary, Pending{From: "2026.12.9.1", To: "2026.12.10.1", Source: sourceSupplied}, "not ready", "never_ready", true)
 	if !errors.Is(err, installlock.ErrBusy) || time.Since(start) > time.Second {
 		t.Fatalf("a rollback while an install holds the lock = %v after %v, want installlock.ErrBusy at once", err, time.Since(start))
 	}
 	if data, _ := os.ReadFile(binary); string(data) != "installed by pb install" {
 		t.Fatalf("the rollback changed the installed binary: %q", data)
 	}
+}
+
+func TestARefusedUpdateRollbackIsInTheBundle(t *testing.T) {
+	root := t.TempDir()
+	t.Setenv(localtestroot.EnvName, filepath.Clean(root))
+	events := diagnosticstest.Capture(t)
+	release, err := installlock.Try() // TestMain's file
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer release()
+	u := &Updater{deps: Deps{Version: "2026.12.10.1", Log: slog.Default(), Now: time.Now}}
+	err = u.rollback(t.Context(), filepath.Join(root, "pb"), Pending{From: "2026.12.9.1", To: "2026.12.10.1", Source: sourceSupplied}, "not ready", "never_ready", true)
+	if !errors.Is(err, installlock.ErrBusy) {
+		t.Fatalf("rollback = %v", err)
+	}
+	diagnosticstest.Wants(t, events(), `"message":`, `update failed`, `"stage":"never_ready"`, `"cause":`)
 }

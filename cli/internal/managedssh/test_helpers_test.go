@@ -3,6 +3,7 @@ package managedssh
 import (
 	"crypto/ed25519"
 	"crypto/rand"
+	"fmt"
 	"strings"
 	"testing"
 
@@ -35,4 +36,13 @@ func authorizedPublicLine(t *testing.T) string {
 		t.Fatal(err)
 	}
 	return strings.TrimSpace(string(ssh.MarshalAuthorizedKey(key)))
+}
+
+// thousandWindowsMachines have the longest account name Windows allows (20 characters).
+func thousandWindowsMachines() []OpenSSHAliasTarget {
+	targets := make([]OpenSSHAliasTarget, 1000)
+	for i := range targets {
+		targets[i] = OpenSSHAliasTarget{Alias: fmt.Sprintf("machine-%04d", i), User: "christophermontgomer", Port: 47723, AnyCaseUser: true}
+	}
+	return targets
 }

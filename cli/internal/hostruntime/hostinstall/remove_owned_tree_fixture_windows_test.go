@@ -12,11 +12,9 @@ import (
 	"golang.org/x/sys/windows"
 )
 
-// Fixtures for the removeOwnedTree tests. On a GitHub Windows runner an elevated token's new folders are owned by
-// the runneradmin user SID, not by BUILTIN\Administrators, and removeOwnedTree (rightly) refuses a tree the
-// current account owns when elevated. Real install roots are Administrators-owned: ensureWindowsDirectoryDACL
-// gives a folder the installer just created to Administrators and sets its protected DACL. These helpers make a
-// test root the way the installer leaves one, whichever account the test process runs as.
+// Fixtures for the removeOwnedTree tests. On a CI Windows runner an elevated token's new folders are
+// owned by the user, not Administrators, and removeOwnedTree refuses such a tree when elevated. These
+// helpers make a test root the way the installer leaves one.
 
 // makeAdministratorsOwnedTreeRoot creates root owned by BUILTIN\Administrators with the protected DACL the
 // installer sets on an install root (windowsRootDACL), so removeOwnedTree reaches the behaviour under test.

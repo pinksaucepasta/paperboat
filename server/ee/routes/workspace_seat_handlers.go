@@ -15,6 +15,7 @@ func workspaceSeatChange(s *billing.WorkspaceService, preview bool) http.Handler
 			return
 		}
 		var quantity int
+		var shown *billing.SeatPreview
 		if preview {
 			var err error
 			quantity, err = strconv.Atoi(r.URL.Query().Get("quantity"))
@@ -24,12 +25,17 @@ func workspaceSeatChange(s *billing.WorkspaceService, preview bool) http.Handler
 			}
 		} else {
 			var in struct {
-				Quantity int `json:"quantity"`
+				Quantity int                  `json:"quantity"`
+				Shown    *billing.SeatPreview `json:"shown"`
 			}
 			if !decodeStrictJSON(w, r, &in) {
 				return
 			}
-			quantity = in.Quantity
+			if in.Shown == nil {
+				writeError(w, r, 400, "validation_failed", "Provide the seat preview that was shown.")
+				return
+			}
+			quantity, shown = in.Quantity, in.Shown
 		}
 		var out billing.SeatPreview
 		var err error
@@ -41,7 +47,7 @@ func workspaceSeatChange(s *billing.WorkspaceService, preview bool) http.Handler
 				writeError(w, r, 400, "validation_failed", "Provide an Idempotency-Key for this seat change.")
 				return
 			}
-			out, err = s.ChangeSeats(r.Context(), p.User.ID, r.PathValue("team_id"), quantity, key)
+			out, err = s.ChangeSeats(r.Context(), p.User.ID, r.PathValue("team_id"), quantity, key, shown)
 		}
 		if err != nil {
 			workspaceBillingError(w, r, err)

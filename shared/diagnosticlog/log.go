@@ -117,8 +117,9 @@ func tryLog(level slog.Level, message string, args ...any) {
 	}
 }
 
-// Keep the queue bounded in bytes as well as record count. Payload objects,
-// arbitrary errors and LogValuers must be projected by their owning caller.
+// Keep the queue bounded in bytes as well as record count. Payload objects and
+// LogValuers must be projected by their owning caller. An error is kept as it is:
+// the handlers read only its projection, as for a direct slog call.
 func boundedArgs(args []any) []any {
 	if len(args) > 32 {
 		args = args[:32]
@@ -138,6 +139,10 @@ func boundedArgs(args []any) []any {
 			}
 			a.Value = slog.StringValue(strings.Clone(value))
 		case slog.KindInt64, slog.KindUint64, slog.KindFloat64, slog.KindBool, slog.KindDuration, slog.KindTime:
+		case slog.KindAny:
+			if _, ok := a.Value.Any().(error); !ok {
+				return true
+			}
 		default:
 			return true
 		}

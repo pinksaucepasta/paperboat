@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# R-01: branch protection for main from tools/branch-protection.json, including administrators.
+# Branch protection for main from tools/branch-protection.json, including administrators.
 #   tools/branch-protection.sh            print the rule and the rule GitHub has now (changes nothing)
 #   tools/branch-protection.sh --apply    apply it (needs repository admin; pushes to main then need a PR)
 #   tools/branch-protection.sh --check    exit 1 unless GitHub has exactly the required checks, admins included, and the rebase queue

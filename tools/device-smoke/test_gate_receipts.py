@@ -43,7 +43,7 @@ class GateReceipts(unittest.TestCase):
         source = GATE.read_text()
         owner = re.search(r"python3 - .*?<<'PY'.*?\n(.*?)\nPY", source, re.S).group(1)
         want = 'dev-' + self.git('rev-parse', '--short', 'HEAD').strip()
-        return subprocess.run(['python3', '-', want, str(self.results), 'windows'], input=owner, cwd=self.root,
+        return subprocess.run(['python3', '-', want, str(self.results)], input=owner, cwd=self.root,
                               capture_output=True, text=True)
 
     def test_documentation_and_focused_rerun_preserve_all_checks(self):
@@ -60,6 +60,13 @@ class GateReceipts(unittest.TestCase):
         result = self.evaluate()
         self.assertNotEqual(result.returncode, 0)
         self.assertIn('exec:linux', result.stdout)
+
+    def test_a_windows_check_gates_like_any_other(self):
+        self.receipt('01', {'exec:windows': 'PASS'})
+        self.receipt('02', {'exec:windows': 'FAIL'})
+        result = self.evaluate()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('exec:windows', result.stdout)
 
     def test_changed_runtime_cannot_reuse_old_receipt(self):
         self.receipt('01', {'exec:linux': 'PASS'})

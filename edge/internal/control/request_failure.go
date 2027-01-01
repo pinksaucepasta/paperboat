@@ -21,6 +21,8 @@ type RequestFailure struct {
 	Body             string
 	Err              error
 	Cause            error
+	// Answered: the server itself answered, not a proxy in front of it (supportref.Answered).
+	Answered bool
 }
 
 const responseExcerptBytes = 200
@@ -51,7 +53,7 @@ func answeredFailure(ctx context.Context, path string, response *http.Response, 
 		reference = answered
 	}
 	return &RequestFailure{Path: path, Status: response.StatusCode, Category: "http_status", SupportReference: reference,
-		Responder: redact.ErrorText(responder), Body: redact.ResponseText(string(body)), Err: ErrControlUnavailable}
+		Responder: redact.ErrorText(responder), Body: redact.ResponseText(string(body)), Err: ErrControlUnavailable, Answered: supportref.Answered(response.Header)}
 }
 
 func (e *RequestFailure) Error() string   { return "control request failed" }
@@ -68,6 +70,7 @@ func (e *RequestFailure) DiagnosticResponse() (responder, body string) {
 	}
 	return e.Responder, e.Body
 }
+func (e *RequestFailure) DiagnosticAnswered() bool { return e != nil && e.Answered }
 func (e *RequestFailure) DiagnosticStatus() int {
 	if e == nil {
 		return 0

@@ -51,10 +51,6 @@ class ChannelCore implements Core {
       );
 
   @override
-  Future<String> deviceName() async =>
-      asText((await _call('device.name'))['name']) ?? '';
-
-  @override
   Future<String> renameDevice(String name) async =>
       asText((await _call('device.rename', {'deviceName': name}))['name']) ??
       name;
@@ -82,6 +78,25 @@ class ChannelCore implements Core {
 
   @override
   Future<void> setErrorReports(bool on) => _call('reporting.set', {'on': on});
+
+  @override
+  Future<void> setTerminalNotices(bool on) =>
+      _call('terminal.notices', {'on': on});
+
+  @override
+  Future<void> reportError({
+    required String type,
+    String? file,
+    String? function,
+    int? line,
+    String? reference,
+  }) => _call('reporting.event', {
+    'type': type,
+    'file': ?file,
+    'function': ?function,
+    'line': ?line,
+    'reference': ?reference,
+  });
 
   /// What the device keeps so the app opens on it before the network answers: the machine list and the first page of
   /// each list, as the core's own JSON, under `cache.` keys. [forgetCached] counts, so a reply that was on its way
@@ -123,15 +138,18 @@ class ChannelCore implements Core {
   }
 
   @override
-  Future<UsageSummary> usage() async => UsageSummary.fromJson(
-    await _callKept(
-      'usage',
-      'usage.get',
-      const {},
-      true,
-      (j) => UsageSummary.fromJson(j).error == null,
-    ),
-  );
+  Future<UsageSummary> usage({String? period, String? machine}) async {
+    final args = <String, Object?>{'period': ?period, 'machine': ?machine};
+    return UsageSummary.fromJson(
+      await _callKept(
+        'usage',
+        'usage.get',
+        args,
+        args.isEmpty, // only the default page is kept
+        (j) => UsageSummary.fromJson(j).error == null,
+      ),
+    );
+  }
 
   @override
   Future<UsageSummary?> keptUsage() =>
@@ -171,14 +189,13 @@ class ChannelCore implements Core {
       _call('service.wake', {'serviceId': serviceId});
 
   @override
-  Future<Map<String, WakeStatus>> wakeStatus(String machineId) async {
+  Future<List<PublishedService>> servicesList(String machineId) async {
     final result = asJson(
-      await _call('service.wakeStatus', {'machineId': machineId}),
+      await _call('services.list', {'machineId': machineId}),
     );
-    return {
-      for (final j in asJsonList(result['items']))
-        asText(j['id']) ?? '': WakeStatus.fromJson(j),
-    };
+    return [
+      for (final j in asJsonList(result['items'])) PublishedService.fromJson(j),
+    ];
   }
 
   @override
@@ -248,7 +265,9 @@ class ChannelCore implements Core {
   };
 
   TerminalRow _withSaid(TerminalRow t) => switch (_said[t.id]) {
-    final d? when t.state == 'running' => t.describe(d),
+    final d? when t.state == 'running' || t.state == 'attached' => t.describe(
+      d,
+    ),
     _ => t,
   };
 
@@ -304,6 +323,7 @@ class ChannelCore implements Core {
   @override
   Future<Paged<TunnelLink>> tunnelsList({
     String? machineId,
+    String? serviceId,
     bool ended = false,
     String q = '',
     int limit = 50,
@@ -311,11 +331,12 @@ class ChannelCore implements Core {
   }) async {
     final j = await _callKept(_tunnelsKey(machineId, ended), 'tunnels.list', {
       'machineId': ?machineId,
+      'serviceId': ?serviceId,
       'ended': ended,
       'q': q,
       'limit': limit,
       'cursor': ?cursor,
-    }, q.isEmpty && cursor == null);
+    }, serviceId == null && q.isEmpty && cursor == null);
     return _tunnels(j);
   }
 
@@ -349,9 +370,13 @@ class ChannelCore implements Core {
       asText((await _call('console.url'))['url']) ?? '';
 
   @override
-  Future<Set<String>> serverFeatures() async {
-    final names = (await _call('server.features'))['features'];
-    return {if (names is List) ...names.whereType<String>()};
+  Future<({Set<String> names, String notice})> serverFeatures() async {
+    final answer = await _call('server.features');
+    final names = answer['features'];
+    return (
+      names: {if (names is List) ...names.whereType<String>()},
+      notice: asText(answer['notice']) ?? '',
+    );
   }
 
   @override
@@ -386,10 +411,6 @@ class ChannelCore implements Core {
   @override
   Future<List<LocalFile>> filesPick([String source = 'files']) async =>
       _files(await _call('files.pick', {'source': source}));
-
-  @override
-  Future<Uint8List?> filesThumbnail(String uri) =>
-      _methods.invokeMethod<Uint8List>('files.thumbnail', {'uri': uri});
 
   @override
   Future<String> filesSend(
@@ -648,6 +669,14 @@ class ChannelCore implements Core {
   @override
   Future<void> setTerminalTheme(String id) =>
       _call('terminal.setTheme', {'id': id});
+
+  @override
+  Future<bool> hideEmail() async =>
+      (await _call('account.hideEmail'))['on'] == true;
+
+  @override
+  Future<void> setHideEmail(bool on) =>
+      _call('account.setHideEmail', {'on': on});
 
   TransferMode _mode(Json j) => TransferMode.values.firstWhere(
     (m) => m.name == j['mode'],

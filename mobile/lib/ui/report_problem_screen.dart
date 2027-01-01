@@ -11,9 +11,7 @@ import '../widgets/reason_card.dart';
 enum _Step { idle, sending, sent, failed }
 
 /// Report a problem: sends the redacted diagnostic bundle `pb bugreport` sends, and shows the support reference to
-/// quote. The references offer a log to share (WireGuard LogViewerActivity.kt:114-149, Mullvad ViewLogsScreen.kt:83-109,
-/// NetBird TroubleshootFragment.java:236-325, Pangolin LogsActivity.kt:101-160, Tailscale BugReportView.kt:63); here
-/// support receives it, so nothing is left on the device to hand around.
+/// quote. Support receives it, so nothing is left on the device to hand around.
 class ReportProblemScreen extends StatefulWidget {
   const ReportProblemScreen({super.key});
 

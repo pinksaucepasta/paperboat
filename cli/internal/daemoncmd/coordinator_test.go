@@ -35,8 +35,8 @@ func TestCoordinatorBrowserGatewayPreservesRoutesWhenNativePortsConflict(t *test
 	testCoordinatorSharedBrowserGateway(t, true, testBrowserDomain)
 }
 
-// A web server on :443 made the guard refuse the browser gateway port, which kept the whole daemon degraded
-// and blocked `pb pair` (caddy on the Raspberry Pi test machine). Native routes must survive; only browser URLs go.
+// A web server on :443 makes the guard refuse the browser gateway port. Native routes must survive; only browser URLs
+// go.
 func TestCoordinatorBrowserGatewayPortInUseKeepsNativeRoutes(t *testing.T) {
 	shorttemp.LocalRoot(t)
 	origin := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {}))
@@ -822,9 +822,8 @@ func TestCoordinatorServesMachineHostOnPublishedPorts(t *testing.T) {
 	testCoordinatorServesMachineHostOnPublishedPorts(t, &coordinatorNameClient{})
 }
 
-// On Windows the guard's listeners are named pipes: their address and their connections' local address carry
-// no port. https://<machine>.<domain>:<port> was refused there (Windows test machine, 2026-11-10: the per-port listener was
-// acquired, rejected for its address and closed again), while https://<port>.<machine>.<domain> worked.
+// On Windows the guard's listeners are named pipes: their address and their connections' local address carry no port,
+// and https://<machine>.<domain>:<port> must still work.
 func TestCoordinatorServesMachineHostOnPublishedPortsOverPipeListeners(t *testing.T) {
 	testCoordinatorServesMachineHostOnPublishedPorts(t, &coordinatorNameClient{pipeListeners: true})
 }
@@ -1055,8 +1054,7 @@ func (c refusingNameClient) AcquireMachine(ctx context.Context, account, machine
 	return c.coordinatorNameClient.AcquireMachine(ctx, account, machine, hostname, ip, port)
 }
 
-// A second OS user on a host failed its whole reconcile when the guard refused one listener as the first
-// user's (multi-account hosts, 2026-10-26): only that listener is skipped.
+// The guard refusing one listener as another OS user's must only skip that listener, not fail the whole reconcile.
 func TestCoordinatorRefusedListenerSkipsOnlyThatItem(t *testing.T) {
 	shorttemp.LocalRoot(t)
 	names := refusingNameClient{coordinatorNameClient: &coordinatorNameClient{}, refused: 3000}
@@ -1085,9 +1083,8 @@ func (c relocatingNameClient) AcquireMachine(ctx context.Context, account, machi
 	return c.coordinatorNameClient.AcquireMachine(ctx, account, machine, hostname, netip.MustParseAddr("127.100.1.77"), port)
 }
 
-// PLAN 3b multi-account hosts: the daemon publishes the address the guard assigned, not the server's
-// preferred one, and sends the account's complete machine set from the inventory (offline machines included)
-// so the guard releases only machines that left it.
+// The daemon publishes the address the guard assigned, not the server's preferred one, and sends the account's complete
+// machine set (offline machines included) so the guard releases only machines that left it.
 func TestCoordinatorUsesTheGuardAssignedAddressAndSendsTheCompleteSet(t *testing.T) {
 	names := relocatingNameClient{&coordinatorNameClient{}}
 	c := startClaimsCoordinator(t, names)
@@ -1105,8 +1102,7 @@ func TestCoordinatorUsesTheGuardAssignedAddressAndSendsTheCompleteSet(t *testing
 	if got.String() != "127.100.1.77" {
 		t.Fatalf("published %v, want the guard-assigned 127.100.1.77", got)
 	}
-	// a test VM, 2026-11-05: pb resolve printed the server's preferred address (.3) while the port listened on the
-	// guard's (.18). The RPC status pb resolve reads names the bound address.
+	// The RPC status pb resolve reads names the address the guard bound.
 	status, err := c.rpcBackend.GetStatus(t.Context())
 	if err != nil {
 		t.Fatal(err)
@@ -1119,7 +1115,7 @@ func TestCoordinatorUsesTheGuardAssignedAddressAndSendsTheCompleteSet(t *testing
 	}
 }
 
-// F23-03: a server outage releases nothing. While the inventory cannot be read the daemon keeps sending the
+// A server outage releases nothing. While the inventory cannot be read the daemon keeps sending the
 // last complete set (expired services withdraw routes, never claims), and an empty answer sends no set at all,
 // so the guard's claims and 7-day holds stay as they were.
 func TestCoordinatorOutageThenEmptyListReleasesNoClaim(t *testing.T) {

@@ -2,7 +2,7 @@
 """Write shared/redact/errorwords.txt: the words an error text may keep when it leaves a machine (redact.ErrorText).
 
 The list is the wording of the programs' own error strings (the literals of errors.New, Errorf and error constructors
-in non-test Go files), their snake_case literals (error codes and the like) and package names, plus the fixed wording of the Go runtime, standard library and network dependencies below. A word
+in non-test Go files) and log messages, their snake_case literals (error codes and the like) and package names, plus the fixed wording of the Go runtime, standard library and network dependencies below. A word
 that is not listed is redacted, so a missing word costs detail, never privacy. Never add a word that could name a
 person, an organisation, a machine or a customer's resource.
 
@@ -63,6 +63,8 @@ strconv strings sync sync/atomic syscall testing time
 MODULES = ["shared", "server", "edge", "relay", "helper", "cli"]
 # A snake_case string literal in the programs' code: their error codes, causes, stages and field names.
 CODE = re.compile(r"\"([a-z][a-z0-9]*(?:_[a-z0-9]+)+)\"")
+# A fixed word list kept as one raw string: set(`word word`).
+CODES = re.compile(r"\bset\(`([^`]*)`\)")
 EXTRA = {"i/o", "http/1.0", "http/1.1", "http/2", "http/2.0", "http/3", "and/or", "read/write", "tls/ssl",
          "can't", "couldn't", "doesn't", "don't", "isn't", "wasn't", "won't", "aren't", "didn't", "hasn't"}
 # Names that appear as examples in the programs' error strings, and everyday words that are the placeholder for
@@ -72,8 +74,10 @@ DENY = {"zoe", "zoe-build", "detail", "details"}
 # fmt.Errorf("%w: detail") is not an error string), so they are blanked before the literals are read.
 TOKEN = re.compile(r"\"(?:[^\"\\\n]|\\.)*\"|`[^`]*`|'(?:[^'\\\n]|\\.)+'|(//[^\n]*|/\*.*?\*/)", re.S)
 
-CONSTRUCTORS = r"(?:errors\.New|[A-Za-z]*Errorf|[A-Za-z]*[Ee]rror(?:String)?|commandError|safeJobMonitorFailure|usageError)\(\s*"
+CONSTRUCTORS = r"(?:errors\.New|[A-Za-z]*Errorf|[A-Za-z]*[Ee]rror(?:String)?|commandError|usageError)\(\s*"
 LITERAL = r"(\"(?:[^\"\\\n]|\\.)*\"|`[^`]*`)"
+# The fixed message of a log line: log.Warn("text"), log.InfoContext(ctx, "text").
+MESSAGE = re.compile(r"\.(?:Try)?(?:Debug|Info|Warn|Error)(?:Context\(\s*[^,\"\n]+,|\()\s*" + LITERAL)
 WORD = re.compile(r"[A-Za-z]+(?:[-_][A-Za-z0-9]+)*")
 
 
@@ -119,9 +123,11 @@ def generate():
             words.add(base)
         with open(name, encoding="utf-8") as source:
             text = without_comments(source.read())
-        for match in call.finditer(text):
-            words.update(words_of(match.group(1)[1:-1]))
+        for pattern in (call, MESSAGE):
+            for match in pattern.finditer(text):
+                words.update(words_of(match.group(1)[1:-1]))
         words.update(code for code in CODE.findall(text) if len(code) <= 64)
+        words.update(code for codes in CODES.findall(text) for code in codes.split() if "_" in code and len(code) <= 64)
     words -= DENY
     return {
         "shared/redact/gopackages.txt": "".join(package + "\n" for package in sorted(packages)),

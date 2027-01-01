@@ -292,8 +292,7 @@ func TestLeaseRejectedStreamsEmitSafeDiagnosticsAndPreserveRoutes(t *testing.T) 
 	}
 }
 
-// F21-168: a burst of streams for one route that arrives while the route's forwarder is busy is queued, not
-// closed silently. The route queue held 16; 1,000 simultaneous public connections lost about 1% of them.
+// A burst of streams for a route whose forwarder is busy is queued, not closed silently.
 func TestDataCarrierLeaseHubQueuesABurstForOneRoute(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()

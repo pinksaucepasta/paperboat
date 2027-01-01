@@ -20,6 +20,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/filetransfer"
 	receiver "github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/filetransfer"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/store"
+	"github.com/pinksaucepasta/paperboat/cli/internal/inbox"
 	"github.com/pinksaucepasta/paperboat/cli/internal/storedmanifest"
 	wire "github.com/pinksaucepasta/paperboat/shared/storedfiles"
 	"github.com/pinksaucepasta/paperboat/shared/teambucket"
@@ -120,6 +121,7 @@ func TestStoredPullResumesAfterRestartAndPublishesOnce(t *testing.T) {
 	failSecond = false
 	mu.Unlock()
 	c.Receiver = service
+	c.Sender = inbox.Sender{Name: "Ana", Machine: "laptop"}
 	if err := Pull(t.Context(), c); err != nil {
 		t.Fatal(err)
 	}
@@ -135,9 +137,9 @@ func TestStoredPullResumesAfterRestartAndPublishesOnce(t *testing.T) {
 	if err != nil || !bytes.Equal(delivered, data) {
 		t.Fatalf("Inbox bytes differ: %v", err)
 	}
-	entries, err := os.ReadDir(filepath.Join(root, "Inbox"))
-	if err != nil || len(entries) != 1 {
-		t.Fatalf("duplicate Inbox publication: %d, %v", len(entries), err)
+	entries, _, err := inbox.Entries(filepath.Join(root, "Inbox"), 0, inbox.ScanLimit)
+	if err != nil || len(entries) != 1 || entries[0].Sender != c.Sender {
+		t.Fatalf("Inbox after the publication: %+v, %v", entries, err)
 	}
 }
 

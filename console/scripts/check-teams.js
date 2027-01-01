@@ -1,10 +1,5 @@
-// Browser check for F12-07. Paste into the console of a signed-in tab on /team (Personal
-// workspace; select Personal first with `document.cookie = "pb-workspace=personal; Path=/"` and a
-// reload, since a selected team opens its page instead of the list). Opens the team named by `window.__team` (default paperboat-smoke-paid), compares the
-// page with `GET /v1/teams/{id}` (members, roles, seats), exercises the invite dialog without
-// sending anything (invalid address, seat shortfall with the Add seats link), renames the team and
-// restores the name, and opens the member menu and the delete dialog without confirming either.
-// It changes nothing that is left behind. Prints the steps.
+// Browser check of the team page. Paste into a signed-in tab on /team with Personal selected; window.__team names the team
+// (default paperboat-smoke-paid). Nothing changed is left behind. Prints the steps.
 ;(async () => {
   const saved = {}
   // A dropped request must not leave the team renamed: whatever the check changed is put back through

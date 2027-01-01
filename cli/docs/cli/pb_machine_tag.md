@@ -11,7 +11,7 @@ is removed unless a rule uses it. A change that gives or takes anyone's access
 (rules on the tag) is printed and must be confirmed; --yes confirms it. Members
 may tag only machines they shared.
 
-JSON output is supported with --json.
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
 
 ```
 pb machine tag <machine> [add|remove|set] [tag...] [flags]
@@ -32,15 +32,6 @@ pb machine tag <machine> [add|remove|set] [tag...] [flags]
   -h, --help   help for tag
       --json   print JSON
       --yes    confirm the printed access changes without asking
-```
-
-### Options inherited from parent commands
-
-```
-      --config string      path to the CLI config file
-      --no-customization   ignore local shortcuts, command defaults, and TUI preferences
-      --server string      paperboat-server base URL override
-      --workspace string   resource workspace selector: personal or a team slug
 ```
 
 ### SEE ALSO

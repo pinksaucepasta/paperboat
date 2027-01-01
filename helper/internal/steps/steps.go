@@ -16,7 +16,7 @@ type Screen struct {
 	mu   sync.Mutex
 	out  io.Writer
 	open string
-	last bool // the last screen is there: a step no longer leaves a line between its lines
+	last bool // the last screen is there: a step leaves no line between its lines
 }
 
 func New(out io.Writer) *Screen { return &Screen{out: out} }

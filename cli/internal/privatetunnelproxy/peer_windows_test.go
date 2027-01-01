@@ -21,8 +21,8 @@ func startSIDPeerProxy(t *testing.T, owner func(net.Conn) (string, error), sid s
 	return proxy
 }
 
-// F23-01 W: the proxy serves the user that runs it and closes, without an answer, one of another
-// local user or one it cannot attribute.
+// The proxy serves the user that runs it and closes, without an answer, one of another local user or one it cannot
+// attribute.
 func TestWindowsProxyAdmitsOnlyTheOwningUser(t *testing.T) {
 	const owner, other = "S-1-5-21-1-2-3-1001", "S-1-5-21-1-2-3-1002"
 	for name, c := range map[string]struct {
@@ -60,8 +60,8 @@ func TestWindowsProxyAttributesItsOwnProcessWithTheKernelLookup(t *testing.T) {
 	}
 }
 
-// X-19 W: a client on either loopback family that sends and half-closes at once (what a script does) is served
-// through the real kernel lookup, as the CLI's `pb access machine --listen [::1]:Q` runs it.
+// A client on either loopback family that sends and half-closes at once (what a script does) is served through the real
+// kernel lookup, as the CLI's `pb access machine --listen [::1]:Q` runs it.
 func TestWindowsProxyServesAHalfClosingClientOnEveryLoopback(t *testing.T) {
 	origin, err := net.Listen("tcp4", "127.0.0.1:0")
 	if err != nil {

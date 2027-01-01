@@ -7,9 +7,8 @@ import (
 	"testing"
 )
 
-// golden 2026.12.17.1 G-47, CELL-pair, CELL-presence (linux): after sudo pb uninstall the login user's home kept
-// ~/.config/paperboat/machineguard, empty folders the browser trust receipts lived in. The uninstall cleanup removes
-// them once empty, and keeps ~/.config/paperboat when something else is in it.
+// The uninstall cleanup removes the login user's empty ~/.config/paperboat/machineguard folders (where the browser
+// trust receipts lived) and keeps ~/.config/paperboat when something else is in it.
 func TestLinuxUserTrustCleanupLeavesNoEmptyPaperboatFolders(t *testing.T) {
 	if os.Geteuid() == 0 {
 		t.Skip("browser trust cleanup refuses root by design; this runs in the unprivileged test step")

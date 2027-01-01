@@ -131,16 +131,19 @@ func TestEveryOpenAPIPathHasARoute(t *testing.T) {
 		t.Fatal(err)
 	}
 	var source strings.Builder
-	err = filepath.WalkDir("../..", func(path string, entry fs.DirEntry, err error) error {
-		if err != nil || entry.IsDir() || !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
+	// shared/clientreport names the addresses that both the server and what reports to it use.
+	for _, root := range []string{"../..", "../../../shared/clientreport"} {
+		err = filepath.WalkDir(root, func(path string, entry fs.DirEntry, err error) error {
+			if err != nil || entry.IsDir() || !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
+				return err
+			}
+			data, err := os.ReadFile(path)
+			source.Write(data)
 			return err
+		})
+		if err != nil {
+			t.Fatal(err)
 		}
-		data, err := os.ReadFile(path)
-		source.Write(data)
-		return err
-	})
-	if err != nil {
-		t.Fatal(err)
 	}
 	for _, line := range routerSource(t) { // the routes that are registered under two prefixes
 		source.WriteString(line.text)
@@ -703,6 +706,7 @@ func TestOpenAPIDocumentCoversPublicAndFrozenTargetPaths(t *testing.T) {
 		"/v1/favorites":                                                {"get", "put"},
 		"/v1/config-repositories":                                      {"get", "post"},
 		"/v1/config-repositories/{repository_id}/read-access":          {"post"},
+		"/v1/teams/{team_id}/config-repositories/git":                  {"post"},
 		"/v1/config-repositories/candidates":                           {"get"},
 		"/v1/config-repositories/{repository_id}":                      {"delete"},
 		"/v1/machines/{machine_id}/config-assignment":                  {"get", "put", "delete"},
@@ -729,6 +733,7 @@ func TestOpenAPIDocumentCoversPublicAndFrozenTargetPaths(t *testing.T) {
 		"/v1/auth/device/requests/{user_code}/deny":            {"post"},
 		"/v1/auth/token/refresh":                               {"post"},
 		"/v1/auth/token/revoke":                                {"post"},
+		"/v1/github/accounts":                                  {"post"},
 		"/v1/auth/cli-client-sessions":                         {"get"},
 		"/v1/auth/cli-client-sessions/{cli_client_session_id}": {"delete"},
 		"/v1/admin/billing/workspace-operations/{operation_id}/reconcile-checkout": {"post"},

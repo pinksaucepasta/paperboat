@@ -7,8 +7,7 @@ import (
 	"testing"
 )
 
-// G-33: pb uninstall listed the cache's client-caps file as "left in place" and kept ~/Library/Caches/paperboat.
-// The cache is Paperboat's own: every file it writes there is owned and removed.
+// The cache is Paperboat's own: every file it writes there, client-caps included, is owned and removed.
 func TestUninstallOwnsTheClientCapsCache(t *testing.T) {
 	root := filepath.Join(t.TempDir(), "paperboat")
 	digest := strings.Repeat("ab", 32)

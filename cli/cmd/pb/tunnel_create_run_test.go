@@ -7,7 +7,7 @@ import (
 	"testing"
 )
 
-// C279 through the real entry point: the user's typo prints its short reason, never the generic text.
+// Through the real entry point, the user's typo prints its short reason, never the generic text.
 func TestRunTunnelCreateMistakesPrintTheirReason(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())

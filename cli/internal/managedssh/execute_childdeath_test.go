@@ -13,8 +13,8 @@ import (
 	"time"
 )
 
-// A pb killed outright (SIGKILL, closed terminal) must not leave the native tool running: a retry would race it
-// and corrupt the file it was writing (found by the cross-platform F5-03 resume check).
+// A pb killed outright (SIGKILL, closed terminal) must not leave the native tool running: a retry would race it and
+// corrupt the file it was writing.
 func TestOpenSSHExecutorToolDiesWithKilledParent(t *testing.T) {
 	binary, _ := os.Executable()
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)

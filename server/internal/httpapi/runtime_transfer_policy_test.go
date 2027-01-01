@@ -15,7 +15,7 @@ import (
 
 func TestRuntimeObservationReturnsConfiguredTransferPolicyAfterAuthentication(t *testing.T) {
 	machines := &usermachines.Service{}
-	policy := terminalprotocol.FileTransferPolicy{Revision: "task24", MaxBatchFiles: 2, AutomaticMaxBatchBytes: 2048, MaxConcurrentTransfers: 1, RetentionSeconds: 60, DeliveryTimeoutSeconds: 30, MaxPendingSpoolBytes: 4096}
+	policy := terminalprotocol.FileTransferPolicy{Revision: "http", MaxBatchFiles: 2, AutomaticMaxBatchBytes: 2048, MaxConcurrentTransfers: 1, RetentionSeconds: 60, DeliveryTimeoutSeconds: 30, MaxPendingSpoolBytes: 4096}
 	machines.ConfigureFileTransfer(policy)
 	for _, denied := range []bool{false, true} {
 		identity := &fakeRuntimeIdentity{}

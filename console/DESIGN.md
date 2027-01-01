@@ -1,14 +1,12 @@
 # Console design rules
 
-The console should feel at home to Tailscale, Cloudflare Tunnel, NetBird and ngrok users: quiet,
-fast, obvious. These rules come from product review; follow them for every new screen.
+The console is quiet, fast and obvious. These rules come from product review; follow them for every new screen.
 
 ## Words
 
-- The product object is a **machine** (as in the API and the Go code), never "device", and a phone or TV signed in with the
-  Paperboat app is one too: one **Machines** list, one Machine ID. Each row offers only what that machine can do. A row's
+- The product object is a **machine** (as in the API and the Go code), never "device", and the Paperboat app on a phone, tablet or TV is one too: one **Machines** list, one Machine ID. Each row offers only what that machine can do. A row's
   main action is a button beside its "…" menu, in the same place for every kind: "New terminal" on a computer, "Send
-  files" on a phone that receives files. "Device" stays only for the sign-in device code, other products' own words, and
+  files" on an app machine that receives files. "Device" stays only for the sign-in device code, other products' own words, and
   a **device on a machine's network** (a NAS, a printer) that has no Paperboat: in Services it is never called a host.
 - No filler: no taglines, no explanatory paragraphs, no decorative badges or pills. A shadcn
   `Badge` (`variant="outline"`, muted text, normal weight) is fine for a short state label on a
@@ -78,7 +76,13 @@ The brand guidelines live in the Paper file "Intuitive zephyr", page "Brand guid
   toggle group (outer height), input, select and search field, on a page, in a row or in a dialog; icon
   buttons are 32 px too. The exceptions are a control inside another (a field's clear button, a key
   hint) and text edited where it stands. `variant="outline"` for secondary, `secondary` for a quiet one, the `destructive` variant for
-  a destructive submit (never a red className). One primary per view. No height overrides. The picture
+  a destructive submit (never a red className). One primary per view. No height overrides. Cancel and Back are
+  `outline`, left of the submit; a dialog with only a submit gets a Cancel; Done or Close alone is `secondary`.
+  Submit is the default variant, last, and shows its `<Verb>ing…` while it runs. Secondary actions in toolbars,
+  headers, cards and attention lines are `outline`; Load more and Show all are `secondary`; text in a sentence is
+  `TextButton`. A destructive opener outside a Danger zone is `DangerButton`, inside one `DangerRow`; its confirm
+  is the `destructive` variant. Retry is `outline` (primary only as the sole action of a full page). No "…" on
+  buttons or menu items. Deny left, Allow right. Icons beside text carry `data-icon="inline-start"`. The picture
   checks of both apps fail on another height or a label on two lines.
 - **shadcn's files are never edited** (`packages/ui/components/ui`). What we add is a thin wrapper of the same name in
   `packages/ui/components`, which everything imports; a size is chosen where it is used (`lg` by default, `icon-lg` for a square button).
@@ -99,19 +103,25 @@ The brand guidelines live in the Paper file "Intuitive zephyr", page "Brand guid
   loading state: labels, section titles, card titles, column headers, button labels, tab names,
   radio choices, footnotes. Only values get placeholders, each sized like its value (width and
   line height), so the loaded value lands where its placeholder was. A placeholder for a line of
-  text is its line height: a `Skeleton` of the text's cap height with `my-*` making up the rest
-  (`my-0.5 h-4` for `text-sm`). Text that depends on data ("No tags" against a list of tags) is a
-  value.
-- Reuse `packages/ui/components/skeletons.tsx` (`SectionSkeleton`, `ListSkeleton`, `EmptySkeleton`),
-  a `Table` without `items` (one placeholder per column with the header cell's responsive classes) or render
-  the real component with an empty body; never a generic grey box.
+  text is a `TextSkeleton`, which is as high as that line in its own font (`line="text-xs"`). Text
+  that depends on data ("No tags" against a list of tags) is a value.
+- Draw the real component without its data: a `Table` without `items` (one placeholder per column, as many rows as
+  it had the last time), a section with its own heading and buttons. `packages/ui/components/skeletons.tsx`
+  has `TextSkeleton`, `SentenceSkeleton` (wraps like the sentence) and `ListSkeleton`. Never a generic grey box, and
+  never a second placeholder after the first.
+- What only the data decides (whether a list is empty, how many rows it has, whether a section is there) loads as it
+  was the last time: `ListOrEmpty` for a list or its empty state, `KeptPart` for sections only some records have,
+  `KeptWidth` for a value others stand beside, `useCount` for the rest (`packages/ui/lib/last-count.ts`: numbers in this
+  browser, never names or content).
 - What every page needs (user, workspaces, billing) is read on the server in the layout
   (`WithSession`); a page may add its own first reads (`<WithSession reads={…}>`) so its first HTML is
-  filled in. Data already in the query cache never shows a skeleton again.
-- `scripts/check-skeletons.mjs` holds every API read, then releases it: zero layout shift after the
-  data lands, no control may move, and no placeholder may sit where fixed text loads (text written
-  in the source outside a conditional). Run it at 1440 and 390 wide, light and dark, before pushing a
-  page change.
+  filled in. The server waits 300 ms for them; what takes longer follows in the same response, into a page that
+  already stands. Data already in the query cache never shows a skeleton again.
+- `tools/web-loading.mjs` opens every page, tab and dialog of the console and the admin panel with slow answers and
+  fails when a frame on the way is laid out differently from the loaded page, when something jumps, or when a page the
+  browser already knows shows a placeholder. CI runs it with the console and admin jobs;
+  `tools/circle-test.sh console -run loading` runs it alone.
+- `scripts/check-skeletons.mjs` covers the static shell without JavaScript, and reads that are refused.
 
 ## Aligning things with text
 
@@ -124,7 +134,7 @@ line box's spacing differs by font and browser (Safari sits about 1px off Chrome
 - A trimmed text that can overflow uses `truncate-x`, not `truncate`; `overflow: hidden` would cut
   off descenders that now hang outside its box.
 - A status dot sits on the middle of the letters it is beside. Centred in the row that is a capital's ("Online"); beside a
-  machine's name, always lowercase, `StatusDot` takes `letters="small"`, and in a list that mixes machines with phones
+  machine's name, always lowercase, `StatusDot` takes `letters="small"`, and in a list that mixes machines with app machines
   ("Pixel 9") `letters="mixed"`, one line between the two. Set it in the text's own font size.
   `scripts/check-status-dots.mjs` measures the rendered pixels.
 - A row holding trimmed text gets a fixed height, `h-[1lh]`, and every text in it is trimmed.
@@ -211,8 +221,7 @@ One tab bar, one toolbar, one filter control, in one order on every page: **obje
   as children. Every list uses it, also when it only has a search.
 - **Filters** are a `ListFilter[]` (`packages/ui/components/filters.tsx`): label, value (undefined when off), options and
   `onChange` (undefined removes it). They open from one Filter button and show as chips under the toolbar only while
-  applied, so there is no "All …" option. What a list leaves out until it is filtered for (ended tunnels) is counted in its
-  toolbar. A setting that always has a value (a period) is a `FilterChip` with `required`.
+  applied, so there is no "All …" option. A setting that always has a value (a period) is a `FilterChip` with `required`.
 
 ```tsx
 <section className="flex flex-col gap-6">
@@ -239,7 +248,7 @@ One tab bar, one toolbar, one filter control, in one order on every page: **obje
 - The sidebar is global ("All machines"). A machine page has tabs for the same sections scoped to
   that machine; each tab is a route under `/machines/<id>`.
 - **One word: tunnel.** A tunnel that ends by itself is a temporary tunnel. Tunnels
-  is one list, there and on a machine's page; Status is a filter and what runs comes first.
+  is one list, there and on a machine's page, with Live, Paused and Ended tabs (each with its count), opening on Live.
 - One New tunnel dialog makes every tunnel (`components/tunnels/link-settings.tsx`): Web app or TCP / UDP, then the same fields.
 - **One field style in dialogs**: a `Field` with its `FieldLabel` above and one boxed control (`Input`, `<Choice field>`,
   `<MachinePicker field>`, `fieldBox`), all of one height. A value with a caret and no box is for a page's own line.
@@ -252,4 +261,4 @@ One tab bar, one toolbar, one filter control, in one order on every page: **obje
 
 ## Motion
 
-No view transitions (React ViewTransition, startViewTransition, ::view-transition CSS); user decision 2026-11-11.
+No view transitions (React ViewTransition, startViewTransition, ::view-transition CSS).

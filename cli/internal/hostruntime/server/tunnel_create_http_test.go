@@ -49,9 +49,9 @@ func tunnelCreateCall(t *testing.T, claims auth.Claims, body string, create Tunn
 func TestTunnelCreateHandlerCreatesTheTunnelTheCredentialIsBoundTo(t *testing.T) {
 	var asked api.TunnelCreateInput
 	created := func(answer api.TunnelMutation, err error) TunnelCreator {
-		return func(_ context.Context, input api.TunnelCreateInput, key string) (api.TunnelMutation, error) {
-			if key != "key_1" {
-				t.Errorf("idempotency key = %q", key)
+		return func(_ context.Context, input api.TunnelCreateInput, key, askedBy string) (api.TunnelMutation, error) {
+			if key != "key_1" || askedBy != "single-use-proof" {
+				t.Errorf("idempotency key = %q, asked by %q", key, askedBy)
 			}
 			asked = input
 			return answer, err
@@ -80,7 +80,7 @@ func TestTunnelCreateHandlerCreatesTheTunnelTheCredentialIsBoundTo(t *testing.T)
 }
 
 func TestTunnelCreateHandlerRefusesAnythingTheCredentialDoesNotName(t *testing.T) {
-	never := func(context.Context, api.TunnelCreateInput, string) (api.TunnelMutation, error) {
+	never := func(context.Context, api.TunnelCreateInput, string, string) (api.TunnelMutation, error) {
 		t.Error("a tunnel was created")
 		return api.TunnelMutation{}, nil
 	}

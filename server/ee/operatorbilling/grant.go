@@ -10,14 +10,11 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/teams"
 )
 
-// A plan grant (a support comp) is an active subscription row of the workspace with no Stripe subscription: the
-// same row a paid plan sets, so every reader of the effective plan and allowance (planlimits, team_paid_entitled,
-// usage periods, the peer-policy triggers) treats it exactly like a paid one, and billing_workspaces stays the one
-// owner of the effective plan. It expires on its own at period_end. grant_until marks it running: while it does,
-// reconcileSubscription applies a Stripe snapshot only if it is a live paid subscription (which ends the grant), so a
-// retried or replayed event of any age for an old subscription cannot overwrite it. Granting over a lapsed Stripe
-// record keeps the customer id and clears the subscription and item ids. This is also how the test fixtures give a
-// team its paid entitlement (testfixtures.CreateTeam).
+// A plan grant (a support comp) is an active subscription row with no Stripe subscription, so every reader of the
+// effective plan treats it like a paid one. It expires at period_end. While grant_until runs, reconcileSubscription
+// applies a Stripe snapshot only if it is a live paid subscription (which ends the grant), so a replayed old event
+// cannot overwrite it. Granting over a lapsed Stripe record keeps the customer id and clears the subscription and item
+// ids. testfixtures.CreateTeam gives a team its paid entitlement this way.
 const (
 	maxGrantDays = 366
 )
@@ -112,7 +109,7 @@ func grantAction(ctx context.Context, tx *db.Tx, kind, target string, in operato
 		return operatoractions.ErrConflict
 	}
 	var end time.Time
-	if err := tx.QueryRow(ctx, `UPDATE billing_workspaces SET product_code=$2,state='active',quantity=$3,period_start=now(),period_end=now()+make_interval(days => $4),cancel_at_period_end=true,grant_until=now()+make_interval(days => $4),provider_subscription_id=NULL,provider_item_id=NULL,scheduled_quantity=NULL,scheduled_quantity_at=NULL,pending_seat_capacity=NULL,renewal_grace_until=NULL,renewal_grace_invoice_id=NULL,revision=revision+1,updated_at=now() WHERE id=$1 RETURNING period_end`, target, in.ProductCode, in.Quantity, in.Days).Scan(&end); err != nil {
+	if err := tx.QueryRow(ctx, `UPDATE billing_workspaces SET product_code=$2,state='active',quantity=$3,period_start=now(),period_end=now()+make_interval(days => $4),cancel_at_period_end=true,grant_until=now()+make_interval(days => $4),provider_subscription_id=NULL,provider_item_id=NULL,scheduled_quantity=NULL,scheduled_quantity_at=NULL,pending_seat_capacity=NULL,renewal_grace_until=NULL,renewal_grace_invoice_id=NULL,renewal_grace_expired_invoice_id='',revision=revision+1,updated_at=now() WHERE id=$1 RETURNING period_end`, target, in.ProductCode, in.Quantity, in.Days).Scan(&end); err != nil {
 		return err
 	}
 	*out = operatoractions.Result{ResourceID: target, State: "granted", Version: revision + 1, ExpiresAt: &end}

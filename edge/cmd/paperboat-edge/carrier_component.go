@@ -93,9 +93,8 @@ func newCarrierComponentWithTelemetry(
 		VerifyConnection: func(state tls.ConnectionState) error {
 			_, err := peerBinding(state)
 			if err != nil && firstAdmission != nil {
-				// A cold start opens this listener before the route worker's first reconcile has
-				// installed the durable admissions: wait for it instead of refusing every machine
-				// that redials in that first minute (dev edges 2026-11-13: ~190-280 refusals).
+				// A cold start opens this listener before the route worker's first reconcile has installed the durable
+				// admissions: wait for it instead of refusing every machine that redials meanwhile.
 				timer := time.NewTimer(admissionMissWait)
 				select {
 				case <-firstAdmission:
@@ -149,11 +148,9 @@ func newCarrierComponentWithTelemetry(
 		identity := server.Identity()
 		durableRegistered := false
 		runtimeAttached := runtimeWorker != nil && len(runtimeWorker.Expected.ForIdentity(identity, time.Now().UTC())) != 0
-		// engine is whether this carrier serves its tunnel routes as the agent's runtime carrier (no ingress decision
-		// preface on public streams). It becomes true when a runtime admission names the carrier, also after it
-		// connected: at a machine update the new worker's carrier reached one edge before its runtime admission, was
-		// fixed as a plain replica, and every public stream got a preface its engine forwarder could not parse (prod
-		// 2026-11-17: durable tunnels 502 "unexpected EOF" on that edge until the worker restarted).
+		// engine is whether this carrier serves its tunnel routes as the agent's runtime carrier (no ingress
+		// decision preface on public streams). It can become true after the carrier connected, when the runtime
+		// admission arrives late: a plain replica would send a preface the agent cannot parse.
 		engine := runtimeAttached
 		// A runtime carrier serving tunnel routes is an engine replica however its routes were first
 		// attached, including when the engine admissions already named it as it connected.
@@ -206,11 +203,9 @@ func newCarrierComponentWithTelemetry(
 				return err
 			}
 		}
-		// An agent's runtime carrier also carries the agent's tunnel routes once its tunnels are on
-		// the endpoint engine (PLAN 3a step 4): it becomes their replica whenever the durable
-		// admissions name its identity, which can happen any time after it connected. A failure to
-		// attach it is reported and retried; it must not close a carrier that serves the agent's
-		// runtime route and temporary tunnels.
+		// An agent's runtime carrier also carries its engine tunnel routes: it becomes their replica whenever
+		// the durable admissions name its identity. A failed attach is reported and retried; it must not close a
+		// carrier that serves the runtime route and temporary tunnels.
 		engineReplica := runtimeAttached && !durableLifecycle && durableExpected != nil && durableRoutes != nil
 		if !runtimeAttached && !durableAuthorized && !accessorAttached {
 			return datacarrier.ErrDurableAdmissionMissing

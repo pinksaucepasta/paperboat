@@ -1,23 +1,33 @@
 import { expect, test } from "bun:test"
 import { QueryClient } from "@tanstack/react-query"
 import { readFileSync } from "node:fs"
+import { machinePlaceholder } from "@/lib/api"
 import { withAllowRule } from "@/lib/policy-rule"
 import { connectLines, hasPort, portEntries, portsText, serviceClients, webServicePorts } from "@/lib/service-commands"
 import {
+  addPortsProblem,
   browserUrl,
   canonicalPorts,
   defaultAppName,
   defaultName,
+  deviceExample,
+  discoveredQuery,
   exitNodeChanged,
+  exitOffered,
   foundSubnets,
+  firstInRange,
   hostName,
   listeningPorts,
-  neighborName,
   neighborPorts,
   openPortUrl,
   policyTarget,
+  servicesPagesQuery,
+  singlePorts,
   serviceAddress,
   serviceNamePattern,
+  servicesPoll,
+  shouldDropFreshService,
+  subnetHostsPoll,
   targetProblem,
   type Neighbor,
   type Service,
@@ -32,12 +42,12 @@ const service = (over: Partial<Service> = {}): Service => ({
   kind: "host",
   scope: "machine",
   target: "192.168.1.20",
-  ports: "22",
+  ports: [22],
   ports_checking: false,
   created_by: { id: "u1", display_name: "A" },
   created_at: "2026-12-15T00:00:00Z",
-  shadowed: false,
   can_manage: true,
+  can_maintain: true,
   reachable_by_you: true,
   ...over,
 })
@@ -70,13 +80,13 @@ test("the ready commands are the ones pb prints", () => {
   expect(web).toEqual(webServicePorts)
   const https = /WebPortTLS\(port int\) bool \{ return ([^}]+)\}/.exec(shared)?.[1].match(/\d+/g)?.map(Number) ?? []
   for (const port of webServicePorts)
-    expect(connectLines("127.100.128.5", String(port))[0].href).toBe(
+    expect(connectLines("127.100.128.5", [port])[0].href).toBe(
       `${https.includes(port) ? "https" : "http"}://127.100.128.5:${port}`,
     )
 })
 
 test("a host's ports become commands to copy and pages to open", () => {
-  expect(connectLines("127.100.128.5", "22,445,5432,8000-8100")).toEqual([
+  expect(connectLines("127.100.128.5", [22, 445, 5432, "8000-8100"])).toEqual([
     { port: 22, text: "ssh user@127.100.128.5" },
     { port: 5432, text: "psql -h 127.100.128.5 -U postgres" },
     { port: 445, text: "smb://127.100.128.5" },
@@ -84,16 +94,17 @@ test("a host's ports become commands to copy and pages to open", () => {
     { port: 8080, text: "http://127.100.128.5:8080", href: "http://127.100.128.5:8080" },
   ])
   expect(connectLines("127.100.128.5", undefined)).toEqual([])
-  expect(hasPort("22,8000-8100", 8050)).toBe(true)
-  expect(hasPort("22,8000-8100", 80)).toBe(false)
-  expect(hasPort("22,53/udp,8000-8100/udp", 53)).toBe(false)
-  expect(connectLines("127.100.128.5", "8080/udp")).toEqual([])
-  expect(portEntries("")).toEqual([])
-  expect([portsText("22,80", true), portsText("", true), portsText(undefined, false)]).toEqual([
-    "22, 80, checking…",
-    "checking…",
-    "No ports yet",
-  ])
+  expect(hasPort([22, "8000-8100"], 8050)).toBe(true)
+  expect(hasPort([22, "8000-8100"], 80)).toBe(false)
+  expect(hasPort([22, "53/udp", "8000-8100/udp"], 53)).toBe(false)
+  expect(connectLines("127.100.128.5", ["8080/udp"])).toEqual([])
+  expect(portEntries([])).toEqual([])
+  expect([
+    portsText([22, 80], true),
+    portsText([], true),
+    portsText(undefined, false),
+    portsText([22], false, true),
+  ]).toEqual(["22, 80, checking…", "checking…", "No ports yet", "22 and more"])
 })
 
 test("ports are written the way the server stores them", () => {
@@ -103,9 +114,22 @@ test("ports are written the way the server stores them", () => {
   expect(canonicalPorts("53/udp, 443/UDP,443, 54/udp")).toBe("443,53-54/udp,443/udp")
   for (const bad of ["", "0", "65536", "80-", "90-80", "a", "22,,80", "1-2-3", "53/tcp", "/udp"])
     expect(canonicalPorts(bad)).toBeUndefined()
-  const tooMany = Array.from({ length: 33 }, (_, i) => i * 2 + 1).join(",")
+  const tooMany = Array.from({ length: 129 }, (_, i) => i * 2 + 1).join(",")
   expect(canonicalPorts(tooMany)).toBeUndefined()
-  expect(canonicalPorts(tooMany.split(",").slice(0, 32).join(","))).toBeDefined()
+  expect(canonicalPorts(tooMany.split(",").slice(0, 128).join(","))).toBeDefined()
+})
+
+test("ports typed to add say when they are out of range or already in the list", () => {
+  expect(addPortsProblem("", [22])).toBeUndefined()
+  expect(addPortsProblem("   ", [22])).toBeUndefined()
+  expect(addPortsProblem("8096", [22])).toBeUndefined()
+  expect(addPortsProblem("53", ["53/udp"])).toBeUndefined()
+  expect(addPortsProblem("8050/udp", ["8000-8100"])).toBeUndefined()
+  expect(addPortsProblem("8050-8150", ["8000-8100"])).toBeUndefined()
+  expect(addPortsProblem("22,80", [22])).toBeUndefined()
+  for (const dup of ["22", "8050", "8000-8050", "53/UDP", "22, 8050, 53/udp"])
+    expect(addPortsProblem(dup, [22, "8000-8100", "53/udp"])).toBe("Already in the list.")
+  for (const bad of ["0", "65536", "90-80", "abc", "53/tcp"]) expect(addPortsProblem(bad, [22])).toContain("1 to 65535")
 })
 
 test("names are one lowercase label that is not a number", () => {
@@ -141,6 +165,18 @@ test("listening ports are offered once each, the known apps first, with a name f
   for (const port of [22, 443, 3000, 8123]) expect(serviceNamePattern.test(defaultAppName(port))).toBe(true)
 })
 
+test("a device's TCP ports are offered one by one, long ranges left out", () => {
+  expect(singlePorts([22, "80-81", "8000-8100", "53/udp"])).toEqual([22, 80, 81])
+  expect(singlePorts(undefined)).toEqual([])
+})
+
+test("a network's example address follows the range that is typed", () => {
+  expect(["", "192.168.31", "192.168.31.0/24", "10.0.0.0/16", "10.0.0.4/30", "10.0.0.7/32"].map(deviceExample)).toEqual(
+    ["192.168.1.10", "192.168.1.10", "192.168.31.10", "10.0.0.10", "10.0.0.5", "10.0.0.7"],
+  )
+  expect(deviceExample("fd00:1234:5678::/48")).toBe("fd00-1234-5678-0000-0000-0000-0000-0000")
+})
+
 test("the address is written out for each choice before it is published", () => {
   expect(serviceAddress("jellyfin", "machine", "apple", "example.test")).toBe("jellyfin.apple.example.test")
   expect(serviceAddress("jellyfin", "top_level", "apple", "example.test")).toBe("jellyfin.example.test")
@@ -149,7 +185,7 @@ test("the address is written out for each choice before it is published", () => 
   )
 })
 
-test("an exit node offered or stopped shows in every machine list at once", () => {
+test("an exit node offered or stopped shows in every list of its workspace at once, and in no other", () => {
   const client = new QueryClient()
   const machines = [
     { id: "m1", exit_node_offered: false },
@@ -158,9 +194,10 @@ test("an exit node offered or stopped shows in every machine list at once", () =
   client.setQueryData(["machines", "personal"], { items: machines, total: 2 })
   client.setQueryData(["machines", "personal", "list", ""], { items: machines, page: 1 })
   client.setQueryData(["machines", "personal", "summary"], { total: 2 })
-  client.setQueryData(["machines", "one", "m1"], machines[0])
+  client.setQueryData(["machines", "team-a"], { items: machines, total: 2 })
+  client.setQueryData(["machines", "one", "m1"], { ...machines[0], exit_workspaces: ["team-a"] })
   client.setQueryData(["machines", "events"], "7")
-  exitNodeChanged(client, "m1", true)
+  exitNodeChanged(client, "personal", "m1", true)
   const lists = [
     ["machines", "personal"],
     ["machines", "personal", "list", ""],
@@ -169,17 +206,46 @@ test("an exit node offered or stopped shows in every machine list at once", () =
     expect(
       client.getQueryData<{ items: typeof machines }>(key)?.items.map((machine) => machine.exit_node_offered),
     ).toEqual([true, false])
-  expect(client.getQueryData<{ exit_node_offered: boolean }>(["machines", "one", "m1"])?.exit_node_offered).toBe(true)
+  expect(client.getQueryData<unknown>(["machines", "team-a"])).toEqual({ items: machines, total: 2 })
+  const one = () => client.getQueryData<Parameters<typeof exitOffered>[0]>(["machines", "one", "m1"])!
+  expect(["personal", "team-a", "team-b"].map((workspace) => exitOffered(one(), workspace))).toEqual([
+    true,
+    true,
+    false,
+  ])
+  exitNodeChanged(client, "team-a", "m1", false)
+  expect(["personal", "team-a"].map((workspace) => exitOffered(one(), workspace))).toEqual([true, false])
   expect([
     client.getQueryData<unknown>(["machines", "personal", "summary"]),
     client.getQueryData<unknown>(["machines", "events"]),
   ]).toEqual([{ total: 2 }, "7"])
 })
 
-test("a found host is called by its own name, else its maker", () => {
-  expect(neighborName(neighbor({ names: ["Office Printer.local"], vendor: "Brother" }))).toBe("Office Printer")
-  expect(neighborName(neighbor({ vendor: "Brother" }))).toBe("Brother")
-  expect(neighborName(neighbor())).toBeUndefined()
+test("a machine cached from another workspace never claims to be an exit node here", () => {
+  const client = new QueryClient()
+  const inTeamA = { id: "m1", alias: "box", exit_node_offered: true }
+  client.setQueryData(["machines", "team-a"], { items: [inTeamA], total: 1 })
+  const fromOther = machinePlaceholder(client, "personal", "m1")
+  expect<unknown>(fromOther).toEqual({ id: "m1", alias: "box", exit_node_offered: false })
+  expect(exitOffered(fromOther!, "personal")).toBe(false)
+  expect(machinePlaceholder(client, "", "m1")?.exit_node_offered).toBe(false)
+
+  client.setQueryData(["machines", "personal"], { items: [inTeamA], total: 1 })
+  const fromActive = machinePlaceholder(client, "personal", "m1")
+  expect<unknown>(fromActive).toEqual(inTeamA)
+  expect(exitOffered(fromActive!, "personal")).toBe(true)
+
+  client.setQueryData(["machines", "team-a"], {
+    items: [{ id: "m2", alias: "nas", exit_node_offered: true, exit_workspaces: ["team-a"] }],
+    total: 1,
+  })
+  const withWorkspaces = machinePlaceholder(client, "personal", "m2")
+  expect(withWorkspaces?.exit_node_offered).toBe(false)
+  expect(exitOffered(withWorkspaces!, "personal")).toBe(false)
+  expect(exitOffered(withWorkspaces!, "team-a")).toBe(true)
+})
+
+test("a found host's announced ports, and the networks the hosts are in", () => {
   expect(
     neighborPorts(
       neighbor({
@@ -211,9 +277,16 @@ test("browser and ssh names", () => {
   expect(hostName(service())).toBe("nas.home.example.test")
   expect(hostName(office)).toBe("<ip>.home.example.test")
   expect(hostName(office, "192.168.1.50")).toBe("192.168.1.50.home.example.test")
+  expect(firstInRange("192.168.31.0/24")).toBe("192.168.31.1")
+  expect(firstInRange("fd00::/64")).toBe("fd00::1")
   expect(hostName(office, "fd00::50")).toBe("fd00-0000-0000-0000-0000-0000-0000-0050.home.example.test")
   expect(policyTarget(service())).toBe("service:home/nas")
-  expect(policyTarget(service({ scope: "top_level" }))).toBeUndefined()
+  expect(policyTarget(service({ scope: "top_level" }))).toBe("service:home/nas")
+  expect(policyTarget(service({ kind: "port", scope: "top_level" }))).toBeUndefined()
+  const app = service({ kind: "host_port", name: "web", port: 8000, fqdn: "web.nas.home.example.test" })
+  expect(browserUrl(app)).toBe("https://web.nas.home.example.test")
+  expect(policyTarget({ ...app, on: { id: "s1", name: "nas", kind: "host" } })).toBe("service:home/web.nas")
+  expect(policyTarget({ ...app, on: { id: "s2", name: "office", kind: "subnet" } })).toBe("service:home/web")
 })
 
 test("a rule is added on top of the file's own, comments kept", () => {
@@ -235,14 +308,81 @@ test("a rule is added on top of the file's own, comments kept", () => {
 })
 
 test("a team repository's config_sync rule is added by its id only, with or without a list to add to", () => {
-  const repositories = [
-    { repository_id: "r1", url: "https://git.example.test/acme/dotfiles.git", default_branch: "trunk" },
-  ]
-  const rule = { dst: ["machine:*"], repository: repositories[0].url, branch: "trunk" }
+  const repositories = [{ repository_id: "r1", display_name: "acme/dotfiles", default_branch: "trunk" }]
+  const rule = { dst: ["machine:*"], repository: repositories[0].display_name, branch: "trunk" }
   const add = (file: string, allow = "team-a:config_sync@r1") => withAllowRule(file, "team-a", allow, repositories)
   expect(JSON.parse(add('{"rules": []}') ?? "")).toEqual({ config_sync: [rule], rules: [] })
-  const older = { dst: ["tag:ci"], repository: "/srv/config.git" }
+  const older = { dst: ["tag:ci"], repository: "on-site" }
   expect(JSON.parse(add(JSON.stringify({ config_sync: [older], rules: [] })) ?? "").config_sync).toEqual([rule, older])
   // A link cannot bring a repository of its own.
   expect(add('{"rules": []}', "team-a:config_sync@https://evil.example.test/x.git")).toBeUndefined()
+})
+
+test("services and subnet host lists refresh while idle, during scans after the first host, and fastest while awaiting a machine", () => {
+  const idle = service()
+  const checking = service({ ports_checking: true })
+  const waking = service({ wake: { state: "waiting" } as Service["wake"] })
+  expect(servicesPoll(undefined)).toBe(15_000)
+  expect(servicesPoll([idle])).toBe(15_000)
+  expect(servicesPoll([idle, checking])).toBe(2_000)
+  expect(servicesPoll([waking])).toBe(2_000)
+
+  // Keeps polling every 3 s through the 2-minute scan even after the first host is found.
+  expect(subnetHostsPoll([], true)).toBe(3_000)
+  expect(subnetHostsPoll([idle], true)).toBe(3_000)
+  expect(subnetHostsPoll([checking], true)).toBe(2_000)
+  expect(subnetHostsPoll([idle], false)).toBe(15_000)
+})
+
+test("a just-published service snapshot is dropped once the list has it, answers without it, or the sheet closes", () => {
+  expect(shouldDropFreshService({ freshId: "s1", openId: "s1", foundInList: false, settled: false })).toBe(false)
+  expect(shouldDropFreshService({ freshId: "s1", openId: "s1", foundInList: true, settled: false })).toBe(true)
+  expect(shouldDropFreshService({ freshId: "s1", openId: "s1", foundInList: false, settled: true })).toBe(true)
+  expect(shouldDropFreshService({ freshId: "s1", openId: "", foundInList: false, settled: false })).toBe(true)
+})
+
+test("discoveredQuery sends the selected workspace and keeps each workspace's cache separate", async () => {
+  const personal = discoveredQuery("personal", "m1")
+  const team = discoveredQuery("acme", "m1")
+  expect([...personal.queryKey]).toEqual(["discovered", "personal", "m1"])
+  expect([...team.queryKey]).toEqual(["discovered", "acme", "m1"])
+  expect(discoveredQuery("", "m1").enabled).toBe(false)
+  expect(team.enabled).toBe(true)
+  const realFetch = globalThis.fetch
+  const requested: string[] = []
+  globalThis.fetch = (async (input: string | URL) => {
+    requested.push(String(input))
+    return Response.json({ data: { state: "idle", warm: false, items: [] } })
+  }) as unknown as typeof fetch
+  try {
+    await team.queryFn!({ signal: new AbortController().signal } as Parameters<NonNullable<typeof team.queryFn>>[0])
+    expect(requested).toEqual(["/api/v1/machines/m1/discovered?workspace=acme"])
+  } finally {
+    globalThis.fetch = realFetch
+  }
+})
+
+test("servicesPagesQuery sends workspace, kind, machine_id, q, and cursor", async () => {
+  const realFetch = globalThis.fetch
+  const requested: string[] = []
+  globalThis.fetch = (async (input: string | URL) => {
+    requested.push(String(input))
+    return Response.json({
+      data: { items: [], total: 0, pagination: { limit: 50, offset: 0, total: 0, next_offset: null } },
+    })
+  }) as unknown as typeof fetch
+  try {
+    const hosts = servicesPagesQuery("acme", "m1", "nas", "host")
+    const subnets = servicesPagesQuery("personal", undefined, "", "subnet")
+    expect([...hosts.queryKey]).toEqual(["services", "acme", "picker", "m1", "host", "nas"])
+    expect([...subnets.queryKey]).toEqual(["services", "personal", "picker", "all", "subnet", ""])
+    await hosts.queryFn!({ pageParam: "cur_1", signal: new AbortController().signal } as never)
+    await subnets.queryFn!({ pageParam: "", signal: new AbortController().signal } as never)
+    expect(requested).toEqual([
+      "/api/v1/services?workspace=acme&machine_id=m1&kind=host&q=nas&limit=50&cursor=cur_1",
+      "/api/v1/services?workspace=personal&kind=subnet&limit=50",
+    ])
+  } finally {
+    globalThis.fetch = realFetch
+  }
 })

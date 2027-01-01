@@ -3,10 +3,12 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query"
 import { useRouter } from "next/navigation"
 import { useState } from "react"
-import { api, clientConfigQuery, meQuery, useApiQuery, type Me } from "@/lib/api"
+import { api, meQuery, useApiQuery, type Me } from "@/lib/api"
 import { accountDeletionLive } from "@/lib/account-deletion"
-import { setAnalyticsOff, setHideEmail, useAnalyticsOff, useHideEmail } from "@/lib/privacy"
-import { SignInMethodsSection, SignInSessionsSection } from "@/components/accounts/account-sign-in"
+import { setVaultLockAfter, useVaultLockAfter } from "@/lib/envvault/crypto"
+import { setAnalyticsOff, useAnalyticsOff } from "@/lib/privacy"
+import { setPreferences } from "@/lib/transfer-mode"
+import { PasskeysSection, SignInMethodsSection, SignInSessionsSection } from "@/components/accounts/account-sign-in"
 import { PersonalStorage } from "@/components/team/team-storage"
 import { CliSessions } from "@/components/cli-sessions"
 import { useFeature } from "@/lib/features"
@@ -18,6 +20,7 @@ import { TerminalThemeSection } from "@/components/terminal/terminal-theme-setti
 import { DangerRow, DangerZone, Section, SettingRow } from "@/components/section"
 import { Button } from "@/components/button"
 import { Input } from "@/components/input"
+import { SimpleSelect } from "@/components/select"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Switch } from "@/components/switch"
 
@@ -25,13 +28,16 @@ export function Account() {
   const router = useRouter()
   const profile = useApiQuery(meQuery)
   const me = profile.data
-  const hideEmail = useHideEmail()
+  const queryClient = useQueryClient()
+  const hideEmail = useMutation({
+    mutationFn: (on: boolean) => setPreferences({ hide_email: on }),
+    onSuccess: ({ hide_email }) =>
+      queryClient.setQueryData(meQuery.queryKey, (before) => before && { ...before, hide_email }),
+  })
   const analyticsOff = useAnalyticsOff()
+  const lockAfter = useVaultLockAfter()
   const ownAccounts = useFeature("own_accounts")
   const ownBucket = useFeature("personal_bucket")
-  // Offered only where statistics go somewhere: the hosted service, or a server whose owner connected their PostHog.
-  const server = useApiQuery(clientConfigQuery).data
-  const statistics = server && (!server.features.includes("own_accounts") || Boolean(server.usage_statistics))
   return (
     <>
       <Section title="Profile">
@@ -70,21 +76,49 @@ export function Account() {
         <SettingRow
           label="Hide my email"
           htmlFor="hide-email"
-          description="Blurs your email in this browser, for screen sharing and screenshots."
+          description="Hides your email in browsers, the phone app and the menu bar, for screen sharing."
         >
-          <Switch id="hide-email" checked={hideEmail} onCheckedChange={setHideEmail} />
+          <Switch
+            id="hide-email"
+            checked={(hideEmail.isPending ? hideEmail.variables : me?.hide_email) ?? false}
+            disabled={!me || hideEmail.isPending}
+            onCheckedChange={(on) => hideEmail.mutate(on)}
+          />
         </SettingRow>
-        {statistics && (
-          <SettingRow
-            label="Share usage statistics"
-            htmlFor="usage-statistics"
-            description="Counts steps like adding a machine or starting a tunnel, tied to a random account id. Never names, emails, commands or content. This browser only."
-          >
-            <Switch id="usage-statistics" checked={!analyticsOff} onCheckedChange={(on) => setAnalyticsOff(!on)} />
-          </SettingRow>
+        {hideEmail.isError && (
+          <p className="py-2 text-sm text-destructive">
+            <ErrorMessage error={hideEmail.error} />
+          </p>
         )}
+        <SettingRow
+          label="Lock automatically"
+          htmlFor="lock-after"
+          description="Asks for your environment password again before showing variables and recordings in this browser."
+        >
+          <SimpleSelect
+            id="lock-after"
+            name="lock_after"
+            className="w-48"
+            value={String(lockAfter)}
+            onValueChange={(next) => setVaultLockAfter(Number(next))}
+            options={[
+              { value: "0", label: "Never" },
+              { value: "15", label: "After 15 minutes unused" },
+              { value: "60", label: "After 1 hour unused" },
+              { value: "480", label: "After 8 hours unused" },
+            ]}
+          />
+        </SettingRow>
+        <SettingRow
+          label="Share usage statistics"
+          htmlFor="usage-statistics"
+          description="Counts steps like adding a machine or starting a tunnel, tied to a random account id. Never names, emails, commands or content. This browser only."
+        >
+          <Switch id="usage-statistics" checked={!analyticsOff} onCheckedChange={(on) => setAnalyticsOff(!on)} />
+        </SettingRow>
       </Section>
       {ownAccounts && <SignInMethodsSection />}
+      {ownAccounts && <PasskeysSection />}
       {ownBucket && <PersonalStorage />}
       <TerminalThemeSection />
       {/* Over relays that are all the owner's own, transfers are always Unlimited. */}
@@ -95,7 +129,7 @@ export function Account() {
           <DangerRow
             title="Delete account"
             description="The next page lists exactly what’s removed."
-            action="Delete account…"
+            action="Delete account"
             onAction={() => router.push("/account/delete")}
           />
         </DangerZone>
@@ -137,8 +171,8 @@ function ProfileName({ me }: { me: Me }) {
             autoComplete="name"
             onChange={(event) => setName(event.target.value)}
           />
-          <Button type="submit" variant="outline" disabled={!changed || !name.trim() || save.isPending}>
-            Save
+          <Button type="submit" disabled={!changed || !name.trim() || save.isPending}>
+            {save.isPending ? "Saving…" : "Save"}
           </Button>
         </form>
       </SettingRow>

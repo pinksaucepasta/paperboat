@@ -3,6 +3,7 @@ package httpapi
 import (
 	"encoding/json"
 	"errors"
+	"github.com/pinksaucepasta/paperboat/shared/paging"
 	"io"
 	"net/http"
 
@@ -11,7 +12,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/workspacedomain"
 )
 
-// Workspace domains (PLAN F8-02): GET/POST /v1/domains, GET/DELETE /v1/domains/{domain_id},
+// Workspace domains: GET/POST /v1/domains, GET/DELETE /v1/domains/{domain_id},
 // POST /v1/domains/{domain_id}/check.
 func workspaceDomainHandler(service *workspacedomain.Service, action string) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
@@ -28,9 +29,14 @@ func workspaceDomainHandler(service *workspacedomain.Service, action string) htt
 		)
 		switch action {
 		case "list":
+			limit, offset, ok := readOffsetPage(w, r)
+			if !ok {
+				return
+			}
 			var views []workspacedomain.View
-			if views, err = service.List(ctx, account); err == nil {
-				writeJSON(w, http.StatusOK, SuccessResponse{Data: map[string]any{"items": views}})
+			var total int
+			if views, total, err = service.List(ctx, account, limit, offset); err == nil {
+				writeJSON(w, http.StatusOK, SuccessResponse{Data: paging.ByOffset(views, limit, offset, total)})
 				return
 			}
 		case "add":
@@ -107,7 +113,7 @@ func writeWorkspaceDomainError(w http.ResponseWriter, r *http.Request, err error
 	case errors.Is(err, workspacedomain.ErrInvalidPurpose):
 		writeError(w, r, http.StatusBadRequest, "invalid_domain_purpose", `Choose what the domain is for: "tunnels" or "private".`)
 	case errors.As(err, &inUse):
-		writeErrorDetails(w, r, http.StatusConflict, "domain_in_use", "Tunnels use names under this domain. Remove those hostnames first.", map[string]any{"used_by": inUse.Uses})
+		writeErrorDetails(w, r, http.StatusConflict, "domain_in_use", "Tunnels use names under this domain. Remove those hostnames, or delete those tunnels, first.", map[string]any{"used_by": inUse.Uses})
 	case errors.Is(err, workspacedomain.ErrInvalidHostname):
 		writeError(w, r, http.StatusBadRequest, "invalid_domain", "Enter a domain you control, such as example.com or dev.example.com (no wildcard, no https://).")
 	case errors.Is(err, workspacedomain.ErrReserved):

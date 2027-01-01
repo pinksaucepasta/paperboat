@@ -19,10 +19,8 @@ type writerFunc func([]byte) (int, error)
 
 func (f writerFunc) Write(p []byte) (int, error) { return f(p) }
 
-// A stop that arrives while the supervise poll is running kills the poll's docker command. Run
-// must report the stop, not that command's failure (CI, 2026-11-30: a supervisor stopped during a
-// poll returned "inspect runtime container ownership failed"). The fake docker holds the first
-// inspect after readiness open, so the stop always lands inside a poll.
+// A stop that arrives during the supervise poll kills the poll's docker command: Run must report the stop,
+// not that command's failure. The fake docker holds the first inspect so the stop always lands in a poll.
 func TestStopDuringSupervisePollReportsCancellation(t *testing.T) {
 	dir := t.TempDir()
 	component := filepath.Join(dir, "relay")

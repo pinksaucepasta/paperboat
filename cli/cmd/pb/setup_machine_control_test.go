@@ -17,7 +17,7 @@ import (
 )
 
 // The running daemon's parts mint a control credential as soon as setup saves the registration. Setup minting another
-// one supersedes theirs (machine_not_active, golden 2026.12.17.1): it keeps the credential already saved instead.
+// one would supersede theirs (machine_not_active), so it keeps the credential already saved.
 func TestSetupKeepsTheControlCredentialAnotherOwnerSaved(t *testing.T) {
 	stateRoot := filepath.Join(t.TempDir(), "identity")
 	store, err := identity.Open(identity.Config{StateRoot: stateRoot})

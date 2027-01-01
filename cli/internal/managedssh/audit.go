@@ -10,8 +10,8 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/peertransport/streamauth"
 )
 
-// Session audit (F5-12). Managed SSH has no server-side admission, so the host that serves a session says who
-// started it, what it moved and how it ended; Host.Serve is the one owner, whichever path the stream took.
+// Session audit. Managed SSH has no server-side admission, so the host that serves a session says who started it, what
+// it moved and how it ended; Host.Serve is the one owner, whichever path the stream took.
 
 // Peer is who an SSH stream belongs to. Offline is a session the host admitted from its own signed scopes while
 // Paperboat was unreachable.
@@ -52,6 +52,7 @@ const (
 	RefusedServerUnreachable = "server_unreachable"
 	RefusedServerClosed      = "server_closed"
 	RefusedInterrupted       = "interrupted"
+	RefusedLogin             = "login_refused" // sshd itself, after it proved its key
 
 	// How a session ended.
 	EndedClosed  = "closed"

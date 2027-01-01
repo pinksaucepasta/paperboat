@@ -15,12 +15,10 @@ type Demand struct {
 // do not count).
 func (d Demand) limited() bool { return d.Held > 0 && d.Held >= 0.1*d.Offered }
 
-// Shares divides an account's speed mbit among the relays that report demand (relay id -> demand), summing to mbit: max-min fairness.
-// A relay whose flows fit (nothing held back) keeps what it offers plus 25% (at least relaylimits.AccountStartMbit); the relays that are held back share the
-// rest equally, so one busy relay gets everything but its idle neighbours' start allowance, and two busy relays get half each at once.
-// With nobody held back the spare speed is spread evenly.
-// Prior art: max-min fair allocation as in Google Doorman's FairShare (github.com/youtube/doorman, doc/algorithms.md), where each
-// client keeps what it asks for up to the fair share and the rest is split among the clients that want more.
+// Shares divides an account's speed mbit among the relays that report demand (relay id -> demand), summing
+// to mbit, max-min fair. A relay with nothing held back keeps what it offers plus 25% (at least
+// relaylimits.AccountStartMbit); held-back relays share the rest equally. With nobody held back the spare
+// speed is spread evenly.
 func Shares(mbit float64, demand map[string]Demand) map[string]float64 {
 	n := len(demand)
 	out := make(map[string]float64, n)

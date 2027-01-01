@@ -4,15 +4,19 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"net/url"
 	"strings"
 	"sync/atomic"
+	"time"
 
 	"github.com/felixge/httpsnoop"
 	"github.com/getsentry/sentry-go"
+	"github.com/pinksaucepasta/paperboat/server/internal/audit"
 	serverdiagnostics "github.com/pinksaucepasta/paperboat/server/internal/diagnostics"
+	"github.com/pinksaucepasta/paperboat/server/internal/diagnosticuploads"
 	"github.com/pinksaucepasta/paperboat/server/internal/supportreport"
 	"github.com/pinksaucepasta/paperboat/shared/httpaccess"
 	"github.com/pinksaucepasta/paperboat/shared/supportref"
@@ -141,7 +145,7 @@ func captureSupportFault(r *http.Request, status int, code string, stack *sentry
 // resolves for support (reference, code, time, account; support_reports retention).
 func recordSupportRejection(r *http.Request, status int, code string, causes ...error) {
 	sc, _ := r.Context().Value(supportContextKey{}).(supportContext)
-	if sc.service == nil || errors.Is(r.Context().Err(), context.Canceled) {
+	if supportreport.NormalAnswer(status, code) || sc.service == nil || errors.Is(r.Context().Err(), context.Canceled) {
 		return
 	}
 	owner := ""
@@ -162,7 +166,7 @@ func recordSupportRejection(r *http.Request, status int, code string, causes ...
 }
 
 func logHTTPRejection(r *http.Request, status int, code string, err error) {
-	if quietRefusal(r) {
+	if quietRefusal(r) || supportreport.NormalAnswer(status, code) {
 		return
 	}
 	sc, _ := r.Context().Value(supportContextKey{}).(supportContext)
@@ -176,9 +180,46 @@ func logHTTPRejection(r *http.Request, status int, code string, err error) {
 	requestLogger(r.Context(), logger, fault.SupportReference).WarnContext(r.Context(), "HTTP request rejected", fault.LogAttrs()...)
 }
 
-// supportUploadLookup names who uploaded a diagnostic bundle under a support reference: the user, or anyone without one.
+// supportUploadLookup finds the diagnostic bundle sent under a support reference: the user's, or anyone's without one.
 type supportUploadLookup interface {
-	Uploaded(ctx context.Context, userID, reference string) (string, error)
+	Find(ctx context.Context, userID, reference string) (diagnosticuploads.Intent, error)
+}
+
+// supportBundle is what an operator sees of a diagnostic bundle before the download.
+type supportBundle struct {
+	State     string    `json:"state"`
+	SentAt    time.Time `json:"sent_at"`
+	Bytes     int64     `json:"bytes"`
+	KeptUntil time.Time `json:"kept_until"`
+}
+
+// supportBundleDownload answers a short-lived link to the bundle, after the download is in the operator audit log.
+func supportBundleDownload(uploads *diagnosticuploads.Service, trail operatorAudit) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		p, _ := principalFromContext(r.Context())
+		ref := r.PathValue("reference")
+		intent, link, err := uploads.Download(r.Context(), ref)
+		switch {
+		case expectedHTTPErrorOnly(err, diagnosticuploads.ErrInvalid):
+			writeError(w, r, 400, "invalid_support_reference", "Paste the full reference, starting with support_.")
+			return
+		case expectedHTTPErrorOnly(err, diagnosticuploads.ErrNotFound):
+			writeError(w, r, 404, "diagnostic_upload_not_found", fmt.Sprintf("There is no diagnostic bundle for this reference. Bundles are deleted after %d days.", int(diagnosticuploads.Retention.Hours()/24)))
+			return
+		case expectedHTTPErrorOnly(err, diagnosticuploads.ErrFileMissing):
+			writeError(w, r, 404, "diagnostic_upload_not_found", "The file storage no longer has this diagnostic bundle.")
+			return
+		case err != nil:
+			writeError(w, r, 503, "diagnostic_upload_unavailable", "The bundle can’t be downloaded now: the file storage is not set up or did not answer. Try again in a minute, or check the file storage in Settings.", err)
+			return
+		}
+		if err := trail.Write(r.Context(), audit.Event{ActorUserID: p.User.ID, ActorType: audit.ActorAdmin, EventType: "diagnostic_bundle.downloaded",
+			ResourceType: "support_reference", ResourceID: ref, TargetName: ref, Targets: []audit.Target{{Type: "account", ID: intent.UserID}}}); err != nil {
+			writeError(w, r, 503, "operator_audit_unavailable", "Operator audit is unavailable. Try again later.", err)
+			return
+		}
+		writeJSON(w, 200, SuccessResponse{Data: map[string]any{"url": link}})
+	})
 }
 
 func supportLookup(service *supportreport.Service, uploads supportUploadLookup, operator bool, issueURL string) http.Handler {
@@ -195,12 +236,12 @@ func supportLookup(service *supportreport.Service, uploads supportUploadLookup, 
 		}
 		ref := r.PathValue("reference")
 		if !supportreport.ValidReference(ref) {
-			writeError(w, r, 400, "invalid_support_reference", "Use the complete PB support reference.")
+			writeError(w, r, 400, "invalid_support_reference", "Paste the full reference, starting with support_.")
 			return
 		}
 		records, err := service.Lookup(r.Context(), p.User.ID, owner, ref, operator)
 		if errors.Is(err, supportreport.ErrInvalid) {
-			writeError(w, r, 400, "invalid_support_lookup", "Use a valid support reference and account identifier.")
+			writeError(w, r, 400, "invalid_support_lookup", "Paste a valid support reference and account ID.")
 			return
 		}
 		if err != nil {
@@ -217,12 +258,12 @@ func supportLookup(service *supportreport.Service, uploads supportUploadLookup, 
 				reporting = records[0].Reporting
 			} else if uploads != nil {
 				// A bundle uploaded by `pb bugreport` is recorded although it is not a fault.
-				uploaded, uploadErr := uploads.Uploaded(r.Context(), p.User.ID, ref)
-				if uploadErr != nil {
+				bundle, uploadErr := uploads.Find(r.Context(), p.User.ID, ref)
+				if uploadErr != nil && !expectedHTTPErrorOnly(uploadErr, diagnosticuploads.ErrNotFound) {
 					writeError(w, r, 503, "support_unavailable", "Support evidence is unavailable. Keep the reference and try again later.", uploadErr)
 					return
 				}
-				if uploaded != "" {
+				if bundle.State == "uploaded" {
 					state, reporting = "recorded", "diagnostic_bundle"
 				}
 			}
@@ -251,22 +292,26 @@ func supportLookup(service *supportreport.Service, uploads supportUploadLookup, 
 		}
 		// A failure that happened only on the client (an install, a command before any request) is on the
 		// server only when the user uploaded its bundle (`pb bugreport`): show that too.
-		uploader := ""
+		var bundle *supportBundle
 		if uploads != nil {
-			uploader, err = uploads.Uploaded(r.Context(), owner, ref)
-			if err != nil {
+			found, err := uploads.Find(r.Context(), owner, ref)
+			if err != nil && !expectedHTTPErrorOnly(err, diagnosticuploads.ErrNotFound) {
 				writeError(w, r, 503, "support_unavailable", "Support evidence is unavailable. Keep the reference and try again later.", err)
 				return
 			}
-		}
-		if owner == "" {
-			owner = uploader
+			if err == nil {
+				bundle = &supportBundle{State: "unfinished", SentAt: found.CreatedAt, Bytes: found.Bytes, KeptUntil: found.RetainUntil}
+				if found.State == "uploaded" {
+					bundle.State, bundle.SentAt = "uploaded", found.UploadedAt
+				}
+				owner = cmp.Or(owner, found.UserID)
+			}
 		}
 		state := "available"
-		if len(records) == 0 && uploader == "" {
+		if len(records) == 0 && bundle == nil {
 			state = "unavailable"
 		}
-		writeJSON(w, 200, SuccessResponse{Data: map[string]any{"support_reference": ref, "owner_id": owner, "status": state, "diagnostic_bundle_uploaded": uploader != "", "records_by_owner": groups, "truncated": truncated, "sentry_links": links, "sentry_search_url": searchURL, "dropped_records": service.Dropped(), "message": "Event IDs indicate an attempted capture, not confirmed receipt. Missing evidence may be expired, filtered, local, or dropped."}})
+		writeJSON(w, 200, SuccessResponse{Data: map[string]any{"support_reference": ref, "owner_id": owner, "status": state, "diagnostic_bundle": bundle, "records_by_owner": groups, "truncated": truncated, "sentry_links": links, "sentry_search_url": searchURL, "dropped_records": service.Dropped(), "message": "Event IDs indicate an attempted capture, not confirmed receipt. Missing evidence may be expired, filtered, local, or dropped."}})
 	})
 }
 
@@ -296,7 +341,7 @@ func supportOperation(path string) string {
 		return "http_teams"
 	case "billing", "stripe", "webhooks", "subscriptions", "workspaces":
 		return "http_billing"
-	case "admin", "operations":
+	case "admin", "operations", "operator":
 		return "http_admin"
 	case "machines", "user-machines", "helper-enrollments", "helper-identity-renewals", "runtime-observations", "machine-control-credentials", "machine-control-renewals", "machine-enrollments", "machine-installation-failures", "endpoints", "helper-trust":
 		return "http_machines"
@@ -316,7 +361,7 @@ func supportOperation(path string) string {
 		return "http_edge"
 	case "network", "peers", "p2p", "selfhost", "native-private-access", "peer-network", "machine-peer-identity", "machine-peer-network", "e2ee":
 		return "http_network"
-	case "support", "diagnostic-upload-intents", "inspector":
+	case "support", "diagnostic-upload-intents", "error-reports", "inspector":
 		return "http_support"
 	default:
 		return "http_other"

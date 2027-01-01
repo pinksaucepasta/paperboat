@@ -15,7 +15,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/planlimits"
 )
 
-// A browser terminal counts toward the plan's open browser terminals only while attached (user rule):
+// A browser terminal counts toward the plan's open browser terminals only while attached:
 // closing it frees the slot at once, though its admission has not expired.
 func TestClosedBrowserTerminalFreesItsSlotAtOncePostgres(t *testing.T) {
 	dsn := os.Getenv("PAPERBOAT_TEST_DATABASE_DSN")

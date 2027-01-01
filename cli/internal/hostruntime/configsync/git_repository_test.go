@@ -192,8 +192,8 @@ func seededBareRepository(t *testing.T, root, name string) (string, string) {
 	return bare, hash.String()
 }
 
-// Pointing a machine at another repository leaves the assignment's clone cache aimed at the old
-// one. That used to make every later sync fail forever with "invalid config Git repository".
+// Pointing a machine at another repository leaves the clone cache aimed at the old one; later syncs
+// must still work.
 func TestGitRepositoryRecloneWhenTheAssignmentNamesAnotherRepository(t *testing.T) {
 	initRepositoryTransports()
 	t.Setenv("PATH", "")

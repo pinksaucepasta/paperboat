@@ -1,8 +1,7 @@
 //go:build e2etest
 
 // Package tufroot, e2e build: the end-to-end suite signs its own release channel with a throwaway root and links
-// it in (-X ...tufroot.e2eRoot=<base64 root.json>). Release builds never set the e2etest tag
-// (TestReleaseBuildsNeverSetE2ETestTag); without it this file and its variable do not exist, so an -X is ignored.
+// it in (-X ...tufroot.e2eRoot=<base64 root.json>). Release builds never set the e2etest tag; without it this file and its variable do not exist, so an -X is ignored.
 package tufroot
 
 import "encoding/base64"

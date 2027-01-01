@@ -1,4 +1,4 @@
-// Browser check for F10-06. Paste into the console of a signed-in tab on /environment (personal
+// Browser check of the Environment page. Paste into the console of a signed-in tab on /environment (personal
 // workspace) after setting `window.__vaultPassword` to the dev account's environment password. Unlocks the
 // variables, adds PB_BROWSER_ENV_CHECK with a random value, confirms the name is listed and the value
 // and password appear nowhere on the page or in the inputs, then removes it (unless
@@ -26,7 +26,7 @@
   const button = (label) => [...document.querySelectorAll("button")].find((b) => b.textContent.trim() === label)
   const page = () => document.body.innerText
 
-  const field = await until(() => document.querySelector('input[aria-label="Environment password"]'))
+  const field = await until(() => document.querySelector('input[name="vault-password"]'))
   pass("unlock form shown", Boolean(field))
   type(field, password)
   await sleep(100)
@@ -63,7 +63,7 @@
     menu.dispatchEvent(new PointerEvent(type, { bubbles: true, cancelable: true, button: 0, pointerType: "mouse" }))
   ;(
     await until(() =>
-      [...document.querySelectorAll("[role=menuitem]")].find((item) => item.textContent.trim() === "Remove…"),
+      [...document.querySelectorAll("[role=menuitem]")].find((item) => item.textContent.trim() === "Remove"),
     )
   )?.click()
   const confirm = await until(() =>

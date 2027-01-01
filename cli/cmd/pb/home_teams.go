@@ -203,9 +203,35 @@ func memberMenu(command *cobra.Command, team api.Team, member selector.Item) err
 		return err
 	}
 	if action.ID == "remove" {
-		return confirmThenRun(command, "Remove "+member.Title+"?", "Their team access ends now. Files and variables they already received stay with them.", []string{"team", "remove", team.TeamID, member.ID})
+		kept, err := keysKept(command, team.TeamID)
+		if err != nil {
+			return err
+		}
+		return confirmThenRun(command, "Remove "+member.Title+"?", "Their team access ends now. Files and variables they already received stay with them."+kept, []string{"team", "remove", team.TeamID, member.ID})
 	}
 	return runHomeResult(command, []string{"team", "role", team.TeamID, member.ID, action.ID})
+}
+
+// keysKept says which repository keys stay on a removed member's computer: GitHub ends them only when they are deleted there.
+func keysKept(command *cobra.Command, team string) (string, error) {
+	client, err := homeDependenciesOf(command.Context()).backend(command)
+	if err != nil {
+		return "", err
+	}
+	repositories, err := client.TeamRepositories(command.Context(), team)
+	if err != nil {
+		return "", err
+	}
+	var names []string
+	for _, repository := range repositories {
+		if repository.AccessToken {
+			names = append(names, repository.DisplayName)
+		}
+	}
+	if len(names) == 0 {
+		return "", nil
+	}
+	return " Their computer has the key to " + strings.Join(names, ", ") + ". You can replace it on GitHub.", nil
 }
 
 func invitationItems(invitations []api.TeamInvitation, sent bool) []selector.Item {

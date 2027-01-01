@@ -3,8 +3,6 @@
 // already attached stay valid until the drain deadline. Drain and move also wakes every machine attached to the node
 // so it re-attaches now, and lists the relay's accounts in relay_pool_handovers so their carriers close at the
 // deadline and the clients reconnect through other relays.
-// Prior art: tailscale's DERP "home region" move is client-driven after the server stops listing a node
-// (derp/derphttp/derphttp_client.go); here the server also names the deadline and wakes the clients.
 package nodedrain
 
 import (

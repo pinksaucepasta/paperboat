@@ -14,7 +14,7 @@ import (
 )
 
 // With no sessions owner of this build running (it crashed, or paperboatd has not started it yet), the host child
-// starts one itself (pb daemon __sessions, detached) and says so when that fails, naming the repair (GO-4E).
+// starts one itself (pb daemon __sessions, detached) and says so when that fails, naming the repair.
 func TestMissingSessionsOwnerIsStartedByTheHostChild(t *testing.T) {
 	t.Setenv(localtestroot.EnvName, t.TempDir())
 	startFailed := errors.New("start refused")

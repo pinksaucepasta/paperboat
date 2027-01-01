@@ -1,5 +1,6 @@
 "use client"
 
+import { useCount } from "@/lib/last-count"
 import { HoverTip } from "@/components/hover-tip"
 import { useQuery } from "@tanstack/react-query"
 import Link from "next/link"
@@ -9,12 +10,13 @@ import { madeBy } from "@/lib/policy"
 import { failedSections, recipeQuery, type RecipeMachine } from "@/lib/recipes"
 import { sections } from "@/lib/sections"
 import { LoadError } from "@/components/load-error"
-import { StatusDot } from "@/components/status-dot"
+import { StatusDot, WithDot } from "@/components/status-dot"
 import { RevokeRecipe, RotateRecipe } from "@/components/recipes/recipe-actions"
 import { DangerRow, DangerZone, Row, Section, SectionHeading } from "@/components/section"
-import { ListSkeleton, SectionSkeleton } from "@/components/skeletons"
+import { ListSkeleton, TextSkeleton } from "@/components/skeletons"
 import { Time } from "@/components/time"
 import { Button } from "@/components/button"
+import { DangerButton } from "@/components/danger-button"
 import { useRemember } from "@/lib/recents"
 import { useShellState } from "@/lib/use-shell-state"
 
@@ -28,18 +30,10 @@ export function RecipePage({ name }: { name: string }) {
   const [dialog, setDialog] = useShellState<"rotate" | "revoke">("recipes/recipe-page.tsx:dialog")
   const query = useQuery(recipeQuery(workspace?.id ?? "", name))
   useRemember(query.data && { type: "recipe", id: name, name, href: `${base}/${encodeURIComponent(name)}` })
+  useCount("lines", query.data?.recipe.source.trimEnd().split("\n").length)
+  useCount("machines", query.data?.machines.length)
   if (query.isError) return <LoadError what={name} error={query.error} retry={() => query.refetch()} />
-  if (!query.data || !workspace) {
-    return (
-      <div className="flex flex-col gap-8">
-        <SectionSkeleton title="Recipe" rows={4} />
-        <section className="flex flex-col gap-3">
-          <SectionHeading title="Machines" />
-          <ListSkeleton rows={2} detail="w-64" />
-        </section>
-      </div>
-    )
-  }
+  if (!query.data || !workspace) return <LoadingRecipe />
   const { recipe, machines } = query.data
   const manage = managesWorkspace(workspace)
   const limit = recipe.max_machines ? ` of ${recipe.max_machines}` : ""
@@ -50,9 +44,7 @@ export function RecipePage({ name }: { name: string }) {
         action={
           manage && (
             <div className="flex gap-2">
-              <Button variant="outline" size="lg" onClick={() => setDialog("rotate")}>
-                Rotate token
-              </Button>
+              <DangerButton onClick={() => setDialog("rotate")}>Rotate token</DangerButton>
               <Button
                 size="lg"
                 nativeButton={false}
@@ -118,6 +110,54 @@ export function RecipePage({ name }: { name: string }) {
   )
 }
 
+/** The page's own headings, buttons and labels, with its file and machines as long as they were the last time. */
+function LoadingRecipe() {
+  const workspace = useWorkspace()
+  const lines = useCount("lines", undefined, 8)
+  const machines = useCount("machines", undefined, 1)
+  const manage = managesWorkspace(workspace)
+  const labels = ["Revision", "Token", "Expires", ...(workspace?.kind === "team" ? ["Created by"] : [])]
+  return (
+    <div inert className="flex flex-col gap-8">
+      <Section
+        title="Recipe"
+        action={
+          manage && (
+            <div className="flex gap-2">
+              <DangerButton>Rotate token</DangerButton>
+              <Button size="lg">Edit</Button>
+            </div>
+          )
+        }
+      >
+        {labels.map((label) => (
+          <Row key={label} label={label}>
+            <TextSkeleton className="w-24" />
+          </Row>
+        ))}
+      </Section>
+      <section className="flex flex-col gap-3">
+        <SectionHeading title="File" />
+        <div className="surface rounded-lg p-4 font-mono">
+          {Array.from({ length: Math.min(lines, 60) }, (_, index) => (
+            <TextSkeleton key={index} line="text-xs leading-relaxed" className={index % 3 ? "w-64" : "w-40"} />
+          ))}
+        </div>
+      </section>
+      <section className="flex flex-col gap-3">
+        <SectionHeading title="Machines" />
+        {machines ? (
+          <ListSkeleton rows={machines} detail="w-32" />
+        ) : (
+          <div className="border-t border-divider py-6">
+            <TextSkeleton className="w-32" />
+          </div>
+        )}
+      </section>
+    </div>
+  )
+}
+
 function MachineLine({ machine, revision }: { machine: RecipeMachine; revision: number }) {
   const failed = failedSections(machine)
   return (
@@ -126,15 +166,15 @@ function MachineLine({ machine, revision }: { machine: RecipeMachine; revision: 
       data-machine={machine.name}
     >
       <span className="min-w-0 flex-1">
-        <span className="flex items-center gap-2">
+        <WithDot
+          dot={
+            <HoverTip label={machine.online ? "Online" : "Offline"} content={<StatusDot online={machine.online} />} />
+          }
+        >
           <Link href={`/machines/${machine.id}`} className="font-medium hover:underline">
             {machine.name}
           </Link>
-          <HoverTip
-            label={machine.online ? "Online" : "Offline"}
-            content={<StatusDot online={machine.online} letters="small" />}
-          />
-        </span>
+        </WithDot>
         <span className="block truncate text-muted-foreground">
           {machine.applied_revision === 0
             ? "Not applied yet"

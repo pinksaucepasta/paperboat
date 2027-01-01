@@ -27,7 +27,7 @@ import (
 const UpdateProbeSchema = "paperboat.update-probe/v1"
 
 // updateProbeStepTimeout bounds each step of the updater's daemon probe (the service manager's status, the daemon's
-// snapshot) and names the step that did not answer, so a stuck probe says where it hung (issue #141).
+// snapshot) and names the step that did not answer, so a stuck probe says where it hung.
 const updateProbeStepTimeout = 4 * time.Second
 
 // UpdateProbe is the minimum authenticated daemon observation needed by the
@@ -40,7 +40,7 @@ type UpdateProbe struct {
 	ControlPlaneUnavailableOnly bool   `json:"control_plane_unavailable_only"`
 	Running                     bool   `json:"running"`
 	// Enabled is the daemon's service enablement (systemd UnitFileState enabled; launchd: registered). The automatic
-	// updater acts only on an enabled, running, signed-in daemon (user decision 2026-12-07).
+	// updater acts only on an enabled, running, signed-in daemon.
 	Enabled bool `json:"enabled"`
 	// Health is the codes of the daemon's health items, so a failed install names the step that failed.
 	Health []string `json:"health,omitempty"`
@@ -96,8 +96,8 @@ func ProbeCurrentUserForUpdate(ctx context.Context) (UpdateProbe, error) {
 }
 
 // servedEnvironment is the unit's environment as the child serving the local API sees it: paperboatd never passes it
-// PAPERBOAT_RUNTIME_STATE_ROOT (hostruntimecmd childEnvironment), so the unit's value named a socket nothing serves
-// (container pair, 2026-12-14). Test binaries keep it: their in-process daemons resolve it.
+// PAPERBOAT_RUNTIME_STATE_ROOT (hostruntimecmd childEnvironment), so the unit's value named a socket nothing serves.
+// Test binaries keep it: their in-process daemons resolve it.
 func servedEnvironment(environment map[string]string) func(string) string {
 	return func(key string) string {
 		if key == "PAPERBOAT_RUNTIME_STATE_ROOT" && localtestroot.Root() == "" {

@@ -34,7 +34,7 @@ func TestSlowLookupsStillSettleADenial(t *testing.T) {
 	t.Fatal("a slow but successful lookup never denied the account")
 }
 
-// F21-43: 10,000 accounts do not wipe the cache (second pass is all hits), and a denied account
+// 10,000 accounts do not wipe the cache (second pass is all hits), and a denied account
 // stays denied through the churn when billing then turns slow.
 func TestCacheKeepsTenThousandAccountsAndADeniedOne(t *testing.T) {
 	var lookups atomic.Int64

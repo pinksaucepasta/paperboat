@@ -1,16 +1,6 @@
-// Browser check for F18-09 (workspace Access page and its API tokens tab). Paste into the
-// console of a signed-in tab, in the workspace under test (personal or a team you own or admin).
-//
-// On /access: the policy's three tabs (the page opens on Policy file), the
-// editor holding the saved file, a broken draft getting inline errors (path and code) from
-// .../policy/validate and a fixed one getting none, Test answering what POST .../policy/explain
-// answers, and History listing what .../policy/versions lists. With `window.__save = true` it also
-// saves a comment-only change (no access change, so no confirm) and restores the previous version
-// from History, leaving the file as it was with two new versions.
-//
-// On /access?tab=tokens: creates a scoped token named check-<random> on the Create token page, checks the secret
-// is shown once and the token is listed with its scope, revokes it and checks it reads Revoked with the Revoked and expired filter. The secret
-// is never printed or kept in the steps. Prints the steps.
+// Browser check of the Access page and its API tokens tab. Paste into the console of a signed-in tab, in a
+// workspace you own or admin. Prints the steps; a token secret is never printed. With `window.__save = true` it also
+// saves a comment-only change and restores the previous version.
 ;(async () => {
   const save = window.__save
   delete window.__save
@@ -87,11 +77,12 @@
 
   // Test: the page's answer is the server's.
   tab("Test").click()
-  // The Test form is the one holding the "who" field (other forms can come first on the page).
-  const form = await until(() => document.querySelector("#test-who")?.closest("form"))
-  const who = document.querySelector("#test-who")?.value
-  const target = document.querySelector("#test-target")?.value
-  const action = document.querySelector("#test-action")?.value
+  // The Test form is the one holding the target (other forms can come first on the page).
+  const form = await until(() => document.querySelector("#test-target")?.closest("form"))
+  const valueOf = (name) => document.querySelector(`input[name="${name}"]`)?.value ?? ""
+  const who = policy.data.names.users[0] // whom the form starts with
+  const target = valueOf("target")
+  const action = valueOf("action")
   if (form && who && target) {
     button(form, (t) => t === "Test").click()
     const shown = await until(() => document.querySelector("[data-decision]"))
@@ -103,7 +94,7 @@
 
   // History: the server's versions.
   tab("History").click()
-  const versions = (await call(`${base}/policy/versions`)).data.versions
+  const versions = (await call(`${base}/policy/versions`)).data.items
   const rows = await until(() => document.querySelectorAll("[data-version]").length === versions.length)
   pass("History lists every version", Boolean(rows), `${versions.length} versions`)
   // An earlier version whose file differs from the current one, opened and compared.
@@ -163,7 +154,7 @@
         const page = (
           await call(`${base}/api-tokens?limit=50&state=${state}${cursor && `&cursor=${encodeURIComponent(cursor)}`}`)
         ).data
-        found.push(...page.api_tokens)
+        found.push(...page.items)
         if (!(cursor = page.next_cursor)) return found
       }
     }

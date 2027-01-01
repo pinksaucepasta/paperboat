@@ -73,7 +73,15 @@ func (d *Dispatcher) answerDetails(ctx context.Context, grant Authorization, ids
 	if !d.capabilityEnabled("terminal.v1") {
 		return failure("capability_disabled")
 	}
-	return d.terminalDetails(ctx, ids, slices.Contains(claims.Scope, terminaldetails.ScopePeople))
+	who := func(string, []session.Participant) []session.Participant { return nil }
+	if slices.Contains(claims.Scope, terminaldetails.ScopePeople) {
+		who = func(_ string, attached []session.Participant) []session.Participant { return attached }
+	} else if slices.Contains(claims.Scope, terminaldetails.ScopeOthers) {
+		who = func(id string, attached []session.Participant) []session.Participant {
+			return withoutAccounts(id, claims.AccountID, attached)
+		}
+	}
+	return d.terminalDetails(ctx, ids, len(claims.Scope) > 1, who)
 }
 
 // fileLists opens the sealed file lists of sends to or from this machine.
@@ -100,8 +108,19 @@ func within[T any](answers []T) []T {
 	return answers
 }
 
-// terminalDetails says what the terminals show now, and with people who is attached.
-func (d *Dispatcher) terminalDetails(ctx context.Context, ids []string, people bool) operation.Outcome {
+// withoutAccounts is attached as viewer sees it, who does not manage the terminal: other people's accounts are PersonIDs.
+func withoutAccounts(sessionID, viewer string, attached []session.Participant) []session.Participant {
+	out := slices.Clone(attached)
+	for i := range out {
+		if out[i].AccountID != viewer {
+			out[i].AccountID = terminaldetails.PersonID(sessionID, out[i].AccountID)
+		}
+	}
+	return out
+}
+
+// terminalDetails says what the terminals show now, and with people who is attached, as who shows it.
+func (d *Dispatcher) terminalDetails(ctx context.Context, ids []string, people bool, who func(string, []session.Participant) []session.Participant) operation.Outcome {
 	ctx, cancel := context.WithTimeout(ctx, terminalDetailsWait)
 	defer cancel()
 	// Together, so a shell that does not answer loses only its own details; and it is asked once, however many ask.
@@ -121,6 +140,7 @@ func (d *Dispatcher) terminalDetails(ctx context.Context, ids []string, people b
 			}
 		}
 		if snapshot, ok := found.Val.(session.Snapshot); ok && found.Err == nil {
+			snapshot.Participants = who(snapshot.ID, snapshot.Participants)
 			sessions = append(sessions, *terminalDetailsOf(snapshot, people))
 		}
 	}
@@ -129,11 +149,11 @@ func (d *Dispatcher) terminalDetails(ctx context.Context, ids []string, people b
 
 func terminalDetailsOf(snapshot session.Snapshot, people bool) *terminaldetails.Session {
 	out := &terminaldetails.Session{SessionID: snapshot.ID, State: string(snapshot.State), Title: snapshot.Title, StartedIn: snapshot.CWD, CurrentDirectory: snapshot.CurrentDirectory,
-		ForegroundProcess: snapshot.ForegroundProcess, Columns: int(snapshot.Dimensions.Columns), Rows: int(snapshot.Dimensions.Rows)}
+		ForegroundProcess: snapshot.ForegroundProcess, Columns: int(snapshot.Dimensions.Columns), Rows: int(snapshot.Dimensions.Rows), Status: snapshot.Status}
 	if people {
 		attached := make([]terminaldetails.Participant, 0, len(snapshot.Participants))
 		for _, p := range snapshot.Participants {
-			attached = append(attached, terminaldetails.Participant{AttachmentID: p.AttachmentID, AccountID: p.AccountID, ClientID: p.ClientID, Role: p.Role, ConnectedAt: p.ConnectedAt})
+			attached = append(attached, terminaldetails.Participant{AttachmentID: p.AttachmentID, AccountID: p.AccountID, ClientID: p.ClientID, Role: p.Role, ConnectedAt: p.ConnectedAt, Typing: p.Typing})
 		}
 		out.Participants = &attached
 	}

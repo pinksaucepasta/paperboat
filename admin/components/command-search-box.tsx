@@ -7,7 +7,7 @@ import { SearchAside, SearchBox, SearchList, SearchRow } from "@/components/sear
 import { Command, CommandGroup, CommandInput } from "@/components/command"
 import { useDebounced } from "@/hooks/use-debounced"
 import { useApiQuery, useOperator, type Data } from "@/lib/api"
-import { pagesFor } from "@/lib/sections"
+import { matchingPages } from "@/lib/sections"
 
 type Found = Data<"/v1/admin/search">["results"][number]
 
@@ -46,9 +46,7 @@ function Results({ close }: { close: () => void }) {
     q.length > 1 ? `/v1/admin/search?q=${encodeURIComponent(q)}` : null,
   )
   const results = q.length > 1 ? (found.data?.results ?? []) : []
-  const pages = role
-    ? pagesFor(role, operator?.features).filter((page) => page.title.toLowerCase().includes(typed.toLowerCase()))
-    : []
+  const pages = role ? matchingPages(role, operator?.features, typed) : []
   const groups = [
     ...kinds.map(({ kind, title, href }) => ({
       title,

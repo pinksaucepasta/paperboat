@@ -284,7 +284,7 @@ func (c *Client) doTunnelRequest(ctx context.Context, method, requestPath string
 		if code == "" {
 			code = "server_error"
 		}
-		return c.workspaceRequestError(requestPath, &APIError{Status: resp.StatusCode, Code: code, Message: apiErrorMessageFor(code, resp.StatusCode, details), ServerMessage: BoundedServerMessage(envelope.Error.Message), RequestID: responseRequestID(resp.Header), SupportReference: responseOrRequestSupportReference(resp.Header, envelope.Error.SupportReference, requestSupportReference), Details: details, RetryAfter: retryAfter(resp.Header), Needed: neededPath(requestPath), cause: errorreport.HTTPStatusFailure(resp)})
+		return c.workspaceRequestError(requestPath, &APIError{Status: resp.StatusCode, Code: code, Message: apiErrorMessageFor(code, resp.StatusCode, details), ServerMessage: BoundedServerMessage(envelope.Error.Message), RequestID: responseRequestID(resp.Header), SupportReference: responseOrRequestSupportReference(resp.Header, envelope.Error.SupportReference, requestSupportReference), Details: details, RetryAfter: retryAfter(resp.Header), cause: errorreport.HTTPStatusFailure(resp)})
 	}
 	if out == nil {
 		return nil

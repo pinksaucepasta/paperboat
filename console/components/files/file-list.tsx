@@ -1,5 +1,6 @@
 "use client"
 
+import { ListOrEmpty } from "@/components/list-or-empty"
 import {
   DownloadSimpleIcon,
   FolderIcon,
@@ -20,7 +21,7 @@ import {
   inboxNames,
   inboxQuery,
   maxSharedFiles,
-  requestsQuery,
+  waitingRequestsQuery,
   type InboxRequest,
 } from "@/lib/files"
 import { cursorPageSize } from "@/lib/cursor-pages"
@@ -43,6 +44,7 @@ import { useCurrentMachine } from "@/components/machine-shell"
 import { RowMenus, type Entry } from "@/components/row-menus"
 import { Time } from "@/components/time"
 import { Button } from "@/components/button"
+import { DangerButton } from "@/components/danger-button"
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
 import { LoadError } from "@/components/load-error"
 import { SectionHeading } from "@/components/section"
@@ -61,10 +63,8 @@ export function MachineFiles() {
 const rowKey = (row: Row) => (row.note ? row.key : `${row.machine.id}/${row.file.id}`)
 
 /**
- * One machine's Paperboat Inbox: files sent from here, dropped into a terminal, sent with `pb send`,
- * or approved from a teammate. Files are browsed one machine at a time (picked from the list or the
- * header); the machine answers for its own Inbox live, nothing is stored, and an offline machine's
- * Inbox is unavailable until it is back.
+ * One machine's Paperboat Inbox. The machine answers for its own Inbox live and nothing is stored, so an offline
+ * machine's Inbox is unavailable until it is back.
  */
 export function FileList({ machine: tabMachine }: { machine?: Machine }) {
   const { scope } = useListScope(tabMachine)
@@ -135,7 +135,6 @@ function MachineInbox({ machineId }: { machineId: string }) {
     shown.map((entry) => ({ ...entry, machine: owner, within: "" })),
     folders.folder,
   )
-  const truncated = inbox.data && inbox.data.total > inbox.data.items.length
   // What a refreshed listing no longer has leaves the selection.
   const kept = prune(selected, inbox.data?.items, folders.children)
   if (kept !== selected) setSelected(kept)
@@ -163,7 +162,7 @@ function MachineInbox({ machineId }: { machineId: string }) {
           <EmptyMedia variant="icon">
             <FolderIcon />
           </EmptyMedia>
-          <EmptyTitle>This machine doesn’t exist or isn’t shared with you</EmptyTitle>
+          <EmptyTitle>We couldn’t find that machine. Check the name or ask its owner to share it with you.</EmptyTitle>
         </EmptyHeader>
         <EmptyContent>
           <Button variant="outline" size="lg" nativeButton={false} render={<Link href="/files" />}>
@@ -194,27 +193,30 @@ function MachineInbox({ machineId }: { machineId: string }) {
   return (
     <>
       {dropped}
-      {empty ? (
-        <Empty className="py-16">
-          <EmptyHeader>
-            <EmptyMedia variant="icon">
-              <FolderIcon />
-            </EmptyMedia>
-            <EmptyTitle>{machine ? `${machine.alias}’s Inbox is empty` : "The Inbox is empty"}</EmptyTitle>
-          </EmptyHeader>
-          <EmptyContent className="flex-row justify-center">
-            <ShareFileButton machine={machine} />
-            <SendFilesButton machine={machine} />
-          </EmptyContent>
-        </Empty>
-      ) : (
+      <ListOrEmpty
+        isEmpty={loading ? undefined : empty}
+        empty={
+          <Empty className="py-16">
+            <EmptyHeader>
+              <EmptyMedia variant="icon">
+                <FolderIcon />
+              </EmptyMedia>
+              <EmptyTitle>{machine ? `${machine.alias}’s Inbox is empty` : "The Inbox is empty"}</EmptyTitle>
+            </EmptyHeader>
+            <EmptyContent className="flex-row justify-center">
+              <ShareFileButton machine={machine} />
+              <SendFilesButton machine={machine} />
+            </EmptyContent>
+          </Empty>
+        }
+      >
         <div className="flex flex-col gap-3">
           <ListToolbar search={{ value: search, onChange: setSearch, placeholder: "Search files" }}>
             {/* What is selected takes the place of what starts with a new file. */}
             {picked.length > 0 ? (
               <>
                 <Button
-                  variant="secondary"
+                  variant="outline"
                   size="lg"
                   disabled={picked.length > maxSharedFiles}
                   title={picked.length > maxSharedFiles ? `One link holds at most ${maxSharedFiles}` : undefined}
@@ -223,19 +225,14 @@ function MachineInbox({ machineId }: { machineId: string }) {
                   <LinkIcon data-icon="inline-start" />
                   Share {picked.length}
                 </Button>
-                <Button variant="secondary" size="lg" onClick={() => setTogether("send")}>
+                <Button size="lg" onClick={() => setTogether("send")}>
                   <PaperPlaneTiltIcon data-icon="inline-start" />
                   Send {picked.length}
                 </Button>
-                <Button
-                  variant="secondary"
-                  size="lg"
-                  className="text-destructive"
-                  onClick={() => setTogether("delete")}
-                >
+                <DangerButton onClick={() => setTogether("delete")}>
                   <TrashIcon data-icon="inline-start" />
                   Delete {picked.length}
-                </Button>
+                </DangerButton>
               </>
             ) : (
               <>
@@ -291,13 +288,8 @@ function MachineInbox({ machineId }: { machineId: string }) {
           {inbox.isError && (
             <LoadError what={`${owner.alias}’s Inbox`} error={inbox.error} retry={() => inbox.refetch()} />
           )}
-          {truncated && (
-            <p className="text-sm text-muted-foreground">
-              Showing the newest 200 files and folders of {owner.alias}’s Inbox.
-            </p>
-          )}
         </div>
-      )}
+      </ListOrEmpty>
 
       {together === "share" && picked.length > 0 && (
         <ShareDialog source={{ kind: "inbox", machine: owner, files: picked }} onClose={() => setTogether(null)} />
@@ -360,8 +352,8 @@ function FileMenu({
         ] satisfies Entry[])
       : []),
     { kind: "item", label: file.folder ? "Download folder" : "Download", icon: DownloadSimpleIcon, onSelect: download },
-    { kind: "item", label: "Share link…", icon: LinkIcon, onSelect: () => setDialog("share") },
-    { kind: "item", label: "Send to…", icon: PaperPlaneTiltIcon, onSelect: () => setDialog("send") },
+    { kind: "item", label: "Share link", icon: LinkIcon, onSelect: () => setDialog("share") },
+    { kind: "item", label: "Send to", icon: PaperPlaneTiltIcon, onSelect: () => setDialog("send") },
     { kind: "separator" },
     { kind: "item", label: "Delete", icon: TrashIcon, destructive: true, onSelect: () => setDialog("delete") },
   ]
@@ -404,7 +396,7 @@ function FileMenu({
 function Requests({ scope }: { scope?: string | null }) {
   const workspace = useWorkspace()
   const { data: me } = useApiQuery(meQuery)
-  const requests = useApiQuery({ ...requestsQuery(workspace?.id ?? ""), enabled: Boolean(workspace) })
+  const requests = useApiQuery({ ...waitingRequestsQuery(workspace?.id ?? ""), enabled: Boolean(workspace) })
   const waiting = (requests.data ?? []).filter(
     (request) =>
       request.status === "pending" &&
@@ -426,7 +418,8 @@ function Requests({ scope }: { scope?: string | null }) {
 
 function RequestRow({ request }: { request: InboxRequest }) {
   const destination = useMachine(request.destination_machine_id).data?.alias ?? "your machine"
-  const source = useMachine(request.source_machine_id).data?.alias ?? request.source_machine_name ?? "a teammate"
+  const source =
+    useMachine(request.source_machine_id).data?.alias ?? (request.source_machine_name || "a removed machine")
   const queryClient = useQueryClient()
   const workspace = useWorkspace()
   const decide = useMutation({
@@ -442,15 +435,15 @@ function RequestRow({ request }: { request: InboxRequest }) {
       <div className="flex min-w-0 flex-1 flex-col gap-0.5">
         <RequestFileName request={request} />
         <span className="text-xs text-muted-foreground">
-          From {source} to {destination} · {formatBytes(request.total_bytes)} · expires{" "}
-          <Time iso={request.expires_at} relative />
+          From {request.sender_name || "a teammate"} on {source} to {destination} · {formatBytes(request.total_bytes)} ·
+          expires <Time iso={request.expires_at} relative />
         </span>
       </div>
       <div className="flex gap-2">
-        <Button variant="secondary" disabled={decide.isPending} onClick={() => decide.mutate("decline")}>
+        <Button variant="outline" disabled={decide.isPending} onClick={() => decide.mutate("decline")}>
           Decline
         </Button>
-        <Button disabled={decide.isPending} onClick={() => decide.mutate("approve")}>
+        <Button variant="outline" disabled={decide.isPending} onClick={() => decide.mutate("approve")}>
           Approve
         </Button>
       </div>

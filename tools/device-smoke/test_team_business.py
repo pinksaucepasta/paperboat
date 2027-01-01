@@ -60,7 +60,7 @@ if __name__ == '__main__':
 
 
 class Parts(unittest.TestCase):
-    """--parts splits the check: business on any Team-plan team, identity on a team with the SSO and SCIM add-ons."""
+    """--parts splits the check: business on any Team-plan team, identity on a team with the SAML add-on."""
 
     def calls(self, parts, member=''):
         seen = []

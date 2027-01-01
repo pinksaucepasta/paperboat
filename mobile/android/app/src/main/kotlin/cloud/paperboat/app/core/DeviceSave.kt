@@ -22,10 +22,9 @@ import java.util.concurrent.ThreadLocalRandom
 class SaveError(message: String, val fix: String = SavedFiles.FIX_RETRY) : Exception(message)
 
 /**
- * Copies files out of the app's private storage to where the Files app and other apps see them and where they outlive
- * the app: the folder the user chose (a Storage Access Framework tree kept across restarts, as tailscale-android's
- * Taildrop folder: TaildropDirectoryStore.kt, util/ShareFileHelper.kt:95-113), else Downloads/Paperboat through
- * MediaStore (no permission on Android 10+).
+ * Copies files out of the app's private storage to where other apps see them and where they outlive the app: the folder
+ * the user chose (a Storage Access Framework tree kept across restarts), else Downloads/Paperboat through MediaStore
+ * (no permission on Android 10+).
  */
 class DeviceSave(private val context: Context) {
     private val prefs = context.getSharedPreferences("paperboat_files", Context.MODE_PRIVATE)

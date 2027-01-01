@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""F18 device check (PLAN F18-10, CHECKLIST C244-C253) on the machine itself: the steps of policy_cli.sh without a shell.
+"""Policy CLI device check on the machine itself: the steps of policy_cli.sh without a shell.
 
   policy_cli.py TARGET
 

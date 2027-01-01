@@ -152,7 +152,7 @@ func homeTestServer(t *testing.T) (*api.Client, func() []string) {
 			if r.URL.Query().Get("state") != "running" {
 				t.Errorf("sessions query = %s", r.URL.RawQuery)
 			}
-			data = map[string]any{"sessions": []any{}, "pagination": page}
+			data = map[string]any{"items": []any{}, "pagination": page}
 		default:
 			data = []any{}
 		}

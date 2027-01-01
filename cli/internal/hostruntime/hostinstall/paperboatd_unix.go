@@ -2,16 +2,15 @@
 
 package hostinstall
 
-// One-service installer for Linux and macOS (L9 contract, part P5). The installer runs as root (directly, or as the
-// sudo'd `pb __runtime-service install` step) and does one simple transaction:
+// One-service installer for Linux and macOS. It runs as root (directly, or as the sudo'd
+// `pb __runtime-service install` step) as one transaction:
 //
-//	copy pb (/usr/lib/paperboat/pb on Linux, /Library/Application Support/Paperboat/bin/pb on macOS: root-only
-//	folders; linked from /usr/local/bin/pb) -> write root/install.json -> statedir.Ensure -> write the one unit ->
-//	start it -> wait until paperboatd reports the host child ready
+// 	copy pb to a root-only folder, linked from /usr/local/bin/pb -> write root/install.json ->
+// 	statedir.Ensure -> write the one unit -> start it -> wait until the host child is ready
 //
-// On any failure it removes or restores exactly what this install changed. Nothing it writes comes from the
-// installing account's files or environment except the login user's identity (from sudo's SUDO_UID, resolved
-// through the account database) and the control URL the installer was given.
+// On any failure it removes or restores exactly what this install changed. Nothing it writes comes
+// from the installing account's files or environment except the login user's identity (SUDO_UID,
+// resolved through the account database) and the control URL it was given.
 
 import (
 	"bytes"
@@ -533,7 +532,7 @@ const launchdJobGoneLimit = 30 * time.Second
 // unit runs now but does not start at boot (systemd restarts a disabled unit; launchd refuses to bootstrap a disabled
 // job, so it is enabled for the bootstrap and disabled again, which keeps the loaded job running).
 func (h unixHost) startUnit(ctx context.Context, keepDisabled bool) error {
-	// A running paperboatd stopped by the restart below leaves its host child to hand over to the next one's (L15).
+	// A running paperboatd stopped by the restart below leaves its host child to hand over to the next one's.
 	// Nothing runs on a first install, and the next paperboatd removes the marker: an error here only costs that.
 	if h.restarting != "" {
 		_ = statedir.WriteRootFile(h.restarting, nil)
@@ -593,9 +592,8 @@ func (h unixHost) forgetUnit(ctx context.Context) error {
 	return h.run(ctx, "systemctl", "daemon-reload")
 }
 
-// removeStateKeepingLog undoes a first install's state directory but keeps paperboatd's log (launchd writes it to
-// root/paperboatd.log): it holds why the service did not start, which support and pb doctor need after the
-// rollback (macOS 2026-12-11: the host child's fork/exec error was deleted with it). Without a log it is all removed.
+// removeStateKeepingLog undoes a first install's state directory but keeps paperboatd's log: it holds
+// why the service did not start, which support and pb doctor need after the rollback.
 func removeStateKeepingLog(ctx context.Context) error {
 	root := statedir.RootDir()
 	log := filepath.Join(root, "paperboatd.log")

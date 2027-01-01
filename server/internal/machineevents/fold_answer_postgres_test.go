@@ -11,8 +11,8 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 )
 
-// A busy account's hosts were answered about 4x more often than its topics moved (prod 2026-11-26). This checks
-// that folding bumps into the base row while a host waits on the generation it holds is never answered as a move.
+// Folding bumps into the base row while a host waits on the generation it holds must never be answered as a
+// move.
 func TestFoldingBumpsIsNotAnsweredAsAChangeOnPostgres(t *testing.T) {
 	dsn := os.Getenv("PAPERBOAT_TEST_DATABASE_DSN")
 	if dsn == "" {

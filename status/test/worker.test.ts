@@ -61,12 +61,12 @@ before(async () => {
 })
 after(async () => dispose?.())
 
-const node = (id: string, role: StatusNode["role"], region_name: string, site = ""): StatusNode => ({
+const node = (id: string, role: StatusNode["role"], region_name: string, name = ""): StatusNode => ({
   id,
   role,
   region: id,
   region_name,
-  site,
+  name,
   host: `${id}.node.example.test`,
   tcp_port: 443,
 })
@@ -315,6 +315,7 @@ test("maintenance window hides downtime from the component and is not counted", 
 
 test("the server saying maintenance opens a window by itself, which counts as downtime, outlasts a silent server and closes when the check passes", async () => {
   const start = T0 + 40 * 86_400_000
+  await db.prepare("DELETE FROM kv WHERE k = 'uptime_minute'").run() // the real clock is past this fixed date since 2026-12-28
   const windows = async () =>
     (
       await db

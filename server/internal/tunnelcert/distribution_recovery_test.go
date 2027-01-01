@@ -10,7 +10,7 @@ import (
 func recoveryFixture(t *testing.T, bundle CertificateBundle) (*Coordinator, *MemoryStore, *testIssuer, Domain, StoredCertificate) {
 	t.Helper()
 	issuer := &testIssuer{bundle: bundle}
-	coordinator, store, _, _ := coordinatorForTest(t, issuer)
+	coordinator, store, _ := coordinatorForTest(t, issuer)
 	domain := testDomain("app.example.test", StrategyDelegatedDNS01)
 	domain.RouteID = "route_original"
 	result, err := coordinator.Ensure(context.Background(), domain)
@@ -18,8 +18,8 @@ func recoveryFixture(t *testing.T, bundle CertificateBundle) (*Coordinator, *Mem
 		t.Fatal(err)
 	}
 	row := store.all[result.Certificate.Reference[len("tcert_"):]]
-	// Represents the durable encrypted row left by the old pre-placement
-	// issuance path. The leaf was minted/sealed by the real coordinator above.
+	// Represents the durable encrypted row an issuance without placement leaves. The leaf was
+	// minted and sealed by the real coordinator above.
 	row.State = StateFailed
 	row.FailureCode = "no_ready_edge_targets"
 	store.all[row.ID] = row
@@ -115,7 +115,7 @@ func TestCoordinatorNewestTerminalRowBlocksOlderFailedLeaf(t *testing.T) {
 
 func TestCoordinatorDoesNotIssueBeforeReadyPlacement(t *testing.T) {
 	issuer := &testIssuer{err: ErrIssuerRateLimited}
-	coordinator, _, _, _ := coordinatorForTest(t, issuer)
+	coordinator, _, _ := coordinatorForTest(t, issuer)
 	domain := testDomain("app.example.test", StrategyDelegatedDNS01)
 	domain.EdgeTargets = nil
 	_, err := coordinator.Ensure(context.Background(), domain)

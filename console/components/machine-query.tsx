@@ -15,11 +15,9 @@ const home = machineUrl("")
 const UrlContext = createContext<MachineUrl>(home)
 
 /**
- * Starts from `?q=` (a tag link such as /?q=tag:prod), so pages can link to a filtered list; typing
- * takes over until the page is opened again from a link. The URL is read whenever the page is
- * shown: on mount, when Next shows the page it kept (its effects run again then), and on `openedUrl`. The server's
- * per-request render passes the URL it was asked for as `initial`, so a filtered link never paints
- * the unfiltered list first.
+ * Starts from `?q=`, so pages can link to a filtered list; typing takes over until the page is opened again from a link.
+ * The URL is read on mount, when Next shows a page it kept, and on `openedUrl`. The server passes the asked URL as
+ * `initial`, so a filtered link never paints the unfiltered list first.
  */
 export function MachineQueryProvider({ initial, children }: { initial?: MachineUrl; children: React.ReactNode }) {
   const [url, setUrl] = useState<MachineUrl>(initial ?? home)

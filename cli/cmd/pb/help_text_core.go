@@ -7,7 +7,8 @@ Paperboat server URL: absolute http or https, without credentials, query or frag
 ssh-target-port (1-65535, the port registered for this machine's managed SSH target),
 agent-skill (on or off; on by default) and telemetry (on, off or default; on in release builds). Telemetry sends crash reports and anonymous
 failure counts (fixed failure codes per release and OS; never your email, machine names, paths,
-addresses or content) so failures are fixed without you reporting them. Off sends nothing, for this
+addresses or content) so failures are fixed without you reporting them. With a server of your own the crash
+reports go to that server, and nothing goes to Paperboat. Off sends nothing, for this
 CLI and the running daemon at once, without a restart (its other service processes within 30 s; they
 drop what they had queued, and turning it back on resumes); local logs keep working and support is best-effort.
 PB_TELEMETRY=0 (or the older PB_SENTRY_ENABLED=false) does the same for one process; the
@@ -99,8 +100,9 @@ status is 1.`,
   pb doctor --repair`},
 	"pb bugreport": {
 		Long: `Collect a bounded, redacted diagnostic bundle for support. The bundle holds a manifest,
-recent events, redacted events and status. Like tailscale bugreport, plain pb bugreport uploads it
-and prints the support reference to give us, with the categories and bytes it sent. --record
+recent events, redacted events and status. Plain pb bugreport uploads it
+and prints the support reference, who to give it to, and the categories and bytes it sent. The
+server deletes an uploaded bundle after 14 days. --record
 starts recording, you reproduce the issue and press Enter, then it uploads; while recording, this
 computer traces every operation, tagged with the reference. --local keeps the bundle on this
 computer only: nothing is sent or traced, and the command prints where the bundle is.`,

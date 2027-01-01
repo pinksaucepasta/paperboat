@@ -1,5 +1,7 @@
 "use client"
 
+import { ListOrEmpty } from "@/components/list-or-empty"
+import { WithDot } from "@/components/status-dot"
 import { replaceParams } from "@/lib/replace-params"
 import { DeviceIcon } from "@/components/device-icon"
 import { LaptopIcon } from "@phosphor-icons/react"
@@ -33,14 +35,11 @@ import { TagChips } from "@/components/machine-tags"
 import { AddMachineDialog } from "@/components/add-machine-dialog"
 import { MachineRowMenus } from "@/components/machine-actions"
 import { MachineQueryProvider, useMachineQuery, useMachineUrl } from "@/components/machine-query"
-import { MachineIP, MachineNameAddress } from "@/components/machine-address"
-import { InfoTip } from "@/components/info-tip"
+import { MachineAddressStack } from "@/components/machine-address"
 import { ListToolbar, openedUrl, UrlValues } from "@/components/list-toolbar"
-import { PhoneDot, PhoneRowMenus } from "@/components/phone-rows"
 import { PageTabs, tabPanelProps } from "@/components/page-tabs"
 import { MachineUpdate } from "@/components/machine-update"
 import { MachineDot, machineVersion } from "@/components/machine-status"
-import { type Letters } from "@/components/status-dot"
 import { useExitNodes } from "@/components/services/exit-nodes"
 import { ServicesView } from "@/components/services/services-view"
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
@@ -102,7 +101,7 @@ export function MachineTable() {
   }
   const failed = { direct: direct.isError, recipes: recipe.isError, services: services.isError }
   // Until its list answers, or when it does not, the recipes tab is there if it was the last time: the tabs hold still.
-  const lastRecipes = useLastCount(`machines-recipes:${workspace?.id ?? ""}`, filtered ? undefined : totals.recipes)
+  const lastRecipes = useLastCount("machines-recipes:{workspace}", filtered ? undefined : totals.recipes)
   const tabs = shownTabs(tab, filtered, totals.recipes ?? lastRecipes).map((id) => ({
     id,
     title: titles[id],
@@ -161,29 +160,25 @@ export function MachineTable() {
         <Table
           items={isPending ? undefined : (shown ?? [])}
           rowKey={(machine) => machine.id}
-          menu={(machine, draw) =>
-            isPhone(machine) ? (
-              <PhoneRowMenus phone={machine} row={draw} />
-            ) : (
-              <MachineRowMenus machine={machine} row={draw} />
-            )
-          }
-          menuClassName="w-20"
+          menu={(machine, draw) => <MachineRowMenus machine={machine} row={draw} />}
           placeholders={lastRows ?? Math.min(summary.data?.total ?? 5, cursorPageSize)}
           countKey={`machines:{workspace}:${tab}:{q}:{page}`}
           columns={machineColumns({
+            capitals: Boolean(shown?.some(isPhone)),
             me,
             recipeTab,
-            letters: shown?.some(isPhone) ? "mixed" : "small",
             runningOn: (id) =>
               runningFailed ? null : running && (running.counts.get(id) ?? (running.truncated ? null : idle)),
           })}
         />
         {isError && <LoadError what="machines" error={error} retry={() => refetch()} />}
         {list.data && <ListPager page={list.data.page} size={cursorPageSize} total={total} go={pages.go} />}
-        {list.data && total === 0 && !filtered && (
-          <NoMachinesInTab tab={tab} otherTotal={(recipeTab ? direct : recipe).data?.total ?? 0} />
-        )}
+        <ListOrEmpty
+          isEmpty={filtered || isError ? false : list.data && total === 0}
+          empty={<NoMachinesInTab tab={tab} otherTotal={(recipeTab ? direct : recipe).data?.total ?? 0} />}
+        >
+          {null}
+        </ListOrEmpty>
         {list.data && total === 0 && filtered && (
           <p className="py-12 text-center text-sm text-muted-foreground">No machines match</p>
         )}
@@ -234,13 +229,13 @@ const idle: RunningCounts = { terminals: 0, tunnels: 0 }
 function machineColumns({
   me,
   recipeTab,
-  letters,
+  capitals,
   runningOn,
 }: {
   me: Me | undefined
   recipeTab: boolean
-  /** Phones in the same list have names of their own; the dots keep one line for all of them. */
-  letters: Letters
+  /** Phones are in the list: their names are written freely, and the dots keep one line. */
+  capitals: boolean
   /** Undefined while loading, null when the counts could not be loaded. */
   runningOn: (machine: string) => RunningCounts | null | undefined
 }): Column<Machine>[] {
@@ -252,31 +247,26 @@ function machineColumns({
       cell: (machine) => (
         <div className="flex h-[1lh] min-w-0 items-center gap-2">
           <DeviceIcon type={machine.device_type} />
-          <Link href={`/machines/${machine.id}`} className="min-w-0 font-medium after:absolute after:inset-0">
-            <span className="block truncate-x trim-cap">{machine.alias}</span>
-          </Link>
-          {isPhone(machine) ? (
-            <PhoneDot phone={machine} letters="mixed" className="relative z-10" />
-          ) : (
-            <>
-              <MachineDot machine={machine} letters={letters} />
-              {machineOwner(machine, me) === "shared" && (
-                <span className="shrink-0 text-xs text-muted-foreground">Shared with you</span>
-              )}
-              {/* Above the row's link overlay, so a tag filters instead of opening the machine. */}
-              <TagChips
-                tags={machine.tags}
-                className="relative z-10 hidden max-w-1/2 shrink-0 flex-nowrap overflow-hidden sm:inline-flex"
-              />
-            </>
+          <WithDot capitals={capitals} dot={<MachineDot machine={machine} />}>
+            <Link href={`/machines/${machine.id}`} className="min-w-0 font-medium after:absolute after:inset-0">
+              <span className="block truncate-x trim-cap">{machine.alias}</span>
+            </Link>
+          </WithDot>
+          {machineOwner(machine, me) === "shared" && (
+            <span className="shrink-0 text-xs text-muted-foreground">Shared with you</span>
           )}
+          {/* Above the row's link overlay, so a tag filters instead of opening the machine. */}
+          <TagChips
+            tags={machine.tags}
+            className="relative z-10 hidden max-w-1/2 shrink-0 flex-nowrap overflow-hidden sm:inline-flex"
+          />
         </div>
       ),
     },
     // A phone has no recipe, address or IP.
     recipeTab && {
       header: "Recipe",
-      className: "hidden w-[16%] md:table-cell",
+      className: "hidden w-[13%] md:table-cell",
       bar: "w-20",
       cell: (machine) =>
         !isPhone(machine) &&
@@ -292,30 +282,18 @@ function machineColumns({
     },
     {
       header: "Address",
-      info: (
-        <InfoTip label="About addresses">
-          The name works everywhere, the IP on computers running pb. The IP for a phone is in the machine’s details.
-        </InfoTip>
-      ),
-      className: recipeTab ? "hidden w-[30%] md:table-cell xl:w-60" : "hidden w-[36%] md:table-cell xl:w-60",
+      className: recipeTab ? "hidden w-[30%] md:table-cell xl:w-[27%]" : "hidden w-[36%] md:table-cell xl:w-[32%]",
       cellClassName: "text-foreground",
       bar: "w-40",
-      cell: (machine) => !isPhone(machine) && <MachineNameAddress machine={machine} />,
-    },
-    !recipeTab && {
-      header: "IP",
-      className: "hidden w-40 min-[1400px]:table-cell",
-      cellClassName: "text-foreground",
-      bar: "w-24",
-      cell: (machine) => !isPhone(machine) && <MachineIP machine={machine} />,
+      cell: (machine) => !isPhone(machine) && <MachineAddressStack machine={machine} />,
     },
     {
       header: "Running",
-      className: "hidden w-36 xl:table-cell",
+      className: recipeTab ? "hidden w-[13%] xl:table-cell" : "hidden w-[15%] xl:table-cell",
       bar: "w-32",
       cell: (machine) =>
         isPhone(machine) ? (
-          machine.phone.waiting_files > 0 && `${waitingFiles(machine)} waiting`
+          machine.app.waiting_files > 0 && `${waitingFiles(machine)} waiting`
         ) : machine.reach ? (
           reachLabel(machine.reach)
         ) : (
@@ -324,29 +302,28 @@ function machineColumns({
     },
     {
       header: "Version",
-      className: recipeTab ? "hidden w-28 xl:table-cell" : "hidden w-28 lg:table-cell",
+      className: recipeTab ? "hidden w-[13%] xl:table-cell" : "hidden w-36 lg:table-cell xl:w-[15%]",
       cellClassName: "whitespace-nowrap",
       bar: "w-20",
-      cell: (machine) =>
-        isPhone(machine) ? (
-          <span className="block truncate font-mono text-code">{machine.phone.app_version}</span>
-        ) : (
-          !machine.reach && (
-            <span className="inline-flex items-center gap-1.5 font-mono text-code">
-              {machineVersion(machine)}
-              <MachineUpdate machine={machine} />
-            </span>
-          )
-        ),
-    },
-    !recipeTab && {
-      header: "System",
-      className: "hidden w-36 min-[1400px]:table-cell",
-      bar: "w-24",
-      cell: (machine) =>
-        isPhone(machine)
-          ? phoneSystem(machine)
-          : !machine.reach && `${formatPlatform(machine.platform)} ${machine.architecture}`,
+      cell: (machine) => (
+        <div className="flex min-w-0 flex-col">
+          {isPhone(machine) ? (
+            <span className="truncate font-mono text-code">{machine.app.app_version}</span>
+          ) : (
+            !machine.reach && (
+              <span className="inline-flex items-center gap-1.5 font-mono text-code">
+                {machineVersion(machine)}
+                <MachineUpdate machine={machine} />
+              </span>
+            )
+          )}
+          <span className="truncate text-xs">
+            {isPhone(machine)
+              ? phoneSystem(machine)
+              : !machine.reach && `${formatPlatform(machine.platform)} ${machine.architecture}`}
+          </span>
+        </div>
+      ),
     },
   ]
 }

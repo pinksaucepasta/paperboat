@@ -19,7 +19,7 @@ type Paths struct {
 }
 
 // DNSFile is where pb and the daemon keep verified addresses; it creates nothing. A root process has none: it must
-// not leave a root-owned file in the login user's state (B8).
+// not leave a root-owned file in the login user's state.
 func DNSFile() string {
 	if statedir.Privileged() {
 		return ""
@@ -36,8 +36,8 @@ func CurrentPaths(uid int) (Paths, error) {
 }
 
 // ResolvePaths is CurrentPaths with the environment given: PAPERBOAT_RUNTIME_STATE_ROOT (absolute) moves the whole
-// layout below it (state in <root>/daemon, socket in <root>/run), for tests and a login user's own tools. home is
-// no longer used: nothing of the local API lives in a home directory.
+// layout below it (state in <root>/daemon, socket in <root>/run), for tests and a login user's own tools. home is not
+// used: nothing of the local API lives in a home directory.
 func ResolvePaths(environ func(string) string, _ string, uid int) (Paths, error) {
 	if environ == nil || uid < 0 {
 		return Paths{}, ErrInvalidConfig

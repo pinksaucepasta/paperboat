@@ -253,10 +253,15 @@ func TestFlowIngestOnPostgres(t *testing.T) {
 		edge := own
 		edge.ID, edge.Mode, edge.NodeID = newID(), "edge", "node"
 		receipt := ingest(t, s, f.machine, nativeflow.Batch{Flows: []nativeflow.Flow{own, stranger, edge}})
-		if fmt.Sprint(receipt.Rejected) != "[1 2]" {
-			t.Fatalf("rejected = %v, want [1 2]", receipt.Rejected)
+		if fmt.Sprint(receipt.Rejected) != "[2]" {
+			t.Fatalf("rejected = %v, want [2]", receipt.Rejected)
 		}
-		got, _ := f.row(f.machine, own.ID)
+		// A peer who has lost access since: the machine's own workspace, without a name.
+		got, _ := f.row(f.machine, stranger.ID)
+		if got.workspace != "personal:"+f.owner || got.srcAccount.String != "" {
+			t.Fatalf("the row of a peer who lost access = %+v", got)
+		}
+		got, _ = f.row(f.machine, own.ID)
 		if got.workspace != "personal:"+f.owner || got.srcAccount.String != f.owner || got.session.Valid {
 			t.Fatalf("host-rules row = %+v", got)
 		}
@@ -424,7 +429,7 @@ func TestFlowIngestOnPostgres(t *testing.T) {
 			t.Fatal("a Pro flow was not stored")
 		}
 		// Server refusals follow the same switch.
-		if err := s.RecordServerDenied(context.Background(), f.freeMachine, f.stranger, "terminal", "machine_not_in_workspace", "personal:"+f.stranger, "k"); err != nil {
+		if err := s.RecordDenied(context.Background(), Refusal{Machine: f.freeMachine, Actor: f.stranger, Capability: "terminal", Reason: "machine_not_in_workspace", Workspace: "personal:" + f.stranger}); err != nil {
 			t.Fatal(err)
 		}
 		var n int
@@ -433,72 +438,312 @@ func TestFlowIngestOnPostgres(t *testing.T) {
 		}
 	})
 
-	t.Run("server refusal is one final row per key", func(t *testing.T) {
+	t.Run("identical server refusals stay open until Prune after their hour", func(t *testing.T) {
 		s := f.service(nil)
-		for range 3 {
-			if err := s.RecordServerDenied(context.Background(), f.machine, f.member, "managed_ssh", "policy", "team:"+f.team, f.member+":managed_ssh:policy:1"); err != nil {
+		clock := now
+		s.Now = func() time.Time { return clock }
+		refuse := func(actor, capability, reason, workspace string) {
+			t.Helper()
+			if err := s.RecordDenied(context.Background(), Refusal{Machine: f.machine, Actor: actor, Capability: capability, Reason: reason, Workspace: workspace}); err != nil {
 				t.Fatal(err)
 			}
+		}
+		for range 3 {
+			refuse(f.member, "managed_ssh", "policy", "team:"+f.team)
 		}
 		// A decided workspace the machine is not in is not trusted: the machine's own workspace instead.
-		if err := s.RecordServerDenied(context.Background(), f.machine, f.member, "exec", "team_sso_required", "team:fl-team-other-"+f.s, "elsewhere"); err != nil {
-			t.Fatal(err)
-		}
-		// Not an access-policy refusal: no flow.
-		if err := s.RecordServerDenied(context.Background(), f.machine, f.member, "terminal", "outside_token_scope", "team:"+f.team, "other"); err != nil {
-			t.Fatal(err)
-		}
+		refuse(f.member, "exec", "team_sso_required", "team:fl-team-other-"+f.s)
+		// Not a refusal of access: no flow.
+		refuse(f.member, "terminal", "rate_limited", "team:"+f.team)
 		// An outsider's refusal is in the machine's own workspace.
-		if err := s.RecordServerDenied(context.Background(), f.machine, f.stranger, "files", "machine_not_in_workspace", "personal:"+f.stranger, "outsider"); err != nil {
-			t.Fatal(err)
-		}
-		rows, err := f.store.SQL().Query(`SELECT workspace_id,src_account_id,consumer,path_mode,reason,final_sequence IS NOT NULL FROM paperboat.flow_events WHERE dst_machine_id=$1 AND path_mode='server' ORDER BY id`, f.machine)
-		if err != nil {
-			t.Fatal(err)
-		}
-		defer rows.Close()
-		var got []string
-		for rows.Next() {
-			var ws, src, consumer, path, reason string
-			var final bool
-			if err := rows.Scan(&ws, &src, &consumer, &path, &reason, &final); err != nil {
+		refuse(f.stranger, "files", "machine_not_in_workspace", "personal:"+f.stranger)
+		readServer := func() []string {
+			t.Helper()
+			rows, err := f.store.SQL().Query(`SELECT workspace_id,src_account_id,consumer,path_mode,reason,final_sequence IS NOT NULL,count FROM paperboat.flow_events WHERE dst_machine_id=$1 AND path_mode='server' ORDER BY id`, f.machine)
+			if err != nil {
 				t.Fatal(err)
 			}
-			got = append(got, fmt.Sprintf("%v %v %v %s %s %v", ws == "team:"+f.team, ws == "personal:"+f.owner, src == f.member, consumer, reason, final))
+			defer rows.Close()
+			var got []string
+			for rows.Next() {
+				var ws, src, consumer, path, reason string
+				var final bool
+				var count int
+				if err := rows.Scan(&ws, &src, &consumer, &path, &reason, &final, &count); err != nil {
+					t.Fatal(err)
+				}
+				got = append(got, fmt.Sprintf("%v %v %v %s %s %v %d", ws == "team:"+f.team, ws == "personal:"+f.owner, src == f.member, consumer, reason, final, count))
+			}
+			return got
 		}
-		want := []string{"true false true ssh policy true", "false true true exec team_sso_required true", "false true false file_transfer machine_not_in_workspace true"}
-		if fmt.Sprint(got) != fmt.Sprint(want) {
-			t.Fatalf("server rows = %v, want %v", got, want)
+		openWant := []string{"true false true ssh policy false 3", "false true true exec team_sso_required false 1", "false true false file_transfer machine_not_in_workspace false 1"}
+		if got := readServer(); fmt.Sprint(got) != fmt.Sprint(openWant) {
+			t.Fatalf("server rows before Prune = %v, want %v", got, openWant)
+		}
+		if _, err := s.Prune(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+		if got := readServer(); fmt.Sprint(got) != fmt.Sprint(openWant) {
+			t.Fatalf("server rows after Prune in the same hour = %v, want %v", got, openWant)
+		}
+		clock = now.Add(2 * time.Hour)
+		if n, err := s.Prune(context.Background()); err != nil || n < 3 {
+			t.Fatalf("Prune after the hour closed %d rows: %v", n, err)
+		}
+		finalWant := []string{"true false true ssh policy true 3", "false true true exec team_sso_required true 1", "false true false file_transfer machine_not_in_workspace true 1"}
+		if got := readServer(); fmt.Sprint(got) != fmt.Sprint(finalWant) {
+			t.Fatalf("server rows after Prune past the hour = %v, want %v", got, finalWant)
+		}
+	})
+
+	t.Run("closed server refusal never changes and uses Service.Now at hour edge", func(t *testing.T) {
+		s := f.service(nil)
+		clock := time.Date(2030, 6, 1, 10, 59, 30, 0, time.UTC)
+		s.Now = func() time.Time { return clock }
+		ctx := context.Background()
+		addUser := func(id string) {
+			t.Helper()
+			t.Cleanup(func() {
+				if _, err := f.store.SQL().ExecContext(ctx, `DELETE FROM paperboat.flow_events WHERE dst_machine_id=$1 AND src_account_id=$2`, f.machine, id); err != nil {
+					t.Error(err)
+				}
+				if _, err := f.store.SQL().ExecContext(ctx, `DELETE FROM paperboat.users WHERE id=$1`, id); err != nil {
+					t.Error(err)
+				}
+			})
+			f.exec(`INSERT INTO paperboat.users(id,workos_subject,primary_email,status) VALUES($1,$1,$1||'@example.test','active')`, id)
+		}
+		type serverRow struct {
+			key           string
+			started, last time.Time
+			ended         sql.NullTime
+			count         int
+			final         sql.NullInt64
+		}
+		rowsFor := func(actor, target string) []serverRow {
+			t.Helper()
+			rows, err := f.store.SQL().QueryContext(ctx, `SELECT flow_key,started_at,last_seen,ended_at,count,final_sequence FROM paperboat.flow_events WHERE dst_machine_id=$1 AND src_account_id=$2 AND path_mode='server' AND coalesce(target,'')=$3 ORDER BY started_at,flow_key`, f.machine, actor, target)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer rows.Close()
+			var out []serverRow
+			for rows.Next() {
+				var r serverRow
+				if err := rows.Scan(&r.key, &r.started, &r.last, &r.ended, &r.count, &r.final); err != nil {
+					t.Fatal(err)
+				}
+				out = append(out, r)
+			}
+			if err := rows.Err(); err != nil {
+				t.Fatal(err)
+			}
+			return out
+		}
+		refuse := func(actor, target string) error {
+			return s.RecordDenied(ctx, Refusal{Machine: f.machine, Actor: actor, Consumer: "private_tcp", Reason: "machine_not_in_workspace", Workspace: "personal:" + actor, Target: target})
+		}
+
+		// A closed row is never changed; a refusal meeting it in the same hour starts the next row.
+		closedActor := "fl_closed_" + f.s
+		addUser(closedActor)
+		if err := refuse(closedActor, "closed-target"); err != nil {
+			t.Fatal(err)
+		}
+		first := rowsFor(closedActor, "closed-target")
+		if len(first) != 1 || !first[0].started.Equal(clock) || first[0].count != 1 || first[0].final.Valid {
+			t.Fatalf("initial row = %+v, want 1 open row at %s", first, clock)
+		}
+		f.exec(`UPDATE paperboat.flow_events SET final_sequence=nextval('flow_events_final_sequence'),finalized_at=clock_timestamp() WHERE flow_key=$1`, first[0].key)
+		orig := rowsFor(closedActor, "closed-target")[0]
+
+		clock = time.Date(2030, 6, 1, 10, 59, 45, 0, time.UTC)
+		if err := refuse(closedActor, "closed-target"); err != nil {
+			t.Fatal(err)
+		}
+		second := rowsFor(closedActor, "closed-target")
+		if len(second) != 2 || second[0] != orig || second[1].key != orig.key+"+" || second[1].final.Valid || second[1].count != 1 || !second[1].started.Equal(clock) {
+			t.Fatalf("after meeting closed row = %+v (orig %+v)", second, orig)
+		}
+		clock = time.Date(2030, 6, 1, 10, 59, 50, 0, time.UTC)
+		if err := refuse(closedActor, "closed-target"); err != nil {
+			t.Fatal(err)
+		}
+		third := rowsFor(closedActor, "closed-target")
+		if len(third) != 2 || third[0] != orig || third[1].count != 2 || !third[1].last.Equal(clock) || !third[1].ended.Time.Equal(clock) {
+			t.Fatalf("second try after closed row = %+v", third)
+		}
+		// Closing every allowed row in the hour fails without altering any of them.
+		for i := 1; i < maxClosedRows; i++ {
+			f.exec(`UPDATE paperboat.flow_events SET final_sequence=nextval('flow_events_final_sequence'),finalized_at=clock_timestamp() WHERE flow_key=$1`, third[len(third)-1].key)
+			if i < maxClosedRows-1 {
+				if err := refuse(closedActor, "closed-target"); err != nil {
+					t.Fatal(err)
+				}
+				third = rowsFor(closedActor, "closed-target")
+			}
+		}
+		if err := refuse(closedActor, "closed-target"); err == nil {
+			t.Fatal("expected error once all closed rows of the hour are taken")
+		}
+		if after := rowsFor(closedActor, "closed-target"); len(after) != maxClosedRows {
+			t.Fatalf("rows after maxClosedRows = %d, want %d", len(after), maxClosedRows)
+		}
+
+		// flow_key hour, started_at and Prune use Service.Now at the hour boundary (far from DB now()).
+		hourActor := "fl_hour_" + f.s
+		addUser(hourActor)
+		tBefore := time.Date(2030, 6, 1, 10, 59, 59, 0, time.UTC)
+		tAfter := time.Date(2030, 6, 1, 11, 0, 0, 0, time.UTC)
+		clock = tBefore
+		if err := refuse(hourActor, "edge"); err != nil {
+			t.Fatal(err)
+		}
+		clock = tAfter
+		if err := refuse(hourActor, "edge"); err != nil {
+			t.Fatal(err)
+		}
+		edgeRows := rowsFor(hourActor, "edge")
+		if len(edgeRows) != 2 {
+			t.Fatalf("hour-edge rows = %+v, want 2 distinct rows", edgeRows)
+		}
+		starts := map[time.Time]bool{edgeRows[0].started.UTC(): true, edgeRows[1].started.UTC(): true}
+		if !starts[tBefore] || !starts[tAfter] {
+			t.Fatalf("hour-edge started_at = %+v, want %s and %s", edgeRows, tBefore, tAfter)
+		}
+		clock = time.Date(2030, 6, 1, 11, 0, 59, 0, time.UTC)
+		if _, err := s.Prune(ctx); err != nil {
+			t.Fatal(err)
+		}
+		for _, r := range rowsFor(hourActor, "edge") {
+			if r.final.Valid {
+				t.Fatalf("Prune at 11:00:59 closed row %+v inside grace minute", r)
+			}
+		}
+		clock = time.Date(2030, 6, 1, 11, 1, 0, 0, time.UTC)
+		if _, err := s.Prune(ctx); err != nil {
+			t.Fatal(err)
+		}
+		for _, r := range rowsFor(hourActor, "edge") {
+			wantClosed := r.started.UTC().Equal(tBefore)
+			if r.final.Valid != wantClosed {
+				t.Fatalf("Prune at 11:01:00 row %+v final=%v, want %v", r, r.final.Valid, wantClosed)
+			}
+		}
+
+		// The hourly cap window uses Service.Now, and a refusal meeting a closed row cannot bypass the cap.
+		capActor := "fl_cap_" + f.s
+		addUser(capActor)
+		capStart := time.Date(2030, 6, 1, 10, 0, 10, 0, time.UTC)
+		clock = capStart
+		for i := range maxServerDenialsPerHour {
+			if err := refuse(capActor, fmt.Sprintf("cap-%d", i)); err != nil {
+				t.Fatal(err)
+			}
+		}
+		droppedAt := func(hour time.Time) int64 {
+			t.Helper()
+			var d int64
+			err := f.store.SQL().QueryRowContext(ctx, `SELECT coalesce(dropped,0) FROM paperboat.flow_ingest_hours WHERE machine_id=$1 AND workspace_id='personal:'||$2 AND hour=$3`, f.machine, f.owner, hour).Scan(&d)
+			if errors.Is(err, sql.ErrNoRows) {
+				return 0
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			return d
+		}
+		capZero := rowsFor(capActor, "cap-0")[0]
+		f.exec(`UPDATE paperboat.flow_events SET final_sequence=nextval('flow_events_final_sequence'),finalized_at=clock_timestamp() WHERE flow_key=$1`, capZero.key)
+		capZero = rowsFor(capActor, "cap-0")[0]
+		clock = time.Date(2030, 6, 1, 10, 0, 20, 0, time.UTC)
+		if err := refuse(capActor, "cap-0"); err != nil {
+			t.Fatal(err)
+		}
+		if got := rowsFor(capActor, "cap-0"); len(got) != 1 || got[0] != capZero {
+			t.Fatalf("refusal meeting closed row bypassed cap: %+v", got)
+		}
+		if d := droppedAt(time.Date(2030, 6, 1, 10, 0, 0, 0, time.UTC)); d != 1 {
+			t.Fatalf("dropped at 10:00Z = %d, want 1", d)
+		}
+		clock = time.Date(2030, 6, 1, 11, 0, 1, 0, time.UTC)
+		if err := refuse(capActor, "cap-0"); err != nil {
+			t.Fatal(err)
+		}
+		if got := rowsFor(capActor, "cap-0"); len(got) != 1 {
+			t.Fatalf("refusal inside Service.Now cap window stored: %+v", got)
+		}
+		if d := droppedAt(time.Date(2030, 6, 1, 11, 0, 0, 0, time.UTC)); d != 1 {
+			t.Fatalf("dropped at 11:00Z = %d, want 1", d)
+		}
+		clock = time.Date(2030, 6, 1, 11, 0, 11, 0, time.UTC)
+		if err := refuse(capActor, "cap-0"); err != nil {
+			t.Fatal(err)
+		}
+		if got := rowsFor(capActor, "cap-0"); len(got) != 2 || !got[1].started.UTC().Equal(clock) {
+			t.Fatalf("refusal just past Service.Now cap window = %+v, want 2nd row at %s", got, clock)
 		}
 	})
 
 	t.Run("open rows and server refusals are bounded per machine", func(t *testing.T) {
 		s := f.service(nil)
-		f.exec(`INSERT INTO paperboat.flow_events(flow_key,workspace_id,dst_machine_id,consumer,path_mode,started_at,last_seen,outcome) SELECT 'h:'||$1||':open'||g,'personal:'||$2,$1,'terminal','direct',now(),now(),'allowed' FROM generate_series(1,$3::int) g`, f.machine, f.owner, maxOpenFlows)
+		// Open server refusal rows do not count against the host open-row cap.
+		if err := s.RecordDenied(context.Background(), Refusal{Machine: f.machine, Actor: f.member, Consumer: "private_tcp", Reason: "policy", Workspace: "team:" + f.team, Target: "open-cap"}); err != nil {
+			t.Fatal(err)
+		}
+		var existingOpen int
+		if err := f.store.SQL().QueryRow(`SELECT count(*) FROM paperboat.flow_events WHERE dst_machine_id=$1 AND final_sequence IS NULL AND path_mode<>'server'`, f.machine).Scan(&existingOpen); err != nil {
+			t.Fatal(err)
+		}
+		f.exec(`INSERT INTO paperboat.flow_events(flow_key,workspace_id,dst_machine_id,consumer,path_mode,started_at,last_seen,outcome) SELECT 'h:'||$1||':open'||g,'personal:'||$2,$1,'terminal','direct',now(),now(),'allowed' FROM generate_series(1,$3::int) g`, f.machine, f.owner, maxOpenFlows-1-existingOpen)
+		allowedOpen := openFlow(now)
+		allowedOpen.AccessSessionID = f.session
+		ingest(t, s, f.machine, nativeflow.Batch{Flows: []nativeflow.Flow{allowedOpen}})
+		if _, ok := f.row(f.machine, allowedOpen.ID); !ok {
+			t.Fatal("an open server refusal counted against the host open-row cap")
+		}
 		open := openFlow(now)
 		open.AccessSessionID = f.session
 		ingest(t, s, f.machine, nativeflow.Batch{Flows: []nativeflow.Flow{open}})
 		if _, ok := f.row(f.machine, open.ID); ok {
 			t.Fatal("an open row past the open-row cap was stored")
 		}
-		f.exec(`DELETE FROM paperboat.flow_events WHERE flow_key LIKE 'h:'||$1||':open%'`, f.machine)
+		f.exec(`DELETE FROM paperboat.flow_events WHERE flow_key LIKE 'h:'||$1||':open%' OR flow_key=$2`, f.machine, "h:"+f.machine+":"+allowedOpen.ID)
 		var before int
-		if err := f.store.SQL().QueryRow(`SELECT count(*) FROM paperboat.flow_events WHERE dst_machine_id=$1 AND path_mode='server' AND workspace_id='personal:'||$2`, f.machine, f.owner).Scan(&before); err != nil {
+		if err := f.store.SQL().QueryRow(`SELECT count(*) FROM paperboat.flow_events WHERE dst_machine_id=$1 AND path_mode='server' AND workspace_id='personal:'||$2 AND src_account_id=$3`, f.machine, f.owner, f.stranger).Scan(&before); err != nil {
 			t.Fatal(err)
 		}
 		for i := range maxServerDenialsPerHour + 5 {
-			if err := s.RecordServerDenied(context.Background(), f.machine, f.stranger, "terminal", "machine_not_in_workspace", "personal:"+f.stranger, fmt.Sprint("probe", i)); err != nil {
+			if err := s.RecordDenied(context.Background(), Refusal{Machine: f.machine, Actor: f.stranger, Consumer: "private_tcp", Reason: "machine_not_in_workspace", Workspace: "personal:" + f.stranger, Target: fmt.Sprint("probe", i)}); err != nil {
 				t.Fatal(err)
 			}
 		}
 		var n int
-		if err := f.store.SQL().QueryRow(`SELECT count(*) FROM paperboat.flow_events WHERE dst_machine_id=$1 AND path_mode='server' AND workspace_id='personal:'||$2`, f.machine, f.owner).Scan(&n); err != nil || n != maxServerDenialsPerHour {
+		if err := f.store.SQL().QueryRow(`SELECT count(*) FROM paperboat.flow_events WHERE dst_machine_id=$1 AND path_mode='server' AND workspace_id='personal:'||$2 AND src_account_id=$3`, f.machine, f.owner, f.stranger).Scan(&n); err != nil || n != maxServerDenialsPerHour {
 			t.Fatalf("server refusal rows = %d, want %d (%v)", n, maxServerDenialsPerHour, err)
+		}
+		// Another person still gets rows after the first person filled the cap.
+		other := "fl_other_" + f.s
+		t.Cleanup(func() {
+			if _, err := f.store.SQL().ExecContext(context.Background(), `DELETE FROM paperboat.flow_events WHERE dst_machine_id=$1 AND src_account_id=$2`, f.machine, other); err != nil {
+				t.Error(err)
+			}
+			if _, err := f.store.SQL().ExecContext(context.Background(), `DELETE FROM paperboat.users WHERE id=$1`, other); err != nil {
+				t.Error(err)
+			}
+		})
+		f.exec(`INSERT INTO paperboat.users(id,workos_subject,primary_email,status) VALUES($1,$1,$1||'@example.test','active')`, other)
+		if err := s.RecordDenied(context.Background(), Refusal{Machine: f.machine, Actor: other, Consumer: "private_tcp", Reason: "machine_not_in_workspace", Workspace: "personal:" + other, Target: "other-probe"}); err != nil {
+			t.Fatal(err)
+		}
+		var otherRows int
+		if err := f.store.SQL().QueryRow(`SELECT count(*) FROM paperboat.flow_events WHERE dst_machine_id=$1 AND path_mode='server' AND workspace_id='personal:'||$2 AND src_account_id=$3`, f.machine, f.owner, other).Scan(&otherRows); err != nil || otherRows != 1 {
+			t.Fatalf("second person's server refusal rows = %d, want 1 (%v)", otherRows, err)
 		}
 		// The refusals past the cap are counted, in the workspace they would have been logged in.
 		var dropped int64
 		want := int64(5 + before)
-		if err := f.store.SQL().QueryRow(`SELECT coalesce(sum(dropped),0) FROM paperboat.flow_ingest_hours WHERE machine_id=$1 AND workspace_id='personal:'||$2`, f.machine, f.owner).Scan(&dropped); err != nil || dropped != want {
+		if err := f.store.SQL().QueryRow(`SELECT coalesce(sum(dropped),0) FROM paperboat.flow_ingest_hours WHERE machine_id=$1 AND workspace_id='personal:'||$2 AND hour<'2030-01-01'`, f.machine, f.owner).Scan(&dropped); err != nil || dropped != want {
 			t.Fatalf("server refusals counted dropped = %d, want %d (%v)", dropped, want, err)
 		}
 	})

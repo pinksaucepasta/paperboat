@@ -8,16 +8,16 @@ import '../../widgets/sheets.dart';
 import 'extra_key_defs.dart';
 import 'extra_keys.dart';
 
-/// Edit the extra-keys row: reorder, remove, add a key from the catalog or one of the person's own
-/// (ConnectBot's keyboard editor, data/keyboard/KeyboardRepository.kt).
+/// Edit the extra-keys row: reorder, remove, add a key from the catalog or one of the person's own.
 class ExtraKeysEditorScreen extends StatelessWidget {
   const ExtraKeysEditorScreen({super.key});
 
   Future<void> _add(BuildContext context) async {
     final prefs = AppScope.of(context).terminalPrefs;
-    final key = await showSheet<Object>(
+    final key = await showListSheet<Object>(
       context,
-      builder: (sheet) => _KeyPicker(
+      builder: (sheet, controller) => _KeyPicker(
+        controller: controller,
         have: {for (final k in prefs.extraKeys) k.id},
         canBreak: extraKeyRows(prefs.extraKeys).length < ExtraKeyDef.maxRows,
       ),
@@ -61,9 +61,10 @@ class ExtraKeysEditorScreen extends StatelessWidget {
       );
       changed = changed?.withPopup(swipe);
     } else {
-      final picked = await showSheet<Object>(
+      final picked = await showListSheet<Object>(
         context,
-        builder: (sheet) => const _KeyPicker(have: {}, popup: true),
+        builder: (sheet, controller) =>
+            _KeyPicker(controller: controller, have: const {}, popup: true),
       );
       if (picked == _noKey) {
         changed = key.withPopup(null);
@@ -241,80 +242,78 @@ const _noKey = 'none';
 /// chooses the key a swipe up sends, so there is no new-row item.
 class _KeyPicker extends StatelessWidget {
   const _KeyPicker({
+    required this.controller,
     required this.have,
     this.popup = false,
     this.canBreak = true,
   });
 
+  final ScrollController controller;
   final Set<String> have;
   final bool popup;
   final bool canBreak;
 
   @override
   Widget build(BuildContext context) {
-    return DraggableScrollableSheet(
-      expand: false,
-      initialChildSize: 0.7,
-      maxChildSize: 0.95,
-      builder: (context, controller) => ListView(
-        controller: controller,
-        children: [
-          if (popup)
-            ListTile(
-              leading: const Icon(Icons.block),
-              title: const Text('No swipe-up key'),
-              onTap: () => Navigator.of(context).pop(_noKey),
-            )
-          else
-            ListTile(
-              enabled: canBreak,
-              leading: const Icon(Icons.subdirectory_arrow_left),
-              title: const Text('New row'),
-              subtitle: canBreak ? null : const Text('The most is four rows'),
-              onTap: () => Navigator.of(context).pop(ExtraKeyDef.rowBreak),
-            ),
+    return ListView(
+      controller: controller,
+      shrinkWrap: true,
+      padding: Space.list(context, bottom: Space.x6),
+      children: [
+        if (popup)
           ListTile(
-            leading: const Icon(Icons.edit_outlined),
-            title: const Text('Your own key'),
-            subtitle: const Text('Text you type often, such as a command'),
-            onTap: () async {
-              final key = await showAppDialog<ExtraKeyDef>(
-                context,
-                builder: (dialog) => const _CustomKeyDialog(),
-              );
-              if (key != null && context.mounted) {
-                Navigator.of(context).pop(key);
-              }
-            },
+            leading: const Icon(Icons.block),
+            title: const Text('No swipe-up key'),
+            onTap: () => Navigator.of(context).pop(_noKey),
+          )
+        else
+          ListTile(
+            enabled: canBreak,
+            leading: const Icon(Icons.subdirectory_arrow_left),
+            title: const Text('New row'),
+            subtitle: canBreak ? null : const Text('The most is four rows'),
+            onTap: () => Navigator.of(context).pop(ExtraKeyDef.rowBreak),
           ),
-          for (final group in extraKeyGroups.entries) ...[
-            SectionHeader(group.key),
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: Space.x4),
-              child: Wrap(
-                spacing: Space.x2,
-                runSpacing: Space.x2,
-                children: [
-                  for (final key in group.value)
-                    Semantics(
-                      label: key.semantics,
-                      excludeSemantics: true,
-                      button: true,
-                      enabled: !have.contains(key.id),
-                      child: ActionChip(
-                        label: ExtraKeyFace(key, style: AppText.mono()),
-                        onPressed: have.contains(key.id)
-                            ? null
-                            : () => Navigator.of(context).pop(key),
-                      ),
+        ListTile(
+          leading: const Icon(Icons.edit_outlined),
+          title: const Text('Your own key'),
+          subtitle: const Text('Text you type often, such as a command'),
+          onTap: () async {
+            final key = await showAppDialog<ExtraKeyDef>(
+              context,
+              builder: (dialog) => const _CustomKeyDialog(),
+            );
+            if (key != null && context.mounted) {
+              Navigator.of(context).pop(key);
+            }
+          },
+        ),
+        for (final group in extraKeyGroups.entries) ...[
+          SectionHeader(group.key),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: Space.x4),
+            child: Wrap(
+              spacing: Space.x2,
+              runSpacing: Space.x2,
+              children: [
+                for (final key in group.value)
+                  Semantics(
+                    label: key.semantics,
+                    excludeSemantics: true,
+                    button: true,
+                    enabled: !have.contains(key.id),
+                    child: ActionChip(
+                      label: ExtraKeyFace(key, style: AppText.mono()),
+                      onPressed: have.contains(key.id)
+                          ? null
+                          : () => Navigator.of(context).pop(key),
                     ),
-                ],
-              ),
+                  ),
+              ],
             ),
-          ],
-          const SizedBox(height: Space.x6),
+          ),
         ],
-      ),
+      ],
     );
   }
 }

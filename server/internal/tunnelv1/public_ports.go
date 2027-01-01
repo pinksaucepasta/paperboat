@@ -31,8 +31,7 @@ func checkPublicPortLimit(ctx context.Context, tx *db.Tx, scope planlimits.Scope
 // EntryRegion is where visitors of a tunnel's public TCP and UDP ports come in.
 type EntryRegion struct {
 	tunnelshared.Region
-	// host is the host of the tunnel's public ports, <host>:<port>: a name or an IP address (paperboat.tunnel_region_host_v1). Empty
-	// while no edge of an own region has a verified address.
+	// host is the host of the tunnel's public ports, <host>:<port>: a region's name under Paperboat's domain or the workspace's own.
 	host string
 }
 
@@ -79,6 +78,14 @@ type regionHostnameError struct{ message string }
 func (e regionHostnameError) Error() string { return e.message }
 func (e regionHostnameError) Unwrap() error { return ErrRegionHostname }
 
+// ErrOwnDomainRequired refuses a TCP or UDP tunnel on own nodes that has no node or domain there to be at; the error text says what to do, for the user.
+var ErrOwnDomainRequired = errors.New("a domain of the workspace is required")
+
+type ownDomainError struct{ message string }
+
+func (e ownDomainError) Error() string { return e.message }
+func (e ownDomainError) Unwrap() error { return ErrOwnDomainRequired }
+
 // checkRegionProtocol refuses a chosen region for anything without a public port of its own.
 func checkRegionProtocol(region, protocol string) error {
 	if region != "" && !publicPortProtocol(protocol) {
@@ -95,14 +102,14 @@ func checkAddressChoice(input CreateTunnelRequest, protocol string) error {
 	return checkRegionProtocol(input.Region, protocol)
 }
 
-// chooseEntryRegionTx makes region, an id or exact name of one of the workspace's own edge regions, the tunnel's entry before its
-// first public port is claimed there. Empty leaves the default, the workspace's primary region (tunnel_port_pools_v1).
+// chooseEntryRegionTx makes region, an id or exact name of one of the two own regions a person picked for the workspace, the tunnel's
+// entry before its first public port is claimed there. Empty leaves the default, the closer region (tunnel_port_pools_v1).
 func chooseEntryRegionTx(ctx context.Context, tx *db.Tx, tunnelID, region string) error {
 	if region == "" {
 		return nil
 	}
 	rows, err := tx.Query(ctx, `SELECT r.id,r.name,coalesce(e.id,''),coalesce(e.name,'') FROM paperboat.tunnels t
-CROSS JOIN LATERAL paperboat.own_tunnel_regions_v1(CASE WHEN t.owner_team_id IS NULL THEN 'account' ELSE 'team' END,coalesce(t.owner_team_id,t.account_id)) r
+CROSS JOIN LATERAL paperboat.pickable_tunnel_regions_v1(CASE WHEN t.owner_team_id IS NULL THEN 'account' ELSE 'team' END,coalesce(t.owner_team_id,t.account_id)) r
 LEFT JOIN LATERAL paperboat.tunnel_entry_v1(t.id) e ON true WHERE t.id=$1 ORDER BY r.rank`, tunnelID)
 	if err != nil {
 		return translate(err)
@@ -128,9 +135,9 @@ LEFT JOIN LATERAL paperboat.tunnel_entry_v1(t.id) e ON true WHERE t.id=$1 ORDER 
 	}
 	switch {
 	case len(ids) == 0:
-		return regionChoiceError{"This workspace uses Paperboat's edges, where the region follows the workspace's primary region. A region can be chosen only among your own edges."}
+		return regionChoiceError{"The region of this tunnel is chosen automatically: the closer of the workspace's two. A region can be named only when the workspace uses two regions of its own nodes that were picked by hand."}
 	case len(matches) == 0:
-		return regionChoiceError{"No region of your own edges is called " + strconv.Quote(region) + ". Choose one of: " + strings.Join(names, ", ") + "."}
+		return regionChoiceError{"No region this workspace uses is called " + strconv.Quote(region) + ". Choose one of: " + strings.Join(names, ", ") + "."}
 	case len(matches) > 1:
 		return regionChoiceError{"Several of your regions are called " + strconv.Quote(region) + ". Name one by its id: " + strings.Join(matches, ", ") + "."}
 	case current != "" && current != matches[0]:

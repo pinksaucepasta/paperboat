@@ -9,8 +9,6 @@ server (the newest origin/deployed/* branch). CREATE INDEX on a table that can b
 CONCURRENTLY (with `-- +goose NO TRANSACTION`); a small table says `-- small-table`, a table the same
 file creates needs nothing: it is empty and nobody writes to it yet.
 Only migrations new relative to origin/main are checked, and only their Up section.
-Prior art: GitLab migration_helpers / Rails strong_migrations (unsafe operations need an explicit
-marker and a post-deploy step); Teleport lib/backend migrations run additive steps only.
 """
 import re
 import subprocess

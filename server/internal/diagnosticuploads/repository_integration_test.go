@@ -34,6 +34,9 @@ func (s *integrationObjects) Stat(_ context.Context, key string) (ObjectMetadata
 	}
 	return metadata, nil
 }
+func (s *integrationObjects) AuthorizeGet(_ context.Context, key, _ string, _ time.Duration) (string, error) {
+	return "https://objects.example.test/" + key, nil
+}
 func (s *integrationObjects) Delete(_ context.Context, key string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -104,10 +107,17 @@ func TestSQLRepositoryDiagnosticUploadLifecycle(t *testing.T) {
 	if _, err := service.Complete(ctx, userB, intent.ID); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("cross-user completion=%v", err)
 	}
-	if found, err := service.Uploaded(ctx, userA, request.CorrelationID); err != nil || found != "" {
+	uploaded := func(userID, reference string) (string, error) {
+		found, err := service.Find(ctx, userID, reference)
+		if errors.Is(err, ErrNotFound) || err == nil && found.State != "uploaded" {
+			return "", nil
+		}
+		return found.UserID, err
+	}
+	if found, err := uploaded(userA, request.CorrelationID); err != nil || found != "" {
 		t.Fatalf("a pending upload resolved as uploaded: %v %v", found, err)
 	}
-	if found, err := service.Uploaded(ctx, userA, clientFailure); err != nil || found != "" {
+	if found, err := uploaded(userA, clientFailure); err != nil || found != "" {
 		t.Fatalf("a pending upload resolved its failure reference: %v %v", found, err)
 	}
 	objects.metadata[intent.ObjectKey] = ObjectMetadata{Bytes: intent.Bytes, SHA256: intent.SHA256, ETag: "etag-integration"}
@@ -132,24 +142,27 @@ func TestSQLRepositoryDiagnosticUploadLifecycle(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if found, err := service.Uploaded(ctx, "", request.CorrelationID); err != nil || found != userA {
+	if found, err := uploaded("", request.CorrelationID); err != nil || found != userA {
 		t.Fatalf("an operator does not learn who uploaded it: %q %v", found, err)
 	}
-	if found, err := service.Uploaded(ctx, userA, request.CorrelationID); err != nil || found != userA {
+	if found, err := uploaded(userA, request.CorrelationID); err != nil || found != userA {
 		t.Fatalf("the uploader's reference does not resolve: %v %v", found, err)
 	}
-	if found, err := service.Uploaded(ctx, userB, request.CorrelationID); err != nil || found != "" {
+	if found, err := uploaded(userB, request.CorrelationID); err != nil || found != "" {
 		t.Fatalf("another account's reference resolved: %v %v", found, err)
 	}
 	// The original failure's reference now finds the bundle, for its owner only; an unlisted one does not.
-	if found, err := service.Uploaded(ctx, userA, clientFailure); err != nil || found != userA {
+	if found, err := uploaded(userA, clientFailure); err != nil || found != userA {
 		t.Fatalf("the client-only failure reference does not find its uploaded bundle: %v %v", found, err)
 	}
-	if found, err := service.Uploaded(ctx, userB, clientFailure); err != nil || found != "" {
+	if found, err := uploaded(userB, clientFailure); err != nil || found != "" {
 		t.Fatalf("another account found the failure reference: %v %v", found, err)
 	}
-	if found, err := service.Uploaded(ctx, userA, supportreport.NewReference()); err != nil || found != "" {
+	if found, err := uploaded(userA, supportreport.NewReference()); err != nil || found != "" {
 		t.Fatalf("an unlisted reference resolved: %v %v", found, err)
+	}
+	if found, err := service.Find(ctx, "", clientFailure); err != nil || found.Bytes != intent.Bytes || found.ObjectKey != intent.ObjectKey || !found.RetainUntil.Equal(intent.RetainUntil) || found.UploadedAt.IsZero() {
+		t.Fatalf("what an operator sees of the bundle: %+v %v", found, err)
 	}
 	var completionAudits int
 	if err := store.SQL().QueryRowContext(ctx, `SELECT count(*) FROM paperboat.audit_events WHERE resource_type='diagnostic_upload' AND resource_id=$1 AND event_type='diagnostics.uploaded'`, intent.ID).Scan(&completionAudits); err != nil {

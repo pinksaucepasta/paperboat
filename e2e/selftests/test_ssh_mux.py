@@ -33,7 +33,7 @@ class Mux(unittest.TestCase):
         self.assertIn('BatchMode=yes', options)
 
     def test_a_terminal_opens_its_own_connection(self):
-        # golden G-33 macOS 2026-12-17: through the shared master, the typed sudo password never reached the pty
+        # through the shared master a typed sudo password never reaches the pty
         argv = SshHost('macpool-9').argv('exec sudo -n /usr/bin/su - person', tty=True)
         self.assertEqual(control_path(argv), 'none')  # ssh uses an option's first value
         self.assertIn('-tt', argv)
@@ -64,7 +64,7 @@ class Mux(unittest.TestCase):
             calls.append(argv)
             return subprocess.CompletedProcess([], 0, b'ok', b'')
         with mock.patch.object(ssh.subprocess, 'run', fake):
-            build.BuildHost('pbvm2').run('echo hello')
+            build.BuildHost('lane2').run('echo hello')
             browser.BrowserHost.ssh(mock.Mock(alias='linuxpool-47'), 'echo hello')
         for argv in calls:
             self.assertIn('ControlMaster=auto', argv)

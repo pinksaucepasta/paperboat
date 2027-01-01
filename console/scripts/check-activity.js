@@ -1,11 +1,5 @@
-// Browser check for F15-06 (Logs). Paste into the console of a signed-in tab on /logs (any workspace).
-// Activity view: the old /activity address lands on /logs; the feed lists events (tr[data-log-row]) newest
-// first, every row has a time, an actor and a written phrase (no raw event codes); the retention line
-// (data-logs-retention) says how long the plan keeps them; a row opens its drawer (data-log-drawer) with every field;
-// the search narrows the list and clearing it brings the feed back. Set `window.__expect` to phrase
-// fragments (for example ["added the domain"]) that real, recent events must show.
-// Network view: it renders (connections, "No connections yet" or the plan upgrade state, never an error), and a Free
-// workspace (the personal one, when the server says the plan has no flow logs) shows the upgrade state. Prints the steps.
+// Browser check of Logs (both views). Paste into the console of a signed-in tab on /logs. Set `window.__expect` to
+// phrase fragments that real, recent events must show. Prints the steps.
 ;(async () => {
   const steps = []
   const pass = (step, ok, detail = "") => steps.push({ step, ok, detail })
@@ -28,7 +22,7 @@
   const view = () => place()?.getAttribute("data-logs-view")
   const rows = () => [...document.querySelectorAll("tr[data-log-row]")]
   const cell = (row, index) => row.children[index]?.textContent.replace(/\s+/g, " ").trim() ?? ""
-  // Activity columns: Time, Actor, Event, Target, Machine.
+  // Activity columns: Time, Actor, Event (with what it is about), Machine.
   const actor = (row) => cell(row, 1)
   const phrase = (row) => cell(row, 2)
   const target = (row) => cell(row, 3)
@@ -126,7 +120,7 @@
     )
     pass(
       "the drawer offers Copy JSON, events like this and connections",
-      ["Copy JSON", "Show events like this", "Show connections"].every((label) => body.includes(label)),
+      ["Show events like this", "Show connections", "Copy JSON"].every((label) => body.includes(label)),
     )
     document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }))
     const closed = await until(() => (document.querySelector("[data-log-drawer]") ? null : true))
