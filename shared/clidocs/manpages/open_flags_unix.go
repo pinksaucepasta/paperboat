@@ -1,6 +1,6 @@
 //go:build unix
 
-package climan
+package manpages
 
 import "syscall"
 

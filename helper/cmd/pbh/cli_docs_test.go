@@ -13,10 +13,10 @@ import (
 var updateCLIReference = flag.Bool("update-cli-docs", false, "regenerate the checked-in man pages")
 
 // The pbh man pages are generated from the same command tree `pbh --help`
-// prints, exactly like pb's (cli's TestCLIReference).
+// prints, exactly like pb's.
 func TestCLIReference(t *testing.T) {
 	root := newRootCommand(nil)
-	files, err := clidocs.Generate(root)
+	files, err := clidocs.Generate(root, "Paperboat self-hosting (pbh)")
 	if err != nil {
 		t.Error(err)
 	}
@@ -32,7 +32,7 @@ func TestCLIReference(t *testing.T) {
 				t.Fatal(err)
 			}
 		} else if existing, err := os.ReadFile(path); err != nil || !bytes.Equal(existing, data) {
-			t.Errorf("%s is missing or stale; run go test -update-cli-docs", name)
+			t.Errorf("%s is missing or stale; run go test ./cmd/pbh -run TestCLIReference -update-cli-docs", name)
 		}
 	}
 	for _, pattern := range []string{"man/man1/*.1"} {
@@ -53,7 +53,7 @@ func TestCLIReference(t *testing.T) {
 					t.Fatal(err)
 				}
 			} else {
-				t.Errorf("obsolete generated page %s; run go test -update-cli-docs", rel)
+				t.Errorf("obsolete generated page %s; run go test ./cmd/pbh -run TestCLIReference -update-cli-docs", rel)
 			}
 		}
 	}

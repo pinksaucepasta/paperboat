@@ -1,5 +1,5 @@
 //go:build !unix
 
-package climan
+package manpages
 
 const manualOpenFlags = 0
