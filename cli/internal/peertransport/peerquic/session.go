@@ -334,7 +334,6 @@ func newPTOTrace() *ptoTrace {
 	return &ptoTrace{id: rand.Text(), confirmed: make(chan struct{})}
 }
 
-func (*ptoTrace) SupportsSchemas(schema string) bool { return schema == qlog.EventSchema }
 func (t *ptoTrace) AddProducer() qlogwriter.Recorder { return &ptoRecorder{ptoTrace: t} }
 
 type ptoRecorder struct {

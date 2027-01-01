@@ -18,7 +18,4 @@ func TestPTOTraceCountsExpirationsAcrossResets(t *testing.T) {
 	if got := trace.current.Load(); got != 0 {
 		t.Fatalf("current PTO count=%d", got)
 	}
-	if !trace.SupportsSchemas(qlog.EventSchema) || trace.SupportsSchemas("other") {
-		t.Fatal("unexpected qlog schema support")
-	}
 }

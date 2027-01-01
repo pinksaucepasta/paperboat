@@ -14,7 +14,6 @@ type wireTrace struct {
 	id  string
 }
 
-func (*wireTrace) SupportsSchemas(schema string) bool { return schema == qlog.EventSchema }
 func (t *wireTrace) AddProducer() qlogwriter.Recorder {
 	return &ptoRecorder{ptoTrace: t.pto, connection: t.id}
 }
@@ -45,7 +44,7 @@ func (r *ptoRecorder) recordWireEvent(event qlogwriter.Event) {
 	case *qlog.CongestionStateUpdated:
 		r.recordWireEvent(*e)
 		return
-	case qlog.LossTimerUpdated:
+	case qlog.TimerUpdated:
 		if !diagnostics.TerminalHopsEnabled() {
 			return
 		}
@@ -53,7 +52,7 @@ func (r *ptoRecorder) recordWireEvent(event qlogwriter.Event) {
 		if !e.Time.IsZero() {
 			fields = append(fields, "timer_unix_us", e.Time.UnixMicro())
 		}
-	case *qlog.LossTimerUpdated:
+	case *qlog.TimerUpdated:
 		r.recordWireEvent(*e)
 		return
 	case qlog.ParametersSet:
