@@ -26,7 +26,8 @@ import (
 type S3 struct {
 	mu      sync.Mutex
 	objects map[string][]byte
-	refuse  string // the method, or LIST, that answers 403
+	rules   map[string][]byte // a bucket's CORS rules
+	refuse  string            // the method, or LIST, that answers 403
 	client  *http.Client
 }
 
@@ -41,6 +42,15 @@ func (s *S3) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case method == s.refuse:
 		w.WriteHeader(http.StatusForbidden)
 		_, _ = io.WriteString(w, `<Error><Code>AccessDenied</Code><Message>not allowed</Message></Error>`)
+	case r.URL.Query().Has("cors") && method == http.MethodPut: // the bucket's rules are no object
+		s.rules[key], _ = io.ReadAll(r.Body)
+	case r.URL.Query().Has("cors"):
+		rules, ok := s.rules[key]
+		if !ok {
+			w.WriteHeader(http.StatusNotFound)
+			rules = []byte(`<Error><Code>NoSuchCORSConfiguration</Code><Message>missing</Message></Error>`)
+		}
+		_, _ = w.Write(rules)
 	case method == "LIST":
 		_, _ = io.WriteString(w, `<ListBucketResult>`)
 		bucket := strings.TrimRight(key, "/") + "/"
@@ -62,9 +72,6 @@ func (s *S3) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case r.Method == http.MethodDelete:
 		delete(s.objects, key)
 		w.WriteHeader(http.StatusNoContent)
-	case !ok && r.URL.Query().Has("cors"):
-		w.WriteHeader(http.StatusNotFound)
-		_, _ = io.WriteString(w, `<Error><Code>NoSuchCORSConfiguration</Code><Message>missing</Message></Error>`)
 	case !ok:
 		w.WriteHeader(http.StatusNotFound)
 		_, _ = io.WriteString(w, `<Error><Code>NoSuchKey</Code><Message>missing</Message></Error>`)
@@ -85,7 +92,7 @@ func New(t *testing.T, store *db.DB) (*filestorage.Service, *S3) {
 			t.Fatal(err)
 		}
 	}
-	s3 := &S3{objects: map[string][]byte{}}
+	s3 := &S3{objects: map[string][]byte{}, rules: map[string][]byte{}}
 	server := httptest.NewTLSServer(s3)
 	t.Cleanup(server.Close)
 	transport := server.Client().Transport.(*http.Transport).Clone()
