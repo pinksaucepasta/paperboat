@@ -41,7 +41,7 @@ func (w *cancelAfterWrite) Write(p []byte) (int, error) {
 }
 
 // verifiedTestDomain is the domain list of a workspace that may use names under example.test.
-const verifiedTestDomain = `{"data":{"items":[{"id":"wsd_12345678","hostname":"example.test","purpose":"tunnels","state":"verified"}],"total":1,"limit":100,"offset":0,"next_offset":null}}`
+const verifiedTestDomain = `{"data":{"items":[{"id":"wsd_12345678","hostname":"example.test","purpose":"tunnels","state":"verified"}],"pagination":{"limit":200,"offset":0,"total":1,"next_offset":null}}}`
 
 func tunnelCommandFixture(t *testing.T, handler http.HandlerFunc) tunnelDependencies {
 	t.Helper()

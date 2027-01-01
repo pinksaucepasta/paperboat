@@ -33,7 +33,7 @@ func TestTunnelCreateChecksItsDomainFirst(t *testing.T) {
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				if r.URL.Path == "/v1/domains" {
 					w.WriteHeader(test.status)
-					_, _ = io.WriteString(w, `{"data":{"items":[`+test.domain+`],"total":1,"limit":100,"offset":0,"next_offset":null}}`)
+					_, _ = io.WriteString(w, `{"data":{"items":[`+test.domain+`],"pagination":{"limit":200,"offset":0,"total":1,"next_offset":null}}}`)
 					return
 				}
 				created = true
@@ -61,9 +61,9 @@ func TestTunnelCreateChecksItsDomainFirst(t *testing.T) {
 
 // When the server refuses a later step, its reason is shown with the recovery.
 func TestTunnelCreateNamesWhyALaterStepFailed(t *testing.T) {
-	refused := &api.APIError{Status: http.StatusConflict, Code: "domain_conflict", Message: "app.example.test is on another tunnel."}
+	refused := &api.APIError{Status: http.StatusConflict, Code: "domain_not_verified", ServerMessage: "The domain of app.example.test is not verified."}
 	message := userFacingError(tunnelCreateDomainError("tunnel_12345678", "app.example.test", "route_12345678", "addition", refused))
-	if !strings.Contains(message, "is on another tunnel") || !strings.Contains(message, "was created") {
+	if !strings.Contains(message, "app.example.test is not verified") || !strings.Contains(message, "was created") {
 		t.Fatalf("message = %q", message)
 	}
 }
