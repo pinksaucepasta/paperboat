@@ -10,7 +10,10 @@ interface Props {
 const { rows, heads, label, mono = false } = Astro.props
 ---
 
-<div class:list={["ledger", { mono, compared: heads }]} style={`--n: ${(rows[0]?.length ?? 2) - 1}`}>
+<div
+  class:list={["ledger", { mono, compared: heads, pair: heads?.length === 3 }]}
+  style={`--n: ${(rows[0]?.length ?? 2) - 1}`}
+>
   <table aria-label={label}>
     {heads && <thead>
       <tr>
@@ -60,6 +63,12 @@ const { rows, heads, label, mono = false } = Astro.props
 
   :is(th, td):first-child {
     padding-left: var(--pad);
+  }
+
+  /* Two things compared: their answers get the room. */
+  .pair tr > :first-child {
+    width: 24%;
+    padding-right: 16px;
   }
 
   thead th {

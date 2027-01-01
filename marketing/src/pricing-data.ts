@@ -77,7 +77,7 @@ export const featureGroups: { title: string; rows: { feature: string; cells: [Pl
       { feature: "Network flow logs kept for", cells: [false, flowLogRetention[1], flowLogRetention[2]] },
       { feature: "Team members with lasting access to shared machines", cells: [false, false, true] },
       { feature: "Roles: owner, admin, billing, auditor, member", cells: [false, false, true] },
-      { feature: "Company sign-in (OpenID Connect) and directory sync (SCIM)", cells: [false, false, true] },
+      { feature: "Company sign-in (OpenID Connect) and directory sync (SCIM 2.0)", cells: [false, false, true] },
       { feature: "Company sign-in over SAML, as an add-on", cells: [false, false, samlAddon.price] },
       {
         feature: "Audit log export (CSV, JSON), and sending it to your server or S3 bucket",

@@ -131,9 +131,16 @@ const empty = (text: string) => text === "n/a" || text === "No"
 
 <style>
   .compare {
-    --label: 200px;
+    --label: 236px;
     --colmin: 168px;
+    --gap: 24px;
     position: relative;
+  }
+
+  /* Three answers in a row need the room. */
+  .compare[data-picker] {
+    --label: 212px;
+    --gap: 16px;
   }
 
   /* Column headings stay in view while the table scrolls; on a phone they slide with the columns. */
@@ -152,11 +159,20 @@ const empty = (text: string) => text === "n/a" || text === "No"
     background: color-mix(in srgb, var(--paper) 94%, transparent);
   }
 
+  /* Our column is tinted from its heading to its last answer. */
+  .head.us,
+  .cell.us {
+    align-self: stretch;
+    margin-inline: calc(var(--gap) / -2);
+    padding-inline: calc(var(--gap) / 2);
+    background: color-mix(in srgb, var(--cobalt) 7%, transparent);
+  }
+
   .heads-track,
   .row {
     display: grid;
     grid-template-columns: var(--label) repeat(var(--count), minmax(var(--colmin), 1fr));
-    column-gap: 24px;
+    column-gap: var(--gap);
   }
 
   /* The picker renders every product; only the chosen ones take a column. */
@@ -245,10 +261,14 @@ const empty = (text: string) => text === "n/a" || text === "No"
   }
 
   .row {
-    padding-block: 14px;
     border-top: 0.5px solid var(--rule);
     font-size: var(--text-ui);
     line-height: 1.45;
+  }
+
+  .label,
+  .cell {
+    padding-block: 14px;
   }
 
   .label {
@@ -367,7 +387,7 @@ const empty = (text: string) => text === "n/a" || text === "No"
 
     .label {
       grid-column: 1 / -1;
-      padding-bottom: 6px;
+      padding-bottom: 0;
       font-size: var(--text-small);
     }
 

@@ -35,7 +35,7 @@ const c = cells(sources, {
   ssh_vscode: ["Yes, through your ssh config file", "vscode"],
   files_send: ["Yes, scp, sftp or rsync", "scp"],
   files_inbox: ["No", "scp"],
-  files_large: ["Yes; rsync --partial keeps unfinished files", "rsync"],
+  files_large: ["Yes, rsync --partial resumes", "rsync"],
   env_secrets: ["With sops; you wire up delivery", "sops"],
   env_where: ["Wherever your scripts decrypt them", "sops"],
   config_sync: ["A dotfiles repo and your own scripts"],
@@ -68,7 +68,7 @@ const c = cells(sources, {
   updates: ["You patch each host yourself"],
   automation: ["Yes, ssh in scripts, with exit codes", "ssh"],
   mcp: ["No", "openssh"],
-  platforms: ["Unix-like OSes; an optional feature on Windows", "windows"],
+  platforms: ["Unix-like systems; optional on Windows", "windows"],
   pricing_model: ["Free software; you pay for servers", "openssh"],
   free_tier: ["Free and open source", "openssh"],
 })
@@ -95,27 +95,27 @@ export const diy: Product = {
   ],
   glance: [
     {
-      label: "Keeps running when you disconnect",
+      label: "Runs on when you disconnect",
       them: c.terminal_persistent,
-      us: "Yes, sessions keep running on the machine",
+      us: "Yes, on the machine",
     },
-    { label: "Shows the output you missed", them: c.terminal_replay, us: "Yes, replays what you missed on reconnect" },
+    { label: "Shows the output you missed", them: c.terminal_replay, us: "Yes, when you reconnect" },
     {
       label: "Record and replay sessions",
       them: c.terminal_record,
       us: "Yes, on every plan, encrypted on the machine",
     },
     { label: "Keys handled for you", them: c.ssh_keys, us: "Yes, keys and host trust handled" },
-    { label: "End-to-end encrypted variables", them: c.env_secrets, us: "Yes, end-to-end encrypted" },
+    { label: "Encrypted variables", them: c.env_secrets, us: "Yes, end-to-end encrypted" },
     { label: "Public link in one command", them: c.tunnel_quick, us: "Yes, pb 3000" },
     { label: "Permanent addresses", them: c.tunnel_permanent, us: "Yes, names that stay" },
     {
-      label: "Set up any number of machines in one command",
+      label: "Set up a machine in one line",
       them: c.setup_one_line,
-      us: "Yes, recipes: access, secrets, config, tunnels",
+      us: "Yes, with a recipe",
     },
     { label: "Audit log", them: c.audit_log, us: "On every plan, kept 30 days to a year" },
-    { label: "How you pay", them: c.pricing_model, us: "By bandwidth through our servers; Team per seat" },
+    { label: "How you pay", them: c.pricing_model, us: "By bandwidth; Team per seat" },
   ],
   gains: [
     {
