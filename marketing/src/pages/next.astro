@@ -8,20 +8,12 @@ import List from "../components/front/List.astro"
 import Player from "../components/front/Player.astro"
 import Recipe from "../components/front/Recipe.astro"
 import Shot from "../components/front/Shot.astro"
+import NightEnd from "../components/NightEnd.astro"
 import { softwareSchema } from "../schema"
-import {
-  consoleUrl,
-  githubPath,
-  installCommand,
-  linkTarget,
-  plans,
-  sourceUrl,
-  topUp,
-  windowsInstallCommand,
-} from "../site"
+import { consoleUrl, githubPath, linkTarget, plans, sourceUrl, topUp } from "../site"
 
 const description =
-  "Reach your computers and servers from anywhere: terminals, private apps, public links, files and secrets. Free for personal use."
+  "Reach your computers and servers from anywhere: terminals, private apps, links, files and secrets. Free for personal use."
 const [free, pro, team] = plans
 
 const together = [
@@ -247,10 +239,6 @@ const prices = [
     link: ["Create a team", `${consoleUrl}/team?create=1`],
   },
 ]
-const commands = [
-  ["macOS and Linux", installCommand],
-  ["Windows", windowsInstallCommand],
-]
 const questions = [
   [
     "How is this different from a VPN?",
@@ -285,6 +273,12 @@ const questions = [
     <section>
       <div class="sheet open">
         <div class="promise">
+          <a class="announce" href="/blog/recipes/"><span class="announce-tag">New</span
+            ><span
+              >Recipes: set up <span class="announce-long">a hundred </span
+              >machines<span class="announce-tail"> in one command</span></span
+            ><Icon name="arrow-right" size={16} />
+          </a>
           <h1>Use every machine like it's right in front of you</h1>
           <p class="lead">
             Run terminals, open your apps, share files, create tunnels, and sync secrets and config across all your
@@ -314,7 +308,7 @@ const questions = [
         </div>
         <div class="scene whole wide g-fuji">
           <Shot
-            name="terminal"
+            name="claude"
             alt="A terminal on the machine homelab, open in the browser. Claude Code looked at a pasted screenshot, ran the tests and asks before it changes a file. Ben Osei is watching."
           />
         </div>
@@ -473,7 +467,8 @@ const questions = [
             <h2 id="works-title">Works on its own, and with what you have</h2>
             <p class="lead">
               You don't need a VPN for it. If you already have one, both can run on the same machine: Paperboat adds no
-              network adapter and leaves your routes and DNS alone.
+              network adapter, routes or DNS entries. For exit nodes and private tunnels it uses the system's proxy
+              setting.
             </p>
           </div>
         </div>
@@ -549,25 +544,8 @@ const questions = [
         </div>
       </div>
     </section>
-
-    <section id="install" aria-labelledby="last-title">
-      <div class="sheet last">
-        <div>
-          <h2 id="last-title">Start with two machines</h2>
-          <p class="lead">Run this on the one you have here, and on the one you want to reach.</p>
-        </div>
-        <ul>
-          {commands.map(([system, command]) => <li>
-            <span>{system}</span><code>{command}</code>
-            <button type="button" data-copy={command} aria-label={`Copy the command for ${system}`}>
-              <Icon name="copy" size={19} class="idle" /><Icon name="check" size={19} class="done" />
-              <span class="visually-hidden" role="status" data-copy-status></span>
-            </button>
-          </li>)}
-        </ul>
-      </div>
-    </section>
   </div>
+  <NightEnd title="Start with two machines" />
 </Page>
 
 <style>
@@ -583,15 +561,56 @@ const questions = [
     padding: clamp(52px, 7vw, 104px) var(--pad);
   }
 
+  /* The announcement above the title. */
+  .announce {
+    display: inline-flex;
+    align-items: center;
+    align-self: flex-start;
+    gap: 10px;
+    max-width: 100%;
+    margin-bottom: 26px;
+    padding: 5px 14px 5px 5px;
+    border: 1px solid var(--edge);
+    border-radius: 999px;
+    font-size: var(--text-ui);
+    font-weight: 500;
+    color: var(--ink);
+    white-space: nowrap;
+  }
+
+  .announce:hover {
+    border-color: var(--ink);
+  }
+
+  .announce-tag {
+    padding: 2px 9px;
+    border-radius: 999px;
+    background: var(--cobalt);
+    font-size: var(--text-small);
+    color: #fff;
+  }
+
+  @media (max-width: 520px) {
+    .announce-long {
+      display: none;
+    }
+  }
+
+  @media (max-width: 400px) {
+    .announce-tail {
+      display: none;
+    }
+  }
+
   h1 {
-    font-size: clamp(2.5rem, 1.4rem + 3.3vw, 4rem);
+    font-size: var(--text-h1);
     line-height: 1.04;
     letter-spacing: -0.034em;
   }
 
   .promise .lead {
     margin-top: 22px;
-    font-size: clamp(1.125rem, 1rem + 0.4vw, 1.3125rem);
+    font-size: var(--text-lede);
   }
 
   .go {
@@ -605,7 +624,7 @@ const questions = [
   .go .button {
     min-height: 48px;
     padding-inline: 22px;
-    font-size: 1rem;
+    font-size: var(--text-body);
   }
 
   .host {
@@ -734,7 +753,7 @@ const questions = [
   .amount b {
     margin-right: 4px;
     font-family: var(--font-brand);
-    font-size: 2.75rem;
+    font-size: var(--text-price);
     font-weight: 600;
     line-height: 1;
     letter-spacing: -0.035em;
@@ -782,7 +801,7 @@ const questions = [
     justify-content: space-between;
     gap: 16px;
     padding: 23px var(--pad);
-    font-size: 1.125rem;
+    font-size: var(--text-card);
     font-weight: 500;
     line-height: 1.35;
     color: var(--ink);
@@ -840,83 +859,9 @@ const questions = [
     text-underline-offset: 3px;
   }
 
-  /* A flat blue cell closes the sheet; the command is the next step, so it stands here. */
-  .last {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-    align-items: center;
-    border: 0;
-    background: var(--cobalt);
-    color: #fff;
-  }
-
-  .last > * {
-    padding: clamp(48px, 7vw, 96px) var(--pad);
-  }
-
-  .last h2 {
-    color: #fff;
-  }
-
-  .last .lead {
-    margin-top: 14px;
-  }
-
-  .last li {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) 44px;
-    align-items: center;
-    padding-block: 14px;
-    border-top: 1px solid rgb(255 255 255 / 0.35);
-  }
-
-  .last li:last-child {
-    border-bottom: 1px solid rgb(255 255 255 / 0.35);
-  }
-
-  .last li > span {
-    grid-column: 1 / -1;
-    font-size: var(--text-ui);
-  }
-
-  .last code {
-    padding: 0;
-    background: none;
-    font-size: clamp(0.875rem, 1.35vw, 1.125rem);
-    white-space: normal;
-    overflow-wrap: anywhere;
-    color: #fff;
-  }
-
-  .last button {
-    display: grid;
-    place-items: center;
-    width: 44px;
-    height: 44px;
-    border-radius: 7px;
-  }
-
-  .last button:hover {
-    background: rgb(255 255 255 / 0.16);
-  }
-
-  .last button:focus-visible {
-    outline-color: #fff;
-  }
-
-  .last :global(.done),
-  .last [data-copied] :global(.idle) {
-    display: none;
-  }
-
-  .last [data-copied] :global(.done) {
-    display: block;
-  }
-
   @media (max-width: 960px) {
     .open,
     .ask,
-    .last,
     .halves,
     .agents {
       grid-template-columns: minmax(0, 1fr);
@@ -939,10 +884,6 @@ const questions = [
     .ask > div {
       border-left: 0;
       border-top: 1px solid var(--line);
-    }
-
-    .last > ul {
-      padding-top: 0;
     }
   }
 </style>

@@ -151,7 +151,7 @@ const kept = narrow.split(" ").length
   }
 
   .address {
-    font-size: 14px;
+    font-size: var(--text-code);
     line-height: 20px;
   }
 
@@ -161,7 +161,7 @@ const kept = narrow.split(" ").length
     padding-inline: 9px;
     border-radius: 99px;
     background: rgb(226 39 39 / 0.1);
-    font-size: 10px;
+    font-size: calc(var(--text-tiny) - 2px);
     line-height: 20px;
     color: #dc2627;
   }

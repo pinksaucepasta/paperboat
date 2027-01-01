@@ -138,7 +138,7 @@ const speeds = [1, 2, 4, 8]
   section > .pad > .title {
     display: block;
     padding-block: 4px 8px;
-    font-size: 16px;
+    font-size: var(--text-body);
     font-weight: 500;
     line-height: 24px;
     color: var(--ui-ink);
@@ -151,22 +151,21 @@ const speeds = [1, 2, 4, 8]
   }
 
   .picture pre {
-    --size: clamp(9px, calc((100cqw - 24px) / (var(--columns) * 0.61)), 14px);
     overflow: auto hidden;
     margin: 0;
     padding: 8px 12px 4px;
     border-radius: 8px;
     background: none;
     font-family: var(--font-mono);
-    font-size: var(--size);
-    line-height: calc(var(--size) * 1.22);
+    font-size: clamp(9px, calc((100cqw - 24px) / (var(--columns) * 0.61)), var(--text-code));
+    line-height: 1.22;
     color: var(--ui-ink);
     scrollbar-width: none;
   }
 
   .picture pre > span {
     display: block;
-    height: calc(var(--size) * 1.22);
+    height: 1.22em;
   }
 
   .picture :global(b) {
@@ -304,7 +303,7 @@ const speeds = [1, 2, 4, 8]
     padding: 0;
     border: 1px solid var(--ui-edge);
     border-radius: 8px;
-    font-size: 13px;
+    font-size: var(--text-small);
     font-weight: 500;
   }
 

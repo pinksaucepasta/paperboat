@@ -38,7 +38,7 @@
     0 0 0 1px rgb(10 20 40 / 0.14),
     0 24px 60px rgb(10 20 40 / 0.3);
   font-family: var(--font-sans);
-  font-size: 15px;
+  font-size: var(--text-ui);
   line-height: 22px;
   text-align: left;
   color: var(--ui-ink);
@@ -72,7 +72,7 @@
 
 .ui .mono {
   font-family: var(--font-mono);
-  font-size: 13px;
+  font-size: var(--text-small);
   line-height: 18px;
 }
 
@@ -81,7 +81,7 @@
 }
 
 .ui .small {
-  font-size: 13px;
+  font-size: var(--text-small);
   line-height: 18px;
 }
 
@@ -124,7 +124,7 @@
   padding-inline: 10px;
   border: 1px solid var(--ui-edge);
   border-radius: 8px;
-  font-size: 13px;
+  font-size: var(--text-small);
   font-weight: 500;
   line-height: 22px;
   white-space: nowrap;
@@ -150,7 +150,7 @@
   border: 1px solid var(--ui-edge);
   border-radius: 8px;
   background: var(--ui-input);
-  font-size: 13px;
+  font-size: var(--text-small);
 }
 
 .ui .field > span {
@@ -184,7 +184,7 @@
 
 .ui .label {
   margin-block: 16px 6px;
-  font-size: 13px;
+  font-size: var(--text-small);
   font-weight: 500;
   color: var(--ui-ink);
 }
