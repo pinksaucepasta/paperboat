@@ -292,17 +292,12 @@ def github_skew_status(commit, context):
 
 
 def send_alert(message):
-    """alerts.log, and the coordinator thread when one is named."""
+    """One line in alerts.log."""
     try:
         with open(ALERTS, "a") as log:
             log.write(f"{iso(time.time())} {message}\n")
     except OSError:
         pass
-    if thread := os.environ.get("CANARY_ALERT_THREAD"):
-        try:
-            subprocess.run(["t3", "thread", "send", thread, message], timeout=30, capture_output=True)
-        except (OSError, subprocess.TimeoutExpired):
-            pass
 
 
 def shell(target, script, timeout=900):
@@ -316,7 +311,7 @@ def shell(target, script, timeout=900):
 
 def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("--what", required=True, help="worktree and what is deployed, written into the deploy lock")
+    p.add_argument("--what", required=True, help="what is deployed, written into the deploy lock")
     p.add_argument("--deploy", required=True, help="the deploy command, run with sh -c on this host")
     p.add_argument("--commit", action="append", required=True,
                    help="full sha of a commit whose images the deploy command switches to (repeatable); must be on origin/main")

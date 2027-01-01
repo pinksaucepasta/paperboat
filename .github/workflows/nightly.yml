@@ -1,6 +1,6 @@
 name: Nightly
 
-# Checks too slow for every push (tools/ci/nightly.sh, which also runs them on a host of our own): every fuzz target for a
+# Checks too slow for every push (tools/ci/nightly.sh): every fuzz target for a
 # bounded time, and the Docker network-fault topology tests. A failure fails its job. Nothing here runs on a push.
 
 on:

@@ -187,7 +187,9 @@ jobs:
           print(f'local_access_domain={local}')
           print(f'ssh_endings={endings}')
           PY
+      # Only the publish run needs the release host: a release is built and drafted without it, also when there is no host yet.
       - name: Configure protected origin read identity
+        if: github.event_name == 'workflow_dispatch'
         env:
           PAPERBOAT_RELEASE_SSH_KEY: ${{ secrets.PAPERBOAT_RELEASE_SSH_KEY }}
           PAPERBOAT_RELEASE_KNOWN_HOSTS: ${{ secrets.PAPERBOAT_RELEASE_KNOWN_HOSTS }}
@@ -201,6 +203,7 @@ jobs:
           printf '%s\n' "$PAPERBOAT_RELEASE_KNOWN_HOSTS" > "$HOME/.ssh/known_hosts"
           chmod 0600 "$HOME/.ssh/paperboat-release" "$HOME/.ssh/known_hosts"
       - name: Verify production metadata origin is readable
+        if: github.event_name == 'workflow_dispatch'
         env:
           RELEASE_HOST: ${{ steps.endpoints.outputs.release_host }}
           RELEASE_URL: ${{ steps.endpoints.outputs.release_url }}
@@ -523,17 +526,20 @@ jobs:
       - name: Build and smoke test the official Windows amd64 executable
         shell: powershell
         run: ./tools/package-smoke.ps1 -Arch amd64 -Version $env:RELEASE_VERSION -ServerUrl $env:DEFAULT_SERVER_URL
-      # Release 2026.11.09.7: the published installer confirmed `pb reset` with a host name pb rejected.
       - name: Installer and pb agree on this machine's host name
         shell: powershell
         run: |
           & python ..\tools\testwrapper.py go test ./tools -run TestInstallPowerShellConfirmsTheResetWithTheHostNamePbReads -count=1 -v
           if ($LASTEXITCODE -ne 0) { throw 'The Windows installer would confirm the reset with a host name pb rejects.' }
-      # 2026.11.10.0 baked a release URL its own code could not use: pairing and `pb update bundle` got 404.
       - name: Candidate saves the published release from its built-in release repository
         shell: powershell
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           $ErrorActionPreference = 'Stop'
+          $published = gh api "repos/$env:GITHUB_REPOSITORY/releases?per_page=100" --jq '[.[] | select(.draft | not)] | length'
+          if ($LASTEXITCODE -ne 0) { throw 'The releases of this repository could not be read.' }
+          if ($published -eq '0') { Write-Host 'Nothing is published yet: there is no release to save.'; exit 0 }
           $candidate = Join-Path $env:GITHUB_WORKSPACE 'cli\dist\pb-windows-amd64.exe'
           $bundle = Join-Path $env:RUNNER_TEMP 'published-amd64.pb-update'
           & $candidate update bundle --output $bundle
@@ -595,17 +601,20 @@ jobs:
       - name: Build and smoke test the official Windows arm64 executable
         shell: powershell
         run: ./tools/package-smoke.ps1 -Arch arm64 -Version $env:RELEASE_VERSION -ServerUrl $env:DEFAULT_SERVER_URL
-      # Release 2026.11.09.7: the published installer confirmed `pb reset` with a host name pb rejected.
       - name: Installer and pb agree on this machine's host name
         shell: powershell
         run: |
           & python ..\tools\testwrapper.py go test ./tools -run TestInstallPowerShellConfirmsTheResetWithTheHostNamePbReads -count=1 -v
           if ($LASTEXITCODE -ne 0) { throw 'The Windows installer would confirm the reset with a host name pb rejects.' }
-      # 2026.11.10.0 baked a release URL its own code could not use: pairing and `pb update bundle` got 404.
       - name: Candidate saves the published release from its built-in release repository
         shell: powershell
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           $ErrorActionPreference = 'Stop'
+          $published = gh api "repos/$env:GITHUB_REPOSITORY/releases?per_page=100" --jq '[.[] | select(.draft | not)] | length'
+          if ($LASTEXITCODE -ne 0) { throw 'The releases of this repository could not be read.' }
+          if ($published -eq '0') { Write-Host 'Nothing is published yet: there is no release to save.'; exit 0 }
           $candidate = Join-Path $env:GITHUB_WORKSPACE 'cli\dist\pb-windows-arm64.exe'
           $bundle = Join-Path $env:RUNNER_TEMP 'published-arm64.pb-update'
           & $candidate update bundle --output $bundle
@@ -1096,8 +1105,7 @@ jobs:
             -severity routine \
             -cohort-seed "candidate-$RELEASE_VERSION" \
             -output "$input_dir/deployment-plan.json"
-          # Dev acceptance release: make every supported platform wave eligible
-          # immediately while keeping the signed stability policy unchanged.
+          # Every platform gets the release at once; the signed stability policy stays as it is.
           python3 - "$input_dir/deployment-plan.json" <<'PYPLAN'
           import json
           import pathlib

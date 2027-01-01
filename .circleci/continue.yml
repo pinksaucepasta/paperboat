@@ -1,12 +1,7 @@
-# The jobs of a pipeline; .circleci/config.yml (the setup config) continues into this file. A new pipeline parameter goes in both files.
-#   - workflow `test`: every push to main, to a batch/** lane branch and to a ci/** branch.
-#     A job whose group of jobs was green with the same inputs on an earlier commit ends at its second step (tools/ci/reuse.py; the keys are
-#     made once by the setup config and arrive as the parameter reuse_keys); the CI check of
-#     test.yml records the groups that are green on a commit.
-#   - workflow `skip`: instead of `test` when the commit changes only paths no test builds or runs (tools/ci/changes.py): the `policy` job
-#     (it reads marketing/: domains, doc links) and `gate`.
-#   - workflow `narrow`: started through CircleCI (Trigger pipeline, or its API) with a job, a go test -run pattern and a count, on a commit
-#     that is not pushed with a run of its own (its message has "[skip ci]").
+# The jobs, continued from config.yml. A new pipeline parameter goes in both files. Workflows:
+#   test     everything; a job that was green with the same inputs before is not run again (tools/ci/reuse.py)
+#   skip     when only files changed that no test reads (tools/ci/changes.py)
+#   narrow   one job, started by hand with the parameter `module`
 version: 2.1
 
 parameters:
@@ -93,12 +88,10 @@ jobs:
             [ -z "$REF" ] && { git log --oneline -1; exit 0; }
             [[ $REF =~ ^ci/[A-Za-z0-9._/-]+$ ]] || { echo "ref must be a ci/ branch"; exit 1; }
             git fetch -q origin "refs/heads/$REF" && git checkout -q FETCH_HEAD && git log --oneline -1
-      # A job group (tools/ci/reuse.py) that was green with these exact inputs is not run again: the job ends here, green, and says which commit
-      # was green. The test workflow only; a narrowed run (module set) always runs.
       - run:
           name: reuse a green result of the same inputs
           environment:
-            REUSE_KEYS: << pipeline.parameters.reuse_keys >> # made once by the setup config; the step only asks git whether its group has a green ref
+            REUSE_KEYS: << pipeline.parameters.reuse_keys >>
           command: |
             [ -z "<< pipeline.parameters.module >>" ] || exit 0
             python3 tools/ci/reuse.py hit "$CIRCLE_JOB" && circleci-agent step halt
@@ -108,9 +101,8 @@ jobs:
           steps:
             - attach_workspace:
                 at: .
-      - run: mkdir -p ~/.cache/go-build ~/go/pkg/mod # the cache paths exist for every job, Go or not
-      # Each run saves its own entry; the newest one of the job is restored (CircleCI keeps entries for 15 days). The Go release is in the key:
-      # a new release rebuilds every object, so restoring the old release's cache only adds to it (12 GiB grew to 24 GiB and filled the 4 vCPU disk).
+      - run: mkdir -p ~/.cache/go-build ~/go/pkg/mod
+      # The Go release is in the key: an older release's cache is of no use and only fills the disk.
       - restore_cache:
           keys:
             - go-<< parameters.job >>-{{ checksum ".go-version" }}-{{ checksum "go.work.sum" }}-
@@ -119,13 +111,12 @@ jobs:
       - run:
           name: tools/ci/job.sh << parameters.job >>
           no_output_timeout: 60m
-          # The whole output is also an artifact: the v2 API gives no step log, so it is how a failure is read later.
+          # The output is also kept as an artifact: CircleCI's API has no step logs.
           command: |
             set -o pipefail
             mkdir -p /tmp/ci-output /tmp/ci-results
             tools/ci/job.sh << parameters.job >> 2>&1 | tee /tmp/ci-output/job.log
-      # Only what this run (and the 2 h before it) used is saved: Go refreshes an entry's mtime on use when it is over 1 h old, so the
-      # entries nobody read in this run are older than the restore time. Without this every run only adds objects (12 -> 24 GiB filled the disk).
+      # Go refreshes an entry's time when it is used, so what is older than this run was not needed. Otherwise the cache only grows.
       - run:
           name: keep only the Go build cache entries this run used
           command: |

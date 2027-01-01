@@ -19,7 +19,7 @@
 #             edge (127.0.0.1:7278/metrics, which must answer) and relay (:7280) must not be 0 after the deploy. An image
 #             from before the metric, or a relay without the listener, is only a WARNING.
 #   offline   machines enrolled STABLE_MIN (30) minutes before the deploy, online at its start and still offline
-#             SETTLE seconds after it (a worktree's fresh throwaway or a machine that blips and comes back does not count;
+#             SETTLE seconds after it (a machine that blips and comes back does not count;
 #             presence has no history, so 'still offline at the end' is what separates a blip from a stranded host)
 # Edge logs are followed from every edge container that runs in the window, the replaced one included.
 # Usage: PROBE='<runs a shell on the paired probe machine>' SQL='<runs read-only psql on the production

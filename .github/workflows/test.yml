@@ -252,7 +252,7 @@ jobs:
           go-version-file: .go-version
           cache: true
           cache-dependency-path: cli/go.sum
-      # Only the download is retried (proxy.golang.org answered "stream error ... INTERNAL_ERROR" once): a build or smoke failure below fails at once.
+      # Only the download is retried: a build or smoke failure below fails at once.
       - name: Download the Go modules
         shell: bash
         working-directory: cli
