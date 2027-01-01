@@ -2,7 +2,7 @@
 
 import { CheckIcon, XIcon } from "@phosphor-icons/react"
 import { useId } from "react"
-import { useApiQuery, useMachines, useWorkspace } from "@/lib/api"
+import { meQuery, useApiQuery, useMachines, useWorkspace } from "@/lib/api"
 import { memberEmails, memberNames, teamInvitationsQuery, teamQuery } from "@/lib/teams"
 import { machineOptions, targetName } from "@/lib/token-scope"
 import { cn } from "@/lib/utils"
@@ -41,8 +41,9 @@ export function TokenMachines({
   const team = workspace?.kind === "team" ? workspace.id : ""
   const members = useApiQuery({ ...teamQuery(team), enabled: Boolean(team) })
   const invitations = useApiQuery({ ...teamInvitationsQuery(team), enabled: Boolean(team) })
+  const me = useApiQuery(meQuery).data
   const emails = members.data ? memberEmails(members.data, invitations.data) : new Map<string, string>()
-  const people = members.data && memberNames(members.data)
+  const people = members.data && memberNames(members.data, me?.id)
   // The policy names a machine by its owner's email; people read the owner's name.
   const ownerName = (email: string) =>
     people?.get([...emails].find(([, other]) => other.toLowerCase() === email.toLowerCase())?.[0] ?? "") ?? email

@@ -3,7 +3,7 @@
 import { PlusIcon } from "@phosphor-icons/react"
 import { useMutation, useQueryClient } from "@tanstack/react-query"
 import { useState } from "react"
-import { useApiQuery } from "@/lib/api"
+import { meQuery, useApiQuery } from "@/lib/api"
 import { grantPermissions, memberNames, setResourceGrant, teamQuery, type Team } from "@/lib/teams"
 import { MemberPicker } from "@/components/member-picker"
 import { ConfirmAction } from "@/components/list-toolbar"
@@ -23,10 +23,11 @@ import { Label } from "@/components/label"
 export function ResourceAccess({ id, team }: { id: string; team: string }) {
   const queryClient = useQueryClient()
   const data = useApiQuery(teamQuery(team)).data
+  const me = useApiQuery(meQuery).data
   const [adding, setAdding] = useState(false)
   const [revoking, setRevoking] = useState<string | null>(null)
   if (!data) return <Skeleton className="my-3 h-12 w-full" />
-  const names = memberNames(data)
+  const names = memberNames(data, me?.id)
   const name = (account: string) => names.get(account) ?? account
   const label = (permission: string) =>
     grantPermissions.tunnel.find((entry) => entry.id === permission)?.label ?? permission
