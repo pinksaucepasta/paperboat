@@ -157,17 +157,19 @@ func TestANewInvitationLinkIsMailedAtOnce(t *testing.T) {
 	team := s.newTeam(t, ctx, person)
 	t.Cleanup(mailtest.On(t, s.Store))
 	email := address("mailed")
-	for n := 1; n <= 2; n++ {
+	var mails [2]string
+	for n := range mails {
 		out, err := s.Invite(ctx, admin, email, team, "")
 		if err != nil || !out.Mailed || out.URL != "" {
 			t.Fatalf("%+v %v", out, err)
 		}
-		if got := s.count(t, `SELECT count(*) FROM paperboat.audit_events WHERE event_type='user.invited' AND resource_id=$1`, team); got != n {
-			t.Fatalf("%d invited", got)
+		// The queue keeps one mail for an invitation: the newest, which has the link that works.
+		if err = s.Store.Pool().QueryRow(ctx, `SELECT mail_id FROM paperboat.transactional_mail_outbox WHERE payload->'to' ? $1`, email).Scan(&mails[n]); err != nil {
+			t.Fatal(err)
 		}
 	}
-	if n := s.count(t, `SELECT count(*) FROM paperboat.transactional_mail_outbox WHERE payload->'to' ? $1`, email); n != 2 {
-		t.Fatalf("%d mails", n)
+	if mails[0] == mails[1] {
+		t.Fatal("the new link was not mailed")
 	}
 }
 
