@@ -18,7 +18,7 @@ func (e *Execution) startRecording(request recordings.StartRequest) error {
 	r, err := service.StartExec(recordings.Exec{OperationID: e.request.OperationID, Argv: e.request.Argv, CWD: e.request.CWD,
 		PTY: e.request.PTY, Columns: e.request.Dimensions.Columns, Rows: e.request.Dimensions.Rows}, request)
 	if err != nil {
-		diagnosticlog.TryWarn("an exec recording could not start", "trigger", request.Trigger)
+		diagnosticlog.TryWarn("an exec recording could not start", "trigger", request.Trigger, "error", err)
 		return err
 	}
 	e.recording.Store(r)

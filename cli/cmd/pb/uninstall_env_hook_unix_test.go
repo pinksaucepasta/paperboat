@@ -10,7 +10,7 @@ import (
 	"testing"
 )
 
-// L35: pb uninstall left the ENV hook (a pb() function for the deleted binary) in the shell startup files.
+// pb uninstall removes the ENV hook (a pb() function) from the shell startup files.
 func TestUninstallRemovesTheEnvHookFromEveryShellAndKeepsTheRest(t *testing.T) {
 	home := t.TempDir()
 	dotfiles := t.TempDir()

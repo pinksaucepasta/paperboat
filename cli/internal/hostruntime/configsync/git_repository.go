@@ -95,6 +95,8 @@ func (r *GitRepository) Fetch(ctx context.Context) (result RemoteSnapshot, resul
 	return RemoteSnapshot{Revision: r.lastRemote}, nil
 }
 
+// Review lists what the repository changed after base, the approved commit. What this machine settled on top of base, its own
+// commits, needs no second approval: with nothing after them the answer is base itself, otherwise the list starts after them.
 func (r *GitRepository) Review(_ context.Context, base string) (string, []PathSummary, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -117,6 +119,12 @@ func (r *GitRepository) Review(_ context.Context, base string) (string, []PathSu
 	if plumbing.IsHash(base) {
 		baseCommit, baseErr := repository.CommitObject(plumbing.NewHash(base))
 		if baseErr == nil {
+			if settled := r.settledAfter(repository, baseCommit); settled != nil {
+				if settled.Hash == headCommit.Hash {
+					return base, nil, nil
+				}
+				baseCommit = settled
+			}
 			baseTree, treeErr := baseCommit.Tree()
 			if treeErr != nil {
 				return "", nil, sanitizeGitError(treeErr)
@@ -154,6 +162,22 @@ func (r *GitRepository) Review(_ context.Context, base string) (string, []PathSu
 		return "", nil, sanitizeGitError(err)
 	}
 	return r.lastRemote, result, nil
+}
+
+// settledAfter is the commit this machine and the repository last agreed on when it follows approved, nil otherwise.
+func (r *GitRepository) settledAfter(repository *git.Repository, approved *object.Commit) *object.Commit {
+	source, ok := r.reconciler.(interface{ SettledRevision() string })
+	if !ok {
+		return nil
+	}
+	settled, err := repository.CommitObject(plumbing.NewHash(source.SettledRevision()))
+	if err != nil {
+		return nil
+	}
+	if follows, err := approved.IsAncestor(settled); err != nil || !follows {
+		return nil
+	}
+	return settled
 }
 
 func (r *GitRepository) Reconcile(ctx context.Context, remote RemoteSnapshot) (PreparedPublication, error) {

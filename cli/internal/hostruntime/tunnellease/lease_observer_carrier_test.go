@@ -210,8 +210,7 @@ func (f *fakeLeaseChanges) readCount() int {
 	return f.reads
 }
 
-// A ready temporary tunnel used to re-read its lease every 250 ms for its whole life (~2 GET/s per temporary tunnel on
-// production). Once ready it now reads only when the owner machine's temporary tunnels topic moves.
+// Once ready, a temporary tunnel reads its lease only when the owner machine's temporary tunnels topic moves.
 func TestLeaseObserverCarrierReadsReadyLeaseOnlyOnChange(t *testing.T) {
 	now := time.Now().UTC()
 	ready := Lease{
@@ -276,8 +275,7 @@ func TestLeaseObserverPendingPollBacksOff(t *testing.T) {
 }
 
 // The temporary tunnels topic does not move when a pending temporary tunnel becomes ready (only insert, stop, access and target
-// changes move it), so a pending lease is polled: waiting for the topic left `pb preview --background` waiting 30 s
-// for readiness that had landed (end-to-end core, 2026-11-13).
+// changes move it), so a pending lease is polled: waiting for the topic would miss readiness that already landed.
 func TestLeaseObserverCarrierPollsPendingLeaseWithoutTopicMove(t *testing.T) {
 	now := time.Now().UTC()
 	pending := Lease{

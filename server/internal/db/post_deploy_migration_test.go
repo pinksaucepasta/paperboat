@@ -22,3 +22,18 @@ func TestPostDeployPendingStopsBeforeMarkedMigration(t *testing.T) {
 		}
 	}
 }
+
+// A new server starts before the first post-deployment migration that is pending, so everything it reads must come before it: a merge that
+// numbers a later migration above one leaves the new server without that migration's tables and functions.
+func TestPostDeployMigrationsComeLast(t *testing.T) {
+	const released = 1036 // the last one with later migrations above it; both were released together with them
+	newest, post, err := ImageSchema()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i, version := range post {
+		if version > released && version != newest-int64(len(post)-1-i) {
+			t.Errorf("post-deployment migration %d is not among the last ones (newest %d): give it the highest number", version, newest)
+		}
+	}
+}

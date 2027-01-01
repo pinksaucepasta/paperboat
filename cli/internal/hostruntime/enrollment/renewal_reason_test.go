@@ -58,8 +58,8 @@ func renewalStateRoot(t *testing.T) (string, *identity.Store) {
 	return root, store
 }
 
-// G-32: a renewal failed locally and left renewal-backoff.json with nothing saying why it had started. Every attempt
-// logs its reason, and a local failure its class, never the credential or the address.
+// Every renewal attempt logs its reason, and a local failure its class, never the credential or the
+// address.
 func TestRenewalAttemptLogsReasonAndLocalFailureClass(t *testing.T) {
 	logs := captureSlog(t)
 	now := time.Now().UTC().Truncate(time.Second)
@@ -127,10 +127,9 @@ func (t *heldBackTransport) RoundTrip(*http.Request) (*http.Response, error) {
 	return nil, fmt.Errorf("held: %w", controlbackoff.ErrIdentityRejected)
 }
 
-// G-32 rehearsal 3: the machine was removed, another request's 401 opened controlbackoff's breaker, and every
-// renewal was then refused locally by it. renewal.go counted each as a transient failure (renewal-backoff.json,
-// failures=5, nothing reached the server). A held-back request is not a failed renewal: no backoff is written and
-// the next attempt is not held by a renewal window of its own.
+// The machine was removed, another request's 401 opened controlbackoff's breaker, and every renewal
+// is then refused locally. A held-back request is not a failed renewal: no backoff is written and the
+// next attempt is not held by a renewal window of its own.
 func TestRenewalHeldBackByControlBackoffIsNotARenewalFailure(t *testing.T) {
 	logs := captureSlog(t)
 	now := time.Now().UTC().Truncate(time.Second)

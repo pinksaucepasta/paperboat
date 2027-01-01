@@ -1,13 +1,13 @@
 """G-47: a daemon restart, a host reboot and sleep/wake leave exec, ssh and the machine working.
 
-Wraps tools/device-smoke exec_ssh_after_restart.py (exec and ssh to self and peer, each from its own cold daemon) on every
+Wraps checks/ exec_ssh_after_restart.py (exec and ssh to self and peer, each from its own cold daemon) on every
 claimed host, tunnel_reboot.py (a public tunnel and the machine survive a Windows reboot) on the Windows host, and a plain
 reboot of the other host: the boot id changes, the host answers, pb doctor is healthy and exec works again. Sleep/wake is
 recorded as SKIP: no runner here can put a claimed host to sleep and wake it from the controller. Each reboot runs last;
 the row reboots its own claimed hosts only, so it is OWN."""
 from e2e.core import platforms as P, verdict as V
 from e2e.core.meta import golden
-from e2e.fixtures import pool, smoke_g47 as smoke
+from e2e.fixtures import claims, smoke_g47 as smoke
 from e2e.suites.golden import common
 
 BOOT_ID = 'sysctl -n kern.boottime 2>/dev/null || cat /proc/sys/kernel/random/boot_id'
@@ -27,10 +27,10 @@ def plain_host(devices):
 
 
 def survives_reboot(device, tagged=None):
-    """True when the machine's host comes back after a reboot: a static host tagged `reboot` (fixtures/pool.py). A pool
-    runner's job ends when it reboots, so it is never rebooted: that reboot is reported as not covered (SETUP-FAIL)."""
+    """True when the machine comes back after a reboot: its line in the machine list says `reboot`. Any other is never
+    rebooted: that reboot is reported as not covered (SETUP-FAIL)."""
     name = getattr(getattr(device, 'host', None), 'claimed_as', None) or getattr(device, 'claimed_as', None)
-    return bool(name) and name in (pool.reboot_hosts() if tagged is None else tagged)
+    return bool(name) and name in (claims.reboot_tagged() if tagged is None else tagged)
 
 
 def other(devices, device):
@@ -112,5 +112,5 @@ def report_not_covered(t, not_covered):
     t.log(SLEEP_WAKE_SKIP)
     if not_covered:
         t.note('reboot_not_covered', '; '.join(not_covered))
-        raise V.SetupError('not covered: ' + '; '.join(not_covered) + '. Only static hosts tagged `reboot` (Azure VMs) '
-                           'come back from a reboot; none was claimed for it')
+        raise V.SetupError('not covered: ' + '; '.join(not_covered) + '. Only a machine marked `reboot` in the machine '
+                           'list (E2E_MACHINES) is rebooted; none was claimed for it')

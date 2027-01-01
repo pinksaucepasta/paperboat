@@ -8,17 +8,14 @@ import (
 	"github.com/pinksaucepasta/paperboat/edge/internal/datacarrier"
 )
 
-// A machine's carrier to this edge closes now and then (peer goaway, keepalive loss, a worker
-// handover) and the machine dials a new one within about a second (connector retrySlot/repair). A
-// request that lands in that gap used to get an instant 503/502 although the route comes back at
-// once. Like cloudflared, which keeps serving through one connection's loss, the edge now holds such
-// a request briefly for the re-attach. It waits only for a route that lost its carrier recently, so a
-// route that was never here (or is long gone) still answers at once.
+// A machine's carrier to this edge closes now and then (goaway, keepalive loss, worker handover) and the
+// machine dials a new one. The edge holds a request briefly for the re-attach, but only for a route that
+// lost its carrier recently: one that was never here, or is long gone, answers at once.
 const (
 	// carrierReattachWindow is how long after a carrier loss a request may wait for its route.
 	carrierReattachWindow = 30 * time.Second
-	// carrierReattachWait bounds one request's wait. Region edge logs (2026-12-07) show a machine's
-	// re-dial plus admission taking 8-9 s; the tunnel open timeout (10 s) bounds it there anyway.
+	// carrierReattachWait bounds one request's wait; a re-dial plus admission can take most of it, and the
+	// tunnel open timeout (10 s) bounds it anyway.
 	carrierReattachWait = 10 * time.Second
 	carrierReattachPoll = 50 * time.Millisecond
 	// lostCarriersMax caps the remembered losses (about 100 bytes each); large enough that a worker

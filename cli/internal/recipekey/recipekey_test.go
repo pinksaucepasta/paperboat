@@ -12,7 +12,7 @@ import (
 )
 
 // After a rotate, the recipe's new key sealed to this machine replaces the old one in the key file, so
-// a running machine keeps opening its vaults without pairing again (F26).
+// a running machine keeps opening its vaults without pairing again.
 func TestRotatedReplacesTheRecipeKey(t *testing.T) {
 	config := filepath.Join(t.TempDir(), "config.json")
 	old, _ := recipe.NewToken("")

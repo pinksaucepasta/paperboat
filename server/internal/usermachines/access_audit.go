@@ -15,16 +15,16 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/auth"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/db/dbsqlc"
+	"github.com/pinksaucepasta/paperboat/server/internal/flowlog"
 	"github.com/pinksaucepasta/paperboat/server/internal/machineaccess"
 	"github.com/pinksaucepasta/paperboat/server/internal/supportreport"
 	"github.com/pinksaucepasta/paperboat/server/internal/teams"
 )
 
-// PLAN F19-07: every machine access (terminal, exec, managed SSH, files) and every refusal is in
-// the audit log of the workspace that decided it. The database derives that workspace from the
-// event's capability and workspace selector (machine_access_decision), so a member's access to a
-// machine shared into a team is in the team's log. Refusals carry the reason `pb policy explain`
-// uses and the policy version that decided.
+// Every machine access (terminal, exec, managed SSH, files) and every refusal is in the audit log of the
+// workspace that decided it. The database derives that workspace from the event's capability and workspace
+// selector (machine_access_decision), so a member's access to a machine shared into a team is in the team's
+// log. Refusals carry the reason `pb policy explain` uses and the policy version that decided.
 const (
 	accessStartedEvent = "machine.access_started"
 	accessDeniedEvent  = "machine.access_denied"
@@ -126,7 +126,10 @@ func (s *Service) recordAccessDenied(ctx context.Context, q *dbsqlc.Queries, in 
 			ResourceType: accessResource, ResourceID: in.ID, Result: audit.ResultDenied, Reason: reason,
 			IdempotencyKey: key, Metadata: metadata})
 		if s.policy.Flows != nil {
-			err = errors.Join(err, s.policy.Flows.RecordServerDenied(write, in.ID, in.UserID, in.Capability, reason, decision.Workspace, key))
+			cliSession, console := auth.RequestSource(ctx)
+			refusal := flowlog.Refusal{Machine: in.ID, Actor: in.UserID, Capability: in.Capability, Reason: reason,
+				Workspace: decision.Workspace, CLISession: cliSession, Console: console}
+			s.policy.Flows.Later(ctx, "http_machines", func(ctx context.Context) error { return s.policy.Flows.RecordDenied(ctx, refusal) })
 		}
 		report(err)
 	})

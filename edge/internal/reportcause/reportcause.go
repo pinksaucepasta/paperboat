@@ -31,7 +31,6 @@ func init() {
 			"forward_lookup":           {Operation: "connector_stream", Stage: "forward_lookup", Name: "%s_forward_lookup_failed", Code: "forward_lookup_failed"},
 			"forward_dial":             {Operation: "connector_stream", Stage: "forward_dial", Name: "%s_forward_dial_failed", Code: "forward_dial_failed"},
 			"forward_open":             {Operation: "connector_stream", Stage: "forward_open", Name: "%s_forward_open_failed", Code: "forward_open_failed"},
-			"tls_dispatch":             {Operation: "connector_stream", Stage: "tls_dispatch", Name: "%s_tls_dispatch_failed", Code: "tls_dispatch_failed"},
 			"control_trust":            {Operation: "control_reconcile", Stage: "control_trust", Name: "%s_control_trust_failed", Code: "control_trust_failed"},
 			"carrier_handler":          {Operation: "connector_stream", Stage: "carrier_handler", Name: "%s_carrier_handler_failed", Code: "carrier_handler_failed"},
 			"usage_delivery":           {Operation: "usage_delivery", Stage: "usage_delivery", Name: "%s_usage_delivery_failed", Code: "usage_delivery_failed"},

@@ -16,12 +16,10 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/transfername"
 )
 
-// A folder is sent as one transfer whose bytes are a tar stream of its files and folders, written while it is sent
-// (no temporary copy) and unpacked by the receiver into a folder of the same name in its Inbox. One transfer means the
-// whole existing path applies unchanged: approval, the size limits of the transfer mode (on the total), resume from the
-// committed offset, digest check and all-or-nothing publication. Prior art: magic-wormhole sends a folder as one zip
-// (src/wormhole/cli/cmd_send.py make_zipfile) and croc zips it too (--zip); rsync skips what is not a regular file
-// ("skipping non-regular file", flist.c) unless asked to copy links. Taildrop sends files only.
+// A folder is sent as one transfer whose bytes are a tar stream, written while it is sent (no
+// temporary copy) and unpacked by the receiver into a folder of the same name in its Inbox. So
+// approval, size limits (on the total), resume, digest check and all-or-nothing publication apply
+// unchanged.
 
 // SkippedEntry is something inside a folder that is not sent: links and special files, the same on every OS.
 type SkippedEntry struct {

@@ -1,13 +1,14 @@
+import atexit
 import os
+import shutil
 import tempfile
 
-# The boards of the fakes list linuxpool hosts.
-os.environ.setdefault('E2E_LINUX_POOL', 'linuxpool')
-
-# The Linux host queue of the real runs on this machine is not the selftests'.
-os.environ['E2E_HOST_BUDGET'] = os.path.join(tempfile.mkdtemp(prefix='e2e-selftest-budget-'), 'linux-budget.json')
-
-# Free runners are started by the pool scripts (fixtures/poolwatch.py, pool.start_one): no selftest may reach them.
-# A test that exercises it points this at its own fake scripts.
-os.environ['E2E_POOL_SCRIPTS'] = '/nonexistent/selftests-never-start-a-runner'
-os.environ['E2E_ON_DEMAND_DIR'] = tempfile.mkdtemp(prefix='e2e-selftest-on-demand-')
+# A made-up machine list and lock folder: never the ones of a real run on this computer.
+_scratch = tempfile.mkdtemp(prefix='e2e-selftest-')
+atexit.register(shutil.rmtree, _scratch, ignore_errors=True)
+os.environ['E2E_MACHINES'] = os.path.join(_scratch, 'machines.tsv')
+os.environ['E2E_RUNS'] = os.path.join(_scratch, 'runs')
+with open(os.environ['E2E_MACHINES'], 'w') as machines:
+    machines.write(''.join(f'{name}-{number} {name}-{number} {platform}\n'
+                           for name, platform in (('linux', 'linux'), ('mac', 'macos'), ('win', 'windows'))
+                           for number in range(1, 4)))

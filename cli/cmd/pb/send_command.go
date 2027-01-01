@@ -117,7 +117,7 @@ func runSendCommand(cobraCommand *cobra.Command, paths []string) error {
 				destination = eligible[0]
 			default:
 				if jsonOutput || !term.IsTerminal(int(os.Stdin.Fd())) {
-					return localArgumentError("More than one machine can receive this transfer; name one with --to <machine> (`pb machine list` shows them).")
+					return localArgumentError("More than one machine can receive this transfer; name one with --to <machine> (`pb ls` shows them).")
 				}
 				index, promptErr := chooseIndex(cobraCommand.Context(), "Choose a transfer destination", "Eligible machines for this session", len(eligible), func(index int) selector.Item {
 					machine := eligible[index]
@@ -301,8 +301,8 @@ func (run sendRun) send(destination api.UserMachine, known bool) error {
 		if err != nil {
 			return friendlyCommandError(err)
 		}
-		return sendStoredFiles(ctx.Context, cobraCommand, client, acceptance, prepared.Sources, list.key, destination, jsonOutput, func(ctx context.Context, sealed filetransfer.Source, output *sendTransferOutput) error {
-			return moveSealed(ctx, holderClient, dependencies.peerLocal, acceptance.RequestID, "", acceptance.HeldMachineName, sealed, output.committed, output.waiting)
+		return sendStoredFiles(ctx.Context, cobraCommand, client, acceptance, prepared.Sources, list.key, destination, jsonOutput, func(ctx context.Context, sealed filetransfer.Source, output *sendTransferOutput, waiting func(string)) error {
+			return moveSealed(ctx, holderClient, dependencies.peerLocal, acceptance.RequestID, "", acceptance.HeldMachineName, sealed, output.committed, waiting)
 		})
 	}
 	if noWait, _ := cobraCommand.Flags().GetBool("no-wait"); noWait && acceptance.Status == "pending" {
@@ -518,8 +518,8 @@ func warnTransferClose(writer io.Writer, err error) {
 	}
 }
 
-// transferCutError is a transfer whose stream ended early and outlived the client's own resume window (GO-4F): the
-// link failed, not pb. Only the transfer step names it; an unexpected EOF anywhere else stays a bug report.
+// transferCutError is a transfer whose stream ended early and outlived the client's own resume window: the link failed,
+// not pb. Only the transfer step names it; an unexpected EOF anywhere else stays a bug report.
 type transferCutError struct{ cause error }
 
 func (e transferCutError) Error() string { return "file transfer: " + e.cause.Error() }
@@ -621,7 +621,7 @@ func declaredTransferLimits(policy filetransfer.Limits, declared api.TransferDec
 	return policy
 }
 
-// missingSendSource names a source the user gave that does not exist or is neither a regular file nor a folder (a link); other preparation errors pass through.
+// missingSendSource names a source the user gave that cannot be opened or is neither a regular file nor a folder; other preparation errors pass through.
 // Only a path from the command line is echoed, never one Paperboat opened itself.
 func missingSendSource(err error, sources []string) error {
 	var notRegular *filetransfer.NotRegularError
@@ -639,9 +639,16 @@ func missingSendSource(err error, sources []string) error {
 		return usageError{err: err, publicMessage: message, refusal: true}
 	}
 	var pathErr *os.PathError
-	if errors.As(err, &pathErr) && errors.Is(err, os.ErrNotExist) && slices.Contains(sources, pathErr.Path) {
-		message := fmt.Sprintf("%s does not exist. Check the path, then retry `pb send`.", pathErr.Path)
-		return usageError{err: err, publicMessage: message, refusal: true}
+	if errors.As(err, &pathErr) && slices.Contains(sources, pathErr.Path) {
+		message := pathErr.Path + " does not exist."
+		if !errors.Is(err, os.ErrNotExist) {
+			message = fmt.Sprintf("%s could not be opened: %s.", pathErr.Path, strings.TrimSuffix(pathErr.Err.Error(), "."))
+		}
+		// PowerShell hands `send a,b` to a program as one name.
+		if strings.Contains(pathErr.Path, ",") {
+			message += " Put spaces, not commas, between several files."
+		}
+		return usageError{err: err, publicMessage: message + " Check the path, then retry `pb send`.", refusal: true}
 	}
 	return err
 }
@@ -669,10 +676,10 @@ func destinationRefusal(destination api.UserMachine, sessionID string) error {
 		return errors.New("destination machine is revoked")
 	}
 	if sessionID == "" && !destination.Capabilities.FileReceive.Configured {
-		return &api.APIError{Code: "machine_capability_unavailable", Message: "This machine is not configured to receive files."}
+		return &api.APIError{Status: http.StatusConflict, Code: "machine_capability_unavailable", Message: "This machine is not configured to receive files."}
 	}
 	if sessionID == "" && destination.PolicyOff("files") {
-		return &api.APIError{Code: "machine_capability_unavailable", Message: "The access policy does not let you send files to this machine; see pb policy explain."}
+		return &api.APIError{Status: http.StatusConflict, Code: "machine_capability_unavailable", Message: "The access policy does not let you send files to this machine; see pb policy explain."}
 	}
 	return nil
 }

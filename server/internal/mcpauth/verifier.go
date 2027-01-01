@@ -2,11 +2,6 @@
 // 2026-07-28): WorkOS AuthKit is the authorization server and issues RS256 JWT access tokens for the endpoint;
 // this package checks them (signature against AuthKit's JWKS, issuer, exact audience, expiry), maps the WorkOS
 // subject to a Paperboat account and keeps each authorization's age and revocation in the database.
-//
-// Prior art: WorkOS "AuthKit for MCP" token verification (https://workos.com/docs/authkit/mcp, jose jwtVerify against
-// <authkit domain>/oauth2/jwks, issuer + audience, reject sub_profile=ai_agent); the go-sdk's auth.RequireBearerToken
-// (github.com/modelcontextprotocol/go-sdk/auth/auth.go) for the 401 challenge; NetBird's MCP-only tokens accepted on
-// /api/mcp alone (netbird management/internals/modules/mcpapi/README.md).
 package mcpauth
 
 import (

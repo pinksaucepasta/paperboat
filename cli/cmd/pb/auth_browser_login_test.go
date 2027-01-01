@@ -721,6 +721,9 @@ type loginDeviceFixture struct {
 	// workspace_forbidden.
 	enrollWorkspaces []string
 	forbidTeam       bool
+	unconfirmed      bool // the login's poll answers 403 confirm_email_first; polls counts them
+	polls            int
+	canceled         bool
 }
 
 func loginDeviceServer(t *testing.T, f *loginDeviceFixture) *httptest.Server {
@@ -734,6 +737,11 @@ func loginDeviceServer(t *testing.T, f *loginDeviceFixture) *httptest.Server {
 			_ = json.NewDecoder(r.Body).Decode(&f.authorize)
 			writeAPIData(t, w, map[string]any{"device_code": code, "user_code": "ABCD-EFGH", "verification_uri": srv.URL + "/cli/authorize", "verification_uri_complete": srv.URL + "/cli/authorize?code=ABCD-EFGH", "expires_in": 600, "interval": 1})
 		case "/v1/auth/device/token", "/v1/auth/api-token-sessions": // an API-token sign-in issues the same session
+			if f.polls++; f.unconfirmed {
+				w.WriteHeader(403)
+				_ = json.NewEncoder(w).Encode(map[string]any{"error": map[string]any{"code": "confirm_email_first", "message": "SERVER_TEXT", "details": map[string]any{"email": "ada@example.test"}}})
+				return
+			}
 			token := map[string]any{"access_token": "test-access", "refresh_token": "test-refresh", "token_type": "Bearer", "expires_in": 3600, "cli_client_session_id": firstNonEmpty(f.session, "cls_browser")}
 			if f.enrollment != nil {
 				token["enrollment"] = f.enrollment
@@ -746,6 +754,7 @@ func loginDeviceServer(t *testing.T, f *loginDeviceFixture) *httptest.Server {
 			}
 			writeAPIData(t, w, map[string]string{"id": "usr_browser", "email": "browser@example.test", "status": "active"})
 		case "/v1/auth/device/cancel": // a refused approval cancels its device grant
+			f.canceled = true
 			w.WriteHeader(204)
 		case "/v1/e2ee/bootstrap":
 			user := "usr_browser"
@@ -855,9 +864,8 @@ func TestBrowserLoginAddsUnenrolledDevice(t *testing.T) {
 	}
 }
 
-// Pairing replaces the login's session with the machine's own and can still fail after that (pbvm2 2026-12-22: the
-// host service never came up). The next `pb login` finishes that pairing without a new approval; it used to replay
-// the approved session over the new one and end in a bare "could not finish the command".
+// Pairing replaces the login's session with the machine's own and can still fail after that. The next `pb login`
+// finishes that pairing without a new approval and without replaying the approved session over the new one.
 func TestBrowserLoginResumesAfterPairingReplacedTheSession(t *testing.T) {
 	f := &loginDeviceFixture{enrollment: map[string]any{"bootstrap_token": "one-shot-token", "server_url": "https://api.example.test", "expires_at": time.Now().Add(10 * time.Minute), "workspace_id": "personal"}}
 	srv := loginDeviceServer(t, f)
@@ -957,6 +965,29 @@ func TestBrowserLoginSignsInEnrolledDeviceOnly(t *testing.T) {
 	}
 }
 
+// An account whose person has not confirmed their email adds no computer: the wait ends at once and says how.
+func TestLoginBeforeTheEmailIsConfirmedStopsAndSaysHow(t *testing.T) {
+	const want = "Confirm your email first: sign in once with ada@example.test. Do it in the Paperboat console, then try again."
+	for name, args := range map[string][]string{"browser": {"login", "--no-browser"}, "access key": {"login", "--api-token", "pbat_" + strings.Repeat("a", 40)}} {
+		t.Run(name, func(t *testing.T) {
+			f := &loginDeviceFixture{unconfirmed: true}
+			srv := loginDeviceServer(t, f)
+			ctx := loginDeviceContext(t, srv, func(d *authDependencies) {
+				d.localMachineID = func(*config.Config) (string, error) { return "", nil }
+			})
+			path, _ := browserLoginFixture(t, srv.URL)
+			out, err := runBrowserLogin(t, ctx, path, args...)
+			if err == nil || !strings.HasPrefix(userFacingError(err), want) || strings.Contains(out, "confirm_email_first") || f.polls != 1 || f.canceled != (name == "browser") {
+				t.Fatalf("login: %q (%d requests, canceled %t)\n%s", userFacingError(err), f.polls, f.canceled, out)
+			}
+		})
+	}
+	refused := &api.APIError{Status: http.StatusForbidden, Code: api.ConfirmEmailFirstCode, Details: map[string]any{"email": "ada@example.test"}}
+	if failure := classifyCLIJSONError(refused); failure.Code != api.ConfirmEmailFirstCode || failure.Message != want || failure.Recovery != want || failure.StateChanged != false {
+		t.Fatalf("json failure %+v", failure)
+	}
+}
+
 // A team that approves new machines holds the computer: login says so instead of "Added".
 func TestBrowserLoginReportsComputerWaitingForTeamAdmin(t *testing.T) {
 	f := &loginDeviceFixture{enrollment: map[string]any{"bootstrap_token": "one-shot-token", "server_url": "https://api.example.test", "expires_at": time.Now().Add(10 * time.Minute), "workspace_id": "myteam", "admission": "pending"}}
@@ -1012,8 +1043,8 @@ func TestBrowserLoginFreshRemovesThenAdds(t *testing.T) {
 	}
 }
 
-// G-33: the install command was silent for 18 s before the sign-in link, and the link must stay on its own line, ending
-// with a newline before any wait line, so a person can copy it.
+// The wait for the sign-in link shows a step, and the link stays on its own line, ending with a newline before any wait
+// line, so a person can copy it.
 func TestBrowserLoginShowsAStepBeforeTheLinkAndEndsTheLinkWithANewline(t *testing.T) {
 	f := &loginDeviceFixture{enrollment: map[string]any{"bootstrap_token": "one-shot-token", "server_url": "https://api.example.test", "expires_at": time.Now().Add(10 * time.Minute), "workspace_id": "myteam"}}
 	srv := loginDeviceServer(t, f)
@@ -1042,7 +1073,7 @@ func TestBrowserLoginShowsAStepBeforeTheLinkAndEndsTheLinkWithANewline(t *testin
 }
 
 // A login resumed from the saved state (after a failed pairing) pairs without the approved account: the state on disk
-// could have been written by another process of this user, so the Windows pairing asks again (golden 2026-12-17 review).
+// could have been written by another process of this user, so the Windows pairing asks again.
 func TestBrowserLoginResumedFromSavedStatePairsWithoutTheAccount(t *testing.T) {
 	f := &loginDeviceFixture{enrollment: map[string]any{"bootstrap_token": "one-shot-token", "server_url": "https://api.example.test", "expires_at": time.Now().Add(10 * time.Minute), "workspace_id": "myteam"}}
 	srv := loginDeviceServer(t, f)

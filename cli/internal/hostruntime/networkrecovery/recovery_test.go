@@ -147,8 +147,8 @@ func readyResult(i Identity, network uint64) ReplacementResult {
 	return ReplacementResult{Identity: i, NetworkGeneration: network, Ready: true}
 }
 
-// The loop re-arms its timers on every pass; one pass can run after Advance fired the timer. The due Reset must fire
-// again or the wakeup is lost (CI windows-latest: TestNetworkRecoveryAutomaticIncidentAndConfirmedRecovery, 10 s).
+// The loop re-arms its timers on every pass; one pass can run after Advance fired the timer. The due
+// Reset must fire again or the wakeup is lost.
 func TestResetTimerFiresADueTimerAgainAfterAdvance(t *testing.T) {
 	clock := newFakeClock()
 	controller := newControllerForTest(t, clock, &scriptedReplacer{})
@@ -360,8 +360,7 @@ func (s *fakeSource) Close() error {
 
 func waitFor(t *testing.T, condition func() bool) {
 	t.Helper()
-	// The poll returns the moment the condition holds, so a long bound costs nothing; a loaded macOS runner under
-	// -race took over a second to run the controller goroutine (2026-11-18).
+	// The poll returns as soon as the condition holds, so a long bound costs nothing on a loaded runner.
 	deadline := time.Now().Add(10 * time.Second)
 	for !condition() && time.Now().Before(deadline) {
 		time.Sleep(time.Millisecond)

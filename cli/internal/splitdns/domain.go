@@ -34,8 +34,8 @@ func NormalizeBrowserDomain(domain string) (string, error) {
 	return domain, nil
 }
 
-// ParseBrowserHostname accepts exactly one machine label and at most one
-// service label beneath domain. An empty service denotes the machine index.
+// ParseBrowserHostname accepts exactly one machine label and at most one service label beneath domain, or a service on another
+// one (<app>.<device>.<machine>, label "<app>.<device>"). An empty service denotes the machine index.
 func ParseBrowserHostname(host, domain string) (machine, label string, err error) {
 	clean, err := NormalizeBrowserDomain(domain)
 	if err != nil {
@@ -45,7 +45,7 @@ func ParseBrowserHostname(host, domain string) (machine, label string, err error
 		return "", "", errors.New("browser hostname is outside the configured domain")
 	}
 	labels := strings.Split(strings.TrimSuffix(host, "."+clean), ".")
-	if len(labels) < 1 || len(labels) > 2 {
+	if len(labels) < 1 || len(labels) > 3 || len(labels) == 3 && (NumericBrowserLabel(labels[0]) || NumericBrowserLabel(labels[1])) {
 		return "", "", errors.New("browser hostname requires a machine and optional service")
 	}
 	for _, part := range labels {
@@ -54,6 +54,9 @@ func ParseBrowserHostname(host, domain string) (machine, label string, err error
 		}
 	}
 	machine = labels[len(labels)-1]
+	if len(labels) == 3 {
+		return machine, labels[0] + "." + labels[1], nil
+	}
 	if len(labels) == 2 {
 		label = labels[0]
 		numeric := true

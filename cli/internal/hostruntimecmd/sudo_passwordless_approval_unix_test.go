@@ -8,7 +8,7 @@ import (
 	"testing"
 )
 
-// A test VM (Ubuntu 24.04, passwordless sudo) failed `pb pair`: its sudoers has a stock `(ALL:ALL) ALL` rule before
+// Ubuntu with passwordless sudo: the sudoers file has a stock `(ALL:ALL) ALL` rule before
 // `NOPASSWD: ALL`, so `sudo -n true` works but `sudo -v` still demands a password. The step must not ask.
 func TestApproveAdministratorSkipsApprovalWhenSudoIsPasswordless(t *testing.T) {
 	directory := t.TempDir()

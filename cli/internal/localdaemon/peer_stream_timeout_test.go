@@ -13,8 +13,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/tunnel"
 )
 
-// G-47: a stream open the watchdog stopped was only observed, never captured, so a stalled ssh to itself after a
-// restart left nothing in Sentry. It is reported exactly once, naming the dial step it waited in and its cause.
+// A stream open the watchdog stopped is reported exactly once, naming the dial step it waited in and its cause.
 func TestStalledStreamOpenIsReportedOnceWithItsStep(t *testing.T) {
 	var faults []errorreport.Fault
 	restore := errorreport.InstallFaultObserver(func(_ context.Context, f errorreport.Fault) { faults = append(faults, f) })
@@ -37,8 +36,8 @@ func TestStalledStreamOpenIsReportedOnceWithItsStep(t *testing.T) {
 	}
 }
 
-// On a 30% loss link a terminal stream open hung ~110 s (ltc-j1). It is now aborted after the
-// per-attempt bound and reported as a retryable transport failure, so pb connect dials again.
+// A terminal stream open that hangs on a lossy link is aborted after the per-attempt bound and reported as a retryable
+// transport failure, so pb connect dials again.
 func TestNonTerminalStreamOpenIsBoundedAndRetryable(t *testing.T) {
 	ctx, abort := context.WithCancel(context.Background())
 	started := time.Now()

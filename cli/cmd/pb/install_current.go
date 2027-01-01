@@ -11,8 +11,8 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntimecmd"
 )
 
-// withCurrentCheck lets the install skip a build that is already active and healthy (update-matrix 12-05: a second
-// identical install restarted the daemon, hostd and the updater); *current reports that it did.
+// withCurrentCheck lets the install skip a build that is already active and healthy, so a second identical install
+// restarts nothing; *current reports that it did.
 func withCurrentCheck(ctx context.Context, current *bool) context.Context {
 	return hostruntimecmd.WithCurrentCheck(ctx, func(ctx context.Context, source installsource.Source) bool {
 		*current = installedCurrent(ctx, source)

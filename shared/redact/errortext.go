@@ -1,18 +1,13 @@
 package redact
 
-// An error's text is the one thing that names a failure's cause, and it is also where programs format paths,
-// identities, credentials and the names customers gave their things. ErrorText keeps what is needed to debug the
-// failure. IP addresses stay, as they do in Tailscale's logs, and so do the opaque IDs the programs give their own
-// records (ownID), the programs' error codes and the names of Go packages and functions. No list of patterns finds a name or every token, so
-// other text works the other way round: a word leaves the machine only when it is part of the programs' own error
-// wording (errorwords.txt, written by tools/error-words.py from the error strings in this repository and the fixed
-// wording of the Go libraries). Local diagnostics keep addresses and own IDs; ExportErrorText (export.go) replaces
-// them for text sent to an error tracker. Email addresses, the user name in a home directory path, credentials, URLs (all but
-// the scheme and an IP host), host names, identifiers, long numbers, quoted values (how programs print values, %q) and
-// every other word are replaced, by a placeholder naming what it was where its shape says so.
-//
-// The one thing this cannot hide is a value that is itself a word of that wording: a tunnel called "backup" reads
-// like the word. A longer name made of such words ("billing-api") is not in the list and is replaced.
+// An error's text names a failure's cause, and is also where programs format paths, identities, credentials
+// and customers' names. ErrorText keeps IP addresses, the programs' own record IDs (ownID), error codes and
+// Go package and function names. Other text works the other way round: a word leaves the machine only when
+// it is part of the programs' own error wording (errorwords.txt, written by tools/checks/error-words.py). Email
+// addresses, home directory user names, credentials, URLs (all but scheme and IP host), host names,
+// identifiers, long numbers, quoted values and other words become placeholders. ExportErrorText also
+// replaces addresses and own IDs for the error tracker. It cannot hide a value that is itself one of those
+// words (a tunnel called "backup").
 
 import (
 	_ "embed"
@@ -40,7 +35,7 @@ const (
 var errorWordList string
 
 // goPackageList is the import paths of the programs' own packages and of the standard library packages whose names
-// show up in errors, written by tools/error-words.py.
+// show up in errors, written by tools/checks/error-words.py.
 //
 //go:embed gopackages.txt
 var goPackageList string
@@ -394,7 +389,7 @@ func redactCore(core string) string {
 	switch {
 	case len(core) > maxErrorWord:
 		return redactedWord
-	case isASCII(core) && errorWords()[lower] && !shouted(core), ownID.MatchString(core), goName(core):
+	case isASCII(core) && errorWords()[strings.TrimSuffix(lower, "'s")] && !shouted(core), ownID.MatchString(core), goName(core):
 		return core
 	case isNumber(core):
 		// Status codes, small counts and exit codes; anything longer may identify something.

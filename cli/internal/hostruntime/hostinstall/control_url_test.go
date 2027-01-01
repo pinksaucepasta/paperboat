@@ -5,7 +5,7 @@ import (
 	"testing"
 )
 
-// L3: the control URL rule both installers share: https with a host, or http to a loopback host only.
+// The control URL rule both installers share: https with a host, or http to a loopback host only.
 func TestValidControlURL(t *testing.T) {
 	for raw, ok := range map[string]bool{
 		"https://control.example":      true,
@@ -26,7 +26,7 @@ func TestValidControlURL(t *testing.T) {
 	}
 }
 
-// T1: an empty, unparsable or hostless control URL is refused.
+// An empty, unparsable or hostless control URL is refused.
 func TestValidControlURLRefusesMissingOrHostless(t *testing.T) {
 	for _, raw := range []string{"", "not a url", "https://", "control.example"} {
 		if err := ValidControlURL(raw); !errors.Is(err, ErrInvalidRequest) {

@@ -42,7 +42,7 @@ func resolveDiagnosticOwner(config DiskConfig) (diagnosticOwner, error) {
 
 func diagnosticSDDL(owner diagnosticOwner) string {
 	if owner.elevated || owner.sid == "S-1-5-18" {
-		// One access list for root\diagnostics: paperboatd's SYSTEM-only one used to lock every elevated pb out of it.
+		// One access list for root\diagnostics, so elevated pb and paperboatd can both write it.
 		return "D:P(A;;FA;;;SY)(A;;FA;;;BA)"
 	}
 	return "D:P(A;;FA;;;SY)(A;;FA;;;BA)(A;;FA;;;" + owner.sid + ")"

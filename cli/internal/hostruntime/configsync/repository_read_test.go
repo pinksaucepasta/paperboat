@@ -8,9 +8,11 @@ import (
 	"errors"
 	"github.com/pinksaucepasta/paperboat/cli/internal/atomicfile/atomicfiletest"
 	"github.com/pinksaucepasta/paperboat/cli/internal/shorttemp"
+	wire "github.com/pinksaucepasta/paperboat/shared/configsync"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -47,7 +49,7 @@ func assertBootstrapRead(t *testing.T, url, kind, credentials string) {
 	if err != nil || !plumbing.IsHash(revision) {
 		t.Fatalf("read revision=%q error=%v", revision, err)
 	}
-	if source.Version != nil && *source.Version != 1 {
+	if source.Mode != nil && *source.Mode != ModePullOnly {
 		t.Fatal("incorrect source")
 	}
 	entries, _ := os.ReadDir(root)
@@ -59,11 +61,11 @@ func TestRepositoryReadLocalOptionalInvalidAndAuthority(t *testing.T) {
 	bare, target := transportFixture(t)
 	t.Setenv("PATH", "")
 	assertBootstrapRead(t, bare, "local", "")
-	setSharedSource(t, bare, []byte(`{"version": 1, "enabled": true}`))
+	setSharedSource(t, bare, []byte(`{"automatic_updates": true}`))
 	before, _ := target.Head()
 	root := shorttemp.Dir(t)
 	source, rev, err := ReadSharedRepositoryConfig(context.Background(), root, "", readGrant(bare, "local"), DefaultSourceConfigLimits())
-	if err != nil || source.Enabled == nil || !*source.Enabled || rev != before.Hash().String() {
+	if err != nil || source.AutomaticUpdates == nil || !*source.AutomaticUpdates || rev != before.Hash().String() {
 		t.Fatal("source read", err)
 	}
 	after, _ := target.Head()
@@ -94,9 +96,33 @@ func TestRepositoryReadLocalOptionalInvalidAndAuthority(t *testing.T) {
 		t.Fatal("failed read retained cache")
 	}
 }
+
+// A server that hands out no credential for reading sends the file itself; nothing is fetched.
+func TestRepositoryReadSharedConfig(t *testing.T) {
+	read := func(revision, content string) (SourceConfig, string, error) {
+		access := readGrant("https://github.example.test/owner/config.git", "https")
+		access.SharedConfig = &wire.SharedFile{Revision: revision, Content: content}
+		return ReadSharedRepositoryConfig(context.Background(), shorttemp.Dir(t), "", access, DefaultSourceConfigLimits())
+	}
+	if source, revision, err := read("head", `{"automatic_updates": true}`); err != nil || revision != "head" || source.AutomaticUpdates == nil || !*source.AutomaticUpdates {
+		t.Fatalf("shared file = %+v %q %v", source, revision, err)
+	}
+	if source, revision, err := read("head", ""); err != nil || revision != "head" || source.AutomaticUpdates != nil {
+		t.Fatalf("no shared file = %+v %q %v", source, revision, err)
+	}
+	if _, _, err := read("", ""); !errors.Is(err, ErrRepositoryEmpty) {
+		t.Fatalf("no commits: %v", err)
+	}
+	for _, content := range []string{`{"unexpected": true}`, strings.Repeat(" ", DefaultSourceConfigLimits().MaxBytes+1)} {
+		if _, _, err := read("head", content); !errors.Is(err, ErrSourceConfigInvalid) {
+			t.Fatalf("invalid shared file: %v", err)
+		}
+	}
+}
+
 func TestRepositoryReadHTTPS(t *testing.T) {
 	bare, _ := transportFixture(t)
-	setSharedSource(t, bare, []byte(`{"version": 1}`))
+	setSharedSource(t, bare, []byte(`{"mode": "pull_only"}`))
 	srv := httptest.NewTLSServer(smartGitHandler(t, bare, "reader", "read-secret"))
 	defer srv.Close()
 	root := shorttemp.Dir(t)

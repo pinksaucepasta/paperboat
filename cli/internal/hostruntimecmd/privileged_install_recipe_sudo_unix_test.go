@@ -7,7 +7,7 @@ import (
 	"testing"
 )
 
-// F26: during a recipe install (PB_RECIPE set) pb install never asks for a sudo password.
+// During a recipe install (PB_RECIPE set) pb install never asks for a sudo password.
 func TestPrivilegedInstallUsesNonInteractiveSudoForARecipe(t *testing.T) {
 	t.Setenv("PB_RECIPE", "pbr_x")
 	command := privilegedInstallCommand(context.Background(), 501, "/var/root", "501", "/protected/pb", "__runtime-service", "install")

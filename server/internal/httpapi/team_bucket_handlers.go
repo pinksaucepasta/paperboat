@@ -61,6 +61,10 @@ func personalBucket(s *teambucket.Service, action string) http.HandlerFunc {
 				return
 			}
 		}
+		if action == "get" && errors.Is(err, teambucket.ErrNotFound) {
+			writeJSON(w, http.StatusOK, SuccessResponse{Data: nil})
+			return
+		}
 		if errors.Is(err, teambucket.ErrNotFound) {
 			writeError(w, r, http.StatusNotFound, "no_bucket", "You have no bucket of your own.")
 			return
@@ -93,6 +97,10 @@ func teamBucket(s *teambucket.Service, action string) http.HandlerFunc {
 			err = s.Delete(r.Context(), account, team)
 			out = map[string]bool{"removed": err == nil}
 		}
+		if action == "get" && errors.Is(err, teambucket.ErrNotFound) {
+			writeJSON(w, http.StatusOK, SuccessResponse{Data: nil})
+			return
+		}
 		if errors.Is(err, teambucket.ErrNotFound) {
 			writeError(w, r, http.StatusNotFound, "bucket_not_configured", "This team has no bucket.")
 			return
@@ -106,18 +114,19 @@ func writeBucketResult(w http.ResponseWriter, r *http.Request, out any, err erro
 	switch {
 	case err == nil:
 		writeJSON(w, http.StatusOK, SuccessResponse{Data: out})
+	case writeConfirmEmailFirst(w, r, err):
 	case errors.As(err, &probe):
 		writeError(w, r, http.StatusUnprocessableEntity, "bucket_check_failed", "The bucket was not saved: "+probe.Error()+".")
 	case errors.Is(err, secrets.ErrAddressChanged):
 		writeError(w, r, http.StatusBadRequest, "secret_required", "Enter the password or secret again: the stored one is only used at the address it was saved for.")
 	case errors.Is(err, shared.ErrInvalid):
-		writeError(w, r, http.StatusBadRequest, "invalid_team_bucket", strings.TrimPrefix(err.Error(), shared.ErrInvalid.Error()+": ")+".")
+		writeError(w, r, http.StatusBadRequest, "invalid_team_bucket", err.Error())
 	case errors.Is(err, teambucket.ErrForbidden):
 		writeError(w, r, http.StatusForbidden, "forbidden", teambucket.ErrForbidden.Error())
 	case errors.Is(err, teambucket.ErrInUse):
 		writeError(w, r, http.StatusConflict, "bucket_has_pending_files", teambucket.ErrInUse.Error())
 	case errors.Is(err, teambucket.ErrNeedsTeam):
-		writeError(w, r, http.StatusConflict, "team_plan_required", "The team bucket is part of the Team plan.")
+		writeError(w, r, http.StatusConflict, "team_plan_required", "The team bucket is part of the Team plan. Upgrade in Billing to turn it on.")
 	default:
 		writeError(w, r, http.StatusServiceUnavailable, "team_bucket_unavailable", "The bucket is unavailable. Try again.", err)
 	}
@@ -178,6 +187,8 @@ func writeMachineArchiveResult(w http.ResponseWriter, r *http.Request, out any, 
 		writeJSON(w, http.StatusOK, SuccessResponse{Data: out})
 	case errors.Is(err, recordings.ErrNoBucket):
 		writeError(w, r, http.StatusConflict, "bucket_not_configured", "There is no bucket for recordings.")
+	case errors.Is(err, recordings.ErrRestart):
+		writeError(w, r, http.StatusConflict, shared.CodeRestart, "The file storage changed. The recording is copied again from its start.")
 	case errors.Is(err, recordings.ErrPersonal):
 		writeError(w, r, http.StatusConflict, shared.CodePersonal, "A personal recording stays on its machine.")
 	case errors.Is(err, recordings.ErrNotFound), errors.Is(err, recordings.ErrDeleted):

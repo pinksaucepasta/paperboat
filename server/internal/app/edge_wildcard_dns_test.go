@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"os"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -463,7 +464,7 @@ func TestEdgeWildcardNeverEmptiesRegionWithBothFamilies(t *testing.T) {
 }
 
 // The cap on the answer cuts the last of each region's ranks, not whole regions and not the highest node ids: regions
-// of 6, 3 and 2 nodes have a serving set of 4, 3 and 2, and a cap of 8 takes ranks round-robin across regions.
+// of 6, 3 and 2 nodes have no per-region cap (all 11 serve), and a cap of 8 takes ranks round-robin across regions.
 func TestWildcardCapIsPerRegionNotByNodeId(t *testing.T) {
 	f := newWildcardFixture(t)
 	var logs bytes.Buffer
@@ -491,7 +492,7 @@ func TestWildcardCapIsPerRegionNotByNodeId(t *testing.T) {
 		}
 		return out
 	}
-	// No cap in play: every region's first four nodes (a: 1-4, b: 1-3, c: 1-2), round-robin by rank then region.
+	// No cap in play: every live node of every region (a: 1-6, b: 1-3, c: 1-2), round-robin by rank then region.
 	f.wildcard.maxNodes = 32
 	f.sync()
 	var want []string
@@ -504,11 +505,13 @@ func TestWildcardCapIsPerRegionNotByNodeId(t *testing.T) {
 	want = append(want, at(a, 3)...)
 	want = append(want, at(b, 3)...)
 	want = append(want, at(a, 4)...)
+	want = append(want, at(a, 5)...)
+	want = append(want, at(a, 6)...)
 	f.want(want...)
 	if bytes.Contains(logs.Bytes(), []byte("edge_wildcard_dns_truncated")) {
 		t.Fatalf("truncation logged without a cut: %s", logs.String())
 	}
-	// A cap of 8 cuts the last rank of a (4) and keeps every region: 9 serving nodes, the 9th (a rank 4) is dropped.
+	// A cap of 8 cuts the last ranks of a (4-6) and keeps every region: 11 serving nodes, the last 3 are dropped.
 	f.wildcard.maxNodes = 8
 	f.wildcard.reconciled = nil
 	f.published.reset()
@@ -555,19 +558,55 @@ func (f *wildcardFixture) manyRegions(count int, dual bool) (v4s []string) {
 	return v4s
 }
 
-// Nine dual-stack regions are 18 addresses, above what one name may hold: the answer fits the limit and keeps every region.
+// As many regions as a name has room for, each with both kinds: every address is in the answer.
 func TestEdgeWildcardFitsTheAddressLimitAndKeepsEveryRegion(t *testing.T) {
 	f := newWildcardFixture(t)
-	v4s := f.manyRegions(9, true)
+	f.wildcard.maxNodes = tunnelcert.MaxDesiredAddressRecords
+	v4s := f.manyRegions(tunnelcert.MaxDesiredAddressRecords, true)
 	f.sync()
 	got := f.published.calls[0].Addresses
-	if len(got) > tunnelcert.MaxDesiredAddressRecords {
-		t.Fatalf("published %d addresses, the limit is %d: %v", len(got), tunnelcert.MaxDesiredAddressRecords, got)
+	if len(got) != 2*tunnelcert.MaxDesiredAddressRecords {
+		t.Fatalf("published %d addresses, want %d of each kind: %v", len(got), tunnelcert.MaxDesiredAddressRecords, got)
 	}
 	for _, v4 := range v4s {
 		if !slices.Contains(got, v4) {
 			t.Fatalf("region with %s dropped: %v", v4, got)
 		}
+	}
+}
+
+// Each kind has its own room, and a region whose first edge has only IPv4 keeps the IPv6 address of a later one.
+func TestFitWildcardAnswerKeepsBothKindsOfEveryRegion(t *testing.T) {
+	const limit = tunnelcert.MaxDesiredAddressRecords
+	var nodes []wildcardNode
+	add := func(id, region string, addresses ...string) {
+		n := wildcardNode{addresses: addresses}
+		n.id, n.region = id, region
+		nodes = append(nodes, n)
+	}
+	add("a1", "a", "192.0.2.1")
+	for i := range limit - 1 {
+		add(fmt.Sprintf("b%d", i), "b", fmt.Sprintf("198.51.100.%d", i+1), fmt.Sprintf("2001:db8::%d", i+1))
+	}
+	add("b-last", "b", "198.51.100.200", "2001:db8::200")
+	add("a2", "a", "192.0.2.2", "2001:db8:a::2")
+	got, err := fitWildcardAnswer(nodes, 2*limit, limit)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var v4, v6 int
+	var all []string
+	for _, n := range got {
+		for _, address := range n.addresses {
+			if all = append(all, address); strings.Contains(address, ":") {
+				v6++
+			} else {
+				v4++
+			}
+		}
+	}
+	if v4 != limit || v6 != limit || !slices.Contains(all, "192.0.2.1") || !slices.Contains(all, "2001:db8:a::2") {
+		t.Fatalf("%d IPv4 and %d IPv6 addresses, want %d of each with both of region a: %v", v4, v6, limit, all)
 	}
 }
 

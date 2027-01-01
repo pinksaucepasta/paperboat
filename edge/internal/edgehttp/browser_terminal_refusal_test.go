@@ -82,7 +82,7 @@ func TestBrowserTerminalRefusalsAreClosesTheBrowserCanRead(t *testing.T) {
 			reported := make(chan error, 4)
 			policy, err := New(Config{
 				TunnelBaseDomain: "tunnels.example.test", RuntimeBaseDomain: "runtime.example.test",
-				MaxHeaderBytes: 4096, MaxBodyBytes: 4096, Routes: NewRuntimeRouteMatcher(registry),
+				MaxHeaderBytes: 4096, Routes: NewRuntimeRouteMatcher(registry),
 				RuntimeCarrierTransport: browserTerminalTestRoundTripper{target: hostURL}, BrowserTerminalHub: hub,
 				OnFailure: func(_ context.Context, err error) { reported <- err },
 				BrowserTerminal: browserTerminalAdmissionFunc(func(context.Context, string, string, string) (control.BrowserTerminalAdmission, error) {

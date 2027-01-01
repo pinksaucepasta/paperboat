@@ -13,11 +13,8 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
 )
 
-// Main 15fc66e584 TestASlowRollbackIsWaitedForNotCutOff (hostruntimecmd/install_running_inventory_unix_test.go:320):
-// a rollback must never be cut off by the caller's deadline or cancel. On the one-service tip the undo of a failed or
-// cancelled install runs in the root step itself, under its own bound (paperboatd_unix.go:290, WithoutCancel); this
-// is that guard. The install's context ends while it waits for readiness; the undo then still stops the unit and
-// removes every file the install created, each service-manager call under a live context.
+// A rollback is never cut off by the caller's deadline or cancel: the undo of a failed or cancelled
+// install runs under its own bound, still stops the unit and removes every file the install created.
 func TestAnInstallCancelledMidwayStillUndoesItselfUnderALiveContext(t *testing.T) {
 	h, commands := testHost(t, "linux")
 	ctx, cancel := context.WithCancel(t.Context())

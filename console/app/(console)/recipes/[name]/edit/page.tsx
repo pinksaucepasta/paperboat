@@ -1,18 +1,18 @@
 import type { Metadata } from "next"
-import { Suspense } from "react"
 import { Crumb, CrumbLink, PageHeader } from "@/components/page-header"
 import { EditRecipe } from "@/components/recipes/edit-recipe"
 import { WithSession } from "@/components/with-session"
 import { sections } from "@/lib/sections"
+import { Part } from "@/components/part"
 
 export const metadata: Metadata = { title: "Edit recipe" }
 
 export default function Page({ params }: PageProps<"/recipes/[name]/edit">) {
   return (
     <WithSession>
-      <Suspense>
+      <Part>
         <Edit params={params} />
-      </Suspense>
+      </Part>
     </WithSession>
   )
 }

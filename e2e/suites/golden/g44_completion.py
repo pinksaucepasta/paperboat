@@ -1,6 +1,6 @@
 """G-44: shell completion scripts generate and load for every shell, and completion offers commands and machine names.
 
-Wraps tools/device-smoke/completion_lifecycle.py (bash, zsh, fish, PowerShell; `pb __complete` for commands and for the
+Wraps checks/completion_lifecycle.py (bash, zsh, fish, PowerShell; `pb __complete` for commands and for the
 machine names of `exec`, `connect`, `ssh`, `ping` and `machine revoke`) against this cell's own account and machines
 (e2e/fixtures/smokerun.py)."""
 from e2e.core import platforms as P

@@ -1,4 +1,4 @@
-"""G-54 helpers: the CLI's own command catalog against the published reference pages (cli/docs/cli), and the judgement of a refusal.
+"""G-54 helpers: the CLI's own command catalog against the published manual pages (cli/docs/man/man1), and the judgement of a refusal.
 
 Pure functions; the row runs pb on a machine and hands their output here."""
 import io
@@ -15,40 +15,45 @@ RAW_GO = re.compile(r'dial tcp|context deadline exceeded|unexpected EOF|%!|panic
                     r'no such host|net/http|runtime error|nil pointer|\bEOF\b|json: |invalid character')
 BARE_500 = re.compile(r'(?i)internal server error|\b(?:http|status(?: code)?|error|code)\W{0,3}5\d\d\b|\bHTTP/\d')
 HIDDEN_FLAGS = {'help', 'version'}  # cobra adds them when a command runs; the reference lists help, the JSON help omits it
-FLAG_LINE = re.compile(r'^\s+(?:-\w, )?--([\w-]+)', re.M)
+FLAG_LINE = re.compile(r'^(?:\\fB-\w\\fP, )?\\fB--([\w-]+)\\fP', re.M)
+GLOBAL_FLAGS = re.compile(r'^Global options \(([^)]*)\)', re.M)
 NEXT_STEP = re.compile(r'`pb [^`]+`|\bRun pb\b|\btry\b|\bretry\b|\bcheck\b|\buse\b|\bwait\b|\bsign in\b|\bask\b', re.I)
 
 
 def docs_pages(directory):
-    """{'pb exec': {'cwd', 'env', ...}} from the reference pages: the flags of Options and of Options inherited."""
+    """{'pb exec': {'cwd', 'env', ...}} from the manual pages: the flags of OPTIONS and the global ones DESCRIPTION names."""
     pages = {}
-    for path in sorted(directory.glob('pb*.md')):
+    for path in sorted(directory.glob('pb*.1')):
         text = path.read_text()
-        title = re.match(r'## (pb[\w -]*)\n', text)
+        synopsis = re.search(r'^\.SH SYNOPSIS\n\\fB(pb(?: [a-z][\w-]*)*)', text, re.M)
+        words = synopsis[1].split() if synopsis else []
+        # the file name says where the command ends: an argument can be a plain word too
+        title = next((' '.join(words[:n]) for n in range(len(words), 0, -1) if '-'.join(words[:n]) == path.stem), None)
         if not title:
             continue
-        flags = set()
-        for block in re.findall(r'^### Options[^\n]*\n\n```\n(.*?)^```', text, re.S | re.M):
-            flags |= set(FLAG_LINE.findall(block))
-        pages[title[1].strip()] = flags - HIDDEN_FLAGS
+        options = re.search(r'^\.SH OPTIONS\n(.*?)(?=^\.SH |\Z)', text, re.S | re.M)
+        flags = set(FLAG_LINE.findall(options[1])) if options else set()
+        inherited = GLOBAL_FLAGS.search(text)
+        flags |= set(re.findall(r'--([\w-]+)', inherited[1])) if inherited else set()
+        pages[title] = flags - HIDDEN_FLAGS
     return pages
 
 
 def reference_pages(commit, repo=None):
-    """docs_pages of cli/docs/cli AT `commit` (the commit the pb under test was built from), read with git archive: the
-    checkout the harness runs from may hold other pages. Only regular pb*.md files are taken, by basename."""
-    done = subprocess.run(['git', '-C', str(repo or config.REPO), 'archive', commit, 'cli/docs/cli'], capture_output=True,
+    """docs_pages of cli/docs/man/man1 AT `commit` (the commit the pb under test was built from), read with git archive: the
+    checkout the harness runs from may hold other pages. Only regular pb*.1 files are taken, by basename."""
+    done = subprocess.run(['git', '-C', str(repo or config.REPO), 'archive', commit, 'cli/docs/man/man1'], capture_output=True,
                           timeout=120, check=False, stdin=subprocess.DEVNULL)
     if done.returncode:
-        raise V.SetupError(f'cannot read cli/docs/cli at the build commit {commit[:12]}: {done.stderr[-300:]!r}')
+        raise V.SetupError(f'cannot read cli/docs/man/man1 at the build commit {commit[:12]}: {done.stderr[-300:]!r}')
     with tempfile.TemporaryDirectory() as folder, tarfile.open(fileobj=io.BytesIO(done.stdout)) as archive:
         for member in archive:
             name = Path(member.name).name
-            if member.isfile() and re.fullmatch(r'pb[\w-]*\.md', name):
+            if member.isfile() and re.fullmatch(r'pb[\w-]*\.1', name):
                 (Path(folder) / name).write_bytes(archive.extractfile(member).read())
         pages = docs_pages(Path(folder))
     if not pages:
-        raise V.SetupError(f'commit {commit[:12]} has no reference pages under cli/docs/cli')
+        raise V.SetupError(f'commit {commit[:12]} has no reference pages under cli/docs/man/man1')
     return pages
 
 

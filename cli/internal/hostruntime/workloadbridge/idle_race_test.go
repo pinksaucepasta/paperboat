@@ -14,10 +14,8 @@ func (t *recordingTransport) RoundTrip(r *http.Request) (*http.Response, error) 
 	return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(bytes.NewReader([]byte(`{}`))), Request: r}, nil
 }
 
-// A worker that kept idle connections as long as the session owner reused one as the owner closed it, failed its
-// health call with a connection reset and exited, taking hostd and every tunnel carrier down (canary-a
-// 2026-11-11 17:53 and 19:33). The worker drops idle connections first, and the health call is replayable, so
-// net/http retries it on a fresh connection.
+// The worker drops idle connections before the session owner does, and the health call is replayable,
+// so net/http retries it on a fresh connection instead of the worker exiting on a reset.
 func TestWorkerConnectionsCannotRaceTheOwnersIdleClose(t *testing.T) {
 	c, err := NewClient("/run/owner.sock", bytes.Repeat([]byte{1}, 32), "worker", 1, "")
 	if err != nil {

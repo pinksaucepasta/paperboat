@@ -56,13 +56,17 @@ func newLeafRequest(hostname, domain, private string) (leafRequest, error) {
 		r.local = service
 	}
 	var err error
-	if r.alias, _, err = splitdns.ParseBrowserHostname(r.local, domain); err != nil {
+	var label string
+	if r.alias, label, err = splitdns.ParseBrowserHostname(r.local, domain); err != nil {
 		return r, err
 	}
 	machine := r.alias + "." + r.signs
 	r.key, r.names = machine, []string{"*." + r.signs, "*." + machine}
 	if r.private() {
 		r.names[0] = machine // never the wildcard of the user's own domain: it has names that are not Paperboat's
+	}
+	if app, device, deep := strings.Cut(label, "."); deep && !servicePort { // <app>.<device>.<machine>: the device's own wildcard covers it
+		service, servicePort = strings.TrimPrefix(r.local, app+"."), device != ""
 	}
 	if servicePort {
 		r.key = strings.TrimSuffix(service, domain) + r.signs
@@ -178,7 +182,8 @@ func (g *guardServer) leafAuthorized(conn controlConn, owner string, leaf leafRe
 	if err != nil {
 		return false
 	}
-	return label == "" || browserAliasTarget(g.aliases[conn], leaf.local, leaf.domain) != ""
+	return label == "" || browserAliasTarget(g.aliases[conn], leaf.local, leaf.domain) != "" ||
+		numericBrowserLabel(label) && g.aliases[conn][leaf.alias+"."+leaf.domain] == splitdns.BrowserGatewayHostname // a port of a LAN host named <alias>
 }
 
 // Registry lock held. Trust never authorizes a requested machine or service.
@@ -376,6 +381,32 @@ func (g *guardServer) pruneCertificates(conn controlConn, owner string) {
 			delete(g.certificates[conn], key)
 		}
 	}
+}
+
+// trustRecheckTimeout stays below the 2 s a client waits for the guard's status.
+const trustRecheckTimeout = time.Second
+
+// recheckTrust asks macOS again about a root that was not trusted at the guard's start: it may have been approved
+// since in Keychain Access, with `security` or by a device profile. It only checks (trustRoot without promptTrust).
+func (g *guardServer) recheckTrust(ctx context.Context) {
+	if !g.trustMu.TryLock() { // the start or a pb trust is at it, maybe waiting for a person
+		return
+	}
+	defer g.trustMu.Unlock()
+	g.mu.Lock()
+	ca, ready := g.ca, g.trustReady
+	g.mu.Unlock()
+	if ca == nil || ready {
+		return
+	}
+	ctx, cancel := context.WithTimeout(ctx, trustRecheckTimeout)
+	defer cancel()
+	if trustRoot(ctx, g.cfg, ca.CertPEM()) != nil {
+		return // still pending, as the status says
+	}
+	g.mu.Lock()
+	g.trustReady = true
+	g.mu.Unlock()
 }
 
 // ErrNotInProcess answers Trust in a process that does not run the machine guard: trust is set up by paperboatd.

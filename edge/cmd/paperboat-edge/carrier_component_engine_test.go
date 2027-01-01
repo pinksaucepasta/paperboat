@@ -22,9 +22,8 @@ import (
 	edgeruntime "github.com/pinksaucepasta/paperboat/edge/internal/runtime"
 )
 
-// PLAN 3a step 4: an agent's runtime carrier that is already live becomes the replica of the
-// agent's engine tunnel routes as soon as the durable admissions name its identity, and stops
-// being one when they are withdrawn, without the carrier closing.
+// A live runtime carrier becomes the replica of the agent's engine tunnel routes as soon as the durable
+// admissions name its identity, and stops being one when they are withdrawn, without closing.
 func TestRuntimeCarrierBecomesTheReplicaOfItsEngineTunnelRoutes(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
@@ -154,9 +153,8 @@ func TestRuntimeCarrierBecomesTheReplicaOfItsEngineTunnelRoutes(t *testing.T) {
 	}
 }
 
-// A restarted machine reconnects before every edge has pulled its new runtime admission; when the
-// engine tunnel admission arrived first, the edge accepted the carrier but never attached the runtime
-// route on it, and reported the machine not ready for minutes (F8-03 on lanetrh-a, 22:01Z).
+// A restarted machine can reconnect before the edge has pulled its new runtime admission: when the engine
+// tunnel admission arrives first, the runtime route is still attached once its admission does.
 func TestRuntimeRouteAttachesWhenItsAdmissionArrivesAfterTheEngineCarrierConnected(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()

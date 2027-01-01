@@ -112,6 +112,13 @@ func TestTeamLayerRecipientMustBeActiveReader(t *testing.T) {
 			t.Fatalf("recipient %q: err=%v want ok=%v", account, err, ok)
 		}
 	}
+	teamsOwn := layerRecipient{RecipientAccount: "gone", MachineID: "m", InstallationGeneration: 1, HostKeyGeneration: 1, TeamOwned: true}
+	if err := authorizeLayerRecipient("writer", claims, team, teamsOwn); err != nil {
+		t.Fatalf("the team's own machine after its enroller left: %v", err)
+	}
+	if authorizeLayerRecipient("writer", env.VaultScopeClaims{OwnerKind: "personal", OwnerID: "writer", WorkspaceID: "team-one"}, team, teamsOwn) == nil {
+		t.Fatal("private ENV sealed to a machine somebody else enrolled")
+	}
 	if authorizeLayerRecipient("writer", claims, nil, layerRecipient{RecipientAccount: "reader", MachineID: "m", InstallationGeneration: 1, HostKeyGeneration: 1}) == nil {
 		t.Fatal("team layer without team state accepted")
 	}

@@ -1,9 +1,0 @@
-[Unit]
-Description=Pull the canary alerts from the status Worker every minute
-
-[Timer]
-OnCalendar=minutely
-AccuracySec=5s
-
-[Install]
-WantedBy=timers.target

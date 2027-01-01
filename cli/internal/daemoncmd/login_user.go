@@ -14,7 +14,7 @@ var (
 )
 
 // requireLoginUser refuses root for the commands paperboatd runs as the login user (__host, __sessions, __userdir):
-// as root they would make root-owned state inside user/ (contract B8). Root passes only when the install record
+// as root they would make root-owned state inside user/. Root passes only when the install record
 // names root as the login user (a root-only computer or container). Windows has no euid; its pipes and the
 // installer's ACLs bound who runs them.
 func requireLoginUser(name string) error {

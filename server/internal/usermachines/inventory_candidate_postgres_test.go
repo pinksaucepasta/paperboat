@@ -83,7 +83,7 @@ configured_capabilities,observed_capabilities) VALUES($1,$2,$1,$3,'linux','amd64
 SELECT $1,'machine',id,user_id,true,1 FROM paperboat.user_machines WHERE id=$2`, team, id)
 	}
 	exec(`INSERT INTO paperboat.team_resource_bindings(team_id,resource_kind,resource_id,owner_account,active,generation) VALUES($1,'machine',$2,$3,true,1)`, other, m("other_team"), owner)
-	// Machine access is the team's workspace policy (migration 128).
+	// Machine access is the team's workspace policy.
 	exec(`INSERT INTO paperboat.workspace_policies(team_id,version,source,digest) VALUES($1,1,'{}','sha256:test')`, team)
 	exec(`INSERT INTO paperboat.workspace_policy_rules(policy_id,rule,deny,subject_kind,subject_id,target_kind,target_id,action,ports)
 SELECT p.id,0,false,r.kind,r.subject,'machine',r.machine,r.action,int4range(1,65536) FROM paperboat.workspace_policies p,
@@ -100,10 +100,10 @@ WHERE p.team_id=$1`, team, member, m("team_all"), admin)
 	// The access rule alone, as the inventory evaluated it before the candidate clause.
 	expected := func(actor string, scoped bool, teamID any) []string {
 		rows, err := store.SQL().QueryContext(ctx, `SELECT m.id FROM paperboat.user_machines m WHERE m.id LIKE 'ic_machine_%_'||$4 AND m.deleted_at IS NULL AND (
- (NOT $2::boolean AND (paperboat.machine_management_allowed($1,m.id) OR EXISTS(SELECT 1 FROM unnest(ARRAY['terminal','exec','managed_ssh','files','tunnel_manage']) cap WHERE paperboat.machine_capability_allowed($1,m.id,cap))))
+ (NOT $2::boolean AND (paperboat.machine_upkeep_allowed($1,m.id) OR EXISTS(SELECT 1 FROM unnest(ARRAY['terminal','exec','managed_ssh','files','tunnel_manage']) cap WHERE paperboat.machine_capability_allowed($1,m.id,cap))))
  OR ($2::boolean AND $3::text IS NULL AND m.user_id=$1 AND m.owner_team_id IS NULL)
  OR ($2::boolean AND $3::text IS NOT NULL AND EXISTS(SELECT 1 FROM paperboat.teams t JOIN paperboat.team_members member USING(team_id) WHERE t.team_id=$3 AND t.deleted_at IS NULL AND NOT t.suspended AND member.account_id=$1 AND member.active)
- AND ((m.owner_team_id=$3 AND paperboat.machine_management_allowed($1,m.id))
+ AND ((m.owner_team_id=$3 AND paperboat.machine_upkeep_allowed($1,m.id))
   OR (paperboat.team_machine_bound_for($1,$3,m.id) AND ((m.owner_team_id IS NULL AND m.user_id=$1) OR EXISTS(SELECT 1 FROM paperboat.teams mt JOIN paperboat.team_members mm ON mm.team_id=mt.team_id AND mm.account_id=$1 AND mm.active WHERE mt.team_id=$3 AND (mt.owner_account=$1 OR mm.role='admin'))))
   OR EXISTS(SELECT 1 FROM unnest(ARRAY['terminal','exec','managed_ssh','files','tunnel_manage']) cap WHERE paperboat.team_machine_capability_allowed($1,$3,m.id,cap)))))
  ORDER BY m.id`, actor, scoped, teamID, s)
@@ -247,8 +247,8 @@ SELECT id,2,false,'role','member','all_machines','','private_access',int4range(2
 	}
 }
 
-// inventoryDifferential compares every actor's list in every workspace with the SQL before the access functions were
-// taken apart (2026-11-25), kept here as the oracle. It returns how many team capability arrays were not empty.
+// inventoryDifferential compares every actor's list in every workspace with SQL that calls the access functions
+// whole, kept here as the oracle. It returns how many team capability arrays were not empty.
 func inventoryDifferential(t *testing.T, store *db.DB, service *Service, users []string, team, other, suffix string) int {
 	t.Helper()
 	ctx, capable := t.Context(), 0

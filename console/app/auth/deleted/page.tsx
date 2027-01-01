@@ -1,5 +1,6 @@
 import type { Metadata } from "next"
 import { BrandScreen } from "@/components/brand-screen"
+import { ConfirmationMail } from "@/components/confirmation-mail"
 
 export const metadata: Metadata = { title: "Account deleted" }
 
@@ -12,7 +13,8 @@ export default function AccountDeletedPage() {
           Your account is deleted
         </h1>
         <p className="max-w-md text-base text-white/75">
-          Your machines, environment variables, tunnels and settings are gone. We sent a confirmation to your email.
+          Your machines, environment variables, tunnels and settings are gone.
+          <ConfirmationMail />
         </p>
       </div>
     </BrandScreen>

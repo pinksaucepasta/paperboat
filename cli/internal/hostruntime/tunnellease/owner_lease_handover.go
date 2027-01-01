@@ -14,14 +14,10 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/atomicfile"
 )
 
-// Foreground lease handover: a pb update starts the next worker generation
-// while the current one still serves. Each foreground lease is kept in one
-// owner-only file, its token only as SHA-256, so the next generation registers
-// the same owner session at start and resumes the temporary tunnel at once; the CLI's
-// next heartbeat, to whichever generation accepts it, proves the token (a test VM
-// feat8: tunnels paused ~9 s until the CLI reattached).
-// Prior art: Envoy hot restart hands shared state to the new process before
-// the old one drains.
+// Foreground lease handover: a pb update starts the next worker while the current one still serves.
+// Each foreground lease is kept in one owner-only file, its token only as SHA-256, so the next
+// generation registers the same owner session at start and resumes the temporary tunnel at once; the
+// CLI's next heartbeat proves the token.
 
 const handoverLeaseSchema = "paperboat.tunnel-owner-lease-handover/v1"
 
@@ -54,9 +50,9 @@ func (m *OwnerSessionLeaseManager) handoverPath(leaseID string) string {
 	return filepath.Join(m.handoverDir, leaseID+".json")
 }
 
-// handOverLocked records a live foreground lease for the next generation.
-// shortcut: one small write per heartbeat (every few seconds per foreground
-// temporary tunnel); batch them if the lease limit grows past hundreds.
+// handOverLocked records a live foreground lease for the next generation. It
+// runs per heartbeat with every lease waiting, so it never waits for the disk:
+// a foreground lease outlives no power cut, and a damaged record is dropped.
 func (m *OwnerSessionLeaseManager) handOverLocked(entry *ownerSessionLeaseEntry) {
 	if m.handoverDir == "" || entry.lease.Background {
 		return
@@ -66,7 +62,7 @@ func (m *OwnerSessionLeaseManager) handOverLocked(entry *ownerSessionLeaseEntry)
 		Target: entry.lease.Target, ExpiresAt: entry.lease.ExpiresAt.UTC(), TokenSHA256: hex.EncodeToString(entry.tokenHash[:]),
 	})
 	if err == nil {
-		err = atomicfile.Write(m.handoverPath(entry.lease.ID), data, atomicfile.Options{Mode: 0o600, OwnerUID: -1, OwnerGID: -1})
+		err = atomicfile.Write(m.handoverPath(entry.lease.ID), data, atomicfile.Options{Mode: 0o600, OwnerUID: -1, OwnerGID: -1, Volatile: true})
 	}
 	if err != nil {
 		leaseStepFailed("handover_record", err)

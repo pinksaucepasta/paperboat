@@ -7,7 +7,7 @@ durations, ports, paths, versions and counts stripped) and hashed; cells with th
 `<run dir>/triage.md` and `triage.json` list the signatures, most cells first, with a class guess (product / harness /
 infra) per signature. The tracker file the harness collected for the cell (`tracker-events.json`) is searched for the
 support references; nothing external is called, and when there is no such file the output says `tracker: not queried`
-with a ready-to-run read-only lookup command for the operator's `pb-glitchtip-ro`. Everything written is redacted.
+with a ready-to-run read-only query for the operator's error tracker. Everything written is redacted.
 """
 import gzip
 import hashlib
@@ -17,6 +17,7 @@ import re
 from pathlib import Path
 
 from e2e.core import verdict as V
+from e2e.core import machines
 from e2e.core.redact import Redactor
 
 REDACT = Redactor()
@@ -29,9 +30,7 @@ EXCEPTION_FINAL = re.compile(r'(?:^|\s)(?:[\w.]+\.)?(CheckFailed|SetupError|Cell
                              r'[\w]*Error|[\w]*Exception|KeyboardInterrupt):\s')
 ERROR_WORDS = re.compile(r'(?i)\b(error|failed|failure|exception|traceback|timeout|timed out|refused|denied|'
                          r'unknown service operation|permission denied|fatal|not running|no such)\b')
-MACHINE_WORD = re.compile(r'\b(?:[a-z][a-z0-9]*-(?:linuxpool|circlepool|macpool|winpool)-\d+(?:-[0-9a-f]+)?|'
-                          r'(?:linuxpool|circlepool|macpool|winpool)-\d+(?:-[0-9a-f]+)?|az-box-[0-9a-z]+|'
-                          r'(?:machine|subject|peer|target|source|box)-[A-Za-z0-9]+(?:-[A-Za-z0-9]+)+)\b')
+MACHINE_WORD = re.compile(r'\b(?:(?:machine|subject|peer|target|source|box)-[A-Za-z0-9]+(?:-[A-Za-z0-9]+)+)\b')
 JSON_MESSAGE = re.compile(r'"message"\s*:\s*"((?:[^"\\]|\\.)*)"')
 JSON_CODE = re.compile(r'"code"\s*:\s*"([^"]+)"')
 CAUSE = re.compile(r'pb: cause:\s*(.+)$')
@@ -97,9 +96,7 @@ _SUBS = [
     (r'(?:[^\s"\']*/)?\.t3/worktrees/[^/\s]+/[^/\s]+/', ''),
     (r'support_[0-9a-f-]{27,}', 'support_<id>'),
     (r'[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}', '<uuid>'),
-    (r'\b[a-z][a-z0-9]*-(?:linuxpool|circlepool|macpool|winpool)-\d+(?:-[0-9a-f]+)?\b', '<machine>'),
-    (r'\b(?:linuxpool|circlepool|macpool|winpool)-\d+(?:-[0-9a-f]+)?\b', '<machine>'),
-    (r'\baz-box-[0-9a-z]+\b', '<machine>'),
+    (MACHINE_WORD.pattern, '<machine>'),
     (r'(--hostname[= ]\s*)[^\s"\']+', r'\1<machine>'),
     (r'/(?:tmp|temp)/pb-new(?:\.exe)?(?:-[0-9a-f]+)?', 'pb'),
     (r'\bpb-new(?:\.exe)?(?:-[0-9a-f]+)?\b', 'pb'),
@@ -131,10 +128,20 @@ _SUBS = [
 _SUBS = [(re.compile(pattern, re.I), repl) for pattern, repl in _SUBS]
 
 
+def listed_names():
+    """The machine list's names; [] when it cannot be read (triage of a run taken elsewhere)."""
+    try:
+        return list(machines.read())
+    except V.SetupError:
+        return []
+
+
 def normalise(text):
     """The stable error text of a line: ids, machines, timestamps, durations, ports, temp/run paths,
     versions and counts replaced, whitespace collapsed."""
     out = REDACT(str(text))
+    for name in listed_names():
+        out = re.sub(rf'\b{re.escape(name)}\b', '<machine>', out)
     for pattern, replacement in _SUBS:
         out = pattern.sub(replacement, out)
     out = re.sub(r'\s+', ' ', out).strip()
@@ -171,22 +178,18 @@ def classify(text, verdict='', step=''):
     product patterns outrank the generic harness ones: every failure's traceback touches e2e/ frames."""
     haystack = text + '\n' + step
     low = haystack.lower()
-    if 'CellTimeout' in haystack and re.search(r'claim|queued for|waiting for|runner', low):
+    if 'CellTimeout' in haystack and re.search(r'claim|waiting for|machine', low):
         return 'infra', 'CellTimeout while claiming'
-    if 'queued for' in low:
-        return 'infra', "'queued for' a runner"
-    if re.search(r'only\s+\d+\s+of\s+\d+\s+machines are free', low):
-        return 'infra', "'only 0 of N machines are free'"
+    if re.search(r'waiting for \d+ \w+ machine', low):
+        return 'infra', "'waiting for' a machine"
     if 'does not answer over ssh' in low:
         return 'infra', "'does not answer over ssh'"
     if re.search(r'ssh[^\n]{0,40}connection refused|connection refused[^\n]{0,40}ssh', low):
         return 'infra', 'ssh connection refused'
-    if re.search(r'runner[^\n]{0,60}unanswered|starts unanswered|unanswered[^\n]{0,40}runner', low):
-        return 'infra', 'runner starts unanswered'
     if 'stopped answering' in low and ('claim' in low or 'setup' in low or verdict == V.SETUP_FAIL):
-        return 'infra', 'runner stopped answering during a claim'
-    if re.search(r'no free machine|no usable [^\n]{0,40}runner', low):
-        return 'infra', 'no free runner to claim'
+        return 'infra', 'a machine stopped answering during a claim'
+    if re.search(r'no free machine|no usable [^\n]{0,40}machine', low):
+        return 'infra', 'no free machine to claim'
     if 'this needs an administrator' in low:  # the product refused an unprivileged call correctly: the caller must elevate
         return 'harness', "'This needs an administrator' (pb was run without sudo/elevation)"
     if 'unknown service operation' in low:
@@ -616,8 +619,8 @@ def _tracker_info(directory, run_dir, refs):
     files = _tracker_files(directory)
     lookup = None
     if refs:
-        lookup = ("~/bin/pb-glitchtip-ro -c \"select issue_id,title,level from issue_events_issueevent "
-                  f"where data::text like '%{refs[0]}%';\"")
+        lookup = ("select issue_id,title,level from issue_events_issueevent "
+                  f"where data::text like '%{refs[0]}%';")
     if not files:
         return {'status': 'not queried', 'file': None, 'matches': 0, 'refs': refs, 'lookup_command': lookup}
     matches = _scan_matches(directory, run_dir, files, refs, per_file=10_000, total=10_000) if refs else []

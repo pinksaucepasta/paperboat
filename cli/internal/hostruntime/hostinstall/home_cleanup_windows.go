@@ -14,7 +14,6 @@ import (
 	"time"
 	"unsafe"
 
-	"github.com/pinksaucepasta/paperboat/cli/internal/agentskill"
 	"github.com/pinksaucepasta/paperboat/cli/internal/envhook"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/privateproxyconfig"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
@@ -23,7 +22,7 @@ import (
 	"golang.org/x/sys/windows"
 )
 
-// CleanUserHome removes what pb created in the calling account's profile, as P5's Unix version does: the shell hook
+// CleanUserHome removes what pb created in the calling account's profile, as the Unix version does: the shell hook
 // (envhook), pb's unchanged skill for AI agents (agentskill), the SSH config include and pb's managed identity and certificates (managedssh), and the Inbox only when
 // it holds no user file. It refuses a profile folder that is a link or that another account owns.
 func CleanUserHome() error {
@@ -39,7 +38,7 @@ func CleanUserHome() error {
 	if _, err := envhook.RemoveFromRCFiles(home); err != nil {
 		result = errors.Join(result, fmt.Errorf("shell hook: %w", err))
 	}
-	if _, _, err := agentskill.Sync(home, false); err != nil {
+	if err := removeAgentSkill(home); err != nil {
 		result = errors.Join(result, fmt.Errorf("skill for AI agents: %w", err))
 	}
 	if _, err := managedssh.UninstallOpenSSHConfig(home, 0); err != nil {
@@ -156,6 +155,24 @@ func runUnelevated(ctx context.Context, executable string, args ...string) ([]by
 		return nil, fmt.Errorf("%w (%s)", err, detail)
 	}
 	return output, nil
+}
+
+// StartUnelevated starts executable with the exact command line, in this process's own (hidden) console, under unelevatedToken, and does not wait for
+// it. It runs in the system directory, so it holds no folder of ours.
+func StartUnelevated(executable, commandLine string) error {
+	token, err := unelevatedToken()
+	if err != nil {
+		return err
+	}
+	defer token.Close()
+	// hidden: it shares this process's console; with a new one (CREATE_NO_WINDOW) this token fails to start (0xC0000142).
+	command := exec.Command(executable)
+	command.Dir = filepath.Dir(executable)
+	command.SysProcAttr = &syscall.SysProcAttr{Token: syscall.Token(token), CmdLine: commandLine, HideWindow: true}
+	if err := command.Start(); err != nil {
+		return err
+	}
+	return command.Process.Release()
 }
 
 var procCreateRestrictedToken = windows.NewLazySystemDLL("advapi32.dll").NewProc("CreateRestrictedToken")

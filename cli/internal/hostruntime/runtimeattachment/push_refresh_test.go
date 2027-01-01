@@ -14,8 +14,7 @@ import (
 	runtimewire "github.com/pinksaucepasta/paperboat/shared/runtimeattachment"
 )
 
-// A healthy hub: a tunnels push refetches at once, otherwise the list is refetched only by the
-// hourly safety poll (Tailscale pushes netmap deltas; the poll only bounds a missed push).
+// A healthy hub: a tunnels push refetches at once, otherwise only the hourly safety poll does.
 func TestEngineTunnelsRefetchOnPushAndHourly(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		changes := make(chan map[machineevents.Topic]int64)

@@ -22,7 +22,12 @@ if ($LASTEXITCODE -ne 0) { throw 'Windows resource generation failed.' }
 if ($LASTEXITCODE -ne 0) { throw 'Menu bar app resource generation failed.' }
 & go build -buildvcs=false -trimpath -ldflags "-s -w -H=windowsgui" -o internal/traybin/pb-tray ./cmd/pb-tray
 if ($LASTEXITCODE -ne 0) { throw 'Menu bar app build failed.' }
-& go build -buildvcs=false -trimpath -tags traybundle -ldflags $ldflags -o $output ./cmd/pb
+# The licence texts of what is linked in (`pb version --licenses`). -goos and -goarch name the target: go run itself builds for this machine.
+$env:GOOS = ''; $env:GOARCH = ''
+& go run github.com/pinksaucepasta/paperboat/shared/notices/gen -goos windows -goarch $Arch -extra 'upstream/licenses/*' -o ../shared/notices/notices.txt.gz ./cmd/pb ./cmd/pb-tray
+if ($LASTEXITCODE -ne 0) { throw 'Licence notices generation failed.' }
+$env:GOOS = 'windows'; $env:GOARCH = $Arch
+& go build -buildvcs=false -trimpath -tags 'traybundle,notices' -ldflags $ldflags -o $output ./cmd/pb
 if ($LASTEXITCODE -ne 0) { throw 'Unified Windows candidate build failed.' }
 $info = (Get-Item $output).VersionInfo
 if ($info.FileDescription -ne 'Paperboat' -or $info.ProductName -ne 'Paperboat' -or $info.OriginalFilename -ne 'pb.exe') { throw "pb.exe version info is not Paperboat: $($info.FileDescription) / $($info.ProductName) / $($info.OriginalFilename)" }

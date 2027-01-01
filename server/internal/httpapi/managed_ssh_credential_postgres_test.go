@@ -104,7 +104,7 @@ func TestSSHCertificateIsHeldToTheTokenAndTheRecipe(t *testing.T) {
 
 	// A recipe session: its own machine always, another one only inside the reach (none here).
 	recipe, session := "rcp_"+uuid.NewString(), "session_"+uuid.NewString()
-	f.exec(t, `INSERT INTO recipes(id,token_id,account_id,name,source,canonical,auth_hash,expires_at) VALUES($1,$1,$2,'ssh','','{}'::jsonb,sha256(convert_to($1,'UTF8')),now()+interval '1 hour')`, recipe, f.user)
+	f.exec(t, `INSERT INTO recipes(id,token_id,account_id,name,auth_hash,expires_at) VALUES($1,$1,$2,'ssh',sha256(convert_to($1,'UTF8')),now()+interval '1 hour')`, recipe, f.user)
 	f.exec(t, `INSERT INTO cli_client_sessions(id,user_id,client_id,client_label,device_type,os,scopes,state,created_at,approved_at,recipe_id,user_machine_id) VALUES($1,$2,'paperboat','recipe','server','linux','{machines:connect}','active',now(),now(),$3,$4)`, session, f.user, recipe, machines["web"])
 	client := auth.ClientPrincipal{SessionID: session, RecipeID: recipe, MachineID: machines["web"], User: auth.User{ID: f.user}}
 	for name, want := range map[string]int{"web": http.StatusOK, "db": http.StatusForbidden} {

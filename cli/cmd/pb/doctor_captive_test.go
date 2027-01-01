@@ -11,8 +11,7 @@ import (
 	doctorpkg "github.com/pinksaucepasta/paperboat/cli/internal/doctor"
 )
 
-// X-38 (Windows guest, 12 minutes after pairing): the access token had expired and could not refresh because a captive
-// portal answered, so doctor printed "authentication is unavailable, check local credential storage" instead of naming the portal.
+// An expired access token that cannot refresh because a captive portal answers: doctor names the portal.
 func TestDoctorServerFailureNamesACaptivePortalAndOnlyThen(t *testing.T) {
 	base := doctorpkg.Check{Category: "control", Code: "authentication", Status: doctorpkg.StatusFail, Summary: "Paperboat authentication is unavailable.", Recovery: "Check local credential storage."}
 	refreshFailure := &url.Error{Op: "Post", URL: "https://api.example.test/v1/auth/refresh", Err: errors.New("tls handshake timeout")}

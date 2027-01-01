@@ -12,10 +12,9 @@ const MaxRunes = 64
 
 var ErrInvalid = errors.New("a session name is 1-64 characters without control characters or surrounding spaces; \"default\" is reserved")
 
-// Validate accepts any text a person can type: spaces and non-ASCII are fine. A name is only ever an argument (a session is
-// selected by `--session NAME` or a positional argument, never parsed out of a longer string), so unlike a machine name it
-// needs no character set. Like tmux (tmux.c check_name) it requires valid UTF-8; unlike a name shown on one line it also
-// refuses control, format and line-separator characters, which would break a terminal or a log line.
+// Validate accepts any text a person can type, spaces and non-ASCII included: a session name is only ever
+// one argument, so it needs no character set. It requires valid UTF-8 and refuses control, format and line
+// separator characters, which would break a terminal or a log line.
 func Validate(name string) error {
 	if name == "default" || name != strings.TrimSpace(name) || !utf8.ValidString(name) {
 		return ErrInvalid

@@ -34,7 +34,7 @@ func portEndpoint(route api.TunnelRoute, port string) string {
 }
 
 func addRegionFlag(command *cobra.Command) {
-	command.Flags().String("region", "", "your own edges only: the region (id or exact name) a public TCP or UDP tunnel comes in on (default: the workspace's primary region)")
+	command.Flags().String("region", "", "one of the two own regions picked by hand (id or exact name) for a public TCP or UDP tunnel (default: the first one)")
 }
 
 func regionFlag(command *cobra.Command, protocol string) (string, error) {

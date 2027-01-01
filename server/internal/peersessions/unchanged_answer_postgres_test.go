@@ -114,9 +114,9 @@ func TestAccountWideInvalidationSignsOnlyChangedEndpointsOnPostgres(t *testing.T
 	}
 }
 
-// An unchanged answer kept a relay candidate set whose observations had aged out, so the client, which renews as its
-// observations age (tailnet regionalRenewalAfter), renewed every 4 s (pbvm4 2026-12-02). A renewal whose last answer's
-// observations are half RegionalObservationMaxAge old is now re-signed with fresh ones; a younger one stays unchanged.
+// A renewal whose last answer's observations are half RegionalObservationMaxAge old is re-signed with fresh
+// ones, or the client, which renews as they age (tailnet regionalRenewalAfter), renews every few seconds.
+// A younger one stays unchanged.
 func TestRenewalWithAgedRelayObservationsIsResignedOnPostgres(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
@@ -137,7 +137,7 @@ func TestRenewalWithAgedRelayObservationsIsResignedOnPostgres(t *testing.T) {
 	clock := time.Now().UTC().Truncate(time.Second)
 	service.now = func() time.Time { return clock }
 	relay := func(observed time.Time) { // the relay row the server reads now, last observed at observed
-		service.nodes.entries = map[string]relayNodeEntry{account: {at: clock, rows: []relayNodeRow{{id: "relay_1", processEpoch: "epoch_1", region: "eu", failureDomain: "eu_a",
+		service.nodes.entries = map[string]relayNodeEntry{account + "\x00": {at: clock, rows: []relayNodeRow{{id: "relay_1", processEpoch: "epoch_1", region: "eu", failureDomain: "eu_a",
 			host: "relay.example.test", state: "ready", nodeGeneration: 1, roles: []byte(`["relay"]`), transports: []byte(`["derp_quic"]`), tcpPort: 443, quicPort: 443,
 			observed: observed, expires: observed.Add(time.Minute), capacityAt: observed, relay: true}}}}
 	}
@@ -172,8 +172,8 @@ func TestRenewalWithAgedRelayObservationsIsResignedOnPostgres(t *testing.T) {
 		t.Fatalf("re-signed answer records observations from %v, want %v", got, clock)
 	}
 
-	// A relay fence (G-45, 2026-12-02: "fence (generation 17, held 20)") raises relay_revocation_generation above
-	// every grant held; the renewal after it must carry grants at or above that floor, never Unchanged.
+	// A relay fence raises relay_revocation_generation above every grant held; the renewal after it
+	// must carry grants at or above that floor, never Unchanged.
 	if held = peernetwork.ConfigurationGeneration(r.Configuration); r.ConfigurationDelta != nil {
 		held = r.ConfigurationDelta.Configuration.Generation
 	}

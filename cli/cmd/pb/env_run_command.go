@@ -152,8 +152,8 @@ func recheckRecipeAccess(command *cobra.Command) error {
 	return err
 }
 
-// envAccessEnded: Paperboat said, finally, that this machine may no longer read its ENV: the recipe's (the
-// recipe session or the recipe itself, P-21) or the account's, as the runtime reports it.
+// envAccessEnded: Paperboat said, finally, that this machine may no longer read its ENV: the recipe's (the recipe
+// session or the recipe itself) or the account's, as the runtime reports it.
 func envAccessEnded(err error) bool {
 	var ended *envinject.AccessEndedError
 	return errors.As(err, &ended) && ended != nil || sessionauth.RecipeAccessEnded(err)
@@ -163,13 +163,13 @@ func envAccessEnded(err error) bool {
 // is the server's own about the recipe, the copy goes where the daemon would remove it (its own scope, not root's
 // machine-wide copy read by a plain user), as the daemon's `pb env hook --install --system` does on the same answer.
 func accessEndedForRun(env systemenv.Env, err error) error {
-	kind := "the recipe was revoked or this machine was removed"
+	reason := "access ended (the recipe was revoked or this machine was removed)"
 	recipeEnded := sessionauth.RecipeAccessEnded(err)
 	var ended *envinject.AccessEndedError
 	if !recipeEnded && errors.As(err, &ended) && ended != nil {
-		kind = ended.Kind
+		reason = ended.Error()
 	}
-	message := "Paperboat ENV not loaded: access ended (" + kind + ")"
+	message := "Paperboat ENV not loaded: " + reason
 	if recipeEnded && env.UserHome == "" {
 		if removeErr := declineRecipeEnv(env); removeErr != nil {
 			return envCommandError(errors.Join(err, removeErr), message+"; "+removeErr.Error()+"; the command did not run.")

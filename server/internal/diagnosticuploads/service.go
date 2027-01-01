@@ -20,7 +20,10 @@ import (
 const (
 	MaximumBundleBytes = 25 << 20
 	IntentLifetime     = 15 * time.Minute
-	DefaultRetention   = 7 * 24 * time.Hour
+	// Retention is how long a bundle is kept. The privacy page, pb help, the docs and the API description say it too.
+	Retention = 14 * 24 * time.Hour
+	// DownloadLifetime is how long an operator's download link works.
+	DownloadLifetime = time.Minute
 	// DailyWindow is the rolling window of DailyByteLimits; retention never drops a row before it leaves it.
 	DailyWindow = 24 * time.Hour
 )
@@ -32,6 +35,10 @@ var (
 	ErrExpired             = errors.New("diagnostic upload intent expired")
 	ErrUploadMismatch      = errors.New("diagnostic upload does not match its intent")
 	ErrUnavailable         = errors.New("diagnostic upload storage unavailable")
+	// ErrNoStorage: this server has no file storage.
+	ErrNoStorage = errors.New("this server has no file storage")
+	// ErrFileMissing: the bundle is still listed, but its file is not in the storage.
+	ErrFileMissing = errors.New("diagnostic upload file is missing from storage")
 )
 
 var identifierPattern = regexp.MustCompile(`^[A-Za-z0-9_-]+$`)
@@ -139,13 +146,16 @@ type Repository interface {
 	Reserve(context.Context, CreateRequest, [32]byte, Intent, DailyByteLimits) (Intent, error)
 	Get(context.Context, string, string) (Intent, error)
 	Complete(context.Context, string, string, ObjectMetadata, time.Time) (Intent, error)
-	// UploadedForCorrelation names who has a completed upload with this support reference: the user, or anyone without one.
-	UploadedForCorrelation(ctx context.Context, userID, correlationID string) (string, error)
+	// Find returns the upload with this support reference, or ErrNotFound: the user's, or anyone's without one. A finished
+	// upload comes first, then the one the reference is the own of, then the newest.
+	Find(ctx context.Context, userID, reference string) (Intent, error)
 }
 
 type ObjectStore interface {
 	AuthorizePut(context.Context, string, int64, [32]byte, time.Time) (UploadAuthority, error)
 	Stat(context.Context, string) (ObjectMetadata, error)
+	// AuthorizeGet signs a link that downloads the object as fileName until lifetime is over.
+	AuthorizeGet(ctx context.Context, objectKey, fileName string, lifetime time.Duration) (string, error)
 }
 
 type CleanupItem struct {
@@ -171,7 +181,6 @@ type Service struct {
 	objects    ObjectStore
 	clock      func() time.Time
 	random     func([]byte) error
-	retention  time.Duration
 	limits     DailyByteLimits
 }
 
@@ -179,15 +188,7 @@ func New(repository Repository, objects ObjectStore) (*Service, error) {
 	if repository == nil || objects == nil {
 		return nil, ErrInvalid
 	}
-	return &Service{repository: repository, objects: objects, clock: time.Now, random: randomBytes, retention: DefaultRetention}, nil
-}
-
-func (s *Service) SetRetention(retention time.Duration) error {
-	if s == nil || retention < DailyWindow || retention > 30*24*time.Hour {
-		return ErrInvalid
-	}
-	s.retention = retention
-	return nil
+	return &Service{repository: repository, objects: objects, clock: time.Now, random: randomBytes}, nil
 }
 
 // SetDailyByteLimits sets the daily byte limits; each must fit at least one bundle of MaximumBundleBytes.
@@ -218,7 +219,7 @@ func (s *Service) Create(ctx context.Context, request CreateRequest) (Intent, Up
 		OperationKey: request.OperationKey, RequestHash: digest, CorrelationID: request.CorrelationID,
 		ObjectKey: "diagnostics/" + id + "/" + objectNonce + ".zip", Bytes: request.Bytes,
 		SHA256: mustDecodeSHA256(request.SHA256), Categories: slices.Clone(request.Categories), State: "pending",
-		CreatedAt: now, ExpiresAt: now.Add(IntentLifetime), RetainUntil: now.Add(s.retention),
+		CreatedAt: now, ExpiresAt: now.Add(IntentLifetime), RetainUntil: now.Add(Retention),
 	}
 	intent, err := s.repository.Reserve(ctx, request, digest, proposed, s.limits)
 	if err != nil {
@@ -240,13 +241,39 @@ func (s *Service) Create(ctx context.Context, request CreateRequest) (Intent, Up
 	return intent, authority, nil
 }
 
-// Uploaded names who uploaded a diagnostic bundle under this support reference, empty when nobody did, so the reference
-// resolves in the support lookup although the upload is not a fault. Without a userID it is anyone's: for operators only.
-func (s *Service) Uploaded(ctx context.Context, userID, reference string) (string, error) {
+// Find returns the diagnostic bundle sent under this support reference, finished or not, so the reference resolves in the
+// support lookup although the upload is not a fault. ErrNotFound: there is none, or its time is over. Without a userID it is
+// anyone's: for operators only.
+func (s *Service) Find(ctx context.Context, userID, reference string) (Intent, error) {
 	if s == nil || !supportreport.ValidReference(reference) || (userID != "" && !validIdentifier(userID, 1, 128)) {
-		return "", ErrInvalid
+		return Intent{}, ErrInvalid
 	}
-	return s.repository.UploadedForCorrelation(ctx, userID, reference)
+	intent, err := s.repository.Find(ctx, userID, reference)
+	if err == nil && !intent.RetainUntil.After(s.clock()) {
+		return Intent{}, ErrNotFound
+	}
+	return intent, err
+}
+
+// Download signs a short-lived link to the finished bundle of this support reference: for operators only.
+func (s *Service) Download(ctx context.Context, reference string) (Intent, string, error) {
+	intent, err := s.Find(ctx, "", reference)
+	if err != nil {
+		return Intent{}, "", err
+	}
+	if intent.State != "uploaded" {
+		return Intent{}, "", ErrNotFound
+	}
+	if _, err := s.objects.Stat(ctx, intent.ObjectKey); errors.Is(err, ErrNotFound) {
+		return Intent{}, "", ErrFileMissing
+	} else if err != nil {
+		return Intent{}, "", errors.Join(ErrUnavailable, err)
+	}
+	link, err := s.objects.AuthorizeGet(ctx, intent.ObjectKey, "paperboat-"+reference+".zip", DownloadLifetime)
+	if err != nil {
+		return Intent{}, "", errors.Join(ErrUnavailable, err)
+	}
+	return intent, link, nil
 }
 
 func (s *Service) Complete(ctx context.Context, userID, intentID string) (Intent, error) {
@@ -287,7 +314,9 @@ func (s *Service) Cleanup(ctx context.Context, limit int) error {
 	}
 	var result error
 	for _, item := range items {
-		if err := objects.Delete(ctx, item.ObjectKey); err != nil && !errors.Is(err, ErrNotFound) {
+		if err := objects.Delete(ctx, item.ObjectKey); errors.Is(err, ErrNoStorage) {
+			return result // the uploads wait until the server has one again
+		} else if err != nil && !errors.Is(err, ErrNotFound) {
 			result = errors.Join(result, fmt.Errorf("delete diagnostic object %s: %w", item.ID, err))
 			continue
 		}

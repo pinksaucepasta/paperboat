@@ -1,4 +1,4 @@
-"""G-51: billing edge cases, by running the existing smoke checks (tools/device-smoke/fixture_checks.py) unchanged.
+"""G-51: billing edge cases, by running the existing smoke checks (checks/fixture_checks.py) unchanged.
 
 Each check makes its own throwaway account(s) and machines (on this cell's Linux host, with the build under test), pays on Stripe's
 test-mode pages and deletes everything it made; its receipt and step log become the asserts. See e2e/fixtures/smoke_g51.py."""

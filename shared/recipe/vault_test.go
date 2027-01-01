@@ -6,8 +6,8 @@ import (
 	"testing"
 )
 
-// A vault key wrapped to a recipe opens only with that recipe's token, for that vault; values sealed
-// under the key open only for the same vault and key epoch (F26-04).
+// A vault key wrapped to a recipe opens only with that recipe's token, for that vault; values sealed under
+// the key open only for the same vault and key epoch.
 func TestVaultKeyWrapsAndValues(t *testing.T) {
 	token, _ := NewToken("")
 	other, _ := NewToken("")

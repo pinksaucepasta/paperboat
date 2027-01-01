@@ -12,49 +12,51 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/edge/internal/route"
 	"github.com/pinksaucepasta/paperboat/shared/connectorprotocol"
+	"github.com/pinksaucepasta/paperboat/shared/nodemesh"
+	"github.com/pinksaucepasta/paperboat/shared/relayshare"
 	"github.com/pinksaucepasta/paperboat/shared/safego"
 )
 
 // IngressAuthority holds the edge's ingress decisions from the server. One fetch runs at a time
 // (single-flight); a stale set is served while Run refreshes it in the background, so accepts never
 // wait on the network except to admit a route the edge has not heard of yet. While the control
-// plane is unreachable the last good set stays (F21-17, "until revoked" for the edge): public
+// plane is unreachable the last good set stays: public
 // decisions are renewed locally, restricted ones lapse at their expiry because they stand for a
-// person's grant. A decision ends only with a newer snapshot. Prior art: Teleport's proxy serves
-// from its event-fed cache while auth is down (lib/cache); cloudflared keeps its last remote config.
+// person's grant. A decision ends only with a newer snapshot.
 type IngressAuthority struct {
 	Client       *HTTPClient
 	NodeID       string
 	ProcessEpoch string
 	// OnThrottled, when set, receives every applied snapshot's throttle list (the edge's byte limiter follows it).
-	OnThrottled   func([]connectorprotocol.IngressThrottle)
-	mu            sync.RWMutex // TunnelOffline, asked on every missed request, only reads
-	decisions     []connectorprotocol.IngressDecision
-	byHost        map[string][]int                             // indexes into decisions by hostname: a request finds its decisions without walking (or copying) all of them
-	throttled     map[string]connectorprotocol.IngressThrottle // hostnames whose workspace used its fair-use bandwidth, from the same fetch
-	blocked       map[string]bool                              // hostnames taken down by an operator (to whether the takedown is legal), from the same fetch
-	ipRules       map[string]addressRule                       // owner IP allow/deny lists per hostname, from the same fetch
-	listed        map[string][]string                          // hostname -> public routes whose owner saved a list of people (IngressIPRule.ListedRoutes)
-	freeRequests  map[string]bool                              // hostnames a Free account owns (request rates apply), from the same fetch
-	navGated      map[string]bool                              // public Free hostnames whose browser page loads need sign-in, from the same fetch
-	offline       map[string]bool                              // tunnel hostnames whose machine does not serve them, from the same fetch
-	unavailable   map[string]bool                              // hostnames the server withheld for its own failure, from the same fetch
-	http01        map[string]connectorprotocol.HTTP01Response  // by token, from the same fetch
-	entry         string                                       // this edge's region, from the same fetch
-	fetched       time.Time
-	invalidated   bool
-	invalidations uint64 // a fetch started before the latest Invalidate does not clear it
-	version       string // of the held set; asked back so an unchanged set comes as fresh times only
-	failures      int
-	retryAt       time.Time
-	lastErr       error
-	outOfSync     time.Time // first failed refresh after a good one; zero while in sync
-	inflight      chan struct{}
-	warm          chan struct{} // closed by the first successful fetch (Warm)
-	wake          chan struct{}
-	stop          context.CancelFunc
-	done          chan struct{}
-	lastForced    time.Time // when the last forced fetch was sent, for the global rate limit
+	OnThrottled func([]connectorprotocol.IngressThrottle)
+	// ThrottleDemand, when set, is what each throttled workspace asks of this edge, sent with every fetch.
+	ThrottleDemand func(time.Time) map[string]relayshare.Demand
+	mu             sync.RWMutex // TunnelOffline, asked on every missed request, only reads
+	decisions      []connectorprotocol.IngressDecision
+	byHost         map[string][]int                             // indexes into decisions by hostname: a request finds its decisions without walking (or copying) all of them
+	throttled      map[string]connectorprotocol.IngressThrottle // hostnames whose workspace used its fair-use bandwidth, from the same fetch
+	blocked        map[string]bool                              // hostnames taken down by an operator (to whether the takedown is legal), from the same fetch
+	ipRules        map[string]addressRule                       // owner IP allow/deny lists per hostname, from the same fetch
+	listed         map[string][]string                          // hostname -> public routes whose owner saved a list of people (IngressIPRule.ListedRoutes)
+	navGated       map[string]bool                              // public Free hostnames whose browser page loads need sign-in, from the same fetch
+	offline        map[string]bool                              // tunnel hostnames whose machine does not serve them, from the same fetch
+	unavailable    map[string]bool                              // hostnames the server withheld for its own failure, from the same fetch
+	http01         map[string]connectorprotocol.HTTP01Response  // by token, from the same fetch
+	entries        []string                                     // the regions this edge listens for, from the same fetch
+	fetched        time.Time
+	invalidated    bool
+	invalidations  uint64 // a fetch started before the latest Invalidate does not clear it
+	version        string // of the held set; asked back so an unchanged set comes as fresh times only
+	failures       int
+	retryAt        time.Time
+	lastErr        error
+	outOfSync      time.Time // first failed refresh after a good one; zero while in sync
+	inflight       chan struct{}
+	warm           chan struct{} // closed by the first successful fetch (Warm)
+	wake           chan struct{}
+	stop           context.CancelFunc
+	done           chan struct{}
+	lastForced     time.Time // when the last forced fetch was sent, for the global rate limit
 }
 
 // forcedFetchGap is the least time between the starts of two forced fetches: one fetch answers every name.
@@ -114,14 +116,14 @@ func (a *IngressAuthority) Snapshot(ctx context.Context) ([]connectorprotocol.In
 	return a.snapshot(ctx, false)
 }
 
-// Entry is this edge's region, the one of the TCP and UDP tunnels it listens for.
-func (a *IngressAuthority) Entry() string {
+// Entries are the regions of the TCP and UDP tunnels this edge listens for.
+func (a *IngressAuthority) Entries() []string {
 	a.mu.RLock()
 	defer a.mu.RUnlock()
-	return a.entry
+	return a.entries
 }
 
-// SnapshotForHost returns every binding for the exact hostname in the current authority.
+// SnapshotForHost returns every binding for the hostname in the current authority: its own, or without one its wildcard's.
 func (a *IngressAuthority) SnapshotForHost(ctx context.Context, hostname string) ([]connectorprotocol.IngressDecision, error) {
 	if a == nil || a.Client == nil || ctx == nil || hostname == "" {
 		return nil, ErrControlInvalid
@@ -222,11 +224,18 @@ func (a *IngressAuthority) snapshotFor(ctx context.Context, force bool, hostname
 		if hostname == "" || err != nil {
 			return decisions, err
 		}
-		var out []connectorprotocol.IngressDecision
+		wild, _ := nodemesh.WildcardMatch(hostname)
+		var out, covering []connectorprotocol.IngressDecision
 		for _, d := range decisions {
-			if d.Binding.Hostname == hostname {
+			switch d.Binding.Hostname {
+			case hostname:
 				out = append(out, d)
+			case wild:
+				covering = append(covering, d)
 			}
+		}
+		if len(out) == 0 {
+			out = covering
 		}
 		return out, nil
 	}
@@ -257,8 +266,7 @@ func (a *IngressAuthority) snapshotFor(ctx context.Context, force bool, hostname
 // forced, or holds an expired decision, unless refreshes are backing off after a failure.
 func (a *IngressAuthority) refresh(ctx context.Context, force bool) ([]connectorprotocol.IngressDecision, error) {
 	// A caller fenced only by Invalidate whose deadline passes while the fetch runs gets the held set: its routes
-	// stay valid, and a TLS handshake dropped instead was a failed request (edge handover 2026-11-12 22:28Z: the
-	// replacement activated a route generation, the server answered slowly, a temporary tunnel handshake closed after 2 s).
+	// stay valid, and a TLS handshake dropped instead was a failed request.
 	// A forced refresh (a route this edge has not heard of) still fails with the deadline.
 	fenced := !force
 	timedOut := func(err error) ([]connectorprotocol.IngressDecision, error) {
@@ -320,11 +328,14 @@ func (a *IngressAuthority) refresh(ctx context.Context, force bool) ([]connector
 		a.inflight = done
 		generation := a.invalidations
 		a.mu.Unlock()
-		// The fetch is shared, so it keeps its own bound, never the starting caller's: a 2 s public TCP reconcile
-		// cancelled 2-3 s answers and counted a control failure for every waiter (server deploys 2026-11-12 19:54Z).
+		// The fetch is shared, so it keeps its own bound, never the starting caller's.
 		go func() {
 			fetch, cancel := context.WithTimeout(context.WithoutCancel(ctx), connectorprotocol.IngressFetchTimeout)
-			snapshot, err := a.Client.IngressDecisions(fetch, a.NodeID, a.ProcessEpoch, a.heldVersion())
+			var demand map[string]relayshare.Demand
+			if a.ThrottleDemand != nil {
+				demand = a.ThrottleDemand(time.Now())
+			}
+			snapshot, err := a.Client.IngressDecisions(fetch, a.NodeID, a.ProcessEpoch, a.heldVersion(), demand)
 			cancel()
 			a.mu.Lock()
 			a.recordLocked(time.Now().UTC(), snapshot, err, generation == a.invalidations)
@@ -370,24 +381,19 @@ func (a *IngressAuthority) recordLocked(now time.Time, snapshot IngressSnapshot,
 				a.invalidated = false
 			}
 			a.failures, a.retryAt, a.lastErr, a.outOfSync = 0, time.Time{}, nil, time.Time{}
+			a.throttleLocked(snapshot.Throttled)
 		}
 		return
 	}
 	a.decisions, a.fetched, a.version = snapshot.Decisions, now, snapshot.Version
-	a.entry = snapshot.Entry
+	a.entries = snapshot.Entries
 	a.indexDecisionsLocked()
 	a.markWarmLocked()
 	if fenced {
 		a.invalidated = false
 	}
 	a.failures, a.retryAt, a.lastErr, a.outOfSync = 0, time.Time{}, nil, time.Time{}
-	a.throttled = make(map[string]connectorprotocol.IngressThrottle, len(snapshot.Throttled))
-	for _, t := range snapshot.Throttled {
-		a.throttled[t.Hostname] = t
-	}
-	if a.OnThrottled != nil {
-		a.OnThrottled(snapshot.Throttled)
-	}
+	a.throttleLocked(snapshot.Throttled)
 	a.blocked = make(map[string]bool, len(snapshot.Blocked))
 	for _, b := range snapshot.Blocked {
 		a.blocked[b.Hostname] = b.Legal
@@ -401,14 +407,10 @@ func (a *IngressAuthority) recordLocked(now time.Time, snapshot IngressSnapshot,
 		a.unavailable[u.Hostname] = true
 	}
 	a.ipRules = make(map[string]addressRule, len(snapshot.IPRules))
-	a.freeRequests = make(map[string]bool)
 	a.listed = make(map[string][]string)
 	a.navGated = make(map[string]bool)
 	for _, r := range snapshot.IPRules {
 		a.ipRules[r.Hostname] = compileAddressRule(r)
-		if r.FreeRequests {
-			a.freeRequests[r.Hostname] = true
-		}
 		if len(r.ListedRoutes) > 0 {
 			a.listed[r.Hostname] = r.ListedRoutes
 		}
@@ -419,6 +421,17 @@ func (a *IngressAuthority) recordLocked(now time.Time, snapshot IngressSnapshot,
 	a.http01 = make(map[string]connectorprotocol.HTTP01Response, len(snapshot.HTTP01))
 	for _, r := range snapshot.HTTP01 {
 		a.http01[r.Token] = r
+	}
+}
+
+// throttleLocked applies an answer's throttle list: every answer has it, as the speeds follow the traffic.
+func (a *IngressAuthority) throttleLocked(throttled []connectorprotocol.IngressThrottle) {
+	a.throttled = make(map[string]connectorprotocol.IngressThrottle, len(throttled))
+	for _, t := range throttled {
+		a.throttled[t.Hostname] = t
+	}
+	if a.OnThrottled != nil {
+		a.OnThrottled(throttled)
 	}
 }
 
@@ -500,10 +513,14 @@ func (a *IngressAuthority) servedLocked(now time.Time) []connectorprotocol.Ingre
 	return out
 }
 
-// servedHostLocked is servedLocked for the decisions of one hostname.
+// servedHostLocked is servedLocked for the decisions of one hostname, or without any for those of the wildcard over it.
 func (a *IngressAuthority) servedHostLocked(now time.Time, hostname string) []connectorprotocol.IngressDecision {
+	indexes := a.hostIndexesLocked(hostname)
+	if wild, ok := nodemesh.WildcardMatch(hostname); ok && len(indexes) == 0 {
+		indexes = a.hostIndexesLocked(wild)
+	}
 	var out []connectorprotocol.IngressDecision
-	for _, i := range a.hostIndexesLocked(hostname) {
+	for _, i := range indexes {
 		if d, ok := a.servedDecisionLocked(now, i); ok {
 			out = append(out, d)
 		}
@@ -570,17 +587,6 @@ func (a *IngressAuthority) RouteListed(hostname, routeID string) bool {
 	return routeID == "" && len(routes) > 0 || slices.Contains(routes, routeID)
 }
 
-// RequestLimited reports whether the last server snapshot lists hostname as owned by a Free account, whose requests
-// meet the Free request rates (edgehttp.FreeRequestLimits).
-func (a *IngressAuthority) RequestLimited(hostname string) bool {
-	if a == nil {
-		return false
-	}
-	a.mu.RLock()
-	defer a.mu.RUnlock()
-	return a.freeRequests[hostname]
-}
-
 // NavigationGated reports whether the last server snapshot lists hostname as a public Free publication whose browser
 // page loads need a browser sign-in (owner or the listed emails/domain); its other requests pass as public.
 func (a *IngressAuthority) NavigationGated(hostname string) bool {
@@ -601,7 +607,8 @@ func (a *IngressAuthority) TunnelOffline(hostname string) bool {
 	}
 	a.mu.RLock()
 	defer a.mu.RUnlock()
-	return a.offline[hostname]
+	wild, _ := nodemesh.WildcardMatch(hostname)
+	return a.offline[hostname] || a.offline[wild]
 }
 
 // Withheld reports whether the last server snapshot withheld the hostname: an operator took it down, or the server
@@ -620,17 +627,20 @@ func (a *IngressAuthority) Unavailable(hostname string) bool {
 // internal failure, answered 503 with a support reference, never "does not exist".
 var ErrServerWithheld = fmt.Errorf("%w: the server could not issue this route's decision", ErrControlUnavailable)
 
-// withheldError is the typed refusal for a withheld hostname; nil otherwise.
+// withheldError is the typed refusal for a hostname withheld by its own name or by the wildcard over it; nil otherwise.
 func (a *IngressAuthority) withheldError(hostname string) error {
 	if a == nil {
 		return nil
 	}
+	wild, _ := nodemesh.WildcardMatch(hostname)
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	if legal, blocked := a.blocked[hostname]; blocked {
-		return connectorprotocol.PublicationBlockedError{Legal: legal}
+	for _, name := range []string{hostname, wild} {
+		if legal, blocked := a.blocked[name]; blocked {
+			return connectorprotocol.PublicationBlockedError{Legal: legal}
+		}
 	}
-	if a.unavailable[hostname] {
+	if a.unavailable[hostname] || a.unavailable[wild] {
 		return ErrServerWithheld
 	}
 	return nil
@@ -640,7 +650,16 @@ func (a *IngressAuthority) Resolve(ctx context.Context, r route.RouteRule) (conn
 	if a == nil || a.Client == nil || ctx == nil {
 		return connectorprotocol.IngressDecision{}, ErrControlInvalid
 	}
-	decisions, err := a.snapshotFor(ctx, false, r.Hostname)
+	// A wildcard rule is served under its wildcard's decision; r.Hostname is the name asked for, which an operator may have
+	// taken down on its own.
+	name := r.Hostname
+	if r.WildcardSuffix != "" {
+		name = nodemesh.WildcardKey(r.WildcardSuffix)
+		if err := a.withheldError(r.Hostname); errors.Is(err, connectorprotocol.ErrPublicationBlocked) {
+			return connectorprotocol.IngressDecision{}, err
+		}
+	}
+	decisions, err := a.snapshotFor(ctx, false, name)
 	if err != nil {
 		return connectorprotocol.IngressDecision{}, err
 	}
@@ -654,7 +673,7 @@ func (a *IngressAuthority) Resolve(ctx context.Context, r route.RouteRule) (conn
 	for _, newer := range []bool{false, true} {
 		for _, d := range decisions {
 			generation := d.Binding.RouteGeneration == r.RouteGeneration || newer && d.Binding.RouteGeneration > r.RouteGeneration
-			if d.Binding.Hostname == r.Hostname && d.Binding.RouteID == id && d.Binding.TunnelID == r.TunnelID && d.Binding.AccountID == r.AccountID && d.ConnectorID == r.ConnectorID && d.SessionID == r.ConnectorSessionID && d.ProcessGeneration == r.ConnectorProcessGeneration && d.ConfigGeneration == r.ConfigGeneration && d.AssignmentGeneration == r.AssignmentGeneration && generation && d.Binding.Audience == r.AccessMode && d.PolicyGeneration == r.ViewerPolicyGeneration && d.Validate(time.Now().UTC()) == nil {
+			if d.Binding.Hostname == name && d.Binding.RouteID == id && d.Binding.TunnelID == r.TunnelID && d.Binding.AccountID == r.AccountID && d.ConnectorID == r.ConnectorID && d.SessionID == r.ConnectorSessionID && d.ProcessGeneration == r.ConnectorProcessGeneration && d.ConfigGeneration == r.ConfigGeneration && d.AssignmentGeneration == r.AssignmentGeneration && generation && d.Binding.Audience == r.AccessMode && d.PolicyGeneration == r.ViewerPolicyGeneration && d.Validate(time.Now().UTC()) == nil {
 				return d, nil
 			}
 		}

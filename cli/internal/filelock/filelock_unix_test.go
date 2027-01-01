@@ -11,11 +11,30 @@ import (
 	"time"
 )
 
-// Restored from main 15fc66e584 TestSuppliedOperationLockExcludesConcurrencyAndRejectsSymlink
-// (hostinstall/supplied_unix_test.go) onto filelock.Lock, successor of the supplied-operation lock:
-// open() at filelock_unix.go:11 opens with O_NOFOLLOW, so a planted lock symlink is refused instead of
-// locking its target, and a held lock excludes a second holder until released.
-// Mutation that fails it: dropping syscall.O_NOFOLLOW from open() follows the planted symlink.
+// An uninstall removes the file while it holds the lock: who waited gets the lock of the file that is there now, never one on a
+// removed file beside which another could be locked.
+func TestTheLockIsOnTheFileThatIsThere(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "install.lock")
+	release, err := Lock(t.Context(), path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	time.AfterFunc(50*time.Millisecond, func() { _ = os.Remove(path); _ = release() })
+	waiter, err := Lock(t.Context(), path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = waiter() }()
+	short, cancel := context.WithTimeout(t.Context(), 100*time.Millisecond)
+	defer cancel()
+	if second, err := Lock(short, path); err == nil {
+		_ = second()
+		t.Fatal("two hold the lock")
+	}
+}
+
+// open() uses O_NOFOLLOW, so a planted lock symlink is refused instead of locking its target, and a
+// held lock excludes a second holder until released.
 func TestSuppliedOperationLockExcludesConcurrencyAndRejectsSymlink(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "install.lock")
 	release, err := Lock(context.Background(), path)

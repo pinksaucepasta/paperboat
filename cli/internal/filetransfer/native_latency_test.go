@@ -273,8 +273,7 @@ func TestNativeSendCutsAStreamThatStopsMovingAndResumesFromWhatArrived(t *testin
 	}
 	state.mu.Lock()
 	defer state.mu.Unlock()
-	// The handler gives up after 10 s on its own: a resume sooner than that is the sender's stall cut (1 s timer; a
-	// loaded macOS runner under -race resumed at 4.39 s against the former 4 s bound, CI run 44670582274).
+	// The handler gives up after 10 s on its own: a resume sooner than that is the sender's stall cut (1 s timer).
 	if resumedAfter.Load() == 0 || time.Duration(resumedAfter.Load()) > 8*time.Second {
 		t.Fatalf("the stalled stream was not cut by the sender: resumed after %s", time.Duration(resumedAfter.Load()))
 	}
@@ -317,9 +316,9 @@ func TestNativeSendDoesNotRetryASourceThatFailsMidStream(t *testing.T) {
 	if !errors.As(err, &failure) {
 		t.Fatalf("err=%v", err)
 	}
-	// Counted at the source, not by the server's handler: the client aborts the request and returns, and the handler
-	// of that aborted request may not have started yet (CI run on 6aa4d9d028 saw 0 patches), while a retry would
-	// have to read the source from its offset again before SendBatch returns.
+	// Counted at the source, not by the server's handler: the client aborts and returns before the
+	// handler of that request may have started, while a retry would read the source from its offset again
+	// before SendBatch returns.
 	if starts := reader.starts.Load(); starts != 1 {
 		t.Fatalf("a failing source was retried: %d attempts read it", starts)
 	}

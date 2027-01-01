@@ -13,7 +13,7 @@ from unittest import mock
 
 from e2e.core import config, verdict as V
 
-SIGNUP = config.REPO / 'tools' / 'device-smoke' / 'console_signup.mjs'
+SIGNUP = config.CHECKS / 'console_signup.mjs'
 AUTHKIT = config.REPO / 'e2e' / 'suites' / 'golden' / 'browser' / 'authkit.mjs'
 USER, PASSWORD, DOMAIN = 'u-example', 'p-example', 'mail.example.test'
 ADDRESS = f'gp-0123456789@{DOMAIN}'

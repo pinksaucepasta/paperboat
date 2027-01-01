@@ -45,7 +45,8 @@ const (
 	// TopicStoredFiles moves when a stored (offline) team file becomes deliverable to a machine.
 	TopicStoredFiles = "stored_files"
 	// TopicRecipe moves when what a recipe machine applies changed: a new revision, a rotated key, or a
-	// vault the recipe reads (GET /v1/recipe-machine).
+	// vault the recipe reads (GET /v1/recipe-machine). It also moves when any machine changes workspace: the host then
+	// forgets the ENV it held.
 	TopicRecipe = "recipe"
 	// TopicTeamInbox moves when a Team Inbox request arrives for the machine's account or changes state (trigger
 	// 579): the daemon reads its Inbox counts again for the menu bar app.
@@ -120,7 +121,7 @@ func Publish(ctx context.Context, tx Execer, machineIDs []string, topic string) 
 }
 
 // PublishAudience moves topic for the machines themselves and for every account that sees any of them (its owner, its
-// team's members, the people a rule lets reach it): paperboat.machines_audience_accounts, the set the inventory triggers
+// team's owner and admins, the people a rule lets reach it): paperboat.machines_audience_accounts, the set the inventory triggers
 // use. An account's topic wakes its machines and its own waits, so a member with no machine of their own hears it too.
 // Used for real transitions only (a goodbye, a tag), never for heartbeats: per heartbeat fan-out woke
 // every daemon (PLAN machine topic fan-out, ~107 updates/s).
@@ -618,8 +619,9 @@ func appKey(account string) string { return appPrefix + account }
 // accountKey is the subscription key, and the notification payload, of an account's topics.
 func accountKey(account string) string { return "account:" + account }
 
-// teamKeys selects the keys of teams ("team:<id>", the payload of paperboat.publish_team_topics) from their members t.
-const teamKeys = `SELECT 'team:'||t.team_id FROM paperboat.team_members t`
+// teamKeys selects the keys of teams ("team:<id>", the payload of paperboat.publish_team_topics) from their members t, and
+// that of everybody ("team:", migration 1366).
+const teamKeys = `SELECT 'team:' UNION ALL SELECT 'team:'||t.team_id FROM paperboat.team_members t`
 
 func (h *Hub) changed(ctx context.Context, current, known map[string]int64) (map[string]int64, error) {
 	changed := map[string]int64{}

@@ -21,6 +21,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/pty"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/session"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/store"
+	"github.com/pinksaucepasta/paperboat/cli/internal/inbox"
 )
 
 func browserTransferFixture(t *testing.T) (*Dispatcher, Authorization) {
@@ -153,6 +154,7 @@ func TestBrowserFileTransferResumesAndPublishesVerifiedBatch(t *testing.T) {
 	fresh := a
 	fresh.ClientID = "fresh_attachment"
 	fresh.BrowserAttachmentID = fresh.ClientID
+	fresh.Sender = inbox.Sender{Name: "Ana"}
 	_, err := d.config.Sessions.AttachParticipantAtGeneration(a.SessionID, session.Participant{AttachmentID: fresh.ClientID, AccountID: a.AccountID, ClientID: fresh.ClientID, Role: "owner", Browser: true, ConnectedAt: time.Now()}, 0, a.TerminalGeneration)
 	if err != nil {
 		t.Fatal(err)
@@ -180,6 +182,9 @@ func TestBrowserFileTransferResumesAndPublishesVerifiedBatch(t *testing.T) {
 	content, err := os.ReadFile(completed.Transfer.ReceiptPath)
 	if err != nil || !bytes.Equal(content, data) {
 		t.Fatalf("published integrity err=%v", err)
+	}
+	if got := sentBy(t, completed.Transfer.ReceiptPath); got != "Ana" {
+		t.Fatalf("the file is from %q", got)
 	}
 	out = browserTransferCall(t, d, fresh, map[string]any{"action": "get", "transfer_id": original.ID})
 	if out.ErrorCode != "" {

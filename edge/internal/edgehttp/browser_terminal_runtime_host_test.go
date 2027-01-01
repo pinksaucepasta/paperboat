@@ -57,7 +57,7 @@ func newRuntimeHostEdge(t *testing.T) *runtimeHostEdge {
 	}
 	policy, err := New(Config{
 		TunnelBaseDomain: "tunnels.example.test", RuntimeBaseDomain: "runtime.example.test",
-		MaxHeaderBytes: 4096, MaxBodyBytes: 4096, Routes: NewRuntimeRouteMatcher(registry),
+		MaxHeaderBytes: 4096, Routes: NewRuntimeRouteMatcher(registry),
 		RuntimeCarrierTransport: browserTerminalTestRoundTripper{target: machineURL}, BrowserTerminalHub: hub,
 		BrowserTerminal: browserTerminalAdmissionFunc(func(_ context.Context, _, _, host string) (control.BrowserTerminalAdmission, error) {
 			e.admissions.Add(1)

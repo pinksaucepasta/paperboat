@@ -34,10 +34,11 @@ func TestGuardSetsSystemAutoProxyOnceAndPurgeRestoresIt(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := manager.Install(t.Context(), LeasePACURL()); err != nil {
+	address := newLeasePACURL()
+	if err := manager.Install(t.Context(), address); err != nil {
 		t.Fatal(err)
 	}
-	want := "-setautoproxyurl Wi-Fi " + LeasePACURL()
+	want := "-setautoproxyurl Wi-Fi " + address
 	if !contains(runner.calls, want) || !contains(runner.calls, "-setautoproxystate Wi-Fi on") {
 		t.Fatalf("guard did not write the auto-proxy setting: %v", runner.calls)
 	}
@@ -48,7 +49,7 @@ func TestGuardSetsSystemAutoProxyOnceAndPurgeRestoresIt(t *testing.T) {
 		t.Fatal("the purge leftover inventory must include the proxy journal")
 	}
 	// The restore runs against the platform state the install left behind.
-	restore := &restoringRunner{fakeNetworksetup: runner, url: LeasePACURL()}
+	restore := &restoringRunner{fakeNetworksetup: runner, url: address}
 	if err := removeLeaseProxyWith(t.Context(), state, restore); err != nil {
 		t.Fatal(err)
 	}

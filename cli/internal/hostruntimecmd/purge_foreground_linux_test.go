@@ -35,8 +35,7 @@ func useForegroundLayout(t *testing.T) {
 	}
 }
 
-// G-07/G-52 (main): removing a leftover supervisor's layout also removed the running /usr/local/bin/pb, and the
-// system purge that followed failed resolving it. The leftover purge removes the state and keeps the binary.
+// The leftover purge removes the state and keeps the running binary, which the system purge needs.
 func TestLeftoverSupervisorPurgeKeepsTheRunningBinary(t *testing.T) {
 	useForegroundLayout(t)
 	if err := purgeForegroundState(); err != nil {
@@ -52,7 +51,7 @@ func TestLeftoverSupervisorPurgeKeepsTheRunningBinary(t *testing.T) {
 	}
 }
 
-// G-07 user mode: a non-root uninstall in a container cannot remove root's /usr/local/bin/pb and must say so.
+// A non-root uninstall in a container cannot remove root's pb and must say so.
 func TestForegroundBinaryLeftNamesRootsBinaryForAUser(t *testing.T) {
 	useForegroundLayout(t)
 	foregroundPurgeAsRoot = func() bool { return false }

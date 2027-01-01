@@ -9,7 +9,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/shared/hybridkem/hybridkemtest"
 )
 
-// enrollBody is P8's exact request JSON (contract A7): the session root started and root's recipe key.
+// enrollBody is the exact request JSON: the session root started and root's recipe key.
 const enrollBody = `{"session":{"access_token":"at","refresh_token":"rt","token_type":"Bearer","expires_in":600,` +
 	`"cli_client_session_id":"cs_1","scope":"recipe"},"recipe_key":{"token_id":"abcdefgh23","recipe_private_key":"BQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQU=",` +
 	`"machine_private_key":"BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc="}}`

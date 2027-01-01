@@ -14,12 +14,14 @@ import (
 	"encoding/pem"
 	"io"
 	"log/slog"
+	"net"
 	"net/http"
 	"net/http/httputil"
 	"net/url"
 	"os"
 	"os/signal"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"syscall"
 	"testing"
@@ -30,15 +32,14 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/buildinfo"
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
+	"github.com/pinksaucepasta/paperboat/server/internal/testutil"
 	"github.com/pinksaucepasta/paperboat/server/internal/tunnelcert"
 )
 
-// TestE2EServe is the server half of the CI end-to-end job (tools/e2e/run.sh): the real application
-// (app.New and Run, every route and worker) on PostgreSQL behind a TLS proxy, with one seeded account
-// that owns a signed-in browser session. It issues the account's enrollment tokens and API token over
-// HTTP like the console does, writes them to PAPERBOAT_E2E_DIR/tokens.json, and runs until
-// PAPERBOAT_E2E_DIR/stop exists or SIGTERM (a deploy's graceful stop). Started again with tokens.json present it
-// only serves: TestE2ECore restarts it mid-run like a deploy.
+// TestE2EServe is the server half of the CI end-to-end job (server/ee/e2e/multi/run.sh): the real application on PostgreSQL behind
+// a TLS proxy, with one seeded account. It issues enrollment tokens and an API token over HTTP, writes them to
+// PAPERBOAT_E2E_DIR/tokens.json, and runs until PAPERBOAT_E2E_DIR/stop exists or SIGTERM. Started again with
+// tokens.json present it only serves: TestE2ECore restarts it mid-run like a deploy.
 func TestE2EServe(t *testing.T) {
 	directory := os.Getenv("PAPERBOAT_E2E_DIR")
 	if directory == "" {
@@ -81,6 +82,12 @@ func TestE2EServe(t *testing.T) {
 	if acme := os.Getenv("PAPERBOAT_E2E_ACME_URL"); acme != "" {
 		e2eEdgeConfig(t, &cfg, acme)
 	}
+	// TestE2EAppCore's job starts a Garage (tools/ci/job.sh start_garage): where problem reports are uploaded.
+	if at := os.Getenv("PAPERBOAT_TEST_GARAGE_ADDRESS"); at != "" {
+		cfg.Diagnostics.ObjectEndpoint, cfg.Diagnostics.ObjectInternalAddress = garageFront(t, base, at), at
+		cfg.Diagnostics.ObjectRegion, cfg.Diagnostics.ObjectBucket, cfg.Diagnostics.ForcePathStyle = "garage", os.Getenv("PAPERBOAT_TEST_GARAGE_BUCKET"), true
+		cfg.Secrets.DiagnosticsAccessKey, cfg.Secrets.DiagnosticsSecretKey = os.Getenv("PAPERBOAT_TEST_GARAGE_ACCESS_KEY"), os.Getenv("PAPERBOAT_TEST_GARAGE_SECRET_KEY")
+	}
 	migrations, err := db.Open(cfg.Database)
 	if err != nil {
 		t.Fatal(err)
@@ -100,6 +107,7 @@ func TestE2EServe(t *testing.T) {
 	opts := app.Options{Edition: edition(), Config: cfg}
 	if os.Getenv("PAPERBOAT_E2E_ACME_URL") != "" {
 		opts.CertificateRuntime = e2eCertificateRuntime(t, migrations, cfg)
+		defer publishE2ENames(t, migrations, cfg)()
 	}
 	opts.Logger = slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelDebug}))
 	application, err := app.New(opts)
@@ -187,7 +195,7 @@ func TestE2EServe(t *testing.T) {
 		return out.Data
 	}
 	tokens := map[string]string{}
-	// e2e-ip1..3: tools/e2e/run.sh installpair, the curl one-liner in containers (seats: a, b, c, t and these)
+	// e2e-ip1..3: server/ee/e2e/multi/run.sh installpair, the curl one-liner in containers (seats: a, b, c, t and these)
 	for _, name := range []string{"e2e-a", "e2e-b", "e2e-c", "e2e-ip1", "e2e-ip2", "e2e-ip3"} {
 		tokens[name], _ = post(owner.Session, owner.CSRF, "/v1/machine-enrollments", `{}`)["bootstrap_token"].(string)
 	}
@@ -246,6 +254,7 @@ func seedE2EAccounts(t *testing.T, ctx context.Context, application *app.App) {
 			t.Fatal(err)
 		}
 	}
+	testutil.VerifiedWorkspaceDomain(t, application.Store().SQL(), account, "", e2eOwnDomain) // TestE2EDeviceTunnel
 	for _, s := range []struct{ id, user, session, csrf string }{{"session_e2e", account, session, csrf}, {"session_e2e2", "usr_e2e2", session + "-2", csrf + "-2"}, {"session_e2e3", e2eMatrixAccount, e2eMatrixSession, e2eMatrixCSRF}} {
 		if _, err := application.Store().SQL().ExecContext(ctx, `INSERT INTO paperboat.sessions(id,user_id,session_hash,csrf_hash,expires_at,workos_session_id,workos_access_expires_at) VALUES($4,$1,$2,$3,now()+interval '1 day',$4,now()+interval '1 day')`, s.user, hash(s.session), hash(s.csrf), s.id); err != nil {
 			t.Fatal(err)
@@ -327,3 +336,24 @@ func (r *statusRecorder) Write(b []byte) (int, error) {
 	return r.ResponseWriter.Write(b)
 }
 func (r *statusRecorder) Unwrap() http.ResponseWriter { return r.ResponseWriter }
+
+// garageFront serves the Garage at address over HTTPS on the server's name, as pbh does: upload links must be https.
+func garageFront(t *testing.T, base, address string) string {
+	at, err := url.Parse(base)
+	if err != nil {
+		t.Fatal(err)
+	}
+	certificate, err := tls.LoadX509KeyPair(os.Getenv("PAPERBOAT_E2E_TLS_CERT"), os.Getenv("PAPERBOAT_E2E_TLS_KEY"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	listener, err := tls.Listen("tcp", "127.0.0.1:0", &tls.Config{Certificates: []tls.Certificate{certificate}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The request's Host stays: the links are signed for it.
+	front := &http.Server{ReadHeaderTimeout: 10 * time.Second, Handler: &httputil.ReverseProxy{Rewrite: func(r *httputil.ProxyRequest) { r.Out.URL.Scheme, r.Out.URL.Host = "http", address }}}
+	go func() { _ = front.Serve(listener) }()
+	t.Cleanup(func() { _ = front.Close() })
+	return "https://" + net.JoinHostPort(at.Hostname(), strconv.Itoa(listener.Addr().(*net.TCPAddr).Port))
+}

@@ -21,8 +21,13 @@ func (s *DeviceService) tokenPolicy() ClientTokenPolicy {
 }
 
 // CreateClientSessionTx is the sole writer for newly authorized CLI sessions.
-// Resource approval belongs to the caller; account eligibility and tokens belong here.
-func CreateClientSessionTx(ctx context.Context, tx *db.Tx, session dbsqlc.CreateClientSessionParams, access, refresh string, policy ClientTokenPolicy) error {
+// Resource approval belongs to the caller; account eligibility and tokens belong here. origin decides what the session may
+// do; TestEveryWayToACredentialKeepsItsOrigin names every caller.
+func CreateClientSessionTx(ctx context.Context, tx *db.Tx, origin Origin, session dbsqlc.CreateClientSessionParams, access, refresh string, policy ClientTokenPolicy) error {
+	var err error
+	if _, session.ApiTokenID, session.RecipeID, err = origin.Columns(); err != nil {
+		return err
+	}
 	var status string
 	if err := tx.QueryRow(ctx, `SELECT status FROM users WHERE id=$1 FOR SHARE`, session.UserID).Scan(&status); err != nil {
 		return err

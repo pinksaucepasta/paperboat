@@ -18,7 +18,7 @@ Free plan a public tunnel is open only to you and the people you add, who sign i
 one, --allow adds people by email, and pb tunnel access changes it later. --ttl sets how long the
 link stays up, at most 24h. --domain serves it at a
 verified custom domain too, and waits up to 15 minutes for its certificate. --host-header sends a
-different Host to the app, for servers that allow-list one (a bare name without a port).
+different Host to the app, for servers that allow-list one (a bare name without a port). Plan limits apply only on a server with plans.
 
 To keep it without the terminal, --background hands it to this computer's background service and returns once it is ready; it
 runs until pb tunnel delete (or --ttl) or until the computer restarts. For an address that stays, use pb tunnel create, or
@@ -46,16 +46,15 @@ public one without pb; a --private TCP tunnel is opened with pb access tunnel. A
 as DNS on port 53 or Memcached, are often abused to flood other people: pb asks once before it shares
 one, and --yes answers it.
 
-A tunnel is public unless your workspace's policy sets another default (default_access). On the
-Free plan a public tunnel is open only to you and the people you add, who sign in. --public,
---private (only you) and --team (teammates you grant) choose for this
-tunnel, --allow adds people by email, and pb tunnel access changes it later. --ttl sets how long the
-link stays up; without it the tunnel stays until you delete it, and pb tunnel extend moves the end later.
+The tunnel is public unless the workspace policy sets another default (default_access); on the
+Free plan a public tunnel is open only to you and the people you add, who sign in.
+--ttl sets how long the link stays up; without it the tunnel stays until you delete it, and
+pb tunnel extend moves the end later while the tunnel has not ended.
 --subdomain chooses the name a web address starts with; without it the address is random. --domain
 serves a web app at a name under your own verified domain too. A TCP or UDP tunnel has one address: its
-region and a port, or on your own edges your domain's name for the region, else the server's IP address.
+region and a port; on your own nodes the region's name is under your own domain, which must be set up first.
 --host-header sends a different Host to the app, for servers that allow-list one (a bare name without a
-port).
+port). Plan limits apply only on a server with plans.
 
 ` + waitNote,
 		Example: `
@@ -65,7 +64,8 @@ port).
   pb tunnel create temp 8080 --ttl 24h
   pb tunnel create shop 3000 --subdomain my-shop
   pb tunnel create minecraft --tcp 25565 --udp 25565
-  pb tunnel create db --tcp 5432 --private`},
+  pb tunnel create db --tcp 5432 --private
+  pb tunnel create nas --service nas:8443`},
 	"pb tunnel list": {
 		Long: `List tunnels you can see, temporary ones too: name, link, access and state (--json has the IDs). Filter with --q
 (name or ID), --state and --owner (mine, shared or an authorized account ID); page with
@@ -109,8 +109,8 @@ uses it. Routes, connectors and access rules stay with the tunnel. Address chang
   pb tunnel address web helloworld
   pb tunnel address tunnel_abc123 helloworld --wait`},
 	"pb tunnel extend": {
-		Long: `Move a tunnel's time limit to now plus --ttl, for example 24h. Use it when
-pb tunnel status says the tunnel expired; it serves again once the change applies.
+		Long: `Move a tunnel's time limit to now plus --ttl, for example 24h. A tunnel that
+has ended cannot be extended: create a new one.
 
 ` + waitNote,
 		Example: `
@@ -134,8 +134,8 @@ until interrupted.`,
   pb tunnel status web --json`},
 	"pb tunnel doctor": {
 		Long: `Diagnose where a tunnel is failing: placement, the machine's connection, the edge and the
-origin. --bundle prints a preview of a bounded support bundle for the absolute path you give,
-and writes nothing; add --write-bundle to write exactly the previewed bundle. --bundle-max-bytes
+origin. --bundle shows a bounded support bundle for the absolute path you give and writes
+nothing; add --write-bundle to write the bundle exactly as shown. --bundle-max-bytes
 bounds its size (64KiB to 8MiB, default 2MiB).`,
 		Example: `
   pb tunnel doctor web
@@ -153,15 +153,21 @@ happened; for the current state use pb tunnel status.`,
 		Long: `Read or manage the HTTP requests this machine's daemon captured for a tunnel. Name the
 route with --route when the tunnel has several. --id shows one capture with its headers and
 bodies, and --curl prints it as a curl command for this system's shell or the one in --shell; page with --cursor and --limit (1-100, default
-20). --min-size and --min-request-size leave out smaller bodies. The same requests are shown live in the console, on the tunnel's Requests page. --enable and --disable turn capturing on or off, --purge deletes
-the captured requests, and --body and --raw (bodies, exact requests for replay) apply only
-together with --enable.
+20). --min-size and --min-request-size leave out smaller bodies. The same requests are shown live in the console, on the tunnel's Requests page.
+--filter takes what that page's search field takes: text, or status:5xx, status:none, method:post, path:/hooks,
+header:name=value, after:15m and before:10:30, which must all match. --har writes the matching requests to a HAR file for
+other tools, without sign-in, cookie and signature headers and secrets in addresses unless --har-secrets; bodies stay as
+captured. --enable and --disable turn capturing on or off, --purge deletes
+the captured requests, and --body (bodies, and exact requests for replay) and --raw (only
+exact requests for replay) apply only together with --enable.
 
 Captures are kept as sent, cookies and tokens included: whoever may inspect and replay can act as
 the captured visitor on your service.`,
 		Example: `
   pb tunnel inspect web --limit 10
   pb tunnel inspect web --min-size 1MB
+  pb tunnel inspect web --filter "status:5xx method:post after:1h"
+  pb tunnel inspect web --filter status:5xx --har failed.har
   pb tunnel inspect web --route route_xyz --id cap_123
   pb tunnel inspect web --id cap_123 --curl
   pb tunnel inspect web --enable --body
@@ -173,7 +179,8 @@ request did, including side effects such as payments or writes. Name the capture
 key is generated unless you pass --idempotency-key; reuse one key to retry safely.
 
 --request, --path, --header and --data change the request first; the rest is sent as captured.
-It always goes to the same service.`,
+It always goes to the same service. Only requests captured with pb tunnel inspect --enable --body (or --raw)
+can be replayed.`,
 		Example: `
   pb tunnel replay web cap_123
   pb tunnel replay web cap_123 --header "X-Debug: 1" --data @body.json
@@ -208,8 +215,10 @@ Each change may return an operation that is still connecting; see pb tunnel stat
   pb tunnel route list web
   pb tunnel route add web --name app --to http://127.0.0.1:8080 --domain app.example.com`},
 	"pb tunnel route add": {
-		Long: `Add a route to a tunnel. --name and --to are required: --to is the origin URL the route forwards to. --domain is
-the hostname an http or tls route answers at (an exact name, or for http a one-label wildcard) and --path an optional HTTP path
+		Long: `Add a route to a tunnel. --name is required, and one of --to, the origin URL the route forwards to, or --service, an app or
+device the tunnel's machine publishes (name, name:port or https://name:port). --domain is
+the hostname an http or tls route answers at (an exact name, or for http a one-label wildcard on your own domain; another
+name under the domain of the tunnel's address works too) and --path an optional HTTP path
 prefix, which may end in *. --protocol is http (the default), tcp, udp, tls passthrough or
 tcp_private. A udp:// origin makes a udp route; it gets the same public port number as the tunnel's tcp route.
 --proxy-protocol tells a udp service each client's address (PROXY v2) on the first or every packet.
@@ -224,6 +233,7 @@ to 4).
 ` + waitNote,
 		Example: `
   pb tunnel route add web --name app --to http://127.0.0.1:8080 --domain app.example.com
+  pb tunnel route add web --name apps --service home:80 --domain '*.example.com'
   pb tunnel route add web --name db --protocol tcp --to tcp://127.0.0.1:5432
   pb tunnel route add game --name voice --to udp://127.0.0.1:9987
   pb tunnel route add web --name docs --to http://127.0.0.1:3000 --domain app.example.com --path /docs --wait`},
@@ -337,13 +347,13 @@ a browser. Paperboat removes both before your app sees the request.`,
   pb tunnel key create web "deploy hook"
   pb tunnel key list web
   pb tunnel key delete web "deploy hook"`},
-	"pb tunnel key list": {Long: `Lists the access keys of this tunnel: their name, ID, when they were made and when they were last
+	"pb tunnel key list": {Long: `List the access keys of this tunnel: their name, ID, when they were made and when they were last
 used. The keys themselves are never shown again; if one is lost, delete it and create another.`, Example: `
   pb tunnel key list web`},
-	"pb tunnel key create": {Long: `Creates an access key for this tunnel and prints it once, with a ready curl line and a webhook link that
+	"pb tunnel key create": {Long: `Create an access key for this tunnel and print it once, with a ready curl line and a webhook link that
 carries the key. Copy it now: only a hash is stored. The key works until you delete it.`, Example: `
   pb tunnel key create web "deploy hook"`},
-	"pb tunnel key delete": {Long: `Deletes an access key of this tunnel, by its name or ID, after asking. Within 10 seconds,
+	"pb tunnel key delete": {Long: `Delete an access key of this tunnel, by its name or ID, after asking. Within 10 seconds,
 requests and WebSockets that use the key end and new ones are refused.`, Example: `
   pb tunnel key delete web "deploy hook"`},
 	"pb tunnel ip-rules": {Example: `

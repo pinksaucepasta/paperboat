@@ -99,6 +99,52 @@ func requireVaultWorkspaceMemberTx(ctx context.Context, tx *db.Tx, account, work
 	}
 	return nil
 }
+
+// requireVaultTeamMachineTx says a team's ENV may be on a machine: on the team's own, whoever enrolled it, and on a
+// personal one of an active member that the team takes (teams.MachineAcceptedSQL). Never on another team's.
+func requireVaultTeamMachineTx(ctx context.Context, tx *db.Tx, machineOwner, machine, team string) error {
+	workspace, err := machineWorkspaceTx(ctx, tx, machineOwner, machine)
+	if err != nil {
+		return err
+	}
+	if workspace == "personal" {
+		if err := requireVaultWorkspaceMemberTx(ctx, tx, machineOwner, team); err != nil {
+			return err
+		}
+		var accepted bool
+		if err := tx.QueryRow(ctx, `SELECT `+teams.MachineAcceptedSQL("$1", "$3")+` FROM teams t WHERE t.team_id=$2`, machineOwner, team, machine).Scan(&accepted); err != nil {
+			return err
+		}
+		if !accepted {
+			return ErrKeyAuthorizationRequired
+		}
+		return nil
+	}
+	var live, paid bool
+	if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM teams WHERE team_id=$1 AND deleted_at IS NULL AND NOT suspended),team_paid_entitled($1)`, team).Scan(&live, &paid); err != nil {
+		return err
+	}
+	if workspace != team || !live {
+		return ErrKeyAuthorizationRequired
+	}
+	if !paid {
+		return ErrTeamEntitlementRequired
+	}
+	return nil
+}
+
+// requireVaultWorkspaceOnMachineTx says ENV of workspace may be on a machine as far as its owner goes: a team's own machine
+// holds that team's ENV only, so the person who enrolled it leaves their personal values behind.
+func requireVaultWorkspaceOnMachineTx(ctx context.Context, tx *db.Tx, machineOwner, machine, workspace string) error {
+	owned, err := machineWorkspaceTx(ctx, tx, machineOwner, machine)
+	if err != nil {
+		return err
+	}
+	if owned != "personal" && owned != workspace {
+		return ErrKeyAuthorizationRequired
+	}
+	return nil
+}
 func vaultLayerWriterTx(ctx context.Context, tx *db.Tx, account string, c VaultLayerCoordinate) (bool, error) {
 	if !validLayerCoordinate(c) {
 		return false, ErrInvalidScope
@@ -122,7 +168,7 @@ func readVaultLayerTx(ctx context.Context, tx *db.Tx, machine string, c VaultLay
 	var public, writer, raw []byte
 	var generation, hostGeneration uint64
 	var current bool
-	err := tx.QueryRow(ctx, `SELECT m.user_id,m.installation_generation,h.host_key_generation,h.host_public,s.key_epoch,s.revision,s.document_id,f.generation,coalesce(l.delivery_generation,0),coalesce(l.document_id,''),coalesce(l.writer_account,''),coalesce(l.writer_public,''::bytea),coalesce(l.envelope,''::bytea),coalesce(l.installation_generation,0),coalesce(l.host_key_generation,0),coalesce(l.applied_fence_generation,0)=f.generation FROM user_machines m JOIN environment_vault_hosts h ON h.machine_id=m.id JOIN environment_vault_scopes s ON s.workspace_id=$2 AND s.owner_kind=$3 AND s.owner_id=$4 AND s.machine_id=$5 JOIN environment_vault_layer_fences f ON f.workspace_id=s.workspace_id AND f.owner_kind=s.owner_kind AND f.owner_id=s.owner_id AND f.source_machine_id=s.machine_id LEFT JOIN environment_vault_layers l ON l.machine_id=m.id AND l.workspace_id=s.workspace_id AND l.owner_kind=s.owner_kind AND l.owner_id=s.owner_id AND l.source_machine_id=s.machine_id WHERE m.id=$1 AND m.deleted_at IS NULL AND m.revoked_at IS NULL AND m.state NOT IN('deleted','revoked','disconnected') AND h.installation_generation=m.installation_generation AND 'environment_injection'=ANY(m.configured_capabilities) FOR SHARE OF m`, machine, c.WorkspaceID, c.OwnerKind, c.OwnerID, c.MachineID).Scan(&out.Recipient.RecipientAccount, &out.Recipient.InstallationGeneration, &out.Recipient.HostKeyGeneration, &public, &out.Source.KeyEpoch, &out.Source.Revision, &out.Source.DocumentID, &out.Recipient.FenceGeneration, &out.Recipient.DeliveryGeneration, &out.Recipient.DocumentID, &out.WriterAccount, &writer, &raw, &generation, &hostGeneration, &current)
+	err := tx.QueryRow(ctx, `SELECT m.user_id,m.installation_generation,h.host_key_generation,h.host_public,s.key_epoch,s.revision,s.document_id,f.generation,coalesce(l.delivery_generation,0),coalesce(l.document_id,''),coalesce(l.writer_account,''),coalesce(l.writer_public,''::bytea),coalesce(l.envelope,''::bytea),coalesce(l.installation_generation,0),coalesce(l.host_key_generation,0),coalesce(l.applied_fence_generation,0)=f.generation,coalesce(m.owner_team_id=$2,false) FROM user_machines m JOIN environment_vault_hosts h ON h.machine_id=m.id JOIN environment_vault_scopes s ON s.workspace_id=$2 AND s.owner_kind=$3 AND s.owner_id=$4 AND s.machine_id=$5 JOIN environment_vault_layer_fences f ON f.workspace_id=s.workspace_id AND f.owner_kind=s.owner_kind AND f.owner_id=s.owner_id AND f.source_machine_id=s.machine_id LEFT JOIN environment_vault_layers l ON l.machine_id=m.id AND l.workspace_id=s.workspace_id AND l.owner_kind=s.owner_kind AND l.owner_id=s.owner_id AND l.source_machine_id=s.machine_id WHERE m.id=$1 AND m.deleted_at IS NULL AND m.revoked_at IS NULL AND m.state NOT IN('deleted','revoked','disconnected') AND h.installation_generation=m.installation_generation AND 'environment_injection'=ANY(m.configured_capabilities) FOR SHARE OF m`, machine, c.WorkspaceID, c.OwnerKind, c.OwnerID, c.MachineID).Scan(&out.Recipient.RecipientAccount, &out.Recipient.InstallationGeneration, &out.Recipient.HostKeyGeneration, &public, &out.Source.KeyEpoch, &out.Source.Revision, &out.Source.DocumentID, &out.Recipient.FenceGeneration, &out.Recipient.DeliveryGeneration, &out.Recipient.DocumentID, &out.WriterAccount, &writer, &raw, &generation, &hostGeneration, &current, &out.Recipient.TeamOwned)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return out, ErrNotFound
 	}
@@ -174,14 +220,19 @@ func (s *Service) PutVaultLayer(ctx context.Context, account, workspace, machine
 		if err != nil {
 			return err
 		}
-		if c.OwnerKind == "personal" && current.Recipient.RecipientAccount != account {
-			return ErrKeyAuthorizationRequired
-		}
-		if c.OwnerKind == "team" {
-			if err := requireVaultWorkspaceMemberTx(ctx, tx, current.Recipient.RecipientAccount, workspace); err != nil {
+		if c.OwnerKind == "personal" {
+			if current.Recipient.RecipientAccount != account {
+				return ErrKeyAuthorizationRequired
+			}
+			if err := requireVaultWorkspaceOnMachineTx(ctx, tx, account, machine, workspace); err != nil {
 				return err
 			}
-			if current.Recipient.RecipientAccount != account && !writable {
+		}
+		if c.OwnerKind == "team" {
+			if err := requireVaultTeamMachineTx(ctx, tx, current.Recipient.RecipientAccount, machine, workspace); err != nil {
+				return err
+			}
+			if (current.Recipient.TeamOwned || current.Recipient.RecipientAccount != account) && !writable {
 				return ErrKeyAuthorizationRequired
 			}
 		}
@@ -224,7 +275,7 @@ func (s *Service) VaultLayerRecipients(ctx context.Context, account string, sour
 		if _, err := readVaultScopeWorkspaceTx(ctx, tx, source.WorkspaceID, source.OwnerKind, source.OwnerID, source.MachineID); err != nil {
 			return err
 		}
-		const from = ` FROM user_machines m JOIN users u ON u.id=m.user_id AND u.status='active' JOIN environment_vault_hosts h ON h.machine_id=m.id AND h.account_id=m.user_id AND h.installation_generation=m.installation_generation JOIN environment_vault_layer_fences f ON f.workspace_id=$2 AND f.owner_kind=$3 AND f.owner_id=$4 AND f.source_machine_id=$5 LEFT JOIN environment_vault_layers l ON l.machine_id=m.id AND l.workspace_id=f.workspace_id AND l.owner_kind=f.owner_kind AND l.owner_id=f.owner_id AND l.source_machine_id=f.source_machine_id WHERE m.deleted_at IS NULL AND m.revoked_at IS NULL AND m.state NOT IN('deleted','revoked','disconnected') AND 'environment_injection'=ANY(m.configured_capabilities) AND (($3='personal' AND m.user_id=$4 AND ($5='' OR m.id=$5)) OR ($3='team' AND ($6 OR m.user_id=$1) AND EXISTS(SELECT 1 FROM teams t JOIN team_members member USING(team_id) WHERE t.team_id=$2 AND t.deleted_at IS NULL AND NOT t.suspended AND team_paid_entitled(t.team_id) AND member.account_id=m.user_id AND member.active)))`
+		from := ` FROM user_machines m JOIN users u ON u.id=m.user_id JOIN environment_vault_hosts h ON h.machine_id=m.id AND h.account_id=m.user_id AND h.installation_generation=m.installation_generation JOIN environment_vault_layer_fences f ON f.workspace_id=$2 AND f.owner_kind=$3 AND f.owner_id=$4 AND f.source_machine_id=$5 LEFT JOIN environment_vault_layers l ON l.machine_id=m.id AND l.workspace_id=f.workspace_id AND l.owner_kind=f.owner_kind AND l.owner_id=f.owner_id AND l.source_machine_id=f.source_machine_id WHERE m.deleted_at IS NULL AND m.revoked_at IS NULL AND m.state NOT IN('deleted','revoked','disconnected') AND 'environment_injection'=ANY(m.configured_capabilities) AND (($3='personal' AND u.status='active' AND m.user_id=$4 AND ($5='' OR m.id=$5) AND coalesce(m.owner_team_id,$2)=$2) OR ($3='team' AND ($6 OR m.owner_team_id IS NULL AND m.user_id=$1) AND EXISTS(SELECT 1 FROM teams t WHERE t.team_id=$2 AND t.deleted_at IS NULL AND NOT t.suspended AND team_paid_entitled(t.team_id)) AND (m.owner_team_id=$2 OR (m.owner_team_id IS NULL AND u.status='active' AND EXISTS(SELECT 1 FROM team_members member WHERE member.team_id=$2 AND member.account_id=m.user_id AND member.active) AND EXISTS(SELECT 1 FROM teams t WHERE t.team_id=$2 AND ` + teams.MachineAcceptedSQL("m.user_id", "m.id") + `)))))`
 		const current = `(coalesce(l.installation_generation,0)=m.installation_generation AND coalesce(l.host_key_generation,0)=h.host_key_generation AND coalesce(l.applied_fence_generation,0)=f.generation AND coalesce(octet_length(l.envelope),0)>0)`
 		filter := ` AND ($7='' OR ($7='ready' AND ` + current + `) OR ($7='pending' AND NOT ` + current + `))`
 		args := []any{account, source.WorkspaceID, source.OwnerKind, source.OwnerID, source.MachineID, writable, state}
@@ -232,7 +283,7 @@ func (s *Service) VaultLayerRecipients(ctx context.Context, account string, sour
 			return err
 		}
 		args = append(args, limit, offset)
-		rows, err := tx.Query(ctx, `SELECT m.user_id,m.id,m.installation_generation,h.host_key_generation,h.host_public,coalesce(l.delivery_generation,0),coalesce(l.document_id,''),f.generation`+from+filter+` ORDER BY m.id LIMIT $8 OFFSET $9`, args...)
+		rows, err := tx.Query(ctx, `SELECT m.user_id,m.id,m.installation_generation,h.host_key_generation,h.host_public,coalesce(l.delivery_generation,0),coalesce(l.document_id,''),f.generation,coalesce(m.owner_team_id=$2,false)`+from+filter+` ORDER BY m.id LIMIT $8 OFFSET $9`, args...)
 		if err != nil {
 			return err
 		}
@@ -240,7 +291,7 @@ func (s *Service) VaultLayerRecipients(ctx context.Context, account string, sour
 		for rows.Next() {
 			var r VaultLayerRecipient
 			var public []byte
-			if err := rows.Scan(&r.RecipientAccount, &r.MachineID, &r.InstallationGeneration, &r.HostKeyGeneration, &public, &r.DeliveryGeneration, &r.DocumentID, &r.FenceGeneration); err != nil {
+			if err := rows.Scan(&r.RecipientAccount, &r.MachineID, &r.InstallationGeneration, &r.HostKeyGeneration, &public, &r.DeliveryGeneration, &r.DocumentID, &r.FenceGeneration, &r.TeamOwned); err != nil {
 				return err
 			}
 			r.HostPublic = b64VaultPublic(public)
@@ -262,24 +313,32 @@ func machineWorkspaceTx(ctx context.Context, tx *db.Tx, machineOwner, machine st
 }
 
 // VaultHostLayerContext is layerContext for a launch the host asks about. A team workspace is the one the client
-// selected (`pb --workspace`) on a launch admitted from the host's standing rule, so it is checked here: the actor needs an
-// active exec or terminal grant on this machine in that team (the grant also fixes which team may own the machine).
+// selected (`pb --workspace`) on a launch admitted from the host's standing rule, so it is checked here
+// (requireLaunchGrant).
 // "personal" and empty keep their meaning in layerContext.
 func (s *Service) VaultHostLayerContext(ctx context.Context, machineOwner, machine, actor, workspace string) (VaultLayerContext, error) {
 	if workspace == "" || workspace == "personal" || !validIdentifier(actor) || !validIdentifier(workspace) {
 		return s.layerContext(ctx, machineOwner, machine, actor, workspace)
 	}
+	if err := s.requireLaunchGrant(ctx, machine, actor, workspace); err != nil {
+		return VaultLayerContext{WorkspaceID: workspace, ActorAccountID: actor, MachineID: machine, Layers: []VaultLayerDelivery{}}, err
+	}
+	return s.layerContext(ctx, machineOwner, machine, actor, workspace)
+}
+
+// requireLaunchGrant says actor's commands on machine may have the team's ENV: they may run commands there in the team
+// workspace, or the machine is their own and they may read the team's ENV. Whether the team takes the machine is
+// requireVaultTeamMachineTx's.
+func (s *Service) requireLaunchGrant(ctx context.Context, machine, actor, workspace string) error {
 	var granted bool
 	err := s.db.InReadCommittedTx(ctx, func(ctx context.Context, tx *db.Tx) error {
-		return tx.QueryRow(ctx, `SELECT team_machine_capability_allowed($1,$2,$3,'exec') OR team_machine_capability_allowed($1,$2,$3,'terminal')`, actor, workspace, machine).Scan(&granted)
+		return tx.QueryRow(ctx, `SELECT team_machine_capability_allowed($1,$2,$3,'exec') OR team_machine_capability_allowed($1,$2,$3,'terminal')
+ OR (team_env_permission($1,$2)<>'' AND team_member_sso_ok($2,$1) AND EXISTS(SELECT 1 FROM user_machines WHERE id=$3 AND user_id=$1 AND owner_team_id IS NULL))`, actor, workspace, machine).Scan(&granted)
 	})
 	if err == nil && !granted {
 		err = ErrKeyAuthorizationRequired
 	}
-	if err != nil {
-		return VaultLayerContext{WorkspaceID: workspace, ActorAccountID: actor, MachineID: machine, Layers: []VaultLayerDelivery{}}, err
-	}
-	return s.layerContext(ctx, machineOwner, machine, actor, workspace)
+	return err
 }
 
 // VaultLayerContext is layerContext for the person actor themself, who needs the SSO sign-in of a team they name.
@@ -337,7 +396,7 @@ func (s *Service) layerContext(ctx context.Context, machineOwner, machine, actor
 			}
 		}
 		var public []byte
-		if err := tx.QueryRow(ctx, `SELECT h.account_id,h.installation_generation,h.host_key_generation,h.host_public FROM environment_vault_hosts h JOIN user_machines m ON m.id=h.machine_id AND m.installation_generation=h.installation_generation JOIN users actor ON actor.id=$3 AND actor.status='active' WHERE h.machine_id=$1 AND h.account_id=$2`, machine, machineOwner, actor).Scan(&out.Recipient.RecipientAccount, &out.Recipient.InstallationGeneration, &out.Recipient.HostKeyGeneration, &public); errors.Is(err, pgx.ErrNoRows) {
+		if err := tx.QueryRow(ctx, `SELECT h.account_id,h.installation_generation,h.host_key_generation,h.host_public,coalesce(m.owner_team_id=$4,false) FROM environment_vault_hosts h JOIN user_machines m ON m.id=h.machine_id AND m.installation_generation=h.installation_generation JOIN users actor ON actor.id=$3 AND actor.status='active' WHERE h.machine_id=$1 AND h.account_id=$2`, machine, machineOwner, actor, workspace).Scan(&out.Recipient.RecipientAccount, &out.Recipient.InstallationGeneration, &out.Recipient.HostKeyGeneration, &public, &out.Recipient.TeamOwned); errors.Is(err, pgx.ErrNoRows) {
 			return ErrKeyAuthorizationRequired
 		} else if err != nil {
 			return err
@@ -352,11 +411,17 @@ func (s *Service) layerContext(ctx context.Context, machineOwner, machine, actor
 			if actor != machineOwner {
 				return ErrKeyAuthorizationRequired
 			}
+			// A launch on a team's machine that names the personal workspace starts without ENV.
+			if err := requireVaultWorkspaceOnMachineTx(ctx, tx, machineOwner, machine, workspace); errors.Is(err, ErrKeyAuthorizationRequired) {
+				return nil
+			} else if err != nil {
+				return err
+			}
 		} else {
 			if err := requireVaultWorkspaceMemberTx(ctx, tx, actor, workspace); err != nil {
 				return err
 			}
-			if err := requireVaultWorkspaceMemberTx(ctx, tx, machineOwner, workspace); err != nil {
+			if err := requireVaultTeamMachineTx(ctx, tx, machineOwner, machine, workspace); err != nil {
 				return err
 			}
 			coordinates = append(coordinates, VaultLayerCoordinate{WorkspaceID: workspace, OwnerKind: "team", OwnerID: workspace})

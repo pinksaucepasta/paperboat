@@ -47,9 +47,9 @@ func (closedForTest) Error() string { return "closed" }
 
 var errClosedForTest error = closedForTest{}
 
-// P-13: with sshd stopped the host refuses the stream with one line, then closes it. A refusal write that took longer
-// than 250 ms was abandoned and the close ended it, so the client read a bare end ("closed before its SSH server
-// answered ... run pb doctor") instead of "check that sshd is running". The close now waits for the line.
+// With sshd stopped the host refuses the stream with one line, then closes it. A refusal write that took longer than
+// 250 ms was abandoned and the close ended it, so the client read a bare end ("closed before its SSH server answered
+// ... run pb doctor") instead of "check that sshd is running". The close now waits for the line.
 func TestRefusalLineIsWrittenBeforeTheCloseOnASlowStream(t *testing.T) {
 	stream := &slowStream{delay: 600 * time.Millisecond}
 	answer := &answerStream{ReadWriteCloser: stream, reason: func() string { return RefusedServerClosed }}

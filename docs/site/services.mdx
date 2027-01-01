@@ -1,0 +1,118 @@
+---
+title: "Services and private addresses"
+description: "Reach ports, devices and whole networks by a private name."
+---
+
+Private names work only on computers that have `pb` and on phones with the app. Nobody else can open them.
+
+## Your machines already have names
+
+Each machine has a private name under your private domain, by default `ppr.boats` (a self-hosted server may use another one):
+
+| Address | Reaches |
+|---|---|
+| `my-server.ppr.boats` | The machine. |
+| `https://3000.my-server.ppr.boats` | Port 3000 on it. |
+| `my-server.ppr.boats:3000` | The same. |
+
+`https://` names end at your own computer with the local certificate and carry web traffic only (HTTP and WebSocket). For a database or SSH use the machine's `127.100.x.y` address (`pb resolve my-server`) or `pb access machine`. Ports 80 and 443 are `https://80.my-server.ppr.boats` and `https://443.…`. Your DNS, hosts file and VPN are not changed.
+
+Ports 80, 443 and 1024 to 65535 work this way for your own machines, with nothing to set up. Lower ports, such as 22 or 25, need a rule in your [policy](/policy-file).
+
+## Set up HTTPS trust
+
+`pb install` adds a local certificate so the browser trusts these names. If the browser warns you, run:
+
+```sh
+pb trust            # sudo pb trust on Linux
+```
+
+On a Mac, run it at the Mac itself: the password dialog cannot be approved over SSH. Check the names this computer uses with `pb config local-access show`.
+
+## Publish a service
+
+A **service** is a name for a port, a device on a machine's network, or a whole network. Publishing gives nobody else access; only you, until a [policy](/policy-file) rule allows others.
+
+### A port on a machine
+
+```sh
+pb service publish my-server 8096 --name jellyfin
+```
+
+It is reachable at `jellyfin.my-server.ppr.boats`. Use `--scope top-level` for `jellyfin.ppr.boats` (in a team, only admins can set short names), or `--scope all-machines` for the same port on every machine.
+
+### A device on the network
+
+```sh
+pb service publish my-server 192.168.1.20 --name nas
+pb service publish my-server 8080 --on nas --name admin
+```
+
+The first command publishes a device that `my-server` can see (add `--ports 22,80,8000-8100,53/udp` if needed). The second names a port on that device.
+
+### A whole subnet
+
+```sh
+pb service publish my-server 192.168.1.0/24 --name home
+pb service hosts home.my-server
+```
+
+`pb` scans the network and gives each host its own address.
+
+## Names for apps behind a proxy
+
+`<name>.<machine>.<domain>` that is not a service or a port goes to the machine's **front desk**, port 80 unless you change it, so a reverse proxy can serve `jellyfin.my-server.ppr.boats`. Only one label before the machine name.
+
+```sh
+pb port front-desk my-server 8080
+```
+
+## Who is connecting
+
+Your app gets `Paperboat-User-Id`, `-Email` and `-Name` on web requests (`Paperboat-Token-Name` for API tokens and recipes). Trust them only if the app listens on `127.0.0.1`. An app that ends TLS itself gets none. For other connections:
+
+```sh
+pb whois <address:port>
+```
+
+People you let in reach every listening port in the ranges above, also those of other users on that machine.
+
+## Manage services
+
+Name a service as `pb service ls` shows it, usually `<name>.<machine>`.
+
+```sh
+pb service ls
+pb service rename jellyfin.my-server media
+pb service target nas.my-server 192.168.1.30
+pb service ports add nas.my-server 445
+pb service unpublish media.my-server
+pb discover my-server          # what a machine can see
+pb wake nas.my-server          # Wake-on-LAN
+```
+
+In the console, open **Services** and click **New service**.
+
+## Reach one port as localhost
+
+```sh
+pb access machine my-server --port 5432
+```
+
+It prints a `localhost` address that leads to the port. `Ctrl+C` ends it. Add `--listen 127.0.0.1:5433` to choose the local port.
+
+## Share a service as a link
+
+See [Tunnels](/tunnels#share-an-app-on-another-device).
+
+## In a team
+
+To reach a teammate's machine privately, an owner or admin turns on private access in the team's settings, and a rule must allow you. See [Teams and access](/teams).
+
+## Use your own domain
+
+```sh
+pb domain add corp.example.com --for private
+```
+
+Create the records it prints (a CNAME `_paperboat.` for proof and an A record `*.` pointing to `127.100.0.1`). Then every computer and phone in the workspace uses names under your domain. Each computer checks the domain itself, over HTTPS to `1.1.1.1` and `8.8.8.8`; a network that blocks both keeps only the default names. A workspace can have one private domain.

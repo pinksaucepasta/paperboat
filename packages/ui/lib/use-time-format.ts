@@ -15,6 +15,8 @@ import type { Viewer } from "@/lib/format"
 
 /** The viewer's zone and locale as the server read them (see ServerData); absent in a static shell. */
 export const ViewerTime = createContext<Viewer | undefined>(undefined)
+/** When the server made this page's HTML: "2 hours ago" is the same length there as afterwards. */
+export const ServerNow = createContext(0)
 
 /**
  * Times for rendering. The server and the browser's first (hydrating) render must produce the
@@ -26,12 +28,13 @@ export function useTimeFormat(intervalMs?: number) {
   const now = useNow(intervalMs)
   // With the viewer's zone and locale known, the hydrating render reads the same as the server's.
   const viewer = useContext(ViewerTime)
+  const made = useContext(ServerNow)
   return {
     /** 0 until hydrated, then the current time (refreshed every `intervalMs`). */
     now,
-    relative: (iso: string) => (now ? formatRelative(iso, now) : formatStable(iso)),
+    relative: (iso: string) => formatRelative(iso, now || made),
     // Once hydrated the browser's own zone and locale win: the cookie is what the server saw, which is UTC on a
-    // first visit and the old zone after the viewer travelled (X-27).
+    // first visit and the old zone after the viewer travelled.
     dateTime: (iso: string) => (now ? formatDateTime(iso) : viewer ? formatDateTime(iso, viewer) : formatStable(iso)),
     date: (iso: string, style: DateStyle) =>
       now ? formatDate(iso, style) : viewer ? formatDate(iso, style, viewer) : formatDateStable(iso, style),

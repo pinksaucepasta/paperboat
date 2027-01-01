@@ -88,8 +88,7 @@ def collect(roots):
                     install.setdefault(where, []).extend(seconds)
     median = lambda values: round(statistics.median(values), 1)
     best = {key: (found.get('PASS') or found['FAIL']) for key, found in rows.items()}
-    return {'source': [str(root) for root in roots],
-            'rows': {key: {'steps': median(values), 'n': len(values)} for key, values in sorted(best.items())},
+    return {'rows': {key: {'steps': median(values), 'n': len(values)} for key, values in sorted(best.items())},
             'signup': median(signup) if signup else 0, 'login': median(login) if login else 0,
             'install': {where: median(values) for where, values in sorted(install.items())}}
 

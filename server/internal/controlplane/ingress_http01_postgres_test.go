@@ -94,7 +94,8 @@ func TestIngressSnapshotCarriesHTTP01ResponsesPerEdgeOnPostgres(t *testing.T) {
 	if version == "" || full["unchanged"] != nil {
 		t.Fatalf("full answer = %v", full)
 	}
-	if again := post(fmt.Sprintf(`{"edge_node_id":%q,"process_epoch":"epoch-0001","version":%q}`, edge, version)); again["unchanged"] != true || again["decisions"] != nil || again["version"] != version {
+	again := post(fmt.Sprintf(`{"edge_node_id":%q,"process_epoch":"epoch-0001","version":%q}`, edge, version))
+	if _, speeds := again["throttled"]; !speeds || again["unchanged"] != true || again["decisions"] != nil || again["version"] != version {
 		t.Fatalf("answer to the current version = %v", again)
 	}
 	if stale := post(fmt.Sprintf(`{"edge_node_id":%q,"process_epoch":"epoch-0001","version":"old"}`, edge)); stale["unchanged"] != nil || stale["decisions"] == nil {

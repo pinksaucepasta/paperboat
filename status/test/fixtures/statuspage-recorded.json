@@ -1,5 +1,5 @@
 {
- "_source": "Recorded 2026-12-05 from https://www.githubstatus.com/api/v2/<endpoint>.json, lists cut to two items. unresolved, upcoming and active were empty at GitHub that day: recorded from https://www.cloudflarestatus.com (also Statuspage) instead.",
+ "_source": "Recorded 2026-12-05 from https://www.githubstatus.com/api/v2/<endpoint>.json, lists cut to two items. unresolved, upcoming and active were empty at GitHub that day: recorded from https://www.cloudflarestatus.com (also Statuspage) instead. grouped (2027-01-01): a group and one of its components, from cloudflarestatus.com.",
  "summary": {
   "page": {
    "id": "kctbh9vrtdwd",
@@ -716,5 +716,38 @@
     "scheduled_until": "2026-12-05T01:00:00.000Z"
    }
   ]
+ },
+ "grouped": {
+  "group": {
+   "id": "1km35smx8p41",
+   "name": "Cloudflare Sites and Services",
+   "status": "degraded_performance",
+   "created_at": "2014-10-27T21:59:30.000Z",
+   "updated_at": "2026-12-30T16:21:02.198Z",
+   "position": 1,
+   "description": "Sites and services that Cloudflare customers use to interact with the Cloudflare Network and its provided services",
+   "showcase": false,
+   "start_date": null,
+   "group_id": null,
+   "page_id": "yh6f0r4529hb",
+   "group": true,
+   "only_show_if_degraded": false,
+   "components": ["5wnz34mhfhrk", "xm3cq0t85y10"]
+  },
+  "child": {
+   "id": "5wnz34mhfhrk",
+   "name": "CDN/Cache",
+   "status": "operational",
+   "created_at": "2020-03-25T19:03:33.000Z",
+   "updated_at": "2026-12-23T07:30:10.589Z",
+   "position": 1,
+   "description": null,
+   "showcase": false,
+   "start_date": null,
+   "group_id": "1km35smx8p41",
+   "page_id": "yh6f0r4529hb",
+   "group": false,
+   "only_show_if_degraded": false
+  }
  }
 }

@@ -50,7 +50,7 @@ type roundTripFunc func(*http.Request) (*http.Response, error)
 func (f roundTripFunc) RoundTrip(request *http.Request) (*http.Response, error) { return f(request) }
 
 func leaseConfig() Config {
-	return Config{TunnelBaseDomain: "tunnels.example.test", RuntimeBaseDomain: "runtime.example.test", MaxHeaderBytes: 4096, MaxBodyBytes: 1024}
+	return Config{TunnelBaseDomain: "tunnels.example.test", RuntimeBaseDomain: "runtime.example.test", MaxHeaderBytes: 4096}
 }
 
 func TestRouteKindMustMatchTypedDomain(t *testing.T) {
@@ -98,7 +98,7 @@ func TestPrivateDurableRouteRejectsPublicBrowserProof(t *testing.T) {
 	called := false
 	policy, err := New(Config{
 		TunnelBaseDomain: "tunnels.example.test", RuntimeBaseDomain: "runtime.example.test",
-		MaxHeaderBytes: 4096, MaxBodyBytes: 1024, Routes: routes,
+		MaxHeaderBytes: 4096, Routes: routes,
 	}, http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
 		called = true
 	}))
@@ -154,7 +154,7 @@ func TestPrivateDurableRouteAcceptsOnlyInternalCarrierToken(t *testing.T) {
 	called := false
 	policy, err := New(Config{
 		TunnelBaseDomain: "tunnels.example.test", RuntimeBaseDomain: "runtime.example.test",
-		MaxHeaderBytes: 4096, MaxBodyBytes: 1024, Routes: routes, PrivateAccessConnections: connections,
+		MaxHeaderBytes: 4096, Routes: routes, PrivateAccessConnections: connections,
 	}, http.HandlerFunc(func(_ http.ResponseWriter, request *http.Request) {
 		called = true
 		if request.Header.Get("X-Paperboat-Private-Carrier") != "" {
@@ -196,7 +196,7 @@ func TestHelperRequiresRegisteredConnectorReadiness(t *testing.T) {
 
 func TestUnknownLeaseDoesNotReachPrivateUpstream(t *testing.T) {
 	nextCalled := false
-	policy, err := New(Config{TunnelBaseDomain: "tunnels.example.test", RuntimeBaseDomain: "runtime.example.test", MaxHeaderBytes: 4096, MaxBodyBytes: 1024, Readiness: readinessFunc(func(string) (string, string, bool) { return "", "", false })}, http.HandlerFunc(func(http.ResponseWriter, *http.Request) { nextCalled = true }))
+	policy, err := New(Config{TunnelBaseDomain: "tunnels.example.test", RuntimeBaseDomain: "runtime.example.test", MaxHeaderBytes: 4096, Readiness: readinessFunc(func(string) (string, string, bool) { return "", "", false })}, http.HandlerFunc(func(http.ResponseWriter, *http.Request) { nextCalled = true }))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -219,7 +219,7 @@ func TestGatewayForwardsReadyLeaseToPrivateUpstream(t *testing.T) {
 		_, _ = io.WriteString(w, "data: ready\n\n")
 	}))
 	defer upstream.Close()
-	gateway, err := NewGatewayWithTransports(Config{TunnelBaseDomain: "tunnels.example.test", RuntimeBaseDomain: "runtime.example.test", MaxHeaderBytes: 4096, MaxBodyBytes: 1024, Readiness: readinessFunc(func(string) (string, string, bool) { return "ready", "", true })}, strings.TrimPrefix(upstream.URL, "http://"), nil)
+	gateway, err := NewGatewayWithTransports(Config{TunnelBaseDomain: "tunnels.example.test", RuntimeBaseDomain: "runtime.example.test", MaxHeaderBytes: 4096, Readiness: readinessFunc(func(string) (string, string, bool) { return "ready", "", true })}, strings.TrimPrefix(upstream.URL, "http://"), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -232,8 +232,8 @@ func TestGatewayForwardsReadyLeaseToPrivateUpstream(t *testing.T) {
 	}
 }
 
-// A slow app's first-byte timeout is a net.Error (Timeout() true) joined with the stream reset it caused: it must not be
-// asked again, or the visitor waits two budgets (200 s) for the 504 (F7-08, found on a real temporary tunnel).
+// A slow app's first-byte timeout is a net.Error (Timeout() true) joined with the stream reset it caused:
+// it must not be asked again, or the visitor waits two budgets for the 504.
 func TestSlowAppAndCallerCancellationAreNotRepeated(t *testing.T) {
 	for _, err := range []error{errors.Join(ErrRuntimeRouteTransport, io.EOF, &runtimeRouteResponseHeaderTimeoutError{timeout: time.Second}), context.Canceled, context.DeadlineExceeded} {
 		if carrierWentAway(err) {
@@ -248,7 +248,7 @@ func policyFor(t *testing.T, next http.Handler) *Policy {
 	if err != nil {
 		t.Fatal(err)
 	}
-	policy, err := New(Config{TunnelBaseDomain: "tunnels.example.test", RuntimeBaseDomain: "runtime.example.test", TrustedProxies: trusted, MaxHeaderBytes: 4096, MaxBodyBytes: 1024, HelperAccess: helperAccessFunc(func(context.Context, string) (admission.Claims, error) {
+	policy, err := New(Config{TunnelBaseDomain: "tunnels.example.test", RuntimeBaseDomain: "runtime.example.test", TrustedProxies: trusted, MaxHeaderBytes: 4096, HelperAccess: helperAccessFunc(func(context.Context, string) (admission.Claims, error) {
 		return admission.Claims{JTI: "jti_test", EnvironmentID: "env_test", CredentialClass: "terminal_operation", ExpiresAt: time.Now().Add(time.Minute)}, nil
 	}), Revocations: revocationFunc(func(context.Context, admission.Claims) (bool, error) { return false, nil }), RevocationCheckInterval: time.Millisecond}, next)
 	if err != nil {
@@ -377,10 +377,10 @@ func TestHTTP3AbsoluteHTTPSRequestTargetIsNormalized(t *testing.T) {
 
 func TestHelperCredentialClassesCannotCrossCapabilityPaths(t *testing.T) {
 	allowed := map[string]string{
-		"file_transfer": "/v1/file-transfers", "tunnel_create": "/v1/tunnel-creates",
+		"file_transfer": "/v1/file-transfers", "tunnel_create": "/v1/tunnel-creates", "config_plan": "/v1/config-plans",
 		"terminal_operation": "/v1/runtime", "browser_terminal_operation": "/v1/browser-terminal",
 	}
-	paths := []string{"/v1/file-transfers", "/v1/tunnel-creates", "/v1/runtime", "/v1/browser-terminal", "/v1/unsupported-feature", "/v1/local-file-transfers", "/v1/local-file-transfers/transfer_1/content"}
+	paths := []string{"/v1/file-transfers", "/v1/tunnel-creates", "/v1/config-plans", "/v1/runtime", "/v1/browser-terminal", "/v1/unsupported-feature", "/v1/local-file-transfers", "/v1/local-file-transfers/transfer_1/content"}
 	for class, ownPath := range allowed {
 		for _, path := range paths {
 			got := credentialAllowsHelperPath(class, http.MethodPost, path)
@@ -389,7 +389,7 @@ func TestHelperCredentialClassesCannotCrossCapabilityPaths(t *testing.T) {
 			}
 		}
 	}
-	for _, path := range paths[4:] {
+	for _, path := range paths[5:] {
 		if helperAccessPath(path) {
 			t.Fatalf("peer-only path became edge reachable: %s", path)
 		}
@@ -413,6 +413,9 @@ func TestInboxCredentialsAreBoundToTheirInboxPathAndMethod(t *testing.T) {
 		{"inbox_hold", http.MethodPost, "/v1/inbox-files", false},
 		{"tunnel_create", http.MethodPost, "/v1/tunnel-creates", true},
 		{"tunnel_create", http.MethodGet, "/v1/tunnel-creates", false},
+		{"config_plan", http.MethodPost, "/v1/config-plans", true},
+		{"config_plan", http.MethodGet, "/v1/config-plans", false},
+		{"tunnel_create", http.MethodPost, "/v1/config-plans", false},
 		{"file_transfer", http.MethodPost, "/v1/tunnel-creates", false},
 		{"file_transfer", http.MethodGet, "/v1/inbox-files/0123456789abcdef", false},
 		{"terminal_operation", http.MethodGet, "/v1/inbox-files", false},
@@ -501,7 +504,7 @@ func TestPolicyUsesGenerationMatcherAndReplacesUntrustedForwarding(t *testing.T)
 		t.Fatal(err)
 	}
 	var seen *http.Request
-	policy, err := New(Config{TunnelBaseDomain: "tunnels.example.test", RuntimeBaseDomain: "runtime.example.test", MaxHeaderBytes: 4096, MaxBodyBytes: 1024, Routes: routes, RequestID: func() string { return "request_fixed" }}, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	policy, err := New(Config{TunnelBaseDomain: "tunnels.example.test", RuntimeBaseDomain: "runtime.example.test", MaxHeaderBytes: 4096, Routes: routes, RequestID: func() string { return "request_fixed" }}, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		seen = r.Clone(r.Context())
 		w.WriteHeader(http.StatusNoContent)
 	}))
@@ -531,7 +534,7 @@ func TestPolicyUsesGenerationMatcherAndReplacesUntrustedForwarding(t *testing.T)
 	}
 
 	called := false
-	policy, err = New(Config{TunnelBaseDomain: "tunnels.example.test", RuntimeBaseDomain: "runtime.example.test", MaxHeaderBytes: 4096, MaxBodyBytes: 1024, Routes: routes}, http.HandlerFunc(func(http.ResponseWriter, *http.Request) { called = true }))
+	policy, err = New(Config{TunnelBaseDomain: "tunnels.example.test", RuntimeBaseDomain: "runtime.example.test", MaxHeaderBytes: 4096, Routes: routes}, http.HandlerFunc(func(http.ResponseWriter, *http.Request) { called = true }))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -555,7 +558,7 @@ func TestPolicyAppliesExplicitHostOverrideOnly(t *testing.T) {
 	}
 	activate()
 	var seen *http.Request
-	policy, err := New(Config{TunnelBaseDomain: "tunnels.example.test", RuntimeBaseDomain: "runtime.example.test", MaxHeaderBytes: 4096, MaxBodyBytes: 1024, Routes: routes}, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	policy, err := New(Config{TunnelBaseDomain: "tunnels.example.test", RuntimeBaseDomain: "runtime.example.test", MaxHeaderBytes: 4096, Routes: routes}, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		seen = r.Clone(r.Context())
 		w.WriteHeader(http.StatusNoContent)
 	}))
@@ -581,7 +584,7 @@ func TestPolicyGenerationHandoffDrainsActiveRequest(t *testing.T) {
 	entered := make(chan struct{})
 	oldFinished := make(chan struct{})
 	var calls atomic.Int32
-	policy, err := New(Config{TunnelBaseDomain: "tunnels.example.test", RuntimeBaseDomain: "runtime.example.test", MaxHeaderBytes: 4096, MaxBodyBytes: 1024, Routes: routes}, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	policy, err := New(Config{TunnelBaseDomain: "tunnels.example.test", RuntimeBaseDomain: "runtime.example.test", MaxHeaderBytes: 4096, Routes: routes}, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		match, _ := RouteMatchFromContext(r.Context())
 		if match.Rule.ID == "old" {
 			close(entered)
@@ -656,7 +659,7 @@ func TestPolicyFenceClosesOnlyAffectedHTTPStreams(t *testing.T) {
 	}
 	affectedStarted, unaffectedStarted := make(chan struct{}), make(chan struct{})
 	affectedDone, unaffectedDone := make(chan struct{}), make(chan struct{})
-	policy, err := New(Config{TunnelBaseDomain: "tunnels.example.test", RuntimeBaseDomain: "runtime.example.test", MaxHeaderBytes: 4096, MaxBodyBytes: 1024, Routes: routes}, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	policy, err := New(Config{TunnelBaseDomain: "tunnels.example.test", RuntimeBaseDomain: "runtime.example.test", MaxHeaderBytes: 4096, Routes: routes}, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		match, ok := RouteMatchFromContext(r.Context())
 		if !ok {
 			t.Error("request lost route match")
@@ -856,6 +859,7 @@ func TestLeaseRouteStripsHelperOperationHeaders(t *testing.T) {
 func TestRejectsHostConfusionAbsoluteFormAndLimits(t *testing.T) {
 	called := false
 	policy := policyFor(t, http.HandlerFunc(func(http.ResponseWriter, *http.Request) { called = true }))
+	policy.config.MaxRequestBytes = func() int64 { return 1024 }
 	tests := []struct {
 		host, target string
 		header       bool
@@ -939,6 +943,7 @@ func TestChunkedBodyLimitAndUntrustedForwarding(t *testing.T) {
 		}
 		w.WriteHeader(http.StatusRequestEntityTooLarge)
 	}))
+	policy.config.MaxRequestBytes = func() int64 { return 1024 }
 	request := httptest.NewRequest(http.MethodPost, "/upload", strings.NewReader(strings.Repeat("x", 2048)))
 	request.Host = "app.tunnels.example.test"
 	request.ContentLength = -1
@@ -946,30 +951,6 @@ func TestChunkedBodyLimitAndUntrustedForwarding(t *testing.T) {
 	request.Header.Set("X-Forwarded-For", "203.0.113.9")
 	recorder := httptest.NewRecorder()
 	policy.ServeHTTP(recorder, request)
-	if recorder.Code != http.StatusRequestEntityTooLarge {
-		t.Fatalf("status = %d", recorder.Code)
-	}
-}
-
-func TestConfiguredBodyLimitIsEnforcedByGateway(t *testing.T) {
-	config := leaseConfig()
-	config.MaxBodyBytes = 8
-	config.Readiness = readinessFunc(func(string) (string, string, bool) { return "ready", "", true })
-	gateway, err := New(config, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		_, readErr := io.ReadAll(r.Body)
-		var tooLarge *http.MaxBytesError
-		if !errors.As(readErr, &tooLarge) {
-			t.Fatalf("body error = %v", readErr)
-		}
-		w.WriteHeader(http.StatusRequestEntityTooLarge)
-	}))
-	if err != nil {
-		t.Fatal(err)
-	}
-	request := httptest.NewRequest(http.MethodPost, "https://app.tunnels.example.test/upload", strings.NewReader("123456789"))
-	request.ContentLength = -1
-	recorder := httptest.NewRecorder()
-	gateway.ServeHTTP(recorder, request)
 	if recorder.Code != http.StatusRequestEntityTooLarge {
 		t.Fatalf("status = %d", recorder.Code)
 	}
@@ -1039,8 +1020,7 @@ func TestOriginFailureFromTheAgentNamesTheCause(t *testing.T) {
 // reaches the origin; other addresses pass.
 func TestOwnerIPRulesRefuseBeforeTheOrigin(t *testing.T) {
 	reached := 0
-	policy, err := New(Config{TunnelBaseDomain: "tunnels.example.test", RuntimeBaseDomain: "runtime.example.test", MaxHeaderBytes: 4096, MaxBodyBytes: 1024,
-		Readiness: readinessFunc(func(string) (string, string, bool) { return "ready", "", true }),
+	policy, err := New(Config{TunnelBaseDomain: "tunnels.example.test", RuntimeBaseDomain: "runtime.example.test", MaxHeaderBytes: 4096, Readiness: readinessFunc(func(string) (string, string, bool) { return "ready", "", true }),
 		AddressAllowed: func(host, address string) bool {
 			return host == "app.tunnels.example.test" && address == "198.51.100.7"
 		},
@@ -1066,7 +1046,7 @@ func TestOwnerIPRulesRefuseBeforeTheOrigin(t *testing.T) {
 // Every code a host can send in X-Paperboat-Origin-Failure has its own page, not the generic one.
 func TestOriginFailurePageForEveryHostCode(t *testing.T) {
 	_, generic := originFailure("not_a_code").page()
-	for _, code := range []string{connectorprotocol.OriginRefused, connectorprotocol.OriginTimeout, connectorprotocol.OriginTLS, connectorprotocol.OriginCertificateChanged, connectorprotocol.OriginUnreachable} {
+	for _, code := range []string{connectorprotocol.OriginRefused, connectorprotocol.OriginTimeout, connectorprotocol.OriginTLS, connectorprotocol.OriginCertificateChanged, connectorprotocol.OriginBlocked, connectorprotocol.OriginUnreachable} {
 		status, page := originFailure(code).page()
 		if status < 500 || page == "" {
 			t.Errorf("code %q: status=%d page=%q", code, status, page)
@@ -1086,7 +1066,7 @@ func TestOwnerOfflineLeaseWithNoCarrierAnswersTheOfflinePage(t *testing.T) {
 	}
 	defer registry.Close()
 	policy, err := New(Config{TunnelBaseDomain: "tunnels.example.test", RuntimeBaseDomain: "runtime.example.test",
-		MaxHeaderBytes: 4096, MaxBodyBytes: 1024, Routes: NewRuntimeRouteMatcher(registry),
+		MaxHeaderBytes: 4096, Routes: NewRuntimeRouteMatcher(registry),
 		TunnelOffline: func(host string) bool { return host == "app.tunnels.example.test" },
 		BrowserAccess: &BrowserAccess{Authority: refusingBrowserAuthority{t}},
 	}, http.NotFoundHandler())
@@ -1143,7 +1123,7 @@ func TestServerWithheldNameAnswersUnavailableNotNotFound(t *testing.T) {
 	}
 	defer registry.Close()
 	policy, err := New(Config{TunnelBaseDomain: "tunnels.example.test", RuntimeBaseDomain: "runtime.example.test",
-		MaxHeaderBytes: 4096, MaxBodyBytes: 1024, Routes: NewRuntimeRouteMatcher(registry),
+		MaxHeaderBytes: 4096, Routes: NewRuntimeRouteMatcher(registry),
 		ServerWithheld: func(host string) bool { return host == "app.tunnels.example.test" },
 		TunnelOffline:  func(host string) bool { return host == "app.tunnels.example.test" },
 		BrowserAccess:  &BrowserAccess{Authority: refusingBrowserAuthority{t}},
@@ -1188,7 +1168,7 @@ func (conflictingRoutes) Acquire(context.Context, string, string) (*route.Stream
 func TestRouteConflictIsAnInternalFailureNotNotFound(t *testing.T) {
 	var reported []error
 	policy, err := New(Config{TunnelBaseDomain: "tunnels.example.test", RuntimeBaseDomain: "runtime.example.test",
-		MaxHeaderBytes: 4096, MaxBodyBytes: 1024, Routes: conflictingRoutes{},
+		MaxHeaderBytes: 4096, Routes: conflictingRoutes{},
 		OnFailure: func(_ context.Context, err error) { reported = append(reported, err) },
 	}, http.NotFoundHandler())
 	if err != nil {

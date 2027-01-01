@@ -25,7 +25,7 @@ const (
 	// maxPendingUploadFrames bounds the bookkeeping of a browser that fills its window with tiny frames.
 	maxPendingUploadFrames = 4096
 
-	// Events of an upload's stream (cmd/browserterminal-wasm reads them).
+	// Events of an upload's stream (internal/browserterminal reads them).
 	eventUploadProgress = "file_upload_progress"
 	eventUploadEnd      = "file_upload_end"
 )

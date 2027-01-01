@@ -1,10 +1,10 @@
-# Every Linux test of the repository. The steps are in tools/ci-job.sh (one place: GitHub Actions runs the macOS and Windows jobs through the
+# Every Linux test of the repository. The steps are in tools/ci/job.sh (one place: GitHub Actions runs the macOS and Windows jobs through the
 # same script); .circleci/continue.yml says which jobs run, where and in what order. CircleCI's GitHub integration reports each job back as a
 # commit status `ci/circleci: <job>`; `gate` is the one that says whether all of them passed. "Everything passed" is this pipeline and
 # .github/workflows/test.yml (macOS and Windows) green on the same commit.
 # This file is the setup config (CircleCI dynamic configuration): one small job that continues into continue.yml, telling it to skip the
-# code tests when tools/ci_changes.py finds only skippable paths since the previous pipeline of the branch (kept in the cache; a new
-# branch starts from main's), and hands it the result-reuse keys of every job group (tools/ci_reuse.py plan). A narrow run (parameter `module`)
+# code tests when tools/ci/changes.py finds only skippable paths since the previous pipeline of the branch (kept in the cache; a new
+# branch starts from main's), and hands it the result-reuse keys of every job group (tools/ci/reuse.py plan). A narrow run (parameter `module`)
 # always continues unchanged.
 version: 2.1
 setup: true
@@ -15,7 +15,7 @@ orbs:
 parameters:
   module:
     type: string
-    default: "" # tools/ci-job.sh job to run alone (shared cli relay edge helper server console admin smoke policy e2e e2e-multi); "" = the full `test` workflow
+    default: "" # tools/ci/job.sh job to run alone (shared cli relay edge helper server console admin smoke policy e2e e2e-multi); "" = the full `test` workflow
   run:
     type: string
     default: "" # go test -run pattern
@@ -27,10 +27,10 @@ parameters:
     default: "" # go test packages (space separated, default all); shards a module across pipelines
   lint:
     type: string
-    default: "" # LINT_ONLY=1: gofmt, vet, policy checks and extras only (circle-test.sh --lint)
+    default: "" # LINT_ONLY=1: gofmt, vet, policy checks and extras only
   shard:
     type: string
-    default: "" # shard jobs: 1-based shard (needs shards); ci-job.sh computes the package list itself,
+    default: "" # shard jobs: 1-based shard (needs shards); job.sh computes the package list itself,
   shards:
     type: string
     default: "" # shard jobs: shard count (needs shard); keeps long package lists out of the API call
@@ -55,10 +55,10 @@ jobs:
             MODULE: << pipeline.parameters.module >>
           command: |
             skip=false keys=
-            [ -n "$MODULE" ] || skip=$(python3 tools/ci_changes.py circle ~/.ci-last-head) || skip=false
-            # The keys of the job groups (tools/ci_reuse.py), made once here and handed to every job: the jobs only look the key up. A narrowed
+            [ -n "$MODULE" ] || skip=$(python3 tools/ci/changes.py circle ~/.ci-last-head) || skip=false
+            # The keys of the job groups (tools/ci/reuse.py), made once here and handed to every job: the jobs only look the key up. A narrowed
             # run and a skip pipeline reuse nothing; keys that cannot be made leave the parameter empty and every job runs.
-            [ -n "$MODULE" ] || [ "$skip" = true ] || keys=$(python3 tools/ci_reuse.py plan --sha "$(git rev-parse HEAD)") || keys=
+            [ -n "$MODULE" ] || [ "$skip" = true ] || keys=$(python3 tools/ci/reuse.py plan --sha "$(git rev-parse HEAD)") || keys=
             printf '{"skip_code": %s, "reuse_keys": "%s"}' "$skip" "$keys" | tee /tmp/continue.json
             git rev-parse HEAD > ~/.ci-last-head
       - continuation/continue:
@@ -77,7 +77,7 @@ workflows:
   setup:
     when:
       or:
-        - matches: {pattern: "^(main|batch/.*|ci/.*)$", value: << pipeline.git.branch >>}
+        - matches: {pattern: "^(main|batch/.*|ci/.*|gh-readonly-queue/.*)$", value: << pipeline.git.branch >>}
         - not:
             equal: ["", << pipeline.parameters.module >>]
     jobs:

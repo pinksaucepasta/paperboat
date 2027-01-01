@@ -161,7 +161,7 @@ func TestTunnelLeaseRenewBatchBindsTheMachineProofToTheBatch(t *testing.T) {
 	}
 }
 
-// F21-168: a batch of 100 renewals that each take 50 ms finishes in about a second (a few at a time), in request
+// A batch of 100 renewals that each take 50 ms finishes in about a second (a few at a time), in request
 // order, never with more than the worker bound at once.
 func TestTunnelLeaseRenewBatchRunsItemsConcurrentlyWithinTheBound(t *testing.T) {
 	ids := make([]string, MaxTunnelLeaseRenewals)

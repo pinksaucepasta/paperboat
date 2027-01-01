@@ -10,18 +10,17 @@ import (
 )
 
 // What Ctrl-C under a flood may still paint, and how long the screen may take to settle. The bytes are what Paperboat
-// controls: a cut that works leaves a screen and a prompt (measured at most 50 KB, 98 KB through the local stream), a missing
-// client hold or host cut paints the whole 1 MiB window (1.04-1.14 MB), a missing window the flood (12 MB). The time is loose:
-// it covers the test's own slow painter and a shared runner (a 1 s bar failed on CI at 1.004 s with under 100 KB painted).
+// controls: a working cut leaves a screen and a prompt (well under 100 KB), a missing client hold or host cut paints
+// the whole 1 MiB window, a missing window the whole flood. The time is loose: it covers the test's slow painter and a
+// shared runner.
 const (
 	ctrlCPaintBytes = 256 << 10
 	ctrlCQuietBound = 3 * time.Second
 )
 
-// X-24: Ctrl-C under an output flood has to stop the screen, however slowly the client paints. The wire holds
-// 65536 messages, which compressed `yes` output fills with hundreds of MB of decoded text, like the transport windows of a real
-// link. Before the host paced the PTY by what the client acknowledged, the output queued ahead of the host's answer overflowed
-// the Ctrl-C hold (helperHoldMaxBytes), was released, and was painted for as long as the painter needed (measured 18 MB, 20 s).
+// Ctrl-C under an output flood has to stop the screen, however slowly the client paints. The wire holds 65536 messages,
+// which compressed `yes` output fills with hundreds of MB of decoded text. Unless the host paces the PTY by what the
+// client acknowledged, the output queued ahead of its answer overflows the Ctrl-C hold and is all painted.
 func TestCtrlCUnderAFloodStopsThePaint(t *testing.T) {
 	host, authorizer, sessions, target := terminalReplayHost(t)
 	wire := newExecCanaryWire()

@@ -42,6 +42,8 @@ type PeerTerminalConfig struct {
 	// HearsChanges reports whether this daemon currently hears the server's changes (its machine events); a dial while
 	// it does not asks Paperboat first (tailnet.Authority.CatchUp). Nil: no event stream to judge by.
 	HearsChanges func() bool
+	// Background reports whether the app is off the screen, for the record of a lost link; nil in pb.
+	Background func() bool
 }
 
 // PeerTerminalTunnel owns native client authority and sessions for the daemon.
@@ -118,11 +120,10 @@ func (t *PeerTerminalTunnel) WarmMachines(ctx context.Context, machines []api.Us
 	if !reachable {
 		return nil
 	}
-	// Remote peers are authenticated by the native network bindings, so one verified local
-	// identity serves every machine. The native runtime (engine, relays) starts here, at daemon start, as
-	// tailscaled brings up its engine at start (~/ref/tailscale/cmd/tailscaled/tailscaled.go getLocalBackend): built
-	// by the first open it cost that open ~2 s. A live runtime is reused with no admission refresh (the open that
-	// needs one still asks), so later inventory refreshes add no server call.
+	// Remote peers are authenticated by the native network bindings, so one verified local identity serves every
+	// machine. The native runtime (engine, relays) starts here, at daemon start, so the first open does not pay for it.
+	// A live runtime is reused with no admission refresh (the open that needs one still asks), so later inventory
+	// refreshes add no server call.
 	authority, err := t.authorities.ResolveLocal(warmCtx, clientauthority.Request{Store: t.config.Store, Client: client, Issuer: t.config.Issuer, AccountID: profile.Account.ID, CLIClientSessionID: profile.CLIClientSessionID, Now: t.config.Now().UTC()})
 	if err != nil {
 		return err
@@ -197,9 +198,13 @@ func (t *PeerTerminalTunnel) InvalidateMachine(machineID string) {
 }
 
 func (t *PeerTerminalTunnel) Dial(ctx context.Context, info resolver.ConnectInfo) (Conn, error) {
-	return t.dial(ctx, info, "terminal", peerApplication{helper: func(attachCtx context.Context, message helperMessageConnection, target *resolver.TerminalTarget) (Conn, error) {
+	conn, err := t.dial(ctx, info, "terminal", peerApplication{helper: func(attachCtx context.Context, message helperMessageConnection, target *resolver.TerminalTarget) (Conn, error) {
 		return newInitializedHelperTerminalConn(attachCtx, message, target, t.outputQueueChunks())
 	}})
+	if link, ok := conn.(*cursorTerminal); ok {
+		go link.reportLoss(info.MachineID, func() string { return t.NativeTransport().PathTo(info.MachineID) }, t.config.Background)
+	}
+	return conn, err
 }
 
 func (t *PeerTerminalTunnel) dial(ctx context.Context, info resolver.ConnectInfo, consumer string, application peerApplication) (Conn, error) {
@@ -254,17 +259,15 @@ func (t *PeerTerminalTunnel) dial(ctx context.Context, info resolver.ConnectInfo
 	return connection, nil
 }
 
-// dialCredential is the account credential for the control requests of one dial. An offline stream needs none (the
-// host admits it from its own signed rules) and the cached local identity answers while Paperboat is unreachable
-// (clientauthority.Cache.ResolveLocal, F21-11), so an access token that expired during the outage, whose refresh
-// cannot reach Paperboat, does not stop it. Any other credential failure (signed out, refused) still does.
+// dialCredential is the account credential for the control requests of one dial. An offline stream needs none (the host
+// admits it from its own signed rules) and the cached local identity answers while Paperboat is unreachable, so an
+// expired access token whose refresh cannot reach Paperboat does not stop it. Any other credential failure (signed out,
+// refused) still does.
 //
-// An offline dial never waits out a refresh it does not need: the saved token is used while it is still valid
-// (StoredCredential), and an expired one gets offlineCredentialWait to refresh before the dial goes on without one, as
-// if Paperboat were unreachable (dial then lets its API client ask the source per request, so a background identity
-// refresh never goes out unauthenticated). P-23 (G-46 r24, support_b718d84a): late in an API outage a Mac's token
-// entered its 60 s refresh window; the next pb exec waited 28.6 s in Credential's blocked refresh, its 10 s open had
-// long ended, and the user got "service is not ready yet" though the peer, the relay and the token were all still good.
+// An offline dial never waits out a refresh it does not need: the saved token is used while it is still valid, and an
+// expired one gets offlineCredentialWait to refresh before the dial goes on without one, as if Paperboat were
+// unreachable (dial then lets its API client ask the source per request, so a background identity refresh never goes
+// out unauthenticated).
 func dialCredential(ctx context.Context, auth config.AuthSource, offline bool, ask *offlineCredentialAsk) (config.Credential, error) {
 	if !offline {
 		return auth.Credential()
@@ -341,10 +344,8 @@ func (a *offlineCredentialAsk) start(auth config.AuthSource) *credentialCall {
 	return call
 }
 
-// Reuse signed, live peer authority like Tailscale's cached netmap. The new
-// stream still checks its credential, scope, peer identity and revocation fence.
-// Each reconnect grant has a new access-session resource ID (server
-// usermachines/service_03.go); a cached peer cannot authorize that future ID.
+// Reuse signed, live peer authority. The new stream still checks its credential, scope, peer identity and revocation
+// fence. Each reconnect grant has a new access-session resource ID; a cached peer cannot authorize that future ID.
 func hostRulesAdmission(target *resolver.TerminalTarget, machineID, capability string) func(*tailnet.Authority) bool {
 	if target == nil {
 		return nil

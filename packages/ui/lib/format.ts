@@ -34,7 +34,7 @@ export function formatRelative(iso: string, now: number): string {
 
 /*
  * Timestamps arrive from the server in UTC. They are shown in the viewer's own time zone with
- * the zone named (as Tailscale and NetBird do), and the exact UTC instant is one hover away.
+ * the zone named, and the exact UTC instant is one hover away.
  */
 const dateTime = new Intl.DateTimeFormat(undefined, {
   dateStyle: "medium",
@@ -65,6 +65,8 @@ const dateStyles = {
   seconds: { hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false },
   /** Oct 22, 19:34:05, where only the second tells two apart */
   moment: { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false },
+  /** Oct 22, 2026, 7:34:05 PM, for a log line's details */
+  second: { dateStyle: "medium", timeStyle: "medium" },
   /** 7 PM */
   hour: { hour: "numeric" },
   /** October 2026 */
@@ -100,7 +102,7 @@ export function formatDateStable(iso: string, style: DateStyle): string {
   const text = date.toISOString()
   if (style === "time") return `${text.slice(11, 16)} UTC`
   if (style === "seconds") return `${text.slice(11, 19)} UTC`
-  if (style === "moment") return `${text.slice(0, 10)} ${text.slice(11, 19)} UTC`
+  if (style === "moment" || style === "second") return `${text.slice(0, 10)} ${text.slice(11, 19)} UTC`
   if (style === "hour") return `${text.slice(11, 13)}:00 UTC`
   if (style === "month") return text.slice(0, 7)
   return text.slice(0, 10)
@@ -149,6 +151,58 @@ export function formatExact(iso: string): { local: string; utc: string } {
   return { local: exactLocal.format(date), utc: exactUtc.format(date) }
 }
 
+/** The instant a `datetime-local` value names in `timeZone` (the browser's zone when omitted). */
+function localDateTime(value: string | undefined, timeZone?: string): Date | undefined {
+  const match = value?.match(/^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2}))?$/)
+  if (!match) return undefined
+  if (!timeZone) {
+    const at = new Date(value!)
+    return Number.isNaN(at.getTime()) ? undefined : at
+  }
+  const [, y, mo, d, h, mi, s = "0"] = match
+  const wall = Date.UTC(+y, +mo - 1, +d, +h, +mi, +s)
+  const parts = new Intl.DateTimeFormat("en-US", {
+    timeZone,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+    hourCycle: "h23",
+  })
+  const offsetMs = (instant: number) => {
+    const p = Object.fromEntries(parts.formatToParts(new Date(instant)).map((part) => [part.type, part.value]))
+    return Date.UTC(+p.year, +p.month - 1, +p.day, +p.hour, +p.minute, +p.second) - instant
+  }
+  const guess = wall - offsetMs(wall)
+  return new Date(wall - offsetMs(guess))
+}
+
+function formatUtcOffset(raw: string | undefined): string {
+  const match = raw?.match(/^GMT([+-])(\d{2}):(\d{2})$/)
+  if (!match) return "UTC+0"
+  const [, sign, h, m] = match
+  const hours = Number(h)
+  if (hours === 0 && m === "00") return "UTC+0"
+  return `UTC${sign}${hours}${m === "00" ? "" : `:${m}`}`
+}
+
+/** "Your time (IST, UTC+5:30)" for a `datetime-local` value (falling back to `now` when empty). */
+export function formatTimeZoneHint(value: string | undefined, now: number, timeZone?: string, locale?: string): string {
+  const date = localDateTime(value, timeZone) ?? new Date(now)
+  const name = new Intl.DateTimeFormat(locale, { timeZone, timeZoneName: "short" })
+    .formatToParts(date)
+    .find((part) => part.type === "timeZoneName")?.value
+  const rawOffset = new Intl.DateTimeFormat("en-US", { timeZone, timeZoneName: "longOffset" })
+    .formatToParts(date)
+    .find((part) => part.type === "timeZoneName")?.value
+  const offset = formatUtcOffset(rawOffset)
+  if (name === "UTC" && offset === "UTC+0") return "Your time (UTC)"
+  if (!name || /^(?:GMT|UTC)(?:[+-]\d|$)/.test(name)) return `Your time (${offset})`
+  return `Your time (${name}, ${offset})`
+}
+
 const platforms: Record<string, string> = {
   darwin: "macOS",
   macos: "macOS",
@@ -167,3 +221,15 @@ export const count = (n: number, one: string, many: string) => `${formatCount(n)
 
 /** "12,480". */
 export const formatCount = (n: number) => n.toLocaleString("en-US")
+
+/** The text with a capital to start with. */
+export const capital = (text: string) => text.charAt(0).toUpperCase() + text.slice(1)
+
+/** A name as an ID: "Acme Inc." is acme-inc. */
+export const slug = (text: string) =>
+  text
+    .normalize("NFKD")
+    .replaceAll(/\p{M}/gu, "")
+    .toLowerCase()
+    .replaceAll(/[^a-z0-9]+/g, "-")
+    .replaceAll(/^-+|-+$/g, "")

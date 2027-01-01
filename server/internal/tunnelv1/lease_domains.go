@@ -46,7 +46,7 @@ func (r *SQLRepository) CreateLeaseDomainsTx(ctx context.Context, tx *db.Tx, inp
 	if err != nil {
 		return err
 	}
-	targets, err := publicationdns.ResolveTargetsTx(ctx, tx, input.TunnelID, input.StableEndpoint)
+	target, err := publicationdns.ResolveTargetTx(ctx, tx, input.TunnelID, input.StableEndpoint)
 	if err != nil {
 		return err
 	}
@@ -70,7 +70,7 @@ func (r *SQLRepository) CreateLeaseDomainsTx(ctx context.Context, tx *db.Tx, inp
 		if err := claimableHostnameTx(ctx, q, hostname, workspaceDomain.ID, input.Now); err != nil {
 			return err
 		}
-		records, err := json.Marshal(publicationdns.Records(targets, hostname, "generic"))
+		records, err := json.Marshal(publicationdns.Records(target, hostname, "generic"))
 		if err != nil {
 			return err
 		}
@@ -83,7 +83,7 @@ func (r *SQLRepository) CreateLeaseDomainsTx(ctx context.Context, tx *db.Tx, inp
 			return err
 		}
 		if _, err := q.CreateTunnelDomainV1(ctx, dbsqlc.CreateTunnelDomainV1Params{ID: id, AccountID: input.AccountID, TunnelID: input.TunnelID, RouteID: input.RouteID,
-			Hostname: hostname, MatchType: matchType, OwnershipChallengeReference: "dns-challenge://" + challenge, DnsTarget: targets[0],
+			Hostname: hostname, MatchType: matchType, OwnershipChallengeReference: "dns-challenge://" + challenge, DnsTarget: target,
 			ObservedRecords: []byte("[]"), CertificateStrategy: "managed", DnsProvider: "generic", ExpectedRecords: records, Now: input.Now,
 			WorkspaceDomainID: sql.NullString{String: workspaceDomain.ID, Valid: true}}); err != nil {
 			return translate(err)
@@ -111,12 +111,13 @@ func (r *SQLRepository) leaseDomains(ctx context.Context, tunnelIDs []string) (m
 
 // leaseFacts is what keeps a temporary tunnel, and whether it can be opened now.
 type leaseFacts struct {
-	OwnerSessionID   string    `json:"owner_session_id"`
-	OwnerSessionKind string    `json:"owner_session_kind"`
-	Deadline         time.Time `json:"deadline"`
-	LastRenewedAt    time.Time `json:"last_renewed_at"`
-	EndReason        string    `json:"end_reason"`
-	HostHeader       string    `json:"host_header"`
+	OwnerSessionID   string     `json:"owner_session_id"`
+	OwnerSessionKind string     `json:"owner_session_kind"`
+	Deadline         time.Time  `json:"deadline"`
+	LastRenewedAt    time.Time  `json:"last_renewed_at"`
+	EndReason        string     `json:"end_reason"`
+	EndedAt          *time.Time `json:"ended_at"`
+	HostHeader       string     `json:"host_header"`
 	// Served: every edge a visitor may reach serves the route.
 	Served bool `json:"served"`
 	// Domains: it has, or had, custom domains.
@@ -129,20 +130,29 @@ func (l leaseFacts) describe(view *TunnelView, domains []DomainView) {
 		State: "connecting", EndpointState: "ready", RouteID: newRouteID(view.ID)}
 	switch {
 	case l.EndReason != "":
-		lease.State, lease.EndpointState, view.StableEndpoint = "stopped", "ended", ""
+		lease.State, lease.EndpointState = "stopped", "ended"
 		if l.EndReason == "expired" {
 			lease.State = "expired"
 		} else if l.EndReason == "owner_lost" {
 			lease.State = "owner_disconnected"
 		}
+		if l.EndedAt != nil {
+			ended := l.EndedAt.UTC()
+			lease.EndedAt = &ended
+		}
 	case view.StableEndpoint == "":
 		lease.EndpointState = "custom_domain_not_ready"
+	case view.DesiredState == DesiredPaused:
+		lease.State = "paused"
 	case view.SummaryCode == "origin_unreachable": // the edges serve it, but the local app is not running
 		lease.State = "origin_unavailable"
 	case view.SummaryCode == "ready" && l.Served:
 		lease.State = "ready"
 	}
-	view.Lease, view.SummaryCode = lease, lease.State
+	view.Lease = lease
+	if lease.State != "connecting" || view.SummaryCode != connectorOffline {
+		view.SummaryCode = lease.State
+	}
 	if view.Target != nil {
 		view.Target.HostHeader = l.HostHeader
 	}

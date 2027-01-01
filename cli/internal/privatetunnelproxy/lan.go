@@ -36,7 +36,7 @@ func (p *AccessProxy) lanRoutes(ctx context.Context) lanroute.Routes {
 	p.lanFailing = err != nil
 	save := err == nil && routes.Exit != p.exitKept // also after a failed write
 	if err == nil {
-		p.lanKnown = lanroute.Routes{Exit: routes.Exit} // Moved is for pb; it must not change the PAC
+		p.lanKnown = lanroute.Routes{Exit: routes.Exit, ExitNode: routes.ExitNode, ExitDirect: routes.ExitDirect} // Moved is for pb; it must not change the PAC
 	}
 	routes = p.lanKnown
 	p.mu.Unlock()
@@ -124,12 +124,41 @@ func (p *AccessProxy) openLAN(ctx context.Context, host string, port uint16) (io
 	return conn, nil
 }
 
+// openForBrowser is openLAN for a browser's request (CONNECT or plain HTTP). One that is open when the user turns the exit
+// node off sends everything here until it has read the new PAC: it is connected directly, as it will connect itself then.
+// Only the daemon's answer that the user has none selected does that; an exit node that is offline, withdrawn or not
+// known is refused, and so is a program set to the SOCKS5 address, which must never go direct.
+func (p *AccessProxy) openForBrowser(ctx context.Context, host string, port uint16) (io.ReadWriteCloser, error) {
+	if p.lan == nil {
+		return nil, ErrAccessForbidden
+	}
+	conn, err := p.lan.OpenLAN(ctx, host, port)
+	if err == nil {
+		return conn, nil
+	}
+	if !errors.Is(err, lanroute.ErrExitOff) {
+		return nil, lanError(err)
+	}
+	direct, err := p.dialDirect(ctx, "tcp", net.JoinHostPort(host, strconv.Itoa(int(port))))
+	if err != nil {
+		return nil, errors.Join(errLANNotAnswering, context.Cause(ctx))
+	}
+	return directStream{direct.(*net.TCPConn)}, nil
+}
+
+// directStream ends like the stream of a former exit node once one is selected (endOtherExits).
+type directStream struct{ *net.TCPConn }
+
+const directNode = "direct"
+
+func (directStream) ExitNode() string { return directNode }
+
 // serveForward relays one absolute-URI plain-HTTP request (GET http://host:port/path, and the other methods a
 // browser sends through a proxy) to a LAN or exit route over a fresh stream. Tunnel hosts are HTTPS-only and
 // never take this path. The origin's own cookies and credentials pass through, as through any forward proxy;
 // the proxy's are dropped.
 func (p *AccessProxy) serveForward(writer http.ResponseWriter, request *http.Request, owner *accessRequestFailureOwner) {
-	if request.URL.Scheme != "http" || request.URL.User != nil || p.lan == nil {
+	if scheme := request.URL.Scheme; scheme != "http" && scheme != "ws" || request.URL.User != nil || p.lan == nil {
 		_ = writeAccessProxyError(writer, http.StatusBadRequest)
 		return
 	}
@@ -155,12 +184,13 @@ func (p *AccessProxy) serveForward(writer http.ResponseWriter, request *http.Req
 			out.Out.Header.Del("Proxy-Authorization")
 			out.Out.Header.Del("Proxy-Connection")
 			out.Out.Host = request.Host
+			out.Out.URL.Scheme = "http" // Safari asks for a WebSocket with ws://
 		},
 		Transport: &http.Transport{
 			DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
 				opening, cancel := context.WithTimeout(ctx, p.openWait)
 				defer cancel()
-				stream, err := p.openLAN(opening, host, port)
+				stream, err := p.openForBrowser(opening, host, port)
 				if err != nil {
 					return nil, err
 				}
@@ -170,6 +200,7 @@ func (p *AccessProxy) serveForward(writer http.ResponseWriter, request *http.Req
 					return nil, ErrAccessTemporarilyUnavailable
 				}
 				p.track(conn, true)
+				p.trackExit(conn, conn)
 				return trackedConn{Conn: conn, proxy: p}, nil
 			},
 			DisableKeepAlives:      true, // one stream per request: each one carries its own fresh grant
@@ -196,15 +227,30 @@ func (p *AccessProxy) serveForward(writer http.ResponseWriter, request *http.Req
 	forward.ServeHTTP(writer, request)
 }
 
-// leaseHost reports whether host is one of the current tunnel routes, which keep their HTTPS-only rule.
+// leaseHost reports whether host is one of the current tunnel routes, which keep their HTTPS-only rule. While the server
+// does not give the list, the last one decides: what it does not name goes on through an exit node in use.
 func (p *AccessProxy) leaseHost(ctx context.Context, host string) (bool, error) {
-	routes, err := p.snapshot(ctx)
+	p.pacMu.RLock()
+	last := p.pacRoutes
+	p.pacMu.RUnlock()
+	listing, cancel := ctx, context.CancelFunc(func() {})
+	if last != nil {
+		listing, cancel = context.WithTimeout(ctx, leaseListWait)
+	}
+	routes, err := p.snapshot(listing)
+	cancel()
+	if last != nil && ctx.Err() == nil && (errors.Is(err, ErrAccessTemporarilyUnavailable) || errors.Is(err, context.DeadlineExceeded)) {
+		routes, err = last, nil
+	}
 	if err != nil {
 		return false, err
 	}
 	normalized, err := normalizeAccessRoutes(routes)
 	return err == nil && accessHostAllowed(host, normalized), err
 }
+
+// leaseListWait bounds the wait for the tunnel list when there is an earlier one.
+const leaseListWait = 2 * time.Second
 
 // trackedConn leaves the proxy's active set when the request's stream closes.
 type trackedConn struct {

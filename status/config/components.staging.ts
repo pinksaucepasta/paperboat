@@ -4,7 +4,7 @@ export default {
   components: [
     {
       id: "api",
-      name: "Sign-in & API",
+      name: "API and sign-in",
       note: "Staging control plane.",
       units: [
         {

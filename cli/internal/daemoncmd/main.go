@@ -38,7 +38,6 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/localdaemon"
 	"github.com/pinksaucepasta/paperboat/cli/internal/machineguard"
 	"github.com/pinksaucepasta/paperboat/cli/internal/netlatency"
-	"github.com/pinksaucepasta/paperboat/cli/internal/peertransport/tailnet"
 	"github.com/pinksaucepasta/paperboat/cli/internal/recipekey"
 	"github.com/pinksaucepasta/paperboat/cli/internal/systemenv"
 	"github.com/pinksaucepasta/paperboat/cli/internal/tunnel"
@@ -153,8 +152,8 @@ func foregroundRecipeEnv(command *cobra.Command) foregroundChild {
 
 type exitCodeError struct{ code int }
 
-// ExitCodeError lets pb's final classifier see that a runtime command's exit status already had its owner: the
-// failure was printed and reported where it happened (GO-N: this type was unknown to it, so every one was sent again).
+// ExitCodeError lets pb's final classifier see that a runtime command's exit status already had its owner: the failure
+// was printed and reported where it happened.
 type ExitCodeError = exitCodeError
 
 func (e exitCodeError) Error() string                            { return "" }
@@ -346,7 +345,7 @@ func runLocalDaemonService(ctx context.Context, command *cobra.Command, hooks lo
 		})
 	}
 	issuer := dynamicNativePrivateGrantIssuer{serverURL: cfg.ServerURL, auth: authSource, client: &http.Client{Transport: controlTransport}}
-	access, accessErr := leaseruntime.NewNativePrivateTCPAccess(leaseruntime.NativePrivateTCPAccessConfig{Grants: issuer, DialSession: peerTunnel.DialPrivateSession, DialPackets: peerTunnel.DialPrivatePackets})
+	access, accessErr := leaseruntime.NewNativePrivateTCPAccess(leaseruntime.NativePrivateTCPAccessConfig{Grants: issuer, DialSession: peerTunnel.DialPrivateSession, DialKnown: peerTunnel.DialPrivateKnown, DialPackets: peerTunnel.DialPrivatePackets})
 	if accessErr != nil {
 		return accessErr
 	}
@@ -356,12 +355,14 @@ func runLocalDaemonService(ctx context.Context, command *cobra.Command, hooks lo
 	observeServices, exitNodes := feedLANRoutes(paths.StateRoot, lan)
 	coordinatorConfig.ObserveServices = observeServices
 	coordinatorConfig.ServicesMoved = lan.SetMoved
+	coordinatorConfig.LAN = lan
 	coordinatorConfig.ReportReconcileError = func(err error) {
 		if _, writeErr := fmt.Fprintf(command.ErrOrStderr(), "Paperboat could not reconcile local machine access: %s. Run `pb doctor`, then retry.\n", localdaemon.LocalAccessCause(err)); writeErr != nil {
 			errorreport.Current().ObserveFailure(ctx, "paperboat-daemon", "connect", "lifecycle", "local_access_failed", writeErr)
 		}
 	}
 	coordinatorConfig.DialMachine = access.DialMachine
+	coordinatorConfig.BlockedPort = access.BlockedPort
 	coordinatorConfig.DialService = lan.OpenService
 	coordinatorConfig.OpenMachinePackets = access.OpenMachinePackets
 	coordinatorConfig.OpenServicePackets = lan.OpenServicePackets
@@ -374,6 +375,7 @@ func runLocalDaemonService(ctx context.Context, command *cobra.Command, hooks lo
 	}
 	if managedConfig != nil {
 		managedConfig.MachineDomains = coordinator.MachineDomains
+		managedConfig.ShortHosts = lan.Short
 	}
 	if err = coordinator.Start(ctx); err != nil {
 		return err
@@ -386,14 +388,15 @@ func runLocalDaemonService(ctx context.Context, command *cobra.Command, hooks lo
 		return err
 	}
 	return runWithCoordinatorFailure(ctx, coordinator.Errors(), func(ctx context.Context) error {
-		latency := newRelayLatencyReporter(cfg.ServerURL, source.SourceMachineID, controlTransport, func(ctx context.Context) (config.Credential, error) {
-			return authSource.WithContext(ctx).Credential()
-		}, peerTunnel.NativeRelayCandidates)
-		go func() {
-			defer safego.Report()
-			latency.Run(ctx)
-		}()
-		relayWatch := newRelayWatcher(peerTunnel.NativeRelayCandidates, peerTunnel.ObserveRelayLatencies, peerTunnel.NativeRelayProbeWake)
+		latency := &nodeLatency{machineID: source.SourceMachineID, relays: peerTunnel.NativeRelayCandidates, inUse: peerTunnel.NativeRelaysInUse,
+			observe: peerTunnel.ObserveRelayLatencies, latest: peerTunnel.NativeRelayLatencies, wake: peerTunnel.NativeRelayProbeWake}
+		var report *netlatency.Reporter
+		if source.SourceMachineID != "" { // a computer that is no machine has nothing to report for
+			report = newRelayLatencyReporter(cfg.ServerURL, source.SourceMachineID, controlTransport, func(ctx context.Context) (config.Credential, error) {
+				return authSource.WithContext(ctx).Credential()
+			})
+		}
+		relayWatch := latency.watcher(report)
 		go func() {
 			defer safego.Report()
 			relayWatch.Run(ctx)
@@ -419,7 +422,8 @@ func runLocalDaemonService(ctx context.Context, command *cobra.Command, hooks lo
 		inboxEvents := events.hub.Subscribe(machineevents.TopicTeamInbox) // the menu bar app's Inbox counts
 		servicesEvents := events.hub.Subscribe(machineevents.TopicMachineServices)
 		recipeEvents := events.hub.Subscribe(machineevents.TopicRecipe)
-		networkEvents := events.hub.Subscribe(machineevents.TopicPeerNetwork) // mesh joins move it too (migration 373)
+		environmentEvents := events.hub.Subscribe(machineevents.TopicInventory) // a new machine may have ENV to get
+		networkEvents := events.hub.Subscribe(machineevents.TopicPeerNetwork)   // mesh joins move it too
 		go func() {
 			defer safego.Report()
 			for {
@@ -435,14 +439,18 @@ func runLocalDaemonService(ctx context.Context, command *cobra.Command, hooks lo
 			return err
 		}
 		defer events.stop(context.WithoutCancel(ctx))
+		if profileErr == nil {
+			go deliverEnvironment(ctx, pbRunner(cfg.Path()), environmentEvents.Changed())
+		}
 		go refreshMachineServices(ctx, steps, coordinator, machineServicesFetcher(cfg.ServerURL, authSource, controlTransport), servicesEvents.Changed(), coordinator.ServicesNudge())
 		// Only a machine paired from a recipe has a recipe key file; no file, no recipe loop or step.
 		if _, isRecipe, _ := recipekey.Load(cfg.Path()); isRecipe && source.SourceMachineID != "" {
-			fetchRecipe, reportRecipe := recipeClients(cfg.ServerURL, authSource, controlTransport)
 			machineID := source.SourceMachineID
+			server := recipeClients(cfg.ServerURL, machineID, authSource, controlTransport)
 			machineSource, _ := configsync.DefaultMachineSourcePath()
-			applier := &recipeApplier{statePath: recipeStatePath(cfg.Path()), machine: func() string { return recipeMachineName(paths.StateRoot, machineID) }, machineSource: machineSource, run: pbRunner(cfg.Path()), removeEnv: removeMachineRecipeEnv}
-			go refreshRecipe(ctx, steps, applier, cfg.Path(), fetchRecipe, reportRecipe, recipeEvents.Changed())
+			applier := &recipeApplier{statePath: recipeStatePath(cfg.Path()), machineID: machineID, machine: func() string { return recipeMachineName(paths.StateRoot, machineID) }, machineSource: machineSource, run: pbRunner(cfg.Path()), removeEnv: removeMachineRecipeEnv,
+				linkTunnel: server.linkTunnel, configRepository: server.configRepository}
+			go refreshRecipe(ctx, steps, applier, cfg.Path(), server.fetch, server.report, recipeEvents.Changed())
 			go func() {
 				defer safego.Report()
 				refreshRecipeEnvironment(ctx, applier, recipeEnvRefreshInterval)
@@ -451,7 +459,8 @@ func runLocalDaemonService(ctx context.Context, command *cobra.Command, hooks lo
 		teamShared := &teamSharedMachines{}
 		// The menu bar app shows the account from this daemon's snapshot: the workspaces and machines of the team
 		// lookup below, the signed-in profile, the cached console address and each workspace's waiting Team Inbox
-		// requests (the only added reads, when one changed, and only on a computer with the app).
+		// requests and the account's "Hide my email" (the only added reads, with a full refresh or an Inbox change, and
+		// only on a computer with the app).
 		source.Account = func(ctx context.Context, readInbox bool) (*localapi.AccountStatus, error) {
 			if !menuBarAppInstalled() {
 				return nil, nil
@@ -472,11 +481,7 @@ func runLocalDaemonService(ctx context.Context, command *cobra.Command, hooks lo
 			if coordinatorConfig.ConsoleURL != nil {
 				console = strings.TrimRight(coordinatorConfig.ConsoleURL(ctx), "/")
 			}
-			email := profile.Account.Email
-			if email == "" {
-				email = profile.Account.DisplayName
-			}
-			account, err := teamShared.account(ctx, email, console, profile.Account.ID, readInbox, scoped)
+			account, err := teamShared.account(ctx, profile.Account, console, readInbox, scoped)
 			if account != nil { // this computer is no exit node of its own
 				account.ExitNodes = slices.DeleteFunc(exitNodes(), func(node localapi.ExitNode) bool { return node.ID == source.SourceMachineID })
 			}
@@ -491,7 +496,7 @@ func runLocalDaemonService(ctx context.Context, command *cobra.Command, hooks lo
 			workspace: func() (string, error) { return activeWorkspace(cfg, store) },
 		}
 		return runLocalDaemon(ctx, hooks, localdaemon.DaemonConfig{
-			MachineEvents: events.receive, InventoryEvents: inventoryEvents, AccessEvents: accessEvents, PresenceEvents: presenceEvents, InboxEvents: inboxEvents, LocalAccessChanged: coordinator.LocalAccessChanged(), Steps: steps,
+			MachineEvents: events.receive, Measure: latency.measure, InventoryEvents: inventoryEvents, AccessEvents: accessEvents, PresenceEvents: presenceEvents, InboxEvents: inboxEvents, LocalAccessChanged: coordinator.LocalAccessChanged(), Steps: steps,
 			CredentialsEnded: func() bool {
 				_, err := authSource.Credential()
 				ended := localdaemon.AuthenticationRequired(err)
@@ -512,20 +517,22 @@ func runLocalDaemonService(ctx context.Context, command *cobra.Command, hooks lo
 					return localapi.RelayInventory{}, err
 				}
 				rtts, probedAt := peerTunnel.NativeRelayLatencies()
-				if time.Since(probedAt) > relayInventoryProbeMaxAge {
+				if time.Since(probedAt) > probeMaxAge {
 					// No fresh probe (the watcher has not run yet): measure now rather than show a reachable relay as unavailable.
 					probe, cancel := context.WithTimeout(ctx, netlatency.ProbeTimeout+time.Second)
-					newRelayWatcher(func(context.Context) ([]tailnet.RegionalNode, error) { return nodes, nil }, peerTunnel.ObserveRelayLatencies, nil).Once(probe)
+					latency.watcher(nil).Once(probe)
 					cancel()
 					rtts, probedAt = peerTunnel.NativeRelayLatencies()
 				}
+				measured := latency.targets(nodes)
 				inventory := localapi.RelayInventory{Schema: localapi.RelayInventorySchemaV1, Candidates: make([]localapi.RelayCandidate, 0, len(nodes))}
 				for _, node := range nodes {
 					state := "unavailable"
 					if node.State == "ready" {
 						state = "ready"
 					}
-					candidate := localapi.RelayCandidate{NodeID: node.NodeID, Region: node.Region, State: state, ObservedAt: node.ObservedAt, ExpiresAt: node.ExpiresAt, Roles: node.Roles, Transports: node.Transports}
+					candidate := localapi.RelayCandidate{NodeID: node.NodeID, Region: node.Region, State: state, ObservedAt: node.ObservedAt, ExpiresAt: node.ExpiresAt, Roles: node.Roles, Transports: node.Transports,
+						Unmeasured: !slices.ContainsFunc(measured, func(t netlatency.Target) bool { return t.NodeID == node.NodeID })}
 					if rtt, ok := rtts[node.NodeID]; ok && rtt > 0 && rtt <= time.Minute && !probedAt.IsZero() {
 						candidate.RTTMillis, candidate.ProbedAt = max(1, rtt.Milliseconds()), probedAt.Unix()
 					}

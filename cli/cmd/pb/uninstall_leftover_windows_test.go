@@ -49,8 +49,7 @@ func TestLockedBridgeLeftoverIsOnlyAnEmptyOwnDirectoryNamedByTheHandle(t *testin
 	}
 }
 
-// The review's symlink/junction finding: a request-* entry that is a link to an empty directory elsewhere must not
-// be reported as a leftover (the old check followed it with ReadDir).
+// A request-* entry that is a link to an empty directory elsewhere must not be reported as a leftover.
 func TestLockedBridgeLeftoverRefusesAJunction(t *testing.T) {
 	root := t.TempDir()
 	elsewhere := filepath.Join(root, "elsewhere")

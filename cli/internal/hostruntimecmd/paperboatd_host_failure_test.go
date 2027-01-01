@@ -7,8 +7,8 @@ import (
 	"testing"
 )
 
-// Status carries why the host child did not start until one reports ready, so an install waiting for readiness
-// names the real cause (macOS 2026-12-11: fork/exec ... invalid argument was only in paperboatd.log).
+// Status carries why the host child did not start until one reports ready, so an install waiting for
+// readiness names the real cause.
 func TestPaperboatdStatusCarriesTheHostChildStartFailure(t *testing.T) {
 	platform := &fakePlatform{startErr: errors.New("fork/exec /x/pb: invalid argument")}
 	d := testPaperboatd(t, platform)

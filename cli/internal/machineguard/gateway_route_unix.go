@@ -18,10 +18,10 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/splitdns"
 )
 
-// One host gateway routed by the caller's uid (PLAN 3b multi-account hosts, F23-01; Linux and macOS). The guard owns one listener
-// per gateway port. Each OS user's daemon registers a route for the port and receives one end of a socket pair;
-// every accepted connection is attributed to the connecting socket's uid (attributeConnection, fail closed) and
-// its descriptor is passed over that uid's pair. The daemon routes by Host/SNI among its own routes only.
+// One host gateway routed by the caller's uid (Linux and macOS). The guard owns one listener per gateway port. Each OS
+// user's daemon registers a route for the port and receives one end of a socket pair; every accepted connection is
+// attributed to the connecting socket's uid (attributeConnection, fail closed) and its descriptor is passed over that
+// uid's pair. The daemon routes by Host/SNI among its own routes only.
 const gatewayRouting = true
 
 type sharedGateway struct {
@@ -32,6 +32,7 @@ type sharedGateway struct {
 	slots    chan struct{}
 	lookup   lookupOwners
 	release  func(*sharedGateway) // called once the last route is closed, under the guard lock
+	stored   bool                 // the next guard process inherits the listener
 	serving  bool                 // the accept loop runs; an inherited gateway waits for its first route
 }
 
@@ -103,11 +104,16 @@ func (g *guardServer) newSharedGateway(port int, listener net.Listener, inherite
 		g.gateways = map[int]*sharedGateway{}
 	}
 	g.gateways[port] = gateway
-	if !inherited { // an inherited socket is in the store already
-		// shortcut: a gateway that cannot be stored still serves; it only is not kept across a guard replacement.
-		_ = storeGateway(gateway)
-	}
+	gateway.stored = inherited // in the store already
+	gateway.store()
 	return gateway
+}
+
+// store keeps the shared socket for the next guard; one that cannot be stored serves, and is tried again (storeRest).
+func (s *sharedGateway) store() {
+	if !s.stored {
+		s.stored = storeGateway(s) == nil
+	}
 }
 
 // addRoute registers uid on the gateway with a new socket pair.

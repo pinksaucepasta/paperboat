@@ -1,0 +1,759 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"slices"
+	"strconv"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/pinksaucepasta/paperboat/cli/internal/api"
+	"github.com/pinksaucepasta/paperboat/cli/internal/buildinfo"
+	"github.com/pinksaucepasta/paperboat/cli/internal/command"
+	"github.com/pinksaucepasta/paperboat/cli/internal/config"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/bootstrap"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/identity"
+	"github.com/pinksaucepasta/paperboat/cli/internal/shorttemp"
+	clientapi "github.com/pinksaucepasta/paperboat/shared/client/api"
+	"github.com/pinksaucepasta/paperboat/shared/httptransport"
+)
+
+func TestMachineHomeActionsFollowConfiguredCapabilities(t *testing.T) {
+	shorttemp.LocalRoot(t) // machineHomeActions reads the machine identity (configuredMachineID) when FileReceive is configured
+	machine := api.UserMachine{ID: "machine_actions", CanManage: true, CanMaintain: true, Capabilities: api.MachineCapabilities{
+		FileReceive: api.MachineCapability{Configured: true}, TunnelHost: api.MachineCapability{Configured: true},
+	}}
+	actions := machineHomeActions(machine)
+	ids := make([]string, len(actions))
+	for index, action := range actions {
+		ids[index] = action.ID
+	}
+	if !slices.Equal(ids, []string{"send", "name-port", "keep-awake", "front-desk", "rename"}) {
+		t.Fatalf("receive actions=%v", ids)
+	}
+	machine.Capabilities.TerminalHost.Configured = true
+	machine.Capabilities.EnvironmentInjection.Configured = true
+	actions = machineHomeActions(machine)
+	ids = ids[:0]
+	for _, action := range actions {
+		ids = append(ids, action.ID)
+	}
+	if !slices.Equal(ids, []string{"terminal", "sessions", "send", "environment-variables", "name-port", "keep-awake", "front-desk", "rename"}) {
+		t.Fatalf("host actions=%v", ids)
+	}
+	// A policy deny aimed at the viewer hides what the switches alone would still offer.
+	machine.Permissions = []string{"exec"}
+	ids = ids[:0]
+	for _, action := range machineHomeActions(machine) {
+		ids = append(ids, action.ID)
+	}
+	if !slices.Equal(ids, []string{"environment-variables", "name-port", "keep-awake", "front-desk", "rename"}) {
+		t.Fatalf("policy-denied actions=%v", ids)
+	}
+	// Only who manages a machine may rename it or keep it awake.
+	machine.CanManage, machine.CanMaintain = false, false
+	if actions := itemIDs(machineHomeActions(machine)); !slices.Equal(actions, []string{"environment-variables"}) {
+		t.Fatalf("actions without the right to manage=%v", actions)
+	}
+	// Who only looks after it (machine_manage) gets that, and nothing on its network.
+	machine.CanMaintain, machine.Online = true, true
+	if actions := itemIDs(machineHomeActions(machine)); !slices.Equal(actions, []string{"environment-variables", "keep-awake", "front-desk", "rename"}) {
+		t.Fatalf("actions of who looks after the machine=%v", actions)
+	}
+	if err := terminalHostError(machine); err == nil {
+		t.Fatal("a terminal the policy denies must not be offered")
+	}
+}
+
+func TestMachineStatusSummaryShowsIncomingCapabilityCount(t *testing.T) {
+	tests := []struct {
+		name    string
+		machine api.UserMachine
+		want    string
+	}{
+		{
+			name:    "own machine",
+			machine: api.UserMachine{Online: true, CanManage: true, CanMaintain: true, Permissions: []string{"terminal"}},
+			want:    "Online",
+		},
+		{
+			name:    "online defaults",
+			machine: api.UserMachine{Online: true, Permissions: []string{"terminal", "exec", "managed_ssh", "files"}},
+			want:    "Online · you may use: terminal, exec, managed ssh, files",
+		},
+		{
+			name:    "offline disabled",
+			machine: api.UserMachine{},
+			want:    "Offline · you may use: nothing",
+		},
+		{
+			name:    "partial services",
+			machine: api.UserMachine{Permissions: []string{"terminal", "files"}},
+			want:    "Offline · you may use: terminal, files",
+		},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			if got := machineStatusSummary(test.machine); got != test.want {
+				t.Fatalf("summary=%q want=%q", got, test.want)
+			}
+		})
+	}
+}
+
+func TestMachinesSortCurrentMachineLast(t *testing.T) {
+	machines := []api.UserMachine{{ID: "current", Alias: "local"}, {ID: "favorite", Alias: "favorite"}, {ID: "remote", Alias: "remote"}}
+	favorites := favoriteSet{}
+	favorites.Set("machine", "current", true)
+	favorites.Set("machine", "favorite", true)
+	sortMachinesForDisplay(machines, favorites, "current")
+	if got := []string{machines[0].ID, machines[1].ID, machines[2].ID}; !slices.Equal(got, []string{"favorite", "remote", "current"}) {
+		t.Fatalf("machine order=%v", got)
+	}
+	if got := machineDisplayTitle(machines[2], "current"); got != "local (this computer)" {
+		t.Fatalf("current title=%q", got)
+	}
+}
+
+func TestDroppedFilePathsParsesQuotedAndEscapedPaths(t *testing.T) {
+	directory := t.TempDir()
+	first := filepath.Join(directory, "first file.txt")
+	second := filepath.Join(directory, "second.txt")
+	for _, path := range []string{first, second} {
+		if err := os.WriteFile(path, []byte("test"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	value := strconv.Quote(first) + " " + strings.ReplaceAll(second, " ", "\\ ")
+	paths, err := droppedFilePaths(value)
+	if err != nil || !slices.Equal(paths, []string{first, second}) {
+		t.Fatalf("paths=%v err=%v", paths, err)
+	}
+	if _, err := droppedFilePaths(filepath.Join(directory, "missing")); err == nil {
+		t.Fatal("missing dropped file was accepted")
+	}
+}
+
+func TestFailedUnifiedSetupPreservesMachineControlAndRecovery(t *testing.T) {
+	for _, test := range []struct{ name string }{{name: "source verification fails"}} {
+		t.Run(test.name, func(t *testing.T) {
+			root := commandRuntimeTestRoot(t)
+			stateRoot := filepath.Join(root, "identity")
+			t.Setenv("PAPERBOAT_RUNTIME_STATE_ROOT", stateRoot)
+			t.Setenv("XDG_RUNTIME_DIR", root)
+			store, err := identity.Open(identity.Config{StateRoot: stateRoot})
+			if err != nil {
+				t.Fatal(err)
+			}
+			key := store.Current()
+			publicKey := base64.RawURLEncoding.EncodeToString(key.Public())
+			inboxPath := filepath.Join(root, "Inbox")
+			var setupCalls, controlCalls atomic.Int32
+			server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Content-Type", "application/json")
+				switch {
+				case r.Method == http.MethodPost && r.URL.Path == "/v1/machines/setup":
+					setupCalls.Add(1)
+					_ = json.NewEncoder(w).Encode(map[string]any{"data": api.UserMachine{
+						ID: "machine_preserved", EnvironmentID: "machine_preserved", Alias: "studio", PublicIdentityKey: publicKey, InstallationGeneration: 5,
+						Installation: &api.ClientInstallation{ControlURL: "https://control.example.test", HelperListenAddress: "127.0.0.1:38080"},
+					}})
+				case r.Method == http.MethodPost && r.URL.Path == "/v1/machines/machine_preserved/control-credentials":
+					controlCalls.Add(1)
+					_ = json.NewEncoder(w).Encode(map[string]any{"data": api.MachineControlCredential{Credential: strings.Repeat("c", 48), ExpiresAt: time.Now().Add(time.Hour)}})
+				case r.Method == http.MethodGet && r.URL.Path == "/v1/machines":
+					// Windows setup reads the registered SSH target back (a read, not a mutation).
+					_ = json.NewEncoder(w).Encode(map[string]any{"data": map[string]any{"items": []api.UserMachine{}, "pagination": map[string]any{"limit": 200, "offset": 0, "total": 0, "next_offset": nil}}})
+				case r.Method == http.MethodGet && r.URL.Path == "/v1/machines/machine_preserved":
+					_ = json.NewEncoder(w).Encode(map[string]any{"data": api.UserMachine{ID: "machine_preserved", EnvironmentID: "machine_preserved", Alias: "studio", PublicIdentityKey: publicKey, InstallationGeneration: 5}})
+				default:
+					t.Errorf("unexpected recovery server mutation %s %s", r.Method, r.URL.Path)
+					http.NotFound(w, r)
+				}
+			}))
+			defer server.Close()
+			previous := identity.Registration{AccountID: "account_preserved", ServerURL: server.URL, MachineID: "machine_preserved", EnvironmentID: "machine_preserved", PublicKeyID: key.ID, PublicIdentityKey: publicKey, InboxPath: inboxPath, InstallationGeneration: 5, SSHUser: "known-user", SSHPort: 22, UpdatedAt: time.Now()}
+			if err := store.SaveRegistration(previous); err != nil {
+				t.Fatal(err)
+			}
+			resume := bootstrap.NewResumeRecord(server.URL, publicKey, "", "studio", "verifier-012345678901234567890123456789", time.Now().Add(time.Hour))
+			resume.AuthenticatedSetup = true
+			resume.SetupOperationID = "machine-operation"
+			resume.ExpectedUserMachineID = previous.MachineID
+			resume.ExpectedGeneration = 5
+			resume.PairingStarted = true
+			if err := bootstrap.SaveResume(stateRoot, resume); err != nil {
+				t.Fatal(err)
+			}
+			resumeBefore, err := os.ReadFile(bootstrap.ResumePath(stateRoot))
+			if err != nil {
+				t.Fatal(err)
+			}
+			custodyPath := filepath.Join(stateRoot, "custody-fixture")
+			if err := os.WriteFile(custodyPath, []byte("existing protected custody"), 0600); err != nil {
+				t.Fatal(err)
+			}
+			sourceFailure := errors.New("invalid supplied executable")
+			ctx := withInstallDependencies(t.Context(), func(d *installDependencies) {
+				d.setupPrerequisites = func(context.Context) (uint16, error) { return 0, nil } // Windows would prompt for elevation
+				d.setupBackend = func(*command.Context) (*api.Client, error) {
+					return api.New(server.URL, config.Credential{AccessToken: "fixture-token"}, server.Client()), nil
+				}
+				d.verifySetupSource = func() error { return sourceFailure }
+			})
+			configPath := filepath.Join(root, "config.json")
+			writeTestProfile(t, root, configPath, server.URL)
+			command := newRootCommand()
+			command.SetOut(io.Discard)
+			command.SetErr(io.Discard)
+			command.SetArgs([]string{"--config", configPath, "setup", "--state-root", stateRoot, "--name", "studio"})
+			err = command.ExecuteContext(ctx)
+			if err == nil || !errors.Is(err, sourceFailure) || !strings.Contains(err.Error(), "retry `pb setup`") {
+				t.Fatalf("failure=%v", err)
+			}
+			registration, err := store.Registration()
+			if err != nil || registration.AccountID != previous.AccountID || registration.MachineID != previous.MachineID || registration.EnvironmentID != previous.EnvironmentID || registration.PublicIdentityKey != publicKey || registration.InstallationGeneration != 5 || registration.InboxPath != inboxPath || registration.SSHUser != previous.SSHUser || registration.SSHPort != previous.SSHPort {
+				t.Fatalf("registration=%+v err=%v", registration, err)
+			}
+			control, err := store.MachineControl(time.Now(), 0)
+			if err != nil || control.InstallationGeneration != 5 || control.MachineID != previous.MachineID {
+				t.Fatalf("control=%+v err=%v", control, err)
+			}
+			resumeAfter, err := os.ReadFile(bootstrap.ResumePath(stateRoot))
+			if err != nil || !bytes.Equal(resumeBefore, resumeAfter) {
+				t.Fatalf("recovery operation changed or cleared: %v", err)
+			}
+			custodyAfter, err := os.ReadFile(custodyPath)
+			if err != nil || string(custodyAfter) != "existing protected custody" {
+				t.Fatalf("custody changed: %v", err)
+			}
+			if setupCalls.Load() != 1 || controlCalls.Load() != 1 {
+				t.Fatalf("unexpected repeated mutations setup=%d control=%d", setupCalls.Load(), controlCalls.Load())
+			}
+		})
+	}
+}
+
+func TestConfigCommandsAreDiscoverableAndUnassignRequiresConfirmation(t *testing.T) {
+	root := newRootCommand()
+	for _, path := range []string{"config sync path", "config sync init", "config sync validate", "config sync apply", "config unassign", "config show", "config path"} {
+		command, _, err := root.Find(strings.Fields(path))
+		if err != nil || command.CommandPath() != "pb "+path {
+			t.Fatalf("find %q command=%v err=%v", path, command, err)
+		}
+	}
+	command, _, err := root.Find([]string{"config", "unassign"})
+	if err != nil || command.Flags().Lookup("yes") == nil {
+		t.Fatalf("confirmation flags: command=%v err=%v", command, err)
+	}
+}
+
+func TestStatusBarConfigCommandsPersistValidatePreviewAndReset(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.json")
+	for _, args := range [][]string{
+		{"--config", path, "config", "status-bar", "set", "theme", "dark"},
+		{"--config", path, "config", "status-bar", "set", "center", "none"},
+		{"--config", path, "config", "status-bar", "set", "right", "activity,connection"},
+	} {
+		if code := run(context.Background(), args, &bytes.Buffer{}, &bytes.Buffer{}); code != 0 {
+			t.Fatalf("%v exited %d", args, code)
+		}
+	}
+	cfg, err := config.Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.StatusBar.Theme != "dark" || strings.Join(cfg.StatusBar.Right, ",") != "activity,connection" {
+		t.Fatalf("persisted status bar = %+v", cfg.StatusBar)
+	}
+	var preview bytes.Buffer
+	if code := run(context.Background(), []string{"--config", path, "config", "status-bar", "preview", "--width", "60"}, &preview, &preview); code != 0 {
+		t.Fatalf("preview exited %d: %q", code, preview.String())
+	}
+	if lines := strings.Count(strings.TrimSpace(preview.String()), "\n") + 1; lines != 4 || !strings.Contains(preview.String(), "Terminal title: off") {
+		t.Fatalf("preview lines = %d: %q", lines, preview.String())
+	}
+	var invalid bytes.Buffer
+	if code := run(context.Background(), []string{"--config", path, "config", "status-bar", "set", "accent", "not-a-color"}, &invalid, &invalid); code != 2 {
+		t.Fatalf("invalid color exited %d: %q", code, invalid.String())
+	}
+	if code := run(context.Background(), []string{"--config", path, "config", "status-bar", "reset"}, &bytes.Buffer{}, &bytes.Buffer{}); code != 0 {
+		t.Fatalf("reset exited %d", code)
+	}
+	cfg, err = config.Load(path)
+	if err != nil || cfg.StatusBar.Theme != config.DefaultStatusBarTheme {
+		t.Fatalf("reset status bar = %+v err=%v", cfg.StatusBar, err)
+	}
+}
+
+func TestWrongStatusBarValueDoesNotStopPBAndResetRepairsIt(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.json")
+	if err := os.WriteFile(path, []byte(`{"status_bar":{"left":["unknown"]}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	pb := func(args ...string) (int, string) {
+		var output bytes.Buffer
+		code := run(context.Background(), append([]string{"--config", path, "config", "status-bar"}, args...), &output, &output)
+		return code, output.String()
+	}
+	if code, output := pb("show"); code != 0 {
+		t.Fatalf("show exited %d: %q", code, output)
+	}
+	if code, output := pb("set", "theme", "dark"); code != 2 || !strings.Contains(output, "pb config status-bar reset") {
+		t.Fatalf("set exited %d: %q", code, output)
+	}
+	if code, output := pb("reset"); code != 0 {
+		t.Fatalf("reset exited %d: %q", code, output)
+	}
+	cfg, err := config.Load(path)
+	if err != nil || cfg.StatusBarProblem() != nil {
+		t.Fatalf("not repaired: %v %v", cfg.StatusBarProblem(), err)
+	}
+}
+
+func TestConnectStatusBarOverridesAreValidated(t *testing.T) {
+	var output bytes.Buffer
+	if code := run(context.Background(), []string{"connect", "demo", "--status-bar-theme", "rainbow"}, &output, &output); code != 2 {
+		t.Fatalf("exit=%d output=%q", code, output.String())
+	}
+}
+
+func TestTerminalDebugFlagIsAvailableOnShorthandAndConnect(t *testing.T) {
+	root := newRootCommand()
+	if flag := root.Flags().Lookup("debug"); flag == nil || flag.DefValue != "false" {
+		t.Fatalf("root debug flag = %#v", flag)
+	}
+	connect, _, err := root.Find([]string{"connect"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if flag := connect.Flags().Lookup("debug"); flag == nil || flag.DefValue != "false" {
+		t.Fatalf("connect debug flag = %#v", flag)
+	}
+	attach, _, err := root.Find([]string{"session", "attach"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if flag := attach.Flags().Lookup("debug"); flag == nil || flag.DefValue != "false" {
+		t.Fatalf("session attach debug flag = %#v", flag)
+	}
+}
+
+func TestMachineRevokeJSONOutputContract(t *testing.T) {
+	dir := t.TempDir()
+	configPath := filepath.Join(dir, "config.json")
+	var disconnected bool
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "Bearer token" {
+			t.Fatalf("authorization=%q", r.Header.Get("Authorization"))
+		}
+		switch r.Method + " " + r.URL.Path {
+		case "GET /v1/machines":
+			writeAPIData(t, w, map[string]any{"items": []map[string]any{{"id": "um_1", "alias": "studio"}}, "pagination": map[string]any{"limit": 200, "offset": 0, "total": 1, "next_offset": nil}})
+		case "POST /v1/machines/um_1/disconnect":
+			disconnected = true
+			writeAPIData(t, w, map[string]bool{"ok": true})
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+	writeTestProfile(t, dir, configPath, srv.URL)
+	var output bytes.Buffer
+	if code := runWithYes(t, []string{"--config", configPath, "machine", "revoke", "studio", "--json"}, &output, &output); code != 0 {
+		t.Fatalf("exit code=%d output=%q", code, output.String())
+	}
+	if !disconnected {
+		t.Fatal("disconnect endpoint was not called")
+	}
+	var got struct {
+		Version     string `json:"version"`
+		UserMachine struct {
+			ID    string `json:"id"`
+			Alias string `json:"alias"`
+			State string `json:"state"`
+		} `json:"machine"`
+		Outcome string `json:"outcome"`
+		Retry   string `json:"retry"`
+	}
+	if err := json.Unmarshal(output.Bytes(), &got); err != nil {
+		t.Fatalf("decode output %q: %v", output.String(), err)
+	}
+	if got.Version != "1" || got.UserMachine.ID != "um_1" || got.UserMachine.Alias != "studio" || got.UserMachine.State != "disconnected" || got.Outcome != "confirmed" || got.Retry != "not_required" {
+		t.Fatalf("output=%s", output.String())
+	}
+}
+
+func TestMachineAddPrintsOneShotEnrollmentCommands(t *testing.T) {
+	creates := 0
+	dir := t.TempDir()
+	configPath := filepath.Join(dir, "config.json")
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodGet && r.URL.Path == "/v1/client-configuration" {
+			writeAPIData(t, w, map[string]string{"version": "1", "machines_url": "https://console.example.test/machines", "installer_base_url": "https://install.example.test/custom"})
+			return
+		}
+		if r.Method != http.MethodPost || r.URL.Path != "/v1/machine-enrollments" {
+			http.NotFound(w, r)
+			return
+		}
+		var body map[string]string
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			t.Fatal(err)
+		}
+		if len(body) != 0 {
+			t.Errorf("enrollment body must be empty (no platform): %#v", body)
+		}
+		creates++
+		writeAPIData(t, w, api.MachineEnrollmentStart{ID: "ume_one", BootstrapToken: "the-token", ServerURL: "https://api.example.test"})
+	}))
+	defer srv.Close()
+	writeTestProfile(t, dir, configPath, srv.URL)
+
+	var output bytes.Buffer
+	if code := run(context.Background(), []string{"--config", configPath, "machine", "add", "--name", "Win-target"}, &output, &output); code != 0 {
+		t.Fatalf("exit=%d output=%q", code, output.String())
+	}
+	// One token for both platforms, in the installer's environment: never in a URL or an argument. The installer address
+	// is the same for both; the server behind it picks the script by user agent.
+	want := []string{"curl -fsSL https://install.example.test/custom | PB_TOKEN='the-token' PB_NAME='win-target' sh", "$env:PB_TOKEN='the-token'; $env:PB_NAME='win-target'; irm https://install.example.test/custom | iex", "Windows (PowerShell):"}
+	if creates != 1 || strings.Contains(output.String(), "?p=") || strings.Contains(output.String(), "bash") {
+		t.Fatalf("output=%q", output.String())
+	}
+	for _, line := range want {
+		if !strings.Contains(output.String(), line) {
+			t.Fatalf("output lacks %q: %q", line, output.String())
+		}
+	}
+}
+
+func TestInstallLinesNameAnOwnServerAndItsVersion(t *testing.T) {
+	own := clientapi.ClientConfiguration{InstallerServerURL: "https://api.example.test", InstallerVersion: "2026.12.24.1"}
+	variables, err := installerVariables(own)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, want := posixInstallCommand("https://get.example.test", variables...), "curl -fsSL https://get.example.test | PB_SERVER='https://api.example.test' PB_VERSION='2026.12.24.1' sh"; got != want {
+		t.Fatalf("%q, want %q", got, want)
+	}
+	if variables, err := installerVariables(clientapi.ClientConfiguration{InstallerServerURL: "https://api.example.test", InstallerVersion: "1'; rm x"}); err != nil || len(variables) != 1 {
+		t.Fatalf("a version that is none: %q %v", variables, err)
+	}
+	for _, bad := range []string{"https://api.example.test/'; rm x", "file:///x", "x", "https://api.example.test\u2019;id;\u2018", "https://$(id)", "https://a;id"} {
+		if variables, err := installerVariables(clientapi.ClientConfiguration{InstallerServerURL: bad}); err == nil {
+			t.Errorf("%q became %q", bad, variables)
+		}
+	}
+	for _, good := range []string{"https://[2001:db8::1]:8443", "https://api.example.test:8443"} {
+		if variables, err := installerVariables(clientapi.ClientConfiguration{InstallerServerURL: good}); err != nil || variables[0][1] != good {
+			t.Errorf("%q became %q: %v", good, variables, err)
+		}
+	}
+	if variables, err := installerVariables(clientapi.ClientConfiguration{}); err != nil || variables != nil {
+		t.Fatalf("our own server: %q %v", variables, err)
+	}
+}
+
+func TestInstallCommandsPutVariablesOnTheShellThatReadsThem(t *testing.T) {
+	if got, want := posixInstallCommand("https://get.example.test"), "curl -fsSL https://get.example.test | sh"; got != want {
+		t.Fatalf("posix = %q, want %q", got, want)
+	}
+	if got, want := windowsInstallCommand("https://get.example.test"), "irm https://get.example.test | iex"; got != want {
+		t.Fatalf("windows = %q, want %q", got, want)
+	}
+	for _, bad := range []string{"http://get.example.test", "https://user@get.example.test", "https://get.example.test?x=1", "https://get.example.test#f", "",
+		"https://get.example.test/$(id)", "https://get.example.test/;id;", "https://get.example.test/\u2019", "https://get.example.test/a b", "https://get.example.test/a|b"} {
+		if _, err := installerBase(clientapi.ClientConfiguration{InstallerBaseURL: bad}); err == nil {
+			t.Fatalf("installer address %q was accepted", bad)
+		}
+	}
+}
+
+func TestDefaultEnvironmentRevalidatesRememberedIDWithinSelectedWorkspace(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet || r.URL.Path != "/v1/machines" || r.URL.Query().Get("workspace") != "team-a" {
+			t.Fatalf("request = %s %s, want machine inventory scoped to team-a", r.Method, r.URL.RequestURI())
+		}
+		writeAPIData(t, w, map[string]any{"items": []map[string]any{{"id": "um_1", "alias": "studio", "online": true, "capabilities": map[string]any{"terminal_host": map[string]any{"configured": true, "observed": true}}}}, "pagination": map[string]any{"limit": 200, "offset": 0, "total": 1, "next_offset": nil}})
+	}))
+	defer server.Close()
+	client := api.New(server.URL, config.Credential{AccessToken: "token"}, server.Client())
+	if err := client.SetWorkspace("team-a"); err != nil {
+		t.Fatal(err)
+	}
+	machines, err := client.ListUserMachines(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := defaultEnvironmentFrom(machines, "um_1", "team-a")
+	if err != nil || got != "um_1" {
+		t.Fatalf("target=%q err=%v", got, err)
+	}
+}
+
+func TestDefaultEnvironmentSelectsOnlyAvailableTarget(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/v1/machines":
+			writeAPIData(t, w, map[string]any{"items": []map[string]any{{"id": "um_1", "alias": "studio", "online": true, "capabilities": map[string]any{"terminal_host": map[string]any{"configured": true, "observed": true}}}}, "pagination": map[string]any{"limit": 200, "offset": 0, "total": 1, "next_offset": nil}})
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer server.Close()
+	client := api.New(server.URL, config.Credential{AccessToken: "token"}, server.Client())
+	if err := client.SetWorkspace("personal"); err != nil {
+		t.Fatal(err)
+	}
+	machines, err := client.ListUserMachines(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := defaultEnvironmentFrom(machines, "", "personal")
+	if err != nil || got != "um_1" {
+		t.Fatalf("target=%q err=%v", got, err)
+	}
+}
+
+func TestRootWithoutArgumentsAttemptsPrimaryWorkflow(t *testing.T) {
+	var output bytes.Buffer
+	app := newApp()
+	app.Writer = &output
+	app.ErrWriter = &output
+	err := app.Run([]string{"pb", "--config", filepath.Join(t.TempDir(), "config.json")})
+	if err == nil {
+		t.Fatal("expected an actionable setup error")
+	}
+	if strings.Contains(output.String(), "Usage:") {
+		t.Fatalf("root stopped at generic help: %q", output.String())
+	}
+}
+
+func TestCobraRootWithoutArgumentsAttemptsPrimaryWorkflow(t *testing.T) {
+	var output bytes.Buffer
+	if code := run(context.Background(), []string{"--config", filepath.Join(t.TempDir(), "config.json")}, &output, &output); code != 1 {
+		t.Fatalf("exit code = %d", code)
+	}
+	if strings.Contains(output.String(), "Usage:") {
+		t.Fatalf("root stopped at generic help: %q", output.String())
+	}
+}
+
+func TestConnectDoesNotExposeSessionOverrides(t *testing.T) {
+	for _, flag := range []string{"--size", "--agent"} {
+		t.Run(flag, func(t *testing.T) {
+			err := newApp().Run([]string{"pb", flag, "value", "demo"})
+			if err == nil || classifyCommandFailure(err).kind != commandUsage {
+				t.Fatalf("err = %v", err)
+			}
+		})
+	}
+}
+
+func TestConnectWithoutServerDoesNotRunLocalShell(t *testing.T) {
+	previousDefault := buildinfo.DefaultServerURL
+	buildinfo.DefaultServerURL = ""
+	t.Cleanup(func() { buildinfo.DefaultServerURL = previousDefault })
+	dir := t.TempDir()
+	configPath := filepath.Join(dir, "config.json")
+	if err := os.WriteFile(configPath, []byte(`{}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	err := newApp().Run([]string{"pb", "--config", configPath, "demo"})
+	if err == nil || !strings.Contains(err.Error(), "server is not configured") {
+		t.Fatalf("err = %v", err)
+	}
+}
+
+func TestDoctorReturnsFailureWhenBackendIsUnconfigured(t *testing.T) {
+	previousDefault := buildinfo.DefaultServerURL
+	buildinfo.DefaultServerURL = ""
+	t.Cleanup(func() { buildinfo.DefaultServerURL = previousDefault })
+	dir := t.TempDir()
+	path := filepath.Join(dir, "config.json")
+	if err := os.WriteFile(path, []byte(`{"connect":{"ready_timeout_seconds":30,"poll_interval_seconds":1}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := newApp().Run([]string{"pb", "--config", path, "doctor"}); err == nil {
+		t.Fatal("doctor returned success for missing server")
+	}
+}
+
+func TestDoctorProxyDiagnosisIsTypedAndActionable(t *testing.T) {
+	for name, test := range map[string]struct {
+		failure httptransport.ProxyFailure
+		state   string
+		want    string
+	}{
+		"authentication": {httptransport.ProxyAuthenticationRequired, "authentication_required", "user:password@"},
+		"invalid":        {httptransport.ProxyInvalid, "invalid_configuration", "no path"},
+		"unreachable":    {httptransport.ProxyUnreachable, "unreachable", "did not accept the connection"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			diagnosis, ok := doctorProxyDiagnosis(fmt.Errorf("backend: %w", &httptransport.ProxyError{Failure: test.failure}))
+			if !ok || diagnosis.State != test.state || !strings.Contains(diagnosis.Recovery, test.want) {
+				t.Fatalf("diagnosis=%+v ok=%v", diagnosis, ok)
+			}
+		})
+	}
+	if diagnosis, ok := doctorProxyDiagnosis(errors.New("network unavailable")); ok || diagnosis != (proxyDoctorDiagnosis{}) {
+		t.Fatalf("diagnosis=%+v ok=%v", diagnosis, ok)
+	}
+}
+
+func TestCobraAcceptsPersistentFlagsAfterNestedCommand(t *testing.T) {
+	shorttemp.LocalRoot(t)
+	path := filepath.Join(t.TempDir(), "config.json")
+	var output bytes.Buffer
+	if code := run(context.Background(), []string{"config", "path", "--server", "https://api.example.com", "--config", path}, &output, &output); code != 0 {
+		t.Fatalf("exit code = %d, output = %q", code, output.String())
+	}
+}
+
+func TestCobraParsesNestedSessionFlagsWithoutRewriting(t *testing.T) {
+	shorttemp.LocalRoot(t)
+	var output bytes.Buffer
+	code := run(context.Background(), []string{"session", "delete", "demo", "api", "--server", "http://127.0.0.1:1"}, &output, &output)
+	if code != 1 || strings.Contains(output.String(), "unknown flag") {
+		t.Fatalf("exit code = %d output = %q", code, output.String())
+	}
+}
+
+func TestCobraUsageErrorsReturnExitCodeTwo(t *testing.T) {
+	for _, args := range [][]string{
+		{"auth", "unknown"},
+		{"connect", "demo", "--", "--new"},
+		{"demo", "--new", "--session", "api"},
+		{"config", "path", "extra"},
+	} {
+		var output bytes.Buffer
+		if code := run(context.Background(), args, &output, &output); code != 2 {
+			t.Fatalf("args=%q exit code=%d output=%q", args, code, output.String())
+		}
+		if !strings.Contains(output.String(), "Usage:") {
+			t.Fatalf("args=%q missing usage: %q", args, output.String())
+		}
+	}
+}
+
+func TestBareServerFlagPersistsNormalizedServer(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.json")
+	if code := run(context.Background(), []string{"--config", path, "--server", "https://api.example.com/"}, os.Stdout, os.Stderr); code != 0 {
+		t.Fatalf("exit code = %d", code)
+	}
+	cfg, err := config.Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.ServerURL != "https://api.example.com" {
+		t.Fatalf("server URL = %q", cfg.ServerURL)
+	}
+}
+
+func writeAuthLoginTestProfile(t *testing.T, root, configPath, issuer string) config.ProfileStore {
+	t.Helper()
+	isolateCommandCredentialLocation(t, root)
+	profileDir := filepath.Join(root, "credentials")
+	configJSON := `{"server_url":` + quote(issuer) + `,"auth":{"allow_file_fallback":true,"profile_dir":` + quote(profileDir) + `}}`
+	if err := os.WriteFile(configPath, []byte(configJSON), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	store := config.ProfileStore{Path: profileDir, Secrets: config.FileSecretStore{Dir: filepath.Join(profileDir, "secrets")}}
+	expires := time.Now().UTC().Add(time.Hour)
+	profile := config.Profile{Issuer: issuer, Account: config.Account{ID: "account_1", Email: "old@example.test"}, CLIClientSessionID: "cls_old", AccessExpiresAt: expires}
+	credential := config.Credential{AccessToken: "access-old", RefreshToken: "refresh-old", TokenType: "Bearer", ExpiresAt: expires}
+	if err := store.Save(profile, credential); err != nil {
+		t.Fatal(err)
+	}
+	return store
+}
+
+func TestSessionNameTakesTextAPersonTypes(t *testing.T) {
+	for _, name := range []string{"xd sp ünï LMW", "Zoë build 1", "東京"} {
+		if err := validateSessionName(name); err != nil {
+			t.Errorf("%q should be valid: %v", name, err)
+		}
+	}
+	for _, name := range []string{"default", " padded", "tab\tname", "bell\a"} {
+		if err := validateSessionName(name); err == nil {
+			t.Errorf("%q should be refused", name)
+		}
+	}
+}
+
+func TestSessionNameReservesOnlyAutomaticShellNames(t *testing.T) {
+	if err := validateSessionName("shell-tools"); err != nil {
+		t.Fatalf("shell-tools should be valid: %v", err)
+	}
+	if err := validateSessionName("shell-2"); err == nil {
+		t.Fatal("shell-2 should be reserved")
+	}
+}
+
+func quote(value string) string {
+	return `"` + strings.ReplaceAll(value, `\`, `\\`) + `"`
+}
+
+func writeTestProfile(t *testing.T, dir, configPath, serverURL string) {
+	t.Helper()
+	writeTestProfileOf(t, dir, configPath, serverURL, config.Account{})
+}
+
+func writeTestProfileOf(t *testing.T, dir, configPath, serverURL string, account config.Account) {
+	t.Helper()
+	isolateCommandCredentialLocation(t, dir)
+	profileDir := filepath.Join(dir, "credentials")
+	configJSON := `{"server_url":` + quote(serverURL) + `,"auth":{"allow_file_fallback":true,"profile_dir":` + quote(profileDir) + `},"connect":{"ready_timeout_seconds":30,"poll_interval_seconds":1,"dial_retries":0}}`
+	if err := os.WriteFile(configPath, []byte(configJSON), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	store := config.ProfileStore{Path: profileDir, Secrets: config.FileSecretStore{Dir: filepath.Join(profileDir, "secrets")}}
+	expires := time.Now().Add(time.Hour)
+	err := store.Save(config.Profile{Issuer: serverURL, Account: account, CLIClientSessionID: "cls_test", AccessExpiresAt: expires}, config.Credential{AccessToken: "token", RefreshToken: "refresh", ExpiresAt: expires})
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+// The default machine list hides disconnected machines, so revoking one again is reported as already done.
+func TestMachineRevokeOfADisconnectedMachineIsAlreadyDone(t *testing.T) {
+	dir := t.TempDir()
+	configPath := filepath.Join(dir, "config.json")
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.Method + " " + r.URL.Path {
+		case "GET /v1/machines":
+			items := []map[string]any{}
+			if r.URL.Query().Get("state") == "disconnected" {
+				items = []map[string]any{{"id": "um_gone", "alias": "studio", "state": "disconnected"}}
+			}
+			writeAPIData(t, w, map[string]any{"items": items, "pagination": map[string]any{"limit": 200, "offset": 0, "total": len(items), "next_offset": nil}})
+		case "GET /v1/workspaces":
+			writeAPIData(t, w, map[string]any{"items": []map[string]any{}, "pagination": map[string]any{"limit": 200, "offset": 0, "total": 0, "next_offset": nil}})
+		case "POST /v1/machines/um_gone/disconnect":
+			t.Fatal("an already disconnected machine was disconnected again")
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+	writeTestProfile(t, dir, configPath, srv.URL)
+	var output bytes.Buffer
+	if code := run(t.Context(), []string{"--config", configPath, "machine", "revoke", "um_gone", "--json"}, &output, &output); code != 0 {
+		t.Fatalf("exit code=%d output=%q", code, output.String())
+	}
+	if !strings.Contains(output.String(), `"outcome":"already_disconnected"`) || !strings.Contains(output.String(), `"id":"um_gone"`) {
+		t.Fatalf("output=%s", output.String())
+	}
+}

@@ -19,8 +19,7 @@ import (
 // serverRecordCommandName is the hidden `pb uninstall` step root runs as the login user to remove the record.
 const serverRecordCommandName = "__server-record"
 
-// serverRecordLoginUser is the account whose sign-in removes this computer's record when root runs pb uninstall
-// (old operatorServerRecordCommand): root's credential store holds no sign-in, and pb accepts the login user's
+// serverRecordLoginUser is the account whose sign-in removes this computer's record when root runs pb uninstall: root's credential store holds no sign-in, and pb accepts the login user's
 // credential files only from that account's processes. ok is false when this is not root or root is the login user.
 var serverRecordLoginUser = func() (statedir.Install, bool) {
 	if os.Geteuid() != 0 || usermode.Enabled() {
@@ -38,17 +37,17 @@ var removeServerRecordAs = func(c *command.Context, account statedir.Install) st
 	}
 	ctx, cancel := context.WithTimeout(c.Context, 2*uninstallServerRecordTimeout)
 	defer cancel()
-	output, err := serverRecordCommand(ctx, c, executable, account).Output()
+	output, err := loginUserStep(ctx, c, executable, account, serverRecordCommandName).Output()
 	if err != nil {
 		return serverRecordKept(fmt.Sprintf("it failed (%v)", err))
 	}
 	return strings.TrimSpace(string(output))
 }
 
-// serverRecordCommand carries the selected configuration and server, and of root's environment only what reaching
+// loginUserStep is a hidden `pb uninstall` step as the login user. It carries the selected configuration and server, and of root's environment only what reaching
 // the server needs; the login user's session bus, when it runs, holds a desktop keyring sign-in.
-func serverRecordCommand(ctx context.Context, c *command.Context, executable string, account statedir.Install) *exec.Cmd {
-	arguments := []string{"uninstall", serverRecordCommandName}
+func loginUserStep(ctx context.Context, c *command.Context, executable string, account statedir.Install, step string) *exec.Cmd {
+	arguments := []string{"uninstall", step}
 	for _, name := range []string{"config", "server"} {
 		value := c.String(name)
 		if name == "config" && value != "" {

@@ -121,8 +121,8 @@ func (t *BodyTap) release() {
 	t.mu.Unlock()
 }
 
-// RequestBodyTap creates a bounded tap owned by this admitted capture; ResponseBodyTap and RawBodyTap do the same.
-// Disabled policy modes retain no bytes. RawBodyTap's
+// RequestBodyTap creates a bounded tap owned by this admitted capture; ResponseBodyTap and RawRequestTap do the same.
+// Disabled policy modes retain no bytes. RawRequestTap's
 // limit is the whole raw-request ceiling; callers must still include serialized
 // request headers in that same ceiling when assembling RawRequest.
 func (p *Pending) RequestBodyTap() *BodyTap {

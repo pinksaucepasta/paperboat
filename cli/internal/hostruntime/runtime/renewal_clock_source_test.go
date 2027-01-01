@@ -9,11 +9,8 @@ import (
 	"testing"
 )
 
-// X-27: a machine whose clock is 10 minutes ahead went offline for its peers. The runtime's token renewers
-// were built with Clock: time.Now, so renewal proofs carried the machine's clock, the server refused them
-// (it accepts a proof within a minute of its own time), the tokens ran out and runtime observations stopped.
-// The renewer's own default is the server's clock (enrollment.TestRenewalWorksOnAMachineTenMinutesBehind):
-// no production renewer here may set another.
+// The server accepts a renewal proof only within a minute of its own time, so no production renewer
+// may set its own Clock: the default is the server's clock.
 func TestRuntimeTokenRenewersUseTheServerClock(t *testing.T) {
 	entries, err := os.ReadDir(".")
 	if err != nil {

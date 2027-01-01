@@ -17,19 +17,11 @@ import (
 	"github.com/pinksaucepasta/paperboat/shared/base64url"
 )
 
-// Refused helper-identity renewals (rehearsal 2026-11-30: stale pb copies on one home network sent about one refused
-// renewal a second; their 401s used up that network's sign-in budget, so neighbours' real sign-ins were answered 429).
-//
-// A renewal whose proof names a helper is charged to a bucket of its own, keyed by the client network and the helper the
-// proof claims, never to the network's sign-in budget: one broken machine slows only itself. The key includes the
-// network, so a forged proof naming another machine can only slow that machine's renewals from the forger's own
-// network. Over budget the answer is 429 with Retry-After, before any database work. Renewals with no readable
-// helper claim keep the network failure bucket (guessing protection unchanged).
-//
-// The answer to a refused renewal is final: 401 needs_login, which clients treat as "stop, sign in again". Log lines
-// for one key are sampled after the first few, every refusal still counts (renewalRefusalsTotal), and a key that keeps
-// being refused raises one alert an hour naming the machine (GlitchTip through supportreport), so a storm is visible
-// without packet captures.
+// Refused helper-identity renewals are charged to a bucket keyed by client network and claimed helper, never to the
+// network's sign-in budget, so one broken machine slows only itself (and a forged proof only the forger's network).
+// Over budget: 429 with Retry-After, before any database work. Renewals with no readable helper claim keep the network
+// failure bucket. A refused renewal's answer is final (401 needs_login: stop, sign in again). Logs are sampled, every
+// refusal is counted, and a key that keeps being refused raises one alert an hour naming the machine.
 const (
 	renewalNeedsLoginCode    = "needs_login"
 	renewalNeedsLoginMessage = "This machine's credential is no longer accepted. Sign in again: run pb pair on the machine."
@@ -78,6 +70,11 @@ func newRenewalRefusals(now func() time.Time, alert func(context.Context, string
 }
 
 type quietRefusalKey struct{}
+
+// quietly marks a request whose refusal is a plain answer ("none"): no log line and no support record.
+func quietly(r *http.Request) *http.Request {
+	return r.WithContext(context.WithValue(r.Context(), quietRefusalKey{}, true))
+}
 
 // quietRefusal reports whether this request's refusal log lines are sampled out (the refusal is still counted).
 func quietRefusal(r *http.Request) bool {

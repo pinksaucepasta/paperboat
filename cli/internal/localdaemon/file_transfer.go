@@ -75,7 +75,7 @@ func NewFileTransferBroker(peerTunnel nativeTransferPreparer) (*FileTransferBrok
 	if peerTunnel == nil {
 		return nil, ErrInvalidInventoryConfig
 	}
-	// Deadlines are server-issued, so they are judged on the server clock (F21-02).
+	// Deadlines are server-issued, so they are judged on the server clock.
 	return &FileTransferBroker{tunnel: peerTunnel, now: serverclock.Now, leases: make(map[string]daemonTransferLease)}, nil
 }
 
@@ -153,9 +153,9 @@ func eligiblePath(kind tailnet.PathKind) bool {
 	return kind == tailnet.PathDirect || kind == tailnet.PathSelfHostedRelay
 }
 
-// openEligibleStream opens an Unlimited stream only on a direct or self-hosted relay path, and closes it as
-// soon as the path moves to a hosted relay or none (PLAN 3b File transfer modes). At most the bytes in flight
-// when the path changed cross the new path; the sender resumes from the committed offset when a path returns.
+// openEligibleStream opens an Unlimited stream only on a direct or self-hosted relay path, and closes it as soon as the
+// path moves to a hosted relay or none. At most the bytes in flight when the path changed cross the new path; the
+// sender resumes from the committed offset when a path returns.
 func (b *FileTransferBroker) openEligibleStream(ctx context.Context, lease daemonTransferLease) (net.Conn, error) {
 	watch, stopWatch := context.WithCancel(context.Background())
 	kind, changed := b.tunnel.PathEligibility(watch, lease.machineID)

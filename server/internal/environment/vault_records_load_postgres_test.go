@@ -2,13 +2,12 @@
 
 package environment
 
-// F21-170: ENV under load, no storm and no slow neighbor. Many accounts write 1,000-record batches and read their
-// scope at once while one unrelated account does small reads and writes; the neighbor's latency under that load
-// against its latency alone is the slow-neighbor check, the database's idle-in-transaction and lock-wait samples
-// are the storm check, and the bound (256 KiB live) must still refuse cleanly under it.
+// ENV under load: many accounts write 1,000-record batches and read their scope while one unrelated account does small
+// reads and writes. Checked: that neighbor's latency, idle-in-transaction and lock-wait samples, and that the
+// 256 KiB live bound still refuses cleanly.
 //
 //	PAPERBOAT_TEST_DATABASE_DSN=... go test -tags load -run TestLoadVaultRecords -v ./internal/environment/
-//	(PAPERBOAT_LOAD_ENV_ACCOUNTS, PAPERBOAT_LOAD_ENV_SECONDS: 20 accounts and 20 s by default (8 of them at full batches))
+//	(PAPERBOAT_LOAD_ENV_ACCOUNTS, PAPERBOAT_LOAD_ENV_SECONDS: 20 accounts and 20 s by default)
 
 import (
 	"bytes"

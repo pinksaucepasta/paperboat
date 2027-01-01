@@ -9,9 +9,8 @@ import (
 	"golang.org/x/term"
 )
 
-// Windows has no SIGWINCH, and stdin is read as a byte stream, so console
-// resize events are not available either: poll the console size, as the
-// Docker CLI does (cli/command/container/tty.go MonitorTtySize).
+// Windows has no SIGWINCH, and stdin is read as a byte stream, so console resize events are not available either: poll
+// the console size.
 func notifyWinch(ch chan<- os.Signal) (stop func()) {
 	ticker := time.NewTicker(winchPollInterval)
 	done, finished := make(chan struct{}), make(chan struct{})

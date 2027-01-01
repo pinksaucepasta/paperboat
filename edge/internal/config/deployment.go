@@ -18,7 +18,6 @@ import (
 
 const (
 	maxDeploymentBytes        = 1 << 20
-	defaultGatewayBodyBytes   = 100 << 20 // Cloudflare's free-plan request body limit
 	defaultGatewayHeaderBytes = 32 << 10
 	maximumGatewayHeaderBytes = 128 << 10
 )
@@ -53,7 +52,6 @@ type Deployment struct {
 	RuntimeBaseDomain string        `json:"runtime_base_domain"`
 	ControlInterval   time.Duration `json:"control_interval"`
 	ControlTimeout    time.Duration `json:"control_timeout"`
-	MaxBodyBytes      int64         `json:"max_body_bytes"`
 	MaxHeaderBytes    int64         `json:"max_header_bytes"`
 
 	// TunnelCarrierInterval is how often the edge pulls new tunnel carrier admissions. A new
@@ -93,7 +91,7 @@ func LoadDeployment(path string) (Deployment, error) {
 	if len(data) > maxDeploymentBytes {
 		return Deployment{}, invalid("deployment config", errors.New("document is oversized"))
 	}
-	deployment := Deployment{MaxBodyBytes: defaultGatewayBodyBytes, MaxHeaderBytes: defaultGatewayHeaderBytes}
+	deployment := Deployment{MaxHeaderBytes: defaultGatewayHeaderBytes}
 	// Written by pbh or deploy tooling of another release: unknown fields are ignored (a rollback or an update must
 	// still start), duplicates stay refused, and every value this build uses is validated below.
 	if err := strictjson.DecodeResponse(data, &deployment, 64); err != nil {
@@ -183,7 +181,7 @@ func (d Deployment) validate() error {
 	if d.RequestBodyIdleTimeout != 0 && (d.RequestBodyIdleTimeout < time.Second || d.RequestBodyIdleTimeout > time.Hour) {
 		return errors.New("request_body_idle_timeout must be between 1s and 1h")
 	}
-	if d.ControlInterval <= 0 || d.ControlInterval > time.Minute || d.ControlTimeout <= 0 || d.ControlTimeout > 30*time.Second || d.MaxBodyBytes < 1 || d.MaxHeaderBytes < 1024 || d.MaxHeaderBytes > maximumGatewayHeaderBytes {
+	if d.ControlInterval <= 0 || d.ControlInterval > time.Minute || d.ControlTimeout <= 0 || d.ControlTimeout > 30*time.Second || d.MaxHeaderBytes < 1024 || d.MaxHeaderBytes > maximumGatewayHeaderBytes {
 		return errors.New("deployment bounds are invalid")
 	}
 	return nil
@@ -219,8 +217,8 @@ func carrierEndpoint(address string) error {
 // DefaultTunnelCarrierInterval keeps a new temporary tunnel's wait for edge admission well under a second.
 const DefaultTunnelCarrierInterval = 500 * time.Millisecond
 
-// DefaultPublicTCPIdleTimeout keeps long quiet sessions (SSH, databases) open and still reclaims
-// streams whose peers vanished (coordinator decision 2026-10-26; no lifetime cap).
+// DefaultPublicTCPIdleTimeout keeps long quiet sessions (SSH, databases) open and still reclaims streams
+// whose peers vanished. There is no lifetime cap.
 const DefaultPublicTCPIdleTimeout = time.Hour
 
 // PublicTCPIdle is the effective idle timeout of public TCP and TLS streams.

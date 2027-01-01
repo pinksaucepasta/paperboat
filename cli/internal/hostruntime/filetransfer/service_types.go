@@ -29,7 +29,7 @@ type Policy struct {
 	AutomaticMaxBatchBytes int64  `json:"automatic_max_batch_bytes,omitempty"`
 }
 
-// AutomaticTransferLimit is the largest Automatic transfer: 2,000,000,000 bytes (PLAN 3b, File transfer modes).
+// AutomaticTransferLimit is the largest Automatic transfer: 2,000,000,000 bytes.
 const AutomaticTransferLimit = terminalprotocol.AutomaticTransferLimit
 
 // Bounds is the per-file and per-batch byte bound: the Automatic batch bound for both (an Unlimited batch carries
@@ -105,9 +105,9 @@ type CreateRequest struct {
 	SessionID            string
 	DeliveryClientID     string
 	Files                []File
-	// MaxBytes and TransferMode are the credential's signed transfer claims (PLAN 3b File transfer modes). When the
-	// credential carries them they replace the policy caps as this batch's bound: automatic is bounded by MaxBytes
-	// (its declared total), unlimited by nothing but the destination's free space.
+	// MaxBytes and TransferMode are the credential's signed transfer claims. When present they replace the
+	// policy caps as this batch's bound: automatic is bounded by MaxBytes, unlimited only by the
+	// destination's free space.
 	MaxBytes     int64
 	TransferMode string
 }

@@ -1,10 +1,8 @@
-// Package nativesignature verifies operating-system signature integrity. TUF
-// establishes release identity; publisher certificates and notarization are
-// optional. Darwin executable code signatures must remain valid. A Windows
-// release is Authenticode-checked only when its signed release metadata marks
-// the target as signed (releaseindex.Target.AuthenticodeSigned); until the
-// release workflow signs and marks it, the TUF digest and PE checks are the
-// trust root.
+// Package nativesignature verifies operating-system signature integrity. TUF establishes release
+// identity; publisher certificates and notarization are optional. Darwin code signatures must remain
+// valid. A Windows release is Authenticode-checked only when its signed release metadata marks the
+// target signed (releaseindex.Target.AuthenticodeSigned); otherwise the TUF digest and PE checks are
+// the trust root.
 package nativesignature
 
 import (

@@ -9,9 +9,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/causetext"
 )
 
-// Main 15fc66e584 TestFailedInstallStepKeepsItsPrintedReasonInTheCause (install_running_inventory_unix_test.go:256).
-// L337: a privileged install step that failed printed its reason to the terminal only; the local failure record held
-// "exit status 1". The step's last stderr is kept in the error's causes (privilegedStepError).
+// A failed privileged step's last stderr is kept in the error's causes, not only printed.
 func TestFailedInstallStepKeepsItsPrintedReasonInTheCause(t *testing.T) {
 	executable, source, server := privilegedStepFixture(t)
 	fakePrivilegedStep(t, "cat >/dev/null; echo 'the daemon did not become ready on the new version' >&2; exit 1")

@@ -34,7 +34,7 @@ func TestRawTunnelLimitIsATyped409(t *testing.T) {
 	}
 }
 
-// Free includes no public TCP or UDP tunnel (user decision 2026-11-28): the refusal says Pro is needed and names private access.
+// Free includes no public TCP or UDP tunnel: the refusal says Pro is needed and names private access.
 func TestRawTunnelsOnFreeNeedPro(t *testing.T) {
 	recorder := httptest.NewRecorder()
 	request := httptest.NewRequest(http.MethodPost, "/v1/tunnels", nil)
@@ -56,7 +56,7 @@ func TestRawTunnelsOnFreeNeedPro(t *testing.T) {
 	if limit, ok := body.Error.Details["limit"].(float64); !ok || limit != 0 || body.Error.Details["plan"] != "free" || body.Error.Details["kind"] != string(planlimits.RawTunnels) {
 		t.Fatalf("details=%#v (want plan free, limit 0)", body.Error.Details)
 	}
-	if body.Error.Code != "raw_tunnels_limit_reached" || !strings.HasPrefix(body.Error.Message, "Public TCP and UDP tunnels need Pro or your own edge (`pb edge --help`). Privately it works already, with nothing to create: `pb resolve <machine>` shows the address, add the port.") || strings.Contains(body.Error.Message, "limit of 0") {
+	if body.Error.Code != "raw_tunnels_limit_reached" || !strings.HasPrefix(body.Error.Message, "Public TCP and UDP tunnels need Pro or your own edge (add one under Network, Regions). Private access works already, with nothing to create.") || strings.Contains(body.Error.Message, "limit of 0") {
 		t.Fatalf("error=%+v", body.Error)
 	}
 }
@@ -71,7 +71,7 @@ func TestBrowserPublicOnFreeNamesSelfHostedEdge(t *testing.T) {
 	if recorder.Code != http.StatusConflict || json.Unmarshal(recorder.Body.Bytes(), &body) != nil {
 		t.Fatalf("status=%d body=%s", recorder.Code, recorder.Body.String())
 	}
-	if body.Error.Code != "browser_public_needs_pro" || body.Error.Message != "On the free plan, a link is open only to you and the people you add. Upgrade to Pro to open it to anyone. Or run it on your own edge: self-hosted edges have no plan limits (`pb edge --help`)." {
+	if body.Error.Code != "browser_public_needs_pro" || body.Error.Message != "On the Free plan, only you and people you add can open a link. Upgrade to Pro to make it public, or add your own edge under Network, Regions." {
 		t.Fatalf("error=%+v", body.Error)
 	}
 }
@@ -79,7 +79,7 @@ func TestBrowserPublicOnFreeNamesSelfHostedEdge(t *testing.T) {
 // R7: `pb tunnel route add --protocol tcp` on Free reached writeTunnelResourceError, which had no plan-limit case, and
 // answered 500 (pb retried and said "temporarily unavailable"). It is the same typed 409, details and text as create.
 func TestRawTunnelRouteAddOnFreeIsATyped409(t *testing.T) {
-	// Through the real route-create handler (P2, F13-03T): the service refuses as tunnelv1 does on Free.
+	// Through the real route-create handler: the service refuses as tunnelv1 does on Free.
 	service := &resourceAPIStub{createRouteFn: func(context.Context, tunnelapi.RequestContext, string, tunnelv1.RouteCreateRequest) (tunnelv1.RouteMutationResult, error) {
 		return tunnelv1.RouteMutationResult{}, fmt.Errorf("create route: %w", &planlimits.LimitError{Kind: planlimits.RawTunnels, Plan: planlimits.Free, Limit: 0, Used: 0})
 	}}

@@ -1,7 +1,10 @@
 "use client"
 
-import { CheckCircleIcon, CircleNotchIcon, WarningCircleIcon, WarningIcon } from "@phosphor-icons/react"
+import { Fragment } from "react"
+import { CaretRightIcon, CheckCircleIcon, CircleNotchIcon, WarningCircleIcon, WarningIcon } from "@phosphor-icons/react"
 import { CommandBlock } from "@/components/command-block"
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible"
+import { Skeleton } from "@/components/ui/skeleton"
 import { recordName, type Domain, type DomainRecord, type Domains } from "@/lib/domains"
 import { cn } from "@/lib/utils"
 
@@ -20,6 +23,11 @@ const pills: Record<Exclude<RecordStatus, "not_checked">, { label: string; tone:
     label: "Verified",
     tone: "bg-success/10 text-success",
     icon: <CheckCircleIcon weight="fill" />,
+  },
+  root_cname: {
+    label: "CNAME on root",
+    tone: "bg-amber-500/15 text-amber-700",
+    icon: <WarningIcon weight="fill" />,
   },
   wrong_address: {
     label: "Wrong address",
@@ -70,24 +78,17 @@ export function DnsHealth({ health }: { health: Domain["dns_health"] }) {
 }
 
 /** What the user must do about a record, in a sentence. Nothing for a verified or pending one. */
-function problem(record: DomainRecord, all: DomainRecord[]): string | undefined {
+function problem(record: DomainRecord): string | undefined {
   if (record.purpose === "verification") return undefined // the domain's dns_failure message already says it
   if (record.record_status === "missing" && record.purpose === "private_access")
     return "Not in DNS yet. Names under this domain open once it is."
   if (record.record_status === "missing" && record.purpose === "region_routing")
-    return "Not in DNS yet. Until it is, TCP and UDP tunnels in this region are at your node’s IP address."
-  if (record.record_status === "missing")
-    return "Not in DNS yet. Names still work through your other records, with one fewer address to reach them at."
+    return "Not in DNS yet. TCP and UDP tunnels on your own nodes in this region need it."
+  if (record.record_status === "missing") return "Not in DNS yet. Names under this domain work once it is."
   if (record.record_status !== "wrong_address") return undefined
-  // Offending values are those DNS returns that none of the expected records for this name has.
-  const expected = new Set(
-    all.filter((other) => other.name === record.name).flatMap((other) => [other.value, ...(other.addresses ?? [])]),
-  )
-  const stray = record.observed_values.filter((value) => !expected.has(value))
+  const stray = record.observed_values.filter((value) => value !== record.value)
   const values = stray.length ? stray : record.observed_values
-  if (record.purpose === "private_access")
-    return `DNS returns ${values.join(", ")} for this name. It needs ${record.value} and nothing else: change it at your DNS provider.`
-  return `DNS returns ${values.join(", ")} for this name, which ${values.length === 1 ? "is not one of your region machines" : "are not your region machines"}. Visitors sent there fail: remove ${values.length === 1 ? "it" : "them"} at your DNS provider.`
+  return `DNS returns ${values.join(", ")} for this name. Change the record to ${record.value}.`
 }
 
 /** What to copy into the DNS provider, inside a `dl` of two columns. */
@@ -97,7 +98,12 @@ function NameAndValue({ record, useZone }: { record: DomainRecord } & Pick<Domai
     <>
       <dt className="text-muted-foreground">Name</dt>
       <dd className="min-w-0">
-        <CommandBlock command={recordName(record.name, zone)} label="Copy name" />
+        {zone === undefined ? (
+          // The height of the line that takes its place: a name that gets shorter could be copied as it was.
+          <Skeleton className="h-[calc(1.625*0.75rem+1.5rem)] rounded-lg" />
+        ) : (
+          <CommandBlock command={recordName(record.name, zone)} label="Copy name" />
+        )}
       </dd>
       <dt className="text-muted-foreground">Value</dt>
       <dd className="min-w-0">
@@ -108,56 +114,71 @@ function NameAndValue({ record, useZone }: { record: DomainRecord } & Pick<Domai
 }
 
 /** One expected DNS record with its status. Name and value stay whole on one line and copy on click. */
-function Record({ record, all, useZone }: { record: DomainRecord; all: DomainRecord[] } & Pick<Domains, "useZone">) {
-  const note = problem(record, all)
-  return (
-    <div className="flex flex-col gap-1.5" data-dns-record={record.purpose}>
-      <div className="flex min-h-5 items-center justify-between gap-3">
-        <p className="text-xs text-muted-foreground">{purposes[record.purpose] ?? record.purpose}</p>
-        {record.record_status !== "not_checked" && <Pill status={record.record_status} />}
-      </div>
+function Record({ record, useZone }: { record: DomainRecord } & Pick<Domains, "useZone">) {
+  // The root record's line and wrong-record notes (e.g. Cloudflare proxy) are the server's, the same as pb prints.
+  const note = record.apex_note ?? record.note ?? problem(record)
+  const details = (
+    <>
       <dl className="grid grid-cols-[3rem_minmax(0,1fr)] items-center gap-x-3 gap-y-1.5 text-sm">
         <dt className="text-muted-foreground">Type</dt>
         <dd className="font-mono text-code">{record.type === "ANAME" ? "ALIAS / ANAME" : record.type}</dd>
         <NameAndValue record={record} useZone={useZone} />
       </dl>
-      {record.type === "ANAME" && (
-        <p data-dns-apex-note className="text-sm text-muted-foreground">
-          A root domain cannot have a CNAME. Use your provider&apos;s ALIAS, ANAME or CNAME flattening to {record.value}
-          ; without one, add{" "}
-          {record.addresses?.length ? "these" : "A and AAAA records with the addresses it resolves to"}.
-          {record.addresses?.map((address) => (
-            <span key={address} className="block font-mono text-code break-all">
-              {address.includes(":") ? "AAAA" : "A"} {address}
-            </span>
-          ))}
-        </p>
-      )}
       {note && (
         <p
-          data-dns-note
+          {...{ [record.apex_note ? "data-dns-apex-note" : "data-dns-note"]: true }}
           className={cn(
             "text-sm",
-            record.record_status === "wrong_address" ? "text-destructive" : "text-muted-foreground",
+            record.record_status === "wrong_address"
+              ? "text-destructive"
+              : record.record_status === "root_cname"
+                ? "text-amber-700"
+                : "text-muted-foreground",
           )}
         >
           {note}
         </p>
       )}
+    </>
+  )
+  if (record.record_status === "not_checked")
+    return (
+      <Collapsible className="group flex flex-col gap-1.5" data-dns-record={record.purpose}>
+        <CollapsibleTrigger className="flex min-h-5 cursor-pointer items-center gap-1.5 rounded-sm text-left text-xs text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/30">
+          <CaretRightIcon className="size-3.5 shrink-0 group-data-open:rotate-90" aria-hidden />
+          {`Optional: only to use ${record.name} itself`}
+        </CollapsibleTrigger>
+        <CollapsibleContent className="flex flex-col gap-1.5">{details}</CollapsibleContent>
+      </Collapsible>
+    )
+  return (
+    <div className="flex flex-col gap-1.5" data-dns-record={record.purpose}>
+      <div className="flex min-h-5 items-center justify-between gap-3">
+        <p className="text-xs text-muted-foreground">{purposes[record.purpose] ?? record.purpose}</p>
+        <Pill status={record.record_status} />
+      </div>
+      {details}
     </div>
   )
 }
 
-/** The expected records. The root-domain record is optional: it shows only once something uses the root domain. */
+/** The expected records. The root-domain record is optional, and checked only once something uses the root domain. */
 export function DnsRecords({ domain, useZone }: { domain: Domain } & Pick<Domains, "useZone">) {
-  return domain.records
-    .filter((record) => record.record_status !== "not_checked")
-    .map((record) => (
-      <Record
-        key={`${record.name}-${record.type}-${record.value}`}
-        record={record}
-        all={domain.records}
-        useZone={useZone}
-      />
-    ))
+  const note = domain.routing_note && (
+    <p data-dns-routing-note className="text-sm text-muted-foreground">
+      {domain.routing_note}
+    </p>
+  )
+  const afterVerification = domain.records.findIndex((record) => record.purpose === "verification")
+  return (
+    <>
+      {note && afterVerification < 0 && note}
+      {domain.records.map((record, index) => (
+        <Fragment key={`${record.name}-${record.type}-${record.value}`}>
+          <Record record={record} useZone={useZone} />
+          {note && index === afterVerification && note}
+        </Fragment>
+      ))}
+    </>
+  )
 }

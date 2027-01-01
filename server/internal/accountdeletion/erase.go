@@ -32,6 +32,12 @@ const (
 // ErrLastAdmin says nobody could open the admin panel any more.
 var ErrLastAdmin = errors.New("the last admin of the server cannot delete their account")
 
+// teamsMachines are the machines the account added to a team: they, their identity and their ENV key go on for the team.
+const teamsMachines = `SELECT id FROM live_user_machines WHERE user_id=$1 AND owner_team_id IS NOT NULL`
+
+// waits: the account waits for approval. Whoever made it need not own the address, so invitations for the address stay.
+const waits = `(SELECT status FROM users WHERE id=$1)='waiting'`
+
 // eraseSteps are the personal rows the deletion removes, revokes or stops. Each is scoped to the
 // account in $1. Order matters: a row is removed after the rows that reference it.
 var eraseSteps = []struct{ name, query string }{
@@ -47,19 +53,19 @@ var eraseSteps = []struct{ name, query string }{
 	{"recording shares", `DELETE FROM recording_shares WHERE created_by=$1`},
 	{"browser terminal tickets", `DELETE FROM browser_terminal_tickets WHERE user_id=$1`},
 
-	{"peer enrollment requests", `DELETE FROM peer_endpoint_enrollment_requests WHERE user_id=$1`},
-	{"peer certificate operations", `DELETE FROM peer_endpoint_certificate_operations WHERE user_id=$1`},
-	{"peer certificate revocations", `DELETE FROM peer_endpoint_certificate_revocations WHERE user_id=$1`},
-	{"peer registration operations", `DELETE FROM peer_network_registration_operations WHERE user_id=$1`},
+	{"peer enrollment requests", `DELETE FROM peer_endpoint_enrollment_requests WHERE user_id=$1 AND endpoint_id NOT IN (` + teamsMachines + `)`},
+	{"peer certificate operations", `DELETE FROM peer_endpoint_certificate_operations WHERE user_id=$1 AND certificate_fingerprint NOT IN (SELECT fingerprint FROM peer_endpoint_certificates WHERE endpoint_id IN (` + teamsMachines + `))`},
+	{"peer certificate revocations", `DELETE FROM peer_endpoint_certificate_revocations WHERE user_id=$1 AND certificate_fingerprint NOT IN (SELECT fingerprint FROM peer_endpoint_certificates WHERE endpoint_id IN (` + teamsMachines + `))`},
+	{"peer registration operations", `DELETE FROM peer_network_registration_operations WHERE user_id=$1 AND endpoint_id NOT IN (` + teamsMachines + `)`},
 	// Identities reference their certificate (ON DELETE RESTRICT), so they go first.
-	{"peer network identities", `DELETE FROM peer_network_identities WHERE user_id=$1`},
-	{"peer endpoint certificates", `DELETE FROM peer_endpoint_certificates WHERE user_id=$1`},
+	{"peer network identities", `DELETE FROM peer_network_identities WHERE user_id=$1 AND endpoint_id NOT IN (` + teamsMachines + `)`},
+	{"peer endpoint certificates", `DELETE FROM peer_endpoint_certificates WHERE user_id=$1 AND endpoint_id NOT IN (` + teamsMachines + `)`},
 	{"account E2EE keys", `DELETE FROM account_e2ee_keys WHERE user_id=$1`},
 	{"account E2EE roots", `DELETE FROM account_e2ee_roots WHERE user_id=$1`},
 
 	// Every workspace: a personal layer exists in each team workspace the account joined (vault_layers.go).
 	{"personal ENV scopes", `DELETE FROM environment_vault_scopes WHERE owner_kind='personal' AND owner_id=$1`},
-	{"personal ENV hosts", `DELETE FROM environment_vault_hosts WHERE account_id=$1`},
+	{"personal ENV hosts", `DELETE FROM environment_vault_hosts WHERE account_id=$1 AND machine_id NOT IN (` + teamsMachines + `)`},
 	{"personal ENV rotations", `DELETE FROM environment_vault_personal_rotation_scopes WHERE account_id=$1`},
 	{"personal ENV rotations", `DELETE FROM environment_vault_personal_rotations WHERE account_id=$1`},
 	{"personal ENV epochs", `DELETE FROM environment_vault_personal_epochs WHERE account_id=$1`},
@@ -72,25 +78,25 @@ var eraseSteps = []struct{ name, query string }{
 	{"use of others' nodes", `SELECT paperboat.selfhost_leave_all_v1('account',$1)`},
 
 	{"personal tunnel leases", `UPDATE tunnel_leases SET end_reason='stopped' WHERE end_reason IS NULL AND tunnel_id IN (SELECT id FROM tunnels WHERE account_id=$1 AND owner_team_id IS NULL)`},
-	{"lazy activations", `DELETE FROM lazy_activations WHERE policy_id IN (SELECT id FROM lazy_access_policies WHERE account_id=$1)`},
-	{"lazy access policies", `DELETE FROM lazy_access_policies WHERE account_id=$1`},
-	{"lazy runtime owners", `DELETE FROM lazy_runtime_owners WHERE account_id=$1`},
+	// What is on a machine they added to a team is the team's: browser ports, domains, logs and who may open a tunnel stay.
+	{"lazy activations", `DELETE FROM lazy_activations WHERE policy_id IN (SELECT id FROM lazy_access_policies WHERE account_id=$1 AND machine_id NOT IN (SELECT id FROM live_user_machines WHERE user_id=$1 AND owner_team_id IS NOT NULL))`},
+	{"lazy access policies", `DELETE FROM lazy_access_policies WHERE account_id=$1 AND machine_id NOT IN (SELECT id FROM live_user_machines WHERE user_id=$1 AND owner_team_id IS NOT NULL)`},
+	{"lazy runtime owners", `DELETE FROM lazy_runtime_owners WHERE account_id=$1 AND machine_id NOT IN (SELECT id FROM live_user_machines WHERE user_id=$1 AND owner_team_id IS NOT NULL)`},
 	{"personal endpoints", `DELETE FROM endpoints WHERE account_id=$1 AND owner_team_id IS NULL`},
 
 	{"personal tunnel routes", `UPDATE tunnel_routes SET desired_state='deleted', deleted_at=now(), updated_at=now(), generation=generation+1 WHERE desired_state<>'deleted' AND tunnel_id IN (SELECT id FROM tunnels WHERE account_id=$1 AND owner_team_id IS NULL)`},
-	{"personal tunnel domains", `UPDATE tunnel_domains SET deleted_at=now(), updated_at=now(), generation=generation+1 WHERE account_id=$1 AND deleted_at IS NULL`},
-	{"personal tunnels", `UPDATE tunnels SET desired_state='deleted', deleted_at=now(), updated_at=now(), generation=generation+1 WHERE account_id=$1 AND owner_team_id IS NULL AND deleted_at IS NULL`},
-	{"tunnel logs", `DELETE FROM tunnel_log_entries WHERE account_id=$1`},
+	{"personal tunnel domains", `UPDATE tunnel_domains SET deleted_at=now(), updated_at=now(), generation=generation+1 WHERE account_id=$1 AND deleted_at IS NULL AND NOT EXISTS(SELECT 1 FROM tunnels t JOIN live_user_machines m ON m.id=t.created_by_host_id AND m.owner_team_id=t.owner_team_id WHERE t.id=tunnel_domains.tunnel_id)`},
+	{"personal tunnels", `UPDATE tunnels SET desired_state='deleted', paused_by_plan=false, deleted_at=now(), updated_at=now(), generation=generation+1 WHERE account_id=$1 AND owner_team_id IS NULL AND deleted_at IS NULL`},
+	{"tunnel logs", `DELETE FROM tunnel_log_entries WHERE account_id=$1 AND NOT EXISTS(SELECT 1 FROM tunnels t JOIN live_user_machines m ON m.id=t.created_by_host_id AND m.owner_team_id=t.owner_team_id WHERE t.id=tunnel_log_entries.tunnel_id)`},
 
 	{"config conflict resolutions", `DELETE FROM control_config_conflict_resolutions WHERE requested_by_user_id=$1`},
-	{"team config default adoptions", `DELETE FROM team_config_default_adoptions WHERE account_id=$1`},
 	{"personal config credentials", `DELETE FROM control_config_credentials WHERE machine_id IN (SELECT id FROM user_machines WHERE user_id=$1 AND owner_team_id IS NULL)`},
 	{"personal config assignments", `DELETE FROM control_config_assignments WHERE machine_id IN (SELECT id FROM user_machines WHERE user_id=$1 AND owner_team_id IS NULL)`},
-	{"config repositories", `DELETE FROM control_config_repositories WHERE owner_user_id=$1`},
-	{"config environments", `UPDATE control_environments SET owner_user_id=NULL, desired_state='revoked', revoked_at=coalesce(revoked_at,now()), updated_at=now() WHERE owner_user_id=$1`},
+	{"config repositories", `DELETE FROM control_config_repositories r WHERE owner_user_id=$1 AND NOT EXISTS (SELECT 1 FROM control_config_assignments a JOIN live_user_machines m ON m.id=a.machine_id WHERE a.repository_id=r.id AND a.adopted_team_id=m.owner_team_id)`},
+	{"config environments", `UPDATE control_environments SET owner_user_id=NULL, desired_state='revoked', revoked_at=coalesce(revoked_at,now()), updated_at=now() WHERE owner_user_id=$1 AND NOT EXISTS (SELECT 1 FROM live_user_machines m WHERE m.environment_id=control_environments.id AND m.owner_team_id IS NOT NULL)`},
 	{"config compare admissions", `DELETE FROM config_compare_admissions WHERE account_id=$1`},
 
-	{"mail not sent", `DELETE FROM transactional_mail_outbox WHERE state<>'sent' AND payload->'to' ? (SELECT primary_email FROM users WHERE id=$1)`},
+	{"mail not sent", `DELETE FROM transactional_mail_outbox WHERE state<>'sent' AND payload->'to' ? (SELECT primary_email FROM users WHERE id=$1) AND NOT (invitation_id IS NOT NULL AND ` + waits + `)`},
 	{"team inbox receipts", `DELETE FROM team_inbox_receipt_outbox WHERE recipient_account=$1`},
 	{"team inbox requests", `DELETE FROM team_inbox_requests WHERE sender_account=$1 OR recipient_account=$1`},
 	{"team inbox policies", `DELETE FROM team_inbox_policies WHERE account_id=$1`},
@@ -99,7 +105,6 @@ var eraseSteps = []struct{ name, query string }{
 	{"GitHub native links", `DELETE FROM github_native_links WHERE user_id=$1`},
 	{"GitHub repository provisioning", `DELETE FROM github_repo_provisioning_attempts WHERE user_id=$1`},
 	{"GitHub accounts", `DELETE FROM github_accounts WHERE user_id=$1`},
-	{"GitHub OAuth tokens", `DELETE FROM github_oauth_tokens WHERE user_id=$1`},
 
 	// Usage history: its names and what late reports are matched to go here, in a few rows. Without them no page shows the
 	// sums, and retention removes those in batches (deletedUsageTables). Charged totals stay with the billing record. In a
@@ -111,22 +116,29 @@ var eraseSteps = []struct{ name, query string }{
 	{"billing portal operations", `DELETE FROM billing_portal_operations WHERE user_id=$1`},
 	{"billing checkout reservations", `DELETE FROM billing_checkout_reservations WHERE user_id=$1`},
 
+	{"usage counters", `DELETE FROM product_usage_days WHERE account_id=$1`},
+
 	{"favorites", `DELETE FROM user_favorites WHERE user_id=$1`},
 	{"announcement receipts", `DELETE FROM announcement_receipts WHERE user_id=$1`},
 	{"announcements for the account", `DELETE FROM announcements WHERE audience_kind='user' AND audience_value=$1`},
+	{"notices of the admin panel", `DELETE FROM announcements WHERE audience_kind='admin' AND audience_value IN (SELECT id FROM operator_accounts WHERE user_id=$1)`},
+	{"what was read in the admin panel", `DELETE FROM operator_bell_reads WHERE operator_id IN (SELECT id FROM operator_accounts WHERE user_id=$1)`},
 	{"transfer destination defaults", `DELETE FROM user_transfer_destination_defaults WHERE user_id=$1`},
 	{"personal bucket", `DELETE FROM personal_buckets WHERE account_id=$1`},
 	{"access keys", `DELETE FROM access_keys WHERE created_by=$1`},
-	{"browser viewer policies", `DELETE FROM browser_viewer_policies WHERE owner_account_id=$1`},
+	{"browser viewer policies", `DELETE FROM browser_viewer_policies WHERE owner_account_id=$1 AND NOT EXISTS(SELECT 1 FROM tunnels t JOIN live_user_machines m ON m.id=t.created_by_host_id AND m.owner_team_id=t.owner_team_id WHERE t.id=browser_viewer_policies.resource_id)`},
 	{"browser viewer policies changed for others", `UPDATE browser_viewer_policies SET updated_by_account=owner_account_id WHERE updated_by_account=$1`},
 	{"identity links", `DELETE FROM user_identities WHERE user_id=$1`},
 
 	// A server with its own accounts; empty elsewhere.
 	{"unfinished sign-ins", `DELETE FROM pending_sign_ins WHERE user_id=$1`},
+	{"company accounts", `DELETE FROM team_company_identities WHERE account_id=$1`},
+	{"company log", `UPDATE team_company_log SET subject='' WHERE lower(subject)=(SELECT lower(primary_email) FROM users WHERE id=$1)`},
 	{"provider trips", `DELETE FROM sign_in_provider_trips WHERE user_id=$1`},
-	{"sign-in links", `DELETE FROM sign_in_links WHERE user_id=$1 OR paperboat.canonical_email_address(email)=(SELECT paperboat.canonical_email_address(primary_email) FROM users WHERE id=$1)`},
+	{"sign-in links", `DELETE FROM sign_in_links WHERE user_id=$1 OR paperboat.canonical_email_address(email)=(SELECT paperboat.canonical_email_address(primary_email) FROM users WHERE id=$1) AND NOT (kind='invitation' AND ` + waits + `)`},
 	{"second factor", `DELETE FROM user_totp WHERE user_id=$1`},
 	{"recovery codes", `DELETE FROM user_recovery_codes WHERE user_id=$1`},
+	{"passkeys", `DELETE FROM sign_in_passkeys WHERE user_id=$1 OR operator_id=(SELECT id FROM operator_accounts WHERE user_id=$1)`},
 	{"password", `DELETE FROM user_credentials WHERE user_id=$1`},
 	{"session origins", `UPDATE sessions SET client='',address='' WHERE user_id=$1 AND (client<>'' OR address<>'')`},
 	{"agent tokens", `DELETE FROM agent_tokens WHERE user_id=$1`},
@@ -136,8 +148,8 @@ var eraseSteps = []struct{ name, query string }{
 
 // eraseTx performs the whole deletion. It returns OwnedTeamsError before changing anything when the
 // account owns a team with other members; any other error rolls the whole deletion back.
-func (s *Service) eraseTx(ctx context.Context, tx *db.Tx, userID string, locked []string) error {
-	subject, email, deletedTeams, err := planTx(ctx, tx, userID, locked)
+func (s *Service) eraseTx(ctx context.Context, tx *db.Tx, userID, status string, locked []string) error {
+	subject, email, deletedTeams, err := planTx(ctx, tx, userID, status, locked)
 	if err != nil {
 		return err
 	}
@@ -161,6 +173,14 @@ func (s *Service) eraseTx(ctx context.Context, tx *db.Tx, userID string, locked 
 	if err := anonymizeAuditTx(ctx, tx, userID); err != nil {
 		return err
 	}
+	// Staff's log keeps that an account was deleted, and nothing of who: no address, no browser, only its random id.
+	if err := audit.NewWriter(nil).WriteTx(audit.WithClient(ctx, audit.Client{}), tx, audit.Event{ActorType: "deleted_user",
+		EventType: "account.deleted", ResourceType: "account", ResourceID: userID, IdempotencyKey: "account.deleted:" + userID}); err != nil {
+		return fmt.Errorf("account deletion: record it: %w", err)
+	}
+	if status != "active" {
+		email = ""
+	}
 	if err := queueProviderJobsTx(ctx, tx, userID, subject, email, deletedTeams); err != nil {
 		return err
 	}
@@ -174,11 +194,11 @@ func (s *Service) eraseTx(ctx context.Context, tx *db.Tx, userID string, locked 
 
 // planTx locks what the deletion writes (the account's teams, then the account row) and decides it: the single-member
 // teams the account owns are deleted with it; a team it owns with other members blocks it (OwnedTeamsError).
-func planTx(ctx context.Context, tx *db.Tx, userID string, locked []string) (subject, email string, deletedTeams []string, err error) {
+func planTx(ctx context.Context, tx *db.Tx, userID, status string, locked []string) (subject, email string, deletedTeams []string, err error) {
 	if err := db.LockTeamsFor(ctx, tx, true, locked...); err != nil {
 		return "", "", nil, fmt.Errorf("account deletion: lock teams: %w", err)
 	}
-	subject, email, err = lockActiveUserTx(ctx, tx, userID)
+	subject, email, err = lockUserTx(ctx, tx, userID, status)
 	if err != nil {
 		return "", "", nil, err
 	}
@@ -227,9 +247,9 @@ var peerSteps = []string{"CLI client sessions", "peer network identities"}
 //
 // If the erase then fails, the account's sessions and peer identities stay ended: the safe side for an account its
 // owner asked to delete, and the retry completes the deletion.
-func (s *Service) erasePeerStateFirst(ctx context.Context, userID string, locked []string) error {
+func (s *Service) erasePeerStateFirst(ctx context.Context, userID, status string, locked []string) error {
 	return s.db.InReadCommittedTxUnderSessionLock(ctx, userID, environment.VaultAccountLockSeed, func(ctx context.Context, tx *db.Tx) error {
-		_, _, deletedTeams, err := planTx(ctx, tx, userID, locked)
+		_, _, deletedTeams, err := planTx(ctx, tx, userID, status, locked)
 		if err != nil {
 			return nil
 		}
@@ -264,7 +284,7 @@ func accountTeams(ctx context.Context, q interface {
 	return pgx.CollectRows(rows, pgx.RowTo[string])
 }
 
-func lockActiveUserTx(ctx context.Context, tx *db.Tx, userID string) (subject, email string, err error) {
+func lockUserTx(ctx context.Context, tx *db.Tx, userID, wanted string) (subject, email string, err error) {
 	var status string
 	err = tx.QueryRow(ctx, `SELECT workos_subject, primary_email, status FROM users WHERE id=$1 FOR UPDATE`, userID).Scan(&subject, &email, &status)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -273,7 +293,7 @@ func lockActiveUserTx(ctx context.Context, tx *db.Tx, userID string) (subject, e
 	if err != nil {
 		return "", "", fmt.Errorf("account deletion: lock account: %w", err)
 	}
-	if status != "active" {
+	if status != wanted {
 		return "", "", ErrAccountNotActive
 	}
 	return subject, email, nil
@@ -391,7 +411,7 @@ func anonymizeAuditTx(ctx context.Context, tx *db.Tx, userID string) error {
 }
 
 // queueProviderJobsTx records the provider work that runs after commit: the provider's user, every
-// subscription still active on the account or on a team it deleted, and the confirmation mail.
+// subscription still active on the account or on a team it deleted, and the confirmation mail to email ("": to nobody).
 func queueProviderJobsTx(ctx context.Context, tx *db.Tx, userID, subject, email string, deletedTeams []string) error {
 	if subject != "" && subject != userID { // an account of this server itself has no provider behind it
 		if err := queueJobTx(ctx, tx, userID, jobProviderUser, subject, ""); err != nil {
@@ -421,6 +441,9 @@ func queueProviderJobsTx(ctx context.Context, tx *db.Tx, userID, subject, email 
 		if err := queueJobTx(ctx, tx, userID, jobCancelNow, id, ""); err != nil {
 			return err
 		}
+	}
+	if email == "" {
+		return nil
 	}
 	return queueJobTx(ctx, tx, userID, jobConfirmation, confirmationMailID, email)
 }

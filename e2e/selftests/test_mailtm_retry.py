@@ -7,7 +7,7 @@ import unittest
 
 from e2e.core import config
 
-MODULE = config.REPO / 'tools' / 'device-smoke' / 'console_signup.mjs'
+MODULE = config.CHECKS / 'console_signup.mjs'
 
 
 def run(replies):

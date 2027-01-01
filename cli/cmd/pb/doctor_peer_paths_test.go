@@ -14,9 +14,8 @@ import (
 	"github.com/spf13/cobra"
 )
 
-// a test Mac 2026-11-05 (support_d1317b73): pb status said Path none and every connection to the peer failed, while
-// pb doctor said healthy. With no machine selected, doctor names the path to each machine in use and fails on
-// a machine this computer could not reach.
+// With no machine selected, doctor names the path to each machine in use and fails on a machine this computer could
+// not reach.
 func TestDoctorReportsNoPathToAPeerAsUnhealthy(t *testing.T) {
 	noPath := localapi.HealthItem{Code: localapi.NoPathCode, Severity: "error", Title: "No path to macl: the last connection attempt failed", Recovery: "Check that macl is online, then run pb doctor macl.", ETag: localapi.NoPathCode}
 	snapshot := localapi.Snapshot{DaemonState: "ready", Machines: []localapi.MachineStatus{
@@ -75,9 +74,8 @@ func TestDoctorSelectedPathNamesMixedPaths(t *testing.T) {
 	t.Fatal("no selected_path probe")
 }
 
-// L149 (fleet outage 11-12): pb doctor said healthy on every machine while every peer was unreachable, because a path
-// was "selected". From the passive record only: online machines tried inside the window and none reached is a warning
-// naming one machine; a recent success, no attempt at all, or an old failure is not.
+// A path being selected is not success. From the passive record only: online machines tried inside the window and none
+// reached is a warning naming one machine; a recent success, no attempt or an old failure is not.
 func TestDoctorWarnsWhenNoOnlinePeerWasReachedRecently(t *testing.T) {
 	now := time.Date(2026, 11, 17, 9, 0, 0, 0, time.UTC)
 	at := func(ago time.Duration) *time.Time { value := now.Add(-ago); return &value }
@@ -106,8 +104,7 @@ func TestDoctorWarnsWhenNoOnlinePeerWasReachedRecently(t *testing.T) {
 	}
 }
 
-// Plain `pb doctor` (no machine named) checks this computer's update: after a rolled-back update it said
-// nothing while `pb update status` showed failed_update (canary-b 2026-11-26, support_a44f897e).
+// Plain `pb doctor` (no machine named) checks this computer's update, so a rolled-back update is named.
 func TestDoctorChecksTheUpdateWithoutAMachine(t *testing.T) {
 	found := 0
 	for _, probe := range doctorProbes(&cobra.Command{}, localapi.Snapshot{DaemonState: "ready"}, nil) {

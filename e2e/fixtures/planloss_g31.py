@@ -1,5 +1,5 @@
 """G-31's last step: the team loses its plan the way a user does, its Stripe subscription cancelled at once, and
-tools/device-smoke/recordings_planloss.py proves the recordings follow (F25-03).
+checks/recordings_planloss.py proves the recordings follow (F25-03).
 
 The smoke starts a recording and prints {"armed": true}; the subscription is then cancelled through the Stripe API (DELETE,
 no proration) by stripe_sandbox.py `cancel-team`, run on the host that holds the sandbox key (the billing rows' mechanism:
@@ -8,6 +8,7 @@ the plan; the smoke waits for team_plan_required (bounded) and requires a new st
 come back, so the smoke runs with --plan-stays-lost and the recording kept and ended at the loss is read from the database
 with the read-only SQL tool. Cleanup is unchanged: deleting the owner deletes the team (a cancelled subscription is skipped)."""
 import json
+import os
 import queue
 import re
 import shlex
@@ -20,7 +21,7 @@ from pathlib import Path
 from e2e.core import config, verdict as V
 from e2e.platforms.ssh import control_options
 
-SQL_TOOL = Path.home() / 'bin' / 'pb-rehearsal-ro'
+SQL_TOOL = os.environ.get('E2E_SERVER_TOOL', '')  # reads the server's database (e2e/README.md)
 WAIT_MINUTES = 5  # the webhook lands in seconds; the sabotage (no cancel) fails after this
 ARM_LIMIT = 300
 SMOKE_LIMIT = WAIT_MINUTES * 60 + 600
@@ -43,19 +44,19 @@ def json_lines(text):
 
 
 def command(team, target, vault_file):
-    return [sys.executable, str(config.DEVICE_SMOKE / 'recordings_planloss.py'), target, '--team', team,
+    return [sys.executable, str(config.CHECKS / 'recordings_planloss.py'), target, '--team', team,
             '--vault-password-file', str(vault_file), '--wait-minutes', str(WAIT_MINUTES), '--plan-stays-lost']
 
 
 def cancel(owner_email, team):
     """stripe_sandbox.py cancel-team on the key host. -> its JSON answer; raises CheckFailed on any refusal."""
-    host = config.setting('E2E_STRIPE_SANDBOX_HOST', 'SMOKE_STRIPE_SANDBOX_HOST')
-    key_file = config.setting('E2E_STRIPE_SANDBOX_KEY_FILE', 'SMOKE_STRIPE_SANDBOX_KEY_FILE')
+    host = config.setting('E2E_STRIPE_SANDBOX_HOST')
+    key_file = config.setting('E2E_STRIPE_SANDBOX_KEY_FILE')
     if not host or not key_file:
         raise V.SetupError('set SMOKE_STRIPE_SANDBOX_HOST and SMOKE_STRIPE_SANDBOX_KEY_FILE (the billing rows\' sandbox key)')
     remote = ' '.join(map(shlex.quote, ('python3', '-I', '-', key_file, 'cancel-team', owner_email, team)))
     done = subprocess.run(['ssh', '-o', 'BatchMode=yes', *control_options(host), '--', host, remote], capture_output=True, text=True, timeout=180,
-                          input=(config.DEVICE_SMOKE / 'stripe_sandbox.py').read_text(), check=False)
+                          input=(config.CHECKS / 'stripe_sandbox.py').read_text(), check=False)
     out = next(iter(reversed(list(json_lines(done.stdout)))), {})
     if done.returncode or 'error' in out or out.get('status') != 'canceled':
         raise V.CheckFailed(f'the Stripe cancel failed: {out.get("error") or out or done.stderr.strip()[-200:]}')
@@ -102,7 +103,7 @@ def step(t, client, team, owner, target, vault_file, sabotage=False):
     if not team.id or not re.fullmatch(r'[a-z0-9][a-z0-9-]{1,62}', team.id):
         raise V.SetupError(f'not a team id: {team.id!r}')
     process = subprocess.Popen(command(team.id, target, vault_file), stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                               text=True, env=client.env(), cwd=config.DEVICE_SMOKE, stdin=subprocess.DEVNULL)
+                               text=True, env=client.env(), cwd=config.CHECKS, stdin=subprocess.DEVNULL)
     lines, output = queue.Queue(), []
     threading.Thread(target=lambda: [lines.put(line) for line in process.stdout] + [lines.put(None)], daemon=True).start()
     try:

@@ -118,8 +118,8 @@ func TestTopupEndsWithAllowanceMonthPostgres(t *testing.T) {
 	}
 }
 
-// A top-up that predates the expiry (expires_at='infinity' after migration 249) made the overview
-// fail with 503 in production; migration 254 dates it, and the overview reads it afterwards.
+// A top-up that predates the expiry (expires_at='infinity') must be dated by the migration,
+// and the overview reads it afterwards.
 func TestLegacyTopupExpiryMigrationKeepsOverviewReadablePostgres(t *testing.T) {
 	store := testStore(t)
 	ctx := context.Background()

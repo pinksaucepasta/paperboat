@@ -16,13 +16,13 @@ import (
 )
 
 // StartSessionsOwner starts `pb daemon __sessions` for this build, detached, as this (login) user. The host child
-// sets it; a second copy exits on its own per-version lock. paperboatd also runs it at every start (contract B10).
+// sets it; a second copy exits on its own per-version lock. paperboatd also runs it at every start.
 var StartSessionsOwner func(context.Context) error
 
 // sessionsStartLimit bounds the wait for a sessions owner to publish its endpoint.
 const sessionsStartLimit = 30 * time.Second
 
-// productionSessionOwners connects to the login user's session owners (contract C13): the owner of this build holds
+// productionSessionOwners connects to the login user's session owners: the owner of this build holds
 // new terminals; owners of older builds still in the catalog keep theirs until their last one ends.
 func productionSessionOwners(ctx context.Context, cfg runtimeconfig.Config, _ func(string) string) (*sessionowner.Connections, error) {
 	resources := cfg.Resources

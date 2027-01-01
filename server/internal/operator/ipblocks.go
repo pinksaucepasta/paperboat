@@ -2,6 +2,7 @@ package operator
 
 import (
 	"context"
+	"net/netip"
 	"slices"
 	"time"
 
@@ -10,6 +11,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/auth"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/ipblocks"
+	"github.com/pinksaucepasta/paperboat/shared/paging"
 )
 
 // RecentIP is an address an account signed in or logged in from, with when it was last seen and how often.
@@ -19,6 +21,8 @@ type RecentIP struct {
 	Count    int64     `json:"count"`
 	// Blocked: a running block contains the address.
 	Blocked bool `json:"blocked"`
+	// Own: the installation itself, which no block may touch.
+	Own bool `json:"own"`
 }
 
 // AccountIPs are the addresses of an account's recent sign-ins, sign-ups and CLI logins, read from the audit log (whose
@@ -77,7 +81,15 @@ func readAccountIPs(ctx context.Context, tx *db.Tx, account string) (AccountIPs,
 	}
 	slices.SortFunc(out.IPs, func(a, b RecentIP) int { return b.LastSeen.Compare(a.LastSeen) })
 	out.IPs = out.IPs[:min(len(out.IPs), maxRecentIPs)]
+	own, err := ipblocks.Own(ctx, tx)
+	if err != nil {
+		return out, err
+	}
 	for i := range out.IPs {
+		if addr, err := netip.ParseAddr(out.IPs[i].IP); err == nil {
+			addr = addr.Unmap().WithZone("")
+			out.IPs[i].Own = ipblocks.Overlaps(own, netip.PrefixFrom(addr, addr.BitLen()))
+		}
 		err = ipblocks.Check(ctx, tx, out.IPs[i].IP)
 		out.IPs[i].Blocked = err == ipblocks.ErrBlocked
 		if err != nil && err != ipblocks.ErrBlocked {
@@ -105,11 +117,7 @@ type Block struct {
 }
 
 // BlockPage lists the blocks, newest first.
-type BlockPage struct {
-	Counted
-	Blocks    []Block `json:"blocks"`
-	NextAfter string  `json:"next_after,omitempty"`
-}
+type BlockPage = paging.Page[Block]
 
 const (
 	ipBlockRows = `SELECT i.id,'ip' AS kind,host(i.cidr)||CASE WHEN masklen(i.cidr)=CASE family(i.cidr) WHEN 4 THEN 32 ELSE 128 END THEN '' ELSE '/'||masklen(i.cidr) END AS value,i.reason,false AS legal,NULL::text AS account_id,
@@ -133,16 +141,16 @@ func readBlocks(ctx context.Context, tx *db.Tx, role auth.Role, target, after st
 	}
 	rows.search(f["q"], "k.value", "k.reason")
 	var owners []*Person
-	p.Counted, p.Blocks, p.NextAfter, err = newest(ctx, tx, rows, "k.created_at", "k.id", `k.kind,k.value,k.reason,k.legal,coalesce(u.id,''),coalesce(u.display_name,''),coalesce(u.primary_email,''),
+	p, err = newest(ctx, tx, rows, paging.List{Name: "admin-blocks"}, "k.created_at", "k.id", `k.kind,k.value,k.reason,k.legal,coalesce(u.id,''),coalesce(u.display_name,''),coalesce(u.primary_email,''),
  coalesce(nullif(a.display_name,''),a.email,''),k.created_at,k.expires_at,k.running,k.revision FROM p JOIN (`+from+`) k ON k.id=p.id LEFT JOIN users u ON u.id=k.account_id LEFT JOIN operator_accounts a ON a.id=k.created_by`, after, limit,
 		func(v *Block) []any {
 			o := new(Person)
 			owners = append(owners, o)
 			return []any{&v.ID, &v.Kind, &v.Value, &v.Reason, &v.Legal, &o.ID, &o.Name, &o.Email, &v.BlockedBy, &v.CreatedAt, &v.ExpiresAt, &v.Running, &v.Revision}
 		})
-	for i := range p.Blocks {
+	for i := range p.Items {
 		if owners[i].ID != "" {
-			p.Blocks[i].Owner = owners[i]
+			p.Items[i].Owner = owners[i]
 		}
 	}
 	return p, err

@@ -40,9 +40,18 @@ func (w *cancelAfterWrite) Write(p []byte) (int, error) {
 	return n, err
 }
 
+// verifiedTestDomain is the domain list of a workspace that may use names under example.test.
+const verifiedTestDomain = `{"data":{"items":[{"id":"wsd_12345678","hostname":"example.test","purpose":"tunnels","state":"verified"}],"pagination":{"limit":200,"offset":0,"total":1,"next_offset":null}}}`
+
 func tunnelCommandFixture(t *testing.T, handler http.HandlerFunc) tunnelDependencies {
 	t.Helper()
-	server := httptest.NewServer(handler)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method+" "+r.URL.Path == "GET /v1/domains" {
+			_, _ = io.WriteString(w, verifiedTestDomain)
+			return
+		}
+		handler(w, r)
+	}))
 	t.Cleanup(server.Close)
 	deps := defaultTunnelDependencies()
 	deps.client = func(*cobra.Command) (*api.Client, error) {

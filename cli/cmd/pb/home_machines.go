@@ -172,15 +172,25 @@ func sessionsMenu(command *cobra.Command, client *api.Client, title, subtitle st
 		id: "sessions/" + title, title: title, detail: "Loading sessions", every: homeServerEvery,
 		load: func(ctx context.Context) (rows sessionRows, err error) {
 			var group sync.WaitGroup
-			var favoritesErr, sharedErr error
+			var favoritesErr, sharedErr, emailErr error
+			var byEmail []api.SharedTerminalSession
 			group.Go(func() { rows.favorites, favoritesErr = loadFavorites(ctx, client) })
 			if withShared {
 				group.Go(func() {
 					rows.shared, sharedErr = client.SharedTerminalSessionsFiltered(ctx, url.Values{"owner": {"shared"}, "live": {"false"}})
 				})
+				group.Go(func() { byEmail, emailErr = sharedByEmail(ctx, client, url.Values{"live": {"false"}}) })
 			}
 			rows.own, err = load(ctx)
 			group.Wait()
+			for _, session := range byEmail {
+				if !slices.ContainsFunc(rows.shared, func(s api.SharedTerminalSession) bool { return s.ID == session.ID }) {
+					rows.shared = append(rows.shared, session)
+				}
+			}
+			if emailErr != nil && ctx.Err() == nil {
+				selector.SetNotice(sharedByEmailMissing)
+			}
 			return rows, cmp.Or(err, sharedErr, favoritesErr)
 		},
 		menu: func(rows sessionRows) selector.Options {
@@ -351,6 +361,10 @@ func runMachineAction(command *cobra.Command, client *api.Client, machine *api.U
 		return actionHomeSendToMachine(command, *machine)
 	case "publish":
 		return actionPublish(command, machine)
+	case namePortRow:
+		return actionNamePort(command, machine)
+	case "front-desk":
+		return actionFrontDesk(command, client, *machine)
 	case "rename":
 		name, err := homeDependenciesOf(command.Context()).promptText(prompt.TextOptions{Title: "Rename " + machine.Alias, Initial: machine.Alias, Stdin: os.Stdin, Context: command.Context(), Output: command.ErrOrStderr(), Validate: func(value string) error {
 			if strings.TrimSpace(value) == "" {
@@ -391,10 +405,13 @@ func machineHomeActions(machine api.UserMachine) []selector.Item {
 	if machineSupportsEnvironmentInjection(machine) {
 		actions = append(actions, selector.Item{ID: "environment-variables", Title: "Environment variables", Description: "Variables for new processes on this machine"})
 	}
+	if machine.CanManage {
+		actions = append(actions, selector.Item{ID: namePortRow, Title: "Name a port", Description: "An app on it gets its own address"})
+	}
 	if machine.CanManage && machine.Online {
 		actions = append(actions, selector.Item{ID: "publish", Title: "Publish a host or subnet", Description: "Reach something on its network, such as a NAS"})
 	}
-	if !machine.CanManage {
+	if !machine.CanMaintain {
 		return actions
 	}
 	// One toggle row: selecting it switches to the other mode.
@@ -403,12 +420,14 @@ func machineHomeActions(machine api.UserMachine) []selector.Item {
 	} else {
 		actions = append(actions, selector.Item{ID: "keep-awake", Title: "Stay awake: off", Description: "Select to keep it reachable when idle"})
 	}
-	return append(actions, selector.Item{ID: "rename", Title: "Rename", Description: "Change the name shown everywhere"})
+	return append(actions,
+		selector.Item{ID: "front-desk", Title: "Front desk", Description: "Where addresses go that match no service"},
+		selector.Item{ID: "rename", Title: "Rename", Description: "Change the name shown everywhere"})
 }
 
 func chooseMachineHomeAction(command *cobra.Command, machine api.UserMachine) (item selector.Item, only bool, err error) {
 	subtitle := machineStatusSummary(machine)
-	if platform := platformLabel(machine.Platform); platform != "" {
+	if platform := machineSystemLabel(machine); platform != "" {
 		subtitle += " · " + platform
 	}
 	empty := "You may not use anything on this machine yet. Ask its owner for access."

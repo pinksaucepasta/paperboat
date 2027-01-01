@@ -2,20 +2,12 @@
 
 package e2e
 
-// Simulated machine fleet for the per-machine background-cost budget (one PostgreSQL with 2-4 cores carries 3,000
-// online machines). Two processes, so the server's CPU is not mixed with the load generator's:
-//
-//	TestFleetServe  the real router over the fleet database, on PAPERBOAT_FLEET_LISTEN, until killed.
-//	TestFleetRun    seeds the fleet (accounts, machines with a control session each), then for each step of
-//	                PAPERBOAT_FLEET_MACHINES runs every machine's idle loop for PAPERBOAT_FLEET_SECONDS and prints the
-//	                request rate, the failures and the CPU cores the server process and PostgreSQL used.
-//
-// Each simulated machine does what an idle daemon does, signed with the real proof format: one held
-// machine-events wait (answers 204 after 55 s; a 200 starts the next wait at once, as a daemon refetches), a
-// runtime observation every PAPERBOAT_FLEET_OBSERVE_SECONDS (design: 240) and the signed-in client's inventory
-// refresh (machines + workspaces + machine-services) every PAPERBOAT_FLEET_INVENTORY_SECONDS (design: 150) from the
-// session of its account. tools/loadtest/run-fleet.sh starts an isolated PostgreSQL and drives both.
-// Staging only: the DSN must name an isolated *_test database.
+// Simulated machine fleet for the per-machine background-cost budget. Two processes, so the server's CPU is not mixed
+// with the load generator's: TestFleetServe runs the real router on PAPERBOAT_FLEET_LISTEN; TestFleetRun seeds the
+// fleet, runs every machine's idle loop for PAPERBOAT_FLEET_SECONDS and prints request rate, failures and CPU cores.
+// Each machine holds one events wait and sends a runtime observation (PAPERBOAT_FLEET_OBSERVE_SECONDS) and the
+// inventory refresh (PAPERBOAT_FLEET_INVENTORY_SECONDS), signed with the real proof format.
+// server/tools/load/run-fleet.sh drives both. The DSN must name an isolated *_test database.
 
 import (
 	"bytes"
@@ -389,7 +381,7 @@ func TestFleetRun(t *testing.T) {
 	base := strings.TrimSuffix(os.Getenv("PAPERBOAT_FLEET_URL"), "/")
 	pid, container := os.Getenv("PAPERBOAT_FLEET_SERVER_PID"), os.Getenv("PAPERBOAT_FLEET_PG_CONTAINER")
 	if base == "" || pid == "" || container == "" {
-		t.Skip("set PAPERBOAT_FLEET_URL, PAPERBOAT_FLEET_SERVER_PID and PAPERBOAT_FLEET_PG_CONTAINER (tools/loadtest/run-fleet.sh)")
+		t.Skip("set PAPERBOAT_FLEET_URL, PAPERBOAT_FLEET_SERVER_PID and PAPERBOAT_FLEET_PG_CONTAINER (server/tools/load/run-fleet.sh)")
 	}
 	store, err := db.Open(config.Database{Driver: "postgres", DSN: fleetDSN(t)})
 	if err != nil {
@@ -406,7 +398,7 @@ func TestFleetRun(t *testing.T) {
 		edgeCtx, stopEdges := context.WithCancel(context.Background())
 		fleetEdges(edgeCtx, t, store, 3)
 		client := &http.Client{Transport: &http.Transport{MaxIdleConns: machines + 64, MaxIdleConnsPerHost: machines + 64, MaxConnsPerHost: machines + 64}}
-		// Behind the production proxy configuration (tools/loadtest/run-fleet.sh with PAPERBOAT_FLEET_PROXY=1) every machine
+		// Behind the production proxy configuration (server/tools/load/run-fleet.sh with PAPERBOAT_FLEET_PROXY=1) every machine
 		// has its own TLS connection, as a daemon in its own process does; the proxy's local CA is not in the trust store.
 		proxy := os.Getenv("PAPERBOAT_FLEET_PROXY_CONTAINER")
 		clientFor := func() *http.Client {

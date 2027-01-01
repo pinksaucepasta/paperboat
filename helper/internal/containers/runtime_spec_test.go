@@ -15,10 +15,8 @@ import (
 	"time"
 )
 
-// 12-17 (anvit, eu-1, us-west-1): pbh update re-exported the relay's runtime.args with -tunnel-listen, but the new
-// supervisor adopted the running relay because only its image was compared, so nothing listened on the relay's
-// carrier-tunnel port (edgeports.RelayTunnel) until a manual pbh restart relay. A running container whose start arguments or deployment changed is replaced; one with the same is
-// adopted.
+// A running container whose start arguments or deployment changed is replaced, not adopted by its image
+// alone (the relay must listen on a newly configured port); an unchanged one is adopted.
 func TestSupervisorReplacesAContainerStartedWithOtherArguments(t *testing.T) {
 	for name, change := range map[string]string{"changed arguments": "runtime.args", "changed deployment": "deployment.json", "same arguments": ""} {
 		t.Run(name, func(t *testing.T) {

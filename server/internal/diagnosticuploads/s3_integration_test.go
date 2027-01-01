@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/pinksaucepasta/paperboat/server/internal/config"
+	"github.com/pinksaucepasta/paperboat/server/internal/ownstorage"
 )
 
 func TestS3ObjectStoreLifecycle(t *testing.T) {
@@ -21,7 +21,7 @@ func TestS3ObjectStoreLifecycle(t *testing.T) {
 	}
 	accessKey, secretKey, bucket := os.Getenv("PAPERBOAT_TEST_S3_ACCESS_KEY"), os.Getenv("PAPERBOAT_TEST_S3_SECRET_KEY"), os.Getenv("PAPERBOAT_TEST_S3_BUCKET")
 	client := &http.Client{Timeout: 10 * time.Second}
-	store, err := NewS3ObjectStore(context.Background(), config.Diagnostics{ObjectEndpoint: endpoint, ObjectRegion: "us-east-1", ObjectBucket: bucket, ForcePathStyle: true}, accessKey, secretKey, client)
+	store, err := NewS3ObjectStore(context.Background(), ownstorage.Place{Endpoint: endpoint, Region: "us-east-1", Bucket: bucket, PathStyle: true, AccessKey: accessKey, SecretKey: secretKey}, client)
 	if err != nil {
 		t.Fatal(err)
 	}

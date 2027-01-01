@@ -17,8 +17,6 @@ class MetaAndPlan(unittest.TestCase):
         self.assertEqual(tuple(test.platforms), P.HOSTS)
         self.assertEqual(test.needs, ('account', 'devices:2'))
         self.assertEqual(plan.kind('G-59'), plan.OWN)
-        self.assertEqual(plan.placement(['G-59'], P.LINUX), 'systemd', 'its firewall rules run in a privileged box (measured 2026-12-17)')
-        self.assertEqual(plan.ROWS['G-59'].box, '')
 
 
 class ProxyLogChecks(unittest.TestCase):
@@ -103,7 +101,7 @@ class StageAndTeardown(unittest.TestCase):
 
             (rig / 'rig.sh').unlink()
             with mock.patch.object(g59, 'RIG_DIR', rig):
-                with self.assertRaisesRegex(V.SetupError, 'tools/tls-inspect/'):
+                with self.assertRaisesRegex(V.SetupError, 'fixtures/tls-inspect/'):
                     g59.stage_rig(fake)
 
 

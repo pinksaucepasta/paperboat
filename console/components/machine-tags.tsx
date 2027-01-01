@@ -1,10 +1,11 @@
 "use client"
 
+import { TextSkeleton } from "@/components/skeletons"
 import { PencilSimpleIcon, PlusIcon } from "@phosphor-icons/react"
 import { useMutation, useQueryClient } from "@tanstack/react-query"
 import Link from "next/link"
 import { useState } from "react"
-import { meQuery, useApiQuery, useWorkspace, type Machine } from "@/lib/api"
+import { managesWorkspace, meQuery, useApiQuery, useWorkspace, type Machine } from "@/lib/api"
 import {
   PolicyError,
   policyQuery,
@@ -24,6 +25,8 @@ import { ErrorMessage } from "@/components/error-reference"
 import { Label } from "@/components/label"
 import { TextButton } from "@/components/text-button"
 import { useShellState } from "@/lib/use-shell-state"
+import { FieldError } from "@/components/ui/field"
+import { cleanInput } from "@/lib/lowercase"
 
 /** "tag:prod" → "prod": the prefix belongs to the policy file, not to what people read. */
 export const tagLabel = (tag: string) => tag.replace(/^tag:/, "")
@@ -47,23 +50,31 @@ export function TagChips({ tags, className }: { tags?: string[]; className?: str
   )
 }
 
-/** Whether the signed-in person may change this machine's tags (owners/admins any; members their own). */
+/** Whether the signed-in person may change this machine's tags (owners/admins any; members their own); undefined while not known. */
 function useCanEdit(machine: Machine) {
   const workspace = useWorkspace()
   const tags = useApiQuery(tagsQuery(workspace?.id ?? ""))
   const me = useApiQuery(meQuery).data
   const rights = tags.data?.can_edit
-  return rights === "all" || (rights === "own_machines" && Boolean(me) && machine.owner_account === me?.id)
+  // Nobody else's without managing the workspace: known without waiting for the tags.
+  if (me && !managesWorkspace(workspace) && machine.owner_account !== me.id) return false
+  if (tags.isPending || !me) return undefined
+  return rights === "all" || (rights === "own_machines" && machine.owner_account === me.id)
 }
 
-/** The machine page's tags line, the only place the page shows them: the chips and a small pencil, or "Add tags" when there are none (nothing at all for someone who cannot edit). */
+/**
+ * The machine page's tags line, the only place the page shows them: the chips and a small pencil, or "Add tags" when there
+ * are none. For someone who cannot edit an untagged machine it is empty but keeps its height: who may edit is known only
+ * after the header is drawn.
+ */
 export function MachineTags({ machine }: { machine: Machine }) {
   const [editing, setEditing] = useShellState(`machine-tags.tsx:editing:${machine.id}`, false)
   const canEdit = useCanEdit(machine)
   const has = Boolean(machine.tags?.length)
-  if (!tagsLive || (!has && !canEdit)) return null
+  if (!tagsLive) return null
+  if (!has && canEdit === undefined) return <TextSkeleton className="w-16" />
   return (
-    <span className="flex flex-wrap items-center gap-1.5 text-sm text-muted-foreground" data-machine-tags>
+    <span className="flex min-h-[1lh] flex-wrap items-center gap-1.5 text-sm text-muted-foreground" data-machine-tags>
       <TagChips tags={machine.tags} />
       {canEdit && (
         <TextButton
@@ -95,7 +106,7 @@ function EditTags({ machine, onClose }: { machine: Machine; onClose: () => void 
   const [review, setReview] = useState<{ changes: AccessChange[]; confirm: string } | null>(null)
   const policy = useApiQuery({ ...policyQuery(workspace.id), enabled: Boolean(review) })
   const names = [...new Set([...(all.data?.tags.map((tag) => tag.name) ?? []), ...chosen])].sort()
-  const candidate = `tag:${typed.trim().toLowerCase().replace(/^tag:/, "")}`
+  const candidate = `tag:${typed.trim().replace(/^tag:/, "")}`
   const typedValid = typed.trim() !== "" && tagNamePattern.test(candidate)
   const save = useMutation({
     mutationFn: (confirm?: string) =>
@@ -150,7 +161,9 @@ function EditTags({ machine, onClose }: { machine: Machine; onClose: () => void 
                 aria-label="New tag"
                 placeholder="New tag, e.g. prod"
                 value={typed}
-                onChange={(event) => setTyped(event.target.value)}
+                onChange={(event) => setTyped(cleanInput(event.target))}
+                aria-invalid={Boolean(typed.trim()) && !typedValid}
+                autoCapitalize="none"
                 spellCheck={false}
                 autoComplete="off"
               />
@@ -160,9 +173,9 @@ function EditTags({ machine, onClose }: { machine: Machine; onClose: () => void 
               </Button>
             </form>
             {typed.trim() && !typedValid && (
-              <p className="text-xs text-muted-foreground">
+              <FieldError>
                 Lowercase letters, digits, dots, dashes and underscores; start with a letter or digit.
-              </p>
+              </FieldError>
             )}
           </>
         )}
@@ -176,7 +189,7 @@ function EditTags({ machine, onClose }: { machine: Machine; onClose: () => void 
           </p>
         )}
         <DialogFooter>
-          <Button variant="ghost" size="lg" onClick={onClose}>
+          <Button variant="outline" size="lg" onClick={onClose}>
             Cancel
           </Button>
           <Button

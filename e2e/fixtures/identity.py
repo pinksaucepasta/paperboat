@@ -1,4 +1,4 @@
-"""G-39's SSO sign-in and Require SSO on Linux. tools/device-smoke/sso_windows.py drives a Windows device and a controller
+"""G-39's SSO sign-in and Require SSO on Linux. checks/sso_windows.py drives a Windows device and a controller
 browser, so it cannot run here; this is its sequence (F19-03, F19-04) on one Linux device with the cell's own browser
 runner approving each `pb login`. Same steps, same expectations: the exit code of `pb login` as the SSO user, `pb team get`
 as that user, then a real non-SSO member refused with team_sso_required while Require SSO is on, working when exempt and
@@ -213,9 +213,8 @@ def directory_group_audit(t, admin, token, team, put=put_directory):
         put(token, team, {group['id']: original})
 
 
-# The server polls WorkOS events every 5s (WorkOSEventPoll, server/internal/config/business.go; teamidentity
-# Interval), but a SCIM change waits for WorkOS to emit the event and one batched reconcile on top of that poll:
-# live F19-06 completions took 7-52s (CHECKLIST), so the bound is 90s, the same as the JIT wait in sso_login.
+# The server polls WorkOS events every 5s, but a SCIM change waits for WorkOS to emit the event and one
+# batched reconcile on top; live completions can take most of a minute, so the bound is 90s, like the JIT wait.
 DIRECTORY_SYNC_BOUND = 90
 SCIM_DIR = Path('~/test-scim')  # DIR/endpoint + DIR/token of scim_idp.py; read there, never here
 
@@ -228,7 +227,7 @@ def _scim(t, domain, *args, runner=None):
     missing = [str(directory / name) for name in ('endpoint', 'token') if not (directory / name).is_file()]
     if missing:
         raise V.SetupError(f'the SCIM directory fixture is not readable: {", ".join(missing)}')
-    done = subprocess.run([sys.executable, str(config.DEVICE_SMOKE / 'scim_idp.py'), '--dir', str(directory),
+    done = subprocess.run([sys.executable, str(config.CHECKS / 'scim_idp.py'), '--dir', str(directory),
                            '--domain', domain, *args], capture_output=True, text=True, timeout=120,
                           stdin=subprocess.DEVNULL)
     out = t.redact(f'{done.stdout}\n{done.stderr}')

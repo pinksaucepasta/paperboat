@@ -10,7 +10,6 @@ import (
 	"net"
 	"os"
 	"path/filepath"
-	goruntime "runtime"
 	"testing"
 	"time"
 
@@ -113,9 +112,6 @@ func TestManagedSSHReconcilerNeverWipesOnAnUntrustedOrBusyService(t *testing.T) 
 // The trusted line follows the addresses the bridge connects from without asking the server: it accepts only the
 // bridge's own sources while they work, and any loopback address where sshd answers only elsewhere.
 func TestManagedSSHTrustFollowsTheBridgesSources(t *testing.T) {
-	if goruntime.GOOS == "darwin" {
-		t.Skip("macOS has the bridge's sources only where the machine guard aliased them")
-	}
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)

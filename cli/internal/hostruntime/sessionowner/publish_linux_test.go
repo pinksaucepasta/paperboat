@@ -12,10 +12,8 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/usermode"
 )
 
-// Report §5/T5(3): fixtures used to bypass PublishSessions (publishForTest wrote the descriptor JSON directly,
-// 0644, unvalidated), so publish validation and atomicity were never exercised. Publish through the real
-// PublishSessions instead: a valid descriptor reads back through Read and the catalog, an invalid one is
-// refused without writing anything.
+// Publish through the real PublishSessions: a valid descriptor reads back through Read and the
+// catalog, an invalid one is refused without writing anything.
 func TestPublishSessionsPublishesValidatesAndReadsBack(t *testing.T) {
 	if os.Geteuid() == 0 {
 		t.Skip("root custody checks refuse a catalog under /tmp; run as the login user")

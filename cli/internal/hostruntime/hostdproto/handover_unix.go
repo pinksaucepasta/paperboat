@@ -15,24 +15,18 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-// Generation handover: a new hostd imports the old generation's listening
-// sockets instead of binding fresh ones, so the fixed paths and the worker's
-// loopback port keep accepting while an update replaces the processes.
-// Prior art: Envoy hot restart (listener sockets passed with SCM_RIGHTS between
-// unrelated processes over a Unix socket), Teleport lib/service/signals.go
-// (forkChild + importFileDescriptors, child readiness before the parent's
-// graceful Shutdown) and nginx binary upgrade (~/ref/nginx src/core/nginx.c
-// ngx_add_inherited_sockets; graceful QUIT in src/core/ngx_config.h).
+// Generation handover: a new hostd imports the old generation's listening sockets instead of binding
+// fresh ones, so the fixed paths and the worker's loopback port keep accepting during an update.
 //
-// Wire, on one connection to HandoverPath(socket), both sides checking the
-// peer is root or the enrolled UID:
+// Wire, on one connection to HandoverPath(socket), both sides checking the peer is root or the
+// enrolled UID:
 //
-//	new -> old: 32-byte installation token
-//	old -> new: 'S' + SCM_RIGHTS(start files)   (worker TCP listener)
-//	new -> old: 'C' once the new worker serves on the start files
-//	old -> new: 'C' + SCM_RIGHTS(commit files)  (fixed lifecycle, workloads, handover listeners)
-//	new -> old: 'A' after it holds them; the old generation then stops
-//	            accepting and drains for at most runtimewire.DrainLimit.
+// 	new -> old: 32-byte installation token
+// 	old -> new: 'S' + SCM_RIGHTS(start files)   (worker TCP listener)
+// 	new -> old: 'C' once the new worker serves on the start files
+// 	old -> new: 'C' + SCM_RIGHTS(commit files)  (fixed lifecycle, workloads, handover listeners)
+// 	new -> old: 'A' after it holds them; the old generation then stops
+// 	            accepting and drains for at most runtimewire.DrainLimit.
 //
 // A new generation that fails before 'A' leaves the old one serving.
 

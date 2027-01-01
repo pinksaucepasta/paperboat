@@ -22,12 +22,25 @@ func TestIngressAuthorityKeepsThrottledRouteAdmittedAndReportsThrottle(t *testin
 	decision := ingressAuthorityTestDecision(time.Now().UTC())
 	resets := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
 	var throttledNow atomic.Bool
+	var speed atomic.Int64
+	speed.Store(125000)
+	var unchanged atomic.Int32
 	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		throttled := []connectorprotocol.IngressThrottle{}
 		if throttledNow.Load() {
-			throttled = append(throttled, connectorprotocol.IngressThrottle{Hostname: decision.Binding.Hostname, Workspace: "personal:account_1", BytesPerSecond: 125000, ResetsAt: resets})
+			throttled = append(throttled, connectorprotocol.IngressThrottle{Hostname: decision.Binding.Hostname, Workspace: "personal:account_1", BytesPerSecond: speed.Load(), ResetsAt: resets})
 		}
-		json.NewEncoder(w).Encode(map[string]any{"complete": true, "decisions": []connectorprotocol.IngressDecision{decision}, "throttled": throttled})
+		var in struct {
+			Version string `json:"version"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&in)
+		version := connectorprotocol.IngressVersion([]connectorprotocol.IngressDecision{decision}, throttled, nil, nil, nil, nil, nil, nil)
+		if in.Version == version {
+			unchanged.Add(1)
+			json.NewEncoder(w).Encode(map[string]any{"complete": true, "unchanged": true, "version": version, "issued_at": decision.IssuedAt, "expires_at": []time.Time{decision.ExpiresAt}, "throttled": throttled})
+			return
+		}
+		json.NewEncoder(w).Encode(map[string]any{"complete": true, "version": version, "decisions": []connectorprotocol.IngressDecision{decision}, "throttled": throttled})
 	}))
 	defer server.Close()
 	client, err := NewHTTPClient(HTTPConfig{BaseURL: server.URL, Client: server.Client(), Credential: strings.Repeat("x", 32), Timeout: time.Minute})
@@ -47,6 +60,12 @@ func TestIngressAuthorityKeepsThrottledRouteAdmittedAndReportsThrottle(t *testin
 	}
 	if len(reported) != 1 || reported[0].Workspace != "personal:account_1" || reported[0].BytesPerSecond != 125000 || !reported[0].ResetsAt.Equal(resets) {
 		t.Fatalf("throttle list = %+v", reported)
+	}
+	// Another speed is no other set of routes: it comes with the short answer.
+	speed.Store(64000)
+	authority.Invalidate()
+	if _, err := authority.Resolve(context.Background(), rule); err != nil || unchanged.Load() != 1 || len(reported) != 1 || reported[0].BytesPerSecond != 64000 {
+		t.Fatalf("a changed speed: %v, %d short answers, throttle list %+v", err, unchanged.Load(), reported)
 	}
 	throttledNow.Store(false)
 	authority.Invalidate()
@@ -160,9 +179,7 @@ func TestIngressAuthorityAppliesOwnerIPRules(t *testing.T) {
 	}
 }
 
-// 2026-11-11 the test host: one decision the edge cannot accept (a file-origin temporary tunnel on an older edge) made it
-// reject the whole snapshot, so every name created afterwards 404ed. Now only that decision is dropped,
-// the others serve, and the edge does not hold the server's version while it drops one, so the next
+// A decision this edge cannot accept is dropped alone; the others serve, and the edge does not hold the server's version while it drops one, so the next
 // refresh is a full fetch instead of an "unchanged" answer whose expiries would pair with the wrong set.
 func TestIngressSnapshotDropsOnlyTheDecisionItCannotAccept(t *testing.T) {
 	good := ingressAuthorityTestDecision(time.Now().UTC())
@@ -184,7 +201,7 @@ func TestIngressSnapshotDropsOnlyTheDecisionItCannotAccept(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	snapshot, err := client.IngressDecisions(context.Background(), good.EdgeNodeID, good.EdgeProcessEpoch, "")
+	snapshot, err := client.IngressDecisions(context.Background(), good.EdgeNodeID, good.EdgeProcessEpoch, "", nil)
 	if err != nil || len(snapshot.Decisions) != 1 || snapshot.Decisions[0].Binding.Hostname != good.Binding.Hostname || snapshot.Version != "" {
 		t.Fatalf("snapshot = %+v, %v; want only the good decision and no held version", snapshot, err)
 	}
@@ -202,17 +219,17 @@ func TestIngressSnapshotDropsOnlyTheDecisionItCannotAccept(t *testing.T) {
 	}
 }
 
-// The snapshot marks the hostnames a Free account owns (a mark alone, with no lists, is an entry): RequestLimited is true for
-// them and false for a paid owner's host and an unlisted one, and the mark leaves the IP lists alone.
-func TestIngressAuthorityListsFreeOwnedHostnames(t *testing.T) {
+// The snapshot marks the hostnames whose browser page loads need sign-in (NavigationGated), and the mark
+// leaves the IP lists alone.
+func TestIngressAuthorityListsNavigationGatedHostnames(t *testing.T) {
 	decision := ingressAuthorityTestDecision(time.Now().UTC())
 	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		json.NewEncoder(w).Encode(map[string]any{"complete": true, "decisions": []connectorprotocol.IngressDecision{decision},
 			"ip_rules": []connectorprotocol.IngressIPRule{
-				{Hostname: "free.customer.test", FreeRequests: true},
-				{Hostname: "free-listed.customer.test", FreeRequests: true, Deny: []string{"203.0.113.0/24"}},
+				{Hostname: "free.customer.test"},
+				{Hostname: "free-listed.customer.test", Deny: []string{"203.0.113.0/24"}},
 				{Hostname: "paid-listed.customer.test", Deny: []string{"203.0.113.0/24"}},
-				{Hostname: "gated.customer.test", FreeRequests: true, NavigationGated: true},
+				{Hostname: "gated.customer.test", NavigationGated: true},
 			}})
 	}))
 	defer server.Close()
@@ -224,11 +241,6 @@ func TestIngressAuthorityListsFreeOwnedHostnames(t *testing.T) {
 	if _, err := authority.Snapshot(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	for host, want := range map[string]bool{"free.customer.test": true, "free-listed.customer.test": true, "paid-listed.customer.test": false, "paid.customer.test": false} {
-		if got := authority.RequestLimited(host); got != want {
-			t.Errorf("RequestLimited(%s) = %v, want %v", host, got, want)
-		}
-	}
 	// Only the hostname the server marked navigation-gated (Free plan, public) gates browser page loads.
 	for host, want := range map[string]bool{"gated.customer.test": true, "free.customer.test": false, "paid-listed.customer.test": false, "unlisted.customer.test": false} {
 		if got := authority.NavigationGated(host); got != want {
@@ -236,7 +248,7 @@ func TestIngressAuthorityListsFreeOwnedHostnames(t *testing.T) {
 		}
 	}
 	if !authority.AddressAllowed("free.customer.test", "203.0.113.4") || authority.AddressAllowed("free-listed.customer.test", "203.0.113.4") {
-		t.Error("the Free mark changed who the IP lists admit")
+		t.Error("the navigation-gated mark changed who the IP lists admit")
 	}
 }
 
@@ -263,7 +275,7 @@ func TestIngressSnapshotOfMoreThanFourThousandEntriesIsReadWhole(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	snapshot, err := client.IngressDecisions(context.Background(), base.EdgeNodeID, base.EdgeProcessEpoch, "")
+	snapshot, err := client.IngressDecisions(context.Background(), base.EdgeNodeID, base.EdgeProcessEpoch, "", nil)
 	if err != nil {
 		t.Fatalf("a %d-entry snapshot was refused: %v", entries, err)
 	}
@@ -273,14 +285,14 @@ func TestIngressSnapshotOfMoreThanFourThousandEntriesIsReadWhole(t *testing.T) {
 }
 
 // The snapshot names a hostname's public routes whose owner saved a list of people: only those are listed, and the mark
-// leaves the IP lists and the Free mark alone.
+// leaves the IP lists alone.
 func TestIngressAuthorityNamesTheListedRoutes(t *testing.T) {
 	decision := ingressAuthorityTestDecision(time.Now().UTC())
 	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		json.NewEncoder(w).Encode(map[string]any{"complete": true, "decisions": []connectorprotocol.IngressDecision{decision},
 			"ip_rules": []connectorprotocol.IngressIPRule{
-				{Hostname: "listed.tunnel.test", ListedRoutes: []string{"route_a"}, FreeRequests: true, Deny: []string{"203.0.113.0/24"}},
-				{Hostname: "free.tunnel.test", FreeRequests: true},
+				{Hostname: "listed.tunnel.test", ListedRoutes: []string{"route_a"}, Deny: []string{"203.0.113.0/24"}},
+				{Hostname: "free.tunnel.test"},
 			}})
 	}))
 	defer server.Close()
@@ -300,8 +312,8 @@ func TestIngressAuthorityNamesTheListedRoutes(t *testing.T) {
 			t.Errorf("RouteListed(%s, %q) = %v, want %v", tc.host, tc.route, got, tc.want)
 		}
 	}
-	if !authority.RequestLimited("listed.tunnel.test") || authority.AddressAllowed("listed.tunnel.test", "203.0.113.4") {
-		t.Error("the list mark changed the Free mark or the IP lists")
+	if authority.AddressAllowed("listed.tunnel.test", "203.0.113.4") {
+		t.Error("the list mark changed the IP lists")
 	}
 	var nilAuthority *IngressAuthority
 	if nilAuthority.RouteListed("listed.tunnel.test", "") {

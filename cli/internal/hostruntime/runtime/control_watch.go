@@ -18,9 +18,8 @@ import (
 // answer clears it at once.
 const controlDownFor = 30 * time.Second
 
-// controlWatch is the host's single view of whether Paperboat answers: it wraps the transport every control request
-// of the process goes through. Prior art: tailscale's controlclient keeps one "last control error" for the whole
-// client instead of asking per feature.
+// controlWatch is the host's single view of whether Paperboat answers: it wraps the transport of every
+// control request of the process.
 type controlWatch struct {
 	next     http.RoundTripper
 	mu       sync.Mutex
@@ -65,9 +64,8 @@ func controlKnownDown(transport http.RoundTripper) bool {
 }
 
 const (
-	// environmentLookupBudget is how long a launch waits for its ENV layers from a control plane that answered before. A
-	// healthy lookup takes well under a second; when the path dies silently under a warm host (nothing has failed yet for
-	// controlKnownDown to see) the first exec after the cut waits this long: 10-13 s measured with the old 15 s.
+	// environmentLookupBudget is how long a launch waits for its ENV layers from a control plane that
+	// answered before; it bounds the first exec after the path dies silently.
 	environmentLookupBudget = 5 * time.Second
 	// unprovenLookupBudget applies until the first control answer after boot: a host that has not yet heard from Paperboat
 	// cannot know it is down (8-21 s for the first exec after a restart in an outage), and a reachable one answers in well under 2 s.

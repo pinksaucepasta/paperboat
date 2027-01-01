@@ -9,9 +9,9 @@ import (
 	"github.com/go-git/go-git/v5"
 )
 
-// A file the other machine created arrives through the pull half. Edited here before the push half's next pass, the push
-// half has no ancestor for it, so the other machine's edit and this one conflict forever (X-03 M>L: L kept B5, never merged).
-// The pull half recorded the file when it wrote it, so that is the ancestor, as git's last fetched state is.
+// A file the other machine created arrives through the pull half. Edited here before the push half's
+// next pass, the push half needs an ancestor for it or the two edits conflict forever. The pull half
+// recorded the file when it wrote it, so that is the ancestor.
 func TestPushHalfMergesAFileThePullHalfBroughtIn(t *testing.T) {
 	t.Setenv("PATH", t.TempDir())
 	root := resolvedTempDir(t)

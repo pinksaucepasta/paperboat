@@ -76,8 +76,8 @@ func TestLayerEnvironmentDoesNotWaitOnAControlPlaneKnownDown(t *testing.T) {
 	}
 }
 
-// The host's own boot-time key registration holds the lock for its whole 15 s request when Paperboat is unreachable; a
-// launch's ENV lookup queued behind it for all of that (15 s measured on the first exec after a restart in an outage).
+// The boot-time key registration holds the lock for its whole request when Paperboat is unreachable;
+// a launch's ENV lookup must not queue behind it.
 func TestLayerRegistrationWaitIsBoundedByTheCallersContext(t *testing.T) {
 	base, _ := url.Parse("https://control.example.test")
 	service := newLayerEnvironmentService(t.TempDir(), base, nil, layerRegistration(t), nil, nil)

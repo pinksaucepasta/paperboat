@@ -1,11 +1,8 @@
 // Package procdiag is what a running Paperboat service tells a support bundle and `pb status --json` about itself:
 // sanitized goroutine, heap, mutex and block profiles, and how many reports it dropped since it started. It travels
 // only over the local channels the services already have (local API, hostd socket, the worker's owner-only loopback
-// route).
-//
-// Prior art: netbird client/internal/debug/debug.go writes the same profiles with pprof.Lookup(...).WriteTo into its
-// debug bundle. Paperboat takes the text forms, which can be held to the bundle's rules line by line; the binary form
-// carries full build paths in its string table.
+// route). The profiles are in text form, which can be held to the bundle's rules line by line; the binary form carries
+// full build paths in its string table.
 package procdiag
 
 import (
@@ -28,6 +25,9 @@ const (
 const (
 	ItemDrops   = "drops"
 	ItemVersion = "version"
+	// ItemFailures is the newest warnings and errors the process recorded, as diagnostic events. Only paperboatd is asked,
+	// on its admin socket, so a peer cannot ask for it.
+	ItemFailures = "failures"
 )
 
 const maximumVersionBytes = 128
@@ -122,6 +122,9 @@ func Local(item string) (Answer, error) {
 	if item == ItemDrops {
 		drops := LocalDrops()
 		return Answer{Drops: &drops}, nil
+	}
+	if item == ItemFailures {
+		return localFailures()
 	}
 	profile, err := Collect(item)
 	if err != nil {

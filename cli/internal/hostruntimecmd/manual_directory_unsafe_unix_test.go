@@ -26,8 +26,8 @@ func TestSystemManualDirectoryRejectsUnsafeAncestor(t *testing.T) {
 	}
 	// The root install step goes through the same check: no manual is written there either.
 	manuals := filepath.Join(root, "share", "man")
-	if err := installSystemManuals(manuals); err == nil {
-		t.Fatal("the root install step wrote manuals below an unsafe ancestor")
+	if err := installSystemManuals(manuals); !errors.Is(err, errUnsafeManualDirectory) {
+		t.Fatalf("the root install step below an unsafe ancestor: err=%v, want errUnsafeManualDirectory", err)
 	}
 	if _, err := os.Lstat(filepath.Join(root, "share")); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("the root install step created a directory below an unsafe ancestor: %v", err)
@@ -39,7 +39,7 @@ func TestSystemManualDirectoryRejectsUnsafeAncestor(t *testing.T) {
 
 // The guard above only protects production if the root install step routes through it: installServiceAsRoot
 // must call installSystemManuals (which prepares the directory) for the system manual directory, never
-// documentation.Install directly below an unchecked ancestor (M7 SEC 9fb wiring survivor). InstallService has
+// documentation.Install directly below an unchecked ancestor. InstallService has
 // no test seam — it copies the binary, writes the unit and starts it — so the wiring is pinned in the source,
 // as windows_ssh_before_runtime_windows_test.go pins its install ordering.
 func TestInstallServiceAsRootUsesGuardedManualInstall(t *testing.T) {
