@@ -620,6 +620,44 @@ try {
       p = full
     }
   })
+  await step("analytics stands still whichever answer comes first, and no bar leaves its track", async () => {
+    // Where the parts start, and how far the highest funnel bar reaches out of its track.
+    const look = () =>
+      p.evaluate(() => ({
+        tops: [...document.querySelectorAll("main main section")].map((s) => Math.round(s.getBoundingClientRect().top)),
+        over: Math.max(
+          0,
+          ...[...document.querySelectorAll("main main ol li > div:first-child")].flatMap((track) =>
+            [...track.children].map((bar) => bar.offsetHeight - track.offsetHeight),
+          ),
+        ),
+      }))
+    // Once at full speed, so that the lists know their length.
+    await open("/analytics")
+    await has("/pricing")
+    for (const [held, other] of [
+      ["site", "297"],
+      ["console", "/pricing"],
+    ]) {
+      const answer = Promise.withResolvers()
+      const address = `**/api/v1/admin/analytics/${held}?*`
+      await p.route(address, async (route) => {
+        await answer.promise
+        await route.fallback()
+      })
+      await p.goto(`${ORIGIN}/analytics`)
+      await has(other)
+      const early = await look()
+      answer.resolve()
+      await ready()
+      const loaded = await look()
+      await p.unroute(address)
+      expect(
+        early.over === 0 && loaded.over === 0 && String(early.tops) === String(loaded.tops),
+        `${held} held: ${JSON.stringify({ early, loaded })}`,
+      )
+    }
+  })
   await step("a failed read says what failed, its reference, and works again on Retry", async () => {
     fixture.failing.add("/v1/admin/accounts")
     await p.goto(`${ORIGIN}/users`)
@@ -1255,6 +1293,11 @@ try {
       await bar.getByText("server-2.example.test").waitFor()
       await bar.getByText("paperboat-server maintenance off").waitFor()
       await shot("admin-maintenance-by-file")
+      // The server reads the switch for the page it makes, so the bar does not push the page down later.
+      await p.route("**/api/v1/admin/maintenance", () => {})
+      await open("/analytics")
+      expect(await bar.isVisible(), "no bar before the browser has its answer")
+      await p.unroute("**/api/v1/admin/maintenance")
       Object.assign(fixture.world("admin").maintenance, { servers_on: 0, servers_on_by_file: [] })
     },
   )

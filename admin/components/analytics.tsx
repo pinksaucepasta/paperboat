@@ -97,7 +97,8 @@ export function Steps({
   info: string
   steps: { title: string; count?: number }[]
 }) {
-  const first = Math.max(1, steps[0]?.count ?? 0)
+  // The counts come from two answers: no bar has a height until all are here.
+  const most = steps.every((s) => s.count !== undefined) ? Math.max(1, ...steps.map((s) => s.count ?? 0)) : undefined
   return (
     <Panel title={title} info={info}>
       <ol className="grid gap-x-6 gap-y-5 sm:grid-cols-4">
@@ -108,16 +109,18 @@ export function Steps({
           return (
             <li key={step.title} className="flex flex-col gap-1.5">
               <div className="flex h-24 items-end rounded-md bg-surface max-sm:h-2">
-                {step.count !== undefined && (
-                  <div
-                    className="w-full rounded-md bg-primary/70 max-sm:hidden"
-                    style={{ height: `${Math.max(2, (reached / first) * 100)}%` }}
-                  />
+                {most !== undefined && (
+                  <>
+                    <div
+                      className="w-full rounded-md bg-primary/70 max-sm:hidden"
+                      style={{ height: `${Math.max(2, (reached / most) * 100)}%` }}
+                    />
+                    <div
+                      className="h-2 rounded-md bg-primary/70 sm:hidden"
+                      style={{ width: `${Math.max(2, (reached / most) * 100)}%` }}
+                    />
+                  </>
                 )}
-                <div
-                  className="h-2 rounded-md bg-primary/70 sm:hidden"
-                  style={{ width: `${Math.max(2, (reached / first) * 100)}%` }}
-                />
               </div>
               <span className="flex items-baseline justify-between gap-2">
                 {step.count === undefined ? (
