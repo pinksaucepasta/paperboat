@@ -20,8 +20,7 @@ const handled = names(worker, /data\.type [!=]== "(\w+)"/g)
 
 test("the worker accepts every method the page calls", () => {
   expect(calls.length).toBeGreaterThan(15)
-  // "visible" is the one known gap; delete it here when the worker's list gains it.
-  expect(calls.filter((name) => !accepted.has(name))).toEqual(["visible"])
+  expect(calls.filter((name) => !accepted.has(name))).toEqual([])
   expect(messages.filter((type) => !handled.includes(type))).toEqual([])
 })
 
