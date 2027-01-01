@@ -1,9 +1,9 @@
+import { readCookie } from "@/lib/control-plane"
 import {
   consoleOrigin,
   controlPlaneFetch,
   cookieAttributes,
   maintenancePage,
-  readCookie,
   redirectUri,
   relayCookies,
 } from "@/lib/server/control-plane"

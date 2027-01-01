@@ -1,5 +1,6 @@
 import { type NextRequest, NextResponse } from "next/server"
-import { controlPlaneFetch, adminOrigin, isSameOrigin, readCookie, sessionCookie } from "@/lib/server/control-plane"
+import { readCookie } from "@/lib/control-plane"
+import { controlPlaneFetch, adminOrigin, isSameOrigin, sessionCookie } from "@/lib/server/control-plane"
 import { statusProvider, StatusProviderError } from "@/lib/server/status-provider"
 import { outageOver, reportOutage } from "@/lib/outage-report"
 

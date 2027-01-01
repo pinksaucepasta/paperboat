@@ -17,10 +17,10 @@
     "check": "bun run api:check && next typegen && tsc --noEmit && eslint && node tools/check-server-imports.mjs && bun run terminal:wasm && bun run vault:wasm && bun test lib && next build",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
-    "api:types": "openapi-typescript ../server/docs/openapi.json -o lib/api-schema.d.ts",
+    "api:types": "openapi-typescript ../server/docs/openapi.json -o ../packages/ui/lib/api-schema.d.ts",
     "test": "bun test lib",
     "api:responses": "node tools/api-responses.mjs",
-    "api:check": "openapi-typescript ../server/docs/openapi.json -o lib/api-schema.d.ts && node tools/api-responses.mjs && git diff --exit-code -- lib/api-schema.d.ts lib/api-responses.generated.json"
+    "api:check": "openapi-typescript ../server/docs/openapi.json -o ../packages/ui/lib/api-schema.d.ts && node tools/api-responses.mjs && git diff --exit-code -- ../packages/ui/lib/api-schema.d.ts lib/api-responses.generated.json"
   },
   "dependencies": {
     "@base-ui/react": "^1.10.0",

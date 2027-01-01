@@ -1,11 +1,11 @@
 import { type NextRequest, NextResponse } from "next/server"
+import { readCookie } from "@/lib/control-plane"
 import {
   controlPlaneFetch,
   adminOrigin,
   csrfCookie,
   csrfCookieHeader,
   isSameOrigin,
-  readCookie,
   sessionCookie,
 } from "@/lib/server/control-plane"
 import { outageOver, reportOutage } from "@/lib/outage-report"

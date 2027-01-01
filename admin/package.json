@@ -11,8 +11,8 @@
     "check": "bun run api:check && next typegen && tsc --noEmit && eslint && bun test lib && next build",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
-    "api:types": "openapi-typescript ../server/docs/openapi.json -o lib/api-schema.d.ts",
-    "api:check": "openapi-typescript ../server/docs/openapi.json -o lib/api-schema.d.ts && git diff --exit-code -- lib/api-schema.d.ts",
+    "api:types": "openapi-typescript ../server/docs/openapi.json -o ../packages/ui/lib/api-schema.d.ts",
+    "api:check": "openapi-typescript ../server/docs/openapi.json -o ../packages/ui/lib/api-schema.d.ts && git diff --exit-code -- ../packages/ui/lib/api-schema.d.ts",
     "test": "bun test lib",
     "browser:check": "node tools/check-admin.mjs"
   },

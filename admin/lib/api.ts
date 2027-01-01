@@ -3,20 +3,12 @@
 import { useQuery, useQueryClient, type QueryKey, type UseQueryResult } from "@tanstack/react-query"
 import { ApiError } from "@/lib/api-error"
 import { noteBuildHeader } from "@/lib/app-version"
-import type { components, paths } from "@/lib/api-schema"
+import type { Data, Schemas } from "@/lib/api-types"
 import { traceFrom } from "@/lib/error-reference"
 import { can, type Role } from "@/lib/roles"
 import { answered, bounded, idempotencyKey, readAnswer, refusal, type Answer } from "@/lib/request"
 
-/** Server schemas, generated from server/docs/openapi.json (`bun run api:types`). */
-export type Schemas = components["schemas"]
-
-/** The `data` of a path's successful JSON response, as the server documents it. */
-export type Data<P extends keyof paths> = paths[P] extends { get: { responses: infer R } }
-  ? R extends { 200: { content: { "application/json": { data?: infer T } } } }
-    ? NonNullable<T>
-    : never
-  : never
+export type { Data, Schemas }
 
 /** What `/v1/operator/me` says about the signed-in operator. */
 export type Operator = Data<"/v1/operator/me">

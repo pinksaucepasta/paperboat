@@ -45,7 +45,7 @@ Put the settings below in `console/.env.local`. `bun run build` and `bun run sta
 bun run test         # unit tests in lib/
 bun run check        # API types, types, lint, WebAssembly, tests and build
 bun run format       # Prettier; format:check to verify
-bun run api:types    # regenerate lib/api-schema.d.ts from ../server/docs/openapi.json
+bun run api:types    # regenerate ../packages/ui/lib/api-schema.d.ts from ../server/docs/openapi.json
 bun run api:responses
 ```
 

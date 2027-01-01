@@ -38,7 +38,7 @@ The server accepts the panel's writes only from the origin in its `PAPERBOAT_ADM
 ```sh
 bun run test            # unit tests in lib/
 bun run check           # API types, type check, lint, tests and build
-bun run api:types       # regenerate lib/api-schema.d.ts after a server contract change
+bun run api:types       # regenerate ../packages/ui/lib/api-schema.d.ts after a server contract change
 bun run browser:check   # every page in a browser against a stand-in server; build first
 ```
 
