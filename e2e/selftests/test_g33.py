@@ -728,7 +728,7 @@ class SudoRule(unittest.TestCase):
                                   text=True, timeout=60, env={'PATH': path})
             return base.Result(done.returncode, done.stdout, done.stderr, 0.1, script)
         self.sh = sh
-        self.host = types.SimpleNamespace(claimed_as='macpool-1', run=sh)
+        self.host = types.SimpleNamespace(claimed_as='mac-1', run=sh)
         self.device = types.SimpleNamespace(sh=sh, host=self.host)
         self.t = types.SimpleNamespace(dir=self.cell)
         self.rule = self.etc / f'zzzz_{self.USER}'
@@ -771,7 +771,7 @@ class SudoRule(unittest.TestCase):
 
     def test_a_note_naming_anything_else_or_a_gone_mac_is_reported_and_removes_nothing(self):
         (self.etc / 'runner').write_text('keep')
-        (self.cell / macsudo.NOTE).write_text('{"host": "macpool-1", "file": "/etc/sudoers.d/runner"}')
+        (self.cell / macsudo.NOTE).write_text('{"host": "mac-1", "file": "/etc/sudoers.d/runner"}')
         self.assertIn('LEFT BEHIND', macsudo.sweep(self.cell, lambda text: None, golden_host=lambda name: self.host))
         self.assertTrue((self.etc / 'runner').exists())
         macsudo.require_password(self.t, self.device, self.USER)

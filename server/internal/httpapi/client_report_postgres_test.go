@@ -39,7 +39,7 @@ func reportFixture(t *testing.T, perMachine, perAccount int) (tokenWorkspaceFixt
 func aClientReport() clientreport.Report {
 	return clientreport.Report{SupportReference: supportreport.NewReference(), Component: clientreport.App, Release: "paperboat-mobile:2026.12.26.0", Operation: "connect",
 		Stage: "peer_connect", Code: "transport_failed", Cause: "connection_refused", ErrorType: "OpError", ErrorChain: []string{"OpError", "Errno"}, Errno: 111,
-		SourceFile: "cli/mobile/core.go", SourceFunction: "Core.boom", SourceLine: 12}
+		SourceFile: "cli/appcore/core.go", SourceFunction: "Core.boom", SourceLine: 12}
 }
 
 func reportJSON(t *testing.T, report clientreport.Report) string {

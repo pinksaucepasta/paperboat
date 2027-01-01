@@ -79,7 +79,7 @@ func TestUninstallRemovesEverythingTheWritersCreated(t *testing.T) {
 	must(recorder.Close())
 
 	var made []string
-	must(filepath.WalkDir(statedir.Base(), func(path string, entry fs.DirEntry, err error) error {
+	must(filepath.WalkDir(statedir.UserDir(), func(path string, entry fs.DirEntry, err error) error {
 		if err == nil && entry.IsDir() {
 			made = append(made, path)
 		}

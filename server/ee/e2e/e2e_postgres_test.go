@@ -36,7 +36,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/tunnelcert"
 )
 
-// TestE2EServe is the server half of the CI end-to-end job (tools/e2e/run.sh): the real application on PostgreSQL behind
+// TestE2EServe is the server half of the CI end-to-end job (server/ee/e2e/multi/run.sh): the real application on PostgreSQL behind
 // a TLS proxy, with one seeded account. It issues enrollment tokens and an API token over HTTP, writes them to
 // PAPERBOAT_E2E_DIR/tokens.json, and runs until PAPERBOAT_E2E_DIR/stop exists or SIGTERM. Started again with
 // tokens.json present it only serves: TestE2ECore restarts it mid-run like a deploy.
@@ -82,7 +82,7 @@ func TestE2EServe(t *testing.T) {
 	if acme := os.Getenv("PAPERBOAT_E2E_ACME_URL"); acme != "" {
 		e2eEdgeConfig(t, &cfg, acme)
 	}
-	// TestE2EAppCore's job starts a Garage (tools/ci-job.sh start_garage): where problem reports are uploaded.
+	// TestE2EAppCore's job starts a Garage (tools/ci/job.sh start_garage): where problem reports are uploaded.
 	if at := os.Getenv("PAPERBOAT_TEST_GARAGE_ADDRESS"); at != "" {
 		cfg.Diagnostics.ObjectEndpoint, cfg.Diagnostics.ObjectInternalAddress = garageFront(t, base, at), at
 		cfg.Diagnostics.ObjectRegion, cfg.Diagnostics.ObjectBucket, cfg.Diagnostics.ForcePathStyle = "garage", os.Getenv("PAPERBOAT_TEST_GARAGE_BUCKET"), true
@@ -195,7 +195,7 @@ func TestE2EServe(t *testing.T) {
 		return out.Data
 	}
 	tokens := map[string]string{}
-	// e2e-ip1..3: tools/e2e/run.sh installpair, the curl one-liner in containers (seats: a, b, c, t and these)
+	// e2e-ip1..3: server/ee/e2e/multi/run.sh installpair, the curl one-liner in containers (seats: a, b, c, t and these)
 	for _, name := range []string{"e2e-a", "e2e-b", "e2e-c", "e2e-ip1", "e2e-ip2", "e2e-ip3"} {
 		tokens[name], _ = post(owner.Session, owner.CSRF, "/v1/machine-enrollments", `{}`)["bootstrap_token"].(string)
 	}

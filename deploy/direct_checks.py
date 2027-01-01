@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Direct checks of production for a deploy, run by the machine that deploys (release.py, gated-deploy.py): no canary and no probe
-device takes part. They reuse the status probe's checks (tools/probe/status_report.py):
+device takes part. They reuse the status probe's checks (deploy/status_report.py):
   - the configured pages (the API's readiness, a public read, the console, the release metadata);
   - every managed relay, asked at its own address: the key the database names for it, and the relay's own answer;
   - every managed edge, asked at its own address for `edge_check_url`: a public certificate and the page the edge serves for it.
@@ -12,7 +12,7 @@ Its config is the "direct_checks" object of release.json (release.example.json),
 import json, re, subprocess, sys, time
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools/probe"))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 import status_report  # noqa: E402
 
 TRIES, WAIT = 4, 20  # rounds, and the seconds between them

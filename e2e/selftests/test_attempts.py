@@ -220,7 +220,7 @@ class Command(unittest.TestCase):
         started = {}
         tests = {'G-12': meta.load('G-12')}
         parser = mock.Mock(error=mock.Mock(side_effect=SystemExit(2)))
-        args = mock.Mock(run=str(run_dir), jobs=2, azure='')
+        args = mock.Mock(run=str(run_dir), jobs=2)
         with mock.patch.dict(os.environ, env), mock.patch('e2e.fixtures.build.ensure', return_value=manifest), \
                 mock.patch.object(cli, 'run_cells', lambda *a: started.update(args=a) or 0):
             code = cli.rerun(parser, tests, args)

@@ -11,7 +11,7 @@ import (
 
 // On the real kernel: the guard notices its nft table deleted (`nft flush ruleset`, a restart of nftables.service)
 // or emptied (`nft flush table`), and puts it back within its check bound with no daemon apply. CircleCI's root pass
-// (tools/cli-root-tests.sh) runs it.
+// (cli/tools/root-tests.sh) runs it.
 func TestRealNftPolicyRestoredAfterAnotherProgramRemovesIt(t *testing.T) {
 	if _, err := exec.LookPath("nft"); err != nil || os.Geteuid() != 0 {
 		t.Skip("needs nft and root")

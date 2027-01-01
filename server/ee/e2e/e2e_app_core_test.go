@@ -16,7 +16,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/pinksaucepasta/paperboat/cli/mobile"
+	"github.com/pinksaucepasta/paperboat/cli/appcore"
 )
 
 // TestE2EAppCore drives the phone app's own core against the real server and a real paired computer, as the app does:
@@ -41,7 +41,7 @@ func TestE2EAppCore(t *testing.T) {
 	t.Setenv("SSL_CERT_FILE", filepath.Join(e.work, "phone-roots.pem"))
 
 	phone := &e2ePhone{t: t, secrets: map[string]string{}, events: make(chan map[string]any, 4096)}
-	core, err := mobile.New(t.TempDir(), e.serverURL(), "E2E Phone", phone)
+	core, err := appcore.New(t.TempDir(), e.serverURL(), "E2E Phone", phone)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -236,7 +236,7 @@ func TestE2EAppCore(t *testing.T) {
 // e2ePhone is what Android gives the core: a secret store, the events and the terminals' screen.
 type e2ePhone struct {
 	t      *testing.T
-	core   *mobile.Core
+	core   *appcore.Core
 	mu     sync.Mutex
 	screen bytes.Buffer
 	// secrets is the Android keystore.

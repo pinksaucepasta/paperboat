@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# One machine, for real (tools/ci-job.sh helper, on a throwaway CI machine): this commit's pbh and core server (without
+# One machine, for real (tools/ci/job.sh helper, on a throwaway CI machine): this commit's pbh and core server (without
 # server/ee) are built and released to a stand-in for GitHub. The one install line fetches pbh from there, the settings file is put in
 # place, and pbh apply sets the machine up with systemd and Docker, until the server answers over HTTPS. Then a changed setting, a
 # refused one, two updates from a signed release feed (one that fails, one whose pbh is killed halfway, both without losing data), and
 # uninstall, which must leave nothing.
-# Arguments name the parts to run, all without any; CI gives each a machine of its own (helper_extras in tools/ci-job.sh):
+# Arguments name the parts to run, all without any; CI gives each a machine of its own (helper_extras in tools/ci/job.sh):
 #   lifecycle  what is described above
 #   reports    everything on this machine: all seven programs' errors reach the tracker; then our own cloud's edition
 #   flood      many errors at once, and a tracker that never answers: nothing of Paperboat gets slow or grows
@@ -110,7 +110,7 @@ for role in relay edge; do
   mkdir -p "$work/$role"
   (cd "$root/$role" && CGO_ENABLED=0 go build -trimpath -ldflags "-X main.version=2026.12.24.1 -X main.commit=$(git rev-parse HEAD)" -o "$work/$role/paperboat-$role" "./cmd/paperboat-$role")
   # the published image's last stage around the binary that was just built
-  sed -n '/ AS runtime$/,$p' "$root/$role/deploy/Dockerfile" | sed -E '/tailscale.LICENSE/d; s#^COPY --from=[a-z-]+ /out/#COPY #' >"$work/$role/Dockerfile"
+  sed -n '/ AS runtime$/,$p' "$root/$role/deploy/Dockerfile" | sed -E '/licenses\.txt/d; s#^COPY --from=[a-z-]+ /out/#COPY #' >"$work/$role/Dockerfile"
   docker build -q -t "$registry/$role:1" --build-arg PAPERBOAT_VERSION=2026.12.24.1 --build-arg PAPERBOAT_COMMIT="$(git rev-parse HEAD)" "$work/$role" >/dev/null
   trusting "$registry/$role:1" "$registry/$role:1"
 done
@@ -150,7 +150,7 @@ mkdir -p "$work/$v2"
 images "$v2" "$v2" >"$work/$v2/images.json"
 images "$v3" "$v3" >"$work/$v3/images.json"
 docker rmi -f "$image:1" "$image:2" "$image:$v2" "$image:$v3" >/dev/null # so pbh has to fetch them; relay and edge are public images, which need no login
-# The signed release feed: the release's own tools and checks, with a throwaway root (the e2etest build, as in tools/device-smoke/update_channel.sh).
+# The signed release feed: the release's own tools and checks, with a throwaway root (the e2etest build).
 feed=localhost:8444 repository=example/paperboat
 export PAPERBOAT_TUF_CI=1 PAPERBOAT_GITHUB_REPOSITORY=$repository
 (cd "$root/cli" && go build -tags e2etest -ldflags "-X $shared/releaseindex.e2eDownloadHost=$feed" -o "$work/tuf" ./tools/tuf-repository)

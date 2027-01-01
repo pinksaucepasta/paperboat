@@ -1,7 +1,7 @@
-"""G-31 wraps two tools/device-smoke scripts unchanged: recordings_key_rotation.py (`pb recordings key replace|reset|status`)
+"""G-31 wraps two checks/ scripts unchanged: recordings_key_rotation.py (`pb recordings key replace|reset|status`)
 and team_bucket_lifecycle.py (`pb team bucket get|set|remove`, the archive and `recordings export --archive`).
 
-The bucket check runs on the cell's owner machine, staged the way g39 stages them (smoke_g39.stage / gap_rows.sh); the key
+The bucket check runs on the cell's owner machine, staged the way g39 stages them (smoke_g39.stage); the key
 rotation runs on the controller under the row's pb client (it reaches the member by ssh from there) and its console start is
 answered by the browser (console_start_bridge.py, the files conversation fixture_checks.py uses, answered here by the
 g31_record_start driver). Each prints one JSON receipt {"check", "status", "steps"|"phases"} that becomes the golden step's
@@ -69,7 +69,7 @@ def expect(t, run, what, check):
 
 
 def stage(t, device):
-    """tools/device-smoke's python files, unpacked in a private directory of the device (smoke.sh `stage`). -> its path."""
+    """The python files of checks/, unpacked in a private directory of the device. -> its path."""
     directory = getattr(device, 'smoke_tools', None)
     if directory:
         return directory
@@ -82,7 +82,7 @@ def stage(t, device):
 
 
 def run(t, device, script, *args, limit):
-    """`python3 script args` on the device in the staged directory, PB_SMOKE_ALLOW_REAL_HOME as gap_rows.sh sets it. The
+    """`python3 script args` on the device in the staged directory, PB_SMOKE_ALLOW_REAL_HOME set. The
     script gets SIGINT at its limit so it can clean up; the result is what it printed."""
     directory = stage(t, device)
     words = ' '.join(shlex.quote(str(word)) for word in args)
@@ -122,7 +122,7 @@ def bucket_step(t, team, machine, password_file):
 
 
 def _bridge(*words, bridge_dir, stdin=None):
-    done = subprocess.run([sys.executable, str(config.DEVICE_SMOKE / 'console_start_bridge.py'), *words], capture_output=True,
+    done = subprocess.run([sys.executable, str(config.CHECKS / 'console_start_bridge.py'), *words], capture_output=True,
                           text=True, input=stdin, timeout=60, env=dict(os.environ, BRIDGE_DIR=str(bridge_dir)), check=False)
     return done.stdout
 
@@ -144,10 +144,10 @@ def run_local(t, client, session, password, script, *args, limit):
     starts with the browser while it runs. The script gets SIGINT at its limit so it can clean up. -> Run."""
     bridge_dir = client.home / 'bridge'
     start = f'env BRIDGE_DIR={shlex.quote(str(bridge_dir))} {shlex.quote(sys.executable)} ' \
-            f'{shlex.quote(str(config.DEVICE_SMOKE / "console_start_bridge.py"))}'
+            f'{shlex.quote(str(config.CHECKS / "console_start_bridge.py"))}'
     with tempfile.TemporaryFile('w+') as sink:
-        process = subprocess.Popen([sys.executable, str(config.DEVICE_SMOKE / script), *map(str, args), '--console-start-cmd', start],
-                                   stdout=sink, stderr=subprocess.STDOUT, env=client.env(), cwd=config.DEVICE_SMOKE,
+        process = subprocess.Popen([sys.executable, str(config.CHECKS / script), *map(str, args), '--console-start-cmd', start],
+                                   stdout=sink, stderr=subprocess.STDOUT, env=client.env(), cwd=config.CHECKS,
                                    stdin=subprocess.DEVNULL)
         deadline = time.monotonic() + limit
         try:

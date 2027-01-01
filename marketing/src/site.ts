@@ -15,12 +15,12 @@ const config = (await response.json()).data as {
   local_access_base_domain: string
   ssh_endings: string[]
   tunnel_base_domain: string
-  support_email?: string
 }
 
 export const apiBaseUrl = apiUrl
-/** The one address people write to; undefined when the server publishes none. */
-export const supportEmail = config.support_email
+/** The one address people write to (PAPERBOAT_SUPPORT_EMAIL): the legal pages and Report abuse. */
+export const supportEmail: string = import.meta.env.PAPERBOAT_SUPPORT_EMAIL
+if (!supportEmail) throw new Error("PAPERBOAT_SUPPORT_EMAIL is required (see marketing/.env.example)")
 export const consoleUrl = config.console_url
 /** The status page's address (PAPERBOAT_STATUS_URL, else status.<site domain> for an https site), when this deployment has one. */
 export const statusUrl: string | undefined = resolveStatusUrl(
@@ -79,7 +79,7 @@ const latest = await fetch(`${sourceUrl}/releases/latest`, {
 const releaseTag = latest.headers.get("location")?.match(/\/releases\/tag\/([^/?#]+)$/)?.[1]
 if (!releaseTag) throw new Error(`${sourceUrl}/releases/latest names no release (HTTP ${latest.status})`)
 
-/** The Android app: mobile.yml builds app-release.apk, and the release carries it under that name. Undefined while the Latest release has none. */
+/** The Android app: release.yml builds app-release.apk, and the release carries it under that name. Undefined while the Latest release has none. */
 const apkUrl = `${sourceUrl}/releases/download/${releaseTag}/app-release.apk`
 const apk = await fetch(apkUrl, { method: "HEAD", redirect: "manual", signal: AbortSignal.timeout(10_000) })
 if (apk.status !== 302 && apk.status !== 404) throw new Error(`${apkUrl} failed with HTTP ${apk.status}`)

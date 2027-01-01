@@ -35,7 +35,7 @@ function statusOf(said: unknown): ProgramStatus | undefined {
 export type Told = Record<string, TerminalDetails | null>
 
 /**
- * What a terminal is called on screen, as in the app (terminalLabel in mobile/lib/core/models.dart): the name a person
+ * What a terminal is called on screen, as in the app (terminalLabel in app/lib/core/models.dart): the name a person
  * gave it, else the title its program set, else the program and its folder, else the name it was given.
  */
 export function terminalLabel(terminal: { name: string; named?: boolean }, shows?: TerminalDetails | null) {

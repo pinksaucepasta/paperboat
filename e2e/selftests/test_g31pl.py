@@ -15,7 +15,7 @@ from unittest import mock
 from e2e.core import config, meta, verdict as V
 from e2e.fixtures import planloss_g31 as PL
 
-sys.path.insert(0, str(config.DEVICE_SMOKE))
+sys.path.insert(0, str(config.CHECKS))
 import stripe_sandbox as SS  # noqa: E402
 
 REC = 'rec_0123abcd-0000-4000-8000-0123456789ab'
@@ -170,8 +170,8 @@ class Step(unittest.TestCase):
 
     def test_the_cancel_runs_on_the_key_host_with_only_the_key_path(self):
         done = subprocess.CompletedProcess([], 0, json.dumps({'subscription': 'sub_1', 'status': 'canceled'}), '')
-        values = {'SMOKE_STRIPE_SANDBOX_HOST': 'keyhost', 'SMOKE_STRIPE_SANDBOX_KEY_FILE': '/srv/key.path'}
-        with mock.patch.object(PL.config, 'setting', side_effect=lambda env, smoke=None, default=None: values[smoke]), \
+        values = {'E2E_STRIPE_SANDBOX_HOST': 'keyhost', 'E2E_STRIPE_SANDBOX_KEY_FILE': '/srv/key.path'}
+        with mock.patch.object(PL.config, 'setting', side_effect=lambda env, default=None: values[env]), \
                 mock.patch.object(PL.subprocess, 'run', return_value=done) as run:
             self.assertEqual(PL.cancel('gp-0a1b2c3d@example.test', 'gpteam-abc-12')['status'], 'canceled')
         argv = run.call_args[0][0]
@@ -181,7 +181,7 @@ class Step(unittest.TestCase):
         self.assertIn('/srv/key.path cancel-team', argv[-1])
         self.assertIn('def cancel_now', run.call_args[1]['input'])
         bad = subprocess.CompletedProcess([], 1, json.dumps({'error': 'Refused: x'}), '')
-        with mock.patch.object(PL.config, 'setting', side_effect=lambda env, smoke=None, default=None: values[smoke]), \
+        with mock.patch.object(PL.config, 'setting', side_effect=lambda env, default=None: values[env]), \
                 mock.patch.object(PL.subprocess, 'run', return_value=bad), self.assertRaises(V.CheckFailed):
             PL.cancel('gp-0a1b2c3d@example.test', 'gpteam-abc-12')
 

@@ -1,6 +1,6 @@
 "use client"
 
-import { DotsThreeVerticalIcon, MonitorIcon, MoonIcon, SignOutIcon, SunIcon } from "@phosphor-icons/react"
+import { DotsThreeVerticalIcon, MonitorIcon, MoonIcon, ScrollIcon, SignOutIcon, SunIcon } from "@phosphor-icons/react"
 import { useTheme } from "next-themes"
 import { Avatar, AvatarFallback } from "@/components/ui/avatar"
 import {
@@ -78,6 +78,9 @@ export function AccountMenu({
             </DropdownMenuRadioGroup>
             <DropdownMenuSeparator />
             {help}
+            <DropdownMenuItem render={<a href="/third-party-notices.txt" target="_blank" rel="noreferrer" />}>
+              <ScrollIcon /> Open-source licences
+            </DropdownMenuItem>
             <DropdownMenuItem onClick={onSignOut}>
               <SignOutIcon /> Sign out
             </DropdownMenuItem>

@@ -69,7 +69,7 @@ func TestPrepareTracker(t *testing.T) {
 func TestTrackerIntegration(t *testing.T) {
 	dir := os.Getenv("PB_IT_TRACKER")
 	if dir == "" {
-		t.Skip("deploy/test_selfhost_database.sh runs this")
+		t.Skip("helper/deploy/test_selfhost_database.sh runs this")
 	}
 	keys, err := LoadTrackerKeys(dir, true)
 	if err != nil {

@@ -1984,7 +1984,7 @@ export interface paths {
         put?: never;
         /**
          * Revoke mint signing key
-         * @description Current active operator account and separate operator session required. See docs/runbooks/operator-admin.md. Mutations require explicit target confirmation, an opaque evidence reference and stable idempotency key. Read current state before retrying an uncertain result.
+         * @description Current active operator account and separate operator session required. Mutations require explicit target confirmation, an opaque evidence reference and stable idempotency key. Read current state before retrying an uncertain result.
          */
         post: operations["post_v1_admin_mint_signing_keys_key_id_revoke"];
         delete?: never;
@@ -2004,7 +2004,7 @@ export interface paths {
         put?: never;
         /**
          * Recover dead-lettered control operation
-         * @description Current active operator account and separate operator session required. See docs/runbooks/operator-admin.md. Mutations require explicit target confirmation, an opaque evidence reference and stable idempotency key. Read current state before retrying an uncertain result.
+         * @description Current active operator account and separate operator session required. Mutations require explicit target confirmation, an opaque evidence reference and stable idempotency key. Read current state before retrying an uncertain result.
          */
         post: operations["post_v1_admin_control_operations_operation_id_recover"];
         delete?: never;
@@ -4981,7 +4981,7 @@ export interface paths {
         put?: never;
         /**
          * Retire an expired uncertain workspace payment operation with evidence of no provider mutation
-         * @description Current active operator account and separate operator session required. See docs/runbooks/operator-admin.md. Mutations require explicit target confirmation, an opaque evidence reference and stable idempotency key. Read current state before retrying an uncertain result.
+         * @description Current active operator account and separate operator session required. Mutations require explicit target confirmation, an opaque evidence reference and stable idempotency key. Read current state before retrying an uncertain result.
          */
         post: operations["post_v1_admin_billing_workspace_operations_operation_id_retire"];
         delete?: never;
@@ -5001,7 +5001,7 @@ export interface paths {
         put?: never;
         /**
          * Reconcile an uncertain Stripe checkout
-         * @description Current active operator account and separate operator session required. See docs/runbooks/operator-admin.md. Mutations require explicit target confirmation, an opaque evidence reference and stable idempotency key. Read current state before retrying an uncertain result.
+         * @description Current active operator account and separate operator session required. Mutations require explicit target confirmation, an opaque evidence reference and stable idempotency key. Read current state before retrying an uncertain result.
          */
         post: operations["post_v1_admin_billing_workspace_operations_operation_id_reconcile_checkout"];
         delete?: never;
@@ -5021,7 +5021,7 @@ export interface paths {
         put?: never;
         /**
          * Supersede an uncertain Stripe portal session
-         * @description Current active operator account and separate operator session required. See docs/runbooks/operator-admin.md. Mutations require explicit target confirmation, an opaque evidence reference and stable idempotency key. Read current state before retrying an uncertain result.
+         * @description Current active operator account and separate operator session required. Mutations require explicit target confirmation, an opaque evidence reference and stable idempotency key. Read current state before retrying an uncertain result.
          */
         post: operations["post_v1_admin_billing_workspace_operations_operation_id_supersede_portal"];
         delete?: never;
@@ -5056,7 +5056,7 @@ export interface paths {
         };
         /**
          * Look up bounded support evidence
-         * @description Current active operator account and separate operator session required. See docs/runbooks/operator-admin.md. Audited before disclosure; unavailable auditing fails closed.
+         * @description Current active operator account and separate operator session required. Audited before disclosure; unavailable auditing fails closed.
          */
         get: operations["admin_support_lookup"];
         put?: never;
@@ -5076,7 +5076,7 @@ export interface paths {
         };
         /**
          * Download the diagnostic bundle of a support reference
-         * @description Current active operator account and separate operator session required. See docs/runbooks/operator-admin.md. Each download is written to the operator audit log before the link is answered; unavailable auditing fails closed.
+         * @description Current active operator account and separate operator session required. Each download is written to the operator audit log before the link is answered; unavailable auditing fails closed.
          */
         get: operations["admin_support_bundle_download"];
         put?: never;
@@ -5096,7 +5096,7 @@ export interface paths {
         };
         /**
          * Operator status
-         * @description Current active operator account and separate operator session required. See docs/runbooks/operator-admin.md. Audited before disclosure; unavailable auditing fails closed.
+         * @description Current active operator account and separate operator session required. Audited before disclosure; unavailable auditing fails closed.
          */
         get: operations["get_v1_admin_status"];
         put?: never;
@@ -5116,7 +5116,7 @@ export interface paths {
         };
         /**
          * How many there are of everything now
-         * @description Current active operator account and separate operator session required. See docs/runbooks/operator-admin.md. Audited before disclosure; unavailable auditing fails closed.
+         * @description Current active operator account and separate operator session required. Audited before disclosure; unavailable auditing fails closed.
          */
         get: operations["get_v1_admin_overview"];
         put?: never;
@@ -5136,7 +5136,7 @@ export interface paths {
         };
         /**
          * Users, newest first
-         * @description Current active operator account and separate operator session required. See docs/runbooks/operator-admin.md. Audited before disclosure; unavailable auditing fails closed.
+         * @description Current active operator account and separate operator session required. Audited before disclosure; unavailable auditing fails closed.
          */
         get: operations["get_v1_admin_accounts"];
         put?: never;
@@ -5156,7 +5156,7 @@ export interface paths {
         };
         /**
          * Teams, newest first
-         * @description Current active operator account and separate operator session required. See docs/runbooks/operator-admin.md. Audited before disclosure; unavailable auditing fails closed.
+         * @description Current active operator account and separate operator session required. Audited before disclosure; unavailable auditing fails closed.
          */
         get: operations["get_v1_admin_teams"];
         put?: never;
@@ -5180,7 +5180,7 @@ export interface paths {
         };
         /**
          * Payment actions, newest first
-         * @description Current active operator account and separate operator session required. See docs/runbooks/operator-admin.md. Audited before disclosure; unavailable auditing fails closed.
+         * @description Current active operator account and separate operator session required. Audited before disclosure; unavailable auditing fails closed.
          */
         get: operations["get_v1_admin_billing_workspace_operations"];
         put?: never;
@@ -5200,7 +5200,7 @@ export interface paths {
         };
         /**
          * Jobs, newest first
-         * @description Current active operator account and separate operator session required. See docs/runbooks/operator-admin.md. Audited before disclosure; unavailable auditing fails closed.
+         * @description Current active operator account and separate operator session required. Audited before disclosure; unavailable auditing fails closed.
          */
         get: operations["get_v1_admin_control_operations"];
         put?: never;
@@ -5220,7 +5220,7 @@ export interface paths {
         };
         /**
          * Operator products
-         * @description Current active operator account and separate operator session required. See docs/runbooks/operator-admin.md. Audited before disclosure; unavailable auditing fails closed.
+         * @description Current active operator account and separate operator session required. Audited before disclosure; unavailable auditing fails closed.
          */
         get: operations["get_v1_admin_billing_products"];
         put?: never;
@@ -5242,7 +5242,7 @@ export interface paths {
         put?: never;
         /**
          * Operator IP block
-         * @description Current active operator account and separate operator session required. See docs/runbooks/operator-admin.md. Mutations require explicit target confirmation (Operator-Target ip-blocks), an opaque evidence reference and stable idempotency key. Blocks sign-up, sign-in and CLI login from an address or range (the trusted client address, never a raw X-Forwarded-For); sessions that already exist are not cut. A block of the same range that is running is a conflict; one that ended is replaced.
+         * @description Current active operator account and separate operator session required. Mutations require explicit target confirmation (Operator-Target ip-blocks), an opaque evidence reference and stable idempotency key. Blocks sign-up, sign-in and CLI login from an address or range (the trusted client address, never a raw X-Forwarded-For); sessions that already exist are not cut. A block of the same range that is running is a conflict; one that ended is replaced.
          */
         post: operations["post_v1_admin_ip_blocks"];
         delete?: never;
@@ -5262,7 +5262,7 @@ export interface paths {
         put?: never;
         /**
          * Operator IP block lift
-         * @description Current active operator account and separate operator session required. See docs/runbooks/operator-admin.md. Mutations require explicit target confirmation, an opaque evidence reference and stable idempotency key. Lifts a running block now; an empty body. A block that ended or was lifted is 404.
+         * @description Current active operator account and separate operator session required. Mutations require explicit target confirmation, an opaque evidence reference and stable idempotency key. Lifts a running block now; an empty body. A block that ended or was lifted is 404.
          */
         post: operations["post_v1_admin_ip_blocks_block_id_remove"];
         delete?: never;
@@ -5280,7 +5280,7 @@ export interface paths {
         };
         /**
          * Operator account recent addresses
-         * @description Current active operator account and separate operator session required. See docs/runbooks/operator-admin.md. Audited before disclosure; unavailable auditing fails closed. Admin only: the addresses (not ports) of the account's recent sign-ins, sign-ups and CLI logins from the audit log, newest first, at most 25, each marked when a running block contains it. Unknown account 404.
+         * @description Current active operator account and separate operator session required. Audited before disclosure; unavailable auditing fails closed. Admin only: the addresses (not ports) of the account's recent sign-ins, sign-ups and CLI logins from the audit log, newest first, at most 25, each marked when a running block contains it. Unknown account 404.
          */
         get: operations["get_v1_admin_accounts_account_id_ips"];
         put?: never;
@@ -5302,7 +5302,7 @@ export interface paths {
         put?: never;
         /**
          * Operator ban
-         * @description Current active operator account and separate operator session required. See docs/runbooks/operator-admin.md. Mutations require explicit target confirmation, an opaque evidence reference and stable idempotency key. Read current state before retrying an uncertain result.
+         * @description Current active operator account and separate operator session required. Mutations require explicit target confirmation, an opaque evidence reference and stable idempotency key. Read current state before retrying an uncertain result.
          */
         post: operations["post_v1_admin_accounts_account_id_ban"];
         delete?: never;
@@ -5322,7 +5322,7 @@ export interface paths {
         put?: never;
         /**
          * Operator unban
-         * @description Current active operator account and separate operator session required. See docs/runbooks/operator-admin.md. Mutations require explicit target confirmation, an opaque evidence reference and stable idempotency key. Read current state before retrying an uncertain result.
+         * @description Current active operator account and separate operator session required. Mutations require explicit target confirmation, an opaque evidence reference and stable idempotency key. Read current state before retrying an uncertain result.
          */
         post: operations["post_v1_admin_accounts_account_id_unban"];
         delete?: never;
@@ -5342,7 +5342,7 @@ export interface paths {
         put?: never;
         /**
          * Operator revoke all sessions of an account
-         * @description Current active operator account and separate operator session required. See docs/runbooks/operator-admin.md. Mutations require explicit target confirmation, an opaque evidence reference and stable idempotency key. Read current state before retrying an uncertain result. Ends every browser session and access grant, CLI session with its tokens, personal API token, pending device grant and machine access session of the account, and wakes its hosts so open SSH sessions end within seconds. Unlike a ban the account stays active and can sign in again at once. The revision is the account version; the result's version is the new one.
+         * @description Current active operator account and separate operator session required. Mutations require explicit target confirmation, an opaque evidence reference and stable idempotency key. Read current state before retrying an uncertain result. Ends every browser session and access grant, CLI session with its tokens, personal API token, pending device grant and machine access session of the account, and wakes its hosts so open SSH sessions end within seconds. Unlike a ban the account stays active and can sign in again at once. The revision is the account version; the result's version is the new one.
          */
         post: operations["post_v1_admin_accounts_account_id_sessions_revoke"];
         delete?: never;
@@ -5360,13 +5360,13 @@ export interface paths {
         };
         /**
          * Operator list
-         * @description Current active operator account and separate operator session required. See docs/runbooks/operator-admin.md. Audited before disclosure; unavailable auditing fails closed. Admin only; operator management never returns passwords, authenticator secrets, recovery codes or stored token hashes.
+         * @description Current active operator account and separate operator session required. Audited before disclosure; unavailable auditing fails closed. Admin only; operator management never returns passwords, authenticator secrets, recovery codes or stored token hashes.
          */
         get: operations["get_v1_admin_operators"];
         put?: never;
         /**
          * Operator create
-         * @description Current active operator account and separate operator session required. See docs/runbooks/operator-admin.md. Mutations require explicit target confirmation, an opaque evidence reference and stable idempotency key. Read current state before retrying an uncertain result. Operator-Target must be `operators`. Creates the operator with no password and returns a single-use setup token (valid 72 hours) once; the receipt never stores it. Inviting an email whose operator has not finished setup issues a fresh token. The invitee sets a password with POST /v1/operator/setup (email, token, password) from the panel's "I have a setup token" step and then enrols an authenticator.
+         * @description Current active operator account and separate operator session required. Mutations require explicit target confirmation, an opaque evidence reference and stable idempotency key. Read current state before retrying an uncertain result. Operator-Target must be `operators`. Creates the operator with no password and returns a single-use setup token (valid 72 hours) once; the receipt never stores it. Inviting an email whose operator has not finished setup issues a fresh token. The invitee sets a password with POST /v1/operator/setup (email, token, password) from the panel's "I have a setup token" step and then enrols an authenticator.
          */
         post: operations["post_v1_admin_operators"];
         delete?: never;
@@ -5384,7 +5384,7 @@ export interface paths {
         };
         /**
          * Operator live sessions
-         * @description Current active operator account and separate operator session required. See docs/runbooks/operator-admin.md. Audited before disclosure; unavailable auditing fails closed. Admin only; operator management never returns passwords, authenticator secrets, recovery codes or stored token hashes.
+         * @description Current active operator account and separate operator session required. Audited before disclosure; unavailable auditing fails closed. Admin only; operator management never returns passwords, authenticator secrets, recovery codes or stored token hashes.
          */
         get: operations["get_v1_admin_operator_sessions"];
         put?: never;
@@ -5406,7 +5406,7 @@ export interface paths {
         put?: never;
         /**
          * Operator disable
-         * @description Current active operator account and separate operator session required. See docs/runbooks/operator-admin.md. Mutations require explicit target confirmation, an opaque evidence reference and stable idempotency key. Read current state before retrying an uncertain result. Disables the operator and ends all their sessions at once. Refused for yourself (403) and for the last active admin (409).
+         * @description Current active operator account and separate operator session required. Mutations require explicit target confirmation, an opaque evidence reference and stable idempotency key. Read current state before retrying an uncertain result. Disables the operator and ends all their sessions at once. Refused for yourself (403) and for the last active admin (409).
          */
         post: operations["post_v1_admin_operators_operator_id_disable"];
         delete?: never;
@@ -5426,7 +5426,7 @@ export interface paths {
         put?: never;
         /**
          * Operator enable
-         * @description Current active operator account and separate operator session required. See docs/runbooks/operator-admin.md. Mutations require explicit target confirmation, an opaque evidence reference and stable idempotency key. Read current state before retrying an uncertain result. Re-enables the operator; their old sessions stay ended, they sign in again.
+         * @description Current active operator account and separate operator session required. Mutations require explicit target confirmation, an opaque evidence reference and stable idempotency key. Read current state before retrying an uncertain result. Re-enables the operator; their old sessions stay ended, they sign in again.
          */
         post: operations["post_v1_admin_operators_operator_id_enable"];
         delete?: never;
@@ -5446,7 +5446,7 @@ export interface paths {
         put?: never;
         /**
          * Operator MFA reset
-         * @description Current active operator account and separate operator session required. See docs/runbooks/operator-admin.md. Mutations require explicit target confirmation, an opaque evidence reference and stable idempotency key. Read current state before retrying an uncertain result. Deletes the operator's authenticator and recovery codes and ends all their sessions; their next sign-in enrols a new authenticator. Refused for yourself (403).
+         * @description Current active operator account and separate operator session required. Mutations require explicit target confirmation, an opaque evidence reference and stable idempotency key. Read current state before retrying an uncertain result. Deletes the operator's authenticator and recovery codes and ends all their sessions; their next sign-in enrols a new authenticator. Refused for yourself (403).
          */
         post: operations["post_v1_admin_operators_operator_id_mfa_reset"];
         delete?: never;
@@ -5466,7 +5466,7 @@ export interface paths {
         put?: never;
         /**
          * Operator sessions revoke
-         * @description Current active operator account and separate operator session required. See docs/runbooks/operator-admin.md. Mutations require explicit target confirmation, an opaque evidence reference and stable idempotency key. Read current state before retrying an uncertain result. Body session_id: one id from the sessions list, or `all`. Refused for yourself (403; sign out instead).
+         * @description Current active operator account and separate operator session required. Mutations require explicit target confirmation, an opaque evidence reference and stable idempotency key. Read current state before retrying an uncertain result. Body session_id: one id from the sessions list, or `all`. Refused for yourself (403; sign out instead).
          */
         post: operations["post_v1_admin_operators_operator_id_sessions_revoke"];
         delete?: never;
@@ -5486,7 +5486,7 @@ export interface paths {
         put?: never;
         /**
          * Operator ban
-         * @description Current active operator account and separate operator session required. See docs/runbooks/operator-admin.md. Mutations require explicit target confirmation, an opaque evidence reference and stable idempotency key. Read current state before retrying an uncertain result.
+         * @description Current active operator account and separate operator session required. Mutations require explicit target confirmation, an opaque evidence reference and stable idempotency key. Read current state before retrying an uncertain result.
          */
         post: operations["post_v1_admin_teams_team_id_ban"];
         delete?: never;
@@ -5506,7 +5506,7 @@ export interface paths {
         put?: never;
         /**
          * Operator unban
-         * @description Current active operator account and separate operator session required. See docs/runbooks/operator-admin.md. Mutations require explicit target confirmation, an opaque evidence reference and stable idempotency key. Read current state before retrying an uncertain result.
+         * @description Current active operator account and separate operator session required. Mutations require explicit target confirmation, an opaque evidence reference and stable idempotency key. Read current state before retrying an uncertain result.
          */
         post: operations["post_v1_admin_teams_team_id_unban"];
         delete?: never;
@@ -5526,7 +5526,7 @@ export interface paths {
         put?: never;
         /**
          * Operator block publication
-         * @description Takes one tunnel hostname down for violating the acceptable use policy: the server withholds its ingress decisions and edges answer a fixed page (451 when `legal`, else 403) without contacting the origin; the owning account is emailed. Revision is 1 for a hostname never blocked, else the block's version. Current active operator account and separate operator session required. See docs/runbooks/operator-admin.md. Mutations require explicit target confirmation, an opaque evidence reference and stable idempotency key. Read current state before retrying an uncertain result.
+         * @description Takes one tunnel hostname down for violating the acceptable use policy: the server withholds its ingress decisions and edges answer a fixed page (451 when `legal`, else 403) without contacting the origin; the owning account is emailed. Revision is 1 for a hostname never blocked, else the block's version. Current active operator account and separate operator session required. Mutations require explicit target confirmation, an opaque evidence reference and stable idempotency key. Read current state before retrying an uncertain result.
          */
         post: operations["post_v1_admin_publications_hostname_block"];
         delete?: never;
@@ -5546,7 +5546,7 @@ export interface paths {
         put?: never;
         /**
          * Operator unblock publication
-         * @description Restores a blocked hostname; the block row is kept as evidence. Current active operator account and separate operator session required. See docs/runbooks/operator-admin.md. Mutations require explicit target confirmation, an opaque evidence reference and stable idempotency key. Read current state before retrying an uncertain result.
+         * @description Restores a blocked hostname; the block row is kept as evidence. Current active operator account and separate operator session required. Mutations require explicit target confirmation, an opaque evidence reference and stable idempotency key. Read current state before retrying an uncertain result.
          */
         post: operations["post_v1_admin_publications_hostname_unblock"];
         delete?: never;
@@ -5584,7 +5584,7 @@ export interface paths {
         };
         /**
          * List abuse reports
-         * @description Abuse reports anyone filed (POST /v1/abuse-reports), newest first, kept 180 days. Current active operator account and separate operator session required. See docs/runbooks/operator-admin.md. Audited before disclosure; unavailable auditing fails closed.
+         * @description Abuse reports anyone filed (POST /v1/abuse-reports), newest first, kept 180 days. Current active operator account and separate operator session required. Audited before disclosure; unavailable auditing fails closed.
          */
         get: operations["get_v1_admin_abuse_reports"];
         put?: never;
@@ -5626,7 +5626,7 @@ export interface paths {
         put?: never;
         /**
          * Operator disable
-         * @description Current active operator account and separate operator session required. See docs/runbooks/operator-admin.md. Mutations require explicit target confirmation, an opaque evidence reference and stable idempotency key. Read current state before retrying an uncertain result.
+         * @description Current active operator account and separate operator session required. Mutations require explicit target confirmation, an opaque evidence reference and stable idempotency key. Read current state before retrying an uncertain result.
          */
         post: operations["post_v1_admin_tunnels_tunnel_id_disable"];
         delete?: never;
@@ -5646,7 +5646,7 @@ export interface paths {
         put?: never;
         /**
          * Operator enable
-         * @description Current active operator account and separate operator session required. See docs/runbooks/operator-admin.md. Mutations require explicit target confirmation, an opaque evidence reference and stable idempotency key. Read current state before retrying an uncertain result.
+         * @description Current active operator account and separate operator session required. Mutations require explicit target confirmation, an opaque evidence reference and stable idempotency key. Read current state before retrying an uncertain result.
          */
         post: operations["post_v1_admin_tunnels_tunnel_id_enable"];
         delete?: never;
@@ -5664,7 +5664,7 @@ export interface paths {
         };
         /**
          * One user
-         * @description Current active operator account and separate operator session required. See docs/runbooks/operator-admin.md. Audited before disclosure; unavailable auditing fails closed.
+         * @description Current active operator account and separate operator session required. Audited before disclosure; unavailable auditing fails closed.
          */
         get: operations["get_v1_admin_accounts_account_id"];
         put?: never;
@@ -5684,7 +5684,7 @@ export interface paths {
         };
         /**
          * One team
-         * @description Current active operator account and separate operator session required. See docs/runbooks/operator-admin.md. Audited before disclosure; unavailable auditing fails closed.
+         * @description Current active operator account and separate operator session required. Audited before disclosure; unavailable auditing fails closed.
          */
         get: operations["get_v1_admin_teams_team_id"];
         put?: never;
@@ -5706,7 +5706,7 @@ export interface paths {
         put?: never;
         /**
          * Operator grant a plan (support comp)
-         * @description Current active operator account and separate operator session required. See docs/runbooks/operator-admin.md. Mutations require explicit target confirmation, an opaque evidence reference and stable idempotency key. Read current state before retrying an uncertain result. Operator-Target is the workspace id (`personal:<account>` or `team:<team>`). Gives the workspace an active plan with no Stripe subscription for `days` days (1 to 366; team plans also `quantity` seats); it ends by itself at expires_at. It replaces an earlier grant, is refused (409) while the workspace has a Stripe subscription or a checkout in flight, and is replaced if the customer later subscribes. The revision is the workspace revision (1 for a workspace not yet created).
+         * @description Current active operator account and separate operator session required. Mutations require explicit target confirmation, an opaque evidence reference and stable idempotency key. Read current state before retrying an uncertain result. Operator-Target is the workspace id (`personal:<account>` or `team:<team>`). Gives the workspace an active plan with no Stripe subscription for `days` days (1 to 366; team plans also `quantity` seats); it ends by itself at expires_at. It replaces an earlier grant, is refused (409) while the workspace has a Stripe subscription or a checkout in flight, and is replaced if the customer later subscribes. The revision is the workspace revision (1 for a workspace not yet created).
          */
         post: operations["post_v1_admin_billing_workspaces_workspace_id_grant"];
         delete?: never;
@@ -5726,7 +5726,7 @@ export interface paths {
         put?: never;
         /**
          * Operator revoke a plan grant
-         * @description Current active operator account and separate operator session required. See docs/runbooks/operator-admin.md. Mutations require explicit target confirmation, an opaque evidence reference and stable idempotency key. Read current state before retrying an uncertain result. Ends a plan grant now. Refused (409) for a workspace whose plan is a Stripe subscription: cancel that in Stripe.
+         * @description Current active operator account and separate operator session required. Mutations require explicit target confirmation, an opaque evidence reference and stable idempotency key. Read current state before retrying an uncertain result. Ends a plan grant now. Refused (409) for a workspace whose plan is a Stripe subscription: cancel that in Stripe.
          */
         post: operations["post_v1_admin_billing_workspaces_workspace_id_revoke"];
         delete?: never;
@@ -5744,13 +5744,13 @@ export interface paths {
         };
         /**
          * Operator workspace entitlements
-         * @description Current active operator account and separate operator session required. See docs/runbooks/operator-admin.md. Audited before disclosure; unavailable auditing fails closed. Operator-visible numbers for one workspace: its bandwidth allowance with what operators granted, every counted limit with the plan's value and any override, team seats, and the grants (running first). Unknown workspace 404.
+         * @description Current active operator account and separate operator session required. Audited before disclosure; unavailable auditing fails closed. Operator-visible numbers for one workspace: its bandwidth allowance with what operators granted, every counted limit with the plan's value and any override, team seats, and the grants (running first). Unknown workspace 404.
          */
         get: operations["get_v1_admin_billing_workspaces_workspace_id_entitlements"];
         put?: never;
         /**
          * Operator grant bandwidth or override a limit
-         * @description Current active operator account and separate operator session required. See docs/runbooks/operator-admin.md. Mutations require explicit target confirmation, an opaque evidence reference and stable idempotency key. Read current state before retrying an uncertain result. Operator-Target is the workspace id (`personal:<account>` or `team:<team>`). `entitlement` is `bandwidth` (amount in bytes, added to the allowance together with other running bandwidth grants), `throttle_lift` (amount 1: lifts the workspace's bandwidth throttle while it runs) or one of machines, publications, browser_terminals, raw_tunnels, seats (teams), viewers_per_terminal (amount is the limit; it replaces the plan's value and an earlier override of that kind). `ends_at` (RFC 3339, in the future) ends it by itself; without it the grant runs until revoked. Enforcement reads the grants table: no other change is needed.
+         * @description Current active operator account and separate operator session required. Mutations require explicit target confirmation, an opaque evidence reference and stable idempotency key. Read current state before retrying an uncertain result. Operator-Target is the workspace id (`personal:<account>` or `team:<team>`). `entitlement` is `bandwidth` (amount in bytes, added to the allowance together with other running bandwidth grants), `throttle_lift` (amount 1: lifts the workspace's bandwidth throttle while it runs) or one of machines, publications, browser_terminals, raw_tunnels, seats (teams), viewers_per_terminal (amount is the limit; it replaces the plan's value and an earlier override of that kind). `ends_at` (RFC 3339, in the future) ends it by itself; without it the grant runs until revoked. Enforcement reads the grants table: no other change is needed.
          */
         post: operations["post_v1_admin_billing_workspaces_workspace_id_entitlements"];
         delete?: never;
@@ -5770,7 +5770,7 @@ export interface paths {
         put?: never;
         /**
          * Operator revoke an entitlement grant
-         * @description Current active operator account and separate operator session required. See docs/runbooks/operator-admin.md. Mutations require explicit target confirmation, an opaque evidence reference and stable idempotency key. Read current state before retrying an uncertain result. Ends a running grant of the workspace now (grant_id from the entitlements read). A grant that already ended or was revoked is 404.
+         * @description Current active operator account and separate operator session required. Mutations require explicit target confirmation, an opaque evidence reference and stable idempotency key. Read current state before retrying an uncertain result. Ends a running grant of the workspace now (grant_id from the entitlements read). A grant that already ended or was revoked is 404.
          */
         post: operations["post_v1_admin_billing_workspaces_workspace_id_entitlements_revoke"];
         delete?: never;
@@ -5808,7 +5808,7 @@ export interface paths {
         };
         /**
          * The uploaded diagnostic bundles still kept, newest first
-         * @description Current active operator account and separate operator session required. See docs/runbooks/operator-admin.md. Audited before disclosure; unavailable auditing fails closed.
+         * @description Current active operator account and separate operator session required. Audited before disclosure; unavailable auditing fails closed.
          */
         get: operations["get_v1_admin_bug_reports"];
         put?: never;
@@ -5828,7 +5828,7 @@ export interface paths {
         };
         /**
          * The errors customers were shown, newest first; grouped by program, operation and code when listing all errors
-         * @description Current active operator account and separate operator session required. See docs/runbooks/operator-admin.md. Audited before disclosure; unavailable auditing fails closed.
+         * @description Current active operator account and separate operator session required. Audited before disclosure; unavailable auditing fails closed.
          */
         get: operations["get_v1_admin_support"];
         put?: never;
@@ -5848,7 +5848,7 @@ export interface paths {
         };
         /**
          * The issues of the error tracker, newest first
-         * @description Current active operator account and separate operator session required. See docs/runbooks/operator-admin.md. Audited before disclosure; unavailable auditing fails closed.
+         * @description Current active operator account and separate operator session required. Audited before disclosure; unavailable auditing fails closed.
          */
         get: operations["get_v1_admin_sentry_issues"];
         put?: never;
@@ -5868,7 +5868,7 @@ export interface paths {
         };
         /**
          * The requests and pages the error tracker has recorded times of, the slowest first
-         * @description Current active operator account and separate operator session required. See docs/runbooks/operator-admin.md. Audited before disclosure; unavailable auditing fails closed.
+         * @description Current active operator account and separate operator session required. Audited before disclosure; unavailable auditing fails closed.
          */
         get: operations["get_v1_admin_sentry_slow_requests"];
         put?: never;
@@ -5888,7 +5888,7 @@ export interface paths {
         };
         /**
          * The log lines of the programs that the error tracker has, the newest first
-         * @description Current active operator account and separate operator session required. See docs/runbooks/operator-admin.md. Audited before disclosure; unavailable auditing fails closed.
+         * @description Current active operator account and separate operator session required. Audited before disclosure; unavailable auditing fails closed.
          */
         get: operations["get_v1_admin_sentry_logs"];
         put?: never;
@@ -5908,7 +5908,7 @@ export interface paths {
         };
         /**
          * One issue of the error tracker and its latest event
-         * @description Current active operator account and separate operator session required. See docs/runbooks/operator-admin.md. Audited before disclosure; unavailable auditing fails closed.
+         * @description Current active operator account and separate operator session required. Audited before disclosure; unavailable auditing fails closed.
          */
         get: operations["get_v1_admin_sentry_issue"];
         put?: never;
@@ -5928,7 +5928,7 @@ export interface paths {
         };
         /**
          * One event of the error tracker and its issue
-         * @description Current active operator account and separate operator session required. See docs/runbooks/operator-admin.md. Audited before disclosure; unavailable auditing fails closed.
+         * @description Current active operator account and separate operator session required. Audited before disclosure; unavailable auditing fails closed.
          */
         get: operations["get_v1_admin_sentry_event"];
         put?: never;
@@ -7257,7 +7257,7 @@ export interface paths {
         };
         /**
          * Search the workspace audit log
-         * @description Cookie session or account:read bearer scope. The owner of a personal workspace, or a team member whose role holds audit.read (owner, admin, auditor). Events are kept per workspace plan (server config business.audit_retention_*: Free 30, Pro 90, Team 365 days). Newest first with an opaque workspace-bound cursor; authorization is rechecked for each page. Details hold only documented keys; raw audit metadata and internal operational events are never returned. Event shape and action catalog: server/docs/teams-business.md.
+         * @description Cookie session or account:read bearer scope. The owner of a personal workspace, or a team member whose role holds audit.read (owner, admin, auditor). Events are kept per workspace plan (server config business.audit_retention_*: Free 30, Pro 90, Team 365 days). Newest first with an opaque workspace-bound cursor; authorization is rechecked for each page. Details hold only documented keys; raw audit metadata and internal operational events are never returned. Event shape and action catalog: server/docs/roles-and-events.md.
          */
         get: operations["get_v1_activity"];
         put?: never;
@@ -9180,7 +9180,7 @@ export interface paths {
         };
         /**
          * Machines, last seen first
-         * @description Current active operator account and separate operator session required. See docs/runbooks/operator-admin.md. Audited before disclosure; unavailable auditing fails closed.
+         * @description Current active operator account and separate operator session required. Audited before disclosure; unavailable auditing fails closed.
          */
         get: operations["get_v1_admin_machines"];
         put?: never;
@@ -9200,7 +9200,7 @@ export interface paths {
         };
         /**
          * One machine
-         * @description Current active operator account and separate operator session required. See docs/runbooks/operator-admin.md. Audited before disclosure; unavailable auditing fails closed.
+         * @description Current active operator account and separate operator session required. Audited before disclosure; unavailable auditing fails closed.
          */
         get: operations["get_v1_admin_machines_machine_id"];
         put?: never;
@@ -9220,7 +9220,7 @@ export interface paths {
         };
         /**
          * The audit log
-         * @description Every event of every workspace, newest first, in the shape the customers' logs have. Opening a customer's record is left out unless action asks for it. Current active operator account and separate operator session required. See docs/runbooks/operator-admin.md.
+         * @description Every event of every workspace, newest first, in the shape the customers' logs have. Opening a customer's record is left out unless action asks for it. Current active operator account and separate operator session required.
          */
         get: operations["get_v1_admin_audit"];
         put?: never;
@@ -9308,7 +9308,7 @@ export interface paths {
         };
         /**
          * Release rollout progress
-         * @description Current active operator account and separate operator session required. See docs/runbooks/operator-admin.md. Audited before disclosure; unavailable auditing fails closed.
+         * @description Current active operator account and separate operator session required. Audited before disclosure; unavailable auditing fails closed.
          */
         get: operations["get_v1_admin_fleet_rollouts"];
         put?: never;
@@ -9328,7 +9328,7 @@ export interface paths {
         };
         /**
          * Machines per pb version and OS
-         * @description Current active operator account and separate operator session required. See docs/runbooks/operator-admin.md. Audited before disclosure; unavailable auditing fails closed.
+         * @description Current active operator account and separate operator session required. Audited before disclosure; unavailable auditing fails closed.
          */
         get: operations["get_v1_admin_fleet_versions"];
         put?: never;
@@ -9348,7 +9348,7 @@ export interface paths {
         };
         /**
          * Operator node capacity
-         * @description Current active operator account and separate operator session required. See docs/runbooks/operator-admin.md. Audited before disclosure; unavailable auditing fails closed.
+         * @description Current active operator account and separate operator session required. Audited before disclosure; unavailable auditing fails closed.
          */
         get: operations["get_v1_admin_infrastructure_capacity"];
         put?: never;
@@ -9368,7 +9368,7 @@ export interface paths {
         };
         /**
          * Operator analytics for the marketing site (aggregates only)
-         * @description Current active operator account and separate operator session required. See docs/runbooks/operator-admin.md. Audited before disclosure; unavailable auditing fails closed.
+         * @description Current active operator account and separate operator session required. Audited before disclosure; unavailable auditing fails closed.
          */
         get: operations["get_v1_admin_analytics_site"];
         put?: never;
@@ -9388,7 +9388,7 @@ export interface paths {
         };
         /**
          * Operator analytics for the console and product (aggregates only)
-         * @description The numbers come from PostHog once an admin connected one, and from the server's own counters (product_usage_days) until then. Current active operator account and separate operator session required. See docs/runbooks/operator-admin.md. Audited before disclosure; unavailable auditing fails closed.
+         * @description The numbers come from PostHog once an admin connected one, and from the server's own counters (product_usage_days) until then. Current active operator account and separate operator session required. Audited before disclosure; unavailable auditing fails closed.
          */
         get: operations["get_v1_admin_analytics_console"];
         put?: never;
@@ -9450,13 +9450,13 @@ export interface paths {
         };
         /**
          * Customer notices
-         * @description Current active operator account and separate operator session required. See docs/runbooks/operator-admin.md. Audited before disclosure; unavailable auditing fails closed. Admin only. Customer notices (price increase, terms change, new subprocessor, breach) already sent by email, newest first.
+         * @description Current active operator account and separate operator session required. Audited before disclosure; unavailable auditing fails closed. Admin only. Customer notices (price increase, terms change, new subprocessor, breach) already sent by email, newest first.
          */
         get: operations["get_v1_admin_notices"];
         put?: never;
         /**
          * Send a customer notice
-         * @description Current active operator account and separate operator session required. See docs/runbooks/operator-admin.md. Audited before disclosure; unavailable auditing fails closed. Admin only. Emails a legally promised notice to an audience (all, paid, a plan, a team or one user). With dry_run it renders the mail and counts the recipients and sends nothing; without it the mails are queued once per recipient and the notice is recorded. A price increase, a terms change and a new subprocessor need an effective date at least 30 days away (a terms change may be sooner with urgent_reason); a breach notice reports whether it goes out more than 48 hours after aware_at.
+         * @description Current active operator account and separate operator session required. Audited before disclosure; unavailable auditing fails closed. Admin only. Emails a legally promised notice to an audience (all, paid, a plan, a team or one user). With dry_run it renders the mail and counts the recipients and sends nothing; without it the mails are queued once per recipient and the notice is recorded. A price increase, a terms change and a new subprocessor need an effective date at least 30 days away (a terms change may be sooner with urgent_reason); a breach notice reports whether it goes out more than 48 hours after aware_at.
          */
         post: operations["post_v1_admin_notices"];
         delete?: never;
@@ -9474,13 +9474,13 @@ export interface paths {
         };
         /**
          * Operator announcements
-         * @description Current active operator account and separate operator session required. See docs/runbooks/operator-admin.md. Audited before disclosure; unavailable auditing fails closed. Admin only. Announcements (notices in the console bell and banners above every page), newest first, with how many users read or dismissed each.
+         * @description Current active operator account and separate operator session required. Audited before disclosure; unavailable auditing fails closed. Admin only. Announcements (notices in the console bell and banners above every page), newest first, with how many users read or dismissed each.
          */
         get: operations["get_v1_admin_announcements"];
         put?: never;
         /**
          * Operator announcement
-         * @description Current active operator account and separate operator session required. See docs/runbooks/operator-admin.md. Audited before disclosure; unavailable auditing fails closed. Admin only. Writes an announcement for everyone, a plan (a plan code, or free), a team or one user. A banner may not overlap another banner of the same audience (409). Mutations require explicit target confirmation, an opaque evidence reference and stable idempotency key.
+         * @description Current active operator account and separate operator session required. Audited before disclosure; unavailable auditing fails closed. Admin only. Writes an announcement for everyone, a plan (a plan code, or free), a team or one user. A banner may not overlap another banner of the same audience (409). Mutations require explicit target confirmation, an opaque evidence reference and stable idempotency key.
          */
         post: operations["post_v1_admin_announcements"];
         delete?: never;
@@ -9499,7 +9499,7 @@ export interface paths {
         get?: never;
         /**
          * Operator announcement edit
-         * @description Current active operator account and separate operator session required. See docs/runbooks/operator-admin.md. Audited before disclosure; unavailable auditing fails closed. Admin only. Replaces what the operator wrote of an announcement that is not retracted; its kind cannot change. Mutations require explicit target confirmation, an opaque evidence reference and stable idempotency key.
+         * @description Current active operator account and separate operator session required. Audited before disclosure; unavailable auditing fails closed. Admin only. Replaces what the operator wrote of an announcement that is not retracted; its kind cannot change. Mutations require explicit target confirmation, an opaque evidence reference and stable idempotency key.
          */
         put: operations["put_v1_admin_announcements_announcement_id"];
         post?: never;
@@ -9520,7 +9520,7 @@ export interface paths {
         put?: never;
         /**
          * Operator announcement retract
-         * @description Current active operator account and separate operator session required. See docs/runbooks/operator-admin.md. Audited before disclosure; unavailable auditing fails closed. Admin only. Ends the announcement now for everyone; retracting twice is the same as once. Mutations require explicit target confirmation, an opaque evidence reference and stable idempotency key.
+         * @description Current active operator account and separate operator session required. Audited before disclosure; unavailable auditing fails closed. Admin only. Ends the announcement now for everyone; retracting twice is the same as once. Mutations require explicit target confirmation, an opaque evidence reference and stable idempotency key.
          */
         post: operations["post_v1_admin_announcements_announcement_id_retract"];
         delete?: never;
@@ -9672,7 +9672,7 @@ export interface paths {
         };
         /**
          * Mails that could not be sent, newest first
-         * @description Current active operator account and separate operator session required. See docs/runbooks/operator-admin.md. Audited before disclosure; unavailable auditing fails closed.
+         * @description Current active operator account and separate operator session required. Audited before disclosure; unavailable auditing fails closed.
          */
         get: operations["get_v1_admin_transactional_mails"];
         put?: never;
@@ -9694,7 +9694,7 @@ export interface paths {
         put?: never;
         /**
          * Requeue a failed transactional mail
-         * @description Current active operator account and separate operator session required. See docs/runbooks/operator-admin.md. Mutations require explicit target confirmation, an opaque evidence reference and stable idempotency key. Read current state before retrying an uncertain result.
+         * @description Current active operator account and separate operator session required. Mutations require explicit target confirmation, an opaque evidence reference and stable idempotency key. Read current state before retrying an uncertain result.
          */
         post: operations["post_v1_admin_transactional_mails_mail_id_redrive"];
         delete?: never;
@@ -11373,7 +11373,7 @@ export interface paths {
         };
         /**
          * Find a record by e-mail, name, ID, tunnel address, support reference, IP address or Stripe customer
-         * @description Current active operator account and separate operator session required. See docs/runbooks/operator-admin.md. Audited before disclosure; unavailable auditing fails closed.
+         * @description Current active operator account and separate operator session required. Audited before disclosure; unavailable auditing fails closed.
          */
         get: operations["get_v1_admin_search"];
         put?: never;
@@ -11393,7 +11393,7 @@ export interface paths {
         };
         /**
          * A user's sign-ins, last used first
-         * @description Current active operator account and separate operator session required. See docs/runbooks/operator-admin.md. Audited before disclosure; unavailable auditing fails closed.
+         * @description Current active operator account and separate operator session required. Audited before disclosure; unavailable auditing fails closed.
          */
         get: operations["get_v1_admin_accounts_account_id_sessions"];
         put?: never;
@@ -11413,7 +11413,7 @@ export interface paths {
         };
         /**
          * A team's members, newest first
-         * @description Current active operator account and separate operator session required. See docs/runbooks/operator-admin.md. Audited before disclosure; unavailable auditing fails closed.
+         * @description Current active operator account and separate operator session required. Audited before disclosure; unavailable auditing fails closed.
          */
         get: operations["get_v1_admin_teams_team_id_members"];
         put?: never;
@@ -11433,7 +11433,7 @@ export interface paths {
         };
         /**
          * The tunnels of one account, team or machine, newest first
-         * @description Current active operator account and separate operator session required. See docs/runbooks/operator-admin.md. Audited before disclosure; unavailable auditing fails closed.
+         * @description Current active operator account and separate operator session required. Audited before disclosure; unavailable auditing fails closed.
          */
         get: operations["get_v1_admin_tunnels"];
         put?: never;
@@ -11453,7 +11453,7 @@ export interface paths {
         };
         /**
          * Blocked networks and addresses, newest first
-         * @description Current active operator account and separate operator session required. See docs/runbooks/operator-admin.md. Audited before disclosure; unavailable auditing fails closed.
+         * @description Current active operator account and separate operator session required. Audited before disclosure; unavailable auditing fails closed.
          */
         get: operations["get_v1_admin_blocks"];
         put?: never;
@@ -11657,7 +11657,7 @@ export interface paths {
         };
         /**
          * Plans
-         * @description What each plan includes, and what it costs a new customer. Current active operator account and separate operator session required. See docs/runbooks/operator-admin.md. Audited before disclosure; unavailable auditing fails closed.
+         * @description What each plan includes, and what it costs a new customer. Current active operator account and separate operator session required. Audited before disclosure; unavailable auditing fails closed.
          */
         get: operations["get_v1_admin_plans"];
         put?: never;
@@ -11678,7 +11678,7 @@ export interface paths {
         get?: never;
         /**
          * Change a plan
-         * @description Counts on every server within half a minute. A lower limit refuses new ones only; less traffic counts from each customer's next month. A new price is made in Stripe and holds for new customers. Current active operator account and separate operator session required. See docs/runbooks/operator-admin.md. Mutations require explicit target confirmation, an opaque evidence reference and stable idempotency key. Read current state before retrying an uncertain result.
+         * @description Counts on every server within half a minute. A lower limit refuses new ones only; less traffic counts from each customer's next month. A new price is made in Stripe and holds for new customers. Current active operator account and separate operator session required. Mutations require explicit target confirmation, an opaque evidence reference and stable idempotency key. Read current state before retrying an uncertain result.
          */
         put: operations["put_v1_admin_plans_plan"];
         post?: never;
@@ -11697,7 +11697,7 @@ export interface paths {
         };
         /**
          * Customers above new limits
-         * @description How many customers of the plan use more now than these limits allow. Current active operator account and separate operator session required. See docs/runbooks/operator-admin.md. Audited before disclosure; unavailable auditing fails closed.
+         * @description How many customers of the plan use more now than these limits allow. Current active operator account and separate operator session required. Audited before disclosure; unavailable auditing fails closed.
          */
         get: operations["get_v1_admin_plans_plan_above"];
         put?: never;
@@ -16309,7 +16309,7 @@ export interface components {
             occurred_at: string;
             /** @description personal:<account> or team:<team>. */
             workspace: string;
-            /** @description What happened: <thing>.<what happened>. All of them: docs/teams-business.md. */
+            /** @description What happened: <thing>.<what happened>. All of them: docs/roles-and-events.md. */
             action: string;
             /**
              * @description Where the action is filed (server/internal/audit/catalog.go); other for a type the catalog does not name.
@@ -17477,7 +17477,7 @@ export interface components {
             occurred_at: string;
             /** @description personal:<account> or team:<team>. */
             workspace: string;
-            /** @description What happened: <thing>.<what happened>. All of them: docs/teams-business.md. */
+            /** @description What happened: <thing>.<what happened>. All of them: docs/roles-and-events.md. */
             action: string;
             /**
              * @description Where the action is filed (server/internal/audit/catalog.go); other for a type the catalog does not name.

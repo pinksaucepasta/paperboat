@@ -18,7 +18,7 @@ jobs:
     # Branches of this repository are our own. The merge queue's entry already passed as a pull request; a skipped job
     # counts as passed.
     if: github.event_name == 'pull_request_target' && github.event.pull_request.head.repo.full_name != github.repository
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.RUNNER_LINUX || 'ubuntu-24.04' }}
     timeout-minutes: 5
     steps:
       - name: The agreement is ticked

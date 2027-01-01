@@ -25,7 +25,7 @@ case "$address_url" in *[!A-Za-z0-9:/._-]*) echo 'Address endpoint contains unsu
 case "$docs_url" in *[!A-Za-z0-9:/._-]*|"") echo 'Documentation address contains unsupported characters.' >&2; exit 2;; https://*) ;; *) echo 'Documentation address must use HTTPS.' >&2; exit 2;; esac
 case "$release_url" in https://*/tuf) ;; *) echo 'Release feed must be https://HOST/tuf.' >&2; exit 2;; esac
 case "$release_url" in *[!A-Za-z0-9:/._-]*) echo 'Release feed contains unsupported characters.' >&2; exit 2;; esac
-# Where pbh reports its own errors (docs/self-hosting.md, Error tracker). Only a release has it; empty is no reports.
+# Where pbh reports its own errors. Only a release has it; empty is no reports.
 sentry_dsn=${SENTRY_DSN:-}
 case "$sentry_dsn" in *[!A-Za-z0-9:/@.-]*) echo 'SENTRY_DSN contains unsupported characters.' >&2; exit 2;; esac
 [ -z "$sentry_dsn" ] || printf '%s\n' "$sentry_dsn" | LC_ALL=C grep -Eq '^https://[A-Za-z0-9]+@[A-Za-z0-9.-]+(:[0-9]+)?/[0-9]+$' || {
@@ -42,7 +42,8 @@ if [ -n "$changes" ]; then echo "refused: the checkout has uncommitted changes, 
 mkdir -p "$output"
 package_tmp=$(mktemp -d "$output/.package.XXXXXX")
 trap 'rm -rf "$package_tmp"' EXIT HUP INT TERM
-(cd "$repo/helper" && CGO_ENABLED=0 GOOS=linux GOARCH="$arch" go build -trimpath -ldflags "-s -w -X main.version=$version -X main.commit=$commit -X main.defaultAddressURL=$address_url -X main.defaultReleaseURL=$release_url -X main.defaultDocsURL=$docs_url -X $reporting.DefaultDSN=$sentry_dsn -X $reporting.DefaultRelease=paperboat-selfhost:$version" -o "$package_tmp/pbh" ./cmd/pbh)
+(cd "$repo/helper" && go run github.com/pinksaucepasta/paperboat/shared/notices/gen -goos linux -goarch "$arch" -o ../shared/notices/notices.txt.gz ./cmd/pbh)
+(cd "$repo/helper" && CGO_ENABLED=0 GOOS=linux GOARCH="$arch" go build -trimpath -tags notices -ldflags "-s -w -X main.version=$version -X main.commit=$commit -X main.defaultAddressURL=$address_url -X main.defaultReleaseURL=$release_url -X main.defaultDocsURL=$docs_url -X $reporting.DefaultDSN=$sentry_dsn -X $reporting.DefaultRelease=paperboat-selfhost:$version" -o "$package_tmp/pbh" ./cmd/pbh)
 cp "$repo/LICENSE" "$package_tmp/LICENSE"
 (cd "$repo/relay" && cp "$(go list -m -f '{{.Dir}}' tailscale.com)/LICENSE" "$package_tmp/tailscale.LICENSE")
 printf '{"version":"%s","os":"linux","arch":"%s"}\n' "$version" "$arch" > "$package_tmp/manifest.json"

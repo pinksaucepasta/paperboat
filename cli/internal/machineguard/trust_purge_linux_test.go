@@ -34,7 +34,7 @@ func (r *trustPurgeRunner) run(_ context.Context, name string, args ...string) (
 func trustPurgeRequireRoot(t *testing.T) {
 	t.Helper()
 	if os.Geteuid() != 0 {
-		t.Skip("needs root; runs in tools/cli-root-tests.sh")
+		t.Skip("needs root; runs in cli/tools/root-tests.sh")
 	}
 }
 

@@ -248,15 +248,6 @@ func colorSequence(value string, background bool) string {
 	return ""
 }
 
-func containsWidget(widgets []string, wanted string) bool {
-	for _, widget := range widgets {
-		if widget == wanted {
-			return true
-		}
-	}
-	return false
-}
-
 func joinWidgets(parts ...string) string {
 	values := make([]string, 0, len(parts))
 	for _, part := range parts {

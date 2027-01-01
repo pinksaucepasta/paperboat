@@ -273,7 +273,7 @@ func TestIssueUserRepositoryAccessNeverReturnsUserToken(t *testing.T) {
 	}
 }
 
-// The zero-value scoper must not fall back to http.DefaultClient (no timeout): tools/verify-source-policy.sh default-http.
+// The zero-value scoper must not fall back to http.DefaultClient (no timeout): tools/checks/verify-source-policy.sh default-http.
 func TestScopedTokensZeroClientIsBounded(t *testing.T) {
 	c := (HTTPScopedTokens{}).httpClient()
 	if c == http.DefaultClient || c.Timeout <= 0 {

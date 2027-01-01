@@ -7,6 +7,7 @@ database/sql
 encoding/json
 errors
 fmt
+github.com/pinksaucepasta/paperboat/cli/appcore
 github.com/pinksaucepasta/paperboat/cli/cmd/browserterminal-wasm
 github.com/pinksaucepasta/paperboat/cli/cmd/environmentvault-wasm
 github.com/pinksaucepasta/paperboat/cli/cmd/pb
@@ -127,7 +128,6 @@ github.com/pinksaucepasta/paperboat/cli/internal/inspector
 github.com/pinksaucepasta/paperboat/cli/internal/lanroute
 github.com/pinksaucepasta/paperboat/cli/internal/lanscan
 github.com/pinksaucepasta/paperboat/cli/internal/liveconnections
-github.com/pinksaucepasta/paperboat/cli/internal/loadsim
 github.com/pinksaucepasta/paperboat/cli/internal/localapi
 github.com/pinksaucepasta/paperboat/cli/internal/localdaemon
 github.com/pinksaucepasta/paperboat/cli/internal/localtestroot
@@ -196,19 +196,12 @@ github.com/pinksaucepasta/paperboat/cli/internal/windowssecurity
 github.com/pinksaucepasta/paperboat/cli/internal/winpipe
 github.com/pinksaucepasta/paperboat/cli/internal/workspacepref
 github.com/pinksaucepasta/paperboat/cli/internal/zipfolder
-github.com/pinksaucepasta/paperboat/cli/mobile
-github.com/pinksaucepasta/paperboat/cli/tools/http3-probe
 github.com/pinksaucepasta/paperboat/cli/tools/metric-schema
 github.com/pinksaucepasta/paperboat/cli/tools/mkwinres
 github.com/pinksaucepasta/paperboat/cli/tools/net-blip-refusal
 github.com/pinksaucepasta/paperboat/cli/tools/release-plan
 github.com/pinksaucepasta/paperboat/cli/tools/releaseplan
-github.com/pinksaucepasta/paperboat/cli/tools/terminal-benchmark
-github.com/pinksaucepasta/paperboat/cli/tools/terminal-experience-benchmark
-github.com/pinksaucepasta/paperboat/cli/tools/terminal-input-benchmark
 github.com/pinksaucepasta/paperboat/cli/tools/tuf-repository
-github.com/pinksaucepasta/paperboat/cli/tools/tunnel-e2e-client
-github.com/pinksaucepasta/paperboat/cli/tools/tunnel-e2e-target
 github.com/pinksaucepasta/paperboat/cli/tools/win-test-exec
 github.com/pinksaucepasta/paperboat/edge/cmd/paperboat-edge
 github.com/pinksaucepasta/paperboat/edge/internal/admission
@@ -233,8 +226,6 @@ github.com/pinksaucepasta/paperboat/edge/internal/telemetry
 github.com/pinksaucepasta/paperboat/edge/internal/testedge
 github.com/pinksaucepasta/paperboat/edge/internal/tlscert
 github.com/pinksaucepasta/paperboat/edge/internal/usage
-github.com/pinksaucepasta/paperboat/edge/tools/control-conformance
-github.com/pinksaucepasta/paperboat/edge/tools/loadctl
 github.com/pinksaucepasta/paperboat/edge/tools/metric-schema
 github.com/pinksaucepasta/paperboat/helper/cmd/paperboat-dev-services
 github.com/pinksaucepasta/paperboat/helper/cmd/pbh
@@ -253,7 +244,6 @@ github.com/pinksaucepasta/paperboat/relay/nodelifecycle
 github.com/pinksaucepasta/paperboat/relay/nodetls
 github.com/pinksaucepasta/paperboat/relay/reportcause
 github.com/pinksaucepasta/paperboat/relay/selfhost
-github.com/pinksaucepasta/paperboat/relay/tools/relayload
 github.com/pinksaucepasta/paperboat/server/cmd/paperboat-dev
 github.com/pinksaucepasta/paperboat/server/cmd/paperboat-server
 github.com/pinksaucepasta/paperboat/server/ee
@@ -451,6 +441,8 @@ github.com/pinksaucepasta/paperboat/shared/nativeflow
 github.com/pinksaucepasta/paperboat/shared/nativeusage
 github.com/pinksaucepasta/paperboat/shared/nodemesh
 github.com/pinksaucepasta/paperboat/shared/nodemetrics
+github.com/pinksaucepasta/paperboat/shared/notices
+github.com/pinksaucepasta/paperboat/shared/notices/gen
 github.com/pinksaucepasta/paperboat/shared/offlineaudit
 github.com/pinksaucepasta/paperboat/shared/operationrevocation
 github.com/pinksaucepasta/paperboat/shared/paging

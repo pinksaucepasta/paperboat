@@ -112,10 +112,10 @@ func TestPublishAfterAFailedScan(t *testing.T) {
 func TestExitItemsSayWhichIsInUse(t *testing.T) {
 	machines := []api.MachineServicesMachine{{MachineID: "m1", Alias: "homelab"}, {MachineID: "m2", Alias: "office"}}
 	items := exitItems(machines, exitnode.Status{State: exitnode.Offline, MachineID: "m2"}, "")
-	if items[0].ID != exitOff || items[0].Description == "In use" || !strings.Contains(items[2].Description, "blocked") {
+	if items[0].ID != exitOff || items[0].Description != "Use this computer's own network" || !strings.Contains(items[2].Description, "blocked") {
 		t.Fatalf("items %+v", items)
 	}
-	if off := exitItems(machines, exitnode.Status{State: exitnode.Off}, "")[0]; off.Description != "In use" {
+	if off := exitItems(machines, exitnode.Status{State: exitnode.Off}, "")[0]; !strings.Contains(off.Description, "own network") {
 		t.Fatalf("off row %+v", off)
 	}
 }

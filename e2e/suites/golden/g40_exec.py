@@ -1,6 +1,6 @@
 """G-40: pb exec can be stopped (--timeout, Ctrl-C), runs for over 30 minutes, and `pb ping` / `pb wait` report real readiness.
 
-Wraps the existing device-smoke checks (tools/device-smoke exec_cancel.py, exec_lifecycle.py --check readiness, exec_long.py)
+Wraps the checks (checks/ exec_cancel.py, exec_lifecycle.py --check readiness, exec_long.py)
 against this cell's own account and machines (e2e/fixtures/smokerun.py)."""
 from e2e.core import platforms as P
 from e2e.core.meta import golden

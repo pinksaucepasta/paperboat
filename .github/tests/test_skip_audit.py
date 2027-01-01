@@ -1,4 +1,4 @@
-"""tools/skip-audit.py: a test that skipped in every CI step and ran in none fails the run (no silent skips)."""
+"""tools/ci/skip-audit.py: a test that skipped in every CI step and ran in none fails the run (no silent skips)."""
 import json
 from pathlib import Path
 import subprocess
@@ -7,8 +7,8 @@ import tempfile
 import unittest
 
 ROOT = Path(__file__).resolve().parents[2]
-AUDIT = ROOT / "tools/skip-audit.py"
-REPORT = ROOT / "tools/gotest-json.py"
+AUDIT = ROOT / "tools/ci/skip-audit.py"
+REPORT = ROOT / "tools/ci/gotest-json.py"
 PERF = ("github.com/pinksaucepasta/paperboat/server/ee/e2e", "TestPerformanceBudgetsOnSeededPostgres",
         "set PAPERBOAT_PERF_DATABASE_DSN to an isolated *_test database to run the performance budgets")
 ROOT_TEST = ("github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/hostinstall",
@@ -69,7 +69,7 @@ class SkipAuditTest(unittest.TestCase):
         self.assertIn("BASELINE STALE %s %s" % PERF[:2], result.stdout)
 
     def test_a_baseline_line_of_a_module_that_did_not_run_is_not_stale(self):
-        # A module whose job group reused a green result (tools/ci_reuse.py) saves no events.
+        # A module whose job group reused a green result (tools/ci/reuse.py) saves no events.
         known = "%s %s\n%s %s\n" % (PERF[:2] + ROOT_TEST[:2])
         result = self.run_audit({"main": events(*PERF[:2], "skip", PERF[2])}, baseline=known)  # no cli events at all
         self.assertEqual(result.returncode, 0, result.stdout)

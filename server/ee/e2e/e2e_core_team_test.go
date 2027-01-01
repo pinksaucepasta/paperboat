@@ -180,7 +180,7 @@ func (e *e2eCore) assertTeam(phase string) {
 		return e.fetchThroughEdge("tunnel", out, marker, true)
 	})
 	e.step(fmt.Sprintf("%s: team tunnel of the team machine %s gated at the edge", phase, c), func() error {
-		// A named team tunnel, as tools/device-smoke/xplat_team.py makes one (a deleted name stays taken: one per phase).
+		// A named team tunnel (a deleted name stays taken: one per phase).
 		marker := "tunnel-ok " + phase
 		if err := e.serveMarker(c, "8081", marker); err != nil {
 			return err

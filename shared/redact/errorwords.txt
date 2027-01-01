@@ -92,7 +92,6 @@ account_mbit
 account_mismatch
 account_not_found
 account_owns_team
-account_platform
 account_reference
 account_reset_password_from_key
 account_sessions
@@ -111,7 +110,6 @@ accounts
 accounts_left_mid_rotation
 accounts_mid_rotation
 accounts_with_ssh_ca
-achieved_rps
 ack_failed
 acknowledge_abuse_risk
 acknowledged
@@ -405,6 +403,7 @@ app_id
 app_not_found
 app_overdue
 app_slug
+appcore
 appears
 append_after_commit
 append_before_commit
@@ -713,7 +712,6 @@ belongs_to_another_person
 below
 below_minimum
 below_quic_floor
-benchmark
 beside
 between
 beyond
@@ -917,7 +915,6 @@ bytes
 bytes_amount
 bytes_base64
 bytes_down
-bytes_each
 bytes_in
 bytes_in_flight
 bytes_month
@@ -1195,7 +1192,6 @@ checkout
 checkout_expired
 checkout_url
 checkpoint
-checkpoints
 checks
 checksum
 child
@@ -1502,7 +1498,6 @@ conflict_revision
 conflict_stale
 conflicting
 conflicts
-conformance
 congestion_state
 congestion_window
 conn
@@ -1511,10 +1506,6 @@ connect-timeout
 connect_approved_total
 connect_attempts_total
 connect_denied_total
-connect_failed
-connect_ms_max
-connect_ms_p50
-connect_ms_p99
 connect_on_apply
 connect_provider_first
 connect_ready_timeout
@@ -1613,7 +1604,6 @@ control_ca
 control_ca_file
 control_config_credentials
 control_config_repository_access_operations
-control_credential
 control_credential_file
 control_credential_invalid
 control_credential_mismatch
@@ -1892,7 +1882,6 @@ deletion
 delimiter
 deliver
 delivered
-delivered_mbit_total
 deliveries
 delivery
 delivery_client_id
@@ -2230,12 +2219,6 @@ earlier
 earliest_sequence
 early
 ecdsa
-echo_max_ms
-echo_mean_ms
-echo_min_ms
-echo_p50_ms
-echo_p95_ms
-echo_p99_ms
 ed
 ed25519
 edge
@@ -2275,7 +2258,6 @@ edge_internal_failed
 edge_inventory_unavailable
 edge_ip
 edge_latency
-edge_load
 edge_node
 edge_node_id
 edge_node_ids
@@ -2468,7 +2450,6 @@ environment_enrollment
 environment_held
 environment_id
 environment_injection
-environment_load
 environment_name
 environment_observation
 environment_observation_failed
@@ -2898,13 +2879,6 @@ fully
 function
 future
 gap
-gap_p50_ms
-gap_p95_ms
-gap_p99_ms
-gaps_over_100_ms
-gaps_over_16_ms
-gaps_over_33_ms
-gaps_over_50_ms
 gate
 gateway
 gateway_accept_failed
@@ -2929,6 +2903,7 @@ gc_pause_us
 gcm
 gcp_application_default
 gcp_project
+gen
 generate
 generated
 generation
@@ -2990,6 +2965,7 @@ give
 given
 gives
 giving
+glob
 global
 gnome
 go
@@ -3010,6 +2986,7 @@ google_key_invalid
 google_read
 google_refused
 goose_db_version
+goroot
 got
 grace
 gracefully
@@ -3439,10 +3416,6 @@ input_deadline
 input_failed
 input_id_conflict
 input_limit
-input_max_ms
-input_p50_ms
-input_p95_ms
-input_p99_ms
 input_rejected
 input_schema
 input_sequence
@@ -3889,8 +3862,6 @@ last_validated_at
 late
 latency
 latency_ms
-latency_ms_p50
-latency_ms_p99
 later
 latest_invoice
 latest_sequence
@@ -3940,6 +3911,7 @@ letter
 letters
 level
 levels
+licence
 licensed
 lies
 lifecycle
@@ -4013,10 +3985,8 @@ load
 load_in_percent
 load_out_percent
 load_state
-loadctl
 loaded
 loads
-loadsim
 local
 local_access
 local_access_base_domain
@@ -4129,7 +4099,6 @@ loop_refused
 loopback
 loopback_cidr
 lose
-loss_pct
 loss_percent
 loss_timer
 lost
@@ -4416,7 +4385,6 @@ mapping_verification_ready
 maps
 mark
 marker
-marker_prefix
 markers
 marking
 marshal
@@ -4450,7 +4418,6 @@ max_dirty_delay
 max_entries_per_list
 max_expires_in_days
 max_file_bytes
-max_gap_ms
 max_groups
 max_header_bytes
 max_in_flight_calls
@@ -4459,7 +4426,6 @@ max_items
 max_key_generations
 max_lifetime_days
 max_machines
-max_ms
 max_pending_spool_bytes
 max_per_member
 max_pred_locks_per_transaction
@@ -4478,7 +4444,6 @@ maximum_dirty_delay
 maximum_version
 may
 mb
-mbit_s
 mcp
 mcp_approvals
 mcp_auth
@@ -4496,19 +4461,10 @@ mcpcatalog
 mdns
 mdns_services
 mean
-mean_bytes_per_second
 meanwhile
-measurable
 measure
 measured
 measurement
-median_gap_p95_ms
-median_gap_p99_ms
-median_input_max_ms
-median_input_p50_ms
-median_input_p95_ms
-median_input_p99_ms
-median_max_gap_ms
 medium
 meet
 member
@@ -4613,7 +4569,6 @@ mkdir
 mkwinres
 mlkem
 mm
-mobile
 mod_time
 mode
 mode_change
@@ -4975,8 +4930,6 @@ off
 offer
 offer_answered
 offer_exit_node
-offered_mbit_each
-offered_mbit_total
 offers
 official
 offline
@@ -5205,7 +5158,6 @@ outgoing
 outlives
 output
 output_exists
-output_interval_samples
 output_key_lag
 output_stream_open_failed
 output_symlink
@@ -5280,9 +5232,6 @@ ownership
 ownership_mode
 owns
 ownstorage
-p50_ms
-p999_ms
-p99_ms
 pac
 pac_url
 pack
@@ -5585,12 +5534,10 @@ pb
 pb-update
 pb_github_return_to
 pb_mcp_token
-pb_quic
 pb_recipe
 pb_server
 pb_sign_in_required
 pb_version
-pb_wss
 pbat
 pbh
 pbr
@@ -5993,12 +5940,10 @@ probe
 probe_ack
 probe_address
 probe_adopted
-probe_attempts
 probe_discarded
 probe_failed
 probe_interval_seconds
 probe_selected
-probe_timeouts
 prober
 problem
 problem_id
@@ -6020,7 +5965,6 @@ processes
 processlaunch
 processlifetime
 processor
-produced
 product
 product_changed
 product_code
@@ -6263,8 +6207,6 @@ quota
 quote
 quoting
 raise
-ramp_done
-ramp_seconds
 ran
 range
 range_end
@@ -6311,7 +6253,6 @@ reader_next
 reader_open
 readfrom
 readiness
-readiness_attempts
 readiness_probe
 readiness_regression
 reading
@@ -6320,7 +6261,6 @@ ready
 ready_by_direct
 ready_by_relay
 ready_deliveries
-ready_routes
 real
 reason
 reattach
@@ -6582,7 +6522,6 @@ relay_latency
 relay_latency_failed
 relay_lease
 relay_lease_failed
-relay_load
 relay_load_rotation_changed
 relay_mbit
 relay_memory_high
@@ -6605,7 +6544,6 @@ relay_unreachable
 relay_web
 relay_wss
 relaylimits
-relayload
 relays
 relays_missing
 relays_silent_since
@@ -6668,8 +6606,6 @@ removed_networks
 removed_volumes
 removing
 rename
-render
-rendered
 renew
 renew_usage_key
 renewable
@@ -6888,9 +6824,6 @@ response_type
 response_types
 response_types_supported
 responses
-responses_over_200_ms
-responses_over_500_ms
-responsive
 rest
 restart
 restart_event_stream
@@ -7113,7 +7046,6 @@ rrggbb
 rs
 rsa
 rss_bytes
-rss_mb
 rsync
 rsyslog
 rtt_ms
@@ -7183,7 +7115,6 @@ runtime_versions
 runtime_wildcard
 runtimeattachment
 runtimeport
-rx_bytes
 safe
 safe_metadata
 safego
@@ -8055,7 +7986,6 @@ sys_vendor
 syscall
 sysctl
 system
-system_cpu_ms
 system_error
 system_hook
 system_service
@@ -8097,7 +8027,6 @@ target_refused
 target_register
 target_removed
 target_route_id
-target_rps
 target_scheme
 target_session_attrs
 target_taken
@@ -8467,12 +8396,7 @@ total
 total-loss
 total_bytes
 total_count
-total_gaps_over_100_ms
-total_gaps_over_33_ms
-total_gaps_over_50_ms
 total_ms
-total_responses_over_200_ms
-total_responses_over_500_ms
 total_segments
 total_size_exceeded
 total_timeout_millis
@@ -8697,7 +8621,6 @@ turned
 twice
 two
 tx
-tx_bytes
 tx_owner
 txt
 type
@@ -8928,18 +8851,14 @@ usage_binding
 usage_bytes
 usage_delivery
 usage_delivery_failed
-usage_delta
 usage_key
 usage_key_id
 usage_key_not_renewed
 usage_key_renewed
-usage_loadctl
 usage_oldest_age_seconds
-usage_operation_id
 usage_pending_bytes
 usage_pending_reports
 usage_receipts
-usage_seed_base64url
 usage_signing_key_file
 usage_traffic
 usage_type
@@ -8959,7 +8878,6 @@ user-machine
 user_action
 user_agent
 user_code
-user_cpu_ms
 user_credentials
 user_data
 user_handle
@@ -9145,8 +9063,6 @@ want
 warm
 warm-up
 warming
-warmup_attempts
-warmup_timeouts
 warn
 warning
 warning_revision
@@ -9345,8 +9261,6 @@ workspacedomain
 workspacepref
 workspaces
 workstation
-worst_gap_ms
-worst_input_ms
 would
 would_lock_you_out
 wrap

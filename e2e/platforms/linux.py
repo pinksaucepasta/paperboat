@@ -1,4 +1,4 @@
-"""A real Linux host with systemd over ssh (a linuxpool runner): pb installed and run the way a user runs it."""
+"""A real Linux host with systemd over ssh: pb installed and run the way a user runs it."""
 import json
 import os
 from pathlib import Path
@@ -36,14 +36,14 @@ HTTP_SERVER = ('import http.server as h\n'
 
 
 def stage(source, alias, destination, options=()):
-    """Compressed, cached, retried transfer of one build to a host (tools/device-smoke/stage_binary.sh)."""
+    """Compressed, cached, retried transfer of one build to a host (checks/stage_binary.sh)."""
     source = Path(source)
     if not source.is_file():
         raise V.SetupError(f'build file missing: {source}')
-    # options (a Modal sandbox's `-F` file): the script calls a bare `ssh`, so it is wrapped to carry them
+    # the script calls a bare `ssh`, so it is wrapped to carry the harness's options
     wrapper = 'ssh() { command ssh $PBE2E_SSH_OPTS "$@"; }; '
     done = subprocess.run(['bash', '-c', wrapper + '. "$1/stage_binary.sh" && stage_binary "$2" "$3" "$4"', '_',
-                           str(config.DEVICE_SMOKE), str(source), alias, destination],
+                           str(config.CHECKS), str(source), alias, destination],
                           capture_output=True, text=True, timeout=1200, stdin=subprocess.DEVNULL, check=False,
                           env=dict(os.environ, PBE2E_SSH_OPTS=' '.join(options)))
     if done.returncode:

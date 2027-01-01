@@ -24,7 +24,7 @@ export const transferModes: Record<TransferMode, { label: string; detail: string
   },
 }
 
-/** Why a transfer is paused (pause_reason), in the app's words too (mobile/lib/ui/files/team_rows.dart). */
+/** Why a transfer is paused (pause_reason), in the app's words too (app/lib/ui/files/team_rows.dart). */
 export function pauseText(reason: string | undefined, to: string): string {
   if (reason === "destination_offline") return `${to} is offline. It continues when it is back.`
   if (reason === "no_eligible_path")

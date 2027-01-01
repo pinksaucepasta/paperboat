@@ -21,9 +21,9 @@ function typed(value: string, caret = value.length) {
 }
 
 test("capitals become lowercase and the caret stays", () => {
-  const input = typed("viCtus", 3)
-  expect(cleanInput(input)).toBe("victus")
-  expect([input.value, input.selectionEnd]).toEqual(["victus", 3])
+  const input = typed("laPtop", 3)
+  expect(cleanInput(input)).toBe("laptop")
+  expect([input.value, input.selectionEnd]).toEqual(["laptop", 3])
   // Characters the rule drops before the caret move it back by as many.
   const name = typed("Zoë's Mac", 5)
   expect(cleanInput(name, normalizeName)).toBe("zoes-mac")

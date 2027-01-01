@@ -30,7 +30,7 @@ const perfWarmups = 5 // requests per endpoint whose time and cache fills do not
 // Every endpoint in internal/perf/budgets.json, called through the real router as its seeded actor, stays within
 // its median latency budget and its number of database queries per request. The database is vacuumed and analyzed
 // first (the seed has no statistics and unset hint bits until autovacuum reaches it, which on a busy host is during
-// the measurement) and each endpoint is warmed up. tools/ci-job.sh runs it alone, with no -race and no neighbour
+// the measurement) and each endpoint is warmed up. tools/ci/job.sh runs it alone, with no -race and no neighbour
 // packages on the PostgreSQL, so one median per endpoint is the measurement.
 func TestPerformanceBudgetsOnSeededPostgres(t *testing.T) {
 	dsn := os.Getenv("PAPERBOAT_PERF_DATABASE_DSN")
@@ -140,7 +140,7 @@ ON CONFLICT (id) DO UPDATE SET session_hash=excluded.session_hash,expires_at=exc
 	t.Logf("p50ms p95ms budget queries status actor path\n%s", strings.Join(report, "\n"))
 }
 
-// vacuumAnalyze bounds VACUUM (ANALYZE) on one pinned connection: on a shared database (tools/gate.sh) another session's
+// vacuumAnalyze bounds VACUUM (ANALYZE) on one pinned connection: on a shared database another session's
 // lock would otherwise hang the test forever.
 func vacuumAnalyze(ctx context.Context, store *db.DB) error {
 	conn, err := store.SQL().Conn(ctx)

@@ -1,4 +1,4 @@
-"""A pb client on the controller, for the tools/device-smoke checks that run pb locally. The controller gets no install:
+"""A pb client on the controller, for the checks/ scripts that run pb locally. The controller gets no install:
 the client is a throwaway container with a HOME of its own (a directory the controller shares with it) holding a copy of
 the build, which the checks are told to run (PAPERBOAT_SMOKE_PB), signed in to the row's account; close() logs it out and
 removes the container and that HOME, with the vault password file in it."""
@@ -92,7 +92,7 @@ class Client:
 
     def env(self):
         # no session bus: the controller user's (locked) desktop keyring would fail every login ("OS credential store
-        # unavailable"); without it pb keeps its login in the HOME like on a pool runner
+        # unavailable"); without it pb keeps its login in the HOME as on any headless machine
         env = dict(os.environ, HOME=str(self.home), PAPERBOAT_SMOKE_PB=str(self.binary), TMPDIR=str(self.home / 'tmp'))
         env.pop('DBUS_SESSION_BUS_ADDRESS', None)
         return env

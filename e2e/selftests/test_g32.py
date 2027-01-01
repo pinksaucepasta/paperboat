@@ -18,7 +18,7 @@ from unittest import mock
 
 from e2e.core import meta, platforms as P, runner, verdict as V
 from e2e.core.context import T
-from e2e.fixtures import devices, netblock, pool
+from e2e.fixtures import claims, devices, netblock
 from e2e.platforms import guard
 from e2e.platforms.base import Result
 from e2e.selftests import test_mac_last as fake
@@ -111,7 +111,7 @@ class Shell:
         return sorted(found)
 
 
-def entry_for(case, addresses=(EU_IP,), host='az-sec-1', cell='/tmp/cell'):
+def entry_for(case, addresses=(EU_IP,), host='box-eu-1', cell='/tmp/cell'):
     device = types.SimpleNamespace(host=types.SimpleNamespace(claimed_as=host, alias=host))
     return netblock.make_entry(device, cell, list(addresses), 'the EU edge', netblock.TTL)
 
@@ -119,7 +119,9 @@ def entry_for(case, addresses=(EU_IP,), host='az-sec-1', cell='/tmp/cell'):
 def own_state(case):
     directory = tempfile.TemporaryDirectory()
     case.addCleanup(directory.cleanup)
-    patcher = mock.patch.dict('os.environ', {'E2E_NETBLOCK_STATE': directory.name})
+    machines = Path(directory.name) / 'machines.tsv'
+    machines.write_text('box-eu-1 box-eu-1 linux\nbox-eu-2 box-eu-2 linux\n')
+    patcher = mock.patch.dict('os.environ', {'E2E_NETBLOCK_STATE': directory.name, 'E2E_MACHINES': str(machines)})
     patcher.start()
     case.addCleanup(patcher.stop)
     return Path(directory.name)
@@ -210,7 +212,7 @@ class HostScripts(unittest.TestCase):
         self.shell.environment['FAKE_NFT_STUCK'] = '1'
         with self.assertRaises(AssertionError) as caught:
             netblock.lift(entry, self.shell, pause=lambda seconds: None)
-        for part in ('az-sec-1', EU_IP, netblock.manual_command(entry)):
+        for part in ('box-eu-1', EU_IP, netblock.manual_command(entry)):
             self.assertIn(part, str(caught.exception))
         self.assertEqual([found['tag'] for found in netblock.pending()], [entry['tag']])
         self.assertTrue((self.shell.directory / 'armed').exists())
@@ -230,7 +232,7 @@ class HostScripts(unittest.TestCase):
 class FakeHost:
     """A claimed golden machine whose root commands go to the fake tools."""
 
-    def __init__(self, shell, name='az-sec-1'):
+    def __init__(self, shell, name='box-eu-1'):
         self.shell, self.claimed_as, self.alias, self.identity_confirmed = shell, name, name, True
         self.commands = []
 
@@ -245,7 +247,7 @@ class Blocks(unittest.TestCase):
         own_state(self)
         self.shell = Shell(self)
         self.host = FakeHost(self.shell)
-        self.device = types.SimpleNamespace(host=self.host, label='eu-az-sec-1', sh=self.sh)
+        self.device = types.SimpleNamespace(host=self.host, label='eu-box-eu-1', sh=self.sh)
         self.recorded = []
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)
@@ -295,7 +297,7 @@ class Blocks(unittest.TestCase):
         with self.assertRaises(V.SetupError) as caught:
             with self.block():
                 pass
-        self.assertIn('az-sec-1', str(caught.exception))
+        self.assertIn('box-eu-1', str(caught.exception))
         with self.assertRaises(V.CheckFailed):
             with self.block():
                 raise V.CheckFailed('the product failed')
@@ -312,7 +314,7 @@ class Blocks(unittest.TestCase):
         self.assertEqual(netblock.pending(), [])
 
     def test_a_host_that_is_not_golden_is_never_touched(self):
-        self.host.claimed_as = 'lane2'
+        self.host.claimed_as = 'desk'
         with self.assertRaises(V.SetupError):
             with self.block():
                 pass
@@ -323,28 +325,28 @@ class Blocks(unittest.TestCase):
         entry = entry_for(self)
         netblock._record(entry)
         self.shell(netblock.apply_script(entry)).ok()
-        netblock.sweep(self.host, 'az-sec-2')  # another host's record is not this host's business
+        netblock.sweep(self.host, 'box-eu-2')  # another host's record is not this host's business
         self.assertEqual(self.host.commands, [])
         self.shell.environment['FAKE_NFT_STUCK'] = '1'
         with self.assertRaises(V.SetupError):
-            netblock.sweep(self.host, 'az-sec-1')
+            netblock.sweep(self.host, 'box-eu-1')
         del self.shell.environment['FAKE_NFT_STUCK']
-        netblock.sweep(self.host, 'az-sec-1')
+        netblock.sweep(self.host, 'box-eu-1')
         self.assertEqual(netblock.pending(), [])
 
     def test_an_unreadable_record_refuses_its_host(self):
         netblock.state_dir().mkdir(parents=True, exist_ok=True)
-        (netblock.state_dir() / 'az-sec-1-bad.json').write_text('{')
+        (netblock.state_dir() / 'box-eu-1-bad.json').write_text('{')
         with self.assertRaises(V.SetupError):
-            netblock.sweep(self.host, 'az-sec-1')
-        netblock.sweep(self.host, 'az-sec-2')
+            netblock.sweep(self.host, 'box-eu-1')
+        netblock.sweep(self.host, 'box-eu-2')
 
     def test_the_run_process_lifts_what_a_dead_cell_left_and_says_what_it_could_not(self):
         mine, other = entry_for(self, cell='/runs/one'), entry_for(self, cell='/runs/two')
         for entry in (mine, other):
             netblock._record(entry)
             self.shell(netblock.apply_script(entry)).ok()
-        with mock.patch.object(pool, 'golden_host', lambda name: self.host):
+        with mock.patch.object(claims, 'golden_host', lambda name: self.host):
             self.shell.environment['FAKE_NFT_STUCK'] = '1'
             failed = netblock.recover('/runs/one')
             self.assertEqual(len(failed), 1)
@@ -360,7 +362,7 @@ class Blocks(unittest.TestCase):
 
         def recover(cell, announce):
             asked.append(cell)
-            return ['A NETWORK BLOCK MAY STILL BE ON az-sec-1']
+            return ['A NETWORK BLOCK MAY STILL BE ON box-eu-1']
         process = mock.Mock(returncode=-9, pid=1)
         process.wait.return_value = -9
         with mock.patch.object(netblock, 'recover', recover), \
@@ -369,8 +371,8 @@ class Blocks(unittest.TestCase):
         cell = runner.cell_directory(directory.name, meta.load('G-32'), P.LINUX, 1)
         self.assertEqual(asked, [cell])
         self.assertNotEqual(record['verdict'], V.PASS)
-        self.assertIn('A NETWORK BLOCK MAY STILL BE ON az-sec-1', record['leftovers'])
-        self.assertIn('az-sec-1', (cell / 'result.json').read_text())
+        self.assertIn('A NETWORK BLOCK MAY STILL BE ON box-eu-1', record['leftovers'])
+        self.assertIn('box-eu-1', (cell / 'result.json').read_text())
 
 
 class Placed(unittest.TestCase):
@@ -379,47 +381,44 @@ class Placed(unittest.TestCase):
     def setUp(self):
         own_state(self)
         self.world = fake.World(self)
-        budget = mock.patch.dict('os.environ', {'E2E_HOST_BUDGET': str(self.world.directory / 'budget.json')})
-        budget.start()
-        self.addCleanup(budget.stop)
         self.t = self.world.cell(meta.load('G-32'), P.LINUX)
 
     def test_only_a_listed_host_is_claimed_and_the_reservation_comes_after(self):
-        self.t.device('eu', among=['linuxpool-7'])
-        self.t.device('us', among=['linuxpool-8'])
-        self.assertEqual(self.world.takes(), ['linuxpool-7', 'linuxpool-8'])
+        self.t.device('eu', among=['linux-7'])
+        self.t.device('us', among=['linux-8'])
+        self.assertEqual(self.world.takes(), ['linux-7', 'linux-8'])
         self.assertIsNone(self.t.linux_hosts)
         self.t.account()
         self.assertEqual(len(self.world.takes()), 3)
         self.t.run_cleanups()
-        self.assertEqual([path.name for path in self.world.locks.glob('*') if (path / 'owner').exists()], [])
+        self.assertEqual([name for name in ('linux-7', 'linux-8') if self.world.held(name)], [])
 
     def test_asking_by_place_after_the_reservation_is_refused(self):
         self.t.account()
         with self.assertRaises(V.SetupError):
-            self.t.device('eu', among=['linuxpool-7'])
+            self.t.device('eu', among=['linux-7'])
         self.t.run_cleanups()
 
     def test_a_host_whose_old_block_will_not_go_is_not_claimed(self):
-        netblock._record(entry_for(self, host='linuxpool-7'))
+        netblock._record(entry_for(self, host='linux-7'))
         self.t.runner_wait.left = 0
 
         def stuck(entry, run, pause=None):
             raise AssertionError(netblock.loud(entry, 'still there'))
         with mock.patch.object(netblock, 'lift', stuck), mock.patch.object(guard, 'require_wipeable', lambda h: None):
             with self.assertRaises(V.SetupError) as caught:
-                self.t.device('eu', among=['linuxpool-7'])
+                self.t.device('eu', among=['linux-7'])
         self.assertIn('NETWORK BLOCK', str(caught.exception))
         self.t.run_cleanups()
-        self.assertEqual([path.name for path in self.world.locks.glob('*') if (path / 'owner').exists()], [])
+        self.assertEqual([name for name in ('linux-7', 'linux-8') if self.world.held(name)], [])
 
     def test_a_host_with_a_block_left_is_not_handed_back(self):
-        device = self.t.device('eu', among=['linuxpool-7'])
-        netblock._record(dict(entry_for(self, host='linuxpool-7'), cell=str(self.t.dir)))
+        device = self.t.device('eu', among=['linux-7'])
+        netblock._record(dict(entry_for(self, host='linux-7'), cell=str(self.t.dir)))
         self.assertTrue(device)
         self.t.run_cleanups()
-        self.assertTrue((self.world.locks / 'linuxpool-7' / 'owner').exists(), 'the blocked host was freed')
-        self.assertTrue(any('not handed back' in item and 'linuxpool-7' in item for item in self.t.leftovers),
+        self.assertTrue(self.world.held('linux-7'), 'the blocked host was freed')
+        self.assertTrue(any('not handed back' in item and 'linux-7' in item for item in self.t.leftovers),
                         self.t.leftovers)
 
 
@@ -610,7 +609,7 @@ class Machine:
         self.name, self.machine_id, self.workdir = f'{label.lower()}-machine', f'mch_{label}', '/work'
         self.blocked, self.offline = set(), False
         self.dialed, self.holds, self.killed = [], [], []  # open connections of this machine; what it was told to kill
-        self.host = types.SimpleNamespace(claimed_as=f'az-{label.lower()}', alias=f'az-{label.lower()}')
+        self.host = types.SimpleNamespace(claimed_as=f'box-{label.lower()}', alias=f'box-{label.lower()}')
 
     def go_offline(self):
         self.offline = True
@@ -714,7 +713,8 @@ class WholeRow(unittest.TestCase):
         def device(self_t, role, platform=None, among=None):
             return product.machines[role.upper()]
         environment = {'E2E_G32_EU_NODE': 'eu.node.example.test', 'E2E_G32_US_NODE': 'us.node.example.test',
-                       'E2E_G32_EU_REGION': eu_region, 'E2E_G32_US_REGION': 'us'}
+                       'E2E_G32_EU_REGION': eu_region, 'E2E_G32_US_REGION': 'us',
+                       'E2E_G32_EU_HOSTS': 'box-eu-1,box-eu-2', 'E2E_G32_US_HOSTS': 'box-us-2'}
         fakes = [
             mock.patch.dict('os.environ', environment), mock.patch.object(T, 'device', device),
             mock.patch.object(T, 'account', lambda self_t, role='owner': object()),

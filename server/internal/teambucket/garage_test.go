@@ -25,14 +25,14 @@ import (
 	shared "github.com/pinksaucepasta/paperboat/shared/teambucket"
 )
 
-// Against a real Garage (tools/ci-job.sh starts one and requires this test to pass): the links our code signs upload
+// Against a real Garage (tools/ci/job.sh starts one and requires this test to pass): the links our code signs upload
 // exactly the bytes they were signed for. Garage ignores If-None-Match on uploads, so the signed checksum is what keeps
 // a second upload from changing a stored object. Once straight to the address, once as pbh runs it: a public name in the
 // links and the internal address for the server's own calls.
 func TestGarageSignedUploads(t *testing.T) {
 	address := os.Getenv("PAPERBOAT_TEST_GARAGE_ADDRESS")
 	if address == "" {
-		t.Skip("tools/ci-job.sh sets PAPERBOAT_TEST_GARAGE_ADDRESS")
+		t.Skip("tools/ci/job.sh sets PAPERBOAT_TEST_GARAGE_ADDRESS")
 	}
 	for name, via := range map[string]struct{ endpoint, internal string }{
 		"direct":           {"http://" + address, ""},

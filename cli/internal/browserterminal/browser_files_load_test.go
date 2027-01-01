@@ -27,12 +27,12 @@ import (
 	"github.com/pinksaucepasta/paperboat/shared/machinechannel"
 )
 
-// TestBrowserFilesMachine is the machine of tools/loadtest/browser-files.sh: a shell that echoes, an Inbox and file transfers, and the
+// TestBrowserFilesMachine is the machine of tools/browser-files/run.sh: a shell that echoes, an Inbox and file transfers, and the
 // control address that stands for the server: it mints the page's tickets and admits them at the edge.
 func TestBrowserFilesMachine(t *testing.T) {
 	dir, address := os.Getenv("PAPERBOAT_DRAIN_DIR"), os.Getenv("PAPERBOAT_FILES_CONTROL")
 	if dir == "" || address == "" {
-		t.Skip("run by tools/loadtest/browser-files.sh")
+		t.Skip("run by tools/browser-files/run.sh")
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 57*time.Minute)
 	defer cancel()

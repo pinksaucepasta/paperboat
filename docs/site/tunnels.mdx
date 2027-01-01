@@ -1,0 +1,219 @@
+---
+title: "Tunnels"
+description: "Give an app on your machine a link."
+---
+
+A tunnel gives something running on your machine an address others can open. The machine needs no open port. There are three kinds of traffic: **web** (HTTP), **TCP** and **UDP**.
+
+<Warning>
+A web link is decrypted at Paperboat's edge (or your own edge). It is not end-to-end encrypted. See [Security](/security).
+</Warning>
+
+## A temporary link
+
+```sh
+pb tunnel 3000
+pb 3000                        # the same
+```
+
+The link works at once and ends when you press `Ctrl+C`. You can give a port, an `http`, `https`, `h2c` or `tcp` address, or the path of a Unix socket:
+
+```sh
+pb tunnel https://192.168.1.20:8443
+```
+
+| Option | Effect |
+|---|---|
+| `--background` | Keeps running after you close the terminal, until you stop it or the computer restarts. |
+| `--ttl 2h` | Ends after this time. A temporary link in the foreground lasts at most 24 hours. |
+
+If your app is not running yet, the link is made anyway and shows **App not responding** until it starts. `--json` prints no progress messages.
+
+While it runs in your terminal: `o` opens the link, `c` copies it, `b` hands it to the background, `t` keeps it for good, `s` or `Ctrl+C` stops it. A background link survives restarts of Paperboat and updates, not a reboot.
+
+To keep a temporary link for good (same address, same access):
+
+```sh
+pb tunnel make-permanent <tunnel> --name web
+```
+
+## A lasting tunnel
+
+It stays until you delete it, also after a restart.
+
+```sh
+pb tunnel create web 3000
+```
+
+You can choose the address:
+
+```sh
+pb tunnel create web 3000 --subdomain my-app
+pb tunnel address web new-name          # change it later
+```
+
+Without `--subdomain` the address is three words and four digits; it never comes from the name. `pb tunnel rename` changes the name only. Your live tunnels need different names. When you change an address, the old one serves until the new one works, and stays reserved for a day. `--wait` waits until a change is done.
+
+### TCP and UDP
+
+```sh
+pb tunnel create db --tcp 5432 --private
+pb tunnel create voice --udp 51820
+pb tunnel create minecraft --tcp 25565 --udp 25565
+```
+
+TCP and UDP tunnels get an address with a port number that stays the same while the tunnel exists.
+
+- **A public TCP or UDP address is open to everyone.** Restrict it with `pb tunnel ip-rules`.
+- A UDP tunnel is always public.
+- A `--private` TCP tunnel is opened only from your machines: `pb access tunnel db`.
+- Public TCP and UDP tunnels need the Pro plan or higher, or your own edge.
+
+## Who can open a link
+
+| Option | Who gets in |
+|---|---|
+| `--public` | Anyone with the link. |
+| `--private` | Only you. |
+| `--team` | Teammates you give access to. |
+| `--allow ann@example.com` | Only you and the listed people, after signing in. `--allow '*@example.com'` allows a domain. |
+
+With no option, your workspace's default applies.
+
+<Note>
+On the Free plan a public web link is open only to you and the people you add, and they sign in. There is no tunnel password.
+</Note>
+
+Change it at any time; the address stays the same:
+
+```sh
+pb tunnel access web                           # show
+pb tunnel access web private
+pb tunnel access web --allow bob@example.com
+pb tunnel access web --remove bob@example.com
+```
+
+Naming a new mode clears the list and signs everyone out.
+
+In the console, **Who can open it** offers **Only me**, **People I choose**, **Anyone with the link** and **My team**.
+
+### Keys for scripts and webhooks
+
+```sh
+pb tunnel key create web ci
+pb tunnel key list web
+pb tunnel key delete web ci
+```
+
+The key is shown once. A script sends it in the `Paperboat-Access-Token` header. A service that cannot set headers can add `?paperboat-access-token=<key>` to the address; such a link never opens a page in a browser. The key is removed before your app sees the request. Deleting a key takes effect within 10 seconds. A tunnel has at most 10 keys.
+
+### Limit by IP address
+
+```sh
+pb tunnel ip-rules web --allow 203.0.113.0/24
+pb tunnel ip-rules web --clear
+```
+
+## Your own domain
+
+1. Add the domain:
+
+   ```sh
+   pb domain add example.com
+   ```
+
+2. Create the DNS records it prints, at your DNS provider:
+
+   | Record | Name | Purpose |
+   |---|---|---|
+   | CNAME | `_acme-challenge.example.com` | Proves the domain is yours and allows certificates. |
+   | CNAME | `*.example.com` | Sends names under your domain to Paperboat. |
+
+   Use the targets that `pb domain add` shows. It also lists an extra record if you want the domain itself (without a name in front).
+
+3. Wait until it is verified:
+
+   ```sh
+   pb domain verify example.com
+   ```
+
+4. Use a name under it:
+
+   ```sh
+   pb tunnel create web 3000 --domain app.example.com
+   ```
+
+For the domain itself, use an ALIAS, ANAME or flattened CNAME. A plain CNAME there breaks email, and an old AAAA record sends some visitors to the old host. `pb domain show` reports what it finds.
+
+If your domain has CAA records, they must allow `letsencrypt.org`. A domain in use cannot be removed; `pb domain show` lists what uses it. Team domains are managed by owners and admins.
+
+Add or remove a name on a tunnel with `pb tunnel domain add`, `list` and `remove`.
+
+## Share an app on another device
+
+Publish it as a [service](/services) first, then:
+
+```sh
+pb tunnel create cam --service camera:80
+```
+
+## Send one tunnel to several places
+
+A tunnel can have several routes, each with its own address or path:
+
+```sh
+pb tunnel route add web --name api --to http://127.0.0.1:4000 --path /api/*
+pb tunnel route list web
+```
+
+If your app checks the `Host` header, set `--host-header localhost`.
+
+## Manage tunnels
+
+```sh
+pb tunnel list
+pb tunnel list --state ended
+pb tunnel show web
+pb tunnel status web --watch
+pb tunnel pause web
+pb tunnel resume web
+pb tunnel extend web --ttl 24h
+pb tunnel delete web
+```
+
+An ended tunnel cannot be extended. Deleting a tunnel leaves your DNS records as they are.
+
+Something wrong? `pb tunnel doctor web` and `pb tunnel logs web --follow`. The [status codes](/troubleshooting#tunnel-status-codes) say what to do. For routes, headers and reverse proxies see [Web apps behind a tunnel](/web-apps).
+
+`pb tunnel list` filters with `--q`, `--state` and `--owner`, and prints the command for the next page. In the share screen (`pb tunnel`), `Ctrl+L` filters the links.
+
+## Your own edges
+
+`pb edge list` and `pb relay list` show what your workspace uses. A workspace's tunnels run either on Paperboat's edges or on yours, never a mix; stop active tunnels before you switch. On your own edges a web tunnel needs your own domain. A workspace can have up to 32 tunnel edges, 32 relays and 64 nodes.
+
+## In the web console
+
+Open **Tunnels** and click **New tunnel**. Choose **Web app** or **TCP / UDP**, fill in **Port**, **Who can open it**, **Address** and **Keep it running**, then click **Create tunnel**.
+
+## Look at requests
+
+The request inspector records what came in to a web tunnel. It is off until you turn it on. Captures stay in the machine's memory for up to 24 hours and are lost when it restarts.
+
+```sh
+pb tunnel inspect web --enable --body
+pb tunnel inspect web --filter status:5xx
+pb tunnel inspect web --id <capture-id> --curl
+pb tunnel replay web <capture-id>
+pb tunnel inspect web --purge
+pb tunnel inspect web --disable
+```
+
+In the console, open the tunnel's **Requests** page and click **Turn on capture**.
+
+<Warning>
+Captures keep cookies and tokens as they were sent. Anyone who may inspect and replay can act as your visitor. Replaying repeats the request's effects, such as a payment.
+</Warning>
+
+## Limits
+
+See [Plans and limits](/plans).

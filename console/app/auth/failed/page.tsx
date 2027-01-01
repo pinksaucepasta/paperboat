@@ -38,7 +38,7 @@ async function Failure({ searchParams }: { searchParams: Search }) {
   if (reason === "company_account_first")
     return (
       <AccountFirst open={await signedIn()} returnTo={safeReturnPath(return_to) ?? "/"}>
-        {/* The hosted page allows other ways beside SAML only where the operator switched them on (teams-business.md). */}
+        {/* The hosted page allows other ways beside SAML only where the operator switched them on. */}
         <p className="text-sm text-muted-foreground">Only your company’s page opens? Contact support.</p>
       </AccountFirst>
     )

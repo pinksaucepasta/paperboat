@@ -3,7 +3,7 @@ package redact
 // An error's text names a failure's cause, and is also where programs format paths, identities, credentials
 // and customers' names. ErrorText keeps IP addresses, the programs' own record IDs (ownID), error codes and
 // Go package and function names. Other text works the other way round: a word leaves the machine only when
-// it is part of the programs' own error wording (errorwords.txt, written by tools/error-words.py). Email
+// it is part of the programs' own error wording (errorwords.txt, written by tools/checks/error-words.py). Email
 // addresses, home directory user names, credentials, URLs (all but scheme and IP host), host names,
 // identifiers, long numbers, quoted values and other words become placeholders. ExportErrorText also
 // replaces addresses and own IDs for the error tracker. It cannot hide a value that is itself one of those
@@ -35,7 +35,7 @@ const (
 var errorWordList string
 
 // goPackageList is the import paths of the programs' own packages and of the standard library packages whose names
-// show up in errors, written by tools/error-words.py.
+// show up in errors, written by tools/checks/error-words.py.
 //
 //go:embed gopackages.txt
 var goPackageList string

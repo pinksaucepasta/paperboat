@@ -63,7 +63,7 @@ type Machine struct {
 	Name string `json:"name"`
 }
 
-// Event is the documented audit event shape (server/docs/teams-business.md), the same in the
+// Event is the documented audit event shape (server/docs/roles-and-events.md), the same in the
 // API, the export and the stream.
 type Event struct {
 	ID         string    `json:"id"`

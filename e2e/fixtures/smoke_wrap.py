@@ -1,4 +1,4 @@
-"""Run the existing tools/device-smoke checks unchanged, against this cell's own account and hosts, and read their result.
+"""Run the existing checks/ scripts unchanged, against this cell's own account and hosts, and read their result.
 
 Two kinds of check exist there:
 - Python checks (session_lifecycle.py, session_sharing_lifecycle.py, ssh_doctor_lifecycle.py) run ON a signed-in device with
@@ -49,11 +49,11 @@ def listed(detail):
 
 def packed_fixtures():
     """stage_fixtures.py's tar.gz of the smoke tree, made once per distinct content on this controller."""
-    files = [(path.name, path) for path in sorted(config.DEVICE_SMOKE.glob('*.py'))
+    files = [(path.name, path) for path in sorted(config.CHECKS.glob('*.py'))
              if not path.name.startswith('test_')]
 
     def make():
-        done = subprocess.run([sys.executable, str(config.DEVICE_SMOKE / 'stage_fixtures.py'), str(config.DEVICE_SMOKE)],
+        done = subprocess.run([sys.executable, str(config.CHECKS / 'stage_fixtures.py'), str(config.CHECKS)],
                               capture_output=True, timeout=300, stdin=subprocess.DEVNULL, check=False)
         if done.returncode or not done.stdout:
             raise V.SetupError(f'stage_fixtures.py failed: {done.stderr.decode(errors="replace")[-500:]}')
@@ -62,7 +62,7 @@ def packed_fixtures():
 
 
 def fixtures_archive():
-    """The tar.gz the device-smoke runner stages on a device (packed once, then reused by every cell)."""
+    """The tar.gz the row stages on a device (packed once, then reused by every cell)."""
     return packed_fixtures()
 
 
@@ -84,11 +84,14 @@ def run_python(device, directory, script, args, env=None, timeout=900):
     return receipt(result.stdout), result
 
 
+DOCKERFILE = config.REPO / 'server' / 'ee' / 'e2e' / 'multi' / 'systemd.Dockerfile'
+
+
 def ensure_image(t, host):
-    """The container image the shell checks start machines from (tools/device-smoke/test-systemd.Dockerfile), built once.
+    """The container image the shell checks start machines from (server/ee/e2e/multi/systemd.Dockerfile), built once.
     Cleanup removes the checks' leftover containers and staged builds, and the image only when this call built it."""
     docker = os.environ.get('SMOKE_CT_DOCKER', 'sudo -n docker')
-    dockerfile = (config.DEVICE_SMOKE / 'test-systemd.Dockerfile').read_bytes()
+    dockerfile = DOCKERFILE.read_bytes()
     answer = host.run(f'{docker} image inspect {IMAGE} >/dev/null 2>&1 && echo PRESENT || '
                       f'{{ {docker} build -q -t {IMAGE} - >/dev/null && echo BUILT; }}', input=dockerfile, timeout=900).ok()
     built = 'BUILT' in answer.stdout
@@ -105,7 +108,7 @@ def run_shell(script, alias, binary, extra=(), timeout=1500):
     """One ssh_*.sh check, unchanged, in a private copy of the scripts. -> (receipt or None, its output)."""
     with tempfile.TemporaryDirectory(prefix='pbe2e-smoke-') as directory:
         for name in (script, *SHELL_FILES):
-            shutil.copy(config.DEVICE_SMOKE / name, Path(directory) / name)
+            shutil.copy(config.CHECKS / name, Path(directory) / name)
         (Path(directory) / 'cleanup_test_account.py').write_text(NOOP_CLEANUP)
         done = subprocess.run(['bash', str(Path(directory) / script), alias, str(binary), *extra], capture_output=True, text=True,
                               timeout=timeout, stdin=subprocess.DEVNULL, check=False, cwd=directory)

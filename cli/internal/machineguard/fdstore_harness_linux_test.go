@@ -12,7 +12,7 @@ import (
 	"time"
 )
 
-// TestHoldLeasesForFDStoreHarness is not a unit test: tools/guard-fdstore-check.sh compiles it (go test -c) and runs
+// TestHoldLeasesForFDStoreHarness is not a unit test: cli/tools/guard-fdstore-check.sh compiles it (go test -c) and runs
 // it inside a systemd container next to an installed guard. It takes PB_FDSTORE_HARNESS_LEASES leases so the guard's
 // descriptor store holds that many sockets (as it does in production while daemons are connected), writes
 // PB_FDSTORE_HARNESS_READY, and holds them until the guard goes away or the harness kills it.
@@ -20,7 +20,7 @@ func TestHoldLeasesForFDStoreHarness(t *testing.T) {
 	count, _ := strconv.Atoi(os.Getenv("PB_FDSTORE_HARNESS_LEASES"))
 	ready, domain := os.Getenv("PB_FDSTORE_HARNESS_READY"), os.Getenv("PB_FDSTORE_HARNESS_DOMAIN")
 	if count == 0 || ready == "" || domain == "" {
-		t.Skip("run by tools/guard-fdstore-check.sh")
+		t.Skip("run by cli/tools/guard-fdstore-check.sh")
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()

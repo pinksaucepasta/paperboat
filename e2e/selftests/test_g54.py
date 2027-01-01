@@ -11,7 +11,8 @@ from e2e.fixtures import smoke_g54 as g
 from e2e.platforms.base import Result
 from e2e.suites.golden import g54_cli_help_errors as row
 
-PAGE = '## {title}\n\nShort\n\n```\n{title}\n```\n\n### Options\n\n```\n{flags}```\n\n### Options inherited from parent commands\n\n```\n      --config string   path\n```\n'
+PAGE = ('.SH NAME\n{title}\n\n\n.SH SYNOPSIS\n\\fB{title} <machine> [flags]\\fP\n\n\n.SH DESCRIPTION\nShort\n\n.PP\n'
+        'Global options (--config) apply to this command too; see pb(1).\n\n\n.SH OPTIONS\n\\fB-h\\fP, \\fB--help\\fP\n\thelp\n{flags}\n\n.SH EXAMPLE\n')
 
 
 def help_json(*flags):
@@ -51,8 +52,8 @@ class Docs(unittest.TestCase):
     def pages(self, **commands):
         with tempfile.TemporaryDirectory() as directory:
             for title, flags in commands.items():
-                text = ''.join(f'      --{flag} string   x\n' for flag in flags) + '  -h, --help   help\n'
-                (Path(directory) / (title.replace(' ', '_') + '.md')).write_text(PAGE.format(title=title.replace('_', ' '), flags=text))
+                text = ''.join(f'\n.PP\n\\fB--{flag}\\fP=""\n\tx\n' for flag in flags)
+                (Path(directory) / (title.replace('_', '-') + '.1')).write_text(PAGE.format(title=title.replace('_', ' '), flags=text))
             return g.docs_pages(Path(directory))
 
     def test_pages_hold_options_and_inherited_flags_without_help(self):
@@ -74,14 +75,14 @@ class Docs(unittest.TestCase):
             def git(*words):
                 return subprocess.run(['git', '-C', directory, '-c', 'user.name=t', '-c', 'user.email=t@example.test', *words],
                                       capture_output=True, text=True, check=True).stdout.strip()
-            docs = Path(directory) / 'cli' / 'docs' / 'cli'
+            docs = Path(directory) / 'cli' / 'docs' / 'man' / 'man1'
             docs.mkdir(parents=True)
             git('init', '-q')
-            (docs / 'pb_exec.md').write_text(PAGE.format(title='pb exec', flags='      --cwd string   x\n'))
+            (docs / 'pb-exec.1').write_text(PAGE.format(title='pb exec', flags='\\fB--cwd\\fP=""\n'))
             git('add', '.'), git('commit', '-q', '-m', 'build')
             build_commit = git('rev-parse', 'HEAD')
-            (docs / 'pb_trust.md').write_text(PAGE.format(title='pb trust', flags=''))  # a later page the build lacks
-            (docs / 'pb_exec.md').write_text(PAGE.format(title='pb exec', flags='      --later string   x\n'))
+            (docs / 'pb-trust.1').write_text(PAGE.format(title='pb trust', flags=''))  # a later page the build lacks
+            (docs / 'pb-exec.1').write_text(PAGE.format(title='pb exec', flags='\\fB--later\\fP=""\n'))
             git('add', '.'), git('commit', '-q', '-m', 'later')
             self.assertEqual(g.reference_pages(build_commit, directory), {'pb exec': {'cwd', 'config'}})
             self.assertEqual(set(g.reference_pages('HEAD', directory)), {'pb exec', 'pb trust'})

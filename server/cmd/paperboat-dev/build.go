@@ -171,7 +171,9 @@ func (s *settings) source(g *group) (uint64, error) {
 				}
 				return nil
 			}
-			made := []string{"browserterminal.wasm", "environment-vault.wasm", "wasm_exec.js", "next-env.d.ts"} // by the page builds
+			made := []string{ // by the page builds
+				"browserterminal.wasm", "environment-vault.wasm", "wasm_exec.js", "next-env.d.ts", "third-party-notices.txt", "third-party-notices-go.txt",
+			}
 			if strings.HasSuffix(path, "_test.go") || strings.HasPrefix(entry.Name(), ".") || slices.Contains(made, entry.Name()) {
 				return nil
 			}

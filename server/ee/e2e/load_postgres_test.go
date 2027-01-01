@@ -8,7 +8,7 @@ package e2e
 //   - TestLoadHeldEventWaiters: N daemons holding the event long-poll with no changes. Reports database queries per
 //     second (the cost of holding waiters) and checks every wait answers 204 inside the client's 30 s header timeout.
 //   - TestLoadFailover: through a proxy in front of several instances, kills one mid-test and measures the failure
-//     window (tools/loadtest/run-multi-instance.sh).
+//     window (server/tools/load/run-multi-instance.sh).
 //   - TestLoadIdlePollMix: N simulated daemons each running the inventory-refresh request mix every 15 s, ramped
 //     until p99 exceeds 5 s or 1% of requests fail. Reports the first N that degrades and whether it fails with
 //     clear errors or 5xx.
@@ -75,7 +75,7 @@ func startLoadServer(t *testing.T) *loadServer {
 	t.Helper()
 	dsn := os.Getenv("PAPERBOAT_PERF_DATABASE_DSN")
 	if dsn == "" {
-		// tools/remote-test.sh gives each package a fresh isolated database.
+		// tools/ci/pg-test-exec.sh gives each package a fresh isolated database.
 		dsn = os.Getenv("PAPERBOAT_TEST_DATABASE_DSN")
 	}
 	if dsn == "" {

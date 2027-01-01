@@ -121,8 +121,8 @@ func TestPhoneReadRenameAndNoMorePostgres(t *testing.T) {
 	if err != nil || got.ID != phone || got.Alias != "Pixel" || got.Platform != "android" {
 		t.Fatalf("get = %+v, %v", got, err)
 	}
-	renamed, err := f.service.UpdatePhone(ctx, f.account, phone, new("  Anvit's Pixel 6a "), nil, 120)
-	if err != nil || renamed.Alias != "Anvit's Pixel 6a" {
+	renamed, err := f.service.UpdatePhone(ctx, f.account, phone, new("  Ana's Pixel 6a "), nil, 120)
+	if err != nil || renamed.Alias != "Ana's Pixel 6a" {
 		t.Fatalf("rename = %+v, %v; want the trimmed name kept as typed", renamed, err)
 	}
 	for _, name := range []string{"", "   ", "two\nlines", strings.Repeat("x", 121)} {

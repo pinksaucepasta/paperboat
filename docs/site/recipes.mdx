@@ -1,0 +1,86 @@
+---
+title: "Recipes"
+description: "Set up machines such as CI runners and sandboxes from one file and one token."
+---
+
+A **recipe** is a small file that says how a new machine is set up. Installing with its token pairs the machine and applies the file, without any question on screen.
+
+## The file
+
+A recipe is JSON that allows comments, saved as `<name>.jsonc` (lower case letters, digits and dashes), at most 64 KiB.
+
+```jsonc
+{
+  "tags": ["ci"],
+  "max_machines": 20,
+  "remove_after_offline": "30m",
+  "env": { "vaults": ["ci-env"] },
+  "config": { "repository": "dotfiles" },
+  "tunnels": [{ "target": "3000", "ttl": "2h" }]
+}
+```
+
+`pb recipe schema` prints every key, limit and an example.
+
+| Key | Meaning |
+|---|---|
+| `tags` | Up to 32 tags for each machine. Use them in the [policy file](/policy-file). |
+| `reach` | What the machine may do to **other** machines: a list of `{ "dst", "allow", "ports" }`. Without it, nothing. |
+| `expires` | How long the token works. Default `90d`, at most `365d`. |
+| `max_machines` | How many machines may use it. Your plan limit always applies. |
+| `remove_after_offline` | Remove a machine that was offline this long (`5m` to `30d`). |
+| `machine_lifetime` | Remove a machine this long after it joined (`5m` to `365d`). |
+| `env` | `vaults` (1 to 16 [vault](/env#vaults-for-recipe-machines) names); `shell: false` keeps the values out of shells and services. |
+| `config` | A connected [config sync](/config-sync) `repository`, and `on_conflict` (`ask` or `repository_wins`). The machine only pulls. |
+| `tunnels` | Up to 16 tunnels: `target`, and optionally `name`, `access`, `allow`, `subdomain`, `ttl`, `domain`, `host_header`. |
+| `services` | Up to 16 [services](/services): `target`, `name`, `ports`. |
+| `exit_node` | `true` offers each machine as an [exit node](/exit-node). |
+
+Durations are a whole number with `m`, `h` or `d`. Recipes cannot run your own commands; your CI or startup script does that.
+
+## Create one
+
+```sh
+pb recipe create -f ci.jsonc
+```
+
+The name comes from the file name. The token (it starts with `pbr_`) is shown **once**, with install commands. Store it as a secret named `PB_RECIPE`.
+
+In the console open **Recipes**, **New recipe**. There you can start from **CI runner**, **Homelab fleet** or **Agent sandbox**.
+
+Only the owner of a personal workspace, or team owners and admins, can create recipes.
+
+## Use it
+
+Set `PB_RECIPE` and run the [install command](/quick-start):
+
+```sh
+curl -fsSL <install-address> | PB_RECIPE="$PB_RECIPE" sh
+```
+
+- It never asks anything. It needs `root` or `sudo` without a password (on Windows an administrator PowerShell), and fails at once without.
+- Running it twice is harmless.
+- In Docker, pass `-e PB_RECIPE`.
+- On a machine that has `pb` already: `pb pair` with the token.
+
+## Change, rotate, revoke
+
+```sh
+pb recipe list
+pb recipe show ci
+pb recipe update -f ci.jsonc
+pb recipe rotate ci
+pb recipe revoke ci
+```
+
+- `update` keeps the token and applies to machines that are online.
+- `rotate` gives a new token; the old one stops at once. Joined machines keep running.
+- `revoke` stops the token **and removes every machine that used it**.
+
+Neither changes the keys of your vaults. If a token leaked, rotate it, assume the values in its vaults are known, and change the secrets that matter.
+
+The creator leaving the team revokes their recipes.
+
+## How the token protects your values
+
+The token is made on your computer or in your browser. The server stores only a fingerprint of it and cannot read your vaults. Whoever holds the token can read only the vaults the recipe lists, in that one workspace.

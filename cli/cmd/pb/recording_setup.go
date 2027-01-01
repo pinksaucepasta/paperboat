@@ -28,7 +28,7 @@ const (
 // recordingRefusals says each reason a recording did not start or stop, and what to do. Only reasons that a team
 // machine alone can have name a team.
 var recordingRefusals = map[string]string{
-	wire.ErrorTeamPlanRequired: "This team's plan does not include recordings. Move the team to the Teams plan to record its machines.",
+	wire.ErrorTeamPlanRequired: "This team's plan does not include recordings. Move the team to the Team plan to record its machines.",
 	wire.ErrorOff:              "This team is suspended. Contact support.",
 	wire.ErrorForbidden:        "Only a team owner or admin can do that on this machine. Ask one of them.",
 	wire.ErrorOwnerOnly:        "Only this machine's owner can record it.",

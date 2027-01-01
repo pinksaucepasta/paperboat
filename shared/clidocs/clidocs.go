@@ -1,7 +1,5 @@
-// Package clidocs generates the CLI reference pages (man and Markdown) of a
-// Cobra command tree: pb's and pbh's are the same pages in the same shape,
-// from the same Short, Long, Example and flag texts the commands print for
-// --help.
+// Package clidocs generates the man pages of a Cobra command tree: pb's and pbh's are the same
+// pages in the same shape, from the same texts the commands print for --help.
 package clidocs
 
 import (
@@ -25,24 +23,17 @@ var manItalics = regexp.MustCompile(`\\fI(.*?)\\fP`)
 // date is stamped on every page; a fixed date keeps regeneration byte-stable.
 var date = time.Date(2026, 9, 19, 0, 0, 0, 0, time.UTC)
 
-// Generate renders one page per available command of root, in both formats,
-// plus the index whose middle paragraph is header (how to regenerate the
-// pages, and a guide to read first, where the tool has one). The returned
-// map is keyed by slash path under the docs directory
-// ("man/man1/pb-team-list.1", "cli/pb_team_list.md", "cli/README.md"). A
-// command whose description is too thin to stand alone is reported in the
-// error, with its page still generated.
-func Generate(root *cobra.Command, header string) (map[string][]byte, error) {
+// Generate renders one man page per available command of root, and the documentation site's one page for the tool. The
+// returned map is keyed by slash path under the docs directory ("man/man1/pb-team-list.1"). A command whose description
+// is too thin to stand alone is reported in the error, with its page still generated.
+func Generate(root *cobra.Command) (map[string][]byte, error) {
 	root.InitDefaultHelpCmd()
 	root.InitDefaultCompletionCmd()
 	files := map[string][]byte{}
-	var index strings.Builder
-	index.WriteString("# " + root.Name() + " command reference\n\nGenerated from the public CLI command definitions. Do not edit individual pages.")
-	if header != "" {
-		index.WriteString(" " + header)
-	}
-	index.WriteString("\n\n| Command | Description |\n| --- | --- |\n")
 	var short []string
+	var page strings.Builder
+	fmt.Fprintf(&page, "---\ntitle: \"%s commands\"\ndescription: \"Every %s command and option.\"\n---\n\n"+
+		"{/* Generated from the commands' --help texts. Do not edit. */}\n", root.Name(), root.Name())
 	var globals []string // read before the walk, which hides them while it is inside a command
 	root.PersistentFlags().VisitAll(func(flag *pflag.Flag) {
 		if !flag.Hidden {
@@ -78,14 +69,12 @@ func Generate(root *cobra.Command, header string) (map[string][]byte, error) {
 			root.PersistentFlags().VisitAll(func(flag *pflag.Flag) { flag.Hidden = true })
 		}
 		name := strings.ReplaceAll(c.CommandPath(), " ", "-")
-		var man, markdown bytes.Buffer
+		var man bytes.Buffer
 		restore := escapeManPlaceholders(c)
 		manErr := doc.GenMan(c, &doc.GenManHeader{Section: "1", Date: &date, Source: "Paperboat", Manual: "Paperboat CLI"}, &man)
 		restore()
 		if manErr != nil {
 			short = append(short, fmt.Sprintf("%s man page: %v", c.CommandPath(), manErr))
-		} else if err := doc.GenMarkdown(c, &markdown); err != nil {
-			short = append(short, fmt.Sprintf("%s markdown page: %v", c.CommandPath(), err))
 		} else {
 			manPage := bytes.ReplaceAll(man.Bytes(), []byte("&lt;"), []byte("<"))
 			manPage = bytes.ReplaceAll(manPage, []byte("&gt;"), []byte(">"))
@@ -96,8 +85,7 @@ func Generate(root *cobra.Command, header string) (map[string][]byte, error) {
 				short = append(short, c.CommandPath()+" man synopsis lost an argument placeholder")
 			}
 			files["man/man1/"+name+".1"] = manPage
-			files["cli/"+strings.ReplaceAll(c.CommandPath(), " ", "_")+".md"] = markdown.Bytes()
-			fmt.Fprintf(&index, "| [%s](%s.md) | %s |\n", c.CommandPath(), strings.ReplaceAll(c.CommandPath(), " ", "_"), strings.ReplaceAll(c.Short, "|", "\\|"))
+			writeSection(&page, c)
 		}
 		for _, child := range c.Commands() {
 			visit(child)
@@ -107,7 +95,8 @@ func Generate(root *cobra.Command, header string) (map[string][]byte, error) {
 		}
 	}
 	visit(root)
-	files["cli/README.md"] = []byte(index.String())
+	// Relative to a module's docs directory, like every other key.
+	files["../../docs/site/reference/"+root.Name()+".mdx"] = []byte(page.String())
 	if len(short) > 0 {
 		sort.Strings(short)
 		return files, fmt.Errorf("%s", strings.Join(short, "\n"))
@@ -115,8 +104,21 @@ func Generate(root *cobra.Command, header string) (map[string][]byte, error) {
 	return files, nil
 }
 
+// writeSection adds one command to the site page. The texts are plain terminal
+// text, so they stay in a code block, where MDX reads no <argument> as a tag.
+func writeSection(page *strings.Builder, c *cobra.Command) {
+	fmt.Fprintf(page, "\n## `%s`\n\n````text\n%s\n\nUsage:\n  %s\n", c.CommandPath(), strings.TrimSpace(c.Long), c.UseLine())
+	if c.Example != "" {
+		fmt.Fprintf(page, "\nExamples:\n%s\n", strings.TrimRight(c.Example, "\n"))
+	}
+	if flags := c.NonInheritedFlags().FlagUsages() + c.InheritedFlags().FlagUsages(); flags != "" {
+		fmt.Fprintf(page, "\nOptions:\n%s", flags)
+	}
+	page.WriteString("````\n")
+}
+
 // Cobra's man converter treats unescaped <argument> as an HTML tag and drops
-// it. Escape only for man generation; runtime help and Markdown keep the
+// it. Escape only for man generation; runtime help keeps the
 // original human-readable spelling.
 func escapeManPlaceholders(command *cobra.Command) func() {
 	escape := func(value string) string {

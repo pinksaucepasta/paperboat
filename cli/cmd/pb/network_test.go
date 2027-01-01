@@ -31,7 +31,7 @@ func TestMain(m *testing.M) {
 	if err := os.Setenv("NO_PROXY", "127.0.0.1,localhost,::1"); err != nil {
 		panic(err)
 	}
-	// tools/cli-root-tests.sh runs this binary through sudo: the tests are a root login, not `sudo pb` for the caller
+	// cli/tools/root-tests.sh runs this binary through sudo: the tests are a root login, not `sudo pb` for the caller
 	// (a token file the test writes as root is then not "the caller's own"). A test about sudo sets these itself.
 	for _, name := range []string{"SUDO_UID", "SUDO_GID", "SUDO_USER"} {
 		_ = os.Unsetenv(name)

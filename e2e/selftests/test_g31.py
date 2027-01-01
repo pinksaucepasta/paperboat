@@ -83,13 +83,13 @@ class Receipt(unittest.TestCase):
 class Wiring(unittest.TestCase):
     def test_argv_runs_the_smoke_script_for_one_phase_with_the_team_and_the_vault(self):
         argv = rs.command('rule', 'team-x', 'mach-1', Path('/tmp/vault'))
-        self.assertEqual(argv[1], str(config.DEVICE_SMOKE / 'recordings_lifecycle.py'))
+        self.assertEqual(argv[1], str(config.CHECKS / 'recordings_lifecycle.py'))
         self.assertEqual(argv[2:], ['mach-1', '--team', 'team-x', '--only', 'rule', '--vault-password-file', '/tmp/vault'])
 
     def test_no_vault_flag_without_a_vault(self):
         self.assertNotIn('--vault-password-file', rs.command('second', 'team-x', 'mach-1', None))
 
-    def test_run_phase_runs_under_the_clients_home_from_the_device_smoke_folder(self):
+    def test_run_phase_runs_under_the_clients_home_from_the_checks_folder(self):
         client = SimpleNamespace(env=lambda: {'HOME': '/tmp/g31-home', 'PATH': os.environ.get('PATH', '')})
         done = subprocess.CompletedProcess([], 0, stdout='{"status": "PASS", "phases": ["rec_on_attach"]}\n', stderr='')
         with mock.patch.object(rs.subprocess, 'run', return_value=done) as run:
@@ -97,7 +97,7 @@ class Wiring(unittest.TestCase):
         self.assertEqual(receipt['status'], 'PASS')
         kwargs = run.call_args.kwargs
         self.assertEqual(kwargs['env'], {'HOME': '/tmp/g31-home', 'PATH': os.environ.get('PATH', '')})
-        self.assertEqual(kwargs['cwd'], config.DEVICE_SMOKE)
+        self.assertEqual(kwargs['cwd'], config.CHECKS)
         self.assertIs(kwargs['stdin'], subprocess.DEVNULL)
         self.assertEqual(run.call_args.args[0][-1], '/tmp/vault')
 

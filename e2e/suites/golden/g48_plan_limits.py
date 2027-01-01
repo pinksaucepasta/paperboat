@@ -1,7 +1,7 @@
 """G-48: the Free plan's limits and the size and rate bounds hold. Each refusal names its limit and leaves nothing behind;
 the sign-in endpoint answers 429 with Retry-After.
 
-PL-10 wraps tools/device-smoke/free_plan.py on this cell's own Free account and paired machine (e2e/fixtures/smokerun.py).
+PL-10 wraps checks/free_plan.py on this cell's own Free account and paired machine (e2e/fixtures/smokerun.py).
 PL-11, PL-13, PL-14 and PL-18 are probed with pb on that machine. Every refusal asserts a non-zero exit, that the refused
 thing was not created, and that no raw Go error reached the output. PL-17 runs last: its burst blocks sign-in from this
 host's network for about a minute."""

@@ -7,7 +7,7 @@ package e2e
 // fleet, runs every machine's idle loop for PAPERBOAT_FLEET_SECONDS and prints request rate, failures and CPU cores.
 // Each machine holds one events wait and sends a runtime observation (PAPERBOAT_FLEET_OBSERVE_SECONDS) and the
 // inventory refresh (PAPERBOAT_FLEET_INVENTORY_SECONDS), signed with the real proof format.
-// tools/loadtest/run-fleet.sh drives both. The DSN must name an isolated *_test database.
+// server/tools/load/run-fleet.sh drives both. The DSN must name an isolated *_test database.
 
 import (
 	"bytes"
@@ -381,7 +381,7 @@ func TestFleetRun(t *testing.T) {
 	base := strings.TrimSuffix(os.Getenv("PAPERBOAT_FLEET_URL"), "/")
 	pid, container := os.Getenv("PAPERBOAT_FLEET_SERVER_PID"), os.Getenv("PAPERBOAT_FLEET_PG_CONTAINER")
 	if base == "" || pid == "" || container == "" {
-		t.Skip("set PAPERBOAT_FLEET_URL, PAPERBOAT_FLEET_SERVER_PID and PAPERBOAT_FLEET_PG_CONTAINER (tools/loadtest/run-fleet.sh)")
+		t.Skip("set PAPERBOAT_FLEET_URL, PAPERBOAT_FLEET_SERVER_PID and PAPERBOAT_FLEET_PG_CONTAINER (server/tools/load/run-fleet.sh)")
 	}
 	store, err := db.Open(config.Database{Driver: "postgres", DSN: fleetDSN(t)})
 	if err != nil {
@@ -398,7 +398,7 @@ func TestFleetRun(t *testing.T) {
 		edgeCtx, stopEdges := context.WithCancel(context.Background())
 		fleetEdges(edgeCtx, t, store, 3)
 		client := &http.Client{Transport: &http.Transport{MaxIdleConns: machines + 64, MaxIdleConnsPerHost: machines + 64, MaxConnsPerHost: machines + 64}}
-		// Behind the production proxy configuration (tools/loadtest/run-fleet.sh with PAPERBOAT_FLEET_PROXY=1) every machine
+		// Behind the production proxy configuration (server/tools/load/run-fleet.sh with PAPERBOAT_FLEET_PROXY=1) every machine
 		// has its own TLS connection, as a daemon in its own process does; the proxy's local CA is not in the trust store.
 		proxy := os.Getenv("PAPERBOAT_FLEET_PROXY_CONTAINER")
 		clientFor := func() *http.Client {

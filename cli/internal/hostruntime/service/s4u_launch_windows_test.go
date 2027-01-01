@@ -19,7 +19,7 @@ import (
 	"golang.org/x/sys/windows"
 )
 
-// The Windows logged-out launch test, run by tools/windows-s4u-qualification.ps1 on a CI runner as
+// The Windows logged-out launch test, run by cli/tools/windows-s4u-qualification.ps1 on a CI runner as
 // LocalSystem with a throwaway local user that has no session. Nothing else sets these flags.
 var (
 	s4uOwnerSIDFlag = flag.String("s4u-owner-sid", "", "SID of the throwaway owner that has no session")

@@ -1,106 +1,71 @@
-# Paperboat relay
+# relay
 
-This module implements the private DERP-over-QUIC and DERP-over-WSS carriers and its standalone command.
-It forwards opaque WireGuard packets and reliable peer discovery/control under signed
-Paperboat authority. Its WSS listener is private native transport, not browser/public
-HTTP ingress. Its authenticated
-lifecycle integrates startup, registry health/capacity, drain and endpoint revocation.
-The current library and runtime fixtures are not a production deployment.
+## What it is
 
-For native relay-only, tunnel-only, or combined installation and dashboard ownership,
-see [self-host installation](../docs/self-hosting.md). `pbh` installs the service before
-any account, team, or global pool is assigned.
+The Paperboat relay, which carries the connection between two machines when they cannot reach each other directly.
+It forwards encrypted WireGuard packets it cannot read, and only between peers the server has authorized.
 
-Build from this directory into the ignored build directory:
+## How it works
+
+```
+machine A ── QUIC or WebSocket ── relay ── relay mesh ── relay ── machine B
+                                    │
+                                    └── control plane: identity, grants, health, capacity, drain
+```
+
+- **Carriers.** DERP over QUIC, with DERP over WebSocket (TCP) where UDP does not get through. The listeners are
+  private transport, not public web ingress.
+- **Authority.** A peer shows a signed grant that is bound to its TLS certificate and expires
+  (`derpquic/authority.go`). The relay reports to the server every few seconds and learns what was revoked. Without
+  the server its lease runs out and it closes its connections.
+- **Mesh.** Peers connected to different Paperboat relays are joined by links between the relays. The relay that
+  delivers a packet checks the sender's grant itself, and a packet is never forwarded twice. Self-hosted relays have
+  no mesh.
+- **Limits.** There is no connection limit. Bandwidth is shared fairly per connection and per account.
+
+## Run it
+
+People run a relay as a node that [`pbh`](../helper/README.md) installs. To build the command from `relay/`:
 
 ```sh
 go build -o build/paperboat-relay ./cmd/paperboat-relay
+build/paperboat-relay -help
 ```
 
-The command requires these flags, supplied from registered relay configuration:
+It needs a node the server knows: its ID and generation, the server's address and signing keys, a credential, a TLS
+certificate and a state file. `make dev` at the repository root runs a node with all of it.
 
-| Flag | Value |
-| --- | --- |
-| `-listen` | Explicit UDP address and port |
-| `-wss-listen` | Explicit TLS/WebSocket address and port, distinct from `-listen`; the same port also serves STUN over UDP |
-| `-tls-cert` | PEM certificate file |
-| `-tls-key` | PEM private key file |
-| `-jwks` | Trusted issuer Ed25519 JWKS file |
-| `-issuer` | Exact Paperboat issuer |
-| `-node-id` | Registered relay node ID |
-| `-node-generation` | Bootstrap generation of the preprovisioned node |
-| `-control-url` | Authenticated control-plane HTTPS base URL |
-| `-control-credential-file` | Owner-only control credential file |
-| `-node-state` | Durable, owner-only startup generation/epoch state |
+## Test it
 
-Optionally, `-control-ca` names a CA bundle to trust for the control-plane HTTPS connection.
-
-An authenticated dashboard claim provisions the registry row, endpoints, region, scope policy,
-capacity. Startup cannot create or widen that
-authority. The command uses the authenticated native lifecycle APIs to claim the next
-node generation and a fresh process epoch, persisting pending startup before requesting
-it so a lost response can be retried. An exclusive Unix process lock prevents two local
-processes from owning that state file. Unix fleet execution is supported in this gate.
-
-Every three seconds the command reports listener readiness and actual connection capacity,
-and obtains generation revocations for its bounded admitted endpoint inventory. Registry
-validity is at most 60 seconds; health/capacity freshness and the command's independent
-control lease are 15 seconds. Control loss cannot extend that lease: expiration drains
-and closes relay connections. No application payload or credential enters observations.
-SIGINT/SIGTERM drains for five seconds, publishes drain, then stops and waits for workers.
-The JWKS is read once (at most 128 KiB and 128 keys); key rotation uses a controlled restart.
-
-The [v1 carrier verifier](derpquic/authority.go) enforces
-TLS certificate and signed-grant binding, node/epoch fencing and 60-second grant expiry.
-The carrier uses
-15-second carrier refresh, authority refresh at 30 seconds ±20% (approximately ten seconds with active regional
-recovery), bounded reliable
-control and QUIC datagrams (one datagram per packet; two fragments only when the path MTU does not fit it). WSS uses the same bounded packet frames over
-one serialized TCP stream and therefore has TCP head-of-line blocking under loss. A configured Tailcat carrier factory replaces
-native DERP/TCP selection. Admission/protocol failures fail closed; ordinary drain and
-transport failures permit WSS reachability fallback and recovery to QUIC with current
-authority. HTTP CONNECT proxy selection uses Go's standard proxy environment. The
-carrier provides no WireGuard-data fallback onto QUIC reliable streams.
-Ordinary lease expiry denies further traffic but permits reconnection with fresh signed
-authority (QUIC application error 4, WSS close 4004). It does not permanently disable
-the carrier. Revocation, invalid credentials and protocol violations remain fatal.
-
-## Relay mesh
-
-Peers homed on different Paperboat-managed relays reach each other through a mesh of relay-to-relay links
-([mesh.go](derpquic/mesh.go), contract in `shared/nodemesh`). The lease's `mesh_peers` lists the other managed relays
-with the SPKI pin of each one's serving certificate (empty on a self-hosted relay: no mesh). Each pair keeps one QUIC
-connection on the relay's own UDP port with ALPN `paperboat-derp-v1`'s sibling `paperboat-derp-mesh-v1`; the lower node
-id dials, both present their serving certificate and accept only a pinned one, and clients keep the derp-v1 handshake
-unchanged. A control stream carries `Present`/`Gone` for the route keys each relay holds (a snapshot on link up; a broken
-link clears what the peer held and the redial, backed off with jitter, refloods) and `NeedGrant`/`Grant`; forwarded
-packets are QUIC datagrams naming source and destination keys.
-
-A destination connected here always wins. When it is not, a relay that holds it gets the packet once: a packet that
-arrived over the mesh is delivered here or dropped, never forwarded again. The delivering relay authorizes: it fetches the
-sender's signed grant tokens from the relay the sender is connected to (the first packet of a flow is dropped meanwhile),
-verifies them with the same issuer keys, and applies the pair rule and revocation fences itself; verified grants live in a
-bounded LRU. Accounting is once: the ingress relay charges the carrier and account budgets and counts no `BytesOut` for
-transit; the delivering relay counts the forwarded bytes. Mesh counters (`links`, `names`, `forwarded`, `accepted`,
-`holder_miss`, `unreachable`, `loop_refused`, `bytes_in`, `bytes_out`) go to the control plane in the observation's `mesh`
-field. A draining relay keeps its links and announcements until the drain deadline.
-
-A relay has no connection limit: it admits every authorized connection and capacity is watched by resource alerts.
-Forwarding is fair by byte budgets per carrier and per account (an account's speed is shared across its relays by
-demand). Clients rank relays by measured RTT; a relay's load, for taking it out of rotation, is its sustained CPU.
-
-Focused verification:
+From `relay/`:
 
 ```sh
-go test ./derpquic
+go test ./...
 go test -race ./derpquic
 ```
 
-Tests exercise actual ephemeral TLS/QUIC and WSS peers, mixed-leg 1,312-byte forwarding
-through an HTTP CONNECT proxy,
-reliable control, signed admission and scope denial, expiry/revocation, restart,
-fallback/recovery, overlapping reconnect, cancellation and shared account bounds. Fragment tests cover reorder,
-duplicates, replay and bounded reassembly. These carrier tests do not establish
-application payload encryption, sustained throughput or connection migration;
-Tailcat integration and owning qualification tasks provide their separate evidence.
+The carrier tests use real TLS, QUIC and WebSocket peers, including a path through an HTTP proxy, expiry,
+revocation, restart and fallback.
 
+## Settings
+
+The command takes flags only: `paperboat-relay -help` lists them (`cmd/paperboat-relay/main.go`). On a node, `pbh`
+writes them.
+
+## Layout
+
+| Path | What |
+|---|---|
+| `cmd/paperboat-relay/` | the relay command |
+| `cmd/paperboat-dev-node/` | the node of `make dev`: one edge and one relay |
+| `derpquic/` | carriers, authority and the mesh |
+| `nodelifecycle/` | registration, health and drain with the server |
+| `nodetls/` | the pinned certificate a relay is known by |
+| `selfhost/` | runs a node's relay and edge on your own machine |
+| `reportcause/` | error report causes |
+| `tools/` | load generator for capacity runs |
+| `deploy/` | the container image |
+
+## Licence
+
+MIT, see [LICENSE](LICENSE).
