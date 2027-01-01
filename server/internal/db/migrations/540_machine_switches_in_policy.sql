@@ -1,5 +1,5 @@
 -- +goose Up
--- One way to turn a service off on a machine: the access policy (user decision 2026-12-04). The per-machine switch
+-- One way to turn a service off on a machine: the access policy. The per-machine switch
 -- (pb machine capabilities) is gone; a deny rule in the machine's home policy (its owner's personal policy, or the
 -- owning team's for a team machine) replaces it:
 --   src ["*"]           turns the service off on that machine for everyone, the owner and every team included;

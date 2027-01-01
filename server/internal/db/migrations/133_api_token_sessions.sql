@@ -1,5 +1,5 @@
 -- +goose Up
--- F18-06: an API token used with pb becomes a token-backed CLI session. The session carries the
+-- An API token used with pb becomes a token-backed CLI session. The session carries the
 -- token; it authenticates only while the token is live, and every machine authorization of it
 -- also checks the token's scope. The scope is stored like policy rules: machines by ID, tags and
 -- every machine by name, resolved per request against the workspace's policy tags.

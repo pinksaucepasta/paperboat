@@ -13,7 +13,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/pinksaucepasta/paperboat/shared/peertransport/endpointidentity"
+	"github.com/pinksaucepasta/paperboat/cli/internal/peertransport/endpointidentity"
 )
 
 func TestPeerEndpointKeysRemainLocalAndAcceptOnlyMatchingCertificate(t *testing.T) {

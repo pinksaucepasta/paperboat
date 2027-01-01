@@ -14,7 +14,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/machineevents"
 )
 
-// File transfer modes (PLAN 3b): Automatic is bounded and may use Paperboat-hosted relays;
+// File transfer modes: Automatic is bounded and may use Paperboat-hosted relays;
 // Unlimited is unbounded and only uses direct paths and self-hosted relays.
 const (
 	TransferModeAutomatic = "automatic"

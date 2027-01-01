@@ -60,7 +60,7 @@ func TestWorkOSSignupEmailPolicyPostgres(t *testing.T) {
 		return n
 	}
 	canonical := prefix + ".one@example.test"
-	// Order 1 (F13-07, first sign-up wins, user decision 2026-11-27): x+tag
+	// Order 1 (first sign-up wins): x+tag
 	// signs up and keeps its exact address; x, x+other and capitals are refused
 	// naming that exact address.
 	tagAddress := prefix + ".one+first@example.test"

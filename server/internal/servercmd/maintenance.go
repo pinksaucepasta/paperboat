@@ -29,7 +29,7 @@ func runMaintenance(args []string, stdout, stderr io.Writer) error {
 	}
 	fs := flag.NewFlagSet("maintenance "+args[0], flag.ContinueOnError)
 	fs.SetOutput(stderr)
-	configPath := fs.String("config", "", "path to JSON config file")
+	configPath := fs.String("config", "", configUsage)
 	text := fs.String("text", "", "what people read, at most 500 characters")
 	until := fs.String("until", "", "when you expect it to be over: a duration such as 2h, or a time such as 2026-05-01T18:00:00Z")
 	if err := fs.Parse(args[1:]); err != nil {

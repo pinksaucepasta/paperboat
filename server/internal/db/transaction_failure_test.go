@@ -205,7 +205,7 @@ func typedNilPostgresError() error {
 	return pgErr
 }
 
-// F21-157: InTx and InTxUnderSessionLock replay serialization failures (40001) before their function runs the
+// InTx and InTxUnderSessionLock replay serialization failures (40001) before their function runs the
 // first time, so the callers that use them (every caller but the BeginSerializable ones, which wrap
 // RetrySerializable and are tested in their packages) never see one.
 func TestInTxAndSessionLockedTxReplayInjectedSerializationFailures(t *testing.T) {

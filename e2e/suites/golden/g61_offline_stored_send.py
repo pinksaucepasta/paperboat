@@ -1,4 +1,4 @@
-"""G-61: a teammate's offline machine gets a stored file later, byte-equal (F25-08).
+"""G-61: a teammate's offline machine gets a stored file later, byte-equal.
 
 When the destination is a teammate's machine and the team connected a bucket (`pb team bucket
 set`), the server decides the send is stored (server/internal/teaminbox/service.go routeTx): the sender

@@ -309,7 +309,7 @@ func (a *App) Run(ctx context.Context) error {
 	return runErr
 }
 
-// beginShutdown runs first on shutdown (F21-09): readiness reports not-ready and every held event wait
+// beginShutdown runs first on shutdown: readiness reports not-ready and every held event wait
 // gets its "no change" answer, so hosts wait again elsewhere before HTTP and workers stop.
 func (a *App) beginShutdown() {
 	if a.draining != nil {
@@ -390,7 +390,7 @@ type readinessChecker struct {
 	db      *db.DB
 	// maintenance: a server that refuses everything is ready without a database, so the proxy keeps sending it requests.
 	maintenance *maintenance.State
-	// draining is set when shutdown starts, so the proxy stops sending new requests here (F21-09).
+	// draining is set when shutdown starts, so the proxy stops sending new requests here.
 	draining *atomic.Bool
 	// warmed, when set, holds readiness back until the warm-up ran: ready then means "answers in normal time".
 	warmed *atomic.Bool
@@ -416,7 +416,7 @@ func (r readinessChecker) Ready(ctx context.Context) error {
 	return nil
 }
 
-// workerLeader elects the one instance that runs background workers (F21-04).
+// workerLeader elects the one instance that runs background workers.
 func workerLeader(store *db.DB, metrics *sharedmetrics.Metrics, logger *slog.Logger) *workers.PostgresLeader {
 	host, _ := os.Hostname()
 	return &workers.PostgresLeader{

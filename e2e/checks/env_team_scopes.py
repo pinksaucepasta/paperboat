@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""F10-04: team ENV scope lifecycle with two real accounts; access follows grants and roles.
+"""Team ENV scope lifecycle with two real accounts; access follows grants and roles.
 
 OWNER is a paired machine of the team owner (an unlocked-able ENV vault), MEMBER a paired machine of a second account
 (its own ENV vault). Both are commands that run pb and keep every argument intact (over ssh use a wrapper that quotes:

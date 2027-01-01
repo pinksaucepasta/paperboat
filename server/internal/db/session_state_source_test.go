@@ -9,7 +9,7 @@ import (
 	"testing"
 )
 
-// Session state must run on the direct pool (F21-15, PLAN 3b "PlanetScale Postgres readiness"): behind a
+// Session state must run on the direct pool: behind a
 // transaction-pooling PgBouncer a session advisory lock's unlock, or a LISTEN, runs on another server connection,
 // so the lock leaks and the listener never wakes. Every server source file that takes a session advisory lock or
 // LISTENs must get its connection from the direct pool (db.DB.Direct, the migration pool built on it, or a pool

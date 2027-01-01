@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""C126 with a Windows client: a Unix peer holds a private tunnel with a tcp_private echo route, pb.exe on the device
+"""with a Windows client: a Unix peer holds a private tunnel with a tcp_private echo route, pb.exe on the device
 accesses it by route and by tunnel id (tunnel_private_access.py does the access, echo and listener checks).
 
   PB_SMOKE_WINDOWS_PB=... tunnel_private_access_windows.py PEER
@@ -66,7 +66,7 @@ def main():
         help_ok = helped.returncode == 0 and 'Usage:' in helped.stdout and 'loopback' in helped.stdout
         sessions = [one_session(pb, selector, tunnel, route, nonce) for selector in (route, tunnel)]
         passed = help_ok and all(x['status'] == 'PASS' for x in [*errors, *sessions])
-        print(json.dumps({'check': 'tunnel-private-access', 'row': 'C126', 'status': 'PASS' if passed else 'FAIL',
+        print(json.dumps({'check': 'tunnel-private-access', 'status': 'PASS' if passed else 'FAIL',
                           'help': help_ok, 'errors': errors, 'sessions': sessions}))
     finally:
         try:

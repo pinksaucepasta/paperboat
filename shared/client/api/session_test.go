@@ -36,7 +36,7 @@ func TestStartAPITokenSessionNamesThePairedMachineOnlyWhenGiven(t *testing.T) {
 	}
 }
 
-// A recipe session sends the token id and its derived auth, never the secret, without a bearer (F26).
+// A recipe session sends the token id and its derived auth, never the secret, without a bearer.
 func TestStartRecipeSessionSendsOnlyTheIDAndAuth(t *testing.T) {
 	token, err := recipe.NewToken("")
 	if err != nil {

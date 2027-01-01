@@ -27,7 +27,7 @@ func queueNativeReportingStatus(statements *pgx.Batch, machine string, generatio
  recording_incomplete=CASE WHEN status.installation_generation=EXCLUDED.installation_generation
  AND status.workspace_id=EXCLUDED.workspace_id
  THEN status.recording_incomplete OR EXCLUDED.recording_incomplete ELSE EXCLUDED.recording_incomplete END
- -- Write only a change: an idle machine sends no usage reports (PR-03), so last_seen is when the status
+ -- Write only a change: an idle machine sends no usage reports, so last_seen is when the status
  -- last changed, not a heartbeat.
  WHERE status.installation_generation<>EXCLUDED.installation_generation OR status.workspace_id<>EXCLUDED.workspace_id
  OR EXCLUDED.unrecorded_bytes>status.unrecorded_bytes OR EXCLUDED.expired_bytes>status.expired_bytes

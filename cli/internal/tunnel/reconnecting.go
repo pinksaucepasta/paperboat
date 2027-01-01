@@ -13,8 +13,8 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/pinksaucepasta/paperboat/cli/internal/reattach"
 	"github.com/pinksaucepasta/paperboat/cli/internal/telemetry"
-	"github.com/pinksaucepasta/paperboat/shared/reattach"
 	"github.com/pinksaucepasta/paperboat/shared/terminaldetails"
 )
 

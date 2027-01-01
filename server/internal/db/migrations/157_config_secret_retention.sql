@@ -1,6 +1,6 @@
 -- +goose Up
 -- Encrypted config-sync credentials and repository-access tokens were kept forever after their
--- short expiry (audit D2: 10,678 and 8,346 expired rows, 0 live). The ciphertext is only needed for
+-- short expiry (10,678 and 8,346 expired rows, 0 live). The ciphertext is only needed for
 -- an idempotent replay before expiry, so it is cleared at expiry and the row is deleted an hour
 -- later (the controlplane config revocation worker keeps it that way). This migration clears the
 -- backlog once. Prior art: Headscale hard-deletes expired OAuth tokens (hscontrol/db/oauth.go:282).

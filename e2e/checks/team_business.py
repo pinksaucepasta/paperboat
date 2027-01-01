@@ -1,22 +1,22 @@
 #!/usr/bin/env python3
-"""F19 live check: team roles, audit log search/export and audit log streaming, run from the control host.
+"""live check: team roles, audit log search/export and audit log streaming, run from the control host.
 
 CMD runs commands in a paired Linux machine whose pb is signed in as the owner of TEAM (a Team-plan
 team with another active member). The check changes that member's role to auditor and billing and
-back (F19-01), searches the audit log with every filter and pages it (F19-07/08), exports it as CSV
-and JSON (F19-09), and streams it (F19-10): a receiver on the machine, published with an ephemeral
+back, searches the audit log with every filter and pages it, exports it as CSV
+and JSON, and streams it: a receiver on the machine, published with an ephemeral
 `pb tunnel`, gets signed NDJSON with the custom header; a refused batch is retried; and an
-S3-compatible store (--s3-origin, e.g. versitygw, keys in ~/.f19-s3ak and ~/.f19-s3sk on the machine)
+S3-compatible store (--s3-origin, e.g. versitygw, keys in ~/.audit-s3ak and ~/.audit-s3sk on the machine)
 gets gzip NDJSON objects through SigV4. Stream setup uses a one-day API token that is revoked at the
 end. Secrets (token, signing secret, S3 keys) stay on the machine and are never printed.
 
 --cmd windows runs pb.exe on the Windows device (winhost.py). With --alias/--peer-alias/--peer-cmd the
 token-actor audit also runs, using a private controller-side Python helper. --streaming runs the same HTTPS/S3
 checks with the receiver on the controller, forwarded through the device. S3 fixture keys are read by path
-from the controller's ~/.f19-s3ak and ~/.f19-s3sk; they are never copied into the helper directory.
+from the controller's ~/.audit-s3ak and ~/.audit-s3sk; they are never copied into the helper directory.
 
 Usage: team_business.py --team paperboat-smoke-paid \
-         --cmd 'ssh Linux test machine docker exec -i -u tester -e XDG_RUNTIME_DIR=/run/user/1001 -w /home/tester test-f19' \
+         --cmd 'ssh Linux test machine docker exec -i -u tester -e XDG_RUNTIME_DIR=/run/user/1001 -w /home/tester test-audit' \
          --s3-origin 10.0.0.12:7070 --s3-list-cmd 'ssh Linux test machine docker exec -i test-s3'
 """
 import argparse
@@ -35,7 +35,7 @@ import time
 
 import winhost
 
-# Runs on the machine: the API client (token from ~/.f19tok), the receiver and the secret handling.
+# Runs on the machine: the API client (token from ~/.audittok), the receiver and the secret handling.
 HELPER = r'''
 import hashlib, hmac, json, os, subprocess, sys, urllib.request
 from http.server import BaseHTTPRequestHandler, HTTPServer
@@ -50,7 +50,7 @@ if cmd == 'token':
     extra = ['--scope', sys.argv[6]] if len(sys.argv) > 6 else []
     out = subprocess.run([sys.argv[2], 'api-token', 'create', sys.argv[3], '--expires', '1d', '--workspace', sys.argv[4], '--json'] + extra, capture_output=True, text=True)
     d = json.loads(out.stdout); d = d.get('data', d)
-    wr(sys.argv[5] if len(sys.argv) > 5 else '.f19tok', d['secret']); wr('.f19hdr', os.urandom(16).hex())
+    wr(sys.argv[5] if len(sys.argv) > 5 else '.audittok', d['secret']); wr('.audithdr', os.urandom(16).hex())
     print(d['api_token']['id'])
 elif cmd == 'api':
     method, path = sys.argv[2], sys.argv[3]
@@ -59,9 +59,9 @@ elif cmd == 'api':
         for k, v in list(body.items()):
             if isinstance(v, str) and v.startswith('@'):
                 body[k] = rd(v[1:])
-    req = urllib.request.Request(sys.argv[5] if len(sys.argv) > 5 else rd('.f19api') + path, method=method,
+    req = urllib.request.Request(sys.argv[5] if len(sys.argv) > 5 else rd('.auditapi') + path, method=method,
         data=json.dumps(body).encode() if body is not None else None,
-        headers={'Authorization': 'Bearer ' + rd(os.environ.get('F19TOK', '.f19tok')), 'Content-Type': 'application/json'})
+        headers={'Authorization': 'Bearer ' + rd(os.environ.get('AUDITTOK', '.audittok')), 'Content-Type': 'application/json'})
     try:
         with urllib.request.urlopen(req, timeout=60) as r:
             status, raw = r.status, r.read()
@@ -73,12 +73,12 @@ elif cmd == 'api':
         d = raw.decode(errors='replace')[:300]
     data = d.get('data', d) if isinstance(d, dict) else d
     if isinstance(data, dict) and data.get('signing_secret'):
-        wr('.f19sig', data['signing_secret']); data['signing_secret'] = '<stored>'
+        wr('.auditsig', data['signing_secret']); data['signing_secret'] = '<stored>'
     print(json.dumps({'status': status, 'data': data}))
 elif cmd == 'forward':
     # A local TCP forwarder: temporary tunnels publish local ports only.
     import socket, threading
-    wr('.f19forward.pid', str(os.getpid()))
+    wr('.auditforward.pid', str(os.getpid()))
     host, port = sys.argv[3].rsplit(':', 1)
     def pipe(a, b):
         try:
@@ -96,18 +96,18 @@ elif cmd == 'forward':
         threading.Thread(target=pipe, args=(c, u), daemon=True).start()
         threading.Thread(target=pipe, args=(u, c), daemon=True).start()
 elif cmd == 'serve':
-    wr('.f19serve.pid', str(os.getpid()))
-    log = os.path.join(H, 'f19recv.jsonl')
+    wr('.auditserve.pid', str(os.getpid()))
+    log = os.path.join(H, 'auditrecv.jsonl')
     class R(BaseHTTPRequestHandler):
         def do_POST(self):
             body = self.rfile.read(int(self.headers.get('Content-Length', 0)))
-            if os.path.exists(os.path.join(H, 'f19recv.fail')):
+            if os.path.exists(os.path.join(H, 'auditrecv.fail')):
                 self.send_response(503); self.end_headers(); return
             sig = dict(p.split('=', 1) for p in self.headers.get('Pb-Signature', '').split(',') if '=' in p)
-            want = hmac.new(rd('.f19sig').encode(), (sig.get('t', '') + '.').encode() + body, hashlib.sha256).hexdigest()
+            want = hmac.new(rd('.auditsig').encode(), (sig.get('t', '') + '.').encode() + body, hashlib.sha256).hexdigest()
             lines = [json.loads(l) for l in body.decode().splitlines() if l.strip()]
             events = [e for e in lines if e.get('log') == 'audit']  # every line says which log it is from; flows have no action
-            rec = {'sig_ok': hmac.compare_digest(want, sig.get('v1', '')), 'header_ok': self.headers.get('X-F19-Check') == rd('.f19hdr'),
+            rec = {'sig_ok': hmac.compare_digest(want, sig.get('v1', '')), 'header_ok': self.headers.get('X-Audit-Check') == rd('.audithdr'),
                    'type': self.headers.get('Content-Type'), 'logs': [e.get('log') for e in lines],
                    'flows': [[e.get('id'), e.get('protocol'), e.get('outcome')] for e in lines if e.get('log') == 'flow'],
                    'events': [[e['id'], e['action'], e.get('result')] for e in events]}
@@ -143,11 +143,11 @@ class Check:
         if self.helper_home is None:
             self.helper_home = tempfile.TemporaryDirectory(prefix='pb-team-business-')
             home = Path(self.helper_home.name)
-            for name, value in (('.f19helper.py', HELPER), ('.f19api', self.a.api)):
+            for name, value in (('.audithelper.py', HELPER), ('.auditapi', self.a.api)):
                 with os.fdopen(os.open(home / name, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), 'w') as output:
                     output.write(value)
         home = Path(self.helper_home.name)
-        if args[:3] == ['python3', '.f19helper.py', 'token']:
+        if args[:3] == ['python3', '.audithelper.py', 'token']:
             extra = ['--scope', args[7]] if len(args) > 7 else []
             rc, out, err = self.pb('api-token', 'create', args[4], '--expires', '1d',
                                    '--workspace', args[5], '--json', *extra)
@@ -155,8 +155,8 @@ class Check:
                 return rc, '', err
             data = json.loads(out)
             data = data.get('data', data)
-            for name, value in ((args[6] if len(args) > 6 else '.f19tok', data['secret']),
-                                ('.f19hdr', os.urandom(16).hex())):
+            for name, value in ((args[6] if len(args) > 6 else '.audittok', data['secret']),
+                                ('.audithdr', os.urandom(16).hex())):
                 with os.fdopen(os.open(home / name, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), 'w') as output:
                     output.write(value)
             return 0, data['api_token']['id'], ''
@@ -196,7 +196,7 @@ class Check:
 
     def pb(self, *args, **kw):
         """Runs pb; a response lost on the way back ("Paperboat is unreachable") is retried twice,
-        since this check is about F19 behaviour, not the machine's network."""
+        since this check is about behaviour, not the machine's network."""
         for attempt in range(3):
             rc, out, err = self.run([self.a.pb] + list(args), **kw)
             if rc == 0 or 'is unreachable' not in out + err:
@@ -214,7 +214,7 @@ class Check:
             return {'error': (out + err)[-300:]}
 
     def api(self, method, path, body=None, url=None):
-        args = ['python3', '.f19helper.py', 'api', method, path] + ([json.dumps(body)] if body is not None or url else [])
+        args = ['python3', '.audithelper.py', 'api', method, path] + ([json.dumps(body)] if body is not None or url else [])
         if url:
             args.append(url)
         rc, out, err = self.run(args)
@@ -235,7 +235,7 @@ class Check:
 
 
 def roles(c, team):
-    """F19-01: the owner changes another member's role to auditor, billing and back."""
+    """The owner changes another member's role to auditor, billing and back."""
     t = c.pbj('team', 'get', team)
     owner = t.get('owner_account')
     others = [m for m in t.get('members', []) if m['active'] and m['account_id'] != owner
@@ -256,7 +256,7 @@ def roles(c, team):
 
 
 def identity(c, team):
-    """F19-14 (before the WorkOS dashboard steps): SSO and directory status read the team's state."""
+    """(before the WorkOS dashboard steps): SSO and directory status read the team's state."""
     sso = c.pbj('team', 'sso', 'status', team)
     c.step('pb team sso status reads the add-on and SSO state', isinstance(sso, dict) and sso.get('saml_addon') is True
            and 'required' in (sso.get('sso') or {}), sso)
@@ -265,7 +265,7 @@ def identity(c, team):
 
 
 def machine_access(c, start):
-    """F19-07 in the personal workspace: an exec from this machine to --peer is recorded as
+    """in the personal workspace: an exec from this machine to --peer is recorded as
     machine.access_started; the peer, signed in with an API token that may only exec on itself and send files here,
     is refused exec on this machine and that is recorded as machine.access_denied with reason
     outside_token_scope and the token. Both are read back from the personal audit log. The peer's
@@ -276,21 +276,21 @@ def machine_access(c, start):
     me, peer = ids.get(c.a.alias), ids.get(c.a.peer_alias)
     if not c.step('find this machine and the peer', me and peer, sorted(k for k in ids if k)):
         return
-    marker = 'f19-access-%d' % time.time()
+    marker = 'audit-access-%d' % time.time()
     for attempt in range(9):  # a new machine reaches the peer network asynchronously
         rc, out, err = c.pb('exec', peer, '--', 'echo', marker)
         if rc == 0 and marker in out:
             break
         time.sleep(10)
     c.step('exec on the peer works', rc == 0 and marker in out, out + err)
-    tag = 'f19-%d' % time.time()
-    rc, out, err = c.run(['python3', '.f19helper.py', 'token', c.a.pb, tag + '-read', 'personal', '.f19ptok'])
-    rc2, out2, err2 = c.run(['python3', '.f19helper.py', 'token', c.a.pb, tag + '-scoped', 'personal', '.f19stok',
+    tag = 'audit-%d' % time.time()
+    rc, out, err = c.run(['python3', '.audithelper.py', 'token', c.a.pb, tag + '-read', 'personal', '.auditptok'])
+    rc2, out2, err2 = c.run(['python3', '.audithelper.py', 'token', c.a.pb, tag + '-scoped', 'personal', '.auditstok',
                              json.dumps([{'dst': ['machine:' + c.a.peer_alias], 'allow': ['exec']}, {'dst': ['machine:' + c.a.alias], 'allow': ['files']}])])
     if not c.step('create a reader token and a token that may only exec on the peer and send files here', rc == 0 and rc2 == 0, err + err2):
         return
     try:
-        rc, secret, err = c.run(['cat', '.f19stok'])
+        rc, secret, err = c.run(['cat', '.auditstok'])
         done = subprocess.run(shlex.split(c.a.peer_cmd) + ['bash -lc ' + shlex.quote(c.a.pb + ' login --api-token -')],
                               input=secret.strip() + '\n', capture_output=True, text=True, timeout=120)
         secret = ''
@@ -301,7 +301,7 @@ def machine_access(c, start):
                done.stdout + done.stderr)
 
         def events():
-            r = c.run(['env', 'F19TOK=.f19ptok', 'python3', '.f19helper.py', 'api', 'GET',
+            r = c.run(['env', 'AUDITTOK=.auditptok', 'python3', '.audithelper.py', 'api', 'GET',
                        '/v1/activity?workspace=personal&action=machine&since=' + start + '&limit=100'])[1]
             try:
                 data = json.loads(r).get('data') or {}
@@ -318,11 +318,11 @@ def machine_access(c, start):
     finally:
         for name in (tag + '-scoped', tag + '-read'):
             c.pb('api-token', 'revoke', name, '--yes', '--workspace', 'personal')
-        c.run(['rm', '-f', '.f19ptok', '.f19stok'])
+        c.run(['rm', '-f', '.auditptok', '.auditstok'])
 
 
 def identity_commands(c, team, member):
-    """C255-C260 on a team the check owns: setup commands print an Admin Portal link (never shown),
+    """on a team the check owns: setup commands print an Admin Portal link (never shown),
     enforce goes through the review and its confirmation code, exempt and scim map change one
     setting; every change is undone before the next step."""
     redact = lambda text: re.sub(r'https://\S+', '<link>', text)
@@ -360,7 +360,7 @@ def identity_commands(c, team, member):
 
 
 def search(c, start, owner):
-    """F19-07/08: every filter narrows the log; events carry the documented shape; paging moves on."""
+    """Every filter narrows the log; events carry the documented shape; paging moves on."""
     items, raw = c.activity('--action', 'member.role_changed', '--since', start)
     c.step('filter by action finds the 3 role changes', len(items) >= 3 and all(e['action'] == 'member.role_changed' for e in items), raw)
     shape = items[0] if items else {}
@@ -384,26 +384,26 @@ def search(c, start, owner):
 
 
 def export(c, start):
-    """F19-09: CSV and JSON lines exports carry the documented columns and the filtered events; each export is recorded."""
-    rc, out, err = c.pb('team', 'activity', 'export', c.a.team, '--format', 'csv', '--action', 'member.role_changed', '--since', start, '-o', c.file('f19.csv'))
-    rc2, body, _ = c.read(c.file('f19.csv'))
+    """CSV and JSON lines exports carry the documented columns and the filtered events; each export is recorded."""
+    rc, out, err = c.pb('team', 'activity', 'export', c.a.team, '--format', 'csv', '--action', 'member.role_changed', '--since', start, '-o', c.file('audit.csv'))
+    rc2, body, _ = c.read(c.file('audit.csv'))
     rows = list(csv.reader(io.StringIO(body)))
     c.step('CSV export has the documented columns and the role changes', rc == 0 and rows and rows[0] == CSV_COLUMNS
            and len(rows) >= 4 and all(r[3] == 'member.role_changed' for r in rows[1:]), (out + err + body)[:400])
-    rc, out, err = c.pb('team', 'activity', 'export', c.a.team, '--format', 'jsonl', '--since', start, '-o', c.file('f19.json'))
-    rc2, body, _ = c.read(c.file('f19.json'))
+    rc, out, err = c.pb('team', 'activity', 'export', c.a.team, '--format', 'jsonl', '--since', start, '-o', c.file('audit.json'))
+    rc2, body, _ = c.read(c.file('audit.json'))
     try:
         events = [json.loads(line) for line in body.splitlines()]
     except ValueError:
         events = None
     c.step('JSON lines export has one event per line', rc == 0 and events and any(e['action'] == 'member.role_changed' for e in events), out + err)
-    c.remove(c.file('f19.csv'), c.file('f19.json'))
+    c.remove(c.file('audit.csv'), c.file('audit.json'))
     items, raw = c.activity('--action', 'audit_log.exported', '--since', start)
     c.step('both exports are recorded', len(items) >= 2, raw)
 
 
 def received(c):
-    rc, out, err = c.run(['cat', 'f19recv.jsonl'])
+    rc, out, err = c.run(['cat', 'auditrecv.jsonl'])
     return [json.loads(l) for l in out.splitlines() if l.strip()]
 
 
@@ -446,14 +446,14 @@ def tunnel(c, target):
 
 
 def stream_https(c, team, member):
-    """F19-10 HTTPS: signed NDJSON with the custom header, test event, in order, refused batch retried."""
-    c.run(['rm', '-f', 'f19recv.jsonl', 'f19recv.fail'])
+    """HTTPS: signed NDJSON with the custom header, test event, in order, refused batch retried."""
+    c.run(['rm', '-f', 'auditrecv.jsonl', 'auditrecv.fail'])
     c.api('DELETE', '/v1/teams/%s/audit-streams/https' % team)  # a stream left by an interrupted run
-    c.run(['bash', '-c', 'nohup python3 .f19helper.py serve 8099 >/dev/null 2>&1 & for i in $(seq 20); do curl -s -o /dev/null http://127.0.0.1:8099/ && break; sleep 0.5; done'])
+    c.run(['bash', '-c', 'nohup python3 .audithelper.py serve 8099 >/dev/null 2>&1 & for i in $(seq 20); do curl -s -o /dev/null http://127.0.0.1:8099/ && break; sleep 0.5; done'])
     url, tid = tunnel(c, '8099')
     if not c.step('publish the receiver with pb tunnel', url.startswith('https://'), url):
         return tid
-    r = c.api('PUT', '/v1/teams/%s/audit-streams/https' % team, {'url': url + '/hook', 'header_name': 'X-F19-Check', 'header_value': '@.f19hdr',
+    r = c.api('PUT', '/v1/teams/%s/audit-streams/https' % team, {'url': url + '/hook', 'header_name': 'X-Audit-Check', 'header_value': '@.audithdr',
                                                                   'include_flows': True})
     c.step('configure the HTTPS stream (signing secret returned once, network flows included)',
            r['status'] == 200 and r['data'].get('signing_secret') == '<stored>' and r['data'].get('include_flows') is True, r)
@@ -468,11 +468,11 @@ def stream_https(c, team, member):
     c.step('every streamed line says which log it is from; a flow line is a final allowed or denied connection', log_lines_ok(batches), batches[-3:])
     ids = [e[0] for x in batches for e in x['events'] if not e[0].startswith('test_')]
     c.step('events arrive in order without gaps from the stream start', ids == sorted(ids, key=ids.index) and len(ids) == len(set(ids)), ids)
-    c.run(['touch', 'f19recv.fail'])
+    c.run(['touch', 'auditrecv.fail'])
     touch_role(c, member)
     failing = wait(lambda: [d for d in streams(c, team) if d['kind'] == 'https' and d.get('last_error')], 90)
     c.step('a refused batch shows the error and pending events', failing and failing[0]['pending'] >= 1 and '503' in failing[0]['last_error'], failing)
-    c.run(['rm', '-f', 'f19recv.fail'])
+    c.run(['rm', '-f', 'auditrecv.fail'])
     before = len(ids)
     back = time.strftime('%Y-%m-%dT%H:%M:%S', time.gmtime())
     # Recovered: the error is cleared, a delivery happened after the receiver came back and the
@@ -488,15 +488,15 @@ def stream_https(c, team, member):
 
 
 def stream_s3(c, team, member):
-    """F19-10 S3: gzip NDJSON objects under prefix/workspace/date, signed with SigV4, checked by a real S3 server."""
-    prefix = 'f19-' + os.urandom(8).hex()
-    c.run(['bash', '-c', 'nohup python3 .f19helper.py forward 8097 %s >/dev/null 2>&1 &' % shlex.quote(c.a.s3_origin)])
+    """S3: gzip NDJSON objects under prefix/workspace/date, signed with SigV4, checked by a real S3 server."""
+    prefix = 'audit-' + os.urandom(8).hex()
+    c.run(['bash', '-c', 'nohup python3 .audithelper.py forward 8097 %s >/dev/null 2>&1 &' % shlex.quote(c.a.s3_origin)])
     time.sleep(1)
     c.api('DELETE', '/v1/teams/%s/audit-streams/s3' % team)
     url, tid = tunnel(c, '8097')
     if not c.step('publish the S3 store with pb tunnel', url.startswith('https://'), url):
         return tid
-    keys = ['.f19-s3ak', '.f19-s3sk']
+    keys = ['.audit-s3ak', '.audit-s3sk']
     if c.windows:
         keys = [str(Path.home() / name) for name in keys]
         for path in map(Path, keys):
@@ -547,13 +547,13 @@ def main():
     p.add_argument('--s3-root', default='/tmp/vgw', help='the store\'s data directory in --s3-list-cmd')
     p.add_argument('--api', default=os.environ.get('PB_API'), required='PB_API' not in os.environ, help='the API origin, e.g. https://api.example.test (or PB_API)')
     p.add_argument('--member', default='', help='the member whose role changes (not directory-managed)')
-    p.add_argument('--identity-commands', action='store_true', help='also run sso setup/enforce/exempt and scim setup/map (C255-C260); only on a team the check owns')
+    p.add_argument('--identity-commands', action='store_true', help='also run sso setup/enforce/exempt and scim setup/map; only on a team the check owns')
     p.add_argument('--parts', choices=('all', 'business', 'identity'), default='all',
                    help='business: roles, access, audit search/export/streams (any Team-plan team); identity: SSO and SCIM status '
                         'and, with --identity-commands, the commands (a team with the SAML add-on); all: both')
     p.add_argument('--streaming', action='store_true', help='on Windows also run HTTPS/S3 streaming with controller-side receivers')
-    p.add_argument('--alias', default='', help='this machine\'s name, for the F19-07 access steps')
-    p.add_argument('--peer-alias', default='', help='a second throwaway machine of the account (F19-07)')
+    p.add_argument('--alias', default='', help='this machine\'s name, access steps')
+    p.add_argument('--peer-alias', default='', help='a second throwaway machine of the account')
     p.add_argument('--peer-cmd', default='', help='runs commands on the peer; its CLI session is replaced')
     p.add_argument('--s3-origin', default='', help='host:port of the S3-compatible store, reachable from the machine')
     p.add_argument('--s3-list-cmd', default='')
@@ -589,7 +589,7 @@ def run_business(c, a):
         return run_identity(c, a)
     if c.windows and not a.streaming:
         return windows_main(c, a)
-    c.run(['bash', '-c', 'umask 077; cat > .f19helper.py; printf %s ' + shlex.quote(a.api) + ' > .f19api'], stdin=HELPER)
+    c.run(['bash', '-c', 'umask 077; cat > .audithelper.py; printf %s ' + shlex.quote(a.api) + ' > .auditapi'], stdin=HELPER)
     owner = c.pbj('team', 'get', a.team).get('owner_account')
     start = time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime(time.time() - 5))
     member = roles(c, a.team)
@@ -599,8 +599,8 @@ def run_business(c, a):
             identity_commands(c, a.team, member or a.member)
     if a.alias and a.peer_cmd:
         machine_access(c, start)
-    token = 'f19-check-%d' % time.time()
-    rc, out, err = c.run(['python3', '.f19helper.py', 'token', a.pb, token, a.team])
+    token = 'audit-check-%d' % time.time()
+    rc, out, err = c.run(['python3', '.audithelper.py', 'token', a.pb, token, a.team])
     c.step('create a one-day API token for stream setup', rc == 0 and out.strip() != '', err[-300:])
     search(c, start, owner)
     export(c, start)
@@ -616,9 +616,9 @@ def run_business(c, a):
         for tid in tunnels:
             if tid:
                 c.pb('tunnel', 'delete', tid)
-        c.run(['bash', '-c', 'for f in .f19serve.pid .f19forward.pid; do [ -f $f ] && kill $(cat $f); done; rm -f f19recv.jsonl f19recv.fail .f19sig .f19hdr .f19*.pid'])
+        c.run(['bash', '-c', 'for f in .auditserve.pid .auditforward.pid; do [ -f $f ] && kill $(cat $f); done; rm -f auditrecv.jsonl auditrecv.fail .auditsig .audithdr .audit*.pid'])
         c.pb('api-token', 'revoke', token, '--yes', '--workspace', a.team)
-        c.run(['rm', '-f', '.f19tok', '.f19helper.py', '.f19api'])
+        c.run(['rm', '-f', '.audittok', '.audithelper.py', '.auditapi'])
     print('RESULT', 'PASS' if not c.fails else 'FAIL ' + ','.join(c.fails))
     return 1 if c.fails else 0
 

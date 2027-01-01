@@ -83,7 +83,7 @@ func TestCertificateRuntimePreservesSecretResolutionCancellation(t *testing.T) {
 	}
 }
 
-// F21-16: a worker that keeps failing is restarted; the server keeps running until it is stopped.
+// A worker that keeps failing is restarted; the server keeps running until it is stopped.
 func TestRunKeepsRunningThroughAFailingWorker(t *testing.T) {
 	failures := make(chan struct{}, 8)
 	application := &App{
@@ -112,7 +112,7 @@ func TestRunKeepsRunningThroughAFailingWorker(t *testing.T) {
 	}
 }
 
-// F21-09: shutdown marks the server draining before HTTP stops, so a held wait is answered (the host
+// Shutdown marks the server draining before HTTP stops, so a held wait is answered (the host
 // waits again elsewhere) instead of being reset, and readiness reports not-ready from then on.
 func TestShutdownAnswersHeldWaitBeforeHTTPStops(t *testing.T) {
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
@@ -356,7 +356,7 @@ func configureAppTestDatabase(t *testing.T, cfg *config.Config) {
 }
 
 // A rollout sends SIGUSR1 to the retired server: its workers stop (worker leadership passes to the new
-// version) while the server keeps running for its held connections, and a later stop is clean (F21-04).
+// version) while the server keeps running for its held connections, and a later stop is clean.
 // Its per-process listeners (machine events, mint withdrawals) keep running: the waits it still holds
 // must be woken by a change, not by the 5 s recheck. A held sign-in poll ends on the same signal as the event waits.
 func TestDrainSignalStopsWorkersButKeepsServing(t *testing.T) {

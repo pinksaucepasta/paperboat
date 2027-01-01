@@ -1,5 +1,5 @@
 -- +goose Up
--- Machine local addresses become per account (PLAN 3b "Multi-account hosts", point 1; user decision 2026-10-26):
+-- Machine local addresses become per account:
 -- a lease belongs to (viewer account, machine), its slot unique only inside the account. This is the expand step:
 -- every lease gets the account it belongs to (today always the machine's owner) and the per-account unique keys;
 -- the global ones stay until the contract step (contract-after this migration), so servers still running the old

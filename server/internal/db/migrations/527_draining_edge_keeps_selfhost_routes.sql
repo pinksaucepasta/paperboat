@@ -1,5 +1,5 @@
 -- +goose Up
--- F1 follow-up: a plain drain promises carriers valid until drain_deadline (nodedrain). Self-hosted tunnel routes and
+-- A plain drain promises carriers valid until drain_deadline (nodedrain). Self-hosted tunnel routes and
 -- non-managed-only previews ask node_route_eligible / node_preview_eligible, which went only through
 -- publication_edge_nodes (ready nodes only), so they dropped the moment a drain started. publication_edge_nodes keeps
 -- excluding draining nodes (it drives DNS and new placement); eligibility additionally accepts a node that is draining

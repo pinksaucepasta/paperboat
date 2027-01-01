@@ -7,7 +7,7 @@ import (
 	"time"
 )
 
-// G-17 (golden 2026-12-17): the machine of a served tunnel stopped; its carrier ended at once (closed_by_peer) but the
+// The machine of a served tunnel stopped; its carrier ended at once (closed_by_peer) but the
 // machine is swept offline only 90 s later, so the edges answered 503 tunnel_starting or 404 for minutes. The offline
 // list names the tunnel as soon as every carrier of its machine ended after being ready, while the machine is still
 // marked online; a tunnel whose machine has a ready carrier, or whose new carrier was never ready yet (starting), is

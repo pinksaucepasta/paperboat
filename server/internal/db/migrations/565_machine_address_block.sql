@@ -1,5 +1,5 @@
 -- +goose Up
--- Machine addresses move to their own block of each account's 127.100/16 (user decision 2026-12-11):
+-- Machine addresses move to their own block of each account's 127.100/16:
 -- 127.100.0.0/24 is for Paperboat's local services (127.100.0.1 is the browser gateway), 127.100.1.1 .. 127.100.127.254
 -- are machines (slots 257..32766, last octet 1..254), and 127.100.128.0/17 is kept for agentless devices. The check is
 -- NOT VALID: new rows must use the block at once, 566 moves the rows outside it and 567 validates. The allocator starts

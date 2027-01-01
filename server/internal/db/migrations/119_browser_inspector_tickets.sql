@@ -1,5 +1,5 @@
 -- +goose Up
--- F17: a console inspector channel is admitted by the same single-use browser
+-- A console inspector channel is admitted by the same single-use browser
 -- ticket as a terminal, bound to one inspector credential instead of a
 -- terminal session. Role 'inspector' marks it; it never has a guest principal.
 ALTER TABLE paperboat.browser_terminal_tickets ALTER COLUMN terminal_session_id DROP NOT NULL;

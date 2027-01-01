@@ -1,5 +1,5 @@
-// Package state defines per-instance credentials independently of profile paths or keyrings.
-package state
+// Package sessionstate defines per-instance credentials independently of profile paths or keyrings.
+package sessionstate
 
 import "time"
 

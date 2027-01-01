@@ -243,7 +243,7 @@ func TestRecipeLifecycle(t *testing.T) {
 		t.Fatalf("removed %v", f.removed)
 	}
 	// The revoked recipe session's refresh is told it is final (invalid_grant), so the machine drops the
-	// recipe's vault ENV at once instead of after the client's 2-minute 401 confirmation (P-21).
+	// recipe's vault ENV at once instead of after the client's 2-minute 401 confirmation.
 	var device *auth.DeviceError
 	if _, err := f.device.Refresh(f.ctx, paired.Tokens.RefreshToken, strings.Repeat("ab", 32)); !errors.As(err, &device) || device.Code != "invalid_grant" {
 		t.Fatalf("refresh of a revoked recipe session: %v", err)

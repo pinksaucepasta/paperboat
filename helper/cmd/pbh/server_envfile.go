@@ -50,15 +50,6 @@ type envFileChange struct {
 	domain, email string            // PAPERBOAT_DOMAIN and PAPERBOAT_OPERATOR_EMAIL, which pbh's proxy needs too
 }
 
-// setByPbh are the server's settings pbh gives it itself (its proxy, slots, state and release directories, the storage it
-// runs, and error reporting on only with the owner's own DSN); the file may not.
-var setByPbh = []string{
-	"PAPERBOAT_ENV", "PAPERBOAT_HTTP_ADDRESS", "PAPERBOAT_STATE_DIRECTORY",
-	"PAPERBOAT_RELEASE_DIRECTORY", "PAPERBOAT_TRUSTED_PROXY_CIDRS", "PAPERBOAT_SENTRY_ENABLED", "PAPERBOAT_SENTRY_INTERNAL_ADDRESS", "PAPERBOAT_SENTRY_PROJECT_DSNS",
-	"PAPERBOAT_DIAGNOSTICS_OBJECT_ENDPOINT", "PAPERBOAT_DIAGNOSTICS_OBJECT_REGION", "PAPERBOAT_DIAGNOSTICS_OBJECT_BUCKET", "PAPERBOAT_DIAGNOSTICS_OBJECT_INTERNAL_ADDRESS",
-	"PAPERBOAT_DIAGNOSTICS_FORCE_PATH_STYLE", "PAPERBOAT_DIAGNOSTICS_ACCESS_KEY", "PAPERBOAT_DIAGNOSTICS_SECRET_KEY",
-}
-
 // askServer is replaced by tests (it runs the server image).
 var askServer = containers.AskServerSettings
 
@@ -89,7 +80,7 @@ func serverSettings(file *settings.File, extra map[string]string, secretsDir str
 		value := s.Value
 		var err error
 		switch {
-		case slices.Contains(setByPbh, name):
+		case slices.Contains(installation.SetByPbh, name):
 			err = fmt.Errorf("%s is set by pbh, not the settings file", s.Name)
 		case secret(name):
 			if isFile {

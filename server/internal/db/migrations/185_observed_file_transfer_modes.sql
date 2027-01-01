@@ -1,5 +1,5 @@
 -- +goose Up
--- Destinations that receive per the signed file transfer claims (PLAN 3b File transfer modes; pb release N+1)
+-- Destinations that receive per the signed file transfer claims
 -- report the observed capability file_transfer_modes. It is accepted before any client sends it: an unknown
 -- name would refuse every runtime observation from those machines.
 ALTER TABLE paperboat.user_machines DROP CONSTRAINT user_machines_observed_capabilities_check,

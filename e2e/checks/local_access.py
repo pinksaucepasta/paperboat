@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Qualify private local access (F9) from one paired controller machine to one target machine.
+"""Qualify private local access from one paired controller machine to one target machine.
 
 Runs from any host that can ssh to the controller. The controller drives every check with
 `pb`; the target only runs a synthetic origin through `pb exec`, so it is reached the way a
@@ -213,12 +213,12 @@ class Origin:
 
 
 CHECKS = [
-    ('private-address', 'tcp', 'F9-02 raw TCP through the assigned 127.100.x.x address'),
-    ('explicit-listen', 'tcp', 'F9-02 / C125 pb access machine --port --listen, foreground owner'),
-    ('https-port-host', 'http', 'F9-01 https://<port>.<m>.<local domain>'),
-    ('https-host-port', 'http', 'F9-01 https://<m>.<local domain>:<port>'),
-    ('path-direct', 'tcp', 'F9-05 flow over a direct P2P path (pb ping reports only direct)'),
-    ('path-relay', 'tcp', 'F9-05 flow over relay fallback (outgoing UDP blocked on the controller)'),
+    ('private-address', 'tcp', 'raw TCP through the assigned 127.100.x.x address'),
+    ('explicit-listen', 'tcp', 'pb access machine --port --listen, foreground owner'),
+    ('https-port-host', 'http', 'https://<port>.<m>.<local domain>'),
+    ('https-host-port', 'http', 'https://<m>.<local domain>:<port>'),
+    ('path-direct', 'tcp', 'flow over a direct P2P path (pb ping reports only direct)'),
+    ('path-relay', 'tcp', 'flow over relay fallback (outgoing UDP blocked on the controller)'),
 ]
 
 BLOCK = 'OUTPUT ! -o lo -p udp ! --dport 53 -j REJECT'

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""F18-06 API token scope on real machines, run from the control host.
+"""API token scope on real machines, run from the control host.
 
 OWNER runs pb signed in as the token's creator (OWNER_CMD); TOKEN runs pb on another machine of the
 same account that this check signs in with the token (TOKEN_CMD; its CLI session is replaced and is

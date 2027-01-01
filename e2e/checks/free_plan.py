@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""F13-01 on a Free account: the paired machine works with no subscription, on the allowance model.
+"""on a Free account: the paired machine works with no subscription, on the allowance model.
 
 Reads the plan with a one-day API token of the signed-in account, made by pb for this run and revoked at its end
 (never printed; cli_credential.py on Linux and macOS, made here on the Windows device). Usage: free_plan.py TARGET

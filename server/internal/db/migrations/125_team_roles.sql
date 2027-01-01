@@ -1,5 +1,5 @@
 -- +goose Up
--- PLAN F19-01: Billing admin and Auditor roles; one permission matrix.
+-- Billing admin and Auditor roles; one permission matrix.
 -- paperboat.team_role_allows mirrors teams.Allowed (TestRoleMatrixMatchesSQL).
 ALTER TABLE paperboat.team_members DROP CONSTRAINT team_members_role_check;
 ALTER TABLE paperboat.team_members ADD CONSTRAINT team_members_role_check

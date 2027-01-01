@@ -1,4 +1,4 @@
-// Package apitokens owns workspace API tokens (PLAN F18, shared/policy/README.md "API
+// Package apitokens owns workspace API tokens (shared/policy/README.md "API
 // tokens"): a token acts as the member who created it, in one workspace, until it expires or
 // is revoked, optionally narrowed by a scope. Only sha256(secret) is stored.
 package apitokens

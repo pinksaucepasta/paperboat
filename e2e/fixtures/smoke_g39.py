@@ -211,7 +211,7 @@ def member_state():
 def s3_keys():
     """Paths (never read here) of the S3 fixture's two keys on the controller."""
     home = Path.home()
-    return home / '.f19-s3ak', home / '.f19-s3sk'
+    return home / '.audit-s3ak', home / '.audit-s3sk'
 
 
 def s3_image():
@@ -319,7 +319,7 @@ def start_s3(t, device, name):
     t.secret(access), t.secret(secret)
     env_file = f'{device.workdir}/{name}.env'
     t.cleanup(lambda: device.sh(f'{DOCKER} rm -f {shlex.quote(name)} >/dev/null 2>&1; rm -f {shlex.quote(env_file)} '
-                                '"$HOME/.f19-s3ak" "$HOME/.f19-s3sk"', timeout=120), f'the S3 store {name} on {device.label}')
+                                '"$HOME/.audit-s3ak" "$HOME/.audit-s3sk"', timeout=120), f'the S3 store {name} on {device.label}')
     device.sh(f'umask 077; cat > {shlex.quote(env_file)}', input=(
         f'ROOT_ACCESS_KEY_ID={access}\nROOT_SECRET_ACCESS_KEY={secret}\nVGW_REGION=eu-central-1\n'), timeout=60).ok()
     device.sh(s3_run_command(name, s3_image(), env_file), timeout=420).ok()
@@ -327,6 +327,6 @@ def start_s3(t, device, name):
                       f'{DOCKER} logs --tail 5 {shlex.quote(name)} 2>&1; exit 1', timeout=90)
     if ready.code:
         raise V.SetupError(f'the S3 store did not start on {device.label}: {t.redact(ready.stdout)[-300:]}')
-    for key, value in ((".f19-s3ak", access), (".f19-s3sk", secret)):
+    for key, value in ((".audit-s3ak", access), (".audit-s3sk", secret)):
         device.sh(f'umask 077; cat > "$HOME/{key}"', input=value, timeout=60).ok()
     return f'{ssh_prefix(device)} {DOCKER} exec -i {shlex.quote(name)}'

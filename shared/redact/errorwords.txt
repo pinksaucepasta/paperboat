@@ -7460,6 +7460,7 @@ sessions
 sessions_and_tokens_to_revoke
 sessions_revoked
 sessions_snapshot
+sessionstate
 set
 set-service
 set_fingerprint
@@ -8611,7 +8612,6 @@ tunnelapi
 tunnelcert
 tunnelcreatejournal
 tunneldispatch
-tunnelendpoint
 tunnellease
 tunnelmanager
 tunnelrouterules

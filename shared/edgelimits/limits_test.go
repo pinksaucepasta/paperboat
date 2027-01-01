@@ -11,7 +11,7 @@ func TestDefaultLimitsAreValidAndKeepOneStreamAbove150Mbps(t *testing.T) {
 		t.Fatal(err)
 	}
 	if bits := d.Publication.BytesPerSecond * 8; bits < 150_000_000 {
-		t.Fatalf("publication byte rate %d bit/s is below PR-06's 150 Mbit/s", bits)
+		t.Fatalf("publication byte rate %d bit/s is below the 150 Mbit/s", bits)
 	}
 	raw, err := json.Marshal(d)
 	if err != nil {

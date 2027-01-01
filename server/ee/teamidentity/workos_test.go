@@ -10,7 +10,7 @@ import (
 	"testing"
 )
 
-// P-27: a WorkOS refusal (400) keeps the provider's code and a bounded, printable message and counts as rejected;
+// A WorkOS refusal (400) keeps the provider's code and a bounded, printable message and counts as rejected;
 // a 5xx, 401 or 429 stays provider unavailability and keeps nothing of the body.
 func TestWorkOSRefusalKeepsAPrintableReason(t *testing.T) {
 	answer := func(status int, body string) error {

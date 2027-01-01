@@ -1,5 +1,5 @@
 -- +goose Up
--- PLAN 3a: one endpoint engine for previews and tunnels. An endpoint is served by its agent (the
+-- One endpoint engine for previews and tunnels. An endpoint is served by its agent (the
 -- enrolled machine's daemon) over the runtime carriers that agent already holds to each edge of its
 -- workspace's edge set; an endpoint never opens a carrier of its own.
 

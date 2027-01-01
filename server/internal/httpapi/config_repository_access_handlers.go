@@ -106,7 +106,7 @@ func configRepositoryReadAccess(service *controlplane.ConfigRepositoryAccessServ
 }
 
 // A deleted repository, or one the owner's GitHub authorization no longer reaches, is final (409, not retryable):
-// before, it was a retryable 503 "retry after service recovery" forever (P-09).
+// before, it was a retryable 503 "retry after service recovery" forever.
 const (
 	configRepositoryRefusedCode    = "repository_not_allowed"
 	configRepositoryRefusedMessage = "The team's access policy does not let this machine use this repository. Run pb config sync apply to use the one it names, or ask an owner or admin of the team."

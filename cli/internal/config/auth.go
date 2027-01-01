@@ -8,7 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	clientstate "github.com/pinksaucepasta/paperboat/shared/client/state"
+	"github.com/pinksaucepasta/paperboat/cli/internal/sessionstate"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -67,7 +67,7 @@ type ProfileStore struct {
 }
 
 // NormalizeIssuer keeps CLI callers on the host adapter while shared clients own issuer normalization.
-func NormalizeIssuer(raw string) (string, error) { return clientstate.NormalizeIssuer(raw) }
+func NormalizeIssuer(raw string) (string, error) { return sessionstate.NormalizeIssuer(raw) }
 
 func profileKey(issuer string) string {
 	sum := sha256.Sum256([]byte(issuer))

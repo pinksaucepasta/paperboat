@@ -293,7 +293,7 @@ def count_line(prefix, last, slow=False):
 
 def flood_line(lines=None):
     """`lines` lines of 49 characters (about 51 bytes each), or such lines without end. Lines of `y` are no flood on a
-    ConPTY: a loop of those runs at 2-5 KB/s even without pb (measured on the Windows PC over plain ssh, X-24)."""
+    ConPTY: a loop of those runs at 2-5 KB/s even without pb (measured on the Windows PC over plain ssh)."""
     loop = "while(1)" if lines is None else "for($i=0;$i -lt %d;$i++)" % lines
     return typed_line("$l='0123456789012345678901234567890123456789012345678';%s{[Console]::Out.WriteLine($l)}" % loop)
 

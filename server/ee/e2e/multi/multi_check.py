@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""F21-55 / F21-57 checks of the multi stage: usage multi_check.py WORKDIR BOUND_SECONDS KILLED_EPOCH VICTIM.
+"""Checks of the multi stage: usage multi_check.py WORKDIR BOUND_SECONDS KILLED_EPOCH VICTIM.
 
 1. No exec failed for longer than BOUND seconds (exec.log: "start end ok|fail" per attempt).
 2. VICTIM was the worker leader when it was killed. Another instance takes over ("worker leader acquired")

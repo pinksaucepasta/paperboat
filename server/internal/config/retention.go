@@ -13,7 +13,7 @@ const ResourceBandwidthWindow = 90 * 24 * time.Hour
 // report finds its row and adds nothing.
 const ResourceBandwidthExactWindow = 8 * 24 * time.Hour
 
-// Retention bounds the tables that grow with traffic (PLAN 3b, storage). One place for every window; the
+// Retention bounds the tables that grow with traffic (storage). One place for every window; the
 // retention worker (internal/retention) deletes past them in bounded batches.
 type Retention struct {
 	// ExpiredCredentials: issued once-only credentials and redemptions past their expiry (config credentials live

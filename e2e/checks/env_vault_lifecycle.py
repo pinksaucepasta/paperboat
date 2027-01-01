@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""F10-02 on headless Linux: lock, unlock, password, recovery, recover, remove, resume and reset.
+"""on headless Linux: lock, unlock, password, recovery, recover, remove, resume and reset.
 
 Usage: env_vault_lifecycle.py PASSWORD_FILE RECOVERY_FILE
 The signed-in account's vault uses that password (a vault is created with it when the

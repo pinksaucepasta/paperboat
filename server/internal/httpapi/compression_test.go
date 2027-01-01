@@ -32,7 +32,7 @@ func jsonResponder(body string) http.HandlerFunc {
 	}
 }
 
-// PR-03: a machine's large JSON response is gzipped and decodes back to the same body.
+// A machine's large JSON response is gzipped and decodes back to the same body.
 func TestCompressResponsesGzipsLargeJSONForMachines(t *testing.T) {
 	body := jsonBody(250_000)
 	recorder := serveCompressed(t, machineRequest(http.MethodGet, "/v1/machines"), jsonResponder(body))

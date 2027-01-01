@@ -19,7 +19,7 @@ from e2e.core import config, platforms as P, verdict as V
 from e2e.core.meta import golden
 from e2e.fixtures import build, smoke_g46 as S
 
-OUTAGE_SECONDS = int(os.environ.get('E2E_G46_OUTAGE_SECONDS') or 660)  # PL-05: ten minutes and a little more
+OUTAGE_SECONDS = int(os.environ.get('E2E_G46_OUTAGE_SECONDS') or 660)  # ten minutes and a little more
 RECOVERY_BOUND = 180   # seconds from the end of the cut to a healthy pb status (the smoke's own bound)
 CUT_TTL = 900          # the cut machine lifts its own rule after this, whatever happens to the cell
 PEER = 'rel-sco-a'     # control_outage.py names its containers rel-sco-a, -b, -r

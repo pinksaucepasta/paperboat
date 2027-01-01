@@ -48,7 +48,7 @@ type machineCapabilityController struct {
 	applied   machineCapabilitySelection
 	reconcile machineCapabilityReconciler
 	// statePath keeps the last applied policy across restarts, so admission gates hold while Paperboat
-	// is unreachable (F5-08, F21-11); generation fences it to this installation.
+	// is unreachable; generation fences it to this installation.
 	statePath  string
 	generation uint64
 	// policyPath is statePath, kept after the next worker took over; saveFailed: that file lacks this worker's last policy.

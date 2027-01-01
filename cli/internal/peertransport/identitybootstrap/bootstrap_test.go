@@ -16,9 +16,9 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 	"github.com/pinksaucepasta/paperboat/cli/internal/config"
+	"github.com/pinksaucepasta/paperboat/cli/internal/peertransport/endpointidentity"
 	"github.com/pinksaucepasta/paperboat/cli/internal/shorttemp"
 	wire "github.com/pinksaucepasta/paperboat/shared/peeridentity"
-	"github.com/pinksaucepasta/paperboat/shared/peertransport/endpointidentity"
 )
 
 type bootstrapClientFunc func(context.Context, string, api.E2EEBootstrapInput) (api.E2EEBootstrapResult, error)

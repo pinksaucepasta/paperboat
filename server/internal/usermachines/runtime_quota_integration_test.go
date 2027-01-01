@@ -100,7 +100,7 @@ VALUES ($1,$2,$3,1,1,$4,1,$5,$6,$7,1,$8,$9,'{}',now()+interval '1 hour',true,now
 		t.Fatalf("a throttled browser terminal is still accounted: %d err=%v", capped, err)
 	}
 
-	// N3: after an outage the edge carrier re-attaches up to ~30 s after presence returns, and native exec does not need
+	// After an outage the edge carrier re-attaches up to ~30 s after presence returns, and native exec does not need
 	// it: without a current edge route the descriptor is issued, with an access session without an edge base URL.
 	if _, err := store.SQL().ExecContext(ctx, `UPDATE paperboat.runtime_carrier_attachments SET ready=false,observed_at=now()-interval '5 minutes' WHERE route_id=$1`, "route_rq_"+suffix); err != nil {
 		t.Fatal(err)

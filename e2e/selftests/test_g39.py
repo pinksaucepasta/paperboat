@@ -224,8 +224,8 @@ class Business(unittest.TestCase):
 
     def test_starting_the_store_never_puts_a_key_in_a_command_and_registers_both_first(self):
         with tempfile.TemporaryDirectory() as home:
-            Path(home, '.f19-s3ak').write_text('AKEY123\n')
-            Path(home, '.f19-s3sk').write_text('SKEY456\n')
+            Path(home, '.audit-s3ak').write_text('AKEY123\n')
+            Path(home, '.audit-s3sk').write_text('SKEY456\n')
             t, device = Ticket(), Shell()
             with mock.patch.object(Path, 'home', return_value=Path(home)), \
                     mock.patch.object(config, 'setting', side_effect=lambda env, smoke=None, default=None: default):
@@ -235,7 +235,7 @@ class Business(unittest.TestCase):
             self.assertNotIn('AKEY123', call['script'])
             self.assertNotIn('SKEY456', call['script'])
         self.assertTrue(any('ROOT_ACCESS_KEY_ID=AKEY123' in str(call['input']) for call in device.calls))
-        self.assertEqual(sum('.f19-s3' in call['script'] for call in device.calls), 2)
+        self.assertEqual(sum('.audit-s3' in call['script'] for call in device.calls), 2)
         self.assertEqual(prefix, 'ssh -o BatchMode=yes box.example.test sudo -n docker exec -i vgw1')
         self.assertEqual(len(t.cleanups), 1)
 
@@ -281,7 +281,7 @@ class Wiring(unittest.TestCase):
 
     def test_the_s3_keys_are_read_by_path_from_the_controllers_home(self):
         names = [path.name for path in S.s3_keys()]
-        self.assertEqual(names, ['.f19-s3ak', '.f19-s3sk'])
+        self.assertEqual(names, ['.audit-s3ak', '.audit-s3sk'])
 
     def test_without_the_stripe_sandbox_settings_the_row_is_setup_fail_and_names_them(self):
         with mock.patch.dict('os.environ', {}, clear=True):
@@ -327,14 +327,14 @@ class Wiring(unittest.TestCase):
 
     def test_missing_s3_key_files_are_setup_fail_naming_the_files(self):
         with tempfile.TemporaryDirectory() as directory:
-            present = Path(directory) / '.f19-s3ak'
+            present = Path(directory) / '.audit-s3ak'
             present.write_text('SECRETVALUE')
-            with mock.patch.object(S, 's3_keys', return_value=(present, Path(directory) / '.f19-s3sk')):
+            with mock.patch.object(S, 's3_keys', return_value=(present, Path(directory) / '.audit-s3sk')):
                 with self.assertRaises(V.SetupError) as error:
                     S.require_s3_keys()
-        self.assertIn('.f19-s3sk', str(error.exception))
+        self.assertIn('.audit-s3sk', str(error.exception))
         self.assertNotIn('SECRETVALUE', str(error.exception))
-        self.assertNotIn('.f19-s3ak', str(error.exception))
+        self.assertNotIn('.audit-s3ak', str(error.exception))
 
     def test_a_fixture_session_is_copied_privately_to_the_browser_runner_only(self):
         t = Ticket()
@@ -531,7 +531,7 @@ class DirectoryGroupAudit(unittest.TestCase):
 
 
 class DirectoryProvisioning(unittest.TestCase):
-    """F19-05/06 against a fake directory team: the reconcile the server runs is modelled by `sync` (desired():
+    """against a fake directory team: the reconcile the server runs is modelled by `sync` (desired():
     an active user of a mapped group gets its mapped role, otherwise member, or nothing when only mapped groups
     provision; a suspended user loses the held invitation), and scim_idp.py by a runner over the same fake."""
 
@@ -626,10 +626,10 @@ class DirectoryProvisioning(unittest.TestCase):
 
 class TwoAccounts(unittest.TestCase):
     def test_the_table_of_team_two_account_py_is_read_row_by_row(self):
-        out = ('PASS  F12-04 share, grant, revoke, unshare (member view exact)  3.2s  \n'
-               'FAIL  F12-05 attach tunnel, explicit grant, revoke, detach  1.0s  member sees x\nnoise\n')
-        self.assertEqual(H.results(out), [('PASS', 'F12-04 share, grant, revoke, unshare (member view exact)', ''),
-                                          ('FAIL', 'F12-05 attach tunnel, explicit grant, revoke, detach', 'member sees x')])
+        out = ('PASS  share, grant, revoke, unshare (member view exact)  3.2s  \n'
+               'FAIL  attach tunnel, explicit grant, revoke, detach  1.0s  member sees x\nnoise\n')
+        self.assertEqual(H.results(out), [('PASS', 'share, grant, revoke, unshare (member view exact)', ''),
+                                          ('FAIL', 'attach tunnel, explicit grant, revoke, detach', 'member sees x')])
 
     def test_the_command_line_names_the_owner_host_both_machines_and_skips_the_database_section(self):
         owner = SimpleNamespace(host=SimpleNamespace(alias='box.example.test'))

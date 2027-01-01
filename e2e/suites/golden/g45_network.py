@@ -10,7 +10,7 @@ blip and the forced relay refusal, the same typed events: the fence is shared Go
 in the result says so on the other platforms (never a silent pass). The Mac's cut is a pf anchor (the helper passes through it with the egid
 `daemon`, checks/network_drop.py); the Windows client is cut by Windows Firewall rules and driven from the controller (winhost.py).
 
-PL-03's `pb doctor`/`status` relay + region + why is not asserted here.
+What `pb doctor` and `pb status` say about the relay, its region and why is not asserted here.
 """
 import json
 
@@ -19,8 +19,8 @@ from e2e.core.meta import golden
 from e2e.fixtures import smoke_g45
 from e2e.suites.golden import common
 
-DROP_SECONDS = 30  # PL-01: the network is down for 30 s while the terminal holds input
-BLIP_SECONDS = 300  # F21-48: a 5 minute blip; the check's own bound is 30 s after it returns
+DROP_SECONDS = 30  # the network is down for 30 s while the terminal holds input
+BLIP_SECONDS = 300  # A 5 minute blip; the check's own bound is 30 s after it returns
 RECOVER_SECONDS = 30  # the bound for exec and the native terminal after the network returns
 UDP_SECONDS = 90  # the check's own recovery bound for the TCP fallback
 SCRIPTS = ('network_drop', 'net_blip', 'udp_blocked')

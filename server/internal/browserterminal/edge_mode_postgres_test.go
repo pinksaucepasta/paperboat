@@ -26,7 +26,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/usermachines"
 )
 
-// Browser terminals always use Paperboat's managed edges at its own domain (user decision). On PostgreSQL with the
+// Browser terminals always use Paperboat's managed edges at its own domain. On PostgreSQL with the
 // real carrier attachment and terminal decision: a terminal is held on a managed edge, the workspace switches to
 // its own servers (self-hosted-only), the terminal stays attached through the rechecks, and a new terminal of
 // that workspace is admitted on the managed edge at the same hostname, never on the customer's server.

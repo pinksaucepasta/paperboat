@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""F25-03: a team that loses its paid plan stops every recording; recordings made before stay.
+"""A team that loses its paid plan stops every recording; recordings made before stay.
 
 Usage: recordings_planloss.py TARGET --team TEAM [--vault-password-file FILE] [--wait-minutes 40]
 TARGET is a machine of TEAM (any OS) that records. The check starts a recording in an attached session, prints one JSON line

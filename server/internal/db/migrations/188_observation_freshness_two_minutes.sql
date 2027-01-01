@@ -1,7 +1,7 @@
 -- +goose Up
 -- Edges repeat their carrier and endpoint observations every few seconds; an unchanged one used to refresh
 -- observed_at every 10 s because readiness required an observation newer than 30 s, ~1,270 row writes an hour
--- per idle machine (PLAN 3b, F21-19). A carrier or route going not-ready is still written at once; a dead edge is
+-- per idle machine. A carrier or route going not-ready is still written at once; a dead edge is
 -- caught by its node heartbeat (30 s) and an edge restart by its process epoch, both checked next to observed_at
 -- in every reader below. So readiness accepts an observation up to 2 minutes old, and edges refresh an unchanged
 -- one every 60 s. The endpoint branch of preview_routes now checks the edge's heartbeat and epoch too.

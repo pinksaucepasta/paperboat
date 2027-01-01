@@ -11,7 +11,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/filetransfer"
 )
 
-// F5-08 / F21-11: the last applied capability policy holds across a restart while Paperboat is
+// The last applied capability policy holds across a restart while Paperboat is
 // unreachable; another installation generation's file is ignored; the first server answer wins,
 // including one that turns a capability off.
 func TestMachineCapabilitiesPersistAcrossRestartForThisInstallationOnly(t *testing.T) {

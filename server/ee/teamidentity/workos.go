@@ -94,7 +94,7 @@ func (e ErrWorkOS) Error() string {
 }
 
 // Rejected reports a refusal of the request itself (400, 409, 422): retrying it unchanged cannot succeed, so it is
-// not provider unavailability (P-27). 401 and 403 mean this server's key, 404 a wrong endpoint or an organization
+// not provider unavailability. 401 and 403 mean this server's key, 404 a wrong endpoint or an organization
 // gone on the provider's side, and 408/429 load: those stay server-side failures, like 5xx and transport errors,
 // which support sees.
 func (e ErrWorkOS) Rejected() bool {

@@ -1,5 +1,5 @@
 -- +goose Up
--- F9-04: the members' account inventory (migration 207) refreshes their daemons only within the inventory event
+-- The members' account inventory (migration 207) refreshes their daemons only within the inventory event
 -- spacing (15 s, a server-load bound for ordinary machine changes), so a member reached a machine just shared with
 -- them 12-31 s after the grant. Access changes are rare: they also move the members' machine_access account topic,
 -- on which the daemon refreshes its machine list within a second.

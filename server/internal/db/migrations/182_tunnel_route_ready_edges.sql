@@ -1,7 +1,7 @@
 -- +goose Up
 -- The edges serving a tunnel route, read by the certificate worker to place and confirm a durable
 -- domain's certificate. Connector-path routes come from tunnel_edge_route_assignments; a tunnel moved
--- onto the endpoint engine (PLAN 3a step 4.3) has no connector session and is served by its
+-- onto the endpoint engine (step 4.3) has no connector session and is served by its
 -- endpoint_edge_assignments. Both rows carry the assignment generation the edge acknowledges, so
 -- the certificate ledger fences distribution the same way for either path. One owner, read by
 -- every certificate query on a durable route.

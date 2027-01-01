@@ -15,7 +15,7 @@ import (
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/protocol"
-	"github.com/pinksaucepasta/paperboat/shared/reattach"
+	"github.com/pinksaucepasta/paperboat/cli/internal/reattach"
 )
 
 // A committed chunk ends the recovery window, so a slow transfer that was cut once and keeps

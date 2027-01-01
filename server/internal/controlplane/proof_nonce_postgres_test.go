@@ -10,7 +10,7 @@ import (
 	"time"
 )
 
-// F21-13 (#16): a proof nonce is used once until the proof expires; GET/HEAD are not reserved;
+// A proof nonce is used once until the proof expires; GET/HEAD are not reserved;
 // a keyed re-send is accepted only with the same Idempotency-Key, and a proof without a nonce is refused.
 func TestProofNonceIsUsedOnce(t *testing.T) {
 	store := openControlPlaneTestDB(t)

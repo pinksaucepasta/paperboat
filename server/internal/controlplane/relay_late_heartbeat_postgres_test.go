@@ -2,7 +2,7 @@ package controlplane
 
 import "testing"
 
-// F21-01: the control plane answered a relay late (slow after an API cut). Refusing the late heartbeat fenced the
+// The control plane answered a relay late (slow after an API cut). Refusing the late heartbeat fenced the
 // relay, which restarted under a new process epoch and invalidated every grant, ending live relayed sessions. A
 // heartbeat from the process that owns the node's generation and epoch renews the lease even after it ran out and
 // the reconciler marked the node offline; another epoch, or a retired node, is still refused.

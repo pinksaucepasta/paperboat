@@ -41,11 +41,11 @@ class Row(unittest.TestCase):
 
 class Reading(unittest.TestCase):
     def test_pass_and_fail_lines_with_a_why_and_secrets_removed(self):
-        text = ('PASS C250-schema\nFAIL C244-get: got pbat_abc123XYZ back\nnoise\nRESULT FAIL C244-get\n')
+        text = ('PASS schema\nFAIL get: got pbat_abc123XYZ back\nnoise\nRESULT FAIL get\n')
         report = S.Report(text, 1)
-        self.assertEqual([(name, ok) for name, ok, _ in report.checks], [('C250-schema', True), ('C244-get', False)])
+        self.assertEqual([(name, ok) for name, ok, _ in report.checks], [('schema', True), ('get', False)])
         self.assertNotIn('pbat_abc123XYZ', report.text)
-        self.assertEqual(report.failed(), ['C244-get'])
+        self.assertEqual(report.failed(), ['get'])
 
     def test_a_check_name_with_a_colon_is_found_passed_or_failed(self):
         name = 'no rule: the member is refused'
@@ -56,23 +56,23 @@ class Reading(unittest.TestCase):
             report.judge(t, 'simple view: grant exec')
 
     def test_local_access_lines_are_named_by_their_check(self):
-        report = S.Report.local_access('PASS local-access:https-port-host:local->peer-1 4.1s  F9-01 title\n'
-                                       'FAIL local-access:private-address:local->peer-1 9.0s  F9-02 raw boom\n', 1)
+        report = S.Report.local_access('PASS local-access:https-port-host:local->peer-1 4.1s  title\n'
+                                       'FAIL local-access:private-address:local->peer-1 9.0s  raw boom\n', 1)
         self.assertEqual([(name, ok) for name, ok, _ in report.checks], [('https-port-host', True), ('private-address', False)])
 
     def test_judge_passes_a_passed_check_and_fails_a_failed_or_missing_one(self):
-        report = S.Report('PASS C246-test\nPASS C246-test-invalid\nFAIL C245-set: no\n', 1)
+        report = S.Report('PASS test\nPASS test-invalid\nFAIL set: no\n', 1)
         t = Checked()
-        report.judge(t, 'C246-test')
-        report.judge(t, 'C246-test-invalid')
-        with self.assertRaisesRegex(V.CheckFailed, 'C245-set.*no'):
-            report.judge(t, 'C245-set')
+        report.judge(t, 'test')
+        report.judge(t, 'test-invalid')
+        with self.assertRaisesRegex(V.CheckFailed, 'set.*no'):
+            report.judge(t, 'set')
         with self.assertRaisesRegex(V.CheckFailed, 'did not run'):
-            report.judge(t, 'C249-restore')
+            report.judge(t, 'restore')
 
     def test_an_exact_name_wins_over_an_earlier_prefix_match(self):
-        report = S.Report('FAIL C246-test-invalid: x\nPASS C246-test\n', 0)
-        self.assertEqual(report.find('C246-test')[1], True)
+        report = S.Report('FAIL test-invalid: x\nPASS test\n', 0)
+        self.assertEqual(report.find('test')[1], True)
 
     def test_ended_clean_needs_no_failure_and_the_result_line(self):
         t = Checked()
@@ -81,7 +81,7 @@ class Reading(unittest.TestCase):
             S.Report('PASS a\nFAIL b: x\nRESULT FAIL b\n', 1).judge_all(t)
         with self.assertRaises(V.CheckFailed):
             S.Report('PASS a\n', 0).judge_all(t)  # killed before its RESULT line
-        S.Report('PASS a\nFAIL F18-07 team grant: no env\nRESULT FAIL x\n', 1).judge_all(t, ignore=('F18-07',))
+        S.Report('PASS a\nFAIL team ENV, team grant: no env\nRESULT FAIL x\n', 1).judge_all(t, ignore=('team ENV, ',))
 
     def test_the_tunnel_receipt_is_the_last_json_object(self):
         found = S.receipt('noise\n' + json.dumps({'check': 'tunnel-private-access', 'help': True, 'errors': [], 'sessions': []}))

@@ -1,5 +1,5 @@
 -- +goose Up
--- PLAN F19-02..06: team SSO and directory sync through WorkOS. WorkOS owns IdP configuration;
+-- Team SSO and directory sync through WorkOS. WorkOS owns IdP configuration;
 -- these tables mirror what Paperboat needs to show and enforce.
 ALTER TABLE paperboat.teams
  ADD COLUMN workos_organization_id text UNIQUE,
@@ -56,7 +56,7 @@ CREATE TABLE paperboat.workos_event_cursor (
 );
 
 -- +goose StatementBegin
--- The SSO guardrail (PLAN F19-04): with Require SSO on, a member reaches the team only after an
+-- The SSO guardrail: with Require SSO on, a member reaches the team only after an
 -- SSO sign-in within the team's SSO session length. The owner and SSO-exempt members are the
 -- break-glass accounts. Non-members are never allowed.
 CREATE FUNCTION paperboat.team_member_sso_ok(team text, account text) RETURNS boolean
@@ -85,8 +85,8 @@ BEGIN
   RETURNING m.team_id;
 END $$;
 
--- The membership guardrail every machine capability and port check uses (F18) also requires the
--- SSO sign-in (F19-04): new connections to team machines need it; open ones are untouched.
+-- The membership guardrail every machine capability and port check uses also requires the
+-- SSO sign-in: new connections to team machines need it; open ones are untouched.
 CREATE OR REPLACE FUNCTION paperboat.team_machine_bound_for(actor text, team text, machine text) RETURNS boolean
     LANGUAGE sql STABLE
     SET search_path TO 'paperboat', 'pg_catalog'

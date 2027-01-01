@@ -59,7 +59,7 @@ func validTunnelEdgeProcessEpoch(value string) bool {
 }
 
 // CanonicalRouteSnapshot is the process-fenced tunnel route snapshot an edge process pulls. An
-// engine route (PLAN 3a step 4) rides on the agent's runtime carrier: its machine thumbprint is the
+// engine route (step 4) rides on the agent's runtime carrier: its machine thumbprint is the
 // shared connector thumbprint of the agent's key, the one the edge's durable admission registry
 // checks, computed here by the same shared function (connectorprotocol.IdentityThumbprint).
 func (s *EdgeService) CanonicalRouteSnapshot(ctx context.Context, nodeID, processEpoch string, routeIDs ...string) ([]map[string]any, error) {

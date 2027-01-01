@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""A scripted SCIM identity provider for the F19 directory checks.
+"""A scripted SCIM identity provider directory checks.
 
 Acts as the IdP of a WorkOS "Custom SCIM v2.0" directory: it creates users and groups and changes
 them the way Okta or Entra ID do (group members are added with PATCH, users are suspended with
@@ -66,11 +66,11 @@ def main():
     email = lambda u: '%s@%s' % (u, a.domain)
     user = lambda u: d.find('Users', 'userName', email(u))
 
-    def ensure_user(u, first='F19'):
+    def ensure_user(u, first='Audit'):
         cur = user(u)
         if not cur:
             s, cur = d.call('POST', '/Users', {'schemas': ['urn:ietf:params:scim:schemas:core:2.0:User'], 'userName': email(u),
-                'externalId': 'f19-' + u, 'name': {'givenName': first, 'familyName': 'F19'},
+                'externalId': 'audit-' + u, 'name': {'givenName': first, 'familyName': 'Audit'},
                 'emails': [{'value': email(u), 'primary': True, 'type': 'work'}], 'active': True})
             print('user', u, s)
         return cur['id']
@@ -78,7 +78,7 @@ def main():
     def ensure_group(g):
         cur = d.find('Groups', 'displayName', g)
         if not cur:
-            s, cur = d.call('POST', '/Groups', {'schemas': ['urn:ietf:params:scim:schemas:core:2.0:Group'], 'displayName': g, 'externalId': 'f19-' + g})
+            s, cur = d.call('POST', '/Groups', {'schemas': ['urn:ietf:params:scim:schemas:core:2.0:Group'], 'displayName': g, 'externalId': 'audit-' + g})
             print('group', g, s)
         return cur['id']
 
@@ -108,7 +108,7 @@ def main():
         cur = user(a.user)
         print('delete', a.user, d.call('DELETE', '/Users/' + cur['id'])[0] if cur else 404)
     elif a.command == 'touch':
-        print('touch', a.user, d.patch('Users', user(a.user)['id'], 'replace', 'name.familyName', 'F19-%d' % time.time()))
+        print('touch', a.user, d.patch('Users', user(a.user)['id'], 'replace', 'name.familyName', 'Audit-%d' % time.time()))
     elif a.command in ('users', 'groups'):
         s, body = d.call('GET', '/' + a.command.capitalize())
         print(s, [(r.get('userName') or r.get('displayName'), r.get('active')) for r in (body or {}).get('Resources', [])] if s == 200 else body)

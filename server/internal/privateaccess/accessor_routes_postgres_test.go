@@ -142,7 +142,7 @@ func TestAccessorRouteDiscoveryOnPostgres(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// F1 follow-up: a draining edge keeps its routes and admissions until its drain deadline.
+	// A draining edge keeps its routes and admissions until its drain deadline.
 	drainCounts := func() (int, int) {
 		routes, err := repository.MachineRoutes(ctx, f.accountID, f.accessorID)
 		if err != nil {

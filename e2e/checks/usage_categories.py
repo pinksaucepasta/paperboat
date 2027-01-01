@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""F13-02: every pb byte category is recorded per path, and billing moves by exactly the charged paths.
+"""Every pb byte category is recorded per path, and billing moves by exactly the charged paths.
 
 Runs on a paired controller (a paid or free personal workspace) against one online machine of the
 same account, with the controller's outgoing UDP blocked so every flow takes the hosted relay. It

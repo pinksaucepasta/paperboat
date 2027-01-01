@@ -507,7 +507,7 @@ def await_local_paste(terminal, name, bound=DROP_BOUND):
 
 def await_paste_mode(terminal, bound=DROP_BOUND):
     """A Windows client: wait until pb turns bracketed paste on. A terminal brackets a drop only after that; before it the
-    drop is the plain path on every OS (L40). A Windows console, unlike a Unix tty, also drops brackets sent before pb
+    drop is the plain path on every OS. A Windows console, unlike a Unix tty, also drops brackets sent before pb
     switched it to VT input, so sending them earlier tests nothing a user can do."""
     terminal.expect(PASTE_MODE_ON, timeout=bound)
 

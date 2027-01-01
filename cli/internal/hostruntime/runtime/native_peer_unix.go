@@ -32,10 +32,10 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/server"
 	"github.com/pinksaucepasta/paperboat/cli/internal/managedssh"
 	"github.com/pinksaucepasta/paperboat/cli/internal/nativeprivate"
+	"github.com/pinksaucepasta/paperboat/cli/internal/peertransport/endpointidentity"
 	"github.com/pinksaucepasta/paperboat/cli/internal/peertransport/native"
 	"github.com/pinksaucepasta/paperboat/cli/internal/peertransport/streamauth"
 	"github.com/pinksaucepasta/paperboat/cli/internal/peertransport/tailnet"
-	"github.com/pinksaucepasta/paperboat/shared/peertransport/endpointidentity"
 	"github.com/pinksaucepasta/paperboat/shared/supportref"
 )
 
@@ -56,7 +56,7 @@ type productionNativePeerConfig struct {
 	privateUDP                               server.NativePrivateUDPOpen
 	inspector                                http.Handler
 	usage                                    *bandwidth.Recorder
-	// offlineAudit records sessions started or refused without Paperboat (F21-11); nil refuses them.
+	// offlineAudit records sessions started or refused without Paperboat; nil refuses them.
 	offlineAudit *offlineaudit.Queue
 	// maintenance is Paperboat's refusal while it is under maintenance (native.Config.Maintenance).
 	maintenance func(context.Context) error
@@ -701,7 +701,7 @@ func (s *productionNativePeerService) paperboatAnswering() bool {
 
 // PathEligibility reports which kind of path carries the peer endpointID's traffic to this host and a
 // channel closed once it changes or ctx ends (tailnet.Authority.PathEligibility). A receiver refuses an
-// Unlimited file transfer while it is a hosted relay (PLAN 3b "File transfer modes").
+// Unlimited file transfer while it is a hosted relay.
 func (s *productionNativePeerService) PathEligibility(ctx context.Context, endpointID string) (tailnet.PathKind, <-chan struct{}) {
 	s.mu.Lock()
 	generation := s.current
@@ -765,7 +765,7 @@ func (s *productionNativePeerService) serveStream(ctx context.Context, header st
 		var err error
 		if offline, ok := stream.(*native.OfflineConn); ok {
 			// An offline session carries no credential for the worker to verify: forward the peer this carrier admitted from
-			// its signed scopes (F21-11).
+			// its signed scopes.
 			accountID, endpointID, _, _, _ := offline.OfflinePeer()
 			remote, err = s.config.dispatch.OpenOffline(ctx, header, server.NativeDispatchOfflinePeer{AccountID: accountID, EndpointID: endpointID, PaperboatAnswering: s.paperboatAnswering()})
 		} else if resume, ok := stream.(server.ResumePeerConn); ok {
@@ -875,7 +875,7 @@ func (s *productionNativePeerService) serveSSH(ctx context.Context, header strea
 		return native.DenyUnavailable, ErrProductionInvalid
 	}
 	if peer, ok := native.PeerFromContext(ctx); ok {
-		// Every SSH stream is admitted from the host's signed rules (D1); it is offline only while the host
+		// Every SSH stream is admitted from the host's signed rules; it is offline only while the host
 		// has not heard from Paperboat past its signed network's refresh hint.
 		offline := header.Offline && !s.paperboatAnswering()
 		ctx = managedssh.WithPeer(ctx, managedssh.Peer{AccountID: peer.AccountID, EndpointID: peer.EndpointID, OperationID: header.OperationID, Offline: offline})

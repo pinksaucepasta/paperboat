@@ -7,8 +7,8 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/pinksaucepasta/paperboat/cli/internal/peertransport/endpointidentity"
 	"github.com/pinksaucepasta/paperboat/shared/envname"
-	"github.com/pinksaucepasta/paperboat/shared/peertransport/endpointidentity"
 	"github.com/pinksaucepasta/paperboat/shared/vaultprotocol"
 )
 

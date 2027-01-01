@@ -104,7 +104,7 @@ func (f leaseFixture) serves(t *testing.T, mode string) bool {
 	return err == nil
 }
 
-// F1 follow-up: a draining edge keeps its private/team temporary tunnel until the drain deadline.
+// A draining edge keeps its private/team temporary tunnel until the drain deadline.
 func TestDrainingEdgeKeepsServingATemporaryTunnelUntilDeadlinePostgres(t *testing.T) {
 	f := newLeaseFixture(t, "team")
 	exec, node, now := f.exec, f.node, f.now

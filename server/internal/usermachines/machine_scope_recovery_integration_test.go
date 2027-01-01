@@ -19,7 +19,7 @@ import (
 
 func TestAuthenticatedMachineScopeRefreshPreservesInstallation(t *testing.T) {
 	t.Run("plain session", func(t *testing.T) { authenticatedMachineScopeRefresh(t, "") })
-	// F26 security: pb pair pbr_… (and pb setup after an API-token login) run this installation with a
+	// Security: pb pair pbr_… (and pb setup after an API-token login) run this installation with a
 	// restricted session; the machine session it mints keeps the restriction (never a plain session of
 	// the creator) and is marked server-authorized.
 	t.Run("recipe session", func(t *testing.T) { authenticatedMachineScopeRefresh(t, "recipe") })

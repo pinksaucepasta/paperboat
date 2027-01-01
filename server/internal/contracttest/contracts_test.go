@@ -10,9 +10,9 @@ import (
 	"testing"
 )
 
-// Contracts only the server reads live in its testdata; those other modules read too, in shared/testdata.
+// Contracts only the server reads live here; those other modules read too, in shared/testdata.
 const (
-	serverContracts = "../../testdata/contracts/"
+	serverContracts = "testdata/"
 	sharedContracts = "../../../shared/testdata/contracts/"
 )
 
@@ -46,7 +46,7 @@ func TestHelperContractsDoNotExposeRetiredLeaseSurface(t *testing.T) {
 	for _, path := range []string{
 		serverContracts + "helper/capabilities.json",
 		serverContracts + "fixtures/helper/operations.ndjson",
-		sharedContracts + "credentials/classes.json",
+		serverContracts + "credentials/classes.json",
 	} {
 		b, err := os.ReadFile(path)
 		if err != nil {
@@ -80,7 +80,7 @@ func TestCredentialClassesAreNonInterchangeable(t *testing.T) {
 			Scopes   []string `json:"scopes"`
 		} `json:"classes"`
 	}
-	readJSON(t, sharedContracts+"credentials/classes.json", &matrix)
+	readJSON(t, serverContracts+"credentials/classes.json", &matrix)
 	seenID, seenAuthority := map[string]bool{}, map[string]string{}
 	for _, class := range matrix.Classes {
 		if seenID[class.ID] || class.Audience == "" || len(class.Scopes) == 0 {

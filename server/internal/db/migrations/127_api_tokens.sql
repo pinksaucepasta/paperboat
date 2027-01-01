@@ -1,5 +1,5 @@
 -- +goose Up
--- API tokens (F18): a token acts as the member who created it, in one workspace (team_id NULL is
+-- API tokens: a token acts as the member who created it, in one workspace (team_id NULL is
 -- the personal workspace), until it expires or is revoked. Only sha256(secret) is stored. scope
 -- is the optional narrowing list of {dst, allow, ports} entries; NULL means no narrowing.
 CREATE TABLE paperboat.api_tokens (

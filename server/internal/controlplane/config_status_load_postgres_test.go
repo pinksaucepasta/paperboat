@@ -2,7 +2,7 @@
 
 package controlplane
 
-// F21-170: config sync under load, no storm and no slow neighbor. Machines of many teams report their sync status
+// Config sync under load, no storm and no slow neighbor. Machines of many teams report their sync status
 // (Record: a machine proof, the assignment re-read, and, for a team-adopted assignment that has published, its team's
 // shared read lock and an audit row) while one unrelated machine reports and its owner reads the status list; the
 // neighbor's latency under that load against its latency alone is the slow-neighbor check, the database's

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""F1-10 / C012 / C020: `pb reset` then `pb pair` on the same machine enrolls it again and replaces the old record.
+"""`pb reset` then `pb pair` on the same machine enrolls it again and replaces the old record.
 
 Usage: reset_lifecycle.py reset|pair (sudo password on stdin). Needs a signed-in owner CLI on an enrolled machine.
 Two phases because a reset signs this computer out, so only ANOTHER signed-in device of the account can list machines

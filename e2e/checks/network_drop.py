@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""F3-03: a held terminal survives a network drop: same shell, no lost or duplicated input.
+"""A held terminal survives a network drop: same shell, no lost or duplicated input.
 
 Cuts the client's network for a bounded time, typing before, during and after. On a real Linux machine (systemd, no
 container) host_cut.sh cuts Paperboat's units and the check's own cgroup (IPv4 and IPv6) with a systemd failsafe timer.

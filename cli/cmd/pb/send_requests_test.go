@@ -64,7 +64,7 @@ func newCountedServer(t *testing.T, rounds []int, answer map[string]http.Handler
 }
 
 // awaitRound holds a request until its whole round has arrived, so requests made together count as together however late
-// a busy machine starts one (#171). One that comes only after an answer never arrives in time: it counts as in a row.
+// a busy machine starts one. One that comes only after an answer never arrives in time: it counts as in a row.
 func (s *countedServer) awaitRound(index int) {
 	arrived := 0
 	for _, size := range s.rounds {

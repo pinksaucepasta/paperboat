@@ -338,7 +338,7 @@ class SmokeWrapping(unittest.TestCase):
     def test_the_vault_lifecycle_check_uses_the_account_vault_commands_not_the_named_vault_parent(self):
         from e2e.fixtures import envsmoke
         text = (envsmoke.config.CHECKS / 'env_vault_lifecycle.py').read_text()
-        self.assertIn("pb('env', *args, '--json'", text)  # `pb env vault` is the named-vault parent since F26
+        self.assertIn("pb('env', *args, '--json'", text)  # `pb env vault` is the named-vault parent
         self.assertNotIn("'env', 'vault'", text)
 
     def test_the_scopes_step_wants_what_the_script_proves(self):

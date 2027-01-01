@@ -194,7 +194,7 @@ async function main(argv) {
   }
   const atStripe = () => page.waitForURL((u) => u.hostname === "checkout.stripe.com", { timeout: 90000, waitUntil: "commit" })
 
-  // L38: a Checkout left unpaid must not block the next one, and must not stay payable beside it. If the next one is refused, the
+  // a Checkout left unpaid must not block the next one, and must not stay payable beside it. If the next one is refused, the
   // abandoned session (still open) is paid instead so the rest of the row runs; the failed step stays failed.
   async function abandonThenUpgrade() {
     const operations = []
@@ -214,7 +214,7 @@ async function main(argv) {
     const opened = await atStripe().then(() => true, () => false)
     const fresh = opened && testCheckoutURL(page.url()) && sessionOf(page.url()) !== sessionOf(abandoned)
     const refusal = opened ? "" : (/[^.\n]*(billing operation is pending|operation ID)[^\n]*/i.exec(await main_().innerText().catch(() => ""))?.[0] ?? "")
-    add("L38: with a Checkout left unpaid, a new one under a new operation ID opens its own Checkout",
+    add("with a Checkout left unpaid, a new one under a new operation ID opens its own Checkout",
       fresh && operations.length === 2 && Boolean(operations[0]) && operations[0] !== operations[1],
       `${operations.length} requests, ${new Set(operations).size} operation IDs, last ${answered}, new session ${fresh} ${refusal}`)
     if (!fresh) {
@@ -230,7 +230,7 @@ async function main(argv) {
       shown = await old.locator("body").innerText().catch(() => "")
       for (const frame of old.frames()) payable ||= (await frame.getByPlaceholder("Card number", { exact: true }).count().catch(() => 0)) > 0
     }
-    add("L38: the abandoned Checkout can no longer be paid", !payable && expiredCheckout(shown), `card form shown: ${payable}; page: ${shown.replace(/\s+/g, " ").slice(0, 150)}`)
+    add("the abandoned Checkout can no longer be paid", !payable && expiredCheckout(shown), `card form shown: ${payable}; page: ${shown.replace(/\s+/g, " ").slice(0, 150)}`)
     await old.close()
   }
 
@@ -418,9 +418,9 @@ async function main(argv) {
       add("the billing page shows the new seat count", new RegExp(`${wanted} seats?`).test(shown))
     } else {
       // what the buyer is looking at when the removal lands, before any reload
-      await expectNote("L38: right after Remove seats, without a reload", before.seats_bought, wanted, false)
+      await expectNote("right after Remove seats, without a reload", before.seats_bought, wanted, false)
       await openPlan()
-      await expectNote("L38: after a reload", before.seats_bought, wanted, false)
+      await expectNote("after a reload", before.seats_bought, wanted, false)
     }
   }
 
@@ -491,7 +491,7 @@ async function main(argv) {
     else if (command === "invoices") await invoices(Number(argument ?? 1))
     else if (command === "seat-note") {
       await openPlan()
-      await expectNote(`L38: ${last}`, Number(argument), Number(extra), last === "cancelling")
+      await expectNote(`seat note while ${last}`, Number(argument), Number(extra), last === "cancelling")
     } else throw new Error("usage: card free|pro|throttled | checkout | portal month|year|cancel|keep | team-checkout TEAM SEATS | seats N | declined | topup UNITS | payment-state grace|paused|none | seat-note BOUGHT THEN cancelling|renewing | invoices")
   } catch (error) {
     const where = page.url().split("?")[0].replace(origin, "").slice(0, 60)

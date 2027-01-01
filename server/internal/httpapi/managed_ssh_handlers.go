@@ -45,7 +45,7 @@ type machineRequestVerifier interface {
 	VerifyMachineRequest(context.Context, string, []byte, string, string, []byte) (controlplane.MachineRequestClaims, error)
 }
 
-// managedSSHCertificate signs the calling CLI session's managed SSH public key for one machine (F5 via certificates).
+// managedSSHCertificate signs the calling CLI session's managed SSH public key for one machine (via certificates).
 func managedSSHCertificate(service managedSSHService) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		p, ok := principalFromContext(r.Context())

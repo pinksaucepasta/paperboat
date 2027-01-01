@@ -1,3 +1,4 @@
+// Package telemetry holds the server's metrics, health and typed, redacted diagnostic events.
 package telemetry
 
 import (

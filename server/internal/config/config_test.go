@@ -408,7 +408,7 @@ func TestValidationRejectsUnboundedSDKLimits(t *testing.T) {
 	}
 }
 
-// F21-170: the bounds PLAN 3b lists are the defaults: config sync takes 25 MiB per file (100 MiB and 20,000 files in all) and a
+// The defaults: config sync takes 25 MiB per file (100 MiB and 20,000 files in all) and a
 // team audit export stops at one million rows.
 func TestDefaultScaleBounds(t *testing.T) {
 	cfg := Default()

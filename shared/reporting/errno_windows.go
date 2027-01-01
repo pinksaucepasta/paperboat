@@ -12,7 +12,7 @@ import (
 // numbers, not as syscall.ECONNREFUSED and the like.
 func platformErrnoCause(value syscall.Errno) string {
 	switch value {
-	case windows.WSAEACCES: // a firewall or security product refused the socket. It is not fs.ErrPermission (GO-50)
+	case windows.WSAEACCES: // a firewall or security product refused the socket. It is not fs.ErrPermission
 		return "permission_denied"
 	case windows.WSAECONNREFUSED:
 		return "connection_refused"

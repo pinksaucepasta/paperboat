@@ -70,7 +70,7 @@ type Service struct {
 // grants also require the machine online, so presence still ends a snapshot at once; the lease only has to outlive
 // the host's longest gap between reports (wire.MaximumReportGap) with room for one missed report. It was the 90 s
 // offline cutoff while hosts report every 2-6 minutes: a host serving a port was listed for 90 s after each change and
-// then missing, and `pb access machine` waited 20 s for a port the target was serving (P-26).
+// then missing, and `pb access machine` waited 20 s for a port the target was serving.
 func LeaseFor(offlineAfter time.Duration) time.Duration {
 	return max(offlineAfter, 4*wire.MaximumReportGap)
 }

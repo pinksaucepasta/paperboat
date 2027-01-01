@@ -34,7 +34,7 @@ class S3StreamFreshness(unittest.TestCase):
     def test_prior_run_objects_do_not_prove_new_delivery(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            old = root / 'audit/f19/team-team_fixture/2026/11/10/old.ndjson.gz'
+            old = root / 'audit/audit/team-team_fixture/2026/11/10/old.ndjson.gz'
             old.parent.mkdir(parents=True)
             with gzip.open(old, 'wt') as output:
                 output.write('{"action":"member.role_changed"}\n')

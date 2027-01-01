@@ -139,7 +139,7 @@ THROWAWAY_PREFIX = 'e2e-p09-'  # the only repositories this harness may delete
 
 
 class Throwaway:
-    """P-09: a private repository `<owner>/e2e-p09-<run>` of the fixture's GitHub account, made and deleted with gh (the
+    """A private repository `<owner>/e2e-p09-<run>` of the fixture's GitHub account, made and deleted with gh (the
     controller's own login, never printed). Deleting refuses any name without the prefix: no real repository is touched."""
 
     def __init__(self, t, name, run=None, owner=None):

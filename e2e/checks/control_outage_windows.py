@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""F21-01 (Windows): the control plane is unreachable and a Windows machine keeps working. Never prod.
+"""(Windows): the control plane is unreachable and a Windows machine keeps working. Never prod.
 
 Machines, all paired to --server: win-stg-w is the Windows device (SMOKE_WINDOWS_SSH and
 PB_SMOKE_WINDOWS_PB), win-stg-l and win-stg-r are containers on --host (checks/paired_container.sh). The cut is the one

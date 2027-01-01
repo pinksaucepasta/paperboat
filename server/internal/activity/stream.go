@@ -9,7 +9,7 @@ import (
 )
 
 // Since returns up to limit events of one workspace after the cursor sequence, oldest first, for
-// streaming to a SIEM (PLAN F19-10). Events newer than settle are left for a later read: a
+// streaming to a SIEM. Events newer than settle are left for a later read: a
 // transaction can commit an event after one with a higher sequence, and a stream cursor must
 // never pass an event that is not visible yet.
 func (s *Service) Since(ctx context.Context, ws string, after int64, limit int, settle time.Duration) ([]Event, error) {

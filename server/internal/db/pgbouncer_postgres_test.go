@@ -11,8 +11,8 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
 )
 
-// The server runs behind a transaction-pooling PgBouncer, as on PlanetScale (F21-15, PLAN 3b "PlanetScale Postgres
-// readiness"): with the pooled DSN through the bouncer and the direct DSN to PostgreSQL, startup parameters off and
+// The server runs behind a transaction-pooling PgBouncer, as on PlanetScale:
+// with the pooled DSN through the bouncer and the direct DSN to PostgreSQL, startup parameters off and
 // the session settings stored as role defaults, every pooled connection runs with search_path, jit and the timeouts;
 // 300 distinct named prepared statements from 16 goroutines and serializable transactions work under transaction
 // pooling; LISTEN and a session advisory lock live on the direct pool (a NOTIFY sent pooled wakes the listener, and the

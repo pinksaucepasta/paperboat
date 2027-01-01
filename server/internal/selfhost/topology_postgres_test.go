@@ -242,7 +242,7 @@ func TestSelfhostHTTPTopologyPolicyOnPostgres(t *testing.T) {
 	if err = database.SQL().QueryRowContext(ctx, `SELECT paperboat.node_route_eligible($1,$2,$3)`, installed.NodeID, account, leasedRoute).Scan(&eligible); err != nil || !eligible {
 		t.Fatalf("verified temporary tunnel eligible=%v err=%v", eligible, err)
 	}
-	// F1 follow-up: a draining self-hosted edge keeps its routes eligible until the drain deadline
+	// A draining self-hosted edge keeps its routes eligible until the drain deadline
 	// (plain drain and a drain-move's 90 s alike) while DNS (publication_edge_nodes) already excludes it; after the
 	// deadline both are withdrawn; back to ready restores them.
 	drainCheck := func(label string, wantEligible, wantDNS bool) {

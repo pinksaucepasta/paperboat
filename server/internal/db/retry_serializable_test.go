@@ -47,7 +47,7 @@ func TestRetrySerializableReplaysOnlyConflictsAndIsBounded(t *testing.T) {
 	}
 }
 
-// F21-157: a serializable transaction that manages its own database/sql transaction replays after 40001
+// A serializable transaction that manages its own database/sql transaction replays after 40001
 // only inside RetrySerializable, so no production file may call BeginSerializable more often than it calls RetrySerializable.
 func TestEveryBeginSerializableCallerRetries(t *testing.T) {
 	var offenders []string

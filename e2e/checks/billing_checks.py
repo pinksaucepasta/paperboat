@@ -2,28 +2,28 @@
 """The billing and plan rows of fixture_checks.py. Every check makes its own throwaway account(s) (fresh_account.mjs), pays only on Stripe's
 TEST-MODE pages with the test card, and deletes the account at the end (which cancels its subscription), on every exit path.
 
-  billing-console           F13-04C: Pro monthly bought on the live console's Checkout reaches the paid overview through the test webhook, after
-                            a first Checkout was left unpaid (L38: the next opens, and the abandoned one can no longer be paid).
-                            F13-06: the plan screen and the allowance card (relay and edge series, Direct/Relay/Edge cards) per plan, Free and Pro.
-                            F13-04B: switching monthly -> yearly -> monthly in Stripe's portal keeps the bandwidth window to the second,
+  billing-console           Pro monthly bought on the live console's Checkout reaches the paid overview through the test webhook, after
+                            a first Checkout was left unpaid (the next opens, and the abandoned one can no longer be paid).
+                            the plan screen and the allowance card (relay and edge series, Direct/Relay/Edge cards) per plan, Free and Pro.
+                            switching monthly -> yearly -> monthly in Stripe's portal keeps the bandwidth window to the second,
                             the renewal day and time, the allowance and the bytes already spent (seeded by workspace_usage.py).
-  bandwidth-throttle-send   F13-03S as the product works today (past the allowance traffic is slowed,
+  bandwidth-throttle-send   as the product works today (past the allowance traffic is slowed,
                             never cut off): with the fair-use amount used up, `pb send` over a relay path finishes, intact, at the slowed
-                            speed, and says why and where to act; the console's card says "Slowed" (F13-06).
-  billing-declined-card     F13-04: a declined test card on Checkout leaves the workspace Free and says why; the good card on the same
+                            speed, and says why and where to act; the console's card says "Slowed".
+  billing-declined-card     a declined test card on Checkout leaves the workspace Free and says why; the good card on the same
                             Checkout recovers.
-  billing-renewal-failure   F13-04, F13-04G: a declined renewal, seven days of grace that a retry does not extend, Free once it ends,
+  billing-renewal-failure   a declined renewal, seven days of grace that a retry does not extend, Free once it ends,
                             full recovery on payment.
-  billing-sandbox-purchase  F13-05 in test mode: verified catalog, forged webhooks refused, one $8 purchase, its invoice, refund, cancel.
-  billing-topup             F13-04T: Free refused, quantity limits, 200 GB bought on the console and credited once; F13-06A: the
-                            allowance period; F13-03T: with the plan allowance used up, relayed traffic is taken from the top-up.
-  billing-team-yearly       F13-04: a team switched to yearly billing and back in Stripe's portal.
-  billing-usage-categories  F13-02: usage_categories.py on two containers (UDP blocked), plus a tunnel download counted as edge bytes.
-  plus-alias-signup         F13-07: plus_alias_signup.mjs.
-  billing-team-lifecycle    F13-04, the transitions that need no clock: a team bought on the console's Checkout (upgrade), a seat added mid-cycle
+  billing-sandbox-purchase  in test mode: verified catalog, forged webhooks refused, one $8 purchase, its invoice, refund, cancel.
+  billing-topup             Free refused, quantity limits, 200 GB bought on the console and credited once; the
+                            allowance period; with the plan allowance used up, relayed traffic is taken from the top-up.
+  billing-team-yearly       a team switched to yearly billing and back in Stripe's portal.
+  billing-usage-categories  usage_categories.py on two containers (UDP blocked), plus a tunnel download counted as edge bytes.
+  plus-alias-signup         plus_alias_signup.mjs.
+  billing-team-lifecycle    the transitions that need no clock: a team bought on the console's Checkout (upgrade), a seat added mid-cycle
                             (charged at once, one more paid invoice, billing date unchanged) and removed (nothing charged, date unchanged), the
-                            plan cancelled and kept in Stripe's portal, the removal surviving it (L37) and shown in the Seats section
-                            before, during and after the cancellation (L38). Failed payment -> grace -> suspension -> recovery is
+                            plan cancelled and kept in Stripe's portal, the removal surviving it and shown in the Seats section
+                            before, during and after the cancellation. Failed payment -> grace -> suspension -> recovery is
                             billing-renewal-failure.
 
 Each prints its failed steps in the receipt and keeps every step in the results directory. A step that fails never stops the others.
@@ -129,7 +129,7 @@ def when(value):
 
 
 def anchor_rows(first, now, interval, spent):
-    """F13-04B: the billing overview after a switch to `interval`, against the first paid (monthly) one: [(step, ok, detail)]."""
+    """The billing overview after a switch to `interval`, against the first paid (monthly) one: [(step, ok, detail)]."""
     product = (now.get('product') or {}).get('interval')
     bought, renews = when(first['period_start']), when(now['period_end'])
     next_year = bought.replace(year=bought.year + 1, day=28 if (bought.month, bought.day) == (2, 29) else bought.day)
@@ -148,21 +148,21 @@ def billing_console(m):
     steps = Steps()
     _, state = m.account('bill')
     user = api(m, state, '/v1/me')['id']
-    browser(m, steps, 'F13-06', state, 'billing_console.mjs', 'card', 'free')
-    browser(m, steps, 'F13-04C', state, 'billing_console.mjs', 'checkout')
+    browser(m, steps, 'card', state, 'billing_console.mjs', 'card', 'free')
+    browser(m, steps, 'checkout', state, 'billing_console.mjs', 'checkout')
     paid = api(m, state, '/v1/billing/workspaces/personal')
     if paid.get('product_code') != 'pro-month':
-        steps.add('F13-04B', 'a paid monthly plan to switch', False, 'not run: Checkout left product=%s' % paid.get('product_code'))
+        steps.add('switch', 'a paid monthly plan to switch', False, 'not run: Checkout left product=%s' % paid.get('product_code'))
         return steps.result('billing-console', '')
-    browser(m, steps, 'F13-06', state, 'billing_console.mjs', 'card', 'pro')
+    browser(m, steps, 'card', state, 'billing_console.mjs', 'card', 'pro')
     seeded = workspace_usage.run(user, 'spend', str(SPENT))
     first = api(m, state, '/v1/billing/workspaces/personal')
-    steps.add('F13-04B', 'the seeded spent bytes show on the monthly plan', first['usage_bytes'] == SPENT and seeded['observed'] == SPENT, 'usage %s' % first['usage_bytes'])
+    steps.add('switch', 'the seeded spent bytes show on the monthly plan', first['usage_bytes'] == SPENT and seeded['observed'] == SPENT, 'usage %s' % first['usage_bytes'])
     for interval in ('year', 'month'):
-        browser(m, steps, 'F13-04B', state, 'billing_console.mjs', 'portal', interval)
+        browser(m, steps, 'switch', state, 'billing_console.mjs', 'portal', interval)
         now = api(m, state, '/v1/billing/workspaces/personal')
         for step, ok, detail in anchor_rows(first, now, interval, SPENT):
-            steps.add('F13-04B', 'after the %sly switch: %s' % (interval, step), ok, detail)
+            steps.add('switch', 'after the %sly switch: %s' % (interval, step), ok, detail)
     return steps.result('billing-console', 'Free card, console Checkout to Pro monthly, Pro card, yearly and monthly switch keep the bandwidth window and spend')
 
 
@@ -180,7 +180,7 @@ def send_events(stderr):
 
 
 def throttle_rows(code, stdout, stderr, seconds, size, as_json):
-    """F13-03S today: the capped send's result [(step, ok, detail)]."""
+    """today: the capped send's result [(step, ok, detail)]."""
     said = ' '.join((stdout + ' ' + stderr).split())
     rows = [('pb send is not cut: it exits 0', code == 0, 'exit %s %s' % (code, said[-200:])),
             ('no cancellation or quota refusal is shown', 'Operation canceled' not in said and 'bandwidth_quota_exhausted' not in said, said[-200:]),
@@ -237,11 +237,11 @@ def bandwidth_throttle_send(m):
     fx.ready(prefix, peer)
     fx.remote('echo %s | %s exec -i -u root %s nft -f -' % (shlex.quote(BLOCK_UDP), fx.DOCKER, sender))
     ok, detail = relay_ping(m, prefix, peer)
-    if not steps.add('F13-03S', 'with UDP blocked the sender reaches the peer over a relay', ok, detail):
+    if not steps.add('cap', 'with UDP blocked the sender reaches the peer over a relay', ok, detail):
         return steps.result('bandwidth-throttle-send', '')
     digest = make_file(m, prefix, 'base.bin', SEND_BYTES)
     code, out, err, seconds = machine_send(m, prefix, peer, 'base.bin', False)
-    steps.add('F13-03S', 'within the allowance the same send is fast and says nothing about it',
+    steps.add('cap', 'within the allowance the same send is fast and says nothing about it',
               code == 0 and received(m, peer_prefix, 'base.bin') == digest and 'throttled' not in out + err and seconds < SEND_BYTES / (FREE_SLOW_BYTES_PER_SECOND * 2),
               'exit %s in %.1f s %s' % (code, seconds, ' '.join(err.split())[-150:]))
     user = api(m, state, '/v1/me')['id']
@@ -249,7 +249,7 @@ def bandwidth_throttle_send(m):
     capped = workspace_usage.run(user, 'cap')
     m.callback(workspace_usage.run, user, 'restore', *map(str, capped['before']))
     overview = api(m, state, '/v1/billing/workspaces/personal')
-    steps.add('F13-03S', 'billing reports the capped workspace as throttled at 512 kbit/s', overview['throttled'] and overview['throttle_mbit'] == 0.512,
+    steps.add('cap', 'billing reports the capped workspace as throttled at 512 kbit/s', overview['throttled'] and overview['throttle_mbit'] == 0.512,
               'throttled=%s mbit=%s' % (overview['throttled'], overview['throttle_mbit']))
     # the relay learns the account's new speed with its next lease: the first capped send may still run fast, then it must be slow
     began, attempt = time.monotonic(), 0
@@ -264,13 +264,13 @@ def bandwidth_throttle_send(m):
             break
         time.sleep(30)
     for step, ok, detail in rows:
-        steps.add('F13-03S', step, ok, detail)
-    steps.add('F13-03S', 'the slowed file arrives intact', received(m, peer_prefix, name) == digest, name)
+        steps.add('cap', step, ok, detail)
+    steps.add('cap', 'the slowed file arrives intact', received(m, peer_prefix, name) == digest, name)
     digest = make_file(m, prefix, 'capped-json.bin', SEND_BYTES)
     for step, ok, detail in throttle_rows(*machine_send(m, prefix, peer, 'capped-json.bin', True), SEND_BYTES, True):
-        steps.add('F13-03S', '--json: ' + step, ok, detail)
+        steps.add('cap', '--json: ' + step, ok, detail)
     ok, detail = relay_ping(m, prefix, peer, 60)
-    steps.add('F13-03S', 'the path is still the relay', ok, detail)
+    steps.add('cap', 'the path is still the relay', ok, detail)
     # a machine reports its relayed bytes at most every five minutes (cli/internal/bandwidth batchInterval): wait for them, so the
     # card's relay series is compared with real traffic
     relayed = 0
@@ -281,9 +281,9 @@ def bandwidth_throttle_send(m):
         if relayed >= 3 * SEND_BYTES or time.monotonic() > deadline:
             break
         time.sleep(60)
-    steps.add('F13-06', 'the relayed sends, the capped ones too, are counted in the relay series', relayed >= 3 * SEND_BYTES,
+    steps.add('card', 'the relayed sends, the capped ones too, are counted in the relay series', relayed >= 3 * SEND_BYTES,
               '%d relayed bytes counted for at least three sends of %d' % (relayed, SEND_BYTES))
-    browser(m, steps, 'F13-06', state, 'billing_console.mjs', 'card', 'throttled')
+    browser(m, steps, 'card', state, 'billing_console.mjs', 'card', 'throttled')
     return steps.result('bandwidth-throttle-send', 'capped workspace: relayed pb send finishes intact at 512 kbit/s and says why; the console card says Slowed')
 
 
@@ -303,7 +303,7 @@ def plus_alias_signup(m):
     # registered before the sign-ups run: whatever account exists in these directories at the end is deleted (the later one first: LIFO)
     m.callback(delete_if_made, m, work)
     m.callback(delete_if_made, m, Path(str(work) + '-later'))
-    browser(m, steps, 'F13-07', None, 'plus_alias_signup.mjs', str(Path(state).parent), str(work), timeout=1500)
+    browser(m, steps, 'alias', None, 'plus_alias_signup.mjs', str(Path(state).parent), str(work), timeout=1500)
     return steps.result('plus-alias-signup', 'first sign-up wins: plus addresses of an existing account are refused naming it; a plus sign-up with no base account works and a later base sign-up is refused naming the plus address')
 
 
@@ -323,36 +323,36 @@ def billing_team_lifecycle(m):
     steps = Steps()
     _, state = m.account('team')
     team = 'pbbill-' + m.run_id
-    browser(m, steps, 'F13-04', state, 'billing_console.mjs', 'team-checkout', team, '2')
+    browser(m, steps, 'billing', state, 'billing_console.mjs', 'team-checkout', team, '2')
     path = '/v1/billing/workspaces/teams/' + team
     try:
         bought = api(m, state, path)
     except RuntimeError as error:
         bought = {'state': str(error)}
     if bought.get('state') != 'active' or not bought.get('allowance_bytes'):  # an unpaid team is never changed
-        steps.add('F13-04', 'a paid team to change', False, 'not run: Checkout left state=%s' % bought.get('state'))
+        steps.add('billing', 'a paid team to change', False, 'not run: Checkout left state=%s' % bought.get('state'))
         return steps.result('billing-team-lifecycle', '')
     on_team = {'team': team}
-    invoices = paid_invoices(browser(m, steps, 'F13-04', state, 'billing_console.mjs', 'invoices', **on_team))
-    browser(m, steps, 'F13-04', state, 'billing_console.mjs', 'seats', '3', **on_team)
+    invoices = paid_invoices(browser(m, steps, 'billing', state, 'billing_console.mjs', 'invoices', **on_team))
+    browser(m, steps, 'billing', state, 'billing_console.mjs', 'seats', '3', **on_team)
     grown = api(m, state, path)
-    steps.add('F13-04', 'three seats pool three seats of allowance', grown['allowance_bytes'] == 3 * bought['allowance_bytes'] // 2,
+    steps.add('billing', 'three seats pool three seats of allowance', grown['allowance_bytes'] == 3 * bought['allowance_bytes'] // 2,
               '%s -> %s' % (bought['allowance_bytes'], grown['allowance_bytes']))
-    later = paid_invoices(browser(m, steps, 'F13-04', state, 'billing_console.mjs', 'invoices', str((invoices or 0) + 1), **on_team))
-    steps.add('F13-04', 'the added seat was charged at once: one more paid invoice', None not in (invoices, later) and later == invoices + 1, '%s -> %s paid invoices' % (invoices, later))
-    browser(m, steps, 'F13-04', state, 'billing_console.mjs', 'seats', '2', **on_team)
-    browser(m, steps, 'F13-04', state, 'billing_console.mjs', 'portal', 'cancel', **on_team)
+    later = paid_invoices(browser(m, steps, 'billing', state, 'billing_console.mjs', 'invoices', str((invoices or 0) + 1), **on_team))
+    steps.add('billing', 'the added seat was charged at once: one more paid invoice', None not in (invoices, later) and later == invoices + 1, '%s -> %s paid invoices' % (invoices, later))
+    browser(m, steps, 'billing', state, 'billing_console.mjs', 'seats', '2', **on_team)
+    browser(m, steps, 'billing', state, 'billing_console.mjs', 'portal', 'cancel', **on_team)
     cancelled = api(m, state, path)
-    steps.add('F13-04', 'cancelling ends the plan at the billing date, not now', cancelled['cancel_at_period_end'] and cancelled['state'] == 'active' and cancelled['period_end'] == bought['period_end'],
+    steps.add('billing', 'cancelling ends the plan at the billing date, not now', cancelled['cancel_at_period_end'] and cancelled['state'] == 'active' and cancelled['period_end'] == bought['period_end'],
               'state=%s cancel_at_period_end=%s ends %s' % (cancelled['state'], cancelled['cancel_at_period_end'], cancelled['period_end']))
-    browser(m, steps, 'F13-04', state, 'billing_console.mjs', 'seat-note', '3', '2', 'cancelling', **on_team)
-    browser(m, steps, 'F13-04', state, 'billing_console.mjs', 'portal', 'keep', **on_team)
-    browser(m, steps, 'F13-04', state, 'billing_console.mjs', 'seat-note', '3', '2', 'renewing', **on_team)
+    browser(m, steps, 'billing', state, 'billing_console.mjs', 'seat-note', '3', '2', 'cancelling', **on_team)
+    browser(m, steps, 'billing', state, 'billing_console.mjs', 'portal', 'keep', **on_team)
+    browser(m, steps, 'billing', state, 'billing_console.mjs', 'seat-note', '3', '2', 'renewing', **on_team)
     kept = api(m, state, path)
-    steps.add('F13-04', 'keeping the plan renews it on the same date', not kept['cancel_at_period_end'] and kept['state'] == 'active' and kept['period_end'] == bought['period_end'],
+    steps.add('billing', 'keeping the plan renews it on the same date', not kept['cancel_at_period_end'] and kept['state'] == 'active' and kept['period_end'] == bought['period_end'],
               'state=%s cancel_at_period_end=%s renews %s' % (kept['state'], kept['cancel_at_period_end'], kept['period_end']))
     # the seat removed above was never given back by the owner: undoing the cancellation must not undo the removal
-    steps.add('F13-04', 'L37: keeping the plan keeps the scheduled seat removal: 2 seats from the billing date', removal_kept(kept, bought['period_end']),
+    steps.add('billing', 'keeping the plan keeps the scheduled seat removal: 2 seats from the billing date', removal_kept(kept, bought['period_end']),
               'scheduled_seats=%s at %s, seats now %s' % (kept.get('scheduled_seats'), kept.get('scheduled_seats_at'), kept.get('seats_bought')))
     return steps.result('billing-team-lifecycle', 'team bought on console Checkout, seat added (invoiced at once) and removed on a fixed billing date, cancelled and kept')
 
@@ -366,37 +366,37 @@ def renewal_date(period_start, period_end, interval):
 
 
 def billing_team_yearly(m):
-    """F13-04, F13-04C: a team's seats billed yearly and monthly again, through Stripe's portal."""
+    """A team's seats billed yearly and monthly again, through Stripe's portal."""
     steps = Steps()
     _, state = m.account('tyear')
     team = 'pbyear-' + m.run_id
-    browser(m, steps, 'F13-04', state, 'billing_console.mjs', 'team-checkout', team, '2')
+    browser(m, steps, 'billing', state, 'billing_console.mjs', 'team-checkout', team, '2')
     path = '/v1/billing/workspaces/teams/' + team
     try:
         bought = api(m, state, path)
     except RuntimeError as error:
         bought = {'state': str(error)}
     if bought.get('state') != 'active' or not bought.get('allowance_bytes'):
-        steps.add('F13-04', 'a paid team to switch', False, 'not run: Checkout left state=%s' % bought.get('state'))
+        steps.add('billing', 'a paid team to switch', False, 'not run: Checkout left state=%s' % bought.get('state'))
         return steps.result('billing-team-yearly', '')
     for interval in ('year', 'month'):
-        browser(m, steps, 'F13-04', state, 'billing_console.mjs', 'portal', interval, team=team)
+        browser(m, steps, 'billing', state, 'billing_console.mjs', 'portal', interval, team=team)
         deadline = time.monotonic() + 180
         while True:
             seen = api(m, state, path)
             if (seen.get('product') or {}).get('interval') == interval or time.monotonic() > deadline:
                 break
             time.sleep(10)
-        steps.add('F13-04', 'the team is billed per %s and keeps its two seats and their allowance' % interval,
+        steps.add('billing', 'the team is billed per %s and keeps its two seats and their allowance' % interval,
                   (seen.get('product') or {}).get('interval') == interval and seen.get('state') == 'active' and seen.get('seats_bought') == 2
                   and seen.get('allowance_bytes') == bought['allowance_bytes'],
                   'state=%s interval=%s seats=%s allowance=%s (%s at purchase)' % (seen.get('state'), (seen.get('product') or {}).get('interval'),
                                                                                  seen.get('seats_bought'), seen.get('allowance_bytes'), bought['allowance_bytes']))
         want = renewal_date(bought['period_start'], bought['period_end'], interval)
-        steps.add('F13-04', 'billed per %s, it renews one %s after the purchase, to the second' % (interval, interval),
+        steps.add('billing', 'billed per %s, it renews one %s after the purchase, to the second' % (interval, interval),
                   bool(seen.get('period_end')) and when(seen['period_end']) == want, 'renews %s, want %s' % (seen.get('period_end'), want.isoformat()))
         window = ('allowance_period_start', 'allowance_period_end')
-        steps.add('F13-04', 'billed per %s, the monthly bandwidth window is the same one' % interval,
+        steps.add('billing', 'billed per %s, the monthly bandwidth window is the same one' % interval,
                   all(bought.get(k) and seen.get(k) == bought[k] for k in window), '%s, at purchase %s' % ([seen.get(k) for k in window], [bought.get(k) for k in window]))
     return steps.result('billing-team-yearly', 'a two-seat team switched to yearly and back in the portal, seats and allowance unchanged')
 
@@ -421,7 +421,7 @@ def last_error(text):
 
 
 def billing_usage_categories(m):
-    """F13-02: every kind of pb traffic is recorded by path, and billing moves by exactly the charged paths. usage_categories.py runs on
+    """Every kind of pb traffic is recorded by path, and billing moves by exactly the charged paths. usage_categories.py runs on
     one throwaway container with its UDP blocked (so every flow takes the hosted relay) and drives exec, ssh, scp, rsync, sftp, send,
     a terminal and private access to the other; then a download through a public tunnel has to appear as edge bytes."""
     import ct_env
@@ -441,7 +441,7 @@ def billing_usage_categories(m):
     m.at(peer_prefix, SERVING % 8765)  # a service that never started is this check's fault, not pb's
     code, text = fx.on_machine(prefix, 'usage_categories.py', [peer, '--private-port', '8765'], 3000)
     found = fx.last_json(text)
-    steps.add('F13-02', 'relayed terminal, exec, SSH/SCP/SFTP/rsync, file transfer and private access are each recorded, and billing grows by exactly the charged paths',
+    steps.add('bytes', 'relayed terminal, exec, SSH/SCP/SFTP/rsync, file transfer and private access are each recorded, and billing grows by exactly the charged paths',
               code == 0 and found.get('status') == 'PASS', json.dumps(found) if found else last_error(text))
     if code:  # what each end knew about the port, kept beside the check's log
         seen = []
@@ -465,14 +465,14 @@ def billing_usage_categories(m):
         except OSError as error:
             served = -1
             created.stdout += str(error)
-    steps.add('F13-02', 'the file is downloaded through a public tunnel', served == EDGE_BYTES, '%s bytes; %s' % (served, created.stdout[:300]))
+    steps.add('bytes', 'the file is downloaded through a public tunnel', served == EDGE_BYTES, '%s bytes; %s' % (served, created.stdout[:300]))
     deadline, grown = time.monotonic() + 480, 0
     while served == EDGE_BYTES and time.monotonic() < deadline:  # recorders report in batches of up to five minutes
         grown = edge_bytes(usage_since(m, state, start)) - before
         if grown >= EDGE_BYTES:
             break
         time.sleep(20)
-    steps.add('F13-02', 'the tunnel download is recorded as edge bytes of the workspace', grown >= EDGE_BYTES, 'edge bytes grew by %d for %d served' % (grown, EDGE_BYTES))
+    steps.add('bytes', 'the tunnel download is recorded as edge bytes of the workspace', grown >= EDGE_BYTES, 'edge bytes grew by %d for %d served' % (grown, EDGE_BYTES))
     return steps.result('billing-usage-categories', 'every traffic category recorded by path, billing grows by the charged paths only, tunnel downloads counted as edge bytes')
 
 
@@ -490,9 +490,9 @@ def api_call(m, state, method, path, body=None):
 def billing_declined_card(m):
     steps = Steps()
     _, state = m.account('decl')
-    browser(m, steps, 'F13-04', state, 'billing_console.mjs', 'declined')
+    browser(m, steps, 'billing', state, 'billing_console.mjs', 'declined')
     now = api(m, state, '/v1/billing/workspaces/personal')
-    steps.add('F13-04', 'the API shows one active Pro subscription after the recovery', now.get('state') == 'active' and now.get('product_code') == 'pro-month' and not now.get('renewal_grace_until'),
+    steps.add('billing', 'the API shows one active Pro subscription after the recovery', now.get('state') == 'active' and now.get('product_code') == 'pro-month' and not now.get('renewal_grace_until'),
               'state=%s product=%s grace=%s' % (now.get('state'), now.get('product_code'), now.get('renewal_grace_until')))
     return steps.result('billing-declined-card', 'a declined card leaves the workspace Free with the reason shown; the good card on the same Checkout recovers')
 
@@ -524,7 +524,7 @@ def plan_of(overview):
 
 
 def grace_rows(failed, paid, seen, now):
-    """F13-04G, right after the failed renewal: [(step, ok, detail)]."""
+    """Right after the failed renewal: [(step, ok, detail)]."""
     grace = seen.get('renewal_grace_until')
     days = (when(grace).timestamp() - failed['attempted_at']) / 86400 if grace else 0
     return [
@@ -549,56 +549,56 @@ def retry_detail(failed, again, before, after):
 
 
 def billing_renewal_failure(m):
-    """F13-04 / F13-04G in Stripe's test mode: a renewal that fails, seven days of grace, retries that do not extend it, the paid
+    """in Stripe's test mode: a renewal that fails, seven days of grace, retries that do not extend it, the paid
     features pausing once it ends, and recovery by a successful payment. The grace's seven days are passed by moving its stored
     deadline (workspace_usage.py lapse, a throwaway account only): the server's clock cannot be moved."""
     steps = Steps()
     email, state = m.account('renew')
     user = api(m, state, '/v1/me')['id']
     free = api(m, state, '/v1/billing/workspaces/personal')
-    browser(m, steps, 'F13-04', state, 'billing_console.mjs', 'checkout')
+    browser(m, steps, 'billing', state, 'billing_console.mjs', 'checkout')
     paid = api(m, state, '/v1/billing/workspaces/personal')
     if paid.get('product_code') != 'pro-month':
-        steps.add('F13-04G', 'a paid plan to renew', False, 'not run: Checkout left product=%s' % paid.get('product_code'))
+        steps.add('grace', 'a paid plan to renew', False, 'not run: Checkout left product=%s' % paid.get('product_code'))
         return steps.result('billing-renewal-failure', '')
     methods = []
     m.callback(lambda: methods and stripe_sandbox('cleanup', email, *methods))
     failed = stripe_sandbox('renewal-fail', email)
     methods.append(failed['payment_method'])
-    steps.add('F13-04', 'the renewal invoice is declined and the subscription is past due',
+    steps.add('billing', 'the renewal invoice is declined and the subscription is past due',
               failed['billing_reason'] == 'subscription_cycle' and failed['payment_status'] == 402 and failed['subscription_status'] == 'past_due', json.dumps(failed))
     seen = overview_when(m, state, lambda o: o.get('state') == 'past_due' and o.get('renewal_grace_until'))
     for step, ok, detail in grace_rows(failed, paid, seen, datetime.datetime.now(datetime.timezone.utc)):
-        steps.add('F13-04G', step, ok, detail)
+        steps.add('grace', step, ok, detail)
     grace = seen.get('renewal_grace_until')
-    browser(m, steps, 'F13-04G', state, 'billing_console.mjs', 'payment-state', 'grace')
+    browser(m, steps, 'grace', state, 'billing_console.mjs', 'payment-state', 'grace')
     time.sleep(120)  # so that a deadline restarted by the retry is unmistakably two minutes later
     again = stripe_sandbox('retry', email, failed['invoice'])
     time.sleep(30)  # Stripe has delivered its webhook (or had three minutes for it); the server's work on it is done after this
     after_retry = api(m, state, '/v1/billing/workspaces/personal')
-    steps.add('F13-04G', 'a failed retry does not extend the grace', again['payment_status'] == 402 and bool(grace) and after_retry.get('renewal_grace_until') == grace,
+    steps.add('grace', 'a failed retry does not extend the grace', again['payment_status'] == 402 and bool(grace) and after_retry.get('renewal_grace_until') == grace,
               retry_detail(failed, again, grace, after_retry.get('renewal_grace_until')))
     if after_retry.get('state') != 'past_due':
-        steps.add('F13-04G', 'a past due workspace to let lapse', False, 'not run: state=%s' % after_retry.get('state'))
+        steps.add('grace', 'a past due workspace to let lapse', False, 'not run: state=%s' % after_retry.get('state'))
         return steps.result('billing-renewal-failure', '')
     workspace_usage.run(user, 'lapse')
     gone = api(m, state, '/v1/billing/workspaces/personal')
-    steps.add('F13-04', 'after the grace the workspace has only what Free has: allowance, machine limit, relay speed', plan_of(gone) == plan_of(free), '%s, Free %s, paid %s' % (plan_of(gone), plan_of(free), plan_of(paid)))
+    steps.add('billing', 'after the grace the workspace has only what Free has: allowance, machine limit, relay speed', plan_of(gone) == plan_of(free), '%s, Free %s, paid %s' % (plan_of(gone), plan_of(free), plan_of(paid)))
     products = api(m, state, '/v1/billing/workspaces/personal/products').get('items', [])
     topup = next((p for p in products if p.get('catalog_type') == 'top_up'), {})
     status, body = api_call(m, state, 'POST', '/v1/billing/workspaces/personal/topups', topup_request(topup, 1, m.env['ORIGIN']))
-    steps.add('F13-04', 'after the grace nothing paid can be bought on top (409 paid_plan_required)', status == 409 and 'paid_plan_required' in json.dumps(body), '%s %s' % (status, json.dumps(body)[:200]))
-    browser(m, steps, 'F13-04', state, 'billing_console.mjs', 'payment-state', 'paused')
+    steps.add('billing', 'after the grace nothing paid can be bought on top (409 paid_plan_required)', status == 409 and 'paid_plan_required' in json.dumps(body), '%s %s' % (status, json.dumps(body)[:200]))
+    browser(m, steps, 'billing', state, 'billing_console.mjs', 'payment-state', 'paused')
     back = stripe_sandbox('recover', email, failed['invoice'])
     methods.append(back['payment_method'])
-    steps.add('F13-04', 'a good card pays the open invoice', back['payment_status'] == 200 and back['invoice_status'] == 'paid' and back['subscription_status'] == 'active', json.dumps(back))
+    steps.add('billing', 'a good card pays the open invoice', back['payment_status'] == 200 and back['invoice_status'] == 'paid' and back['subscription_status'] == 'active', json.dumps(back))
     healed = overview_when(m, state, lambda o: o.get('state') == 'active' and not o.get('renewal_grace_until') and plan_of(o) == plan_of(paid))
-    steps.add('F13-04G', 'the payment clears the grace and restores the paid plan', healed.get('state') == 'active' and not healed.get('renewal_grace_until') and plan_of(healed) == plan_of(paid),
+    steps.add('grace', 'the payment clears the grace and restores the paid plan', healed.get('state') == 'active' and not healed.get('renewal_grace_until') and plan_of(healed) == plan_of(paid),
               'state=%s grace=%s %s' % (healed.get('state'), healed.get('renewal_grace_until'), plan_of(healed)))
-    browser(m, steps, 'F13-04', state, 'billing_console.mjs', 'payment-state', 'none')
-    found = browser(m, steps, 'F13-04', state, 'billing_console.mjs', 'invoices', '2')
+    browser(m, steps, 'billing', state, 'billing_console.mjs', 'payment-state', 'none')
+    found = browser(m, steps, 'billing', state, 'billing_console.mjs', 'invoices', '2')
     shown = next((s['detail'] for s in found or [] if s.get('step', '').endswith('invoices')), '')
-    steps.add('F13-04', 'the portal lists both $8.00 invoices as paid (the purchase and the recovered renewal)', paid_charges(shown, '$8.00') == 2, shown)
+    steps.add('billing', 'the portal lists both $8.00 invoices as paid (the purchase and the recovered renewal)', paid_charges(shown, '$8.00') == 2, shown)
     return steps.result('billing-renewal-failure', 'failed renewal: seven days of grace that a retry does not extend, Free once it ends, full recovery on payment')
 
 
@@ -626,39 +626,39 @@ def post(url, headers, body):
 
 
 def billing_sandbox_purchase(m):
-    """F13-05 in Stripe's test mode (billing never moves real money here): verified catalog, a webhook endpoint that believes only
+    """in Stripe's test mode (billing never moves real money here): verified catalog, a webhook endpoint that believes only
     Stripe's signature, one $8 purchase through the product with the test card, its paid invoice, and the cancellation."""
     steps = Steps()
     email, state = m.account('buy')
     user = api(m, state, '/v1/me')['id']
     items = api(m, state, '/v1/billing/workspaces/personal/products').get('items', [])
     pro = next((p for p in items if p.get('code') == 'pro-month'), {})
-    steps.add('F13-05', 'every product the API offers has a price verified against Stripe', bool(items) and all(p.get('price_verified') for p in items),
+    steps.add('sandbox', 'every product the API offers has a price verified against Stripe', bool(items) and all(p.get('price_verified') for p in items),
               ' '.join('%s=%s' % (p.get('code'), p.get('price_verified')) for p in items)[:200])
-    steps.add('F13-05', 'Pro monthly is $8.00 USD a month', (pro.get('unit_amount'), pro.get('currency'), pro.get('interval')) == (800, 'usd', 'month'),
+    steps.add('sandbox', 'Pro monthly is $8.00 USD a month', (pro.get('unit_amount'), pro.get('currency'), pro.get('interval')) == (800, 'usd', 'month'),
               json.dumps({k: pro.get(k) for k in ('unit_amount', 'currency', 'interval')}))
     base = fx.ENV['SMOKE_OPERATOR_API'].rstrip('/')
     for label, headers, body in forged_webhooks(user, int(time.time())):
         status, said = post(base + '/v1/webhooks/stripe', headers, body)
-        steps.add('F13-05', 'a webhook %s is refused (401 invalid_signature)' % label, status == 401 and 'invalid_signature' in said, '%s %s' % (status, said))
+        steps.add('sandbox', 'a webhook %s is refused (401 invalid_signature)' % label, status == 401 and 'invalid_signature' in said, '%s %s' % (status, said))
     now = api(m, state, '/v1/billing/workspaces/personal')
-    steps.add('F13-05', 'after the forged webhooks the workspace is still Free', now.get('state') == 'free' and not now.get('product_code'), '%s %s' % (now.get('state'), now.get('product_code')))
-    browser(m, steps, 'F13-05', state, 'billing_console.mjs', 'checkout')
+    steps.add('sandbox', 'after the forged webhooks the workspace is still Free', now.get('state') == 'free' and not now.get('product_code'), '%s %s' % (now.get('state'), now.get('product_code')))
+    browser(m, steps, 'sandbox', state, 'billing_console.mjs', 'checkout')
     paid = api(m, state, '/v1/billing/workspaces/personal')
     if paid.get('product_code') != 'pro-month':
-        steps.add('F13-05', 'a purchase to check', False, 'not run: Checkout left product=%s' % paid.get('product_code'))
+        steps.add('sandbox', 'a purchase to check', False, 'not run: Checkout left product=%s' % paid.get('product_code'))
         return steps.result('billing-sandbox-purchase', '')
-    found = browser(m, steps, 'F13-05', state, 'billing_console.mjs', 'invoices')
+    found = browser(m, steps, 'sandbox', state, 'billing_console.mjs', 'invoices')
     shown = next((s.get('detail', '') for s in found if 'paid' in s), '')
-    steps.add('F13-05', 'the portal shows exactly one paid invoice of $8.00', paid_invoices(found) == 1 and '$8.00' in shown, shown)
+    steps.add('sandbox', 'the portal shows exactly one paid invoice of $8.00', paid_invoices(found) == 1 and '$8.00' in shown, shown)
     try:
         back = stripe_sandbox('refund', email, '800')
     except (RuntimeError, subprocess.TimeoutExpired) as error:
         back = {'error': str(error)[:250]}
-    steps.add('F13-05', 'the $8.00 charge is refunded in full', back.get('refund_status') == 'succeeded' and back.get('amount_refunded') == 800 and back.get('charge_refunded') is True, json.dumps(back))
-    browser(m, steps, 'F13-05', state, 'billing_console.mjs', 'portal', 'cancel')
+    steps.add('sandbox', 'the $8.00 charge is refunded in full', back.get('refund_status') == 'succeeded' and back.get('amount_refunded') == 800 and back.get('charge_refunded') is True, json.dumps(back))
+    browser(m, steps, 'sandbox', state, 'billing_console.mjs', 'portal', 'cancel')
     after = api(m, state, '/v1/billing/workspaces/personal')
-    steps.add('F13-05', 'cancelling keeps the paid plan until the paid date', after['cancel_at_period_end'] and after['state'] == 'active' and after['period_end'] == paid['period_end'],
+    steps.add('sandbox', 'cancelling keeps the paid plan until the paid date', after['cancel_at_period_end'] and after['state'] == 'active' and after['period_end'] == paid['period_end'],
               'state=%s cancel_at_period_end=%s ends %s' % (after['state'], after['cancel_at_period_end'], after['period_end']))
     return steps.result('billing-sandbox-purchase', 'sandbox purchase: verified $8 catalog, forged webhooks refused, bought with the test card, one paid $8.00 invoice, refunded, cancelled to the period end')
 
@@ -669,7 +669,7 @@ def topup_request(product, quantity, origin):
 
 
 def spend_rows(before, after, sent):
-    """F13-03T after a relayed send on a workspace whose plan allowance is used up and which owns a top-up: [(step, ok, detail)].
+    """after a relayed send on a workspace whose plan allowance is used up and which owns a top-up: [(step, ok, detail)].
     A machine reports relayed bytes as upload and download hops, so a send is debited at least once its size."""
     spent = before['topup_bytes_remaining'] - after['topup_bytes_remaining']
     return [
@@ -680,48 +680,48 @@ def spend_rows(before, after, sent):
 
 
 def billing_topup(m):
-    """F13-04T buy, F13-06A allowance period, F13-03T the plan is spent before the top-up."""
+    """buy, allowance period, the plan is spent before the top-up."""
     steps = Steps()
     _, state = m.account('topup')
     origin = m.env['ORIGIN']
     free = api(m, state, '/v1/billing/workspaces/personal')
     start, end = free.get('allowance_period_start'), free.get('allowance_period_end')
-    steps.add('F13-06A', 'a Free overview states its monthly allowance period around now',
+    steps.add('period', 'a Free overview states its monthly allowance period around now',
               bool(start and end) and when(start) <= datetime.datetime.now(datetime.timezone.utc) < when(end) and 27 <= (when(end) - when(start)).days <= 31, '%s..%s' % (start, end))
     products = api(m, state, '/v1/billing/workspaces/personal/products')
     product = next((p for p in products.get('items', []) if p.get('catalog_type') == 'top_up' and p.get('price_verified')), {})
-    steps.add('F13-04T', 'the catalog serves one verified top-up product of 100 GB units', product.get('unit_bytes') == 10**11 and product.get('max_quantity', 0) >= 1, json.dumps(product)[:200])
+    steps.add('topup', 'the catalog serves one verified top-up product of 100 GB units', product.get('unit_bytes') == 10**11 and product.get('max_quantity', 0) >= 1, json.dumps(product)[:200])
     status, body = api_call(m, state, 'POST', '/v1/billing/workspaces/personal/topups', topup_request(product, 1, origin))
-    steps.add('F13-04T', 'a Free workspace cannot buy a top-up (409 paid_plan_required)', status == 409 and 'paid_plan_required' in json.dumps(body), '%s %s' % (status, json.dumps(body)[:200]))
-    browser(m, steps, 'F13-04C', state, 'billing_console.mjs', 'checkout')
+    steps.add('topup', 'a Free workspace cannot buy a top-up (409 paid_plan_required)', status == 409 and 'paid_plan_required' in json.dumps(body), '%s %s' % (status, json.dumps(body)[:200]))
+    browser(m, steps, 'checkout', state, 'billing_console.mjs', 'checkout')
     paid = api(m, state, '/v1/billing/workspaces/personal')
     if paid.get('product_code') != 'pro-month':
-        steps.add('F13-04T', 'a paid workspace to top up', False, 'not run: Checkout left product=%s' % paid.get('product_code'))
+        steps.add('topup', 'a paid workspace to top up', False, 'not run: Checkout left product=%s' % paid.get('product_code'))
         return steps.result('billing-topup', '')
-    steps.add('F13-06A', 'the paid overview states a monthly allowance period inside the paid period',
+    steps.add('period', 'the paid overview states a monthly allowance period inside the paid period',
               when(paid['allowance_period_start']) <= datetime.datetime.now(datetime.timezone.utc) < when(paid['allowance_period_end']) <= when(paid['period_end']),
               '%s..%s, paid to %s' % (paid['allowance_period_start'], paid['allowance_period_end'], paid['period_end']))
     for quantity in (0, product.get('max_quantity', 100) + 1):
         status, body = api_call(m, state, 'POST', '/v1/billing/workspaces/personal/topups', topup_request(product, quantity, origin))
-        steps.add('F13-04T', 'quantity %d is refused' % quantity, status == 400, '%s %s' % (status, json.dumps(body)[:200]))
-    browser(m, steps, 'F13-04T', state, 'billing_console.mjs', 'topup', '2')
+        steps.add('topup', 'quantity %d is refused' % quantity, status == 400, '%s %s' % (status, json.dumps(body)[:200]))
+    browser(m, steps, 'topup', state, 'billing_console.mjs', 'topup', '2')
     sender, _, prefix = m.machine('tsnd', state=state)
     peer, _, peer_prefix = m.machine('trcv', state=state)
     fx.ready(prefix, peer)
     fx.remote('echo %s | %s exec -i -u root %s nft -f -' % (shlex.quote(BLOCK_UDP), fx.DOCKER, sender))
     ok, detail = relay_ping(m, prefix, peer)
-    if not steps.add('F13-03T', 'with UDP blocked the sender reaches the peer over a relay', ok, detail):
+    if not steps.add('topup-send', 'with UDP blocked the sender reaches the peer over a relay', ok, detail):
         return steps.result('billing-topup', '')
     user = api(m, state, '/v1/me')['id']
     capped = workspace_usage.run(user, 'cap')
     m.callback(workspace_usage.run, user, 'restore', *map(str, capped['before']))
     before = api(m, state, '/v1/billing/workspaces/personal')
-    steps.add('F13-03T', 'plan allowance used up with top-up left: not slowed', before['throttled'] is False and before['topup_bytes_remaining'] == 2 * 10**11,
+    steps.add('topup-send', 'plan allowance used up with top-up left: not slowed', before['throttled'] is False and before['topup_bytes_remaining'] == 2 * 10**11,
               'throttled=%s remaining=%s' % (before['throttled'], before.get('topup_bytes_remaining')))
     time.sleep(45)  # the relay learns the account's allowance with its next lease
     digest = make_file(m, prefix, 'topup.bin', SEND_BYTES)
     code, out, err, seconds = machine_send(m, prefix, peer, 'topup.bin', False)
-    steps.add('F13-03T', 'the send over the relay runs at full speed and says nothing about a limit',
+    steps.add('topup-send', 'the send over the relay runs at full speed and says nothing about a limit',
               # a slowed send of this size needs about SEND_BYTES / FREE_SLOW (23 s); relay setup alone took 10 s on a healthy run
               code == 0 and received(m, peer_prefix, 'topup.bin') == digest and 'throttled' not in out + err and seconds < 0.75 * SEND_BYTES / FREE_SLOW_BYTES_PER_SECOND,
               'exit %s in %.1f s %s' % (code, seconds, ' '.join(err.split())[-150:]))
@@ -733,9 +733,9 @@ def billing_topup(m):
             break
         time.sleep(45)
     for step, ok, detail in spend_rows(before, after, SEND_BYTES):
-        steps.add('F13-03T', step, ok, detail)
+        steps.add('topup-send', step, ok, detail)
     shown = workspace_usage.run(user, 'show')
-    steps.add('F13-03T', 'the used-up plan counter does not go past its included amount', shown['consumed'] == shown['included'], 'consumed %s of %s' % (shown['consumed'], shown['included']))
+    steps.add('topup-send', 'the used-up plan counter does not go past its included amount', shown['consumed'] == shown['included'], 'consumed %s of %s' % (shown['consumed'], shown['included']))
     return steps.result('billing-topup', 'Free refused, 200 GB bought once on Checkout, quantity limits, allowance period, and relayed traffic past the plan is taken from the top-up')
 
 

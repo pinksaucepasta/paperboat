@@ -1,6 +1,6 @@
 -- +goose Up
 -- contract-after: 184
--- Machine local addresses are per account (PLAN 3b "Multi-account hosts", release B, the contract step after 184):
+-- Machine local addresses are per account (the contract step after 184):
 -- a lease is one (account, machine) with a slot that is unique only inside its account, in 127.100/16 (slots 2..65534,
 -- last octet 1..254). The global pool is gone: the slot primary key and unique(machine_id) (two accounts may hold the
 -- same slot, and one machine has a lease per account that can see it), the /10 pool table and its quarantine, released

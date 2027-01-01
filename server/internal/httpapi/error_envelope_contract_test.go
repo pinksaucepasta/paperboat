@@ -14,7 +14,7 @@ import (
 // The schema once said requestId while every wire said request_id, and nothing read it. Real answers from the
 // router (with and without details, 4xx and 5xx) must validate against it, so the two cannot drift again.
 func TestErrorAnswersMatchTheErrorEnvelopeContract(t *testing.T) {
-	path, err := filepath.Abs("../../../shared/testdata/contracts/schemas/common/error-envelope.schema.json")
+	path, err := filepath.Abs("../contracttest/testdata/schemas/common/error-envelope.schema.json")
 	if err != nil {
 		t.Fatal(err)
 	}

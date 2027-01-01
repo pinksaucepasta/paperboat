@@ -1,5 +1,5 @@
 -- +goose Up
--- Bulk changes published their topics once per changed row (F21-10): deactivating a team's 1,000 members upserted
+-- Bulk changes published their topics once per changed row: deactivating a team's 1,000 members upserted
 -- the inventory topic 1,000 times, revoking a user's 1,000 access sessions upserted machine_access per session and
 -- bumped the endpoint identities' generations per session, and replacing many machines' service snapshots
 -- upserted machine_services per row for each row's whole audience. These triggers now run once per statement over
