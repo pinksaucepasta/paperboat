@@ -288,10 +288,12 @@ class Table(unittest.TestCase):
     def test_a_module_reads_no_other_module_it_does_not_declare(self):
         areas = "|".join(reuse.AREAS)
         for module in ("cli", "server", "relay", "edge", "helper", "shared", "console", "admin"):
-            out = subprocess.run(["git", "grep", "-hoE", rf"\.\./+({areas})/[A-Za-z0-9_./-]*", "--", module, ":!*.md", ":!*.lock", ":!*node_modules*"],
+            out = subprocess.run(["git", "grep", "-oE", rf"(\.\./+)+({areas})/[A-Za-z0-9_./-]*", "--", module, ":!*.md", ":!*.lock", ":!*node_modules*"],
                                  cwd=ROOT, capture_output=True, text=True).stdout
             read, paths = reuse.expand([module])
-            for ref in {re.sub(r"^(\.\./+)+", "", line) for line in out.split()}:
+            found = (line.split(":", 1) for line in out.splitlines())
+            outside = {ref for file, ref in found if not os.path.normpath(os.path.join(os.path.dirname(file), ref)).startswith(module + "/")}
+            for ref in {re.sub(r"^(\.\./+)+", "", ref) for ref in outside}:
                 with self.subTest(module=module, path=ref):
                     self.assertTrue(ref.split("/")[0] in read or any(ref.startswith(p) for p in paths),
                                     f"{module} reads {ref}: add it to EXTRA in tools/ci/reuse.py")

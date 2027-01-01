@@ -14,9 +14,9 @@
 # server/ee/e2e/multi/machine.Dockerfile. Exit 0: init survived every round.
 set -u
 pb=$1 holder=$2 which=${3:-all} iter=${4:-25} leases=${5:-17}
-here=$(cd "$(dirname "$0")" && pwd)
+root=$(cd "$(dirname "$0")/../.." && pwd)
 D="sudo -n docker"
-$D image inspect paperboat-e2e-machine >/dev/null 2>&1 || $D build -q -t paperboat-e2e-machine - <"$here/../../server/ee/e2e/multi/machine.Dockerfile" >/dev/null || exit 2
+$D image inspect paperboat-e2e-machine >/dev/null 2>&1 || $D build -q -t paperboat-e2e-machine - <"$root/server/ee/e2e/multi/machine.Dockerfile" >/dev/null || exit 2
 domain=harness.example.test
 logdir=$(mktemp -d "${TMPDIR:-/tmp}/guard-fdstore.XXXXXX") # kept when a round fails
 

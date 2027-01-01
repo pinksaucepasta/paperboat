@@ -1,10 +1,10 @@
-// Drives browser-files.sh: puts the delay and rate on the line, serves the page and runs it in Chrome.
+// Drives run.sh: puts the delay and rate on the line, serves the page and runs it in Chrome.
 import { $ } from "bun"
 import { join } from "node:path"
-// Installed by browser-files.sh outside the repository.
+// Installed by run.sh outside the repository.
 const { chromium } = await import(process.env.PLAYWRIGHT!)
 
-const repo = join(import.meta.dir, "../../..")
+const repo = join(import.meta.dir, "../..")
 const { PAPERBOAT_DRAIN_DIR: dir, PAPERBOAT_FILES_CONTROL: control } = process.env
 const edge = Bun.file(join(dir!, "edge.json"))
 while (!(await edge.exists())) await Bun.sleep(100)

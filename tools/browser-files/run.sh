@@ -3,7 +3,7 @@
 # cap and a real machine, on one Linux runner (never a shared host: it shapes loopback with tc and needs sudo). Key echoes of the
 # uploading terminal and of another one are timed meanwhile. Run it in the checkout to measure; LABEL names the lines it prints.
 set -euo pipefail
-cd "$(dirname "${BASH_SOURCE[0]}")/../../.."
+cd "$(dirname "${BASH_SOURCE[0]}")/../.."
 work=$(mktemp -d)
 trap 'sudo tc qdisc del dev lo root 2>/dev/null || true; kill "${edge:-}" 2>/dev/null || true; rm -rf "$work"' EXIT
 (cd cli && go test -c -tags load -o "$work/machine.test" ./internal/browserterminal)
@@ -15,5 +15,5 @@ export PAPERBOAT_DRAIN_DIR=$work/run PAPERBOAT_FILES_CONTROL=127.0.0.1:18480 PAP
 export PLAYWRIGHT=$work/tools/node_modules/playwright-core/index.mjs
 (cd edge/internal/runtime && exec "$work/edge.test" -test.run='^TestBrowserFilesLoad$' -test.v -test.timeout=59m) &
 edge=$!
-bun edge/tools/browser-files/drive.ts
+bun tools/browser-files/drive.ts
 wait "$edge"

@@ -1,10 +1,10 @@
-// The page of browser-files.sh: the console's own code for a terminal, an upload and an Inbox download, timed.
-import { sendInboxFile } from "../../../console/lib/files"
-import { inboxDownload, pipedInboxFile } from "../../../console/lib/inbox-download"
-import { loadBrowserTerminal, type BrowserTerminalEvent } from "../../../console/lib/terminal/browser-terminal-wasm"
-import { FilePasteUploader } from "../../../console/lib/terminal/file-paste"
-import { connectWhenReady, lastingConnection, type Ticket } from "../../../console/lib/terminal/inbox-upload"
-import { machineChannels } from "../../../console/lib/terminal/machine-channel"
+// The page of run.sh: the console's own code for a terminal, an upload and an Inbox download, timed.
+import { sendInboxFile } from "../../console/lib/files"
+import { inboxDownload, pipedInboxFile } from "../../console/lib/inbox-download"
+import { loadBrowserTerminal, type BrowserTerminalEvent } from "../../console/lib/terminal/browser-terminal-wasm"
+import { FilePasteUploader } from "../../console/lib/terminal/file-paste"
+import { connectWhenReady, lastingConnection, type Ticket } from "../../console/lib/terminal/inbox-upload"
+import { machineChannels } from "../../console/lib/terminal/machine-channel"
 
 const control = new URLSearchParams(location.search).get("control")
 const get = async (path: string) => (await fetch(`http://${control}${path}`)).json()
