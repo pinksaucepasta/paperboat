@@ -1,6 +1,7 @@
 package tailnet
 
 import (
+	"errors"
 	"testing"
 	"time"
 
@@ -128,6 +129,7 @@ func TestListenerHomeMovesOnlyAfterSeveralRoundsAndNotTwiceAtOnce(t *testing.T) 
 	a.relay.nodes = map[tailcfg.DERPRegionID]RegionalNode{regionalID(eu.NodeID): eu, regionalID(us.NodeID): us}
 	now := time.Now()
 	probed := []string{"relay_eu", "relay_us"}
+	var refused error // what connecting to the new home says
 	round := func(minute int, euMillis, usMillis int) string {
 		rtts := map[string]time.Duration{}
 		if euMillis > 0 {
@@ -136,7 +138,12 @@ func TestListenerHomeMovesOnlyAfterSeveralRoundsAndNotTwiceAtOnce(t *testing.T) 
 		if usMillis > 0 {
 			rtts["relay_us"] = time.Duration(usMillis) * time.Millisecond
 		}
-		a.SteerHome(now.Add(time.Duration(minute)*time.Minute), probed, rtts)
+		a.steerHome(now.Add(time.Duration(minute)*time.Minute), probed, rtts, func(node string) error {
+			if home := a.HomeRelay().NodeID; home == node {
+				t.Errorf("peers hear of %s before this machine is connected there", node)
+			}
+			return refused
+		})
 		return a.HomeRelay().NodeID
 	}
 	for _, step := range []struct {
@@ -159,5 +166,15 @@ func TestListenerHomeMovesOnlyAfterSeveralRoundsAndNotTwiceAtOnce(t *testing.T) 
 		if got := round(step.minute, step.eu, step.us); got != step.want {
 			t.Fatalf("minute %d (eu %d ms, us %d ms): home %q, want %q", step.minute, step.eu, step.us, got, step.want)
 		}
+	}
+	refused = errors.New("no answer")
+	for minute := 20; minute < 24; minute++ {
+		if got := round(minute, 10, 50); got != "relay_us" {
+			t.Fatalf("minute %d: the home moved to a relay this machine cannot connect to", minute)
+		}
+	}
+	refused = nil
+	if got := round(24, 10, 50); got != "relay_eu" {
+		t.Fatalf("home %q once the nearer relay answers", got)
 	}
 }

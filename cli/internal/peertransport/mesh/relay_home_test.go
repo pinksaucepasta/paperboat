@@ -570,6 +570,9 @@ func TestAHomeMoveCutsNoOpenConnection(t *testing.T) {
 		t.Fatalf("%s: the open connection was cut: %v", when, err)
 	}
 	echo("before the move")
+	if err := host.PrepareRelay(ctx, two.RegionID); err != nil { // as the authority does before it moves the home
+		t.Fatal(err)
+	}
 	if err := host.SetRelayRegions([]*tailcfg.DERPRegion{two, one}); err != nil {
 		t.Fatal(err)
 	}

@@ -38,21 +38,24 @@ func (r *regionalRecovery) prepareListener(lifetime context.Context) {
 }
 
 // keptRelayInterval is how soon a listener connects to a relay it is asked to keep. The engine closes the
-// connection to any relay but the home after a minute without a packet; the ping of keptRelayPing prevents that.
+// connection to any relay but the one it chose itself after a minute without a packet; the ping of keptRelayPing prevents
+// that.
 const (
 	keptRelayInterval = 10 * time.Second
 	keptRelayPing     = 30 * time.Second
 )
 
-// keepRelays holds the connections to the relays where the logins of teams look for this machine (RegionalNode.Keep).
+// keepRelays holds the connections to the relays where peers look for this machine: its home (SteerHome moves it, which the
+// engine's own choice does not follow) and those of teams' logins (RegionalNode.Keep).
 func (r *regionalRecovery) keepRelays(lifetime context.Context) {
 	tick := time.NewTicker(keptRelayInterval)
 	defer tick.Stop()
 	pinged := map[string]time.Time{}
 	for {
 		nodes, _, _, _ := r.snapshot()
+		home := r.authority.HomeRelay().NodeID
 		for _, node := range nodes {
-			if !node.Keep || time.Since(pinged[node.NodeID]) < keptRelayPing {
+			if !node.Keep && node.NodeID != home || time.Since(pinged[node.NodeID]) < keptRelayPing {
 				continue
 			}
 			ctx, cancel := context.WithTimeout(lifetime, regionalProbeTimeout)

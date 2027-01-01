@@ -178,5 +178,16 @@ func TestRestoredListenerReachesRelaysThatArriveAfterStart(t *testing.T) {
 		if got := e.prepares.Load() - quiet; got < 9 || got > 11 {
 			t.Fatalf("a relay to keep was asked %d times in 5 min, want every 30 s", got)
 		}
+
+		// The home too: the engine's own choice may be another relay, and then it would end this connection.
+		a.relay.mu.Lock()
+		a.relay.probes = homeProbes{at: time.Now(), preferred: node.NodeID}
+		a.relay.mu.Unlock()
+		quiet = e.prepares.Load()
+		time.Sleep(4 * time.Minute)
+		synctest.Wait()
+		if got := e.prepares.Load() - quiet; got < 15 || got > 18 {
+			t.Fatalf("the home and a relay to keep were asked %d times in 4 min, want each every 30 s", got)
+		}
 	})
 }

@@ -1,6 +1,7 @@
 package tailnet
 
 import (
+	"context"
 	"fmt"
 	"maps"
 	"slices"
@@ -85,11 +86,24 @@ const (
 
 // SteerHome is SetRelayLatencies for the listening engine. It keeps the present home unless
 // choosePreferredRelay names the same other relay for homeMoveRounds rounds in a row, moves at most once per
-// homeMoveSpacing, and ignores a round in which no relay answered.
-func (a *Authority) SteerHome(now time.Time, probed []string, rtts map[string]time.Duration) {
+// homeMoveSpacing, and ignores a round in which no relay answered. The engine is connected to the new home before peers
+// hear of it: until then nothing they send there would arrive.
+func (a *Authority) SteerHome(ctx context.Context, now time.Time, probed []string, rtts map[string]time.Duration) {
 	if a == nil || now.IsZero() {
 		return
 	}
+	a.steerHome(now, probed, rtts, func(nodeID string) error {
+		engine := a.listeningEngine()
+		if engine == nil {
+			return nil
+		}
+		ctx, cancel := context.WithTimeout(ctx, regionalProbeTimeout)
+		defer cancel()
+		return engine.PrepareRelay(ctx, regionalID(nodeID))
+	})
+}
+
+func (a *Authority) steerHome(now time.Time, probed []string, rtts map[string]time.Duration, connect func(nodeID string) error) {
 	current := a.HomeRelay().NodeID
 	a.relay.mu.Lock()
 	listed := make(map[string]bool, len(a.relay.nodes))
@@ -111,7 +125,14 @@ func (a *Authority) SteerHome(now time.Time, probed []string, rtts map[string]ti
 		if a.relay.candidateRounds < homeMoveRounds || !a.relay.movedAt.IsZero() && now.Sub(a.relay.movedAt) < homeMoveSpacing {
 			preferred, reason = current, "home_kept"
 		} else {
-			a.relay.movedAt, a.relay.candidate, a.relay.candidateRounds = now, "", 0
+			a.relay.mu.Unlock()
+			err := connect(preferred)
+			a.relay.mu.Lock()
+			if err != nil { // the next round tries again
+				preferred, reason = current, "home_kept"
+			} else {
+				a.relay.movedAt, a.relay.candidate, a.relay.candidateRounds = now, "", 0
+			}
 		}
 	}
 	a.setHomeLocked(now, probed, rtts, preferred, reason)
@@ -245,15 +266,20 @@ func (a *Authority) HomeRelay() HomeRelay {
 	return HomeRelay{}
 }
 
+// listeningEngine is nil before a listener was started.
+func (a *Authority) listeningEngine() *mesh.Server {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.server == nil {
+		return nil
+	}
+	return a.server.server
+}
+
 // publishHome republishes the listening engine's relay regions with the current home first. The regional recovery
 // loop publishes the same order on its next sweep; this covers a parked (idle) loop.
 func (a *Authority) publishHome() {
-	a.mu.Lock()
-	var engine *mesh.Server
-	if a.server != nil {
-		engine = a.server.server
-	}
-	a.mu.Unlock()
+	engine := a.listeningEngine()
 	if engine == nil {
 		return
 	}

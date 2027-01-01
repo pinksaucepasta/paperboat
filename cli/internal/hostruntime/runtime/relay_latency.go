@@ -52,7 +52,7 @@ func workerRelayWatcher(authority *tailnet.Authority, api *clientapi.Client, mac
 			for _, m := range measurements {
 				rtts[m.NodeID] = time.Duration(m.RTTMillis) * time.Millisecond
 			}
-			authority.SteerHome(at, probed, rtts) // the times order the allowed relays: peers find this machine on the nearest
+			authority.SteerHome(ctx, at, probed, rtts) // the times order the allowed relays: peers find this machine on the nearest
 			report.Observe(ctx, at, woke, measurements)
 		},
 	}
