@@ -253,6 +253,18 @@ void main() {
       expect(find.textContaining('No web links'), findsOneWidget);
     });
 
+    testWidgets('the keyboard button shows the keyboard and hides it', (
+      tester,
+    ) async {
+      await openTerminal(tester);
+      await tester.tap(find.byTooltip('Show keyboard'));
+      tester.view.viewInsets = const FakeViewPadding(bottom: 900);
+      addTearDown(tester.view.resetViewInsets);
+      await settle(tester);
+      await tester.tap(find.byTooltip('Hide keyboard'));
+      expect(terminalControllers['h1']!.calls, ['focus', 'hideKeyboard']);
+    });
+
     testWidgets('the row follows the person\'s keys', (tester) async {
       final models = await openTerminal(tester);
       expect(find.text('Tab'), findsOneWidget);

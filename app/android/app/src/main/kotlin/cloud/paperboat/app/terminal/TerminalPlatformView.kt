@@ -126,6 +126,7 @@ internal class TerminalPlatformView(
       }
       "requestNotifications" -> requestNotifications().also { result.success(null) }
       "focus" -> terminalView.focusInput().also { result.success(null) }
+      "hideKeyboard" -> terminalView.hideKeyboard().also { result.success(null) }
       "copy" -> result.success(mapOf("copied" to terminalView.copy()))
       "paste" -> terminalView.paste().also { result.success(null) }
       "selectAll" -> terminalView.selectAll().also { result.success(null) }

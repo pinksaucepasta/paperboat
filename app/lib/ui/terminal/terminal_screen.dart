@@ -292,7 +292,13 @@ class _TerminalScreenState extends State<TerminalScreen> {
                 machine?.alias ?? tab?.machine ?? '',
                 tab?.phase == TerminalPhase.attached && !low ? tab?.path : null,
               ),
-              actions: tab == null ? null : _actions(tab, models),
+              actions: tab == null
+                  ? null
+                  : _actions(
+                      tab,
+                      models,
+                      keyboardUp: MediaQuery.viewInsetsOf(context).bottom > 0,
+                    ),
             ),
             body: FocusTraversalGroup(
               child: _body(context, models, tab, low: low),
@@ -303,10 +309,16 @@ class _TerminalScreenState extends State<TerminalScreen> {
     );
   }
 
-  List<Widget> _actions(TerminalTab tab, AppModels models) => [
+  List<Widget> _actions(
+    TerminalTab tab,
+    AppModels models, {
+    required bool keyboardUp,
+  }) => [
     IconButton(
-      tooltip: 'Show keyboard',
-      onPressed: () => _controller?.focus(),
+      tooltip: keyboardUp ? 'Hide keyboard' : 'Show keyboard',
+      onPressed: () => _viewCall(
+        () => keyboardUp ? _controller?.hideKeyboard() : _controller?.focus(),
+      ),
       icon: const Icon(Icons.keyboard_outlined),
     ),
     IconButton(

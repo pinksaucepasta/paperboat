@@ -305,6 +305,12 @@ internal class TerminalView(
     inputMethodManager?.showSoftInput(inputView, InputMethodManager.SHOW_IMPLICIT)
   }
 
+  /** The input view keeps its focus, so a hardware keyboard goes on typing. */
+  fun hideKeyboard() {
+    val inputMethodManager = context.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
+    inputMethodManager?.hideSoftInputFromWindow(inputView.windowToken, 0)
+  }
+
   private fun configureInputView() {
     inputView.setSingleLine(true)
     inputView.setTextColor(Color.TRANSPARENT)
