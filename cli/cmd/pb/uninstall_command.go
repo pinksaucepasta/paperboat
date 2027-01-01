@@ -51,6 +51,7 @@ func uninstallCommand() *cobra.Command {
 				return err
 			}
 			adminclient.AssumeYes() // the elevated re-run must not ask again
+			adminclient.AddRerunArgs(accountEnvironmentArgs()...)
 			// paperboatd stops both children and stops restarting them (an administrator operation, so the login user's pb re-runs
 			// itself with sudo/UAC here); then this root CLI removes the installation. A service already down is fine for root.
 			if err := stopServiceForUninstall(command.Context()); err != nil {
@@ -76,7 +77,11 @@ func uninstallCommand() *cobra.Command {
 				rootInboxes, inboxErr = loginUserInboxes(command.Context()), nil
 			}
 			preservedInboxes := append([]string(nil), rootInboxes...)
-			foreign := foreignPathsOf(command, preservedInboxes)
+			var foreign []string
+			if !rootFixedPathsOnly { // the login user's process reports its own (cleanAccount)
+				foreign = foreignPathsOf(command, preservedInboxes)
+			}
+			var account accountCleanup
 			home, homeErr := os.UserHomeDir()
 			// A container whose main process is pb: refuse before anything is removed.
 			if err := refuseForegroundDaemonAsPID1(); err != nil {
@@ -144,6 +149,18 @@ func uninstallCommand() *cobra.Command {
 						return homeErr
 					}
 					return errors.Join(managedssh.UninstallManagedIdentityPublicKey(home, uint32(os.Geteuid())), managedssh.UninstallManagedCertificates(home, uint32(os.Geteuid())))
+				}},
+				{name: "remove Paperboat from AI agents and saved sign-ins", run: func() error {
+					if !daemonStopConfirmed {
+						return errors.New("Paperboat service termination was not confirmed; your account was left as it is for a safe retry")
+					}
+					account = cleanAccount(command)
+					if !jsonOutput { // there they are in the result
+						for _, note := range account.Notes {
+							fmt.Fprintln(command.OutOrStdout(), note)
+						}
+					}
+					return nil
 				}},
 				{name: uninstallSystemRuntimeStep, privileged: true, run: func() error {
 					err := rootUninstall(command)
@@ -217,7 +234,9 @@ func uninstallCommand() *cobra.Command {
 				settle = inbox.Kept // the login user's own process settled it (CleanUserHome); root only names what stayed
 			}
 			keptInboxes := settle(preservedInboxes)
-			foreign = stillPresent(foreign)
+			foreign = append(foreign, account.Left...)
+			slices.Sort(foreign)
+			foreign = stillPresent(slices.Compact(foreign))
 			if jsonOutput {
 				result := uninstallJSONResult(hostname)
 				if len(keptInboxes) > 0 {
@@ -229,6 +248,9 @@ func uninstallCommand() *cobra.Command {
 				}
 				if len(foreign) > 0 {
 					result["left_in_place"] = foreign
+				}
+				if len(account.Notes) > 0 {
+					result["notes"] = account.Notes
 				}
 				if root, kept := platformKeptOpenSSH(); kept {
 					result["openssh_kept"] = true
@@ -256,7 +278,14 @@ func uninstallCommand() *cobra.Command {
 	command.Flags().String("state-root", "", "additional Paperboat runtime state directory to remove")
 	command.Flags().BoolP("yes", "y", false, "remove without asking")
 	command.Flags().Bool("json", false, "print JSON")
+	command.Flags().StringArray(accountEnvironmentFlag, nil, "a variable of the login user, from its own pb uninstall")
+	_ = command.Flags().MarkHidden(accountEnvironmentFlag)
 	command.AddCommand(&cobra.Command{
+		Use: accountStepName, Hidden: true, Args: commandArgs(cobra.NoArgs), SilenceUsage: true, SilenceErrors: true,
+		RunE: func(command *cobra.Command, _ []string) error {
+			return json.NewEncoder(command.OutOrStdout()).Encode(cleanOwnAccount(command))
+		},
+	}, &cobra.Command{
 		// Root's pb uninstall runs this as the login user (serverRecordLoginUser): it prints the kept-record notice, or
 		// nothing once the record is gone, and never fails the uninstall.
 		Use: serverRecordCommandName, Hidden: true, Args: commandArgs(cobra.NoArgs), SilenceUsage: true, SilenceErrors: true,
@@ -375,10 +404,10 @@ var (
 
 func purgeUserPaperboatState(command *cobra.Command, preserved []string) error {
 	paths, pathErr := userPaperboatRemovalPaths(command)
-	result := errors.Join(purgeCredentialStore(), pathErr)
-	if credentialStoreLocked() {
-		// The locked keyring cannot be searched without an unlock prompt; never claim its items are gone.
-		fmt.Fprintln(command.ErrOrStderr(), "The desktop keyring is locked, so any saved Paperboat sign-in stays there, though `pb` can no longer use it. Unlock the keyring and run `pb uninstall` again to remove it.")
+	note, signInErr := removeSavedSignIns(signInsOutOfReach(command))
+	result := errors.Join(signInErr, pathErr)
+	if note != "" {
+		fmt.Fprintln(command.ErrOrStderr(), note)
 	}
 	for _, path := range paths {
 		if err := ownedpaths.Remove(path, preserved); err != nil {
@@ -508,23 +537,8 @@ func uninstallInboxPaths(command *cobra.Command) ([]string, error) {
 	return result, nil
 }
 
-// foreignPathsOf is ownedpaths.Foreign of this command's removal roots. Root asks the login user's own process: the
-// folders are in that account's home.
+// foreignPathsOf is ownedpaths.Foreign of this command's removal roots.
 func foreignPathsOf(command *cobra.Command, preserved []string) []string {
-	if runtime.GOOS != "windows" && os.Geteuid() == 0 {
-		var found []string
-		if _, err := readInstall(); err != nil {
-			return nil
-		}
-		if executable, err := os.Executable(); err == nil {
-			ctx, cancel := context.WithTimeout(command.Context(), 10*time.Second)
-			defer cancel()
-			if output, err := loginUserOutput(ctx, executable, "daemon", "__userdir", "left-in-place"); err == nil {
-				_ = json.Unmarshal(output, &found) // only names what stays; the removal does not depend on it
-			}
-		}
-		return found
-	}
 	roots, _ := userPaperboatRemovalPaths(command)
 	return ownedpaths.Foreign(platformUserRemovalRoots(roots), preserved)
 }
