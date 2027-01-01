@@ -50,7 +50,7 @@ export const ngrok: Product = {
     },
     {
       label: "See and replay requests",
-      them: { text: "Yes, kept for 24 to 72 hours", source: sources.inspector },
+      them: { text: "Yes, local and cloud; kept 24 to 72 hours", source: sources.inspector },
       us: "Yes, with replay, on every plan",
     },
     {
@@ -172,7 +172,7 @@ export const ngrok: Product = {
     containers: ["Yes, the agent needs no extra privileges", "docker"],
     setup_one_line: ["Per machine: install, add an authtoken", "authtokens"],
     encryption_native: ["n/a"],
-    encryption_public: ["Ends at ngrok; end-to-end optional", "tls"],
+    encryption_public: ["Ends at ngrok; end-to-end TLS optional", "tls"],
     teams: ["Yes, 3 users on Pay-as-you-go, then $5", "pricing"],
     sso: ["SAML and OIDC $10 a user; SCIM $15", "pricing"],
     audit_log: ["Yes, in the $15 a user governance add-on", "pricing"],
@@ -186,7 +186,7 @@ export const ngrok: Product = {
     updates: ["n/a"],
     automation: ["Yes, a REST API", "api"],
     mcp: ["Yes, to manage your ngrok account", "mcp"],
-    platforms: ["Linux, macOS, Windows, FreeBSD", "download"],
+    platforms: ["Linux, macOS, Windows, FreeBSD, Docker", "download"],
     pricing_model: ["A plan plus usage: hours, data, requests", "pricing"],
     free_tier: ["3 endpoints, 1 GB out, 20k requests", "free"],
   }),
