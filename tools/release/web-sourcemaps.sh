@@ -6,7 +6,7 @@
 # Environment: PB_SOURCEMAP_PROJECT (default console), PAPERBOAT_SENTRY_DSN (the app's DSN: its host is the GlitchTip to upload to; PB_GLITCHTIP_URL
 # overrides it), PB_GLITCHTIP_TOKEN_FILE (default ~/.config/glitchtip/token), SENTRY_CLI (another sentry-cli, for tests).
 # PB_SOURCEMAP_KEEP=<dir>: upload nothing, give the build its debug ids and put its scripts and maps into <dir>, to be uploaded later with
-#   web-sourcemaps.sh <dir> . <release> (the image builds, console/Dockerfile and admin/Dockerfile). Here a failure is one.
+#   web-sourcemaps.sh <dir> . <release> (the image builds, console/deploy/Dockerfile and admin/deploy/Dockerfile). Here a failure is one.
 # A skipped or failed upload warns and exits 0. Only a map that cannot be removed fails, so none is ever published.
 set -eu
 [ $# = 3 ] || { echo "usage: web-sourcemaps.sh <build dir> <dist dir name> <release>" >&2; exit 2; }

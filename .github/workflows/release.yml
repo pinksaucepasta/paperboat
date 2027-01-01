@@ -1583,10 +1583,10 @@ jobs:
             dockerfile: edge/deploy/Dockerfile
           - service: console
             context: .
-            dockerfile: console/Dockerfile
+            dockerfile: console/deploy/Dockerfile
           - service: admin
             context: .
-            dockerfile: admin/Dockerfile
+            dockerfile: admin/deploy/Dockerfile
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
