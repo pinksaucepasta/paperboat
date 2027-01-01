@@ -14,7 +14,7 @@ GO_EXTRA = {"server": {"ee", "sqlc.yaml"}, "cli": {"appcore", "upstream", "sqlc.
 WEB = ("console", "admin", "marketing", "status", "brand", "packages/ui")
 SCRIPTS = (".js", ".mjs", ".cjs", ".ts", ".mts", ".py", ".sh")
 # What the tools of a web package read from its top level; worker.ts is wrangler's `main`.
-WEB_CONFIG = {"astro.config.mjs", "eslint.config.mjs", "instrumentation-client.ts", "instrumentation.ts", "next.config.ts",
+WEB_CONFIG = {"astro.config.ts", "eslint.config.mjs", "instrumentation-client.ts", "instrumentation.ts", "next.config.ts",
               "postcss.config.mjs", "proxy.ts", "sentry.edge.config.ts", "sentry.server.config.ts", "worker.ts"}
 ONCE = ("renovate.json", "Makefile", ".dockerignore")
 
