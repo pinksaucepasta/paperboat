@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -132,13 +133,13 @@ func TestLoadAppliesDialRetryDefaultWhenOmitted(t *testing.T) {
 	if cfg.StatusBar.Mode != DefaultStatusBarMode || cfg.StatusBar.Fullscreen != DefaultStatusBarFullscreen || cfg.StatusBar.Theme != DefaultStatusBarTheme || cfg.StatusBar.NoticeSeconds != DefaultStatusBarNoticeSeconds {
 		t.Fatalf("status bar defaults = %+v", cfg.StatusBar)
 	}
-	if got, want := strings.Join(cfg.StatusBar.Left, ","), "project,session"; got != want {
+	if got, want := strings.Join(cfg.StatusBar.Left, ","), "computer,terminal"; got != want {
 		t.Fatalf("status bar left = %q, want %q", got, want)
 	}
 	if got, want := strings.Join(cfg.StatusBar.Center, ","), "activity"; got != want {
 		t.Fatalf("status bar center = %q, want %q", got, want)
 	}
-	if got, want := strings.Join(cfg.StatusBar.Right, ","), "credits,connection"; got != want {
+	if got, want := strings.Join(cfg.StatusBar.Right, ","), "connection"; got != want {
 		t.Fatalf("status bar right = %q, want %q", got, want)
 	}
 }
@@ -160,7 +161,7 @@ func TestLoadRejectsInvalidTerminalPerformanceConfiguration(t *testing.T) {
 
 func TestLoadValidatesStatusBarWidgetsAndPreservesEmptyRegions(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "config.json")
-	if err := os.WriteFile(path, []byte(`{"status_bar":{"left":[],"center":["storage"],"right":["credits","connection"]}}`), 0o600); err != nil {
+	if err := os.WriteFile(path, []byte(`{"status_bar":{"left":[],"center":["activity"],"right":["connection"]}}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	cfg, err := Load(path)
@@ -170,43 +171,67 @@ func TestLoadValidatesStatusBarWidgetsAndPreservesEmptyRegions(t *testing.T) {
 	if cfg.StatusBar.Left == nil || len(cfg.StatusBar.Left) != 0 {
 		t.Fatalf("explicit empty left region was replaced: %#v", cfg.StatusBar.Left)
 	}
-	for _, raw := range []string{
-		`{"status_bar":{"left":["unknown"]}}`,
-		`{"status_bar":{"left":["project"],"right":["project"]}}`,
-	} {
-		if err := os.WriteFile(path, []byte(raw), 0o600); err != nil {
-			t.Fatal(err)
-		}
-		if _, err := Load(path); err == nil {
-			t.Fatalf("Load accepted invalid status bar config: %s", raw)
-		}
+}
+
+// requireDefaultStatusBar checks that a wrong status bar value does not stop Load and is named.
+func requireDefaultStatusBar(t *testing.T, path, raw, item string) {
+	t.Helper()
+	if err := os.WriteFile(path, []byte(raw), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := Load(path)
+	if err != nil {
+		t.Fatalf("Load stopped on %s: %v", raw, err)
+	}
+	problem := cfg.StatusBarProblem()
+	if problem == nil || !strings.Contains(problem.Error(), path) || !strings.Contains(problem.Error(), item) || !strings.Contains(problem.Error(), "pb config status-bar reset") {
+		t.Fatalf("problem for %s = %v", raw, problem)
+	}
+	if !reflect.DeepEqual(cfg.StatusBar, DefaultStatusBarConfig()) {
+		t.Fatalf("status bar in use for %s = %+v", raw, cfg.StatusBar)
 	}
 }
 
-func TestLoadRejectsInvalidStatusBarMode(t *testing.T) {
+func TestWrongStatusBarValueIsWarnedOnceAndKeptUntilReset(t *testing.T) {
+	var warnings []string
+	previous := Warn
+	Warn = func(message string) { warnings = append(warnings, message) }
+	t.Cleanup(func() { Warn = previous })
 	path := filepath.Join(t.TempDir(), "config.json")
-	if err := os.WriteFile(path, []byte(`{"status_bar":{"mode":"sometimes"}}`), 0o600); err != nil {
+	requireDefaultStatusBar(t, path, `{"status_bar":{"left":["unknown"]}}`, `"unknown"`)
+	requireDefaultStatusBar(t, path, `{"status_bar":{"left":["computer"],"right":["computer"]}}`, `"computer"`)
+	requireDefaultStatusBar(t, path, `{"status_bar":{"mode":"sometimes"}}`, `"sometimes"`)
+	if len(warnings) != 1 {
+		t.Fatalf("warnings = %q", warnings)
+	}
+	cfg, err := Load(path)
+	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := Load(path); err == nil {
-		t.Fatal("Load accepted invalid status_bar.mode")
+	cfg.Route = "next"
+	if err = cfg.Save(); err != nil {
+		t.Fatal(err)
+	}
+	if cfg, err = Load(path); err != nil || cfg.StatusBarProblem() == nil || cfg.Route != "next" {
+		t.Fatalf("another save replaced the file's status bar: %+v %v", cfg, err)
+	}
+	cfg.SetStatusBar(DefaultStatusBarConfig())
+	if err = cfg.Save(); err != nil {
+		t.Fatal(err)
+	}
+	if cfg, err = Load(path); err != nil || cfg.StatusBarProblem() != nil {
+		t.Fatalf("reset did not repair: %v %v", cfg.StatusBarProblem(), err)
 	}
 }
 
 func TestLoadValidatesStatusBarBehaviorAndColors(t *testing.T) {
-	for _, raw := range []string{
-		`{"status_bar":{"fullscreen":"sometimes"}}`,
-		`{"status_bar":{"theme":"rainbow"}}`,
-		`{"status_bar":{"colors":{"accent":"javascript"}}}`,
-		`{"status_bar":{"colors":{"error":"#xyzxyz"}}}`,
+	for raw, item := range map[string]string{
+		`{"status_bar":{"fullscreen":"sometimes"}}`:         "status_bar.fullscreen",
+		`{"status_bar":{"theme":"rainbow"}}`:                "status_bar.theme",
+		`{"status_bar":{"colors":{"accent":"javascript"}}}`: "status_bar.colors.accent",
+		`{"status_bar":{"colors":{"error":"#xyzxyz"}}}`:     "status_bar.colors.error",
 	} {
-		path := filepath.Join(t.TempDir(), "config.json")
-		if err := os.WriteFile(path, []byte(raw), 0o600); err != nil {
-			t.Fatal(err)
-		}
-		if _, err := Load(path); err == nil {
-			t.Fatalf("Load accepted invalid config: %s", raw)
-		}
+		requireDefaultStatusBar(t, filepath.Join(t.TempDir(), "config.json"), raw, item)
 	}
 	path := filepath.Join(t.TempDir(), "config.json")
 	if err := os.WriteFile(path, []byte(`{"status_bar":{"fullscreen":"show","theme":"dark","colors":{"accent":"bright_cyan","error":"#ff0033"}}}`), 0o600); err != nil {

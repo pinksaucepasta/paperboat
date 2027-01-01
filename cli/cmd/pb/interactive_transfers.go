@@ -152,7 +152,7 @@ func actionHomeTransferHistory(parent *cobra.Command, machineID, title string) e
 			if action.ID == "details" {
 				err = showHomeText(parent, item.Basename, fmt.Sprintf("Transfer: %s\nState: %s\nSize: %d bytes\nCommitted: %d bytes\nResult: %s\nReceipt: %s", item.TransferID, item.State, item.Size, item.CommittedOffset, item.ResultCode, item.ReceiptPath))
 			} else {
-				yes, confirmErr := prompt.Confirm(prompt.ConfirmOptions{Context: parent.Context(), Title: "Cancel this transfer batch?", Description: item.Basename, Stdin: os.Stdin, Output: parent.ErrOrStderr()})
+				yes, confirmErr := prompt.Confirm(prompt.ConfirmOptions{Context: parent.Context(), Title: "Cancel this transfer batch?", Description: item.Basename + ": files that have not arrived are not sent.", Stdin: os.Stdin, Output: parent.ErrOrStderr()})
 				if interactiveCanceled(confirmErr) {
 					continue
 				}

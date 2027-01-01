@@ -44,9 +44,9 @@ pb [machine] [new] [flags]
       --record                         record this terminal, or do not open it
       --server string                  paperboat-server base URL override
       --session string                 attach an existing terminal session by name or ID
-      --status-bar string              status bar for this attach: auto, on, or off
+      --status-bar string              status bar for this attach: auto or off
       --status-bar-fullscreen string   status bar in full-screen applications: hide or show
-      --status-bar-theme string        status bar theme: terminal, dark, light, or mono
+      --status-bar-theme string        status bar theme: terminal, dark, or light
   -v, --version                        version for pb
       --workspace string               resource workspace selector: personal or a team slug
 ```

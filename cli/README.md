@@ -244,28 +244,27 @@ TUIs from losing or covering content.
 ```sh
 pb config status-bar show
 pb config status-bar preview
-pb config status-bar set mode auto                 # auto, on, off
+pb config status-bar set mode auto                 # auto, off
 pb config status-bar set fullscreen hide           # hide, show
-pb config status-bar set theme terminal             # terminal, dark, light, mono
-pb config status-bar set privacy true
+pb config status-bar set theme terminal             # terminal, dark, light
 pb config status-bar set terminal-title true
-pb config status-bar set left project,session
+pb config status-bar set left computer,terminal
 pb config status-bar set center activity
-pb config status-bar set right credits,connection
+pb config status-bar set right connection
 pb config status-bar set accent '#00d7af'
 pb config status-bar reset
 ```
 
-Use `none` to empty a widget region. Supported widgets are `project`, `session`,
-`connection`, `activity`, `config_sync`, `credits`, and `storage`; a widget can appear in
-only one region. Color overrides accept ANSI names such as `bright_cyan`, `default`, or
+Use `none` to empty a widget region. Supported widgets are `computer`, `terminal`,
+`connection`, and `activity`; a widget can appear in only one region. Without `activity` the bar shows no notices
+or errors. Color overrides accept ANSI names such as `bright_cyan`, `default`, or
 `#RRGGBB`. `NO_COLOR` disables status-bar colors without disabling the bar.
 
 Attach flags override saved behavior for one session:
 
 ```sh
 pb demo --status-bar=off
-pb demo --status-bar-fullscreen=show --status-bar-theme=mono
+pb demo --status-bar-fullscreen=show --status-bar-theme=dark
 ```
 
 `--record` on `pb connect`, `pb new` and `pb session attach` records the terminal from its first output, or opens nothing.
@@ -277,7 +276,7 @@ profile and no logo. `pb exec`, recipes and `pb ssh` keep their own shells (`pb 
 Terminal attachments use the native peer path chosen by the connection engine.
 `pb ping` reports the observed direct or relay path.
 
-The bar automatically drops storage, credits, config-sync, session, and project widgets
+The bar automatically drops the terminal and computer widgets
 in that order as width becomes constrained. Connection and active failure state retain
 priority. Terminals narrower than 20 columns receive the full viewport without a bar.
 

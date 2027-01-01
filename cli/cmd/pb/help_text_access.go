@@ -126,8 +126,8 @@ or ID), or with pb session attach. --name and --session cannot be combined. A se
 new is accepted and means the same as leaving --session out; it cannot be combined with
 --session. In a terminal, pb connect without a machine asks which one.
 
-The status bar shows connection and recording state: --status-bar auto, on or off,
---status-bar-fullscreen hide or show, --status-bar-theme terminal, dark, light or mono.
+The status bar shows connection and recording state: --status-bar auto or off,
+--status-bar-fullscreen hide or show, --status-bar-theme terminal, dark or light.
 --debug shows the pb versions in use. If the connection drops, pb reconnects; at the start of a
 line, Enter ~ r reconnects now, Enter ~ . disconnects, and ~~ sends a literal ~.
 

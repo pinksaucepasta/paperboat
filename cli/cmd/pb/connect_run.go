@@ -50,9 +50,9 @@ func addConnectFlags(command *cobra.Command) {
 }
 
 func addStatusBarFlags(command *cobra.Command) {
-	command.Flags().String("status-bar", "", "status bar for this attach: auto, on, or off")
+	command.Flags().String("status-bar", "", "status bar for this attach: auto or off")
 	command.Flags().String("status-bar-fullscreen", "", "status bar in full-screen applications: hide or show")
-	command.Flags().String("status-bar-theme", "", "status bar theme: terminal, dark, light, or mono")
+	command.Flags().String("status-bar-theme", "", "status bar theme: terminal, dark, or light")
 }
 
 func validateConnectInvocation(command *cobra.Command) error {
@@ -62,9 +62,9 @@ func validateConnectInvocation(command *cobra.Command) error {
 		return localArgumentError("--name and --session cannot be used together")
 	}
 	for name, allowed := range map[string][]string{
-		"status-bar":            {"auto", "on", "off"},
+		"status-bar":            {"auto", "off"},
 		"status-bar-fullscreen": {"hide", "show"},
-		"status-bar-theme":      {"terminal", "dark", "light", "mono"},
+		"status-bar-theme":      {"terminal", "dark", "light"},
 	} {
 		value, _ := command.Flags().GetString(name)
 		if value != "" && !containsString(allowed, strings.ToLower(strings.TrimSpace(value))) {
@@ -191,7 +191,6 @@ func actionConnectTargetInDirectory(cobraCommand *cobra.Command, c *command.Cont
 		Mode:          statusConfig.Mode,
 		Fullscreen:    statusConfig.Fullscreen,
 		Theme:         statusConfig.Theme,
-		Privacy:       statusConfig.Privacy,
 		TerminalTitle: statusConfig.TerminalTitle,
 		Colors: statusbar.Colors{
 			Foreground: statusConfig.Colors.Foreground,
