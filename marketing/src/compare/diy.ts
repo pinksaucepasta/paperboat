@@ -82,16 +82,16 @@ export const diy: Product = {
   verdict:
     "A DIY stack is plain ssh through a jump host, tmux or mosh for sessions, scp and rsync for files, sops for secrets and frp for tunnels, each part chosen and run by you. Paperboat covers the same jobs in one install, and your ssh tools keep working with it.",
   pickThem: [
-    "You want full control of every part, with no vendor in the path.",
+    "You want to choose, change and patch every part yourself.",
     "Your stack already works and someone enjoys maintaining it.",
     "You need little more than ssh, and your hosts already accept it.",
-    "You prefer to pick each tool, such as mosh for roaming or sops for secrets.",
+    "You want mosh, which echoes your typing locally on slow links.",
   ],
   pickUs: [
     "You want sessions, files, secrets and tunnels without wiring tools together.",
     "You would rather not patch a jump host or place keys on every machine.",
     "You want recordings, roles and an audit log without building them.",
-    "You work on Linux, macOS and Windows and want the same commands on each.",
+    "You want it on your own servers too, installed and updated by one tool.",
   ],
   glance: [
     {
@@ -136,7 +136,7 @@ export const diy: Product = {
     },
     {
       title: "Tunnels without a server to run",
-      body: "Names that stay, on your own domain on every plan. You add two CNAMEs and certificates are issued for you.",
+      body: "Names that stay, on your own domain on every plan. You add the records Paperboat shows and certificates are issued for you.",
     },
     {
       title: "Team controls already built",
@@ -145,8 +145,8 @@ export const diy: Product = {
   ],
   theyWin: [
     {
-      title: "Full control, no vendor",
-      body: "OpenSSH is free software under a BSD-style license, and the tools around it, like frp and upterm, are open source too. Every part runs on servers you choose.",
+      title: "Every part is open source",
+      body: "OpenSSH is free software under a BSD-style license, and the tools around it, like frp and upterm, are open source too. Paperboat is public under AGPL-3.0, except its company sign-in and billing folder.",
       source: sources.openssh,
     },
     {
@@ -200,7 +200,7 @@ export const diy: Product = {
     },
     {
       q: "Can I still self-host?",
-      a: "In part. You can run your own region, which carries your tunnels and relayed traffic, on every plan. There is no installer for the server and console yet.",
+      a: "Yes. One tool, pbh, installs and updates all of Paperboat on your own server, free with no plan limits. Or run only a relay and edge beside our cloud.",
     },
     {
       q: "Can I keep using my dotfiles repository?",

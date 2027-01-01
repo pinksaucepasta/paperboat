@@ -35,16 +35,16 @@ export const tailscale: Product = {
   verdict:
     "Tailscale connects your devices into one private network and leaves the work to the tools you run on it. Paperboat is that work: terminals that keep running, files, secrets and tunnels, and it runs next to Tailscale.",
   pickThem: [
-    "You need iPhones and iPads on the network: Tailscale has an iOS app, Paperboat does not yet.",
-    "You need subnet routers and exit nodes that carry every app's traffic, UDP included.",
-    "You want network-wide rules, with grants, ACLs and re-authentication for sensitive SSH.",
-    "You want single sign-on on every plan, and free personal use for up to 6 users.",
+    "You need iPhones and iPads on the network: Tailscale has an iOS app.",
+    "You need a network adapter: ping, every protocol, and an exit node for every app on a computer.",
+    "You want SSH that asks people to sign in again before sensitive hosts.",
+    "You want company sign-in on every hosted plan, or free hosted use for up to 6 users.",
   ],
   pickUs: [
     "You want terminals that keep running and show what you missed when you reconnect.",
-    "You want public links on your own domains, with a request inspector, on every plan.",
+    "You want tunnels on your own domain, with sign-in and a request inspector.",
+    "You want private access, subnets and an exit node with no network adapter to install on a computer.",
     "You want secrets, config, files and recordings handled for you on every machine.",
-    "You want one command to set up new machines, with no network to plan.",
   ],
   glance: [
     {
@@ -53,9 +53,9 @@ export const tailscale: Product = {
       us: "Keeps running, replays what you missed",
     },
     {
-      label: "Terminal in the browser",
-      them: { text: "SSH Console, for admins, in beta", source: sources.console },
-      us: "Yes, in the web console",
+      label: "Subnets and exit node",
+      them: { text: "Yes, subnet routers and exit nodes", source: sources.subnet },
+      us: "Yes; on a computer the exit node serves programs using the system proxy",
     },
     {
       label: "Session recording",
@@ -75,7 +75,7 @@ export const tailscale: Product = {
     {
       label: "Public link to a port",
       them: { text: "Funnel, one command (beta)", source: sources.funnel },
-      us: "Yes, with request inspector and replay",
+      us: "Yes, with sign-in, request inspector and replay",
     },
     {
       label: "Your own domain on a public link",
@@ -85,12 +85,12 @@ export const tailscale: Product = {
     {
       label: "Operating systems",
       them: { text: "Linux, macOS, Windows, iOS, Android", source: sources.download },
-      us: "Linux, macOS and Windows; an early Android app",
+      us: "Linux, macOS and Windows; an Android app",
     },
     {
       label: "Run relays yourself",
       them: { text: "Peer relays; custom DERP servers in alpha", source: sources.peer },
-      us: "Your own region: tunnels and relay, on every plan",
+      us: "All of Paperboat, free, or only your own relay and edge",
     },
     {
       label: "Price",
@@ -108,8 +108,8 @@ export const tailscale: Product = {
       body: "ENV delivers end-to-end encrypted variables to terminals, commands and scripts. Config sync applies settings from your own Git repository.",
     },
     {
-      title: "Public links on your own domains",
-      body: "Tunnels use your domain on every plan, with HTTP/1–3, gRPC, TLS passthrough and a request inspector. TCP and UDP get an address and port of their own.",
+      title: "Tunnels on your own domains",
+      body: "Tunnels use your domain on every plan, with sign-in, HTTP/1–3, gRPC, TLS passthrough and a request inspector. TCP and UDP get an address and port of their own.",
     },
     {
       title: "Recordings on every plan",
@@ -127,22 +127,22 @@ export const tailscale: Product = {
   theyWin: [
     {
       title: "Phones and tablets",
-      body: "Tailscale has iOS and Android apps, and Taildrop and auth keys work on mobile. Paperboat's Android app is early, and on iPhone and iPad you use the web console.",
+      body: "Tailscale has iOS and Android apps, and Taildrop and auth keys work on mobile. On iPhone and iPad, Paperboat is the web console.",
       source: sources.download,
     },
     {
-      title: "A network for everything",
-      body: "Subnet routers and exit nodes carry every app's traffic, and every device gets a MagicDNS name. Paperboat publishes a whole network too, over TCP and UDP, but on a computer its exit node only serves browsers and apps that use a proxy.",
-      source: sources.pricing,
+      title: "A network adapter",
+      body: "Every protocol travels, ping included, and an exit node carries every app on a computer. Paperboat adds no adapter there: no ping, and its exit node serves programs using the system proxy, so UDP calls and games go out directly.",
+      source: sources.exit,
     },
     {
-      title: "Network-wide access rules",
-      body: "Grants, ACLs, groups and tags cover every device and service on the network, and SSH check mode asks people to sign in again for sensitive hosts.",
-      source: sources.policy,
+      title: "SSH check mode",
+      body: "An SSH rule can ask people to sign in again before a sensitive host.",
+      source: sources.ssh,
     },
     {
       title: "Single sign-on on every plan",
-      body: "SSO with any identity provider is included on all plans, and SCIM from Standard. On Paperboat both come with Team, and SAML is a paid add-on.",
+      body: "SSO with any identity provider is included on all plans, and SCIM from Standard. On our cloud both come with Team, and SAML is a paid add-on; a self-hosted server signs in with your OpenID Connect provider for free.",
       source: sources.pricing,
     },
   ],
@@ -216,14 +216,14 @@ export const tailscale: Product = {
       text: "Open a Paperboat terminal for work that must outlast the connection, and use pb ssh or the generated SSH host names where you used tailnet addresses.",
     },
     {
-      text: "Replace Funnel links with a tunnel on your own domain.",
+      text: "Replace Funnel links with a tunnel, and add your own domain if you like.",
       code: "pb 3000",
     },
     {
       text: "Move what you send with Taildrop to the machines' Inboxes, and put shared variables in ENV.",
     },
     {
-      text: "Publish the LAN hosts or the network you use with pb service publish. Keep Tailscale for iPhones and exit nodes for every app, and remove it from a machine only when nothing depends on it.",
+      text: "Publish the LAN hosts or subnets you use with pb service publish, and offer an exit node with pb exit offer. Remove Tailscale from a machine only when nothing depends on it.",
     },
   ],
   faq: [
@@ -233,7 +233,7 @@ export const tailscale: Product = {
     },
     {
       q: "Is Paperboat a replacement for my Tailscale network?",
-      a: "No. Paperboat gives you machines you work on, with terminals, files, secrets and links. It also reaches the network a machine is on, over TCP and UDP.",
+      a: "For reaching your machines and their networks, often yes: every port by name, subnets, an exit node and access rules. Keep Tailscale if you need a network adapter or an iOS app.",
     },
     {
       q: "Is Paperboat end-to-end encrypted like WireGuard?",
