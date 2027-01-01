@@ -23,14 +23,17 @@ var manItalics = regexp.MustCompile(`\\fI(.*?)\\fP`)
 // date is stamped on every page; a fixed date keeps regeneration byte-stable.
 var date = time.Date(2026, 9, 19, 0, 0, 0, 0, time.UTC)
 
-// Generate renders one man page per available command of root. The returned map is keyed by
-// slash path under the docs directory ("man/man1/pb-team-list.1"). A command whose description
+// Generate renders one man page per available command of root, and the documentation site's one page for the tool. The
+// returned map is keyed by slash path under the docs directory ("man/man1/pb-team-list.1"). A command whose description
 // is too thin to stand alone is reported in the error, with its page still generated.
 func Generate(root *cobra.Command) (map[string][]byte, error) {
 	root.InitDefaultHelpCmd()
 	root.InitDefaultCompletionCmd()
 	files := map[string][]byte{}
 	var short []string
+	var page strings.Builder
+	fmt.Fprintf(&page, "---\ntitle: \"%s commands\"\ndescription: \"Every %s command and option.\"\n---\n\n"+
+		"{/* Generated from the commands' --help texts. Do not edit. */}\n", root.Name(), root.Name())
 	var globals []string // read before the walk, which hides them while it is inside a command
 	root.PersistentFlags().VisitAll(func(flag *pflag.Flag) {
 		if !flag.Hidden {
@@ -82,6 +85,7 @@ func Generate(root *cobra.Command) (map[string][]byte, error) {
 				short = append(short, c.CommandPath()+" man synopsis lost an argument placeholder")
 			}
 			files["man/man1/"+name+".1"] = manPage
+			writeSection(&page, c)
 		}
 		for _, child := range c.Commands() {
 			visit(child)
@@ -91,11 +95,26 @@ func Generate(root *cobra.Command) (map[string][]byte, error) {
 		}
 	}
 	visit(root)
+	// Relative to a module's docs directory, like every other key.
+	files["../../docs/site/reference/"+root.Name()+".mdx"] = []byte(page.String())
 	if len(short) > 0 {
 		sort.Strings(short)
 		return files, fmt.Errorf("%s", strings.Join(short, "\n"))
 	}
 	return files, nil
+}
+
+// writeSection adds one command to the site page. The texts are plain terminal
+// text, so they stay in a code block, where MDX reads no <argument> as a tag.
+func writeSection(page *strings.Builder, c *cobra.Command) {
+	fmt.Fprintf(page, "\n## `%s`\n\n````text\n%s\n\nUsage:\n  %s\n", c.CommandPath(), strings.TrimSpace(c.Long), c.UseLine())
+	if c.Example != "" {
+		fmt.Fprintf(page, "\nExamples:\n%s\n", strings.TrimRight(c.Example, "\n"))
+	}
+	if flags := c.NonInheritedFlags().FlagUsages() + c.InheritedFlags().FlagUsages(); flags != "" {
+		fmt.Fprintf(page, "\nOptions:\n%s", flags)
+	}
+	page.WriteString("````\n")
 }
 
 // Cobra's man converter treats unescaped <argument> as an HTML tag and drops
