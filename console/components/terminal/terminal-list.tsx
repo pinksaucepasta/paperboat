@@ -162,10 +162,11 @@ export function TerminalList({ machine: tabMachine }: { machine?: Machine }) {
 
   // What the rows say depends on the machines' own answers: the placeholders say as much as the rows did the last time.
   const asking = shown.some(({ session }) => isAsking(session, told[session.id]))
+  const every30 = 2 ** 30 - 1
   const some = (has: (row: (typeof shown)[number]) => boolean) =>
-    query.data && (shown.some(has) ? 1 : asking ? undefined : 0)
+    query.data && (shown.some(has) ? every30 : asking ? undefined : 0)
   // Which of the first rows have a second line, a bit each.
-  const lastLines = useLastCount(`{path}:${view}-lines`, undefined) ?? 2 ** 30 - 1
+  const lastLines = useLastCount(`{path}:${view}-lines`, undefined) ?? every30
   const lines =
     query.data &&
     (groups[0]?.rows ?? []).slice(0, 30).reduce((sum, { session }, row) => {
@@ -178,8 +179,15 @@ export function TerminalList({ machine: tabMachine }: { machine?: Machine }) {
   const answered = useCount(
     `${view}-answered`,
     some(({ session }) => Boolean(told[session.id]?.folder)),
-    1,
+    every30,
   )
+  const answer = (offline: boolean, className: string) => () =>
+    !offline &&
+    answered > 0 && (
+      <div data-line={`{path}:${view}-answered`}>
+        <TextSkeleton line="h-5" className={className} />
+      </div>
+    )
   // Closed ones: how many rows each group had, as the digits of one number (a page has at most 50; the first eight groups).
   const sizes = useLastCount(
     `${remembered}:groups`,
@@ -260,8 +268,7 @@ export function TerminalList({ machine: tabMachine }: { machine?: Machine }) {
     running && {
       header: "Running",
       className: "hidden w-[18%] xl:table-cell",
-      bar: "w-16",
-      empty: offline || !answered,
+      loading: answer(offline, "w-16"),
       // Unknown stays blank: what an unreachable terminal runs isn't known while its machine is away.
       cell: ({ session }) => {
         const details = told[session.id]
@@ -275,8 +282,7 @@ export function TerminalList({ machine: tabMachine }: { machine?: Machine }) {
     {
       header: "Folder",
       className: "hidden w-[20%] lg:table-cell",
-      bar: "w-28",
-      empty: offline || !answered,
+      loading: answer(offline, "w-28"),
       cell: ({ session }) =>
         isAsking(session, told[session.id])
           ? answered > 0 && <Skeleton className="h-2.5 w-28" />
