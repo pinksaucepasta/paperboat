@@ -398,6 +398,35 @@ func TestLANRequestsFailClosedWhileLeaseRoutesAreUnknown(t *testing.T) {
 	}
 }
 
+// Once the tunnel list was read, hosts it does not name go on through an exit node in use while the server is away; a
+// tunnel's host is still refused.
+func TestExitInUseGoesOnWhileTheServerIsAway(t *testing.T) {
+	lan, source := &lanTestSource{}, &accessTestSource{routes: []AccessRoute{{MatchType: AccessMatchExact, Hostname: "app.tunnel.example.test"}}}
+	proxy, err := StartAccessProxy(t.Context(), AccessProxyConfig{Source: source, LAN: lan})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = proxy.Close() })
+	if _, err := proxy.publishPAC(t.Context(), ""); err != nil {
+		t.Fatal(err)
+	}
+	source.mu.Lock()
+	source.snapshot = ErrAccessTemporarilyUnavailable
+	source.mu.Unlock()
+	if status, _, _ := connect(t, proxy, "new.example.org:443"); status != http.StatusOK {
+		t.Fatalf("a new destination: status %d", status)
+	}
+	if status, _, _ := connect(t, proxy, "app.tunnel.example.test:80"); status == http.StatusOK || len(lan.openedHosts()) != 1 {
+		t.Fatalf("a tunnel's host went out: status %d, opened %v", status, lan.openedHosts())
+	}
+	source.mu.Lock()
+	source.snapshot = ErrAccessAuthentication
+	source.mu.Unlock()
+	if status, _, _ := connect(t, proxy, "new.example.org:443"); status == http.StatusOK {
+		t.Fatal("a refused sign-in counts as a server that is away")
+	}
+}
+
 // exitTestStream is a stream through an exit node, as localapi returns it.
 type exitTestStream struct {
 	net.Conn

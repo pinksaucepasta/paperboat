@@ -47,6 +47,9 @@ func TestSelectedExitRefusesInsteadOfGoingDirect(t *testing.T) {
 	rule := NewRule(path, func() ([]netip.Prefix, bool) { return networks, readable }, func(s Status) { reported = append(reported, s.State) })
 	dialed := 0
 	router := lanroute.NewRouter(func(_ context.Context, target lanroute.Target) (net.Conn, error) {
+		if target.Offline { // not in use just before
+			return nil, lanroute.ErrOffline
+		}
 		dialed++
 		if target.Kind != lanroute.KindExit || target.MachineID != "mch_exit1" || target.Workspace != "personal" || target.Address != "example.com:443" {
 			t.Errorf("target %+v", target)

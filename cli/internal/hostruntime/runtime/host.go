@@ -503,9 +503,9 @@ func NewHost(ctx context.Context, config HostConfig, dependencies HostDependenci
 		}
 		// An offline terminal or exec session was admitted by the carrier from its signed scopes; the worker
 		// only checks that the capability is enabled here, and the native manager then authorizes the one session from
-		// the admitted peer (server.offlineAuthorizer).
+		// the admitted peer (server.offlineAuthorizer). A stream through an exit node is the private validator's to allow.
 		dispatchConfig.AuthorizeOffline = func(_ context.Context, header streamauth.Header) (string, error) {
-			capability := map[string]string{"terminal": "terminal.v1", "exec": "exec.v1"}[header.Consumer]
+			capability := map[string]string{"terminal": "terminal.v1", "exec": "exec.v1", "private_tcp": "private.access.v1"}[header.Consumer]
 			if capability == "" || dependencies.Capabilities != nil && !dependencies.Capabilities.Enabled(capability) {
 				return "", server.ErrStreamAuthorization
 			}

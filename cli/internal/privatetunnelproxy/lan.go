@@ -226,15 +226,30 @@ func (p *AccessProxy) serveForward(writer http.ResponseWriter, request *http.Req
 	forward.ServeHTTP(writer, request)
 }
 
-// leaseHost reports whether host is one of the current tunnel routes, which keep their HTTPS-only rule.
+// leaseHost reports whether host is one of the current tunnel routes, which keep their HTTPS-only rule. While the server
+// does not give the list, the last one decides: what it does not name goes on through an exit node in use.
 func (p *AccessProxy) leaseHost(ctx context.Context, host string) (bool, error) {
-	routes, err := p.snapshot(ctx)
+	p.pacMu.RLock()
+	last := p.pacRoutes
+	p.pacMu.RUnlock()
+	listing, cancel := ctx, context.CancelFunc(func() {})
+	if last != nil {
+		listing, cancel = context.WithTimeout(ctx, leaseListWait)
+	}
+	routes, err := p.snapshot(listing)
+	cancel()
+	if last != nil && ctx.Err() == nil && (errors.Is(err, ErrAccessTemporarilyUnavailable) || errors.Is(err, context.DeadlineExceeded)) {
+		routes, err = last, nil
+	}
 	if err != nil {
 		return false, err
 	}
 	normalized, err := normalizeAccessRoutes(routes)
 	return err == nil && accessHostAllowed(host, normalized), err
 }
+
+// leaseListWait bounds the wait for the tunnel list when there is an earlier one.
+const leaseListWait = 2 * time.Second
 
 // trackedConn leaves the proxy's active set when the request's stream closes.
 type trackedConn struct {

@@ -127,6 +127,9 @@ type Target struct {
 	ServiceID string
 	Address   string
 	Workspace string // whose offer of the exit node is used
+	// Offline: the server lists the exit node as offline. While it was in use just before, it is still tried: the list is
+	// behind after an outage of the server.
+	Offline bool
 }
 
 // ExitRule is the selected exit node's routing rule (owned by the exit-node code, plugged in with SetExit).
@@ -440,7 +443,8 @@ func (r *Router) target(host *string, port uint16) (Target, string, error) {
 		exit := r.exit
 		r.mu.RUnlock()
 		if exit != nil {
-			if err := exit.Unusable(); err != nil {
+			err := exit.Unusable()
+			if target.Offline = err == ErrOffline; err != nil && !target.Offline {
 				return Target{}, "", exitRefusal(err, err)
 			}
 		}
@@ -451,6 +455,9 @@ func (r *Router) target(host *string, port uint16) (Target, string, error) {
 // OpenLANPackets is OpenLAN for a UDP port.
 func (r *Router) OpenLANPackets(ctx context.Context, host string, port uint16, handler udpflow.Handler) (udplink.Packets, error) {
 	target, machine, err := r.target(&host, port)
+	if err == nil && target.Offline {
+		err = exitRefusal(ErrOffline, ErrOffline)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -567,6 +574,9 @@ func (r *Router) retargeted(ctx context.Context, old Target, again func() (Targe
 func explain(err error, target Target, machine, host string, port uint16) error {
 	if due := SignInDue(err); due != nil {
 		return due
+	}
+	if target.Kind == KindExit && target.Offline && errors.Is(err, ErrOffline) {
+		return exitRefusal(ErrOffline, err)
 	}
 	where := "port " + strconv.Itoa(int(port)) + " of " + host
 	for _, known := range []struct {

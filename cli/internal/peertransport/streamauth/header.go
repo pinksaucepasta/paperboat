@@ -72,6 +72,16 @@ func NewResume(sessionID, streamID, resource string, deadline time.Time, maximum
 	return value, nil
 }
 
+// NewOfflineExit asks the exit node for one more destination under the access it last confirmed with Paperboat, which
+// does not answer now. target is the binding of that access with the new destination.
+func NewOfflineExit(operationID, streamID string, deadline time.Time, maximumBytes uint64, target []byte) (Header, error) {
+	value := Header{Version: Version, OperationID: operationID, Consumer: peerconsumer.PrivateTCP, StreamID: streamID, DeadlineUnix: deadline.UTC().Unix(), MaximumBytes: maximumBytes, Offline: true, Target: string(target)}
+	if value.Validate(time.Time{}) != nil {
+		return Header{}, ErrInvalid
+	}
+	return value, nil
+}
+
 func NewNativePrivate(operationID, consumer, streamID, credential string, deadline time.Time, maximumBytes uint64, target []byte) (Header, error) {
 	value := Header{Version: Version, OperationID: operationID, Consumer: consumer, StreamID: streamID, Credential: credential, DeadlineUnix: deadline.UTC().Unix(), MaximumBytes: maximumBytes, Target: string(target)}
 	if value.Validate(time.Time{}) != nil {
@@ -93,7 +103,7 @@ func (h Header) Validate(now time.Time) error {
 		return ErrInvalid
 	}
 	resume := h.Resume != ""
-	if (h.Offline || resume) != (h.Credential == "") || h.Offline && !peerconsumer.Offline(h.Consumer) {
+	if (h.Offline || resume) != (h.Credential == "") || h.Offline && !peerconsumer.Offline(h.Consumer) && h.Consumer != peerconsumer.PrivateTCP {
 		return ErrInvalid
 	}
 	if resume && (h.Offline || h.Consumer != "terminal" || len(h.Resume) > 128) {

@@ -279,7 +279,7 @@ func NewNativeDispatchHandler(config NativeDispatchConfig) (*NativeDispatchHandl
 			}
 			// An offline header and the carrier-admitted peer likewise come together or not at all, only on a stream, only
 			// for the sessions a host may start offline.
-			if header.Offline != (envelope.Offline != nil) || (envelope.Offline != nil && (operation != "stream" || envelope.Resume != nil || envelope.Offline.AccountID == "" || envelope.Offline.EndpointID == "" || header.Consumer != "terminal" && header.Consumer != "exec")) {
+			if header.Offline != (envelope.Offline != nil) || (envelope.Offline != nil && (operation != "stream" || envelope.Resume != nil || envelope.Offline.AccountID == "" || envelope.Offline.EndpointID == "" || header.Consumer != "terminal" && header.Consumer != "exec" && header.Consumer != "private_tcp")) {
 				recordNativeAdmissionFailure("offline_peer", ErrStreamAuthorization)
 				http.Error(w, "invalid dispatch offline session", http.StatusBadRequest)
 				return

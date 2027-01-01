@@ -81,7 +81,7 @@ func (s *Session) MeterIncoming(conn net.Conn, header streamauth.Header, accessS
 		return conn
 	}
 	peerAccountID := ""
-	if header.Offline {
+	if header.Offline && header.Consumer != peerconsumer.PrivateTCP { // an exit node's stream has an access session
 		peerAccountID = s.binding.AccountID
 	}
 	target, exit := flowTarget(header)
@@ -220,6 +220,9 @@ func (s *Session) Accept(ctx context.Context) (net.Conn, error) {
 // OpenAuthorized sends the canonical operation credential before exposing the
 // stream. Network admission and application authorization remain independent.
 func (s *Session) OpenAuthorized(ctx context.Context, header streamauth.Header, accessSessionID, capability string) (net.Conn, error) {
+	if header.Offline {
+		return s.OpenOffline(ctx, header)
+	}
 	resource := accessSessionID
 	if !s.owner.authority.Allows(s.peerID, resource, capability, "dial") {
 		// An access session this document does not hold (a new operation's, committed after the last refresh; a
