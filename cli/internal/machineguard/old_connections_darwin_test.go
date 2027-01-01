@@ -27,25 +27,23 @@ func TestEndFastDownload(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = listener.Close() })
-	go func() {
-		for {
-			conn, err := listener.Accept()
-			if err != nil {
-				return
-			}
-			go func() {
-				defer conn.Close()
-				for data := make([]byte, 256<<10); err == nil; _, err = conn.Write(data) {
-				}
-			}()
-		}
-	}()
 	failed := 0
 	for round := range rounds {
 		conn, err := net.Dial("tcp", listener.Addr().String())
 		if err != nil {
 			t.Fatal(err)
 		}
+		far, err := listener.Accept()
+		if err != nil {
+			t.Fatal(err)
+		}
+		go func() {
+			for data := make([]byte, 256<<10); ; {
+				if _, err := far.Write(data); err != nil {
+					return
+				}
+			}
+		}()
 		ended, got := make(chan error, 1), int64(0)
 		go func() { n, err := io.Copy(io.Discard, conn); got = n; ended <- err }()
 		time.Sleep(300*time.Millisecond + time.Duration(round%10)*17*time.Millisecond)
@@ -67,6 +65,8 @@ func TestEndFastDownload(t *testing.T) {
 			failed++
 		}
 		_ = conn.Close()
+		_ = far.(*net.TCPConn).SetLinger(0) // gone before the address is
+		_ = far.Close()
 		end := <-ended
 		t.Logf("round %d: %v after %s, %d MB, reader: %v", round, err, took.Round(100*time.Microsecond), got>>20, end)
 	}
