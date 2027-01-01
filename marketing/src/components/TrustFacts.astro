@@ -15,7 +15,7 @@ if (statusUrl) facts.push(["pulse", "Status page", "See how our service is doing
 
 <ul class="trust" aria-label="For companies">
   {facts.map(([icon, name, line, href]) => <li>
-    <a href={href}>
+    <a href={href} {...(href.startsWith("http") && { target: "_blank", rel: "noopener" })}>
       <Icon name={icon} size={18} />
       <span><b>{name}</b>{line}</span>
     </a>
