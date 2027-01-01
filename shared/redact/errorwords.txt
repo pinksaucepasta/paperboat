@@ -4448,6 +4448,7 @@ maximum_bytes
 maximum_dirty_delay
 maximum_version
 may
+may_create_team
 mb
 mcp
 mcp_approvals
