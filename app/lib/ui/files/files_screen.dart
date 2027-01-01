@@ -376,7 +376,6 @@ class _Unsaved extends StatelessWidget {
             onPressed: () => _fix(context),
             child: Text(switch (unsaved.fix) {
               'folder' => 'Choose folder',
-              'storage' => 'Allow',
               _ => 'Try again',
             }),
           ),

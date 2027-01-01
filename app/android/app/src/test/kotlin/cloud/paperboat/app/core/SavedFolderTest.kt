@@ -14,14 +14,13 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
-import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 
-/** Received folders, on Android 9's plain Downloads folder unless a test says otherwise. */
+/** Received folders, saved to Downloads through [SavedFilesTest.Media]. */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [28])
+@Config(sdk = [34])
 class SavedFolderTest {
     private val context = RuntimeEnvironment.getApplication()
     private val inbox = File(context.filesDir, "Inbox/one").apply { mkdirs() }
@@ -32,8 +31,10 @@ class SavedFolderTest {
     @Suppress("DEPRECATION")
     private val downloads = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), "Paperboat")
 
+    private lateinit var media: SavedFilesTest.Media
+
     @Before
-    fun newStorage() = useNewStorage()
+    fun newStorage() { media = useNewStorage() }
 
     private fun received(name: String, vararg files: Pair<String, String>, at: Long = 1_700_000_000_000): File {
         val dir = File(inbox, name).apply { mkdirs() }
@@ -190,9 +191,7 @@ class SavedFolderTest {
     }
 
     @Test
-    @Config(sdk = [34]) // MediaStore: files only, folders are their paths
-    fun laterAndroidsSaveAFolderThroughMediaStore() {
-        val media = Robolectric.buildContentProvider(SavedFilesTest.Media::class.java).create("media").get()
+    fun mediaStoreHasFilesOnlyAndFoldersAreTheirPaths() {
         save.saveFolder(photos()) // killed before the list knows of it: the sweep undoes it first
         val first = saved.sweep().single()
         assertEquals("photos" to 3, first.name to first.files)

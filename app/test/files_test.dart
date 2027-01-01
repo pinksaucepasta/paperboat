@@ -118,7 +118,6 @@ void main() {
 
   for (final (fix, button, call) in [
     ('folder', 'Choose folder', 'files.chooseSaveFolder'),
-    ('storage', 'Allow', 'inbox.saveAgain'),
     ('retry', 'Try again', 'inbox.saveAgain'),
   ]) {
     testWidgets('files that could not be saved say why and offer $button', (
