@@ -20,7 +20,7 @@ func TestSignInDeviceName(t *testing.T) {
 	}{
 		{"model name when nothing is typed", nil, "Test device", false},
 		{"blank is nothing typed", arguments{"deviceName": "   "}, "Test device", false},
-		{"typed name, trimmed, kept as typed", arguments{"deviceName": "  Anvit's Pixel 6a "}, "Anvit's Pixel 6a", false},
+		{"typed name, trimmed, kept as typed", arguments{"deviceName": "  Ana's Pixel 6a "}, "Ana's Pixel 6a", false},
 		{"too long", arguments{"deviceName": strings.Repeat("x", maxDeviceName+1)}, "", true},
 		{"line break", arguments{"deviceName": "two\nlines"}, "", true},
 	} {
