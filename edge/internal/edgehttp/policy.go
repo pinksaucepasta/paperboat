@@ -341,6 +341,12 @@ func configureProxyDiagnostics(proxy *httputil.ReverseProxy, observe func(contex
 		if observe != nil {
 			observe(request.Context(), err)
 		}
+		// The page for an app or machine that does not answer is no event of the edge. "Route unavailable" pages stay
+		// one: nothing else reports a route binding mismatch.
+		var unanswered originFailure
+		if (datacarrier.PeerEnded(err) || errors.As(err, &unanswered) || errors.Is(err, ErrRuntimeRouteResponseHeaderTimeout)) && !errors.Is(err, ErrDataCarrierRouteUnavailable) {
+			writer = reportedPage{writer}
+		}
 		if errors.Is(err, connectorprotocol.ErrPublicationBlocked) {
 			var blocked connectorprotocol.PublicationBlockedError
 			errors.As(err, &blocked)
