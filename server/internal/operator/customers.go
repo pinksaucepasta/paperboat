@@ -69,7 +69,7 @@ const planNow = `coalesce(CASE WHEN billing_workspace_paid_until(w)>now() THEN w
 const liveMachine = `m.state IN ('online','offline','disconnected')`
 
 const accountColumns = `u.primary_email,u.display_name,u.status,u.version,` + planNow + `,coalesce(w.state,'free'),
- (SELECT count(*) FROM user_machines m WHERE m.user_id=u.id AND ` + liveMachine + `),
+ (SELECT count(*) FROM user_machines m WHERE m.user_id=u.id AND m.owner_team_id IS NULL AND ` + liveMachine + `),
  greatest(u.created_at,(SELECT max(CASE WHEN s.revoked_at IS NULL THEN s.updated_at ELSE s.created_at END) FROM sessions s WHERE s.user_id=u.id),
   (SELECT max(coalesce(c.last_used_at,c.created_at)) FROM cli_client_sessions c WHERE c.user_id=u.id AND c.user_machine_id IS NULL)),
  u.created_at,coalesce(b.reason,''),b.banned_at,
@@ -610,7 +610,7 @@ func (s *Service) readMachines(ctx context.Context, tx *db.Tx, target, after str
 	if err = stateFilter(&rows, f["state"], map[string]string{"": live, "online": live + ` AND ` + s.machineOnline(), "offline": live + ` AND NOT ` + s.machineOnline(), "removed": `(m.deleted_at IS NOT NULL OR m.revoked_at IS NOT NULL)`}); err != nil {
 		return p, err
 	}
-	for key, condition := range map[string]string{"account": `m.user_id=?`, "team": `m.owner_team_id=?`, "platform": `m.platform=?`, "version": fleetVersion + `=?`} {
+	for key, condition := range map[string]string{"account": `m.user_id=? AND m.owner_team_id IS NULL`, "team": `m.owner_team_id=?`, "platform": `m.platform=?`, "version": fleetVersion + `=?`} {
 		if f[key] != "" {
 			rows.and(condition, f[key])
 		}
