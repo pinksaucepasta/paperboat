@@ -1,6 +1,7 @@
 "use client"
 
 import { useRouter } from "next/navigation"
+import { BugReportsList } from "@/components/customers/bug-reports"
 import { ErrorsList } from "@/components/customers/errors"
 import { CursorTable } from "@/components/cursor-table"
 import { Name } from "@/components/data-table"
@@ -14,12 +15,14 @@ import { capital, formatCount } from "@/lib/format"
 import { referenceIn, requestIn } from "@/lib/error-search"
 import { useTab, useUrlParam, useUrlSearch } from "@/lib/url-state"
 
-/** Every error people were shown, found by what they quote, and every failure the error tracker has, where one is connected. */
+/** Every error people were shown, found by what they quote, the bug reports they sent, and every failure the error tracker has, where one is connected. */
 export default function ErrorsPage() {
   const router = useRouter()
   const tracker = useFeature("error_tracker")
   const [typed, setTyped, asked] = useUrlSearch("q")
-  const [tab, setTab] = useTab(tracker ? (["shown", "tracker", "slow", "logs"] as const) : (["shown"] as const))
+  const [tab, setTab] = useTab(
+    tracker ? (["shown", "reports", "tracker", "slow", "logs"] as const) : (["shown", "reports"] as const),
+  )
   const [show, setShow] = useUrlParam("show", "failures")
   const [part, setPart] = useUrlParam("part", "")
   const [level, setLevel] = useUrlParam("level", "")
@@ -86,19 +89,26 @@ export default function ErrorsPage() {
                 ]
         }
       />
-      {tracker && (!asked || logs) ? (
+      {!asked || logs ? (
         <Tabbed
           label="Errors"
           value={tab}
           onChange={setTab}
           tabs={[
             { id: "shown", title: "Shown to people" },
-            { id: "tracker", title: "All failures" },
-            { id: "slow", title: "Slow requests" },
-            { id: "logs", title: "Logs" },
+            { id: "reports" as const, title: "Bug reports" },
+            ...(tracker
+              ? ([
+                  { id: "tracker", title: "All failures" },
+                  { id: "slow", title: "Slow requests" },
+                  { id: "logs", title: "Logs" },
+                ] as const)
+              : []),
           ]}
         >
-          {tab === "tracker" ? (
+          {tab === "reports" ? (
+            <BugReportsList />
+          ) : tab === "tracker" ? (
             <TrackerIssues />
           ) : tab === "slow" ? (
             <SlowRequests />

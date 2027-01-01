@@ -19,6 +19,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/diagnosticuploads"
+	"github.com/pinksaucepasta/paperboat/server/internal/operator"
 	"github.com/pinksaucepasta/paperboat/server/internal/operatorauth"
 	"github.com/pinksaucepasta/paperboat/server/internal/supportreport"
 )
@@ -174,13 +175,16 @@ func testSupportBundleDownload(t *testing.T, database *db.DB, reports *supportre
 	if err != nil {
 		t.Fatal(err)
 	}
-	router := NewRouter(Options{Config: cfg, SupportReports: reports, DiagnosticUploads: uploads, Auth: accounts, OperatorAuth: &operatorauth.Service{Store: database}, OperatorAudit: audit.NewWriter(database), Logger: slog.New(slog.NewTextHandler(io.Discard, nil))})
-	get := func(path, cookie, value string) *httptest.ResponseRecorder {
-		request := httptest.NewRequest("GET", "/v1/admin/support/"+path, nil)
+	router := NewRouter(Options{Config: cfg, SupportReports: reports, DiagnosticUploads: uploads, Operator: operator.NewService(database), Auth: accounts, OperatorAuth: &operatorauth.Service{Store: database}, OperatorAudit: audit.NewWriter(database), Logger: slog.New(slog.NewTextHandler(io.Discard, nil))})
+	call := func(path, cookie, value string) *httptest.ResponseRecorder {
+		request := httptest.NewRequest("GET", path, nil)
 		request.AddCookie(&http.Cookie{Name: cookie, Value: value})
 		response := httptest.NewRecorder()
 		router.ServeHTTP(response, request)
 		return response
+	}
+	get := func(path, cookie, value string) *httptest.ResponseRecorder {
+		return call("/v1/admin/support/"+path, cookie, value)
 	}
 	finished := sent("uploaded", time.Hour)
 	if r := get(finished, operatorSessionCookie, operatorToken); r.Code != 200 || !strings.Contains(r.Body.String(), `"diagnostic_bundle":{"state":"uploaded"`) || !strings.Contains(r.Body.String(), `"bytes":42`) {
@@ -193,6 +197,20 @@ func testSupportBundleDownload(t *testing.T, database *db.DB, reports *supportre
 		if r := get(reference+"/bundle", operatorSessionCookie, operatorToken); r.Code != 404 || !strings.Contains(r.Body.String(), "diagnostic_upload_not_found") {
 			t.Fatalf("%s: %d %s", name, r.Code, r.Body.String())
 		}
+	}
+	// The list has the finished upload only, and names what sent it.
+	list := "/v1/admin/bug-reports?account=" + owner
+	if r := call(list, operatorSessionCookie, operatorToken); r.Code != 200 || !strings.Contains(r.Body.String(), `"total":1,`) || !strings.Contains(r.Body.String(), finished) || !strings.Contains(r.Body.String(), `"app":false,"computer":"Test"`) || !strings.Contains(r.Body.String(), `"bytes":42`) {
+		t.Fatalf("bug reports: %d %s", r.Code, r.Body.String())
+	}
+	if _, err := database.Pool().Exec(ctx, `UPDATE cli_client_sessions SET device_type='app' WHERE id=$1`, cli); err != nil {
+		t.Fatal(err)
+	}
+	if r := call(list, operatorSessionCookie, operatorToken); !strings.Contains(r.Body.String(), `"app":true`) {
+		t.Fatalf("a bug report of the app: %d %s", r.Code, r.Body.String())
+	}
+	if r := call(list, auth.DevSessionCookieName, customerToken); r.Code != 403 {
+		t.Fatalf("a customer's session lists bug reports: %d %s", r.Code, r.Body.String())
 	}
 	objects.statErr = errors.New("storage down")
 	if r := get(finished+"/bundle", operatorSessionCookie, operatorToken); r.Code != 503 || !strings.Contains(r.Body.String(), "diagnostic_upload_unavailable") {

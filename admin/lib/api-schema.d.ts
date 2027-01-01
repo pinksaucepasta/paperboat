@@ -5799,6 +5799,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/admin/bug-reports": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The uploaded diagnostic bundles still kept, newest first
+         * @description Current active operator account and separate operator session required. See docs/runbooks/operator-admin.md. Audited before disclosure; unavailable auditing fails closed.
+         */
+        get: operations["get_v1_admin_bug_reports"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/admin/support": {
         parameters: {
             query?: never;
@@ -19638,6 +19658,23 @@ export interface components {
             total: number;
             total_capped?: boolean;
             items: components["schemas"]["OperatorCustomerSession"][];
+            next_cursor?: string;
+        };
+        OperatorBugReport: {
+            support_reference: string;
+            owner: components["schemas"]["OperatorPerson"];
+            /** @description Sent by the app; otherwise by pb or its menu bar app */
+            app: boolean;
+            /** @description The sender's name */
+            computer: string;
+            /** Format: date-time */
+            sent_at: string;
+            bytes: number;
+        };
+        OperatorBugReportPage: {
+            total: number;
+            total_capped?: boolean;
+            items: components["schemas"]["OperatorBugReport"][];
             next_cursor?: string;
         };
         OperatorSupportReference: {
@@ -34610,6 +34647,69 @@ export interface operations {
             };
             401: components["responses"]["Error"];
             503: components["responses"]["Error"];
+        };
+    };
+    get_v1_admin_bug_reports: {
+        parameters: {
+            query?: {
+                limit?: number;
+                cursor?: string;
+                /** @description Only what one account sent */
+                account?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Cache-Control: no-store. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["OperatorBugReportPage"];
+                    };
+                };
+            };
+            /** @description Invalid target, body, pagination or confirmation */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Browser authentication required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Operator session or capability required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Evidence, provider or audit unavailable; outcome may require checking target state */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
         };
     };
     get_v1_admin_support: {
