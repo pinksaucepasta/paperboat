@@ -93,6 +93,15 @@ type forwardSpec struct {
 	stats       *forwardStats
 }
 
+// forwardFailure reports the mesh's failures; the server's maintenance is none.
+func forwardFailure(reporter *reporting.Reporter) func(string, error) {
+	return func(stage string, err error) {
+		if !errors.Is(err, control.ErrMaintenance) {
+			reporter.ObserveFailure(context.Background(), stage, err)
+		}
+	}
+}
+
 // customerSeedInterval is how often a customer's edge asks the server who holds what: a new TCP or UDP port opens on it after this.
 const customerSeedInterval = 2 * time.Second
 
@@ -112,11 +121,7 @@ func newForwardComponent(spec forwardSpec) (*forwardComponent, error) {
 		NodeID: spec.nodeID, Certificate: spec.certificate,
 		Peers: sources, Holders: sources, Held: spec.held, Injector: spec.public, TCPInjector: spec.public, UDPInjector: spec.public,
 		DialTimeout: d.ForwardDial(), OpenTimeout: d.ForwardOpen(), PeerInterval: d.ForwardPeers(), MaxPeerStale: d.ForwardPeerStale(), SeedInterval: seed, ByWorkspace: d.SelfHosted, MaxStreamsPerPeer: d.ForwardMaxStreams(),
-		OnFailure: func(stage string, err error) {
-			if !errors.Is(err, control.ErrMaintenance) {
-				spec.reporter.ObserveFailure(context.Background(), stage, err)
-			}
-		},
+		OnFailure: forwardFailure(spec.reporter),
 		OnOutcome: func(outcome string) {
 			_ = spec.metrics.IncCounter(edgetelemetry.MetricForward, sharedmetrics.Labels{"outcome": outcome})
 		},
