@@ -1,22 +1,29 @@
 # Contributing
 
-Thanks for helping. Paperboat is young and changes quickly, so a short conversation first
-saves wasted work.
+Thanks for helping. Paperboat is young and changes quickly, so a short conversation first saves wasted work.
 
-- **Bugs:** open an issue with your `pb version`, OS, and what `pb doctor` reports. Security problems go the private way
-  of [SECURITY.md](SECURITY.md).
-- **Small fixes** (typos, docs, obvious bugs): send a pull request.
-- **Features or behaviour changes:** open an issue first and wait for agreement before
-  writing code.
+- **Bugs:** open an issue with your `pb version`, your system, and what `pb doctor` reports.
+- **Security problems:** never in an issue. Follow [SECURITY.md](SECURITY.md).
+- **Small fixes** (typos, documentation, obvious bugs): send a pull request.
+- **Features and changes in behaviour:** open an issue first and wait for agreement before you write code.
 
-A new issue is labelled `state: needs triage`; a maintainer replaces that with `state: needs info`, `state: confirmed`,
-`state: duplicate` or `state: wontfix`. A confirmed issue closes when the pull request that says `Fixes #<number>` merges.
-The labels are listed in [.github/labels.tsv](.github/labels.tsv).
+Everyone here follows the [Code of Conduct](CODE_OF_CONDUCT.md).
 
-## Developing
+## Set up
 
-Go 1.27 or later; the modules are tied together by `go.work`. `make build` puts the binaries in `.build/`, `make test` runs
-vet and the unit tests.
+You need the Go release in [.go-version](.go-version) and [Bun](https://bun.sh) in the version `package.json` names. Docker is needed for
+`make dev` and for tests that use PostgreSQL.
+
+```sh
+make build                     # the programs, in .build/
+make test                      # vet and unit tests of every Go module
+bun install && bun run check   # web packages: format, lint, types, tests
+make hooks                     # once: checks formatting before each commit and push
+```
+
+To run one test: `cd cli && go test ./internal/policy -run TestName`, or `bun test lib/name.test.ts` in a web package.
+
+## Run all of it
 
 `make dev` runs on this computer what a self-hosted Paperboat on one machine has: PostgreSQL, the server, console, admin panel, a
 node (edge and relay), file storage (Garage), error tracker (GlitchTip) and the watcher, and builds a `pb` for it. Only backups are
@@ -66,35 +73,42 @@ two runs at a time.
 
 ## Where things go
 
-- The table in the [README](README.md#how-its-built) names the packages. Code that two of them need goes to `shared/` (Go)
-  or `packages/ui/` (web).
-- Root `tools/` holds only what several packages or the whole repository use. What one package needs lives in that
-  package's own `tools/`. Nothing belongs in both.
-- Every package has a README with the headings **What it is**, **How it works**, **Run it**, **Test it**, **Settings**,
-  **Layout** and **Licence**, in this order. CI checks them.
-- Documentation for users is on the documentation site (`docs/site/`), not in the packages.
+The [README](README.md#how-its-built) says what each folder is. Every package is laid out the same way, and CI checks it:
+
+| Package | At its top level |
+|---|---|
+| Go programs: `cli`, `server`, `relay`, `edge`, `helper` | `cmd/` programs, `internal/` code, `deploy/` image and installer, and `docs/` and `tools/` where there is something to put in them |
+| Web packages | the settings files their tools look for; code in `app/` or `src/`, `components/` and `lib/`; scripts in `tools/`; the image in `deploy/` |
+
+- Code that two Go programs need goes to `shared/`, code that console and admin need to `packages/ui/`. A package used by one program lives in it.
+- A script that one package needs lives in its own `tools/`. Root `tools/` is for what several packages or the whole repository use.
+- Every package has a README with the headings **What it is**, **How it works**, **Run it**, **Test it**, **Settings**, **Layout** and
+  **Licence**, in this order.
+- Documentation for users is in `docs/site/`, not in the packages.
+- The top level has one of each: `Makefile`, `renovate.json`, `.dockerignore`.
 
 ## Pull requests
 
-- One change per pull request, with a test that fails without it where possible.
-- Run `make test` (and `bun run check` in `console/` for console changes) before pushing. `make hooks` checks formatting
-  before every commit and push.
-- Describe what broke or is missing, the cause, and how you checked the fix.
+- One change each. Say what broke or is missing, why, and how you checked the fix.
+- A change in behaviour comes with a test that fails without it.
+- Something people will notice gets a line in [CHANGELOG.md](CHANGELOG.md).
+- Code you copy from elsewhere, or a file you add from another project, gets a row in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+- You may use AI tools. You are responsible for the result: read it, understand it and test it before you send it.
+- Accept the [Contributor License Agreement](CLA.md) by ticking its box. You keep your rights in your work.
 
-Every pull request runs the fast checks: format, lint, build and unit tests of what it touches, and the
-[Contributor License Agreement](CLA.md) (you keep your rights in your work). `CI` is the one result of them; the full set
-for all platforms runs in the merge queue. A pull request from a fork gets no secrets, and its checks start after a
-maintainer approves them.
+Every pull request runs the quick checks: format, lint, build and unit tests of what it touches. The full set, for every platform, runs in
+the merge queue. A pull request from a fork gets no secrets, and its checks start after a maintainer approves them.
 
-`main` changes only through a pull request with `CI` and `CLA` green and the approval of a code owner
-([.github/CODEOWNERS](.github/CODEOWNERS)); nobody force-pushes or deletes it. A repository admin may merge without the
-second person, which is how a single maintainer merges their own work: `gh pr merge <number> --rebase --admin`, once both
-checks are green.
+`main` changes only through a pull request with `CI` and `CLA` green and the approval of a [code owner](.github/CODEOWNERS).
 
-## Releases
+## Issues
 
-A release is a tag `year.month.day.number` (`2027.01.05.0`) on a green commit of `main`, made by `tools/release/release.py`; only
-maintainers make or move such tags. The run waits for an approval in the `release` environment before it drafts the
-release, whose notes are the top section of [CHANGELOG.md](CHANGELOG.md).
+A new issue is labelled `state: needs triage`. A maintainer changes that to `state: needs info`, `state: confirmed`, `state: duplicate` or
+`state: wontfix`. A confirmed issue closes when a pull request that says `Fixes #<number>` merges. [All labels](.github/labels.tsv).
 
-Please follow the [Code of Conduct](CODE_OF_CONDUCT.md).
+## For maintainers
+
+- While there is only one, a maintainer merges their own work with `gh pr merge <number> --rebase --admin`, once both checks are green.
+- A release is a tag `year.month.day.number`, such as `2027.01.05.0`, on a green commit of `main`. `tools/release/release.py` makes it, the
+  `release` environment waits for an approval, and the notes are the top section of the changelog. See
+  [tools/release](tools/release/README.md).

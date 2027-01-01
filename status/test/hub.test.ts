@@ -135,7 +135,7 @@ class Answer:
 h.urllib.request.OpenerDirector.open = lambda self, r, timeout: out.append({"path": r.selector, "headers": dict(r.header_items()), "body": r.data.decode()}) or Answer()
 h.report_deploy({"status": {"url": "https://status.example.test", "key_file": key.name}}, "rolled_back", "release 1", "checks")
 print(json.dumps(out))`,
-        new URL("../../deploy", import.meta.url).pathname,
+        new URL("../../tools/release", import.meta.url).pathname,
         KEYS.deploy,
       ],
       { encoding: "utf8", env: { ...process.env, PYTHONDONTWRITEBYTECODE: "1" } },

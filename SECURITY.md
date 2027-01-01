@@ -1,12 +1,27 @@
-# Security Policy
+# Security
 
-## Reporting a vulnerability
+## Report a vulnerability
 
-Please report vulnerabilities privately through
-[GitHub security advisories](https://github.com/pinksaucepasta/paperboat/security/advisories/new) or by email to
-contact@paperboat.cloud. Do not open a public issue.
+Report it privately, never in a public issue or pull request:
 
-We will confirm receipt, investigate, and agree a disclosure timeline with you. Fixes ship
-in the latest release only.
+- through [GitHub's private report](https://github.com/pinksaucepasta/paperboat/security/advisories/new), or
+- by email to contact@paperboat.cloud, with "Security" in the subject.
 
-The threat model is in [cli/docs/threat-model.md](cli/docs/threat-model.md).
+Useful in a report: the part and version (`pb version`), your system, what an attacker needs beforehand, the steps to reproduce it, and what it
+makes possible. An incomplete report is welcome too. If you are not sure whether something is a security problem, report it privately.
+
+## What happens then
+
+We confirm that we received it, look into it, and agree with you when the details are published. The published advisory names the
+affected versions and, unless you would rather not, you.
+
+Test with your own account, machines and servers only. Do not open, change or copy other people's data, and do not disturb the
+service for others.
+
+## Supported versions
+
+Only the latest release gets security fixes. `pb` updates itself; `pbh update` updates a self-hosted server.
+
+## What Paperboat protects
+
+The [threat model](cli/docs/threat-model.md) says what is trusted and what each server can see.

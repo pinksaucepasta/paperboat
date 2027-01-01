@@ -9,6 +9,7 @@ void registerLicences() {
     'Simple Icons (OS marks)': 'assets/icons/LICENSE-simple-icons.txt',
     'Ghostty (terminal)': 'assets/licenses/ghostty.txt',
     'T3 Code (terminal view)': 'assets/licenses/t3code.txt',
+    'AndroidX, UnifiedPush': 'assets/licenses/android.txt',
     'Tailscale (network)': 'assets/licenses/tailscale.txt',
     // Written by tools/build-core.sh: the Go libraries inside the app.
     'Go libraries': 'assets/licenses/go.txt',

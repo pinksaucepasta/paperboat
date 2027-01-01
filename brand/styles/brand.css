@@ -3,7 +3,7 @@
 @import "@fontsource-variable/jetbrains-mono";
 
 /*
- * Paperboat brand: tokens, fonts and base styles shared by the marketing site and the status page. Brand values follow console/DESIGN.md (Brand): pure-grey neutrals,
+ * Paperboat brand: tokens, fonts and base styles shared by the marketing site and the status page. Pure-grey neutrals,
  * one blue that means something, Figtree for headings, Geist for reading, JetBrains Mono for
  * anything you might type. Every font size, line height and space on the site is one of the
  * tokens below; components never set their own.

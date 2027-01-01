@@ -2,7 +2,6 @@
 **/.env
 **/.env.*
 !**/.env.example
-**/config.local.json
 
 # Build output
 **/.build/
@@ -25,9 +24,6 @@ coverage.*
 **/.astro/
 **/.turbo/
 **/__pycache__/
-
-# Local status drill evidence
-status/drill-results/
 
 # CI test events, written into the workspace by the go test steps (tools/ci/job.sh)
 /gotest-events/

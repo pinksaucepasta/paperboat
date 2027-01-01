@@ -24,8 +24,9 @@ browser ── relay or direct connection ── your machine     (terminals, fi
   our changes to it.
 - **Shared parts.** Theme, app frame, lists and dialogs come from [`../packages/ui`](../packages/ui/README.md).
 
-[DESIGN.md](DESIGN.md) holds the UI rules and what the console can and cannot learn from the server. Read it before
-changing a screen.
+Before changing a screen, read [DESIGN.md](../DESIGN.md) for how it looks and speaks and
+[packages/ui/docs/pages.md](../packages/ui/docs/pages.md) for how it is built. [docs/server.md](docs/server.md) says what the console can and
+cannot learn from the server.
 
 ## Run it
 

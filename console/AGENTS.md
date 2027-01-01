@@ -10,7 +10,7 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
 
 ## Paperboat console
 
-Read [README.md](README.md), and [DESIGN.md](DESIGN.md) before changing a screen.
+Read [README.md](README.md), and [DESIGN.md](../DESIGN.md) before changing a screen.
 
 <!-- BEGIN:nextjs-agent-upgrade -->
 

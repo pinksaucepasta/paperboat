@@ -1,3 +1,3 @@
 node_modules
-# shadcn/ui components stay as the registry ships them (see console/DESIGN.md).
+# shadcn/ui components stay as the registry ships them.
 components/ui

@@ -57,7 +57,7 @@ export function Section({ children, ...heading }: Heading & { children: React.Re
   )
 }
 
-/** The end of an object's page (DESIGN.md, Destructive actions): a faint red panel, one row for each thing that goes. */
+/** The end of an object's page: a faint red panel, one row for each thing that goes. */
 export function DangerZone({ children }: { children: React.ReactNode }) {
   return (
     <section className="flex flex-col gap-3" data-danger-zone>

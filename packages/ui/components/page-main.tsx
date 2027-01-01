@@ -1,7 +1,7 @@
 import { WithDot } from "@/components/status-dot"
 import { cn, wholeText } from "@/lib/utils"
 
-/** The one content column of every page (DESIGN.md, Pages). */
+/** The one content column of every page. */
 export function PageMain({ className, children }: { className?: string; children: React.ReactNode }) {
   return <main className={cn("mx-auto w-full max-w-6xl flex-1 px-4 py-6 md:px-8 md:py-8", className)}>{children}</main>
 }

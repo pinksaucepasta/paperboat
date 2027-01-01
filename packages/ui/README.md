@@ -15,6 +15,8 @@ this one:
                      ->  packages/ui/components/button
 ```
 
+[DESIGN.md](../../DESIGN.md) is the design these parts implement, [docs/pages.md](docs/pages.md) how a page is built from them.
+
 - A part moves here as soon as both apps need it.
 - A file may not exist here and in an app at once: `lib/one-copy.test.ts` fails on it.
 - The shadcn components in `components/ui/` are added with the shadcn tool and not edited by hand;

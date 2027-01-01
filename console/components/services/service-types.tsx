@@ -22,7 +22,7 @@ export const typeLabels = Object.fromEntries(
   Object.entries(serviceTypes).map(([type, { label }]) => [type, label]),
 ) as Record<ServiceType, string>
 
-/** One choice of a few, the whole width (DESIGN.md: a choice inside a form). */
+/** One choice of a few, the whole width. */
 export function Segmented<T extends string>({
   label,
   value,

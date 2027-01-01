@@ -1,35 +1,61 @@
 # Third-party notices
 
-Paperboat's own licenses are in [LICENSE](LICENSE). This file lists third-party code and assets
-that ship inside the console and the site, beyond what a package manager installs and licenses
-by itself. Go dependency licenses are checked by `tools/checks/verify-licenses.sh cli` and
-`tools/checks/verify-licenses.sh server`; the Tailscale-derived sources are in
-[cli/upstream/NOTICE.md](cli/upstream/NOTICE.md).
+Paperboat's own licences are in [LICENSE](LICENSE). This is the list of other people's code and assets that are **copied into this repository or changed
+by us**. Libraries that a package manager installs are not listed here.
 
-| What | Where it ships | License | Source |
-|---|---|---|---|
-| Ghostty VT core, built as WebAssembly (`ghostty-vt-0.6.1.wasm`, identical to the `@wterm/ghostty` 0.6.1 package file) | `console/public/terminal/` | Ghostty: MIT. `@wterm/ghostty` package: Apache-2.0 | <https://ghostty.org>, <https://github.com/vercel-labs/wterm> |
-| `@wterm/dom` 0.6.1 with cells aligned to device pixels and search from the newest match | `console/patches/`, applied at install | Apache-2.0 | <https://github.com/vercel-labs/wterm> |
-| `wasm_exec.js` (Go runtime shim for WebAssembly, copied from the Go toolchain by the build scripts, not committed) | `console/public/terminal/`, `console/public/environment-vault/` | BSD-3-Clause (The Go Authors) | <https://go.dev> |
-| Phosphor icons (`@phosphor-icons/react`; SVGs from `@phosphor-icons/core` inlined by the site) | console, marketing | MIT | <https://github.com/phosphor-icons> |
-| Figtree, Geist, JetBrains Mono (variable fonts: self-hosted from `@fontsource-variable/*` on the site, fetched at build by `next/font/google` in the console) | marketing, console | SIL Open Font License 1.1 | <https://fontsource.org>, <https://fonts.google.com> |
-| Figtree, Geist, JetBrains Mono (variable TTFs, from the Google Fonts repository for Figtree and Geist and the 2.304 release for JetBrains Mono; licence texts next to the fonts) | `app/assets/fonts/` (bundled in the Android app) | SIL Open Font License 1.1 | <https://github.com/google/fonts>, <https://github.com/JetBrains/JetBrainsMono> |
-| Phosphor icon fonts (`Phosphor.ttf`, `Phosphor-Fill.ttf`, taken from `phosphor_flutter` 2.1.0; code points in `app/lib/theme/icons.dart`; licence text next to the fonts) | `app/assets/fonts/` (bundled in the Android app) | MIT | <https://github.com/phosphor-icons/phosphor-flutter> |
-| `material_ui` 1.14.0, `animations` 3.0.0 and `shared_preferences` 2.5.6 (Flutter packages) | Android app (`app/`) | BSD-3-Clause (The Flutter Authors) | <https://pub.dev/packages/material_ui>, <https://pub.dev/packages/animations>, <https://pub.dev/packages/shared_preferences> |
-| shadcn/ui component sources (generated into `packages/ui/components/ui`) and Base UI | console, admin | MIT | <https://github.com/shadcn-ui/ui>, <https://github.com/mui/base-ui> |
-| CodeMirror 6 (`@codemirror/*`, `@lezer/*`, `codemirror`, `crelt`, `style-mod`, `w3c-keyname`, `@marijn/find-cluster-break`) through `@uiw/react-codemirror` 4.25.14 | console: the editor of a request that is changed and replayed | MIT | <https://codemirror.net>, <https://github.com/uiwjs/react-codemirror> |
-| `react-json-view-lite` 2.5.0 | console: JSON bodies as a tree | MIT | <https://github.com/AnyRoad/react-json-view-lite> |
-| BBRv1 congestion sender, adapted from Hysteria (`core/internal/congestion/bbr`), itself a port of Chromium's QUIC BBR | `internal/congestion/bbr/` of the fork `github.com/paperboat-oss/quic-go` (linked into `pb`, relay and edge) | MIT (Hysteria); BSD-3-Clause (Chromium) | <https://github.com/apernet/hysteria>; full texts in `internal/congestion/bbr/NOTICE.md` of the fork |
-| NetBird's debug-bundle anonymizer (`client/anonymize`, with Paperboat's domains as the protected ones) | `cli/internal/anonymize/` (linked into `pb`) | BSD-3-Clause (NetBird GmbH & Authors); full text in `cli/internal/anonymize/LICENSE` | <https://github.com/netbirdio/netbird> |
-| T3 Code device-kind tables (SMBIOS chassis types, virtualization markers, Apple product names) | `cli/internal/devicedetect/` (linked into `pb`) | MIT (Copyright (c) 2026 T3 Tools Inc.) | <https://github.com/pingdotgg/t3code> |
-| T3 Code Android terminal (`apps/mobile/modules/t3-terminal`: JNI bridge, snapshot decoder, canvas view, IME and replay-buffer code, ported to a Flutter platform view) | `app/android/app/src/main/{kotlin/cloud/paperboat/app/terminal,cpp}`, `app/tools/build-libghostty-android.sh` and its patches | MIT (T3 Tools) | <https://github.com/pingdotgg/t3code> |
-| Tailscale's Android app (`NetworkChangeCallback.kt`: which network the phone uses) | `app/android/app/src/main/kotlin/cloud/paperboat/app/core/NetworkWatcher.kt` | BSD-3-Clause (Tailscale Inc & AUTHORS); full text in `cli/upstream/licenses/tailscale-LICENSE.txt` | <https://github.com/tailscale/tailscale-android> |
-| libghostty-vt (Ghostty VT core, revision `573c4a21e02311ae87844af26b6a7a179f82858e`): C headers vendored in `app/native/libghostty-vt`, `libghostty-vt.so` built from source in CI for the Android app | `app/native/libghostty-vt/`, the Android APK | MIT (Mitchell Hashimoto, Ghostty contributors); full text in `app/native/libghostty-vt/LICENSE` | <https://github.com/ghostty-org/ghostty> |
-| JetBrains Mono (Regular, Bold, Italic, Bold Italic, v2.304) | `app/android/app/src/main/assets/fonts/`, the Android APK | SIL Open Font License 1.1; full text in `app/android/app/src/main/assets/fonts/OFL.txt` | <https://github.com/JetBrains/JetBrainsMono> |
-| `sentry_flutter` 10.7.0 (with the Sentry Android SDK it bundles): error reports to GlitchTip project "mobile" | Android app (`app/`) | MIT (Sentry) | <https://github.com/getsentry/sentry-dart> |
-| gomobile (`golang.org/x/mobile` bind, pinned in `app/tools/build-core.sh`): Java bindings for the Go core | `core.aar` in the Android APK | BSD-3-Clause (The Go Authors) | <https://github.com/golang/mobile> |
-| AndroidX Core (`androidx.core:core-ktx` 1.17.0: FileProvider) | Android app (`app/android/`) | Apache-2.0 | <https://developer.android.com/jetpack/androidx/releases/core> |
-| The IEEE Registration Authority's public lists of MAC address blocks (MA-L, MA-M, MA-S), shortened to maker names by `cli/tools/mkmakers.py` | `cli/internal/lanscan/makers.bin` (inside `pb`) | Facts published by the IEEE without a licence text; not Wireshark's GPL file | <https://standards-oui.ieee.org> |
-| `github.com/elimity-com/scim` (pinned to commit `8fd06e39fd23`) with `github.com/scim2/filter-parser`, `github.com/q-uint/xsd-datetime` and `github.com/q-uint/parser`: reads and checks SCIM requests | the server (`server/ee/teamidentity`) | MIT (Elimity NV, Quint Daenen); `q-uint/parser`: Apache-2.0 | <https://github.com/elimity-com/scim>, <https://github.com/scim2/filter-parser>, <https://github.com/q-uint> |
+Every download carries the full licence texts of everything in it, written by its build:
 
-When a new vendored file or asset is added, add its row here in the same commit.
+| Download | Where the texts are |
+|---|---|
+| `pb`, `pbh` | `pb version --licenses`, `pbh version --licenses` |
+| images of the server, relay and edge | `/usr/share/licenses/paperboat/THIRD_PARTY.txt` |
+| console, admin panel, website, status page | `/third-party-notices.txt` |
+| Android app | About, Open-source licenses |
+
+## Code in this repository
+
+| What | Where | Ships in | Licence | Text | Source |
+|---|---|---|---|---|---|
+| Tailscale: relay protocol and peer connections | `shared/derpquic/`, `cli/internal/peertransport/mesh/`; see [cli/upstream/NOTICE.md](cli/upstream/NOTICE.md) | `pb`, relay, Android app | BSD-3-Clause | [text](cli/upstream/licenses/tailscale-LICENSE.txt) | <https://github.com/tailscale/tailscale> |
+| Tailscale for Android: which network the phone uses | `app/android/…/core/NetworkWatcher.kt` | Android app | BSD-3-Clause | [text](cli/upstream/licenses/tailscale-LICENSE.txt) | <https://github.com/tailscale/tailscale-android> |
+| WireGuard for Windows: firewall calls | `cli/internal/machineguard/wfp/` | `pb` | MIT | in each file | <https://git.zx2c4.com/wireguard-windows> |
+| NetBird: removing personal data from a bug report | `cli/internal/anonymize/` | `pb` | BSD-3-Clause | [text](cli/internal/anonymize/LICENSE) | <https://github.com/netbirdio/netbird> |
+| T3 Code: kinds of computers | `cli/internal/devicedetect/` | `pb` | MIT | [text](cli/upstream/licenses/t3code-LICENSE.txt) | <https://github.com/pingdotgg/t3code> |
+| T3 Code: terminal view for Android | `app/android/…/terminal/`, `app/android/…/cpp/`, `app/native/libghostty-vt/patches/` | Android app | MIT | [text](app/assets/licenses/t3code.txt) | <https://github.com/pingdotgg/t3code> |
+| Ghostty: terminal core, C headers | `app/native/libghostty-vt/`; the library is built from source | Android app | MIT | [text](app/native/libghostty-vt/LICENSE) | <https://github.com/ghostty-org/ghostty> |
+| Ghostty: terminal core as WebAssembly, from `@wterm/ghostty` 0.6.1 | `console/public/terminal/ghostty-vt-0.6.1.wasm` | console | MIT, Apache-2.0 | [text](packages/ui/licenses/ghostty.txt) | <https://github.com/ghostty-org/ghostty>, <https://github.com/vercel-labs/wterm> |
+| `wasm_exec.js`, the Go runtime for WebAssembly, copied from the Go release by the build | `console/public/terminal/`, `console/public/environment-vault/` | console | BSD-3-Clause | with the Go libraries | <https://go.dev> |
+| `@wterm/dom` 0.6.1, changed by a patch | `console/patches/` | console | Apache-2.0 | with the package | <https://github.com/vercel-labs/wterm> |
+| shadcn/ui components | `packages/ui/components/ui/` | console, admin panel | MIT | in the download | <https://github.com/shadcn-ui/ui> |
+
+## Code in our forks
+
+| What | Where | Ships in | Licence | Text | Source |
+|---|---|---|---|---|---|
+| BBR congestion control, from Hysteria, which ported it from Chromium | `internal/congestion/bbr/` of [our quic-go](https://github.com/paperboat-oss/quic-go) | `pb`, relay, edge | MIT, BSD-3-Clause | `NOTICE.md` in that folder | <https://github.com/apernet/hysteria> |
+| quic-go and Tailscale, with our changes | [quic-go](https://github.com/paperboat-oss/quic-go), [tailscale](https://github.com/paperboat-oss/tailscale) | `pb`, relay, edge, Android app | MIT; BSD-3-Clause | `LICENSE` of each fork | <https://github.com/quic-go/quic-go>, <https://github.com/tailscale/tailscale> |
+
+## Fonts, icons and data
+
+| What | Where | Ships in | Licence | Text | Source |
+|---|---|---|---|---|---|
+| Figtree | `app/assets/fonts/`; web: `@fontsource-variable/figtree`, Google Fonts at build time | Android app, all web pages | OFL-1.1 | [text](packages/ui/licenses/OFL-Figtree.txt) | <https://github.com/erikdkennedy/figtree> |
+| Geist | web: `@fontsource-variable/geist` | all web pages | OFL-1.1 | with the package | <https://github.com/vercel/geist-font> |
+| JetBrains Mono 2.304, and a part of it with the symbols terminals use | `app/assets/fonts/`, `app/android/app/src/main/assets/fonts/`, `packages/ui/styles/fonts/` | Android app, all web pages | OFL-1.1 | [text](app/assets/fonts/OFL-JetBrainsMono.txt) | <https://github.com/JetBrains/JetBrainsMono> |
+| Simple Icons: marks of operating systems and GitHub, which stay trademarks of their owners | `app/assets/icons/`, `console/components/os-logos.tsx`, `marketing/src/site.ts` | Android app, console, website | CC0-1.0 | [text](app/assets/icons/LICENSE-simple-icons.txt) | <https://simpleicons.org> |
+| "Topography" by Steve Schoger, Hero Patterns | `packages/ui/styles/topography.svg`, `shared/errorpage/topography.png` | console, admin panel, error pages | MIT | from the `hero-patterns` package | <https://heropatterns.com> |
+| Makers of network devices, from the public lists of the IEEE | `cli/internal/lanscan/makers.bin`, made by `cli/tools/mkmakers.py` | `pb` | published without a licence |  | <https://standards-oui.ieee.org> |
+
+## Libraries of the Android app that no generated list names
+
+| What | Where | Ships in | Licence | Text | Source |
+|---|---|---|---|---|---|
+| AndroidX Core and CustomView | `app/android/app/build.gradle.kts` | Android app | Apache-2.0 | [text](app/assets/licenses/android.txt) | <https://developer.android.com/jetpack/androidx> |
+| UnifiedPush embedded FCM distributor | `app/android/app/build.gradle.kts` | Android app | Apache-2.0 | [text](app/assets/licenses/android.txt) | <https://unifiedpush.org> |
+| Sentry SDK for Android, in `sentry_flutter` | `app/pubspec.yaml` | Android app | MIT | with the package | <https://github.com/getsentry/sentry-java> |
+| gomobile bindings | `app/tools/build-core.sh` | Android app | BSD-3-Clause | with the Go libraries | <https://github.com/golang/mobile> |
+
+## Adding something
+
+When you copy or change a file of somebody else, keep its copyright notice, add its licence text beside it or in the folder above, and add its row here in
+the same commit. Code under the GPL or AGPL of others cannot go into the MIT parts.

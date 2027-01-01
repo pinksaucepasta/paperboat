@@ -11,7 +11,7 @@ import { PageMain } from "@/components/page-main"
 
 /**
  * Frame for a sidebar section: the page's one content column. Machine-scoped sections keep the
- * chosen machine in `?machine=` (DESIGN.md, Pages).
+ * chosen machine in `?machine=`.
  */
 export function SectionPage({
   id,

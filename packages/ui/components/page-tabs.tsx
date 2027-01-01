@@ -51,7 +51,7 @@ function fitCounts(bar: Element, fill: typeof fillKey, format: typeof formatCoun
 }
 
 /**
- * The one tab bar of the console (DESIGN.md, Tabs and filters): the first thing in the content it switches,
+ * The one tab bar of the console: the first thing in the content it switches,
  * above the toolbar with search and filters. With `href`s it is navigation between routes; with `onChange` it is
  * shadcn's tab list (arrow keys, Home and End move the selection) whose panel takes `tabPanelProps`; with neither (the
  * static shell) its tabs are plain labels.

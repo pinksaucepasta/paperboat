@@ -48,7 +48,7 @@ function useRename(tunnel: Tunnel, onDone: () => void) {
   }
 }
 
-/** The tunnel's name on its page, edited in place (DESIGN.md: hovering shows a pencil). */
+/** The tunnel's name on its page, edited in place: hovering shows a pencil. */
 export function TunnelTitle({ tunnel, dot }: { tunnel: Tunnel; dot?: React.ReactNode }) {
   const queryClient = useQueryClient()
   return (

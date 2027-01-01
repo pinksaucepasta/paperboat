@@ -64,16 +64,18 @@ the [release notes](CHANGELOG.md).
 Each package's README says how it works and how to run and test it.
 
 Go and Next.js, with an Astro website and a Flutter app. `make dev` runs all of it on your computer; see
-[CONTRIBUTING.md](CONTRIBUTING.md#developing).
+[CONTRIBUTING.md](CONTRIBUTING.md#run-all-of-it).
 
 Report bugs in [issues](https://github.com/pinksaucepasta/paperboat/issues) and security problems privately, see
 [SECURITY.md](SECURITY.md).
 
-## License
+## Licence
 
-`server/`, `console/` and `admin/` are AGPL-3.0, except `server/ee/`, which needs a commercial subscription in production
-([its licence](server/ee/LICENSE)). Everything else is MIT. See [LICENSE](LICENSE).
+| Part | Licence |
+|---|---|
+| `server/`, `console/`, `admin/` | [AGPL-3.0](server/LICENSE): use, change and host it; if others use your changed version, also over a network, offer them its source |
+| `server/ee/` | [commercial](server/ee/LICENSE): what only the hosted service needs; not part of a self-hosted server |
+| everything else | [MIT](LICENSE) |
 
-If you copy MIT code from here, keep "Copyright (c) 2026 Paperboat contributors" and the permission notice with it; if you
-use `server/`, `console/` or `admin/`, keep their notices and offer your source, including changes, under AGPL-3.0, also to
-people who only use it over a network. The name and logo are not licensed: see [TRADEMARKS.md](TRADEMARKS.md).
+Code of others that is part of Paperboat is listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). The name and logo are not licensed:
+see [TRADEMARKS.md](TRADEMARKS.md).

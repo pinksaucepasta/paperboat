@@ -54,7 +54,7 @@ export function useMachineEdit(machine: Machine, onSaved: () => void) {
   }
 }
 
-/** The Edit dialog, built to DESIGN.md's dialog rules. */
+/** The Edit dialog. */
 export function EditMachineDialog({ machine, onClose }: { machine: Machine; onClose: () => void }) {
   const edit = useMachineEdit(machine, onClose)
   const [domain] = useMachineDomains()

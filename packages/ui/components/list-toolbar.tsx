@@ -182,7 +182,7 @@ export function SearchField({
 }
 
 /**
- * The row above every list (DESIGN.md, Tabs and filters): search, Filter, and the list's actions on the right;
+ * The row above every list: search, Filter, and the list's actions on the right;
  * the applied filters are chips on the line below, with `summary` after them ("12 machines"). On a phone the
  * search takes its own line when the controls beside it need the room.
  */
@@ -231,7 +231,7 @@ export function ListToolbar({
 /**
  * Confirms a destructive action and runs it. The dialog stays open while it runs and shows the
  * server's error in place if it fails, so nothing looks done before it is. Removing an object
- * for good passes `confirmName`, which must be typed first (DESIGN.md: Danger zone).
+ * for good passes `confirmName`, which must be typed first.
  */
 export function ConfirmAction<TData>({
   open,

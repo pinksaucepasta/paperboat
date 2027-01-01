@@ -3,7 +3,7 @@ import { cn } from "cn"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 
 /**
- * shadcn's table as every list draws it: no outer box, fixed column widths, faint dividers (DESIGN.md, Lists and menus).
+ * shadcn's table as every list draws it: no outer box, fixed column widths, faint dividers.
  * Its container does not scroll or clip: the columns always fit, and focus rings and sticky parts reach outside.
  */
 export function ListTable({ className, ...props }: React.ComponentProps<"table">) {

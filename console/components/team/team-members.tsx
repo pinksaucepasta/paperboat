@@ -888,7 +888,7 @@ function LeaveDialog({ team, onClose }: { team: Team; onClose: () => void }) {
   )
 }
 
-/** Owners delete (billing must be cancelled first); everyone else leaves. DESIGN.md: Danger zone. */
+/** Owners delete (billing must be cancelled first); everyone else leaves. */
 function DangerZone({ team, owner }: { team: Team; owner: boolean }) {
   const sells = useFeature("billing")
   const queryClient = useQueryClient()

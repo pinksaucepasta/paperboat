@@ -2,12 +2,12 @@ go 1.27.5
 
 use (
 	./cli
+	./edge
 	./helper
 	./relay
-	./shared
 	./server
-	./edge
+	./shared
 )
 
-// libdns/vultr does not build with later versions, which a module of ours names without compiling them.
+// The DNS provider libdns/vultr does not build with a later govultr, which another dependency asks for.
 replace github.com/vultr/govultr/v3 => github.com/vultr/govultr/v3 v3.20.0

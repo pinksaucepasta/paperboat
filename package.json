@@ -1,6 +1,7 @@
 {
   "name": "paperboat-web",
   "private": true,
+  "license": "SEE LICENSE IN LICENSE",
   "packageManager": "bun@1.4.5",
   "workspaces": [
     "admin",
