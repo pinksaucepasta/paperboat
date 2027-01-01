@@ -143,10 +143,11 @@ export const myInvitationsQuery = queryOptions({
 })
 
 export function createTeam(teamId: string, name: string) {
+  const key = idempotencyKey() // the server wants the same in both places
   return api<TeamSummary>("teams", {
     method: "POST",
-    headers: json,
-    body: JSON.stringify({ operation_id: idempotencyKey(), team_id: teamId, name }),
+    headers: { ...json, "idempotency-key": key },
+    body: JSON.stringify({ operation_id: key, team_id: teamId, name }),
   })
 }
 
