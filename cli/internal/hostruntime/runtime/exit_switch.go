@@ -8,11 +8,13 @@ import (
 	"log/slog"
 	"net"
 	"net/netip"
+	"slices"
 	"sync"
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/lanroute"
 	"github.com/pinksaucepasta/paperboat/cli/internal/machineguard"
+	"github.com/pinksaucepasta/paperboat/shared/safego"
 )
 
 // directAddresses is the last known addresses of each host that stays direct: a lookup that fails now must not stop the switch.
@@ -47,14 +49,17 @@ func switchToExit(ctx context.Context, client, server netip.AddrPort, direct []s
 	if !known {
 		return errors.New("this computer's networks cannot be read")
 	}
-	for _, host := range direct {
-		looking, done := context.WithTimeout(ctx, time.Second)
-		addresses := addressesOf(looking, host)
-		done()
-		for _, address := range addresses {
-			address = address.Unmap()
-			keep = append(keep, netip.PrefixFrom(address, address.BitLen()))
-		}
+	looking, done := context.WithTimeout(ctx, time.Second)
+	defer done()
+	found := make([][]netip.Addr, len(direct))
+	var lookups sync.WaitGroup
+	for i, host := range direct {
+		lookups.Go(func() { defer safego.Report(); found[i] = addressesOf(looking, host) })
+	}
+	lookups.Wait()
+	for _, address := range slices.Concat(found...) {
+		address = address.Unmap()
+		keep = append(keep, netip.PrefixFrom(address, address.BitLen()))
 	}
 	guard, err := machineguard.Connect(ctx, "")
 	if err != nil {

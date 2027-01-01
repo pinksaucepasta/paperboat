@@ -20,10 +20,11 @@ func parsePCBList(buf []byte, tuple socketTuple) ([]socketOwner, error) {
 	return owners, nil
 }
 
-// pcb is one socket of a macOS connection list: pid is the process that used it last, next the byte it expects next (TCP).
+// pcb is one socket of a macOS connection list: pid is the process that used it last. TCP: next is the byte it expects next,
+// sent the one after the last it sent.
 type pcb struct {
-	tuple                 socketTuple
-	uid, pid, state, next uint32
+	tuple                       socketTuple
+	uid, pid, state, next, sent uint32
 }
 
 const tcpsEstablished = 4 // xnu netinet/tcp_fsm.h
@@ -71,7 +72,7 @@ func readPCBList(buf []byte, tcp bool, each func(pcb)) error {
 		if known {
 			found := pcb{tuple: socketTuple{Source: src, Destination: dst}, uid: le.Uint32(socket[64:]), pid: le.Uint32(socket[68:])}
 			if tcp {
-				found.state, found.next = le.Uint32(tcpcb[36:]), le.Uint32(tcpcb[80:])
+				found.state, found.next, found.sent = le.Uint32(tcpcb[36:]), le.Uint32(tcpcb[80:]), le.Uint32(tcpcb[52:])
 			}
 			each(found)
 		}
@@ -124,3 +125,6 @@ func livePCBState(state uint32) bool {
 	}
 	return false
 }
+
+// openPCBState: a connection in use, or one still being opened (TCPS_SYN_SENT).
+func openPCBState(state uint32) bool { return state == 2 || livePCBState(state) }

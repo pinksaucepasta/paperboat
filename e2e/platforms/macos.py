@@ -13,7 +13,7 @@ from e2e.platforms.linux import LinuxDevice
 # out in LEFTOVERS/PURGE above; rows that read the same state import them from here.
 GUARD_ANCHOR = 'com.apple/000.paperboat-machineguard'
 GUARD_STATE_DIR = '/Library/Application Support/Paperboat/machineguard'
-OWN_PAC_URL = 'http://127.0.0.1:17391/proxy.pac'
+OWN_PAC_URL = f'http://127.0.0.1:17391/proxy-{"0" * 64}.pac'  # the name is the hash of the PAC
 
 
 class MacDevice(LinuxDevice):
@@ -154,7 +154,7 @@ sudo -n "$PFCTL" -a com.apple/000.paperboat-machineguard -s rules 2>/dev/null | 
 for h in $(sudo -n security find-certificate -a -Z -c "Paperboat Local Root CA" /Library/Keychains/System.keychain 2>/dev/null | awk '/^SHA-1 hash:/ {print $3}'); do echo "keychain-root $h"; done
 sudo -n "$NETWORKSETUP" -listallnetworkservices 2>/dev/null | while IFS= read -r s; do
   case "$s" in ""|"An asterisk"*|\**) continue;; esac
-  "$NETWORKSETUP" -getautoproxyurl "$s" 2>/dev/null | awk -v svc="$s" '/^URL:/ {u=$2} /^Enabled:/ {e=$2} END { if (e=="Yes" && u=="http://127.0.0.1:17391/proxy.pac") print "system-proxy " svc }'
+  "$NETWORKSETUP" -getautoproxyurl "$s" 2>/dev/null | awk -v svc="$s" '/^URL:/ {u=$2} /^Enabled:/ {e=$2} END { if (e=="Yes" && u ~ "^http://127[.]0[.]0[.]1:17391/proxy-[0-9a-f]+[.]pac$") print "system-proxy " svc }'
 done
 true
 '''
@@ -186,7 +186,7 @@ sudo -n "$PFCTL" -a com.apple/000.paperboat-machineguard -F all 2>/dev/null
 for h in $(sudo -n security find-certificate -a -Z -c "Paperboat Local Root CA" /Library/Keychains/System.keychain 2>/dev/null | awk '/^SHA-1 hash:/ {print $3}'); do sudo -n security delete-certificate -Z "$h" /Library/Keychains/System.keychain 2>/dev/null; done
 sudo -n "$NETWORKSETUP" -listallnetworkservices 2>/dev/null | while IFS= read -r s; do
   case "$s" in ""|"An asterisk"*|\**) continue;; esac
-  sudo -n "$NETWORKSETUP" -getautoproxyurl "$s" 2>/dev/null | awk -v svc="$s" '/^URL:/ {u=$2} /^Enabled:/ {e=$2} END { if (e=="Yes" && u=="http://127.0.0.1:17391/proxy.pac") print svc }' | while read -r on; do sudo -n "$NETWORKSETUP" -setautoproxystate "$on" off; done
+  sudo -n "$NETWORKSETUP" -getautoproxyurl "$s" 2>/dev/null | awk -v svc="$s" '/^URL:/ {u=$2} /^Enabled:/ {e=$2} END { if (e=="Yes" && u ~ "^http://127[.]0[.]0[.]1:17391/proxy-[0-9a-f]+[.]pac$") print svc }' | while read -r on; do sudo -n "$NETWORKSETUP" -setautoproxystate "$on" off; done
 done
 true
 '''

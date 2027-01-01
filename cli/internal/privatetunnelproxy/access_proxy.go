@@ -341,7 +341,7 @@ func (p *AccessProxy) switchReader(request *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(p.runContext, switchTimeout)
 	defer cancel()
-	if err := p.endDirect(ctx, client, server, direct); err != nil && ctx.Err() == nil {
+	if err := p.endDirect(ctx, client, server, direct); err != nil && p.runContext.Err() == nil {
 		slog.Warn("connections a program had open before the exit node was turned on stay direct until it closes them", "error", err)
 	}
 }

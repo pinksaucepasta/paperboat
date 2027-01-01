@@ -99,9 +99,8 @@ func withGeneration(result ProxySnapshot) ProxySnapshot {
 	return result
 }
 
-// Paperboat's own machine guard serves one PAC on loopback for private temporary tunnels (cli/internal/machineguard
-// LeasePACPort, kept equal by TestLeasePACIsKnownAsOurs); it must never make pb refuse its
-// own traffic. Any other PAC, loopback or not, is the user's: a company's local proxy agent
+// LeasePACPort is where Paperboat's own machine guard serves its PAC on loopback (cli/internal/machineguard, kept equal by
+// TestLeasePACIsKnownAsOurs); it must never make pb refuse its own traffic. Any other PAC, loopback or not, is the user's: a company's local proxy agent
 // may serve its PAC from this computer.
 const LeasePACPort = 17391
 

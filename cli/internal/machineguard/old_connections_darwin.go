@@ -63,8 +63,8 @@ func connectionsOf(run programRun) ([]openConnection, error) {
 	var open []openConnection
 	for _, tcp := range []bool{true, false} {
 		err := eachPCB(tcp, func(p pcb) {
-			if p.pid == run.pid && (!tcp || livePCBState(p.state)) {
-				open = append(open, openConnection{socketTuple: p.tuple, udp: !tcp, seq: p.next})
+			if p.pid == run.pid && (!tcp || openPCBState(p.state)) {
+				open = append(open, openConnection{socketTuple: p.tuple, udp: !tcp, seq: p.next, ack: p.sent})
 			}
 		})
 		if err != nil {
@@ -95,8 +95,8 @@ func endConnections(_ programRun, open []openConnection) error {
 		time.Sleep(resetPause)
 		open = nil
 		err := eachPCB(true, func(p pcb) {
-			if left[p.tuple] && livePCBState(p.state) {
-				open = append(open, openConnection{socketTuple: p.tuple, seq: p.next})
+			if left[p.tuple] && openPCBState(p.state) {
+				open = append(open, openConnection{socketTuple: p.tuple, seq: p.next, ack: p.sent})
 			}
 		})
 		if err != nil {

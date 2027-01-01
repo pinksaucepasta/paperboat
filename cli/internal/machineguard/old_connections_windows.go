@@ -57,7 +57,7 @@ func connectionsOf(run programRun) ([]openConnection, error) {
 			return nil, err
 		}
 		rows, err := tcpOwners(table, family == windows.AF_INET6, func(row tcpOwner) bool {
-			return row.UID == run.pid && row.Live && processBoundConnection(int64(run.started), row.bound)
+			return row.UID == run.pid && (row.Live || row.opening) && processBoundConnection(int64(run.started), row.bound)
 		})
 		if err != nil {
 			return nil, err

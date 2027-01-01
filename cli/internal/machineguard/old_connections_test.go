@@ -179,6 +179,15 @@ func TestEndDirect(t *testing.T) {
 	otherAnswers()
 
 	ended := map[string]chan error{"a quiet connection": make(chan error, 1), "a download": make(chan error, 1)}
+	// One still being opened, over this machine's real network: nobody answers at this address.
+	opening := make(chan error, 1)
+	go func() { _, err := net.DialTimeout("tcp", "203.0.113.200:443", time.Minute); opening <- err }()
+	select {
+	case err := <-opening:
+		t.Logf("not checked, this network refuses at once: a connection that is being opened: %v", err)
+	case <-time.After(2 * time.Second):
+		ended["a connection that is being opened"] = opening
+	}
 	for name, conn := range map[string]net.Conn{"a quiet connection": quiet, "a download": download} {
 		go func() { _, err := io.Copy(io.Discard, conn); ended[name] <- err }()
 	}

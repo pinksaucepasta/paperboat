@@ -15,7 +15,8 @@ func endingPacket(connection openConnection) []byte {
 		binary.BigEndian.PutUint16(reset[0:], remote.Port())
 		binary.BigEndian.PutUint16(reset[2:], local.Port())
 		binary.BigEndian.PutUint32(reset[4:], connection.seq)
-		reset[12], reset[13] = 5<<4, 4 // header length, RST
+		binary.BigEndian.PutUint32(reset[8:], connection.ack) // a connection still being opened takes only an answer to its SYN
+		reset[12], reset[13] = 5<<4, 0x14                     // header length, RST and ACK
 		return loopbackPacket(remote.Addr(), local.Addr(), tcp, reset, 16)
 	}
 	sent := make([]byte, 8) // the datagram that reached nobody
