@@ -4,7 +4,7 @@ import { maskLog } from "@/lib/log-line"
 import { maskEvent, maskTransaction } from "@/lib/sentry-mask"
 
 /**
- * One configuration for the browser, Node and edge runtimes: errors and sampled traces only; no replay, breadcrumbs,
+ * One configuration for the browser and the server: errors and sampled traces only; no replay, breadcrumbs,
  * user, cookies, headers, bodies or outgoing-request spans. Everything goes through the masks, and per-minute budgets
  * make a flood impossible. Without PAPERBOAT_SENTRY_DSN the SDK is off. The release is the build's commit.
  */
