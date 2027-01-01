@@ -108,6 +108,7 @@ type Switch struct {
 type Report struct {
 	Sending   bool
 	Reference string
+	Next      string // what to do with the reference
 	Error     string
 }
 
@@ -602,7 +603,7 @@ func reportItems(r Report) []Item {
 	case r.Sending:
 		return []Item{{Title: "Sending problem report…", Disabled: true}}
 	case r.Reference != "":
-		return []Item{{ID: ActionCopyReport, Title: "Report sent: " + r.Reference + " (copy)", Tooltip: "Give support this reference"}}
+		return []Item{{ID: ActionCopyReport, Title: "Report sent: " + r.Reference + " (copy)", Tooltip: r.Next}}
 	case r.Error != "":
 		return []Item{{ID: ActionReport, Title: "Report failed: " + shorten(r.Error, 70) + " (click to retry)", Tooltip: r.Error}}
 	}

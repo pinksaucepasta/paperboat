@@ -475,25 +475,27 @@ func (f *trayFeed) trust(ctx context.Context) error {
 func (f *trayFeed) report(ctx context.Context) error {
 	f.update(func(s *tray.State) { s.Report = tray.Report{Sending: true} })
 	f.notify("Sending a problem report", "Paperboat is collecting and uploading a redacted diagnostic bundle.", "")
-	reference, err := f.uploadReport(ctx)
+	reference, next, err := f.uploadReport(ctx)
 	if err != nil {
 		f.update(func(s *tray.State) { s.Report = tray.Report{Error: err.Error()} })
 		return err
 	}
-	f.update(func(s *tray.State) { s.Report = tray.Report{Reference: reference} })
+	f.update(func(s *tray.State) { s.Report = tray.Report{Reference: reference, Next: next} })
 	_ = f.send(tray.Message{Copy: reference})
-	f.notify("Problem report sent", "Support reference "+reference+" (copied). Include it when you contact support.", "")
+	f.notify("Problem report sent", "Support reference "+reference+" (copied). "+next, "")
 	return nil
 }
 
-// uploadReport runs `pb bugreport --json` and returns the support reference the upload got (server_correlation_id).
-func (f *trayFeed) uploadReport(ctx context.Context) (string, error) {
+// uploadReport runs `pb bugreport --json` and returns the support reference the upload got (server_correlation_id)
+// and what to do with it.
+func (f *trayFeed) uploadReport(ctx context.Context) (reference, next string, err error) {
 	runCtx, cancel := context.WithTimeout(ctx, trayReportTimeout)
 	defer cancel()
 	output, err := f.deps.pb(runCtx, "bugreport", "--json")
 	var result struct {
 		Uploaded  bool   `json:"uploaded"`
 		Reference string `json:"server_correlation_id"`
+		Next      string `json:"next"`
 		Error     *struct {
 			Message string `json:"message"`
 		} `json:"error"`
@@ -501,13 +503,13 @@ func (f *trayFeed) uploadReport(ctx context.Context) (string, error) {
 	_ = json.Unmarshal(output, &result)
 	switch {
 	case err != nil && result.Error != nil && result.Error.Message != "":
-		return "", errors.New(result.Error.Message)
+		return "", "", errors.New(result.Error.Message)
 	case err != nil:
-		return "", err
+		return "", "", err
 	case !result.Uploaded || result.Reference == "":
-		return "", errors.New("the report was sent but no support reference came back")
+		return "", "", errors.New("the report was sent but no support reference came back")
 	}
-	return result.Reference, nil
+	return result.Reference, result.Next, nil
 }
 
 // copyReport puts the last report's support reference on the clipboard and clears its row.

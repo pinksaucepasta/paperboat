@@ -307,9 +307,9 @@ abstract class Core {
   /// The core's revision and the server's privacy policy address (`about.info`).
   Future<AboutInfo> aboutInfo();
 
-  /// Sends the redacted diagnostic bundle to support and returns its support reference (`report.send`). Throws
-  /// `signed_out`, `network` or `internal` with a sentence to show.
-  Future<String> sendReport();
+  /// Sends the redacted diagnostic bundle and returns its support reference and what to do with it
+  /// (`report.send`). Throws `signed_out`, `network` or `internal` with a sentence to show.
+  Future<({String reference, String next})> sendReport();
 
   /// Notification and battery state from Android (`permissions.status`).
   Future<SystemPermissions> permissions();

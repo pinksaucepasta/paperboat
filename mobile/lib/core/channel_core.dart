@@ -720,8 +720,13 @@ class ChannelCore implements Core {
       AboutInfo.fromJson(await _call('about.info'));
 
   @override
-  Future<String> sendReport() async =>
-      asText((await _call('report.send'))['reference']) ?? '';
+  Future<({String reference, String next})> sendReport() async {
+    final sent = await _call('report.send');
+    return (
+      reference: asText(sent['reference']) ?? '',
+      next: asText(sent['next']) ?? '',
+    );
+  }
 
   @override
   Future<SystemPermissions> permissions() async =>

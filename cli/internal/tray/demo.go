@@ -105,8 +105,10 @@ func DemoStates() map[string]State {
 			s.SignedIn, s.Account, s.Workspace, s.Machines, s.MachinesKnown = false, "", nil, nil, false
 			s.Snapshot.DaemonState = "awaiting_enrollment"
 		}),
-		"report-sending":        with(func(s *State) { s.Report = Report{Sending: true} }),
-		"report-sent":           with(func(s *State) { s.Report = Report{Reference: "PB-7Q2-M9"} }),
+		"report-sending": with(func(s *State) { s.Report = Report{Sending: true} }),
+		"report-sent": with(func(s *State) {
+			s.Report = Report{Reference: "PB-7Q2-M9", Next: "Write to help@example.test, say what went wrong and include the reference."}
+		}),
 		"report-failed":         with(func(s *State) { s.Report = Report{Error: "the upload was refused"} }),
 		"exit-node":             with(func(s *State) { s.Exit, s.Inbox = exit("m_hermes", "hermes", "paperboat"), 1 }),
 		"exit-node-offline":     with(func(s *State) { s.Exit = exit("m_win", "win-box", "paperboat") }),

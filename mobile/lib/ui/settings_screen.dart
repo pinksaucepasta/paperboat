@@ -148,7 +148,7 @@ class SettingsScreen extends StatelessWidget {
               NavRow(
                 icon: Icons.bug_report_outlined,
                 title: 'Report a problem',
-                subtitle: 'Send support what Paperboat recorded',
+                subtitle: 'Send what Paperboat recorded',
                 onTap: () => _push(context, const ReportProblemScreen()),
               ),
               if (account != null)
