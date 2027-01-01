@@ -525,7 +525,7 @@ func exitItems(machines []api.MachineServicesMachine, status exitnode.Status, se
 	}
 	off := selector.Item{ID: exitOff, Title: "No exit node", Description: "Use this computer's own network"}
 	if status.State == exitnode.Off {
-		off.Description = "In use"
+		off.Description = "This computer uses its own network"
 	}
 	items := []selector.Item{off}
 	for _, m := range machines {
