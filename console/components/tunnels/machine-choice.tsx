@@ -80,9 +80,16 @@ export function MachineChoice({
       </PopoverTrigger>
       <PopoverContent align="start" className="w-(--anchor-width) min-w-56 gap-0 p-0">
         <Command
-          filter={(_, search, words = []) =>
-            Number(words.join(" ").toLowerCase().includes(search.trim().toLowerCase()))
-          }
+          filter={(_, search, words = []) => {
+            const row = words.join(" ").toLowerCase()
+            return Number(
+              search
+                .toLowerCase()
+                .trim()
+                .split(/\s+/)
+                .every((word) => row.includes(word)),
+            )
+          }}
         >
           <CommandInput placeholder={services ? "Search machines and services" : "Search machines"} />
           <CommandList>
