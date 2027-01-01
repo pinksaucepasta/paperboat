@@ -1,8 +1,9 @@
 """Guard the public image action inputs consumed by the runtime build."""
+import os
 from pathlib import Path
 import re
 import subprocess
-import sys
+import tempfile
 import unittest
 
 import yaml
@@ -38,10 +39,16 @@ class ServiceImageContractTest(unittest.TestCase):
         self.assertEqual(authority["outputs"]["local_access_domain"], "${{ steps.endpoints.outputs.local_access_domain }}")
         self.assertEqual(authority["outputs"]["release_base_url"], "${{ steps.endpoints.outputs.release_base_url }}")
         endpoints = next(step["run"] for step in authority["steps"] if step.get("id") == "endpoints")
-        script = endpoints.split("<<'PY' >> \"$GITHUB_OUTPUT\"\n", 1)[1].rsplit("PY", 1)[0]
         values = {"SERVER_URL": "https://api.example.test", "RELEASE_URL": "https://get.example.test/tuf", "RELEASE_HOST": "host.example.test",
                   "LOCAL_ACCESS_DOMAIN": "local.example.test", "SSH_ENDINGS": "box.example.test,exampleboat"}
-        check = lambda env: subprocess.run([sys.executable, "-c", script], env=env, capture_output=True, text=True)
+
+        def check(env):  # the step as the job runs it, its outputs returned as stdout
+            with tempfile.NamedTemporaryFile("r") as output:
+                done = subprocess.run(["bash", "-c", endpoints], cwd=ROOT / "cli", capture_output=True, text=True,
+                                      env=dict(os.environ, **env, GITHUB_OUTPUT=output.name))
+                done.stdout = output.read()
+                return done
+
         self.assertIn("release_base_url=https://get.example.test\n", check(values).stdout)
         self.assertIn("local_access_domain=local.example.test\n", check(values).stdout)
         self.assertIn("ssh_endings=box.example.test,exampleboat\n", check(values).stdout)

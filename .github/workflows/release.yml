@@ -152,41 +152,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          python3 - <<'PY' >> "$GITHUB_OUTPUT"
-          import os
-          import re
-          from urllib.parse import urlsplit
-
-          def endpoint(name, value, path=None):
-              if not value or value != value.strip() or any(c.isspace() for c in value):
-                  raise SystemExit(f'{name} is required and must not contain whitespace')
-              parsed = urlsplit(value)
-              if parsed.scheme != 'https' or not parsed.hostname or parsed.username or parsed.password or parsed.query or parsed.fragment or parsed.port not in (None, 443):
-                  raise SystemExit(f'{name} must be an HTTPS URL without credentials, query, fragment, or non-default port')
-              if path is not None and parsed.path != path:
-                  raise SystemExit(f'{name} must use the exact {path} path')
-              if path is None and parsed.path not in ('', '/'):
-                  raise SystemExit(f'{name} must be an HTTPS origin without a path')
-              return f'https://{parsed.hostname.lower()}{path or ""}'
-
-          server = endpoint('PAPERBOAT_DEFAULT_SERVER_URL', os.environ.get('SERVER_URL', ''))
-          release = endpoint('PAPERBOAT_DEFAULT_RELEASE_URL', os.environ.get('RELEASE_URL', ''), '/tuf')
-          host = os.environ.get('RELEASE_HOST', '')
-          if not host or host != host.strip() or any(c.isspace() for c in host) or '/' in host or ':' in host:
-              raise SystemExit('PAPERBOAT_RELEASE_HOST must be a canonical SSH host name or IPv4 address')
-          local = os.environ.get('LOCAL_ACCESS_DOMAIN', '')
-          if not re.fullmatch(r'[a-z0-9-]+(\.[a-z0-9-]+)+', local):
-              raise SystemExit('PAPERBOAT_DEFAULT_LOCAL_ACCESS_DOMAIN is required and must be a DNS name')
-          endings = os.environ.get('SSH_ENDINGS', '')
-          if not re.fullmatch(r'[a-z0-9.-]+(,[a-z0-9.-]+)*', endings):
-              raise SystemExit('PAPERBOAT_DEFAULT_SSH_ENDINGS is required: comma-separated names, the one to show first')
-          print(f'server_url={server}')
-          print(f'release_url={release}')
-          print('release_base_url=' + release.removesuffix('/tuf'))
-          print(f'release_host={host}')
-          print(f'local_access_domain={local}')
-          print(f'ssh_endings={endings}')
-          PY
+          python3 ../tools/release/validate_endpoints.py server release host local-domain ssh-endings >> "$GITHUB_OUTPUT"
       # Only the publish run needs the release host: a release is built and drafted without it, also when there is no host yet.
       - name: Configure protected origin read identity
         if: github.event_name == 'workflow_dispatch'
@@ -1588,7 +1554,7 @@ jobs:
             context: .
             dockerfile: admin/Dockerfile
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ inputs.release_tag || github.ref_name }}
           fetch-depth: 0
@@ -1722,18 +1688,8 @@ jobs:
           tag_ref="refs/tags/$RELEASE_VERSION"
           source_sha=$(git ls-remote origin "$tag_ref" "$tag_ref^{}" | awk '$2 ~ /\^\{\}$/ { peeled=$1 } $2 !~ /\^\{\}$/ { commit=$1 } END { print peeled ? peeled : commit }')
           test -n "$source_sha" && test "$(git rev-parse HEAD)" = "$source_sha"
-          python3 - <<'PY' >> "$GITHUB_OUTPUT"
-          import os, re
-          from urllib.parse import urlsplit
-          release = urlsplit(os.environ.get('RELEASE_URL', ''))
-          if release.scheme != 'https' or not release.hostname or release.path != '/tuf' or release.port not in (None, 443) or release.username or release.query or release.fragment:
-              raise SystemExit('PAPERBOAT_DEFAULT_RELEASE_URL must be https://HOST/tuf')
           # The address probe is the API server's: the release host sits behind a CDN, so it never sees the caller's IP.
-          server = urlsplit(os.environ.get('SERVER_URL', ''))
-          if server.scheme != 'https' or not server.hostname or server.path not in ('', '/') or server.port not in (None, 443) or server.username or server.query or server.fragment:
-              raise SystemExit('PAPERBOAT_DEFAULT_SERVER_URL must be an HTTPS origin')
-          print(f'server=https://{server.hostname.lower()}')
-          PY
+          python3 tools/release/validate_endpoints.py release server >> "$GITHUB_OUTPUT"
       - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
         with:
           run-id: ${{ needs.release-authority.outputs.artifact_run_id }}
@@ -1769,7 +1725,7 @@ jobs:
       - name: Build both packages
         id: build
         env:
-          SERVER: ${{ steps.endpoints.outputs.server }}
+          SERVER: ${{ steps.endpoints.outputs.server_url }}
           DOCS_URL: ${{ vars.PAPERBOAT_DEFAULT_DOCS_URL }}
         shell: bash
         run: |
@@ -1800,7 +1756,7 @@ jobs:
           for name in PAPERBOAT_TUF_ONLINE_KEY PAPERBOAT_RELEASE_SSH_KEY PAPERBOAT_RELEASE_KNOWN_HOSTS RELEASE_HOST; do
             test -n "${!name}" || { echo "$name is required" >&2; exit 1; }
           done
-          case "$RELEASE_HOST" in */*|*:*|*' '*) echo 'PAPERBOAT_RELEASE_HOST must be a canonical SSH host name or IPv4 address' >&2; exit 1 ;; esac
+          python3 ../tools/release/validate_endpoints.py host >/dev/null
           install -d -m 0700 "$HOME/.ssh"
           printf '%s\n' "$PAPERBOAT_RELEASE_SSH_KEY" > "$HOME/.ssh/paperboat-release"
           printf '%s\n' "$PAPERBOAT_RELEASE_KNOWN_HOSTS" > "$HOME/.ssh/known_hosts"
@@ -1964,7 +1920,7 @@ jobs:
         run: |
           [[ "$COMMIT" =~ ^[0-9a-f]{40}$ ]] || { echo "commit must be 40 hex characters" >&2; exit 1; }
           [[ "$SLOT" == .next-a || "$SLOT" == .next-b ]] || { echo "slot must be .next-a or .next-b" >&2; exit 1; }
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: {ref: '${{ inputs.commit }}'}
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with: {go-version-file: .go-version, cache: false}

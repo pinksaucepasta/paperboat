@@ -39,30 +39,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          python3 - <<'PY'
-          import os
-          from urllib.parse import urlsplit
-
-          release = os.environ.get('RELEASE_URL', '')
-          parsed = urlsplit(release)
-          if (
-              not release
-              or release != release.strip()
-              or any(char.isspace() for char in release)
-              or parsed.scheme != 'https'
-              or not parsed.hostname
-              or parsed.username
-              or parsed.password
-              or parsed.query
-              or parsed.fragment
-              or parsed.port not in (None, 443)
-              or parsed.path != '/tuf'
-          ):
-              raise SystemExit('PAPERBOAT_DEFAULT_RELEASE_URL must be an HTTPS URL using the exact /tuf path')
-          host = os.environ.get('RELEASE_HOST', '')
-          if not host or host != host.strip() or any(char.isspace() for char in host) or '/' in host or ':' in host:
-              raise SystemExit('PAPERBOAT_RELEASE_HOST must be a canonical SSH host name or IPv4 address')
-          PY
+          python3 ../tools/release/validate_endpoints.py release host >/dev/null
       - name: Configure protected release origin identity
         env:
           PAPERBOAT_RELEASE_SSH_KEY: ${{ secrets.PAPERBOAT_RELEASE_SSH_KEY }}
@@ -223,36 +200,15 @@ jobs:
     runs-on: ${{ vars.RUNNER_LINUX || 'ubuntu-24.04' }}
     timeout-minutes: 5
     permissions:
+      contents: read # the checkout of the action
       issues: write
-    defaults:
-      run:
-        working-directory: .
     concurrency:
       group: notify-main-red-${{ github.workflow }}
       cancel-in-progress: false
     steps:
-      - name: open, update or close the main-red issue
-        env:
-          GH_TOKEN: ${{ github.token }}
-          NEEDS_JSON: ${{ toJSON(needs) }}
-          WF: ${{ github.workflow }}
-          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-          SHA: ${{ github.sha }}
-        run: |
-          set -euo pipefail
-          title="main is red: ${WF}"
-          failed=$(printf '%s' "$NEEDS_JSON" | jq -r 'to_entries[] | select(.value.result == "failure") | "- " + .key')
-          num=$(gh issue list --repo "$GITHUB_REPOSITORY" --state open --limit 500 --json number,title \
-            | jq -r --arg t "$title" '[.[] | select(.title == $t)][0].number // empty')
-          if [ -z "$failed" ]; then
-            if [ -n "$num" ]; then
-              gh issue close "$num" --repo "$GITHUB_REPOSITORY" --comment "${WF} passed on main again at ${SHA}: ${RUN_URL}"
-            fi
-            exit 0
-          fi
-          body=$(printf 'Failed on main at %s: %s\n\nFailed jobs:\n%s' "$SHA" "$RUN_URL" "$failed")
-          if [ -n "$num" ]; then
-            gh issue comment "$num" --repo "$GITHUB_REPOSITORY" --body "$body"
-          else
-            gh issue create --repo "$GITHUB_REPOSITORY" --title "$title" --body "$body"
-          fi
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          sparse-checkout: .github/actions
+      - uses: ./.github/actions/notify-main-red
+        with:
+          needs: ${{ toJSON(needs) }}
