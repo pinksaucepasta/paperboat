@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Rows that need an account of their own to break: CHECKLIST F10-07 and F1-03. recipe_checks.py's harness: one throwaway console
+"""Rows that need an account of their own to break. recipe_checks.py's harness: one throwaway console
 account and paired creator container per run (so the smoke account's ENV password never leaves the controller), apart from the
 recipe rows' account because a vault reset replaces the account's ENV keys.
 
@@ -99,7 +99,6 @@ def real_target(check, platform):
     return name, target
 
 
-# ------------------------------------------------------------------ F10-07
 def check_vault_reset(check, platform):
     steps, s = check.steps, check.s
     device, state = None, {}
@@ -172,7 +171,6 @@ def check_vault_reset(check, platform):
         need(key in inventory()[0], 'a value set after the reset is not listed')
 
 
-# ------------------------------------------------------------------ F1-03
 def paste_other_platform(target, posix_url, windows_url, token):
     """The command Add machine prints for the OTHER platform, pasted into the shell it would be pasted into here."""
     if target.os == 'windows':
@@ -235,7 +233,6 @@ def check_token_refusals(check, platform):
     steps.notes.append(platform)
 
 
-# ------------------------------------------------------------------ F27-05
 def enrolled(check, platform):
     """(name, device) of a machine of the throwaway account: a bare container or the clean real machine, installed and paired by
     the printed enrollment command (a check may uninstall it: nothing else has to revoke it)."""

@@ -134,8 +134,7 @@ func TestServiceRefusalExitStatusPreservesIndependentFailures(t *testing.T) {
 	}
 }
 
-// A carrier that failed to start under the service manager used to leave only the
-// generic sentence in the journal, so the cause needed strace to find.
+// A carrier that fails to start under the service manager must put its cause in the journal.
 func TestServiceFailuresLogTheirCauseAndInteractiveOnesDoNot(t *testing.T) {
 	failure := runtimeFailure("hostd lifecycle socket could not bind", syscall.EADDRINUSE)
 	for _, operation := range []string{"worker"} {

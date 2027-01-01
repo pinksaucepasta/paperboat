@@ -14,7 +14,7 @@ func TestMachineServiceDiscoveryFailureWhileStoppingIsNotReported(t *testing.T) 
 	var faults []errorreport.Fault
 	restore := errorreport.InstallFaultObserver(func(_ context.Context, f errorreport.Fault) { faults = append(faults, f) })
 	defer restore()
-	// GO-4G as reported: discovery cut off by the daemon's own stop.
+	// Discovery cut off by the daemon's own stop.
 	interrupted := errors.Join(machineservices.ErrDiscoveryUnavailable, context.Canceled)
 	stopping, cancel := context.WithCancel(t.Context())
 	cancel()

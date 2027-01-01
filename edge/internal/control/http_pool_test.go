@@ -13,9 +13,8 @@ import (
 	"time"
 )
 
-// P-02 (us-west-1 2026-12-08): the edge's control transport kept 2 idle connections, so after every burst of
-// overlapping control requests it closed the rest and dialed again (~32 new TLS connections a minute to the API from
-// us-west-1); a sign-in redeem then waited for a fresh transatlantic handshake. A burst's connections now serve the next.
+// A burst's control connections are kept and serve the next burst, so a sign-in redeem does not wait for a
+// fresh handshake to a distant API.
 func TestControlTransportKeepsABurstsConnectionsWarm(t *testing.T) {
 	var fresh atomic.Int32
 	server := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

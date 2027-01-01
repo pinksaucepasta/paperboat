@@ -129,7 +129,7 @@ func TestLocalPeerTunnelTerminalPreservesFramingAndWaitLifecycle(t *testing.T) {
 			break
 		}
 	}
-	// The daemon records the request reaching it and its upgrade, so a stream that never opened is provable (G-13).
+	// The daemon records the request reaching it and its upgrade, so a stream that never opened is provable.
 	if len(steps) != 2 || steps[0].Code != "request_received" || steps[1].Code != "upgraded" || steps[1].Fields["component"] != "terminal" {
 		t.Fatalf("peer-stream steps = %+v, want request_received then upgraded", steps)
 	}

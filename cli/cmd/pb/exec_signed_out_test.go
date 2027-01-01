@@ -10,7 +10,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/config"
 )
 
-// G-54: pb exec on a computer with no sign-in refuses with the sign-in step, not "Remote execution did not finish".
+// pb exec on a computer with no sign-in refuses with the sign-in step.
 func TestExecSignedOutNamesTheSignInStep(t *testing.T) {
 	for _, jsonOutput := range []bool{false, true} {
 		_, configPath := localDaemonReadinessTestConfig(t, false)

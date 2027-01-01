@@ -10,6 +10,7 @@ import androidx.core.app.NotificationCompat
 import cloud.paperboat.app.R
 import cloud.paperboat.app.core.CoreHolder
 import cloud.paperboat.app.core.SavedFiles
+import cloud.paperboat.app.terminal.TerminalNotices
 import cloud.paperboat.app.vpn.VpnExit
 import cloud.paperboat.app.vpn.VpnNotification
 import cloud.paperboat.app.vpn.VpnStatus
@@ -17,9 +18,7 @@ import org.json.JSONObject
 
 /**
  * The app's notification channels and the notices that need the user: the account (signed out, sign-in revoked) and
- * the VPN's health (it could not start). One channel per kind, so each can be muted on its own, as tailscale-android's
- * status, files, health and key-expiry channels (android/src/main/java/com/tailscale/ipn/App.kt:118-141); a VPN that
- * cannot start posts a notice instead of vanishing, as its StartVPNWorker.java:57-75.
+ * the VPN's health (it could not start). One channel per kind, so each can be muted on its own.
  */
 object Notices {
     const val VPN = "vpn"
@@ -54,6 +53,7 @@ object Notices {
         when (event.optString("type")) {
             "transfers" -> Transfers.onProgress(app, event)
             "transfer" -> Transfers.onEvent(app, event)
+            "terminal.attention" -> TerminalNotices.show(app, event.getJSONArray("terminals"))
             "inbox" -> SavedFiles.start(app, announce = true)
             // The screen goes to sign-in by itself; with the VPN on or the app in the background, only this tells why.
             "session" -> if (!event.optBoolean("signedIn", true)) {
@@ -133,8 +133,7 @@ object Notices {
 
     /**
      * Under always-on lockdown ("Block connections without VPN") Android cuts the phone's internet while the VPN is off,
-     * so the notice says so and offers Android's VPN settings, where lockdown is turned off (WireGuard reads the same
-     * mode, tunnel/.../GoBackend.java:194-204).
+     * so the notice says so and offers Android's VPN settings, where lockdown is turned off.
      */
     private fun post(context: Context, id: Int, channel: String, title: String, message: String, stopExit: Boolean = false) {
         channels(context)

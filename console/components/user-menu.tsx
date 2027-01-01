@@ -3,21 +3,21 @@
 import { ArrowSquareOutIcon, UserIcon } from "@phosphor-icons/react"
 import Link from "next/link"
 import { useApiQuery, meQuery } from "@/lib/api"
-import { useHideEmail } from "@/lib/privacy"
 import { AccountMenu, accountText, initials } from "@/components/account-menu"
 import { Email } from "@/components/email"
 import { useHelp } from "@/components/help-links"
 import { useSignOut } from "@/components/sign-out"
 import { DropdownMenuItem, DropdownMenuSeparator } from "@/components/dropdown-menu"
+import { useSidebar } from "@/components/sidebar"
 import { Skeleton } from "@/components/ui/skeleton"
 
 export function UserMenu() {
   const { data: me } = useApiQuery(meQuery)
   const { signOut, signOutForm } = useSignOut()
-  const hideEmail = useHideEmail()
   const help = useHelp()
+  const { setOpenMobile } = useSidebar()
   // Initials from the email would leak part of it while it is hidden.
-  const initialsSource = me?.display_name || (hideEmail ? "" : me?.email) || ""
+  const initialsSource = me?.display_name || (me?.hide_email ? "" : me?.email) || ""
 
   return (
     <AccountMenu
@@ -39,7 +39,7 @@ export function UserMenu() {
         )
       }
       items={
-        <DropdownMenuItem render={<Link href="/account" />}>
+        <DropdownMenuItem render={<Link href="/account" onClick={() => setOpenMobile(false)} />}>
           <UserIcon /> Account
         </DropdownMenuItem>
       }

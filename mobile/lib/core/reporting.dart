@@ -4,15 +4,15 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:sentry_flutter/sentry_flutter.dart';
 
-/// What the app sends to GlitchTip (project "mobile"), and how much.
+import 'core.dart' show Core;
+import 'models.dart' show ReportsTo;
+
+/// What the app sends to GlitchTip (project "mobile") or to the account's own server, and how much.
 ///
-/// Nothing a user typed, received or named leaves the device: exception messages (they can hold file names, machine
-/// names or terminal text), breadcrumbs, request data, the user and the device's name are removed; only the
-/// exception type and its stack frames stay. Each distinct error is sent once per process, and at most
-/// [maxEvents] events in all, so a failure that repeats in a loop is one event and a crash is one event (the same
-/// rule as the Go core: cli/internal/errorreport floods, cli/mobile Core.report streaks).
-/// Nothing is sent while [enabled] says no: the Settings switch, read for each event, so an event raised just as the
-/// switch went off is dropped too.
+/// Nothing a user typed, received or named leaves the device: exception messages (they can hold file, machine or
+/// terminal text), breadcrumbs, request data, the user and the device's name are removed; only the exception type and
+/// its stack frames stay. Each distinct error is sent once per process, and at most [maxEvents] in all, so a loop or a
+/// crash is one event. [enabled] is the Settings switch, read for each event.
 class ReportFilter {
   ReportFilter({this.maxEvents = 10, this.enabled = _always});
 
@@ -78,14 +78,19 @@ void reportShown(PlatformException error) {
 
 /// Sentry options for the app: errors only (no traces, screenshots, view trees or breadcrumbs), scrubbed and
 /// budgeted by [ReportFilter], and only while [enabled]. An empty [dsn] turns reporting off (local builds).
+/// With [toServer] every event is handed to it and none is sent from here: Sentry only catches the errors then, with an
+/// address that does not exist and without its native Android SDK, which sends by itself.
 void configureReporting(
   SentryFlutterOptions options, {
   required String dsn,
   required String release,
   bool Function() enabled = ReportFilter._always,
+  void Function(SentryEvent event)? toServer,
 }) {
+  final filter = ReportFilter(enabled: enabled);
   options
-    ..dsn = dsn
+    ..dsn = toServer == null ? dsn : 'https://none@reports.invalid/1'
+    ..autoInitializeNativeSdk = toServer == null
     ..release = release.isEmpty ? null : release
     ..sendDefaultPii = false
     ..tracesSampleRate = 0
@@ -93,28 +98,60 @@ void configureReporting(
     ..attachViewHierarchy = false
     ..maxBreadcrumbs = 0
     ..enableAutoNativeBreadcrumbs = false
-    ..beforeSend = ReportFilter(enabled: enabled).call;
+    ..beforeSend = toServer == null
+        ? filter.call
+        : (event, hint) {
+            final kept = filter(event, hint);
+            if (kept != null) toServer(kept);
+            return null;
+          };
 }
 
-/// Keeps the app's reporting in step with [enabled] (the Settings switch), checked now and whenever [changes]
-/// notifies: on starts Sentry, off closes it, which also stops the native Android SDK and drops what it queued.
-/// Tailscale has the same switch (SettingsView.kt).
+/// Hands [event] to the core for the account's own server: the error's type and the place it was thrown.
+void reportToServer(Core core, SentryEvent event) {
+  final exception = event.exceptions?.firstOrNull;
+  if (exception == null) return;
+  final frame = exception.stackTrace?.frames.lastOrNull;
+  unawaited(
+    core
+        .reportError(
+          type: exception.type ?? 'error',
+          file: frame?.absPath ?? frame?.fileName,
+          function: frame?.function,
+          line: frame?.lineNo,
+          reference: event.tags?[referenceTag],
+        )
+        .catchError((Object _) {}),
+  );
+}
+
+/// Keeps the app's reporting in step with [to] (the core's decision and the Settings switch), checked now and whenever
+/// [changes] notifies: Sentry is started for the place the reports go, and closed when that changes, which also stops
+/// the native Android SDK and drops what it queued.
 Future<void> followReporting({
   required String dsn,
   required String release,
-  required bool Function() enabled,
+  required ReportsTo Function() to,
+  required void Function(SentryEvent event) toServer,
   required Listenable changes,
 }) async {
-  var on = enabled() && dsn.isNotEmpty;
+  ReportsTo target() => dsn.isEmpty ? ReportsTo.nobody : to();
+  var wanted = target();
+  var started = ReportsTo.nobody;
   Future<void> apply() async {
-    if (!on) return Sentry.close();
-    if (Sentry.isEnabled) return;
+    final next = wanted;
+    if (next == started && next != ReportsTo.nobody) return;
+    await Sentry.close();
+    started = next;
+    if (next == ReportsTo.nobody) return;
     await SentryFlutter.init(
       (options) => configureReporting(
         options,
         dsn: dsn,
         release: release,
-        enabled: enabled,
+        // Asked for each event: one caught for one place never goes to another.
+        enabled: () => target() == next,
+        toServer: next == ReportsTo.server ? toServer : null,
       ),
     );
   }
@@ -122,9 +159,9 @@ Future<void> followReporting({
   // One after the other: a start during a close that is not done would find Sentry still on, and stay off.
   var last = apply();
   changes.addListener(() {
-    final next = enabled() && dsn.isNotEmpty;
-    if (next == on) return;
-    on = next;
+    final next = target();
+    if (next == wanted) return;
+    wanted = next;
     unawaited(last = last.whenComplete(apply));
   });
   await last;

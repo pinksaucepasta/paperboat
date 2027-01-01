@@ -26,10 +26,10 @@ CLI/daemon and browser reporting are opt-in; see their repository configuration 
 CLI local evidence uses the running daemon’s existing safe diagnostic ring. If that daemon
 is unavailable too, preserve the safe terminal/JSON output: no retained local report is
 guaranteed, and PB does not create a second unbounded spool.
-The server reports errors and samples traces at `config.DefaultTracesSampleRate` (0.05%; see its comment for the GlitchTip budget behind it); structured logs and metrics are off
+The server reports errors and samples traces at `config.DefaultTracesSampleRate` (0.1%; see its comment for the GlitchTip budget behind it) and sends its log lines from info up; metrics are off
 (`reporting.logs_enabled`, `reporting.metrics_enabled` and `reporting.traces_sample_rate` in Default()). The overall enable flag remains the
 consent/deployment switch; selecting products in Sentry does not turn it on.
-There is no automatic raw log forwarding, session replay or user payload capture.
+A log line leaves with fixed words and the fields `shared/reporting/line.go` allows, never as it was written. There is no session replay or user payload capture.
 Dashboard instrumentation is outside this milestone.
 
 ## APIs and authority
@@ -92,13 +92,13 @@ loss, storage outage, or expiration; keep the local safe diagnostic export when 
 | Relay/tunnel | Service and owned control dependencies, admission/session/carrier outcomes, capacity/health/backlog and existing cumulative traffic/usage metrics; see their operator runbooks |
 
 Errors, logs, transactions and application metrics are native Sentry SDK signals,
-not logs or counters disguised as exceptions. Logs have a fixed message and approved
-fields. Sampling traces does not suppress public PB references. Standard `sentry-trace`
+not logs or counters disguised as exceptions. A log line is a line of the program's own
+log, reduced to our own words and the fields `shared/reporting/line.go` names. Sampling traces does not suppress public PB references. Standard `sentry-trace`
 parentage is accepted on owned control requests; no baggage is imported and no trace
 headers are injected into encrypted peers or tunneled customer traffic. A relay sees
 transport operations and counts, not application content inside encrypted packets.
 
-Detailed operation logs/traces/metrics have independent process rate bounds: 600 logs,
+Detailed operation logs/traces/metrics have independent process rate bounds: 60 log lines,
 300 span starts and 600 detailed metric observations per minute. Cumulative snapshot
 exports have a separate 6,000-point minute admission budget. A combined snapshot
 rotates through at most 100 series every five seconds, plus startup and shutdown,
@@ -145,20 +145,16 @@ exercise a synthetic failure, look it up by the displayed PB reference, confirm 
 in Sentry and readable frames/source maps for that exact release, and check project volume
 and retention settings. Local SDK envelope tests do not establish SaaS acceptance.
 
-The design borrows support markers from [Tailscale](https://tailscale.com/docs/account/bug-report),
-explicit shareable diagnostics from [NetBird](https://docs.netbird.io/help/troubleshooting-client),
-and indexed request investigation from [Cloudflare](https://developers.cloudflare.com/fundamentals/reference/cloudflare-ray-id/).
-These are reference-ID patterns, not claims that those products use Sentry internally.
 Sentry handles issue grouping and stack inspection; PB owns operation correlation and access.
 
 ### Trace sampling and GlitchTip's budget
 
-GlitchTip runs on 512 MB, CPU-capped, beside the server. The budget is about **0.2 transactions a second (17k a day) across
-every component**; each component has one sampling value, and the numbers below keep the sum at about 16k a day, under 17k:
+GlitchTip runs on 512 MB, CPU-capped, beside the server. The budget is about **0.3 transactions a second (26k a day) across
+every component**; each component has one sampling value, and the numbers below keep the sum at about 22k a day, under 26k:
 
 | Component | Value | Default | At the expected load |
 |---|---|---|---|
-| server | `reporting.traces_sample_rate` (`config.DefaultTracesSampleRate`) | 0.0005 | 135 req/s today (PLAN.md PR-03): 0.07 tx/s, 5.8k a day. Ten times the traffic needs a rate ten times lower |
+| server | `reporting.traces_sample_rate` (`config.DefaultTracesSampleRate`) | 0.001 | 135 req/s: 0.14 tx/s, 11.7k a day. Ten times the traffic needs a rate ten times lower |
 | console, server and browser | `PAPERBOAT_SENTRY_TRACES_SAMPLE_RATE` | 0.01 | about 2 req/s plus as many page loads: 3.5k a day |
 | admin panel | `PAPERBOAT_SENTRY_TRACES_SAMPLE_RATE` | 0.1 | a few operators, about 0.1 req/s: under 1k a day |
 | relay, edge | `PAPERBOAT_SENTRY_TRACES_SAMPLE_RATE` (`reporting.DefaultTracesSampleRate`) | 0.005 | a process starts at most 128 spans a minute (`maxTraces`), so 128/60 x 0.005 = 0.011 tx/s per process however busy; with six relay and edge processes (an assumption: three regions, one relay and one edge each) that is under 0.07 tx/s, under 6k a day; each further relay or edge process adds 0.011 tx/s, so lower the rate if a region runs many slots |
@@ -169,18 +165,19 @@ The console and admin also drop everything past 10 error events and 60 transacti
 operation names and timings only (`maskTransaction`): no span descriptions, URLs, queries or headers, no outgoing-request
 spans, no trace headers to the control plane. Relay and edge send a transaction only for an `Observe` or `ControlTrace` call (an admission, a stream close, a control POST),
 never per packet, and the per-process cap of 128 a minute bounds them whatever the traffic; the rate only picks how many of those
-reach GlitchTip. They have no per-process budget left over for more: the sum is the server 0.07 + console 0.04 + admin 0.01 + relay
-and edge under 0.07 = under 0.2 tx/s.
+reach GlitchTip. They have no per-process budget left over for more: the sum is the server 0.14 + console 0.04 + admin 0.01 + relay
+and edge under 0.07 = under 0.3 tx/s.
 
-pb is off by default. A daemon's routine control requests (a settled idle machine makes about 0.58 requests a second, PLAN.md:2568) start
+pb is off by default. A daemon's routine control requests (a settled idle machine makes about 0.58 requests a second) start
 their span sampled whatever the rate (`cli/internal/errorreport/signals.go` `start`) and keep one success in ten plus every failure:
 about 0.06 tx/s a machine, so 4 machines already reach the whole budget and 10,000 would send about 600 tx/s. No rate per machine can
 keep an unbounded fleet inside a fixed budget, and a pb transaction holds only the operation name, outcome and duration, which its
 metrics, logs and failure events (with the support reference) already carry. `PB_SENTRY_TRACES_SAMPLE_RATE` still turns them on for
 one machine under investigation; any value above 0 also sends the kept routine requests, so use it on a single machine only.
 
-Structured logs stay off: the servers already write their logs to journald, and the log bridge sends their Error records as
-events, so GlitchTip logs would duplicate both and grow with every error loop.
+Log lines: a server, relay, edge or console process sends at most 60 a minute; what is left out is counted in the next line
+(`lines_dropped`) and stays in the journal. Measured on a small installation: 2,533 lines a day from the server, 1,140
+from the edge and 12 from the relay. The tracker pbh runs keeps them for seven days and takes at most 100,000 a day of one part.
 
 ### Hosted fleet attribution and metric meaning
 
@@ -194,15 +191,6 @@ copy hostnames, node IDs, customer IDs, or machine identifiers. Both labels may
 be omitted; partial or invalid configuration fails. These operator-controlled
 labels accompany errors, safe logs, traces, and metrics. Native CLI/daemon
 reporting deliberately has no persistent fleet identity.
-
-### Operational health check-in
-
-Set `PAPERBOAT_SENTRY_HEALTH_MONITOR` (`reporting.health_monitor`) to an explicitly
-provisioned one-minute cron monitor to detect a missed or hung health worker.
-This requires enabled Sentry reporting. Each run checks in successfully only when
-every mounted worker is healthy; warming, failed, stale or canceled workers do not
-claim health. Gauge bucket maxima are historical observations, so consult current
-check-in status for alert/recovery state.
 
 ### Background reconciliation progress
 
@@ -221,8 +209,7 @@ finished (successfully or unsuccessfully). A first running iteration is warming,
 not known healthy. A running retry retains the previous failed state until it
 completes successfully. The authenticated metrics endpoint accepts `worker` for
 these two metrics, optionally together with the hosted region/instance pair.
-As with other gauges, historical interval maxima are not current state; the
-operational-health cron provides the current combined health/recovery signal.
+As with other gauges, historical interval maxima are not current state.
 
 An idle worker becomes stale after five of its actual configured intervals plus
 one minute. A continuously running iteration, or a registered worker that never
@@ -234,12 +221,7 @@ propagation can take longer. Configure this threshold for the deployment's
 validated worst complete iteration rather than assuming a request timeout is a
 whole-batch timeout.
 
-The operational-health cron covers all mounted workers. It skips check-in creation while initial workers are still
-within their startup allowance and no worker is known failed; it never sends a
-fake OK during warming. Configure that monitor's startup/missed-check-in margin
-to cover this allowance. Once warming completes or exceeds the allowance, runs
-report OK only when every worker is healthy. Known worker failures are not suppressed by another warming worker.
-This uses one monitor, not one paid schedule per worker. At most 46 health metric
+At most 46 health metric
 observations are produced per minute alongside the independently bounded metric
 snapshot collector. The progress wrapper covers lifecycle exits/panics, while
 actual loop hooks cover machines, configuration, temporary tunnels, connector rotation

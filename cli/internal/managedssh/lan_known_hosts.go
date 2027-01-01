@@ -10,7 +10,6 @@ import (
 	"fmt"
 	"net"
 	"os"
-	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -24,12 +23,10 @@ import (
 const maxKnownHostsSize = 16 << 20
 
 // LANKnownHosts is what KnownHostsCommand answers for a LAN host: the keys the user already accepted for the same host
-// under another ending, written for the name they typed. The keys stay in the user's own known_hosts; a name that has an
+// under another ending, written for the name they typed. The keys stay in the user's own files (KnownHostsFiles); a name that has an
 // entry of its own there gets nothing, OpenSSH reads that one. offered is the key the host presents (%K, "NONE" while
 // OpenSSH only orders algorithms). changed names the entry whose key differs, for the message: OpenSSH refuses it.
-// shortcut: only ~/.ssh/known_hosts and known_hosts2 are read, not a UserKnownHostsFile the user set (OpenSSH has no
-// token for it); such a user is asked once per ending, as OpenSSH would alone.
-func LANKnownHosts(home, name, typed string, port uint16, endings sshnames.Endings, offered string) (lines []byte, changed string, err error) {
+func LANKnownHosts(files []string, name, typed string, port uint16, endings sshnames.Endings, offered string) (lines []byte, changed string, err error) {
 	typed = strings.ToLower(typed)
 	lookup := func(host string) string { return knownhosts.Normalize(net.JoinHostPort(host, strconv.Itoa(int(port)))) }
 	var equivalents []string
@@ -44,8 +41,8 @@ func LANKnownHosts(home, name, typed string, port uint16, endings sshnames.Endin
 		key, _ = ssh.ParsePublicKey(blob)
 	}
 	accepted := false
-	for _, file := range []string{"known_hosts", "known_hosts2"} {
-		value, readErr := readKnownHosts(filepath.Join(home, ".ssh", file))
+	for _, file := range files {
+		value, readErr := readKnownHosts(file)
 		if readErr != nil {
 			return nil, "", readErr
 		}

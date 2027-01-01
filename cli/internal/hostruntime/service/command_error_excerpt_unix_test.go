@@ -9,9 +9,8 @@ import (
 	"testing"
 )
 
-// A failed external command in an uninstall stage named no reason (golden G-16/G-07: systemctl's CommandError with
-// no output in the report). Its error and failure detail carry the exit code and the end of its output: bounded, on
-// one line, without control characters, and without any NAME=value value.
+// A failed external command's error carries the exit code and the end of its output: bounded, on one
+// line, without control characters or NAME=value values.
 func TestCommandErrorNamesItsExitCodeAndABoundedSanitizedReason(t *testing.T) {
 	err := ExecRunner{}.Run(context.Background(), "sh", "-c", `printf 'noise %.0s' $(seq 400); printf '\033[1mPAPERBOAT_TOKEN=s3cr3t\r\nFailed to stop paperboat-session-owner.service: Job canceled.\n' >&2; exit 3`)
 	var command *CommandError

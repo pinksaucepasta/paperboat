@@ -27,7 +27,7 @@ func TestVersionGenerationIsTheBuildDigestPrefix(t *testing.T) {
 	}
 }
 
-// One owner per version (contract B10/C13): a second `__sessions` for the same version is refused on the lock; another
+// One owner per version: a second `__sessions` for the same version is refused on the lock; another
 // version's owner runs beside it.
 func TestSessionsLockIsPerVersion(t *testing.T) {
 	withSessionsState(t)

@@ -12,11 +12,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
 )
 
-// Main 15fc66e584 TestSuperviseHostdExitsWithHostdsOwnStatus (foreground_linux_test.go:109). superviseHostd is gone:
-// paperboatd is the one supervisor, and it starts the host child through unixPlatform.StartHost. What the test
-// guarded survives there: the host child's own exit status is the status paperboatd logs and acts on, not a flat 1.
-// Adapted: a fake `pb daemon __host` that exits 7, run through StartHost; the child's status reaches HostChild.ExitCode
-// (paperboatd_unix.go:354, host.exitCode = exitStatus(err)).
+// The host child's own exit status is what paperboatd logs and acts on, not a flat 1.
 func TestStartHostReportsTheHostChildsOwnExitStatus(t *testing.T) {
 	dir := t.TempDir()
 	script := filepath.Join(dir, "pb")

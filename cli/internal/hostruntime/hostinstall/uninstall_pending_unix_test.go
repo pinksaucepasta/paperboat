@@ -11,13 +11,8 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
 )
 
-// Restored from main 15fc66e584 (install_unix_test.go:35
-// TestUninstallPendingInstallationDoesNotRequireEnrollment). Main's pending installation (EnrollmentPending)
-// uninstalled without enrolled service configuration and removed its files. The one-service install record
-// (statedir.Install) carries no enrollment; a pending installation is one whose record was never written
-// (statedir.ErrNotInstalled), and uninstall proceeds without it, skipping only the login user's own steps
-// (paperboatd_uninstall_unix.go:58-68, 76, 89). Guard: paperboatd_uninstall_unix.go:61 (the ErrNotInstalled
-// exemption from the fail-closed unreadable-record refusal).
+// A pending installation is one whose record was never written (statedir.ErrNotInstalled): uninstall
+// proceeds, skipping only the login user's own steps.
 func TestUninstallPendingInstallationDoesNotRequireEnrollment(t *testing.T) {
 	h, _ := testHost(t, "linux")
 	if _, err := os.Lstat(statedir.InstallFile()); !os.IsNotExist(err) {

@@ -18,7 +18,7 @@ const rows: [string, (i: number) => string][] = [
 const extras = [
   ["Terminals, SSH and files", "Tunnels", "ENV", "Your own region"],
   ["Everything in Free", "Public links open to everyone", `+${topUp.size} for ${topUp.price}`, "Invoices"],
-  ["Members and roles", "SSO and SCIM add-ons", "Recordings to S3", "Audit log export"],
+  ["Members and roles", "Company sign-in and SCIM", "Recordings to S3", "Audit log export"],
 ]
 const actions = [
   { href: "/#install", label: "Install Paperboat" },
@@ -270,7 +270,7 @@ const id = `plans-${Math.random().toString(36).slice(2, 8)}`
     box-shadow: inset 0 0 0 0.5px var(--rule);
     font-size: var(--text-small);
     color: var(--text);
-    /* Long chips (the SSO and SCIM prices) wrap inside the card instead of running out of it. */
+    /* Long chips wrap inside the card instead of running out of it. */
     text-wrap: balance;
   }
 

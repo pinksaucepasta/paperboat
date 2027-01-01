@@ -1,10 +1,7 @@
-// Headless check of the Environment page's places (F10-06): one list of every variable with what each is set for, the value
-// one machine uses, .env import, copy, move, search and change, on a console with ONE account that owns at least one machine
-// and has no environment password yet (or whose password is in PASSWORD_FILE).
+// Headless check of the Environment page's variable list (set, import, copy, move, search, change), with an account that
+// owns a machine and has no environment password (or has it in PASSWORD_FILE). No value or password is printed.
 //   ORIGIN=<console origin> STATE=<storage state> PW_CHROMIUM=<chromium> [PW_MODULE=<playwright-core index.mjs>] \
-//     [WORKSPACE=<team id>] [PASSWORD_FILE=<mode 600 file keeping the password>] node check-env-places.mjs
-// Its variables are named PB_PLACES_<random>_* and removed at the end. No value or password is printed, and none may be in a
-// request or stay on the page. It also counts the requests each step makes and fails when a list needs more than one read.
+//     [WORKSPACE=<team id>] [PASSWORD_FILE=<mode 600 file>] node check-env-places.mjs
 import { randomBytes } from "node:crypto"
 import { existsSync, readFileSync, writeFileSync } from "node:fs"
 
@@ -124,7 +121,7 @@ try {
   )
 
   await step("a value set for one machine is listed next to the one for all your machines", async () => {
-    await action(row(`${prefix}_A`), "Set differently on a machine…")
+    await action(row(`${prefix}_A`), "Set differently on a machine")
     check((await page.locator("#env-name").inputValue()) === `${prefix}_A`, "the name is not filled in")
     const value = secret()
     secrets.push(value)
@@ -205,7 +202,7 @@ try {
   })
 
   await step("a variable moves to one machine without being typed again", async () => {
-    await action(row(`${prefix}_B`), "Copy or move…")
+    await action(row(`${prefix}_B`), "Copy or move")
     await dialog().getByText("Choose machine").click()
     await page
       .getByPlaceholder(/^Search/)
@@ -220,14 +217,21 @@ try {
   })
 
   await step("a copy keeps both", async () => {
-    await action(row(`${prefix}_B`), "Copy or move…")
+    await action(row(`${prefix}_B`), "Copy or move")
     await button("Copy").click()
     await closed()
     await row(`${prefix}_B`).nth(1).waitFor(long)
   })
 
-  await step("opening the list after an unlock is one read of the variables", async () => {
+  await step("the variables stay unlocked over a page load, until Lock", async () => {
     await page.goto(`${origin}/environment`)
+    await row(`${prefix}_A`).first().waitFor(long)
+    await button("Lock").click()
+    await page.getByLabel("Environment password").filter({ visible: true }).waitFor(long)
+    await page.reload()
+  })
+
+  await step("opening the list after an unlock is one read of the variables", async () => {
     await page.getByLabel("Environment password").filter({ visible: true }).waitFor(long)
     await page.waitForLoadState("networkidle").catch(() => {})
     await page.getByLabel("Environment password").filter({ visible: true }).fill(password)
@@ -245,7 +249,7 @@ try {
 
   await step("the variables are removed", async () => {
     for (let left = await page.locator(`[data-variable^="${prefix}"]`).count(); left; left--) {
-      await action(page.locator(`[data-variable^="${prefix}"]`).first(), "Remove…")
+      await action(page.locator(`[data-variable^="${prefix}"]`).first(), "Remove")
       await dialog().getByRole("button", { name: "Remove", exact: true }).click()
       await closed()
       await page.waitForFunction(

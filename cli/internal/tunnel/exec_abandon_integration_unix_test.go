@@ -30,9 +30,8 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/shorttemp"
 )
 
-// the test host: a killed `pb exec <target> -- cat` client left cat running in its
-// session owner, and the owner could never retire. The real client -> hostd ->
-// owner bridge path: once the client is gone past the linger, the owner ends
+// A killed `pb exec <target> -- cat` client must not leave cat running in its session owner, or the owner never
+// retires. This runs the real client, hostd, owner bridge path: once the client is gone past the linger, the owner ends
 // the process and retirement succeeds.
 func TestKilledExecClientEndsOwnerProcessAndOwnerRetires(t *testing.T) {
 	root := shorttemp.Dir(t)

@@ -62,7 +62,7 @@ func (i *commitRecoveryIssuer) callsFor(workspaceDomainID string) int {
 }
 
 type commitRecoveryFixture struct {
-	f      *trk07PostgresFixture
+	f      *tunnelPostgresFixture
 	ctx    context.Context
 	issuer *commitRecoveryIssuer
 	worker *CertificateWorker
@@ -74,7 +74,7 @@ type commitRecoveryFixture struct {
 // under its own verified workspace domain for each name, each with one running domain.create.
 func newCommitRecoveryFixture(t *testing.T, names ...string) *commitRecoveryFixture {
 	t.Helper()
-	f := newTRK07PostgresFixture(t)
+	f := newTunnelPostgresFixture(t)
 	account, host := f.addAccount(t, "certificate-commit")
 	ctx := context.Background()
 	now := f.now

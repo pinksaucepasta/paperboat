@@ -63,10 +63,10 @@ func TestMachinesAudienceIsToldExactlyOnPostgres(t *testing.T) {
 	}
 	s := fmt.Sprint(time.Now().UnixNano())
 	user := func(name string) string { return "aud_" + name + "_" + s }
-	owner, one, two, left, outsider, team := user("owner"), user("one"), user("two"), user("left"), user("outsider"), "aud-team-"+s
-	exec(`INSERT INTO paperboat.users(id,workos_subject,primary_email,status) SELECT u,u,u||'@example.test','active' FROM unnest($1::text[]) u`, []string{owner, one, two, left, outsider})
+	owner, boss, one, two, left, outsider, team := user("owner"), user("boss"), user("one"), user("two"), user("left"), user("outsider"), "aud-team-"+s
+	exec(`INSERT INTO paperboat.users(id,workos_subject,primary_email,status) SELECT u,u,u||'@example.test','active' FROM unnest($1::text[]) u`, []string{owner, boss, one, two, left, outsider})
 	exec(`INSERT INTO paperboat.teams(team_id,owner_account,generation) VALUES($1,$2,1)`, team, owner)
-	exec(`INSERT INTO paperboat.team_members(team_id,account_id,membership_generation,role,active) VALUES($1,$2,1,'admin',true),($1,$3,1,'member',true),($1,$4,1,'member',true),($1,$5,1,'member',false)`, team, owner, one, two, left)
+	exec(`INSERT INTO paperboat.team_members(team_id,account_id,membership_generation,role,active) VALUES($1,$2,1,'admin',true),($1,$3,1,'member',true),($1,$4,1,'member',true),($1,$5,1,'member',false),($1,$6,1,'admin',true)`, team, owner, one, two, left, boss)
 	exec(`INSERT INTO paperboat.workspace_policies(team_id,version,source,digest,allow_private_access) VALUES($1,1,'{}','sha256:x',true)`, team)
 	machine := func(name string, teamOwned, shared bool, subjectKind, subject string) string {
 		t.Helper()
@@ -85,9 +85,11 @@ func TestMachinesAudienceIsToldExactlyOnPostgres(t *testing.T) {
 	}
 	personal := machine("personal", false, false, "", "")
 	teams := machine("teams", true, false, "", "")
+	teamsOne := machine("teams-one", true, true, "account", one)
 	some := machine("some", false, true, "account", one)
 	all := machine("all", false, true, "all", "")
-	everyone, bumps := []string{one, owner, two}, `SELECT id::text FROM paperboat.account_topic_bumps`
+	teamsAll := machine("teams-all", true, true, "all", "")
+	managers, withOne, everyone, bumps := []string{boss, owner}, []string{boss, one, owner}, []string{boss, one, owner, two}, `SELECT id::text FROM paperboat.account_topic_bumps`
 	for _, c := range []struct {
 		name     string
 		machines []string
@@ -95,10 +97,12 @@ func TestMachinesAudienceIsToldExactlyOnPostgres(t *testing.T) {
 		accounts int // rows naming an account
 	}{
 		{"personal", []string{personal}, []string{owner}, 1},
-		{"the team's", []string{teams}, everyone, 0},
-		{"shared with one member", []string{some}, []string{one, owner}, 2},
+		{"the team's, no rule", []string{teams}, managers, 2},
+		{"the team's, a rule for one member", []string{teamsOne}, withOne, 3},
+		{"the team's, a rule for every member", []string{teamsAll}, everyone, 0},
+		{"shared with one member", []string{some}, withOne, 3},
 		{"shared with every member", []string{all}, everyone, 0},
-		{"several", []string{personal, some, teams}, everyone, 0},
+		{"several", []string{personal, some, teams}, withOne, 3},
 		{"none", nil, nil, 0},
 	} {
 		if got := list(`SELECT unnest(paperboat.machines_audience_accounts($1::text[])) ORDER BY 1`, c.machines); !slices.Equal(got, c.want) {
@@ -118,5 +122,27 @@ func TestMachinesAudienceIsToldExactlyOnPostgres(t *testing.T) {
 			t.Fatalf("%s: %d accounts named one by one, want %d", c.name, got, c.accounts)
 		}
 		exec(`DROP TABLE before`)
+	}
+	// Many machines of a large team at once: nobody is looked for, the team is told. One of them is told exactly.
+	big, bigOwner := "aud-big-"+s, "aud_big_"+s+"_1"
+	exec(`INSERT INTO paperboat.users(id,workos_subject,primary_email,status) SELECT u,u,u||'@example.test','active' FROM (SELECT 'aud_big_'||$1||'_'||g AS u FROM generate_series(1,1100) g) x`, s)
+	exec(`INSERT INTO paperboat.teams(team_id,owner_account,generation) VALUES($1,$2,1)`, big, bigOwner)
+	exec(`INSERT INTO paperboat.team_members(team_id,account_id,membership_generation,role,active) SELECT $1,'aud_big_'||$2||'_'||g,1,'member',true FROM generate_series(1,1100) g`, big, s)
+	exec(`INSERT INTO paperboat.control_environments(id,workspace_id,owner_user_id) SELECT id,id,$2 FROM (SELECT 'aud_bm_'||$1||'_'||g AS id FROM generate_series(1,100) g) x`, s, bigOwner)
+	exec(`INSERT INTO paperboat.user_machines(id,user_id,environment_id,alias,platform,architecture,workspace_root,state,seat_state,online,installation_generation,owner_team_id)
+ SELECT 'aud_bm_'||$1||'_'||g,$2,'aud_bm_'||$1||'_'||g,'box'||g,'linux','amd64','/w','online','occupied',true,1,$3 FROM generate_series(1,100) g`, s, bigOwner, big)
+	for machines, want := range map[int][2]int{100: {1, 0}, 1: {0, 1}} {
+		teamBumps := `SELECT id::text FROM paperboat.team_topic_bumps WHERE team_id=$1 AND topic='presence'`
+		teamRows, rows := len(list(teamBumps, big)), len(list(bumps))
+		exec(`SELECT paperboat.publish_machines_audience(ARRAY(SELECT 'aud_bm_'||$1||'_'||g FROM generate_series(1,$2::int) g),'presence')`, s, machines)
+		if got := [2]int{len(list(teamBumps, big)) - teamRows, len(list(bumps)) - rows}; got != want {
+			t.Fatalf("%d machines of a large team: %v team and account rows, want %v", machines, got, want)
+		}
+	}
+	// Who has just lost a service of the team's machine is in no rule any more and still hears of it.
+	before := len(list(`SELECT id::text FROM paperboat.team_topic_bumps WHERE team_id=$1`, team))
+	exec(`SELECT paperboat.publish_machines_audience(ARRAY[$1],'machine_services')`, teams)
+	if got := len(list(`SELECT id::text FROM paperboat.team_topic_bumps WHERE team_id=$1`, team)); got != before+1 {
+		t.Fatalf("a change to services told the team %d times, want once", got-before)
 	}
 }

@@ -1,4 +1,4 @@
-"""The one thing `pb uninstall` may leave on a Windows PATH (coordinator, 2026-12-01): Microsoft's OpenSSH, which the
+"""The one thing `pb uninstall` may leave on a Windows PATH: Microsoft's OpenSSH, which the
 person may go on using, stays installed with its one Machine PATH entry, and only when Paperboat installed it in this
 very cell. Whatever cannot be proven is a leftover like any other.
 

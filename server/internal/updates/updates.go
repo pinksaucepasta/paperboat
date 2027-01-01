@@ -2,8 +2,6 @@
 // admin panel and what is left. The database holds how far it is, so it goes on whichever server leads and after a restart. A
 // machine's pbh does its own part and goes back by itself when the new version does not become healthy; this package decides who is
 // next, watches a region before the next one, and takes a whole region back when one of its machines fails.
-//
-// Prior art: teleport's halt-on-error rollout by groups (lib/autoupdate/rollout/strategy_haltonerror.go).
 package updates
 
 import (
@@ -22,6 +20,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/audit"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	installed "github.com/pinksaucepasta/paperboat/server/internal/installation"
+	"github.com/pinksaucepasta/paperboat/server/internal/serversettings"
 	"github.com/pinksaucepasta/paperboat/shared/installation"
 	"github.com/pinksaucepasta/paperboat/shared/releaseindex"
 )
@@ -66,10 +65,9 @@ type NeedsShortStop struct{ Message string }
 
 func (e *NeedsShortStop) Error() string { return e.Message }
 
-// Settings are when and in which order updates run. Hour is UTC; weekday 0 is Sunday.
+// Settings are when and in which order updates run. They run once a day; Hour is UTC.
 type Settings struct {
 	Automatic   bool     `json:"automatic"`
-	Weekday     int      `json:"weekday"`
 	Hour        int      `json:"hour"`
 	RegionOrder []string `json:"region_order"`
 }
@@ -82,11 +80,14 @@ func (s Settings) valid() bool {
 		}
 		seen[region] = true
 	}
-	return s.Weekday >= 0 && s.Weekday <= 6 && s.Hour >= 0 && s.Hour <= 23 && len(s.RegionOrder) <= 100
+	return s.Hour >= 0 && s.Hour <= 23 && len(s.RegionOrder) <= 100
 }
 
 func (s *Service) settings(ctx context.Context) (Settings, error) {
-	out, err := installed.Setting(ctx, s.Store, settingName, Settings{Hour: 3})
+	out, _, set, err := serversettings.Get[Settings](ctx, s.Store.Pool(), settingName)
+	if !set {
+		out.Hour = 3
+	}
 	if out.RegionOrder == nil {
 		out.RegionOrder = []string{}
 	}
@@ -99,7 +100,7 @@ func (s *Service) SetSettings(ctx context.Context, operator string, in Settings)
 		return Settings{}, ErrInvalid
 	}
 	err := s.Store.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
-		if err := installed.SetTx(ctx, tx, settingName, in, operator); err != nil {
+		if err := serversettings.SetTx(ctx, tx, settingName, in, nil, operator); err != nil {
 			return err
 		}
 		if err := wake(ctx, tx); err != nil {

@@ -312,7 +312,7 @@ class Blocks(unittest.TestCase):
         self.assertEqual(netblock.pending(), [])
 
     def test_a_host_that_is_not_golden_is_never_touched(self):
-        self.host.claimed_as = 'pbvm2'
+        self.host.claimed_as = 'lane2'
         with self.assertRaises(V.SetupError):
             with self.block():
                 pass

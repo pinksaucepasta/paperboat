@@ -147,6 +147,13 @@ func (s *Service) rotateProviderSession(ctx context.Context, refresh func(contex
 		_ = tx.Rollback() // the read below takes its own connection
 		return s.afterLostRefreshRace(ctx, sessionHash, subject, sessionID)
 	}
+	var byCompany bool
+	if err = tx.QueryRowContext(ctx, `SELECT by_company FROM paperboat.sessions WHERE id=$1`, row.id).Scan(&byCompany); err != nil {
+		return err
+	}
+	if byCompany {
+		return tx.Commit()
+	}
 	// The verified email is an authorization input for shared browser resources.
 	// Refresh it atomically with provider credentials before this request continues.
 	// A provider email changed to another account's address ends this session
@@ -183,7 +190,7 @@ func (s *Service) rotateProviderSession(ctx context.Context, refresh func(contex
 			return ErrUnauthenticated
 		}
 	}
-	if _, err = tx.ExecContext(ctx, `UPDATE paperboat.users SET canonical_email=CASE WHEN canonical_email IS NULL THEN NULL ELSE paperboat.canonical_email_address($1) END, primary_email=$1, email_verified=$2,
+	if _, err = tx.ExecContext(ctx, `UPDATE paperboat.users SET canonical_email=CASE WHEN canonical_email IS NULL THEN NULL ELSE paperboat.canonical_email_address($1) END, primary_email=$1, email_verified=$2 AND made_by_company IS NULL,
 		updated_at=now(), version=version+1 WHERE id=$3`, strings.ToLower(strings.TrimSpace(profile.Email)), profile.EmailVerified, row.userID); err != nil {
 		return err
 	}

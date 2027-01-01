@@ -18,7 +18,7 @@ type SetupResult struct {
 }
 
 // Setup installs or repairs PaperboatSshd. A healthy PaperboatSshd already running this build's configuration is left
-// exactly as it is (P-08): rerunning pb setup or pb install must not rewrite its files or restart it under open sessions.
+// exactly as it is: rerunning pb setup or pb install must not rewrite its files or restart it under open sessions.
 func Setup(ctx context.Context, config Config) (SetupResult, error) {
 	if config.ServiceName == "" {
 		config.ServiceName = ServiceName
@@ -45,8 +45,8 @@ func Setup(ctx context.Context, config Config) (SetupResult, error) {
 		result, err = verifyInstalledResult(ctx, config)
 	} else {
 		result, err = Provision(ctx, config)
-		// Missing, or only the Windows OpenSSH capability (System32): nothing was in Program Files and winget listed
-		// no package, so the package Provision just installed is Paperboat's (G-33: runners have the capability).
+		// Missing, or only the Windows OpenSSH capability (System32): nothing was in Program Files and winget listed no
+		// package, so the package Provision just installed is Paperboat's.
 		if err == nil && paperboatInstalls(inventory.Class) {
 			// Best effort: the record only lets pb uninstall say it kept OpenSSH; pairing never fails on it.
 			_ = writeInstallRecord(config)
@@ -58,10 +58,10 @@ func Setup(ctx context.Context, config Config) (SetupResult, error) {
 	return setupFromResult(ctx, config, result)
 }
 
-// restoreStateCustody gives a healthy PaperboatSshd's folders, key files, host keys and sshd_config their owner and DACL
-// again, in place: no content changes and no restart, so P-08 holds, while a widened or deleted key file, KRL or
-// host-key ACL no longer survives pb install or pb setup (a missing KRL makes sshd refuse every key). A variable for
-// the unelevated tests of the healthy path.
+// restoreStateCustody gives a healthy PaperboatSshd's folders, key files, host keys and sshd_config their owner and
+// DACL again, in place: no content changes and no restart, so open sessions stay, while a widened or deleted key file,
+// KRL or host-key ACL does not survive pb install or pb setup (a missing KRL makes sshd refuse every key). A variable
+// for the unelevated tests of the healthy path.
 var restoreStateCustody = func(ctx context.Context, config Config) error {
 	serviceConfig, err := managedServiceConfig(config, resultForConfig(config))
 	if err != nil {
@@ -190,8 +190,7 @@ func managedServiceConfig(config Config, result Result) (ServiceConfig, error) {
 }
 
 // EnsureHostKey creates the managed sshd host key when its file is missing and protects the key files. Install and
-// repair both call it: repair of an installation whose service still exists used to skip it, so deleted key files made
-// the service unhealthy and `pb doctor --repair` fail.
+// repair both call it, so a repair of an existing service also restores deleted key files.
 func EnsureHostKey(ctx context.Context, config Config) (created bool, err error) {
 	hostKey := filepath.Join(config.StateRoot, "hostkeys", "ssh_host_ed25519_key")
 	if _, err := os.Lstat(hostKey); errors.Is(err, os.ErrNotExist) {

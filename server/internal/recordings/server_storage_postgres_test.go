@@ -11,7 +11,6 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/pinksaucepasta/paperboat/server/internal/config"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/ownstorage"
 	"github.com/pinksaucepasta/paperboat/server/internal/secrets"
@@ -36,8 +35,8 @@ func TestPostgresRecordingsOnTheServersStorage(t *testing.T) {
 	}))
 	t.Cleanup(s3.Close)
 	endpoint := "https://files.example.test"
-	own := &teambucket.ServerStorage{Config: config.Diagnostics{ObjectEndpoint: endpoint, ObjectRegion: "test-region", ObjectBucket: "server-bucket", ForcePathStyle: true},
-		AccessKey: "server-access", SecretKey: "server-secret", Client: ownstorage.Client(endpoint, strings.TrimPrefix(s3.URL, "http://"), 10*time.Second)}
+	own := &ownstorage.Storage{DB: f.store, Timeout: 10 * time.Second, Here: &ownstorage.Place{Endpoint: endpoint, Region: "test-region", Bucket: "server-bucket", PathStyle: true,
+		AccessKey: "server-access", SecretKey: "server-secret", InternalAddress: strings.TrimPrefix(s3.URL, "http://")}}
 
 	// A personal machine of the member records under their own workspace.
 	machine := "mown_" + f.member
@@ -61,7 +60,7 @@ func TestPostgresRecordingsOnTheServersStorage(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	apply(recording.KindStarted, recording.Report{RecordingID: recID, SessionID: "sess_1", Trigger: recording.TriggerRule, KeyGeneration: 1, Accounts: []string{f.member}, StartedAt: now})
+	apply(recording.KindStarted, recording.Report{RecordingID: recID, TeamID: scope, SessionID: "sess_1", Trigger: recording.TriggerRule, KeyGeneration: 1, Accounts: []string{f.member}, StartedAt: now})
 	apply(recording.KindStopped, recording.Report{RecordingID: recID, Reason: recording.ReasonSessionEnded, Bytes: 4096, Segments: 2, EndedAt: now})
 	request := shared.UploadRequest{Segments: []shared.Segment{{Index: 0, Bytes: 100, SHA256: strings.Repeat("ab", 32)}}}
 
@@ -110,7 +109,7 @@ func TestPostgresRecordingsOnTheServersStorage(t *testing.T) {
 	}
 	connect()
 	later := "rec_" + uuid.NewString()
-	apply(recording.KindStarted, recording.Report{RecordingID: later, SessionID: "sess_2", Trigger: recording.TriggerRule, KeyGeneration: 1, Accounts: []string{f.member}, StartedAt: now})
+	apply(recording.KindStarted, recording.Report{RecordingID: later, TeamID: scope, SessionID: "sess_2", Trigger: recording.TriggerRule, KeyGeneration: 1, Accounts: []string{f.member}, StartedAt: now})
 	apply(recording.KindStopped, recording.Report{RecordingID: later, Reason: recording.ReasonSessionEnded, Bytes: 4096, Segments: 2, EndedAt: now})
 	where := func(id string) string {
 		t.Helper()

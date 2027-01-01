@@ -58,10 +58,10 @@ func TestConfigurationBuildLockHonorsCancellation(t *testing.T) {
 	}
 }
 
-// A relay grant carries memberships, not peers (PLAN 3b "Relay pair authorization by membership"): the account mesh,
-// a per-pair scope per peer in the configuration, is one account network per direction this endpoint holds, with the
-// grant's expiry for the until-revoked scopes; a peer of another account adds its relay scopes once each; a keyless
-// peer adds nothing. 100 peers make 2 + 1 memberships, not 100 entries.
+// A relay grant carries memberships, not peers: the account mesh, a per-pair scope per peer in the configuration,
+// is one account network per direction this endpoint holds, with the grant's expiry for the until-revoked scopes;
+// a peer of another account adds its relay scopes once each; a keyless peer adds nothing. 100 peers make 2 + 1
+// memberships, not 100 entries.
 func TestRelayGrantMembershipsAreTheAccountNetworkAndEachOtherScopeOnce(t *testing.T) {
 	self := networkBinding{Binding: peernetwork.Binding{AccountID: "account", EndpointID: "self"}}
 	var peers []networkPeer
@@ -93,9 +93,9 @@ func TestRelayGrantMembershipsAreTheAccountNetworkAndEachOtherScopeOnce(t *testi
 	}
 }
 
-// Session rights of the account's own peers stay out (the account network pairs them, P0 2026-10-26); standing
-// rights of team members' CLIs (another account, no mesh) are carried once with the grant expiry (F5-10). 130 mesh
-// CLIs with 4 session rights each and 64 members with 4 relay capabilities each make 2 + 4 memberships.
+// Session rights of the account's own peers stay out (the account network pairs them); standing rights of team
+// members' CLIs (another account, no mesh) are carried once with the grant expiry. 130 mesh CLIs with 4 session
+// rights each and 64 members with 4 relay capabilities each make 2 + 4 memberships.
 func TestRelayGrantMembershipsCarryStandingTeamScopesOnce(t *testing.T) {
 	self := networkBinding{Binding: peernetwork.Binding{AccountID: "account", EndpointID: "host"}}
 	var peers []networkPeer
@@ -126,8 +126,8 @@ func TestRelayGrantMembershipsCarryStandingTeamScopesOnce(t *testing.T) {
 	}
 }
 
-// Every membership reaches the grant, the account network first, however many there are (F21-164 once cut a busy
-// host's longest-lived sessions at 4,096), and the parts take as many as the token bound allows.
+// Every membership reaches the grant, the account network first, however many there are, and the parts take as many
+// as the token bound allows.
 func TestRelayGrantMembershipsKeepEveryMembershipPastTheOldCountCap(t *testing.T) {
 	self := networkBinding{Binding: peernetwork.Binding{AccountID: "account", EndpointID: "host"}}
 	const others = 4096 + 100

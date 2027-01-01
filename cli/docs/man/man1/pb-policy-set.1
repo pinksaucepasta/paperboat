@@ -17,15 +17,15 @@ confirmation; --yes confirms the printed changes without asking. --dry-run
 stops after validation. Use - to read the file from standard input.
 
 .PP
-This command does not support --json output; it rejects that mode before execution. Use --help --json for structured command help.
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
 
 
 .SH OPTIONS
-\fB--dry-run\fP[=false]
+\fB--dry-run\fP
 	validate and print the changes without saving
 
 .PP
-\fB-h\fP, \fB--help\fP[=false]
+\fB-h\fP, \fB--help\fP
 	help for set
 
 .PP
@@ -33,29 +33,8 @@ This command does not support --json output; it rejects that mode before executi
 	describe the change in the version history
 
 .PP
-\fB--yes\fP[=false]
+\fB--yes\fP
 	confirm the printed access changes without asking
-
-
-.SH OPTIONS INHERITED FROM PARENT COMMANDS
-\fB--config\fP=""
-	path to the CLI config file
-
-.PP
-\fB--json\fP[=false]
-	print machine-readable JSON
-
-.PP
-\fB--no-customization\fP[=false]
-	ignore local shortcuts, command defaults, and TUI preferences
-
-.PP
-\fB--server\fP=""
-	paperboat-server base URL override
-
-.PP
-\fB--workspace\fP=""
-	resource workspace selector: personal or a team slug
 
 
 .SH EXAMPLE

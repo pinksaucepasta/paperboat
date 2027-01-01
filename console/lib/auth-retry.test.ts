@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test"
 import { callbackRetry, callbackRetryPage, maxCallbackRetries } from "./auth-retry"
 
-describe("callbackRetry (G-02)", () => {
+describe("callbackRetry", () => {
   test("retries the same code and state with growing waits", () => {
     const first = callbackRetry(new URL("https://c.test/auth/callback?code=a&state=b&x=1"), "3")
     expect(first?.location).toBe("/auth/callback?code=a&state=b&attempt=1")

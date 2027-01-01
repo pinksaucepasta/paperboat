@@ -13,10 +13,9 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/adminapi"
 )
 
-// G-35 (golden 2026-12-17, linux #1/#3, macos #3): `PB_RECIPE=pbr_… pb pair` over ssh as a user with passwordless sudo
-// was refused with "Run: sudo -- pb pair", a command that loses PB_RECIPE to sudo's environment reset. A recipe
-// pairing never prompts, so with passwordless sudo it re-runs itself through `sudo -n` keeping PB_RECIPE; sudo that
-// would ask still prints the command, which keeps PB_RECIPE too. Any other operation keeps sudo's environment reset.
+// A recipe pairing never prompts, so with passwordless sudo it re-runs through `sudo -n` keeping
+// PB_RECIPE. sudo that would ask prints the command, which keeps PB_RECIPE too. Any other operation
+// keeps sudo's environment reset.
 func TestRecipeBindWithoutTerminalRerunsThroughPasswordlessSudo(t *testing.T) {
 	dir := t.TempDir()
 	argv := filepath.Join(dir, "argv")

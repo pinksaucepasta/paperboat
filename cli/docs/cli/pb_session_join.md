@@ -1,41 +1,28 @@
 ## pb session join
 
-Join an explicitly shared terminal with recent output
+Join a shared terminal with recent output
 
 ### Synopsis
 
-Join an explicitly shared terminal with recent output
+Join a terminal somebody shares with you, by its session ID or by the link you were sent. It works for a terminal shared with your team, with you, or with your email. For any other, pb asks for the join code; a script sends the code on standard input. You watch or type as its owner chose, and an email or a code opens that one terminal, never its machine.
 
-Join an explicitly shared terminal by session ID. Your viewer or interactive role comes from the owner's grant; joining does not create a new ownership session.
-
-Terminal sessions persist independently of a single connection and can be reattached after a disconnect. Sharing grants explicit access to a named session. Closing, deleting, and removing a participant have different effects; inspect the selected session before acting.
-
-This command does not support --json output; it rejects that mode before execution. Use --help --json for structured command help.
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
 
 ```
-pb session join <session-id> [flags]
+pb session join <session-id|link> [flags]
 ```
 
 ### Examples
 
 ```
   pb session join session_abc123
+  pb session join https://console.example.com/terminal/session_abc123
 ```
 
 ### Options
 
 ```
   -h, --help   help for join
-```
-
-### Options inherited from parent commands
-
-```
-      --config string      path to the CLI config file
-      --json               print machine-readable JSON
-      --no-customization   ignore local shortcuts, command defaults, and TUI preferences
-      --server string      paperboat-server base URL override
-      --workspace string   resource workspace selector: personal or a team slug
 ```
 
 ### SEE ALSO

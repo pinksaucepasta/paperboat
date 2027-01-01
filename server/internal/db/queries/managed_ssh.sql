@@ -24,7 +24,7 @@ WHERE machine.id = sqlc.arg(user_machine_id)
   AND machine.installation_generation = sqlc.arg(machine_generation)
   AND machine.state NOT IN ('revoked', 'deleted')
   AND machine.deleted_at IS NULL
-  AND owner.status = 'active'
+  AND (owner.status = 'active' OR machine.owner_team_id IS NOT NULL)
 FOR NO KEY UPDATE OF machine
 FOR SHARE OF owner;
 
@@ -182,6 +182,12 @@ AND m.installation_generation=sqlc.arg(machine_generation)
 AND machine_management_allowed(sqlc.arg(user_id),m.id)
 AND m.state NOT IN ('revoked','disconnected','deleted') FOR UPDATE;
 
+-- name: ResolveMachineSSHPortAuthorityForUpdate :one
+SELECT m.id FROM user_machines m WHERE m.id=sqlc.arg(machine_id)
+AND m.installation_generation=sqlc.arg(machine_generation)
+AND machine_upkeep_allowed(sqlc.arg(user_id),m.id)
+AND m.state NOT IN ('revoked','disconnected','deleted') FOR UPDATE;
+
 -- Reads for GET ssh-target / ssh-host-keys: one read-only snapshot, no row locks. Every daemon polls these for
 -- every reachable machine, so the locking variants above serialized ~50 transactions/s on user_machines.
 -- Using managed SSH is the policy's managed_ssh right (a deny beats the owner too); managing the machine is not.
@@ -189,6 +195,13 @@ AND m.state NOT IN ('revoked','disconnected','deleted') FOR UPDATE;
 SELECT m.id FROM user_machines m WHERE m.id=sqlc.arg(machine_id)
 AND m.installation_generation=sqlc.arg(machine_generation)
 AND machine_capability_allowed(sqlc.arg(user_id),m.id,'managed_ssh')
+AND m.state NOT IN ('revoked','disconnected','deleted');
+
+-- name: ResolveMachineSSHPortAuthority :one
+-- ResolveMachineSSHPortAuthorityForUpdate without the lock: whoever may change the SSH port reads it, also without managed_ssh.
+SELECT m.id FROM user_machines m WHERE m.id=sqlc.arg(machine_id)
+AND m.installation_generation=sqlc.arg(machine_generation)
+AND machine_upkeep_allowed(sqlc.arg(user_id),m.id)
 AND m.state NOT IN ('revoked','disconnected','deleted');
 
 -- name: GetMachineSSHTarget :one

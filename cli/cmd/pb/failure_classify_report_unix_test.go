@@ -11,7 +11,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/localapi"
 )
 
-// GO-Z: the real client's error for a socket that does not exist.
+// The real client's error for a socket that does not exist.
 func TestARealMissingDaemonSocketIsOperational(t *testing.T) {
 	client, err := localapi.NewClient("/nonexistent-pb-test/paperboat.sock", time.Second)
 	if err != nil {

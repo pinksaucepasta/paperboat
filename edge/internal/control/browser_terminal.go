@@ -15,6 +15,7 @@ import (
 
 	"github.com/coder/websocket"
 	"github.com/pinksaucepasta/paperboat/shared/connectorprotocol"
+	"github.com/pinksaucepasta/paperboat/shared/supportref"
 	"github.com/pinksaucepasta/paperboat/shared/terminalend"
 )
 
@@ -187,8 +188,6 @@ var (
 
 // resumeControl reopens a cut control channel for attachment within controlResumeGrace, with backoff
 // between attempts. A refusal is final; the last failure is returned when the grace runs out.
-// Prior art: tailscale control/controlclient/auto.go re-establishes its control stream with its
-// durable identity after a backoff instead of treating one cut as the end.
 func (c *BrowserTerminalClient) resumeControl(ctx context.Context, ticket, origin, host, attachment string) (*websocket.Conn, error) {
 	graceCtx, cancel := context.WithTimeout(ctx, controlResumeGrace)
 	defer cancel()
@@ -217,7 +216,7 @@ func (c *BrowserTerminalClient) resumeControl(ctx context.Context, ticket, origi
 	}
 }
 
-func (c *BrowserTerminalClient) failure(ctx context.Context, category string, status int, cause error) error {
+func (c *BrowserTerminalClient) failure(ctx context.Context, category string, status int, cause error) *RequestFailure {
 	return &RequestFailure{Path: browserTerminalControlPath, Category: category, Status: status, SupportReference: controlReference(ctx), Err: ErrControlUnavailable, Cause: cause}
 }
 
@@ -255,7 +254,9 @@ func (c *BrowserTerminalClient) openControl(ctx context.Context, ticket, origin,
 				response.Body.Close()
 			}
 		}
-		return nil, browserTerminalControlReply{}, c.failure(ctx, "dial", status, err)
+		failure := c.failure(ctx, "dial", status, err)
+		failure.Answered = response != nil && supportref.Answered(response.Header)
+		return nil, browserTerminalControlReply{}, failure
 	}
 	connection.SetReadLimit(16 << 10)
 	request, err := json.Marshal(struct {

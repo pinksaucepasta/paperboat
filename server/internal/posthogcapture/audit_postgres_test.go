@@ -66,8 +66,8 @@ func TestPostgresTailMapsAuditRowsToEvents(t *testing.T) {
 	write("young", "acct_"+x, "user", "user.signed_in", "acct_"+x, "success", `{}`, "0 seconds")
 
 	c := New(Config{Host: "https://posthog.example.test", Key: "k"})
-	types := make([]string, 0, len(auditEvents))
-	for t := range auditEvents {
+	types := make([]string, 0, len(AuditEvents))
+	for t := range AuditEvents {
 		types = append(types, t)
 	}
 	cursor, err := tailOnce(ctx, c, store.Pool(), types, start)

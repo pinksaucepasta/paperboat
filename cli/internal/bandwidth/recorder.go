@@ -27,8 +27,7 @@ const maxStateBytes = 8 << 20
 const retention = 7 * 24 * time.Hour
 
 // The recorder reports once when it starts, so the server knows this installation reports usage, and
-// then only when something changed, batched to at most one report per batchInterval. An idle machine
-// sends nothing (PR-03; prior art: an idle Tailscale node makes almost no control requests).
+// then only on change, at most once per batchInterval. An idle machine sends nothing.
 const flushInterval = 10 * time.Second
 const batchInterval = 5 * time.Minute
 
@@ -285,9 +284,8 @@ func (r *Recorder) addLocked(binding Binding, path Path, n int64, upload bool, n
 }
 
 // Copy counters under the packet-path lock, then marshal and fsync outside it.
-// flushPermit serializes durable snapshots. Like Tailscale clientmetric.Metric.Add
-// (~/ref/tailscale/util/clientmetric/clientmetric.go), accounting never waits on
-// storage or control-plane delivery while holding the in-memory counter lock.
+// flushPermit serializes durable snapshots: accounting never waits on storage or delivery while
+// holding the in-memory counter lock.
 func (r *Recorder) persistenceSnapshotLocked() State {
 	state := r.state
 	state.Counters = make(map[string]counter, len(r.state.Counters))

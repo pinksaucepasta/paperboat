@@ -1,5 +1,5 @@
 #!/bin/bash
-# ssh_session_audit.sh HOST BINARY  (check id: ssh-session-audit, CHECKLIST F5-12)
+# ssh_session_audit.sh HOST BINARY  (check id: ssh-session-audit)
 #
 # Each managed SSH session's start and end reach the workspace audit log. Pairs two FRESH throwaway containers
 # on HOST (a Linux VM with Docker and the test-systemd image; see fresh_pair_lib.sh) with BINARY: the

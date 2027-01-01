@@ -90,7 +90,7 @@ def checks(args):
     table['transfer-resume'] = (['transfer_resume.py', args.peer], ['--peer'])
     table['transfer-errors'] = (['transfer_errors.py', args.peer], ['--peer'])
     table['session-manage'] = (['session_lifecycle.py', args.peer, '--check', 'manage'], ['--peer'])
-    # F3-02 from the Windows device as client (winhost ssh -tt/ConPTY, no Unix pty on the device). replay is the detach/reattach half. cross
+    # Session replay and cross from the Windows device as client (winhost ssh -tt/ConPTY, no Unix pty on the device). replay is the detach/reattach half. cross
     # is the other-device half: the second client must be a second DEVICE signed in to the same account (a second attach from the same device
     # would not prove it), so it needs SMOKE_CROSS_WINDOWS_SSH (its ssh login) and SMOKE_CROSS_WINDOWS_PB (its pb.exe path); terminal_gate
     # runs the check's `resume` step there when the check asks for the other device.
@@ -106,7 +106,7 @@ def checks(args):
     table['cli-budget'] = (['perf_dataplane.py', '--cli-only'], [])
     table['terminal-vt'] = (['terminal_vt_input.py', args.peer], ['--peer'])
     table['ctrlc-interactive'] = (['ctrlc_interactive.py', args.peer], ['--peer'])  # a real console Ctrl-C key (ETX through ConPTY) stops pb.exe: the other interrupts are CTRL_BREAK
-    table['terminal-new'] = (['terminal_lifecycle.py', args.machine, '--check', 'main', '--entry', 'new'], ['--machine'])  # C045: pb new on this device, in a directory the check chose
+    table['terminal-new'] = (['terminal_lifecycle.py', args.machine, '--check', 'main', '--entry', 'new'], ['--machine'])  # pb new on this device, in a directory the check chose
     for name in ('main', 'paste', 'typing', 'drop'):  # paste and typing need a Unix peer (sh)
         table['terminal-' + name] = (['terminal_lifecycle.py', args.peer, '--check', name], ['--peer'])
     # two shards, each within --timeout. N14/N12 restart the peer's host runtime (--restart-target-cmd, a shell command
@@ -122,7 +122,7 @@ def checks(args):
     table['ssh-long'] = (['ssh_long.py', args.peer, '--seconds', os.environ.get('SMOKE_SSH_LONG_SECONDS', '')],
                          ['--peer', 'SMOKE_SSH_LONG_SECONDS'])
     table['ssh-long-interactive'] = (['ssh_long.py', args.peer, '--interactive', '--seconds', os.environ.get('SMOKE_SSH_LONG_SECONDS', '')],
-                                     ['--peer', 'SMOKE_SSH_LONG_SECONDS'])  # F5-02 with a held pty shell, then exit 0
+                                     ['--peer', 'SMOKE_SSH_LONG_SECONDS'])  # with a held pty shell, then exit 0
     for name, step, needs in (('ssh-setup-time', 'setup', []), ('ssh-control-outage', 'outage', ['REVOKE_CLIENT_CMD']),
                               ('ssh-refusals', 'refusals', []), ('ssh-live-revoke', 'revoke', ['REVOKE_CLIENT_CMD']),
                               ('ssh-session-audit', 'audit', []), ('ssh-offline-audit', 'offline_audit', []),
@@ -138,7 +138,7 @@ def checks(args):
         table['temporary-' + mode] = (['temporary_lifecycle.py', '--mode', mode], [])
     table['temporary-protocols'] = (['temporary_protocols.py', args.machine], [])
     table['tunnel-protocols'] = (['temporary_protocols.py', args.machine, '--tunnel'], [])
-    table['terminal-entry'] = (['terminal_entry.py', args.peer], ['--peer'])  # C038, C046
+    table['terminal-entry'] = (['terminal_entry.py', args.peer], ['--peer'])
     table['network-drop'] = (['network_drop.py', args.peer], ['--peer'])
     table['net-blip'] = (['net_blip.py', args.peer], ['--peer'])  # F21-48: a 5 min block of pb.exe's traffic, about 7 min
     table['transfer-modes'] = (['transfer_modes_windows.py', args.peer], ['--peer', 'TARGET_CMD'])  # F22-01; TARGET_CMD: see its docstring
@@ -200,7 +200,7 @@ def checks(args):
     table['team-suspension'] = (two + ['--skip', 'share,approval,resources,transfer', '--suspend-cmd', args.suspend_cmd or ''],
                                 ['--team', '--suspend_cmd'])
     # Only pb runs on the device; the token helper, receivers and S3 client run on this controller (team_business.local_helper).
-    # F19-07 access steps need a Unix peer (--f19-peer-cmd), F19-10 streaming a controller-reachable store (--f19-s3-origin).
+    # The access steps need a Unix peer (--f19-peer-cmd), audit streaming a controller-reachable store (--f19-s3-origin).
     business = ['team_business.py', '--cmd', winhost.WINDOWS, '--api', '{server}', '--team']
     f19 = (['--alias', args.machine, '--peer-alias', args.peer, '--peer-cmd', args.f19_peer_cmd,
             '--pb', args.token_pb] if args.f19_peer_cmd else []) + (

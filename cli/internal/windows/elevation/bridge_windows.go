@@ -23,6 +23,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/atomicfile"
 	"github.com/pinksaucepasta/paperboat/cli/internal/errorreport"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/installsource"
+	"github.com/pinksaucepasta/paperboat/cli/internal/userpaths"
 	"github.com/pinksaucepasta/paperboat/shared/reporting"
 	"golang.org/x/sys/windows"
 )
@@ -447,13 +448,10 @@ func resultContextError(base error, message string) error {
 	return fmt.Errorf("%w: %s", base, message)
 }
 
-// boundedContextMessage keeps the operation phase when a cancellation or
-// deadline is raised from within a handler. The caller can then retry from the
-// resume journal without guessing whether staging, SCM activation, or cleanup
-// was interrupted.
-// timedOutMessage is the result message of an operation that ran out of time. A named step still names itself, and
-// since that step's Error() is the same prose, the cause leaves say which phase ran out (Windows test machine: "install Paperboat
-// machine guard: context deadline exceeded" was only in a log file, the message repeated the step twice).
+// boundedContextMessage keeps the operation phase when a cancellation or deadline is raised from within a handler, so
+// the caller can retry from the resume journal without guessing what was interrupted. timedOutMessage is the result
+// message of an operation that ran out of time. A named step still names itself, and since that step's Error() is the
+// same prose, the cause leaves say which phase ran out.
 func timedOutMessage(operationErr error) string {
 	var named interface{ ElevationFailureCode() string }
 	if message := RuntimeStepFailureMessage(operationErr); message != "" && errors.As(operationErr, &named) {
@@ -749,11 +747,9 @@ func (h *bridgeHandles) verify(ownerSID string) error {
 	return nil
 }
 
-// verifyOwner binds request.OwnerSID to whoever created the request: a matching DACL can be written by anyone,
-// but only that user (or an administrator) can own the files. An elevated launcher's files are owned by
-// Administrators (the elevated token's default owner), so that owner is accepted only when the request names
-// this helper's own user. Prior art: tailscale safesocket/pipe_windows.go checkPipeExclusiveToCurrentUser checks
-// the owner as well as the DACL.
+// verifyOwner binds request.OwnerSID to whoever created the request: a matching DACL can be written by anyone, but only
+// that user (or an administrator) can own the files. An elevated launcher's files are owned by Administrators (the
+// elevated token's default owner), so that owner is accepted only when the request names this helper's own user.
 func (h *bridgeHandles) verifyOwner(ownerSID string) error {
 	self, err := currentOwnerSID()
 	if err != nil {
@@ -964,15 +960,10 @@ func newBridgeFiles(ownerSID string) (bridgePaths, func(), error) {
 	if err := validateSID(ownerSID); err != nil {
 		return bridgePaths{}, func() {}, err
 	}
-	localAppData := strings.TrimSpace(os.Getenv("LOCALAPPDATA"))
-	if localAppData == "" {
-		return bridgePaths{}, func() {}, errors.New("LOCALAPPDATA is unavailable")
+	base, err := userpaths.Cache("elevation")
+	if err != nil {
+		return bridgePaths{}, func() {}, err
 	}
-	localAppData, err := filepath.Abs(localAppData)
-	if err != nil || !filepath.IsAbs(localAppData) || filepath.Clean(localAppData) != localAppData {
-		return bridgePaths{}, func() {}, errors.New("LOCALAPPDATA is not a clean absolute path")
-	}
-	base := filepath.Join(localAppData, "Paperboat", "elevation")
 	if err := ensureProtectedDirectory(base, ownerSID); err != nil {
 		return bridgePaths{}, func() {}, err
 	}

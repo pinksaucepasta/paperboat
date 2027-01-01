@@ -11,8 +11,8 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/config"
 )
 
-// PLAN 3b File transfer modes: a send declares its mode and batch total; the server signs automatic with
-// max_bytes = the declared total. A request that declares nothing carries neither field.
+// A send declares its mode and batch total; the server signs automatic with max_bytes = that total.
+// A request that declares nothing carries neither field.
 func TestFileTransferDescriptorDeclaresModeAndTotal(t *testing.T) {
 	var bodies []map[string]any
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

@@ -22,15 +22,12 @@ var (
 	ErrNotNewer = errors.New("the supplied build is not newer than the running version")
 )
 
-// ApplySupplied is `pb update --from <file>` (root or administrator only): install the pb build at path, or the
-// official release in the .pb-update bundle at path (stageBundle), through the same install path, rollback and
-// stability window as every update. path must be absolute.
+// ApplySupplied is `pb update --from <file>` (root or administrator): install the pb build, or the
+// release in a .pb-update bundle, through the same path and rollback as every update. path is absolute.
 //
-// Known limits. On Linux and macOS the native signature check is weak (Linux has none, macOS accepts an ad-hoc
-// signature), so root custody of the file (owner, mode, root-held directories above it, no access list, one name)
-// is the only protection there; no TUF-signed digest vouches for a supplied build. Force therefore matters only on
-// Windows, where it skips Authenticode. A supplied build that crashes before the early-start counter runs is not
-// rolled back automatically.
+// On Linux and macOS the native signature check is weak, so root custody of the file is the only
+// protection there; no signed digest vouches for a supplied build, and force matters only on Windows
+// (Authenticode). A supplied build that crashes before the early-start counter runs is not rolled back.
 func ApplySupplied(ctx context.Context, path string, force bool) (json.RawMessage, error) {
 	updater := current.Load()
 	if updater == nil {
@@ -39,13 +36,10 @@ func ApplySupplied(ctx context.Context, path string, force bool) (json.RawMessag
 	return updater.ApplySupplied(ctx, path, force)
 }
 
-// ApplySupplied installs the supplied build. The file is never trusted as bytes: it is opened without following a
-// link, checked on that same handle (regular, bounded, owned by root or an administrator) and copied beside the
-// installed binary; the copy is verified like a release (executable format always; native OS signature unless
-// force) and run once for the version it reports, which is the version recorded. A build that reports the running
-// version, or an older release, is refused unless force. Force never skips the format or the version check. Like Now
-// it skips the automatic gates (eligibility, maintenance window, busy wait). On success paperboatd restarts shortly
-// after the answer is returned.
+// ApplySupplied installs the supplied build: opened without following a link, checked on that handle
+// and copied; the copy is verified like a release (format always, native signature unless force) and
+// run once for its version. The running or an older version is refused unless force. It skips the
+// automatic gates. On success paperboatd restarts shortly after the answer.
 func (u *Updater) ApplySupplied(ctx context.Context, path string, force bool) (json.RawMessage, error) {
 	if err := u.deps.Supported(); err != nil {
 		return nil, err

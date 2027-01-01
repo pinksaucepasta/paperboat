@@ -10,10 +10,8 @@ import '../widgets/reason_card.dart';
 
 enum _Step { idle, sending, sent, failed }
 
-/// Report a problem: sends the redacted diagnostic bundle `pb bugreport` sends, and shows the support reference to
-/// quote. The references offer a log to share (WireGuard LogViewerActivity.kt:114-149, Mullvad ViewLogsScreen.kt:83-109,
-/// NetBird TroubleshootFragment.java:236-325, Pangolin LogsActivity.kt:101-160, Tailscale BugReportView.kt:63); here
-/// support receives it, so nothing is left on the device to hand around.
+/// Report a problem: sends the redacted diagnostic bundle `pb bugreport` sends, and shows the support reference and
+/// who to give it to. The server receives it, so nothing is left on the device to hand around.
 class ReportProblemScreen extends StatefulWidget {
   const ReportProblemScreen({super.key});
 
@@ -24,17 +22,19 @@ class ReportProblemScreen extends StatefulWidget {
 class _ReportProblemScreenState extends State<ReportProblemScreen> {
   _Step _step = _Step.idle;
   String _reference = '';
+  String _next = '';
   String _error = '';
 
   Future<void> _send() async {
     final models = AppScope.read(context);
     setState(() => _step = _Step.sending);
     try {
-      final reference = await models.core.sendReport();
+      final sent = await models.core.sendReport();
       models.haptics.medium();
       if (mounted) {
         setState(() {
-          _reference = reference;
+          _reference = sent.reference;
+          _next = sent.next;
           _step = _Step.sent;
         });
       }
@@ -64,10 +64,10 @@ class _ReportProblemScreenState extends State<ReportProblemScreen> {
           ).add(Space.screen(context)),
           children: [
             if (_step == _Step.sent) ...[
-              const ReasonCard(
+              ReasonCard(
                 icon: Icons.check_circle_outline,
                 title: 'Report sent',
-                fix: 'Give support this reference so they can find it.',
+                fix: _next,
                 tone: ReasonTone.success,
               ),
               const SizedBox(height: Space.x2),
@@ -83,7 +83,7 @@ class _ReportProblemScreenState extends State<ReportProblemScreen> {
               ),
             ] else ...[
               Text(
-                'Something not working? Send support what Paperboat recorded on this phone.',
+                'Something not working? Send what Paperboat recorded on this phone.',
                 style: text.bodyLarge,
               ),
               const SizedBox(height: Space.x3),

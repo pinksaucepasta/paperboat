@@ -60,8 +60,8 @@ func TestAReadRetriesAfterATransportFailure(t *testing.T) {
 	}
 }
 
-// A token create whose response was lost is sent again with the same Idempotency-Key, so the
-// server can answer with the same token and once-shown secret (F21-12).
+// A token create whose response was lost is sent again with the same Idempotency-Key, so the server
+// can answer with the same token and once-shown secret.
 func TestCreateAPITokenRetriesALostResponseWithTheSameKey(t *testing.T) {
 	var applied atomic.Int32
 	keys := make(chan string, 4)
@@ -97,7 +97,7 @@ func (f *unwrittenFailure) RoundTrip(*http.Request) (*http.Response, error) {
 }
 
 // A read that fails before it is written (an unreachable server) is not repeated by this layer: the
-// transport already retries those, and stacking both turned one read into ~9 attempts (A3).
+// transport already retries those, and stacking both turned one read into ~9 attempts.
 func TestAReadThatWasNeverSentIsNotRetriedHere(t *testing.T) {
 	failing := &unwrittenFailure{}
 	client := New("https://api.example.test", config.Credential{AccessToken: "token"}, &http.Client{Transport: failing})
@@ -107,8 +107,8 @@ func TestAReadThatWasNeverSentIsNotRetriedHere(t *testing.T) {
 	}
 }
 
-// A server that accepts and never answers costs one client timeout and one connection, not 3x3 attempts
-// (F21-40 audit A3).
+// A server that accepts and never answers costs one client timeout and one connection, not 3x3
+// attempts.
 func TestAReadAgainstABlackholedServerGivesUpWithinOneBound(t *testing.T) {
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {

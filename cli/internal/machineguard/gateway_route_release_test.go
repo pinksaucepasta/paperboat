@@ -7,7 +7,7 @@ import (
 	"testing"
 )
 
-// X-19: releasing a gateway port's last route through the guard's lease path (shutdownListener) closes the shared
+// Releasing a gateway port's last route through the guard's lease path (shutdownListener) closes the shared
 // 127.100.0.1:<port> socket. macOS kept it bound with no routes, so a user's own service on that port failed to start.
 func TestReleasingTheLastGatewayRouteClosesTheSharedListener(t *testing.T) {
 	listener, err := net.Listen("tcp4", "127.0.0.1:0")

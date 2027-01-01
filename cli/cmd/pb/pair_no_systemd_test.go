@@ -11,8 +11,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntimecmd"
 )
 
-// A container without systemd pairs like any machine, root included (user decision 12-04: Paperboat runs as
-// whoever installs it): a token pairing goes on past the old no_systemd refusal and foreground hint.
+// A container without systemd pairs like any machine, root included: Paperboat runs as whoever installs it.
 func TestPairWithoutSystemdIsNotRefused(t *testing.T) {
 	if runtime.GOOS != "linux" {
 		t.Skip("systemd exists only on Linux")

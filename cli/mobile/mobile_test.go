@@ -28,9 +28,12 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 	"github.com/pinksaucepasta/paperboat/cli/internal/config"
 	"github.com/pinksaucepasta/paperboat/cli/internal/errorreport"
+	"github.com/pinksaucepasta/paperboat/cli/internal/lanroute"
 	"github.com/pinksaucepasta/paperboat/cli/internal/peertransport/networkmonitor"
 	"github.com/pinksaucepasta/paperboat/cli/internal/peertransport/tailnet"
+	"github.com/pinksaucepasta/paperboat/cli/internal/resolver"
 	"github.com/pinksaucepasta/paperboat/cli/internal/tunnel"
+	wire "github.com/pinksaucepasta/paperboat/shared/machineservices"
 	"github.com/pinksaucepasta/paperboat/shared/supportref"
 )
 
@@ -92,8 +95,8 @@ func (f *fakePlatform) Interfaces() (string, error) {
 	return string(raw), err
 }
 
-// Android denies net.Interfaces to apps, so a device published no endpoint and machines on its Wi-Fi could never reach
-// it (pbvm2 test 2026-12-15: endpoints_n=0). The core must take the app's list.
+// Android denies net.Interfaces to apps: the core must take the app's list, or machines on the same Wi-Fi cannot reach
+// the device.
 func TestAndroidInterfacesReachThePeerTransport(t *testing.T) {
 	platform := &fakePlatform{interfaces: `[{"name":"wlan0","index":30,"mtu":1500,"up":true,"broadcast":true,"multicast":true,
 		"addrs":[{"ip":"192.0.2.50","prefixLen":24},{"ip":"fe80::1%wlan0","prefixLen":64},{"ip":"bogus","prefixLen":8}]},{"name":"","addrs":[]}]`}
@@ -127,7 +130,7 @@ func testCore(t *testing.T) *Core {
 		{ID: "mch_4", Alias: "Twin", State: "online", AssignedIP: "127.100.1.10"},
 	}, []api.MachineServicesMachine{
 		{MachineID: "mch_1", Alias: "Homelab", Services: []api.MachineServicePort{{Port: 8000}, {Port: 9000}}, ExpiresAt: time.Now().Add(time.Hour),
-			PortNames: []api.PortName{{Name: "photos", Port: 8000}, {Name: "photos", Port: 9000}}, FrontDesk: api.FrontDesk{Port: 9000}},
+			PortNames: []api.PortName{{Name: "photos", Port: 8000}, {Name: "photos", Port: 9000}}, FrontDesks: []wire.WorkspaceFrontDesk{{FrontDesk: api.FrontDesk{Port: 9000}}}},
 		{MachineID: "mch_3", Services: []api.MachineServicePort{{Port: 22}}}, // an ambiguous name gets no routes
 	}, "example.test.")
 	return c
@@ -309,15 +312,14 @@ func TestFlowGuardCapsMachineAndRemembersRefusals(t *testing.T) {
 	}
 }
 
-// One failure, one reference (12-17 09:09 IST: a sign-in refused with 400 was stored by the server under its
-// reference while the app minted, showed and reported another): the server's reference is the one shown and reported.
+// One failure, one reference: the server's reference is the one shown and reported.
 func TestServerReferenceIsTheOneShownAndReported(t *testing.T) {
 	c := testCore(t)
 	server := supportref.New()
 	var faults []errorreport.Fault
 	t.Cleanup(errorreport.InstallFaultObserver(func(_ context.Context, f errorreport.Fault) { faults = append(faults, f) }))
 	refused := failure("network", "Paperboat could not start sign-in. Check the connection and try again.", &api.APIError{Status: 400, Code: "invalid_request", SupportReference: server})
-	// With reports off, as before a sign-in or on another server, the server's reference is still in the server's log.
+	// With reports off (before a sign-in or on another server), the server's reference is still in the server's log.
 	if quiet := c.shown("signIn", refused); quiet.reference != server || len(faults) != 0 {
 		t.Fatalf("reports off: shown %q, %d reported; want the server's %q and none", quiet.reference, len(faults), server)
 	}
@@ -347,8 +349,7 @@ func TestServerReferenceIsTheOneShownAndReported(t *testing.T) {
 }
 
 // Every failure the screen shows names its step and, unless the user caused it, carries the support reference that
-// finds it: the server's for a refusal, else the one it was reported with (phone test 2026-12-15: "something went
-// wrong" after picking a file, with nothing to look up).
+// finds it: the server's for a refusal, else the one it was reported with.
 func TestShownErrorsNameTheStepAndCarryAReference(t *testing.T) {
 	c := testCore(t)
 	allowReports(t)
@@ -405,9 +406,8 @@ func (s *sentEvents) Flush(time.Duration) bool              { return true }
 func (s *sentEvents) FlushWithContext(context.Context) bool { return true }
 func (s *sentEvents) Close()                                {}
 
-// Phone test 2026-12-16: a terminal and a file send to a machine that could not be reached showed a support
-// reference that was in neither the server nor GlitchTip, because the reporter drops timeouts and resets as expected
-// faults. Every reference the screen shows must be on an event; a server refusal keeps the server's own reference.
+// Every support reference on screen must be on a reported event, including timeouts and resets that the reporter would
+// drop as expected faults; a server refusal keeps the server's own reference.
 func TestEveryShownReferenceHasAnEvent(t *testing.T) {
 	sent := &sentEvents{}
 	defer errorreport.Install(errorreport.NewReporterOn(sent))()
@@ -484,7 +484,7 @@ func TestNoSessionLoadsWhileSigningOut(t *testing.T) {
 }
 
 func TestTypedAheadInputOnlyReplaysIntoAQuickResume(t *testing.T) {
-	c := testCore(t)
+	c, events := sendCore(t)
 	term := &terminal{core: c, handle: "t_1"}
 	c.mu.Lock()
 	c.terminals[term.handle] = term
@@ -506,6 +506,11 @@ func TestTypedAheadInputOnlyReplaysIntoAQuickResume(t *testing.T) {
 		{"fresh attach after a drop", false, 0, ""},
 		{"late resume", true, 2 * pendingInputAge, ""},
 	} {
+		// Keys a silent link already took are in the queue, and the next link sends them: they are not "not sent".
+		term.queue = resolver.NewTerminalInputQueue(4)
+		if _, err := term.queue.Enqueue([]byte("sent by the next link")); err != nil {
+			t.Fatal(err)
+		}
 		term.mu.Lock()
 		term.conn, term.linked, term.pending, term.pendingAt = nil, false, []byte("ls\r"), time.Now().Add(-tc.age)
 		term.mu.Unlock()
@@ -515,6 +520,14 @@ func TestTypedAheadInputOnlyReplaysIntoAQuickResume(t *testing.T) {
 		if got := string(conn.written); got != tc.want {
 			t.Errorf("%s: replayed %q, want %q", tc.name, got, tc.want)
 		}
+		message := waitEvent(t, events, func(e map[string]any) bool { return e["state"] == "attached" })["message"]
+		if tc.want == "" && message != "The last keys you typed were not sent. Check the screen before typing again." || tc.want != "" && message != nil {
+			t.Errorf("%s: the person was told %q", tc.name, message)
+		}
+		if len(term.queue.After(0)) != 1 {
+			t.Errorf("%s: the queued keys did not stay for the next link", tc.name)
+		}
+		term.unsentAt = time.Time{}
 	}
 }
 
@@ -567,6 +580,16 @@ func TestServerChoiceIsHTTPSOnlyAndSaved(t *testing.T) {
 	}
 }
 
+// A server with its own CA only said "check the address and the connection".
+func TestServerWithAnUnknownCertificateSaysToInstallItsCA(t *testing.T) {
+	server := httptest.NewTLSServer(http.NotFoundHandler())
+	t.Cleanup(server.Close)
+	_, err := testCore(t).Call("server.set", `{"url":"`+server.URL+`"}`)
+	if err == nil || !strings.Contains(err.Error(), "Install the server's CA certificate") {
+		t.Fatalf("server.set = %v", err)
+	}
+}
+
 func TestServerChoiceNeedsASignedOutDevice(t *testing.T) {
 	c := testCore(t)
 	profile := config.Profile{Version: config.ProfileVersion, Issuer: c.issuer, CLIClientSessionID: "cli_1", MachineID: "machine_1"}
@@ -589,8 +612,7 @@ func TestChosenServerOnlyPinsItsOwnDomain(t *testing.T) {
 	}
 }
 
-// The server's machine states are pending|online|offline|disconnected|revoked|deleted (user_machines_state_check);
-// the device once compared with "active", so no machine ever offered a terminal or took files (pbvm2, 2026-12-15).
+// The server's machine states are pending|online|offline|disconnected|revoked|deleted; "active" is not one of them.
 func TestMachineRowOffersTerminalAndFilesLikeTheConsole(t *testing.T) {
 	// One machine exactly as the test server listed it to its account.
 	const listed = `{"permissions":["terminal","exec","managed_ssh","files","tunnel_manage","private_access"],
@@ -614,7 +636,7 @@ func TestMachineRowOffersTerminalAndFilesLikeTheConsole(t *testing.T) {
 			t.Fatal(err)
 		}
 		tc.edit(&m)
-		row := machineRow(m, "local.example.test", nil)
+		row := machineRow(m, "local.example.test", "acct_me")
 		if (row["terminalBlocked"] == "") != tc.terminal || (row["filesBlocked"] == "") != tc.file {
 			t.Errorf("%s: blocked reasons %q %q disagree with canTerminal/canReceiveFiles", tc.name, row["terminalBlocked"], row["filesBlocked"])
 		}
@@ -624,8 +646,8 @@ func TestMachineRowOffersTerminalAndFilesLikeTheConsole(t *testing.T) {
 		if row["canShare"] != tc.file {
 			t.Errorf("%s: canShare=%v, want %v", tc.name, row["canShare"], tc.file)
 		}
-		m.Shared = true
-		if machineRow(m, "", nil)["canShare"] != false {
+		m.OwnerAccount = "acct_other"
+		if machineRow(m, "", "acct_me")["canShare"] != false {
 			t.Errorf("%s: another person's machine is offered to hold a share", tc.name)
 		}
 		if row["canTerminal"] != tc.terminal || row["canReceiveFiles"] != tc.file {
@@ -634,8 +656,69 @@ func TestMachineRowOffersTerminalAndFilesLikeTheConsole(t *testing.T) {
 	}
 }
 
-// The phone gateway is the laptop's proxy over the published services (phone test 2026-12-15: http://100.127.0.1
-// showed one line where a laptop lists machines and ports).
+// "Shared with you" is the console's machineOwner: not team-owned and owned by another account. The server's
+// shared only says "is in some team", so an own machine shared into a team (seen in Personal and in the team)
+// is not shared with you, and the row carries owner_account for the app to decide the same way.
+func TestSharedWithYouMeansAnotherAccountsMachine(t *testing.T) {
+	base := api.UserMachine{ID: "mch_1", State: "online", Online: true}
+	base.Capabilities.FileReceive = api.MachineCapability{Configured: true, Observed: true}
+	base.Capabilities.TunnelHost = api.MachineCapability{Configured: true, Observed: true}
+	for _, tc := range []struct {
+		name     string
+		machine  api.UserMachine
+		shared   bool
+		canShare bool
+		canHold  bool
+		carries  bool
+	}{
+		{"own machine", api.UserMachine{OwnerAccount: "acct_me"}, false, true, true, true},
+		{"own machine in a team, in Personal", api.UserMachine{OwnerAccount: "acct_me", InTeam: true}, false, true, true, true},
+		{"own machine in a team, in the team", api.UserMachine{OwnerAccount: "acct_me", InTeam: true}, false, true, true, true},
+		{"someone else's machine", api.UserMachine{OwnerAccount: "acct_other", InTeam: true}, true, false, false, false},
+		{"someone else's machine in no team", api.UserMachine{OwnerAccount: "acct_other"}, true, false, false, false},
+		{"a team's machine", api.UserMachine{OwnerTeamID: "team_1", InTeam: true}, false, false, false, false},
+		{"a team's machine I manage", api.UserMachine{OwnerTeamID: "team_1", InTeam: true, CanManage: true}, false, true, false, true},
+	} {
+		m := base
+		m.OwnerAccount, m.OwnerTeamID, m.InTeam, m.CanManage = tc.machine.OwnerAccount, tc.machine.OwnerTeamID, tc.machine.InTeam, tc.machine.CanManage
+		if got := sharedWithYou(m, "acct_me"); got != tc.shared {
+			t.Errorf("%s: sharedWithYou = %v, want %v", tc.name, got, tc.shared)
+		}
+		row := machineRow(m, "", "acct_me")
+		if row["ownerAccount"] != tc.machine.OwnerAccount {
+			t.Errorf("%s: row ownerAccount = %v, want %v (the app decides from it)", tc.name, row["ownerAccount"], tc.machine.OwnerAccount)
+		}
+		if _, sent := row["shared"]; sent {
+			t.Errorf("%s: row still sends the server's shared (is in some team)", tc.name)
+		}
+		if row["canShare"] != tc.canShare {
+			t.Errorf("%s: canShare = %v, want %v", tc.name, row["canShare"], tc.canShare)
+		}
+		if got := canHold(m, "acct_me"); got != tc.canHold {
+			t.Errorf("%s: canHold = %v, want %v", tc.name, got, tc.canHold)
+		}
+		own := base
+		own.ID, own.OwnerAccount = "mch_own", "acct_me"
+		teams, theirs := api.UserMachine{ID: "mch_t", OwnerTeamID: "team_1"}, api.UserMachine{ID: "mch_o", OwnerAccount: "acct_other"}
+		for _, destination := range []api.UserMachine{teams, theirs} {
+			if got := carrierFor([]api.UserMachine{m}, destination, "acct_me", "") == 0; got != tc.carries {
+				t.Errorf("%s: carries to %s = %v, want %v", tc.name, destination.ID, got, tc.carries)
+			}
+		}
+		// The server lets a team's machine keep nothing for one's own computer.
+		if got := carrierFor([]api.UserMachine{m}, own, "acct_me", "") == 0; got != tc.canHold {
+			t.Errorf("%s: carries to one's own computer = %v, want %v", tc.name, got, tc.canHold)
+		}
+		if tc.machine.OwnerTeamID != "" && carrierFor([]api.UserMachine{m, own}, teams, "acct_me", "") != 1 {
+			t.Errorf("%s: chosen although one of the account's own is on", tc.name)
+		}
+		if carrierFor([]api.UserMachine{m, own}, teams, "acct_me", "mch_gone") != -1 {
+			t.Errorf("%s: another machine took the place of the one that has the files", tc.name)
+		}
+	}
+}
+
+// The phone gateway is the laptop's proxy over the published services.
 func TestGatewayRoutesAndPagesLikeTheLaptop(t *testing.T) {
 	c := testCore(t)
 	g, dialed := testGateway(t, c)
@@ -667,11 +750,14 @@ func TestGatewayPagesShowBothAddresses(t *testing.T) {
 	c := testCore(t)
 	g, _ := testGateway(t, c)
 	want := []string{
-		`href="https://homelab.example.test/"`, `href="http://100.127.1.7/"`,
-		`href="https://8000.homelab.example.test/"`, `href="http://100.127.1.7:8000/"`,
+		`href="http://homelab.example.test/"`, `href="http://100.127.1.7/"`,
+		`href="http://8000.homelab.example.test/"`, `href="http://100.127.1.7:8000/"`,
 	}
 	for _, host := range []string{"100.127.0.1", "example.test", "100.127.1.7", "homelab.example.test"} {
-		body := serveGateway(g, host, "").Body.String()
+		r := httptest.NewRequest(http.MethodGet, "http://"+host+"/?tab=ports", nil)
+		w := httptest.NewRecorder()
+		g.serveHTTP(w, r)
+		body := w.Body.String()
 		for _, link := range want {
 			if !strings.Contains(body, link) {
 				t.Errorf("page opened as %s lacks %s", host, link)
@@ -691,10 +777,32 @@ func TestGatewayMachinePageSaysWhenTheMachineCannotBeReached(t *testing.T) {
 	g, _ := testGateway(t, c)
 	g.dialMachine = func(context.Context, string, int) (net.Conn, error) { return nil, noPathDial{} }
 	body := serveGateway(g, "homelab.example.test", "").Body.String()
-	for _, want := range []string{"Can't reach homelab right now", "There is no direct or relay path", `href="?retry=1"`, "8000"} {
+	for _, want := range []string{"Can't reach homelab right now", "There is no direct or relay path", `href="?tab=services&amp;retry=1"`, "8000"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("page lacks %q:\n%s", want, body)
 		}
+	}
+}
+
+// The phone's page for a port that an access rule closes has the laptop's words; one that nobody blocks keeps its answer.
+func TestGatewaySaysThatARuleBlocksThePort(t *testing.T) {
+	c := testCore(t)
+	g, dialed := testGateway(t, c)
+	const words = "An access rule blocks port 5432 on this machine; the machine's owner can change that."
+	g.blockedPort = func(_ context.Context, machineID string, port int) *lanroute.Refusal {
+		if machineID == "" || port != 5432 {
+			return nil
+		}
+		return &lanroute.Refusal{Err: lanroute.ErrBlocked, Message: words}
+	}
+	if w := serveGateway(g, "5432.homelab.example.test", ""); w.Code != http.StatusForbidden || !strings.Contains(strings.ReplaceAll(w.Body.String(), "&#39;", "'"), words) {
+		t.Errorf("blocked port: %d %s", w.Code, w.Body.String())
+	}
+	if w := serveGateway(g, "5433.homelab.example.test", ""); w.Code == http.StatusForbidden || strings.Contains(w.Body.String(), "access rule") {
+		t.Errorf("a port nobody blocks: %d %s", w.Code, w.Body.String())
+	}
+	if d := dialed(); d != "" {
+		t.Errorf("dialed %s", d)
 	}
 }
 
@@ -726,23 +834,72 @@ func serveGateway(g *gateway, host, sni string) *httptest.ResponseRecorder {
 	return w
 }
 
-// A machine lists its published ports with full host names, so the app opens a real URL (phone test 2026-12-15:
-// "Open in browser" only copied a bare name).
-func TestMachineRowListsPublishedServices(t *testing.T) {
+// The phone's page for a machine's name has the services this viewer may use and, on a second tab, its ports. A phone
+// without Paperboat's certificate opens it over http, and its links then stay http.
+func TestGatewayPageShowsPublishedServices(t *testing.T) {
 	c := testCore(t)
-	m, _ := c.inventory.machineNamed("homelab")
-	raw, err := json.Marshal(machineRow(m, "example.test", c.inventory.browserRoutes())["services"])
+	g, dialed := testGateway(t, c)
+	online := func(id, alias, address string) api.UserMachine {
+		return api.UserMachine{ID: id, Alias: alias, State: "online", Online: true, NetworkApproved: true, AssignedIP: address}
+	}
+	c.inventory.set(0, []api.UserMachine{online("mch_1", "homelab", "127.100.1.7"), online("mch_2", "idle", "127.100.1.8")},
+		[]api.MachineServicesMachine{{MachineID: "mch_1", Alias: "homelab", ExpiresAt: time.Now().Add(time.Hour), ExitNode: true,
+			Services: []api.MachineServicePort{{Port: 8000}}, PortNames: []api.PortName{{Name: "photos", Port: 8000}},
+			TopLevelNames: []api.PortName{{Name: "coolify", Port: 8000}}, BlockedServices: []api.BlockedService{{Name: "secretbox"}},
+			LANServices: []api.LANService{
+				{ID: "svc_nas", Name: "nas", Names: []string{"nas.homelab"}, Kind: "host", Target: "192.168.1.20", Ports: "22,8000-8001", Address: "127.100.128.5"},
+				{ID: "svc_web", Name: "web", Names: []string{"web", "web.homelab"}, Kind: "host", Target: "192.168.1.21", Ports: "80", Address: "127.100.128.6"},
+				{ID: "svc_net", Name: "office", Kind: "subnet", Target: "192.168.1.0/24"},
+				{ID: "svc_app", Name: "wiki", Names: []string{"wiki.nas.homelab"}, Kind: "host_port", Target: "192.168.1.20", Port: 8000},
+			}}}, "example.test")
+	has := func(page, body string, want ...string) {
+		t.Helper()
+		for _, w := range want {
+			if !strings.Contains(body, w) {
+				t.Errorf("%s lacks %q:\n%s", page, w, body)
+			}
+		}
+	}
+	secure := serveGateway(g, "homelab.example.test", "homelab.example.test").Body.String()
+	has("the machine page", secure, `aria-current="page">Published services`, `href="https://photos.homelab.example.test/"`, "App, port 8000",
+		`href="https://coolify.example.test/"`, `href="https://web.example.test/"`, `href="https://wiki.nas.homelab.example.test/"`,
+		`href="https://nas.homelab.example.test/"`, "Device, 192.168.1.20", "Network", "192.168.1.0/24", "App on 192.168.1.20", "Exit node")
+	for _, never := range []string{"secretbox", "pb exit use", "coolify.homelab", "web.homelab"} {
+		if strings.Contains(secure, never) {
+			t.Errorf("the phone's page has %q", never)
+		}
+	}
+	plain := serveGateway(g, "homelab.example.test", "").Body.String()
+	has("the page over http", plain, `href="http://photos.homelab.example.test/"`, `href="http://nas.homelab.example.test/"`)
+	dialed()
+	has("the device's address over http", serveGateway(g, "100.127.128.5", "").Body.String(), "<h1>nas.homelab</h1>")
+	device := serveGateway(g, "nas.homelab.example.test", "nas.homelab.example.test")
+	has("the device page", device.Body.String(), "<h1>nas.homelab</h1>", "wiki", "App on 192.168.1.20")
+	if device.Code != http.StatusOK || strings.Contains(device.Body.String(), "photos") {
+		t.Errorf("device page: status %d, or it lists another target's Apps:\n%s", device.Code, device.Body.String())
+	}
+	r := httptest.NewRequest(http.MethodGet, "https://nas.homelab.example.test/?tab=ports", nil)
+	r.TLS = &tls.ConnectionState{ServerName: "nas.homelab.example.test"}
+	ports := httptest.NewRecorder()
+	g.serveHTTP(ports, r)
+	has("the device's ports", ports.Body.String(), `href="https://22.nas.homelab.example.test/"`, `href="https://8000.nas.homelab.example.test/"`, `href="https://8001.nas.homelab.example.test/"`)
+	if dialed() != "" {
+		t.Error("a device page dialed the machine")
+	}
+	// A machine with nothing published still has a page: the app's "Open in browser" opens it.
+	idle := serveGateway(g, "idle.example.test", "idle.example.test")
+	has("an idle machine's page", idle.Body.String(), "No open ports on idle yet")
+	p, err := g.currentProxy()
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := `[{"host":"8000.homelab.example.test","names":["photos"],"port":8000},{"host":"9000.homelab.example.test","names":[],"port":9000}]`
-	if string(raw) != want {
-		t.Fatalf("services = %s; want %s", raw, want)
+	if _, err := p.GetCertificate(&tls.ClientHelloInfo{ServerName: "idle.example.test"}); err != nil {
+		t.Errorf("an idle machine's page has no certificate: %v", err)
 	}
 }
 
-// Review of the gateway (2026-12-15): routes follow the laptop's rules, and a connection never carries a request to a
-// machine that no longer holds the address.
+// Routes follow the laptop's rules, and a connection never carries a request to a machine that no longer holds the
+// address.
 func TestGatewayRoutesFollowTheLaptopRules(t *testing.T) {
 	c := testCore(t)
 	g, dialed := testGateway(t, c)
@@ -786,15 +943,15 @@ func TestGatewayRoutesFollowTheLaptopRules(t *testing.T) {
 		m := api.UserMachine{ID: "mch_1", Alias: "Homelab", State: "online", Online: true, NetworkApproved: true, AssignedIP: "127.100.1.7"}
 		s := api.MachineServicesMachine{MachineID: "mch_1", Services: []api.MachineServicePort{{Port: 8000}}, ExpiresAt: time.Now().Add(time.Hour)}
 		edit(&m, &s)
-		if routes := browserRoutes(map[string]api.UserMachine{"homelab": m}, []api.MachineServicesMachine{s}, "example.test"); len(routes) != 0 {
+		if routes := browserRoutes(map[string]api.UserMachine{"homelab": m}, []api.MachineServicesMachine{s}, nil, nil, "example.test"); len(routes) != 0 {
 			t.Errorf("%s: routed %v", name, routes)
 		}
 	}
 }
 
-// Android's Private DNS in hostname mode bypasses the VPN's DNS, so machine names fail (tailscale/tailscale#915), and
-// it takes the app's own lookups too: the app is slow or fails with the VPN off as well. The VPN state names it on or
-// off, and every change is announced.
+// Android's Private DNS in hostname mode bypasses the VPN's DNS, so machine names fail, and it takes the app's own
+// lookups too: the app is slow or fails with the VPN off as well. The VPN state names it on or off, and every change is
+// announced.
 func TestVPNStateNamesPrivateDNS(t *testing.T) {
 	platform := &eventPlatform{events: make(chan map[string]any, 16)}
 	c, err := New(t.TempDir(), "https://api.example.test", "Test device", platform)
@@ -893,7 +1050,7 @@ func TestConnectFailureNamesOnlyAKnownPath(t *testing.T) {
 		{"relays unusable here says nothing of the machine", relaysUnusable, stagedFailure("peer_connect"), plain},
 		{"relay up on this phone says nothing of the machine", wss, stagedFailure("peer_connect"), plain},
 		{"active path dropped", active, context.DeadlineExceeded, "Paperboat could not connect to box: the direct connection dropped. Retry."},
-		// Phone test 2026-12-16: the phone reached the relay; the machine never did (private addresses only).
+		// The phone reaches the relay but the machine never does (private addresses only).
 		{"machine not on the relay", offRelay, stagedFailure("peer_connect"), "Paperboat could not connect to box: the machine has not connected to Paperboat's relay, so it may be offline or its network blocks it. Retry."},
 		{"terminal wrapper hides the stage", offRelay, outerUnknown{stagedFailure("peer_connect")}, "Paperboat could not connect to box: the machine has not connected to Paperboat's relay, so it may be offline or its network blocks it. Retry."},
 		{"another machine is off the relay", otherOffRelay, stagedFailure("peer_connect"), plain},
@@ -930,5 +1087,86 @@ func TestReceiveFailureOfAStoppedCollectionIsDropped(t *testing.T) {
 	<-done
 	if listed, _ := c.inboxList(nil); listed.(map[string]any)["error"] != nil {
 		t.Fatalf("a stopped collection recorded its failure: %v", listed)
+	}
+}
+
+// With its machine offline a published name, short or under the machine's, resolves and says so, over http and https.
+func TestAnOfflineMachinesNamesSayOffline(t *testing.T) {
+	c := testCore(t)
+	g, dialed := testGateway(t, c)
+	lab := api.UserMachine{ID: "mch_1", Alias: "homelab", State: "online", Online: true, NetworkApproved: true, AssignedIP: "127.100.1.7"}
+	c.inventory.set(0, []api.UserMachine{lab}, []api.MachineServicesMachine{{MachineID: "mch_1", Alias: "homelab", ExpiresAt: time.Now().Add(time.Hour),
+		Services: []api.MachineServicePort{{Port: 8000}}, TopLevelNames: []api.PortName{{Name: "coolify", Port: 8000}},
+		LANServices: []api.LANService{{ID: "svc_web", Name: "web", Names: []string{"web", "web.homelab"}, Kind: "host", Target: "192.168.1.21", Ports: "80", Address: "127.100.128.6"}}}}, "example.test")
+	lab.State, lab.Online = "offline", false
+	c.inventory.set(0, []api.UserMachine{lab}, nil, "example.test") // the server lists online machines only
+
+	dns := &resolverDNS{core: c}
+	for _, name := range []string{"coolify", "web"} {
+		if addr, ok := dns.named(name); !ok || addr != vpnGateway {
+			t.Errorf("%s resolves to %v %t, want the gateway", name, addr, ok)
+		}
+	}
+	for _, host := range []string{"coolify.example.test", "web.example.test", "web.homelab.example.test"} {
+		for _, sni := range []string{"", host} {
+			page := serveGateway(g, host, sni)
+			if page.Code != http.StatusServiceUnavailable || !strings.Contains(page.Body.String(), "homelab is offline") {
+				t.Errorf("%s (sni %q): %d\n%s", host, sni, page.Code, page.Body.String())
+			}
+		}
+		p, err := g.currentProxy()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := p.GetCertificate(&tls.ClientHelloInfo{ServerName: host}); err != nil {
+			t.Errorf("%s: no certificate: %v", host, err)
+		}
+	}
+	if dialed() != "" {
+		t.Error("an offline name dialed the machine")
+	}
+	if _, ok := dns.named("nothing"); ok {
+		t.Error("a name nobody published resolves")
+	}
+}
+
+// An offline answer reads the lists again, so a machine that is back stops saying offline; another workspace starts
+// without the names.
+func TestAnOfflineNameIsReadAgain(t *testing.T) {
+	c, _, _ := workspaceCore(t)
+	call(t, c, "machines.list", "{}")
+	g, _ := testGateway(t, c)
+	d := &resolverDNS{core: c}
+	g.reread = d.rereadOffline
+	_, scope := c.session.selected()
+	mac := api.UserMachine{ID: "mch_p", Alias: "mac", State: "online", Online: true, NetworkApproved: true, AssignedIP: "127.100.1.7"}
+	gone := mac
+	gone.State, gone.Online = "offline", false
+	away := func() {
+		t.Helper()
+		c.inventory.set(scope, []api.UserMachine{mac}, []api.MachineServicesMachine{{MachineID: "mch_p", Alias: "mac", ExpiresAt: time.Now().Add(time.Hour),
+			TopLevelNames: []api.PortName{{Name: "coolify", Port: 8000}}}}, "example.test")
+		c.inventory.set(scope, []api.UserMachine{gone}, nil, "example.test")
+		if c.inventory.offlineName("coolify.example.test") == nil {
+			t.Fatal("coolify does not say offline")
+		}
+		d.lastRefresh = time.Time{}
+	}
+	away()
+	if got := c.inventory.keptShortNames([]api.UserMachine{gone}); !slices.Equal(got, []string{"coolify"}) {
+		t.Errorf("kept short names = %v", got)
+	}
+	d.lookup(t.Context(), "coolify")
+	if c.inventory.offlineName("coolify.example.test") != nil {
+		t.Error("the resolver did not read the lists again")
+	}
+	away()
+	if page := serveGateway(g, "coolify.example.test", ""); page.Code == http.StatusServiceUnavailable {
+		t.Errorf("the gateway still says offline:\n%s", page.Body.String())
+	}
+	away()
+	call(t, c, "workspace.set", `{"id":"ws3"}`)
+	if c.inventory.offlineName("coolify.example.test") != nil {
+		t.Error("the other workspace keeps the name")
 	}
 }

@@ -1,9 +1,5 @@
-// The terminal page's tabs, against scripts/pages-stub.mjs (its header says how to start the stub and the console): the
-// strip is under the breadcrumb, "+" shows a new terminal on the same machine before the server has answered, the arrow
-// (and a right click or long press on "+") offers every machine, a tab has its own menu, and the keyboard walks it all.
-// The stub has no machine behind it, so no terminal here reaches "attached"; that is check-terminal-rows.mjs.
-//   ORIGIN=http://127.0.0.1:3171 PW_CHROMIUM=<chromium> [PW_MODULE=<playwright-core index.mjs>] [OUT=<dir for pictures>] \
-//     node scripts/check-terminal-tabs.mjs
+// The terminal page's tabs, against pages-stub.mjs (no machine behind it, so no terminal attaches).
+//   Run: ORIGIN=http://127.0.0.1:3171 PW_CHROMIUM=<chromium> [PW_MODULE=<playwright-core index.mjs>] [OUT=<dir>] node scripts/check-terminal-tabs.mjs
 import { mkdirSync } from "node:fs"
 const { chromium } = await import(process.env.PW_MODULE ?? "playwright-core")
 const origin = process.env.ORIGIN ?? "http://127.0.0.1:3171"
@@ -110,22 +106,23 @@ async function run(name, options) {
     await arrow.click()
     await machines.first().waitFor()
     const rows = await machines.evaluateAll((list) =>
-      list.map((row) => [row.textContent.match(/^[a-z-]+/)[0], row.ariaDisabled === "true"]),
+      list.map((row) => [row.querySelector("span[title]").title, row.ariaDisabled === "true"]),
     )
     await shot("machines")
     return (
-      JSON.stringify(rows) === '[["homelab",false],["macbook",false],["build-runner",false],["old-thinkpad",true]]' ||
+      JSON.stringify(rows) ===
+        '[["homelab",false],["macbook",false],["container-20261226t005315z",false],["old-thinkpad",true]]' ||
       JSON.stringify(rows)
     )
   })
   await step("choosing a machine opens a terminal on it in a new tab", async () => {
-    await machines.filter({ hasText: "build-runner" }).click()
+    await machines.filter({ hasText: "container-20261226t005315z" }).click()
     await page.waitForURL(/\/terminals\/term_new/)
-    await page.locator("header").getByText("build-runner").first().waitFor({ state: "attached" })
-    return (await tabs.count()) === 3 && starts.at(-1).machine === "m3"
+    await page.locator("header").getByText("container-20261226t005315z").first().waitFor({ state: "attached" })
+    return (await tabs.count()) === 3 && starts.at(-1).machine === "machine_8fe5aebf-a265-406e-99a5-5d6aed3ef272"
   })
   await step("tabs on several machines say which one", async () =>
-    (await selected.innerText()).includes("build-runner"),
+    (await selected.innerText()).includes("container-20261226t005315z"),
   )
   await step("the shown tab is whole, with its close button", async () => {
     const strip = await page.getByRole("tablist").boundingBox()
@@ -217,7 +214,7 @@ async function run(name, options) {
     await page.getByText("Couldn’t start a shell on homelab").waitFor()
     await shot("refused")
     refuse = false
-    await page.getByRole("button", { name: "Try again" }).click()
+    await page.getByRole("button", { name: "Retry" }).click()
     await page.waitForURL(/\/terminals\/term_new/)
     return starts.at(-1).key !== starts.at(-2).key
   })
@@ -243,5 +240,107 @@ await Promise.all([
   run("phone", phone),
   run("phone-dark", { ...phone, colorScheme: "dark" }),
 ])
+async function checkReloadOnUpdate() {
+  const context = await browser.newContext({ viewport: { width: 1440, height: 900 } })
+  context.setDefaultTimeout(15000)
+  await context.addCookies(
+    Object.entries({ "pb-dev-session": "rows", "pb-workspace": "personal" }).map(([key, value]) => ({
+      name: key,
+      value,
+      url: origin,
+    })),
+  )
+  let overrideBuild = null
+  let initialBuild = ""
+  let closing = false
+  await context.route("**/api/v1/**", async (route) => {
+    if (closing) return route.abort().catch(() => {})
+    try {
+      const response = await route.fetch()
+      if (closing) return route.abort().catch(() => {})
+      const headers = { ...response.headers() }
+      if (!overrideBuild) {
+        if (headers["x-paperboat-build"]) initialBuild = headers["x-paperboat-build"]
+        await route.fulfill({ response })
+        return
+      }
+      headers["x-paperboat-build"] = overrideBuild
+      await route.fulfill({ response, headers })
+    } catch {
+      await route.abort().catch(() => {})
+    }
+  })
+  const page = await context.newPage()
+  const errors = []
+  page.on("pageerror", (error) => errors.push(String(error).slice(0, 120)))
+  let docNavs = []
+  page.on("request", (request) => {
+    if (request.isNavigationRequest()) docNavs.push(new URL(request.url()).pathname)
+  })
+  try {
+    await page.goto(`${origin}/terminals`)
+    await page.getByRole("tab", { name: /^Closed/ }).waitFor()
+    const sawInitial = page.waitForResponse((r) => r.url().includes("/api/v1/"))
+    await page.getByRole("tab", { name: /^Closed/ }).click()
+    await sawInitial
+    pass("update / API responses carry x-paperboat-build", Boolean(initialBuild), initialBuild || "missing")
+
+    // Receive a newer build on a normal API answer, then click a sidebar link: it must load the full page anew.
+    overrideBuild = "new-build-check"
+    const sawNew = page.waitForResponse(
+      (r) => r.url().includes("/api/v1/") && r.headers()["x-paperboat-build"] === "new-build-check",
+    )
+    await page.getByPlaceholder("Search terminals").fill("a")
+    await sawNew
+    await page.waitForTimeout(100)
+    docNavs = []
+    await Promise.all([page.waitForURL(/\/files/), page.getByRole("link", { name: "Files", exact: true }).click()])
+    await page.waitForTimeout(300)
+    pass(
+      "update / navigation after version change loads anew",
+      docNavs.includes("/files"),
+      `document navigations: ${docNavs.join(", ") || "none"}`,
+    )
+
+    // With the same target build still returned, returning to the tab must not reload in a circle.
+    docNavs = []
+    await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")))
+    await page.waitForTimeout(500)
+    pass(
+      "update / same new build does not reload in a circle",
+      docNavs.length === 0,
+      `document navigations: ${docNavs.join(", ")}`,
+    )
+
+    // An open terminal must never reload on a version change when returning to the tab.
+    overrideBuild = "newer-build-terminal"
+    const sawTerminalNew = page.waitForResponse(
+      (r) => r.url().includes("/api/v1/") && r.headers()["x-paperboat-build"] === "newer-build-terminal",
+    )
+    await page.goto(`${origin}/terminals/new?machine=m1&workspace=personal`)
+    await page.locator("[data-terminal-phase]").first().waitFor({ state: "attached" })
+    await sawTerminalNew
+    await page.waitForTimeout(100)
+    docNavs = []
+    await page.evaluate(() => {
+      document.dispatchEvent(new Event("visibilitychange"))
+      window.dispatchEvent(new Event("blur"))
+      window.dispatchEvent(new Event("focus"))
+    })
+    await page.waitForTimeout(500)
+    pass(
+      "update / open terminal does not reload on version change",
+      docNavs.length === 0,
+      `document navigations: ${docNavs.join(", ")}`,
+    )
+    pass("update / no script errors", errors.length === 0, errors[0])
+  } catch (error) {
+    pass("update / check ran to end", false, String(error.message ?? error).split("\n")[0])
+  } finally {
+    closing = true
+    await context.close()
+  }
+}
+await checkReloadOnUpdate()
 await browser.close()
 process.exit(failed ? 1 : 0)

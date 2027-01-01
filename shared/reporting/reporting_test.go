@@ -495,7 +495,9 @@ func TestOperationEmitsLogMetricAndTraceEnvelopes(t *testing.T) {
 		return sanitizeEnvironment(event, "paperboat-relay", "2026.09.19.1", "production", "in-blr", "slot-01")
 	}
 	config.BeforeSendLog = func(log *sentry.Log) *sentry.Log {
-		return sanitizeLog(log, "paperboat-relay", "2026.09.19.1", "production", "in-blr", "slot-01")
+		attrs := map[string]attribute.Value{}
+		addFleetAttributes(attrs, []string{"in-blr", "slot-01"})
+		return CleanLog(log, attrs)
 	}
 	config.BeforeSendMetric = func(metric *sentry.Metric) *sentry.Metric {
 		return sanitizeMetric(metric, "paperboat-relay", "2026.09.19.1", "production", "in-blr", "slot-01")
@@ -510,6 +512,10 @@ func TestOperationEmitsLogMetricAndTraceEnvelopes(t *testing.T) {
 	reporter := &Reporter{client: client, hub: sentry.NewHub(client, sentry.NewScope()), enabled: true, logs: true, traces: true, metrics: true, component: "paperboat-relay"}
 	const reference = "support_01234567-89ab-4def-8123-456789abcdef"
 	reporter.Observe(context.Background(), "relay_admission", "rejected", "unauthorized", reference, time.Second)
+	if !reporter.AdmitLine() {
+		t.Fatal("no line is admitted")
+	}
+	reporter.CaptureLine(Line{Level: "warn", Message: "connection refused", Fields: map[string]string{"operation": "relay_admission"}})
 	reporter.ExportDrops(context.Background())
 	reporter.Close()
 	var logs, metrics, transactions int
@@ -544,7 +550,7 @@ func TestOperationEmitsLogMetricAndTraceEnvelopes(t *testing.T) {
 			if log.Attributes["region"].AsString() != "in-blr" || log.Attributes["instance"].AsString() != "slot-01" {
 				t.Fatalf("log fleet=%v", log.Attributes)
 			}
-			if log.Body != "paperboat.operation" || log.Attributes["operation"].AsInterface() != "relay_admission" {
+			if log.Body != "connection refused" || log.Attributes["operation"].AsInterface() != "relay_admission" {
 				t.Fatalf("unsafe log=%+v", log)
 			}
 		}
@@ -561,16 +567,18 @@ func TestOperationRateLimitDropsAndRecoversNextWindow(t *testing.T) {
 		t.Fatal(err)
 	}
 	reporter := &Reporter{client: client, hub: sentry.NewHub(client, sentry.NewScope()), enabled: true, logs: true, component: "paperboat-relay"}
-	for range maxLogs + 1 {
-		reporter.Observe(context.Background(), "relay_session", "success", "ok", "", 0)
+	for range MaxLinesPerMinute + 1 {
+		reporter.AdmitLine()
 	}
 	if reporter.droppedLogs.Load() != 1 {
 		t.Fatalf("drops=%d", reporter.droppedLogs.Load())
 	}
 	reporter.window = MinuteCounter{} // a minute later
-	reporter.Observe(context.Background(), "relay_session", "success", "recovered", "", 0)
-	if reporter.logsSent.Load() != 1 {
+	if !reporter.AdmitLine() || reporter.logsSent.Load() != 1 {
 		t.Fatalf("window did not recover: %d", reporter.logsSent.Load())
+	}
+	if line := (Line{}).WithDropped(1, &reporter.toldLogs); line.Fields[LinesDropped] != "1" {
+		t.Fatalf("the next line does not say how many are missing: %v", line.Fields)
 	}
 	reporter.Close()
 }
@@ -813,7 +821,7 @@ func (answeredFailure) DiagnosticResponse() (string, string) {
 	return "server request req_1", `{"code":"x"}`
 }
 
-// A refused control request's fault carries who answered and the body excerpt (FIX-EDGE-USAGE).
+// A refused control request's fault carries who answered and the body excerpt.
 func TestObserveFailureKeepsTheResponder(t *testing.T) {
 	reporter := &Reporter{localFault: func(Fault) {}}
 	ctx := WithSupportReference(context.Background(), "support_01234567-89ab-4def-8123-456789abcdef")
@@ -879,7 +887,7 @@ func TestTheBuiltInAddressGetsNothingThatNamesTheMachine(t *testing.T) {
 		failure := errors.New("dial boat.example.test at 203.0.113.7 for owner@example.test: read /etc/paperboat/acme.pem: timeout")
 		r.CaptureFailure(context.Background(), "selfhost_command", failure)
 		r.CaptureLog(LogEvent{At: time.Now(), SourceFile: "main.go", SourceFunction: "main.run", SourceLine: 7, ErrorMessage: ErrorMessage(failure)})
-		log := options.BeforeSendLog(&sentry.Log{Attributes: map[string]attribute.Value{
+		log := options.BeforeSendLog(&sentry.Log{Level: sentry.LogLevelError, Body: "service failed", Attributes: map[string]attribute.Value{
 			"operation": attribute.StringValue("service_lifecycle"), "outcome": attribute.StringValue("failed"), "code": attribute.StringValue("service_failed"),
 			"error_message": attribute.StringValue(ErrorMessage(failure)), "server.address": attribute.StringValue("acme-host")}})
 		transport.mu.Lock()

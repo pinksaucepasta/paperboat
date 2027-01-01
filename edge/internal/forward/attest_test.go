@@ -51,7 +51,7 @@ func TestForwardAckOnlyAfterAuthority(t *testing.T) {
 	c := newTrio(t)
 	b, d, f := c.node(t, "edge-b"), c.node(t, "edge-c"), c.node(t, "edge-f")
 	d.held.put(appName)
-	b.cfg = func(cfg *forward.Config) { cfg.Held = staticHeld{appName} } // announces the name its listener no longer serves
+	b.cfg = func(cfg *forward.Config) { cfg.Held = staticHeld{appName} } // announces a name its listener does not serve
 	cluster(b, d, f)
 	eventually(t, "f to list both holders", func() bool { return holdersOf(f, appName) == "edge-b,edge-c" })
 	status, body, _, err := visit(t, f, appName, c.holder.pool)

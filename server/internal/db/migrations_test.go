@@ -92,7 +92,7 @@ func TestBaselineSchema(t *testing.T) {
 	if read, err := db.DatabaseSchemaVersion(ctx, store); err != nil || read != version {
 		t.Fatalf("DatabaseSchemaVersion = %d, %v; want %d", read, err, version)
 	}
-	for _, object := range []string{"users", "teams", "user_machines", "peer_endpoint_certificates", "tunnels", "tunnel_config_generations", "environment_password_vaults", "selfhost_installations", "selfhost_pool_policies", "selfhost_placements"} {
+	for _, object := range []string{"users", "teams", "user_machines", "peer_endpoint_certificates", "tunnels", "tunnel_config_generations", "environment_password_vaults", "selfhost_installations", "selfhost_pool_policies"} {
 		var exists bool
 		if err := store.SQL().QueryRowContext(ctx, `SELECT to_regclass('paperboat.'||$1) IS NOT NULL`, object).Scan(&exists); err != nil {
 			t.Fatal(err)
@@ -101,7 +101,7 @@ func TestBaselineSchema(t *testing.T) {
 			t.Fatalf("missing baseline table %s", object)
 		}
 	}
-	for _, retired := range []string{"polar_events", "peer_session_intents", "peer_signaling_grants", "peer_relay_allocations", "fly_machines", "selfhost_challenges", "selfhost_pairings", "selfhost_pairing_codes", "selfhost_operator_nonces"} {
+	for _, retired := range []string{"polar_events", "peer_session_intents", "peer_signaling_grants", "peer_relay_allocations", "fly_machines", "selfhost_challenges", "selfhost_pairings", "selfhost_pairing_codes", "selfhost_operator_nonces", "selfhost_placements", "selfhost_placement_handoffs"} {
 		var exists bool
 		if err := store.SQL().QueryRowContext(ctx, `SELECT to_regclass('paperboat.'||$1) IS NOT NULL`, retired).Scan(&exists); err != nil {
 			t.Fatal(err)

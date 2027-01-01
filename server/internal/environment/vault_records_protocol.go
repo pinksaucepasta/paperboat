@@ -74,7 +74,7 @@ type VaultRecordsWritten struct {
 	AfterSequence uint64 `json:"after_sequence"`
 }
 type VaultRecordsPage struct {
-	Records       []VaultRecordState `json:"records"`
+	Records       []VaultRecordState `json:"items"`
 	Sequence      uint64             `json:"sequence"`
 	AfterSequence uint64             `json:"after_sequence"`
 	NextCursor    string             `json:"next_cursor,omitempty"`

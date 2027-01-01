@@ -34,9 +34,9 @@ func (refusedRenewalCredentials) Token(context.Context) (string, error) {
 	return "", fmt.Errorf("renew the machine credential: %w", enrollment.ErrRenewalRefused)
 }
 
-// P-21: the shell environment pb env run/hook/load ask passes Paperboat's final refusal through as a typed code
-// (environment_access_ended + kind) from the control plane's answer to the real layer service; an outage, a 5xx, a
-// bare 401 the next renewal may fix, or a pending delivery stays a delivery that may still come.
+// The shell environment passes Paperboat's final refusal through as a typed code
+// (environment_access_ended + kind); an outage, 5xx, bare 401 or pending delivery stays a delivery
+// that may still come.
 func TestShellEnvironmentPassesTheServersFinalRefusalThrough(t *testing.T) {
 	t.Setenv("DBUS_SESSION_BUS_ADDRESS", "")
 	for _, tc := range []struct {

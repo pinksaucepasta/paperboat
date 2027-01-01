@@ -19,6 +19,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/tunnellease"
 	"github.com/pinksaucepasta/paperboat/cli/internal/tunnel"
 	"github.com/pinksaucepasta/paperboat/shared/serverclock"
+	"github.com/pinksaucepasta/paperboat/shared/serverfeature"
 )
 
 // deviceType is the server's device-code type for this app (server/internal/auth/device.go Authorize).
@@ -120,8 +121,7 @@ func (c *Core) confirmSignedOut() {
 
 // revoked ends s once Paperboat confirmed it no longer accepts this device's sign-in: everything of the account stops
 // and is removed from the device as at sign-out (its secrets, keys and files; the other saved accounts stay), and the
-// app is told to show sign-in with the reason (a session event; CONTRACT.md). As NetBird's session-expired banner
-// (HomeFragment.java:867-940) and Tailscale's NeedsLogin state.
+// app is told to show sign-in with the reason (a session event; CONTRACT.md).
 func (c *Core) revoked(s *session) {
 	if _, err := c.endSession(s, false); errors.Is(err, errSessionGone) {
 		return // signed out or switched meanwhile: nothing of s is left to end
@@ -275,14 +275,8 @@ func (c *Core) signInStart(a arguments) (any, error) {
 	ctx, cancel := context.WithTimeout(c.lifetime, 30*time.Second)
 	defer cancel()
 	authorization, err := api.DeviceAuthorize(ctx, c.issuer, name, deviceType, "android", api.DeviceJoin{Installation: installation}, c.http)
-	if refused := versionFailure("Paperboat could not start sign-in", err); refused != nil {
-		return nil, refused
-	}
-	if old := c.tooOld(err); old != nil {
-		return nil, old
-	}
 	if err != nil {
-		return nil, failure("network", "Paperboat could not start sign-in. Check the connection and try again.", err)
+		return nil, apiFailure("Paperboat could not start sign-in", err)
 	}
 	if err := authorization.Validate(); err != nil || authorization.DeviceCode == "" {
 		return nil, failure("server", "Paperboat sent a sign-in link this app will not open. Try again; if it repeats, update the app.", err)
@@ -338,16 +332,17 @@ func (c *Core) signInWait(arguments) (any, error) {
 		if err == nil {
 			return c.finishSignIn(pending, tokens.AccessToken, tokens.RefreshToken, tokens.TokenType, tokens.CLIClientSessionID, tokens.MachineID, tokens.ExpiresIn)
 		}
-		if old := c.tooOld(err); old != nil {
-			return nil, old
-		}
 		var refused *api.APIError
 		switch {
+		case errors.As(err, &refused) && refused.Code == serverfeature.MissingCode:
+			return nil, apiFailure("Paperboat could not finish sign-in", err)
 		case errors.As(err, &refused) && refused.Code == "authorization_pending":
 		case errors.As(err, &refused) && refused.Code == "slow_down":
 			interval = min(60*time.Second, interval+5*time.Second)
 		case errors.As(err, &refused) && refused.Code == "access_denied":
 			return nil, failure("access_denied", "Sign-in was denied in the browser. Start again if that was a mistake.", err)
+		case errors.As(err, &refused) && refused.Code == api.WaitingForApprovalCode:
+			return nil, failure(refused.Code, refused.Message, err)
 		case errors.As(err, &refused) && (refused.Code == "expired_token" || refused.Code == "invalid_grant"):
 			return nil, failure("expired", "The sign-in code expired before it was approved. Start again for a new code.", err)
 		case pending.ctx.Err() != nil:
@@ -377,9 +372,6 @@ func (c *Core) finishSignIn(pending *pendingSignIn, access, refresh, tokenType, 
 	profile, err := auth.CompleteLogin(ctx, auth.LoginCompletion{Store: c.store, Client: api.New(c.issuer, credential, c.http), Issuer: c.issuer, Credential: credential, SessionID: sessionID, MachineID: machineID, AllowAccountChange: true})
 	if refused := versionFailure("This phone was approved but could not finish signing in", err); refused != nil {
 		return nil, refused
-	}
-	if old := c.tooOld(err); old != nil {
-		return nil, old
 	}
 	if err != nil {
 		return nil, failure("network", "This phone was approved but could not finish signing in. Try again.", err)
@@ -460,6 +452,8 @@ func (c *Core) endSession(only *session, revoke bool) (revokeErr, err error) {
 			cancel()
 		}
 	}
+	c.told.Store(nil)
+	c.emit("terminal.attention", map[string]any{"terminals": []map[string]any{}}) // the account's notices go with it
 	c.mu.Lock()
 	c.receiveFailure = "" // after the receiver stopped: it named this account's machines
 	c.mu.Unlock()
@@ -480,8 +474,8 @@ func (c *Core) endSession(only *session, revoke bool) (revokeErr, err error) {
 
 // signOut revokes this device's session on the server and removes the account from the device (endSession). The
 // device then moves to the account used last, or stays in its empty slot to sign in; Kotlin reopens the core there,
-// and wipes the Keystore only when {accounts: 0} are left. The server chosen for sign-in is kept, as Tailscale keeps
-// its alternate server. The local CA stays: it is the device's, not an account's, and may still be installed in Android.
+// and wipes the Keystore only when {accounts: 0} are left. The server chosen for sign-in is kept.
+// The local CA stays: it is the device's, not an account's, and may still be installed in Android.
 func (c *Core) signOut(arguments) (any, error) {
 	revokeErr, err := c.endSession(nil, true)
 	if err != nil {

@@ -95,9 +95,8 @@ func (r *Registry) Fail(capability string, err error, retryAfter time.Duration) 
 }
 
 // Retry runs step until it succeeds or ctx ends: each failure marks capability degraded and waits
-// backoff.Retry (base doubling to max, jittered); success marks it ready. A failed step therefore never
-// stays failed until a restart. Prior art: tailscale health.Tracker SetUnhealthy/SetHealthy around a
-// retried operation (health/health.go), with util/backoff between attempts.
+// backoff.Retry (base doubling to max, jittered); success marks it ready. A failed step never stays
+// failed until a restart.
 func (r *Registry) Retry(ctx context.Context, capability string, base, max time.Duration, step func(context.Context) error) error {
 	for failures := 1; ; failures++ {
 		err := step(ctx)

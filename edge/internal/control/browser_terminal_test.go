@@ -232,9 +232,8 @@ func TestBrowserTerminalAdmissionFailureNamesItsStep(t *testing.T) {
 	}
 }
 
-// Production 2026-11-05 07:08:28: the server ended a live browser terminal admission with a
-// policy-violation close (the session ended). That is the server's answer, carried to the browser as
-// EndReason, not a control failure. A control connection that just drops still is one.
+// A policy-violation close that ends a live admission is the server's answer (the session ended), carried
+// to the browser as EndReason. A control connection that just drops is a control failure.
 func TestBrowserTerminalLiveAdmissionEndRecordsOnlyUnexplainedDrops(t *testing.T) {
 	for _, tc := range []struct {
 		name     string

@@ -1,4 +1,4 @@
-# Canary machine (R-06): a small systemd container that runs pb as user pbt (uid 1000). tools/probe/canary-setup.sh.
+# Canary machine: a small systemd container that runs pb as user pbt (uid 1000). tools/probe/canary-setup.sh.
 FROM ubuntu:24.04
 ENV DEBIAN_FRONTEND=noninteractive
 RUN apt-get update && apt-get install -y --no-install-recommends systemd systemd-sysv dbus dbus-user-session \

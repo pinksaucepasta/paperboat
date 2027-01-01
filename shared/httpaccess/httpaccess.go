@@ -1,22 +1,19 @@
-// Package httpaccess is the one wrapper that gives the HTTP requests a Paperboat process serves a structured end line,
-// and reports each 5xx that nothing else reported exactly once.
-//
-// What is logged: every 3xx, 4xx and 5xx and every aborted request, and of the successes (2xx and a protocol upgrade)
-// the slow ones and one in SampleEvery. Each of these classes has its own per-second bound for the whole process, so
-// the log never grows with the traffic and a flood of one class never hides another; the first line admitted after a
-// bound was hit says how many lines it left out. A line never carries the request's path, query, headers or body: only
-// the pattern an http.ServeMux matched, and for visitor-facing names a short digest of the host.
-//
-// A successful request costs one allocation (the status recorder), or three where Options.Report is set (the recorder
-// also has to be reachable through the request's context, see MarkReported).
+// Package httpaccess gives the HTTP requests a Paperboat process serves a structured end line, and reports
+// each 5xx nothing else reported exactly once. It logs every 3xx, 4xx, 5xx and aborted request, and of the
+// successes the slow ones and one in SampleEvery. Each class has its own per-second bound, so the log does
+// not grow with traffic, and the next admitted line says how many were left out. A line never carries the
+// path, query, headers or body: only the matched ServeMux pattern and, for visitor-facing names, a short
+// digest of the host.
 package httpaccess
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"io"
+	"log"
 	"log/slog"
 	"net"
 	"net/http"
@@ -444,4 +441,19 @@ func wrapWriter(w http.ResponseWriter) (*recorder, http.ResponseWriter) {
 	}
 	out := &recorder{dst: w}
 	return out, out
+}
+
+// ErrorLog is the ErrorLog of a server anybody reaches: the process's own log, panics included, without what net/http
+// writes for a handshake somebody on the internet broke off or never meant.
+func ErrorLog() *log.Logger {
+	return log.New(strangerHandshakes{log.Writer()}, log.Prefix(), log.Flags())
+}
+
+type strangerHandshakes struct{ next io.Writer }
+
+func (w strangerHandshakes) Write(line []byte) (int, error) {
+	if bytes.Contains(line, []byte("http: TLS handshake error")) {
+		return len(line), nil
+	}
+	return w.next.Write(line)
 }

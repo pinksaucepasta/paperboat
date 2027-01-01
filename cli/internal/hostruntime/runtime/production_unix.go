@@ -228,13 +228,17 @@ func newProductionHost(ctx context.Context, version string, environ func(string)
 	if err != nil {
 		return nil, err
 	}
+	if runtimeLayers != nil {
+		runtimeLayers.watchMoves(machineEvents)
+	}
 	revocationRefresh.signIn, revocationRefresh.push = machineSignIn, pushHeldFiles
 	// A rule that ends a held file or terminal moves the machine's config topic (teams policy_store.go). stored_files moves
 	// when files this machine keeps for an offline computer can go there, or are not wanted any more.
 	revocationRefresh.events = machineEvents.Subscribe(machineevents.TopicMachineAccess, machineevents.TopicConfig, machineevents.TopicStoredFiles)
 	reachable := machineEvents.Recovered()
 	authorizationRefresh := serviceGroup{machineEvents, newDaemonEventForwarder(machineEvents, machineID, pushDaemonEvents), &jwksRefreshService{cache: cache}, revocationRefresh}
-	authorizationRefresh = append(authorizationRefresh, newLANRequestService(controlURL, transport, managedSSHIdentity, operationID, machineEvents))
+	lanRequests := newLANRequestService(controlURL, transport, managedSSHIdentity, operationID, machineEvents)
+	authorizationRefresh = append(authorizationRefresh, lanRequests)
 	if nativeDispatch == nil {
 		authorizationRefresh = append(authorizationRefresh, newPeerEnrollmentRuntimeService(peerEnrollment, 2*time.Second))
 	}
@@ -254,6 +258,7 @@ func newProductionHost(ctx context.Context, version string, environ func(string)
 	// No transfer is admitted until the authenticated heartbeat supplies policy.
 	transferPolicy := &filetransfer.PolicyStore{}
 	capabilityController := newMachineCapabilityController(nil)
+	capabilityController.transfers = transferPolicy
 	capabilityController.Persist(filepath.Join(runtimeConfig.StateRoot, "runtime", "machine-capabilities.json"), uint64(machineRegistration.InstallationGeneration))
 	networkHandler, err := newNetworkChangeHandler(metrics)
 	if err != nil {
@@ -393,7 +398,7 @@ func newProductionHost(ctx context.Context, version string, environ func(string)
 			return server.BrowserTerminalIdentity{}, err
 		}
 		return productionBrowserTerminalIdentity(runtimeConfig.StateRoot, machineID, uint64(machineRegistration.InstallationGeneration))
-	}, AuthorizationService: authorizationRefresh, NetworkMonitor: networkChanges, PrivateTCPAccess: leaseAssembly.PrivateTCPAccess(), CreateTunnel: leaseAssembly.createTunnel, LeaseRecovery: leaseAssembly, LeaseOwnerSessions: leaseAssembly.OwnerSessionLeases(), RuntimeObservationService: runtimeService, Retire: runtimeObservation.Retire, RecordTerminalJoin: runtimeObservation.sender.RecordTerminalJoin, RecordExecEnd: ExecEndAudit(offlineAudit), ManagedEnvironment: managedEnvironment, Metrics: metrics, HealthTracker: healthTracker, LocalControlToken: localControlToken, Inspector: inspectorService, ManagedSSH: managedSSHHost, ManagedSSHService: managedSSHService, Capabilities: capabilityController}
+	}, AuthorizationService: authorizationRefresh, NetworkMonitor: networkChanges, PrivateTCPAccess: leaseAssembly.PrivateTCPAccess(), CreateTunnel: leaseAssembly.createTunnel, PlanConfigSync: configPlanner(resolvedDirectory(comparisonHome), resolvedDirectory(runtimeConfig.StateRoot)), LeaseRecovery: leaseAssembly, LeaseOwnerSessions: leaseAssembly.OwnerSessionLeases(), RuntimeObservationService: runtimeService, Retire: runtimeObservation.Retire, RecordTerminalJoin: runtimeObservation.sender.RecordTerminalJoin, RecordExecEnd: ExecEndAudit(offlineAudit), ManagedEnvironment: managedEnvironment, Metrics: metrics, HealthTracker: healthTracker, LocalControlToken: localControlToken, Inspector: inspectorService, ManagedSSH: managedSSHHost, ManagedSSHService: managedSSHService, Capabilities: capabilityController}
 	if descriptor := environ("PAPERBOAT_RUNTIME_LISTEN_FD"); descriptor != "" {
 		dependencies.Listener = inheritedRuntimeListener(descriptor, listen)
 	}
@@ -401,7 +406,7 @@ func newProductionHost(ctx context.Context, version string, environ func(string)
 	{
 		// Not private_routes: it moves for every tunnel and route of the whole account, and the attachment answer holds
 		// only this machine's edges, tunnels.
-		attachment, attachErr := runtimeattachment.New(runtimeattachment.Config{ControlURL: controlURL.String(), StateRoot: runtimeConfig.StateRoot, Transport: transport, MachineID: machineID, WorkerGeneration: bootState.Generation, InstallationGeneration: uint64(machineRegistration.InstallationGeneration), ListenAddress: listen, Wake: machineEvents.Subscribe(machineevents.TopicTunnels).Changed(), EdgesChanged: machineEvents.Subscribe(machineevents.TopicEdges).Changed(), Recorded: runtimeObservation.sender.recorded})
+		attachment, attachErr := runtimeattachment.New(runtimeattachment.Config{ControlURL: controlURL.String(), StateRoot: runtimeConfig.StateRoot, Transport: transport, MachineID: machineID, WorkerGeneration: bootState.Generation, InstallationGeneration: uint64(machineRegistration.InstallationGeneration), ListenAddress: listen, Wake: machineEvents.Subscribe(machineevents.TopicTunnels).Changed(), EdgesChanged: machineEvents.Subscribe(machineevents.TopicEdges).Changed(), Recorded: runtimeObservation.sender.recorded, Measure: measureByDaemon})
 		if attachErr != nil {
 			return nil, attachErr
 		}
@@ -409,7 +414,7 @@ func newProductionHost(ctx context.Context, version string, environ func(string)
 		runtimeObservation.sender.carriers = attachment
 		// Engine tunnels forward to their origins with the routes' TLS settings (custom CA, mTLS from
 		// the origin-credentials store) and the daemon's shared inspector store and registry.
-		prober, streams, originErr := tunnelmanager.NewOriginRuntime(tunnelmanager.CredentialStoreOriginSecretResolver{Store: clientconfig.FileSecretStore{Dir: filepath.Join(runtimeConfig.StateRoot, "origin-credentials")}})
+		prober, streams, originErr := tunnelmanager.NewOriginRuntime(tunnelmanager.CredentialStoreOriginSecretResolver{Store: clientconfig.FileSecretStore{Dir: filepath.Join(runtimeConfig.StateRoot, "origin-credentials")}}, listen)
 		if originErr != nil {
 			return nil, errors.Join(ErrProductionInvalid, originErr)
 		}
@@ -418,6 +423,7 @@ func newProductionHost(ctx context.Context, version string, environ func(string)
 		engineTunnels = &runtimeattachment.EngineTunnels{Service: attachment, Forwarder: *streams, Prober: prober, Keeper: leaseAssembly.keeper, Events: machineEvents.Subscribe(machineevents.TopicTunnels)}
 	}
 	lanAccess := newLANDialer(machineServiceObserver.nativePrivateGrant, machineID, machineServiceObserver.machineServicesBootID(), machineRegistration.InstallationGeneration)
+	lanAccess.follows, lanAccess.movedFrom, lanAccess.reached, lanAccess.away = lanRequests.follows, lanRequests.movedFrom, lanRequests.reached, lanRequests.away
 	privateUDP := lanAccess.openUDP(&tunnelmanager.UDPOrigins{})
 	nativePrivateValidators := []productionNativePrivateValidator{machineServiceObserver.validateMachineService, lanAccess.validate}
 	// Private access is open only while the policy leaves it on here: checked at admission and at every lease poll, so
@@ -428,7 +434,7 @@ func newProductionHost(ctx context.Context, version string, environ func(string)
 	dependencies.EngineTunnels = engineTunnels
 	if nativeDispatch == nil {
 		dependencies.NativePeerFactory = func(serve func(net.Conn) error, transferHandler http.Handler) (Service, error) {
-			return newProductionNativePeerService(productionNativePeerConfig{maintenance: brake.Maintenance, controlURL: controlURL.String(), issuer: issuer, stateRoot: runtimeConfig.StateRoot, machineID: machineID, generation: uint64(machineRegistration.InstallationGeneration), transport: transport, identity: managedSSHIdentity, keys: cache, authorizer: authorizer, serve: serve, transfer: transferHandler, ssh: managedSSHHost, privateCurrent: productionNativeCurrent(nativePrivateValidators...), privateDial: lanAccess.Dial, privateUDP: privateUDP, inspector: http.HandlerFunc(inspectorService.ServeAuthenticatedHTTP), usage: dependencies.Bandwidth, offlineAudit: offlineAudit, networkEvents: machineEvents.Subscribe(hostRenewalTopics...)})
+			return newProductionNativePeerService(productionNativePeerConfig{maintenance: brake.Maintenance, controlURL: controlURL.String(), issuer: issuer, stateRoot: runtimeConfig.StateRoot, machineID: machineID, generation: uint64(machineRegistration.InstallationGeneration), process: uint32(bootState.Generation), transport: transport, identity: managedSSHIdentity, keys: cache, authorizer: authorizer, serve: serve, transfer: transferHandler, ssh: managedSSHHost, privateCurrent: productionNativeCurrent(nativePrivateValidators...), privateDial: lanAccess.Dial, privateUDP: privateUDP, inspector: http.HandlerFunc(inspectorService.ServeAuthenticatedHTTP), usage: dependencies.Bandwidth, offlineAudit: offlineAudit, networkEvents: machineEvents.Subscribe(hostRenewalTopics...)})
 		}
 	}
 	if nativeDispatch != nil {
@@ -453,6 +459,14 @@ func newProductionHost(ctx context.Context, version string, environ func(string)
 		dependencies.Sessions = ownerDependencies[0].Sessions
 		dependencies.Executions = ownerDependencies[0].Executions
 		dependencies.ReuseAgentToken = true
+	}
+	attached := make(chan struct{}, 1)
+	runtimeObservation.attached = attached
+	dependencies.AttachmentsChanged = func() {
+		select {
+		case attached <- struct{}{}:
+		default:
+		}
 	}
 	result, err := NewHost(ctx, HostConfig{Runtime: runtimeConfig, ListenAddress: listen, WorkspaceRoot: workspaceRoot, ShellPath: agentShell, AgentEnvironment: agentEnvironment, EnvironmentID: identity.EnvironmentID, MachineID: machineID, InboxPath: inboxPath, ShutdownTimeout: shutdownTimeout, RecoveryExitSignal: recoveryExitSignal, FileTransferPolicy: transferPolicy}, dependencies)
 	if err == nil {
@@ -812,7 +826,7 @@ func newInspectorService(controlURL, stateRoot string, transport http.RoundTripp
 		return nil, nil, nil, err
 	}
 	store := inspector.NewStore()
-	// shortcut: the setting of a tunnel deleted while the daemon was down stays in the file (2000 fit), upgrade when the server names deleted routes
+	// The setting of a tunnel deleted meanwhile goes with the first list of tunnels (runtimeattachment.EngineTunnels).
 	if err := store.RestorePolicies(filepath.Join(stateRoot, "tunnel", "inspector-policies.json")); err != nil {
 		return nil, nil, nil, err
 	}

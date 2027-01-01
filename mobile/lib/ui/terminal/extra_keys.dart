@@ -9,12 +9,12 @@ import '../../theme/app_theme.dart';
 import '../../theme/motion.dart';
 import 'extra_key_defs.dart';
 
-/// How long a key is held before it repeats or a modifier locks (Android's long-press time, as Termux
-/// ExtraKeysView.java:224) and how often a repeating key fires then (Termux DEFAULT_LONG_PRESS_REPEAT_DELAY, :144).
+/// How long a key is held before it repeats or a modifier locks (Android's long-press time), and how often a repeating
+/// key fires then.
 const _repeatEvery = Duration(milliseconds: 80);
 
-/// A row is 37.5 dp tall at the default scale, as Termux's (activity_termux.xml:101): a terminal wants the screen, and
-/// the key-height setting makes the rows taller. A key never gets narrower than this before the row scrolls.
+/// A row is 37.5 dp tall at the default scale: a terminal wants the screen, and the key-height setting makes the rows
+/// taller. A key never gets narrower than this before the row scrolls.
 const _rowHeight = 37.5;
 const _minKeyWidth = 40.0;
 
@@ -40,11 +40,9 @@ class ExtraKeyFace extends StatelessWidget {
   }
 }
 
-/// The person's keys in rows (Termux's two rows by default). Keys share a
-/// row's width equally, as Termux's grid does (ExtraKeysView.java:472-482). Ctrl and Alt latch for the next key
-/// typed on the rows or on Android's keyboard, and a long press locks them until they are tapped off; the
-/// native view owns the latch and says when a key used it up, so [ctrl] and [alt] only show it. Arrows, Backspace,
-/// Delete and the page keys repeat while held; a key with a swipe-up key sends it on a swipe.
+/// The person's keys in rows. Keys share a row's width equally. Ctrl and Alt latch for the next key typed on the rows
+/// or on Android's keyboard, and a long press locks them until they are tapped off; the native view owns the latch and
+/// says when a key used it up, so [ctrl] and [alt] only show it. A key with a swipe-up key sends it on a swipe.
 class ExtraKeys extends StatelessWidget {
   const ExtraKeys({
     super.key,
@@ -57,11 +55,8 @@ class ExtraKeys extends StatelessWidget {
     required this.onKey,
     required this.onText,
     required this.onModifiers,
-    this.leading,
   });
 
-  /// A fixed control before the keys.
-  final Widget? leading;
   final List<ExtraKeyDef> keys;
   final bool ctrl;
   final bool alt;
@@ -112,30 +107,23 @@ class ExtraKeys extends StatelessWidget {
         border: Border(top: BorderSide(color: cs.outlineVariant)),
       ),
       padding: const EdgeInsets.symmetric(vertical: 2),
-      child: Row(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
         children: [
-          ?leading,
-          Expanded(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                for (final row in rows)
-                  SizedBox(
-                    height: height,
-                    child: _KeyRow(
-                      keys: row,
-                      ctrl: ctrl,
-                      alt: alt,
-                      ctrlLocked: ctrlLocked,
-                      altLocked: altLocked,
-                      onPress: (k) => _press(context, k),
-                      onModifier: (m, {required lock}) =>
-                          _modifier(context, m, lock: lock),
-                    ),
-                  ),
-              ],
+          for (final row in rows)
+            SizedBox(
+              height: height,
+              child: _KeyRow(
+                keys: row,
+                ctrl: ctrl,
+                alt: alt,
+                ctrlLocked: ctrlLocked,
+                altLocked: altLocked,
+                onPress: (k) => _press(context, k),
+                onModifier: (m, {required lock}) =>
+                    _modifier(context, m, lock: lock),
+              ),
             ),
-          ),
         ],
       ),
     );
@@ -200,9 +188,8 @@ class _KeyRow extends StatelessWidget {
   }
 }
 
-/// One key: a tap presses it, a hold repeats it (arrows, Backspace, Delete, page keys) or locks Ctrl and Alt, a
-/// swipe up sends its popup key. Gestures come from raw pointers, as Termux's touch listener does
-/// (ExtraKeysView.java:420-470): a held key keeps getting the pointer whatever it moves over.
+/// One key: a tap presses it, a hold repeats it or locks Ctrl and Alt, a swipe up sends its popup key. Gestures come
+/// from raw pointers: a held key keeps getting the pointer whatever it moves over.
 class _KeyCell extends StatefulWidget {
   const _KeyCell({
     required this.def,
@@ -270,7 +257,7 @@ class _KeyCellState extends State<_KeyCell> {
   }
 
   void _onMove(PointerMoveEvent e) {
-    // Above the key's top edge: the popup shows; back over the key it goes away (Termux :430-441).
+    // Above the key's top edge: the popup shows; back over the key it goes away.
     if (widget.onPopup != null) {
       if (_popup == null && e.localPosition.dy < 0) {
         _stop();

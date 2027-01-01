@@ -178,7 +178,7 @@ export default function og() {
           const headline = unescape(html.match(/<h1[^>]*>([\s\S]*?)<\/h1>/)[1])
             .replace(/\s+/g, " ")
             .trim()
-          // The page's own label above its title (a feature's name, "Paperboat vs Tailscale"), else its section.
+          // The page's own label above its title (a feature's or a comparison's name), else its section.
           const eyebrow = html.match(/class="eyebrow"[^>]*>([^<]*)</)?.[1]
           const label = eyebrow
             ? unescape(eyebrow).trim()

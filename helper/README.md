@@ -19,7 +19,7 @@ pbh update                                                                    # 
 
 The token is for one node and lasts one hour. The console shows which ports the node's firewall must let in, and checks
 them from outside once it is added.
-Ports, certificates, DNS and flood protection are described in [deploy/README.md](deploy/README.md).
+Ports and DNS are described in [docs/self-hosting.md](../docs/self-hosting.md).
 
 ## Install the server
 
@@ -31,34 +31,33 @@ pbh apply --check   # says whether the settings are good, changes nothing
 pbh apply
 ```
 
-All settings are one file, `/etc/paperboat/paperboat.env`, owner root, mode 0600 (prior art: Headscale's one config file whose secrets are a value or a file path,
-`docs/ref/configuration-options.md`; NetBird's `setup.env`; the format is Docker's `--env-file` and systemd's
+All settings are one file, `/etc/paperboat/paperboat.env`, owner root, mode 0600 (the format is Docker's `--env-file` and systemd's
 `EnvironmentFile=`): `KEY=VALUE` lines with `#` comments. Everything on one machine, with the DNS at Cloudflare:
 
 ```sh
-PAPERBOAT_PARTS=database,storage,server,console,admin,node,watcher
+PAPERBOAT_PARTS=database,storage,tracker,server,console,admin,node,watcher
 PAPERBOAT_DOMAIN=example.com
 PAPERBOAT_OPERATOR_EMAIL=ops@example.com
 PAPERBOAT_DNS_PROVIDER=cloudflare
 PAPERBOAT_DNS_API_TOKEN_FILE=/root/secrets/cloudflare-token
 ```
 
-- **A database or file storage elsewhere:** take `database` or `storage` out of `PAPERBOAT_PARTS` and give
-  `PAPERBOAT_DATABASE_DSN`, or `PAPERBOAT_STORAGE_ENDPOINT`, `_REGION`, `_BUCKET`, `_ACCESS_KEY`, `_SECRET_KEY` and
-  `_PATH_STYLE`.
-- **The console, the admin panel or the watcher on a machine of its own:** in the admin panel, Main servers, Add machine,
-  choose it and run the command it shows on the machine. The console and the admin panel need ports 80 and 443 open there;
+- **A database elsewhere:** take `database` out of `PAPERBOAT_PARTS` and give `PAPERBOAT_DATABASE_DSN`.
+- **Your own file storage:** set your S3 storage in the admin panel (Settings, Server), then take `storage` out of
+  `PAPERBOAT_PARTS`.
+- **The console, the admin panel, the file storage, the error tracker or the watcher on a machine of its own:** in the admin panel, Servers, Add server,
+  choose it and run the command it shows on the machine. All but the watcher need ports 80 and 443 open there;
   nothing else of the server runs on it. A node is added under Regions; a database of its own is set up before the server
   (`docs/self-hosting.md`).
 - **Moving the console or the admin panel:** 1. Run that command on the new machine; the old one keeps the name until the page
   answers on the new one. 2. Take the part out of `PAPERBOAT_PARTS` on the server's machine and run `pbh apply`.
-  Back: put the part in again there and run `pbh apply`, then remove the other machine under Main servers.
+  Back: put the part in again there and run `pbh apply`, then remove the other machine under Servers.
 - **Secrets** (the server reads each as `NAME` or `NAME_FILE`): give the value inline or a file path. Either way pbh
   copies the value owner-only into `/var/lib/paperboat-selfhost/server/secrets` and passes the server only its path,
   so no secret is in the container's environment or on a command line.
 - **What pbh sets itself** is refused in the file: `PAPERBOAT_ENV`, `PAPERBOAT_HTTP_ADDRESS`,
   `PAPERBOAT_STATE_DIRECTORY`, `PAPERBOAT_RELEASE_DIRECTORY`,
-  `PAPERBOAT_TRUSTED_PROXY_CIDRS` and `PAPERBOAT_SENTRY_ENABLED` (on only when the file gives `PAPERBOAT_SENTRY_DSN`,
+  `PAPERBOAT_TRUSTED_PROXY_CIDRS`, `PAPERBOAT_DIAGNOSTICS_*` (the storage it runs) and `PAPERBOAT_SENTRY_ENABLED` (on only when the file gives `PAPERBOAT_SENTRY_DSN`,
   your own Sentry or GlitchTip; pbh's own switch is `PAPERBOAT_TELEMETRY`). A name neither pbh nor
   the server image reads is refused too, so a typo stops there; pbh asks the image (`paperboat-server settings`).
 - **Another server image:** `PAPERBOAT_SERVER_IMAGE` names it without a version; it must be one this release lists, and
@@ -70,6 +69,10 @@ PAPERBOAT_DNS_API_TOKEN_FILE=/root/secrets/cloudflare-token
 - `PAPERBOAT_DOMAIN` is kept for good: the API answers on `api.<domain>`, and
   the certificates are made with that email. The server makes the DNS records and proves the names over DNS, so
   `PAPERBOAT_DNS_PROVIDER` and its key are required.
+- `PAPERBOAT_REGION_NAME`, `PAPERBOAT_REGION_ID` and `PAPERBOAT_NODE_ID` set the first region and node ID on the
+  server's machine (for example `Mumbai`, `mumbai`, `mumbai-1`, making the address `mumbai-1.<domain>`). `pbh apply`
+  refuses a missing one when adding a node. The region ID and node ID are fixed once the node exists: changing them
+  takes removing and adding the node.
 - To change a setting, edit the file and run `pbh apply`. Secrets the file no longer names are deleted before the new
   server starts (a failed upgrade puts them back). pbh itself keeps your comments when it writes a setting.
 - **The first admin** (`PAPERBOAT_OPERATOR_EMAIL`) opens the link setup ends with. `pbh admin link` prints a new one, also
@@ -126,11 +129,7 @@ the new one and puts the previous files back; only pre-deployment migrations hav
 runs beside. `--force` skips the steps (the new server takes every request once it is ready), for when something
 outside keeps tripping them. A failure of the post-deployment migrations leaves the new server serving and is
 reported: fix forward. Restarting the service (an update of pbh itself) keeps the serving server and its connections.
-A first install that never serves leaves nothing behind and disables the service. Prior art: the Compose rollout and
-release canary it replaced (deploy/rollout-server.py, removed), Teleport's halt-on-error rollout
-(`lib/autoupdate/rollout/strategy_haltonerror.go`), Coolify's pull-before-switch upgrade (`scripts/upgrade.sh`);
-[NetBird's getting-started](https://github.com/netbirdio/netbird), [Headscale's config](https://github.com/juanfont/headscale)
-(one required key) and Pangolin's installer (base domain and email, its own Traefik).
+A first install that never serves leaves nothing behind and disables the service.
 
 ## Commands
 
@@ -146,7 +145,7 @@ Run `pbh help` for the list and `pbh <command> --help` for flags and examples.
 | `pbh admin machine PARTS` | Print the install command for the machine of the `console`, the `admin` panel or the `watcher`, for when the admin panel is not there yet to give it. |
 | `pbh maintenance` | `on`, `off` or `status`: nothing works for users while it is on, and everything says why. |
 | `pbh status` | Show the service state. |
-| `pbh logs [--follow] [part]` | Show the logs of the parts on this machine, or of one: `server`, `console`, `admin`, `proxy`, `storage`, `relay`, `edge`, `database`. Bounded by `--lines` and `--since` (the database's log file by `--lines`). |
+| `pbh logs [--follow] [part]` | Show the logs of the parts on this machine, or of one: `server`, `console`, `admin`, `proxy`, `storage`, `tracker`, `relay`, `edge`, `database`. Bounded by `--lines` and `--since` (the database's log file by `--lines`). |
 | `pbh journal [part]` | Size the host journal that keeps the containers' logs (`PAPERBOAT_LOG_MAX_SIZE`, default 32G; `PAPERBOAT_LOG_KEEP_FREE`, default 10G); install runs it too. Named a container part, print its Docker logging as JSON. |
 | `pbh restart [part]` | Restart the service, or only one part. |
 | `pbh update` | Update to the newest signed release on a server, to the version its server runs on a node, or to `--to`; every stable version stays installable (the dashboard's Update button runs the same steps); shows current → target, asks to confirm, rolls back on failure. On a server: the upgrade above; `--abort`. |

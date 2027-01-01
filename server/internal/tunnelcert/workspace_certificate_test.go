@@ -27,7 +27,7 @@ func (s *workspaceSource) WorkspaceCertificate(context.Context, string, string) 
 func TestCoordinatorHostnameUnderWorkspaceDomainReusesItsCertificate(t *testing.T) {
 	now := time.Date(2026, 8, 31, 12, 0, 0, 0, time.UTC)
 	issuer := &testIssuer{bundle: testBundle(t, []string{"app.example.test"}, now, 60*24*time.Hour)}
-	coordinator, store, distributor, _ := coordinatorForTest(t, issuer)
+	coordinator, store, distributor := coordinatorForTest(t, issuer)
 	source := &workspaceSource{err: ErrWorkspaceCertificatePending}
 	coordinator.config.WorkspaceCertificates = source
 	domain := testDomain("app.example.test", StrategyDelegatedDNS01)
@@ -71,7 +71,7 @@ func TestCoordinatorHostnameUnderWorkspaceDomainReusesItsCertificate(t *testing.
 func TestCoordinatorWorkspaceDomainRecoversUnrecordedFirstCertificate(t *testing.T) {
 	now := time.Date(2026, 8, 31, 12, 0, 0, 0, time.UTC)
 	issuer := &testIssuer{bundle: testBundle(t, []string{"app.example.test"}, now, 60*24*time.Hour)}
-	coordinator, _, _, _ := coordinatorForTest(t, issuer)
+	coordinator, _, _ := coordinatorForTest(t, issuer)
 	coordinator.config.WorkspaceCertificates = &workspaceSource{bundle: testBundle(t, []string{"*.example.test", "example.test"}, now, 60*24*time.Hour)}
 	domain := testDomain("app.example.test", StrategyDelegatedDNS01)
 	domain.WorkspaceDomainID = "wsd_0123456789ab"
@@ -95,7 +95,7 @@ func TestCoordinatorWorkspaceDomainRecoversUnrecordedFirstCertificate(t *testing
 func TestCoordinatorFinishesTheAttemptOfAHostnameThatChangedRoute(t *testing.T) {
 	now := time.Date(2026, 8, 31, 12, 0, 0, 0, time.UTC)
 	issuer := &testIssuer{bundle: testBundle(t, []string{"app.example.test"}, now, 60*24*time.Hour)}
-	coordinator, _, distributor, _ := coordinatorForTest(t, issuer)
+	coordinator, _, distributor := coordinatorForTest(t, issuer)
 	domain := testDomain("app.example.test", StrategyDelegatedDNS01)
 	domain.RouteID = "rte_former"
 	distributor.FailAt = "stage"

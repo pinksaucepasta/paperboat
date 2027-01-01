@@ -104,7 +104,7 @@ func TestPrepareSendPendingHasNoDescriptor(t *testing.T) {
 }
 
 // The server's stable refusal codes survive PrepareSend typed, so the send
-// maps transfer_too_large and waits out machine_offline exactly as before.
+// maps transfer_too_large and waits out machine_offline.
 func TestPrepareSendPreservesTypedRefusals(t *testing.T) {
 	offline := false
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

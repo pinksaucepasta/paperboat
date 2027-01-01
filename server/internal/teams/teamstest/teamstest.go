@@ -1,5 +1,5 @@
 // Package teamstest sets team machine, ENV and inspector access in tests through the same policy path as the
-// console's "Manage access" and `pb team machine-grant` (PLAN F18), instead of writing rows.
+// console's "Manage access" and `pb team machine-grant`, instead of writing rows.
 package teamstest
 
 import (

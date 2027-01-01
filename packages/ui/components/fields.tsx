@@ -5,7 +5,10 @@ import { Choice, type Option } from "@/components/choice"
 import { Field, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/input"
 import { Textarea } from "@/components/ui/textarea"
+import { formatTimeZoneHint } from "@/lib/format"
+import { useNow } from "@/lib/use-now"
 import { cn } from "@/lib/utils"
+import { cleanInput } from "@/lib/lowercase"
 
 /** A field's label. An optional field says so at the right of it, the same way everywhere. */
 export function FieldName({
@@ -21,6 +24,13 @@ export function FieldName({
   )
 }
 
+/** Small muted note telling the viewer which time zone a `datetime-local` field uses at that date. */
+export function TimeZoneHint({ value, className }: { value?: string; className?: string }) {
+  const now = useNow()
+  if (!now) return null
+  return <span className={cn("text-xs text-muted-foreground", className)}>{formatTimeZoneHint(value, now)}</span>
+}
+
 /** A field of a form: its label, the control and one muted hint. */
 function Labelled({
   id,
@@ -28,6 +38,7 @@ function Labelled({
   optional,
   hint,
   wrong,
+  extra,
   children,
 }: {
   id: string
@@ -35,6 +46,7 @@ function Labelled({
   optional?: boolean
   hint?: React.ReactNode
   wrong?: boolean
+  extra?: React.ReactNode
   children: React.ReactNode
 }) {
   return (
@@ -48,6 +60,7 @@ function Labelled({
           {hint}
         </p>
       )}
+      {extra}
     </Field>
   )
 }
@@ -66,19 +79,28 @@ export function TextField({
   hint,
   wrong,
   optional,
+  lowercase,
   ...rest
-}: Common & { value: string; onChange: (v: string) => void } & Omit<
+}: Common & { value: string; onChange: (v: string) => void; lowercase?: boolean } & Omit<
     React.ComponentProps<typeof Input>,
     "onChange" | "value"
   >) {
   const made = useId()
   const id = rest.id ?? made
   return (
-    <Labelled id={id} label={label} optional={optional} hint={hint} wrong={wrong}>
+    <Labelled
+      id={id}
+      label={label}
+      optional={optional}
+      hint={hint}
+      wrong={wrong}
+      extra={rest.type === "datetime-local" ? <TimeZoneHint value={value} /> : undefined}
+    >
       <Input
         id={id}
         value={value}
-        onChange={(e) => onChange(e.target.value)}
+        onChange={(e) => onChange(lowercase ? cleanInput(e.target) : e.target.value)}
+        autoCapitalize={lowercase ? "none" : undefined}
         aria-invalid={wrong}
         aria-describedby={hint ? `${id}-hint` : undefined}
         {...rest}

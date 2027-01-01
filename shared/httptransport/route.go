@@ -9,12 +9,10 @@ import (
 	"github.com/pinksaucepasta/paperboat/shared/lazyre"
 )
 
-// A route asks the server's front door to serve this process's requests from the named release during a rollout
-// ("next" while a new server version runs beside the old one). Transport sends it as RouteHeader on every request.
-// It holds no secret or account data and is unrelated to pb's own update channel.
-//
-// The machine's setting (`pb config set route`) is persisted in the config file, which the CLI and the background
-// daemon both read; the program registers its reader with SetRouteSource. RouteEnv overrides it for one process.
+// A route asks the server's front door to serve this process's requests from the named release during a
+// rollout ("next" while a new server runs beside the old one), sent as RouteHeader on every request. It
+// holds no secret and is unrelated to pb's update channel. `pb config set route` persists it for the CLI
+// and daemon (registered with SetRouteSource); RouteEnv overrides it for one process.
 const (
 	RouteEnv    = "PAPERBOAT_ROUTE"
 	RouteHeader = "Paperboat-Route"

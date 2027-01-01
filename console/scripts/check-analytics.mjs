@@ -1,11 +1,8 @@
-// PostHog events of the console, end to end against the live console (W-08 follow-up): pairs a machine through the Add machine
-// dialog and creates a tunnel through the New tunnel dialog, and checks that the browser sent `add_machine_started`,
-// `machine_paired` and `tunnel_created` to the analytics host and that the host accepted each (HTTP 200).
-//   STATE=<storage state> CHROME=<Chromium> CONSOLE_ORIGIN=<console origin> POSTHOG_HOST=<the console's PAPERBOAT_POSTHOG_HOST>
-//   PAIR_CMD=<shell command that pairs a machine named console6-ph using the token in $TOKEN_FILE and serves HTTP on 18088 there>
+// The console's analytics events, end to end against a live console: the analytics host must accept each.
+//   STATE=<storage state> CHROME=<Chromium> CONSOLE_ORIGIN=<console origin> POSTHOG_HOST=<PAPERBOAT_POSTHOG_HOST>
+//   PAIR_CMD=<shell command pairing a machine named console6-ph with the token in $TOKEN_FILE, serving HTTP on 18088>
 //   [PW_MODULE=<playwright-core index.mjs>] node check-analytics.mjs
-// The token goes to PAIR_CMD only through a mode-600 file that is deleted afterwards; nothing secret is printed. The machine is
-// revoked at the end (exact id). Reuses check-add-machine.js and check-new-tunnel.js for the dialogs' own steps.
+// The token goes only through a mode-600 file that is deleted; the machine is revoked at the end.
 import { spawn } from "node:child_process"
 import { createServer } from "node:http"
 import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"

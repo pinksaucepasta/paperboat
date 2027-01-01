@@ -24,14 +24,12 @@ internal data class TerminalFrame(
   val cellFlags: IntArray,
   val cellText: Array<String>
 ) {
-  /**
-   * The text of each row, without trailing blanks: what a screen reader reads.
-   * shortcut: the empty cell after a wide character reads as a space, upgrade when the snapshot marks spacer cells.
-   */
+  /** The text of each row, without trailing blanks: what a screen reader reads. A wide character is read once. */
   fun lines(): List<String> = List(rows) { row ->
     val line = StringBuilder()
     for (column in 0 until cols) {
       val index = row * cols + column
+      if (cellFlags[index] and FLAG_SPACER != 0) continue
       line.append(if (cellFlags[index] and FLAG_INVISIBLE != 0) " " else cellText[index].ifEmpty { " " })
     }
     line.toString().trimEnd()
@@ -48,6 +46,7 @@ internal data class TerminalFrame(
 
   companion object {
     private const val FLAG_INVISIBLE = 1 shl 4
+    private const val FLAG_SPACER = 1 shl 9
     private const val MAGIC = 0x54564250
     private const val VERSION = 1
     private const val HEADER_BYTES = 32

@@ -13,8 +13,8 @@ import (
 	"golang.org/x/sys/windows/svc/mgr"
 )
 
-// M10: the one-service Paperboat service had no service SID and a 24 h recovery reset, so crashes spread over a day
-// exhausted the restart ladder. Registered through the installer's own path, SCM reads back an unrestricted service
+// The Paperboat service needs a service SID and a recovery reset short enough that crashes spread over a day
+// do not exhaust the restart ladder. Registered through the installer's own path, SCM reads back an unrestricted service
 // SID, automatic (not delayed) start as LocalSystem, the restart ladder with a one-minute reset, restarts on non-crash
 // failures, and the DACL.
 func TestRegisteredPaperboatServiceReadsBackFromSCM(t *testing.T) {
@@ -69,7 +69,7 @@ func TestRegisteredPaperboatServiceReadsBackFromSCM(t *testing.T) {
 	checkPaperboatServiceDACL(t, descriptor)
 }
 
-// S10/P1 on Windows: a reinstall over a Paperboat service the owner set to manual or disabled registers it on
+// A reinstall over a Paperboat service the owner set to manual or disabled registers it on
 // automatic (so it can start) and then puts the owner's start type back; an automatic service reads as 0.
 func TestReinstallKeepsTheOwnersWindowsStartType(t *testing.T) {
 	if allowed, err := checkAdministrator(); err != nil {
@@ -125,7 +125,7 @@ func TestReinstallKeepsTheOwnersWindowsStartType(t *testing.T) {
 	}
 }
 
-// win-diff-1 W9: only a registration running this executable as LocalSystem is Paperboat's; anything
+// Only a registration running this executable as LocalSystem is Paperboat's; anything
 // else under the same name is refused instead of reconfigured.
 func TestOnlyPaperboatsOwnServiceRegistrationIsAdopted(t *testing.T) {
 	executable := `C:\Program Files\Paperboat\bin\pb.exe`
@@ -158,7 +158,7 @@ func TestOnlyPaperboatsOwnServiceRegistrationIsAdopted(t *testing.T) {
 	}
 }
 
-// W9 against SCM: a foreign service under the name is left exactly as it was.
+// Against SCM: a foreign service under the name is left exactly as it was.
 func TestRegisterRefusesAForeignServiceOfTheSameName(t *testing.T) {
 	if allowed, err := checkAdministrator(); err != nil {
 		t.Fatal(err)

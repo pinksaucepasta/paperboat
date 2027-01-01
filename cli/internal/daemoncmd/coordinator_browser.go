@@ -17,6 +17,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 	"github.com/pinksaucepasta/paperboat/cli/internal/errorreport"
 	"github.com/pinksaucepasta/paperboat/cli/internal/machineguard"
 	"github.com/pinksaucepasta/paperboat/cli/internal/machineservices"
@@ -73,7 +74,7 @@ func (c *Coordinator) prepareBrowserGatewayLocked(ctx context.Context, client gu
 	state := &browserGatewayState{}
 	state.set(routes, denied)
 	life := c.ctx // the handshake's certificate and trust steps also end when Stop cancels the coordinator
-	proxy, err := splitdns.NewProxy(splitdns.ProxyConfig{ConsoleURL: c.cfg.ConsoleURL, DeniedHosts: denied, Domain: c.localDomain(), Domains: c.private.served, Routes: routes, IssueCertificate: func(certCtx context.Context, asked string) (tls.Certificate, error) {
+	proxy, err := splitdns.NewProxy(splitdns.ProxyConfig{ConsoleURL: c.cfg.ConsoleURL, Listing: c.pageListing, BlockedPort: c.cfg.BlockedPort, DeniedHosts: denied, Domain: c.localDomain(), Domains: c.private.served, Routes: routes, IssueCertificate: func(certCtx context.Context, asked string) (tls.Certificate, error) {
 		certCtx, cancel := context.WithCancel(certCtx)
 		defer cancel()
 		if life != nil {
@@ -215,6 +216,25 @@ func (c *Coordinator) updateBrowserGatewayLocked(ctx context.Context, client gua
 	return old, nil
 }
 
+// listedPages is one inventory's listed machines, with the selected workspace's services, and which of them each local name means.
+type listedPages struct {
+	byID  map[string]api.MachineServicesMachine
+	owner map[string]string
+}
+
+// pageListing is splitdns.ProxyConfig.Listing over the last inventory.
+func (c *Coordinator) pageListing(alias, machineID string) (api.MachineServicesMachine, bool) {
+	listed := c.pages.Load()
+	if listed == nil {
+		return api.MachineServicesMachine{}, false
+	}
+	if machineID == "" {
+		machineID = listed.owner[strings.ToLower(alias)]
+	}
+	listing, ok := listed.byID[machineID]
+	return listing, ok
+}
+
 // browserGatewayRoutes validates routes and returns the denied alias hostnames.
 func browserGatewayRoutes(routes map[string]splitdns.BrowserRoute, aliases map[string]string) (map[string]bool, error) {
 	byAddress := make(map[string]string, len(routes))
@@ -237,9 +257,8 @@ func browserGatewayRoutes(routes map[string]splitdns.BrowserRoute, aliases map[s
 	return denied, nil
 }
 
-// issueBrowserRouteCertificates issues the certificate of every routed name not in previous. The
-// local certificate service knows a name only after its aliases are replaced, so this runs after
-// ReplaceAliases (issuing first left the gateway without listeners, round 22).
+// issueBrowserRouteCertificates issues the certificate of every routed name not in previous. The local certificate
+// service knows a name only after its aliases are replaced, so this runs after ReplaceAliases.
 func (c *Coordinator) issueBrowserRouteCertificates(client guardedNameClient, routes, previous map[string]splitdns.BrowserRoute) error {
 	// One stage budget for every new route, so N routes never hold c.mu for N certificate and trust steps; the
 	// routes it does not reach leave the browser step pending, and the reconcile retry finishes them.
@@ -314,8 +333,8 @@ func (c *Coordinator) addBrowserPortListeners(ctx context.Context, client guarde
 		listener, err := client.Acquire(acquireCtx, splitdns.BrowserGatewayHostname, ip, port)
 		cancel()
 		if errors.Is(err, machineguard.ErrPortInUse) {
-			// Another program (sshd on 22) or a Windows excluded port range owns the port: permanent, like a
-			// native port conflict. Retrying and a doctor warning cannot fix it (Windows test machine, 2026-11-14).
+			// Another program (sshd on 22) or a Windows excluded port range owns the port: permanent, like a native port conflict.
+			// Retrying and a doctor warning cannot fix it.
 			diagnosticlog.TryInfo("browser port URL unavailable: another program or the OS owns the port", "port", port)
 			continue
 		}

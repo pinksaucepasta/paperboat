@@ -11,10 +11,8 @@ import (
 	"testing"
 )
 
-// Restored from main 15fc66e584 purge_linux_test.go TestPurgeLinuxRetainsStateAndKeepsErrorsWhenTrustUpdateFails: a
-// failed trust update keeps the guard's state (the records a retry needs), reports every failure and says the state
-// was kept. Main's second failure (the guard units' removal) is gone with the units; the orphan sweep's own trust
-// update is the second failure here.
+// A failed trust update keeps the guard's state (the records a retry needs), reports every failure and says the state
+// was kept.
 func TestPurgeLinuxRetainsStateAndKeepsErrorsWhenTrustUpdateFails(t *testing.T) {
 	if os.Geteuid() != 0 {
 		t.Skip("the guard's state locks need a root-owned state directory")

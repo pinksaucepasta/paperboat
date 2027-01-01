@@ -30,15 +30,14 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/buildinfo"
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
+	"github.com/pinksaucepasta/paperboat/server/internal/testutil"
 	"github.com/pinksaucepasta/paperboat/server/internal/tunnelcert"
 )
 
-// TestE2EServe is the server half of the CI end-to-end job (tools/e2e/run.sh): the real application
-// (app.New and Run, every route and worker) on PostgreSQL behind a TLS proxy, with one seeded account
-// that owns a signed-in browser session. It issues the account's enrollment tokens and API token over
-// HTTP like the console does, writes them to PAPERBOAT_E2E_DIR/tokens.json, and runs until
-// PAPERBOAT_E2E_DIR/stop exists or SIGTERM (a deploy's graceful stop). Started again with tokens.json present it
-// only serves: TestE2ECore restarts it mid-run like a deploy.
+// TestE2EServe is the server half of the CI end-to-end job (tools/e2e/run.sh): the real application on PostgreSQL behind
+// a TLS proxy, with one seeded account. It issues enrollment tokens and an API token over HTTP, writes them to
+// PAPERBOAT_E2E_DIR/tokens.json, and runs until PAPERBOAT_E2E_DIR/stop exists or SIGTERM. Started again with
+// tokens.json present it only serves: TestE2ECore restarts it mid-run like a deploy.
 func TestE2EServe(t *testing.T) {
 	directory := os.Getenv("PAPERBOAT_E2E_DIR")
 	if directory == "" {
@@ -100,6 +99,7 @@ func TestE2EServe(t *testing.T) {
 	opts := app.Options{Edition: edition(), Config: cfg}
 	if os.Getenv("PAPERBOAT_E2E_ACME_URL") != "" {
 		opts.CertificateRuntime = e2eCertificateRuntime(t, migrations, cfg)
+		defer publishE2ENames(t, migrations, cfg)()
 	}
 	opts.Logger = slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelDebug}))
 	application, err := app.New(opts)
@@ -246,6 +246,7 @@ func seedE2EAccounts(t *testing.T, ctx context.Context, application *app.App) {
 			t.Fatal(err)
 		}
 	}
+	testutil.VerifiedWorkspaceDomain(t, application.Store().SQL(), account, "", e2eOwnDomain) // TestE2EDeviceTunnel
 	for _, s := range []struct{ id, user, session, csrf string }{{"session_e2e", account, session, csrf}, {"session_e2e2", "usr_e2e2", session + "-2", csrf + "-2"}, {"session_e2e3", e2eMatrixAccount, e2eMatrixSession, e2eMatrixCSRF}} {
 		if _, err := application.Store().SQL().ExecContext(ctx, `INSERT INTO paperboat.sessions(id,user_id,session_hash,csrf_hash,expires_at,workos_session_id,workos_access_expires_at) VALUES($4,$1,$2,$3,now()+interval '1 day',$4,now()+interval '1 day')`, s.user, hash(s.session), hash(s.csrf), s.id); err != nil {
 			t.Fatal(err)

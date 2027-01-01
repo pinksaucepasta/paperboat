@@ -18,7 +18,7 @@ import (
 )
 
 // AdoptOfflineTerminalSession registers a terminal session the machine started while the client could not reach
-// Paperboat (id terminal_offline_*, F21-11): once the machine is online the caller says the id, the host confirms it
+// Paperboat (id terminal_offline_*): once the machine is online the caller says the id, the host confirms it
 // knows that session, and the session gets the row every other session has, so it is listed, can be closed and
 // follows the same rules. Calling it again for an adopted session returns the row. The host's session name is kept
 // unless the caller already uses it for another session on this machine.
@@ -112,7 +112,7 @@ func (s *Service) AdoptOfflineTerminalSession(ctx context.Context, userID, userM
 	step = "record what the machine knows"
 	// The host's name wins unless the caller already uses it on this machine, then the generated one stays.
 	if validUserMachineTerminalSessionName(snapshot.Name) {
-		_, _ = s.db.SQL().ExecContext(ctx, `UPDATE user_machine_terminal_sessions SET name=$2 WHERE id=$1 AND NOT EXISTS (SELECT 1 FROM user_machine_terminal_sessions o WHERE o.user_machine_id=$3 AND o.owner_account=$4 AND lower(o.name)=lower($2) AND o.deleted_at IS NULL)`, sessionID, snapshot.Name, userMachineID, userID)
+		_, _ = s.db.SQL().ExecContext(ctx, `UPDATE user_machine_terminal_sessions s SET name=$2 WHERE s.id=$1 AND NOT EXISTS (SELECT 1 FROM user_machine_terminal_sessions o WHERE o.user_machine_id=$3 AND o.owner_account=$4 AND o.owner_team_id IS NOT DISTINCT FROM s.owner_team_id AND lower(o.name)=lower($2) AND o.deleted_at IS NULL)`, sessionID, snapshot.Name, userMachineID, userID)
 	}
 	if _, err := s.db.SQL().ExecContext(ctx, `UPDATE user_machine_terminal_sessions SET runtime_state=$2,last_runtime_sync_at=now(),updated_at=now() WHERE id=$1`, sessionID, snapshot.State); err != nil {
 		return TerminalSession{}, err

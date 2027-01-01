@@ -150,7 +150,7 @@ func TestBootstrapCLICompletionUsesValidatedPeerEnrollment(t *testing.T) {
 				}
 			}
 			credential := testBootstrapCredential("new")
-			// The first install is a recipe machine's session: the server marks it server-authorized (F26).
+			// The first install is a recipe machine's session: the server marks it server-authorized.
 			session := testBootstrapSession("cli_new")
 			session.ServerAuthorized = phase == "first"
 			install := func() error {

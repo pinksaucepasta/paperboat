@@ -2,6 +2,7 @@ package problems
 
 import (
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -11,7 +12,7 @@ import (
 func TestErrorsNewBackAndOften(t *testing.T) {
 	old := testNow.Add(-240 * time.Hour)
 	issue := func(id string, count int64, first, last time.Time) operatorreporting.Issue {
-		return operatorreporting.Issue{ID: id, ShortID: "SERVER-" + id, URL: "https://errors.example.test/issues/" + id, Count: count, FirstSeen: first, LastSeen: last}
+		return operatorreporting.Issue{ID: id, Project: "server", ShortID: "SERVER-" + id, URL: "https://errors.example.test/issues/" + id, Count: count, FirstSeen: first, LastSeen: last}
 	}
 	look := nextErrors(ErrorLook{}, []operatorreporting.Issue{issue("1", 500, old, testNow)}, []operatorreporting.Issue{issue("9", 3, old, testNow)}, testNow)
 	found := func(at time.Time) []string {
@@ -45,7 +46,14 @@ func TestErrorsNewBackAndOften(t *testing.T) {
 
 	away := quiet.Add(21 * time.Minute)
 	check(away, "later New error SERVER-2", "today The error tracker stopped answering")
-	kept := Problem{Key: "error:2", Source: "errors"}
+	kept := Problem{Key: "error:server/2", Source: "errors"}
+	// The problem says no address; it opens the error inside the admin panel.
+	for _, f := range Findings(World{Now: quiet, Errors: &look}) {
+		p := Problem{Key: f.Key}
+		if strings.Contains(f.Detail, "://") || p.link() != "/errors/tracker/server/2" {
+			t.Errorf("detail %q, link %q", f.Detail, p.link())
+		}
+	}
 	if !held(kept, World{Now: away, Errors: &look}) || held(kept, World{Now: quiet, Errors: &look}) || held(kept, World{Now: away}) {
 		t.Error("an error is kept while the tracker is away, and only then")
 	}

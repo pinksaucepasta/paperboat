@@ -5,10 +5,8 @@ import { vaultCrypto, vaultUnlocked } from "@/lib/envvault/crypto"
 import { currentVault, type Source, type VaultSource } from "@/lib/envvault/vault"
 
 /*
- * Named ENV vaults for recipes (PLAN F26), with the CLI's own code in the browser's vault engine
- * (cli/cmd/environmentvault-wasm): `named-vault-wraps` makes a new vault's key wrapped for this account (and
- * team), `named-vault-recipe-wrap` opens a vault's key with the unlocked ENV keys and wraps it to a recipe's
- * public key. The keys stay in the worker; the server stores only wraps.
+ * Named ENV vaults for recipes, using the CLI's own code in the browser's vault engine: make a vault key wrapped for
+ * this account or team, and wrap it to a recipe's public key. Keys stay in the worker; the server stores only wraps.
  */
 
 type Vault = Data<"/v1/workspaces/{ws}/env-vaults/{name}">["vault"]

@@ -1,13 +1,13 @@
 import type { Metadata } from "next"
-import { Suspense } from "react"
 import { machineUrl, type MachineUrl } from "@/lib/machine-tab"
-import { prefetchMachinesPage } from "@/lib/server/prefetch"
+import { prefetchSession, readMachinesPage } from "@/lib/server/prefetch"
 import { ShellScope } from "@/lib/use-shell-state"
 import { MachineQueryProvider } from "@/components/machine-query"
 import { MachineTable, MachineTableShell } from "@/components/machine-table"
 import { Crumb, PageHeader } from "@/components/page-header"
 import { ServerData } from "@/components/server-data"
 import { UsageLimits } from "@/components/usage-limits"
+import { Part } from "@/components/part"
 
 export const metadata: Metadata = { title: "Machines" }
 
@@ -28,12 +28,12 @@ function MachinesPage({ initial, shell }: { initial?: MachineUrl; shell?: boolea
 }
 
 async function Prefetched({ searchParams }: Pick<PageProps<"/">, "searchParams">) {
-  const [{ state, workspace }, params] = await Promise.all([prefetchMachinesPage(), searchParams])
+  const [{ state, late, workspace }, params] = await Promise.all([prefetchSession(readMachinesPage), searchParams])
   const search = new URLSearchParams(
     Object.entries(params).flatMap(([key, value]) => [value ?? []].flat().map((one) => [key, one])),
   )
   return (
-    <ServerData state={state} workspace={workspace}>
+    <ServerData state={state} late={late} workspace={workspace}>
       <MachinesPage initial={machineUrl(search.toString())} />
     </ServerData>
   )
@@ -42,7 +42,7 @@ async function Prefetched({ searchParams }: Pick<PageProps<"/">, "searchParams">
 export default function HomePage({ searchParams }: PageProps<"/">) {
   // The shell renders at once; the prefetched page streams into the same response.
   return (
-    <Suspense
+    <Part
       fallback={
         <ShellScope>
           <MachinesPage shell />
@@ -50,6 +50,6 @@ export default function HomePage({ searchParams }: PageProps<"/">) {
       }
     >
       <Prefetched searchParams={searchParams} />
-    </Suspense>
+    </Part>
   )
 }

@@ -23,10 +23,24 @@ import (
 
 const recipeMachineExistsText = "a recipe install only adds new machines"
 
-// P06-B B2: the server refuses to add an already registered machine to a recipe (409 recipe_machine_exists). pb setup
+// The server refuses to add an already registered machine to a recipe (409 recipe_machine_exists). pb setup
 // shows that refusal itself, not "Machine setup did not finish... retry pb setup"; under a recipe pairing (--enroll-only)
 // it hands the same sentence to the host child as recipeenroll's refusal line and exit code.
-func TestSetupShowsRecipeMachineExistsRefusal(t *testing.T) {
+func TestSetupShowsTheServersRefusal(t *testing.T) {
+	for name, tc := range map[string]struct {
+		status       int
+		answer, says string
+	}{
+		"already registered": {http.StatusConflict, `{"ok":false,"error":{"code":"recipe_machine_exists","message":"SERVER_TEXT"}}`, recipeMachineExistsText},
+		"email not confirmed": {http.StatusForbidden, `{"ok":false,"error":{"code":"confirm_email_first","message":"SERVER_TEXT","details":{"email":"ada@example.test"}}}`,
+			"Confirm your email first: sign in once with ada@example.test."},
+	} {
+		t.Run(name, func(t *testing.T) { setupShowsRefusal(t, tc.status, tc.answer, tc.says) })
+	}
+}
+
+func setupShowsRefusal(t *testing.T, status int, answer, says string) {
+	t.Helper()
 	root := commandRuntimeTestRoot(t)
 	stateRoot := filepath.Join(root, "identity")
 	t.Setenv("PAPERBOAT_RUNTIME_STATE_ROOT", stateRoot)
@@ -36,8 +50,8 @@ func TestSetupShowsRecipeMachineExistsRefusal(t *testing.T) {
 	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		if r.Method == http.MethodPost && r.URL.Path == "/v1/machines/setup" {
-			w.WriteHeader(http.StatusConflict)
-			_, _ = w.Write([]byte(`{"ok":false,"error":{"code":"recipe_machine_exists","message":"This machine is already registered in Paperboat; a recipe install only adds new machines. Run ` + "`pb uninstall`" + `, then the recipe install again."}}`))
+			w.WriteHeader(status)
+			_, _ = w.Write([]byte(answer))
 			return
 		}
 		http.NotFound(w, r)
@@ -62,7 +76,7 @@ func TestSetupShowsRecipeMachineExistsRefusal(t *testing.T) {
 	}
 	_, err := run()
 	message := userFacingError(err)
-	if err == nil || !strings.Contains(message, recipeMachineExistsText) || strings.Contains(message, "retry `pb setup`") {
+	if err == nil || !strings.Contains(message, says) || strings.Contains(message, "retry `pb setup`") {
 		t.Fatalf("setup failure shown as %q (%v)", message, err)
 	}
 	stdout, err := run("--enroll-only")
@@ -72,7 +86,7 @@ func TestSetupShowsRecipeMachineExistsRefusal(t *testing.T) {
 	}
 	var output recipeenroll.SetupOutput
 	_, _ = output.Write([]byte(stdout))
-	if got := output.Refusal(); !strings.Contains(got, recipeMachineExistsText) || strings.Contains(got, "retry `pb setup`") {
+	if got := output.Refusal(); !strings.Contains(got, says) || strings.Contains(got, "retry `pb setup`") {
 		t.Fatalf("the host child reads %q from %q", got, stdout)
 	}
 }

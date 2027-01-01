@@ -2,11 +2,9 @@ import "server-only"
 import { controlPlaneFetch, readCookie, relayCookies, sessionCookieNames } from "@/lib/server/control-plane"
 
 /**
- * Tells the marketing site whether its visitor is signed in, so its nav shows Console or Get started
- * (tailscale.com's login.tailscale.com/admin/api/self/external design). Only the site's exact origin
- * gets an answer, and the answer is one boolean: no account details. It passes on the control plane's own
- * session-cookie renewal (any authenticated GET may rotate the session; dropping it would sign the visitor
- * out) and sets nothing else.
+ * Tells the marketing site whether its visitor is signed in. Only the site's exact origin gets an answer, and it is one
+ * boolean. It passes on the control plane's session-cookie renewal (dropping it would sign the visitor out) and sets
+ * nothing else.
  */
 export async function selfExternal(request: Request): Promise<Response> {
   const site = siteOrigin()

@@ -17,8 +17,8 @@ func recordingBytesMessage(t *testing.T, offset uint64, data string) scriptedHel
 	return scriptedHelperMessage{helperBinaryMessage, encoded}
 }
 
-// The host sends a heartbeat every 5 s, so a long replay on a slow path always meets one. It used to end the replay
-// with "the recording stream ended early" (about one in five exports of a 6 MB recording over the internet).
+// The host sends a heartbeat every 5 s, so a long replay on a slow path always meets one; it must not end the replay
+// with "the recording stream ended early".
 func TestRecordingReplaySurvivesAHeartbeatMidStream(t *testing.T) {
 	metadata := RecordingReplayMetadata{RecordingID: "rec_00000000-0000-4000-8000-000000000001", Segments: 1, Bytes: 8, StreamID: 1}
 	messages := &scriptedHelperMessages{[]scriptedHelperMessage{

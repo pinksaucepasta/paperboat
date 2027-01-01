@@ -15,11 +15,11 @@ import (
 	"github.com/pinksaucepasta/paperboat/shared/recording"
 )
 
-// PLAN 3b offline-capable authority, point 5 (F21-11): a host records every session it starts or refuses while the
-// control plane is unreachable and uploads them on reconnect. Each event lands once (deduplicated by the host's
-// event id) in the audit log of the workspace that decides that access, like an online access event, marked
-// origin=offline. Managed SSH (PLAN 3b D1) has no server-side admission, so the host also reports every SSH session
-// it starts, refuses and ends, online or offline (origin online|offline), through the same endpoint.
+// Offline-capable authority: a host records every session it starts or refuses while the control plane is
+// unreachable and uploads them on reconnect. Each event lands once (deduplicated by the host's event id) in the
+// audit log of the workspace that decides that access, like an online access event, marked origin=offline.
+// Managed SSH has no server-side admission, so the host also reports every SSH session it starts, refuses and
+// ends, online or offline (origin online|offline), through the same endpoint.
 const (
 	MaxOfflineAuditEvents = 500
 	// OfflineAuditRetention is how long a host keeps an event it could not upload; older ones are refused.

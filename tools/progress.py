@@ -83,15 +83,14 @@ def count_rows(rows):
 
 
 def render(sections):
-    # Product features count per platform; reliability/scale, release safety and the
-    # website/console get their own cards (user decision 2026-10-26).
+    # Product features count per platform; reliability/scale, release safety and the website/console get their own cards.
     groups = {"reliability": ("F21", "P"), "release": ("R",), "website": ("W",)}
     def rows_of(ids):
         return [r for s in sections if s["id"] in ids for r in s["feature"]]
     product = [r for s in sections if s["id"].startswith("F")
                and s["id"] not in groups["reliability"] for r in s["feature"]]
-    # A row that is n/a on macOS and Windows is server or console work, not an OS feature: it gets its
-    # own card so every OS card counts the same features (user 2026-11-05).
+    # A row that is n/a on macOS and Windows is server or console work, not an OS feature: it gets its own card so every OS
+    # card counts the same features.
     neutral = lambda r: all(m in ("n/a", "—") for m in r["platforms"][1:3])
     feats = [r for r in product if not neutral(r)]
     server = [r for r in product if neutral(r)]

@@ -54,14 +54,8 @@ func customInstalledFixture(t *testing.T) (binary, record string, binaryBody, re
 	return binary, record, binaryBody, recordBody
 }
 
-// Restored from main 15fc66e584 TestTask39CustomNativeInstalledLifecycle (task39_native_windows_test.go:282) onto
-// the one-service InstallService (paperboat_service_windows.go). The original ran on a disposable enrolled
-// pb39 account with a committed custom-source install: a candidate whose bytes differed from the approved source
-// was refused and changed neither the installed bytes nor the protected declaration, and the original service
-// stayed live. The tip has no separate candidate file, Commit step or listener: InstallService installs only the
-// pinned running image, and only when its digest matches the caller's verified source (the digest check at the
-// top of InstallService, before the service manager is opened or anything is staged). This pins that refusal
-// with the same preservation assertion, against seeded installed bytes and the seeded install record.
+// InstallService installs only the pinned running image, and only when its digest matches the caller's
+// verified source. A mismatch changes neither the installed bytes nor the install record.
 func TestTask39CustomNativeInstalledLifecycle(t *testing.T) {
 	binary, record, binaryBody, recordBody := customInstalledFixture(t)
 

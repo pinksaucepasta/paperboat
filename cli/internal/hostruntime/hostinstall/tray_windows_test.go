@@ -349,6 +349,10 @@ func TestRemoveTrayEndsARunningCopyOfTheApp(t *testing.T) {
 	f := fakeWindowsTray(t, []byte("tray-app-1"))
 	f.ensure(t)
 	exited, _ := startRunningImage(t, f.exe)
+	// An update moved the running app aside; its process keeps the name it started under.
+	if err := os.Rename(f.exe, filepath.Join(f.bin, "Paperboat.old-1.exe")); err != nil {
+		t.Fatal(err)
+	}
 	f.setRunValue(t, trayRunValue, `"`+f.exe+`" --login`)
 	if err := removeTray(context.Background()); err != nil {
 		t.Fatal(err)

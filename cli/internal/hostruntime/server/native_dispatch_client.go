@@ -280,8 +280,8 @@ func (c *NativeDispatchClient) Open(ctx context.Context, header streamauth.Heade
 	return connection, err
 }
 
-// OpenOffline opens a credential-free terminal or exec stream the carrier admitted from its own signed scopes while
-// Paperboat is unreachable (F21-11). The worker serves the stream as that peer's OfflinePeerConn.
+// OpenOffline opens a credential-free terminal or exec stream the carrier admitted from its own signed
+// scopes while Paperboat is unreachable. The worker serves it as that peer's OfflinePeerConn.
 func (c *NativeDispatchClient) OpenOffline(ctx context.Context, header streamauth.Header, peer NativeDispatchOfflinePeer) (net.Conn, error) {
 	connection, _, err := c.call(ctx, "stream", &header, nil, &peer, true)
 	return connection, err

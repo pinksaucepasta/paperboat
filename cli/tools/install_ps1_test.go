@@ -111,7 +111,7 @@ func TestInstallPowerShellDownloadsVerifiesInstallsAndLogsIn(t *testing.T) {
 	if strings.Index(joined, "pb install") > strings.Index(joined, "pb login") {
 		t.Fatalf("login ran before install: %q", joined)
 	}
-	// G-33: every wait shows a step; with output redirected the lines carry no control characters.
+	// Every wait shows a step; with output redirected the lines carry no control characters.
 	for _, step := range []string{"Finding the latest Paperboat release...", "Downloading the signed checksums of release " + fakeVersion + "...", "Verifying the release signature...", "Downloading pb-windows-", "Installing pb..."} {
 		if !strings.Contains(out, step) {
 			t.Fatalf("output lacks the step %q:\n%s", step, out)
@@ -147,7 +147,7 @@ func TestInstallPowerShellRefusesBytesThatMissTheSignedDigest(t *testing.T) {
 	write(t, r.file("pb-windows-amd64.exe"), strings.Replace(fakePB, "echo", "ech0", 1), 0o755)
 	write(t, r.file("pb-windows-arm64.exe"), strings.Replace(fakePB, "echo", "ech0", 1), 0o755)
 	calls, out, err := runWindowsInstaller(t, r, false)
-	if err == nil || !strings.Contains(out, "digest mismatch") {
+	if err == nil || !strings.Contains(out, "does not match its signed checksum") {
 		t.Fatalf("tampered download was accepted: %v\n%s", err, out)
 	}
 	for _, call := range calls {
@@ -292,9 +292,9 @@ func TestInstallPowerShellRecipeNameDefaultsAndRefusesABadPBNameFirst(t *testing
 	}
 }
 
-// G-33, release 2026.12.01.1: in a person's interactive Windows PowerShell 5.1, PSReadLine 2.0.0 shadows RuntimeInformation and
-// OSArchitecture is empty, so the one-liner refused every amd64 machine. The architecture comes from the environment first
-// (PROCESSOR_ARCHITEW6432 for 32-bit PowerShell on 64-bit Windows), RuntimeInformation only as a fallback.
+// In an interactive Windows PowerShell 5.1, PSReadLine 2.0.0 shadows RuntimeInformation and OSArchitecture is empty, so
+// the architecture comes from the environment first (PROCESSOR_ARCHITEW6432 for 32-bit PowerShell on 64-bit Windows),
+// RuntimeInformation only as a fallback.
 func TestInstallPowerShellArchitectureNeverDependsOnRuntimeInformationAlone(t *testing.T) {
 	text, err := os.ReadFile("install.ps1")
 	if err != nil {
@@ -339,8 +339,8 @@ func TestInstallPowerShellArchitectureNeverDependsOnRuntimeInformationAlone(t *t
 	}
 }
 
-// G-33: install.ps1 showed nothing for 17 s on a console. Invoke-PaperboatStep spins with the step and elapsed seconds on a
-// console and prints plain "still waiting" lines without one, as install.sh does, and a failed step says so and rethrows.
+// Invoke-PaperboatStep spins with the step and elapsed seconds on a console and prints plain "still waiting" lines
+// without one, as install.sh does, and a failed step says so and rethrows.
 func TestInstallPowerShellStepShowsLiveProgress(t *testing.T) {
 	shell := findPwsh(t)
 	text, err := os.ReadFile("install.ps1")

@@ -36,8 +36,7 @@ type Agent struct {
 }
 
 // Agents and where each reads a person's skills (their own documentation, December 2026).
-// shortcut: Claude Code's CLAUDE_CONFIG_DIR is not followed, because paperboatd does not see the person's shell
-// variables; ask for the folder when someone needs it.
+// A person's CLAUDE_CONFIG_DIR is not a fixed place: Sync is told of it.
 var Agents = []Agent{
 	{ID: "claude-code", Title: "Claude Code", Home: ".claude"},
 	{ID: "claude-desktop", Title: "Claude Desktop"}, // reads no skill folder
@@ -123,14 +122,42 @@ func digest(files map[string]string) string {
 
 // Sync writes the skill into home (on) or takes pb's own copies out (off). It returns the skill folders that hold
 // pb's current copy afterwards, and whether anything was written now. A folder that is not pb's stays as it is.
-func Sync(home string, on bool) (folders []string, changed bool, err error) {
+// claude are the folders Claude Code uses instead of ~/.claude (CLAUDE_CONFIG_DIR); they may be outside home.
+func Sync(home string, claude []string, on bool) (folders []string, changed bool, err error) {
 	root, err := openHome(home)
 	if err != nil {
 		return nil, false, err
 	}
 	defer root.Close()
+	folders, changed, err = syncTargets(root, home, targets(root), on)
+	for _, folder := range claude {
+		if filepath.Clean(folder) == filepath.Join(home, ".claude") {
+			continue
+		}
+		more, wrote, ownErr := syncClaude(folder, on)
+		folders, changed, err = append(folders, more...), changed || wrote, errors.Join(err, ownErr)
+	}
+	return folders, changed, err
+}
+
+func syncClaude(folder string, on bool) (folders []string, changed bool, err error) {
+	root, err := openHome(folder)
+	if err != nil { // not there (yet), a link or another account's: as for an agent that is not in use
+		return nil, false, nil
+	}
+	defer root.Close()
+	return syncTargets(root, folder, []string{path.Join("skills", Name)}, on)
+}
+
+// Leave takes pb's own copy out of a Claude Code folder that is no longer kept in mind.
+func Leave(claude string) error {
+	_, _, err := syncClaude(claude, false)
+	return err
+}
+
+func syncTargets(root *os.Root, home string, targets []string, on bool) (folders []string, changed bool, err error) {
 	files := Files()
-	for _, target := range targets(root) {
+	for _, target := range targets {
 		wrote, targetErr := syncFolder(root, target, files, on)
 		if errors.Is(targetErr, errNotOurs) {
 			continue
@@ -147,7 +174,7 @@ func Sync(home string, on bool) (folders []string, changed bool, err error) {
 	return folders, changed, err
 }
 
-// openHome opens the calling account's own home. Everything below it goes through os.Root, so no link leads outside.
+// openHome opens the calling account's own home, or its Claude Code folder. Everything below it goes through os.Root, so no link leads outside.
 func openHome(home string) (*os.Root, error) {
 	info, err := os.Lstat(home)
 	if err != nil {

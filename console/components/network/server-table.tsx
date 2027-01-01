@@ -4,7 +4,7 @@ import { HoverTip } from "@/components/hover-tip"
 import type { Server } from "@/lib/network"
 import { serverState } from "@/lib/selfhost"
 import { useNow } from "@/lib/use-now"
-import { StatusDot } from "@/components/status-dot"
+import { StatusDot, WithDot } from "@/components/status-dot"
 import { Time } from "@/components/time"
 import { Table } from "@/components/data-table"
 
@@ -39,7 +39,17 @@ export function ServerTable({
           cell: (server) => {
             const state = serverState(server, now)
             return (
-              <span className="flex min-w-0 items-center gap-2">
+              <WithDot
+                capitals
+                dot={
+                  <span data-server-status={state.label}>
+                    <HoverTip
+                      label={state.label}
+                      content={<StatusDot online={state.ok} warn={state.warn} bad={state.bad} />}
+                    />
+                  </span>
+                }
+              >
                 <button
                   type="button"
                   onClick={() => onOpen?.(server)}
@@ -47,13 +57,7 @@ export function ServerTable({
                 >
                   {server.name}
                 </button>
-                <span data-server-status={state.label}>
-                  <HoverTip
-                    label={state.label}
-                    content={<StatusDot online={state.ok} warn={state.warn} bad={state.bad} letters="mixed" />}
-                  />
-                </span>
-              </span>
+              </WithDot>
             )
           },
         },

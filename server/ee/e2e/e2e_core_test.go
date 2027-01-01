@@ -2,19 +2,14 @@ package e2e
 
 import (
 	"context"
-	"crypto/ecdsa"
-	"crypto/elliptic"
 	"crypto/rand"
 	"crypto/tls"
 	"crypto/x509"
-	"crypto/x509/pkix"
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
-	"encoding/pem"
 	"errors"
 	"fmt"
-	"math/big"
 	mathrand "math/rand/v2"
 	"net"
 	"net/http"
@@ -29,21 +24,19 @@ import (
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
+	"github.com/pinksaucepasta/paperboat/server/internal/devstack"
 )
 
 // TestE2ECore is the core end-to-end check (tools/ci-job.sh e2e; before a push: tools/ci-test.sh e2e).
 // The real server (this test binary run again as TestE2EServe, on PostgreSQL, behind TLS) and two real `pb`
 // daemons, each in its own systemd container with its own state, paired like a user pairs them. It asserts
-// exec both ways and managed SSH with a command, a team-owned machine (e2e_core_team_test.go); then restarts the server like a deploy (SIGTERM, start again
-// on the same database) and asserts all of it again. (A file send needs the edge's runtime route.) A failure names the step and prints the
-// server's and both daemons' logs.
+// exec both ways, managed SSH with a command and a team-owned machine (e2e_core_team_test.go); then restarts the server
+// like a deploy (SIGTERM, start again on the same database) and asserts all of it again. A failure names the step and
+// prints the server's and both daemons' logs.
 //
-// Prior art: Tailscale tstest/integration/integration.go (GetBinaries/build: real binaries built once;
-// TestEnv runs control; TestNode.StartDaemon and AwaitRunning drive real daemons; tstest.WaitFor bounds every
-// wait) and headscale integration/tsic/tsic.go + dockertestutil/execute.go (real clients in docker containers,
-// commands run with docker exec under a bound). Its server and edge children stop with it (Pdeathsig); after a
-// killed run, `docker rm -f $(docker ps -aq --filter name=^e2e-)` removes what it started (container names carry a
-// per-run id, so two runs on one host never share or remove each other's containers).
+// Its server and edge children stop with it (Pdeathsig); after a killed run,
+// `docker rm -f $(docker ps -aq --filter name=^e2e-)` removes what it started (container names carry a per-run id, so
+// two runs on one host never share or remove each other's containers).
 func TestE2ECore(t *testing.T) {
 	machines := []string{"e2e-a", "e2e-b"}
 	if os.Getenv("PAPERBOAT_E2E_THROUGHPUT") == "" { // e2e-t: the owner's, transferred to the team; e2e-d: the member's
@@ -57,6 +50,7 @@ func TestE2ECore(t *testing.T) {
 	e.setupTeam()
 	if e.previous == "" { // the previous release has no pb recordings share
 		e.shareRecording(e.machines[0], e.machines[1])
+		e.joinSharedTerminals(e.machines[0], e.machines[3])
 	}
 	if e.previous == "" {
 		e.holdFilesForOfflineMachines()
@@ -69,8 +63,7 @@ func TestE2ECore(t *testing.T) {
 		e.updateFromRollback()
 		e.updateMatrix()
 	}
-	// Relayed before any restart too: a relay restart must not hide a broken relayed pair (c3c381c35: a team-owned
-	// host's scopes at two generations, every relayed packet dropped).
+	// Relayed before any restart too: a relay restart must not hide a broken relayed pair.
 	e.step("block the direct path (before the restarts)", e.blockDirect)
 	e.assertCore("relayed first")
 	e.assertTeamExec("relayed first")
@@ -129,7 +122,7 @@ func startE2E(t *testing.T, machines []string) *e2eCore {
 	if _, err := rand.Read(id); err != nil {
 		t.Fatal(err)
 	}
-	e := &e2eCore{t: t, id: hex.EncodeToString(id), root: root, work: t.TempDir(), host: "e2e-server.example.test", port: port,
+	e := &e2eCore{t: t, ownerAuth: &mxAuth{session: e2eSession, csrf: e2eCSRF}, id: hex.EncodeToString(id), root: root, work: t.TempDir(), host: "e2e-server.example.test", port: port,
 		internal: "127.0.0.1:" + internal, mintKey: "e2e:" + base64.RawURLEncoding.EncodeToString(seed), machines: machines,
 		previous: os.Getenv("PAPERBOAT_E2E_PREVIOUS"), who: e2eAccounts{Owner: e2eLogin{ID: "usr_e2e"}, Member: e2eLogin{ID: e2eMember},
 			Operator: e2eLogin{Session: e2eOperatorSession, CSRF: e2eOperatorCSRF}}}
@@ -297,6 +290,8 @@ type e2eCore struct {
 	// previous is the skew check's directory of the previous release's pb, paperboat-edge, paperboat-relay and
 	// selfhost-node.test (tools/device-smoke/skew_check.sh); empty runs HEAD everywhere.
 	previous string
+	// ownerAuth is the owner's seeded console session: the server renews its cookies on use, so every step shares it.
+	ownerAuth *mxAuth
 	// matrixAuth is the upgrade matrix's console session (e2e_update_matrix_test.go), shared by its parallel cases.
 	matrixAuth *mxAuth
 	// p3 is the matrix's signed release channel (e2e_update_p3_test.go).
@@ -404,40 +399,21 @@ func (e *e2eCore) pbBound(bound time.Duration, machine string, args ...string) (
 }
 
 func (e *e2eCore) certificates() error {
-	caKey, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	ca, err := devstack.OpenCA(e.work, "example.test")
 	if err != nil {
 		return err
 	}
-	ca := &x509.Certificate{SerialNumber: big.NewInt(1), Subject: pkix.Name{CommonName: "e2e-ca"}, NotBefore: time.Now().Add(-time.Hour),
-		NotAfter: time.Now().Add(24 * time.Hour), IsCA: true, BasicConstraintsValid: true, KeyUsage: x509.KeyUsageCertSign}
-	caDER, err := x509.CreateCertificate(rand.Reader, ca, ca, &caKey.PublicKey, caKey)
+	leaf, err := ca.Leaf([]string{e.host}, net.ParseIP(e.gateway))
 	if err != nil {
 		return err
 	}
-	leafKey, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
-	if err != nil {
+	if err := os.WriteFile(filepath.Join(e.work, "tls.pem"), leaf.CertificatePEM, 0o600); err != nil {
 		return err
 	}
-	leaf := &x509.Certificate{SerialNumber: big.NewInt(2), Subject: pkix.Name{CommonName: e.host}, DNSNames: []string{e.host}, IPAddresses: []net.IP{net.ParseIP(e.gateway)},
-		NotBefore: time.Now().Add(-time.Hour), NotAfter: time.Now().Add(24 * time.Hour), KeyUsage: x509.KeyUsageDigitalSignature, ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth}}
-	leafDER, err := x509.CreateCertificate(rand.Reader, leaf, ca, &leafKey.PublicKey, caKey)
-	if err != nil {
-		return err
-	}
-	keyDER, err := x509.MarshalECPrivateKey(leafKey)
-	if err != nil {
-		return err
-	}
-	for name, block := range map[string]*pem.Block{"ca.pem": {Type: "CERTIFICATE", Bytes: caDER}, "tls.pem": {Type: "CERTIFICATE", Bytes: leafDER}, "tls.key": {Type: "EC PRIVATE KEY", Bytes: keyDER}} {
-		if err := os.WriteFile(filepath.Join(e.work, name), pem.EncodeToMemory(block), 0o600); err != nil {
-			return err
-		}
-	}
-	return nil
+	return os.WriteFile(filepath.Join(e.work, "tls.key"), leaf.PrivateKeyPEM, 0o600)
 }
 
 func (e *e2eCore) buildPB() error {
-	p, url := "github.com/pinksaucepasta/paperboat/cli/internal/buildinfo", "https://"+e.host+":"+e.port
 	commit := os.Getenv("GITHUB_SHA") // a synced tree (skew_check.sh, remote-test.sh) has no .git
 	if commit == "" {
 		var err error
@@ -445,13 +421,9 @@ func (e *e2eCore) buildPB() error {
 			return err
 		}
 	}
-	flags := fmt.Sprintf("-X %[1]s.Version=dev-e2e -X %[1]s.Commit=%[2]s -X %[1]s.ProtocolVersion=1 -X %[1]s.DefaultServerURL=%[3]s -X %[1]s.DefaultReleaseURL=%[3]s", p, strings.TrimSpace(commit), url)
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
-	defer cancel()
-	cmd := exec.CommandContext(ctx, "go", "build", "-trimpath", "-ldflags", flags, "-o", filepath.Join(e.work, "pb"), "./cmd/pb")
-	cmd.Dir, cmd.Env = filepath.Join(e.root, "cli"), append(os.Environ(), "CGO_ENABLED=0", "GOOS=linux")
-	if out, err := cmd.CombinedOutput(); err != nil {
-		return fmt.Errorf("go build pb: %w: %s", err, lastBytes(string(out), 2000))
+	flags := devstack.PBFlags("dev-e2e", strings.TrimSpace(commit), e.serverURL())
+	if err := devstack.Build(context.Background(), e.root, "cli", "./cmd/pb", filepath.Join(e.work, "pb"), flags, "GOOS=linux"); err != nil {
+		return err
 	}
 	if e.previous != "" {
 		return e.usePrevious("pb", "pb")

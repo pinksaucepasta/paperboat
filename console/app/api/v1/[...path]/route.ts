@@ -10,6 +10,8 @@ import { maintenanceFrom } from "@/lib/maintenance"
 import { consoleClientIpHeaders } from "@/lib/client-ip"
 import { withDeadline } from "@/lib/deadline"
 import { outageOver, reportOutage } from "@/lib/outage-report"
+import { logFailureLine } from "@/lib/log-line"
+import { wholeJson } from "@/lib/whole-answer"
 
 /**
  * Same-origin relay to the control plane. The control plane authenticates and authorizes
@@ -20,19 +22,26 @@ type Context = { params: Promise<{ path: string[] }> }
 
 const segment = /^[A-Za-z0-9_.:@~-]{1,256}$/
 /**
- * Joining a terminal with a code and opening a shared recording may have no account behind them: the
- * control plane authenticates these writes by the console origin and the terminal's own guest cookie or
- * the share, not a session or CSRF token. Only these exact routes skip the session-backed CSRF step.
+ * Joining a terminal with a code, opening a shared recording and a team's setup link may have no account behind them:
+ * the control plane authenticates these writes by the console origin and the terminal's own guest cookie, the share or
+ * the link's cookie, not a session or CSRF token. Only these exact routes skip the session-backed CSRF step.
  */
 const guestWrites =
-  /^(terminal-sessions\/[A-Za-z0-9_-]{1,128}\/(code-join|guest-browser-ticket)|recording-shares\/[A-Za-z0-9_-]{1,64}\/open)$/
+  /^(terminal-sessions\/[A-Za-z0-9_-]{1,128}\/(code-join|guest-browser-ticket)|recording-shares\/[A-Za-z0-9_-]{1,64}\/open|setup-link(\/.+)?)$/
 /**
- * Signing in to a server with its own accounts: these writes may come before there is a session, so they pass without a
+ * Signing in to a server with its own accounts, or at a team's company: these writes may come before there is a session, so they pass without a
  * CSRF token when there is none. The control plane checks the console origin, and counts tries per visitor address.
  */
 const signInWrites =
-  /^auth\/(password\/(sign-in|sign-up|forgot)|links\/(inspect|use)|second-factor\/(verify|setup|setup\/confirm)|providers\/[A-Za-z0-9_-]{1,64}\/(start|callback))$/
-const forwardedRequestHeaders = ["accept", "content-type", "idempotency-key", "if-match", "last-event-id"]
+  /^auth\/(password\/(sign-in|sign-up|forgot)|passkeys\/sign-in(\/start)?|links\/(inspect|use)|second-factor\/(verify|setup|setup\/confirm)|(providers|teams)\/[A-Za-z0-9_-]{1,128}\/(start|callback))$/
+const forwardedRequestHeaders = [
+  "accept",
+  "content-type",
+  "idempotency-key",
+  "if-match",
+  "last-event-id",
+  "paperboat-user-code",
+]
 const forwardedResponseHeaders = [
   "support-reference",
   "request-id",
@@ -54,16 +63,13 @@ const routeOf = (path: string[]) => path.map((part) => (/^[a-z]+(-[a-z]+)*$/.tes
  */
 function logFailure(reference: string, status: number, method: string, path: string[], requestId?: string | null) {
   if (status < 500 && status !== 403) return
-  console.error(
-    JSON.stringify({
-      msg: "console api failure",
-      support_reference: reference,
-      request_id: requestId,
-      status,
-      method,
-      route: routeOf(path),
-    }),
-  )
+  logFailureLine("console api failure", {
+    support_reference: reference,
+    request_id: requestId,
+    status,
+    method,
+    route: routeOf(path),
+  })
 }
 
 async function relay(request: Request, { params }: Context): Promise<Response> {
@@ -90,7 +96,7 @@ async function relay(request: Request, { params }: Context): Promise<Response> {
   let issued: Response | undefined
   const signingIn = unsafe && signInWrites.test(path.join("/"))
   // The server limits sign-in tries and applies its address rules by the visitor's address, not the console's.
-  if (unsafe)
+  if (unsafe || path[0] === "auth")
     for (const [name, value] of Object.entries(consoleClientIpHeaders(request.headers))) headers.set(name, value)
   if (unsafe && guestWrites.test(path.join("/"))) {
     headers.set("origin", consoleOrigin())
@@ -147,15 +153,14 @@ async function relay(request: Request, { params }: Context): Promise<Response> {
       },
       { deadline: !open && !long },
     )
+    upstream = await wholeJson(upstream)
   } catch (error) {
     // The browser going away (Next's ResponseAborted) is neither an outage nor a failure: nobody reads this answer.
     if (request.signal.aborted) return problem(503, "unavailable", "Paperboat is temporarily unavailable.", reference)
     logFailure(reference, 503, request.method, path)
     // The control plane cannot report its own absence; the reference ties this event to the log line and the page.
     reportOutage("relay-upstream", error, reference)
-    console.error(
-      JSON.stringify({ msg: "control plane unreachable", support_reference: reference, cause: String(error) }),
-    )
+    logFailureLine("control plane unreachable", { support_reference: reference, cause: String(error) })
     return problem(503, "unavailable", "Paperboat is temporarily unavailable.", reference)
   }
   outageOver("relay-upstream")

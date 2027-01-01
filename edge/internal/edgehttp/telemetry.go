@@ -16,12 +16,14 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/pinksaucepasta/paperboat/shared/connectorprotocol"
 	"github.com/pinksaucepasta/paperboat/shared/health"
 	"github.com/pinksaucepasta/paperboat/shared/logging"
 	sharedmetrics "github.com/pinksaucepasta/paperboat/shared/metrics"
 	sharedtelemetry "github.com/pinksaucepasta/paperboat/shared/telemetry"
 	"github.com/pinksaucepasta/paperboat/shared/telemetry/safe"
 
+	"github.com/pinksaucepasta/paperboat/edge/internal/datacarrier"
 	edgetelemetry "github.com/pinksaucepasta/paperboat/edge/internal/telemetry"
 
 	"github.com/google/uuid"
@@ -157,7 +159,7 @@ func (p *RequestTelemetry) Handler(next http.Handler) http.Handler {
 		if node := info.IDs.EdgeNodeID; node != "" {
 			writer.Header().Set(edgeNodeHeader, node)
 		}
-		wrappedWriter := &requestResponseWriter{ResponseWriter: writer, lifecycle: lifecycle, supportReference: supportReference}
+		wrappedWriter := &requestResponseWriter{ResponseWriter: writer, lifecycle: lifecycle, supportReference: supportReference, host: request.Host}
 		wrappedRequest := request.Clone(WithRequestTelemetryInfo(requestContext, lifecycle.info))
 		if request.Body != nil {
 			wrappedRequest.Body = &requestBody{ReadCloser: request.Body, add: lifecycle.addIngress}
@@ -241,6 +243,9 @@ func (t requestRoundTripper) RoundTrip(request *http.Request) (*http.Response, e
 		t.producer.recordOriginFailure(request.Context(), info, protocol, err)
 		lifecycle.finishWith(err)
 		return nil, err
+	}
+	if response != nil && response.Header.Get(connectorprotocol.OriginFailureHeader) != "" {
+		firstFailureOfRequest(request.Context()) // the machine says its app gave no answer: the tunnel's log has it
 	}
 	originProtocol := responseProtocol(request, response)
 	t.producer.recordOriginConnected(info, originProtocol)
@@ -393,7 +398,8 @@ func (p *RequestTelemetry) recordOriginFailure(ctx context.Context, info Request
 		}
 	}
 	p.emitOrigin(p.now(), originEventFailed, severity, eventOutcome, originMessageFailed, info)
-	if severity == sharedtelemetry.SeverityError && firstFailureOfRequest(ctx) {
+	// The order matters: the 502 that follows a peer's failure is this request's too, and no event either.
+	if severity == sharedtelemetry.SeverityError && firstFailureOfRequest(ctx) && !datacarrier.PeerEnded(err) {
 		logging.Failure(ctx, 0, err, info.CorrelationID)
 	}
 }
@@ -572,7 +578,7 @@ func (s failedStatus) DiagnosticStatus() int { return int(s) }
 // reportFailure sends a failed request as an error event. The two calls are two source lines, so each kind has its own
 // event group and limit: an application answering 500 cannot use up the limit of the edge's own forwarding failures.
 func (l *requestLifecycle) reportFailure(failure error) {
-	if !firstFailureOfRequest(l.ctx) {
+	if !firstFailureOfRequest(l.ctx) || datacarrier.PeerEnded(failure) {
 		return
 	}
 	if status, ok := failure.(failedStatus); ok {
@@ -744,6 +750,7 @@ type requestResponseWriter struct {
 	wroteHead atomic.Bool
 	// supportReference is this request's one support reference.
 	supportReference string
+	host             string // the request's Host header
 }
 
 func (w *requestResponseWriter) paperboatSupportReference() string {

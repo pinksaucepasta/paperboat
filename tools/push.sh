@@ -54,8 +54,7 @@ armed=$(gh api graphql -f query='query($o:String!,$n:String!,$p:Int!){repository
   -F o="${repo%%/*}" -F n="${repo#*/}" -F p="$number" --jq '.data.repository.pullRequest | .state == "MERGED" or .isInMergeQueue or .autoMergeRequest != null')
 [ "$armed" = true ] || { echo "push: auto-merge is not enabled on $url; run: gh pr merge $number --auto" >&2; exit 1; }
 # The queue rebuilds every entry on the current main, so the next worktree need not wait for this merge: release the lock
-# now (holding it until merged made worktrees wait one after another, ~10 minutes each, 2026-11-12). Duplicate migration
-# numbers between parallel PRs are caught by the policy job on the queue's merge commit.
+# now. Duplicate migration numbers between parallel PRs are caught by the policy job on the queue's merge commit.
 exec 9>&-
 # A timeout leaves the PR intact for inspection, and never reports a pending PR as success.
 required=$(jq -c '[.required_status_checks.checks[].context]' "$(git rev-parse --show-toplevel)/tools/branch-protection.json")

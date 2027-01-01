@@ -5,12 +5,14 @@ package server
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/pty"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/session"
+	"github.com/pinksaucepasta/paperboat/shared/terminaldetails"
 )
 
 func TestSharedTerminalRolesAndAttachmentIdentity(t *testing.T) {
@@ -33,7 +35,38 @@ func TestSharedTerminalRolesAndAttachmentIdentity(t *testing.T) {
 	if len(response.Session.Snapshot.Participants) != 1 || response.Session.Snapshot.Participants[0].Role != "viewer" || response.Session.Snapshot.Participants[0].AccountID != "acc_view" {
 		t.Fatalf("participants=%#v", response.Session.Snapshot.Participants)
 	}
-	if _, err := dispatcher.HandleTerminalInput(context.Background(), viewer, created.ID, response.AttachmentID, created.Generation, 1, []byte("denied")); err == nil {
+	// People it is shared with are told no account but their own, whatever they ask and however they are told.
+	owner := session.Participant{AttachmentID: "att_owner", AccountID: "acc_owner", ClientID: "cli_owner", Role: "owner", ConnectedAt: time.Now()}
+	if _, err := dispatcher.config.Sessions.AttachLiveParticipantAtGeneration(created.ID, owner, created.Generation); err != nil {
+		t.Fatal(err)
+	}
+	for _, role := range []TerminalRole{TerminalRoleViewer, TerminalRoleInteractive} {
+		mate := viewer
+		mate.TerminalRole = role
+		for _, action := range []string{"list", "get", "snapshot", "attach"} {
+			ask, _ := json.Marshal(map[string]any{"action": action, "session_id": created.ID, "attachment_id": response.AttachmentID})
+			answer := dispatcher.Handle(context.Background(), mate, "terminal.v1", ask)
+			if text := string(answer.Result); answer.ErrorCode != "" || strings.Contains(text, "acc_owner") || !strings.Contains(text, terminaldetails.PersonID(created.ID, "acc_owner")) || !strings.Contains(text, `"acc_view"`) {
+				t.Fatalf("%s as %s: %s %s", action, role, answer.ErrorCode, text)
+			}
+			if action != "attach" {
+				continue
+			}
+			stream, ok, err := dispatcher.openTerminalStream(context.Background(), mate, "terminal.v1", ask, answer, false)
+			if err != nil || !ok {
+				t.Fatal(ok, err)
+			}
+			snapshot, err := stream.(*terminalOutputStream).snapshot()
+			if err != nil {
+				t.Fatal(err)
+			}
+			var event *StreamEvent
+			if err := stream.(*terminalOutputStream).changeEvent(snapshot); !errors.As(err, &event) || strings.Contains(string(event.Payload), "acc_owner") || !strings.Contains(string(event.Payload), terminaldetails.PersonID(created.ID, "acc_owner")) {
+				t.Fatalf("stream as %s: %v", role, err)
+			}
+		}
+	}
+	if _, err := dispatcher.HandleTerminalInput(context.Background(), viewer, created.ID, response.AttachmentID, 0, created.Generation, 1, []byte("denied")); err == nil {
 		t.Fatal("viewer input accepted")
 	}
 	forged := viewer
@@ -121,8 +154,8 @@ func TestSharedAttachZeroStartsAtBoundedRetainedTailAfterOverflow(t *testing.T) 
 	}
 }
 
-// The server signs a shared join for the process generation it was shared at and no longer asks the host first:
-// the host itself refuses a grant for any other generation.
+// The server signs a shared join for the process generation it was shared at without asking the host
+// first: the host itself refuses a grant for any other generation.
 func TestSharedAttachAtAnotherGenerationIsRefused(t *testing.T) {
 	dispatcher, root := execDispatcher(t)
 	joins := 0

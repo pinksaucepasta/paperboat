@@ -177,9 +177,9 @@ func (h *homeData) load(ctx context.Context) {
 	h.client, h.view, h.loadedAt = client, next, time.Now()
 }
 
-// loadRunningSessions reads the caller's running sessions with one request, whatever the number of machines.
+// loadRunningSessions reads the caller's running sessions with one list (one request a 200), whatever the number of machines.
 func loadRunningSessions(ctx context.Context, client *api.Client) ([]machineSession, error) {
-	page, _, _, err := client.SharedTerminalSessionsOffsetPage(ctx, url.Values{"owner": {"mine"}, "state": {"running"}}, 100, 0)
+	page, err := client.SharedTerminalSessionsFiltered(ctx, url.Values{"owner": {"mine"}, "state": {"running"}})
 	if err != nil {
 		return nil, err
 	}
@@ -459,7 +459,7 @@ func machineItems(ctx context.Context, view homeView) []selector.Item {
 	for _, machine := range machines {
 		items = append(items, selector.Item{
 			ID: "machine:" + machine.ID, Title: machineDisplayTitle(machine, view.currentMachine),
-			Description: preferenceDetails(ctx, "machines", map[string]string{"status": machineAvailabilityLabel(machine), "platform": platformLabel(machine.Platform), "id": machine.ID}),
+			Description: preferenceDetails(ctx, "machines", map[string]string{"status": machineAvailabilityLabel(machine), "platform": machineSystemLabel(machine), "id": machine.ID}),
 			Search:      "machine connect terminal " + machine.ID + " " + machine.WorkspaceRoot, Favorite: view.favorites.IsFavorite("machine", machine.ID),
 		})
 	}
@@ -478,6 +478,13 @@ func platformLabel(platform string) string {
 		return "Android"
 	}
 	return platform
+}
+
+func machineSystemLabel(machine api.UserMachine) string {
+	if machine.Phone != nil {
+		return "App"
+	}
+	return platformLabel(machine.Platform)
 }
 
 func sortMachinesForDisplay(machines []api.UserMachine, favorites favoriteSet, currentMachineID string) {
@@ -512,6 +519,10 @@ func signedInAccount(command *cobra.Command) config.Account {
 			return config.Account{}
 		}
 	}
+	return savedAccount(cfg)
+}
+
+func savedAccount(cfg *config.Config) config.Account {
 	if cfg.ServerURL == "" {
 		return config.Account{}
 	}

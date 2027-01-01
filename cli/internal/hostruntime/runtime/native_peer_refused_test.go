@@ -18,9 +18,8 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/enrollment"
 )
 
-// A removed machine's carrier exited at start ("machine authentication token: control request rejected"), and every
-// later pb install failed "recovering prior installation state: carrier control unavailable" (a Windows test runner,
-// 2026-11-26).
+// A removed machine's carrier must not exit at start on a refused authentication token, or a later
+// pb install cannot recover the prior installation.
 func TestRefusedMachineCredentialKeepsTheCarrierRunning(t *testing.T) {
 	refused := fmt.Errorf("machine authentication token: %w", enrollment.ErrRenewalRefused)
 	if !transientNativePeerStart(refused) {

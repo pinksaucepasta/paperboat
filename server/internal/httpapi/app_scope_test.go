@@ -47,7 +47,7 @@ func TestTheAppMakesNoAPITokenRecipeOrVault(t *testing.T) {
 		}
 		checked++
 	}
-	if checked != 15 {
-		t.Fatalf("%d routes were checked, want 15", checked)
+	if checked != 16 {
+		t.Fatalf("%d routes were checked, want 16", checked)
 	}
 }

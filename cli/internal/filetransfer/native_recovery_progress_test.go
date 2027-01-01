@@ -18,9 +18,8 @@ import (
 	"github.com/pinksaucepasta/paperboat/shared/reattach"
 )
 
-// F14-02 on a hosted Windows runner: the update cut the connection once, the send recovered and kept committing at
-// ~0.5 MiB/s, and failed with operation_timeout 32 min after the cut at 98%: the recovery deadline stayed on every
-// later request. A committed chunk ends the window, so a slow transfer that keeps committing finishes.
+// A committed chunk ends the recovery window, so a slow transfer that was cut once and keeps
+// committing finishes instead of hitting operation_timeout.
 func TestASlowTransferThatKeepsCommittingOutlivesTheRecoveryWindow(t *testing.T) {
 	saved := nativeRecoveryWindow
 	nativeRecoveryWindow = time.Second

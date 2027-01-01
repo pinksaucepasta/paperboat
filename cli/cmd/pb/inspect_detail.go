@@ -104,6 +104,8 @@ func captureResult(record inspectorCapture) string {
 		return "Failed: the service's certificate was not accepted"
 	case "origin_certificate_changed":
 		return "Failed: the service's certificate changed"
+	case "origin_blocked":
+		return "Failed: tunnels never open this address"
 	case "origin_unreachable":
 		return "Failed: the service can't be reached"
 	case "opaque_native_connection":

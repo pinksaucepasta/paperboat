@@ -72,8 +72,8 @@ func ensureDarwinSystemTrust(ctx context.Context, pemPath string, consoleUID int
 		return trustPending(ctx, darwinTrustHeadless(pemPath))
 	}
 	fmt.Fprintf(os.Stderr, "To enable browser URLs, enter your Mac's admin password in the Paperboat certificate dialog on this Mac's screen (waiting up to %s).\n", guardTrustTimeout)
-	// A live step (spinner + elapsed on a terminal, "still waiting" lines otherwise) so the install never shows
-	// nothing new for over 10 s while the dialog waits (G-33 macOS #2: 16 s of silence).
+	// A live step (spinner + elapsed on a terminal, "still waiting" lines otherwise) so the install never looks stuck
+	// while the dialog waits.
 	endWait := startTrustWaitStep(os.Stderr, "Waiting for the certificate dialog...")
 	output, err := run(ctx, name, args...)
 	endWait(err == nil) // not ok: the step ends with a warning mark, install continues with trust pending

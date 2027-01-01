@@ -55,15 +55,15 @@ func TestInstallationReadyFollowsHeartbeatFreshnessOnPostgres(t *testing.T) {
 			t.Fatalf("%s: installation missing from listing", stage)
 		}
 		inventory, err := service.ListScopedInventory(ctx, account, Scope{}, false, InventoryOptions{Q: installed.InstallationID})
-		if err != nil || len(inventory.Installations) != 1 {
+		if err != nil || len(inventory.Items) != 1 {
 			t.Fatalf("%s: inventory %+v %v", stage, inventory, err)
 		}
 		detail, err := service.GetInstallation(ctx, account, installed.InstallationID, false)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if fromList.Ready != inventory.Installations[0].Ready || fromList.Ready != detail.Ready {
-			t.Fatalf("%s: listing %v, inventory %v and detail %v disagree", stage, fromList.Ready, inventory.Installations[0].Ready, detail.Ready)
+		if fromList.Ready != inventory.Items[0].Ready || fromList.Ready != detail.Ready {
+			t.Fatalf("%s: listing %v, inventory %v and detail %v disagree", stage, fromList.Ready, inventory.Items[0].Ready, detail.Ready)
 		}
 		return fromList.Ready
 	}

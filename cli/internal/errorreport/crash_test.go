@@ -62,6 +62,10 @@ func TestCrashIsReportedWithItsFramesAndNothingElse(t *testing.T) {
 	if CrashFrames([]byte("fatal error: out of memory\n")) != nil || CrashFrames(nil) != nil {
 		t.Fatal("output without a goroutine trace gave frames")
 	}
+	trimmed := strings.ReplaceAll(crashOutput, "/home/runner/work/paperboat/", "github.com/pinksaucepasta/paperboat/")
+	if got := CrashFrames([]byte(trimmed)); len(got) != 3 || got[2].Filename != "cli/mobile/inbox_receive.go" {
+		t.Fatalf("trimmed crash frames = %+v; want cli/mobile/inbox_receive.go", got)
+	}
 
 	sent := &crashEvents{}
 	r := NewReporterOn(sent)

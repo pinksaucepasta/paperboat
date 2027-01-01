@@ -12,10 +12,9 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/adminapi"
 )
 
-// Restored from main 15fc66e584 (hostruntimecmd/install_refusal_windows_test.go), now where every escalation goes:
-// where no elevation prompt can appear (Windows over SSH with a terminal, a scheduled task) a command that needs an
-// administrator is refused at once with the exact command to run from an administrator terminal, and never starts
-// the re-run, which would wait up to an hour for an answer nobody can give.
+// Where no elevation prompt can appear (Windows over SSH, a scheduled task), a command that needs an
+// administrator is refused at once with the exact command to run, and never starts a re-run that
+// would wait for an answer nobody can give.
 func TestInstallWithoutAnApprovalPromptRefusesWithTheAuthoredMessage(t *testing.T) {
 	attached, prompt := terminalAttached, promptAvailable
 	t.Cleanup(func() { terminalAttached, promptAvailable = attached, prompt })

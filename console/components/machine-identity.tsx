@@ -26,10 +26,10 @@ export function MachineTitle({ machine }: { machine: Machine }) {
     <div className="group/title flex min-w-0 flex-col gap-1">
       <div className="flex min-w-0 items-center gap-1">
         <DeviceIcon type={machine.device_type} className="mr-1 size-6" />
-        <PageTitle>{machine.alias}</PageTitle>
-        {/* The dot takes its place from the size of the text it is beside. */}
-        <MachineDot machine={machine} className="ml-1.5 text-2xl" />
-        {machine.can_manage && (
+        <PageTitle dot={<MachineDot machine={machine} />} capitals={Boolean(machine.app)}>
+          {machine.alias}
+        </PageTitle>
+        {machine.can_maintain && (
           <EditPencil label="Edit name" returned={editing === false} onClick={() => setEditing(true)} />
         )}
       </div>
@@ -62,7 +62,8 @@ function TitleEditor({ machine, onDone }: { machine: Machine; onDone: () => void
           autoFocus
           aria-label="Name"
           value={edit.name}
-          onChange={(event) => edit.setName(event.target.value)}
+          maxLength={machine.app ? 120 : undefined}
+          onChange={(event) => edit.setName(event.target)}
           aria-invalid={Boolean(edit.problem)}
           size={Math.max(edit.name.length, 4)}
           className={`${inPlaceInput} font-heading text-2xl font-semibold tracking-tight md:text-2xl`}
@@ -77,7 +78,7 @@ function TitleEditor({ machine, onDone }: { machine: Machine; onDone: () => void
             <ErrorMessage error={edit.save.error} />
           ) : (
             (edit.problem ??
-            (domain && (
+            (domain && !machine.app && (
               <>
                 Reachable as <span className="font-mono">{`${edit.finalName}.${domain}`}</span>
               </>
@@ -89,7 +90,7 @@ function TitleEditor({ machine, onDone }: { machine: Machine; onDone: () => void
   )
 }
 
-/** The end of the Overview, set apart like GitHub's and Vercel's danger zones. */
+/** The end of the Overview, set apart as a danger zone. */
 export function DangerZone({ machine }: { machine: Machine }) {
   const router = useRouter()
   const [confirming, setConfirming] = useShellState("machine-identity.tsx:confirming", false)
@@ -99,8 +100,12 @@ export function DangerZone({ machine }: { machine: Machine }) {
     <DangerZonePanel>
       <DangerRow
         title="Remove machine"
-        description="It loses access right away and its open sessions end."
-        action="Remove"
+        description={
+          machine.app
+            ? "It is signed out right away. To use it again, sign in from the app."
+            : "It loses access right away and its open sessions end."
+        }
+        action={machine.app ? "Remove machine" : "Remove"}
         onAction={() => setConfirming(true)}
       />
       {confirming && (

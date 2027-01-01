@@ -19,7 +19,7 @@
 #   PAPERBOAT_TELEMETRY  off: pbh sends Paperboat no reports of its own errors, from its first command on
 #
 # Exit codes: 0 done, 1 a step failed (the message says which and what to do), 2 bad option or input,
-# 130 interrupted. House style: see cli/tools/install.sh.
+# 130 interrupted.
 
 set -eu
 
@@ -50,8 +50,8 @@ check_host() {
     aarch64|arm64) package_arch=arm64 ;;
     *) fail "Unsupported self-host architecture." ;;
   esac
-  # A missing download tool is an error that says what to install (Tailscale scripts/installer.sh 399-407).
-  command -v curl >/dev/null 2>&1 || fail "The installer needs curl to download files. Please install curl to proceed."
+  # A missing download tool is an error that says what to install.
+  command -v curl >/dev/null 2>&1 || fail "curl is missing. Install curl and run the installer again."
   for tool in tar sha256sum install systemctl timeout; do
     command -v "$tool" >/dev/null 2>&1 || fail "Required tool unavailable: $tool"
   done
@@ -85,7 +85,7 @@ choose_setup() {
   elif [ "$unit_there" = true ]; then
     return 0
   elif $elevate test -f "$state/selfhost.json"; then
-    say "This machine kept the data of a node that was uninstalled. To use it again run a new install command: in the console under Network, your region, Add node, or in the admin panel under Regions, the region, Add node. To start new, delete $state first."
+    say "This machine kept the data of a node that was uninstalled. To use it again run a new install command: in the console under Network, your region, Add node, or in the admin panel under Regions, the region, Add node. To start new, delete the folder $state first."
     exit 2
   fi
   setup=true
@@ -101,7 +101,7 @@ run_setup() {
   $elevate "$lib/pbh" setup "$@" < /dev/tty
 }
 
-# Root helper found like NetBird's installer (release_files/install.sh 25-30): sudo, else doas, unless already root.
+# Root helper: sudo, else doas, unless already root.
 find_elevate() {
   elevate=
   [ "$(id -u)" -ne 0 ] || return 0
@@ -114,7 +114,7 @@ find_elevate() {
 # Restores the previous installation when a change started and did not finish; always removes the work directory.
 put_back() { # saved mode path: the previous file, or nothing where nothing was
   if [ -f "$work/$1" ]; then $elevate install -m "$2" "$work/$1" "$3.new" && $elevate mv -f "$3.new" "$3"
-  else $elevate rm -f "$3"; fi || say "$3 could not be put back; is the disk full? Free space and run the installer again."
+  else $elevate rm -f "$3"; fi || say "$3 could not be put back; check free disk space and permissions, then run the installer again."
 }
 cleanup() {
   result=$?
@@ -130,7 +130,7 @@ cleanup() {
     put_back previous-unit 0644 "$unit"
     $elevate systemctl daemon-reload || true
     if [ "$previous_active" = true ]; then
-      $elevate systemctl restart paperboat-selfhost.service || say "Previous files restored; restart paperboat-selfhost.service manually."
+      $elevate systemctl restart paperboat-selfhost.service || say "Previous files restored. Run: sudo systemctl restart paperboat-selfhost.service"
     else
       $elevate timeout 30 systemctl stop paperboat-selfhost.service >/dev/null 2>&1 || true
     fi
@@ -161,8 +161,7 @@ resolve_version() {
   release_url="https://github.com/$repository/releases/download/$tag"
 }
 
-# A missing ssh-keygen is installed with the system package manager, as NetBird and Tailscale install gnupg
-# (NetBird add_apt_repo, Tailscale scripts/installer.sh 545-548); verification is never skipped.
+# A missing ssh-keygen is installed with the system package manager; verification is never skipped.
 install_ssh_keygen() {
   say "Installing OpenSSH to check the release"
   if command -v apt-get >/dev/null 2>&1; then
@@ -180,7 +179,7 @@ install_ssh_keygen() {
 download_and_verify() {
   fetch "$release_url/SHA256SUMS" 60 1048576 "$work/SHA256SUMS" ||
     fail "Could not download SHA256SUMS for $tag; check the version and your network."
-  fetch "$release_url/SHA256SUMS.sig" 60 65536 "$work/SHA256SUMS.sig" || fail "Could not download SHA256SUMS.sig for $tag."
+  fetch "$release_url/SHA256SUMS.sig" 60 65536 "$work/SHA256SUMS.sig" || fail "Could not download SHA256SUMS.sig for $tag; check your network and run the installer again."
   if ! command -v ssh-keygen >/dev/null 2>&1; then
     install_ssh_keygen ||
       fail "ssh-keygen is required to verify the release signature and could not be installed here; install OpenSSH (openssh-client) and rerun."
@@ -224,7 +223,7 @@ ensure_docker() {
   else
     install_docker
   fi
-  $elevate docker info >/dev/null || fail "Docker daemon is unavailable; start Docker and rerun."
+  $elevate docker info >/dev/null || fail "Docker is not running. Run sudo systemctl start docker, then run the installer again."
 }
 
 # shellcheck disable=SC1091 # /etc/os-release is read on the target host
@@ -266,7 +265,7 @@ install_pbh() {
   $elevate install -d -m 0755 "$lib"
   staged=true
   { $elevate install -m 0755 "$work/pbh" "$lib/pbh.new" && $elevate install -m 0644 "$work/images.json" "$lib/images.json.new" &&
-    $elevate install -m 0755 "$work/pbh" "$command.new"; } || fail "Could not write pbh; free disk space and rerun. Nothing was changed."
+    $elevate install -m 0755 "$work/pbh" "$command.new"; } || fail "Could not write pbh; check free disk space and permissions, then run the installer again. Nothing was changed."
   mutation_started=true
   if systemctl is-active --quiet paperboat-selfhost.service; then
     previous_active=true

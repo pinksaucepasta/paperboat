@@ -13,7 +13,7 @@ import (
 )
 
 // MaxTunnelLeaseRenewals bounds one batch: a machine renews all of its temporary tunnels in
-// ceil(N/100) requests instead of N (F21-168).
+// ceil(N/100) requests instead of N.
 const MaxTunnelLeaseRenewals = 100
 
 // tunnelLeaseRenewalWorkers is how many items of one batch run at once.
@@ -60,9 +60,8 @@ func tunnelLeaseRenewBatch(service TunnelLeaseAPI, identities machineRequestVeri
 		if !ok {
 			return
 		}
-		// Items are independent single renewals, each in its own transaction. Run in turn, 100 of them took the whole
-		// 15 s request timeout on staging (about 150 ms each), so batches ended with timed-out items and temporary tunnels
-		// lost their owner (F21-168); a few at a time they finish in seconds.
+		// Items are independent single renewals, each in its own transaction. Run in turn, 100 of them can take the whole
+		// request timeout, and temporary tunnels would lose their owner; a few at a time they finish in seconds.
 		results := make([]tunnelLeaseRenewalResult, len(body.Renewals))
 		var wg sync.WaitGroup
 		slots := make(chan struct{}, tunnelLeaseRenewalWorkers)

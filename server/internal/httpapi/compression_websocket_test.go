@@ -12,8 +12,8 @@ import (
 )
 
 // The edge opens its browser-terminal control socket with its own credential and Go's default
-// Accept-Encoding: gzip. Response compression must leave a WebSocket upgrade alone: since PR-03 no
-// browser-terminal ticket was consumed on prod (the control socket upgraded, then carried nothing).
+// Accept-Encoding: gzip. Response compression must leave a WebSocket upgrade alone, or the control socket
+// upgrades and then carries nothing.
 func TestCompressionLeavesAWebSocketUpgradeWorking(t *testing.T) {
 	server := httptest.NewServer(compressResponses(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		conn, err := websocket.Accept(w, r, nil)

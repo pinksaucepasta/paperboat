@@ -3,7 +3,7 @@ import { Suspense } from "react"
 import { ServerMaintenance, Session } from "@/components/with-session"
 import { queryKeys } from "@/lib/query-keys"
 import { readGeneration } from "@/lib/server/prefetch"
-import { TerminalTabs } from "@/components/terminal/terminal-tabs"
+import { TerminalLoading, TerminalTabs } from "@/components/terminal/terminal-tabs"
 
 export const metadata: Metadata = { title: "Terminal" }
 
@@ -11,7 +11,7 @@ export const metadata: Metadata = { title: "Terminal" }
 export default function Page({ params }: PageProps<"/terminals/[id]">) {
   return (
     // The id streams in after the static shell.
-    <Suspense fallback={<div className="h-svh bg-background" />}>
+    <Suspense fallback={<TerminalLoading />}>
       <Terminal params={params} />
     </Suspense>
   )

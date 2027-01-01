@@ -1,9 +1,14 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/models.dart';
 import '../../state/app_models.dart';
+import '../../state/errors.dart';
 import '../../state/settings.dart';
 import '../../theme/app_theme.dart';
 import '../../theme/space.dart';
+import '../../widgets/copy.dart';
 import '../../widgets/section_header.dart';
 import 'extra_key_defs.dart';
 import 'extra_keys_editor_screen.dart';
@@ -13,8 +18,66 @@ import 'terminal_themes.dart';
 
 /// The terminal's own settings: the text size, the colour theme, the bell, the volume keys and the extra-keys row. Opened
 /// from the terminal's menu and from Settings.
-class TerminalSettingsScreen extends StatelessWidget {
+class TerminalSettingsScreen extends StatefulWidget {
   const TerminalSettingsScreen({super.key});
+
+  @override
+  State<TerminalSettingsScreen> createState() => _TerminalSettingsScreenState();
+}
+
+class _TerminalSettingsScreenState extends State<TerminalSettingsScreen>
+    with WidgetsBindingObserver {
+  /// Whether Android lets Paperboat notify; null while unknown.
+  bool? _allowed;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    unawaited(_readPermission());
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  // Back from Android's settings, the switch shows what was allowed there.
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) unawaited(_readPermission());
+  }
+
+  Future<void> _readPermission() async {
+    final core = AppScope.read(context).core;
+    try {
+      final allowed = (await core.permissions()).notifications;
+      if (mounted) setState(() => _allowed = allowed);
+    } catch (_) {
+      // Unknown: the switch shows the choice.
+    }
+  }
+
+  void _setBellNotify(TerminalPrefs prefs, bool on) {
+    prefs.setBell(prefs.bell.copyWith(notify: on));
+    unawaited(_askPermission(on));
+  }
+
+  void _setNotices(TerminalPrefs prefs, bool on) {
+    prefs.setNotices(on);
+    unawaited(_askPermission(on));
+  }
+
+  Future<void> _askPermission(bool on) async {
+    if (!on || _allowed != false) return;
+    final core = AppScope.of(context).core;
+    try {
+      await core.openSystemSettings(SystemSettingsPage.notifications);
+    } catch (e) {
+      if (mounted) showMessage(context, errorText(e));
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -31,7 +94,7 @@ class TerminalSettingsScreen extends StatelessWidget {
           return ListView(
             padding: Space.screen(context),
             children: [
-              const SectionHeader('Text and colours'),
+              const SectionHeader('Text and colors'),
               ListenableBuilder(
                 listenable: models.settings,
                 builder: (context, _) =>
@@ -58,6 +121,16 @@ class TerminalSettingsScreen extends StatelessWidget {
                     child: const Text('Use account default'),
                   ),
                 ),
+              const SectionHeader('Notifications'),
+              SwitchListTile(
+                contentPadding: padding,
+                title: const Text('Notify me'),
+                subtitle: const Text(
+                  'When a terminal needs you or finishes long work',
+                ),
+                value: prefs.notices && _allowed != false,
+                onChanged: (on) => _setNotices(prefs, on),
+              ),
               const SectionHeader('Bell'),
               SwitchListTile(
                 contentPadding: padding,
@@ -93,9 +166,8 @@ class TerminalSettingsScreen extends StatelessWidget {
                 subtitle: const Text(
                   'When a terminal rings its bell while it is not on screen',
                 ),
-                value: bell.notify,
-                onChanged: (on) =>
-                    prefs.setBell(prefs.bell.copyWith(notify: on)),
+                value: bell.notify && _allowed != false,
+                onChanged: (on) => _setBellNotify(prefs, on),
               ),
               const SectionHeader('Keys'),
               SwitchListTile(
