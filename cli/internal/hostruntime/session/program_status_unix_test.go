@@ -96,11 +96,11 @@ func TestStatusEndsWithItsProgramAndIsSeenByTheOwnerOnly(t *testing.T) {
 	await("")
 }
 
-// A program that asks and reads nothing: a window's answer to its next question still goes after the host's, and however
+// A program that asks and reads nothing for a while: a window's answer to its next question still goes after the host's, and however
 // much it prints meanwhile, one goroutine waits for it.
 func TestTheHostsAnswerGoesBeforeAWindows(t *testing.T) {
 	manager, root, shell := realManager(t)
-	created, err := manager.Create(context.Background(), CreateRequest{Name: "waits", Command: shellCommand(shell, root, "stty raw -echo; echo ready; exec sleep 60")})
+	created, err := manager.Create(context.Background(), CreateRequest{Name: "waits", Command: shellCommand(shell, root, "stty raw -echo; echo ready; exec cat >/dev/null")})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -112,7 +112,8 @@ func TestTheHostsAnswerGoesBeforeAWindows(t *testing.T) {
 	if _, err := manager.AttachParticipant(created.ID, Participant{AttachmentID: "att_a", AccountID: "acc", ClientID: "cli", Role: "owner", ConnectedAt: time.Now()}, 0); err != nil {
 		t.Fatal(err)
 	}
-	session.inputMu.Lock() // as while the program reads nothing
+	// As while the program reads nothing. Later it reads: macOS takes 1 KiB for a program that does not, less than the answers.
+	session.inputMu.Lock()
 	before := runtime.NumGoroutine()
 	for range 200 {
 		session.reply(statusAnswer)
