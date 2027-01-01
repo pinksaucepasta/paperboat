@@ -19,6 +19,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/helper/internal/containers"
 	"github.com/pinksaucepasta/paperboat/helper/internal/report"
+	"github.com/pinksaucepasta/paperboat/shared/installation"
 	"github.com/pinksaucepasta/paperboat/shared/safego"
 )
 
@@ -151,6 +152,25 @@ func explained(err error) error {
 	return err
 }
 
+// askEvery is how often pbh asks the server what to do.
+const askEvery = time.Minute
+
+// ask asks the server for work as pbh does on every machine: a report comes only every 5 minutes, and a machine that is quiet for
+// longer than 3 is shown as stopped. An update is not for make dev, so what the server answers is dropped.
+func (s services) ask(ctx context.Context, m containers.Machine, out io.Writer) {
+	defer safego.Report()
+	for {
+		if _, err := m.AskUpdate(ctx, s.dir, installation.UpdateReport{Version: s.version}); err != nil && ctx.Err() == nil {
+			fmt.Fprintln(out, "asking the server for work failed:", err)
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(askEvery):
+		}
+	}
+}
+
 // watch reports this computer to the server and watches the server, from the moment join added it.
 func (s services) watch(ctx context.Context, out io.Writer) {
 	for ctx.Err() == nil {
@@ -161,6 +181,7 @@ func (s services) watch(ctx context.Context, out io.Writer) {
 				fmt.Fprintln(out, "the watcher does not run:", err)
 				return
 			}
+			go s.ask(ctx, m, out)
 			report.Run(ctx, report.Options{MachineID: m.ID, Key: m.Key, ServerURL: m.ServerURL, Address: m.Address, Client: client, Parts: m.Parts, Version: s.version, StateDir: s.dir, Out: out})
 			return
 		}
