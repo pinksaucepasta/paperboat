@@ -9,7 +9,6 @@ import {
   PaletteIcon,
   PowerIcon,
   RecordIcon,
-  SquareIcon,
   StopIcon,
   UploadSimpleIcon,
   UsersIcon,
@@ -218,7 +217,7 @@ function PaneActions() {
         label: "Zoom pane",
         hint: shortcutNames(/^Mac/i.test(navigator.platform)).zoom,
         pressed: !!pane.zoomed,
-        icon: <SquareIcon />,
+        icon: <ArrowsOutIcon />,
         onClick: pane.zoom,
       }}
     />
@@ -483,17 +482,6 @@ export function TerminalRoom({
               <Action tool={searchTool} />
               {/* Terminal tools, then who's here, then Share: the primary action sits last. */}
               <Action tool={uploadTool} />
-              <Action
-                tool={
-                  connection.role !== "viewer" &&
-                  !over && {
-                    label: "Use my window size",
-                    icon: <ArrowsOutIcon />,
-                    disabled: !attachedNow,
-                    onClick: fit,
-                  }
-                }
-              />
               <TerminalThemeMenu />
               <Action tool={closeTool} />
               {!over && (
