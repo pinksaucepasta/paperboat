@@ -1,60 +1,77 @@
 ---
-import Feature from "../../layouts/FeatureOld.astro"
-import Row from "../../components/Row.astro"
-import Window from "../../components/Window.astro"
-import Term from "../../components/Term.astro"
-import CloudOrSelfHosted from "../../components/CloudOrSelfHosted.astro"
-import { selfhostInstallUrl } from "../../site"
+import Feature from "../../layouts/Feature.astro"
+import Shot from "../../components/front/Shot.astro"
+import Part from "../../components/front/Part.astro"
+import Cells from "../../components/front/Cells.astro"
+import Facts from "../../components/front/Facts.astro"
+import Listing from "../../components/front/Listing.astro"
+import { docsUrl, samlAddon, selfhostInstallUrl } from "../../site"
 
+const install = `curl -fsSL ${selfhostInstallUrl} | sh`
+const setup = [
+  [
+    "It asks a few questions",
+    "Your domain, a region's name, a token for your DNS, the first admin, and where backups go.",
+  ],
+  ["It does the rest", "DNS records, certificates, the database and the services. Docker too, if it is missing."],
+  ["You get a link", "It opens the admin panel once. Before that you see which ports to open."],
+] as const
+const node = [
+  ["On every plan", "Traffic through your own server has no limit and costs nothing."],
+  ["Tunnels, relay or both", "You choose for each account what goes through it."],
+  ["Share it", "Send someone a code, and it also serves their account. It works once."],
+] as const
+const differ = [
+  ["Price", "Free, Pro or Team", "Free"],
+  ["Limits", "Set by your plan", "None from a plan"],
+  ["Teams", "On the Team plan", "Included"],
+  ["Accounts, settings and logs", "On our servers", "On your servers"],
+  ["Updates and backups", "We do them", "You do, with <code>pbh</code>"],
+  ["Who can sign up", "Anyone", "You decide"],
+  ["Sign in with your provider", `For each team, SAML ${samlAddon.price}`, "OpenID, one for all"],
+  ["Directory sync (SCIM)", "On the Team plan", "No"],
+  ["Help", "Docs and GitHub", "Docs and GitHub"],
+]
+const care = [
+  [
+    "Updates without downtime",
+    "The new server takes requests in steps. If a check fails, the old one gets them all back.",
+  ],
+  [
+    "Daily backups",
+    "To S3, Azure, Google Cloud, SFTP or a disk, kept for 14 days. They hold the database, not stored files.",
+  ],
+  ["Back to a moment", "Restore on a new machine, or take a running server back to a minute you name."],
+  ["When something is wrong", "<code>pbh doctor</code> checks the machine and says what to do."],
+] as const
+const facts = [
+  ["System", "Ubuntu 22.04, 24.04, 26.04, or Debian 12, 13."],
+  ["Processor", "amd64 or arm64."],
+  ["Address", "A public IP address."],
+  ["Domain", "For all of Paperboat, at a provider such as Cloudflare."],
+  ["Licence", "MIT and AGPL-3.0, without the <code>server/ee</code> folder."],
+]
 const faq = [
   {
-    q: "What do I need?",
-    a: "Linux on amd64 or arm64 (Ubuntu 22.04, 24.04 or 26.04, or Debian 12 or 13), <code>sudo</code>, systemd and Docker, which the installer adds if it is missing, and a public IP address. For all of Paperboat also a domain, or a part of one, at a DNS provider Paperboat supports, such as Cloudflare, with an API token for it.",
-  },
-  {
     q: "Which ports must be open?",
-    a: "For one machine that runs everything: TCP 80, 443, 7272, 7274 and 7277, UDP 443 and 7273 to 7275, and TCP and UDP 10000 to 59999 for public tunnels. ICMP is recommended.",
+    a: "For one machine that runs everything: TCP 80, 443, 7272, 7274 and 7277, and UDP 443 and 7273 to 7275. For public TCP and UDP tunnels also 10000 to 59999.",
   },
   {
-    q: "What is not in it?",
-    a: "Company sign-in set up per team and SCIM, seats and payments, sending the audit log to your own storage, running the server on several machines, billing pages and a public status page.",
+    q: "Can I use my own database and storage?",
+    a: "Yes: PostgreSQL 17 or newer, and S3 storage. You then back them up yourself.",
   },
   {
-    q: "What does the backup hold?",
-    a: "The database only. Copy your file storage, with recordings, yourself. A database you brought yourself, you back up yourself.",
+    q: "Does my server report to you?",
+    a: "Your server's errors stay on it. Only <code>pbh</code> sends us its own, without names, addresses or settings, and one line turns that off.",
   },
   {
-    q: "What if I am locked out?",
-    a: "Run <code>pbh admin link</code> on the server. The link works once, for an hour.",
+    q: "Does the phone app work with it?",
+    a: "Yes. Choose <b>Use a different server</b> when you sign in.",
   },
   {
-    q: "What does it cost?",
-    a: "Nothing. There are no plan limits, and teams are included. The <code>server/ee</code> folder has a commercial licence and you don't need it for this.",
+    q: "What if I lose the recovery key?",
+    a: "Then nobody can restore the backups, and neither can we. <code>pbh</code> shows the key once: keep it somewhere other than the server.",
   },
-  {
-    q: "Can I only run a region and keep using your service?",
-    a: "Yes. Open Network in the console, your region, <b>Add node</b>, and run the command on your server. Your tunnels and relayed traffic go through it, on every plan.",
-  },
-  {
-    q: "Can I share my relay and edge with someone?",
-    a: "Yes. Open the node in the console, choose <b>Add to another account</b> and send them the code. It works once and adds the node to a region of theirs. Each account decides for itself whether its tunnels, its relayed traffic or both go through it.",
-  },
-]
-
-const uses = [
-  { title: "Your data stays with you", text: "Accounts, settings and logs live on your own machines." },
-  { title: "A company's own service", text: "Your domain, your sign-in provider, and you decide who joins." },
-  { title: "A homelab", text: "One machine runs everything, and you can add more machines later." },
-  { title: "Only your own region", text: "Keep our cloud, and carry tunnels and relayed traffic on your server." },
-]
-
-const commands: [string, string][] = [
-  ["pbh status", "See what runs on the machine"],
-  ["pbh doctor", "Check it when something looks wrong"],
-  ["pbh logs --follow server", "Read the server's log"],
-  ["pbh apply --check", "See what a change to the settings would do"],
-  ["pbh update", "Update without downtime"],
-  ["pbh admin link", "A one-time link for an administrator"],
 ]
 ---
 
@@ -62,184 +79,44 @@ const commands: [string, string][] = [
   slug="self-hosting"
   title="Run your own Paperboat | Paperboat"
   description="Run all of Paperboat on your own Linux servers with pbh, free and with no plan limits, or only your own relays and edges."
-  headline="Run the whole of Paperboat yourself"
+  headline="Run Paperboat on your own servers"
+  lead="All of it under your domain, or only the part your traffic goes through. Free, and without plan limits."
+  docs="/self-hosting"
+  scene="ridge"
+  facts={facts}
   faq={faq}
   related={["tunnels", "private-access", "teams"]}
-  compare={["tailscale", "netbird", "pangolin"]}
-  uses={uses}
-  commands={commands}
+  compare="pangolin"
 >
-  <p slot="lede">
-    Server, console, admin panel, relay, edge and error tracker on your own machines, installed and updated by one tool,
-    <code>pbh</code>. Free, with no plan limits.
-  </p>
+  <Listing slot="visual" name="On your server" code={install} />
+  <Cells slot="first" items={setup} />
 
-  <div slot="visual" class="stage">
-    <div class="solo">
-      <Term
-        title="your server"
-        lines={[
-          "$ curl -fsSL \\",
-          `    ${selfhostInstallUrl} | sh`,
-          "> New installation",
-          "  Restore from a backup",
-          "  Join my existing installation",
-        ]}
+  <Part
+    id="node-title"
+    title="Or only a region of your own"
+    lead="Keep your account with us, and let your tunnels and relayed traffic go through your own server."
+    dark
+  >
+    <div class="scene whole wide g-tide">
+      <Shot
+        name="region"
+        alt="A region of your own in the console with four servers, each running tunnels and a relay"
       />
     </div>
-  </div>
+    <Cells items={node} />
+  </Part>
 
-  <CloudOrSelfHosted slot="before-how" />
+  <Part id="compare-title" title="With us, or on your own">
+    <Facts heads={["", "Our cloud", "Your servers"]} rows={differ} label="Our cloud and your own servers" />
+  </Part>
 
-  <Row
-    id="get-title"
-    title="All of it, or only a node"
-    points={[
-      "Server, web console and admin panel",
-      "Database, file storage and error tracker",
-      "Relay and tunnel edge",
-      "A watcher that checks the rest",
-    ]}
+  <Part
+    id="care-title"
+    title="Easy to keep running"
+    lead="One tool, <code>pbh</code>, installs it, updates it and brings it back."
+    link={["All commands", `${docsUrl}/reference/pbh`]}
+    dark
   >
-    <p>
-      One machine can run everything. You can move parts to other machines, bring your own database or storage, or run
-      only a node, a relay and tunnel edge, for your account in our cloud.
-    </p>
-    <Fragment slot="stage">
-      <div class="solo">
-        <div class="d-float">
-          <div class="fhead"><b>your server</b><span>one machine</span></div>
-          <ul class="kv small">
-            <li><span>Server and console</span><code>app.example.com</code></li>
-            <li><span>Admin panel</span><code>admin.example.com</code></li>
-            <li><span>Errors</span><code>errors.example.com</code></li>
-            <li><span>Tunnels and relay</span><code class="zero">on</code></li>
-          </ul>
-        </div>
-      </div>
-    </Fragment>
-  </Row>
-
-  <Row
-    id="setup-title"
-    title="A few questions"
-    flip
-    points={[
-      "Your domain, a region name and your DNS token",
-      "The first administrator's email and where backups go",
-      "DNS records and certificates are made for you",
-    ]}
-  >
-    <p>
-      At the end <code>pbh</code> shows a one-time admin link, the addresses, the ports to open and the backup recovery
-      key. Keep that key somewhere else: nobody can restore without it. You can also write the settings to a file and
-      run <code>pbh apply</code>.
-    </p>
-    <Fragment slot="stage">
-      <div class="solo">
-        <Term title="your server" lines={["$ pbh setup", "$ pbh apply --check", "$ pbh apply", "$ pbh admin link"]} />
-      </div>
-    </Fragment>
-  </Row>
-
-  <Row
-    id="join-title"
-    title="Your people, your sign-in"
-    points={[
-      "At first only invited people can join",
-      "Your own OpenID Connect provider, for everybody",
-      "Administrators add a second factor",
-    ]}
-  >
-    <p>
-      Approve people in the admin panel or let them join by themselves. Set a mail server there too; without one,
-      Paperboat shows invitation and reset links for you to copy. In the Android app choose <b>Use a different server</b
-      >.
-    </p>
-    <Fragment slot="stage">
-      <div class="solo">
-        <div class="d-float">
-          <div class="fhead"><b>Sign-in</b><span>admin panel</span></div>
-          <ul class="kv small">
-            <li><span>Approval</span><code>Invited people</code></li>
-            <li><span>Provider</span><code>OpenID Connect</code></li>
-            <li><span>Second factor</span><code class="zero">on</code></li>
-          </ul>
-        </div>
-      </div>
-    </Fragment>
-  </Row>
-
-  <Row
-    id="update-title"
-    title="Updates without downtime"
-    flip
-    points={[
-      "The new server takes requests in steps",
-      "A failed check sends everything back to the old one",
-      "Terminals keep running",
-    ]}
-  >
-    <p>
-      <code>pbh update</code> starts the new server beside the old one. Automatic daily updates are off until you turn
-      them on.
-    </p>
-    <Fragment slot="stage">
-      <div class="solo">
-        <Window title="Version" action="Update to 2027.01.06" plus={false}>
-          <li>
-            <span class="w-name">Running version</span>
-            <span class="w-dim">2026.12.30</span>
-          </li>
-          <li>
-            <span class="w-name">New version</span>
-            <span class="w-dim">2027.01.06</span>
-          </li>
-        </Window>
-      </div>
-    </Fragment>
-  </Row>
-
-  <Row
-    id="backup-title"
-    title="Backups you can restore"
-    points={[
-      "Daily, to S3, Azure, Google Cloud, SFTP or a disk",
-      "A second place if you want one",
-      "Restore on a new machine with the same installer",
-    ]}
-  >
-    <p>
-      <code>pbh</code> backs up the database it runs. Restore onto a new machine, or take a running server back to a
-      moment in time with <code>pbh restore --to</code>.
-    </p>
-    <Fragment slot="stage">
-      <div class="solo">
-        <Window title="Backups">
-          <li>
-            <span class="w-name">Runs</span>
-            <span class="w-dim">Every day at 01:00</span>
-          </li>
-          <li>
-            <span class="w-name">Every change in between</span>
-            <span class="w-dim">Saved</span>
-          </li>
-          <li>
-            <span class="w-name">Kept</span>
-            <span class="w-dim">14 days</span>
-          </li>
-        </Window>
-      </div>
-    </Fragment>
-  </Row>
+    <Cells items={care} />
+  </Part>
 </Feature>
-
-<style>
-  .small {
-    font-size: var(--text-small);
-  }
-
-  .zero {
-    color: #127a45 !important;
-  }
-</style>

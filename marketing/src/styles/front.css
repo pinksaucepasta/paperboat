@@ -293,6 +293,10 @@
   text-underline-offset: 3px;
 }
 
+.front > .dark code {
+  background: var(--line);
+}
+
 .front p code,
 .ledger code {
   font-family: var(--font-mono);

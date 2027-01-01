@@ -1,52 +1,74 @@
 ---
-import Feature from "../../layouts/FeatureOld.astro"
-import Row from "../../components/Row.astro"
-import Term from "../../components/Term.astro"
+import Feature from "../../layouts/Feature.astro"
+import Shot from "../../components/front/Shot.astro"
+import Part from "../../components/front/Part.astro"
+import Cells from "../../components/front/Cells.astro"
+import Facts from "../../components/front/Facts.astro"
+import Listing from "../../components/front/Listing.astro"
 
+const connect = `# adds one entry to the agent's settings
+pb mcp install claude-code
+
+# two agents that may look but not change anything
+pb mcp install codex cursor --read-only
+
+# only some of the tools
+pb mcp install vscode --toolsets machines,files
+
+# and out again
+pb mcp uninstall claude-code`
+const basics = [
+  ["It tests on the real machine", "Your agent writes the fix on your laptop and runs the tests on the Linux box."],
+  ["It finds out why staging is down", "It reads the service's log there and tells you which line matters."],
+  ["It shows you what it built", "It opens a tunnel to its dev server and answers with the link."],
+  [
+    "It works where the data is",
+    "On the machine with the database or the graphics card, while you stay in your editor.",
+  ],
+] as const
+const tools = [
+  ["Commands", "Run one, and come back later to a long one."],
+  ["Terminals", "Open one, read one you have open, and type in it."],
+  ["Files", "Read, write, edit and send them."],
+  ["Tunnels", "Open, share, change and close them."],
+  ["Network", "Name a device, wake it, or choose an exit node."],
+  ["ENV", "See which names exist, never the values."],
+  ["Machines and team", "See, rename, remove, invite, and ask why access was refused."],
+]
+const hosted = [
+  ["You approve it in the browser", "And choose which areas it may change. Everything else it only reads."],
+  ["No commands, no files", "An agent in the cloud sees machines, tunnels and access, never what is on a machine."],
+  ["Out in one click", "Disconnect it in the console whenever you like."],
+] as const
+const facts = [
+  ["Agents", "25 by name, and any other that speaks MCP."],
+  ["What it may do", "What you may do, and never more."],
+  ["Asking first", "Your agent asks, the way you set it there."],
+  ["Secrets", "Hidden in the files and terminals it reads."],
+  ["Afterwards", "Every call is in the activity log."],
+  ["Plans", "All of them."],
+]
 const faq = [
   {
-    q: "Which agents work with it?",
-    a: "Claude Code, Claude Desktop, Codex, Cursor, VS Code, Copilot CLI, Gemini CLI, Zed, Warp and more. <code>pb mcp install --help</code> lists them all. Any other agent that speaks MCP can start <code>pb mcp</code> itself.",
+    q: "Which agents can I connect by name?",
+    a: "Claude Code, Claude Desktop, Codex, Cursor, VS Code, Copilot CLI, Gemini CLI, Zed, Warp, OpenCode and more. <code>pb mcp install --help</code> lists all of them. Another agent can start <code>pb mcp</code> itself.",
   },
   {
-    q: "What can the agent do on my machines?",
-    a: "What you can do with <code>pb</code>, and nothing more. It uses your sign-in, so every access rule that holds for you holds for it. Start it with <code>--read-only</code> or <code>--toolsets</code> to give it less.",
-  },
-  {
-    q: "Does it ask me first?",
-    a: "Your agent does, the way you set it. Every Paperboat tool says whether it only looks, changes something or removes it for good, so the agent knows when to ask.",
+    q: "Could an agent delete something?",
+    a: "If you could, yes. Paperboat marks each tool as reading, changing or deleting, so your agent knows when to ask. With <code>--read-only</code> it has no tool that changes anything.",
   },
   {
     q: "Where does what it reads go?",
-    a: "From the machine to your computer, encrypted end to end. From there it goes to the AI service your agent uses, like anything else the agent reads. Values that look like secrets are hidden from it.",
+    a: "From the machine to your computer, encrypted end to end. From there to the AI service your agent uses, like anything else it reads.",
   },
   {
-    q: "What is different with --hosted?",
-    a: "The agent connects to our server instead of your computer, for agents that run in the cloud. It can look at machines, tunnels and access, and change what you allow. It has no tools to run commands or read files.",
+    q: "What if my agent has no MCP?",
+    a: "Paperboat also gives agents a short guide to the <code>pb</code> command, so they can run it like you do.",
   },
   {
     q: "What do I give a script or a CI job?",
-    a: "An API token, narrowed to the machines and actions it needs. It expires after 90 days unless you say otherwise.",
+    a: 'An API token that may do only what the job needs. See <a href="/features/exec/">remote commands</a>.',
   },
-]
-
-const uses = [
-  {
-    title: "Test on the real machine",
-    text: "Your agent writes the fix on your laptop and runs the tests on the Linux box.",
-  },
-  { title: "Find out why it's down", text: "Ask what is wrong with staging. The agent reads the logs and tells you." },
-  { title: "Show what it built", text: "The agent opens a private tunnel to its dev server and hands you the link." },
-  { title: "Work in the same terminal", text: "It sees the terminal you have open and types the next command in it." },
-]
-
-const commands: [string, string][] = [
-  ["pb mcp install claude-code", "Connect Claude Code"],
-  ["pb mcp install codex cursor --read-only", "Connect two agents that may only look"],
-  ["pb mcp install vscode --toolsets machines,exec,files", "Give an agent only some of the tools"],
-  ["pb mcp install claude-code --hosted", "Connect through our server instead"],
-  ["pb mcp uninstall claude-code", "Take it out again"],
-  ["pb api-token create ci --scope-file ci.json", "Make a narrow token for a script"],
 ]
 ---
 
@@ -54,219 +76,30 @@ const commands: [string, string][] = [
   slug="mcp"
   title="MCP server for your machines | Paperboat"
   description="Connect Claude Code, Cursor, Codex and other AI agents to your machines in one command. You choose what they may do."
-  headline="Your machines, for your AI agent"
+  headline="Let your AI agent use your machines"
+  lead="One command, and Claude Code, Codex or Cursor can work on any of them. It uses your sign-in, so it can never do more than you."
+  docs="/ai-agents"
+  scene="dunes"
+  facts={facts}
   faq={faq}
   related={["exec", "terminal", "recipes"]}
-  uses={uses}
-  commands={commands}
 >
-  <p slot="lede">
-    One command connects Claude Code, Cursor, Codex and others to your machines. They run commands, edit files and open
-    tunnels, and can never do more than you.
-  </p>
+  <Listing slot="visual" name="On your computer" code={connect} />
+  <Cells slot="first" items={basics} />
 
-  <div slot="visual" class="stage hv">
-    <div class="d-float chat">
-      <div class="fhead"><b>Your agent</b><span>paperboat connected</span></div>
-      <p class="ask">Run the tests on studio and show me the page.</p>
-      <ul class="log">
-        <li><span class="what">Run a command</span><code>studio</code><span class="good">done</span></li>
-        <li><span class="what">Read a file</span><code>studio</code><span class="good">done</span></li>
-        <li><span class="what">Open a private tunnel</span><code>port 3000</code><span class="good">done</span></li>
-      </ul>
-    </div>
-    <div class="d-float confirm">
-      <b>Let paperboat open a tunnel?</b>
-      <p>Your agent asks, the way you set it.</p>
-      <div class="answers" aria-hidden="true"><span class="yes">Allow once</span><span>Don't allow</span></div>
-    </div>
-  </div>
+  <Part id="tools-title" title="What it can do for you" lead="You ask in your own words. The agent picks the tool.">
+    <Facts rows={tools} label="What an agent can do with Paperboat" />
+  </Part>
 
-  <Row
-    id="connect-title"
-    title="Connected in one command"
-    points={[
-      "Uses the sign-in pb already has",
-      "Changes one entry in the agent's settings, and takes it out again",
-      "25 agents, and any other that speaks MCP",
-    ]}
-  >
-    <p>No key to copy and no file to edit. Name your agent, restart it, and it knows your machines.</p>
-    <Fragment slot="stage">
-      <div class="solo">
-        <Term
-          title="laptop"
-          lines={[
-            "$ pb mcp install claude-code",
-            "",
-            "# or several, that may only look",
-            "$ pb mcp install codex cursor --read-only",
-          ]}
-        />
-      </div>
-    </Fragment>
-  </Row>
-
-  <Row
-    id="tools-title"
-    title="Everything you do with pb"
-    flip
-    points={[
-      "Commands, files and terminals on any machine",
-      "Tunnels, private services and access",
-      "End to end encrypted between your computer and the machine",
-    ]}
-  >
-    <p>
-      The agent works on the machine that has the code, the data or the graphics card, while you stay in the window
-      you're in.
-    </p>
-    <Fragment slot="stage">
-      <div class="solo">
-        <div class="d-float">
-          <div class="fhead"><b>What it can use</b><span>you choose</span></div>
-          <ul class="kv small">
-            <li><span>Run commands and use terminals</span><code>exec</code></li>
-            <li><span>Read, write and send files</span><code>files</code></li>
-            <li><span>Rename and remove machines</span><code>machines</code></li>
-            <li><span>Open and close tunnels</span><code>tunnels</code></li>
-            <li><span>Find and wake devices</span><code>network</code></li>
-          </ul>
-        </div>
-      </div>
-    </Fragment>
-  </Row>
-
-  <Row
-    id="ask-title"
-    title="You choose what it may do"
-    points={[
-      "Only look, or only the tools you name",
-      "Your agent's own settings say when it asks",
-      "Values that look like secrets stay hidden",
-    ]}
-  >
-    <p>
-      An agent can never do more than you can. Every tool says whether it only looks, changes something or removes it
-      for good, so your agent knows when to ask.
-    </p>
-    <Fragment slot="stage">
-      <div class="solo">
-        <div class="d-float">
-          <div class="fhead"><b>What your agent is told</b><span>pb mcp</span></div>
-          <ul class="kv small">
-            <li><span>Look at machines and tunnels</span><code class="good">only looks</code></li>
-            <li><span>Open a tunnel</span><code>changes</code></li>
-            <li><span>Rename a machine</span><code>changes</code></li>
-            <li><span>Remove a machine</span><code class="warn">removes for good</code></li>
-          </ul>
-        </div>
-      </div>
-    </Fragment>
-  </Row>
-
-  <Row
+  <Part
     id="hosted-title"
-    title="Agents in the cloud too"
-    flip
-    points={[
-      "Sign in once in the browser",
-      "You choose what it may change",
-      "Disconnect it in the console at any time",
-    ]}
+    title="Agents that don't run on your computer"
+    lead="Add <code>--hosted</code>, and the agent connects to our server instead."
+    dark
   >
-    <p>
-      An agent that doesn't run on your computer connects to our server. It sees your machines and tunnels, but can't
-      run commands or read files.
-    </p>
-    <Fragment slot="stage">
-      <div class="solo">
-        <div class="d-float">
-          <div class="fhead"><b>AI agents</b><span>in the console</span></div>
-          <ul class="kv small">
-            <li><span>Tunnels</span><code class="good">may change</code></li>
-            <li><span>Machines</span><code>may look</code></li>
-            <li><span>Team</span><code>may look</code></li>
-            <li><span>Commands and files</span><code>never</code></li>
-          </ul>
-        </div>
-      </div>
-    </Fragment>
-  </Row>
+    <div class="scene whole wide g-harbor">
+      <Shot name="agents" alt="Six AI agents in the console, with what each may change and when it was last used" />
+    </div>
+    <Cells items={hosted} />
+  </Part>
 </Feature>
-
-<style>
-  .hv {
-    display: grid;
-    gap: 20px;
-    align-items: center;
-    padding: 28px;
-    min-height: 0;
-  }
-
-  @media (min-width: 860px) {
-    .hv {
-      grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
-    }
-  }
-
-  .chat,
-  .confirm,
-  .small {
-    font-size: var(--text-small);
-  }
-
-  .ask {
-    margin: 16px;
-    padding: 10px 14px;
-    border-radius: 10px;
-    background: var(--surface);
-    color: var(--ink);
-  }
-
-  .chat code {
-    margin-left: auto;
-    font-size: var(--text-tiny);
-    color: var(--fog);
-  }
-
-  .confirm {
-    padding: 18px;
-  }
-
-  .confirm b {
-    font-weight: 600;
-    color: var(--ink);
-  }
-
-  .confirm p {
-    margin-top: 6px;
-    line-height: 1.5;
-    color: var(--fog);
-  }
-
-  .answers {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 8px;
-    margin-top: 14px;
-    font-size: var(--text-tiny);
-  }
-
-  .answers span {
-    padding: 7px 12px;
-    border: 0.5px solid var(--rule);
-    border-radius: 8px;
-    color: var(--ink);
-  }
-
-  .answers .yes {
-    border-color: transparent;
-    background: var(--cobalt);
-    color: #fff;
-  }
-
-  .kv .good {
-    color: #1f8a4c;
-  }
-</style>
