@@ -28,7 +28,7 @@ func feedLANRoutes(stateRoot string, lan *lanroute.Router) (observe func([]api.U
 		before := lan.Short()
 		selected := lanroute.InWorkspace(services, names.Workspace) // only its services have names; the others keep their addresses
 		lan.SetServices(lanroute.FromSnapshot(services, names.Owner, lanroute.Names(selected, names.Owner, names.Shared), domain))
-		offline, away := listed.Offline(machines, selected, hostShortNames, names.Owner, names.Workspace, domain)
+		offline, away := lanroute.Offline(listed, machines, selected, hostShortNames, names.Owner, names.Shared, names.Workspace, domain)
 		blocked := map[string]bool{}
 		for _, machine := range selected {
 			if alias := strings.ToLower(machine.Alias); domain != "" && names.Owner[alias] == machine.MachineID {

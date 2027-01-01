@@ -319,6 +319,7 @@ func (c *Core) newStack(endpoint stack.LinkEndpoint, s *session) (*vpnStack, err
 	}}
 	v.gateway = newGateway(c, s, v.guard)
 	v.dns = &resolverDNS{core: c, exitTakes: v.gateway.exitTakes, exitNames: v.exitNames}
+	v.gateway.reread = v.dns.rereadOffline
 	tcpForwarder := tcp.NewForwarder(st, 0, maxVPNFlows, func(r *tcp.ForwarderRequest) { v.acceptTCP(c, r) })
 	st.SetTransportProtocolHandler(tcp.ProtocolNumber, tcpForwarder.HandlePacket)
 	udpForwarder := udp.NewForwarder(st, func(r *udp.ForwarderRequest) bool { return v.acceptUDP(c, r) })

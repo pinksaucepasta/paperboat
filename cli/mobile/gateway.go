@@ -42,6 +42,7 @@ type gateway struct {
 	dialExit    func(ctx context.Context, host string, port uint16) (net.Conn, error)                                   // a public host, through the exit node (exit.go)
 	openPackets func(ctx context.Context, machineID string, port int, handler udpflow.Handler) (udplink.Packets, error) // dialMachine for a UDP port
 	routes      func() *lanroute.Router                                                                                 // the laptop's route table, on the latest listing
+	reread      func(ctx context.Context, name string)                                                                  // resolverDNS.rereadOffline
 	server      *http.Server
 	conns       chan net.Conn
 	closed      chan struct{}
@@ -132,6 +133,13 @@ func (g *gateway) currentProxy() (*splitdns.Proxy, error) {
 // serveHTTP hands every request to the laptop proxy; http://100.127.0.1 is the bare domain's page there, as
 // 127.100.0.1 is on a laptop, and http://<machine address> (a machine with nothing on 80) is that machine's page.
 func (g *gateway) serveHTTP(w http.ResponseWriter, r *http.Request) {
+	if g.reread != nil {
+		host := r.Host
+		if h, _, err := net.SplitHostPort(host); err == nil {
+			host = h
+		}
+		g.reread(r.Context(), g.core.inventory.canonical(strings.TrimSuffix(strings.ToLower(host), ".")))
+	}
 	p, err := g.currentProxy()
 	if err != nil {
 		splitdns.WriteError(w, http.StatusServiceUnavailable, "Paperboat is loading", "Paperboat is still loading your machines. Try again in a moment.", true)

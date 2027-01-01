@@ -122,7 +122,7 @@ func (i *inventory) set(scope uint64, machines []api.UserMachine, services []api
 	if i.listed == nil {
 		i.listed, i.away = lanroute.Listed{}, lanroute.NewRouter(nil)
 	}
-	offline, away := i.listed.Offline(machines, services, shortNames, owner, "", domain)
+	offline, away := lanroute.Offline(i.listed, machines, services, shortNames, owner, ambiguous, "", domain)
 	i.away.SetRefused(offline, away, nil)
 	if i.names.Canonical() != domain {
 		i.names, _ = sshnames.New(domain, []string{domain}) // no names without a domain
@@ -163,6 +163,20 @@ func shortNames(machine api.MachineServicesMachine) []string {
 		}
 	}
 	return short
+}
+
+// keptShortNames are the short names the offline ones of machines were last listed with: under the workspace's own
+// domains they are names too.
+func (i *inventory) keptShortNames(machines []api.UserMachine) []string {
+	i.mu.RLock()
+	defer i.mu.RUnlock()
+	var names []string
+	for _, m := range machines {
+		if !m.Online {
+			names = append(names, i.listed[[2]string{"", m.ID}]...)
+		}
+	}
+	return names
 }
 
 // offlineName is why name, which has no route, is one of a machine that is offline; else nil.
@@ -546,7 +560,7 @@ func (c *Core) loadInventory(parent context.Context) ([]api.UserMachine, string,
 	wait.Go(func() {
 		names, refused, checked = c.machineNames(ctx, s, workspace, domain, func() []string {
 			services, _ := listServices()
-			return localNames(machines, lanroute.InWorkspace(services, workspace))
+			return append(localNames(machines, lanroute.InWorkspace(services, workspace)), c.inventory.keptShortNames(machines)...)
 		})
 	})
 	// The gateway's names and pages; without them machines still list and connect by address.
