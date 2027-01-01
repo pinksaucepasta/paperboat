@@ -1,10 +1,23 @@
 /* The front page: one white sheet ruled by thin lines. Everything stands in a cell of it, and cells touch. */
 .front {
   --line: #dcdee2;
+  --ink: #10131a;
+  --text: #4b4f57;
+  --edge: #cfd2d8;
   --pad: 20px;
   --frame: 1296px;
   background: #fff;
-  color: #4b4f57;
+  color: var(--text);
+}
+
+/* The sections that carry dark pictures are dark themselves. */
+.front > .dark {
+  --line: #262a33;
+  --ink: #f4f6f9;
+  --text: #a5abb7;
+  --edge: #434a57;
+  background: #0c0e13;
+  color: var(--text);
 }
 
 @media (min-width: 760px) {
@@ -33,7 +46,7 @@
 .front :is(h1, h2, h3) {
   font-family: var(--font-brand);
   font-weight: 600;
-  color: #10131a;
+  color: var(--ink);
   text-wrap: balance;
 }
 
@@ -62,16 +75,16 @@
   align-items: center;
   min-height: 42px;
   padding-inline: 17px;
-  border: 1px solid #cfd2d8;
+  border: 1px solid var(--edge);
   border-radius: 7px;
   font-size: var(--text-ui);
   font-weight: 500;
-  color: #10131a;
+  color: var(--ink);
   white-space: nowrap;
 }
 
 .line-button:hover {
-  border-color: #10131a;
+  border-color: var(--ink);
 }
 
 /* A section's head: what it gives you, and at the right where it is explained. */
@@ -81,7 +94,7 @@
   align-items: flex-end;
   justify-content: space-between;
   gap: 24px 40px;
-  padding: clamp(56px, 7.5vw, 104px) var(--pad) clamp(28px, 3.5vw, 44px);
+  padding: clamp(48px, 5vw, 76px) var(--pad) clamp(28px, 3vw, 40px);
 }
 
 .part-head .lead {
@@ -108,14 +121,14 @@
   grid-auto-rows: 1fr;
 }
 
-.results > li {
+.results > * {
   display: flex;
   flex-direction: column;
   justify-content: center;
   padding: 24px var(--pad);
 }
 
-.results > li + li {
+.results > * + * {
   border-top: 1px solid var(--line);
 }
 
@@ -125,50 +138,144 @@
   text-wrap: pretty;
 }
 
-/* A colour field, square, filling its cell; the product stands in it. */
+/* A colour field, square, filling its cell. A piece of the console stands in it. */
 .scene {
   position: relative;
-  min-height: 620px;
+  display: grid;
+  align-items: center;
+  justify-items: center;
   overflow: hidden;
+  padding: clamp(16px, 3.4vw, 44px);
 }
 
-/* A small window in front of the console. */
-.near {
-  position: absolute;
-  right: clamp(16px, 3vw, 40px);
-  bottom: clamp(16px, 3vw, 40px);
-  width: 312px;
-  max-width: calc(100% - 32px);
+/* The whole console. */
+.scene.whole {
+  padding: clamp(16px, 2.4vw, 32px);
+  border-top: 1px solid var(--line);
+}
+
+.window {
+  width: 100%;
+  max-width: 1600px;
   border-radius: 10px;
-  background: #fff;
+  overflow: hidden;
   box-shadow:
     0 0 0 1px rgb(10 20 40 / 0.16),
-    0 20px 50px rgb(10 20 40 / 0.36);
-  font-size: 13.5px;
-  line-height: 1.4;
-  color: #141414;
-  overflow: hidden;
+    0 24px 60px rgb(10 20 40 / 0.32);
 }
 
-.near > * {
-  padding: 11px 16px;
+.window img {
+  display: block;
+  width: 100%;
+  height: auto;
 }
 
-.near > * + * {
-  border-top: 1px solid #ededef;
+.dialog {
+  width: min(448px, 100%);
 }
 
-.near .pairs {
+/* Cells that touch; a cell that is a link says so with its heading. */
+.cells {
   display: grid;
-  grid-template-columns: 92px minmax(0, 1fr);
+  border-top: 1px solid var(--line);
 }
 
-.near :is(.soft, .pairs > :first-child) {
-  color: #61646b;
+.three {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
 }
 
-.near b {
-  font-weight: 500;
+.four {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+.cells > * {
+  padding: 30px var(--pad) 34px;
+}
+
+.four > * {
+  padding-inline: clamp(18px, 2.1vw, 30px);
+}
+
+.four > :first-child {
+  padding-left: var(--pad);
+}
+
+.cells > * + * {
+  border-left: 1px solid var(--line);
+}
+
+.small-screen {
+  display: none;
+}
+
+.cells p {
+  margin-top: 7px;
+  line-height: 1.5;
+  text-wrap: pretty;
+}
+
+.front h3 a,
+a.cell h3 {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.front h3 a::after,
+a.cell h3::after {
+  content: "";
+  width: 7px;
+  height: 7px;
+  border: solid currentColor;
+  border-width: 1.5px 1.5px 0 0;
+  rotate: 45deg;
+  opacity: 0.55;
+}
+
+.front h3 a:hover,
+a.cell:hover h3 {
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+
+@media (max-width: 760px) {
+  /* A phone has no room for a whole console page: a piece of it, at a size that can be read. */
+  .whole:not(.wide) {
+    display: none;
+  }
+
+  .small-screen {
+    display: grid;
+  }
+
+  /* A terminal from its top left, at a size that can be read. */
+  .wide {
+    justify-items: start;
+  }
+
+  .wide .window {
+    width: 820px;
+    max-width: none;
+    height: 420px;
+  }
+
+  .wide .window img {
+    height: 461px;
+  }
+
+  .cells {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .cells > *,
+  .four > :first-child {
+    padding: 24px var(--pad);
+  }
+
+  .cells > * + * {
+    border-top: 1px solid var(--line);
+    border-left: 0;
+  }
 }
 
 @media (max-width: 960px) {
@@ -180,11 +287,25 @@
   .scene,
   .part-body.flip > .scene {
     order: -1;
-    min-height: 500px;
     border-bottom: 1px solid var(--line);
   }
 
-  .results > li {
+  .results > * {
     padding-block: 22px;
+  }
+}
+
+@media (min-width: 761px) and (max-width: 1100px) {
+  .four {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .four > :nth-child(odd) {
+    padding-left: var(--pad);
+    border-left: 0;
+  }
+
+  .four > :nth-child(n + 3) {
+    border-top: 1px solid var(--line);
   }
 }

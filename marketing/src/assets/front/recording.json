@@ -1,0 +1,2068 @@
+{
+  "rows": 20,
+  "columns": 76,
+  "frames": [
+    [0.03, [[0, "<b class=\"bold c2\">ben@prod-web-1</b>:<b class=\"bold c4\">/srv/shop</b>$ <b class=\"cur\"> </b>"]]],
+    [1.2, [[0, "<b class=\"bold c2\">ben@prod-web-1</b>:<b class=\"bold c4\">/srv/shop</b>$ c<b class=\"cur\"> </b>"]]],
+    [
+      1.25,
+      [[0, "<b class=\"bold c2\">ben@prod-web-1</b>:<b class=\"bold c4\">/srv/shop</b>$ cu<b class=\"cur\"> </b>"]]
+    ],
+    [
+      1.3,
+      [[0, "<b class=\"bold c2\">ben@prod-web-1</b>:<b class=\"bold c4\">/srv/shop</b>$ cur<b class=\"cur\"> </b>"]]
+    ],
+    [
+      1.36,
+      [[0, "<b class=\"bold c2\">ben@prod-web-1</b>:<b class=\"bold c4\">/srv/shop</b>$ curl<b class=\"cur\"> </b>"]]
+    ],
+    [
+      1.41,
+      [[0, "<b class=\"bold c2\">ben@prod-web-1</b>:<b class=\"bold c4\">/srv/shop</b>$ curl <b class=\"cur\"> </b>"]]
+    ],
+    [
+      1.45,
+      [[0, "<b class=\"bold c2\">ben@prod-web-1</b>:<b class=\"bold c4\">/srv/shop</b>$ curl -<b class=\"cur\"> </b>"]]
+    ],
+    [
+      1.55,
+      [[0, "<b class=\"bold c2\">ben@prod-web-1</b>:<b class=\"bold c4\">/srv/shop</b>$ curl -s<b class=\"cur\"> </b>"]]
+    ],
+    [
+      1.65,
+      [
+        [
+          0,
+          "<b class=\"bold c2\">ben@prod-web-1</b>:<b class=\"bold c4\">/srv/shop</b>$ curl -sI<b class=\"cur\"> </b>"
+        ]
+      ]
+    ],
+    [
+      1.74,
+      [
+        [
+          0,
+          "<b class=\"bold c2\">ben@prod-web-1</b>:<b class=\"bold c4\">/srv/shop</b>$ curl -sI <b class=\"cur\"> </b>"
+        ]
+      ]
+    ],
+    [
+      1.79,
+      [
+        [
+          0,
+          "<b class=\"bold c2\">ben@prod-web-1</b>:<b class=\"bold c4\">/srv/shop</b>$ curl -sI s<b class=\"cur\"> </b>"
+        ]
+      ]
+    ],
+    [
+      1.85,
+      [
+        [
+          0,
+          "<b class=\"bold c2\">ben@prod-web-1</b>:<b class=\"bold c4\">/srv/shop</b>$ curl -sI sh<b class=\"cur\"> </b>"
+        ]
+      ]
+    ],
+    [
+      1.9,
+      [
+        [
+          0,
+          "<b class=\"bold c2\">ben@prod-web-1</b>:<b class=\"bold c4\">/srv/shop</b>$ curl -sI sho<b class=\"cur\"> </b>"
+        ]
+      ]
+    ],
+    [
+      1.94,
+      [
+        [
+          0,
+          "<b class=\"bold c2\">ben@prod-web-1</b>:<b class=\"bold c4\">/srv/shop</b>$ curl -sI shop<b class=\"cur\"> </b>"
+        ]
+      ]
+    ],
+    [
+      1.99,
+      [
+        [
+          0,
+          "<b class=\"bold c2\">ben@prod-web-1</b>:<b class=\"bold c4\">/srv/shop</b>$ curl -sI shop.<b class=\"cur\"> </b>"
+        ]
+      ]
+    ],
+    [
+      2.1,
+      [
+        [
+          0,
+          "<b class=\"bold c2\">ben@prod-web-1</b>:<b class=\"bold c4\">/srv/shop</b>$ curl -sI shop.e<b class=\"cur\"> </b>"
+        ]
+      ]
+    ],
+    [
+      2.2,
+      [
+        [
+          0,
+          "<b class=\"bold c2\">ben@prod-web-1</b>:<b class=\"bold c4\">/srv/shop</b>$ curl -sI shop.ex<b class=\"cur\"> </b>"
+        ]
+      ]
+    ],
+    [
+      2.29,
+      [
+        [
+          0,
+          "<b class=\"bold c2\">ben@prod-web-1</b>:<b class=\"bold c4\">/srv/shop</b>$ curl -sI shop.exa<b class=\"cur\"> </b>"
+        ]
+      ]
+    ],
+    [
+      2.39,
+      [
+        [
+          0,
+          "<b class=\"bold c2\">ben@prod-web-1</b>:<b class=\"bold c4\">/srv/shop</b>$ curl -sI shop.exam<b class=\"cur\"> </b>"
+        ]
+      ]
+    ],
+    [
+      2.44,
+      [
+        [
+          0,
+          "<b class=\"bold c2\">ben@prod-web-1</b>:<b class=\"bold c4\">/srv/shop</b>$ curl -sI shop.examp<b class=\"cur\"> </b>"
+        ]
+      ]
+    ],
+    [
+      2.5,
+      [
+        [
+          0,
+          "<b class=\"bold c2\">ben@prod-web-1</b>:<b class=\"bold c4\">/srv/shop</b>$ curl -sI shop.exampl<b class=\"cur\"> </b>"
+        ]
+      ]
+    ],
+    [
+      2.58,
+      [
+        [
+          0,
+          "<b class=\"bold c2\">ben@prod-web-1</b>:<b class=\"bold c4\">/srv/shop</b>$ curl -sI shop.example<b class=\"cur\"> </b>"
+        ]
+      ]
+    ],
+    [
+      2.67,
+      [
+        [
+          0,
+          "<b class=\"bold c2\">ben@prod-web-1</b>:<b class=\"bold c4\">/srv/shop</b>$ curl -sI shop.example.<b class=\"cur\"> </b>"
+        ]
+      ]
+    ],
+    [
+      2.77,
+      [
+        [
+          0,
+          "<b class=\"bold c2\">ben@prod-web-1</b>:<b class=\"bold c4\">/srv/shop</b>$ curl -sI shop.example.c<b class=\"cur\"> </b>"
+        ]
+      ]
+    ],
+    [
+      2.87,
+      [
+        [
+          0,
+          "<b class=\"bold c2\">ben@prod-web-1</b>:<b class=\"bold c4\">/srv/shop</b>$ curl -sI shop.example.co<b class=\"cur\"> </b>"
+        ]
+      ]
+    ],
+    [
+      2.91,
+      [
+        [
+          0,
+          "<b class=\"bold c2\">ben@prod-web-1</b>:<b class=\"bold c4\">/srv/shop</b>$ curl -sI shop.example.com<b class=\"cur\"> </b>"
+        ]
+      ]
+    ],
+    [
+      2.99,
+      [
+        [
+          0,
+          "<b class=\"bold c2\">ben@prod-web-1</b>:<b class=\"bold c4\">/srv/shop</b>$ curl -sI shop.example.com <b class=\"cur\"> </b>"
+        ]
+      ]
+    ],
+    [
+      3.08,
+      [
+        [
+          0,
+          "<b class=\"bold c2\">ben@prod-web-1</b>:<b class=\"bold c4\">/srv/shop</b>$ curl -sI shop.example.com |<b class=\"cur\"> </b>"
+        ]
+      ]
+    ],
+    [
+      3.13,
+      [
+        [
+          0,
+          "<b class=\"bold c2\">ben@prod-web-1</b>:<b class=\"bold c4\">/srv/shop</b>$ curl -sI shop.example.com | <b class=\"cur\"> </b>"
+        ]
+      ]
+    ],
+    [
+      3.32,
+      [
+        [
+          0,
+          "<b class=\"bold c2\">ben@prod-web-1</b>:<b class=\"bold c4\">/srv/shop</b>$ curl -sI shop.example.com | h<b class=\"cur\"> </b>"
+        ]
+      ]
+    ],
+    [
+      3.42,
+      [
+        [
+          0,
+          "<b class=\"bold c2\">ben@prod-web-1</b>:<b class=\"bold c4\">/srv/shop</b>$ curl -sI shop.example.com | he<b class=\"cur\"> </b>"
+        ]
+      ]
+    ],
+    [
+      3.53,
+      [
+        [
+          0,
+          "<b class=\"bold c2\">ben@prod-web-1</b>:<b class=\"bold c4\">/srv/shop</b>$ curl -sI shop.example.com | hea<b class=\"cur\"> </b>"
+        ]
+      ]
+    ],
+    [
+      3.6,
+      [
+        [
+          0,
+          "<b class=\"bold c2\">ben@prod-web-1</b>:<b class=\"bold c4\">/srv/shop</b>$ curl -sI shop.example.com | head<b class=\"cur\"> </b>"
+        ]
+      ]
+    ],
+    [
+      3.65,
+      [
+        [
+          0,
+          "<b class=\"bold c2\">ben@prod-web-1</b>:<b class=\"bold c4\">/srv/shop</b>$ curl -sI shop.example.com | head <b class=\"cur\"> </b>"
+        ]
+      ]
+    ],
+    [
+      3.76,
+      [
+        [
+          0,
+          "<b class=\"bold c2\">ben@prod-web-1</b>:<b class=\"bold c4\">/srv/shop</b>$ curl -sI shop.example.com | head -<b class=\"cur\"> </b>"
+        ]
+      ]
+    ],
+    [
+      3.86,
+      [
+        [
+          0,
+          "<b class=\"bold c2\">ben@prod-web-1</b>:<b class=\"bold c4\">/srv/shop</b>$ curl -sI shop.example.com | head -n<b class=\"cur\"> </b>"
+        ]
+      ]
+    ],
+    [
+      3.96,
+      [
+        [
+          0,
+          "<b class=\"bold c2\">ben@prod-web-1</b>:<b class=\"bold c4\">/srv/shop</b>$ curl -sI shop.example.com | head -n <b class=\"cur\"> </b>"
+        ]
+      ]
+    ],
+    [
+      4.03,
+      [
+        [
+          0,
+          "<b class=\"bold c2\">ben@prod-web-1</b>:<b class=\"bold c4\">/srv/shop</b>$ curl -sI shop.example.com | head -n 1<b class=\"cur\"> </b>"
+        ]
+      ]
+    ],
+    [
+      4.46,
+      [
+        [
+          0,
+          "<b class=\"bold c2\">ben@prod-web-1</b>:<b class=\"bold c4\">/srv/shop</b>$ curl -sI shop.example.com | head -n 1"
+        ],
+        [1, "<b class=\"cur\"> </b>"]
+      ]
+    ],
+    [
+      4.48,
+      [
+        [1, "HTTP/1.1 502 Bad Gateway"],
+        [2, "<b class=\"bold c2\">ben@prod-web-1</b>:<b class=\"bold c4\">/srv/shop</b>$ <b class=\"cur\"> </b>"]
+      ]
+    ],
+    [
+      7.07,
+      [[2, "<b class=\"bold c2\">ben@prod-web-1</b>:<b class=\"bold c4\">/srv/shop</b>$ s<b class=\"cur\"> </b>"]]
+    ],
+    [
+      7.13,
+      [[2, "<b class=\"bold c2\">ben@prod-web-1</b>:<b class=\"bold c4\">/srv/shop</b>$ su<b class=\"cur\"> </b>"]]
+    ],
+    [
+      7.18,
+      [[2, "<b class=\"bold c2\">ben@prod-web-1</b>:<b class=\"bold c4\">/srv/shop</b>$ sud<b class=\"cur\"> </b>"]]
+    ],
+    [
+      7.24,
+      [[2, "<b class=\"bold c2\">ben@prod-web-1</b>:<b class=\"bold c4\">/srv/shop</b>$ sudo<b class=\"cur\"> </b>"]]
+    ],
+    [
+      7.33,
+      [[2, "<b class=\"bold c2\">ben@prod-web-1</b>:<b class=\"bold c4\">/srv/shop</b>$ sudo <b class=\"cur\"> </b>"]]
+    ],
+    [
+      7.49,
+      [[2, "<b class=\"bold c2\">ben@prod-web-1</b>:<b class=\"bold c4\">/srv/shop</b>$ sudo t<b class=\"cur\"> </b>"]]
+    ],
+    [
+      7.57,
+      [[2, "<b class=\"bold c2\">ben@prod-web-1</b>:<b class=\"bold c4\">/srv/shop</b>$ sudo ta<b class=\"cur\"> </b>"]]
+    ],
+    [
+      7.63,
+      [
+        [
+          2,
+          "<b class=\"bold c2\">ben@prod-web-1</b>:<b class=\"bold c4\">/srv/shop</b>$ sudo tai<b class=\"cur\"> </b>"
+        ]
+      ]
+    ],
+    [
+      7.71,
+      [
+        [
+          2,
+          "<b class=\"bold c2\">ben@prod-web-1</b>:<b class=\"bold c4\">/srv/shop</b>$ sudo tail<b class=\"cur\"> </b>"
+        ]
+      ]
+    ],
+    [
+      7.78,
+      [
+        [
+          2,
+          "<b class=\"bold c2\">ben@prod-web-1</b>:<b class=\"bold c4\">/srv/shop</b>$ sudo tail <b class=\"cur\"> </b>"
+        ]
+      ]
+    ],
+    [
+      7.84,
+      [
+        [
+          2,
+          "<b class=\"bold c2\">ben@prod-web-1</b>:<b class=\"bold c4\">/srv/shop</b>$ sudo tail -<b class=\"cur\"> </b>"
+        ]
+      ]
+    ],
+    [
+      7.89,
+      [
+        [
+          2,
+          "<b class=\"bold c2\">ben@prod-web-1</b>:<b class=\"bold c4\">/srv/shop</b>$ sudo tail -n<b class=\"cur\"> </b>"
+        ]
+      ]
+    ],
+    [
+      7.95,
+      [
+        [
+          2,
+          "<b class=\"bold c2\">ben@prod-web-1</b>:<b class=\"bold c4\">/srv/shop</b>$ sudo tail -n <b class=\"cur\"> </b>"
+        ]
+      ]
+    ],
+    [
+      8,
+      [
+        [
+          2,
+          "<b class=\"bold c2\">ben@prod-web-1</b>:<b class=\"bold c4\">/srv/shop</b>$ sudo tail -n 1<b class=\"cur\"> </b>"
+        ]
+      ]
+    ],
+    [
+      8.06,
+      [
+        [
+          2,
+          "<b class=\"bold c2\">ben@prod-web-1</b>:<b class=\"bold c4\">/srv/shop</b>$ sudo tail -n 1 <b class=\"cur\"> </b>"
+        ]
+      ]
+    ],
+    [
+      8.12,
+      [
+        [
+          2,
+          "<b class=\"bold c2\">ben@prod-web-1</b>:<b class=\"bold c4\">/srv/shop</b>$ sudo tail -n 1 /<b class=\"cur\"> </b>"
+        ]
+      ]
+    ],
+    [
+      8.19,
+      [
+        [
+          2,
+          "<b class=\"bold c2\">ben@prod-web-1</b>:<b class=\"bold c4\">/srv/shop</b>$ sudo tail -n 1 /v<b class=\"cur\"> </b>"
+        ]
+      ]
+    ],
+    [
+      8.26,
+      [
+        [
+          2,
+          "<b class=\"bold c2\">ben@prod-web-1</b>:<b class=\"bold c4\">/srv/shop</b>$ sudo tail -n 1 /va<b class=\"cur\"> </b>"
+        ]
+      ]
+    ],
+    [
+      8.36,
+      [
+        [
+          2,
+          "<b class=\"bold c2\">ben@prod-web-1</b>:<b class=\"bold c4\">/srv/shop</b>$ sudo tail -n 1 /var<b class=\"cur\"> </b>"
+        ]
+      ]
+    ],
+    [
+      8.4,
+      [
+        [
+          2,
+          "<b class=\"bold c2\">ben@prod-web-1</b>:<b class=\"bold c4\">/srv/shop</b>$ sudo tail -n 1 /var/<b class=\"cur\"> </b>"
+        ]
+      ]
+    ],
+    [
+      8.44,
+      [
+        [
+          2,
+          "<b class=\"bold c2\">ben@prod-web-1</b>:<b class=\"bold c4\">/srv/shop</b>$ sudo tail -n 1 /var/l<b class=\"cur\"> </b>"
+        ]
+      ]
+    ],
+    [
+      8.5,
+      [
+        [
+          2,
+          "<b class=\"bold c2\">ben@prod-web-1</b>:<b class=\"bold c4\">/srv/shop</b>$ sudo tail -n 1 /var/lo<b class=\"cur\"> </b>"
+        ]
+      ]
+    ],
+    [
+      8.59,
+      [
+        [
+          2,
+          "<b class=\"bold c2\">ben@prod-web-1</b>:<b class=\"bold c4\">/srv/shop</b>$ sudo tail -n 1 /var/log<b class=\"cur\"> </b>"
+        ]
+      ]
+    ],
+    [
+      8.67,
+      [
+        [
+          2,
+          "<b class=\"bold c2\">ben@prod-web-1</b>:<b class=\"bold c4\">/srv/shop</b>$ sudo tail -n 1 /var/log/<b class=\"cur\"> </b>"
+        ]
+      ]
+    ],
+    [
+      8.72,
+      [
+        [
+          2,
+          "<b class=\"bold c2\">ben@prod-web-1</b>:<b class=\"bold c4\">/srv/shop</b>$ sudo tail -n 1 /var/log/n<b class=\"cur\"> </b>"
+        ]
+      ]
+    ],
+    [
+      8.78,
+      [
+        [
+          2,
+          "<b class=\"bold c2\">ben@prod-web-1</b>:<b class=\"bold c4\">/srv/shop</b>$ sudo tail -n 1 /var/log/ng<b class=\"cur\"> </b>"
+        ]
+      ]
+    ],
+    [
+      8.83,
+      [
+        [
+          2,
+          "<b class=\"bold c2\">ben@prod-web-1</b>:<b class=\"bold c4\">/srv/shop</b>$ sudo tail -n 1 /var/log/ngi<b class=\"cur\"> </b>"
+        ]
+      ]
+    ],
+    [
+      8.9,
+      [
+        [
+          2,
+          "<b class=\"bold c2\">ben@prod-web-1</b>:<b class=\"bold c4\">/srv/shop</b>$ sudo tail -n 1 /var/log/ngin<b class=\"cur\"> </b>"
+        ]
+      ]
+    ],
+    [
+      8.94,
+      [
+        [
+          2,
+          "<b class=\"bold c2\">ben@prod-web-1</b>:<b class=\"bold c4\">/srv/shop</b>$ sudo tail -n 1 /var/log/nginx<b class=\"cur\"> </b>"
+        ]
+      ]
+    ],
+    [
+      9.03,
+      [
+        [
+          2,
+          "<b class=\"bold c2\">ben@prod-web-1</b>:<b class=\"bold c4\">/srv/shop</b>$ sudo tail -n 1 /var/log/nginx/<b class=\"cur\"> </b>"
+        ]
+      ]
+    ],
+    [
+      9.13,
+      [
+        [
+          2,
+          "<b class=\"bold c2\">ben@prod-web-1</b>:<b class=\"bold c4\">/srv/shop</b>$ sudo tail -n 1 /var/log/nginx/e<b class=\"cur\"> </b>"
+        ]
+      ]
+    ],
+    [
+      9.24,
+      [
+        [
+          2,
+          "<b class=\"bold c2\">ben@prod-web-1</b>:<b class=\"bold c4\">/srv/shop</b>$ sudo tail -n 1 /var/log/nginx/er<b class=\"cur\"> </b>"
+        ]
+      ]
+    ],
+    [
+      9.33,
+      [
+        [
+          2,
+          "<b class=\"bold c2\">ben@prod-web-1</b>:<b class=\"bold c4\">/srv/shop</b>$ sudo tail -n 1 /var/log/nginx/err<b class=\"cur\"> </b>"
+        ]
+      ]
+    ],
+    [
+      9.43,
+      [
+        [
+          2,
+          "<b class=\"bold c2\">ben@prod-web-1</b>:<b class=\"bold c4\">/srv/shop</b>$ sudo tail -n 1 /var/log/nginx/erro<b class=\"cur\"> </b>"
+        ]
+      ]
+    ],
+    [
+      9.47,
+      [
+        [
+          2,
+          "<b class=\"bold c2\">ben@prod-web-1</b>:<b class=\"bold c4\">/srv/shop</b>$ sudo tail -n 1 /var/log/nginx/error<b class=\"cur\"> </b>"
+        ]
+      ]
+    ],
+    [
+      9.53,
+      [
+        [
+          2,
+          "<b class=\"bold c2\">ben@prod-web-1</b>:<b class=\"bold c4\">/srv/shop</b>$ sudo tail -n 1 /var/log/nginx/error.<b class=\"cur\"> </b>"
+        ]
+      ]
+    ],
+    [
+      9.63,
+      [
+        [
+          2,
+          "<b class=\"bold c2\">ben@prod-web-1</b>:<b class=\"bold c4\">/srv/shop</b>$ sudo tail -n 1 /var/log/nginx/error.l<b class=\"cur\"> </b>"
+        ]
+      ]
+    ],
+    [
+      9.73,
+      [
+        [
+          2,
+          "<b class=\"bold c2\">ben@prod-web-1</b>:<b class=\"bold c4\">/srv/shop</b>$ sudo tail -n 1 /var/log/nginx/error.lo<b class=\"cur\"> </b>"
+        ]
+      ]
+    ],
+    [
+      9.79,
+      [
+        [
+          2,
+          "<b class=\"bold c2\">ben@prod-web-1</b>:<b class=\"bold c4\">/srv/shop</b>$ sudo tail -n 1 /var/log/nginx/error.log<b class=\"cur\"> </b>"
+        ]
+      ]
+    ],
+    [
+      10.26,
+      [
+        [
+          2,
+          "<b class=\"bold c2\">ben@prod-web-1</b>:<b class=\"bold c4\">/srv/shop</b>$ sudo tail -n 1 /var/log/nginx/error.log"
+        ],
+        [3, "2027/01/01 16:08:48 [error] 3678#3678: *3 connect() failed (111: Connection"],
+        [4, "refused) while connecting to upstream, client: 127.0.0.1, server: shop.examp"],
+        [5, "le.com, request: \"HEAD / HTTP/1.1\", upstream: \"http://127.0.0.1:3000/\", host"],
+        [6, ": \"shop.example.com\""],
+        [7, "<b class=\"bold c2\">ben@prod-web-1</b>:<b class=\"bold c4\">/srv/shop</b>$ <b class=\"cur\"> </b>"]
+      ]
+    ],
+    [
+      15.76,
+      [[7, "<b class=\"bold c2\">ben@prod-web-1</b>:<b class=\"bold c4\">/srv/shop</b>$ s<b class=\"cur\"> </b>"]]
+    ],
+    [
+      15.84,
+      [[7, "<b class=\"bold c2\">ben@prod-web-1</b>:<b class=\"bold c4\">/srv/shop</b>$ su<b class=\"cur\"> </b>"]]
+    ],
+    [
+      15.94,
+      [[7, "<b class=\"bold c2\">ben@prod-web-1</b>:<b class=\"bold c4\">/srv/shop</b>$ sud<b class=\"cur\"> </b>"]]
+    ],
+    [
+      16,
+      [[7, "<b class=\"bold c2\">ben@prod-web-1</b>:<b class=\"bold c4\">/srv/shop</b>$ sudo<b class=\"cur\"> </b>"]]
+    ],
+    [
+      16.04,
+      [[7, "<b class=\"bold c2\">ben@prod-web-1</b>:<b class=\"bold c4\">/srv/shop</b>$ sudo <b class=\"cur\"> </b>"]]
+    ],
+    [
+      16.23,
+      [[7, "<b class=\"bold c2\">ben@prod-web-1</b>:<b class=\"bold c4\">/srv/shop</b>$ sudo s<b class=\"cur\"> </b>"]]
+    ],
+    [
+      16.3,
+      [[7, "<b class=\"bold c2\">ben@prod-web-1</b>:<b class=\"bold c4\">/srv/shop</b>$ sudo su<b class=\"cur\"> </b>"]]
+    ],
+    [
+      16.4,
+      [
+        [
+          7,
+          "<b class=\"bold c2\">ben@prod-web-1</b>:<b class=\"bold c4\">/srv/shop</b>$ sudo sup<b class=\"cur\"> </b>"
+        ]
+      ]
+    ],
+    [
+      16.46,
+      [
+        [
+          7,
+          "<b class=\"bold c2\">ben@prod-web-1</b>:<b class=\"bold c4\">/srv/shop</b>$ sudo supe<b class=\"cur\"> </b>"
+        ]
+      ]
+    ],
+    [
+      16.5,
+      [
+        [
+          7,
+          "<b class=\"bold c2\">ben@prod-web-1</b>:<b class=\"bold c4\">/srv/shop</b>$ sudo super<b class=\"cur\"> </b>"
+        ]
+      ]
+    ],
+    [
+      16.54,
+      [
+        [
+          7,
+          "<b class=\"bold c2\">ben@prod-web-1</b>:<b class=\"bold c4\">/srv/shop</b>$ sudo superv<b class=\"cur\"> </b>"
+        ]
+      ]
+    ],
+    [
+      16.59,
+      [
+        [
+          7,
+          "<b class=\"bold c2\">ben@prod-web-1</b>:<b class=\"bold c4\">/srv/shop</b>$ sudo supervi<b class=\"cur\"> </b>"
+        ]
+      ]
+    ],
+    [
+      16.68,
+      [
+        [
+          7,
+          "<b class=\"bold c2\">ben@prod-web-1</b>:<b class=\"bold c4\">/srv/shop</b>$ sudo supervis<b class=\"cur\"> </b>"
+        ]
+      ]
+    ],
+    [
+      16.74,
+      [
+        [
+          7,
+          "<b class=\"bold c2\">ben@prod-web-1</b>:<b class=\"bold c4\">/srv/shop</b>$ sudo superviso<b class=\"cur\"> </b>"
+        ]
+      ]
+    ],
+    [
+      16.8,
+      [
+        [
+          7,
+          "<b class=\"bold c2\">ben@prod-web-1</b>:<b class=\"bold c4\">/srv/shop</b>$ sudo supervisor<b class=\"cur\"> </b>"
+        ]
+      ]
+    ],
+    [
+      16.84,
+      [
+        [
+          7,
+          "<b class=\"bold c2\">ben@prod-web-1</b>:<b class=\"bold c4\">/srv/shop</b>$ sudo supervisorc<b class=\"cur\"> </b>"
+        ]
+      ]
+    ],
+    [
+      16.95,
+      [
+        [
+          7,
+          "<b class=\"bold c2\">ben@prod-web-1</b>:<b class=\"bold c4\">/srv/shop</b>$ sudo supervisorct<b class=\"cur\"> </b>"
+        ]
+      ]
+    ],
+    [
+      17.02,
+      [
+        [
+          7,
+          "<b class=\"bold c2\">ben@prod-web-1</b>:<b class=\"bold c4\">/srv/shop</b>$ sudo supervisorctl<b class=\"cur\"> </b>"
+        ]
+      ]
+    ],
+    [
+      17.07,
+      [
+        [
+          7,
+          "<b class=\"bold c2\">ben@prod-web-1</b>:<b class=\"bold c4\">/srv/shop</b>$ sudo supervisorctl <b class=\"cur\"> </b>"
+        ]
+      ]
+    ],
+    [
+      17.23,
+      [
+        [
+          7,
+          "<b class=\"bold c2\">ben@prod-web-1</b>:<b class=\"bold c4\">/srv/shop</b>$ sudo supervisorctl s<b class=\"cur\"> </b>"
+        ]
+      ]
+    ],
+    [
+      17.27,
+      [
+        [
+          7,
+          "<b class=\"bold c2\">ben@prod-web-1</b>:<b class=\"bold c4\">/srv/shop</b>$ sudo supervisorctl st<b class=\"cur\"> </b>"
+        ]
+      ]
+    ],
+    [
+      17.36,
+      [
+        [
+          7,
+          "<b class=\"bold c2\">ben@prod-web-1</b>:<b class=\"bold c4\">/srv/shop</b>$ sudo supervisorctl sta<b class=\"cur\"> </b>"
+        ]
+      ]
+    ],
+    [
+      17.41,
+      [
+        [
+          7,
+          "<b class=\"bold c2\">ben@prod-web-1</b>:<b class=\"bold c4\">/srv/shop</b>$ sudo supervisorctl stat<b class=\"cur\"> </b>"
+        ]
+      ]
+    ],
+    [
+      17.45,
+      [
+        [
+          7,
+          "<b class=\"bold c2\">ben@prod-web-1</b>:<b class=\"bold c4\">/srv/shop</b>$ sudo supervisorctl statu<b class=\"cur\"> </b>"
+        ]
+      ]
+    ],
+    [
+      17.52,
+      [
+        [
+          7,
+          "<b class=\"bold c2\">ben@prod-web-1</b>:<b class=\"bold c4\">/srv/shop</b>$ sudo supervisorctl status<b class=\"cur\"> </b>"
+        ]
+      ]
+    ],
+    [
+      17.92,
+      [
+        [7, "<b class=\"bold c2\">ben@prod-web-1</b>:<b class=\"bold c4\">/srv/shop</b>$ sudo supervisorctl status"],
+        [8, "<b class=\"cur\"> </b>"]
+      ]
+    ],
+    [
+      18.1,
+      [
+        [8, "shop                             RUNNING   pid 3685, uptime 0:00:25"],
+        [9, "<b class=\"cur\"> </b>"]
+      ]
+    ],
+    [
+      18.16,
+      [[9, "<b class=\"bold c2\">ben@prod-web-1</b>:<b class=\"bold c4\">/srv/shop</b>$ <b class=\"cur\"> </b>"]]
+    ],
+    [
+      21.13,
+      [[9, "<b class=\"bold c2\">ben@prod-web-1</b>:<b class=\"bold c4\">/srv/shop</b>$ g<b class=\"cur\"> </b>"]]
+    ],
+    [
+      21.23,
+      [[9, "<b class=\"bold c2\">ben@prod-web-1</b>:<b class=\"bold c4\">/srv/shop</b>$ gi<b class=\"cur\"> </b>"]]
+    ],
+    [
+      21.28,
+      [[9, "<b class=\"bold c2\">ben@prod-web-1</b>:<b class=\"bold c4\">/srv/shop</b>$ git<b class=\"cur\"> </b>"]]
+    ],
+    [
+      21.36,
+      [[9, "<b class=\"bold c2\">ben@prod-web-1</b>:<b class=\"bold c4\">/srv/shop</b>$ git <b class=\"cur\"> </b>"]]
+    ],
+    [
+      21.45,
+      [[9, "<b class=\"bold c2\">ben@prod-web-1</b>:<b class=\"bold c4\">/srv/shop</b>$ git l<b class=\"cur\"> </b>"]]
+    ],
+    [
+      21.56,
+      [[9, "<b class=\"bold c2\">ben@prod-web-1</b>:<b class=\"bold c4\">/srv/shop</b>$ git lo<b class=\"cur\"> </b>"]]
+    ],
+    [
+      21.63,
+      [[9, "<b class=\"bold c2\">ben@prod-web-1</b>:<b class=\"bold c4\">/srv/shop</b>$ git log<b class=\"cur\"> </b>"]]
+    ],
+    [
+      21.68,
+      [
+        [
+          9,
+          "<b class=\"bold c2\">ben@prod-web-1</b>:<b class=\"bold c4\">/srv/shop</b>$ git log <b class=\"cur\"> </b>"
+        ]
+      ]
+    ],
+    [
+      21.87,
+      [
+        [
+          9,
+          "<b class=\"bold c2\">ben@prod-web-1</b>:<b class=\"bold c4\">/srv/shop</b>$ git log -<b class=\"cur\"> </b>"
+        ]
+      ]
+    ],
+    [
+      21.94,
+      [
+        [
+          9,
+          "<b class=\"bold c2\">ben@prod-web-1</b>:<b class=\"bold c4\">/srv/shop</b>$ git log --<b class=\"cur\"> </b>"
+        ]
+      ]
+    ],
+    [
+      21.99,
+      [
+        [
+          9,
+          "<b class=\"bold c2\">ben@prod-web-1</b>:<b class=\"bold c4\">/srv/shop</b>$ git log --o<b class=\"cur\"> </b>"
+        ]
+      ]
+    ],
+    [
+      22.09,
+      [
+        [
+          9,
+          "<b class=\"bold c2\">ben@prod-web-1</b>:<b class=\"bold c4\">/srv/shop</b>$ git log --on<b class=\"cur\"> </b>"
+        ]
+      ]
+    ],
+    [
+      22.19,
+      [
+        [
+          9,
+          "<b class=\"bold c2\">ben@prod-web-1</b>:<b class=\"bold c4\">/srv/shop</b>$ git log --one<b class=\"cur\"> </b>"
+        ]
+      ]
+    ],
+    [
+      22.26,
+      [
+        [
+          9,
+          "<b class=\"bold c2\">ben@prod-web-1</b>:<b class=\"bold c4\">/srv/shop</b>$ git log --onel<b class=\"cur\"> </b>"
+        ]
+      ]
+    ],
+    [
+      22.3,
+      [
+        [
+          9,
+          "<b class=\"bold c2\">ben@prod-web-1</b>:<b class=\"bold c4\">/srv/shop</b>$ git log --oneli<b class=\"cur\"> </b>"
+        ]
+      ]
+    ],
+    [
+      22.36,
+      [
+        [
+          9,
+          "<b class=\"bold c2\">ben@prod-web-1</b>:<b class=\"bold c4\">/srv/shop</b>$ git log --onelin<b class=\"cur\"> </b>"
+        ]
+      ]
+    ],
+    [
+      22.41,
+      [
+        [
+          9,
+          "<b class=\"bold c2\">ben@prod-web-1</b>:<b class=\"bold c4\">/srv/shop</b>$ git log --oneline<b class=\"cur\"> </b>"
+        ]
+      ]
+    ],
+    [
+      22.46,
+      [
+        [
+          9,
+          "<b class=\"bold c2\">ben@prod-web-1</b>:<b class=\"bold c4\">/srv/shop</b>$ git log --oneline <b class=\"cur\"> </b>"
+        ]
+      ]
+    ],
+    [
+      22.51,
+      [
+        [
+          9,
+          "<b class=\"bold c2\">ben@prod-web-1</b>:<b class=\"bold c4\">/srv/shop</b>$ git log --oneline -<b class=\"cur\"> </b>"
+        ]
+      ]
+    ],
+    [
+      22.56,
+      [
+        [
+          9,
+          "<b class=\"bold c2\">ben@prod-web-1</b>:<b class=\"bold c4\">/srv/shop</b>$ git log --oneline -3<b class=\"cur\"> </b>"
+        ]
+      ]
+    ],
+    [
+      22.95,
+      [
+        [9, "<b class=\"bold c2\">ben@prod-web-1</b>:<b class=\"bold c4\">/srv/shop</b>$ git log --oneline -3"],
+        [
+          10,
+          "<b class=\"c3\">08b3e6c (</b><b class=\"bold c6\">HEAD -&gt; </b><b class=\"bold c2\">main</b><b class=\"c3\">)</b> Tidy up the config"
+        ],
+        [11, "<b class=\"c3\">9213481</b> Add gift cards"],
+        [12, "<b class=\"c3\">9c523e2</b> Show prices in euros"],
+        [13, "<b class=\"bold c2\">ben@prod-web-1</b>:<b class=\"bold c4\">/srv/shop</b>$ <b class=\"cur\"> </b>"]
+      ]
+    ],
+    [
+      25.75,
+      [[13, "<b class=\"bold c2\">ben@prod-web-1</b>:<b class=\"bold c4\">/srv/shop</b>$ g<b class=\"cur\"> </b>"]]
+    ],
+    [
+      25.86,
+      [[13, "<b class=\"bold c2\">ben@prod-web-1</b>:<b class=\"bold c4\">/srv/shop</b>$ gi<b class=\"cur\"> </b>"]]
+    ],
+    [
+      25.93,
+      [[13, "<b class=\"bold c2\">ben@prod-web-1</b>:<b class=\"bold c4\">/srv/shop</b>$ git<b class=\"cur\"> </b>"]]
+    ],
+    [
+      26.04,
+      [[13, "<b class=\"bold c2\">ben@prod-web-1</b>:<b class=\"bold c4\">/srv/shop</b>$ git <b class=\"cur\"> </b>"]]
+    ],
+    [
+      26.11,
+      [[13, "<b class=\"bold c2\">ben@prod-web-1</b>:<b class=\"bold c4\">/srv/shop</b>$ git d<b class=\"cur\"> </b>"]]
+    ],
+    [
+      26.19,
+      [[13, "<b class=\"bold c2\">ben@prod-web-1</b>:<b class=\"bold c4\">/srv/shop</b>$ git di<b class=\"cur\"> </b>"]]
+    ],
+    [
+      26.29,
+      [
+        [
+          13,
+          "<b class=\"bold c2\">ben@prod-web-1</b>:<b class=\"bold c4\">/srv/shop</b>$ git dif<b class=\"cur\"> </b>"
+        ]
+      ]
+    ],
+    [
+      26.38,
+      [
+        [
+          13,
+          "<b class=\"bold c2\">ben@prod-web-1</b>:<b class=\"bold c4\">/srv/shop</b>$ git diff<b class=\"cur\"> </b>"
+        ]
+      ]
+    ],
+    [
+      26.45,
+      [
+        [
+          13,
+          "<b class=\"bold c2\">ben@prod-web-1</b>:<b class=\"bold c4\">/srv/shop</b>$ git diff <b class=\"cur\"> </b>"
+        ]
+      ]
+    ],
+    [
+      26.61,
+      [
+        [
+          13,
+          "<b class=\"bold c2\">ben@prod-web-1</b>:<b class=\"bold c4\">/srv/shop</b>$ git diff H<b class=\"cur\"> </b>"
+        ]
+      ]
+    ],
+    [
+      26.71,
+      [
+        [
+          13,
+          "<b class=\"bold c2\">ben@prod-web-1</b>:<b class=\"bold c4\">/srv/shop</b>$ git diff HE<b class=\"cur\"> </b>"
+        ]
+      ]
+    ],
+    [
+      26.82,
+      [
+        [
+          13,
+          "<b class=\"bold c2\">ben@prod-web-1</b>:<b class=\"bold c4\">/srv/shop</b>$ git diff HEA<b class=\"cur\"> </b>"
+        ]
+      ]
+    ],
+    [
+      26.92,
+      [
+        [
+          13,
+          "<b class=\"bold c2\">ben@prod-web-1</b>:<b class=\"bold c4\">/srv/shop</b>$ git diff HEAD<b class=\"cur\"> </b>"
+        ]
+      ]
+    ],
+    [
+      26.98,
+      [
+        [
+          13,
+          "<b class=\"bold c2\">ben@prod-web-1</b>:<b class=\"bold c4\">/srv/shop</b>$ git diff HEAD~<b class=\"cur\"> </b>"
+        ]
+      ]
+    ],
+    [
+      27.07,
+      [
+        [
+          13,
+          "<b class=\"bold c2\">ben@prod-web-1</b>:<b class=\"bold c4\">/srv/shop</b>$ git diff HEAD~1<b class=\"cur\"> </b>"
+        ]
+      ]
+    ],
+    [
+      27.52,
+      [
+        [0, "<b class=\"bold c2\">ben@prod-web-1</b>:<b class=\"bold c4\">/srv/shop</b>$ sudo supervisorctl status"],
+        [1, "shop                             RUNNING   pid 3685, uptime 0:00:25"],
+        [2, "<b class=\"bold c2\">ben@prod-web-1</b>:<b class=\"bold c4\">/srv/shop</b>$ git log --oneline -3"],
+        [
+          3,
+          "<b class=\"c3\">08b3e6c (</b><b class=\"bold c6\">HEAD -&gt; </b><b class=\"bold c2\">main</b><b class=\"c3\">)</b> Tidy up the config"
+        ],
+        [4, "<b class=\"c3\">9213481</b> Add gift cards"],
+        [5, "<b class=\"c3\">9c523e2</b> Show prices in euros"],
+        [6, "<b class=\"bold c2\">ben@prod-web-1</b>:<b class=\"bold c4\">/srv/shop</b>$ git diff HEAD~1"],
+        [7, "<b class=\"bold\">diff --git a/config.json b/config.json</b>"],
+        [8, "<b class=\"bold\">index ccbaa80..cf56d1a 100644</b>"],
+        [9, "<b class=\"bold\">--- a/config.json</b>"],
+        [10, "<b class=\"bold\">+++ b/config.json</b>"],
+        [11, "<b class=\"c6\">@@ -1,6 +1,6 @@</b>"],
+        [12, " {"],
+        [13, "   \"name\": \"shop\","],
+        [14, "<b class=\"c1\">-  \"port\": 3000,</b>"],
+        [15, "<b class=\"c2\">+  \"port\": 3001,</b>"],
+        [16, "   \"currency\": \"EUR\","],
+        [17, "   \"giftCards\": true"],
+        [18, " }"],
+        [19, "<b class=\"bold c2\">ben@prod-web-1</b>:<b class=\"bold c4\">/srv/shop</b>$ <b class=\"cur\"> </b>"]
+      ]
+    ],
+    [
+      34.02,
+      [[19, "<b class=\"bold c2\">ben@prod-web-1</b>:<b class=\"bold c4\">/srv/shop</b>$ g<b class=\"cur\"> </b>"]]
+    ],
+    [
+      34.1,
+      [[19, "<b class=\"bold c2\">ben@prod-web-1</b>:<b class=\"bold c4\">/srv/shop</b>$ gi<b class=\"cur\"> </b>"]]
+    ],
+    [
+      34.2,
+      [[19, "<b class=\"bold c2\">ben@prod-web-1</b>:<b class=\"bold c4\">/srv/shop</b>$ git<b class=\"cur\"> </b>"]]
+    ],
+    [
+      34.27,
+      [[19, "<b class=\"bold c2\">ben@prod-web-1</b>:<b class=\"bold c4\">/srv/shop</b>$ git <b class=\"cur\"> </b>"]]
+    ],
+    [
+      34.36,
+      [[19, "<b class=\"bold c2\">ben@prod-web-1</b>:<b class=\"bold c4\">/srv/shop</b>$ git r<b class=\"cur\"> </b>"]]
+    ],
+    [
+      34.41,
+      [[19, "<b class=\"bold c2\">ben@prod-web-1</b>:<b class=\"bold c4\">/srv/shop</b>$ git re<b class=\"cur\"> </b>"]]
+    ],
+    [
+      34.52,
+      [
+        [
+          19,
+          "<b class=\"bold c2\">ben@prod-web-1</b>:<b class=\"bold c4\">/srv/shop</b>$ git rev<b class=\"cur\"> </b>"
+        ]
+      ]
+    ],
+    [
+      34.62,
+      [
+        [
+          19,
+          "<b class=\"bold c2\">ben@prod-web-1</b>:<b class=\"bold c4\">/srv/shop</b>$ git reve<b class=\"cur\"> </b>"
+        ]
+      ]
+    ],
+    [
+      34.66,
+      [
+        [
+          19,
+          "<b class=\"bold c2\">ben@prod-web-1</b>:<b class=\"bold c4\">/srv/shop</b>$ git rever<b class=\"cur\"> </b>"
+        ]
+      ]
+    ],
+    [
+      34.77,
+      [
+        [
+          19,
+          "<b class=\"bold c2\">ben@prod-web-1</b>:<b class=\"bold c4\">/srv/shop</b>$ git revert<b class=\"cur\"> </b>"
+        ]
+      ]
+    ],
+    [
+      34.88,
+      [
+        [
+          19,
+          "<b class=\"bold c2\">ben@prod-web-1</b>:<b class=\"bold c4\">/srv/shop</b>$ git revert <b class=\"cur\"> </b>"
+        ]
+      ]
+    ],
+    [
+      35.08,
+      [
+        [
+          19,
+          "<b class=\"bold c2\">ben@prod-web-1</b>:<b class=\"bold c4\">/srv/shop</b>$ git revert -<b class=\"cur\"> </b>"
+        ]
+      ]
+    ],
+    [
+      35.19,
+      [
+        [
+          19,
+          "<b class=\"bold c2\">ben@prod-web-1</b>:<b class=\"bold c4\">/srv/shop</b>$ git revert --<b class=\"cur\"> </b>"
+        ]
+      ]
+    ],
+    [
+      35.23,
+      [
+        [
+          19,
+          "<b class=\"bold c2\">ben@prod-web-1</b>:<b class=\"bold c4\">/srv/shop</b>$ git revert --n<b class=\"cur\"> </b>"
+        ]
+      ]
+    ],
+    [
+      35.34,
+      [
+        [
+          19,
+          "<b class=\"bold c2\">ben@prod-web-1</b>:<b class=\"bold c4\">/srv/shop</b>$ git revert --no<b class=\"cur\"> </b>"
+        ]
+      ]
+    ],
+    [
+      35.43,
+      [
+        [
+          19,
+          "<b class=\"bold c2\">ben@prod-web-1</b>:<b class=\"bold c4\">/srv/shop</b>$ git revert --no-<b class=\"cur\"> </b>"
+        ]
+      ]
+    ],
+    [
+      35.47,
+      [
+        [
+          19,
+          "<b class=\"bold c2\">ben@prod-web-1</b>:<b class=\"bold c4\">/srv/shop</b>$ git revert --no-e<b class=\"cur\"> </b>"
+        ]
+      ]
+    ],
+    [
+      35.51,
+      [
+        [
+          19,
+          "<b class=\"bold c2\">ben@prod-web-1</b>:<b class=\"bold c4\">/srv/shop</b>$ git revert --no-ed<b class=\"cur\"> </b>"
+        ]
+      ]
+    ],
+    [
+      35.6,
+      [
+        [
+          19,
+          "<b class=\"bold c2\">ben@prod-web-1</b>:<b class=\"bold c4\">/srv/shop</b>$ git revert --no-edi<b class=\"cur\"> </b>"
+        ]
+      ]
+    ],
+    [
+      35.67,
+      [
+        [
+          19,
+          "<b class=\"bold c2\">ben@prod-web-1</b>:<b class=\"bold c4\">/srv/shop</b>$ git revert --no-edit<b class=\"cur\"> </b>"
+        ]
+      ]
+    ],
+    [
+      35.77,
+      [
+        [
+          19,
+          "<b class=\"bold c2\">ben@prod-web-1</b>:<b class=\"bold c4\">/srv/shop</b>$ git revert --no-edit <b class=\"cur\"> </b>"
+        ]
+      ]
+    ],
+    [
+      35.99,
+      [
+        [
+          19,
+          "<b class=\"bold c2\">ben@prod-web-1</b>:<b class=\"bold c4\">/srv/shop</b>$ git revert --no-edit H<b class=\"cur\"> </b>"
+        ]
+      ]
+    ],
+    [
+      36.03,
+      [
+        [
+          19,
+          "<b class=\"bold c2\">ben@prod-web-1</b>:<b class=\"bold c4\">/srv/shop</b>$ git revert --no-edit HE<b class=\"cur\"> </b>"
+        ]
+      ]
+    ],
+    [
+      36.13,
+      [
+        [
+          19,
+          "<b class=\"bold c2\">ben@prod-web-1</b>:<b class=\"bold c4\">/srv/shop</b>$ git revert --no-edit HEA<b class=\"cur\"> </b>"
+        ]
+      ]
+    ],
+    [
+      36.17,
+      [
+        [
+          19,
+          "<b class=\"bold c2\">ben@prod-web-1</b>:<b class=\"bold c4\">/srv/shop</b>$ git revert --no-edit HEAD<b class=\"cur\"> </b>"
+        ]
+      ]
+    ],
+    [
+      36.63,
+      [
+        [0, "<b class=\"c3\">9213481</b> Add gift cards"],
+        [1, "<b class=\"c3\">9c523e2</b> Show prices in euros"],
+        [2, "<b class=\"bold c2\">ben@prod-web-1</b>:<b class=\"bold c4\">/srv/shop</b>$ git diff HEAD~1"],
+        [3, "<b class=\"bold\">diff --git a/config.json b/config.json</b>"],
+        [4, "<b class=\"bold\">index ccbaa80..cf56d1a 100644</b>"],
+        [5, "<b class=\"bold\">--- a/config.json</b>"],
+        [6, "<b class=\"bold\">+++ b/config.json</b>"],
+        [7, "<b class=\"c6\">@@ -1,6 +1,6 @@</b>"],
+        [8, " {"],
+        [9, "   \"name\": \"shop\","],
+        [10, "<b class=\"c1\">-  \"port\": 3000,</b>"],
+        [11, "<b class=\"c2\">+  \"port\": 3001,</b>"],
+        [12, "   \"currency\": \"EUR\","],
+        [13, "   \"giftCards\": true"],
+        [14, " }"],
+        [15, "<b class=\"bold c2\">ben@prod-web-1</b>:<b class=\"bold c4\">/srv/shop</b>$ git revert --no-edit HEAD"],
+        [16, "[main 3930208] Revert \"Tidy up the config\""],
+        [17, " Date: Fri Jan 1 16:09:20 2027 +0000"],
+        [18, " 1 file changed, 1 insertion(+), 1 deletion(-)"],
+        [19, "<b class=\"bold c2\">ben@prod-web-1</b>:<b class=\"bold c4\">/srv/shop</b>$ <b class=\"cur\"> </b>"]
+      ]
+    ],
+    [
+      39.02,
+      [[19, "<b class=\"bold c2\">ben@prod-web-1</b>:<b class=\"bold c4\">/srv/shop</b>$ s<b class=\"cur\"> </b>"]]
+    ],
+    [
+      39.07,
+      [[19, "<b class=\"bold c2\">ben@prod-web-1</b>:<b class=\"bold c4\">/srv/shop</b>$ su<b class=\"cur\"> </b>"]]
+    ],
+    [
+      39.17,
+      [[19, "<b class=\"bold c2\">ben@prod-web-1</b>:<b class=\"bold c4\">/srv/shop</b>$ sud<b class=\"cur\"> </b>"]]
+    ],
+    [
+      39.26,
+      [[19, "<b class=\"bold c2\">ben@prod-web-1</b>:<b class=\"bold c4\">/srv/shop</b>$ sudo<b class=\"cur\"> </b>"]]
+    ],
+    [
+      39.36,
+      [[19, "<b class=\"bold c2\">ben@prod-web-1</b>:<b class=\"bold c4\">/srv/shop</b>$ sudo <b class=\"cur\"> </b>"]]
+    ],
+    [
+      39.43,
+      [[19, "<b class=\"bold c2\">ben@prod-web-1</b>:<b class=\"bold c4\">/srv/shop</b>$ sudo s<b class=\"cur\"> </b>"]]
+    ],
+    [
+      39.48,
+      [
+        [
+          19,
+          "<b class=\"bold c2\">ben@prod-web-1</b>:<b class=\"bold c4\">/srv/shop</b>$ sudo su<b class=\"cur\"> </b>"
+        ]
+      ]
+    ],
+    [
+      39.57,
+      [
+        [
+          19,
+          "<b class=\"bold c2\">ben@prod-web-1</b>:<b class=\"bold c4\">/srv/shop</b>$ sudo sup<b class=\"cur\"> </b>"
+        ]
+      ]
+    ],
+    [
+      39.63,
+      [
+        [
+          19,
+          "<b class=\"bold c2\">ben@prod-web-1</b>:<b class=\"bold c4\">/srv/shop</b>$ sudo supe<b class=\"cur\"> </b>"
+        ]
+      ]
+    ],
+    [
+      39.73,
+      [
+        [
+          19,
+          "<b class=\"bold c2\">ben@prod-web-1</b>:<b class=\"bold c4\">/srv/shop</b>$ sudo super<b class=\"cur\"> </b>"
+        ]
+      ]
+    ],
+    [
+      39.83,
+      [
+        [
+          19,
+          "<b class=\"bold c2\">ben@prod-web-1</b>:<b class=\"bold c4\">/srv/shop</b>$ sudo superv<b class=\"cur\"> </b>"
+        ]
+      ]
+    ],
+    [
+      39.9,
+      [
+        [
+          19,
+          "<b class=\"bold c2\">ben@prod-web-1</b>:<b class=\"bold c4\">/srv/shop</b>$ sudo supervi<b class=\"cur\"> </b>"
+        ]
+      ]
+    ],
+    [
+      39.97,
+      [
+        [
+          19,
+          "<b class=\"bold c2\">ben@prod-web-1</b>:<b class=\"bold c4\">/srv/shop</b>$ sudo supervis<b class=\"cur\"> </b>"
+        ]
+      ]
+    ],
+    [
+      40.01,
+      [
+        [
+          19,
+          "<b class=\"bold c2\">ben@prod-web-1</b>:<b class=\"bold c4\">/srv/shop</b>$ sudo superviso<b class=\"cur\"> </b>"
+        ]
+      ]
+    ],
+    [
+      40.05,
+      [
+        [
+          19,
+          "<b class=\"bold c2\">ben@prod-web-1</b>:<b class=\"bold c4\">/srv/shop</b>$ sudo supervisor<b class=\"cur\"> </b>"
+        ]
+      ]
+    ],
+    [
+      40.13,
+      [
+        [
+          19,
+          "<b class=\"bold c2\">ben@prod-web-1</b>:<b class=\"bold c4\">/srv/shop</b>$ sudo supervisorc<b class=\"cur\"> </b>"
+        ]
+      ]
+    ],
+    [
+      40.2,
+      [
+        [
+          19,
+          "<b class=\"bold c2\">ben@prod-web-1</b>:<b class=\"bold c4\">/srv/shop</b>$ sudo supervisorct<b class=\"cur\"> </b>"
+        ]
+      ]
+    ],
+    [
+      40.3,
+      [
+        [
+          19,
+          "<b class=\"bold c2\">ben@prod-web-1</b>:<b class=\"bold c4\">/srv/shop</b>$ sudo supervisorctl<b class=\"cur\"> </b>"
+        ]
+      ]
+    ],
+    [
+      40.38,
+      [
+        [
+          19,
+          "<b class=\"bold c2\">ben@prod-web-1</b>:<b class=\"bold c4\">/srv/shop</b>$ sudo supervisorctl <b class=\"cur\"> </b>"
+        ]
+      ]
+    ],
+    [
+      40.54,
+      [
+        [
+          19,
+          "<b class=\"bold c2\">ben@prod-web-1</b>:<b class=\"bold c4\">/srv/shop</b>$ sudo supervisorctl r<b class=\"cur\"> </b>"
+        ]
+      ]
+    ],
+    [
+      40.64,
+      [
+        [
+          19,
+          "<b class=\"bold c2\">ben@prod-web-1</b>:<b class=\"bold c4\">/srv/shop</b>$ sudo supervisorctl re<b class=\"cur\"> </b>"
+        ]
+      ]
+    ],
+    [
+      40.71,
+      [
+        [
+          19,
+          "<b class=\"bold c2\">ben@prod-web-1</b>:<b class=\"bold c4\">/srv/shop</b>$ sudo supervisorctl res<b class=\"cur\"> </b>"
+        ]
+      ]
+    ],
+    [
+      40.75,
+      [
+        [
+          19,
+          "<b class=\"bold c2\">ben@prod-web-1</b>:<b class=\"bold c4\">/srv/shop</b>$ sudo supervisorctl rest<b class=\"cur\"> </b>"
+        ]
+      ]
+    ],
+    [
+      40.84,
+      [
+        [
+          19,
+          "<b class=\"bold c2\">ben@prod-web-1</b>:<b class=\"bold c4\">/srv/shop</b>$ sudo supervisorctl resta<b class=\"cur\"> </b>"
+        ]
+      ]
+    ],
+    [
+      40.94,
+      [
+        [
+          19,
+          "<b class=\"bold c2\">ben@prod-web-1</b>:<b class=\"bold c4\">/srv/shop</b>$ sudo supervisorctl restar<b class=\"cur\"> </b>"
+        ]
+      ]
+    ],
+    [
+      40.99,
+      [
+        [
+          19,
+          "<b class=\"bold c2\">ben@prod-web-1</b>:<b class=\"bold c4\">/srv/shop</b>$ sudo supervisorctl restart<b class=\"cur\"> </b>"
+        ]
+      ]
+    ],
+    [
+      41.06,
+      [
+        [
+          19,
+          "<b class=\"bold c2\">ben@prod-web-1</b>:<b class=\"bold c4\">/srv/shop</b>$ sudo supervisorctl restart <b class=\"cur\"> </b>"
+        ]
+      ]
+    ],
+    [
+      41.13,
+      [
+        [
+          19,
+          "<b class=\"bold c2\">ben@prod-web-1</b>:<b class=\"bold c4\">/srv/shop</b>$ sudo supervisorctl restart s<b class=\"cur\"> </b>"
+        ]
+      ]
+    ],
+    [
+      41.18,
+      [
+        [
+          19,
+          "<b class=\"bold c2\">ben@prod-web-1</b>:<b class=\"bold c4\">/srv/shop</b>$ sudo supervisorctl restart sh<b class=\"cur\"> </b>"
+        ]
+      ]
+    ],
+    [
+      41.24,
+      [
+        [
+          19,
+          "<b class=\"bold c2\">ben@prod-web-1</b>:<b class=\"bold c4\">/srv/shop</b>$ sudo supervisorctl restart sho<b class=\"cur\"> </b>"
+        ]
+      ]
+    ],
+    [
+      41.31,
+      [
+        [
+          19,
+          "<b class=\"bold c2\">ben@prod-web-1</b>:<b class=\"bold c4\">/srv/shop</b>$ sudo supervisorctl restart shop<b class=\"cur\"> </b>"
+        ]
+      ]
+    ],
+    [
+      41.77,
+      [
+        [0, "<b class=\"c3\">9c523e2</b> Show prices in euros"],
+        [1, "<b class=\"bold c2\">ben@prod-web-1</b>:<b class=\"bold c4\">/srv/shop</b>$ git diff HEAD~1"],
+        [2, "<b class=\"bold\">diff --git a/config.json b/config.json</b>"],
+        [3, "<b class=\"bold\">index ccbaa80..cf56d1a 100644</b>"],
+        [4, "<b class=\"bold\">--- a/config.json</b>"],
+        [5, "<b class=\"bold\">+++ b/config.json</b>"],
+        [6, "<b class=\"c6\">@@ -1,6 +1,6 @@</b>"],
+        [7, " {"],
+        [8, "   \"name\": \"shop\","],
+        [9, "<b class=\"c1\">-  \"port\": 3000,</b>"],
+        [10, "<b class=\"c2\">+  \"port\": 3001,</b>"],
+        [11, "   \"currency\": \"EUR\","],
+        [12, "   \"giftCards\": true"],
+        [13, " }"],
+        [14, "<b class=\"bold c2\">ben@prod-web-1</b>:<b class=\"bold c4\">/srv/shop</b>$ git revert --no-edit HEAD"],
+        [15, "[main 3930208] Revert \"Tidy up the config\""],
+        [16, " Date: Fri Jan 1 16:09:20 2027 +0000"],
+        [17, " 1 file changed, 1 insertion(+), 1 deletion(-)"],
+        [
+          18,
+          "<b class=\"bold c2\">ben@prod-web-1</b>:<b class=\"bold c4\">/srv/shop</b>$ sudo supervisorctl restart shop"
+        ],
+        [19, "<b class=\"cur\"> </b>"]
+      ]
+    ],
+    [
+      42,
+      [
+        [0, "<b class=\"bold c2\">ben@prod-web-1</b>:<b class=\"bold c4\">/srv/shop</b>$ git diff HEAD~1"],
+        [1, "<b class=\"bold\">diff --git a/config.json b/config.json</b>"],
+        [2, "<b class=\"bold\">index ccbaa80..cf56d1a 100644</b>"],
+        [3, "<b class=\"bold\">--- a/config.json</b>"],
+        [4, "<b class=\"bold\">+++ b/config.json</b>"],
+        [5, "<b class=\"c6\">@@ -1,6 +1,6 @@</b>"],
+        [6, " {"],
+        [7, "   \"name\": \"shop\","],
+        [8, "<b class=\"c1\">-  \"port\": 3000,</b>"],
+        [9, "<b class=\"c2\">+  \"port\": 3001,</b>"],
+        [10, "   \"currency\": \"EUR\","],
+        [11, "   \"giftCards\": true"],
+        [12, " }"],
+        [13, "<b class=\"bold c2\">ben@prod-web-1</b>:<b class=\"bold c4\">/srv/shop</b>$ git revert --no-edit HEAD"],
+        [14, "[main 3930208] Revert \"Tidy up the config\""],
+        [15, " Date: Fri Jan 1 16:09:20 2027 +0000"],
+        [16, " 1 file changed, 1 insertion(+), 1 deletion(-)"],
+        [
+          17,
+          "<b class=\"bold c2\">ben@prod-web-1</b>:<b class=\"bold c4\">/srv/shop</b>$ sudo supervisorctl restart shop"
+        ],
+        [18, "shop: stopped"]
+      ]
+    ],
+    [
+      43.02,
+      [
+        [0, "<b class=\"bold\">diff --git a/config.json b/config.json</b>"],
+        [1, "<b class=\"bold\">index ccbaa80..cf56d1a 100644</b>"],
+        [2, "<b class=\"bold\">--- a/config.json</b>"],
+        [3, "<b class=\"bold\">+++ b/config.json</b>"],
+        [4, "<b class=\"c6\">@@ -1,6 +1,6 @@</b>"],
+        [5, " {"],
+        [6, "   \"name\": \"shop\","],
+        [7, "<b class=\"c1\">-  \"port\": 3000,</b>"],
+        [8, "<b class=\"c2\">+  \"port\": 3001,</b>"],
+        [9, "   \"currency\": \"EUR\","],
+        [10, "   \"giftCards\": true"],
+        [11, " }"],
+        [12, "<b class=\"bold c2\">ben@prod-web-1</b>:<b class=\"bold c4\">/srv/shop</b>$ git revert --no-edit HEAD"],
+        [13, "[main 3930208] Revert \"Tidy up the config\""],
+        [14, " Date: Fri Jan 1 16:09:20 2027 +0000"],
+        [15, " 1 file changed, 1 insertion(+), 1 deletion(-)"],
+        [
+          16,
+          "<b class=\"bold c2\">ben@prod-web-1</b>:<b class=\"bold c4\">/srv/shop</b>$ sudo supervisorctl restart shop"
+        ],
+        [17, "shop: stopped"],
+        [18, "shop: started"]
+      ]
+    ],
+    [
+      43.07,
+      [[19, "<b class=\"bold c2\">ben@prod-web-1</b>:<b class=\"bold c4\">/srv/shop</b>$ <b class=\"cur\"> </b>"]]
+    ],
+    [
+      45.37,
+      [[19, "<b class=\"bold c2\">ben@prod-web-1</b>:<b class=\"bold c4\">/srv/shop</b>$ c<b class=\"cur\"> </b>"]]
+    ],
+    [
+      45.41,
+      [[19, "<b class=\"bold c2\">ben@prod-web-1</b>:<b class=\"bold c4\">/srv/shop</b>$ cu<b class=\"cur\"> </b>"]]
+    ],
+    [
+      45.46,
+      [[19, "<b class=\"bold c2\">ben@prod-web-1</b>:<b class=\"bold c4\">/srv/shop</b>$ cur<b class=\"cur\"> </b>"]]
+    ],
+    [
+      45.54,
+      [[19, "<b class=\"bold c2\">ben@prod-web-1</b>:<b class=\"bold c4\">/srv/shop</b>$ curl<b class=\"cur\"> </b>"]]
+    ],
+    [
+      45.64,
+      [[19, "<b class=\"bold c2\">ben@prod-web-1</b>:<b class=\"bold c4\">/srv/shop</b>$ curl <b class=\"cur\"> </b>"]]
+    ],
+    [
+      45.71,
+      [[19, "<b class=\"bold c2\">ben@prod-web-1</b>:<b class=\"bold c4\">/srv/shop</b>$ curl -<b class=\"cur\"> </b>"]]
+    ],
+    [
+      45.81,
+      [
+        [
+          19,
+          "<b class=\"bold c2\">ben@prod-web-1</b>:<b class=\"bold c4\">/srv/shop</b>$ curl -s<b class=\"cur\"> </b>"
+        ]
+      ]
+    ],
+    [
+      45.91,
+      [
+        [
+          19,
+          "<b class=\"bold c2\">ben@prod-web-1</b>:<b class=\"bold c4\">/srv/shop</b>$ curl -sI<b class=\"cur\"> </b>"
+        ]
+      ]
+    ],
+    [
+      45.96,
+      [
+        [
+          19,
+          "<b class=\"bold c2\">ben@prod-web-1</b>:<b class=\"bold c4\">/srv/shop</b>$ curl -sI <b class=\"cur\"> </b>"
+        ]
+      ]
+    ],
+    [
+      46.17,
+      [
+        [
+          19,
+          "<b class=\"bold c2\">ben@prod-web-1</b>:<b class=\"bold c4\">/srv/shop</b>$ curl -sI s<b class=\"cur\"> </b>"
+        ]
+      ]
+    ],
+    [
+      46.23,
+      [
+        [
+          19,
+          "<b class=\"bold c2\">ben@prod-web-1</b>:<b class=\"bold c4\">/srv/shop</b>$ curl -sI sh<b class=\"cur\"> </b>"
+        ]
+      ]
+    ],
+    [
+      46.32,
+      [
+        [
+          19,
+          "<b class=\"bold c2\">ben@prod-web-1</b>:<b class=\"bold c4\">/srv/shop</b>$ curl -sI sho<b class=\"cur\"> </b>"
+        ]
+      ]
+    ],
+    [
+      46.39,
+      [
+        [
+          19,
+          "<b class=\"bold c2\">ben@prod-web-1</b>:<b class=\"bold c4\">/srv/shop</b>$ curl -sI shop<b class=\"cur\"> </b>"
+        ]
+      ]
+    ],
+    [
+      46.49,
+      [
+        [
+          19,
+          "<b class=\"bold c2\">ben@prod-web-1</b>:<b class=\"bold c4\">/srv/shop</b>$ curl -sI shop.<b class=\"cur\"> </b>"
+        ]
+      ]
+    ],
+    [
+      46.53,
+      [
+        [
+          19,
+          "<b class=\"bold c2\">ben@prod-web-1</b>:<b class=\"bold c4\">/srv/shop</b>$ curl -sI shop.e<b class=\"cur\"> </b>"
+        ]
+      ]
+    ],
+    [
+      46.63,
+      [
+        [
+          19,
+          "<b class=\"bold c2\">ben@prod-web-1</b>:<b class=\"bold c4\">/srv/shop</b>$ curl -sI shop.ex<b class=\"cur\"> </b>"
+        ]
+      ]
+    ],
+    [
+      46.68,
+      [
+        [
+          19,
+          "<b class=\"bold c2\">ben@prod-web-1</b>:<b class=\"bold c4\">/srv/shop</b>$ curl -sI shop.exa<b class=\"cur\"> </b>"
+        ]
+      ]
+    ],
+    [
+      46.73,
+      [
+        [
+          19,
+          "<b class=\"bold c2\">ben@prod-web-1</b>:<b class=\"bold c4\">/srv/shop</b>$ curl -sI shop.exam<b class=\"cur\"> </b>"
+        ]
+      ]
+    ],
+    [
+      46.8,
+      [
+        [
+          19,
+          "<b class=\"bold c2\">ben@prod-web-1</b>:<b class=\"bold c4\">/srv/shop</b>$ curl -sI shop.examp<b class=\"cur\"> </b>"
+        ]
+      ]
+    ],
+    [
+      46.86,
+      [
+        [
+          19,
+          "<b class=\"bold c2\">ben@prod-web-1</b>:<b class=\"bold c4\">/srv/shop</b>$ curl -sI shop.exampl<b class=\"cur\"> </b>"
+        ]
+      ]
+    ],
+    [
+      46.94,
+      [
+        [
+          19,
+          "<b class=\"bold c2\">ben@prod-web-1</b>:<b class=\"bold c4\">/srv/shop</b>$ curl -sI shop.example<b class=\"cur\"> </b>"
+        ]
+      ]
+    ],
+    [
+      47.04,
+      [
+        [
+          19,
+          "<b class=\"bold c2\">ben@prod-web-1</b>:<b class=\"bold c4\">/srv/shop</b>$ curl -sI shop.example.<b class=\"cur\"> </b>"
+        ]
+      ]
+    ],
+    [
+      47.13,
+      [
+        [
+          19,
+          "<b class=\"bold c2\">ben@prod-web-1</b>:<b class=\"bold c4\">/srv/shop</b>$ curl -sI shop.example.c<b class=\"cur\"> </b>"
+        ]
+      ]
+    ],
+    [
+      47.16,
+      [
+        [
+          19,
+          "<b class=\"bold c2\">ben@prod-web-1</b>:<b class=\"bold c4\">/srv/shop</b>$ curl -sI shop.example.co<b class=\"cur\"> </b>"
+        ]
+      ]
+    ],
+    [
+      47.23,
+      [
+        [
+          19,
+          "<b class=\"bold c2\">ben@prod-web-1</b>:<b class=\"bold c4\">/srv/shop</b>$ curl -sI shop.example.com<b class=\"cur\"> </b>"
+        ]
+      ]
+    ],
+    [
+      47.3,
+      [
+        [
+          19,
+          "<b class=\"bold c2\">ben@prod-web-1</b>:<b class=\"bold c4\">/srv/shop</b>$ curl -sI shop.example.com <b class=\"cur\"> </b>"
+        ]
+      ]
+    ],
+    [
+      47.37,
+      [
+        [
+          19,
+          "<b class=\"bold c2\">ben@prod-web-1</b>:<b class=\"bold c4\">/srv/shop</b>$ curl -sI shop.example.com |<b class=\"cur\"> </b>"
+        ]
+      ]
+    ],
+    [
+      47.44,
+      [
+        [
+          19,
+          "<b class=\"bold c2\">ben@prod-web-1</b>:<b class=\"bold c4\">/srv/shop</b>$ curl -sI shop.example.com | <b class=\"cur\"> </b>"
+        ]
+      ]
+    ],
+    [
+      47.6,
+      [
+        [
+          19,
+          "<b class=\"bold c2\">ben@prod-web-1</b>:<b class=\"bold c4\">/srv/shop</b>$ curl -sI shop.example.com | h<b class=\"cur\"> </b>"
+        ]
+      ]
+    ],
+    [
+      47.7,
+      [
+        [
+          19,
+          "<b class=\"bold c2\">ben@prod-web-1</b>:<b class=\"bold c4\">/srv/shop</b>$ curl -sI shop.example.com | he<b class=\"cur\"> </b>"
+        ]
+      ]
+    ],
+    [
+      47.77,
+      [
+        [
+          19,
+          "<b class=\"bold c2\">ben@prod-web-1</b>:<b class=\"bold c4\">/srv/shop</b>$ curl -sI shop.example.com | hea<b class=\"cur\"> </b>"
+        ]
+      ]
+    ],
+    [
+      47.86,
+      [
+        [
+          19,
+          "<b class=\"bold c2\">ben@prod-web-1</b>:<b class=\"bold c4\">/srv/shop</b>$ curl -sI shop.example.com | head<b class=\"cur\"> </b>"
+        ]
+      ]
+    ],
+    [
+      47.97,
+      [
+        [
+          19,
+          "<b class=\"bold c2\">ben@prod-web-1</b>:<b class=\"bold c4\">/srv/shop</b>$ curl -sI shop.example.com | head <b class=\"cur\"> </b>"
+        ]
+      ]
+    ],
+    [
+      48.05,
+      [
+        [
+          19,
+          "<b class=\"bold c2\">ben@prod-web-1</b>:<b class=\"bold c4\">/srv/shop</b>$ curl -sI shop.example.com | head -<b class=\"cur\"> </b>"
+        ]
+      ]
+    ],
+    [
+      48.13,
+      [
+        [
+          19,
+          "<b class=\"bold c2\">ben@prod-web-1</b>:<b class=\"bold c4\">/srv/shop</b>$ curl -sI shop.example.com | head -n<b class=\"cur\"> </b>"
+        ]
+      ]
+    ],
+    [
+      48.2,
+      [
+        [
+          19,
+          "<b class=\"bold c2\">ben@prod-web-1</b>:<b class=\"bold c4\">/srv/shop</b>$ curl -sI shop.example.com | head -n <b class=\"cur\"> </b>"
+        ]
+      ]
+    ],
+    [
+      48.3,
+      [
+        [
+          19,
+          "<b class=\"bold c2\">ben@prod-web-1</b>:<b class=\"bold c4\">/srv/shop</b>$ curl -sI shop.example.com | head -n 1<b class=\"cur\"> </b>"
+        ]
+      ]
+    ],
+    [
+      48.75,
+      [
+        [0, "<b class=\"bold\">index ccbaa80..cf56d1a 100644</b>"],
+        [1, "<b class=\"bold\">--- a/config.json</b>"],
+        [2, "<b class=\"bold\">+++ b/config.json</b>"],
+        [3, "<b class=\"c6\">@@ -1,6 +1,6 @@</b>"],
+        [4, " {"],
+        [5, "   \"name\": \"shop\","],
+        [6, "<b class=\"c1\">-  \"port\": 3000,</b>"],
+        [7, "<b class=\"c2\">+  \"port\": 3001,</b>"],
+        [8, "   \"currency\": \"EUR\","],
+        [9, "   \"giftCards\": true"],
+        [10, " }"],
+        [11, "<b class=\"bold c2\">ben@prod-web-1</b>:<b class=\"bold c4\">/srv/shop</b>$ git revert --no-edit HEAD"],
+        [12, "[main 3930208] Revert \"Tidy up the config\""],
+        [13, " Date: Fri Jan 1 16:09:20 2027 +0000"],
+        [14, " 1 file changed, 1 insertion(+), 1 deletion(-)"],
+        [
+          15,
+          "<b class=\"bold c2\">ben@prod-web-1</b>:<b class=\"bold c4\">/srv/shop</b>$ sudo supervisorctl restart shop"
+        ],
+        [16, "shop: stopped"],
+        [17, "shop: started"],
+        [
+          18,
+          "<b class=\"bold c2\">ben@prod-web-1</b>:<b class=\"bold c4\">/srv/shop</b>$ curl -sI shop.example.com | head -n 1"
+        ],
+        [19, "<b class=\"cur\"> </b>"]
+      ]
+    ],
+    [
+      48.77,
+      [
+        [0, "<b class=\"bold\">--- a/config.json</b>"],
+        [1, "<b class=\"bold\">+++ b/config.json</b>"],
+        [2, "<b class=\"c6\">@@ -1,6 +1,6 @@</b>"],
+        [3, " {"],
+        [4, "   \"name\": \"shop\","],
+        [5, "<b class=\"c1\">-  \"port\": 3000,</b>"],
+        [6, "<b class=\"c2\">+  \"port\": 3001,</b>"],
+        [7, "   \"currency\": \"EUR\","],
+        [8, "   \"giftCards\": true"],
+        [9, " }"],
+        [10, "<b class=\"bold c2\">ben@prod-web-1</b>:<b class=\"bold c4\">/srv/shop</b>$ git revert --no-edit HEAD"],
+        [11, "[main 3930208] Revert \"Tidy up the config\""],
+        [12, " Date: Fri Jan 1 16:09:20 2027 +0000"],
+        [13, " 1 file changed, 1 insertion(+), 1 deletion(-)"],
+        [
+          14,
+          "<b class=\"bold c2\">ben@prod-web-1</b>:<b class=\"bold c4\">/srv/shop</b>$ sudo supervisorctl restart shop"
+        ],
+        [15, "shop: stopped"],
+        [16, "shop: started"],
+        [
+          17,
+          "<b class=\"bold c2\">ben@prod-web-1</b>:<b class=\"bold c4\">/srv/shop</b>$ curl -sI shop.example.com | head -n 1"
+        ],
+        [18, "HTTP/1.1 200 OK"],
+        [19, "<b class=\"bold c2\">ben@prod-web-1</b>:<b class=\"bold c4\">/srv/shop</b>$ <b class=\"cur\"> </b>"]
+      ]
+    ]
+  ]
+}

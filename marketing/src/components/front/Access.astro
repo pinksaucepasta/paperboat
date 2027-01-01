@@ -1,0 +1,67 @@
+---
+/** The console's dialog that says what a team may do on a machine. */
+import Icon from "../Icon.astro"
+
+const rights = [
+  ["Terminal", "Open terminals and see their output.", true],
+  ["Run commands", "Run a command and read its output.", true],
+  ["SSH, SCP and SFTP", "Connect with ssh and copy files with scp, sftp and rsync.", false],
+  ["Files and transfers", "Send files to and receive files from the machine.", true],
+  ["Tunnels", "Create, change and remove its tunnels.", false],
+  ["Private network access", "Reach its services over the private network, encrypted end to end.", false],
+] as const
+---
+
+<div
+  class="ui dialog"
+  role="img"
+  aria-label="Access to staging-1 in the console, for everyone in the team: terminal, commands and files are ticked; SSH, tunnels and private network access are not"
+>
+  <div class="title">Access to staging-1<Icon name="x" /></div>
+  <p class="label">Who</p>
+  <div class="field">Everyone in the team<Icon name="caret-up-down" size={14} /></div>
+  <div class="rights">
+    {rights.map(([name, about, on]) => <div>
+      <span class:list={["box", { on }]}>{on && <Icon name="check" size={14} />}</span>
+      <div>
+        <p class="strong name">{name}</p>
+        <p class="small muted">{about}</p>
+      </div>
+    </div>)}
+  </div>
+  <div class="end"><span class="btn">Cancel</span><span class="btn main off">Save access</span></div>
+</div>
+
+<style>
+  .rights {
+    display: grid;
+    gap: 12px;
+    margin-top: 16px;
+  }
+
+  .rights > div {
+    display: grid;
+    grid-template-columns: 16px 1fr;
+    gap: 10px;
+  }
+
+  .box {
+    display: grid;
+    place-items: center;
+    width: 16px;
+    height: 16px;
+    margin-top: 2px;
+    border: 1px solid var(--ui-edge);
+    border-radius: 4px;
+    color: #fafafa;
+  }
+
+  .box.on {
+    border-color: var(--ui-blue);
+    background: var(--ui-blue);
+  }
+
+  .name {
+    color: var(--ui-ink);
+  }
+</style>
