@@ -165,9 +165,9 @@ func StartUnelevated(executable, commandLine string) error {
 		return err
 	}
 	defer token.Close()
+	// hidden: it shares this process's console; with a new one (CREATE_NO_WINDOW) this token fails to start (0xC0000142).
 	command := exec.Command(executable)
 	command.Dir = filepath.Dir(executable)
-	// hidden: it shares this process's console; with a new one (CREATE_NO_WINDOW) this token fails to start (0xC0000142).
 	command.SysProcAttr = &syscall.SysProcAttr{Token: syscall.Token(token), CmdLine: commandLine, HideWindow: true}
 	if err := command.Start(); err != nil {
 		return err
