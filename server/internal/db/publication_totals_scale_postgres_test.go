@@ -13,7 +13,7 @@ import (
 
 // A team member's list of temporary tunnels and its total on a team machine shared with 20,000 of them: every row needs the
 // host's policy check, which ran per row (about 2.5 ms each, 33 s for a total). Each host check runs once per host
-// now (migration 174), so the total and a page take well under a few seconds.
+// now, so the total and a page take well under a few seconds.
 func TestTotalOverTwentyThousandTemporaryTunnelsOnPostgres(t *testing.T) {
 	dsn := os.Getenv("PAPERBOAT_TEST_DATABASE_DSN")
 	if dsn == "" {

@@ -150,7 +150,7 @@ type BrowserAppDelivery struct {
 	Copying bool `json:"copying,omitempty"`
 }
 
-// maxBrowserDeliveryFiles is phone_deliveries.file_count's bound (migration 573).
+// maxBrowserDeliveryFiles is phone_deliveries.file_count's bound.
 const maxBrowserDeliveryFiles = 10000
 
 // HoldBrowserAppDelivery records that the user's own terminal session (the console's upload connection, owner

@@ -141,7 +141,7 @@ JOIN runtime_carrier_attachments ra ON ra.machine_id=e.agent_machine_id AND ra.e
  AND ra.edge_process_epoch=x.edge_process_epoch
  AND ra.agent_capabilities @> ARRAY['endpoints','tunnel_endpoints']::text[]
 -- The assignment's carrier, and during a worker handover's bounded overlap the carrier it replaced: the edge
--- keeps the route there until the new carrier serves it (migrations 227, 228).
+-- keeps the route there until the new carrier serves it.
 CROSS JOIN LATERAL (
  SELECT ra.admission,ra.session_id,ra.worker_generation AS process_generation,x.generation,ra.expires_at WHERE ra.session_id=x.carrier_session_id
  UNION ALL

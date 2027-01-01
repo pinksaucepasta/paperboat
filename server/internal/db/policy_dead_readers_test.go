@@ -9,7 +9,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 )
 
-// Since the workspace policy (PLAN F18, migrations 128/139/140) owns team machine access, the
+// Since the workspace policy (PLAN F18) owns team machine access, the
 // private-access switch, team ENV and inspect/replay, the old tables are written by nobody:
 // no SQL function or view may still read team_machine_grants or teams.allow_private_access
 // (a reader would silently see no access).

@@ -184,7 +184,7 @@ func (f tunnelEdgeAcceptanceFixture) observation(node, epoch, session, state str
 }
 
 // setCarrierHost points the fixture's runtime carrier at a Paperboat-managed host or at one of the account's own
-// (selfHosted). Since migration 422 a carrier is valid only on the managed host, whatever the pool mode: the
+// (selfHosted). A carrier is valid only on the managed host, whatever the pool mode: the
 // selfHosted form is for tests of the refusal.
 func (f tunnelEdgeAcceptanceFixture) setCarrierHost(t *testing.T, database *db.DB, selfHosted bool) {
 	t.Helper()

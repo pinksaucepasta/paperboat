@@ -2,7 +2,7 @@
 -- can evolve independently from the leases and the route API.
 
 -- name: ListTunnelPageV1 :one
--- One page of the tunnels the account may manage, temporary ones too, with how many there are (tunnel_page, migration 1342).
+-- One page of the tunnels the account may manage, temporary ones too, with how many there are (tunnel_page).
 -- The state 'current' is what runs, then what is paused.
 SELECT t.live::bigint AS live, t.paused::bigint AS paused, t.total::bigint AS total, t.ids::text[] AS ids, t.owners::text[] AS owners
 FROM paperboat.tunnel_page(sqlc.arg(account_id)::text, sqlc.arg(workspace_set)::boolean, sqlc.narg(workspace_team_id)::text,

@@ -17,7 +17,7 @@ WHERE id = ANY(ARRAY(
   ORDER BY due.expires_at LIMIT sqlc.arg(batch_size)::int FOR UPDATE SKIP LOCKED));
 
 -- name: RetireAccessSessionsOfEndedMachines :execrows
--- The expired signed sessions a machine revoke leaves active (migration 443; they need no helper call), one bounded batch per statement.
+-- The expired signed sessions a machine revoke leaves active (they need no helper call), one bounded batch per statement.
 UPDATE user_machine_access_sessions
 SET state = 'revoked', revoked_at = now(), revocation_reason = 'machine_ended',
     helper_revoked_at = coalesce(helper_revoked_at, now()), updated_at = now()

@@ -104,7 +104,7 @@ SELECT 'control_plane_signed','session_'||$4||$1||g,$1||'_m_'||g,$1,$1||'_env_'|
 }
 
 // Deleting a team at its plan ceiling (12,001 bindings) ran three row-level triggers once per binding: 5.4 s unloaded,
-// holding locks (migration 416). They now run once per statement. This fills a team to that size with real access
+// holding locks. They now run once per statement. This fills a team to that size with real access
 // sessions to revoke, times the bulk delete, and checks that no trigger on the table fires per row on a delete.
 func TestCeilingSizedTeamBindingDeleteRunsStatementTriggersOnPostgres(t *testing.T) {
 	c := newCeilingTeam(t)
@@ -131,7 +131,7 @@ func TestCeilingSizedTeamBindingDeleteRunsStatementTriggersOnPostgres(t *testing
 	if moved := value(`SELECT coalesce(sum(generation),0) FROM paperboat.machine_topic_generations WHERE machine_id LIKE $1||'_m_%' AND topic='machine_access'`, user) - topicBefore; moved < 20 {
 		t.Fatalf("machine_access topics moved %d times, want at least one per machine (20)", moved)
 	}
-	// A sanity bound only (before migration 416 this delete took 3.4 s here, 5.4 s in the full team delete); the catalog
+	// A sanity bound only (once per row this delete took 3.4 s here, 5.4 s in the full team delete); the catalog
 	// check below is the guard that a row-level trigger has not come back.
 	if elapsed > 2*time.Second {
 		t.Fatalf("deleting 12001 bindings took %v", elapsed)

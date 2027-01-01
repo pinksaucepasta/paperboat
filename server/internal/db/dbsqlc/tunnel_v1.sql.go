@@ -212,7 +212,7 @@ type ListTunnelPageV1Row struct {
 
 // Tunnel lifecycle queries are kept in their own sqlc input so tunnel API work
 // can evolve independently from the leases and the route API.
-// One page of the tunnels the account may manage, temporary ones too, with how many there are (tunnel_page, migration 1342).
+// One page of the tunnels the account may manage, temporary ones too, with how many there are (tunnel_page).
 // The state 'current' is what runs, then what is paused.
 func (q *Queries) ListTunnelPageV1(ctx context.Context, arg ListTunnelPageV1Params) (ListTunnelPageV1Row, error) {
 	row := q.db.QueryRow(ctx, listTunnelPageV1,

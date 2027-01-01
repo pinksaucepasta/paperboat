@@ -22,7 +22,7 @@ import (
 // UseOwnAccounts makes sign-ins last as long as the sign-in rules say, counted from the sign-in.
 func (s *Service) UseOwnAccounts() { s.ownAccounts = true }
 
-// CreateOwnSessionTx signs userID in on this browser. method is that of sessions.method (migration 1349).
+// CreateOwnSessionTx signs userID in on this browser. method is that of sessions.method.
 func (s *Service) CreateOwnSessionTx(ctx context.Context, tx *db.Tx, userID, method string) (Session, error) {
 	rules, err := signinrules.Read(ctx, tx)
 	if err != nil {
@@ -31,7 +31,7 @@ func (s *Service) CreateOwnSessionTx(ctx context.Context, tx *db.Tx, userID, met
 	return s.createSessionTx(ctx, tx, userID, method, rules.Lifetime())
 }
 
-// CompanyMethod is how sessions.method (migration 1349) of every session that the company of team opened begins.
+// CompanyMethod is how sessions.method of every session that the company of team opened begins.
 func CompanyMethod(team string) string { return "company:" + url.QueryEscape(team) + ":" }
 
 // CreateCompanySessionTx signs userID in on this browser after the company sign-in of team. sid is the session's name at the

@@ -26,7 +26,7 @@ const (
 	TopicConfig        = "config"
 	TopicInventory     = "inventory"
 	// TopicPresence moves when a machine the account lists comes online or goes offline. It is apart from TopicInventory,
-	// so that a daemon can answer it at its own pace: a big team's machines come and go all day (migration 137).
+	// so that a daemon can answer it at its own pace: a big team's machines come and go all day.
 	TopicPresence = "presence"
 	// TopicMachineServices moves when a machine's published service snapshot (ports) changes. It used to
 	// move the inventory topic, which made every daemon of the account re-list its machines.
@@ -35,7 +35,7 @@ const (
 	// ready, stopping, moving edge or changing audience). Time-only expiry does not move it.
 	TopicPrivateRoutes = "private_routes"
 	// TopicTunnelRoutes moves when the route of any tunnel of the account changes, a public one's too. Only the app's
-	// account wait has it: no machine opens a public tunnel through us (migrations 733 and 843).
+	// account wait has it: no machine opens a public tunnel through us.
 	TopicTunnelRoutes = "tunnel_routes"
 	// TopicMachineUpdates moves when the update state of a machine the account lists changes. Only WaitInventory (an open
 	// console) hears it: daemons do not show it, and a fleet update would make each of them list its machines at every step.
@@ -407,7 +407,7 @@ func (h *Hub) Wait(ctx context.Context, machineID string, known map[string]int64
 			return nil, ErrInvalid
 		}
 	}
-	// Audience-wide topics are published per account (migration 149) or per team (817): the machine's own row plus
+	// Audience-wide topics are published per account or per team: the machine's own row plus
 	// its account's and the account's teams' is its generation, and a notification for any of them wakes it.
 	held, ok := h.known.Get(machineID)
 	account, teams := held.account, held.teams
@@ -462,7 +462,7 @@ func ValidAccountTopic(name string) bool { return slices.Contains(accountTopics,
 // Only the account's personal machines count (owner_team_id IS NULL, not revoked or deleted): a team machine keeps the
 // enroller's user_id, so counting it would keep waking a member who has since left the team.
 // shortcut: machines of a team (including ones the account enrolled) and of other owners move only the account topics:
-// their temporary tunnels, tunnels, files and access (migration 470 publishes per machine) do not wake this wait, so the app also
+// their temporary tunnels, tunnels, files and access (published per machine) do not wake this wait, so the app also
 // refreshes when it returns to the foreground; an account with more than maxMachinesPer personal machines is woken for
 // the extra ones only by the recheck. Upgrade when the app must follow a team machine at once (that needs a membership
 // check on the audience).
@@ -620,7 +620,7 @@ func appKey(account string) string { return appPrefix + account }
 func accountKey(account string) string { return "account:" + account }
 
 // teamKeys selects the keys of teams ("team:<id>", the payload of paperboat.publish_team_topics) from their members t, and
-// that of everybody ("team:", migration 1366).
+// that of everybody ("team:").
 const teamKeys = `SELECT 'team:' UNION ALL SELECT 'team:'||t.team_id FROM paperboat.team_members t`
 
 func (h *Hub) changed(ctx context.Context, current, known map[string]int64) (map[string]int64, error) {
@@ -696,8 +696,7 @@ func (h *Hub) current(ctx context.Context, machineID, account string, teams []st
 	return read, nil
 }
 
-// IdentityKey is notified when what a machine signs its requests with, its owner or whether it may still use them changes
-// (migrations 781 and 782).
+// IdentityKey is notified when what a machine signs its requests with, its owner or whether it may still use them changes.
 func IdentityKey(machineID string) string { return "identity:" + machineID }
 
 // Watch is a subscription to one notification key (a payload of the machine_events channel) for a caller

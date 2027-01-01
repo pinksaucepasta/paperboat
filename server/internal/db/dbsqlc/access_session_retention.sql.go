@@ -31,7 +31,7 @@ WHERE id = ANY(ARRAY(
   LIMIT $1::int))
 `
 
-// The expired signed sessions a machine revoke leaves active (migration 443; they need no helper call), one bounded batch per statement.
+// The expired signed sessions a machine revoke leaves active (they need no helper call), one bounded batch per statement.
 // One array of ids, matched by primary key (or one hashed scan): an id IN (subquery) join let stale statistics
 // pick a nested loop over the whole table (30 s statement timeout on a fresh 20k-session burst).
 func (q *Queries) RetireAccessSessionsOfEndedMachines(ctx context.Context, batchSize int32) (int64, error) {

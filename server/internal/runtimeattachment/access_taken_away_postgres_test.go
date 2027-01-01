@@ -16,7 +16,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/testutil"
 )
 
-// Migration 849: taking somebody's access away answers the held tunnel change request of an edge at once, naming the
+// Taking somebody's access away answers the held tunnel change request of an edge at once, naming the
 // tunnel's route, for a temporary and for a lasting tunnel. A public tunnel is open to anyone, so a member leaving or a
 // machine being removed does not name it.
 func TestTakingAccessAwayWakesTheEdgesHeldTunnelChangesPostgres(t *testing.T) {

@@ -18,7 +18,7 @@ func LockTeamWrites(ctx context.Context, tx *Tx) error {
 	return err
 }
 
-// TeamWriteFenceBuckets is how many lock buckets team writes spread over (migration 192).
+// TeamWriteFenceBuckets is how many lock buckets team writes spread over.
 const TeamWriteFenceBuckets = 16
 
 // TeamWriteFenceBucket is the bucket a team's writes lock.

@@ -253,7 +253,7 @@ configured_capabilities,observed_capabilities) VALUES($1,$2,$1,$3,'linux','amd64
 		}
 		return id
 	}
-	// Machine access is the team's workspace policy (migration 128): a rule per machine for every member or one.
+	// Machine access is the team's workspace policy: a rule per machine for every member or one.
 	exec(`INSERT INTO paperboat.workspace_policies(team_id,version,source,digest) VALUES($1,1,'{}','sha256:test')`, team)
 	grant := func(machine string, account any, capabilities ...string) {
 		kind, subject := "role", any("member")
