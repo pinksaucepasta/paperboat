@@ -68,8 +68,7 @@ type Server struct {
 	lastRefusalLog, lastSharedLog, lastDroppedLog        atomic.Int64
 	mesh                                                 *Mesh // nil: this relay is not linked to others (SetMesh)
 	// preGrant bounds one source address's connections that have not authenticated yet. It bounds an address,
-	// never the node: a peer that opens connections and stays silent holds at most its share while others
-	// connect. Prior art: Tailscale's derper gives each client a handshake deadline (derp/derpserver).
+	// never the node: a peer that opens connections and stays silent holds at most its share while others connect.
 	preGrant *addrlimit.Limiter
 }
 
@@ -537,7 +536,7 @@ func (s *Server) admit(p *peerConn, g Grant, now time.Time) error {
 	}
 	p.key = k
 	p.grant = g
-	// A renewal keeps the connection's place (Tailscale registers once per connection).
+	// A renewal keeps the connection's place.
 	if !renewal {
 		if dropped = s.registerLocked(routeKey(k, p.namespace), p); dropped != nil {
 			dropped.end(0, "relay: too many connections for this key")
@@ -584,9 +583,10 @@ func (s *Server) authorizedLocked(p, q *peerConn, now time.Time) bool {
 // outdatedEvery spaces how often a connection's grant is compared for tellOutdatedLocked, whoever sends to it.
 const outdatedEvery = 250 * time.Millisecond
 
-// tellOutdatedLocked tells p that its grant is older than the one of a peer it was just refused with, so it asks for a new
-// one. Nothing else tells it: a team's saved policy moves the generation of every member's rights to the team's machines,
-// and only the machines hear of that. A member's open terminal over a relay hung for 16 to 21 s.
+// tellOutdatedLocked tells p that its grant is older than the one of a peer it was just refused with, so it asks
+// for a new one. Nothing else tells it: a team's saved policy moves the generation of every member's rights to the
+// team's machines, and only the machines hear of that. Without this a member's open terminal over a relay hangs
+// until something else makes it ask.
 func (s *Server) tellOutdatedLocked(p *peerConn, peer Grant, now time.Time) {
 	if now.Sub(p.outdatedAt) < outdatedEvery || len(p.control) > 0 {
 		return
@@ -821,10 +821,10 @@ func (s *Server) writePackets(p *peerConn) {
 	}
 }
 
-// SetAccountSpeed sets the speed one account may use on this relay, shared by all its carriers (a token bucket per account:
-// Tailscale's DERP applies one per client the same way, derpserver.go rateLimit). Traffic above it is delayed (a bounded queue for datagrams,
-// a wait before the next frame for streams), so the account's own transport settles at its speed. 0 lifts the cap to the relay's own overload ceiling (a customer-owned relay is
-// never limited by Paperboat).
+// SetAccountSpeed sets the speed one account may use on this relay, shared by all its carriers (a token bucket per
+// account). Traffic above it is delayed (a bounded queue for datagrams, a wait before the next frame for streams),
+// so the account's own transport settles at its speed. 0 lifts the cap to the relay's own overload ceiling (a
+// customer-owned relay is never limited by Paperboat).
 func (s *Server) SetAccountSpeed(mbit float64) error {
 	if mbit < 0 || mbit > MaxAccountMbit {
 		return ErrProtocol
@@ -882,8 +882,9 @@ func speedBytes(mbit float64) float64 {
 }
 
 func (s *Server) rateForLocked(account string) float64 {
-	// A listed speed replaces the default: the control plane lists an account whose plan speed differs from it, a paid account's
-	// 100 Mbit/s as well as a Free account's slower tier (clamping to the default held every paid account to Free's 10).
+	// A listed speed replaces the default: the control plane lists an account whose plan speed differs from it, a
+	// paid account's 100 Mbit/s as well as a Free account's slower tier, and clamping to the default would hold
+	// every paid account to Free's 10.
 	if speed, ok := s.accountSpeeds[account]; ok {
 		return speed
 	}
@@ -964,8 +965,8 @@ func (s *Server) drainLocked(deadline time.Time) {
 		s.deadline = deadline
 	}
 	s.draining = true
-	// One timer for every connection, not a poll per connection under this lock (PLAN 3b R3). Revocation and the
-	// connection cap close their connections where they happen (Revoke, admit).
+	// One timer for every connection, not a poll per connection under this lock. Revocation and the connection cap
+	// close their connections where they happen (Revoke, admit).
 	if s.drainTimer != nil {
 		s.drainTimer.Stop()
 	}

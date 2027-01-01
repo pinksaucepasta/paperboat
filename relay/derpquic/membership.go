@@ -5,12 +5,11 @@ import (
 	"sort"
 )
 
-// Memberships let a grant authorize pairs without naming every peer (PLAN 3b "Relay pair authorization by
-// membership"). A membership is a scope attached to the endpoint itself: the account's mesh network, one
-// access grant, share or private route. Two admitted grants form a pair when they hold the same resource
-// (kind, id, generation, capability, port) in opposite directions, exactly what per-peer scopes require,
-// without one entry per peer: a mesh endpoint of a 10,000-machine account carries one membership instead
-// of 10,000 peers. The relay holds no per-peer lists: a grant is its memberships.
+// Memberships let a grant authorize pairs without naming every peer. A membership is a scope attached to the
+// endpoint itself: the account's mesh network, one access grant, share or private route. Two admitted grants form
+// a pair when they hold the same resource (kind, id, generation, capability, port) in opposite directions, exactly
+// what per-peer scopes require, without one entry per peer: a mesh endpoint of a 10,000-machine account carries
+// one membership instead of 10,000 peers. The relay holds no per-peer lists: a grant is its memberships.
 
 type membershipKey struct {
 	kind, id, capability string

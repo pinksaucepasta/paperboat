@@ -62,7 +62,7 @@ func (e *answeringRegionalEngine) lost(id tailcfg.DERPRegionID) bool {
 	return first && e.pauses%2 == 0
 }
 
-// breakConnection is what magicsock's reader does when the connection to a relay ends.
+// breakConnection is what the relay reader does when the connection to a relay ends.
 func (e *answeringRegionalEngine) breakConnection(id string) {
 	(&usageObservedCarrier{authority: &e.recovery.authority.relay, node: RegionalNode{NodeID: id}}).lostPath()
 }
@@ -136,9 +136,9 @@ func (r *regionalRecovery) statusNow() RegionalStatus {
 	return r.status
 }
 
-// Windows' clock moves in steps, so an answer from a near relay can take no time at all. The sweep that measured it was
-// dropped as invalid, and the relay that carried the data was chosen a sweep later or not at all. The bubble's clock
-// stands still while the answer travels.
+// Windows' clock moves in steps, so an answer from a near relay can take no time at all. The sweep that measured
+// it must not be dropped as invalid, or the relay that carried the data is chosen a sweep later or not at all. The
+// bubble's clock stands still while the answer travels.
 func TestARelayThatAnswersWithinOneClockStepIsSelected(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		r, _ := startAnsweringRecovery(t, []string{"relay_away", "relay_near"}, map[string]time.Duration{"relay_near": 0})
@@ -171,9 +171,10 @@ func (r *regionalRecovery) leftFor() (string, time.Duration) {
 	return got.NodeID, time.Since(began)
 }
 
-// A relay that stopped answering was left 8 to 11 s later: a sweep waited out the 5 s timeout of every silent relay, the
-// one it was to replace included, and a second one had to follow. Here relay_other dies with it or up to 8 s before: a sweep
-// that had its answer from relay_used and waited for relay_other did not look at relay_used again for 5 s.
+// A relay that stopped answering must be left quickly: a sweep must not wait out the 5 s timeout of every silent
+// relay, the one it is to replace included, before a second one follows. Here relay_other dies with it or up to 8
+// s before: a sweep that has its answer from relay_used and waits for relay_other must still look at relay_used
+// again.
 func TestADeadRelayDoesNotHoldTheChoiceOfTheNext(t *testing.T) {
 	for before := time.Duration(0); before <= 8*time.Second; before += 250 * time.Millisecond {
 		t.Run(before.String(), func(t *testing.T) {

@@ -6,7 +6,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 )
 
-// withdrawalGrace bounds how long a withdrawn peer keeps its packet path (F5-10: close, then cut). The newer
+// withdrawalGrace bounds how long a withdrawn peer keeps its packet path (close, then cut). The newer
 // configuration is already in force, so nothing new is admitted for it; the path only carries the closes of its
 // existing sessions and streams, which otherwise could not reach it and left the peer waiting on an idle timeout.
 var withdrawalGrace = 2 * time.Second

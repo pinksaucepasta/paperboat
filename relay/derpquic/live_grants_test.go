@@ -9,8 +9,8 @@ import (
 	"tailscale.com/types/key"
 )
 
-// AuthoritySubjects answers from one pass over the peers; it must name exactly the subjects the per-fence walk named.
-// The production per-fence helper (liveGrantLocked) was deleted as dead, so the walk is reproduced here as the oracle.
+// AuthoritySubjects answers from one pass over the peers; it must name exactly the subjects a per-fence walk
+// names. That walk is reproduced here as the oracle.
 func TestAuthoritySubjectsMatchesPerFenceLiveGrantWalk(t *testing.T) {
 	f := newFixture(t)
 	s, err := NewServer(f.verifier)

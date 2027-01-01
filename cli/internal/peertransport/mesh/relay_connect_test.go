@@ -67,8 +67,8 @@ func relayConnectsWhileAllDown(t *testing.T, peers int, window time.Duration) in
 		select {
 		case <-closed:
 		case <-time.After(10 * time.Second):
-			// wireguard-go's BindClose waited on a receive blocked in a blockForeverConn that a rebind had replaced
-			// without closing (magicsock bindSocket under TS_DEBUG_ALWAYS_USE_DERP; fixed in the tailscale fork).
+			// A receive blocked in a blockForeverConn that a rebind replaced without closing would block
+			// WireGuard's BindClose (with TS_DEBUG_ALWAYS_USE_DERP).
 			t.Error("the engine did not close within 10 s after its relays went away")
 		}
 	})
@@ -102,8 +102,8 @@ func TestRelayConnectsStayBoundedWithEveryRelayDown(t *testing.T) {
 	single := relayConnectsWhileAllDown(t, 1, window)
 	many := relayConnectsWhileAllDown(t, 24, window)
 	t.Logf("relay connects in %v with every relay down: 1 peer %d, 24 peers %d", window, single, many)
-	// Without the shared limit, 24 peers made 4.5 times one peer's connects (278 vs 62 in 7 s). With it, the connects
-	// are magicsock's own home reconnects plus about one per region per hold, whatever the number of peers.
+	// The limit is shared: without it many peers make several times one peer's connects. With it, the connects are
+	// the engine's own home reconnects plus about one per region per hold, whatever the number of peers.
 	if limit := 2 * single; many > limit {
 		t.Fatalf("24 peers made %d relay connects, 1 peer %d: want at most %d", many, single, limit)
 	}
@@ -198,8 +198,8 @@ func TestOnlyTheAnswerToOurHandshakeRecordsItsRegion(t *testing.T) {
 	}
 }
 
-// Review of b6eb2018c, P1: an answer to our handshake racing a contact change (a peer that moved relay) deadlocked the
-// engine. meowed held peerReadyMu while setPeerRelayRegion took policyMu; SetPeerContacts and InvalidateAuthorizedPeer
+// An answer to our handshake racing a contact change (a peer that moved relay) must not deadlock: meowed must not
+// hold peerReadyMu while setPeerRelayRegion takes policyMu, because SetPeerContacts and InvalidateAuthorizedPeer
 // hold policyMu while they take peerReadyMu. The test forces that interleaving: it holds policyMu, lets the answer
 // arrive, then invalidates the peer under policyMu, which must not wait on the answer.
 func TestHandshakeAnswerRacingAContactChangeDoesNotDeadlock(t *testing.T) {
@@ -242,8 +242,8 @@ func TestHandshakeAnswerRacingAContactChangeDoesNotDeadlock(t *testing.T) {
 	case <-time.After(3 * time.Second):
 		t.Fatal("the handshake answer did not finish after the contact change")
 	}
-	// The dial waiting on w is released: awaitMeow puts this claimed waiter back, later answers skip it, and its dial
-	// re-checks admission itself (review of 51ab486d14).
+	// The dial waiting on w is released: awaitMeow puts this claimed waiter back, later answers skip it, and its
+	// dial re-checks admission itself.
 	select {
 	case <-w.ready:
 	default:
@@ -251,8 +251,8 @@ func TestHandshakeAnswerRacingAContactChangeDoesNotDeadlock(t *testing.T) {
 	}
 }
 
-// Review of b6eb2018c, P4: a failed nonce source was ignored and the handshake went out with a zero nonce. It now
-// fails the handshake before anything is sent, and leaves no waiter behind.
+// A failed nonce source fails the handshake before anything is sent, never sends a zero nonce, and leaves no
+// waiter behind.
 func TestHandshakeFailsWhenTheNonceSourceFails(t *testing.T) {
 	regions := integration.RunDERPAndSTUN(t, logger.Discard, "127.0.0.1")
 	peer := key.NewNode().Public()
@@ -279,9 +279,9 @@ func TestHandshakeFailsWhenTheNonceSourceFails(t *testing.T) {
 	}
 }
 
-// A client that restarts with the same keys keeps its (derived) disco key, so magicsock kept trusting its dead direct
-// address and our handshake response went there alone (TestTailcatQUIC round 1). Only a changed start id drops the
-// path, and the client stays admitted.
+// A client that restarts with the same keys keeps its (derived) disco key, so its dead direct address stays
+// trusted and our handshake response would go there alone. Only a changed start id drops the path, and the client
+// stays admitted.
 func TestRestartedClientsPathIsForgottenOnItsPing(t *testing.T) {
 	regions := integration.RunDERPAndSTUN(t, logger.Discard, "127.0.0.1")
 	peer := key.NewNode().Public()

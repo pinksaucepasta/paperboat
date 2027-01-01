@@ -15,9 +15,9 @@ import (
 	"tailscale.com/tailcfg"
 )
 
-// A new relay dial that meets an expired grant (10-minute grants now, so after a long control outage) must ask for
-// a fresh grant and retry. ErrRelayGrantExpired was a plain error, so derpquic.Client latched it as a final
-// admission refusal and that relay region stayed dead until the engine was rebuilt.
+// A new relay dial that meets an expired grant (grants last 10 minutes, so after a long control outage) must ask
+// for a fresh grant and retry. derpquic.Client latches a plain error as a final admission refusal, which would
+// keep that relay region dead until the engine is rebuilt.
 func TestExpiredRelayGrantIsRefetchedAndRetriedNotLatched(t *testing.T) {
 	a, _, _, _ := networkTestAuthority(t)
 	node := RegionalNode{NodeID: "regional-expired", NodeGeneration: 1, ProcessEpoch: "epoch-expired"}

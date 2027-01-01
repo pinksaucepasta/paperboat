@@ -174,8 +174,8 @@ func TestAStartIDNamesItsProcess(t *testing.T) {
 	}
 }
 
-// Both workers of a machine run, and this computer's last stream to the old one has ended: its next dial goes to the new one, on
-// a direct path too, where the old one would go on answering. Before, it stayed with the old one until that exited.
+// Both workers of a machine run, and this computer's last stream to the old one has ended: its next dial goes to
+// the new one, on a direct path too, where the old one would go on answering, and does not wait until that exits.
 func TestADialAfterTheLastFlowLeavesTheOldWorker(t *testing.T) {
 	clientKey, hostKey := key.NewNode(), key.NewNode()
 	clientAddr, hostAddr := netip.MustParseAddr("fd7a:115c:a1e0::7a"), netip.MustParseAddr("fd7a:115c:a1e0::7b")

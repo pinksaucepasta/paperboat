@@ -17,11 +17,10 @@ import (
 	"tailscale.com/tstest/integration"
 )
 
-// FIX-EXECLAT (a test VM dev-8aafdbab9): every warm `pb exec` to the caller's own machine refreshed the signed network
-// first (875-1457 ms) because the new exec's access session was not in the cached document, although the host admits
-// it by its standing rule for its own account. The client dials on the personal mesh pair that stands for that rule;
-// once the pair is withdrawn the stream is refused again.
-// A file send is the same (it waited for a refresh on both ends).
+// A warm `pb exec` to the caller's own machine must not refresh the signed network first when the new exec's
+// access session is not in the cached document: the host admits it by its standing rule for its own account, and
+// the client dials on the personal mesh pair that stands for that rule. Once the pair is withdrawn the stream is
+// refused again. A file send is the same (on both ends).
 func TestNewStreamToOwnMachineDialsOnThePersonalPair(t *testing.T) {
 	for _, capability := range []string{"exec", "file_transfer"} {
 		t.Run(capability, func(t *testing.T) { newStreamDialsOnThePersonalPair(t, capability) })

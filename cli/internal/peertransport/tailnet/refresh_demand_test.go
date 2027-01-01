@@ -79,7 +79,7 @@ func reached(ctx context.Context) {
 	}
 }
 
-// F21-49: a renewal after one that reached no server is bounded short (it waits on a lookup or connect sent into the
+// A renewal after one that reached no server is bounded short (it waits on a lookup or connect sent into the
 // outage) but keeps the failure backoff; a local network change ends the backoff and renews at once.
 func TestUnreachedRenewalIsBoundedShortAndANetworkChangeRenewsAtOnce(t *testing.T) {
 	a, c, signer, _ := networkTestAuthority(t)
@@ -151,9 +151,8 @@ func waitFor(t *testing.T, limit time.Duration, what string, ok func() bool) {
 	}
 }
 
-// A host whose relay health observations went stale used to drop the probe silently and stay
-// deaf until its next 30-second renewal; it now asks for a renewal so the peer's repeated probe
-// is answered within a fraction of a second.
+// A host whose relay health observations went stale must not drop the probe silently and stay deaf until its next
+// periodic renewal: it asks for a renewal so the peer's repeated probe is answered within a fraction of a second.
 func TestStaleRelayObservationsMakeAHostRenewInsteadOfIgnoringTheProbe(t *testing.T) {
 	a, c, signer, _ := networkTestAuthority(t)
 	if err := a.Apply(t.Context(), networkToken(t, signer, c)); err != nil {
@@ -241,7 +240,7 @@ func TestUnbudgetedRefreshesWaitForTheServersRetryAfter(t *testing.T) {
 }
 
 // A renewal queued behind one the server answers with a Retry-After waits it out instead of sending as soon as the
-// slot frees (Hydrogen review of 6e218849b9: N queued callers were N requests inside the hold).
+// slot frees, or N queued callers would be N requests inside the hold.
 func TestQueuedRenewalWaitsForARetryAfterItsPredecessorGot(t *testing.T) {
 	previous := renewalBudget
 	renewalBudget = &tokenBucket{refill: time.Nanosecond, burst: 1e9}

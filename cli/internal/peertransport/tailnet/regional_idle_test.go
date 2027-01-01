@@ -118,8 +118,8 @@ func TestRegionalRecoveryIdleFiveMinutes(t *testing.T) {
 }
 
 // A pair bound by a dial stays while an association to it is live or it was used lately, and is released once it
-// has been idle for regionalPairIdle with no live association: the probe loop then parks (an idle machine that
-// dialed a peer once sent ~5 UDP packets/s to its relays for as long as it ran).
+// has been idle for regionalPairIdle with no live association: the probe loop then parks instead of sending to its
+// relays for as long as it runs.
 func TestIdleBoundPairIsReleasedUnlessAnAssociationIsLive(t *testing.T) {
 	a, _, _, _ := networkTestAuthority(t)
 	a.mu.Lock()
@@ -155,9 +155,10 @@ func TestIdleBoundPairIsReleasedUnlessAnAssociationIsLive(t *testing.T) {
 	}
 }
 
-// A parked listener whose home carrier ends (a latched refusal, a half-dead connection) with nothing to wake the loop was
-// found only at the next wake, so the first relay use after a long idle direct period paid a redial (cut-16s.md). It now
-// reads its own relay state every regionalParkedRecheck and repairs a carrier that is gone; a healthy one stays silent.
+// A parked listener whose home carrier ends (a latched refusal, a half-dead connection) with nothing to wake the
+// loop would be found only at the next wake, so the first relay use after a long idle direct period would pay a
+// redial. It reads its own relay state every regionalParkedRecheck and repairs a carrier that is gone; a healthy
+// one stays silent.
 type carrierEngine struct {
 	idleRegionalEngine
 	down atomic.Bool

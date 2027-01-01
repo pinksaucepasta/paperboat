@@ -24,15 +24,14 @@ import (
 // ErrPeerUnreachable is a dial that found neither a direct address nor a relay for the peer.
 var ErrPeerUnreachable = errors.New("mesh: peer is reachable neither directly nor through a relay")
 
-// PeerContact is what the signed peer configuration says about reaching a peer directly: its disco key and
-// its own candidate UDP addresses (PLAN 3b "Direct paths without a relay").
+// PeerContact is what the signed peer configuration says about reaching a peer directly: its disco key and its own
+// candidate UDP addresses, so a direct path needs no relay.
 type PeerContact struct {
 	Disco     key.DiscoPublic
 	Endpoints []netip.AddrPort
-	// Home is the relay region the peer reported it is homed on (0: not reported). As magicsock installs a
-	// peer's HomeDERP from the control plane (wgengine/magicsock/endpoint.go updateFromNode), a new value
-	// replaces the reply route this engine remembered (replyRoutes), so a peer that restarted on the other relay is
-	// reached there. Only a renewal changes it: answers and pings set reply routes, never the home.
+	// Home is the relay region the peer reported it is homed on (0: not reported). A new value replaces the reply
+	// route this engine remembered (replyRoutes), so a peer that restarted on the other relay is reached there.
+	// Only a renewal changes it: answers and pings set reply routes, never the home.
 	Home tailcfg.DERPRegionID
 }
 
@@ -58,12 +57,12 @@ func (s *Server) SetPeerContacts(contacts map[key.NodePublic]PeerContact) error 
 	b := s.lb
 	b.policyMu.Lock()
 	defer b.policyMu.Unlock()
-	// New endpoints update a peer in place and keep its WireGuard session, as magicsock's updateFromNode does: a
-	// restart is told by the start id its handshake answer carries (resetRestartedPeer, forgetPeerPath). A restarted
-	// peer's new endpoints arrive after its first handshake, and dropping the session then lost that handshake for
-	// wireguard-go's 5 s RekeyTimeout (golden G-47 2026-12-17: exec after a daemon restart or reboot missed 5 s).
-	// An idle answered handshake with a moved peer is asked again in full, so the next dial waits for the answer that
-	// tells a restart (awaitRelayOrDirect's hold) instead of a direct pong; a handshake a dial waits on stays.
+	// New endpoints update a peer in place and keep its WireGuard session: a restart is told by the start id its
+	// handshake answer carries (resetRestartedPeer, forgetPeerPath). A restarted peer's new endpoints arrive after
+	// its first handshake, and dropping the session then would lose that handshake for WireGuard's 5 s
+	// RekeyTimeout. An idle answered handshake with a moved peer is asked again in full, so the next dial waits
+	// for the answer that tells a restart (awaitRelayOrDirect's hold) instead of a direct pong; a handshake a dial
+	// waits on stays.
 	b.mu.Lock()
 	var moved []key.NodePublic
 	for k, n := range b.clients {
@@ -92,7 +91,7 @@ func (s *Server) SetPeerContacts(contacts map[key.NodePublic]PeerContact) error 
 	changed := false
 	for k, c := range next {
 		if c.Home != 0 && c.Home != previous[k].Home {
-			b.dropReplyRouteLocked(k) // a new home is newer than any route heard before it (magicsock updateFromNode); no home is no news
+			b.dropReplyRouteLocked(k) // a new home is newer than any route heard before it; no home is no news
 		}
 		addr, allowed := b.allowedPeers[k]
 		if !allowed {
@@ -106,7 +105,7 @@ func (s *Server) SetPeerContacts(contacts map[key.NodePublic]PeerContact) error 
 			b.addClientLocked(k, c.Disco, addr)
 			changed = true
 		} else if region := b.peerRegionLocked(k); n.DiscoKey != c.Disco || !slices.Equal(n.Endpoints, c.Endpoints) || n.HomeDERP != region {
-			// Update a live peer in place, as magicsock's updateFromNode does.
+			// Update a live peer in place, keeping its session.
 			updated := n.Clone()
 			updated.DiscoKey = c.Disco
 			updated.Endpoints = slices.Clone(c.Endpoints)
@@ -141,7 +140,7 @@ func (b *locoBackend) addClientLocked(k key.NodePublic, disco key.DiscoPublic, a
 		Endpoints:  slices.Clone(b.contacts[k].Endpoints),
 		HomeDERP:   home,
 		Cap:        tailcfg.CurrentCapabilityVersion,
-		Hostinfo:   (&tailcfg.Hostinfo{}).View(), // magicsock's debug page reads every peer's (peerDebugName)
+		Hostinfo:   (&tailcfg.Hostinfo{}).View(), // the debug page reads every peer's (peerDebugName)
 	})
 }
 
@@ -163,19 +162,16 @@ func (s *Server) LocalEndpoints() []netip.AddrPort {
 }
 
 // awaitRelayOrDirect readies a peer whose endpoints the signed configuration gives: it returns as soon as the
-// relay handshake is acknowledged (the relay carries traffic while no direct path is proven, as in Tailscale) or
-// a disco ping to the endpoints is answered (a direct path is proven), whichever comes first. Returning after an
-// unanswered ping left two machines behind one NAT, whose signed endpoints could not reach each other, without
-// the relay: every attempt idled out (support_25a0e3be). With no usable relay the ping alone decides.
-//
+// relay handshake is acknowledged (the relay carries traffic while no direct path is proven) or a disco ping to
+// the endpoints is answered (a direct path is proven), whichever comes first. Returning after an unanswered ping
+// would leave two machines behind one NAT, whose signed endpoints cannot reach each other, without the relay:
+// every attempt would idle out. With no usable relay the ping alone decides.
 // A new handshake (none answered yet in this engine) is not released by a direct answer alone until the relay
 // handshake is acknowledged or newHandshakeHold passes: a disco answer does not show the peer's WireGuard side is
-// ready for us (a test VM q3: after a target restart the direct answer came in 4 ms, the flow's first initiation was
-// lost, and wireguard-go allows the next one only 5 s later, so QUIC's 1 s handshake failed; held until the
-// acknowledgment, 30 of 30 got through). The hold runs from when the handshake has left, not from the direct answer:
-// right after a daemon restart the relay connect took 650 ms, so a hold from the answer ran out before the peer could
-// have heard us, and the first initiation was lost in 54 of 60 restarts (P-15). A connect in progress is bounded by
-// relayConnectTimeout, so the hold starts at the latest then.
+// ready for us, and a lost first initiation is repeated only 5 s later, which fails QUIC's 1 s handshake. The hold
+// runs from when the handshake has left, not from the direct answer: right after a daemon restart the relay
+// connect is slow, and a hold from the answer would run out before the peer could have heard us. A connect in
+// progress is bounded by relayConnectTimeout, so the hold starts at the latest then.
 func (s *Server) awaitRelayOrDirect(ctx context.Context, peer key.NodePublic) error {
 	s.peerReadyMu.Lock()
 	answered := s.peerReady[peer] != nil && s.peerReady[peer].claimed
@@ -264,8 +260,8 @@ func (s *Server) pingDirect(ctx context.Context, peer key.NodePublic) <-chan str
 		return nil
 	}
 	var once sync.Once
-	// A lost or early ping (the peer has not installed our contact yet) is retried with backoff until one answers or
-	// ctx ends, as magicsock re-pings unconfirmed endpoints (tailscale wgengine/magicsock/endpoint.go sendDiscoPingsLocked).
+	// A lost or early ping (the peer has not installed our contact yet) is retried with backoff until one answers
+	// or ctx ends.
 	go func() {
 		for wait := directPingFirstRetry; ; wait = min(2*wait, directPingMaxRetry) {
 			diagnosticlog.TryInfo("native underlay session", "stage", "direct_ping_sent")
@@ -292,9 +288,9 @@ const directPingFirstRetry, directPingMaxRetry = 250 * time.Millisecond, 2 * tim
 // of QUIC's 1 s handshake budget.
 const newHandshakeHold = 500 * time.Millisecond
 
-// replyRouteTTL is how long a reply route is preferred to the peer's signed home. Tailscale's derpRoute has no expiry (it is
-// only a fallback there); here a route may come from a peer pinging us on a relay it cannot be reached through otherwise,
-// so it holds while the peer keeps showing it (each ping, answer or pin renews it) and not past a signed home that says better.
+// replyRouteTTL is how long a reply route is preferred to the peer's signed home. A route may come from a peer
+// pinging us on a relay it cannot be reached through otherwise, so it holds while the peer keeps showing it (each
+// ping, answer or pin renews it) and not past a signed home that says better.
 const replyRouteTTL = 5 * time.Minute
 
 // replyRoute is a peer's reply route (replyRoutes).
@@ -311,10 +307,9 @@ func (b *locoBackend) routeTTLValue() time.Duration {
 	return replyRouteTTL
 }
 
-// peerRegionLocked is the relay region peer is reached on: its fresh reply route; else its signed home, if this engine
-// has that relay (a decommissioned relay's region is never reinstalled); else its last reply route, however old, as
-// magicsock falls back to a learned derpRoute when the home is unknown (derp.go fallbackDERPRegionForPeer); else this
-// engine's own home. b.mu must be held.
+// peerRegionLocked is the relay region peer is reached on: its fresh reply route; else its signed home, if this
+// engine has that relay (a decommissioned relay's region is never reinstalled); else its last reply route, however
+// old, for when the home is unknown; else this engine's own home. b.mu must be held.
 func (b *locoBackend) peerRegionLocked(peer key.NodePublic) tailcfg.DERPRegionID {
 	route := b.replyRoutes[peer]
 	if route != nil && !b.dm.Regions[route.region].CanServeDERP() {
@@ -332,8 +327,8 @@ func (b *locoBackend) peerRegionLocked(peer key.NodePublic) tailcfg.DERPRegionID
 	return b.derpRegionIDLocked()
 }
 
-// syncClientRegionLocked points peer's netmap node, which is what magicsock sends by, at peerRegionLocked and reports
-// whether it moved; the caller republishes the map. b.mu must be held.
+// syncClientRegionLocked points peer's netmap node, which is what the engine sends by, at peerRegionLocked and
+// reports whether it moved; the caller republishes the map. b.mu must be held.
 func (b *locoBackend) syncClientRegionLocked(peer key.NodePublic) bool {
 	n := b.clients[peer]
 	if n == nil {
@@ -349,11 +344,11 @@ func (b *locoBackend) syncClientRegionLocked(peer key.NodePublic) bool {
 	return true
 }
 
-// heardOn renews peer's reply route when a packet from peer arrives on the route's region: the route is fresh for as long as
-// the peer keeps using it, as magicsock sets a derpRoute from the region a peer was heard on (derp.go runDerpReader). Without it
-// a flow that only works through the route would fall back to the signed home five minutes after its handshake. Called per DERP
-// packet (onDERPRecv): one b.mu hold and a map lookup, like peerByIP, and a write only once a quarter of the TTL has passed. A
-// route that had run out is made fresh again with its timer and its netmap node, which expiry had moved to the home.
+// heardOn renews peer's reply route when a packet from peer arrives on the route's region: the route is fresh for
+// as long as the peer keeps using it. Without it a flow that only works through the route would fall back to the
+// signed home five minutes after its handshake. Called per DERP packet (onDERPRecv): one b.mu hold and a map
+// lookup, like peerByIP, and a write only once a quarter of the TTL has passed. A route that had run out is made
+// fresh again with its timer and its netmap node, which expiry had moved to the home.
 func (b *locoBackend) heardOn(peer key.NodePublic, region tailcfg.DERPRegionID) {
 	b.mu.Lock()
 	defer b.mu.Unlock()

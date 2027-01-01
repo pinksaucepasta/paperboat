@@ -272,9 +272,9 @@ func TestMeshNeedGrantAuthorizesRemoteSender(t *testing.T) {
 	}
 }
 
-// Both sides renew their grants after a saved team policy moved the generation of their right, the host first. The relay
-// that holds the other one's earlier grant asks for the new one, and has a sender that is behind told, also one that gets
-// nothing back. It kept the first grant it had got, so two computers on two relays never reached each other again.
+// Both sides renew their grants after a saved team policy moved the generation of their right, the host first. The
+// relay that holds the other one's earlier grant must ask for the new one, and have a sender that is behind told,
+// also one that gets nothing back, or two computers on two relays never reach each other again.
 func TestMeshFollowsRenewedGrants(t *testing.T) {
 	a, b := meshPair(t, true)
 	ka, kb := key.NewNode().Public(), key.NewNode().Public()

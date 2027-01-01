@@ -98,8 +98,8 @@ type Server struct {
 	peerReadyMu    sync.Mutex
 	peerReady      map[key.NodePublic]*meowWait
 	relayConnects  relayConnects
-	// startID is another one per Start (newStartID) and goes out on every meowed, so a peer learns this engine restarted although its
-	// keys and port stayed (Tailscale's per-start disco key). peerStarts is each peer's last one; peerReadyMu guards it.
+	// startID is another one per Start (newStartID) and goes out on every meowed, so a peer learns this engine
+	// restarted although its keys and port stayed. peerStarts is each peer's last one; peerReadyMu guards it.
 	startID    [meowNonceLen]byte
 	peerStarts map[key.NodePublic][meowNonceLen]byte
 	// spokenFor are the peers forgotten because another engine of them said goodbye, with their discovery keys: the engine in peerStarts
@@ -135,9 +135,8 @@ type meowWait struct {
 }
 
 // probeRetries are the waits between sends of an unanswered restart probe: a lost ping or answer is asked again
-// within QUIC's 1 s handshake timeout, and a dial waits at most their sum (700 ms) before going ahead on the session
-// it has. Tailscale's disco pings to an endpoint also retry at a short interval (magicsock endpoint.go
-// discoPingInterval) instead of trusting one packet.
+// within QUIC's 1 s handshake timeout, and a dial waits at most their sum (700 ms) before going ahead on the
+// session it has.
 var probeRetries = []time.Duration{100 * time.Millisecond, 200 * time.Millisecond, 400 * time.Millisecond}
 
 // closingContext is cancelled when the Server closes.
@@ -239,7 +238,7 @@ func (s *Server) Start() error {
 	sys.Set(store)
 
 	lb.onDERPRecv = func(regionID tailcfg.DERPRegionID, src key.NodePublic, pkt []byte) bool {
-		lb.heardOn(src, regionID) // every non-disco packet, WireGuard data and relay control too (magicsock OnDERPRecv)
+		lb.heardOn(src, regionID) // every non-disco packet, WireGuard data and relay control too
 		if s.OnRelayControl != nil && s.OnRelayControl(regionID, src, pkt) {
 			return true
 		}
@@ -377,10 +376,9 @@ func (s *Server) DialAuthorizedUDP(ctx context.Context, peer key.NodePublic, dis
 	if err := s.prepareAuthorizedPeer(ctx, peer, disco); err != nil {
 		return nil, err
 	}
-	// A carrier that restarted kept its keys and port, so nothing says its WireGuard session died with it (Tailscale
-	// learns that from a new disco key: ipn/ipnlocal/local.go MarkDevicePeerForHandshake). This flow's first packets
-	// ask for a handshake: a live session keeps carrying them, a dead one is replaced within a round trip instead of
-	// wireguard-go's 15 s. wireguard-go sends at most one initiation per RekeyTimeout.
+	// A carrier that restarted kept its keys and port, so nothing says its WireGuard session died with it. This
+	// flow's first packets ask for a handshake: a live session keeps carrying them, a dead one is replaced within
+	// a round trip instead of WireGuard's 15 s. WireGuard sends at most one initiation per RekeyTimeout.
 	s.lb.sys.Engine.Get().MarkDevicePeerForHandshake(peer)
 	conn, err := s.lb.ns.DialContextUDPWithBind(ctx, s.lb.addr, ap)
 	if err != nil {
@@ -442,11 +440,9 @@ func (s *Server) answerMeow(src key.NodePublic, regionID tailcfg.DERPRegionID, q
 	if restarted {
 		lb.forgetPeerPath(src)
 	}
-	// The peer reached us through regionID, so it is a rendezvous both ends hold: answer it there
-	// rather than on the peer's default region, which may be a relay this engine cannot reach
-	// (a test Mac 2026-11-05). Tailscale replies on the region it heard a peer from (magicsock
-	// derp.go derpRoute, issue 150).
-	// A reply route, kept apart from the signed home (magicsock derpRoute vs derpAddr); it expires back to the home.
+	// The peer reached us through regionID, so it is a rendezvous both ends hold: answer it there rather than on
+	// the peer's default region, which may be a relay this engine cannot reach. This is a reply route, kept apart
+	// from the signed home; it expires back to the home.
 	_ = lb.setPeerRelayRegion(src, regionID)
 	if question.all {
 		answer.other = !s.alone()
@@ -463,13 +459,12 @@ func (s *Server) answerMeow(src key.NodePublic, regionID tailcfg.DERPRegionID, q
 
 // meowed handles a peer's answer to our handshake. Only the first answer that echoes the outstanding handshake's
 // nonce completes it, and records the region it arrived on: the peer is homed there, so send to it there from now
-// on, as magicsock learns a peer's derpRoute from where it was heard (derp.go addDerpPeerRoute). A duplicate, a late
-// answer to an earlier handshake, or a second answer from a peer still on two relays does nothing. The region is
-// recorded before the dial is released, so its first packets take it. An answer that the process to keep lives, from a newer one,
-// only releases the dial, which goes on with the session it has.
+// on. A duplicate, a late answer to an earlier handshake, or a second answer from a peer still on two relays does
+// nothing. The region is recorded before the dial is released, so its first packets take it. An answer that the
+// process to keep lives, from a newer one, only releases the dial, which goes on with the session it has.
 func (s *Server) meowed(src key.NodePublic, regionID tailcfg.DERPRegionID, answer meowed) {
-	// The waiter is claimed under peerReadyMu and the region set without it: setPeerRelayRegion takes policyMu, which
-	// SetPeerContacts and InvalidateAuthorizedPeer hold while they take peerReadyMu (ABBA, review of b6eb2018c).
+	// The waiter is claimed under peerReadyMu and the region set without it: setPeerRelayRegion takes policyMu,
+	// which SetPeerContacts and InvalidateAuthorizedPeer hold while they take peerReadyMu (ABBA).
 	s.peerReadyMu.Lock()
 	// An open stream decides, not an answer. One asked before the stream to the noted process was there does not say that this one is
 	// dead; and a stream that a direct answer let open before any process was noted may be another one's. The question is repeated.
@@ -520,7 +515,8 @@ func (s *Server) answeredBy(peer key.NodePublic, regionID tailcfg.DERPRegionID, 
 	start := answer.start
 	_, known := s.peerStarts[peer]
 	restarted := s.notePeerStartLocked(peer, start)
-	// Until now the other process may have told its addresses too, and an open stream's path must not go there.
+	// The other process may have told its addresses too, and an open stream's path must not go
+	// there.
 	restarted = restarted || !known && answer.other && s.hasFlow(peer)
 	s.peerReadyMu.Unlock()
 	s.lb.peerAnsweredAs(peer, start)
@@ -553,13 +549,10 @@ func (s *Server) recordPeerStart(peer key.NodePublic, start [meowNonceLen]byte) 
 }
 
 // resetRestartedPeer drops the WireGuard session held with a peer that restarted with the same keys and port: the
-// session died with the old process, and wireguard-go allows a new initiation only 5 s after the last one, so a
-// flow could lose QUIC's 1 s handshake (a test VM: 3 of 28 execs right after a target restart lost 1 s with
-// MarkDevicePeerForHandshake alone). The next packet re-creates the peer, which handshakes at once, as Tailscale
-// resets a peer whose per-start disco key changed (ipn/ipnlocal/local.go:2579, magicsock endpoint.go updateFromNode).
-//
-// The paths learned of the old process go too: during an update it still answers there. The new one's addresses came with its answer
-// and may have been turned away until now (acceptFrom), so it is asked once more.
+// session died with the old process, and WireGuard allows a new initiation only 5 s after the last one, so a flow
+// could lose QUIC's 1 s handshake. The next packet re-creates the peer, which handshakes at once. The paths
+// learned of the old process go too: during an update it still answers there. The new one's addresses came with
+// its answer and may have been turned away so far (acceptFrom), so it is asked once more.
 func (s *Server) resetRestartedPeer(peer key.NodePublic) {
 	diagnosticlog.TryInfo("native underlay session", "stage", "peer_restarted")
 	s.lb.dropPeerPaths(peer)
@@ -567,10 +560,10 @@ func (s *Server) resetRestartedPeer(peer key.NodePublic) {
 	s.askAgain(peer)
 }
 
-// resetUnheardPeer drops the WireGuard session held with a peer whose start id this engine never heard, before a new
-// handshake's dial sends anything: the session (from the peer dialing us) may have died with a restart since, and no
-// answer can tell (a test VM q3-b's first exec to a restarted q3-a lost 1 s that way). Resetting later, on the answer,
-// would drop the dial's queued packets once a direct answer released it.
+// resetUnheardPeer drops the WireGuard session held with a peer whose start id this engine never heard, before a
+// new handshake's dial sends anything: the session (from the peer dialing us) may have died with a restart since,
+// and no answer can tell. Resetting later, on the answer, would drop the dial's queued packets once a direct
+// answer released it.
 func (s *Server) resetUnheardPeer(peer key.NodePublic) {
 	diagnosticlog.TryInfo("native underlay session", "stage", "peer_start_unheard")
 	s.lb.resetPeerSession(peer)
@@ -609,10 +602,10 @@ func (s *Server) awaitMeow(ctx context.Context, peer key.NodePublic, sent func()
 		s.peerReady[peer] = w
 	}
 	nonce := w.nonce
-	// Answered already: ask again under a new nonce and wait, bounded, for its answer. The answer carries the peer's
-	// start id, so a restart is noticed (and the dead session dropped) before the dial's first packet, and only from a
-	// process alive now. One unanswered ping used to pass as acknowledged: a lost ping or answer left the dial on a
-	// restarted peer's dead session.
+	// Answered already: ask again under a new nonce and wait, bounded, for its answer. The answer carries the
+	// peer's start id, so a restart is noticed (and the dead session dropped) before the dial's first packet, and
+	// only from a process alive now. One unanswered ping must not pass as acknowledged: a lost ping or answer
+	// would leave the dial on a restarted peer's dead session.
 	if w.claimed {
 		if w.probeWaiters == 0 || w.probeAck == nil {
 			if _, err := meowNonceRead(w.probe[:]); err != nil {
@@ -641,8 +634,7 @@ func (s *Server) awaitMeow(ctx context.Context, peer key.NodePublic, sent func()
 	mc := s.lb.sys.MagicSock.Get()
 	var packet []byte
 	// send delivers the handshake through region, connecting to it first when this engine has no carrier there: a
-	// peer's home is reached where it is, as magicsock opens a peer's home DERP on demand (derp.go
-	// derpWriteChanForRegion). Connects are shared by every handshake on this engine (relayConnects).
+	// peer's home is reached where it is. Connects are shared by every handshake on this engine (relayConnects).
 	send := func(region tailcfg.DERPRegionID) error {
 		if err := s.relayConnects.ensure(ctx, region, s.lb.connectRelay); err != nil {
 			return err
@@ -651,9 +643,9 @@ func (s *Server) awaitMeow(ctx context.Context, peer key.NodePublic, sent func()
 	}
 	var lastSendErr error
 	for attempt := 0; ; attempt++ {
-		// An invalidation (a refresh, a reset path) deleted this unanswered handshake: keep asking under it, so its
-		// answer still completes it; ignoring answers stranded the dial until its deadline (golden G-47 windows
-		// 2026-12-17). A handshake that took its place is followed instead.
+		// An invalidation (a refresh, a reset path) deleted this unanswered handshake: keep asking under it, so
+		// its answer still completes it; ignoring answers would strand the dial until its deadline. A handshake
+		// that took its place is followed instead.
 		s.peerReadyMu.Lock()
 		if cur := s.peerReady[peer]; cur == nil {
 			s.peerReady[peer] = w
@@ -669,9 +661,9 @@ func (s *Server) awaitMeow(ctx context.Context, peer key.NodePublic, sent func()
 		region := s.lb.peerDERPRegion(peer)
 		lastSendErr = send(region)
 		diagnosticlog.TryInfo("native underlay session", "stage", "meow_send", "failed", lastSendErr != nil)
-		// A connect still in progress (another handshake's) is not an answer about the relay: the hold waits for the
-		// handshake to leave. A failed connect or one in its backoff is: the relay is unusable now and a direct answer
-		// decides after the hold, as before.
+		// A connect still in progress (another handshake's) is not an answer about the relay: the hold waits for
+		// the handshake to leave. A failed connect or one in its backoff is: the relay is unusable and a direct
+		// answer decides after the hold.
 		if !errors.Is(lastSendErr, errRelayConnectBusy) {
 			sent()
 		}
@@ -695,10 +687,9 @@ func (s *Server) awaitMeow(ctx context.Context, peer key.NodePublic, sent func()
 			diagnosticlog.TryInfo("native underlay session", "stage", "meow_fanout", "attempt", attempt, "regions", probed.Load(), "failed", failed.Load())
 		}
 		// A send that failed (relay connect held, or in its backoff) is retried after the connect backoff, not a
-		// whole second: the dial may already be released by a direct answer, and only this handshake's answer tells
-		// a restarted peer's start id before QUIC's 1 s handshake timeout (a test VM q3: a fresh dialer's first send
-		// failed, the answer came 1 s later and the exec lost 1 s).
-		// The first repeats leave as quickly as a probe's: a crashed peer's new process may be a moment away.
+		// whole second: the dial may already be released by a direct answer, and only this handshake's answer
+		// tells a restarted peer's start id before QUIC's 1 s handshake timeout. The first repeats leave as
+		// quickly as a probe's: a crashed peer's new process may be a moment away.
 		wait := time.Second
 		if attempt < len(probeRetries) {
 			wait = probeRetries[attempt]
@@ -760,11 +751,12 @@ func (s *Server) awaitProbe(ctx context.Context, peer key.NodePublic, nonce [meo
 	return nil
 }
 
-// RestartUnansweredHandshake is what a failed dial leaves behind: the peer, its discovery state and learned paths stay,
-// and so does an established WireGuard session (the next flow asks it for a handshake, DialAuthorizedUDP). Only a
-// handshake still unanswered is dropped, so the next flow starts a new one at once: wireguard-go repeats an unanswered
-// initiation only after RekeyTimeout, 5 s (device/timers.go), and a restarted peer took its session with it. Removing the
-// peer instead restarted discovery and WireGuard cold on every attempt, which never converged on a loaded machine.
+// RestartUnansweredHandshake is what a failed dial leaves behind: the peer, its discovery state and learned paths
+// stay, and so does an established WireGuard session (the next flow asks it for a handshake, DialAuthorizedUDP).
+// Only a handshake still unanswered is dropped, so the next flow starts a new one at once: WireGuard repeats an
+// unanswered initiation only after RekeyTimeout, 5 s, and a restarted peer took its session with it. Removing the
+// peer instead would restart discovery and WireGuard cold on every attempt, which never converges on a loaded
+// machine.
 func (s *Server) RestartUnansweredHandshake(peer key.NodePublic) {
 	if s.lb == nil || s.connected(peer) || s.lb.sessionState(peer) == device.PeerSessionEstablished {
 		return

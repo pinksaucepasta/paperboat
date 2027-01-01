@@ -114,9 +114,9 @@ func TestNetworkRegistrationLostResponseAndRefreshRecovery(t *testing.T) {
 	}
 }
 
-// A live operation's scope ends as soon as the server announces the change: revoking a machine or an
-// access grant moves peer_network or inventory, and those topics wake RequestRefresh (F21-18). The engine
-// no longer fetches its whole configuration every second while a scope is admitted.
+// A live operation's scope ends as soon as the server announces the change: revoking a machine or an access grant
+// moves peer_network or inventory, and those topics wake RequestRefresh. The engine does not fetch its whole
+// configuration on a short timer while a scope is admitted.
 func TestLiveNativeScopeObservesAnnouncedWithdrawalWithinASecond(t *testing.T) {
 	a, c, signer, _ := networkTestAuthority(t)
 	if err := a.Apply(t.Context(), networkToken(t, signer, c)); err != nil {
@@ -569,8 +569,8 @@ func TestNetworkAuthorityRotationReplayRestartAndFailedWrite(t *testing.T) {
 	}
 }
 
-// F21-01 (offline until revoked): past the configuration's exp, a partition keeps the last verified state. Each
-// scope still ends at its own expiry, and an expired token is never installed (replay).
+// Offline until revoked: past the configuration's exp, a partition keeps the last verified state. Each scope still
+// ends at its own expiry, and an expired token is never installed (replay).
 func TestNetworkAuthorityPartitionKeepsVerifiedStatePastRefreshHint(t *testing.T) {
 	a, c, priv, _ := networkTestAuthority(t)
 	// Unix timestamps truncate fractional seconds. Leave at least one full
@@ -933,7 +933,7 @@ func TestNetworkIssuedAtToleratesClockSkewWithoutExtendingExpiry(t *testing.T) {
 	a, c, signer, _ := networkTestAuthority(t)
 	token := networkToken(t, signer, c)
 	limit := int64(peernetwork.MaxClockSkew / time.Second)
-	for _, seconds := range []int64{1, 3, 60, 600, limit} { // 600: a machine whose clock is 10 minutes behind (X-27)
+	for _, seconds := range []int64{1, 3, 60, 600, limit} { // 600: a machine whose clock is 10 minutes behind
 		if _, _, err := a.verify(t.Context(), token, time.Unix(c.IssuedAt-seconds, 0), false); err != nil {
 			t.Fatalf("%ds clock skew: %v", seconds, err)
 		}
@@ -1198,9 +1198,8 @@ func TestNetworkReceiptPrunesExpiredScopesAfterSignedValidation(t *testing.T) {
 	}
 }
 
-// The server sends every computer of the account (9ef2e3be); the shared test account has 69. This
-// client refused any configuration over 64 peers or 128 scopes with a bare ErrAuthority, and any over
-// 128 KiB (about 100 peers), so fresh carriers on that account exited 1 at start (2026-10-22).
+// The server sends every computer of the account, so a large account's configuration (many peers and scopes, over
+// 128 KiB) must be accepted, or fresh carriers exit at start.
 func TestNetworkAuthorityAcceptsAConfigurationForALargeAccount(t *testing.T) {
 	a, c, signer, _ := networkTestAuthority(t)
 	template := c.Peers[0]
@@ -1226,9 +1225,9 @@ func TestNetworkAuthorityAcceptsAConfigurationForALargeAccount(t *testing.T) {
 	}
 }
 
-// P1 (F21-18): while any scope was admitted, every engine fetched its signed configuration every second,
-// about 10,000 requests a second for 10,000 machines in sessions. Renewal now follows the schedule and
-// the server's announcements only.
+// While any scope is admitted, an engine must not fetch its signed configuration on a short timer: with many
+// machines in sessions that is thousands of requests a second. Renewal follows the schedule and the server's
+// announcements only.
 func TestAdmittedScopeDoesNotPollTheConfigurationEverySecond(t *testing.T) {
 	a, c, signer, _ := networkTestAuthority(t)
 	if err := a.Apply(t.Context(), networkToken(t, signer, c)); err != nil {
@@ -1287,9 +1286,8 @@ func TestRequestDuringARefreshIsNotLostToTheAppliedConfigurationWake(t *testing.
 	}
 }
 
-// N5: a peer entry may carry the peer's own candidate addresses so the engine can reach it with no relay. The
-// client accepts the field before the server sends it; anything but a few canonical ip:port addresses refuses
-// the configuration, as any other malformed signed field does.
+// A peer entry may carry the peer's own candidate addresses so the engine can reach it with no relay. Anything but
+// a few canonical ip:port addresses refuses the configuration, as any other malformed signed field does.
 func TestPeerEntriesMayCarryCandidateEndpoints(t *testing.T) {
 	for name, c := range map[string]struct {
 		endpoints []string
@@ -1409,8 +1407,8 @@ func TestEveryAcceptedScopeKindCanBeTrackedAsAdmitted(t *testing.T) {
 	}
 }
 
-// X-27: a refused configuration names the tripped check (never a bare "authority is invalid"), and a Self that
-// differs from the pinned identity is its own error naming the fields.
+// A refused configuration names the tripped check (never a bare "authority is invalid"), and a Self that differs
+// from the pinned identity is its own error naming the fields.
 func TestNetworkAuthorityRefusalNamesTheTrippedCheck(t *testing.T) {
 	a, c, signer, _ := networkTestAuthority(t)
 	token := networkToken(t, signer, c)
@@ -1431,8 +1429,8 @@ func TestNetworkAuthorityRefusalNamesTheTrippedCheck(t *testing.T) {
 	}
 }
 
-// X-27: a server holding another identity for this machine than the pinned one (a renewed certificate) is
-// registered over once, not refused on every refresh forever; the outcome reaches OnAuthority either way.
+// A server holding another identity for this machine than the pinned one (a renewed certificate) is registered
+// over once, not refused on every refresh forever; the outcome reaches OnAuthority either way.
 func TestNetworkRefreshRegistersAgainOnASelfMismatchAndReportsTheRefusal(t *testing.T) {
 	a, c, signer, _ := networkTestAuthority(t)
 	var outcomes []error
@@ -1467,8 +1465,8 @@ func TestNetworkRefreshRegistersAgainOnASelfMismatchAndReportsTheRefusal(t *test
 	}
 }
 
-// F21-164: one machine's pb commands share one daemon endpoint, so its admitted inventory holds every terminal and
-// viewer at once: 100 terminals and a shared terminal with 50 viewers fit; the bound still refuses one more.
+// One machine's pb commands share one daemon endpoint, so its admitted inventory holds every terminal and viewer
+// at once: 100 terminals and a shared terminal with 50 viewers fit; the bound still refuses one more.
 func TestAdmittedInventoryHoldsHundredTerminalsAndFiftyViewers(t *testing.T) {
 	a, c, signer, _ := networkTestAuthority(t)
 	base := c.Peers[0].Scopes[0]

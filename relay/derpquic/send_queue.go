@@ -2,11 +2,11 @@ package derpquic
 
 import "sync"
 
-// sendQueueBytes is how much a peer's carrier may have waiting at the relay: about 60 ms at the carrier ceiling (carrierBytesPerSecond).
-// A BBR sender keeps up to two bandwidth-delay products in flight and its excess waits here. A queue of 64 packets (about 6 ms at
-// 100 Mbit/s) made the relay drop 4-12% of the datagrams of a jittery 250 ms path; with 4096 the drops fell to 0.1-0.6%. Tailscale's DERP
-// keeps only 32 packets (derpserver.go defaultPerClientSendQueueDepth) because its senders are TCP and feel the back-pressure; these
-// datagrams only ever see a drop. Over the budget a datagram is dropped, as before.
+// sendQueueBytes is how much a peer's carrier may have waiting at the relay: about 60 ms at the carrier ceiling
+// (carrierBytesPerSecond). A BBR sender keeps up to two bandwidth-delay products in flight and its excess waits
+// here. A queue of a few dozen packets would drop a noticeable share of the datagrams of a jittery long path. A
+// TCP sender would feel back-pressure; these datagrams only ever see a drop. Over the budget a datagram is
+// dropped.
 const sendQueueBytes = carrierBytesPerSecond / 16
 
 // receiveDepth is how many packets a relay client buffers for its reader; a full buffer drops, like the relay's queue.

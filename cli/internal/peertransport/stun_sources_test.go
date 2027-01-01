@@ -9,9 +9,9 @@ import (
 	"testing"
 )
 
-// F21-29: STUN is asked only of the relays, so no production file in the peer transport (or the code that
-// feeds it) names a STUN server of its own: no stun: URL, no stun host name, no STUN port literal. A public
-// endpoint comes from a relay's STUN answer, like Tailscale's DERP map (netcheck probes the map's nodes only).
+// STUN is asked only of the relays, so no production file in the peer transport (or the code that feeds it) names
+// a STUN server of its own: no stun: URL, no stun host name, no STUN port literal. A public endpoint comes from a
+// relay's STUN answer.
 func TestNoProductionFileNamesAStunServer(t *testing.T) {
 	pattern := regexp.MustCompile(`(?i)"stun[0-9]*:|\bstun[0-9]*\.[a-z0-9-]+\.[a-z]{2,}|:3478\b|:19302\b`)
 	for _, root := range []string{".", "../daemoncmd", "../../../shared/peernetwork"} {

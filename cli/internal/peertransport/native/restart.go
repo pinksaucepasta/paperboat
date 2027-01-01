@@ -82,11 +82,10 @@ func (r *restartTracker) measured(peer string, now time.Time) bool {
 	return known && now.Sub(m.at) < handshakeTookTTL
 }
 
-// failed records a handshake that did not complete within wait. An open window is extended. Outside one, a short wait
-// can only be a local peer's (wait returns 0 for every other dial) and its timeout says the handshake needs at least
-// wait: that becomes the measurement, so a loaded machine gets three times it and then the normal timeout instead of
-// the floor forever, and the next success records the real figure. Like mosh, which assumes a slow path (SRTT 1 s)
-// until it has measured one (~/ref/mosh/src/network/network.cc:234, timeout() at :592).
+// failed records a handshake that did not complete within wait. An open window is extended. Outside one, a short
+// wait can only be a local peer's (wait returns 0 for every other dial) and its timeout says the handshake needs
+// at least wait: that becomes the measurement, so a loaded machine gets three times it and then the normal timeout
+// instead of the floor forever, and the next success records the real figure.
 func (r *restartTracker) failed(peer string, wait time.Duration, now time.Time) {
 	if w := r.windows[peer]; w != nil && !w.start.IsZero() {
 		w.until = now.Add(restartQuickWindow)

@@ -8,10 +8,10 @@ import (
 	"time"
 )
 
-// A command after a short idle gap must not wait for two control-plane round trips: a stale
-// local identity is served while exactly one background refresh replaces it, however old it is
-// (F21-01: it stays usable until revoked or replaced), and only a certificate within
-// localCertificateMargin of its expiry makes the caller wait for the server.
+// A command after a short idle gap must not wait for two control-plane round trips: a stale local identity is
+// served while exactly one background refresh replaces it, however old it is (it stays usable until revoked or
+// replaced), and only a certificate within localCertificateMargin of its expiry makes the caller wait for the
+// server.
 func TestResolveLocalServesStaleIdentityWhileOneRefreshRuns(t *testing.T) {
 	var calls atomic.Int32
 	release := make(chan struct{})

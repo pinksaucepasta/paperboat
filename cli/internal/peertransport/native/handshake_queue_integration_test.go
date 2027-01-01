@@ -18,10 +18,10 @@ import (
 	"tailscale.com/tstest/integration"
 )
 
-// Dials to one peer take turns on its handshake lease (it keeps a failed attempt's stale WireGuard state from outliving
-// the retry). After the peer closed cleanly the first dial gives a silent handshake 300 ms, but the dials queued behind
-// it waited out a full second each: on the a test VM update the held terminal and a probe took turns for 1018, 1005 and
-// 1004 ms (a test VM: 2.0 s). The restart is already known, so the queue shares the short wait.
+// Dials to one peer take turns on its handshake lease (it keeps a failed attempt's stale WireGuard state from
+// outliving the retry). After the peer closed cleanly the first dial gives a silent handshake 300 ms, and the
+// dials queued behind it must not each wait out a full second: the restart is already known, so the queue shares
+// the short wait.
 func TestDialsQueuedBehindARestartedPeersLostHandshakeShareItsShortWait(t *testing.T) {
 	t.Setenv("IN_TS_TEST", "true")
 	regions := integration.RunDERPAndSTUN(t, func(string, ...any) {}, "127.0.0.1")
@@ -115,8 +115,8 @@ func TestDialsQueuedBehindARestartedPeersLostHandshakeShareItsShortWait(t *testi
 		defer sessions[i].Close()
 	}
 	// Three lost first flights. About a second of the total is dial setup after the restart, the same either way;
-	// the lost flights cost 3 x 0.3 s when the queue shares the short wait (2.06 s measured) and 0.3 s plus two
-	// full seconds when only the first dial knows (3.15-3.47 s measured).
+	// the lost flights cost 3 x 0.3 s when the queue shares the short wait and 0.3 s plus two full seconds when
+	// only the first dial knows.
 	if elapsed > 2600*time.Millisecond {
 		t.Fatalf("two dials to a restarted peer took %v: the queued one waited a full second per lost handshake", elapsed)
 	}

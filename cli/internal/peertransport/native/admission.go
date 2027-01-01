@@ -19,8 +19,7 @@ import (
 	"github.com/quic-go/quic-go"
 )
 
-// Like EternalTerminal ServerConnection.cpp RETRY_LATER, refuse admission
-// explicitly. QUIC stream resets preserve the established peer connection.
+// Refuse admission explicitly, as "try again later". QUIC stream resets preserve the established peer connection.
 const (
 	AdmissionDenied      quic.StreamErrorCode = 0x5043
 	AdmissionUnavailable quic.StreamErrorCode = 0x5044
@@ -69,9 +68,9 @@ func (e *AdmissionRefusal) Unwrap() error        { return e.Err }
 func (e *AdmissionRefusal) Is(target error) bool { return target == tailnet.ErrAdmission }
 
 // TypedAdmissionRefusal returns err as an *AdmissionRefusal when it is the host's refusal reset of the stream
-// (AdmissionDenied or AdmissionUnavailable, sent only by rejectAuthorizedStream before the host reads past the header),
-// and err unchanged otherwise. A refusal can reach a reader as the bare reset (P-25: a policy-denied exec read
-// "stream canceled by remote with error code 20547" in place of its welcome and was reported as possibly started).
+// (AdmissionDenied or AdmissionUnavailable, sent only by rejectAuthorizedStream before the host reads past the
+// header), and err unchanged otherwise. A refusal can reach a reader as the bare reset, which must not be reported
+// as possibly started.
 func TypedAdmissionRefusal(err error) error {
 	var refusal *AdmissionRefusal
 	if errors.As(err, &refusal) {
@@ -93,7 +92,7 @@ func (s *Session) openAdmitted(
 	ctx context.Context, header streamauth.Header, encoded []byte,
 	resource, capability string,
 ) (net.Conn, error) {
-	deadline := time.Now().Add(serverclock.Until(time.Unix(header.DeadlineUnix, 0))) // local timer, server deadline (F21-02)
+	deadline := time.Now().Add(serverclock.Until(time.Unix(header.DeadlineUnix, 0))) // local timer, server deadline
 	if header.Consumer == "exec" {
 		return s.openEarly(ctx, encoded, resource, capability, deadline, header)
 	}

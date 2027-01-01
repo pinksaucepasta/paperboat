@@ -39,9 +39,9 @@ type Header struct {
 	// by the receiving host before application dispatch.
 	Target         string `json:"target,omitempty"`
 	UsageSessionID string `json:"usage_session_id,omitempty"`
-	// Offline asks the host to admit a new session from the signed session scopes it holds,
-	// because the client could not reach Paperboat (F21-11). It carries no credential: the
-	// native session already proves the peer, and the host decides from its own state.
+	// Offline asks the host to admit a new session from the signed session scopes it holds, because the client
+	// could not reach Paperboat. It carries no credential: the native session already proves the peer, and the
+	// host decides from its own state.
 	Offline bool `json:"offline,omitempty"`
 	// Resume names the access session a terminal attachment was admitted under when it moves to a
 	// new carrier without a fresh credential. It carries no secret: the host checks the peer's current

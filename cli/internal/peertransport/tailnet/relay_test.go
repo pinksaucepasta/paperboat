@@ -38,7 +38,7 @@ func TestRegionalRelayAdvertisesSTUNOnWSSPort(t *testing.T) {
 	}
 }
 
-// The region carries the server's verified address, so magicsock, netcheck and STUN dial it without a lookup.
+// The region carries the server's verified address, so path discovery, netcheck and STUN dial it without a lookup.
 func TestRegionalRelayCarriesTheVerifiedAddress(t *testing.T) {
 	region := regionForNode(RegionalNode{NodeID: "relay-1", Region: "in", EndpointHost: "relay.example.test", EndpointIPv4: "8.8.4.4", EndpointIPv6: "2001:db8::1", EndpointTCPPort: 28443, EndpointQUICPort: 28444})
 	if n := region.Nodes[0]; n.IPv4 != "8.8.4.4" || n.IPv6 != "2001:db8::1" || n.HostName != "relay.example.test" {

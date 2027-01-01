@@ -30,8 +30,8 @@ func (e *countingRefusingEngine) PrepareRelay(context.Context, tailcfg.DERPRegio
 	return fatalPrepareError{}
 }
 
-// After every relay refused admission the recovery sleeps regionalProbeDelay; a grant that lands meanwhile
-// must make the next sweep run at once (Tailscale re-STUNs immediately on a DERP map update).
+// After every relay refused admission the recovery sleeps regionalProbeDelay; a grant that lands meanwhile must
+// make the next sweep run at once.
 func TestNewRelayGrantWakesSleepingRecoverySweep(t *testing.T) {
 	a, cfg, signer, _ := networkTestAuthority(t)
 	now := time.Now().Unix()
@@ -81,9 +81,9 @@ func TestNewRelayGrantWakesSleepingRecoverySweep(t *testing.T) {
 		defer r.mu.Unlock()
 		return r.status.Reason == "regional_admission_denied"
 	})
-	// Every relay refusing the held grant asks for a fresh one at once, not at the idle renewal (fleet outage
-	// 2026-11-12: a relay fence after peer changes left same-account peers unreachable for 1.5 h), and only once
-	// per generation, so an endpoint that stays refused does not loop.
+	// Every relay refusing the held grant asks for a fresh one at once, not at the idle renewal (a relay fence
+	// after peer changes must not leave peers unreachable until then), and only once per generation, so an
+	// endpoint that stays refused does not loop.
 	select {
 	case <-a.refreshNow:
 	default:

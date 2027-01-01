@@ -13,10 +13,10 @@ import (
 	"tailscale.com/wgengine/filter"
 )
 
-// support_25a0e3be: two machines behind one NAT whose signed endpoints were unreachable from each other
-// (docker and LAN addresses, a public pair needing hairpin) never fell back to the relay: every attempt idled out.
-// A relay must carry the traffic while no direct path is proven, as in Tailscale (DERP first, direct only after a
-// disco pong). Two engines whose only signed candidates are unreachable exchange data over the relay at once.
+// Two machines behind one NAT whose signed endpoints are unreachable from each other (docker and LAN addresses, a
+// public pair needing hairpin) must fall back to the relay: a relay carries the traffic while no direct path is
+// proven, direct only after a disco pong. Two engines whose only signed candidates are unreachable exchange data
+// over the relay at once.
 func TestUnreachableSignedEndpointsStillUseTheRelay(t *testing.T) {
 	// No direct path at all, as for the same-NAT pair: UDP is off, so only the relay can carry the traffic.
 	envknob.Setenv("TS_DEBUG_ALWAYS_USE_DERP", "true")

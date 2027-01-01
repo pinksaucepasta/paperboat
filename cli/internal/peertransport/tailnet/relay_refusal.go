@@ -10,11 +10,10 @@ import (
 
 // A relay refusing this machine's grant, a dial finding no current grant, or a probe arriving with no usable grant
 // asks for a fresh grant on a jittered backoff per source (a relay's node id; "" for a recovery sweep every relay
-// refused; regionalInboundRefusal for unanswerable probes), reset only by that source's own admission. Asking at once
-// was ~22 renewals a minute from one relay refusing every ~5 s (pbvm4, 12-02); asking once per generation never asked
-// again after a failed renewal (G-45). Per source, so a relay that admits does not reset the wait of one that keeps
-// refusing. Tailscale's map poll retries on a 30 s capped backoff (control/controlclient/auto.go mapRoutine);
-// renewals themselves still honour the server's Retry-After (refresh).
+// refused; regionalInboundRefusal for unanswerable probes), reset only by that source's own admission. Asking at
+// once would be many renewals a minute from one relay refusing every few seconds; asking once per generation would
+// never ask again after a failed renewal. Per source, so a relay that admits does not reset the wait of one that
+// keeps refusing. Renewals themselves still honour the server's Retry-After (refresh).
 const (
 	refusalRenewBase = 2 * time.Second
 	refusalRenewCap  = time.Minute

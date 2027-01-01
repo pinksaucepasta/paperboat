@@ -19,10 +19,10 @@ import (
 	"tailscale.com/tstest/integration"
 )
 
-// L15: a retiring runtime worker still carries the machine's peer connection, so clients keep reaching it until it
+// A retiring runtime worker still carries the machine's peer connection, so clients keep reaching it until it
 // exits. Quiesce keeps admitting new streams while any is open, finishes them, and only then refuses new ones, as
-// temporarily unavailable (the client retries; the host read nothing). Before, the worker exited once its SSH bridges
-// ended and cut the stream a client had just opened (device run: one pb ssh and one pb exec probe per update).
+// temporarily unavailable (the client retries; the host read nothing). Exiting as soon as the SSH bridges end
+// would cut a stream a client has just opened.
 func TestQuiesceServesUntilNoneOpenThenRefusesRetryably(t *testing.T) {
 	t.Setenv("IN_TS_TEST", "true")
 	dm := integration.RunDERPAndSTUN(t, func(string, ...any) {}, "127.0.0.1")

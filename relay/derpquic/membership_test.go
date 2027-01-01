@@ -73,11 +73,11 @@ func TestMergedMembershipsHaveNoCountCap(t *testing.T) {
 	}
 }
 
-// PLAN 3b budget: 10,000 endpoints of one account on one relay cost < 1 KiB per mesh grant (per-peer lists cost
-// ~4.3 MiB per grant at 16,384 peers), < 1 µs for the first check of a pair with grants spread over memory,
-// and < 100 ns per datagram after it (the connection remembers the pair until a grant changes). The test
-// asserts what keeps those times, which wall clocks on shared machines cannot: the first check allocates
-// nothing and a repeated datagram is answered by the pair memo. The benchmarks below report the times.
+// Budget: 10,000 endpoints of one account on one relay cost < 1 KiB per mesh grant (per-peer lists would cost
+// several MiB per grant), < 1 µs for the first check of a pair with grants spread over memory, and < 100 ns per
+// datagram after it (the connection remembers the pair until a grant changes). The test asserts what keeps those
+// times, which wall clocks on shared machines cannot: the first check allocates nothing and a repeated datagram is
+// answered by the pair memo. The benchmarks below report the times.
 func TestTenThousandMeshEndpointsFitTheMembershipBudget(t *testing.T) {
 	keys, grants, perGrant := tenThousandMeshGrants()
 	if !raceEnabled && perGrant > 1024 {

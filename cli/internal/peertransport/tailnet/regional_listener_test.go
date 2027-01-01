@@ -50,9 +50,9 @@ func (e *lateRelayEngine) RelayTransport(tailcfg.DERPRegionID) string {
 }
 func (e *lateRelayEngine) ReSTUN(string) { e.restuns.Add(1) }
 
-// A listener restored after a reboot starts before its relays are known or answer (canary-a 2026-11-11: no relay
-// presence and only a container-private endpoint for hours). Relays that arrive and come up later must be
-// published, connected and re-STUNed within a bound; once connected the idle listener goes quiet again.
+// A listener restored after a reboot starts before its relays are known or answer. Relays that arrive and come up
+// later must be published, connected and re-STUNed within a bound; once connected the idle listener goes quiet
+// again.
 func TestRestoredListenerReachesRelaysThatArriveAfterStart(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		a, cfg, signer, _ := networkTestAuthority(t)

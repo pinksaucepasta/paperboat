@@ -10,10 +10,10 @@ import (
 	"tailscale.com/types/key"
 )
 
-// F21-34 (R3): an admitted idle connection costs no periodic work of its own. A per-connection 1 s poll took the
-// relay's global lock once per second per connection (about 16k takes a second at 16k leases); revocation,
-// the connection cap and drain now close connections where they happen. The proxy measured here is goroutines per
-// admitted idle connection: a poller adds one per connection and fails the budget.
+// An admitted idle connection costs no periodic work of its own: a per-connection 1 s poll would take the relay's
+// global lock once per second per connection; revocation, the connection cap and drain close connections where
+// they happen. The proxy measured here is goroutines per admitted idle connection: a poller adds one per
+// connection and fails the budget.
 func TestAdmittedIdlePeersRunNoPerConnectionPoller(t *testing.T) {
 	const peers = 40
 	f := newFixture(t)
@@ -66,7 +66,7 @@ func TestSettledGoroutinesWaitsForExitingGoroutines(t *testing.T) {
 	}
 }
 
-// 13.00 measured; the per-connection poller made it 14.00 (client and server share the test process).
+// 13.00 expected; a per-connection poller makes it 14.00 (client and server share the test process).
 const baselineGoroutinesPerPeer = 13.3
 
 // A drain deadline in the future leaves admitted connections up until it passes, then one timer ends them all

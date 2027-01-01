@@ -52,8 +52,8 @@ func TestAccountBudgetGrossesUpThePlanSpeedForWireOverhead(t *testing.T) {
 	}
 }
 
-// A listed account speed replaces the default: a paid account listed at 100 Mbit/s on a relay whose default is Free's 10 is held to 100
-// (the speed was clamped to the default, so every paid account ran at Free's speed on the relay).
+// A listed account speed replaces the default: a paid account listed at 100 Mbit/s on a relay whose default is
+// Free's 10 is held to 100, not clamped to the default.
 func TestListedAccountSpeedAboveTheDefaultIsHonoured(t *testing.T) {
 	pub, _, _ := ed25519.GenerateKey(rand.Reader)
 	s, err := NewServer(Verifier{Issuer: "test", NodeID: "relay", NodeGeneration: 1, ProcessEpoch: "epoch", Keys: map[string]ed25519.PublicKey{"test": pub}})

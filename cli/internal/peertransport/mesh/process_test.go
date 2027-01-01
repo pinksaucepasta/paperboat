@@ -34,9 +34,9 @@ func openFlow(t *testing.T, s *Server, peer key.NodePublic) *heardConn {
 	return flow
 }
 
-// Over a real relay that reaches only the machine's newer process: a computer with an open stream to the older one keeps it while that
-// one lives, however long nothing was heard, and moves with the first question after it ended: closed, killed, or its engine made anew.
-// Without an open stream it moves at once. Before, only the time since the stream was last heard decided.
+// Over a real relay that reaches only the machine's newer process: a computer with an open stream to the older one
+// keeps it while that one lives, however long nothing was heard, and moves with the first question after it ended:
+// closed, killed, or its engine made anew. Without an open stream it moves at once.
 func TestAnOpenStreamKeepsItsProcessExactlyWhileThatLives(t *testing.T) {
 	region := integration.RunDERPAndSTUN(t, logger.Discard, "127.0.0.1").Regions[1]
 	clientKey, hostKey := key.NewNode(), key.NewNode()

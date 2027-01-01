@@ -16,7 +16,7 @@ import (
 
 // A relay grant outlives the configuration's refresh hint and the relay's one-minute lease (it is withdrawn by the
 // relay's fence, not by running out), so an endpoint that lost Paperboat for much longer than a minute can still
-// open a NEW relay carrier through the relay it already holds a grant for (F5-08 M: a NAT'd peer needs the relay).
+// open a NEW relay carrier through the relay it already holds a grant for (a NAT'd peer needs the relay).
 func TestRelayGrantAndRelaySelectionSurviveALongControlOutage(t *testing.T) {
 	t.Cleanup(func() { serverclock.Observe(time.Now().UTC().Format(http.TimeFormat), time.Now(), time.Now()) })
 	a, cfg, signer, _ := networkTestAuthority(t)

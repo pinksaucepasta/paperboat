@@ -39,10 +39,11 @@ func (s *Session) untilSilent(ctx context.Context, connection net.Conn) (context
 	return ctx, cancel
 }
 
-// replaceWhenSilent watches the association behind handle s for a stream asked for when it had received before packets. A
-// machine whose worker was killed says nothing, and every open waited on that association until it ended by itself, 27 s
-// later. While nothing arrives it dials the machine again; when that gets through, new callers get the new association and
-// replaced is called. The old one keeps its streams and closes as usual. Every packet from the machine starts the wait again.
+// replaceWhenSilent watches the association behind handle s for a stream asked for when it had received before
+// packets. A machine whose worker was killed says nothing, and every open would wait on that association until it
+// ended by itself, tens of seconds later. While nothing arrives it dials the machine again; when that gets
+// through, new callers get the new association and replaced is called. The old one keeps its streams and closes as
+// usual. Every packet from the machine starts the wait again.
 func (s *Session) replaceWhenSilent(ctx context.Context, before uint64, replaced func()) {
 	defer safego.Report()
 	heard := func() bool { return s.received() != before }

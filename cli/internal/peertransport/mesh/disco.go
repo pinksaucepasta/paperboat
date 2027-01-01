@@ -80,7 +80,7 @@ func parseMeowPing(pkt []byte) (p meowPing, ok bool) {
 		return meowPing{}, false
 	}
 	p.disco = key.DiscoPublicFromRaw32(mem.B(pkt[5+key.NodePublicRawLen : meowPingKeys]))
-	// Sealing to a low-order key panics (x/crypto nacl/box), and magicsock refuses such a peer.
+	// Sealing to a low-order key panics (x/crypto nacl/box), and the path layer refuses such a peer.
 	if p.disco.IsLowOrder() {
 		return meowPing{}, false
 	}

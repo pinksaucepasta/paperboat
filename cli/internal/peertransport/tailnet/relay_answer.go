@@ -35,10 +35,9 @@ func (a *Authority) relayAnswer() {
 }
 
 // awaitRelayAnswer sends a STUN binding request to every relay of the last candidate set (stale ones too: only the
-// address is used) every relayAnswerInterval until one answers, then reports true: packets flow again. A network that
-// drops everything and returns, or a NAT that rebinds, changes no local link, so nothing else says so; Tailscale learns
-// it the same way, from a STUN answer or a DERP reconnect (wgengine/magicsock/magicsock.go ReSTUN, derp.go
-// runDerpReader). Relays answer STUN statelessly; Paperboat's API is never asked.
+// address is used) every relayAnswerInterval until one answers, then reports true: packets flow again. A network
+// that drops everything and returns, or a NAT that rebinds, changes no local link, so nothing else says so. Relays
+// answer STUN statelessly; Paperboat's API is never asked.
 func (a *Authority) awaitRelayAnswer(ctx context.Context) bool {
 	socket, err := listenRelayProbe()
 	if err != nil {

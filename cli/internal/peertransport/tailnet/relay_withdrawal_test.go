@@ -15,10 +15,10 @@ import (
 	"tailscale.com/tailcfg"
 )
 
-// F5-10: the host closes the sessions of a withdrawn peer, then the path is cut. A relay grant that dropped the pair
-// would be presented to the relay one poll later and make it drop the pair at once, eating the close of a session the
-// host had not yet closed (device: one of two plain ssh sessions survived, the close frame never arrived). The
-// previous grant stays in force within the withdrawal grace; a grant that adds a pair is never held back.
+// The host closes the sessions of a withdrawn peer, then the path is cut. A relay grant that dropped the pair
+// would be presented to the relay one poll later and make it drop the pair at once, eating the close of a session
+// the host had not yet closed. The previous grant stays in force within the withdrawal grace; a grant that adds a
+// pair is never held back.
 func TestNarrowedRelayGrantWaitsForTheWithdrawalGrace(t *testing.T) {
 	a, cfg, signer, _ := networkTestAuthority(t)
 	now := time.Now().Unix()

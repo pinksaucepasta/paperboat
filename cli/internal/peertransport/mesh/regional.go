@@ -103,15 +103,14 @@ func (b *locoBackend) setRelayRegions(regions []*tailcfg.DERPRegion) {
 		go func() {
 			ctx, cancel := context.WithTimeout(context.Background(), relayReconnectTimeout)
 			defer cancel()
-			_ = ms.PrepareDERP(ctx, id) // a failure leaves the region to magicsock's own reconnect
+			_ = ms.PrepareDERP(ctx, id) // a failure leaves the region to the engine's own reconnect
 		}()
 	}
 }
 
-// redefinedPinnedRegions lists the regions some peer is pinned to (setPeerRelayRegion) whose
-// definition changes. Peers send to us through their pinned region, as Tailscale peers send to a home
-// region, but magicsock closes a redefined region and brings back only its home, after a netcheck;
-// until then a relay that moved has nowhere to deliver the pinned peers' packets.
+// redefinedPinnedRegions lists the regions some peer is pinned to (setPeerRelayRegion) whose definition changes.
+// Peers send to us through their pinned region, but a redefined region is closed and only the home is brought
+// back, after a netcheck; until then a relay that moved has nowhere to deliver the pinned peers' packets.
 func redefinedPinnedRegions(old, next *tailcfg.DERPMap, clients map[key.NodePublic]*tailcfg.Node) []tailcfg.DERPRegionID {
 	var out []tailcfg.DERPRegionID
 	for _, n := range clients {
@@ -151,14 +150,13 @@ func (s *Server) OnNetworkChange(f func()) func() {
 	return monitor.RegisterChangeCallback(func(*netmon.ChangeDelta) { f() })
 }
 
-// LinkChanged tells the engine the device's network changed, as an app's connectivity callbacks see it. Its monitor
-// reads the interfaces again now: on Android it has no route socket and otherwise polls every 10 minutes, waiting
-// to be told (~/ref/tailscale net/netmon/polling.go:61-66; tailscale-android libtailscale/net.go:248-263), so until
-// then the sockets and paths stay on the old network. A major change (another interface or addresses) rebinds the
-// engine by itself (wgengine/userspace.go linkChange). replaced is set when the network itself is another one: then
-// the sockets are rebound and the paths learned again even when the interface and addresses look the same, as
-// tailscale-android does on a socket change (libtailscale/backend.go:307-313). It returns once the monitor has read
-// the new state (Rebind drops relay connections on addresses that state no longer has), at most linkChangeWait.
+// LinkChanged tells the engine the device's network changed, as an app's connectivity callbacks see it. Its
+// monitor reads the interfaces again at once: on Android it has no route socket and otherwise polls every 10
+// minutes, so until then the sockets and paths stay on the old network. A major change (another interface or
+// addresses) rebinds the engine by itself. replaced is set when the network itself is another one: then the
+// sockets are rebound and the paths learned again even when the interface and addresses look the same. It returns
+// once the monitor has read the new state (Rebind drops relay connections on addresses that state no longer has),
+// at most linkChangeWait.
 func (s *Server) LinkChanged(replaced bool) {
 	if s.lb == nil {
 		return
@@ -234,8 +232,8 @@ func (b *locoBackend) setPeerRelayRegion(peer key.NodePublic, id tailcfg.DERPReg
 	return nil
 }
 
-// connectRelay readies this engine's carrier for region for a handshake: a live carrier is used as is, like
-// upstream's sends over a live DERP connection; otherwise it connects and pings (magicsock PrepareDERP).
+// connectRelay readies this engine's carrier for region for a handshake: a live carrier is used as is; otherwise
+// it connects and pings.
 func (b *locoBackend) connectRelay(ctx context.Context, region tailcfg.DERPRegionID) error {
 	ms := b.sys.MagicSock.Get()
 	if ms.DERPConnected(region) {
