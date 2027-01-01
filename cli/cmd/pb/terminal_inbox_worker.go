@@ -2,9 +2,12 @@ package main
 
 import (
 	"context"
+	"errors"
 	"sync"
+	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/errorreport"
+	"github.com/pinksaucepasta/paperboat/shared/reattach"
 	"github.com/pinksaucepasta/paperboat/shared/safego"
 )
 
@@ -58,6 +61,21 @@ func (w *terminalInboxWorker) stopLocked() {
 		<-w.done
 		w.cancel, w.done = nil, nil
 	}
+}
+
+// retryTransferSetup tries until attempt succeeds, for about a minute and a half of waiting: the machine's pb may still
+// be starting when its terminal is back. Access that was withdrawn is not asked for again.
+func retryTransferSetup(ctx context.Context, attempt func(context.Context) error) error {
+	wait := reattach.Backoff(time.Second, 30*time.Second)
+	return reattach.New(reattach.Policy{Attempts: 8, Backoff: func(n int) time.Duration {
+		if n == 1 {
+			return 0
+		}
+		return wait(n - 1)
+	}, Retryable: func(err error) bool {
+		var ended accessEndedError
+		return !errors.As(err, &ended)
+	}}).Run(ctx, attempt)
 }
 
 func reportTerminalAuxFailure(ctx context.Context, stage, code string, err error) string {

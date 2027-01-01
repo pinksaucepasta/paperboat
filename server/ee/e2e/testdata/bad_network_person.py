@@ -43,9 +43,6 @@ def take(line, now):
     line = line.rstrip(b"\r")
     at = line.rfind(b"#0000000000 ")
     line = line[max(at, 0):]
-    if line.startswith(b"File delivery "): # pb's own, when its service went
-        case.notices.append(line.decode(errors="replace"))
-        return
     if len(line) != 255 or line[:1] != b"#" or not line[1:11].isdigit():
         if line.strip():
             case.strange.append(line[:300].decode(errors="replace"))
