@@ -1,0 +1,40 @@
+---
+title: "What your network must allow"
+description: "Outgoing ports, UDP, proxies and sign-in pages, for people who use the hosted service."
+---
+
+You open **no** inbound ports and change no router settings. Your network only has to let `pb` reach out.
+
+## Outgoing connections
+
+| Port | Used for |
+|---|---|
+| TCP 443 | Installing and updating (also from GitHub), the server, the web console, web tunnels and relays. |
+| TCP 7272, UDP 7273 | Connections between your machine and the edges that serve tunnels and browser terminals. |
+| UDP 7274, 7275, TCP 7274 | Relays, and finding out your public address. |
+| UDP, any port | Direct connections between your machines. |
+
+Servers you run yourself use the same ports: see [Run it yourself](/self-hosting#open-these-ports).
+
+## If UDP is blocked
+
+Machines then cannot connect directly. A relay carries the traffic over TCP, which works but is slower. `pb ping <machine>` shows whether a connection is direct or through a relay. Allow outgoing UDP when you can; Paperboat retries by itself.
+
+## Proxy
+
+`pb` follows `HTTPS_PROXY` and `NO_PROXY`, and the relay fallback also follows the system proxy. The background service reads `PAPERBOAT_HTTPS_PROXY`, `PAPERBOAT_HTTP_PROXY` and `PAPERBOAT_NO_PROXY` from its own environment.
+
+```sh
+HTTPS_PROXY=http://user:password@proxy.example.com:3128
+NO_PROXY=localhost,.example.com
+```
+
+A proxy that inspects encrypted traffic can break relayed connections. Leave Paperboat's addresses out of inspection.
+
+## Sign-in pages (captive portals)
+
+A hotel or café page that asks you to sign in blocks Paperboat until you finish it in your browser. `pb status` and `pb doctor` say so.
+
+## Private names
+
+Names like `my-server.ppr.boats` are answered on your own computer. A router or Pi-hole that drops answers pointing to private addresses can still get in the way: see [Troubleshooting](/troubleshooting#common-problems). For your own private domain, see [Services](/services#use-your-own-domain).

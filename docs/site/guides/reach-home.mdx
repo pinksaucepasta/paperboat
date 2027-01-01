@@ -1,0 +1,26 @@
+---
+title: "Reach something at home"
+description: "Open your NAS, printer or a web page at home from anywhere."
+---
+
+You need one computer at home that stays on, and the laptop or phone you take with you.
+
+1. Install `pb` on both and sign in to the same account: [Quick start](/quick-start). For a server at home without a browser, run `pb machine add --name homelab` on your laptop and run the printed command there.
+2. See what the home computer can reach:
+
+   ```sh
+   pb discover homelab
+   ```
+
+3. Publish the device with the address `pb discover` shows:
+
+   ```sh
+   pb service publish homelab 192.168.1.20 --name nas --ports 22,80,443
+   ```
+
+4. Open `https://nas.ppr.boats` in a browser. The first time, your browser may need [HTTPS trust](/services#set-up-https-trust).
+5. For other programs, use the address that `pb service publish` printed, for example for SSH or file shares.
+6. On your phone, [install the app](/phone-app), sign in and turn on the VPN switch at the top of **Machines**.
+7. A whole network at once: `pb service publish homelab 192.168.1.0/24 --name home`.
+
+Only you can reach it until a [policy](/policy-file) rule allows others. More: [Services](/services).

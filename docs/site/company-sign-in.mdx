@@ -43,6 +43,55 @@ Members reach the team only within the session length after a company sign-in (1
 - API tokens and agents made right after a company sign-in keep working. Older ones need one approval (console, **Access**).
 - The owner and up to 5 members you exempt get in without it. Their use is recorded in the audit log, once a day for each person.
 
+## Set up your provider
+
+The console's setup shows the callback address to paste at your provider. Copy these values back into it.
+
+### Okta
+
+1. In the Okta admin console open **Applications** and choose **Create App Integration**.
+2. Choose **OIDC**, then **Web Application**.
+3. Paste the callback address as the sign-in redirect URI.
+4. Assign the people or groups who use Paperboat, and save.
+5. In Paperboat, enter your **Okta domain** (such as `example.okta.com`), and the app's **Client ID** and **Client secret**.
+
+For directory sync, open **Applications**, **Browse App Catalog**, add **SCIM 2.0 Test App (OAuth Bearer Token)**, then under **Provisioning** choose **Configure API Integration** and enter the address as **Base URL** and the token as **API Token**. Under **Provisioning**, **To App**, turn on creating, updating and deactivating users. Assign people and groups, and add the groups under **Push Groups**.
+
+### Microsoft Entra ID
+
+1. In the Microsoft Entra admin center open **App registrations** and choose **New registration**.
+2. Keep accounts in this organizational directory only.
+3. Under **Redirect URI** choose **Web** and paste the callback address.
+4. Under **Token configuration** add the optional ID token claim `email`.
+5. Under **Certificates & secrets** add a client secret and copy its value.
+6. In Paperboat, enter the **Directory (tenant) ID** and **Application (client) ID** from the app's **Overview** page, and the **Client secret**.
+
+For directory sync, open **Enterprise applications**, **New application**, create your own, and under **Provisioning** choose **Automatic**. Enter the address as **Tenant URL** and the token as **Secret Token**, test the connection, add the people and groups under **Users and groups**, and turn provisioning on.
+
+### Google Workspace
+
+1. In the Google Cloud console open **Google Auth Platform** and set the audience to **Internal**.
+2. Under **Clients** create a client of the type **Web application**.
+3. Paste the callback address under **Authorized redirect URIs**.
+4. In Paperboat, enter the client's **Client ID** and **Client secret**.
+
+Google has no SCIM. For directory sync:
+
+1. In the Google Cloud console create a project and turn on the **Admin SDK API**.
+2. Create a service account there, and under **Keys** add a key of the type JSON.
+3. In the Google Admin console, under **Account**, **Admin roles**, create a role with the Admin API rights **Users Read** and **Groups Read**.
+4. Assign the role to the service account.
+5. Paste the key into Paperboat.
+
+### Any OpenID Connect provider
+
+1. Create an OpenID Connect web application at your provider.
+2. Paste the callback address as its redirect address. If it has a back-channel logout setting, paste the **Sign-out address** too.
+3. Let it send the scopes `openid`, `email` and `profile`, with `email_verified`.
+4. In Paperboat, enter the **Issuer** (such as `https://sso.example.com`), **Client ID** and **Client secret**.
+
+For directory sync, turn on SCIM 2.0 at the provider and enter the address and token. If it asks for a password, use the token and any user name. Let it send people and groups.
+
 ## Directory sync (SCIM)
 
 Your provider (Okta, Entra ID or any that speaks SCIM 2.0) adds and removes members.
