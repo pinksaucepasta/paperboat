@@ -355,10 +355,43 @@ footer {
   }
 }
 
-/* Mockup stage: a grey ground with floating cards and terminals, shared by the home page and the use-case pages. */
+/* Selected text is black or white, and the blue behind it is as strong as the ground needs. */
+:root,
+.front .ui,
+.end-glass {
+  --selection: color-mix(in srgb, var(--sky) 30%, transparent);
+  --selected: #141414;
+}
 
-:root {
-  --sky: #e8f2fb;
+.front > .dark,
+.listing,
+.end,
+.footer,
+.front .ui.night,
+.front pre.astro-code,
+.install:not(.light) .box,
+.skip,
+.tip {
+  --selection: color-mix(in srgb, var(--sky) 55%, transparent);
+  --selected: #fff;
+}
+
+.button-primary,
+.announce-tag {
+  --selection: rgb(0 0 0 / 0.35);
+  --selected: #fff;
+}
+
+::selection {
+  background: var(--selection);
+  color: var(--selected);
+}
+
+/* A picture is not text. */
+img,
+[role="img"] {
+  -webkit-user-select: none;
+  user-select: none;
 }
 
 /*
