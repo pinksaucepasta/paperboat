@@ -12,6 +12,7 @@ import type { TerminalPhase } from "@/lib/terminal/use-terminal-connection"
  */
 export type CloseCode =
   | "no_access"
+  | "access_ended"
   | "ended"
   | "revoked"
   | "expired"
@@ -33,6 +34,7 @@ export type CloseOutcome = {
 
 export const terminalCloseCodes: Readonly<Record<CloseCode, CloseOutcome>> = {
   no_access: { phase: "denied", message: "You do not have access to this terminal. Ask its owner." },
+  access_ended: { phase: "denied", message: "This terminal is no longer shared with you. Ask its owner." },
   // Revoked only says the access policy changed: a fresh ticket says whether this person is still allowed
   // (the owner always is), so the page asks instead of showing "removed".
   revoked: { phase: "reconnect", message: "", silent: true },
@@ -113,13 +115,17 @@ const ticketCodes: Readonly<Record<string, CloseCode>> = {
   browser_terminal_limit_reached: "limit",
 }
 
-/** The code of a failed ticket request; null when it was not an API refusal. */
-export function ticketCloseCode(reason: unknown): CloseCode | null {
+/**
+ * The code of a failed ticket request; null when it was not an API refusal. `revoked`: it follows a close that took this
+ * person's access away.
+ */
+export function ticketCloseCode(reason: unknown, revoked = false): CloseCode | null {
   if (!(reason instanceof ApiError)) return null
   if (Object.hasOwn(ticketCodes, reason.code)) return ticketCodes[reason.code]
   if (reason.status === 401 || reason.status === 403) return "no_access"
-  // A missing terminal has ended; it is not an access problem.
-  if (reason.status === 404) return "ended"
+  // A missing terminal has ended; it is not an access problem. Right after access was taken away it is one: the server
+  // answers the same for a terminal this person may not see.
+  if (reason.status === 404) return revoked ? "access_ended" : "ended"
   if (reason.status === 429) return "too_many_pending"
   return "edge_unavailable"
 }
