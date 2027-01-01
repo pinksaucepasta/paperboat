@@ -10,8 +10,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 )
 
-// A renewal refused for the account's operation cap waits and asks again instead of ending the send (X-37: a 4.7 GB
-// send ended with sdk_limit_reached after 20 minutes).
+// A renewal refused for the account's operation cap waits and asks again instead of ending the send.
 func TestRenewalWaitsOutTheOperationsCap(t *testing.T) {
 	ctx := withTimings(t.Context(), func(timings *commandTimings) { timings.renewLimitFloor = time.Millisecond })
 	calls := 0

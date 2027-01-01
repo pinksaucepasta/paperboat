@@ -122,7 +122,7 @@ func (a abortedStream) Write(b []byte) (int, error) {
 }
 
 // noisyCloseWriteConn fails CloseWrite with a closed-socket error that is a fresh value, as a native stream does once
-// the client has gone; measured beside the reset on a Windows carrier.
+// the client has gone.
 type noisyCloseWriteConn struct{ *net.TCPConn }
 
 func (noisyCloseWriteConn) CloseWrite() error {
@@ -142,8 +142,8 @@ func TestWindowsReadResetIsHowSSHDEnds(t *testing.T) {
 	}
 }
 
-// A client that aborts its stream after the full reply is recorded as failed, as on Unix (22bb0ac26 and before): the
-// bridge reports the failed FIN towards a client that never showed a clean EOF.
+// A client that aborts its stream after the full reply is recorded as failed, as on Unix: the bridge reports the failed
+// FIN towards a client that never showed a clean EOF.
 func TestClientAbortAfterTheReplyIsRecordedLikeOnUnix(t *testing.T) {
 	if err := resetBridge(t, "abort"); err == nil {
 		t.Fatal("a client abort was recorded as a clean end; Unix records it as failed")
@@ -340,9 +340,8 @@ func TestBridgeSSHOwnCloseRacingCloseWriteIsClean(t *testing.T) {
 	}
 }
 
-// What a real closed TCP socket reports from CloseWrite is what resultOfOwnClose must name: measured on Windows 11 for a
-// plain close, a close after the peer's FIN or RST, and a CloseWrite racing Close: always an *net.OpError (Op "close") around
-// net.ErrClosed, never a WSA errno. A live socket whose peer reset reports nothing.
+// What a real closed TCP socket reports from CloseWrite is what resultOfOwnClose must name. On Windows too it is always
+// an *net.OpError (Op "close") around net.ErrClosed, never a WSA errno. A live socket whose peer reset reports nothing.
 func TestResultOfOwnCloseNamesWhatARealClosedSocketReports(t *testing.T) {
 	bridgeSide, clientSide := tcpPair(t)
 	defer clientSide.Close()
@@ -358,9 +357,8 @@ func TestResultOfOwnCloseNamesWhatARealClosedSocketReports(t *testing.T) {
 	}
 }
 
-// The mid-upload abort the coordinator named: the client aborts a push (scp/rsync), sshd then sees the end of its input
-// and exits within the grace period. It stays failed on every OS (82e5c6ac7 turned it into closed everywhere; this is
-// the test that would have caught it), with and without the Windows reset listed.
+// A mid-upload abort: the client aborts a push (scp/rsync), sshd then sees the end of its input and exits within the
+// grace period. It stays failed on every OS, with and without the Windows reset listed.
 func TestMidUploadAbortStaysFailedEvenWhenSSHDExitsPromptly(t *testing.T) {
 	for _, windows := range []bool{false, true} {
 		resets := []error(nil)

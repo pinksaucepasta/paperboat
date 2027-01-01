@@ -440,7 +440,7 @@ func TestPublicPortsOfAnotherRegionAreNotBound(t *testing.T) {
 		local, forwarded := ports[0], ports[1]
 		n := newTCPNode(t, true, nil)
 		region := "elsewhere"
-		n.p.cfg.Entry = func() string { return region }
+		n.p.cfg.Entries = func() []string { return []string{region} }
 		udp := udpDecision(local)
 		udp.Binding.ListenerID = "listener_udp"
 		n.authority.set(publicTCPListenerDecision(int(local), "listener_1"), udp)
@@ -463,6 +463,22 @@ func TestPublicPortsOfAnotherRegionAreNotBound(t *testing.T) {
 		}
 		if !n.holdsPort(local) || !n.holdsPort(forwarded) {
 			t.Fatal("an edge of the region does not listen on its ports")
+		}
+		return nil
+	})
+}
+
+// A customer's edge listens for one region of each workspace that uses it, not only for one.
+func TestPublicPortsOfEveryEntryAreBound(t *testing.T) {
+	retryOnPortInUse(t, 1, func(ports []uint16) error {
+		n := newTCPNode(t, true, nil)
+		n.p.cfg.Entries = func() []string { return []string{"another", "test"} }
+		n.p.SetForwarding(ForwardHooks{Forwarder: &directory{t: t, ports: ports}})
+		if err := n.reconcileOrClose(t.Context()); err != nil {
+			return err
+		}
+		if n.listenerCount() != 1 {
+			t.Fatalf("%d ports bound, want the one another edge holds", n.listenerCount())
 		}
 		return nil
 	})

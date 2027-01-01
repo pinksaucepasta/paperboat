@@ -8,7 +8,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntimecmd"
 )
 
-// G-08: the host child exited 1 after a spent token, so paperboatd could not tell a final refusal from a crash.
+// After a spent token the exit status must let paperboatd tell a final refusal from a crash.
 func TestHostChildExitsWithTheEnrollmentRefusal(t *testing.T) {
 	joined := errors.Join(&hostComponentError{name: "hostd", err: exitCodeError{code: hostruntimecmd.EnrollmentRefusedExitCode}},
 		&hostComponentError{name: "config sync", err: context.Canceled})

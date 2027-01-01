@@ -104,8 +104,8 @@ func TestDiscardPendingOutputKeepsAViewerWithAQueuedResizeWhole(t *testing.T) {
 	}
 }
 
-// X-24: under a flood the transport already holds megabytes the cursor has passed, so the queue here is empty at Ctrl-C
-// while the viewer is far behind. A viewer with nothing queued is resynced when the program was printing a flood.
+// Under a flood the queue here can be empty at Ctrl-C while the viewer is far behind: a viewer with
+// nothing queued is resynced when the program was printing a flood.
 func TestDiscardPendingOutputResyncsADrainedViewerUnderAFlood(t *testing.T) {
 	f := NewFanout()
 	if err := f.Attach("live", 1<<20); err != nil {
@@ -163,8 +163,7 @@ func TestDiscardPendingOutputCountsAViewerThatOverflowed(t *testing.T) {
 	}
 }
 
-// X-24: a lone Ctrl-C the worker writes normally (nothing stuck on input) used to be answered "nothing discarded" whatever
-// the flood: `yes` and Ctrl-C painted 19 MB for 60 s. The answer now cuts a flooded viewer and leaves a quiet one alone.
+// A lone Ctrl-C the worker writes normally must still cut a flooded viewer and leave a quiet one alone.
 func TestAnswerInterruptCutsAFloodedViewerWhoseKeyWasWrittenNormally(t *testing.T) {
 	for _, c := range []struct {
 		name    string
@@ -192,8 +191,8 @@ func TestAnswerInterruptCutsAFloodedViewerWhoseKeyWasWrittenNormally(t *testing.
 	}
 }
 
-// X-24: a controlling owner has at most ownerWindowBytes in flight (taken by the stream, not acknowledged by the client): the
-// PTY waits in WaitRoom until the client acknowledges, and an interrupt's cut frees the window it covers.
+// A controlling owner has at most ownerWindowBytes in flight: the PTY waits until the client
+// acknowledges, and an interrupt's cut frees the window it covers.
 func TestWaitRoomPacesTheOwnerByItsAcknowledgements(t *testing.T) {
 	f := NewFanout()
 	if err := f.AttachBackpressured("owner", 64<<20); err != nil {

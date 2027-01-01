@@ -37,10 +37,12 @@ type gateway struct {
 	core        *Core
 	guard       *flowGuard
 	dialMachine func(ctx context.Context, machineID string, port int) (net.Conn, error)
+	blockedPort func(ctx context.Context, machineID string, port int) *lanroute.Refusal                                 // an access rule closes the port
 	dialService func(ctx context.Context, serviceID string, port int) (net.Conn, error)                                 // a published LAN host (services.go)
 	dialExit    func(ctx context.Context, host string, port uint16) (net.Conn, error)                                   // a public host, through the exit node (exit.go)
 	openPackets func(ctx context.Context, machineID string, port int, handler udpflow.Handler) (udplink.Packets, error) // dialMachine for a UDP port
 	routes      func() *lanroute.Router                                                                                 // the laptop's route table, on the latest listing
+	reread      func(ctx context.Context, name string)                                                                  // resolverDNS.rereadOffline
 	server      *http.Server
 	conns       chan net.Conn
 	closed      chan struct{}
@@ -63,7 +65,7 @@ const (
 var errNotLoaded = errors.New("the local machine domain is not known yet")
 
 func newGateway(c *Core, s *session, guard *flowGuard) *gateway {
-	g := &gateway{core: c, guard: guard, dialMachine: s.private.DialMachine, openPackets: s.private.OpenMachinePackets, conns: make(chan net.Conn),
+	g := &gateway{core: c, guard: guard, dialMachine: s.private.DialMachine, blockedPort: s.private.BlockedPort, openPackets: s.private.OpenMachinePackets, conns: make(chan net.Conn),
 		closed: make(chan struct{}), certs: map[string]*tls.Certificate{}}
 	lan := lanroute.NewRouter(s.private.DialLAN).WithPackets(s.private.OpenLANPackets)
 	// The device's own network is outside the TUN's routes (directRanges), so the rule has no networks to leave out.
@@ -113,7 +115,7 @@ func (g *gateway) currentProxy() (*splitdns.Proxy, error) {
 		// HTTPListenAddr is the address http://… pages are opened at (g.Addr); the proxy maps it, and each machine's
 		// address, to the bare domain's and the machine's page, as on a laptop.
 		p, err := splitdns.NewProxy(splitdns.ProxyConfig{Domain: domain, Domains: g.core.inventory.domains, Routes: routes, DialContext: g.dial, HTTPListenAddr: g.Addr().String(),
-			IssueCertificate: g.issueCertificate, AwaitRoute: g.awaitRoute})
+			IssueCertificate: g.issueCertificate, AwaitRoute: g.awaitRoute, Listing: g.core.inventory.listing, Offline: g.core.inventory.offlineName, BlockedPort: g.blockedPort, Phone: true})
 		if err != nil {
 			return nil, err
 		}
@@ -131,10 +133,23 @@ func (g *gateway) currentProxy() (*splitdns.Proxy, error) {
 // serveHTTP hands every request to the laptop proxy; http://100.127.0.1 is the bare domain's page there, as
 // 127.100.0.1 is on a laptop, and http://<machine address> (a machine with nothing on 80) is that machine's page.
 func (g *gateway) serveHTTP(w http.ResponseWriter, r *http.Request) {
+	if g.reread != nil {
+		host := r.Host
+		if h, _, err := net.SplitHostPort(host); err == nil {
+			host = h
+		}
+		g.reread(r.Context(), g.core.inventory.canonical(strings.TrimSuffix(strings.ToLower(host), ".")))
+	}
 	p, err := g.currentProxy()
 	if err != nil {
 		splitdns.WriteError(w, http.StatusServiceUnavailable, "Paperboat is loading", "Paperboat is still loading your machines. Try again in a moment.", true)
 		return
+	}
+	// http://<a device's address>/ is its name's site or page, as http://<a machine's address>/ is the machine's.
+	if addr, err := netip.ParseAddr(r.Host); err == nil && r.TLS == nil {
+		if host, ok := g.core.inventory.lanAt(addr); ok && host.web && host.name != "" {
+			r.Host = host.name
+		}
 	}
 	p.ServeHTTP(w, r)
 }
@@ -221,8 +236,7 @@ func (g *gateway) serve(conn net.Conn, secure bool) {
 
 // serveNamedTLS looks at the TLS hello on the 443 of a machine's or LAN host's address: a hello for its own name (ours)
 // is answered here, as on a laptop; anything else goes to its own 443 untouched, or is reset when it serves no 443 or
-// cannot be reached, so a browser's upgraded https attempt falls back to http at once
-// (chromium https_upgrades_interceptor.cc: every net error but a few transient ones falls back).
+// cannot be reached, so a browser's upgraded https attempt falls back to http at once.
 func (g *gateway) serveNamedTLS(ctx context.Context, conn net.Conn, ours func(serverName string) bool, serves func() bool, dial func() (net.Conn, error), reset func()) {
 	_ = conn.SetReadDeadline(time.Now().Add(10 * time.Second))
 	var seen bytes.Buffer

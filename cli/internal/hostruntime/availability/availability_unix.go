@@ -138,8 +138,8 @@ type Service struct {
 	}
 	lastRollbacks uint64
 	lastFailure   *failureClass
-	// events wakes a refresh when the server publishes a policy change; while it is healthy the server
-	// is asked only then and every policyFallback, otherwise every interval (PR-03).
+	// events wakes a refresh when the server publishes a policy change; while it is healthy the server is
+	// asked only then and every policyFallback, otherwise every interval.
 	events interface {
 		Changed() <-chan struct{}
 		Healthy() bool

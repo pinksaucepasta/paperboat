@@ -2,7 +2,6 @@ package httpapi
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -21,7 +20,7 @@ type MachineTunnelCreator interface {
 // workspaceCheck is ValidateWorkspaceSelection of the router's workspace service.
 type workspaceCheck func(ctx context.Context, account string) (workspace.Scope, bool, error)
 
-// machineTunnelCreate passes a console's tunnel on to one of the person's own machines and answers the tunnel that
+// machineTunnelCreate passes a console's tunnel on to a machine the person may create tunnels on and answers the tunnel that
 // machine created. Nothing is created here: POST /v1/tunnels still takes only the machine's signed request.
 func machineTunnelCreate(machines MachineTunnelCreator, tunnels tunnelv1.API, allowed workspaceCheck) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
@@ -57,8 +56,7 @@ func machineTunnelCreate(machines MachineTunnelCreator, tunnels tunnelv1.API, al
 			writeWorkspaceError(w, r, err)
 			return
 		}
-		// Written anew: the machine reads the fields this server knows, and only those.
-		if body, err = json.Marshal(document); err != nil {
+		if body, err = document.passedOn(); err != nil {
 			writeTunnelError(w, r, err)
 			return
 		}
@@ -87,9 +85,9 @@ func writeMachineTunnelError(w http.ResponseWriter, r *http.Request, err error) 
 	case errors.As(err, &refusal):
 		writeErrorDetails(w, r, refusal.Status, refusal.Code, refusal.Message, refusal.Details)
 	case errors.Is(err, tunneldispatch.ErrMachineOffline):
-		writeError(w, r, http.StatusConflict, "machine_offline", "The machine is offline, or it is not one of your own machines that may create tunnels in this workspace.")
+		writeError(w, r, http.StatusConflict, "machine_offline", "The machine is offline, or you may not create tunnels on it in this workspace.")
 	case errors.Is(err, tunneldispatch.ErrMachineUnreachable):
-		writeError(w, r, http.StatusServiceUnavailable, "machine_unreachable", "The machine did not create the tunnel. Check that Paperboat is up to date on it, then try again.", err)
+		writeError(w, r, http.StatusServiceUnavailable, "machine_unreachable", "The machine could not create the tunnel. Try again; if it keeps failing, run `pb doctor` on it.", err)
 	default:
 		writeTunnelError(w, r, err)
 	}

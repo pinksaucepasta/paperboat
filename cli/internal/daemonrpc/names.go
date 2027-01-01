@@ -3,8 +3,6 @@ package daemonrpc
 import (
 	"slices"
 	"strings"
-
-	"github.com/pinksaucepasta/paperboat/shared/peernetwork"
 )
 
 // NamedMachine is a machine's ID and the name it carries.
@@ -24,18 +22,15 @@ type MachineNames struct {
 	DomainsUnknown bool
 }
 
-// maxNamedMachines bounds the name table: the routed limit with room for offline, revoked and deleted machines.
-const maxNamedMachines = 4 * peernetwork.MaxEndpoints
-
 // NameMachines names the machines of one workspace: a name two of them carry is shared and answers for neither.
 func NameMachines(machines []NamedMachine) MachineNames {
-	machines = machines[:min(len(machines), maxNamedMachines)] // shortcut: past the cap a machine has no name; raise it with the routed limit
 	names := MachineNames{Owner: map[string]string{}, Shared: map[string][]string{}}
-	claims := map[string][]string{}
+	claims, seen := map[string][]string{}, map[NamedMachine]bool{}
 	for _, machine := range machines {
-		name := strings.ToLower(machine.Alias)
-		if name != "" && !slices.Contains(claims[name], machine.ID) {
-			claims[name] = append(claims[name], machine.ID)
+		machine.Alias = strings.ToLower(machine.Alias)
+		if machine.Alias != "" && !seen[machine] {
+			seen[machine] = true
+			claims[machine.Alias] = append(claims[machine.Alias], machine.ID)
 		}
 	}
 	for name, ids := range claims {

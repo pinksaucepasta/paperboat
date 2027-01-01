@@ -9,11 +9,11 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/endpoints"
 )
 
-// A tunnel change rewrites its host machine's route assignments, which the machine's runtime attach writes too
-// (prod 2026-11-20: 18 serialization failures in 30 min between such writers). It takes the host's write lock before
-// its transaction: while another writer of that machine holds it, a pause waits, and it goes through once released.
+// A tunnel change rewrites its host machine's route assignments, which the machine's runtime attach writes too.
+// It takes the host's write lock before its transaction: while another writer of that machine holds it, a pause
+// waits, and it goes through once released.
 func TestTunnelChangeQueuesBehindAnotherWriterOfItsMachineOnPostgres(t *testing.T) {
-	f := newTRK07PostgresFixture(t)
+	f := newTunnelPostgresFixture(t)
 	ctx := context.Background()
 	account, host := f.addAccount(t, "mlock")
 	tunnel := "tun_mlock_" + f.suffix

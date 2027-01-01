@@ -19,9 +19,8 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/identity"
 )
 
-// G-32 rehearsals: renewal attempts left a backoff file but no line in the host's diagnostics. This drives the real
-// renewal path (enrollment, a due renewal, a request that fails before the server) through the process logger into
-// an on-disk recorder and reads the events file back.
+// A renewal attempt must leave a line in the host's diagnostics. This drives the real renewal path (enrollment, a due
+// renewal, a request that fails before the server) through the process logger into an on-disk recorder.
 func TestRealRenewalAttemptLandsInTheEventsFile(t *testing.T) {
 	now := time.Now().UTC().Truncate(time.Second)
 	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

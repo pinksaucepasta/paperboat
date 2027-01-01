@@ -3,11 +3,10 @@ package apitokens
 import (
 	"context"
 	"database/sql"
-	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"strings"
+	"github.com/pinksaucepasta/paperboat/shared/paging"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -22,7 +21,9 @@ import (
 )
 
 const tokenColumns = `t.id, t.account_id, coalesce(t.team_id,''), t.name, 'user:'||u.primary_email, u.display_name,
- t.created_at, t.expires_at, t.last_used_at, t.revoked_at, t.scope, t.permissions`
+ t.created_at, t.expires_at, t.last_used_at, t.revoked_at, t.scope, t.permissions,
+ t.sso_approved_at IS NULL AND EXISTS(SELECT 1 FROM teams w JOIN team_members m USING(team_id) WHERE w.team_id=t.team_id AND w.sso_required
+  AND m.account_id=t.account_id AND NOT m.sso_exempt AND w.owner_account<>m.account_id)`
 
 // Create issues a token for actor in ws and returns it with its secret, which is only stored as
 // a hash. With an idempotency key, a repeated create (same key, same request) within
@@ -131,14 +132,14 @@ func (s *Service) Create(ctx context.Context, actor string, ws workspace.Scope, 
 			}
 		}
 		now := s.now().UTC()
-		if _, err := tx.Exec(ctx, `INSERT INTO api_tokens(id, account_id, team_id, name, secret_hash, scope, permissions, created_at, expires_at)
-		 VALUES($1,$2,nullif($3,''),$4,$5,$6,$7,$8,$9)`, id, actor, ws.TeamID, in.Name, hash, scopeJSON, permissionsJSON, now, now.Add(lifetime)); err != nil {
+		if _, err := tx.Exec(ctx, `INSERT INTO api_tokens(id, account_id, team_id, name, secret_hash, scope, permissions, created_at, expires_at, sso_approved_at)
+		 VALUES($1,$2,nullif($3,''),$4,$5,$6,$7,$8,$9,CASE WHEN team_signed_in($3,$2) THEN now() END)`, id, actor, ws.TeamID, in.Name, hash, scopeJSON, permissionsJSON, now, now.Add(lifetime)); err != nil {
 			return mapInsertError(err)
 		}
 		for _, r := range scopeRows {
 			for _, p := range r.Ports {
-				if _, err := tx.Exec(ctx, `INSERT INTO api_token_scope_rules(token_id,entry,target_kind,target_id,action,ports) VALUES($1,$2,$3,$4,$5,int4range($6,$7,'[]'))`,
-					id, r.Rule, r.TargetKind, r.TargetID, r.Action, p.From, p.To); err != nil {
+				if _, err := tx.Exec(ctx, `INSERT INTO api_token_scope_rules(token_id,entry,target_kind,target_id,action,ports,service_range) VALUES($1,$2,$3,$4,$5,int4range($6,$7,'[]'),nullif($8,''))`,
+					id, r.Rule, r.TargetKind, r.TargetID, r.Action, p.From, p.To, r.TargetRange); err != nil {
 					return err
 				}
 			}
@@ -178,7 +179,7 @@ type Page struct {
 	Active, Ended int
 }
 
-// ListState filters List: "" is every token, StateActive the live ones, StateEnded the revoked and expired.
+// State filters List: "" is every token, StateActive the live ones, StateEnded the revoked and expired.
 const (
 	StateActive = "active"
 	StateEnded  = "ended"
@@ -189,10 +190,12 @@ const (
 // token sent and is bound to the workspace and the state.
 func (s *Service) List(ctx context.Context, actor string, ws workspace.Scope, state string, limit int, cursor string) (Page, error) {
 	if limit == 0 {
-		limit = 50
+		limit = paging.DefaultLimit
 	}
-	after, err := decodeListCursor(ws, state, cursor)
-	if limit < 1 || limit > 200 || err != nil || (state != "" && state != StateActive && state != StateEnded) {
+	// The cursor is a position in this actor's view of the workspace's tokens of one state.
+	list := paging.List{Name: "api-tokens-" + state, Owner: actor + "/" + ws.ID}
+	after, err := decodeListCursor(list, cursor)
+	if limit < 1 || limit > paging.MaximumLimit || err != nil || (state != "" && state != StateActive && state != StateEnded) {
 		return Page{}, ErrInvalidPage
 	}
 	var page Page
@@ -235,7 +238,7 @@ func (s *Service) List(ctx context.Context, actor string, ws workspace.Scope, st
 	if len(page.Items) > limit {
 		page.Items = page.Items[:limit]
 		last := page.Items[limit-1]
-		page.NextCursor = encodeListCursor(ws, state, last.CreatedAt, last.ID)
+		page.NextCursor = list.Cursor(last.CreatedAt.UTC().Format(time.RFC3339Nano), last.ID)
 	}
 	return page, nil
 }
@@ -245,24 +248,19 @@ type listPosition struct {
 	id string
 }
 
-func encodeListCursor(ws workspace.Scope, state string, at time.Time, id string) string {
-	return base64.RawURLEncoding.EncodeToString([]byte(strings.Join([]string{"api-tokens", ws.TeamID, state, at.UTC().Format(time.RFC3339Nano), id}, "\x00")))
-}
-
-func decodeListCursor(ws workspace.Scope, state, cursor string) (listPosition, error) {
-	if cursor == "" {
+func decodeListCursor(list paging.List, cursor string) (listPosition, error) {
+	position, err := list.Position(cursor, 2)
+	if err != nil {
+		return listPosition{}, ErrInvalidPage
+	}
+	if position == nil {
 		return listPosition{}, nil
 	}
-	raw, err := base64.RawURLEncoding.DecodeString(cursor)
-	fields := strings.Split(string(raw), "\x00")
-	if err != nil || len(cursor) > 512 || len(fields) != 5 || fields[0] != "api-tokens" || fields[1] != ws.TeamID || fields[2] != state {
+	at, err := time.Parse(time.RFC3339Nano, position[0])
+	if err != nil || position[1] == "" {
 		return listPosition{}, ErrInvalidPage
 	}
-	at, err := time.Parse(time.RFC3339Nano, fields[3])
-	if err != nil || fields[4] == "" {
-		return listPosition{}, ErrInvalidPage
-	}
-	return listPosition{at: &at, id: fields[4]}, nil
+	return listPosition{at: &at, id: position[1]}, nil
 }
 
 // revokeTx revokes token id, which the caller locked and checked that actor may revoke.
@@ -315,6 +313,42 @@ func (s *Service) Revoke(ctx context.Context, actor string, ws workspace.Scope, 
 	})
 	if err != nil {
 		return Token{}, fmt.Errorf("revoke api token: %w", err)
+	}
+	return token, nil
+}
+
+// Approve lets actor's own token id into its team that requires the company sign-in, for as long as the token lives. It needs
+// such a sign-in now; ValidateTx asks for it.
+func (s *Service) Approve(ctx context.Context, actor string, ws workspace.Scope, id string) (Token, error) {
+	var token Token
+	err := s.db.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
+		if err := workspace.ValidateTx(ctx, tx, actor, ws); err != nil {
+			return err
+		}
+		var err error
+		if token, err = getTx(ctx, tx, id, true); err != nil {
+			return err
+		}
+		if token.Workspace != ws || token.AccountID != actor || token.RevokedAt != nil {
+			return ErrNotFound
+		}
+		if !token.NeedsApproval {
+			return nil
+		}
+		// An exempt member whose exemption was just taken signs in first, like everybody.
+		tag, err := tx.Exec(ctx, `UPDATE api_tokens SET sso_approved_at=now() WHERE id=$1 AND team_signed_in(team_id,account_id)`, id)
+		if err != nil {
+			return err
+		}
+		if tag.RowsAffected() == 0 {
+			return workspace.ErrSSORequired
+		}
+		token.NeedsApproval = false
+		return s.audit.WriteTx(ctx, tx, audit.Event{ActorUserID: actor, ActorType: audit.ActorUser, EventType: "api_token.approved",
+			ResourceType: "api_token", ResourceID: id, Metadata: map[string]any{"workspace": ws.ID, "name": token.Name}})
+	})
+	if err != nil {
+		return Token{}, fmt.Errorf("approve api token: %w", err)
 	}
 	return token, nil
 }
@@ -384,7 +418,7 @@ func scanToken(row pgx.Row) (Token, error) {
 	var teamID string
 	var lastUsed, revoked sql.NullTime
 	var scopeJSON, permissionsJSON []byte
-	if err := row.Scan(&t.ID, &t.AccountID, &teamID, &t.Name, &t.CreatedBy, &t.CreatedByName, &t.CreatedAt, &t.ExpiresAt, &lastUsed, &revoked, &scopeJSON, &permissionsJSON); err != nil {
+	if err := row.Scan(&t.ID, &t.AccountID, &teamID, &t.Name, &t.CreatedBy, &t.CreatedByName, &t.CreatedAt, &t.ExpiresAt, &lastUsed, &revoked, &scopeJSON, &permissionsJSON, &t.NeedsApproval); err != nil {
 		return Token{}, err
 	}
 	t.Workspace = scopeFor(teamID)

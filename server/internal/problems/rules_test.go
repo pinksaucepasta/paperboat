@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 )
@@ -264,5 +265,35 @@ func TestCertificateStorageAndUpdateFindings(t *testing.T) {
 	}
 	if !slices.Equal(got, want) {
 		t.Errorf("got %q\nwant %q", got, want)
+	}
+}
+
+func TestAServerWithoutFileStorageSaysSo(t *testing.T) {
+	if out := Findings(World{Now: testNow, NoStorage: true}); len(out) != 1 || out[0].Key != "storage:none" || out[0].Level != Today {
+		t.Fatalf("findings = %+v", out)
+	}
+	if out := Findings(World{Now: testNow, StorageKeyLost: true}); len(out) != 1 || out[0].Key != "storage:key" || out[0].Level != Today {
+		t.Fatalf("findings = %+v", out)
+	}
+}
+
+func TestOnAServerWithPlansOnlySupportFilesMissTheStorage(t *testing.T) {
+	if out := Findings(World{Now: testNow, NoStorage: true, Plans: true}); len(out) != 1 || strings.Contains(out[0].Detail, "ecordings") || !strings.Contains(out[0].Detail, "Support files have") {
+		t.Fatalf("findings = %+v", out)
+	}
+}
+
+func TestAServerWithPlansSaysThatItsPrivacyPolicyIsMissing(t *testing.T) {
+	if out := Findings(World{Now: testNow, NoPrivacy: true}); len(out) != 1 || out[0].Key != "links:privacy" || out[0].Level != Today {
+		t.Fatalf("findings = %+v", out)
+	}
+}
+
+func TestPeopleWhoWaitAreOneProblem(t *testing.T) {
+	for n, title := range map[int]string{1: "1 person waits for approval", 7: "7 people wait for approval"} {
+		out := Findings(World{Now: testNow, Waiting: Waiting{Count: n, Newest: testNow}})
+		if len(out) != 1 || out[0].Key != peopleWaiting || out[0].Title != title || out[0].Level != Later {
+			t.Fatalf("findings = %+v", out)
+		}
 	}
 }

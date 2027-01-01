@@ -19,10 +19,9 @@ import (
 
 const refreshBefore = 60 * time.Second
 
-// nextRefreshDelay is how long a failed refresh is remembered: doubling from 15 s to 5 min while the server answers
-// badly, but only to 30 s (the machine event stream's own cap) when the request never reached it. The latch gates the
-// daemon's inventory refresh and its event stream, so a 5 min window left `pb status` on "Control plane is
-// unavailable" for up to 3m48s after a 14 min outage ended (Windows drill, F21-01 W).
+// nextRefreshDelay is how long a failed refresh is remembered: doubling from 15 s to 5 min while the
+// server answers badly, but only to 30 s when the request never reached it, because the latch also
+// gates the daemon's inventory refresh and event stream.
 func nextRefreshDelay(previous time.Duration, err error) time.Duration {
 	limit := 5 * time.Minute
 	var transport *url.Error
@@ -69,9 +68,8 @@ func NewSource(cfg *config.Config) (*Source, error) {
 	return commandSource(store, cfg.ServerURL), nil
 }
 
-// commandSource remembers a failed refresh for this process, as a runtime source does: with Paperboat unreachable
-// a command asked for its credential several times and each ask waited out a refresh (pb exec spent 60-90 s on
-// two before the daemon opened the session offline, F21-01).
+// commandSource remembers a failed refresh for this process, as a runtime source does, so one
+// command does not wait out several refreshes while Paperboat is unreachable.
 func commandSource(store config.ProfileStore, issuer string) *Source {
 	return &Source{Store: store, Issuer: issuer, retry: &refreshRetry{}}
 }
@@ -162,9 +160,8 @@ func (s *Source) credential(refreshWindow time.Duration) (result config.Credenti
 				return
 			}
 			if !refreshAttempted {
-				// A failure of the local credential store never reached Paperboat, so there is nothing to back off from.
-				// Remembering it gave one lost lock race to every peer operation of the daemon for 15 s to 5 min
-				// (Windows test machine 2026-11-10: pb ping and pb exec to every machine failed until the service restarted).
+				// A failure of the local credential store never reached Paperboat, so there is nothing to back off
+				// from: remembering it would give one lost lock race to every later peer operation.
 				return
 			}
 			failure := accountCredentialFailure(err)
@@ -234,10 +231,9 @@ type SignedOutError struct{ Cause error }
 func (*SignedOutError) Error() string   { return "Paperboat is signed out; sign in again" }
 func (e *SignedOutError) Unwrap() error { return e.Cause }
 
-// refreshRevocationConfirmation is how long a refresh must keep answering 401 before the session counts as signed
-// out. A server swap or rollback can refuse a valid session for a while, and signed out stops all retries until the
-// credential changes (2026-11-12: a Windows machine's CLI session died while idle across several swaps and stayed
-// down). invalid_grant is the server's own typed answer and is final at once.
+// refreshRevocationConfirmation is how long a refresh must keep answering 401 before the session
+// counts as signed out: a server swap can refuse a valid session for a while, and signed out stops
+// all retries until the credential changes. invalid_grant is final at once.
 var refreshRevocationConfirmation = 2 * time.Minute
 
 type refreshRetry struct {

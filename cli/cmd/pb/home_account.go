@@ -53,23 +53,20 @@ func actionHomeAccount(command *cobra.Command) error {
 	}
 }
 
-func actionHomeConfig(command *cobra.Command) error {
+// actionHomeConfig edits the Advanced settings of the draft.
+func actionHomeConfig(command *cobra.Command, draft *preferenceDraft) error {
 	for {
-		cfg, loadErr := config.Load(configPathFlag(command))
-		if loadErr != nil {
-			return loadErr
-		}
-		choice, err := chooseHomeAction(command, "Advanced", []selector.Item{
-			{ID: "server", Title: "Paperboat server", Description: orNone(cfg.ServerURL), Search: "edit url endpoint"},
-			{ID: "auth", Title: "File credential fallback", Description: onOff(cfg.Auth.AllowFileFallback), Search: "toggle auth credentials"},
-			{ID: "path", Title: "Configuration file", Description: cfg.Path() + " · Enter copies it"},
+		choice, err := chooseHomeActionIn(command, "Advanced", "How pb on this computer reaches and signs in to Paperboat. Saved changes count for commands run from then on.", []selector.Item{
+			{ID: "server", Title: "Paperboat server", Description: orNone(draft.edit.server), Search: "edit url endpoint"},
+			{ID: "auth", Title: "File credential fallback", Description: onOff(draft.edit.fileFallback) + " · keeps the sign-in in a file when there is no system keyring", Search: "toggle auth credentials"},
+			{ID: "path", Title: "Configuration file", Description: draft.configPath + " · Enter copies it"},
 		})
 		if err != nil {
 			return err
 		}
 		switch choice.ID {
 		case "server":
-			value, inputErr := prompt.Text(prompt.TextOptions{Title: "Paperboat server", Description: "Control-plane URL used by this CLI", Placeholder: "https://api.example.test", Initial: cfg.ServerURL, Stdin: os.Stdin, Context: command.Context(), Output: command.ErrOrStderr(), Validate: func(value string) error {
+			value, inputErr := homeDependenciesOf(command.Context()).promptText(prompt.TextOptions{Title: "Paperboat server", Description: "Control-plane URL used by this CLI", Placeholder: "https://api.example.test", Initial: draft.edit.server, Stdin: os.Stdin, Context: command.Context(), Output: command.ErrOrStderr(), Validate: func(value string) error {
 				if strings.TrimSpace(value) == "" {
 					return nil
 				}
@@ -82,83 +79,69 @@ func actionHomeConfig(command *cobra.Command) error {
 			if inputErr != nil {
 				return inputErr
 			}
-			if strings.TrimSpace(value) == "" {
-				cfg.ServerURL = ""
-			} else {
-				server, err := config.NormalizeServerURL(value)
-				if err != nil {
+			if strings.TrimSpace(value) != "" {
+				if value, err = config.NormalizeServerURL(value); err != nil {
 					return err
 				}
-				cfg.SetServer(server)
 			}
-			if saveErr := cfg.Save(); saveErr != nil {
-				return saveErr
-			}
+			draft.edit.server = strings.TrimSpace(value)
 		case "auth":
-			cfg.Auth.AllowFileFallback = !cfg.Auth.AllowFileFallback
-			if saveErr := cfg.Save(); saveErr != nil {
-				return saveErr
-			}
+			draft.edit.fileFallback = !draft.edit.fileFallback
 		case "path":
-			copyText(command, cfg.Path())
+			copyText(command, draft.configPath)
 		}
 	}
 }
 
-func actionHomeStatusBar(command *cobra.Command) error {
+func statusBarItems(bar config.StatusBarConfig) []selector.Item {
+	mode := map[string]string{"auto": "shown when the terminal can draw it", "off": "no status bar"}
+	fullscreen := map[string]string{"hide": "the bar goes away while an app such as vim or htop fills the screen", "show": "the bar stays while an app such as vim or htop fills the screen"}
+	theme := map[string]string{"terminal": "your terminal's own colors", "dark": "light text on black", "light": "black text on white"}
+	title := "the window title stays as it is"
+	if bar.TerminalTitle {
+		title = "the window title names the computer and terminal"
+	}
+	return []selector.Item{
+		{ID: "mode", Title: "Mode", Description: bar.Mode + " · " + mode[bar.Mode]},
+		{ID: "fullscreen", Title: "Full-screen applications", Description: bar.Fullscreen + " · " + fullscreen[bar.Fullscreen]},
+		{ID: "theme", Title: "Theme", Description: bar.Theme + " · " + theme[bar.Theme]},
+		{ID: "title", Title: "Terminal title", Description: onOff(bar.TerminalTitle) + " · " + title},
+		{ID: "reset", Title: "Restore defaults", Description: "Reset all status-bar preferences"},
+	}
+}
+
+const statusBarWhere = "The line at the bottom of a terminal opened with pb. Saved changes count for terminals opened from then on."
+
+// actionHomeStatusBar edits the status bar of the Settings draft.
+func actionHomeStatusBar(command *cobra.Command, bar *config.StatusBarConfig) error {
 	for {
-		cfg, err := config.Load(configPathFlag(command))
+		choice, err := chooseIn(command, selector.Options{Title: "Status bar", Subtitle: statusBarWhere, Items: statusBarItems(*bar)})
 		if err != nil {
 			return err
 		}
-		choice, err := chooseHomeAction(command, "Status bar", []selector.Item{
-			{ID: "mode", Title: "Mode", Description: cfg.StatusBar.Mode},
-			{ID: "fullscreen", Title: "Full-screen applications", Description: cfg.StatusBar.Fullscreen},
-			{ID: "theme", Title: "Theme", Description: cfg.StatusBar.Theme},
-			{ID: "privacy", Title: "Privacy", Description: onOff(cfg.StatusBar.Privacy)},
-			{ID: "title", Title: "Terminal title", Description: onOff(cfg.StatusBar.TerminalTitle)},
-			{ID: "reset", Title: "Restore defaults", Description: "Reset all status-bar preferences"},
-		})
-		if err != nil {
-			return err
-		}
+		var value string
 		switch choice.ID {
 		case "mode":
-			cfg.StatusBar.Mode, err = chooseValue(command, "Status bar mode", cfg.StatusBar.Mode, []string{"auto", "on", "off"})
+			if value, err = preferencePick(command, "Status bar mode", []string{"auto", "off"}, bar.Mode); err == nil {
+				bar.Mode = value
+			}
 		case "fullscreen":
-			cfg.StatusBar.Fullscreen, err = chooseValue(command, "Full-screen applications", cfg.StatusBar.Fullscreen, []string{"hide", "show"})
+			if value, err = preferencePick(command, "Full-screen applications", []string{"hide", "show"}, bar.Fullscreen); err == nil {
+				bar.Fullscreen = value
+			}
 		case "theme":
-			cfg.StatusBar.Theme, err = chooseValue(command, "Status bar theme", cfg.StatusBar.Theme, []string{"terminal", "dark", "light", "mono"})
-		case "privacy":
-			cfg.StatusBar.Privacy = !cfg.StatusBar.Privacy
+			if value, err = preferencePick(command, "Status bar theme", []string{"terminal", "dark", "light"}, bar.Theme); err == nil {
+				bar.Theme = value
+			}
 		case "title":
-			cfg.StatusBar.TerminalTitle = !cfg.StatusBar.TerminalTitle
+			bar.TerminalTitle = !bar.TerminalTitle
 		case "reset":
-			cfg.StatusBar = config.DefaultStatusBarConfig()
+			*bar = config.DefaultStatusBarConfig()
 		}
-		if errors.Is(err, selector.ErrCanceled) {
-			continue
-		}
-		if err != nil {
-			return err
-		}
-		if err := cfg.Save(); err != nil {
+		if err != nil && !interactiveCanceled(err) {
 			return err
 		}
 	}
-}
-
-func chooseValue(command *cobra.Command, title, current string, values []string) (string, error) {
-	items := make([]selector.Item, 0, len(values))
-	for _, value := range values {
-		description := ""
-		if value == current {
-			description = "Current"
-		}
-		items = append(items, selector.Item{ID: value, Title: value, Description: description})
-	}
-	choice, err := selector.Choose(selector.Options{Title: title, Items: items, Selected: current, Stdin: os.Stdin, Context: command.Context(), Output: command.ErrOrStderr()})
-	return choice.ID, err
 }
 
 func onOff(value bool) string {

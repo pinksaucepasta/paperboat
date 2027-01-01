@@ -11,9 +11,8 @@ import (
 	"time"
 )
 
-// paperboatd hands the host child a blocking socket (exec.Cmd.ExtraFiles). Its part must still end when the host
-// child stops, or every failed start waited the whole stop limit (e2e container, 2026-12-10: "the host child's parts
-// did not stop within 45s: 1 part(s)").
+// paperboatd hands the host child a blocking socket (exec.Cmd.ExtraFiles). Its part must still end when the host child
+// stops.
 func TestHostChildSupervisorPipeStopsOnABlockingSocket(t *testing.T) {
 	fds, err := syscall.Socketpair(syscall.AF_UNIX, syscall.SOCK_STREAM, 0)
 	if err != nil {

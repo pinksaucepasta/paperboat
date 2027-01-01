@@ -7,7 +7,7 @@ Every test.yml run has its own concurrency group, so shards run in parallel; eac
 and shared=false (the shared module runs once, with shard 1). A shard runs only the macOS and Windows jobs. The packages are listed from the cli
 module (those with test files). A package missing from the weights file weighs DEFAULT seconds.
 Waits for every run and prints one line per shard: packages, result, wall seconds, failing jobs. Exit 1 if any shard failed.
-The weights file maps a cli package path (./internal/x) to its slowest seconds over the macOS and Windows jobs (median of three runs, 2026-11-20);
+The weights file maps a cli package path (./internal/x) to its slowest seconds over the macOS and Windows jobs (median of three runs);
 the packages it does not list took about 1.2 s each. Shard 1 also runs go build and go vet (~230 s), so it starts with that load: the other shards skip them.
 """
 import argparse, json, subprocess, sys, time

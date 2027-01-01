@@ -74,8 +74,8 @@ func (f *warmFixture) tunnel(t *testing.T) (*PeerTerminalTunnel, clientauthority
 
 var warmOnline = []api.UserMachine{{ID: "machine_connected", Online: true, InstallationGeneration: 1, State: "active"}}
 
-// First opens built the engine themselves (~2 s, first-open-steps.md §12): WarmMachines resolved the identity and
-// dropped it. It now builds the runtime. A refused build leaves none, later warms back off instead of registering
+// WarmMachines builds the native runtime, so a first open does not have to. A refused build leaves none, later
+// warms back off instead of registering
 // on every inventory refresh, and an open still builds on demand.
 func TestWarmMachinesBuildsTheNativeRuntimeAndAFailedBuildLeavesNone(t *testing.T) {
 	f := &warmFixture{}

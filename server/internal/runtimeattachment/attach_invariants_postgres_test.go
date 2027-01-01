@@ -68,6 +68,40 @@ UPDATE runtime_carrier_attachments SET process_id='process_other' WHERE route_id
 	}
 }
 
+// A team's machine stays reachable when the person who enrolled it left the team, or their account is suspended or deleted.
+func TestATeamsMachineAttachesAfterItsEnrollersAccountEndedPostgres(t *testing.T) {
+	f := newAgentFixture(t, "ended")
+	team, owner := dash(f.prefix)+"-team", f.prefix+"_owner"
+	f.exec(t, `INSERT INTO users(id,workos_subject,primary_email,status) VALUES($1,$1,$1||'@example.test','active')`, owner)
+	f.exec(t, `INSERT INTO teams(team_id,owner_account,generation,display_name) VALUES($1,$2,1,'Ended')`, team, owner)
+	f.exec(t, `INSERT INTO billing_workspaces(id,team_id,state,period_start,period_end) VALUES('team:'||$1::text,$1,'active',now()-interval '1 hour',now()+interval '1 hour')`, team)
+	f.exec(t, `INSERT INTO team_members(team_id,account_id,membership_generation,role,active) VALUES($1,$2,1,'admin',true),($1,$3,1,'member',false)`, team, owner, f.account)
+	f.exec(t, `UPDATE user_machines SET owner_team_id=$2 WHERE id=$1`, f.machine, team)
+	if _, err := f.service.Attach(f.ctx, f.proof, f.request); err != nil {
+		t.Errorf("a team's machine, its enroller left the team: %v", err)
+	}
+	for _, status := range []string{"suspended", "deleted"} {
+		f.exec(t, `UPDATE users SET status=$2 WHERE id=$1`, f.account, status)
+		f.exec(t, `UPDATE user_machines SET owner_team_id=NULL WHERE id=$1`, f.machine)
+		if _, err := f.service.Attach(f.ctx, f.proof, f.request); !errors.Is(err, ErrUnavailable) {
+			t.Errorf("a personal machine of a %s account: %v, want unavailable", status, err)
+		}
+		f.exec(t, `UPDATE user_machines SET owner_team_id=$2 WHERE id=$1`, f.machine, team)
+		if _, err := f.service.Attach(f.ctx, f.proof, f.request); err != nil {
+			t.Errorf("a team's machine, its enroller %s: %v", status, err)
+		}
+	}
+	t.Cleanup(func() { // before the fixture's own
+		f.exec(t, `DELETE FROM runtime_carrier_attachments WHERE machine_id=$1`, f.machine)
+		f.exec(t, `UPDATE user_machines SET owner_team_id=NULL WHERE id=$1`, f.machine)
+		f.exec(t, `DELETE FROM workspace_edge_sets WHERE scope_id=$1`, team)
+		f.exec(t, `DELETE FROM billing_workspaces WHERE team_id=$1`, team)
+		f.exec(t, `DELETE FROM team_members WHERE team_id=$1`, team)
+		f.exec(t, `DELETE FROM teams WHERE team_id=$1`, team)
+		f.exec(t, `DELETE FROM users WHERE id=$1`, owner)
+	})
+}
+
 func wantUnavailable(t *testing.T, err error) {
 	t.Helper()
 	if !errors.Is(err, ErrUnavailable) {

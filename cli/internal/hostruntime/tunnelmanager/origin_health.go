@@ -21,6 +21,8 @@ type OriginHealthRoute struct {
 	RouteID string
 	State   string
 	Code    string
+	// CertificatePin is the certificate the app showed when it could not be verified.
+	CertificatePin string
 }
 
 // OriginHealthReport carries route reachability for one tunnel this machine's agent serves.
@@ -96,7 +98,7 @@ func StartOriginHealth(ctx context.Context, tunnelID string, routes []hoststate.
 				if !up {
 					value, _ := lastError.Load(event.Key)
 					err, _ := value.(error)
-					route.State, route.Code = "unreachable", originHealthCode(event.Reason, err)
+					route.State, route.Code, route.CertificatePin = "unreachable", originHealthCode(event.Reason, err), untrustedCertificate(err)
 					if errors.Is(err, ErrUDPOverTCP) {
 						route.State, route.Code = "reachable", sharedprotocol.OriginUDPOverTCP
 					}
@@ -120,7 +122,16 @@ func StartOriginHealth(ctx context.Context, tunnelID string, routes []hoststate.
 func ReportOriginDown(ctx context.Context, reporter OriginHealthReporter, tunnelID, routeID string, cause error) error {
 	ctx, cancel := context.WithTimeout(ctx, originHealthReportTimeout)
 	defer cancel()
-	return reporter.ReportOriginHealth(ctx, OriginHealthReport{TunnelID: tunnelID, Routes: []OriginHealthRoute{{RouteID: routeID, State: "unreachable", Code: originHealthCode(originhealth.Classify(cause), cause)}}})
+	return reporter.ReportOriginHealth(ctx, OriginHealthReport{TunnelID: tunnelID, Routes: []OriginHealthRoute{{RouteID: routeID, State: "unreachable", Code: originHealthCode(originhealth.Classify(cause), cause), CertificatePin: untrustedCertificate(cause)}}})
+}
+
+// untrustedCertificate is the pin of the certificate that failed verification in err, or "".
+func untrustedCertificate(err error) string {
+	var verification *tls.CertificateVerificationError
+	if errors.As(err, &verification) && len(verification.UnverifiedCertificates) > 0 {
+		return CertificateFingerprint(verification.UnverifiedCertificates[0])
+	}
+	return ""
 }
 
 // originHealthCode maps a probe failure to the finite code the control plane accepts.
@@ -133,6 +144,9 @@ func originHealthCode(reason originhealth.Reason, err error) string {
 	var changed *CertificateChangedError
 	if errors.As(err, &changed) {
 		return sharedprotocol.OriginCertificateChanged
+	}
+	if errors.Is(err, ErrOriginBlocked) {
+		return sharedprotocol.OriginBlocked
 	}
 	if errors.As(err, &unknownAuthority) || errors.As(err, &hostname) || errors.As(err, &invalid) || errors.As(err, &verification) || errors.As(err, &record) {
 		return sharedprotocol.OriginTLS

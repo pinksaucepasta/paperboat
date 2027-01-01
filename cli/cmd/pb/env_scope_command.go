@@ -62,7 +62,7 @@ func addVaultScopeCommands(root *cobra.Command) {
 			if err != nil {
 				return err
 			}
-			if err := confirmMutation(command, "", "Cancel the unfinished key replacement?"); err != nil {
+			if err := confirmMutation(command, "", "Cancel the unfinished key replacement? The new key made for it is dropped; your current key and variables stay."); err != nil {
 				return err
 			}
 			if err := manager.AbortPersonalRotation(command.Context()); err != nil {

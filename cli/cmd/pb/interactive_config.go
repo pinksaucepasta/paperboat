@@ -280,13 +280,13 @@ func configureSyncInteractive(command *cobra.Command, client *api.Client, machin
 		return err
 	}
 	if choice.ID == "instructions" {
-		return showHomeText(command, "Config sync files", "Edit "+path+" for machine overrides. Optional repository defaults belong in .paperboat/config-sync.json. Shared defaults may include explicit OS destinations. An empty machine file inherits applicable defaults. Run pb config sync validate to review, then pb config sync apply to approve.")
+		return showHomeText(command, "Config sync files", "Edit "+path+" for machine overrides. Optional repository defaults belong in .paperboat/config-sync.jsonc. Shared defaults may include explicit OS destinations. An empty machine file inherits applicable defaults. Run pb config sync validate to review, then pb config sync apply to approve.")
 	}
 	repository, err := chooseConfigRepositoryInteractive(command, client, "Configuration repository", current.PullRepositoryID)
 	if err != nil {
 		return err
 	}
-	return runConfirmingHomeResult(command, []string{"config", "sync", "apply", "--repository", repository.ID})
+	return runConfirmingHomeResult(command, []string{"config", "sync", "apply", "--repository", repository.DisplayName})
 }
 
 func chooseConfigRepositoryInteractive(command *cobra.Command, client *api.Client, title string, current *string) (api.ConfigRepository, error) {
@@ -633,7 +633,11 @@ func reviewConfigConflictsInteractive(command *cobra.Command, client *api.Client
 		}
 		args := []string{"config", "conflict", "compare", machineID, selected.ID}
 		if action.ID != "compare" {
-			approved, err := prompt.Confirm(prompt.ConfirmOptions{Context: command.Context(), Title: "Resolve " + selected.ID, Description: "Keep the " + action.ID + " version?", Stdin: os.Stdin, Output: command.ErrOrStderr()})
+			question := "Keep this machine's version? At the next sync it replaces the repository's version."
+			if action.ID == "repository" {
+				question = "Use the repository's version? At the next sync it replaces the file on this machine."
+			}
+			approved, err := prompt.Confirm(prompt.ConfirmOptions{Context: command.Context(), Title: "Resolve " + selected.ID, Description: question, Stdin: os.Stdin, Output: command.ErrOrStderr()})
 			if err != nil {
 				return err
 			}

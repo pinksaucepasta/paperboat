@@ -11,8 +11,10 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
+	"github.com/pinksaucepasta/paperboat/cli/internal/errorreport"
 	clienttransfer "github.com/pinksaucepasta/paperboat/cli/internal/filetransfer"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/auth"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/filetransfer"
@@ -21,6 +23,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/sharedfolder"
 	"github.com/pinksaucepasta/paperboat/cli/internal/transfername"
 	"github.com/pinksaucepasta/paperboat/shared/machinechannel"
+	"github.com/pinksaucepasta/paperboat/shared/safego"
 )
 
 const (
@@ -64,6 +67,7 @@ func NewInboxHandler(config InboxHandlerConfig) (http.Handler, error) {
 	if config.Authorizer == nil || config.MachineID == "" || config.InboxPath == nil {
 		return nil, errors.New("invalid inbox handler configuration")
 	}
+	holds := &inboxHolds{running: map[string]*inboxHold{}}
 	return http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
 		listing := request.URL.Path == inboxListPath
 		id, ok := strings.CutPrefix(request.URL.Path, inboxFilesPath)
@@ -133,7 +137,7 @@ func NewInboxHandler(config InboxHandlerConfig) (http.Handler, error) {
 			return
 		}
 		if listing {
-			listing, err := listInbox(root)
+			listing, err := listInbox(root, 0)
 			serveInboxListing(writer, listing, err)
 			return
 		}
@@ -146,7 +150,7 @@ func NewInboxHandler(config InboxHandlerConfig) (http.Handler, error) {
 			return
 		}
 		if request.Method == http.MethodPost {
-			serveInboxHold(writer, request, config, root, id, claims)
+			serveInboxHold(writer, request, holds, config, root, id, claims)
 			return
 		}
 		if request.Method == http.MethodHead {
@@ -183,10 +187,14 @@ type inboxItem struct {
 	ReceivedAt time.Time `json:"received_at"`
 	Folder     bool      `json:"folder,omitempty"`
 	Items      int       `json:"items,omitempty"` // what a delivered folder holds, at most inbox.CountLimit
+	// Who sent a delivered item, when the machine knows. The server never gets a listing.
+	SenderName    string `json:"sender_name,omitempty"`
+	SenderMachine string `json:"sender_machine,omitempty"`
 }
 
 // inboxListing is the Inbox, newest first, or one level of a folder in it, folders first and then by name. Total counts
-// every file and folder there, Items holds the first inboxListLimit, or inboxFolderLimit in a folder.
+// every file and folder there, Items holds inboxListLimit of the Inbox (a browser asks on by offset), or the first
+// inboxFolderLimit in a folder.
 type inboxListing struct {
 	Total int         `json:"total"`
 	Items []inboxItem `json:"items"`
@@ -194,8 +202,9 @@ type inboxListing struct {
 	LeftOut bool `json:"left_out,omitempty"`
 }
 
-func listInbox(root string) (inboxListing, error) {
-	return listingOf(inbox.Entries(root, inboxListLimit))
+// listInbox is the Inbox from its offset-th newest file on, at most inboxListLimit.
+func listInbox(root string, offset int) (inboxListing, error) {
+	return listingOf(inbox.Entries(root, offset, inboxListLimit))
 }
 
 func listInboxFolder(root, id string) (inboxListing, error) {
@@ -208,7 +217,7 @@ func listInboxFolder(root, id string) (inboxListing, error) {
 func listingOf(files []inbox.File, total int, err error) (inboxListing, error) {
 	answer := inboxListing{Total: total, Items: make([]inboxItem, 0, len(files))}
 	for _, file := range files {
-		answer.Items = append(answer.Items, inboxItem{ID: file.ID, Name: file.Name, Size: file.Size, ReceivedAt: file.ReceivedAt, Folder: file.Folder, Items: file.Items})
+		answer.Items = append(answer.Items, inboxItem{ID: file.ID, Name: file.Name, Size: file.Size, ReceivedAt: file.ReceivedAt, Folder: file.Folder, Items: file.Items, SenderName: file.Sender.Name, SenderMachine: file.Sender.Machine})
 	}
 	return answer, err
 }
@@ -219,7 +228,7 @@ func serveInboxListing(writer http.ResponseWriter, answer inboxListing, err erro
 		return
 	}
 	if err != nil {
-		log.Printf("inbox list failed: %v", err)
+		observeInbox("inbox_list", err)
 		rejectInbox(writer, http.StatusServiceUnavailable, "inbox_unavailable", "list")
 		return
 	}
@@ -243,7 +252,7 @@ func serveInboxSize(writer http.ResponseWriter, root, id string) {
 		rejectInbox(writer, http.StatusRequestEntityTooLarge, "file_too_large", "size")
 		return
 	case err != nil:
-		log.Printf("inbox size failed: %v", err)
+		observeInbox("inbox_size", err)
 		rejectInbox(writer, http.StatusInternalServerError, "inbox_unavailable", "size")
 		return
 	}
@@ -264,7 +273,7 @@ func serveInboxDelete(writer http.ResponseWriter, root, id string) {
 	case errors.Is(err, inbox.ErrFileNotFound):
 		rejectInbox(writer, http.StatusNotFound, "inbox_file_not_found", "delete")
 	default:
-		log.Printf("inbox delete failed: %v", err)
+		observeInbox("inbox_delete", err)
 		rejectInbox(writer, http.StatusInternalServerError, "inbox_unavailable", "delete")
 	}
 }
@@ -293,22 +302,81 @@ func serveInboxSend(writer http.ResponseWriter, request *http.Request, config In
 	_ = json.NewEncoder(writer).Encode(state)
 }
 
+// inboxHoldAnswer is how long a hold waits for the copy before it says that it still runs, below the control plane's 20 s for an
+// answer (inboxdispatch.DefaultHeaderTimeout). inboxHoldLimit bounds the copy, inboxHoldKept how long its end is remembered.
+var inboxHoldAnswer = 15 * time.Second
+
+const (
+	inboxHoldLimit = 30 * time.Minute
+	inboxHoldKept  = 5 * time.Minute
+)
+
+// inboxHolds are the copies made for apps, by delivery: a copy of a large file on a slow disk outlasts a request, so the
+// control plane asks again under the same delivery and finds the copy that runs or has ended.
+type inboxHolds struct {
+	mu      sync.Mutex
+	running map[string]*inboxHold
+}
+
+type inboxHold struct {
+	done chan struct{}
+	size int64
+	err  error
+}
+
+func (h *inboxHolds) start(delivery string, hold func(context.Context) (int64, error)) *inboxHold {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if there := h.running[delivery]; there != nil {
+		return there
+	}
+	started := &inboxHold{done: make(chan struct{}), err: errors.New("the copy broke off")}
+	h.running[delivery] = started
+	go func() {
+		defer safego.Report()
+		defer time.AfterFunc(inboxHoldKept, func() {
+			h.mu.Lock()
+			defer h.mu.Unlock()
+			delete(h.running, delivery)
+		})
+		defer close(started.done)
+		ctx, cancel := context.WithTimeout(context.Background(), inboxHoldLimit)
+		defer cancel()
+		started.size, started.err = hold(ctx)
+	}()
+	return started
+}
+
 // serveInboxHold copies one Inbox file or folder into the file-transfer spool, held for one app, exactly as an upload for
 // that app is (browser_file_transfer.go): the delivery is the batch's session and only the app may collect it. It answers
-// the size held, which the control plane declares to the app.
-func serveInboxHold(writer http.ResponseWriter, request *http.Request, config InboxHandlerConfig, root, id string, claims auth.Claims) {
-	var size int64
-	file, err := inbox.Find(root, id)
-	if err == nil {
-		size, err = holdInboxFile(request.Context(), config, root, file, claims)
+// the size held, which the control plane declares to the app, or 202 while the copy runs.
+func serveInboxHold(writer http.ResponseWriter, request *http.Request, holds *inboxHolds, config InboxHandlerConfig, root, id string, claims auth.Claims) {
+	hold := holds.start(claims.DeliveryClientID+"\x00"+claims.SessionID+"\x00"+id, func(ctx context.Context) (int64, error) {
+		file, err := inbox.Find(root, id)
+		if err != nil {
+			return 0, err
+		}
+		return holdInboxFile(ctx, config, root, file, claims)
+	})
+	wait := time.NewTimer(inboxHoldAnswer)
+	defer wait.Stop()
+	select {
+	case <-hold.done:
+	case <-wait.C:
+		writer.Header().Set("Cache-Control", "no-store")
+		writer.WriteHeader(http.StatusAccepted)
+		return
+	case <-request.Context().Done():
+		return
 	}
+	size, err := hold.size, hold.err
 	var gone *clienttransfer.NotSharedError
 	if errors.Is(err, inbox.ErrFileNotFound) || errors.As(err, &gone) {
 		rejectInbox(writer, http.StatusNotFound, "inbox_file_not_found", "hold")
 		return
 	}
 	if err != nil {
-		log.Printf("inbox hold failed: %v", err)
+		observeInbox("inbox_hold", err)
 		status, code := http.StatusInternalServerError, "inbox_unavailable"
 		var tooLarge *clienttransfer.LimitError
 		var changed *clienttransfer.SourceChangedError
@@ -396,7 +464,7 @@ func rejectInboxRead(writer http.ResponseWriter, err error) {
 		rejectInbox(writer, http.StatusNotFound, "inbox_file_not_found", "read")
 		return
 	}
-	log.Printf("inbox read failed: %v", err)
+	observeInbox("inbox_read", err)
 	rejectInbox(writer, http.StatusInternalServerError, "inbox_unavailable", "read")
 }
 
@@ -445,4 +513,9 @@ func inboxDispositionName(name string) string {
 		}
 	}
 	return encoded.String()
+}
+
+// observeInbox records why an inbox request was answered "inbox unavailable".
+func observeInbox(stage string, err error) {
+	errorreport.Current().ObserveFailure(context.Background(), "paperboat-daemon", "transfer", stage, "file_transfer_failed", err)
 }

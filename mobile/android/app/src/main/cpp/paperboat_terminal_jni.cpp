@@ -12,6 +12,8 @@
 #include <ghostty/vt.h>
 
 #include "conpty_resize.h"
+#include "search_slice.h"
+#include "selection_view.h"
 
 namespace {
 
@@ -32,6 +34,7 @@ enum CellFlag : uint16_t {
   kOverline = 1 << 6,
   kUnderline = 1 << 7,
   kSelected = 1 << 8,
+  kSpacer = 1 << 9,  // no character of its own: it belongs to the wide one beside it
 };
 
 struct Session {
@@ -42,6 +45,7 @@ struct Session {
   std::vector<uint8_t> responses;
   GhosttySearch search = nullptr;
   ConptyView conpty;
+  SelectionView selection;
   jint bells = 0;  // BEL characters the terminal saw since the last nativeTakeBells; guarded by mutex.
   std::mutex mutex;
 };
@@ -174,6 +178,7 @@ void ApplyTheme(Session* session, jint foreground, jint background, jint cursor,
 
 void FreeSession(Session* session) {
   if (session == nullptr) return;
+  FreeSelectionView(&session->selection);
   ghostty_search_free(session->search);
   ghostty_render_state_row_cells_free(session->row_cells);
   ghostty_render_state_row_iterator_free(session->row_iterator);
@@ -188,15 +193,6 @@ std::vector<uint8_t> DrainResponses(Session* session) {
   return responses;
 }
 
-bool ViewportGridRef(Session* session, jint x, jint y, GhosttyGridRef* out) {
-  *out = GhosttyGridRef{};
-  GhosttyPoint point{};
-  point.tag = GHOSTTY_POINT_TAG_VIEWPORT;
-  point.value.coordinate.x = static_cast<uint16_t>(std::max<jint>(x, 0));
-  point.value.coordinate.y = static_cast<uint32_t>(std::max<jint>(y, 0));
-  return ghostty_terminal_grid_ref(session->terminal, point, out) == GHOSTTY_SUCCESS;
-}
-
 uint16_t StyleFlags(const GhosttyStyle& style, bool selected) {
   uint16_t flags = 0;
   if (style.flags & GHOSTTY_STYLE_FLAG_BOLD) flags |= kBold;
@@ -209,12 +205,6 @@ uint16_t StyleFlags(const GhosttyStyle& style, bool selected) {
   if (style.flags & GHOSTTY_STYLE_UNDERLINE_MASK) flags |= kUnderline;
   if (selected) flags |= kSelected;
   return flags;
-}
-
-bool ScrolledUp(Session* session) {
-  const auto bar =
-      TerminalData<GhosttyTerminalScrollbar>(session->terminal, GHOSTTY_TERMINAL_DATA_SCROLLBAR);
-  return bar.total - bar.len - bar.offset > static_cast<uint64_t>(session->conpty.shown);
 }
 
 // Which cells of the viewport hold a match, for marking them; empty without a search.
@@ -300,8 +290,7 @@ Java_cloud_paperboat_app_terminal_GhosttyBridge_nativeFeed(JNIEnv* env, jclass, 
   std::vector<uint8_t> bytes(static_cast<size_t>(length));
   if (length > 0) {
     env->GetByteArrayRegion(data, 0, length, reinterpret_cast<jbyte*>(bytes.data()));
-    ghostty_terminal_vt_write(session->terminal, bytes.data(), bytes.size());
-    ShowLifted(session->terminal, &session->conpty);
+    WriteOutput(session->terminal, &session->selection, &session->conpty, bytes.data(), bytes.size());
   }
   return ToJavaBytes(env, DrainResponses(session));
 }
@@ -343,6 +332,7 @@ Java_cloud_paperboat_app_terminal_GhosttyBridge_nativeScroll(JNIEnv*, jclass, jl
   };
   ghostty_terminal_scroll_viewport(session->terminal, scroll);
   NoteScroll(session->terminal, &session->conpty);
+  NoteSelectionScroll(session->terminal, &session->selection, session->conpty);
 }
 
 extern "C" JNIEXPORT jboolean JNICALL
@@ -350,7 +340,7 @@ Java_cloud_paperboat_app_terminal_GhosttyBridge_nativeScrolledUp(JNIEnv*, jclass
   auto* session = FromHandle(handle);
   if (session == nullptr) return JNI_FALSE;
   std::lock_guard<std::mutex> lock(session->mutex);
-  return ScrolledUp(session) ? JNI_TRUE : JNI_FALSE;
+  return ScrolledUp(session->terminal, session->conpty) ? JNI_TRUE : JNI_FALSE;
 }
 
 extern "C" JNIEXPORT void JNICALL
@@ -365,40 +355,56 @@ Java_cloud_paperboat_app_terminal_GhosttyBridge_nativeKeepScrollback(JNIEnv*, jc
   ghostty_terminal_set(session->terminal, GHOSTTY_TERMINAL_OPT_SCROLLBACK_MAX_LINES, &max_lines);
 }
 
+// What is searched for; nothing ends the search. The search itself is done by nativeSearchSlice.
+extern "C" JNIEXPORT void JNICALL
+Java_cloud_paperboat_app_terminal_GhosttyBridge_nativeSearchFor(JNIEnv* env, jclass, jlong handle,
+                                                              jbyteArray needle) {
+  auto* session = FromHandle(handle);
+  if (session == nullptr || needle == nullptr) return;
+  std::lock_guard<std::mutex> lock(session->mutex);
+  std::vector<uint8_t> bytes(static_cast<size_t>(env->GetArrayLength(needle)));
+  env->GetByteArrayRegion(needle, 0, static_cast<jsize>(bytes.size()), reinterpret_cast<jbyte*>(bytes.data()));
+  ghostty_terminal_set(session->terminal, GHOSTTY_TERMINAL_OPT_SELECTION, nullptr);
+  if (bytes.empty()) {
+    ghostty_search_free(session->search);
+    session->search = nullptr;
+    return;
+  }
+  if (session->search == nullptr &&
+      ghostty_search_new(nullptr, &session->search, session->terminal) != GHOSTTY_SUCCESS) {
+    return;
+  }
+  GhosttyString text{};
+  text.ptr = bytes.data();
+  text.len = bytes.size();
+  ghostty_search_set(session->search, GHOSTTY_SEARCH_OPT_NEEDLE, &text);
+  ghostty_search_feed(session->search);
+}
+
+extern "C" JNIEXPORT jboolean JNICALL
+Java_cloud_paperboat_app_terminal_GhosttyBridge_nativeSearchSlice(JNIEnv*, jclass, jlong handle, jint millis) {
+  auto* session = FromHandle(handle);
+  if (session == nullptr) return JNI_TRUE;
+  std::lock_guard<std::mutex> lock(session->mutex);
+  if (session->search == nullptr) return JNI_TRUE;
+  return SearchSlice(session->search, std::chrono::milliseconds(millis)) ? JNI_TRUE : JNI_FALSE;
+}
+
 extern "C" JNIEXPORT jintArray JNICALL
-Java_cloud_paperboat_app_terminal_GhosttyBridge_nativeSearch(JNIEnv* env, jclass, jlong handle,
-                                                           jbyteArray needle, jint step) {
+Java_cloud_paperboat_app_terminal_GhosttyBridge_nativeSearchMark(JNIEnv* env, jclass, jlong handle, jint step) {
   jint found[2] = {0, -1};
   auto* session = FromHandle(handle);
-  if (session != nullptr && needle != nullptr) {
+  if (session != nullptr) {
     std::lock_guard<std::mutex> lock(session->mutex);
-    std::vector<uint8_t> bytes(static_cast<size_t>(env->GetArrayLength(needle)));
-    env->GetByteArrayRegion(needle, 0, static_cast<jsize>(bytes.size()),
-                            reinterpret_cast<jbyte*>(bytes.data()));
-    ghostty_terminal_set(session->terminal, GHOSTTY_TERMINAL_OPT_SELECTION, nullptr);
-    if (bytes.empty()) {
-      ghostty_search_free(session->search);
-      session->search = nullptr;
-    } else if (session->search != nullptr ||
-               ghostty_search_new(nullptr, &session->search, session->terminal) == GHOSTTY_SUCCESS) {
-      GhosttyString text{};
-      text.ptr = bytes.data();
-      text.len = bytes.size();
-      ghostty_search_set(session->search, GHOSTTY_SEARCH_OPT_NEEDLE, &text);
-      // shortcut: the whole scrollback (20,000 lines) is searched in one go on the calling thread; upgrade to
-      // ticking it in slices off the main thread if typing in the field stutters.
-      ghostty_search_run(session->search);
+    if (session->search != nullptr) {
+      size_t total = 0, index = 0;
       if (step < 0) {
         ghostty_search_select_prev(session->search);
-      } else {
+      } else if (step > 0 || ghostty_search_get(session->search, GHOSTTY_SEARCH_DATA_SELECTED_INDEX, &index) !=
+                                 GHOSTTY_SUCCESS) {
         // A needle that did not change keeps its marked match, so step 0 marks the newest only the first time.
-        size_t index = 0;
-        if (step > 0 || ghostty_search_get(session->search, GHOSTTY_SEARCH_DATA_SELECTED_INDEX, &index) !=
-                            GHOSTTY_SUCCESS) {
-          ghostty_search_select_next(session->search);
-        }
+        ghostty_search_select_next(session->search);
       }
-      size_t total = 0, index = 0;
       ghostty_search_get(session->search, GHOSTTY_SEARCH_DATA_TOTAL_MATCHES, &total);
       found[0] = static_cast<jint>(total);
       GhosttySelection match{};
@@ -435,36 +441,30 @@ Java_cloud_paperboat_app_terminal_GhosttyBridge_nativeSetTheme(
 }
 
 extern "C" JNIEXPORT jboolean JNICALL
-Java_cloud_paperboat_app_terminal_GhosttyBridge_nativeSelectWordAt(JNIEnv*, jclass,
-                                                               jlong handle, jint x,
-                                                               jint y) {
+Java_cloud_paperboat_app_terminal_GhosttyBridge_nativeSelectAt(JNIEnv*, jclass, jlong handle, jint x,
+                                                           jint y) {
   auto* session = FromHandle(handle);
   if (session == nullptr) return JNI_FALSE;
   std::lock_guard<std::mutex> lock(session->mutex);
-  GhosttyTerminalSelectWordOptions options{};
-  options.size = sizeof(options);
-  if (!ViewportGridRef(session, x, y, &options.ref)) return JNI_FALSE;
-  GhosttySelection selection{};
-  if (ghostty_terminal_select_word(session->terminal, &options, &selection) !=
-      GHOSTTY_SUCCESS) {
-    return JNI_FALSE;
-  }
-  return ghostty_terminal_set(session->terminal, GHOSTTY_TERMINAL_OPT_SELECTION,
-                              &selection) == GHOSTTY_SUCCESS
-             ? JNI_TRUE
-             : JNI_FALSE;
+  return SelectAt(session->terminal, &session->selection, session->conpty, x, y) ? JNI_TRUE : JNI_FALSE;
 }
 
 extern "C" JNIEXPORT void JNICALL
-Java_cloud_paperboat_app_terminal_GhosttyBridge_nativeExtendSelection(
-    JNIEnv*, jclass, jlong handle, jint anchor_x, jint anchor_y, jint x, jint y) {
+Java_cloud_paperboat_app_terminal_GhosttyBridge_nativeAnchorSelection(JNIEnv*, jclass, jlong handle,
+                                                                  jint grabbed) {
   auto* session = FromHandle(handle);
   if (session == nullptr) return;
   std::lock_guard<std::mutex> lock(session->mutex);
-  GhosttySelection selection{};
-  if (!ViewportGridRef(session, anchor_x, anchor_y, &selection.start)) return;
-  if (!ViewportGridRef(session, x, y, &selection.end)) return;
-  ghostty_terminal_set(session->terminal, GHOSTTY_TERMINAL_OPT_SELECTION, &selection);
+  AnchorSelection(session->terminal, &session->selection, grabbed);
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_cloud_paperboat_app_terminal_GhosttyBridge_nativeExtendSelection(JNIEnv*, jclass, jlong handle,
+                                                                  jint x, jint y) {
+  auto* session = FromHandle(handle);
+  if (session == nullptr) return;
+  std::lock_guard<std::mutex> lock(session->mutex);
+  ExtendSelection(session->terminal, &session->selection, session->conpty, x, y);
 }
 
 extern "C" JNIEXPORT jboolean JNICALL
@@ -473,14 +473,7 @@ Java_cloud_paperboat_app_terminal_GhosttyBridge_nativeSelectAll(JNIEnv*, jclass,
   auto* session = FromHandle(handle);
   if (session == nullptr) return JNI_FALSE;
   std::lock_guard<std::mutex> lock(session->mutex);
-  GhosttySelection selection{};
-  if (ghostty_terminal_select_all(session->terminal, &selection) != GHOSTTY_SUCCESS) {
-    return JNI_FALSE;
-  }
-  return ghostty_terminal_set(session->terminal, GHOSTTY_TERMINAL_OPT_SELECTION,
-                              &selection) == GHOSTTY_SUCCESS
-             ? JNI_TRUE
-             : JNI_FALSE;
+  return SelectAll(session->terminal, &session->selection, session->conpty) ? JNI_TRUE : JNI_FALSE;
 }
 
 extern "C" JNIEXPORT void JNICALL
@@ -489,7 +482,21 @@ Java_cloud_paperboat_app_terminal_GhosttyBridge_nativeClearSelection(JNIEnv*, jc
   auto* session = FromHandle(handle);
   if (session == nullptr) return;
   std::lock_guard<std::mutex> lock(session->mutex);
-  ghostty_terminal_set(session->terminal, GHOSTTY_TERMINAL_OPT_SELECTION, nullptr);
+  EndSelection(session->terminal, &session->selection, &session->conpty);
+}
+
+// The selection's ends in viewport cells (see ViewportSelection), or null without one.
+extern "C" JNIEXPORT jintArray JNICALL
+Java_cloud_paperboat_app_terminal_GhosttyBridge_nativeSelectionEnds(JNIEnv* env, jclass,
+                                                                jlong handle) {
+  auto* session = FromHandle(handle);
+  if (session == nullptr) return nullptr;
+  std::lock_guard<std::mutex> lock(session->mutex);
+  const std::vector<int> ends = ViewportSelection(session->terminal, session->selection);
+  if (ends.empty()) return nullptr;
+  auto result = env->NewIntArray(static_cast<jsize>(ends.size()));
+  if (result != nullptr) env->SetIntArrayRegion(result, 0, static_cast<jsize>(ends.size()), ends.data());
+  return result;
 }
 
 // Returns the active selection as UTF-8 bytes (soft-wrapped lines unwrapped,
@@ -500,35 +507,8 @@ Java_cloud_paperboat_app_terminal_GhosttyBridge_nativeGetSelectionText(JNIEnv* e
   auto* session = FromHandle(handle);
   if (session == nullptr) return nullptr;
   std::lock_guard<std::mutex> lock(session->mutex);
-  GhosttySelection selection{};
-  if (ghostty_terminal_get(session->terminal, GHOSTTY_TERMINAL_DATA_SELECTION, &selection) !=
-      GHOSTTY_SUCCESS) {
-    return nullptr;
-  }
-  GhosttyFormatter formatter = nullptr;
-  if (ghostty_formatter_terminal_new(nullptr, &formatter, session->terminal) !=
-      GHOSTTY_SUCCESS) {
-    return nullptr;
-  }
-  const bool unwrap = true;
-  uint8_t* bytes = nullptr;
-  size_t len = 0;
-  const auto result_code =
-      ghostty_formatter_set(formatter, GHOSTTY_FORMATTER_OPT_SELECTION, &selection) ==
-                  GHOSTTY_SUCCESS &&
-              ghostty_formatter_set(formatter, GHOSTTY_FORMATTER_OPT_UNWRAP, &unwrap) ==
-                  GHOSTTY_SUCCESS
-          ? ghostty_formatter_format_alloc(formatter, nullptr, &bytes, &len)
-          : GHOSTTY_INVALID_VALUE;
-  ghostty_formatter_free(formatter);
-  if (result_code != GHOSTTY_SUCCESS || bytes == nullptr) return nullptr;
-  auto result = env->NewByteArray(static_cast<jsize>(len));
-  if (result != nullptr && len > 0) {
-    env->SetByteArrayRegion(result, 0, static_cast<jsize>(len),
-                            reinterpret_cast<const jbyte*>(bytes));
-  }
-  ghostty_free(nullptr, bytes, len);
-  return result;
+  const std::vector<uint8_t> text = SelectionText(session->terminal);
+  return text.empty() ? nullptr : ToJavaBytes(env, text);
 }
 
 // The whole screen, scrollback included, as UTF-8 (soft-wrapped lines unwrapped, trailing whitespace
@@ -619,7 +599,7 @@ Java_cloud_paperboat_app_terminal_GhosttyBridge_nativeSnapshot(JNIEnv* env, jcla
   writer.U8(cursor_visible && cursor_in_viewport ? 1 : 0);
   writer.U8(static_cast<uint8_t>(cursor_style));
   writer.U8(cursor_blinking ? 1 : 0);
-  writer.U8(ScrolledUp(session) ? 1 : 0);
+  writer.U8(ScrolledUp(session->terminal, session->conpty) ? 1 : 0);
   writer.U32(ArgbFromRgb(colors.foreground));
   writer.U32(ArgbFromRgb(colors.background));
   writer.U32(ArgbFromRgb(cursor_color));
@@ -682,10 +662,17 @@ Java_cloud_paperboat_app_terminal_GhosttyBridge_nativeSnapshot(JNIEnv* env, jcla
       const auto text_length = static_cast<uint16_t>(std::min<size_t>(utf8.size(), 65535));
       writer.U32(ArgbFromRgb(foreground));
       writer.U32(ArgbFromRgb(background));
+      GhosttyCell raw{};
+      GhosttyCellWide wide = GHOSTTY_CELL_WIDE_NARROW;
+      if (ghostty_render_state_row_cells_get(session->row_cells, GHOSTTY_RENDER_STATE_ROW_CELLS_DATA_RAW, &raw) ==
+          GHOSTTY_SUCCESS) {
+        ghostty_cell_get(raw, GHOSTTY_CELL_DATA_WIDE, &wide);
+      }
+      const bool spacer = wide == GHOSTTY_CELL_WIDE_SPACER_TAIL || wide == GHOSTTY_CELL_WIDE_SPACER_HEAD;
       // The marked match is the selection; the other matches are underlined.
       const size_t cell = static_cast<size_t>(written_rows) * cols + written_cols;
       const bool match = cell < matched.size() && matched[cell];
-      writer.U16(StyleFlags(style, selected) | (match ? kUnderline : 0));
+      writer.U16(StyleFlags(style, selected) | (match ? kUnderline : 0) | (spacer ? kSpacer : 0));
       writer.U16(text_length);
       if (text_length != utf8.size()) utf8.resize(text_length);
       writer.Bytes(utf8);

@@ -1,4 +1,4 @@
-// F8-16 console part: "Edit rules…" on a tunnel's hostname row opens the rules dialog, a header rule is saved and shown,
+// Console: "Edit rules…" on a tunnel's hostname row opens the rules dialog, a header rule is saved and shown,
 // the row says "1 rule", the dialog refuses an edge header with its reason, and the saved rule survives a reload.
 // usage: ORIGIN=<console origin> STATE=<storage state, mode 600> PW_CHROMIUM=<chromium> [PW_MODULE=<playwright-core>] node console_route_rules.mjs <tunnel id>
 // Prints one JSON line {check, status, steps}; exit 1 on failure. Nothing secret is printed.

@@ -16,11 +16,9 @@ import (
 	"golang.org/x/net/dns/dnsmessage"
 )
 
-// resolverDNS answers the device's DNS at 100.127.0.1. Names under the deployment's local-access domain are answered
-// here — <alias>.<domain> is the machine's 100.127.x.y, any deeper name (<port>.<alias>) is the gateway — like the
-// laptop's names, which the public wildcard answers with 127.100.0.1 (cli/internal/splitdns/browser.go:10-47). So are the
-// machines' names under every domain the server lists (domains.go). Every other name is forwarded to the underlying network's DNS servers, as tailscale-android forwards through its
-// resolver (~/ref/tailscale-android/libtailscale/net.go:265-305).
+// resolverDNS answers the device's DNS at 100.127.0.1. Names under the local-access domain are answered here
+// (<alias>.<domain> is the machine's 100.127.x.y, any deeper name is the gateway), and so are the machines' names under
+// every domain the server lists (domains.go). Every other name is forwarded to the underlying network's DNS servers.
 type resolverDNS struct {
 	core      *Core
 	exitTakes func(name string) (takes, carried bool) // the exit node resolves this name (exit.go)
@@ -30,8 +28,8 @@ type resolverDNS struct {
 	lastRefresh time.Time
 }
 
-// Short TTLs, as Tailscale's MagicDNS (~/ref/tailscale/net/dns/resolver/tsdns.go:52-68): answers are local and cheap,
-// while a cached one keeps a renamed or switched-away machine's address alive in browsers for the whole TTL.
+// Short TTLs: answers are local and cheap, while a cached one keeps a renamed or switched-away machine's address alive
+// in browsers for the whole TTL.
 const (
 	localTTL         = 5                // positive answers
 	negativeTTL      = 10               // NXDOMAIN and no-data, through the SOA's TTL and minimum (RFC 2308)
@@ -141,7 +139,7 @@ func (d *resolverDNS) answer(ctx context.Context, query []byte, network string) 
 }
 
 // lookup maps the labels left of the domain: "" is the gateway, "<alias>" the machine, a published LAN host its own
-// address, any other "<x>.<alias>" the gateway.
+// address, any other "<x>.<alias>" the gateway, where <alias> can be a service's short name.
 func (d *resolverDNS) lookup(ctx context.Context, labels string) (netip.Addr, bool) {
 	if labels == "" {
 		return vpnGateway, true
@@ -156,13 +154,10 @@ func (d *resolverDNS) lookup(ctx context.Context, labels string) (netip.Addr, bo
 	if i := strings.LastIndexByte(labels, '.'); i >= 0 {
 		alias, deeper = labels[i+1:], true
 	}
-	m, ok := d.core.inventory.machineNamed(alias)
-	if !ok && d.refreshDue() {
-		// A machine added since the last list: read the list once more, at most every few seconds.
-		refreshCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
-		_, _, _ = d.core.refreshInventory(refreshCtx)
-		cancel()
-		m, ok = d.core.inventory.machineNamed(alias)
+	addr, ok := d.named(alias)
+	// A machine or service added since the last list, or one that is back.
+	if (!ok || d.core.inventory.offlineName(labels+"."+d.core.inventory.localDomain()) != nil) && d.reread(ctx) {
+		addr, ok = d.named(alias)
 	}
 	if !ok {
 		return netip.Addr{}, false
@@ -170,8 +165,21 @@ func (d *resolverDNS) lookup(ctx context.Context, labels string) (netip.Addr, bo
 	if deeper {
 		return vpnGateway, true
 	}
-	addr, ok := deviceAddress(m.AssignedIP)
-	return addr, ok
+	return addr, addr.IsValid()
+}
+
+// named is the address of the machine named alias, invalid while it has none, or of the service with that short name.
+func (d *resolverDNS) named(alias string) (netip.Addr, bool) {
+	if m, ok := d.core.inventory.machineNamed(alias); ok {
+		addr, _ := deviceAddress(m.AssignedIP)
+		return addr, true
+	}
+	name := alias + "." + d.core.inventory.localDomain()
+	if addr, ok := d.core.inventory.lanNamed(name); ok {
+		return addr, true
+	}
+	_, isApp := d.core.inventory.browserRoutes()[name]                    // a port's: the gateway opens it
+	return vpnGateway, isApp || d.core.inventory.offlineName(name) != nil // the gateway says it is offline
 }
 
 func (d *resolverDNS) refreshDue() bool {
@@ -182,6 +190,24 @@ func (d *resolverDNS) refreshDue() bool {
 	}
 	d.lastRefresh = time.Now()
 	return true
+}
+
+// reread reads the lists once more, at most every few seconds, and says whether it did.
+func (d *resolverDNS) reread(ctx context.Context) bool {
+	if !d.refreshDue() {
+		return false
+	}
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	_, _, _ = d.core.refreshInventory(ctx)
+	return true
+}
+
+// rereadOffline is reread for a name answered as offline: its machine may be back.
+func (d *resolverDNS) rereadOffline(ctx context.Context, name string) {
+	if d.core.inventory.offlineName(name) != nil {
+		d.reread(ctx)
+	}
 }
 
 // reply builds the response; zone, the local domain for local answers, puts an SOA on a negative one.
@@ -210,8 +236,7 @@ func reply(query dnsmessage.Header, question *dnsmessage.Question, code dnsmessa
 	return out
 }
 
-// negativeSOA adds the zone's SOA, whose only job is to bound negative caching to negativeTTL (RFC 2308), as
-// Tailscale's marshalSOA (~/ref/tailscale/net/dns/resolver/tsdns.go:1203-1230).
+// negativeSOA adds the zone's SOA, whose only job is to bound negative caching to negativeTTL (RFC 2308).
 func negativeSOA(builder *dnsmessage.Builder, zone string) error {
 	name, err := dnsmessage.NewName(zone + ".")
 	if err != nil {

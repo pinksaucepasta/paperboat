@@ -81,7 +81,7 @@ export function RenameRecordingDialog(rename: Rename) {
         <DialogHeader>
           <DialogTitle>Rename recording</DialogTitle>
         </DialogHeader>
-        {!unlocked && <EnvUnlock title="Names are encrypted. Enter your environment password to change this one." />}
+        {!unlocked && <EnvUnlock reason="Names are encrypted. Enter your environment password to change this one." />}
       </DialogContent>
     </Dialog>
   )
@@ -135,7 +135,7 @@ function RenameForm({ recording, keys, names, onClose, onRenamed }: Rename) {
             )}
           </Field>
           <DialogFooter>
-            <Button type="button" variant="secondary" size="lg" onClick={onClose} disabled={save.isPending}>
+            <Button type="button" variant="outline" size="lg" onClick={onClose} disabled={save.isPending}>
               Cancel
             </Button>
             <Button type="submit" size="lg" disabled={save.isPending || Boolean(problem)}>

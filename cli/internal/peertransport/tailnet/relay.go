@@ -54,10 +54,10 @@ type relayAuthority struct {
 	retained     *retainedRelayGrants
 	config       *tls.Config
 	node         RegionalNode
-	factory      magicsock.DERPCarrierFactory
+	factory      mesh.CarrierFactory
 	controlPeers []key.NodePublic
 	nodes        map[tailcfg.DERPRegionID]RegionalNode
-	home         tailcfg.DERPRegionID // the last home relay reported (reportedHomeLocked)
+	home         tailcfg.DERPRegionID // the last home relay reported (reportedHomeLocked), at first the one of the pb before (restoreRelays)
 	// listed is the last relay each region was listed with. magicsock builds a region's carrier lazily and keeps
 	// it while the region is unchanged, so a carrier built while its relay was momentarily missing from nodes
 	// took an empty relay (no address, no pin) for good (a test Mac 2026-11-05). Written by setRelayNodesLocked.
@@ -374,6 +374,9 @@ func (a *Authority) configureRegionalRelays(config *tls.Config, only string) ([]
 	}
 	a.setRelayNodesLocked(selected)
 	a.relay.updateUsagePeersLocked(a.installedPeersLocked())
+	if i := slices.IndexFunc(regions, func(r *tailcfg.DERPRegion) bool { return r.RegionID == a.relay.home }); i > 0 && !selected[a.relay.home].Partial {
+		regions[0], regions[i] = regions[i], regions[0]
+	}
 	a.relay.node = RegionalNode{}
 	if len(regions) != 0 {
 		a.relay.node = selected[regions[0].RegionID]
@@ -594,8 +597,8 @@ func (a *Authority) setRelayNodesLocked(nodes map[tailcfg.DERPRegionID]RegionalN
 	}
 }
 
-func (a *Authority) regionalCarrierFactory(config *tls.Config, namespace [32]byte, disco key.DiscoPublic) magicsock.DERPCarrierFactory {
-	return func(_ key.NodePrivate, region func() *tailcfg.DERPRegion) magicsock.DERPCarrier {
+func (a *Authority) regionalCarrierFactory(config *tls.Config, namespace [32]byte, disco key.DiscoPublic) mesh.CarrierFactory {
+	return func(_ key.NodePrivate, region func() *tailcfg.DERPRegion, processes mesh.PeerProcesses) magicsock.DERPCarrier {
 		r := region()
 		a.relay.mu.Lock()
 		var node RegionalNode
@@ -619,17 +622,12 @@ func (a *Authority) regionalCarrierFactory(config *tls.Config, namespace [32]byt
 		if nodeTLS.ServerName == "" {
 			nodeTLS.ServerName = node.EndpointHost // dialed at its verified address, still verified as its name
 		}
-		connected := func() {
-			if r != nil {
-				a.claimSessions(r.RegionID)
-			}
-		}
 		outdated := func(generation uint64) { a.grantOutdated(node.NodeID, generation, time.Now()) }
-		client := derpquic.NewClient(derpquic.ClientConfig{Address: net.JoinHostPort(node.DialHost(), strconv.Itoa(int(node.EndpointQUICPort))), TLS: nodeTLS.Clone(), Credential: credential, RenewCredential: renew, Namespace: namespace, GenerationDisco: disco, Connected: connected, Outdated: outdated})
+		client := derpquic.NewClient(derpquic.ClientConfig{Address: net.JoinHostPort(node.DialHost(), strconv.Itoa(int(node.EndpointQUICPort))), TLS: nodeTLS.Clone(), Credential: credential, RenewCredential: renew, Namespace: namespace, GenerationDisco: disco, Process: processes.Own, PeerProcess: processes.Of, Accept: processes.Accept, Gone: processes.Gone, Outdated: outdated})
 		var carrier magicsock.DERPCarrier = client
 		if node.EndpointTCPPort != 0 && contains(node.Transports, "derp_wss") {
 			u := (&url.URL{Scheme: "wss", Host: net.JoinHostPort(node.EndpointHost, strconv.Itoa(int(node.EndpointTCPPort))), Path: "/derp"}).String()
-			wss := derpquic.WSSClientConfig{URL: u, DialAddress: net.JoinHostPort(node.DialHost(), strconv.Itoa(int(node.EndpointTCPPort))), TLS: nodeTLS.Clone(), Proxy: relayWSSProxy, Credential: credential, RenewCredential: renew, Namespace: namespace, GenerationDisco: disco, Connected: connected, Outdated: outdated}
+			wss := derpquic.WSSClientConfig{URL: u, DialAddress: net.JoinHostPort(node.DialHost(), strconv.Itoa(int(node.EndpointTCPPort))), TLS: nodeTLS.Clone(), Proxy: relayWSSProxy, Credential: credential, RenewCredential: renew, Namespace: namespace, GenerationDisco: disco, Process: processes.Own, PeerProcess: processes.Of, Accept: processes.Accept, Gone: processes.Gone, Outdated: outdated}
 			wss.Tunnel = relayTunnel(node)
 			if node.TLSSPKISHA256 != "" && node.EndpointTCPPort != 443 {
 				wss.PublicPort = 443 // a workspace's own relay has no tunnel URL, but answers on its public port too
@@ -640,19 +638,6 @@ func (a *Authority) regionalCarrierFactory(config *tls.Config, namespace [32]byt
 			carrier = a.options.TestOnlyDERPCarrier(carrier)
 		}
 		return &usageObservedCarrier{DERPCarrier: carrier, authority: &a.relay, node: node, refresh: func() { a.relayRefused(node.NodeID) }, admitted: func() { a.relayAdmitted(node.NodeID) }}
-	}
-}
-
-// claimSessions tells a relay just connected which peers' sessions are this process's (mesh ClaimSessions).
-func (a *Authority) claimSessions(region tailcfg.DERPRegionID) {
-	a.mu.Lock()
-	engine := a.clientEngine
-	if a.server != nil {
-		engine = a.server.server
-	}
-	a.mu.Unlock()
-	if engine != nil {
-		engine.ClaimSessions(region)
 	}
 }
 

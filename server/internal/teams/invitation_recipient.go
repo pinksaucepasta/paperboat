@@ -15,6 +15,14 @@ const invitationRecipientSQL = `(coalesce(i.recipient_account=viewer.id,false) O
 
 // checkNewInvitation returns the recipient's pending invitation ID, or "" when a new one may be made.
 func checkNewInvitation(ctx context.Context, tx *db.Tx, team string, r InviteRequest) (string, error) {
+	if _, err := tx.Exec(ctx, `UPDATE team_invitations SET cancelled_at=now() WHERE team_id=$1 AND expires_at<=now() AND accepted_at IS NULL AND cancelled_at IS NULL`, team); err != nil {
+		return "", err
+	}
+	return invitationAnswerTx(ctx, tx, team, r, 0)
+}
+
+// invitationAnswerTx is checkNewInvitation without a write; more new invitations are to be made before this one.
+func invitationAnswerTx(ctx context.Context, tx *db.Tx, team string, r InviteRequest, more int) (string, error) {
 	var err error
 	var email string
 	if r.AccountID != "" {
@@ -43,9 +51,6 @@ func checkNewInvitation(ctx context.Context, tx *db.Tx, team string, r InviteReq
 	if !verifiedDomain {
 		return "", ErrDomainNotVerified
 	}
-	if _, err = tx.Exec(ctx, `UPDATE team_invitations SET cancelled_at=now() WHERE team_id=$1 AND expires_at<=now() AND accepted_at IS NULL AND cancelled_at IS NULL`, team); err != nil {
-		return "", err
-	}
 	var count int
 	var pending string
 	if err = tx.QueryRow(ctx, `SELECT count(*),coalesce(min(invitation_id) FILTER (WHERE
@@ -53,13 +58,13 @@ func checkNewInvitation(ctx context.Context, tx *db.Tx, team string, r InviteReq
   (paperboat.canonical_email_address(recipient_email)=$3 OR ($2='' AND recipient_account IN
    (SELECT id FROM users WHERE status='active' AND email_verified AND paperboat.canonical_email_address(primary_email)=$3))))
  ),'') FROM team_invitations
- WHERE team_id=$1 AND accepted_at IS NULL AND cancelled_at IS NULL`, team, r.AccountID, email).Scan(&count, &pending); err != nil {
+ WHERE team_id=$1 AND accepted_at IS NULL AND cancelled_at IS NULL AND expires_at>now()`, team, r.AccountID, email).Scan(&count, &pending); err != nil {
 		return "", err
 	}
 	if pending != "" {
 		return pending, nil
 	}
-	if count >= MaximumInvitations() {
+	if count += more; count >= MaximumInvitations() {
 		return "", &LimitError{Kind: "invitation", Used: count, Limit: MaximumInvitations()}
 	}
 	if err = capacity(ctx, tx, r.AccountID, team); err != nil {

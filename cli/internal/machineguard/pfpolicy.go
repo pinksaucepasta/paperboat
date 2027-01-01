@@ -187,13 +187,18 @@ func darwinAnchorName(name string) bool {
 	return true
 }
 
-// darwinReachesRdr reports whether the root translation rules (pfctl -s nat) evaluate the anchor's rdr rules.
-func darwinReachesRdr(nat, anchor string) bool {
-	for _, line := range strings.Split(nat, "\n") {
-		line = strings.Join(strings.Fields(line), " ")
-		if line == `rdr-anchor "com.apple/*" all` || line == `rdr-anchor "`+anchor+`" all` {
-			return true
+// darwinMissingTranslationHooks are the lines the root translation rules (pfctl -s nat) lack to evaluate the anchor's nat
+// and rdr rules; "" when they do.
+func darwinMissingTranslationHooks(rules, anchor string) string {
+	missing := ""
+	for _, kind := range []string{"nat-anchor", "rdr-anchor"} {
+		own := kind + ` "` + anchor + `" all`
+		if !slices.ContainsFunc(strings.Split(rules, "\n"), func(line string) bool {
+			line = strings.Join(strings.Fields(line), " ")
+			return line == kind+` "com.apple/*" all` || line == own
+		}) {
+			missing += own + "\n"
 		}
 	}
-	return false
+	return missing
 }

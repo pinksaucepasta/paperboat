@@ -104,7 +104,7 @@ func TestSeatsAndTopupsAreRefusedWhileGranted(t *testing.T) {
 	if _, err := seats.PreviewSeats(f.ctx, f.owner, f.team, 6); !errors.Is(err, billing.ErrSeatSubscription) {
 		t.Fatalf("seat preview on a grant: %v", err)
 	}
-	if _, err := seats.ChangeSeats(f.ctx, f.owner, f.team, 6, "seats-"+f.x); !errors.Is(err, billing.ErrSeatSubscription) {
+	if _, err := seats.ChangeSeats(f.ctx, f.owner, f.team, 6, "seats-"+f.x, nil); !errors.Is(err, billing.ErrSeatSubscription) {
 		t.Fatalf("seat change on a grant: %v", err)
 	}
 	topupFake := &topupStripeFake{states: map[string]billing.StripeTopupState{}}

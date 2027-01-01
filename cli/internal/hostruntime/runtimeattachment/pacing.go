@@ -9,9 +9,10 @@ import (
 
 // healthyRecheck bounds how long a healthy runtime carrier goes without asking the control plane for its attachment. A
 // temporary tunnel, tunnel or edge change wakes a round (Config.Wake, Config.EdgesChanged; server edgeset), and a lost carrier runs one
-// at once; the server keeps no deadline for a carrier that is up (runtimeattachment connectedDeadline). This is only the
-// net under those. Before the edge has reported the carrier the answer has a deadline, and half of it is the wait.
-const healthyRecheck = time.Hour
+// at once; the server keeps no deadline for a carrier that is up (runtimeattachment connectedDeadline). This is the
+// net under those, and it carries the edge times: the server shows one for an hour (machinelatency.Fresh), so it must
+// be well under that. Before the edge has reported the carrier the answer has a deadline, and half of it is the wait.
+const healthyRecheck = 45 * time.Minute
 
 // edgesChangedSpread is the time the rounds after a change of Paperboat's edges are spread over: every machine hears of it.
 const edgesChangedSpread = 2 * time.Minute
@@ -19,13 +20,10 @@ const edgesChangedSpread = 2 * time.Minute
 // maxUnsettledRecheck caps the wait after rounds the server answered that still leave the machine without a publisher.
 const maxUnsettledRecheck = 32 * time.Second
 
-// roundPacer decides which poll ticks run a full attachment round. While the carriers are healthy a round runs every
-// healthyRecheck, or sooner when half of the admission's remaining life has passed; a carrier that is lost runs one at
-// once. A round that could not connect a carrier is followed when that carrier may be dialed again: asking the server
-// every tick until then told it nothing new, 3,600 requests an hour from one machine whose edge did not answer. After a
-// failed request the next tick is due, as the admission poll's own backoff paces those (Retry-After honoured). Prior
-// art: tailscale waits out one backoff per failed map poll (control/controlclient/auto.go mapRoutine), cloudflared one
-// per failed connection (retry/backoffhandler.go); neither asks its control plane in between.
+// roundPacer decides which poll ticks run a full attachment round. While carriers are healthy a round
+// runs every healthyRecheck, or at half the admission's remaining life; a lost carrier runs one at
+// once. A round that could not connect is followed when that carrier may be dialed again. After a
+// failed request the next tick is due: the admission poll's backoff (Retry-After) paces those.
 type roundPacer struct {
 	next      time.Time // zero: the next tick
 	unsettled int

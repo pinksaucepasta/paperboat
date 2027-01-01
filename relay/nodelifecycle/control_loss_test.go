@@ -16,9 +16,8 @@ import (
 	"github.com/pinksaucepasta/paperboat/relay/derpquic"
 )
 
-// F21-01: with the control plane slow past the 15 s lease (after an API cut on staging) the relay drained, exited
-// and restarted under a new epoch every ~25 s, ending every relayed session. It now keeps serving while control does
-// not answer, and only an explicit refusal fences it.
+// With the control plane slow past the lease the relay keeps serving, and only an explicit refusal fences
+// it: a restart under a new epoch would end every relayed session.
 func TestRelayKeepsServingWhileControlDoesNotAnswer(t *testing.T) {
 	const credential = "testtesttesttesttesttesttesttesttesttesttesttesttesttesttesttest"
 	var mode atomic.Int32 // 0 answer, 1 hang, 2 refuse

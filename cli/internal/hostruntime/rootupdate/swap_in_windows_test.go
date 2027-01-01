@@ -36,9 +36,8 @@ func requireNoAsideImage(t *testing.T, dir string) {
 	}
 }
 
-// Restored from main 15fc66e584 TestWindowsRuntimeSlotRotationKeepsTheRollbackImage: a failed rename must leave the
-// slot as it was. Here the slot is pb.exe: when the staged file cannot be moved in, the running pb.exe that was
-// moved aside goes back, so the machine never ends with no pb.exe (replace_windows.go swapIn restore branch).
+// When the staged file cannot be moved in, the running pb.exe moved aside goes back, so the machine
+// never ends with no pb.exe.
 func TestWindowsSwapPutsTheRunningBinaryBackWhenTheNewOneCannotMoveIn(t *testing.T) {
 	dir, binary, staged := swapFixture(t, true)
 	// os.Open shares read and write but not delete, so the rename of this file fails as it does for a held image.
@@ -79,9 +78,8 @@ func TestWindowsSwapChangesNothingWhenTheRunningBinaryCannotMoveAside(t *testing
 	requireNoAsideImage(t, dir)
 }
 
-// Restored from main 15fc66e584 TestWindowsRuntimeSlotRotationWithoutCurrentKeepsTheRollback: with no installed
-// pb.exe to move aside (swapIn ignores os.ErrNotExist for that move), the staged one is still installed, and the
-// rollback copy in the update directory is not part of the swap at all.
+// With no installed pb.exe, the staged one is still installed, and the rollback copy is not part of
+// the swap.
 func TestWindowsSwapWithoutAnInstalledBinaryInstallsTheStagedOne(t *testing.T) {
 	dir, binary, staged := swapFixture(t, false)
 	if err := swapIn(context.Background(), staged, binary, "2026.12.9.1"); err != nil {

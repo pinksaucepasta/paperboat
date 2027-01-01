@@ -1,16 +1,16 @@
 import type { Metadata } from "next"
-import { Suspense } from "react"
 import { queryKeys } from "@/lib/query-keys"
 import { TunnelPage } from "@/components/tunnels/tunnel-page"
 import { WithSession } from "@/components/with-session"
+import { Part } from "@/components/part"
 
 export const metadata: Metadata = { title: "Tunnel" }
 
 export default function Page({ params }: PageProps<"/tunnels/[id]">) {
   return (
-    <Suspense>
+    <Part fallback={<TunnelPage />}>
       <Tunnel params={params} />
-    </Suspense>
+    </Part>
   )
 }
 

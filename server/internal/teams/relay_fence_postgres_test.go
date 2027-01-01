@@ -27,7 +27,7 @@ func TestPostgresLeavingATeamFencesTheRelayGrants(t *testing.T) {
 				if err := LockFor(ctx, tx, f.team); err != nil {
 					return err
 				}
-				return DeprovisionMemberTx(ctx, tx, f.team, f.admin)
+				return DeprovisionMemberTx(ctx, tx, f.team, f.admin, "")
 			})
 		},
 	} {

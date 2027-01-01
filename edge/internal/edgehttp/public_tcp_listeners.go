@@ -44,9 +44,10 @@ type PublicTCPListenerConfig struct {
 	HoldableName func(string) bool
 	// Moved says whether a name's carrier here only finishes what it serves, its machine having moved to other edges.
 	Moved func(string) bool
-	// Entry is this edge's region, as the control plane last said: it listens on the ports of the tunnels that come in there. A
-	// tunnel of another region is served here only to visitors that region's edges forward. Nil listens for every region.
-	Entry func() string
+	// Entries are this edge's regions (one, or one of each workspace a customer's edge serves), as the control plane last said: it listens
+	// on the ports of the tunnels that come in there. A tunnel of another region is served here only to visitors that region's edges
+	// forward. Nil listens for every region.
+	Entries func() []string
 	// UnknownNameTLS answers names with no live decision with the branded not-found page (wildcard fallback).
 	UnknownNameTLS         *tls.Config
 	ListenHost             string
@@ -135,7 +136,7 @@ type publicTCPListener struct {
 
 // entry reports whether this edge listens on the public ports of tunnels that come in on region.
 func (p *PublicTCPListeners) entry(region string) bool {
-	return p.cfg.Entry == nil || p.cfg.Entry() == region
+	return p.cfg.Entries == nil || slices.Contains(p.cfg.Entries(), region)
 }
 
 // forwardBindBatch bounds the directory ports bound in one reconcile tick: a node that learns 50,000 ports at
@@ -502,14 +503,11 @@ func (p *PublicTCPListeners) accept(ctx context.Context, live *publicTCPListener
 	}
 }
 
-// currentDecision is what the authority holds now for the listener whose reconciled copy is held. The listener takes its
-// copy at each reconcile (every control interval), so by the time a visitor arrives it can have expired
-// (IngressAuthorityLifetime from issue) or name a connector session, policy or configuration that has since changed.
-// Only a valid decision of the present snapshot for the same account, tunnel, listener and port is taken: one whose
-// carrier is attached here first (a newer assignment whose carrier has not arrived would refuse a visitor the attached
-// one serves), then the newest assignment, as reconcile picks it; between equals, the one on held's session. With none
-// (revoked, lapsed or moved) held is returned, and ForwardPublicTCP refuses it against the same authority. Only held's hostname is looked
-// up, in memory: this runs for every connection, also one the owner's IP lists then refuse.
+// currentDecision is what the authority holds now for the listener's reconciled copy, which can be expired
+// or outdated by the time a visitor arrives. Only a valid decision for the same account, tunnel, listener
+// and port counts: one whose carrier is attached here first, then the newest assignment, then held's
+// session. With none, held is returned and ForwardPublicTCP refuses it against the same authority.
+// It runs for every connection, so it looks up held's hostname only, in memory.
 func (p *PublicTCPListeners) currentDecision(ctx context.Context, held connectorprotocol.IngressDecision) connectorprotocol.IngressDecision {
 	decisions, err := p.cfg.Authority.SnapshotForHost(ctx, held.Binding.Hostname)
 	if err != nil {
@@ -636,7 +634,7 @@ func (p *PublicTCPListeners) Shutdown(ctx context.Context) error {
 }
 
 // ServesHTTPS reports whether this node answers host over HTTPS itself, by the shared TLS listener's own decision (false
-// until the listener exists): the gate that keeps HTTP/3, which is never forwarded, to names held here.
+// until the listener exists): the gate of its HTTP/3 server.
 func (p *PublicTCPListeners) ServesHTTPS(host string) bool {
 	p.mu.Lock()
 	shared := p.sharedTLS
@@ -681,10 +679,8 @@ func (p *PublicTCPListeners) WrapTLSListener(listener net.Listener, httpsHostnam
 	return shared, nil
 }
 
-// AdmitHTTP3 is the HTTP/3 server's name gate (SharedTLSListener.AdmitHTTP3); false until the listener exists.
-func (p *PublicTCPListeners) AdmitHTTP3(host string) bool {
-	p.mu.Lock()
-	shared := p.sharedTLS
-	p.mu.Unlock()
-	return shared != nil && shared.AdmitHTTP3(host)
+// HTTP3Elsewhere is SharedTLSListener.HTTP3Elsewhere; false until the listener exists.
+func (p *PublicTCPListeners) HTTP3Elsewhere(host string) bool {
+	shared := p.shared()
+	return shared != nil && shared.HTTP3Elsewhere(host)
 }

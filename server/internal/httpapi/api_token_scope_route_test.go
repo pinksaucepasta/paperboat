@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"context"
+	"encoding/json"
 	"net/http/httptest"
 	"strings"
 	"testing"
@@ -120,8 +121,41 @@ func TestScopedTokenHasNoPendingEndpoints(t *testing.T) {
 	})
 	ctx := context.WithValue(auth.WithScopedToken(t.Context(), "apitok_1"), authContextKey{}, principal{Client: &auth.ClientPrincipal{}})
 	w := httptest.NewRecorder()
-	pendingEndpoints(reader)(w, httptest.NewRequestWithContext(ctx, "GET", "/v1/e2ee/pending-endpoints", nil))
+	pendingEndpoints(reader, nil)(w, httptest.NewRequestWithContext(ctx, "GET", "/v1/e2ee/pending-endpoints", nil))
 	if w.Code != 200 || strings.TrimSpace(w.Body.String()) != `{"data":[]}` {
 		t.Fatalf("%d %s", w.Code, w.Body)
 	}
+}
+
+// A team's token is told only of the waiting endpoints that are machines of the team.
+func TestTeamTokenPendingEndpoints(t *testing.T) {
+	waiting := pendingEndpointReaderFunc(func(context.Context, string, time.Time) ([]peeridentity.EndpointEnrollmentRequest, error) {
+		return []peeridentity.EndpointEnrollmentRequest{{ID: "r1", EndpointID: "mch_team"}, {ID: "r2", EndpointID: "mch_personal"}, {ID: "r3", EndpointID: "mch_signed_in"}}, nil
+	})
+	for team, want := range map[string]string{"own-team": "mch_team mch_signed_in", "": "mch_team mch_personal mch_signed_in"} {
+		client := auth.ClientPrincipal{APITokenID: "apitok_1", APITokenTeamID: team, MachineID: "mch_signed_in"}
+		w := httptest.NewRecorder()
+		pendingEndpoints(waiting, teamMachinesOnly{})(w, httptest.NewRequestWithContext(clientContext(t.Context(), client), "GET", "/v1/e2ee/pending-endpoints", nil))
+		var out struct {
+			Data []struct {
+				EndpointID string `json:"endpoint_id"`
+			} `json:"data"`
+		}
+		if err := json.Unmarshal(w.Body.Bytes(), &out); err != nil {
+			t.Fatal(err)
+		}
+		var got []string
+		for _, d := range out.Data {
+			got = append(got, d.EndpointID)
+		}
+		if strings.Join(got, " ") != want {
+			t.Errorf("token of %q: %v, want %s", team, got, want)
+		}
+	}
+}
+
+type teamMachinesOnly struct{}
+
+func (teamMachinesOnly) CredentialSees(_ context.Context, _, _, id string) (bool, error) {
+	return id == "mch_team", nil
 }

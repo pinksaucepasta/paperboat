@@ -4,6 +4,7 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"errors"
+	"github.com/pinksaucepasta/paperboat/shared/paging"
 	"github.com/pinksaucepasta/paperboat/shared/terminalprotocol"
 	"net/http"
 	"strings"
@@ -18,7 +19,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/shared/recording"
 )
 
-// Session recordings (shared/recording): a team's (Teams plan) or, for the workspace "personal", the caller's own on every plan. Team routes use the team route guards; the machine policy is read with
+// Session recordings (shared/recording): a team's (Team plan) or, for the workspace "personal", the caller's own on every plan. Team routes use the team route guards; the machine policy is read with
 // the machine's runtime credential and proof, like the audit backlog.
 func registerRecordingRoutes(mux *http.ServeMux, s *recordings.Service, gateway *browserterminal.Gateway, signer browserMachineSignerReader, read, write func(http.Handler) http.Handler) {
 	mux.Handle("GET /v1/teams/{team_id}/recordings", read(recordingHandler(s, "list")))
@@ -106,9 +107,9 @@ func recordingHandler(s *recordings.Service, action string) http.HandlerFunc {
 		switch action {
 		case "list":
 			q := r.URL.Query()
-			f := recordings.Filter{MachineID: q.Get("machine"), SessionID: q.Get("session"), Kind: q.Get("kind")}
-			if f.Limit, err = queryInt(r, "limit", 0); err == nil {
-				f.Offset, err = queryInt(r, "offset", 0)
+			f := recordings.Filter{MachineID: q.Get("machine"), SessionID: q.Get("session"), Kind: q.Get("kind"), Deleted: q.Get("deleted") == "true"}
+			if f.Limit, err = paging.Limit(q); err == nil {
+				f.Offset, err = paging.Offset(q)
 			}
 			if err != nil {
 				err = recordings.ErrInvalid
@@ -155,9 +156,9 @@ func writeRecordingResult(w http.ResponseWriter, r *http.Request, out any, err e
 	case errors.Is(err, teams.ErrSSORequired):
 		writeWorkspaceError(w, r, workspace.ErrSSORequired)
 	case errors.Is(err, recordings.ErrNeedsTeam):
-		writeError(w, r, 409, recording.ErrorTeamPlanRequired, "Recordings of a team's terminals need the Teams plan. Your personal recordings are free.")
+		writeError(w, r, 409, recording.ErrorTeamPlanRequired, "This team needs the Team plan to record. Personal recordings are included on every plan.")
 	case errors.Is(err, recordings.ErrKeyUnavailable):
-		writeError(w, r, 409, recording.ErrorKeyUnavailable, "The team has no recording key yet. A team admin sets it up in Settings.")
+		writeError(w, r, 409, recording.ErrorKeyUnavailable, "This team has no recording key yet. A team owner or admin creates one by recording a terminal once.")
 	case errors.Is(err, recordings.ErrKeyPending):
 		writeError(w, r, 409, recording.ErrorKeyPending, "You have replay permission but no copy of the recording key yet. Ask a team member who can replay to open Paperboat once.")
 	case errors.Is(err, recordings.ErrKeyConflict):
@@ -189,14 +190,14 @@ func machineRecordingPolicy(identities machineRequestVerifier, s *recordings.Ser
 			writeMachineProofFailure(w, r, err, "unauthenticated", "Current signed runtime identity is required.")
 			return
 		}
-		policy, err := s.MachinePolicy(r.Context(), identity.MachineID)
+		policies, err := s.MachinePolicies(r.Context(), identity.MachineID)
 		switch {
 		case errors.Is(err, recordings.ErrMachineGone):
 			writeError(w, r, 403, "machine_identity_invalid", "This machine identity is no longer current.")
 		case err != nil:
 			writeError(w, r, 503, "recordings_unavailable", "The recording policy is unavailable; retry.", err)
 		default:
-			writeJSON(w, http.StatusOK, SuccessResponse{Data: policy})
+			writeJSON(w, http.StatusOK, SuccessResponse{Data: policies})
 		}
 	}
 }

@@ -3,7 +3,9 @@ package httpapi
 import (
 	"context"
 	"errors"
+	"github.com/pinksaucepasta/paperboat/server/internal/emailpolicy"
 	"github.com/pinksaucepasta/paperboat/server/internal/teams"
+	"github.com/pinksaucepasta/paperboat/shared/paging"
 	"math"
 	"net/http"
 	"strconv"
@@ -43,12 +45,16 @@ func registerTeamInvitationRoutes(mux *http.ServeMux, service teamAPI, read, wri
 			writeError(w, r, 400, "invalid_request", "Direction must be received or sent.")
 			return
 		}
+		if r.PathValue("team_id") == "" && teamPin(r.Context()) != "" { // invitations are to the person, not to the token's team
+			writeJSON(w, 200, SuccessResponse{Data: paging.ByOffset([]teams.InvitationSummary{}, query.Limit, query.Offset, 0)})
+			return
+		}
 		items, total, err := discovery.InvitationInventory(r.Context(), account, r.PathValue("team_id"), query.Q, query.State, query.Owner, direction, query.Limit, query.Offset)
 		if err != nil {
 			writeError(w, r, 503, "invitations_unavailable", "Invitations could not be loaded.", err)
 			return
 		}
-		writeJSON(w, 200, SuccessResponse{Data: map[string]any{"items": items, "pagination": inventoryPagination(query.Limit, query.Offset, total, len(items))}})
+		writeJSON(w, 200, SuccessResponse{Data: paging.ByOffset(items, query.Limit, query.Offset, total)})
 	}))
 	mux.Handle("GET /v1/team-invitations", list)
 	mux.Handle("GET /v1/teams/{team_id}/invitations", list)
@@ -75,7 +81,7 @@ func registerTeamInvitationRoutes(mux *http.ServeMux, service teamAPI, read, wri
 		case errors.Is(err, teams.ErrInvalid):
 			writeError(w, r, 400, "invalid_request", "Provide a valid operation_id.")
 		case errors.Is(err, teams.ErrSuspended):
-			writeError(w, r, 409, "team_suspended", teams.ErrSuspended.Error())
+			writeError(w, r, 409, "team_suspended", teamSuspendedMessage)
 		case errors.Is(err, teams.ErrDomainNotVerified):
 			writeError(w, r, 400, "invitation_domain_not_verified", teams.ErrDomainNotVerified.Error())
 		case errors.Is(err, teams.ErrSeatRequired):
@@ -130,4 +136,41 @@ func registerTeamInvitationRoutes(mux *http.ServeMux, service teamAPI, read, wri
 		}
 	})))
 
+}
+
+const alreadyMemberMessage = "This person is already in the team."
+
+type invitationCheckView struct {
+	Email   string             `json:"email"`
+	Seat    bool               `json:"seat"`
+	Refused *invitationRefusal `json:"refused,omitempty"`
+}
+
+type invitationRefusal struct {
+	Code    string `json:"code"`
+	Message string `json:"message"`
+}
+
+// invitationChecks names each refusal as the invitation itself would.
+func invitationChecks(checks []teams.InvitationCheck) map[string]any {
+	items := make([]invitationCheckView, 0, len(checks))
+	for _, check := range checks {
+		view := invitationCheckView{Email: check.Email, Seat: check.Seat}
+		var limit *teams.LimitError
+		switch {
+		case check.Refused == nil:
+		case errors.Is(check.Refused, emailpolicy.ErrInvalid):
+			view.Refused = &invitationRefusal{"invalid_email", emailpolicy.ErrInvalid.Error()}
+		case errors.Is(check.Refused, teams.ErrAlreadyMember):
+			view.Refused = &invitationRefusal{"already_member", alreadyMemberMessage}
+		case errors.Is(check.Refused, teams.ErrDomainNotVerified):
+			view.Refused = &invitationRefusal{"invitation_domain_not_verified", teams.ErrDomainNotVerified.Error()}
+		case errors.As(check.Refused, &limit):
+			view.Refused = &invitationRefusal{"team_limit", teamLimitMessage(limit)}
+		default:
+			view.Refused = &invitationRefusal{"forbidden", "Only the owner can send this person's invitation again."}
+		}
+		items = append(items, view)
+	}
+	return map[string]any{"items": items}
 }

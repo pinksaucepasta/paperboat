@@ -1,10 +1,5 @@
-// Text sits in the middle of its box: for every field, button, select, badge, tab, key and chip on every page, dialog and menu,
-// the middle of the capitals and digits against the middle of the box, in both fonts. Against scripts/pages-stub.mjs (its header
-// says how to start the stub and the console).
-//   ORIGIN=http://127.0.0.1:3171 PW_CHROMIUM=<chromium> [PW_MODULE=<playwright-core index.mjs>] [OUT=<file for the list, JSON>] \
-//     [ONLY=<regex of paths>] [SCREENS=desktop,desktop2x,phone] node scripts/check-text-centering.mjs
-// The line is read from the browser's own layout and the capitals from the font; one box of each kind is also read from its
-// pixels, so a wrong calculation fails too. Off by more than half a pixel fails: a whole pixel the other way would be nearer.
+// Text sits in the middle of its box on every page, dialog and menu, in both fonts; more than half a pixel off fails.
+//   Run: ORIGIN=http://127.0.0.1:3171 PW_CHROMIUM=<chromium> [PW_MODULE=<playwright-core index.mjs>] [OUT=<json file>] [ONLY=<regex>] [SCREENS=desktop,desktop2x,phone] node scripts/check-text-centering.mjs
 import { writeFileSync } from "node:fs"
 import { controls, limit, measure } from "./text-centering.mjs"
 const { chromium } = await import(process.env.PW_MODULE ?? "playwright-core")
@@ -41,7 +36,7 @@ const paths = [
   "/access/tokens/new",
   "/recipes",
   "/recipes/new",
-  "/settings/agents",
+  "/access?tab=agents",
   "/machines/m1",
   "/machines/m1/tunnels",
   "/machines/m1/environment",

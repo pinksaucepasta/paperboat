@@ -169,9 +169,8 @@ func (c *Connections) dropExecClient(generation string, client *workloadbridge.C
 	}
 }
 
-// probeContext dials an older generation's owner without waiting for its pipe: the catalogue keeps every
-// generation an update left behind, and waiting winpipe.AbsentWait on each stopped one made every exec start on a
-// Windows machine updated ten times take 20 s (Windows test machine 2026-11-16).
+// probeContext dials an older generation's owner without waiting for its pipe: the catalogue keeps
+// every generation an update left behind, and waiting on each stopped one would slow every exec.
 func (c *Connections) probeContext(ctx context.Context, generation string) context.Context {
 	if generation == c.active.Generation {
 		return ctx
@@ -201,8 +200,14 @@ func (c *Connections) rememberExec(id, generation string) {
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if c.execs == nil || len(c.execs) >= maxRoutedExecs {
-		c.execs = make(map[string]string) // shortcut: drops the cache at the bound; misses re-probe live owners.
+	if c.execs == nil {
+		c.execs = make(map[string]string)
+	}
+	if _, known := c.execs[id]; !known && len(c.execs) >= maxRoutedExecs {
+		for other := range c.execs { // any one makes room; a miss asks the live owners again
+			delete(c.execs, other)
+			break
+		}
 	}
 	c.execs[id] = generation
 }

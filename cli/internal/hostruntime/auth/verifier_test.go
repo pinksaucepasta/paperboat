@@ -291,8 +291,8 @@ func signToken(t *testing.T, h header, c Claims, key ed25519.PrivateKey) string 
 	return first + "." + base64.RawURLEncoding.EncodeToString(ed25519.Sign(key, []byte(first)))
 }
 
-// PLAN 3b File transfer modes: the server may sign transfer_mode and max_bytes; the destination accepts exactly
-// automatic with 0 < max_bytes <= 2,000,000,000, unlimited without max_bytes, or neither.
+// The server may sign transfer_mode and max_bytes; the destination accepts exactly automatic with
+// 0 < max_bytes <= 2,000,000,000, unlimited without max_bytes, or neither.
 func TestVerifierAcceptsOnlyValidTransferModeClaims(t *testing.T) {
 	fixture, private, public := loadFixture(t)
 	keys := &keySource{keys: map[string]ed25519.PublicKey{"test-key-1": public}}
@@ -314,9 +314,8 @@ func TestVerifierAcceptsOnlyValidTransferModeClaims(t *testing.T) {
 	}
 }
 
-// An API-token session's file_transfer credential carries transfer_direction "send" (server mint.go): the destination
-// accepted nothing with that claim, so every team or token send ended as credential_malformed (X-15, 2026-11-13).
-// "receive" is an app's download-only collection; anything else is refused.
+// An API-token session's file_transfer credential carries transfer_direction "send", which the
+// destination must accept. "receive" is an app's download-only collection; anything else is refused.
 func TestVerifierAcceptsTheKnownTransferDirectionsOnly(t *testing.T) {
 	fixture, private, public := loadFixture(t)
 	keys := &keySource{keys: map[string]ed25519.PublicKey{"test-key-1": public}}

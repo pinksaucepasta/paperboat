@@ -109,6 +109,10 @@ func TestReportSendUploadsTheRecordedFailuresAndKeepsNoCopy(t *testing.T) {
 	if reference == "" || reference != server.correlation {
 		t.Fatalf("reference = %q, want the bundle's %q", reference, server.correlation)
 	}
+	// The next step is pb's own: a server with no support address has its admin read the report.
+	if next, _ := result.(map[string]any)["next"].(string); !strings.HasPrefix(next, "Tell the admin of ") {
+		t.Fatalf("next = %q", next)
+	}
 	if events := bundleEvents(t, server.uploaded); !strings.Contains(events, failed.reference) {
 		t.Fatalf("the failure the person was shown (%s) is not in the bundle: %q", failed.reference, events)
 	}

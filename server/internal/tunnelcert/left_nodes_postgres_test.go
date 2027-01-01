@@ -51,7 +51,7 @@ func TestACertificateLeavesTheNodeItsAccountStoppedUsing(t *testing.T) {
 	exec(`INSERT INTO paperboat.selfhost_servers(server_id,scope_kind,scope_id,slug,name,region,address) VALUES($1,'account',$2,'shared','shared','home','192.0.2.1')`, server, owner)
 	exec(`INSERT INTO paperboat.selfhost_installations(id,node_id,server_id,installation_public_key,runtime_hash,runtime_ciphertext,name,capability,scope_kind,scope_id,claim_id,claim_complete)
  VALUES($1,$1,$2,decode(repeat(md5($1),2),'hex'),decode(repeat(md5($1||'r'),2),'hex'),'\x00','shared','tunnel','account',$3,$1,true)`, fixture.edgeID, server, owner)
-	exec(`INSERT INTO paperboat.selfhost_server_accounts(server_id,scope_kind,scope_id) VALUES($1,'account',$2)`, server, fixture.accountID)
+	exec(`INSERT INTO paperboat.selfhost_server_accounts(server_id,scope_kind,scope_id,region,slug) VALUES($1,'account',$2,'home','home-1')`, server, fixture.accountID)
 
 	store, err := NewSQLStore(database)
 	if err != nil {

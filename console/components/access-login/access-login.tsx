@@ -5,6 +5,7 @@ import { useQuery } from "@tanstack/react-query"
 import { useSearchParams } from "next/navigation"
 import { useEffect, useRef } from "react"
 import { api, ApiError, type Data } from "@/lib/api"
+import { teamSignInPath, teamToSignIn } from "@/lib/api-error"
 import { BrandScreen, Heading, Outcome, brandPrimary } from "@/components/brand-screen"
 import { Button } from "@/components/button"
 import { ErrorReference } from "@/components/error-reference"
@@ -17,13 +18,10 @@ import { ErrorReference } from "@/components/error-reference"
 type Issue = Data<"/v1/browser-access/issue", "post">
 
 /**
- * Sign-in for a private or team tunnel in the browser (F7-03). The edge sends a
- * signed-out browser here (/.paperboat/access/login?transaction_id=…, rewritten to this page); the
- * console session gate signs in first and returns here. The page asks the server for a handoff
- * and posts it to the tunnel host as a top-level form, so the edge can check the console's Origin
- * and its own cookie, then set its session. The handoff is never shown or logged. `switch=1` (the
- * edge's "Use a different account") signs this console session out first; the next sign-in returns to
- * this same address without `switch`.
+ * Sign-in for a private or team tunnel in the browser. The edge sends a signed-out browser here; the page asks the
+ * server for a handoff and posts it to the tunnel host as a top-level form, so the edge can check the console's Origin
+ * and its own cookie, then set its session. The handoff is never shown or logged. `switch=1` (the edge's "Use a
+ * different account") signs this console session out first.
  */
 export function AccessLogin() {
   const params = useSearchParams()
@@ -59,7 +57,7 @@ export const handoffTimeoutMs = 30_000
 /** Waits before each retry of a transient failure; issue is safe to repeat (server browseraccess.Service.Issue rotates the handoff). */
 export const handoffRetryDelaysMs = [500, 1_500, 4_000]
 
-/** No answer, a reset proxy connection (502, 15 Dec), or a busy or restarting server: worth another try. */
+/** No answer, a reset proxy connection (502), or a busy or restarting server: worth another try. */
 const transient = (error: unknown): error is ApiError =>
   error instanceof ApiError &&
   (error.code === "network" ||
@@ -163,14 +161,12 @@ export function Problem({ error, transaction = "" }: { error: Error; transaction
   // An ended console session is already on its way to sign-in (confirmSession), back to this page.
   if (status === 401) return <Spinner />
   if (error instanceof ApiError && error.code === "team_sso_required") {
-    // Signs out first: the SSO sign-in is a new one.
-    const again = `/.paperboat/access/login?switch=1&transaction_id=${encodeURIComponent(transaction)}`
+    const team = teamToSignIn(error)
+    const back = `/.paperboat/access/login?transaction_id=${encodeURIComponent(transaction)}`
+    const again = team ? teamSignInPath(team, back) : back.replace("?", "?switch=1&")
     return (
       <div className="flex w-full flex-col gap-6">
-        <Heading
-          title="Sign in with your company’s SSO"
-          text="The team this tunnel is shared with requires it. Use your work email."
-        />
+        <Heading title="Company sign-in" text="The team this tunnel is shared with needs your company sign-in." />
         <Button size="lg" className={brandPrimary} render={<a href={again} />} nativeButton={false}>
           Sign in
         </Button>

@@ -9,11 +9,11 @@ from e2e.platforms import pblogs
 from e2e.platforms.base import LIMIT
 from e2e.platforms.linux import LinuxDevice
 
-# The machine guard's own names (cli/internal/machineguard: darwinAnchor, DefaultStateDir, TemporaryPACURL), spelled
+# The machine guard's own names (cli/internal/machineguard: darwinAnchor, DefaultStateDir, LeasePACURL), spelled
 # out in LEFTOVERS/PURGE above; rows that read the same state import them from here.
 GUARD_ANCHOR = 'com.apple/000.paperboat-machineguard'
 GUARD_STATE_DIR = '/Library/Application Support/Paperboat/machineguard'
-OWN_PAC_URL = 'http://127.0.0.1:17391/proxy.pac'
+OWN_PAC_URL = f'http://127.0.0.1:17391/proxy-{"0" * 64}.pac'  # the name is the hash of the PAC
 
 
 class MacDevice(LinuxDevice):
@@ -136,7 +136,7 @@ true
         }, timeout=480)
 
     LEFTOVERS = r'''
-for p in /usr/local/bin/pb "/Library/Application Support/Paperboat/bin/pb"; do { [ -e "$p" ] || [ -L "$p" ]; } && echo "binary $p"; done
+for p in "$HOME/.local/bin/pb" /usr/local/bin/pb "/Library/Application Support/Paperboat/bin/pb"; do { [ -e "$p" ] || [ -L "$p" ]; } && echo "binary $p"; done
 for d in "$HOME/Library/Application Support/Paperboat" "/Library/Application Support/Paperboat" "$HOME/.config/paperboat" /etc/paperboat /var/run/paperboat; do
   sudo -n test -e "$d" && echo "state $d"; done
 for f in /etc/bashrc /etc/zshenv; do sudo -n grep -qi "paperboat-env-hook" "$f" 2>/dev/null && echo "state $f (recipe ENV hook)"; done
@@ -154,7 +154,7 @@ sudo -n "$PFCTL" -a com.apple/000.paperboat-machineguard -s rules 2>/dev/null | 
 for h in $(sudo -n security find-certificate -a -Z -c "Paperboat Local Root CA" /Library/Keychains/System.keychain 2>/dev/null | awk '/^SHA-1 hash:/ {print $3}'); do echo "keychain-root $h"; done
 sudo -n "$NETWORKSETUP" -listallnetworkservices 2>/dev/null | while IFS= read -r s; do
   case "$s" in ""|"An asterisk"*|\**) continue;; esac
-  "$NETWORKSETUP" -getautoproxyurl "$s" 2>/dev/null | awk -v svc="$s" '/^URL:/ {u=$2} /^Enabled:/ {e=$2} END { if (e=="Yes" && u=="http://127.0.0.1:17391/proxy.pac") print "system-proxy " svc }'
+  "$NETWORKSETUP" -getautoproxyurl "$s" 2>/dev/null | awk -v svc="$s" '/^URL:/ {u=$2} /^Enabled:/ {e=$2} END { if (e=="Yes" && u ~ "^http://127[.]0[.]0[.]1:17391/proxy-[0-9a-f]+[.]pac$") print "system-proxy " svc }'
 done
 true
 '''
@@ -173,7 +173,7 @@ uid=$(id -u)
 for f in "$HOME"/Library/LaunchAgents/*paperboat* /Library/LaunchAgents/*paperboat*; do [ -e "$f" ] && { launchctl bootout "gui/$uid" "$f"; sudo -n rm -f "$f"; }; done
 for f in /Library/LaunchDaemons/*paperboat*; do [ -e "$f" ] && { sudo -n launchctl bootout system "$f"; sudo -n rm -f "$f"; }; done
 sudo -n pkill -x pb; sudo -n pkill '^paperboat'
-sudo -n rm -f /usr/local/bin/pb
+rm -f "$HOME/.local/bin/pb"; sudo -n rm -f /usr/local/bin/pb
 sudo -n rm -rf "$HOME/Library/Application Support/Paperboat" "/Library/Application Support/Paperboat" "$HOME/.config/paperboat" /etc/paperboat /var/run/paperboat
 rm -f "$HOME"/.pb-e2e-token-* /tmp/pb-new-*
 # The rest of what LEFTOVERS flags, so a runner goes back clean whatever pb left: Paperboat lo0 aliases, the guard
@@ -186,7 +186,7 @@ sudo -n "$PFCTL" -a com.apple/000.paperboat-machineguard -F all 2>/dev/null
 for h in $(sudo -n security find-certificate -a -Z -c "Paperboat Local Root CA" /Library/Keychains/System.keychain 2>/dev/null | awk '/^SHA-1 hash:/ {print $3}'); do sudo -n security delete-certificate -Z "$h" /Library/Keychains/System.keychain 2>/dev/null; done
 sudo -n "$NETWORKSETUP" -listallnetworkservices 2>/dev/null | while IFS= read -r s; do
   case "$s" in ""|"An asterisk"*|\**) continue;; esac
-  sudo -n "$NETWORKSETUP" -getautoproxyurl "$s" 2>/dev/null | awk -v svc="$s" '/^URL:/ {u=$2} /^Enabled:/ {e=$2} END { if (e=="Yes" && u=="http://127.0.0.1:17391/proxy.pac") print svc }' | while read -r on; do sudo -n "$NETWORKSETUP" -setautoproxystate "$on" off; done
+  sudo -n "$NETWORKSETUP" -getautoproxyurl "$s" 2>/dev/null | awk -v svc="$s" '/^URL:/ {u=$2} /^Enabled:/ {e=$2} END { if (e=="Yes" && u ~ "^http://127[.]0[.]0[.]1:17391/proxy-[0-9a-f]+[.]pac$") print svc }' | while read -r on; do sudo -n "$NETWORKSETUP" -setautoproxystate "$on" off; done
 done
 true
 '''

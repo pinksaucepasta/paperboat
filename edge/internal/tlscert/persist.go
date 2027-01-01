@@ -13,14 +13,11 @@ import (
 	"strings"
 )
 
-// A restarted edge process holds no certificates: the server sends each (node, epoch) its actions once and wipes
-// the key material when they are acknowledged, so after a deploy every TLS handshake waited for the server to stage
-// the new epoch's certificates (18 to 109 s on CI, w28 run 43078027365). The registry therefore writes each active
-// certificate to the edge's private state directory and a starting process restores them before it serves; the
-// server's own delivery for the new epoch then replaces them through the usual generation fences. Prior art:
-// tailscale feature/acme/certstore.go (certFileStore keeps certs and keys in files, 0600 in a 0700 directory, and a
-// restarted tailscaled serves them at once) and caddy/certmagic FileStorage (atomic temp-and-rename writes).
-// The edge has no at-rest sealing key, so the files rely on the 0600 mode like the node's other durable secrets.
+// The server sends each (node, epoch) its certificate actions once, so a restarted edge would hold none
+// until they are staged again. The registry writes each active certificate to the edge's private state
+// directory and a starting process restores them before it serves; the server's delivery for the new epoch
+// then replaces them through the usual generation fences. The edge has no sealing key: the files rely on
+// the 0600 mode, like the node's other durable secrets.
 
 const (
 	maxPersistedRecordBytes = 1 << 20
@@ -211,12 +208,10 @@ func (r *Registry) finishPersist(job *persistJob) {
 	}
 }
 
-// RestoreEncoded stages, readies and activates the certificates a previous process of this node persisted, through
-// the registry's own checks (chain and key match, hostname, lifetime). They carry the previous process's epoch, so
-// the server's delivery for this epoch is an ordinary replacement: the same certificate replays through the
-// generation fences, a newer one supersedes it, and the activation discards the restored entry. A record that
-// fails a check is dropped and counted; an expired or invalid one is also deleted. The restore never fails the
-// start. The records are wiped before it returns.
+// RestoreEncoded stages and activates the certificates a previous process of this node persisted, through
+// the registry's own checks. They carry the previous epoch, so the server's delivery replaces them. A record
+// that fails a check is dropped and counted (an expired or invalid one is also deleted); the restore never
+// fails the start. The records are wiped before it returns.
 func (r *Registry) RestoreEncoded(ctx context.Context, nodeID string, records [][]byte) ImportReport {
 	defer WipeEncoded(records)
 	report := ImportReport{Dropped: map[string]int{}}

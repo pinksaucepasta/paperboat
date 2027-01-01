@@ -152,8 +152,8 @@ func recheckRecipeAccess(command *cobra.Command) error {
 	return err
 }
 
-// envAccessEnded: Paperboat said, finally, that this machine may no longer read its ENV: the recipe's (the
-// recipe session or the recipe itself, P-21) or the account's, as the runtime reports it.
+// envAccessEnded: Paperboat said, finally, that this machine may no longer read its ENV: the recipe's (the recipe
+// session or the recipe itself) or the account's, as the runtime reports it.
 func envAccessEnded(err error) bool {
 	var ended *envinject.AccessEndedError
 	return errors.As(err, &ended) && ended != nil || sessionauth.RecipeAccessEnded(err)

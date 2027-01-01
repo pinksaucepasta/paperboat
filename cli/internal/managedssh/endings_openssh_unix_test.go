@@ -89,7 +89,7 @@ func TestEndingsOpenSSHHelper(t *testing.T) {
 		_, _ = io.Copy(os.Stdout, connection)
 	default:
 		name, _ := threeEndings.Cut(arguments[1])
-		lines, changed, err := LANKnownHosts(value, name, arguments[1], 22, threeEndings, arguments[2])
+		lines, changed, err := LANKnownHosts([]string{filepath.Join(value, ".ssh", "known_hosts")}, name, arguments[1], 22, threeEndings, arguments[2])
 		if err != nil {
 			os.Exit(1)
 		}

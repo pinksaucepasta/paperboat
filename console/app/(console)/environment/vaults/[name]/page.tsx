@@ -1,14 +1,14 @@
 import type { Metadata } from "next"
-import { Suspense } from "react"
 import { VaultPage } from "@/components/environment/env-vaults"
+import { Part } from "@/components/part"
 
 export const metadata: Metadata = { title: "Vault" }
 
 export default function Page({ params }: PageProps<"/environment/vaults/[name]">) {
   return (
-    <Suspense fallback={<VaultPage />}>
+    <Part fallback={<VaultPage />}>
       <Vault params={params} />
-    </Suspense>
+    </Part>
   )
 }
 

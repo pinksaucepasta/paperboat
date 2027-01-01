@@ -35,7 +35,7 @@ import (
 	"github.com/spf13/cobra"
 )
 
-// The host child (pb daemon __host) is one process tree running as the login user (ARCH-SIMPLIFY 1.2): today's local
+// The host child (pb daemon __host) is one process tree running as the login user: the local
 // daemon (the work socket), hostd with its worker (the worker is a same-user child process and holds the machine's
 // one connection), and config sync. paperboatd starts it with a fresh environment and restarts it when it exits; any
 // part failing ends the whole child so the restart brings every part back together. It keeps state only under
@@ -231,12 +231,12 @@ func runHostChild(command *cobra.Command) error {
 		hostChildEndpoint.socket, hostChildEndpoint.token = "", nil
 		hostChildEndpoint.Unlock()
 	}()
-	// A missing sessions owner (a crash, or paperboatd's start still coming up) is asked of paperboatd on the
-	// supervisor pipe ("sessions", contract A1): it starts it as at boot (StartSessions), so every start logs to the
-	// same place (Windows: root\logs\sessions.log; the host child cannot open root\logs).
+	// A missing sessions owner (a crash, or paperboatd's start still coming up) is asked of paperboatd on the supervisor
+	// pipe ("sessions"): it starts it as at boot (StartSessions), so every start logs to the same place (Windows:
+	// root\\logs\\sessions.log; the host child cannot open root\\logs).
 	sessions := &sessionsRequests{pipe: pipe}
 	hostruntime.StartSessionsOwner = sessions.request
-	// An enrollment credential comes only on stdin from paperboatd (contract A4), never in the environment or a file.
+	// An enrollment credential comes only on stdin from paperboatd, never in the environment or a file.
 	offered := readEnrollmentCredential(command.InOrStdin(), enrollmentReadLimit)
 	// Both parts that need an enrolled machine wait here; the one-shot credential is used once, by the first.
 	var enrollOnce sync.Mutex
@@ -340,10 +340,9 @@ func runHostChild(command *cobra.Command) error {
 			return runHostChildConfigSync(ctx, layout.runtime)
 		}},
 	}
-	// The supervisor pipe (contract A1): "ready" once the work socket listens, when paperboatd offered an enrollment
-	// once this machine is enrolled (paperboatd keeps offering the credential until ready, so a first enrollment that
-	// fails is retried by the next host child), and on an enrolled machine once hostd serves. The whole child ends when
-	// paperboatd is gone (EOF), except hostd after paperboatd said "retire". Run by hand (no pipe) the child just runs.
+	// The supervisor pipe: "ready" once the work socket listens, when paperboatd offered an enrollment once this machine is
+	// enrolled (paperboatd keeps offering the credential until ready), and on an enrolled machine once hostd serves. The
+	// whole child ends when paperboatd is gone (EOF), except hostd after "retire". Run by hand (no pipe) it just runs.
 	if pipe != nil {
 		components = append(components, hostComponent{name: "supervisor pipe", run: func(ctx context.Context) error {
 			err := runSupervisorPipe(ctx, pipe, func(ctx context.Context) error {
@@ -395,10 +394,8 @@ func afterPreviousHostChild(ctx context.Context, limit time.Duration, run func(c
 }
 
 // hostChildReady returns once the work socket listens, the machine is enrolled when an enrollment was offered, and
-// hostd serves when the machine is enrolled. The work socket alone is not ready: pb daemon restart returned while
-// hostd still started (G-47 2026-12-17). Ready means serving from local state, never a control-plane answer, so a
-// restart in an outage is ready at once (systemd READY=1 once the service serves). A machine not yet paired has no
-// hostd until pb pair, so its work socket is all there is to wait for.
+// hostd serves when the machine is enrolled. Ready means serving from local state, never a control-plane answer, so a
+// restart in an outage is ready at once (systemd READY=1). A machine not yet paired has no hostd until pb pair.
 func hostChildReady(ctx context.Context, offered hostEnrollment, listening, enrolled func(context.Context) error, machineID func() (string, error), hostdServing <-chan struct{}) error {
 	if err := listening(ctx); err != nil {
 		return err
@@ -420,9 +417,9 @@ func hostChildReady(ctx context.Context, offered hostEnrollment, listening, enro
 	}
 }
 
-// sessionsRequests asks paperboatd to start the sessions process and waits for its answer (contract A1), so a
-// failed start reaches hostd at once with its cause. paperboatd answers every request it takes, and several waiting
-// requests may share one start, so an answer wakes every waiter. *os.File serializes the request with "ready".
+// sessionsRequests asks paperboatd to start the sessions process and waits for its answer, so a failed start reaches
+// hostd at once with its cause. Several waiting requests may share one start, so an answer wakes every waiter.
+// *os.File serializes the request with "ready".
 type sessionsRequests struct {
 	pipe    *os.File // nil when run by hand: there is no paperboatd to ask
 	mu      sync.Mutex
@@ -485,7 +482,7 @@ func (s *sessionsRequests) drop(answer chan error) {
 var errSupervisorGone = errors.New("paperboatd closed the supervisor pipe")
 
 // errSupervisorRetire is EOF after paperboatd's "retire" line: it restarts for an update or reinstall, and this host
-// child's hostd serves until the next host child takes over (L15).
+// child's hostd serves until the next host child takes over.
 var errSupervisorRetire = fmt.Errorf("paperboatd restarts and hands this host child over: %w", errSupervisorGone)
 
 // runSupervisorPipe writes "ready\n" once listening returns, then reads paperboatd's lines until EOF, handing its
@@ -584,8 +581,8 @@ func waitWorkSocketListening(ctx context.Context, address string) error {
 // gives no stdin at all.
 const enrollmentReadLimit = 5 * time.Second
 
-// hostEnrollment is what paperboatd writes to the host child's stdin when the deployment supplied a one-shot
-// enrollment credential (a container): JSON, then stdin closes (contract A4; P2's HostEnrollment).
+// hostEnrollment is what paperboatd writes to the host child's stdin when the deployment supplied a one-shot enrollment
+// credential (a container): JSON, then stdin closes.
 type hostEnrollment struct {
 	Credential string `json:"enrollment_credential"`
 	MachineID  string `json:"machine_id,omitempty"` // refuse a state already enrolled as another machine
@@ -759,8 +756,8 @@ func runHostComponents(ctx context.Context, stopLimit time.Duration, components 
 		running[i] = true
 	}
 	var first *hostComponentError
-	// A stop signal is ctx, or paperboatd closing the supervisor pipe (contract A1: EOF is its stop, as tailscaled's
-	// Windows subprocess treats stdin EOF), so a restart by paperboatd is not a failure of the child.
+	// A stop signal is ctx, or paperboatd closing the supervisor pipe (EOF is its stop), so a restart by paperboatd is not
+	// a failure of the child.
 	stopped, retiring := false, false
 	select {
 	case r := <-results:

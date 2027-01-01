@@ -1,9 +1,8 @@
 import "server-only"
 
 /**
- * The one server-side interface the panel's Status section uses for the public status page. Today the page is ours (status/, a
- * Cloudflare Pages Functions API); a hosted provider (incident.io, Atlassian Statuspage) means a different implementation of
- * this type and nothing else in the panel changes.
+ * The one server-side interface the panel's Status section uses for the public status page. The page is ours (status/, one
+ * Cloudflare Worker); a hosted one would only need another implementation of this type.
  */
 export type StatusProvider = {
   /** False when the panel has no status page connected: the section says so and never errors. */
@@ -53,7 +52,7 @@ export const ownStatusProvider: StatusProvider = (() => {
     if (!res.ok)
       throw new StatusProviderError(
         res.status === 401 ? 502 : res.status,
-        parsed.error ?? `The status service answered ${res.status}.`,
+        parsed.error ?? "The status service couldn’t finish that request. Try again.",
       )
     return parsed
   }

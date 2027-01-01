@@ -50,6 +50,7 @@ const versions = ["2026.12.20.1", "2026.12.20.1", "2026.12.20.1", "2026.12.11.2"
 const plans = ["", "pro-month", "", "", "pro-year", ""]
 
 const user = (i: number): S["OperatorAccount"] => ({
+  operator: false,
   id: person(i).id,
   display_name: person(i).name,
   primary_email: person(i).email,
@@ -171,7 +172,7 @@ const block = (i: number): S["OperatorBlock"] => ({
 const region = (id: string, display_name: string, over: Partial<S["OperatorRegion"]> = {}): S["OperatorRegion"] => ({
   id,
   display_name,
-  node_prefix: display_name.toLowerCase().replaceAll(" ", "-"),
+  node_prefix: id,
   enabled: true,
   revision: 3,
   updated_at: ago(day),
@@ -201,8 +202,8 @@ const node = (
   carriers: 210,
   load_percent: 31,
   in_rotation: true,
+  drained: false,
   ingress_verified: true,
-  site: "Helsinki",
   version: "2026.12.20.1",
   bytes_month: 1.2e12,
   ...over,
@@ -237,12 +238,12 @@ export const portRules = (tunnels: boolean, relay: boolean, closed: string[] = [
       ...(tunnels
         ? [
             ["tcp", "443", "https"],
-            ["udp", "443", "http3", true],
-            ["tcp", "80", "http", true],
+            ["udp", "443", "http3"],
+            ["tcp", "80", "http"],
             ["tcp", "7272", "carrier"],
             ["udp", "7273", "carrier"],
-            ["tcp", "10000-59999", "tcp_tunnels", true],
-            ["udp", "10000-59999", "udp_tunnels", true],
+            ["tcp", "10000-59999", "tcp_tunnels"],
+            ["udp", "10000-59999", "udp_tunnels"],
           ]
         : []),
       ...(relay
@@ -252,19 +253,13 @@ export const portRules = (tunnels: boolean, relay: boolean, closed: string[] = [
             ["udp", "7275", "relay"],
           ]
         : []),
-    ] as [S["SelfhostServerPort"]["protocol"], string, S["SelfhostServerPort"]["use"], boolean?][]
-  ).map(([protocol, ports, use, optional = false]) => ({
+    ] as [S["SelfhostServerPort"]["protocol"], string, S["SelfhostServerPort"]["use"]][]
+  ).map(([protocol, ports, use]) => ({
     protocol,
     ports,
     use,
-    optional,
     state: closed.includes(`${protocol} ${ports}`) ? "closed" : "open",
   }))
-/** The ports of a node that is being added: UDP 443 is needed for one for everyone. */
-export const joinRules = (closed: string[]) =>
-  portRules(true, true, closed).map((rule) =>
-    rule.protocol === "udp" && rule.ports === "443" ? { ...rule, optional: false } : rule,
-  )
 /** A node for everyone as its install line added it: one server, two nodes. */
 export const selfhostServer = (
   id: string,
@@ -302,7 +297,6 @@ const nodes = [
     id: "relay_3",
     endpoint_host: hosts[2],
     roles: ["relay"],
-    site: "Frankfurt",
     ready: false,
     state: "active",
     carriers: 0,
@@ -312,7 +306,6 @@ const nodes = [
     id: "edge_3",
     endpoint_host: hosts[2],
     roles: ["edge"],
-    site: "Frankfurt",
     ready: false,
     state: "active",
     carriers: 0,
@@ -366,6 +359,43 @@ const event = (i: number): S["OperatorAuditEvent"] => {
       area: "operators",
       actor: { kind: "system", id: "" },
       target: { kind: "node", id: "relay_2", name: hosts[1] },
+    },
+    {
+      action: "user.signed_in",
+      phrase: "signed in",
+      area: "account",
+      actor: {
+        kind: "user",
+        id: "user_f430af19-db74-4e36-8600-c860ff209681",
+        email: mail(11),
+        display_name: names[11],
+      },
+      target: {
+        kind: "user",
+        id: "user_f430af19-db74-4e36-8600-c860ff209681",
+        name: mail(11),
+        display_name: names[11],
+      },
+    },
+    {
+      action: "cli.signed_out",
+      phrase: "signed out a CLI",
+      area: "account",
+      actor: { kind: "user", id: "usr_1000", email: mail(0), display_name: names[0] },
+      target: { kind: "client_session", id: "session_dd2ed3a5-85d9-4b02-bfa0-9c9d0bb0655c" },
+    },
+    {
+      action: "team.banned",
+      phrase: "banned",
+      area: "team",
+      target: { kind: "team", id: "team_203", name: teamNames[3] },
+    },
+    {
+      action: "machine.renamed",
+      phrase: "renamed the machine",
+      area: "machines",
+      actor: { kind: "user", id: "usr_1001", email: mail(1), display_name: names[1] },
+      target: { kind: "machine", id: "host_305", name: machineNames[5] },
     },
   ]
   return {
@@ -431,6 +461,7 @@ function worldOf(size: "many" | "one" | "none") {
   return {
     size,
     users: some(120, user),
+    invitations: [] as S["OperatorInvitation"][],
     teams: some(34, team),
     machines: some(120, machine),
     tunnels: some(6, tunnel),
@@ -568,10 +599,8 @@ function worldOf(size: "many" | "one" | "none") {
           product("pro-year", "Pro, yearly", "personal_subscription", 8000, "year"),
           product("team-month", "Team, per seat", "team_subscription", 1500, "month"),
           product("team-year", "Team, per seat, yearly", "team_subscription", 15000, "year"),
-          ...Object.entries({ sso: 100, scim: 100, sso_scim: 150 }).flatMap(([addon, dollars]) => [
-            product(`addon-${addon}-month`, addon, "team_addon", dollars * 100, "month"),
-            product(`addon-${addon}-year`, addon, "team_addon", dollars * 1000, "year"),
-          ]),
+          product("addon-saml-month", "SAML", "team_addon", 12500, "month"),
+          product("addon-saml-year", "SAML, yearly", "team_addon", 125000, "year"),
           product("topup", "100 GB more", "top_up", 500, "one_time", { bytes_amount: 1e11 }),
         ]
       : [],
@@ -705,21 +734,7 @@ function worldOf(size: "many" | "one" | "none") {
         ...(size === "many" && { enforce_at: ago(30 * day) }),
       },
     } as Record<string, Partial<S["AdminClientUpdatePolicy"]>>,
-    requests: (size === "many"
-      ? ["linux/amd64", "darwin/arm64"].map((t, i) => ({
-          id: `rar_${i + 1}`,
-          release_id: "rel_2026.12.20.1",
-          action: "promote",
-          version: "2026.12.20.1",
-          platform: t.split("/")[0],
-          architecture: t.split("/")[1],
-          policy_revision: 5,
-          rollout_percentage: 100,
-          status: "pending",
-          created_at: ago(40 * minute),
-        }))
-      : []) as Record<string, unknown>[],
-    emergency: { ready: false, run: undefined as S["BreakGlassRun"] | undefined },
+    emergency: { ready: false, own: false, run: undefined as S["BreakGlassRun"] | undefined },
     maintenance: { on: false, text: "", servers: 3, servers_on: 0, servers_on_by_file: [] } as S["MaintenanceStatus"],
     problems: has
       ? [
@@ -779,8 +794,10 @@ function ownServer(w: World): World {
     update_state: undefined,
     update_error: undefined,
   }))
-  const users = w.users.slice(0, 6).map((u, i) => ({
+  const users = w.users.slice(0, 8).map((u, i) => ({
     ...u,
+    // The last two signed up by themselves and wait for an admin.
+    status: i < 6 ? u.status : "waiting",
     plan: "",
     billing_state: "free" as const,
     machines: machines.filter((m) => m.owner?.id === u.id).length,
@@ -811,7 +828,6 @@ function ownServer(w: World): World {
         roles: [role],
         region_id: id,
         edge_pool: id,
-        site: name,
         version,
         carriers: 6,
         load_percent: 6,
@@ -828,6 +844,17 @@ function ownServer(w: World): World {
     announcements,
     machines,
     users,
+    invitations: [
+      { id: "link_fixture", email: "nadia.haddad@example.test", sent_at: ago(2 * hour), expires_at: ago(-7 * day) },
+      {
+        id: "invitation_fixture",
+        email: "tom.berg@example.test",
+        team_id: teams[0].id,
+        team_name: teams[0].name || teams[0].id,
+        sent_at: ago(3 * day),
+        expires_at: ago(-4 * day),
+      },
+    ],
     teams,
     regions,
     nodes,
@@ -867,7 +894,7 @@ const checks = (ready: boolean): S["BreakGlassCheck"][] => [
   { name: "session keys", ok: true, detail: "2 keys configured" },
   { name: "encryption key ring", ok: ready, detail: "1 key in the ring" },
 ]
-const preview = (ready: boolean): S["BreakGlassPreview"] => ({
+const preview = (ready: boolean, own = false): S["BreakGlassPreview"] => ({
   accounts_with_ssh_ca: 900,
   ssh_cas: 900,
   accounts_mid_rotation: 0,
@@ -884,6 +911,7 @@ const preview = (ready: boolean): S["BreakGlassPreview"] => ({
   session_key_ids: ["b", "c"],
   client_update_floor_now: "",
   checks: checks(ready),
+  own_keys: own,
   third_party_checklist: [
     {
       name: "Stripe",
@@ -896,12 +924,12 @@ const preview = (ready: boolean): S["BreakGlassPreview"] => ({
 })
 const stageNames = ["publish", "pickup", "switch", "revoke", "reseal", "floor", "retire"] as const
 /** An emergency run standing at a step, or finished. */
-export const emergencyRun = (at: (typeof stageNames)[number] | "done"): S["BreakGlassRun"] => ({
+export const emergencyRun = (at: (typeof stageNames)[number] | "done", own = false): S["BreakGlassRun"] => ({
   id: "bg_1",
   state: at === "done" ? "done" : "running",
   operator_id: "operator_root",
   reason: "A laptop with the deploy key was stolen",
-  preview: preview(true),
+  preview: preview(true, own),
   stages: stageNames.map((name, i) => ({
     name,
     state:
@@ -916,7 +944,7 @@ export const emergencyRun = (at: (typeof stageNames)[number] | "done"): S["Break
   })),
   started_at: ago(14 * minute),
   updated_at: ago(5000),
-  ...(at === "done" && { finished_at: ago(minute) }),
+  ...(at === "done" && { finished_at: ago(3 * hour) }),
   ...(at === "pickup" && {
     pickups: {
       pickup: {
@@ -935,31 +963,77 @@ export const emergencyRun = (at: (typeof stageNames)[number] | "done"): S["Break
   }),
 })
 
+/** The event the tracker does not answer for, shown below the record of reference("down"). */
+const downEvent = "d".repeat(32)
+
+/** One issue of the error tracker with a stack longer than what is open at first, and lines wider than a phone. */
+const trackerDetail = (issue: string): S["SentryDetail"] => ({
+  project: "paperboat-server",
+  id: issue,
+  short_id: "PAPERBOAT-SERVER-41",
+  title: "internal_error: network_timeout",
+  url: `https://errors.example.test/org/issues/${issue}`,
+  level: "error",
+  status: "unresolved",
+  count: 214,
+  first_seen: ago(2 * day),
+  last_seen: ago(4 * minute),
+  type: "internal_error",
+  value: "network_timeout",
+  release: "2026.12.20.1",
+  environment: "production",
+  frames: [
+    ["(*Gateway).openThroughRelayWithRetryAndBackoff", "server/internal/gateway/gateway_terminal_relay.go", 214],
+    ["(*Gateway).Open", "server/internal/gateway/gateway.go", 131],
+    ["(*Server).openTerminal", "server/internal/httpapi/terminal_handlers.go", 88],
+    ["operatorGuard.func1", "server/internal/httpapi/operator_handlers.go", 268],
+    ["HandlerFunc.ServeHTTP", "net/http/server.go", 2294],
+    ["(*ServeMux).ServeHTTP", "net/http/server.go", 2822],
+    ["withSupport.func1", "server/internal/httpapi/support_handlers.go", 81],
+    ["withTimeout.func1.1", "server/internal/httpapi/router_02.go", 74],
+    ["goexit", "asm_amd64.s", 1700],
+  ].map(([name, file, line], i) => ({
+    function: String(name),
+    file: String(file),
+    line: Number(line),
+    in_app: i !== 4 && i !== 5,
+  })),
+  tags: {
+    cause: "network_timeout",
+    component: "server",
+    error_chain: "fmt.wrapError,net.OpError,os.SyscallError,syscall.Errno",
+    error_message: "dial machine over relay: i/o timeout",
+    error_type: "net.OpError",
+    operation: "http_terminal",
+    outcome: "failed",
+    region: "eu",
+    stage: "connect",
+    support_reference: reference("err"),
+  },
+  breadcrumbs: [
+    { time: ago(5 * minute), category: "log", message: "relay chosen" },
+    { time: ago(4 * minute), category: "log", message: "dialing the machine through the relay, second attempt" },
+  ],
+})
+
 type Answer = { status: number; code: string; message: string }
 const refuse = (status: number, code: string, message: string): Answer => ({ status, code, message })
 const missing = refuse(404, "not_found", "The requested resource was not found.")
 
-/** A page of a list as the server cuts it: `limit` and the id after which it goes on. */
-function paged<K extends string, T>(
-  key: K,
-  items: T[],
-  url: URL,
-  id: (item: T) => string,
-  cursor = "after",
-): Record<K, T[]> & { total: number; next_after?: string; next?: string; next_cursor?: string } {
-  const after = url.searchParams.get(cursor)
+/** A page of a list as the server cuts it: `limit` and the id its cursor names, after which it goes on. */
+function paged<T>(items: T[], url: URL, id: (item: T) => string): { items: T[]; total: number; next_cursor?: string } {
+  const after = url.searchParams.get("cursor")
   const limit = Number(url.searchParams.get("limit") ?? 50)
   const from = after ? items.findIndex((item) => id(item) === after) + 1 : 0
   const rows = items.slice(from, from + limit)
-  const next =
-    from + limit < items.length ? { next_after: id(rows[rows.length - 1]), next_cursor: id(rows[rows.length - 1]) } : {}
-  return { [key]: rows, total: items.length, ...next } as Record<K, T[]> & { total: number }
+  const next = from + limit < items.length ? { next_cursor: id(rows[rows.length - 1]) } : {}
+  return { items: rows, total: items.length, ...next }
 }
 const matches = (q: string | null, ...fields: string[]) =>
   !q || fields.some((f) => f.toLowerCase().includes(q.toLowerCase()))
 
 const installationsPage = (rows: S["SelfhostInstallation"][]) => ({
-  installations: rows,
+  items: rows,
   pagination: { limit: 200, offset: 0, total: rows.length, next_offset: null },
   counts: { ready: rows.length, enrolled: rows.length, pending: 0 },
 })
@@ -980,17 +1054,24 @@ function read(w: World, url: URL, session: string): unknown {
   const p = url.pathname.replace("/v1/admin/", "")
   const [area, id, sub] = p.split("/").map(decodeURIComponent)
   switch (area) {
+    case "users":
+      return id === "invitations" && !sub
+        ? paged(
+            w.invitations.filter((i) => matches(q("q"), i.email)),
+            url,
+            (i) => i.id,
+          )
+        : missing
     case "accounts": {
       if (!id)
         return paged(
-          "accounts",
           w.users.filter(
             (u) =>
               matches(q("q"), u.display_name, u.primary_email) &&
               (!q("state") ||
                 (q("state") === "unpaid"
                   ? u.billing_state === "past_due"
-                  : (q("state") === "banned") === (u.status === "suspended"))) &&
+                  : u.status === { banned: "suspended", waiting: "waiting" }[q("state")!])) &&
               (!q("plan") || (q("plan") === "free") === !u.plan),
           ),
           url,
@@ -1001,7 +1082,6 @@ function read(w: World, url: URL, session: string): unknown {
       if (sub === "servers") return installationsPage(customerServers())
       if (sub === "sessions")
         return paged(
-          "sessions",
           [
             {
               id: "s1",
@@ -1028,8 +1108,8 @@ function read(w: World, url: URL, session: string): unknown {
         return {
           account_id: id,
           ips: [
-            { ip: "203.0.113.24", last_seen: ago(3 * minute), count: 41, blocked: false },
-            { ip: "2001:db8:44::9", last_seen: ago(3 * day), count: 2, blocked: true },
+            { ip: "203.0.113.24", last_seen: ago(3 * minute), count: 41, blocked: false, own: false },
+            { ip: "2001:db8:44::9", last_seen: ago(3 * day), count: 2, blocked: true, own: false },
           ],
         } satisfies S["OperatorAccountIPs"]
       return {
@@ -1056,7 +1136,6 @@ function read(w: World, url: URL, session: string): unknown {
     case "teams": {
       if (!id)
         return paged(
-          "teams",
           w.teams.filter(
             (t) =>
               matches(q("q"), t.name, t.owner.email, t.owner.name) &&
@@ -1070,7 +1149,6 @@ function read(w: World, url: URL, session: string): unknown {
       if (sub === "servers") return installationsPage(customerServers())
       if (sub === "members")
         return paged(
-          "members",
           Array.from({ length: found.members }, (_, i): S["OperatorTeamMember"] => ({
             ...person(i),
             role: i === 1 ? "owner" : i % 4 ? "member" : "admin",
@@ -1112,7 +1190,7 @@ function read(w: World, url: URL, session: string): unknown {
         )
         // A person's own machines are as many as the list of people says.
         const own = w.users.find((u) => u.id === q("account"))
-        return paged("machines", own ? rows.slice(0, own.machines) : rows, url, (m) => m.id)
+        return paged(own ? rows.slice(0, own.machines) : rows, url, (m) => m.id)
       }
       const found = w.machines.find((m) => m.id === id)
       return found
@@ -1128,10 +1206,9 @@ function read(w: World, url: URL, session: string): unknown {
         : missing
     }
     case "tunnels":
-      return paged("tunnels", w.tunnels, url, (t) => t.id)
+      return paged(w.tunnels, url, (t) => t.id)
     case "abuse-reports":
       return paged(
-        "reports",
         w.reports.filter(
           (r) =>
             matches(q("hostname"), r.hostname) &&
@@ -1140,11 +1217,9 @@ function read(w: World, url: URL, session: string): unknown {
         ),
         url,
         (r) => r.id,
-        "cursor",
       )
     case "blocks":
       return paged(
-        "blocks",
         w.blocks.filter((b) => matches(q("q"), b.value) && b.running === (q("state") !== "ended")),
         url,
         (b) => b.id,
@@ -1189,10 +1264,9 @@ function read(w: World, url: URL, session: string): unknown {
         })),
       } satisfies S["OperatorCapacityPage"]
     case "regions":
-      return paged("items", w.regions, url, (r) => r.id)
+      return paged(w.regions, url, (r) => r.id)
     case "nodes":
       return paged(
-        "items",
         w.nodes.filter((n) => !q("region") || n.region_id === q("region")),
         url,
         (n) => n.id,
@@ -1200,7 +1274,7 @@ function read(w: World, url: URL, session: string): unknown {
     case "private-domains":
       return { items: w.privateDomains }
     case "server-nodes":
-      return paged("nodes", w.mainServers, url, (n) => n.id)
+      return paged(w.mainServers, url, (n) => n.id)
     case "problems":
       return { checked_at: ago(30_000), mail: true, open: [], fixed: [] }
     case "main-servers": {
@@ -1215,6 +1289,7 @@ function read(w: World, url: URL, session: string): unknown {
         disks: [],
         certificates: [],
         problems: 0,
+        open_problems: [],
       })
       return {
         machines: w.size === "none" ? [] : [part("m_db", "db-1", "database"), part("m_web", "web-1", "console")],
@@ -1222,9 +1297,9 @@ function read(w: World, url: URL, session: string): unknown {
       } satisfies S["MainServers"]
     }
     case "selfhost":
-      if (id === "ports") return joinRules([]).map(({ state: _, ...rule }) => rule)
+      if (id === "ports") return portRules(true, true, []).map(({ state: _, ...rule }) => rule)
       if (id === "joins") return w.join ?? refuse(404, "join_not_found", "Join not found.")
-      return w.servers
+      return { items: w.servers, total: w.servers.length, pagination: { total: w.servers.length, next_offset: null } }
     case "fleet": {
       const rows = versionsRows(w)
       const machines = rows.reduce((n, r) => n + r.machines, 0)
@@ -1250,8 +1325,6 @@ function read(w: World, url: URL, session: string): unknown {
                   version: versions[0],
                   platforms: ["darwin", "linux", "windows"],
                   started_at: ago(3 * day),
-                  action: "promote",
-                  rollout_percentage: 50,
                   updated: 1077,
                   older: 268,
                   other: 4,
@@ -1279,29 +1352,10 @@ function read(w: World, url: URL, session: string): unknown {
         ...(w.size !== "none" && { latest_version: "2026.12.20.1" }),
         ...w.floors[q("component") ?? "pb"],
       } satisfies S["AdminClientUpdatePolicy"]
-    case "release-authority": {
-      if (id === "requests")
-        return { requests: w.requests, pagination: { total: w.requests.length, next_offset: null } }
-      const bundles =
-        w.size === "none"
-          ? []
-          : ["linux/amd64", "darwin/arm64"].map((t) => ({
-              id: `rab_${t}`,
-              release_id: "rel_2026.12.20.1",
-              action: "promote",
-              version: "2026.12.20.1",
-              platform: t.split("/")[0],
-              architecture: t.split("/")[1],
-              policy_revision: 4,
-              rollout_percentage: 50,
-              imported_at: ago(3 * day),
-            }))
-      return { bundles, pagination: { total: bundles.length, next_offset: null } }
-    }
     case "announcements":
-      return paged("announcements", w.announcements, url, (a) => a.id)
+      return paged(w.announcements, url, (a) => a.id)
     case "notices":
-      return paged("notices", w.mails, url, (m) => m.id ?? "")
+      return paged(w.mails, url, (m) => m.id ?? "")
     case "analytics": {
       const n = Number(q("days") ?? 30)
       const scale = w.size === "none" ? 0 : 1
@@ -1349,7 +1403,7 @@ function read(w: World, url: URL, session: string): unknown {
       return {
         observed_at: ago(3 * minute),
         days: n,
-        url: "https://posthog.example.test/project/1",
+        ...(scale && !session.includes("selfhost") && { url: "https://posthog.example.test/project/1" }),
         online: 31 * scale,
         daily_active: pair(318, 301),
         weekly_active: pair(1204, 1090),
@@ -1387,7 +1441,6 @@ function read(w: World, url: URL, session: string): unknown {
     }
     case "audit":
       return paged(
-        "events",
         w.events.filter(
           (e) =>
             matches(q("about"), e.target.name ?? "", e.target.id, e.action, e.request_id ?? "") &&
@@ -1401,10 +1454,11 @@ function read(w: World, url: URL, session: string): unknown {
         url,
         (e) => e.id,
       )
+    case "settings":
+      return { on: false } satisfies S["MailServer"]
     case "operators":
       if (sub === "sessions")
         return paged(
-          "sessions",
           [
             {
               id: "a".repeat(64),
@@ -1422,7 +1476,7 @@ function read(w: World, url: URL, session: string): unknown {
           url,
           (s) => s.id,
         )
-      return paged("operators", w.operators, url, (o) => o.id)
+      return paged(w.operators, url, (o) => o.id)
     case "plans": {
       const now = w.plans.find((x) => x.plan === id)?.limits
       if (sub !== "above" || !now) return { plans: w.plans }
@@ -1437,7 +1491,7 @@ function read(w: World, url: URL, session: string): unknown {
       }
     }
     case "billing": {
-      if (id === "products") return paged("products", w.products, url, (x) => x.code)
+      if (id === "products") return paged(w.products, url, (x) => x.code)
       if (id === "workspace-operations") {
         const all: S["OperatorBillingOperation"][] = w.stuck
           ? [
@@ -1453,7 +1507,6 @@ function read(w: World, url: URL, session: string): unknown {
             ]
           : []
         return paged(
-          "operations",
           all.filter((o) => !q("workspace") || o.workspace_id === q("workspace")),
           url,
           (o) => o.id,
@@ -1519,18 +1572,80 @@ function read(w: World, url: URL, session: string): unknown {
           },
         }),
         ...(allowed(role, "operations") && {
-          traffic_month_bytes: has ? w.regions.reduce((sum, r) => sum + (r.bytes_month ?? 0), 0) : 0,
+          traffic_month: {
+            direct_bytes: has ? 4.2e12 : 0,
+            relay_bytes: has ? Math.round(w.regions.reduce((sum, r) => sum + (r.bytes_month ?? 0), 0) * 0.35) : 0,
+            edge_bytes: has ? Math.round(w.regions.reduce((sum, r) => sum + (r.bytes_month ?? 0), 0) * 0.65) : 0,
+          },
           ...(has && { release: { version: versions[0], machines: 1349, updated: 1077 } }),
         }),
       } satisfies S["OperatorOverview"]
     }
-    case "sentry":
+    case "sentry": {
+      const down = refuse(
+        503,
+        "operator_evidence_unavailable",
+        "The error tracker did not answer. Try again in a minute.",
+      )
+      if (id === "events") return sub === downEvent ? down : trackerDetail("9100")
+      if (sub) {
+        const issue = p.split("/")[3]
+        return issue === "9199" ? down : trackerDetail(issue)
+      }
+      if (id === "logs") {
+        const q = url.searchParams
+        const lines = Array.from({ length: w.size === "none" ? 0 : 6 }, (_, i): S["LogLine"] => ({
+          id: `019b0000-0000-7000-8000-00000000000${i}`,
+          project: pick(["server", "edge", "console"], i),
+          at: ago(i * 7 * 60_000 + 30_000),
+          level: pick(["warn", "info", "error"], i),
+          text: pick(["http_end", "draining edge connection", "console api failure"], i),
+          fields: pick<Record<string, string>>(
+            [{ status: "503", route: "GET /v1/machines" }, { reason: "shutdown" }, { status: "502", method: "GET" }],
+            i,
+          ),
+          support_reference: i === 0 ? reference("err") : undefined,
+          url: `https://errors.example.test/org/logs?query=${i}`,
+        }))
+        return paged(
+          lines.filter(
+            (l) =>
+              (!q.get("part") || l.project === q.get("part")) &&
+              (!q.get("level") || l.level === "error" || l.level === q.get("level")) &&
+              (!q.get("q") || `${l.text} ${l.support_reference}`.includes(q.get("q") ?? "")),
+          ),
+          url,
+          (x) => x.id,
+        )
+      }
+      if (id === "slow-requests")
+        return paged(
+          Array.from({ length: w.size === "none" ? 0 : 4 }, (_, i): S["SlowRequest"] => ({
+            project: pick(["server", "console", "admin"], i),
+            name: pick(["GET /v1/machines", "/machines/[id]", "/overview", "worker_operational_health"], i),
+            url: `https://errors.example.test/org/performance/transaction-groups/${i + 1}`,
+            typical_ms: [1840.4, 610, 320.2, 90][i],
+            slow_ms: [9200, 2400, 870.6, 410][i],
+            count: [48, 1204, 31, 7][i],
+            last_seen: ago(i * 2 * hour + 4 * minute),
+          })),
+          url,
+          (x) => x.url,
+        )
       return paged(
-        "issues",
         Array.from({ length: w.size === "none" ? 0 : 7 }, (_, i): S["SentryIssue"] => ({
           project: pick(["paperboat-server", "paperboat-native", "paperboat-console"], i),
           id: String(9100 + i),
           short_id: pick(["PAPERBOAT-SERVER", "PAPERBOAT-NATIVE", "PAPERBOAT-CONSOLE"], i) + `-${41 + i}`,
+          title: pick(
+            [
+              "internal_error: network_timeout",
+              "paperboat error log: transfer.go:88 in Sender.flush: broken_pipe (net.OpError)",
+              "TypeError: undefined is not an object (evaluating 'machine.alias')",
+              "",
+            ],
+            i,
+          ),
           url: `https://errors.example.test/org/issues/${9100 + i}`,
           level: pick(["error", "warning", "fatal"], i),
           status: i === 4 ? "resolved" : "unresolved",
@@ -1540,8 +1655,23 @@ function read(w: World, url: URL, session: string): unknown {
         })),
         url,
         (x) => x.id,
-        "cursor",
       )
+    }
+    case "bug-reports": {
+      const sent: S["OperatorBugReport"][] = (w.size === "none" ? [] : [0, 1, 2]).map((i) => ({
+        support_reference: i ? reference(`bug${i}`) : reference("bundle"),
+        owner: person(i),
+        app: i === 1,
+        computer: ["mira-macbook", "Jonas’s phone", "build-box"][i],
+        sent_at: ago(2 * hour + i * day),
+        bytes: 184_320 * (i + 1),
+      }))
+      return paged(
+        sent.filter((r) => !q("account") || r.owner.id === q("account")),
+        url,
+        (r) => r.support_reference,
+      )
+    }
     case "support": {
       const kinds = [
         ["terminal", "open", "machine_unreachable"],
@@ -1549,45 +1679,105 @@ function read(w: World, url: URL, session: string): unknown {
         ["paperboat-server", "http_files", "storage_unavailable"],
         ["cli", "install", "download_failed"],
       ]
-      const shown = Array.from(
-        { length: w.size === "none" ? 0 : w.size === "one" ? 1 : 9 },
-        (_, i): S["OperatorSupportReference"] & { request: string } => {
-          const [component, operation, code] = pick(kinds, i)
-          return {
-            support_reference: i ? reference(`err${i}`) : reference("err"),
-            owner: i % 5 === 3 ? { id: "", name: "", email: "" } : person(i % 4),
-            last_seen: ago(20 * minute + i * 47 * minute),
-            reports: i ? 1 : 3,
-            component,
-            operation,
-            code,
-            release: pick(versions, i),
-            request: `request_${reference(`req${i % 7}`).slice(8)}`,
-          }
-        },
-      )
+      const shown = [
+        ...Array.from(
+          { length: w.size === "none" ? 0 : w.size === "one" ? 1 : 9 },
+          (_, i): S["OperatorSupportReference"] & { request: string } => {
+            const [component, operation, code] = pick(kinds, i)
+            return {
+              support_reference: i ? reference(`err${i}`) : reference("err"),
+              owner: i % 5 === 3 ? { id: "", name: "", email: "" } : person(i % 3),
+              last_seen: ago(20 * minute + i * 47 * minute),
+              reports: i ? 1 : 3,
+              component,
+              operation,
+              code,
+              release: pick(versions, i),
+              request: `request_${reference(`req${i % 7}`).slice(8)}`,
+            }
+          },
+        ),
+        ...(w.size === "none" || w.size === "one"
+          ? []
+          : Array.from({ length: 18 }, (_, k): S["OperatorSupportReference"] & { request: string } => {
+              const [component, operation, code] = kinds[0]
+              return {
+                support_reference: reference(`rel${k}`),
+                owner: person(k % 2),
+                last_seen: ago(20 * minute + (9 + k) * 47 * minute),
+                reports: 1,
+                component,
+                operation,
+                code,
+                release: pick(versions, k),
+                request: `request_${reference(`rel${k}`).slice(8)}`,
+              }
+            })),
+      ]
       if (!id) {
+        if (!q("account") && !q("q") && !q("related")) {
+          const grouped = new Map<string, { row: S["OperatorSupportReference"]; owners: Set<string> }>()
+          for (const r of shown) {
+            const key = `${r.component}/${r.operation}/${r.code}`
+            const existing = grouped.get(key)
+            if (!existing) {
+              grouped.set(key, {
+                row: {
+                  support_reference: r.support_reference,
+                  owner: r.owner,
+                  last_seen: r.last_seen,
+                  reports: r.reports,
+                  component: r.component,
+                  operation: r.operation,
+                  code: r.code,
+                  release: r.release,
+                },
+                owners: new Set(r.owner.id ? [r.owner.id] : []),
+              })
+            } else {
+              existing.row.reports += r.reports
+              if (r.owner.id) {
+                existing.owners.add(r.owner.id)
+                if (!existing.row.owner.id) existing.row.owner = r.owner
+              }
+            }
+          }
+          const rows = [...grouped.values()].map(({ row, owners }) => ({
+            ...row,
+            people: owners.size,
+            owner: owners.size === 1 ? row.owner : { id: "", name: "", email: "" },
+          }))
+          return paged(rows, url, (r) => r.support_reference)
+        }
+        const base = q("related") ? shown.find((x) => x.support_reference === q("related")) : undefined
         const rows = shown.filter(
           (r) =>
             (!q("account") || r.owner.id === q("account")) &&
             (!q("q") || r.support_reference === q("q") || r.request === q("q")) &&
             (!q("related") ||
-              (r.support_reference !== q("related") &&
-                r.request === shown.find((x) => x.support_reference === q("related"))?.request)),
+              (base &&
+                r.support_reference !== q("related") &&
+                (r.request === base.request ||
+                  (r.component === base.component && r.operation === base.operation && r.code === base.code)))),
         )
         return paged(
-          "references",
           rows.map((r) => ({ ...r, request: undefined })),
           url,
           (r) => r.support_reference,
         )
       }
-      if (id === reference("bundle"))
+      if (sub === "bundle") return { url: new URL("/files/bundle.zip", url).href }
+      if (id === reference("bundle") || id === reference("unfinished"))
         return {
           support_reference: id,
           owner_id: "usr_1001",
           status: "available",
-          diagnostic_bundle_uploaded: true,
+          diagnostic_bundle: {
+            state: id === reference("bundle") ? "uploaded" : "unfinished",
+            sent_at: ago(2 * hour),
+            bytes: 184_320,
+            kept_until: new Date(Date.now() + 14 * day - 2 * hour).toISOString(),
+          },
           records_by_owner: {},
           truncated: false,
           sentry_links: {},
@@ -1595,6 +1785,7 @@ function read(w: World, url: URL, session: string): unknown {
           dropped_records: 0,
           message: "",
         } satisfies S["SupportLookupResponse"]["data"]
+      const event = id === reference("down") ? downEvent : "9f2c4e7ab1d04c55a8e3b1c2d4f5a6b7"
       return {
         support_reference: id,
         owner_id: "usr_1000",
@@ -1611,13 +1802,13 @@ function read(w: World, url: URL, session: string): unknown {
               cause: "network_timeout",
               error_type: "net.OpError",
               error_chain: ["open terminal", "dial machine over relay", "net.OpError: i/o timeout"],
-              source_file: "server/internal/browserterminal/gateway.go",
+              source_file: "gateway.go",
               source_line: 214,
               source_function: "Gateway.Open",
               request_id: `request_${reference("req0").slice(8)}`,
               correlation_id: "operation_7f3a",
               http_status: 504,
-              sentry_event_id: "9f2c4e7ab1d04c55",
+              sentry_event_id: event,
               outcome: "failed",
               severity: "error",
               release: "2026.12.20.1",
@@ -1632,8 +1823,8 @@ function read(w: World, url: URL, session: string): unknown {
           ],
         },
         truncated: false,
-        diagnostic_bundle_uploaded: false,
-        sentry_links: { "9f2c4e7ab1d04c55": "https://errors.example.test/issues/?query=9f2c4e7ab1d04c55" },
+        diagnostic_bundle: null,
+        sentry_links: { [event]: `https://errors.example.test/issues/?query=${event}` },
         sentry_search_url: "https://errors.example.test",
         dropped_records: 0,
         message: "",
@@ -1653,17 +1844,16 @@ function read(w: World, url: URL, session: string): unknown {
               }
             : { status: "healthy" },
         },
+        configuration: { mail_mode: "normal" },
       } satisfies S["OperatorStatus"]
     case "transactional-mails":
       return paged(
-        "mails",
         w.stuck ? [{ id: "mail_1", attempts: 5, first_attempt_at: ago(5 * hour), created_at: ago(5 * hour) }] : [],
         url,
         (m) => m.id,
       )
     case "control-operations":
       return paged(
-        "operations",
         w.stuck
           ? [
               {
@@ -1691,7 +1881,7 @@ function read(w: World, url: URL, session: string): unknown {
     case "maintenance":
       return w.maintenance
     case "breakglass":
-      if (id === "preview") return preview(w.emergency.ready)
+      if (id === "preview") return preview(w.emergency.ready, w.emergency.own)
       return w.emergency.run ?? missing
     case "search": {
       const typed = q("q")
@@ -1782,7 +1972,7 @@ function writeSelfhost(
     server[role] = { on, ready: on }
     for (const n of own)
       if (n.roles.includes(role === "relay" ? "relay" : "edge"))
-        Object.assign(n, { state: on ? "active" : "draining", ready: on, carriers: on ? n.carriers : 0 })
+        Object.assign(n, { state: on ? "active" : "draining", drained: !on, ready: on, carriers: on ? n.carriers : 0 })
   }
   if (body.id) server.id = String(body.id)
   if (body.name) server.name = String(body.name)
@@ -1905,20 +2095,32 @@ function write(w: World, { method, path, body, reason }: Write): unknown {
   if (area === "nodes" && action === "drain-move")
     change(
       w.nodes.find((n) => n.id === id),
-      { state: "draining", carriers: 0 },
+      { state: "draining", drained: true, carriers: 0 },
     )
   if (area === "nodes" && action === "resume")
     change(
       w.nodes.find((n) => n.id === id),
       { state: "active" },
     )
-  if (area === "nodes" && action === "site")
-    change(
-      w.nodes.find((n) => n.id === id),
-      { site: String(body.site) },
-    )
   if (area === "nodes" && action === "retire") w.nodes = w.nodes.filter((n) => n.id !== id)
   if (area === "selfhost") return writeSelfhost(w, method, id, action, last, body)
+  // One at a time, as a server with many does; the second request has to name the first one's moment.
+  if (area === "users" && (id === "approve-waiting" || id === "decline-waiting")) {
+    const waits = w.users.filter((u) => u.status === "waiting")
+    w.users = w.users.flatMap((u) =>
+      u !== waits[0] ? u : id === "approve-waiting" ? { ...u, status: "active" as const } : [],
+    )
+    return { waiting: waits.length - 1, before: body.before ?? "2026-12-31T10:00:00.123456Z" }
+  }
+  if (area === "users" && id === "invitations" && method === "DELETE") {
+    w.invitations = w.invitations.filter((i) => i.id !== action)
+    return {}
+  }
+  // The ID of an invitation to the server only names its link, so a new link changes it.
+  if (area === "users" && id === "invitations")
+    w.invitations = w.invitations.map((i) =>
+      i.email === body.email && !i.team_id && !body.team_id ? { ...i, id: `${i.id}_new` } : i,
+    )
   if (area === "users" && id === "invitations")
     return { url: `https://app.boat.example.test/link#token=${"k4Qd92mfXq7ph3ta".repeat(2)}` }
   if (area === "client-update-policy") return body
@@ -1977,6 +2179,7 @@ function write(w: World, { method, path, body, reason }: Write): unknown {
       w.operators.find((o) => o.id === id),
       { status: action === "disable" ? "disabled" : "active", ...(action === "disable" && { live_sessions: 0 }) },
     )
+  if (area === "breakglass" && id === "keys") w.emergency.ready = true
   if (area === "breakglass" && id === "runs") w.emergency.run = action ? undefined : emergencyRun("pickup")
   if (area === "plans") {
     const plan = w.plans.find((x) => x.plan === id)
@@ -2055,6 +2258,14 @@ export function startFixture(port: number) {
         })
       send(200, { data: out })
     }
+    // The file storage: a link of its own, without a session.
+    if (url.pathname === "/files/bundle.zip") {
+      res.writeHead(200, {
+        "content-type": "application/zip",
+        "content-disposition": 'attachment; filename="paperboat-bundle.zip"',
+      })
+      return res.end("bundle")
+    }
     const session = /pb-operator-session=([^;]+)/.exec(req.headers.cookie ?? "")?.[1] ?? ""
     const me = operators[session.split("-")[0]]
     let raw = ""
@@ -2117,17 +2328,25 @@ export function startFixture(port: number) {
       }
       const recovery_codes = Array.from({ length: 10 }, (_, i) => `ab${i}d-efgh-ijkl-mnop`)
       const codeOk = body.code === "123456"
+      if ([...failing].some((path) => url.pathname.startsWith(path)))
+        return refused(503, "unavailable", "This part is unavailable.")
       switch (url.pathname) {
-        case "/v1/operator/email":
-          return send(200, { data: { next: body.email === "first@example.test" ? "setup_password" : "password" } })
         case "/v1/operator/setup":
           return body.token === "invite-FIXTURE-token" && body.name
             ? signedIn("support", "enroll")
-            : refused(400, "invalid_request", "Operator setup was rejected.")
+            : refused(
+                400,
+                "invalid_request",
+                "This link does not work any more, or the password is shorter than 12 characters or too common.",
+              )
         case "/v1/operator/login":
           return body.password === "correct horse battery"
             ? signedIn("admin", "verify")
-            : refused(401, "invalid_credentials", "Operator sign-in failed.")
+            : refused(
+                401,
+                "invalid_credentials",
+                "The address or the password is wrong. After five wrong tries nothing is accepted for 15 minutes.",
+              )
         case "/v1/operator/logout":
           return send(204, undefined, { "set-cookie": "pb-operator-session=; Path=/; Max-Age=0" })
       }
@@ -2135,6 +2354,7 @@ export function startFixture(port: number) {
       const own = session.endsWith("-selfhost")
       if (own && ["/v1/auth/links/use", "/v1/auth/providers/company/callback"].includes(url.pathname))
         return send(200, { data: { state: "signed_in", csrf_token: "csrf-fixture" } }, cookie("admin-selfhost"))
+      if (own && url.pathname === "/v1/auth/password/forgot") return send(204, undefined)
       if (url.pathname.startsWith("/v1/auth/"))
         return own && url.pathname in selfhostReads
           ? answer(selfhostReads[url.pathname])
@@ -2147,9 +2367,21 @@ export function startFixture(port: number) {
             features: own
               ? selfhostFeatures
               : world(session).size === "none"
-                ? ["error_tracker"]
-                : ["billing", "status_page", "releases", "error_tracker", "analytics"],
+                ? ["error_tracker", "pbh"]
+                : ["billing", "status_page", "releases", "error_tracker", "analytics", "pbh"],
             mfa: pending.get(session) ?? "verified",
+          },
+        })
+      if (url.pathname === "/v1/operator/passkeys" && req.method === "GET")
+        return send(200, {
+          data: {
+            user_handle: "b3A",
+            passkeys: [
+              { id: "bWFj", name: "iCloud Keychain", created_at: ago(40 * day), last_used_at: ago(3 * hour) },
+              { id: "a2V5", name: "Security key", created_at: ago(90 * day), last_used_at: null },
+            ],
+            maximum: 10,
+            needs_password: true,
           },
         })
       if (url.pathname.startsWith("/v1/operator/")) {
@@ -2172,9 +2404,12 @@ export function startFixture(port: number) {
         return send(200, { data: { mfa: "verified", recovery_codes } })
       }
       if (pending.has(session)) return refused(403, "forbidden", "Operator sign-in is required.")
-      if ([...failing].some((path) => url.pathname.startsWith(path)))
-        return refused(503, "unavailable", "This part is unavailable.")
-      if (own && url.pathname in selfhostReads) return answer(selfhostReads[url.pathname])
+      if (own && url.pathname in selfhostReads) {
+        // A question it is asked by POST names no target; what it is told to do does.
+        const target = String(req.headers["operator-target"] ?? "")
+        if (target) writes.push({ method: req.method ?? "", path: url.pathname, target, reason: "", body })
+        return answer(selfhostReads[url.pathname])
+      }
       if (url.pathname === "/v1/client-configuration") return answer({ local_access_base_domain: "boats.example.test" })
       const policy = policies.find((x) => x.method === req.method && x.path.test(url.pathname))
       if (!policy || !allowed(me.role, policy.may))

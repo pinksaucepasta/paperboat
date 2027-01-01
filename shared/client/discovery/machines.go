@@ -33,7 +33,7 @@ func (e *AmbiguousMachineError) Error() string {
 var ErrMachineNotFound = errors.New("machine is unavailable or access is denied")
 
 func Machines(ctx context.Context, request api.Request) (MachinePage, error) {
-	items, total, err := api.CollectOffsetInventoryPage[Machine](ctx, request, "/v1/machines", "items", url.Values{"sort": {"alias"}}, 0)
+	items, total, err := api.CollectOffsetInventoryPage[Machine](ctx, request, "/v1/machines", url.Values{"sort": {"alias"}}, 0)
 	if err != nil {
 		return MachinePage{}, err
 	}

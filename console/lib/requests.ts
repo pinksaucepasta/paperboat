@@ -3,17 +3,18 @@
 import { queryOptions } from "@tanstack/react-query"
 import { api, type Data, type Workspace } from "@/lib/api"
 import type { InboxRequest } from "@/lib/files"
-import { queryKeys } from "@/lib/query-keys"
 import type { MachineAdmission, TeamInvitation, TeamSummary } from "@/lib/teams"
 
 /** Rows per page in the Requests list. */
 export const requestsPageSize = 10
 
-export type RequestKind = "files" | "invitations" | "machines" | "announcements"
+export type RequestKind = "files" | "invitations" | "machines" | "config_sync" | "passkey" | "announcements"
 export const requestKinds: { id: RequestKind; label: string }[] = [
   { id: "files", label: "Files" },
   { id: "invitations", label: "Invitations" },
   { id: "machines", label: "Machines" },
+  { id: "config_sync", label: "Config sync" },
+  { id: "passkey", label: "Passkey" },
   { id: "announcements", label: "Announcements" },
 ]
 
@@ -23,20 +24,19 @@ export type MachineRequest = { team: TeamSummary; request: MachineAdmission }
 type Paged<T> = { rows: T[]; total: number }
 const offsetOf = (page: number) => String((page - 1) * requestsPageSize)
 
-/** Files teammates want to send to your machines, waiting for your answer (the server pages and counts them). */
-export const waitingFilesQuery = (workspace: string, page: number) =>
+/** Files teammates want to send to your machines, waiting for your answer across all workspaces (the server pages and counts them). */
+export const waitingFilesQuery = (page: number) =>
   queryOptions({
-    queryKey: [...queryKeys.inboxRequests(workspace), "waiting", page],
+    queryKey: ["team-inbox", "waiting", page],
     queryFn: async ({ signal }): Promise<Paged<InboxRequest>> => {
       const query = new URLSearchParams({
-        workspace,
         state: "pending",
         owner: "mine",
         limit: String(requestsPageSize),
         offset: offsetOf(page),
       })
       const data = await api<Data<"/v1/team-inbox/requests">>(`team-inbox/requests?${query}`, { signal })
-      return { rows: data.requests, total: data.pagination.total }
+      return { rows: data.items, total: data.pagination.total }
     },
     refetchInterval: 60_000,
   })
@@ -65,6 +65,13 @@ export const teamRequestsQuery = (team: string) =>
     queryFn: ({ signal }) => api<TeamSummary>(`teams/${encodeURIComponent(team)}`, { signal }),
     refetchInterval: 60_000,
   })
+
+/** Teams that want to sync their config to your own machines, waiting for your answer. */
+export const waitingConfigSyncQuery = queryOptions({
+  queryKey: ["config-sync", "team-requests"] as const,
+  queryFn: ({ signal }) => api<Data<"/v1/config-sync/team-requests">>("config-sync/team-requests", { signal }),
+  refetchInterval: 60_000,
+})
 
 /** Teams where you can answer machine requests. */
 export const answersMachines = (workspace: Workspace) =>

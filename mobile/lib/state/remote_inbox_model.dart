@@ -20,7 +20,11 @@ class ListingModel extends ChangeNotifier {
   static const loadTimeout = Duration(seconds: 45);
 
   LoadState state = LoadState.loading;
-  RemoteInbox inbox = RemoteInbox.empty;
+  RemoteInbox _inbox = RemoteInbox.empty;
+  final _hidden = <String>{};
+
+  /// The listing without the files whose delete can still be undone.
+  RemoteInbox get inbox => _without(_hidden);
   String? error;
   String errorCode = '';
   String query = '';
@@ -53,7 +57,7 @@ class ListingModel extends ChangeNotifier {
     try {
       final list = await _list().timeout(loadTimeout);
       if (mine != _load) return;
-      inbox = list;
+      _inbox = list;
       selected.retainAll({for (final f in list.items) f.id});
       state = LoadState.ready;
       error = null;
@@ -80,6 +84,31 @@ class ListingModel extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Hides files while their delete can still be undone.
+  void hide(Iterable<String> ids) {
+    _hidden.addAll(ids);
+    selected.removeAll(ids);
+    notifyListeners();
+  }
+
+  void unhide(Iterable<String> ids) {
+    _hidden.removeAll(ids);
+    notifyListeners();
+  }
+
+  RemoteInbox _without(Set<String> gone) {
+    final items = [
+      for (final f in _inbox.items)
+        if (!gone.contains(f.id)) f,
+    ];
+    return RemoteInbox(
+      items,
+      total: _inbox.total - (_inbox.items.length - items.length),
+      truncated: _inbox.truncated,
+      leftOut: _inbox.leftOut,
+    );
+  }
+
   Future<DeleteResult> _deleteHere(List<String> ids) async {
     final deleted = <String>[];
     final failed = <({String id, String code, String message})>[];
@@ -98,23 +127,17 @@ class ListingModel extends ChangeNotifier {
     return DeleteResult(deleted, failed);
   }
 
+  /// Deletes hidden files for good; one that could not be deleted shows again.
   Future<DeleteResult> delete(List<String> ids) async {
     final machine = machineId;
-    final result = machine == null
-        ? await _deleteHere(ids)
-        : await _core.machineInboxDelete(machine, ids);
-    final gone = result.deleted.toSet();
-    selected.removeAll(gone);
-    inbox = RemoteInbox(
-      [
-        for (final f in inbox.items)
-          if (!gone.contains(f.id)) f,
-      ],
-      total: inbox.total - gone.length,
-      truncated: inbox.truncated,
-      leftOut: inbox.leftOut,
-    );
-    notifyListeners();
-    return result;
+    try {
+      final result = machine == null
+          ? await _deleteHere(ids)
+          : await _core.machineInboxDelete(machine, ids);
+      _inbox = _without(result.deleted.toSet());
+      return result;
+    } finally {
+      unhide(ids);
+    }
   }
 }

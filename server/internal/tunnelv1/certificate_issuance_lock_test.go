@@ -7,9 +7,8 @@ import (
 )
 
 // testMemoryIssuanceLock is this package's in-memory tunnelcert.IssuanceLock
-// for coordinator tests that need a lock without a database (the deleted
-// tunnelcert.NewMemoryLock, copied from tunnelcert's MemoryLock semantics:
-// a higher generation fences older retries even after expiry).
+// for coordinator tests that need a lock without a database: a higher generation
+// fences older retries even after expiry.
 type testMemoryIssuanceLock struct {
 	mu     sync.Mutex
 	leases map[string]testMemoryLease

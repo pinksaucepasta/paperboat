@@ -13,6 +13,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/atomicfile"
 	"github.com/pinksaucepasta/paperboat/cli/internal/recording"
+	"github.com/pinksaucepasta/paperboat/shared/diagnosticlog"
 	"github.com/pinksaucepasta/paperboat/shared/safego"
 )
 
@@ -199,7 +200,7 @@ func (r *recorder) flush(final bool, endReason string) string {
 	}
 	r.mu.Lock()
 	index, id := r.meta.Segments, r.meta.ID
-	generation := r.meta.KeyGeneration
+	generation, teamID := r.meta.KeyGeneration, r.meta.TeamID
 	r.mu.Unlock()
 	header := recording.SegmentHeader{Recording: id, Index: index, KeyGeneration: generation, SealedKey: r.sealed, PreviousSHA256: r.previous, Final: final}
 	if final {
@@ -207,15 +208,15 @@ func (r *recorder) flush(final bool, endReason string) string {
 	}
 	file, err := recording.EncodeSegment(header, r.dataKey, r.buffer.Bytes())
 	if err != nil {
-		return ReasonError
+		return recordingStopped(ReasonError, err)
 	}
 	size := int64(len(file))
-	if !r.service.reserve(id, size, r.quota) {
-		return ReasonQuota
+	if !r.service.reserve(teamID, id, size, r.quota) {
+		return recordingStopped(ReasonQuota, nil)
 	}
 	if err := atomicfile.Write(filepath.Join(r.service.dir(id), segmentName(index)), file, atomicfile.CurrentOwnerOptions(0o600)); err != nil {
-		r.service.release(size)
-		return ReasonError
+		r.service.release(teamID, size)
+		return recordingStopped(ReasonError, err)
 	}
 	digest := sha256.Sum256(file)
 	r.previous = hex.EncodeToString(digest[:])
@@ -225,6 +226,12 @@ func (r *recorder) flush(final bool, endReason string) string {
 	r.meta.Bytes += size
 	r.mu.Unlock()
 	return ""
+}
+
+// recordingStopped records why a recording cannot go on and returns its end reason.
+func recordingStopped(reason string, err error) string {
+	diagnosticlog.TryWarn("a recording stopped before its end", "reason", reason, "error", err)
+	return reason
 }
 
 // end closes the index entry and reports the recording stopped. It runs once, on the recorder's

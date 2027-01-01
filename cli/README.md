@@ -186,7 +186,7 @@ A machine without managed ENV runs commands normally. When ENV is assigned but c
 be applied to a launch, the command still runs and Paperboat says so once on stderr (in
 JSON mode as an entry in the event's `warnings` list with the same `code`):
 `environment_pending` ("delivery to this machine is pending") means the machine has not
-received its values yet; run `pb env unlock` on any of your machines.
+received its values yet; unlock your variables in the console or with `pb env unlock` on any of your machines.
 `environment_undeliverable` ("delivery to this machine failed") means delivery was
 attempted and failed; `pb env host show` shows the machine's delivery state. Values are
 applied only when a process launches, so `pb env host show` reports a delivery as applied
@@ -244,36 +244,39 @@ TUIs from losing or covering content.
 ```sh
 pb config status-bar show
 pb config status-bar preview
-pb config status-bar set mode auto                 # auto, on, off
+pb config status-bar set mode auto                 # auto, off
 pb config status-bar set fullscreen hide           # hide, show
-pb config status-bar set theme terminal             # terminal, dark, light, mono
-pb config status-bar set privacy true
+pb config status-bar set theme terminal             # terminal, dark, light
 pb config status-bar set terminal-title true
-pb config status-bar set left project,session
+pb config status-bar set left computer,terminal
 pb config status-bar set center activity
-pb config status-bar set right credits,connection
+pb config status-bar set right connection
 pb config status-bar set accent '#00d7af'
 pb config status-bar reset
 ```
 
-Use `none` to empty a widget region. Supported widgets are `project`, `session`,
-`connection`, `activity`, `config_sync`, `credits`, and `storage`; a widget can appear in
-only one region. Color overrides accept ANSI names such as `bright_cyan`, `default`, or
+Use `none` to empty a widget region. Supported widgets are `computer`, `terminal`,
+`connection`, and `activity`; a widget can appear in only one region. Without `activity` the bar shows no notices
+or errors. Color overrides accept ANSI names such as `bright_cyan`, `default`, or
 `#RRGGBB`. `NO_COLOR` disables status-bar colors without disabling the bar.
 
 Attach flags override saved behavior for one session:
 
 ```sh
 pb demo --status-bar=off
-pb demo --status-bar-fullscreen=show --status-bar-theme=mono
+pb demo --status-bar-fullscreen=show --status-bar-theme=dark
 ```
 
 `--record` on `pb connect`, `pb new` and `pb session attach` records the terminal from its first output, or opens nothing.
 
+A new terminal on a Windows machine opens PowerShell 7 when it is installed for the machine
+(`C:\Program Files\PowerShell\7`), else Windows PowerShell, and `cmd.exe` only when neither exists, with your
+profile and no logo. `pb exec`, recipes and `pb ssh` keep their own shells (`pb ssh`: OpenSSH's default, `cmd.exe`).
+
 Terminal attachments use the native peer path chosen by the connection engine.
 `pb ping` reports the observed direct or relay path.
 
-The bar automatically drops storage, credits, config-sync, session, and project widgets
+The bar automatically drops the terminal and computer widgets
 in that order as width becomes constrained. Connection and active failure state retain
 priority. Terminals narrower than 20 columns receive the full viewport without a bar.
 
@@ -282,7 +285,7 @@ priority. Terminals narrower than 20 columns receive the full viewport without a
 Interactive `pb` attaches enable bracketed paste on the local terminal, so a paste
 or a dropped file can be told from typing. The remote program receives the paste
 markers only while it has asked for bracketed paste (DECSET 2004), as in tmux;
-otherwise (macOS bash 3.2, `cmd.exe`) it receives the plain text. The local console
+otherwise (macOS bash 3.2, a Windows shell) it receives the plain text. The local console
 also stays out of win32-input-mode, which a Windows target asks for: it would encode
 the paste as key records. A Windows target gets the same key input as from Linux or
 macOS, so key combinations only that mode can carry (such as Shift+Enter) arrive
@@ -311,7 +314,7 @@ N, M free) ... Nothing was delivered"; JSON code `destination_storage_full`, not
 not retryable): free space there or move its Inbox with `pb inbox set`, then send again.
 
 `--to` can be repeated and takes `tag:<name>` (every machine of the workspace with the tag),
-`tag:<name>+<name>` (machines with all of them) and `all`, without this computer, phones and
+`tag:<name>+<name>` (machines with all of them) and `all`, without this computer, app machines and
 machines that take no files from you. Files are hashed once and every machine gets its own ordinary
 send, eight at a time; a machine that fails does not stop the others. `--json` answers
 `data.machines[]` with `machine_id`, `machine`, `status` (`sent`, `waiting`, `failed`) and that
@@ -319,7 +322,7 @@ machine's own `data` or `error`; `ok` is false and the exit code 1 when any fail
 one machine named once is unchanged.
 
 `pb share <path>...` makes one web link to all these files and folders, at most 100. The files are copied into this computer's Inbox,
-or with `--on <machine>` sent to that machine of yours first, and that machine serves the link for 24 hours
+or with `--on <machine>` sent to that machine first, and that machine serves the link for 24 hours
 (`--ttl` for less). `--public`, `--private`, `--team` and `--allow` say who can open it, as for `pb tunnel`.
 `--json` answers `data.link` with `url`, `tunnel_id`, `access_mode`, `expires_at`, `machine_id` and `machine`. When
 the link cannot be made, `ok` is false, `error` says why, the exit code is 1 and the files stay in the Inbox. The
@@ -334,13 +337,13 @@ relay pool, Paperboat's per region. Tunnel edge ownership is workspace-scoped an
 or self-hosted-only, with no mixed mode or managed fallback. A workspace is served
 from a pair of regions (primary and backup), both Paperboat's or both your own; a
 region is one or more servers, and a machine holds a connection to every ready
-server of both regions. A workspace can select up to 32 self-hosted tunnel
-installations. Relay pools remain Personal-scoped and support mixed or self-hosted-only modes.
+server of both regions. A workspace can select up to 256 self-hosted tunnel
+installations. Relay pools remain Personal-scoped and support mixed, self-hosted-only, or managed-only modes.
 
-Self-hosted browser and runtime publications require customer-owned domains. Set
-their DNS records to exactly the verified public ingress addresses Paperboat
-selects for each publication, then explicitly verify DNS again after each pool or
-placement change. Stop active tunnels in a workspace before switching
+Self-hosted browser and runtime publications require customer-owned domains. A
+domain points at the workspace's one `own-<32 hex>.<tunnel base>` name on
+Paperboat's edges and on your own alike, so switching between them needs no DNS
+change. Stop active tunnels in a workspace before switching
 between managed-only and self-hosted-only tunnel ownership.
 `pb tunnel status <tunnel>` checks a particular tunnel.
 
@@ -501,13 +504,18 @@ pb session remove SESSION_ID ACCOUNT_ID
 pb session unshare SESSION_ID
 ```
 
+`pb session join` takes the session's ID or the link its owner sent. It also opens a terminal shared with your
+email. For a terminal that isn't shared with you it asks for the join code; in a script, send the code on
+standard input. An email or a code opens that one terminal through the edge, encrypted to its machine, and gives
+no other access to the machine.
+
 The dashboard's **Terminals** page provides the same sharing and participant controls.
 Only the session owner administers sharing; a team administrator does not automatically
 control personal sessions. A selected member's role overrides the all-team default.
 Removing a participant also excludes them from all-team access until explicitly regranted.
 
 Viewers receive output but cannot type, resize or signal the shell. Ctrl-C detaches the
-local viewer. Interactive participants use the shell's OS permissions: their input is
+local viewer; for whoever types, Enter ~ . does, as in `pb connect`. Interactive participants use the shell's OS permissions: their input is
 serialized in host receive order, but simultaneous typing may interleave. They can send
 signals and commands that end the shell. Paperboat identities do not isolate processes
 or files shared by the same OS user.

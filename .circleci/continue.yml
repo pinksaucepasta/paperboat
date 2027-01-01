@@ -181,13 +181,21 @@ workflows:
       - ci: {name: cli-shard-5, job: cli, shard: "5", shards: "5"}
       - ci: {name: relay, job: relay}
       - ci: {name: edge, job: edge}
-      - ci: {name: helper, job: helper}
+      - ci: {name: helper-shard-1, job: helper, shard: "1", shards: "5"} # what each holds: helper_extras in tools/ci-job.sh
+      - ci: {name: helper-shard-2, job: helper, shard: "2", shards: "5"}
+      - ci: {name: helper-shard-3, job: helper, shard: "3", shards: "5"}
+      - ci: {name: helper-shard-4, job: helper, shard: "4", shards: "5"}
+      - ci: {name: helper-shard-5, job: helper, shard: "5", shards: "5"}
       - ci: {name: server-lint, job: server, lint: "1"}
       - ci: {name: server-shard-1, job: server, shard: "1", shards: "4"}
       - ci: {name: server-shard-2, job: server, shard: "2", shards: "4"}
       - ci: {name: server-shard-3, job: server, shard: "3", shards: "4"}
       - ci: {name: server-shard-4, job: server, shard: "4", shards: "4"}
-      - ci: {name: console, job: console}
+      - ci: {name: scim, job: scim} # the team directory against scim2-tester and a real authentik; only when server/ee/teamidentity changed (tools/ci_reuse.py ONLY)
+      - ci: {name: console-shard-1, job: console, shard: "1", shards: "4"} # what each holds: bun_module in tools/ci-job.sh
+      - ci: {name: console-shard-2, job: console, shard: "2", shards: "4"}
+      - ci: {name: console-shard-3, job: console, shard: "3", shards: "4"}
+      - ci: {name: console-shard-4, job: console, shard: "4", shards: "4"}
       - ci: {name: admin, job: admin}
       - ci: {name: core-web, job: core-web} # the core image with console and admin: owner signs up, every page opens
       - ci: {name: smoke, job: smoke, size: medium}
@@ -201,6 +209,7 @@ workflows:
       - ci: {name: e2e-team-services, job: e2e, run: "^TestE2ETeamServices$"} # one service for one team member, and nothing else of the machine
       - ci: {name: e2e-private-udp, job: e2e, run: "^TestE2EPrivateUDP$"} # private UDP between two machines, direct and relayed
       - ci: {name: e2e-scoped-token, job: e2e, run: "^TestE2EScopedToken$"} # a pb signed in with a scoped token
+      - ci: {name: e2e-console-tunnel, job: e2e, run: "^TestE2EConsoleTunnel$"} # tunnels the console asks a machine for, personal and team
       - ci: {name: e2e-edge-moves, job: e2e, run: "^TestE2EEdgeMoves$"} # a workspace's own edge whose IP address changes
       - ci: {name: e2e-shared-node, job: e2e, run: "^TestE2ETwoAccountsOneNode$"} # two accounts on one own node: domains, certificates, web, TCP and UDP
       - ci: {name: e2e-core-edition, job: e2e, run: "^TestE2ECoreEdition$"} # the server without server/ee: machines, terminals, tunnels, a team of two, and no plan
@@ -208,15 +217,18 @@ workflows:
       - ci: {name: e2e-update-idle-streams, job: e2e, run: "^TestE2EUpdateIdleStreams$"} # the same with idle streams, while another computer uses the machine
       - ci: {name: e2e-update-access, job: e2e, run: "^TestE2EUpdateAccess$"} # between two updates: new streams, access taken away on the old worker, workers killed
       - ci: {name: e2e-relay-restart, job: e2e, run: "^TestE2ERelayRestart$"} # an idle terminal and pb ssh through a relay deploy, direct and relayed
+      - ci: {name: e2e-bad-network, job: e2e, run: "^TestE2EBadNetwork$"} # typing into open terminals, direct and relayed, through loss, gaps, a new address, kills and a flood
+      - ci: {name: e2e-app-core, job: e2e, run: "^TestE2EAppCore$"} # the phone app's own core against the real server and a real computer
+      - ci: {name: e2e-device-tunnel, job: e2e, run: "^TestE2EDeviceTunnel$"} # a device without pb behind one machine, all names under a domain
       - ci: {name: e2e-multi, job: e2e-multi} # tools/e2e/run.sh: install one-liner in containers, 3 server instances
       - ci:
           name: skip-audit
           job: skip-audit
           size: medium
           events: true
-          requires: [shared, cli-lint, cli-extras, cli-shard-1, cli-shard-2, cli-shard-3, cli-shard-4, cli-shard-5, relay, edge, helper, server-lint, server-shard-1, server-shard-2, server-shard-3, server-shard-4]
+          requires: [shared, cli-lint, cli-extras, cli-shard-1, cli-shard-2, cli-shard-3, cli-shard-4, cli-shard-5, relay, edge, helper-shard-1, helper-shard-2, helper-shard-3, helper-shard-4, helper-shard-5, server-lint, server-shard-1, server-shard-2, server-shard-3, server-shard-4]
       - gate:
-          requires: [shared, cli-lint, cli-extras, cli-shard-1, cli-shard-2, cli-shard-3, cli-shard-4, cli-shard-5, relay, edge, helper, server-lint, server-shard-1, server-shard-2, server-shard-3, server-shard-4, console, admin, core-web, smoke, policy, e2e-shard-1, e2e-shard-2, e2e-shard-3, e2e-shard-4, e2e-shard-5, e2e-services, e2e-team-services, e2e-private-udp, e2e-scoped-token, e2e-edge-moves, e2e-shared-node, e2e-core-edition, e2e-update-streams, e2e-update-idle-streams, e2e-update-access, e2e-relay-restart, e2e-multi, skip-audit]
+          requires: [shared, cli-lint, cli-extras, cli-shard-1, cli-shard-2, cli-shard-3, cli-shard-4, cli-shard-5, relay, edge, helper-shard-1, helper-shard-2, helper-shard-3, helper-shard-4, helper-shard-5, server-lint, server-shard-1, server-shard-2, server-shard-3, server-shard-4, scim, console-shard-1, console-shard-2, console-shard-3, console-shard-4, admin, core-web, smoke, policy, e2e-shard-1, e2e-shard-2, e2e-shard-3, e2e-shard-4, e2e-shard-5, e2e-services, e2e-team-services, e2e-private-udp, e2e-scoped-token, e2e-console-tunnel, e2e-edge-moves, e2e-shared-node, e2e-core-edition, e2e-update-streams, e2e-update-idle-streams, e2e-update-access, e2e-relay-restart, e2e-bad-network, e2e-app-core, e2e-device-tunnel, e2e-multi, skip-audit]
   skip:
     when:
       and:

@@ -73,9 +73,8 @@ func TestUpdateSettingsReadsByDefaultAndWritesOnlyChangedValues(t *testing.T) {
 		t.Fatalf("only enabled must be sent, got %s", got)
 	}
 
-	// Ported from 5de27f71b6 update_settings_test.go:200 (report §4 T3): opting out (--auto=false) confirms
-	// against the state the service then reports, explains that availability checks continue, and preserves
-	// the configured 04:00 time — only `enabled` is sent.
+	// Opting out (--auto=false) confirms against the state the service then reports, explains that availability checks
+	// continue, and preserves the configured 04:00 time: only `enabled` is sent.
 	t.Run("opt-out preserves the configured time", func(t *testing.T) {
 		fake := &fakeUpdateAdmin{state: `{"version":"1.2.3","automatic":false,"local_time":"04:00","supported":true}`}
 		fake.install(t)

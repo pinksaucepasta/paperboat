@@ -1,8 +1,9 @@
-// Package planlimits enforces the per-plan count limits (user decision 2026-10-23): machines,
-// tunnels, and console browser terminals. Free and Pro limit a personal
-// workspace; Teams are advertised as unlimited and only meet a hidden per-team safety ceiling.
-// Only live things count, existing ones keep working when a workspace is over, and only a new
-// one is refused, inside the transaction that creates it.
+// Package planlimits enforces the per-plan count limits: machines, tunnels and console browser
+// terminals. Free and Pro limit a personal workspace; Teams are advertised as unlimited and only meet
+// a hidden per-team safety ceiling. Only live things count, existing ones keep working when a workspace
+// is over, and only a new one is refused, inside the transaction that creates it. The one exception is a
+// personal workspace whose Pro ends: its tunnels are made to fit Free (tunnels.go,
+// server/ee/billing/tunnel_limits.go).
 package planlimits
 
 import (
@@ -12,6 +13,7 @@ import (
 	"strings"
 	"sync/atomic"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/endpoints"
@@ -28,6 +30,9 @@ const (
 	BrowserTerminals Kind = "browser_terminals"
 	// RawTunnels are concurrent tunnels with at least one public TCP or UDP route, each counted once whatever its routes.
 	RawTunnels Kind = "raw_tunnels"
+	// Names are the names on the global tunnel domain that the workspace's tunnels hold, running or paused: at most
+	// twice the tunnels it may run.
+	Names Kind = "tunnel_names"
 )
 
 // Product limit kinds the billing overview reports from package limits (see limits.Limits). Used is
@@ -81,6 +86,8 @@ func (e *LimitError) Code() string {
 		return "tunnel_limit_reached"
 	case RawTunnels:
 		return "raw_tunnels_limit_reached"
+	case Names:
+		return "tunnel_names_limit_reached"
 	default:
 		return "browser_terminal_limit_reached"
 	}
@@ -145,12 +152,48 @@ func InTxHolding(ctx context.Context, store *db.DB, scope Scope, kind Kind, fn f
 	return store.InTxUnderSessionLock(ctx, lockKey(scope, kind), lockSeed, fn)
 }
 
+// lockTx takes the workspace's lock of each kind until the transaction ends.
+func lockTx(ctx context.Context, tx *db.Tx, scope Scope, kinds ...Kind) error {
+	for _, kind := range kinds {
+		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended($1,$2))`, lockKey(scope, kind), lockSeed); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // CheckTx refuses one more resource of kind when the scope's plan limit is already met. It
 // takes a transaction-scoped advisory lock per workspace and kind, so concurrent creations in one
 // workspace cannot each claim the last place, whatever locks the caller holds.
 func CheckTx(ctx context.Context, tx *db.Tx, scope Scope, kind Kind) error {
+	return checkTx(ctx, tx, scope, kind, 1, 0)
+}
+
+// WatchAddressesTx is called before a change that may give a tunnel another name on the global tunnel domain; the function it returns, called after
+// it, refuses the change when the tunnel runs and what it added is over the plan's limit.
+func WatchAddressesTx(ctx context.Context, tx *db.Tx, scope Scope, tunnelID string) (check func() error, err error) {
+	if err := lockTx(ctx, tx, scope, Publications); err != nil { // before every other lock of the change, as when a tunnel is made
+		return nil, err
+	}
+	const running = `SELECT ` + tunnelWeight + ` FROM ` + countTunnels + ` AND t.id=$1`
+	var before int
+	err = tx.QueryRow(ctx, running, tunnelID).Scan(&before)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return func() error { return nil }, nil // resuming it checks
+	}
+	return func() error {
+		var after int
+		if err := tx.QueryRow(ctx, running, tunnelID).Scan(&after); err != nil || after <= before {
+			return err
+		}
+		return checkTx(ctx, tx, scope, Publications, after-before, after-before)
+	}, err
+}
+
+// checkTx is CheckTx for more than one at once, of which counted are already there.
+func checkTx(ctx context.Context, tx *db.Tx, scope Scope, kind Kind, more, counted int) error {
 	set := current.Load()
-	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended($1,$2))`, lockKey(scope, kind), lockSeed); err != nil {
+	if err := lockTx(ctx, tx, scope, kind); err != nil {
 		return err
 	}
 	plan, err := planTx(ctx, tx, scope)
@@ -172,27 +215,37 @@ func CheckTx(ctx context.Context, tx *db.Tx, scope Scope, kind Kind) error {
 			return err
 		}
 		limit = rawTunnelLimit(plan, seats)
-	case kind == Publications:
+	case kind == Publications || kind == Names:
+		if kind == Names && plan == None {
+			return nil // a server without plans
+		}
 		// A workspace on its own edges has no limit here, on any plan. Browser terminals are not exempt: they always go through
 		// Paperboat's edges, so the plan's limit applies to every workspace.
 		own, err := ownEdgesTx(ctx, tx, scope)
 		if err != nil || own {
 			return err
 		}
-		limit = limitFor(kind, plan)
+		limit = limitFor(Publications, plan)
 	default:
 		limit = limitFor(kind, plan)
 	}
-	override, overridden, err := OverrideTx(ctx, tx, scope.workspaceID(), kind)
+	from := kind
+	if kind == Names {
+		from = Publications
+	}
+	override, overridden, err := OverrideTx(ctx, tx, scope.workspaceID(), from)
 	if err != nil {
 		return err
 	}
 	limit, _ = effective(override, overridden, limit)
+	if kind == Names {
+		limit *= 2
+	}
 	used, err := countTx(ctx, tx, scope, kind)
 	if err != nil {
 		return err
 	}
-	if used >= limit {
+	if used -= counted; used+more > limit {
 		return &LimitError{Kind: kind, Plan: plan, Limit: limit, Used: used, BillingURL: set.billingURL}
 	}
 	return nil
@@ -207,7 +260,22 @@ func CheckRawTunnelTx(ctx context.Context, tx *db.Tx, scope Scope, tunnelID stri
 	return CheckTx(ctx, tx, scope, RawTunnels)
 }
 
-// CheckRawTunnelBackTx admits a tunnel's public TCP and UDP ports coming back: the paused or expired tunnel runs again, or (resumes false) one
+// CheckTunnelBackTx admits a paused tunnel that runs again: it is not counted until then. A refusal for its TCP or UDP ports goes first, since stopping another tunnel would not help it.
+func CheckTunnelBackTx(ctx context.Context, tx *db.Tx, scope Scope, tunnelID string) error {
+	if err := lockTx(ctx, tx, scope, Publications); err != nil { // before the lock of RawTunnels, as when a tunnel is made
+		return err
+	}
+	if err := CheckRawTunnelBackTx(ctx, tx, scope, tunnelID, true); err != nil {
+		return err
+	}
+	var weight int
+	if err := tx.QueryRow(ctx, `SELECT `+tunnelWeight+` FROM tunnels t WHERE t.id=$1`, tunnelID).Scan(&weight); err != nil {
+		return err
+	}
+	return checkTx(ctx, tx, scope, Publications, weight, 0)
+}
+
+// CheckRawTunnelBackTx admits a tunnel's public TCP and UDP ports coming back: the paused tunnel runs again, or (resumes false) one
 // of its disabled routes is enabled. None of these is counted, so without this check pausing makes room
 // for more than the plan has.
 func CheckRawTunnelBackTx(ctx context.Context, tx *db.Tx, scope Scope, tunnelID string, resumes bool) error {
@@ -259,8 +327,8 @@ type Overview struct {
 	Gated bool
 	// Seats is the operator's seat override of a team, when one runs.
 	Seats *int
-	// SSO and SCIM are AddonsTx's answer for a team.
-	SSO, SCIM bool
+	// SAML is SAMLTx's answer for a team.
+	SAML bool
 }
 
 // OverviewTx reads the scope's Overview in one statement.
@@ -296,7 +364,8 @@ CASE WHEN $2::text<>'' THEN ` + paidAddonSQL("$2") + ` ELSE '' END`
 			n := seatsOf(override)
 			out.Seats = &n
 		}
-		out.SSO, out.SCIM = addonsOf(addon, overrides)
+		_, granted := overrides[SAML]
+		out.SAML = addon == "saml" || granted
 	}
 	out.Usage = make(map[Kind]Usage, len(kinds))
 	for i, kind := range kinds {
@@ -417,13 +486,19 @@ func planOf(scope Scope, product string) Plan {
 	}
 }
 
-// What counts, as a FROM clause with its WHERE. Live only (user rule): a tunnel counts while it serves from a live machine. A
-// stopped, expired or deleted one never counts, nor a temporary one whose lease ended, nor one whose machine is offline or
-// revoked.
+// What counts, as a FROM clause with its WHERE. A tunnel counts while it is on: a paused, expired or
+// deleted one does not, nor a temporary one whose lease ended, nor one whose machine was removed for good. Whether its machine
+// is online plays no part.
 const (
-	liveMachine  = `m.online AND m.revoked_at IS NULL AND m.deleted_at IS NULL`
-	liveTunnel   = `t.desired_state='active' AND t.deleted_at IS NULL AND (t.expires_at IS NULL OR t.expires_at>now()) AND ` + endpoints.UnlapsedTunnel + ` AND ` + liveMachine
-	countTunnels = `tunnels t JOIN user_machines m ON m.id=t.created_by_host_id WHERE ` + liveTunnel
+	// A tunnel that has not ended: it is on or paused.
+	standingTunnel = `t.deleted_at IS NULL AND (t.expires_at IS NULL OR t.expires_at>now()) AND ` + endpoints.UnlapsedTunnel + ` AND m.revoked_at IS NULL AND m.deleted_at IS NULL`
+	liveTunnel     = `t.desired_state='active' AND ` + standingTunnel
+	countTunnels   = `tunnels t JOIN user_machines m ON m.id=t.created_by_host_id WHERE ` + liveTunnel
+	// A tunnel counts as one, and as one more for each active additional name on the global tunnel domain. Paths at
+	// one name are one. Addresses on people's own domains do not count: a wildcard and a proxy behind it hold any number.
+	tunnelWeight = `(1+(SELECT count(DISTINCT ar.match_hostname) FROM tunnel_routes ar WHERE ar.tunnel_id=t.id AND ar.deleted_at IS NULL AND ar.desired_state='active' AND ar.match_type='managed'
+  AND ar.protocol NOT IN ('tcp','udp') AND 'https://'||ar.match_hostname<>t.stable_endpoint))::int`
+	countNames = `managed_hostnames n JOIN tunnels t ON n.resource_kind='tunnel' AND t.id=n.resource_id JOIN user_machines m ON m.id=t.created_by_host_id WHERE ` + standingTunnel
 	// Active tunnels with a public TCP or UDP route.
 	countRawTunnels = `tunnel_routes r JOIN tunnels t ON t.id=r.tunnel_id JOIN user_machines m ON m.id=t.created_by_host_id
   WHERE r.protocol IN ('tcp','udp') AND r.deleted_at IS NULL AND r.desired_state='active' AND ` + liveTunnel
@@ -440,7 +515,9 @@ func countSQL(kind Kind) (string, error) {
 		return `(SELECT count(*) FROM live_user_machines WHERE
  CASE WHEN $2<>'' THEN owner_team_id=$2 ELSE user_id=$1 AND owner_team_id IS NULL AND seat_state='occupied' END)`, nil
 	case Publications:
-		return `(SELECT count(*) FROM ` + countTunnels + ownTunnel + `)`, nil
+		return `(SELECT coalesce(sum(` + tunnelWeight + `),0)::int FROM ` + countTunnels + ownTunnel + `)`, nil
+	case Names:
+		return `(SELECT count(*) FROM ` + countNames + ownTunnel + `)`, nil
 	case RawTunnels:
 		return `(SELECT count(DISTINCT t.id) FROM ` + countRawTunnels + ownTunnel + `)`, nil
 	case BrowserTerminals:

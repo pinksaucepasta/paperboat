@@ -58,18 +58,14 @@ func (s *missSource) ObserveRuntimeCarriers(ctx context.Context, _, _ string, _ 
 	return nil, nil
 }
 
-// Prod 2026-11-05 12:05:53: after an edge restart the server handed 21 hosts their admission for the
-// new process up to one 5 s pull before the edge had it, and the edge refused every carrier at TLS
-// ("data carrier TLS handshake failed"), so the hosts backed off. A carrier whose admission the
-// server already issued must be accepted on its first dial, with no pull tick in between.
+// A carrier whose admission the server already issued, but the edge has not pulled yet (right after an
+// edge restart), is accepted on its first dial, with no pull tick in between.
 func TestCarrierAdmittedOnFirstDialWhenItsAdmissionIsNewerThanTheEdgePull(t *testing.T) {
 	carrierAdmittedOnFirstDial(t, 0, 0)
 }
 
-// Gated deploys 2026-11-13 (.17, .20 server swaps): the replacement server answers its first requests
-// slowly, and the handshake's wait covered the pull AND the observation report that follows it, so a
-// machine that re-attached at the swap was refused unknown_machine after 3 s although the pull
-// itself had answered in time. The wait ends with the pull.
+// The handshake's wait ends with the pull, not with the observation report that follows it: a slow report
+// from a replacement server must not refuse a machine as unknown_machine.
 func TestCarrierAdmittedOnFirstDialWhenTheControlPlaneObservationIsSlow(t *testing.T) {
 	carrierAdmittedOnFirstDial(t, time.Second, 4*time.Second)
 }

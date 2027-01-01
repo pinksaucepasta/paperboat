@@ -311,7 +311,8 @@ func BenchmarkEncodeTerminalInput32Bytes(b *testing.B) {
 	}
 }
 
-// The focus frame a window sends when it becomes the one in use (F3-17) round-trips exactly and rejects anything else.
+// The focus frame a window sends when it becomes the one in use round-trips exactly and rejects
+// anything else.
 func TestTerminalActivityFrameRoundTrip(t *testing.T) {
 	encoded, err := EncodeTerminalActivity(TerminalActivityFrame{StreamID: 42}, nil)
 	if err != nil {

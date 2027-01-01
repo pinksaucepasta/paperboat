@@ -13,14 +13,10 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/usermode"
 )
 
-// openSupplied opens path without following a final link (O_NOFOLLOW) and without blocking on a pipe (O_NONBLOCK).
-// The folders above it are resolved and checked from / down (walkTrusted): each must be held by root (so nobody can
-// swap one for a link after the check), and nothing below a folder, link or mount point another account controls is
-// ever looked at. The opened file, not the name, must be owned by root or the daemon's own owner, not writable by
-// group or others, and have no second name and no extended access list. It must be on a local file system: the mounts
-// on the way are looked up without asking them (systemMounts), and the opened handle's file system is checked too
-// (checkLocalFileSystem). A FUSE or network file could still stall a read, as root (snapshotSupplied bounds that).
-// Errors never name the path: they reach last.json, which every local account can read.
+// openSupplied opens path without following a final link and without blocking on a pipe. Folders
+// above it are checked from / down (walkTrusted) and must be held by root. The opened file must be
+// owned by root or the daemon's owner, not group or other writable, with one name, no extended access
+// list, and on a local file system. Errors never name the path: they reach last.json.
 func openSupplied(path string) (*os.File, error) {
 	if path != filepath.Clean(path) || !filepath.IsAbs(path) {
 		return nil, errors.New("the path is not clean and absolute")
@@ -74,17 +70,13 @@ const maxLinks = 40
 // mount is one mounted file system: where it is mounted and its type.
 type mount struct{ point, kind string }
 
-// walkTrusted resolves dir from / one component at a time and returns it with every link replaced by its target. A
-// component is looked at only once its parent is trusted, and is trusted only as a folder (checkFolder) or as a link
-// owned by trustedLink whose target is then walked the same way (at most maxLinks). Before a component is looked at,
-// a network or user-served file system mounted there (mounts) is refused. So the walk never looks below another
-// account's folder, link or mount point, and never asks a stalled FUSE daemon or share anything.
+// walkTrusted resolves dir from / one component at a time, replacing links by their targets. A
+// component is looked at only once its parent is trusted, and a network or user-served file system
+// mounted there is refused first, so the walk never asks a stalled FUSE daemon or share.
 //
-// Known limit (availability only): the mount table is read once, before the walk. A file system mounted afterwards on
-// a folder the walk then looks at (a login user's FUSE mount on a folder they own in a sticky root folder such as
-// /tmp, or an autofs mount the path itself triggers) is not refused, and its stall blocks the reader. The update's
-// deadline still ends the request, the update lock is released, and further --from installs are refused with
-// ErrSuppliedStuck until that file system answers or the service restarts. Nothing is installed from it.
+// Known limit (availability only): the mount table is read once, so a later mount can stall the
+// reader. The update's deadline still ends the request, and further --from installs are refused until
+// it answers.
 func walkTrusted(dir string, mounts []mount, trustedLink func(uint32) bool) (string, error) {
 	info, err := lstat("/")
 	if err != nil {

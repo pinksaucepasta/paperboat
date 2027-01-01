@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test"
 import { loadGhosttyCores } from "./ghostty-core"
-import { applyAttachedScreen, attachOutcome, drawsOwnSize, sizedElsewhere, terminalText } from "./reattach"
+import { applyAttachedScreen, attachOutcome, drawsOwnSize, onlyWindow, sizedElsewhere, terminalText } from "./reattach"
 
 describe("reattach", () => {
   test("a resumed reattach keeps the screen and counts as a replay; a gap fallback resets and counts a gap", () => {
@@ -94,5 +94,17 @@ describe("reattach", () => {
       getRowMetadata: () => ({ wrapsToNext: false, continuesPrevious: false }),
     }
     expect(terminalText(core)).toBe("old\nabcdef\n$ x\n")
+  })
+})
+
+describe("size", () => {
+  test("only another owner or typing window can hold the size", () => {
+    const one = (attachment_id: string, role: string) => ({ attachment_id, role })
+    expect(onlyWindow(undefined)).toBe(false)
+    expect(onlyWindow([])).toBe(true)
+    expect(onlyWindow([one("attachment_a", "owner"), one("agent_b", "owner"), one("attachment_c", "viewer")])).toBe(
+      true,
+    )
+    expect(onlyWindow([one("attachment_a", "owner"), one("attachment_b", "interactive")])).toBe(false)
   })
 })

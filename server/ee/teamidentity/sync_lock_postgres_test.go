@@ -31,7 +31,7 @@ func TestSyncStopsWhenItsSessionLockConnectionDiesOnPostgres(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
 	workos := &blockingWorkOS{entered: make(chan struct{}, 1)}
-	s := New(store, workos, config.Default().Business, config.Default().Mail.InvitationLifetimeSeconds, "https://console.example.test/team", &fakeSeats{})
+	s := New(store, workos, config.Default().Business, config.Default().Mail.InvitationLifetimeSeconds, "https://console.example.test/team", &fakeSeats{db: store})
 	done := make(chan error, 1)
 	go func() { done <- s.Sync(ctx) }()
 	select {

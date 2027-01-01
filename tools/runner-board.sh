@@ -17,7 +17,7 @@ board_guard() { # PURPOSE HOST... : the spellings of one host (alias, ssh destin
   [ "$state" != none ] || return 0
   if [ "$state" = taken ] && [ "${board_may_take:-}" != 1 ]; then # nobody held it, so this caller did not either
     "$board_tool" unguard "$name" $$ >/dev/null 2>&1 || true
-    echo "$name: not run: you do not hold it. Take a host first (runner take POOL MINUTES \"lane: purpose\") and run on the one it prints." >&2
+    echo "$name: not run: you do not hold it. Take a host first (runner take POOL MINUTES \"owner: purpose\") and run on the one it prints." >&2
     exit 3
   fi
   board_name=$name

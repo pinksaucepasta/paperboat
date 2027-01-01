@@ -6,10 +6,10 @@ import (
 	"github.com/pinksaucepasta/paperboat/shared/recipe"
 )
 
-// Named ENV vaults (PLAN F26): a vault key is wrapped with this account's unlocked ENV keys, to its
-// sharing key ("account") and, for a team vault, to the team's ENV key ("team"). The CLI and
-// the browser engine (cmd/environmentvault-wasm) both use these, so a wrap made in one opens in the
-// other. The byte formats are shared/recipe's (vault.go).
+// Named ENV vaults: a vault key is wrapped with this account's unlocked ENV keys, to its sharing key
+// ("account") and, for a team vault, to the team's ENV key ("team"). The CLI and the browser engine
+// (cmd/environmentvault-wasm) both use these, so a wrap made in one opens in the other. The byte
+// formats are in shared/recipe/vault.go.
 
 // NamedVaultWrap is one recipient's wrap of a vault key, as the server stores it.
 type NamedVaultWrap struct {

@@ -9,7 +9,7 @@ import android.widget.TextView
 /**
  * Enter from a keyboard that still sends an editor action although the input asks for none. The terminal's input
  * sets IME_FLAG_NO_ENTER_ACTION, so the usual soft Enter is a key event the view sends itself; this is the fallback
- * for a keyboard that ignores the flag (Termux has only the key path, TerminalView.java:339-341).
+ * for a keyboard that ignores the flag.
  */
 internal class TerminalEnterListener(
   private val isReadOnly: () -> Boolean,

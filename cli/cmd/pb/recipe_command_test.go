@@ -15,7 +15,7 @@ import (
 const (
 	recipeBase       = "/v1/workspaces/acme/recipes"
 	recipeClientConf = `{"version":"1","machines_url":"https://console.example.test/machines","installer_base_url":"https://get.example.test"}`
-	ciRecipeSource   = "// CI runner\n{\"tags\": [\"ci\"], \"max_machines\": 20, \"remove_after_offline\": \"30m\", \"tunnel\": [{\"port\": 3000, \"ttl\": \"2h\"}]}\n"
+	ciRecipeSource   = "// CI runner\n{\"tags\": [\"ci\"], \"max_machines\": 20, \"remove_after_offline\": \"30m\", \"tunnels\": [{\"target\": \"3000\", \"ttl\": \"2h\"}]}\n"
 )
 
 func recipeJSON(revision int, canonical string) string {
@@ -35,16 +35,16 @@ func writeRecipeFile(t *testing.T, name, text string) string {
 }
 
 // create checks the file here, makes the token here (only id and auth are sent), prints it once
-// with install lines from discovery (F26-01).
+// with install lines from discovery.
 func TestRecipeCreateSendsIDAndAuthAndPrintsTheTokenOnce(t *testing.T) {
 	fake, url := newPolicyFake(t)
-	fake.on("POST "+recipeBase, 201, data(`{"recipe":`+recipeJSON(1, `{"tags":["ci"],"expires":"90d","max_machines":20,"remove_after_offline":"30m","tunnel":[{"port":3000,"ttl":"2h"}]}`)+`}`))
+	fake.on("POST "+recipeBase, 201, data(`{"recipe":`+recipeJSON(1, `{"tags":["ci"],"expires":"90d","max_machines":20,"remove_after_offline":"30m","tunnels":[{"target":"3000","ttl":"2h"}]}`)+`}`))
 	fake.on("GET /v1/client-configuration", 200, data(recipeClientConf))
 	code, out, errOut := runPolicyCLI(t, url, "recipe", "create", "-f", writeRecipeFile(t, "ci.jsonc", ciRecipeSource))
 	if code != 0 {
 		t.Fatalf("code=%d out=%s err=%s", code, out, errOut)
 	}
-	for _, want := range []string{"Recipe ci created in workspace acme.", "Tags        ci", "Reach       nothing", "Tunnel      named after the machine -> port 3000", "Machines    up to 20; removed 30m after going offline", "Expires     2027-02-14 (90d)", "curl -fsSL https://get.example.test | sh", "irm https://get.example.test | iex"} {
+	for _, want := range []string{"Recipe ci created in workspace acme.", "Tags        ci", "Reach       nothing", "Tunnel      named after the machine to port 3000", "Machines    up to 20; removed 30m after going offline", "Expires     2027-02-14 (90d)", "curl -fsSL https://get.example.test | sh", "irm https://get.example.test | iex"} {
 		if !strings.Contains(out, want) {
 			t.Fatalf("missing %q in:\n%s", want, out)
 		}
@@ -89,7 +89,7 @@ func TestRecipeCreatePrintsServerRefusalsWithDetails(t *testing.T) {
 
 func TestRecipeListShowAndUpdate(t *testing.T) {
 	fake, url := newPolicyFake(t)
-	fake.on("GET "+recipeBase, 200, data(`{"recipes":[`+recipeJSON(2, `{"tags":["ci"],"expires":"90d"}`)+`]}`))
+	fake.on("GET "+recipeBase+"?limit=200&offset=0", 200, data(`{"items":[`+recipeJSON(2, `{"tags":["ci"],"expires":"90d"}`)+`],"pagination":{"limit":200,"offset":0,"total":1,"next_offset":null}}`))
 	code, out, errOut := runPolicyCLI(t, url, "recipe", "list")
 	if code != 0 || !strings.Contains(out, "NAME") || !strings.Contains(out, "ci") || !strings.Contains(out, "3 / 20") || !strings.Contains(out, "never") {
 		t.Fatalf("list code=%d out=%s err=%s", code, out, errOut)
@@ -99,14 +99,14 @@ func TestRecipeListShowAndUpdate(t *testing.T) {
 	if code != 0 || !strings.Contains(out, "Recipe ci, revision 2, token pbr_k7f3q5xa2m_…") || !strings.Contains(out, "// CI runner") || !strings.Contains(out, "Machines (2 of 20)") || !strings.Contains(out, "tunnel failed: temporary tunnel limit reached") {
 		t.Fatalf("show code=%d out=%s err=%s", code, out, errOut)
 	}
-	fake.on("PUT "+recipeBase+"/ci", 200, data(`{"recipe":`+recipeJSON(3, `{"tunnel":[{"port":3000,"ttl":"4h"}]}`)+`,"previous":`+recipeJSON(2, `{"tunnel":[{"port":3000,"ttl":"2h"}]}`)+`,"online_machines":2}`))
+	fake.on("PUT "+recipeBase+"/ci", 200, data(`{"recipe":`+recipeJSON(3, `{"tunnels":[{"target":"3000","ttl":"4h"}]}`)+`,"previous":`+recipeJSON(2, `{"tunnels":[{"target":"3000","ttl":"2h"}]}`)+`,"online_machines":2}`))
 	code, out, errOut = runPolicyCLI(t, url, "recipe", "update", "-f", writeRecipeFile(t, "ci.jsonc", ciRecipeSource))
-	if code != 0 || !strings.Contains(out, "Recipe ci updated to revision 3: tunnel changed. 2 online machines will apply it now.") {
+	if code != 0 || !strings.Contains(out, "Recipe ci updated to revision 3: tunnels changed. 2 online machines will apply it now.") {
 		t.Fatalf("update code=%d out=%s err=%s", code, out, errOut)
 	}
 }
 
-// rotate and revoke print the impact and a confirmation code first; with the code they run (F26-01).
+// Rotate and revoke print the impact and a confirmation code first; with the code they run.
 func TestRecipeRotateAndRevokeAskForConfirmation(t *testing.T) {
 	fake, url := newPolicyFake(t)
 	impact := `{"confirm":"K3M9QX","impact":{"machines":[{"id":"m1","name":"fv-1","online":true},{"id":"m2","name":"fv-2","online":false}],"vaults":[]}}`

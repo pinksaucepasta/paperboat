@@ -453,7 +453,7 @@ func TestProductionNativePeerSupervisorRebuildsOnlyAStillWedgedListener(t *testi
 // must say whether Paperboat answered; without it every exec was reported offline: "ENV needs Paperboat online" on a
 // machine whose `pb status` says online.
 func TestInProcessOfflineAdmittedExecReportsWhetherPaperboatAnswers(t *testing.T) {
-	answering := covR2NativePeerNewAuthority(t, covR2NativePeerPinnedSelf("machine"), covR2NativePeerKeys{})
+	answering := nativePeerNewAuthority(t, nativePeerPinnedSelf("machine"), nativePeerKeys{})
 	for name, generation := range map[string]*productionNativePeerGeneration{
 		"answering": {authority: answering},
 		"offline":   nil,

@@ -15,7 +15,7 @@ import (
 )
 
 // A sign-in starts the service, managed SSH reports ready, the change stream gives its first answer and pb login asks
-// for a refresh, all while the first pass runs: each made its own pass over everything (six machine lists, 2026-12-23).
+// for a refresh, all while the first pass runs: each made its own pass over everything.
 func TestAsksDuringAPassShareTheNextOne(t *testing.T) {
 	source := &scriptedMachineSource{results: []machineResult{{machines: []api.UserMachine{{ID: "machine_1", Alias: "studio"}}}}}
 	store, err := localapi.NewSnapshotStore(nil)

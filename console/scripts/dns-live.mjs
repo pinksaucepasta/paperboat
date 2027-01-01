@@ -1,20 +1,12 @@
-// Shared helpers of the live mode of check-dns-status.mjs and check-dns-binding-badges.mjs: sign a stored test account in to a real
-// console and read one real domain's DNS badges. Read-only: it only navigates, opens the domain's panel and reads the page; it never
-// clicks a button that changes anything and never calls the API with anything but what the console itself does.
-//
-// env (live mode is on when LIVE=1 or ORIGIN is set):
-//   ORIGIN          the console origin, e.g. https://console.example.test
-//   DOMAIN          the real test domain's hostname as listed on the Network page (Domains)
-//   STATE           a Playwright storage state of a signed-in test account (tools/device-smoke/console_session.mjs writes one), or
-//   EMAIL + PASSWORD_FILE   the test account's email and the file holding its WorkOS password (never printed); the helper signs in
-//   EXPECT_HEALTH   optional: healthy | wrong_address | missing | checking; the badge must be exactly this
-//   PW_CHROMIUM / PW_MODULE as for the stub mode
+// Read-only live mode of the two DNS checks (on when LIVE=1 or ORIGIN is set). Environment:
+//   ORIGIN, DOMAIN=<test domain on the Network page>, STATE=<storage state> or EMAIL + PASSWORD_FILE (never printed),
+//   EXPECT_HEALTH=healthy|wrong_address|missing|checking (optional), PW_CHROMIUM / PW_MODULE
 import { readFileSync } from "node:fs"
 
 export const liveMode = () => process.env.LIVE === "1" || Boolean(process.env.ORIGIN)
 export const HEALTHS = ["healthy", "wrong_address", "missing", "checking"]
 export const LABELS = { healthy: "Healthy", wrong_address: "Wrong address", missing: "Missing", checking: "Checking" }
-const PILLS = ["verified", "pending", "wrong_address", "missing"]
+const PILLS = ["verified", "pending", "wrong_address", "missing", "root_cname"]
 export const squash = (text) => text.replace(/\s+/g, " ")
 
 export const liveConfig = () => {

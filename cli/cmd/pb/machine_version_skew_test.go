@@ -23,7 +23,7 @@ func (f fakeMachineVersion) MachineUpdateStatus(context.Context, string) (map[st
 	return map[string]any{"current_version": f.version}, f.err
 }
 
-// X-36: an older target answers a newer client's stream header with a bare reset, which the daemon reports as "could not
+// An older target answers a newer client's stream header with a bare reset, which the daemon reports as "could not
 // reach"; the failure names the machine's running pb and the fix instead.
 func TestRefusedStreamNamesAnOlderMachine(t *testing.T) {
 	previous := buildinfo.Version

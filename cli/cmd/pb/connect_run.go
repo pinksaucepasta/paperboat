@@ -50,9 +50,9 @@ func addConnectFlags(command *cobra.Command) {
 }
 
 func addStatusBarFlags(command *cobra.Command) {
-	command.Flags().String("status-bar", "", "status bar for this attach: auto, on, or off")
+	command.Flags().String("status-bar", "", "status bar for this attach: auto or off")
 	command.Flags().String("status-bar-fullscreen", "", "status bar in full-screen applications: hide or show")
-	command.Flags().String("status-bar-theme", "", "status bar theme: terminal, dark, light, or mono")
+	command.Flags().String("status-bar-theme", "", "status bar theme: terminal, dark, or light")
 }
 
 func validateConnectInvocation(command *cobra.Command) error {
@@ -62,9 +62,9 @@ func validateConnectInvocation(command *cobra.Command) error {
 		return localArgumentError("--name and --session cannot be used together")
 	}
 	for name, allowed := range map[string][]string{
-		"status-bar":            {"auto", "on", "off"},
+		"status-bar":            {"auto", "off"},
 		"status-bar-fullscreen": {"hide", "show"},
-		"status-bar-theme":      {"terminal", "dark", "light", "mono"},
+		"status-bar-theme":      {"terminal", "dark", "light"},
 	} {
 		value, _ := command.Flags().GetString(name)
 		if value != "" && !containsString(allowed, strings.ToLower(strings.TrimSpace(value))) {
@@ -139,8 +139,8 @@ func actionConnectTargetInDirectory(cobraCommand *cobra.Command, c *command.Cont
 	ownedCommand := *c
 	ownedCommand.Context = ctx
 	c = &ownedCommand
-	// Keys typed while the connection is made (including the control-plane lookups below) are held raw, so Enter stays
-	// CR; session.Run delivers them once the shell attaches. A cooked tty turned the early ones into LF (X-26).
+	// Keys typed while the connection is made are held raw, so Enter stays CR; session.Run delivers them once the shell
+	// attaches.
 	releaseInput := selector.HoldInput()
 	defer func() { releaseInput() }()
 	d, err := buildDeps(c)
@@ -191,7 +191,6 @@ func actionConnectTargetInDirectory(cobraCommand *cobra.Command, c *command.Cont
 		Mode:          statusConfig.Mode,
 		Fullscreen:    statusConfig.Fullscreen,
 		Theme:         statusConfig.Theme,
-		Privacy:       statusConfig.Privacy,
 		TerminalTitle: statusConfig.TerminalTitle,
 		Colors: statusbar.Colors{
 			Foreground: statusConfig.Colors.Foreground,
@@ -470,21 +469,26 @@ func actionConnectTargetInDirectory(cobraCommand *cobra.Command, c *command.Cont
 		return false, err
 	}
 	final, err := open()
-	err = openRecorded(cobraCommand, backend, info.MachineID, err, func() {
-		// The refused session holds no shell; the server would start one in it, unrecorded, while the key is set up.
-		if createdSessionID != "" {
-			reportTerminalAuxFailure(ctx, "cleanup", "terminal_session_failed", removeAbandonedSession(backend, createdMachineID, createdSessionID))
-			terminalSessionID, createdSessionID = "", ""
-			createSession.IdempotencyKey = newIdempotencyKey()
-		}
-		releaseInput() // a vault password is typed, not held for the shell
-		releaseInput = func() {}
-	}, func() error {
-		releaseInput()
-		releaseInput = selector.HoldInput()
-		final, err = open()
-		return err
-	})
+	setupClient, setupWorkspace, lookupErr := connectRecordingWorkspace(ctx, backend, createdSessionID, firstNonEmpty(terminalSessionID, sessionRef), err)
+	if lookupErr != nil {
+		err = execCommandFailure{cause: lookupErr, code: 125}
+	} else {
+		err = openRecorded(cobraCommand, setupClient, info.MachineID, setupWorkspace, err, func() {
+			// The refused session holds no shell; the server would start one in it, unrecorded, while the key is set up.
+			if createdSessionID != "" {
+				reportTerminalAuxFailure(ctx, "cleanup", "terminal_session_failed", removeAbandonedSession(backend, createdMachineID, createdSessionID))
+				terminalSessionID, createdSessionID = "", ""
+				createSession.IdempotencyKey = newIdempotencyKey()
+			}
+			releaseInput() // an environment password is typed, not held for the shell
+			releaseInput = func() {}
+		}, func() error {
+			releaseInput()
+			releaseInput = selector.HoldInput()
+			final, err = open()
+			return err
+		})
+	}
 	if final {
 		return err
 	}
@@ -571,7 +575,15 @@ func actionConnectTargetInDirectory(cobraCommand *cobra.Command, c *command.Cont
 			}
 			return
 		}
-		inboxConfig := inbox.Config{Client: client, MachineID: machineID, SessionID: sessionID, Path: inboxPath, Notify: notify}
+		own := savedAccount(d.cfg)
+		inboxConfig := inbox.Config{Client: client, MachineID: machineID, SessionID: sessionID, Path: inboxPath, Notify: notify,
+			Sender: func(sent filetransfer.Manifest) inbox.Sender {
+				sender := inbox.Sender{Machine: info.Machine}
+				if own.ID != "" && sent.InitiatingUserID == own.ID {
+					sender.Name = cmp.Or(own.DisplayName, own.Email)
+				}
+				return sender
+			}}
 		receiver, inboxErr := inbox.New(inboxConfig)
 		if inboxErr != nil {
 			if reference := reportTerminalAuxFailure(ctx, "delivery", "file_transfer_failed", inboxErr); reference != "" {
@@ -602,6 +614,7 @@ func actionConnectTargetInDirectory(cobraCommand *cobra.Command, c *command.Cont
 		target.AfterSequence = int(lastTerminalSequence.Load())
 		target.SequenceSink = recordTerminalSequence
 		target.ReplayGapSink = recordReplayGap
+		target.LaunchWarningSink = recordLaunchWarning
 		target.Env = forwardedTerminalEnv(config.TerminalEnv)
 		target.Cols, target.Rows = remoteSize()
 		target.InputOwner = inputOwner
@@ -853,7 +866,7 @@ func actionConnectTargetInDirectory(cobraCommand *cobra.Command, c *command.Cont
 	var code int
 	if rc, ok := conn.(*tunnel.ReconnectingConn); ok {
 		code, err = runEscapableSession(ctx, conn, func() { _ = rc.Close() }, func(detach func()) io.WriteCloser {
-			return newEscapeInput(interceptor, func() { rc.Redial() }, detach)
+			return newEscapeInput(interceptor, func() { rc.Redial("asked") }, detach)
 		}, runOptions...)
 	} else {
 		code, err = session.Run(ctx, conn, interceptor, runOptions...)
@@ -872,7 +885,7 @@ func actionConnectTargetInDirectory(cobraCommand *cobra.Command, c *command.Cont
 		printRecorded(os.Stderr, rc.RecordingID())
 	}
 	if err != nil {
-		return err
+		return joinedTerminalEnd(err)
 	}
 	if code != 0 {
 		return exitCodeError{code: code}
@@ -1037,16 +1050,20 @@ func friendlyAPIError(err error) string {
 	switch apiErr.Code {
 	case "team_subscription_required":
 		return "An active team subscription is required. " + teamSubscriptionRecovery + " No resource was created."
-	case "team_suspended", serverfeature.MissingCode:
+	case "team_suspended", api.TeamSSORequiredCode, api.ConfirmEmailFirstCode, serverfeature.MissingCode:
 		return apiErr.Error()
-	case "machine_limit_reached", "tunnel_limit_reached", "browser_terminal_limit_reached", "raw_tunnels_limit_reached", "account_deletion_console_only", "transfer_too_large", maintenance.Code, "team_limit",
+	case "machine_limit_reached", "tunnel_limit_reached", "browser_terminal_limit_reached", "raw_tunnels_limit_reached", "tunnel_names_limit_reached", "account_deletion_console_only", "transfer_too_large", maintenance.Code, "team_limit",
 		"invalid_recipe", "invalid_recipe_reach", "unknown_vault", "unknown_repository", "vault_key_missing", "recipe_name_taken", "recipe_token_taken",
 		"confirmation_required", "recipe_invalid", "recipe_expired", "recipe_replaced", "recipe_full", "recipe_machine_exists", "recipe_session_used", "vault_in_use", "vault_name_taken":
 		// The authored message plus the vetted billing or console link from the response (apiErrorMessageFor).
 		return apiErr.Message
 	case "policy_version_conflict", "policy_changes_unconfirmed", "invalid_policy", "policy_refuses_change", "policy_edit_forbidden", "policy_read_forbidden", "policy_explain_forbidden", "api_token_name_taken", "invalid_api_token_scope", "api_token_invalid", "outside_token_scope", "outside_recipe_reach",
-		"team_sso_required", "directory_managed", "invitation_domain_not_verified":
+		api.TeamApprovalRequiredCode, "directory_managed", "invitation_domain_not_verified":
 		return api.PublicMessage(apiErr.Code)
+	case "machine_team_limit": // the server's sentence has the number
+		return sentence(cmp.Or(apiErr.ServerMessage, apiErr.Message))
+	case "tunnel_domain_required": // the server's sentence says what is missing
+		return sentence(cmp.Or(apiErr.ServerMessage, apiErr.Message)) + " To add a domain and see its records, run `pb domain add <domain>`, then `pb domain show <domain>`."
 	case "edge_policy_transition_required":
 		return "A public tunnel takes a list of emails or domains as it runs; to make it private or team-only, change its access first."
 	case "credits_exhausted":
@@ -1064,21 +1081,21 @@ func friendlyAPIError(err error) string {
 	case "machine_offline":
 		message := offlineMachineError(cmp.Or(apiErr.Machine, "the machine")).Error()
 		if apiErr.Details["no_team_storage"] == true { // a teammate's machine
-			message += "; or ask a team admin to connect storage (`pb team bucket set`): files then wait there for offline machines"
+			message += "; or ask a team admin to connect storage (`pb team bucket set <team>`) so files wait for offline machines"
 		}
 		if apiErr.Details["hold_not_allowed"] == true {
-			message += "; the team's policy (hold_files) does not allow this machine to hold files for it"
+			message += "; your team's policy does not allow this machine to hold files for it"
 		}
 		return message
-	case "holder_unavailable", "receiver_key_missing": // the server's sentence says what the machine needs
+	case "holder_unavailable", "receiver_key_missing", "machine_name_conflict": // the server's sentence says what the machine needs, or what has the name
 		return cmp.Or(apiErr.ServerMessage, apiErr.Message)
 	case "machine_revoked":
-		return "this machine has been disconnected or revoked; repair or reconnect it in the Paperboat dashboard"
+		return "this machine has been disconnected or revoked; reconnect it from Machines in the console"
 	case "workspace_unavailable", "invalid_workspace":
 		if apiErr.Workspace == "" {
 			return api.PublicMessage(apiErr.Code)
 		}
-		return fmt.Sprintf("The workspace %q is unavailable: it does not exist or this account is not a member of it. Run `pb switch personal` or choose another workspace.", apiErr.Workspace)
+		return fmt.Sprintf("The workspace %q is unavailable: it does not exist or this account is not a member of it. Run `pb switch` to list available workspaces, or `pb switch personal` to return to Personal.", apiErr.Workspace)
 	}
 	return ""
 }
@@ -1198,15 +1215,13 @@ func resumeConnectInfo(previous resolver.ConnectInfo, prepare func(*resolver.Ter
 	return previous, true
 }
 
-// runDetachable runs a terminal session that the user may detach from with `~.` (G-11). Detaching cancels the
-// session's context, so session.Run ends through its normal teardown (terminal cleanup, raw mode restored, telemetry
-// drained) and the remote session stays alive for pb attach; a user detach exits 0, not the 130 of a cancelled link.
-// Closing the link alone published the cancelled reattach's 130 as pb's exit code. Like OpenSSH's `~.`
-// (clientloop.c process_escapes sets quit_pending), the escape only asks the loop to end.
+// runDetachable runs a terminal session that the user may detach from with `~.`. Detaching cancels the session's
+// context, so session.Run ends through its normal teardown and the remote session stays alive for pb attach; a user
+// detach exits 0, not the 130 of a cancelled link.
 func runEscapableSession(ctx context.Context, conn tunnel.Conn, closeLink func(), newInput func(detach func()) io.WriteCloser, opts ...session.RunOption) (int, error) {
 	return runDetachable(ctx, func(sessionCtx context.Context, detach func()) (int, error) {
-		// Closing the attached link first detaches it without ending the remote session (as before); the cancel
-		// then ends session.Run through its teardown.
+		// Closing the attached link first detaches it without ending the remote session; the cancel then ends session.Run
+		// through its teardown.
 		return session.Run(sessionCtx, conn, newInput(func() { closeLink(); detach() }), opts...)
 	})
 }

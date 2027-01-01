@@ -330,18 +330,18 @@ class Nodes(unittest.TestCase):
 
     def test_runtime_base_domain_wires_carrier_tunnel_for_dns_edges_and_shared_relays(self):
         nodes = [
-            {"id": "anvit", "role": "relay", "host": "anvit.node.example.test", "tcp_port": 443},
-            {"id": "anvit", "role": "edge", "host": "anvit.node.example.test", "tcp_port": 443},
+            {"id": "in-1", "role": "relay", "host": "in-1.node.example.test", "tcp_port": 443},
+            {"id": "in-1", "role": "edge", "host": "in-1.node.example.test", "tcp_port": 443},
             {"id": "eu-1", "role": "edge", "host": "eu-1.node.example.test", "tcp_port": 443},
             {"id": "ip-only", "role": "edge", "host": "127.0.0.1", "tcp_port": 443},
         ]
         cfg = {"edge_check_url": "https://tunnel.example.test/", "edge_expect": "hello", "runtime_base_domain": "runtime.example.test"}
         got = {c["unit"]: c for c in sr.node_checks(nodes, cfg)}
-        self.assertEqual(got["device:edge:anvit"]["carrier_tunnel"], {"url": "wss://anvit.runtime.example.test/_paperboat/carrier-tunnel?to=edge", "also_relay": True})
+        self.assertEqual(got["device:edge:in-1"]["carrier_tunnel"], {"url": "wss://in-1.runtime.example.test/_paperboat/carrier-tunnel?to=edge", "also_relay": True})
         self.assertEqual(got["device:edge:eu-1"]["carrier_tunnel"], {"url": "wss://eu-1.runtime.example.test/_paperboat/carrier-tunnel?to=edge", "also_relay": False})
         self.assertNotIn("carrier_tunnel", got["device:edge:ip-only"])
         only_tunnel = {c["unit"]: c for c in sr.node_checks(nodes, {"runtime_base_domain": "runtime.example.test"})}
-        self.assertEqual(only_tunnel["device:edge:anvit"]["kind"], "carrier_tunnel")
+        self.assertEqual(only_tunnel["device:edge:in-1"]["kind"], "carrier_tunnel")
         self.assertNotIn("device:edge:ip-only", only_tunnel)
 
     def test_an_edge_is_asked_at_its_own_address(self):

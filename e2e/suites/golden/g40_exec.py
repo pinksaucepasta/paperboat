@@ -7,7 +7,7 @@ from e2e.core.meta import golden
 from e2e.fixtures import smokerun
 from e2e.suites.golden import common
 
-LONG_SECONDS = 1801  # F4-02: more than 30 minutes
+LONG_SECONDS = 1801  # more than 30 minutes
 SCRIPTS = ('exec_cancel', 'exec_lifecycle', 'exec_long')
 
 

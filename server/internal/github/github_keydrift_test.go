@@ -62,6 +62,7 @@ func TestUndecryptableTokenIsDisconnected(t *testing.T) {
 	cfg := config.Config{}
 	cfg.Secrets.EncryptionKey = "a-different-encryption-key-after-rotation"
 	cfg.GitHub.OAuthScopes = []string{"repo"}
+	cfg.Secrets.GitHubClientID = "client-id"
 	service := NewService(store, audit.NewWriter(store), &FakeClient{}, cfg)
 
 	if _, _, err := service.ResolvePrivateRepository(ctx, userID, "1"); err != ErrNotConnected {
@@ -126,6 +127,7 @@ func TestProvisionConfigRepoReconcilesTimeoutAfterCreate(t *testing.T) {
 	cfg := config.Config{}
 	cfg.Secrets.EncryptionKey = encryptionKey
 	cfg.GitHub.OAuthScopes = []string{"repo"}
+	cfg.Secrets.GitHubClientID = "client-id"
 	cfg.GitHub.ConfigRepoName = "paperboat-config"
 	cfg.GitHub.ConfigRepoBranch = "main"
 	client := &timeoutAfterCreateClient{FakeClient: FakeClient{User: GitHubUser{Login: "octocat"}}}

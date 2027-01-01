@@ -39,11 +39,11 @@ type errorCount struct {
 }
 
 type errorIssue struct {
-	Name, URL    string
-	Last         time.Time
-	Older, Newer errorCount // the rate is what lies between them
-	Opened       time.Time  // zero: it was there at the first answer and has not stood out since
-	Back, Often  bool
+	Name, Project string
+	Last          time.Time
+	Older, Newer  errorCount // the rate is what lies between them
+	Opened        time.Time  // zero: it was there at the first answer and has not stood out since
+	Back, Often   bool
 }
 
 // nextErrors is the look after the tracker answered again.
@@ -75,7 +75,7 @@ func nextErrors(old ErrorLook, open, solved []operatorreporting.Issue, now time.
 		} else {
 			issue.Newer.N = max(issue.Newer.N, i.Count)
 		}
-		issue.Name, issue.URL, issue.Last = i.ShortID, i.URL, i.LastSeen
+		issue.Name, issue.Project, issue.Last = i.ShortID, i.Project, i.LastSeen
 		if issue.Name == "" {
 			issue.Name = i.Project + " " + i.ID
 		}
@@ -106,7 +106,8 @@ func errorFindings(w World) []Finding {
 		} else if i.Back {
 			rule, title, what = "error_back", "Error "+i.Name+" came back", "It was solved and came back."
 		}
-		out = append(out, finding(rule, "error:"+id, "errors", title, "Errors. "+what+" "+i.URL, i.Opened))
+		// The key names the error's page in the admin panel (Problem.link).
+		out = append(out, finding(rule, "error:"+i.Project+"/"+id, "errors", title, "Errors. "+what, i.Opened))
 	}
 	if w.Now.Sub(w.Errors.Seen) > silentErrors {
 		out = append(out, finding("report_stopped", "silent:errors", "errors", "The error tracker stopped answering", "Errors. New ones are not noticed.", w.Errors.Seen))

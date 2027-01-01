@@ -16,8 +16,11 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 	"github.com/pinksaucepasta/paperboat/cli/internal/atomicfile"
+	"github.com/pinksaucepasta/paperboat/cli/internal/cliout"
 	"github.com/pinksaucepasta/paperboat/cli/internal/config"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
+	"github.com/pinksaucepasta/paperboat/cli/internal/selfupdate"
+	"github.com/pinksaucepasta/paperboat/shared/releaseindex"
 	"github.com/spf13/cobra"
 )
 
@@ -58,8 +61,7 @@ func cliUpdatePolicyCacheFor(command *cobra.Command) (cachePath string, cfg *con
 
 // forgetUpdatePolicyAfterRefusal drops the cached policy when the server refused a request as update_required: the
 // cache can hold an empty policy for up to an hour, a floor set after it was fetched is invisible to the pre-command
-// gate until then, and the commands that follow a server refusal ran to the peer and failed natively (F14-07 on
-// the staging fixture: `pb exec` said 'reached but did not open the connection' after `pb machine list` was refused).
+// gate until then, and the commands that follow a server refusal would run to the peer and fail natively.
 func forgetUpdatePolicyAfterRefusal(cachePath string, err error) {
 	var refusal *api.APIError
 	if cachePath != "" && errors.As(err, &refusal) && refusal.Status == http.StatusUpgradeRequired && refusal.Code == "update_required" {
@@ -81,12 +83,10 @@ func checkCLIUpdatePolicy(command *cobra.Command) error {
 	}
 	policy, err := freshCLIUpdatePolicy(cachePath)
 	if err != nil {
-		ctx, cancel := context.WithTimeout(command.Context(), time.Second)
-		defer cancel()
-		client := &http.Client{Transport: directTransport, Timeout: time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
-		if policy, err = deps.fetch(ctx, issuer, client); err == nil {
-			_ = saveCLIUpdatePolicy(cachePath, policy)
-		} else if policy, err = readCLIUpdatePolicy(cachePath); err != nil {
+		if policy, err = askCLIUpdatePolicy(command.Context(), issuer, cachePath); err != nil {
+			policy, err = readCLIUpdatePolicy(cachePath)
+		}
+		if err != nil {
 			return nil // The server still enforces incompatible requests.
 		}
 	}
@@ -110,14 +110,68 @@ func checkCLIUpdatePolicy(command *cobra.Command) error {
 	return nil
 }
 
+func updatePolicyClient() *http.Client {
+	return &http.Client{Transport: directTransport, Timeout: time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+}
+
+// askCLIUpdatePolicy asks the server and keeps its answer.
+func askCLIUpdatePolicy(ctx context.Context, issuer, cachePath string) (api.UpdatePolicy, error) {
+	ctx, cancel := context.WithTimeout(ctx, time.Second)
+	defer cancel()
+	policy, err := updatePolicyDependenciesOf(ctx).fetch(ctx, issuer, updatePolicyClient())
+	if err == nil {
+		_ = saveCLIUpdatePolicy(cachePath, policy)
+	}
+	return policy, err
+}
+
+// olderServerNotice says that the server this command talks to is older than this pb, else "". A kept answer that says so is
+// asked again: the admin may have updated the server since.
+func olderServerNotice(command *cobra.Command) string {
+	running := updatePolicyDependenciesOf(command.Context()).version()
+	if !releaseindex.IsVersion(running) {
+		return ""
+	}
+	cachePath, _, issuer, ok := cliUpdatePolicyCacheFor(command)
+	if !ok {
+		return ""
+	}
+	policy, err := freshCLIUpdatePolicy(cachePath)
+	if order, _ := selfupdate.CompareVersions(policy.ServerVersion, running); err != nil || order < 0 {
+		if asked, err := askCLIUpdatePolicy(command.Context(), issuer, cachePath); err == nil {
+			policy = asked
+		}
+	}
+	ctx, cancel := context.WithTimeout(command.Context(), time.Second)
+	defer cancel()
+	return api.OlderServerNotice(ctx, issuer, updatePolicyClient(), "pb", running, policy.ServerVersion)
+}
+
+// withOlderServer adds that sentence to the message of a failure an older server can cause.
+func withOlderServer(command *cobra.Command, message string, err error) string {
+	if command == nil || !api.OlderServerMayCause(err) {
+		return message
+	}
+	if notice := olderServerNotice(command); notice != "" {
+		return sentence(message) + " " + notice
+	}
+	return message
+}
+
+func writeOlderServerNotice(command *cobra.Command) {
+	if notice := olderServerNotice(command); notice != "" {
+		cliout.Warning(command.ErrOrStderr(), notice)
+	}
+}
+
 func commandFlagString(command *cobra.Command, name string) string {
 	value, _ := command.Flags().GetString(name)
 	return value
 }
 
 // cliPolicyCachePath is in the login user's statedir cache; a root command keeps none, so it never leaves a
-// root-owned file in the login user's state (B8), and before `pb install` nobody keeps one: a standard user's cache
-// created C:\ProgramData\Paperboat, which the installer then refused as another account's (golden G-06).
+// root-owned file in the login user's state, and before `pb install` nobody keeps one: a standard user's cache
+// would create C:\ProgramData\Paperboat, which the installer then refuses as another account's.
 func cliPolicyCachePath(issuer, configPath string) string {
 	if statedir.Privileged() || notInstalled() {
 		return ""
@@ -128,7 +182,7 @@ func cliPolicyCachePath(issuer, configPath string) string {
 }
 
 // cliUpdatePolicyFresh is how long a fetched policy is used without asking the server again: every command
-// checks it, and pb ssh runs per connection (F5-07). The server still refuses incompatible requests.
+// checks it, and pb ssh runs per connection. The server still refuses incompatible requests.
 const cliUpdatePolicyFresh = time.Hour
 
 func freshCLIUpdatePolicy(path string) (api.UpdatePolicy, error) {

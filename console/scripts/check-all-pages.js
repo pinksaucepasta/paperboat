@@ -1,18 +1,7 @@
-// Browser check of every console page (F2-07 / S2 quality pass). Paste into the console of a
-// signed-in tab on any console page of the workspace to check (select it with the pb-workspace
-// cookie first). READ ONLY: it navigates with the app router, never clicks buttons and never
-// posts. For each route it records and flags:
-//   - console errors, uncaught errors and unhandled rejections while the page loaded,
-//   - dead links (internal links that 404, "#" links without a target),
-//   - text a person should never see: "undefined", "null", "NaN", "[object Object]", snake_case
-//     error codes, "HTTP 5xx", "Failed to fetch" and similar,
-//   - empty states ("No …", "Nothing …", "Not set up") without a button or link to act on,
-//   - API calls that failed (>= 400, except 401/404 probes) whose page shows a raw code or no
-//     human sentence at all.
-// `window.__only` limits the run to a list of routes; `window.__fail` (503 or "network") makes every
-// API read fail to see what people are told. `window.__machine` (default: the first online machine) picks the machine whose tabs are visited;
-// `window.__tunnel` the tunnel. Findings are in window.__findings (also returned); progress in
-// window.__checkSteps. Nothing is left changed.
+// Read-only browser check of every console page: errors, dead links, raw codes or "undefined" on screen, empty states
+// without an action, and failed API calls. Paste into a signed-in tab. `window.__only` limits the routes, `window.__fail`
+// (503 or "network") makes every read fail, `window.__machine` and `window.__tunnel` pick what is visited. Findings are
+// in window.__findings.
 ;(async () => {
   const findings = []
   const steps = []
@@ -158,6 +147,8 @@
       // Next keeps visited pages mounted but hidden: their lines were judged on their own route.
       if (element.children.length > 0 || element.closest(hidden) || !element.getClientRects().length) continue
       const text = element.textContent.trim()
+      // An empty chart says so where its bars would be; it asks for nothing.
+      if (text === "No traffic in this period") continue
       if (text.length > 200 || !/^(No |Nothing |You (have|don’t have) no|Not set up|There (are|is) no)/i.test(text))
         continue
       let box = element

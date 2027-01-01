@@ -133,6 +133,16 @@ func text(from row, name string) string {
 	return value
 }
 
+func texts(from row, name string) (out []string) {
+	list, _ := from[name].([]any)
+	for _, item := range list {
+		if item, ok := item.(string); ok {
+			out = append(out, item)
+		}
+	}
+	return out
+}
+
 func sub(from row, name string) row {
 	value, _ := from[name].(map[string]any)
 	return value

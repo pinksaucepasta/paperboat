@@ -6,10 +6,10 @@ import (
 	"time"
 )
 
-func (b *Bar) SetIdentity(project, session string) {
+func (b *Bar) SetIdentity(computer, terminal string) {
 	b.mu.Lock()
-	b.project = safeLabel(project)
-	b.session = safeLabel(session)
+	b.computer = safeLabel(computer)
+	b.terminal = safeLabel(terminal)
 	b.updateTitleLocked()
 	b.drawLocked()
 	b.mu.Unlock()
@@ -31,15 +31,12 @@ func (b *Bar) updateTitleLocked() {
 		_, _ = fmt.Fprint(b.serializedOut, "\x1b[22;0t")
 		b.titlePushed = true
 	}
-	project, session, _ := b.identityLocked()
-	if b.privacy {
-		project, session = "private", "session"
-	}
+	computer, terminal, _ := b.identityLocked()
 	mark := ""
 	if b.recording {
 		mark = "● REC · "
 	}
-	_, _ = fmt.Fprintf(b.serializedOut, "\x1b]0;%sPaperboat - %s / %s\x07", mark, project, session)
+	_, _ = fmt.Fprintf(b.serializedOut, "\x1b]0;%sPaperboat - %s / %s\x07", mark, computer, terminal)
 }
 
 func (b *Bar) restoreTitleLocked() {
@@ -87,16 +84,6 @@ func (b *Bar) SetDebugVersions(local, remote string) {
 	b.mu.Unlock()
 }
 
-// SetUsage updates the account-level values exposed by the credits and
-// storage widgets. Values are server-authoritative and already display-safe.
-func (b *Bar) SetUsage(credits, storage string) {
-	b.mu.Lock()
-	b.credits = safeLabel(credits)
-	b.storage = safeLabel(storage)
-	b.drawLocked()
-	b.mu.Unlock()
-}
-
 // SetRecording shows or hides the REC mark, which no layout or width hides, and marks the terminal
 // title while the session is recorded.
 func (b *Bar) SetRecording(recording bool) {
@@ -111,15 +98,6 @@ func (b *Bar) SetRecording(recording bool) {
 	// Painted now, not at the next coalesced redraw: the host sends REC ahead of the session's first output, and the
 	// mark must not land after the history that follows.
 	b.drawNowLocked()
-	b.mu.Unlock()
-}
-
-// SetConfigSync updates the persistent config_sync widget without exposing
-// server error details or synced paths.
-func (b *Bar) SetConfigSync(state string) {
-	b.mu.Lock()
-	b.configSync = safeLabel(state)
-	b.drawLocked()
 	b.mu.Unlock()
 }
 

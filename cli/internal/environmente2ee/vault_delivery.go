@@ -180,6 +180,3 @@ func OpenTeamGrant(ctx context.Context, g TeamGrant, issuer, account string, vau
 	}
 	return key, nil
 }
-
-// ProjectionSource pins the complete source head used to materialize selected
-// values. The server fences projections whenever one of these heads changes.

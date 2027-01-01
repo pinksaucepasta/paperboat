@@ -5,6 +5,7 @@ package machineguard
 import (
 	"context"
 	"errors"
+	"net/netip"
 	"time"
 )
 
@@ -17,9 +18,9 @@ var ErrPortInUse = errors.New("protected port is already in use")
 // its machines keep working.
 var ErrListenerRefused = errors.New("protected listener refused")
 
-// ErrNamesRefused reports machine names the guard did not publish (no protected listener serves them yet, or
-// another connection of the same OS user publishes them). The guard keeps every other name: a clash degrades
-// only that item, never the whole reconcile (multi-account hosts, PLAN 3b).
+// ErrNamesRefused reports machine names the guard did not publish (no protected listener serves them yet, or another
+// connection of the same OS user publishes them). The guard keeps every other name: a clash degrades only that item,
+// never the whole reconcile.
 var ErrNamesRefused = errors.New("protected machine names refused")
 
 // LowPortsRefused is why a container run without root has no local https names and no local ports below 1024 where its
@@ -44,7 +45,6 @@ func (listenerRefusal) Is(target error) bool { return target == ErrListenerRefus
 
 // exchangeTimeout bounds one client request, above the server's operationTimeout: acquire and apply run
 // pfctl/ifconfig/iptables/netsh, which take seconds on a busy host, and a status waits behind them.
-// Prior art: tailscale wgengine/router/osrouter/router_linux.go runs each ip/iptables command without a short RPC cap.
 const exchangeTimeout = 10 * time.Second
 
 // guardDeadline is the guard running out of time on an operation: callers retry it as a timeout.
@@ -97,6 +97,9 @@ type Config struct {
 	// ControlURL (root/install.json) is where RunInProcess discovers the local access domain when none is given or
 	// recorded yet (a fresh install): without one every protected machine name is refused.
 	ControlURL string
+	// sshRules are the PF nat rules of the managed SSH connections this guard holds (macOS); a guard that starts, stops or
+	// failed has none.
+	sshRules string
 }
 type request struct {
 	Operation string `json:"operation"`
@@ -106,8 +109,8 @@ type request struct {
 	// Protocol is "udp" for a UDP address, else empty: TCP.
 	Protocol string            `json:"protocol,omitempty"`
 	Names    map[string]string `json:"names,omitempty"`
-	// Account and Machine name the claim a machine listener belongs to (PLAN 3b multi-account hosts); the guard
-	// answers with the address it assigned. Machines is the complete set of an account for the "claims" operation.
+	// Account and Machine name the claim a machine listener belongs to; the guard answers with the address it assigned.
+	// Machines is the complete set of an account for the "claims" operation.
 	Account  string   `json:"account,omitempty"`
 	Machine  string   `json:"machine,omitempty"`
 	Machines []string `json:"machines,omitempty"`
@@ -121,6 +124,10 @@ type request struct {
 	// PAC is the private-tunnel PAC this daemon's browser gets from the guard's PAC endpoint ("tunnel_pac");
 	// empty withdraws it.
 	PAC string `json:"pac,omitempty"`
+	// Reader is the program's and the proxy's end of a connection a program of this user reads the PAC on, after an exit
+	// node was turned on ("switch"); Keep are the networks that stay direct (EndDirect).
+	Reader []netip.AddrPort `json:"reader,omitempty"`
+	Keep   []netip.Prefix   `json:"keep,omitempty"`
 }
 type response struct {
 	TCPListeners []TCPListener      `json:"tcp_listeners,omitempty"`
@@ -159,13 +166,16 @@ type RuntimeStatus struct {
 	// Refused is the last program the guard kept from this user's private addresses within refusedShownFor, in words
 	// (user mode, where the guard checks every caller itself).
 	Refused string `json:"refused,omitempty"`
+	// StillDirect: an exit node was turned on a moment ago, and a connection one of this user's programs had open may still go
+	// straight to the internet.
+	StillDirect bool `json:"still_direct,omitempty"`
 	// Features names the protocol additions this guard understands; a client sends a request field only when
 	// its guard lists the feature, since an older guard decodes requests strictly.
 	Features []string `json:"features,omitempty"`
 }
 
 // FeatureAddressClaims means acquire takes account and machine and answers with the assigned address; the claims
-// operation releases absent machines (PLAN 3b multi-account hosts).
+// operation releases absent machines.
 const FeatureAddressClaims = "address_claims"
 
 // FeatureGatewayRouting means the guard owns the browser gateway ports for every OS user and routes each connection

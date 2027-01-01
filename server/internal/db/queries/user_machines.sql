@@ -17,14 +17,14 @@ INSERT INTO user_machine_pairings (
   can_reuse_runtime_identity, keep_awake, state, installation_state, generation, approved_by_user_id, user_machine_id,
   authenticated_setup_cli_session_id, authenticated_setup_operation_id,
   authenticated_setup_generation,
-  approved_at, expires_at
+  approved_at, expires_at, origin, api_token_id, recipe_id
 ) VALUES (
   sqlc.arg(id), sqlc.arg(verifier_hash), sqlc.arg(user_code), sqlc.arg(requested_alias),
   sqlc.arg(platform), sqlc.arg(architecture), sqlc.arg(workspace_root), sqlc.arg(runtime_versions),
   sqlc.arg(public_identity_key), sqlc.narg(ssh_user), sqlc.narg(ssh_port),
   sqlc.arg(can_reuse_runtime_identity), sqlc.arg(keep_awake), 'approved', 'approved', 1, sqlc.arg(user_id), sqlc.arg(user_machine_id),
   sqlc.arg(cli_client_session_id), sqlc.arg(operation_id), sqlc.arg(installation_generation),
-  now(), sqlc.arg(expires_at)
+  now(), sqlc.arg(expires_at), sqlc.arg(origin)::text, sqlc.narg(api_token_id), sqlc.narg(recipe_id)
 )
 ON CONFLICT (authenticated_setup_cli_session_id, authenticated_setup_operation_id)
   WHERE authenticated_setup_cli_session_id IS NOT NULL
@@ -51,8 +51,8 @@ ON CONFLICT (user_machine_id) DO UPDATE SET
 
 -- name: CreateBootstrapPairing :one
 INSERT INTO user_machine_pairings
-(id,bootstrap_owner_account,operation_id,idempotency_key,bootstrap_token_hash,bootstrap_token_ciphertext,state,installation_state,generation,expires_at,workspace_team_id)
-VALUES (sqlc.arg(id),sqlc.arg(user_id),sqlc.arg(operation_id),sqlc.arg(idempotency_key),sqlc.arg(bootstrap_token_hash),sqlc.arg(bootstrap_token_ciphertext),'awaiting_bootstrap','awaiting_bootstrap',1,sqlc.arg(expires_at),sqlc.narg(workspace_team_id))
+(id,bootstrap_owner_account,operation_id,idempotency_key,bootstrap_token_hash,bootstrap_token_ciphertext,state,installation_state,generation,expires_at,workspace_team_id,origin,api_token_id,recipe_id)
+VALUES (sqlc.arg(id),sqlc.arg(user_id),sqlc.arg(operation_id),sqlc.arg(idempotency_key),sqlc.arg(bootstrap_token_hash),sqlc.arg(bootstrap_token_ciphertext),'awaiting_bootstrap','awaiting_bootstrap',1,sqlc.arg(expires_at),sqlc.narg(workspace_team_id),sqlc.arg(origin)::text,sqlc.narg(api_token_id),sqlc.narg(recipe_id))
 ON CONFLICT (bootstrap_owner_account,idempotency_key) DO UPDATE SET idempotency_key=excluded.idempotency_key
 RETURNING *;
 
@@ -103,7 +103,8 @@ SET state='awaiting_bootstrap',installation_state='awaiting_bootstrap',generatio
     workspace_root=NULL,public_identity_key=NULL,runtime_versions='{}'::jsonb,ssh_user=NULL,ssh_port=NULL,
     approved_by_user_id=NULL,approved_at=NULL,denied_at=NULL,
     installation_config_ciphertext=NULL,installation_config_nonce=NULL,installation_config_consumed_at=NULL,
-    installation_recovery_operation_key=NULL,expires_at=sqlc.arg(expires_at),cancelled_at=NULL,updated_at=now()
+    installation_recovery_operation_key=NULL,expires_at=sqlc.arg(expires_at),cancelled_at=NULL,updated_at=now(),
+    origin=sqlc.arg(origin)::text,api_token_id=sqlc.narg(api_token_id),recipe_id=sqlc.narg(recipe_id)
 WHERE id=sqlc.arg(id) AND bootstrap_owner_account=sqlc.arg(user_id)
   AND authenticated_setup_cli_session_id IS NULL
   AND installation_state IN ('cancelled','expired','denied','failed_retryable')
@@ -172,13 +173,6 @@ SELECT EXISTS (
     AND current_period_end > now()
 );
 
--- name: GetActiveUserMachineSeatQuantity :one
-SELECT seat_quantity FROM user_machine_entitlements
-WHERE user_id = sqlc.arg(user_id)
-  AND state = 'active'
-  AND current_period_start <= now()
-  AND current_period_end > now();
-
 -- name: UpsertUserMachineEntitlement :exec
 INSERT INTO user_machine_entitlements (id,user_id,provider_subscription_id,product_code,state,seat_quantity,allowance_bytes,current_period_start,current_period_end)
 VALUES (sqlc.arg(id),sqlc.arg(user_id),sqlc.arg(provider_subscription_id),sqlc.arg(product_code),sqlc.arg(state),sqlc.arg(seat_quantity),sqlc.arg(allowance_bytes),sqlc.arg(current_period_start),sqlc.arg(current_period_end))
@@ -200,55 +194,6 @@ WHERE user_id = sqlc.arg(user_id)
   AND seat_state = 'occupied'
   AND deleted_at IS NULL
   AND state IN ('pending', 'online', 'offline');
-
--- name: RevokeUserMachinesForEntitlement :many
-WITH revoked AS (
-  UPDATE user_machines
-  SET state = 'revoked', online = false, seat_state = 'released', revoked_at = now(), updated_at = now(), version = version + 1
-  WHERE user_id = sqlc.arg(user_id)
-    AND seat_state = 'occupied'
-    AND deleted_at IS NULL
-    AND state IN ('pending', 'online', 'offline')
-  RETURNING id
-), expired_installations AS (
-  UPDATE user_machine_pairings pairing
-  SET state = 'expired', expires_at = least(pairing.expires_at, now()), updated_at = now()
-  FROM revoked
-  WHERE pairing.user_machine_id = revoked.id
-    AND pairing.authenticated_setup_cli_session_id IS NOT NULL
-    AND pairing.state IN ('approved', 'consumed')
-  RETURNING pairing.authenticated_setup_helper_enrollment_id
-), revoked_grants AS (
-  UPDATE control_helper_enrollments enrollment
-  SET state = 'revoked', revoked_at = coalesce(enrollment.revoked_at, now())
-  FROM expired_installations
-  WHERE enrollment.id = expired_installations.authenticated_setup_helper_enrollment_id
-    AND enrollment.state = 'pending'
-    AND enrollment.revoked_at IS NULL
-)
-SELECT id FROM revoked;
-
--- name: RevokeUserMachinesOverSeatLimit :many
-WITH excess AS (
-  SELECT candidate.id
-  FROM user_machines AS candidate
-  WHERE candidate.user_id = sqlc.arg(user_id)
-    AND seat_state = 'occupied'
-    AND deleted_at IS NULL
-    AND state IN ('pending', 'online', 'offline')
-  ORDER BY coalesce(enrolled_at, created_at) ASC, created_at ASC, id ASC
-  OFFSET sqlc.arg(seat_quantity)
-)
-UPDATE user_machines AS machine
-SET state = 'revoked', online = false, seat_state = 'released', revoked_at = now(), updated_at = now(), version = version + 1
-FROM excess
-WHERE machine.id = excess.id
-RETURNING machine.id, machine.environment_id;
-
--- name: ListRevokedUserMachineEnvironmentsForUser :many
-SELECT id, environment_id FROM user_machines
-WHERE user_id = sqlc.arg(user_id) AND state = 'revoked'
-ORDER BY id;
 
 -- name: GetUserMachinePairingForVerifier :one
 SELECT * FROM user_machine_pairings
@@ -305,15 +250,13 @@ SET availability_mode = 'keep_awake',
     availability_desired_version = availability_desired_version + 1,
     availability_status = 'pending', availability_error_code = NULL,
     updated_at = now(), version = version + 1
-WHERE id = sqlc.arg(id) AND user_id = sqlc.arg(user_id) AND deleted_at IS NULL
+WHERE id = sqlc.arg(id) AND machine_management_allowed(sqlc.arg(user_id),id) AND deleted_at IS NULL
   AND availability_mode <> 'keep_awake'
 RETURNING *;
 
--- name: UserMachineAliasExists :one
-SELECT EXISTS (
-  SELECT 1 FROM user_machines
-  WHERE user_id = sqlc.arg(user_id) AND owner_team_id IS NULL AND lower(alias) = lower(sqlc.arg(alias)) AND deleted_at IS NULL
-);
+-- name: PersonalNameHolder :one
+SELECT coalesce((SELECT CASE WHEN service_id IS NULL THEN 'machine' ELSE 'service' END FROM workspace_names
+  WHERE workspace = sqlc.arg(user_id) AND name = lower(sqlc.arg(name))), '')::text;
 
 -- name: LockUserMachineAliases :exec
 SELECT pg_advisory_xact_lock(hashtextextended(sqlc.arg(user_id), 0));
@@ -333,8 +276,9 @@ WHERE id = sqlc.arg(id) AND deleted_at IS NULL AND revoked_at IS NULL
   AND public_identity_key IS NOT NULL AND seat_state = 'occupied';
 
 -- name: GetOwnedActiveUserMachineForControl :one
+-- A team's machine is its owner's and admins' to sign in again, with the machine's own key as for everybody.
 SELECT * FROM user_machines
-WHERE id = sqlc.arg(id) AND user_id = sqlc.arg(user_id)
+WHERE id = sqlc.arg(id) AND machine_management_allowed(sqlc.arg(user_id),id)
   AND deleted_at IS NULL AND revoked_at IS NULL AND public_identity_key IS NOT NULL AND seat_state = 'occupied';
 
 -- name: CreateMachineControlRenewal :one
@@ -459,7 +403,7 @@ SET alias = sqlc.arg(alias), workspace_root = sqlc.arg(workspace_root),
  runtime_versions = sqlc.arg(runtime_versions),
  updated_at = CASE WHEN alias IS DISTINCT FROM sqlc.arg(alias) OR workspace_root IS DISTINCT FROM sqlc.arg(workspace_root) OR runtime_versions IS DISTINCT FROM sqlc.arg(runtime_versions) THEN now() ELSE updated_at END,
  version = version + CASE WHEN alias IS DISTINCT FROM sqlc.arg(alias) OR workspace_root IS DISTINCT FROM sqlc.arg(workspace_root) OR runtime_versions IS DISTINCT FROM sqlc.arg(runtime_versions) THEN 1 ELSE 0 END
-WHERE id = sqlc.arg(id) AND user_id = sqlc.arg(user_id) AND machine_management_allowed(sqlc.arg(user_id),id) AND deleted_at IS NULL
+WHERE id = sqlc.arg(id) AND machine_management_allowed(sqlc.arg(user_id),id) AND deleted_at IS NULL
 RETURNING *;
 
 -- name: UpdateUserMachineMetadata :one
@@ -467,13 +411,13 @@ UPDATE user_machines
 SET alias = sqlc.arg(alias), runtime_versions = sqlc.arg(runtime_versions),
  updated_at = CASE WHEN alias IS DISTINCT FROM sqlc.arg(alias) OR runtime_versions IS DISTINCT FROM sqlc.arg(runtime_versions) THEN now() ELSE updated_at END,
  version = version + CASE WHEN alias IS DISTINCT FROM sqlc.arg(alias) OR runtime_versions IS DISTINCT FROM sqlc.arg(runtime_versions) THEN 1 ELSE 0 END
-WHERE id = sqlc.arg(id) AND user_id = sqlc.arg(user_id) AND machine_management_allowed(sqlc.arg(user_id),id) AND deleted_at IS NULL
+WHERE id = sqlc.arg(id) AND machine_management_allowed(sqlc.arg(user_id),id) AND deleted_at IS NULL
 RETURNING *;
 
 -- name: OccupyUserMachineSeat :execrows
 UPDATE user_machines
 SET seat_state = 'occupied', updated_at = now(), version = version + 1
-WHERE id = sqlc.arg(id) AND user_id = sqlc.arg(user_id)
+WHERE id = sqlc.arg(id) AND machine_management_allowed(sqlc.arg(user_id),id)
   AND seat_state = 'released' AND deleted_at IS NULL
   AND state IN ('pending','offline','online');
 
@@ -490,18 +434,18 @@ WHERE id = sqlc.arg(id) AND state = 'pending' AND expires_at > now();
 
 -- name: ListUserMachinesForUser :many
 SELECT * FROM user_machines
-WHERE id IN (SELECT id FROM live_user_machines) AND (machine_management_allowed(sqlc.arg(user_id),id) OR EXISTS(SELECT 1 FROM unnest(ARRAY['terminal','exec','managed_ssh','files','tunnel_manage']) cap WHERE machine_capability_allowed(sqlc.arg(user_id),id,cap)))
+WHERE id IN (SELECT id FROM live_user_machines) AND (machine_upkeep_allowed(sqlc.arg(user_id),id) OR EXISTS(SELECT 1 FROM unnest(ARRAY['terminal','exec','managed_ssh','files','tunnel_manage']) cap WHERE machine_capability_allowed(sqlc.arg(user_id),id,cap)))
 ORDER BY lower(alias), id
 LIMIT sqlc.arg(page_limit) OFFSET sqlc.arg(page_offset);
 
 -- name: CountUserMachinesForUser :one
 SELECT count(*)::integer FROM live_user_machines
-WHERE (machine_management_allowed(sqlc.arg(user_id),id) OR EXISTS(SELECT 1 FROM unnest(ARRAY['terminal','exec','managed_ssh','files','tunnel_manage']) cap WHERE machine_capability_allowed(sqlc.arg(user_id),id,cap)));
+WHERE (machine_upkeep_allowed(sqlc.arg(user_id),id) OR EXISTS(SELECT 1 FROM unnest(ARRAY['terminal','exec','managed_ssh','files','tunnel_manage']) cap WHERE machine_capability_allowed(sqlc.arg(user_id),id,cap)));
 
 -- name: ListUserMachinesInWorkspaceForUser :many
 SELECT m.* FROM user_machines m
 WHERE m.id IN (SELECT id FROM live_user_machines) AND (
-  (NOT sqlc.arg(workspace_set)::boolean AND (machine_management_allowed(sqlc.arg(user_id),m.id) OR EXISTS(
+  (NOT sqlc.arg(workspace_set)::boolean AND (machine_upkeep_allowed(sqlc.arg(user_id),m.id) OR EXISTS(
     SELECT 1 FROM unnest(ARRAY['terminal','exec','managed_ssh','files','tunnel_manage']) cap
     WHERE machine_capability_allowed(sqlc.arg(user_id),m.id,cap))))
   OR (sqlc.arg(workspace_set)::boolean AND sqlc.narg(workspace_team_id)::text IS NULL
@@ -510,7 +454,7 @@ WHERE m.id IN (SELECT id FROM live_user_machines) AND (
     AND EXISTS(SELECT 1 FROM teams t JOIN team_members member USING(team_id)
       WHERE t.team_id=sqlc.narg(workspace_team_id)::text AND t.deleted_at IS NULL AND NOT t.suspended
         AND member.account_id=sqlc.arg(user_id) AND member.active)
-    AND ((m.owner_team_id=sqlc.narg(workspace_team_id)::text AND machine_management_allowed(sqlc.arg(user_id),m.id))
+    AND ((m.owner_team_id=sqlc.narg(workspace_team_id)::text AND machine_upkeep_allowed(sqlc.arg(user_id),m.id))
       OR EXISTS(SELECT 1 FROM unnest(ARRAY['terminal','exec','managed_ssh','files','tunnel_manage']) cap
         WHERE team_machine_capability_allowed(sqlc.arg(user_id),sqlc.narg(workspace_team_id)::text,m.id,cap)))))
 ORDER BY lower(m.alias), m.id
@@ -519,7 +463,7 @@ LIMIT sqlc.arg(page_limit) OFFSET sqlc.arg(page_offset);
 -- name: CountUserMachinesInWorkspaceForUser :one
 SELECT count(*)::integer FROM live_user_machines m
 WHERE (
-  (NOT sqlc.arg(workspace_set)::boolean AND (machine_management_allowed(sqlc.arg(user_id),m.id) OR EXISTS(
+  (NOT sqlc.arg(workspace_set)::boolean AND (machine_upkeep_allowed(sqlc.arg(user_id),m.id) OR EXISTS(
     SELECT 1 FROM unnest(ARRAY['terminal','exec','managed_ssh','files','tunnel_manage']) cap
     WHERE machine_capability_allowed(sqlc.arg(user_id),m.id,cap))))
   OR (sqlc.arg(workspace_set)::boolean AND sqlc.narg(workspace_team_id)::text IS NULL
@@ -528,7 +472,7 @@ WHERE (
     AND EXISTS(SELECT 1 FROM teams t JOIN team_members member USING(team_id)
       WHERE t.team_id=sqlc.narg(workspace_team_id)::text AND t.deleted_at IS NULL AND NOT t.suspended
         AND member.account_id=sqlc.arg(user_id) AND member.active)
-    AND ((m.owner_team_id=sqlc.narg(workspace_team_id)::text AND machine_management_allowed(sqlc.arg(user_id),m.id))
+    AND ((m.owner_team_id=sqlc.narg(workspace_team_id)::text AND machine_upkeep_allowed(sqlc.arg(user_id),m.id))
       OR EXISTS(SELECT 1 FROM unnest(ARRAY['terminal','exec','managed_ssh','files','tunnel_manage']) cap
         WHERE team_machine_capability_allowed(sqlc.arg(user_id),sqlc.narg(workspace_team_id)::text,m.id,cap)))));
 
@@ -536,9 +480,19 @@ WHERE (
 SELECT * FROM user_machines
 WHERE id = sqlc.arg(id) AND user_id = sqlc.arg(user_id) AND owner_team_id IS NULL AND deleted_at IS NULL;
 
+-- name: GetManagedUserMachine :one
+-- GetUserMachineForUpdate without the lock: a machine to set up again, one's own or a team's whose owner or admin one is.
+SELECT * FROM user_machines
+WHERE id = sqlc.arg(id) AND machine_management_allowed(sqlc.arg(user_id),id) AND deleted_at IS NULL;
+
 -- name: GetUserMachineForUpdate :one
 SELECT * FROM user_machines
 WHERE id = sqlc.arg(id) AND machine_management_allowed(sqlc.arg(user_id),id) AND deleted_at IS NULL FOR UPDATE;
+
+-- name: GetUserMachineForUpkeep :one
+-- GetUserMachineForUpdate for whoever may look after the machine (policy action machine_manage), not install or replace it.
+SELECT * FROM user_machines
+WHERE id = sqlc.arg(id) AND machine_upkeep_allowed(sqlc.arg(user_id),id) AND deleted_at IS NULL FOR UPDATE;
 
 -- name: GetUserMachineForRemoval :one
 -- GetUserMachineForUpdate for removing, disconnecting or replacing the machine, which a suspended team's admins still may.
@@ -548,14 +502,14 @@ WHERE id = sqlc.arg(id) AND machine_removal_allowed(sqlc.arg(user_id),id) AND de
 -- name: RenameUserMachine :one
 UPDATE user_machines
 SET alias = sqlc.arg(alias), updated_at = now(), version = version + 1
-WHERE id = sqlc.arg(id) AND machine_management_allowed(sqlc.arg(user_id),id) AND deleted_at IS NULL
+WHERE id = sqlc.arg(id) AND machine_upkeep_allowed(sqlc.arg(user_id),id) AND deleted_at IS NULL
 RETURNING *;
 
 -- name: SetUserMachineDeviceTypeOverride :one
 -- Same permission as RenameUserMachine: whoever may manage the machine may pick its device type. NULL = Automatic.
 UPDATE user_machines
 SET device_type_override = sqlc.narg(device_type_override), updated_at = now(), version = version + 1
-WHERE id = sqlc.arg(id) AND machine_management_allowed(sqlc.arg(user_id),id) AND deleted_at IS NULL
+WHERE id = sqlc.arg(id) AND machine_upkeep_allowed(sqlc.arg(user_id),id) AND deleted_at IS NULL
 RETURNING *;
 
 -- name: SetUserMachineDeviceTypeDetected :one
@@ -584,7 +538,7 @@ UPDATE user_machines
 SET availability_mode=sqlc.arg(mode),
     availability_desired_version=availability_desired_version+1,
     availability_status='pending', availability_error_code=NULL, updated_at=now()
-WHERE id=sqlc.arg(id) AND machine_management_allowed(sqlc.arg(user_id),id) AND deleted_at IS NULL
+WHERE id=sqlc.arg(id) AND machine_upkeep_allowed(sqlc.arg(user_id),id) AND deleted_at IS NULL
   AND seat_state='occupied' AND state NOT IN ('revoked','disconnected','deleted')
   AND availability_desired_version=sqlc.arg(expected_version);
 
@@ -996,30 +950,37 @@ INSERT INTO user_machine_access_sessions (
   nullif(sqlc.arg(terminal_session_id),''),nullif(sqlc.arg(terminal_role),''),sqlc.narg(terminal_grant_generation),sqlc.narg(terminal_binding_generation),sqlc.narg(terminal_membership_generation),sqlc.narg(terminal_team_generation)
 );
 
+-- A team's own machine is chosen by whoever the team lets send files to it; a machine of one's own as before.
 -- name: GetUserTransferDestinationDefault :one
 SELECT m.* FROM user_transfer_destination_defaults d
 JOIN user_machines m ON m.id = d.machine_id
 WHERE d.user_id = sqlc.arg(user_id)
-  AND m.user_id = d.user_id
-  AND m.deleted_at IS NULL;
+  AND d.workspace_team_id = sqlc.arg(workspace_team_id)
+  AND m.deleted_at IS NULL
+  AND ((m.owner_team_id = d.workspace_team_id AND team_machine_capability_allowed(d.user_id, d.workspace_team_id, m.id, 'files'))
+    OR (m.owner_team_id IS NULL AND m.user_id = d.user_id AND (d.workspace_team_id = ''
+      OR EXISTS(SELECT 1 FROM team_resource_bindings b WHERE b.team_id = d.workspace_team_id AND b.resource_kind = 'machine' AND b.resource_id = m.id AND b.active))));
 
 -- name: SetUserTransferDestinationDefault :one
-INSERT INTO user_transfer_destination_defaults (user_id, machine_id)
-SELECT sqlc.arg(user_id), m.id FROM user_machines m
+INSERT INTO user_transfer_destination_defaults (user_id, workspace_team_id, machine_id)
+SELECT sqlc.arg(user_id), sqlc.arg(workspace_team_id), m.id FROM user_machines m
 WHERE m.id = sqlc.arg(machine_id)
-  AND m.user_id = sqlc.arg(user_id)
   AND m.deleted_at IS NULL
   AND m.state NOT IN ('revoked', 'disconnected', 'deleted')
   AND m.seat_state = 'occupied'
   AND m.online
-ON CONFLICT (user_id) DO UPDATE
+  AND ((m.owner_team_id = sqlc.arg(workspace_team_id)::text AND team_machine_capability_allowed(sqlc.arg(user_id), sqlc.arg(workspace_team_id), m.id, 'files'))
+    OR (m.owner_team_id IS NULL AND m.user_id = sqlc.arg(user_id) AND (sqlc.arg(workspace_team_id)::text = ''
+      OR EXISTS(SELECT 1 FROM team_resource_bindings b WHERE b.team_id = sqlc.arg(workspace_team_id)::text AND b.resource_kind = 'machine' AND b.resource_id = m.id AND b.active))))
+ON CONFLICT (user_id, workspace_team_id) DO UPDATE
 SET machine_id = EXCLUDED.machine_id,
     version = user_transfer_destination_defaults.version + 1,
     updated_at = now()
 RETURNING *;
 
 -- name: ClearUserTransferDestinationDefault :execrows
-DELETE FROM user_transfer_destination_defaults WHERE user_id = sqlc.arg(user_id);
+DELETE FROM user_transfer_destination_defaults
+WHERE user_id = sqlc.arg(user_id) AND workspace_team_id = sqlc.arg(workspace_team_id);
 
 -- name: UserOwnsTerminalSession :one
 SELECT EXISTS (
@@ -1033,37 +994,6 @@ SELECT m.* FROM user_machine_terminal_sessions s
 JOIN user_machines m ON m.id = s.user_machine_id
 WHERE s.id = sqlc.arg(session_id) AND s.owner_account = sqlc.arg(user_id)
   AND s.deleted_at IS NULL AND m.deleted_at IS NULL;
-
--- name: GetTerminalSessionTransferDestination :one
-SELECT m.* FROM user_machine_terminal_sessions s
-JOIN user_machines owner ON owner.id = s.user_machine_id
-JOIN user_machines m ON m.id = s.transfer_destination_machine_id
-WHERE s.id = sqlc.arg(session_id) AND s.owner_account = sqlc.arg(user_id) AND s.deleted_at IS NULL
-LIMIT 1;
-
--- name: SetTerminalSessionTransferDestination :one
-WITH destination AS (
-  SELECT candidate.id FROM user_machines candidate
-  WHERE candidate.id = sqlc.arg(machine_id) AND candidate.user_id = sqlc.arg(user_id)
-    AND candidate.deleted_at IS NULL AND candidate.state NOT IN ('revoked','disconnected','deleted')
-    AND candidate.seat_state = 'occupied'
-), machine_updated AS (
-  UPDATE user_machine_terminal_sessions s SET transfer_destination_machine_id = destination.id, version = s.version + 1, updated_at = now()
-  FROM user_machines owner, destination
-  WHERE s.id = sqlc.arg(session_id) AND s.user_machine_id = owner.id AND s.owner_account = sqlc.arg(user_id) AND s.deleted_at IS NULL
-  RETURNING destination.id
-)
-SELECT m.* FROM user_machines m
-WHERE m.id = (SELECT id FROM machine_updated LIMIT 1);
-
--- name: ClearTerminalSessionTransferDestination :one
-WITH machine_updated AS (
-  UPDATE user_machine_terminal_sessions s SET transfer_destination_machine_id = NULL, version = s.version + 1, updated_at = now()
-  FROM user_machines owner
-  WHERE s.id = sqlc.arg(session_id) AND s.user_machine_id = owner.id AND s.owner_account = sqlc.arg(user_id) AND s.deleted_at IS NULL
-  RETURNING s.id
-)
-SELECT id FROM machine_updated LIMIT 1;
 
 -- name: RevokeUserMachineAccessSessions :many
 -- For a machine that has ended (every caller): its expired signed sessions carry no authority, need no helper call
@@ -1087,26 +1017,6 @@ SELECT id, user_id, user_machine_id, environment_id, cli_client_session_id,
   http_base_url, coalesce(helper_terminal_session_id, '') AS helper_terminal_session_id,
   coalesce(helper_file_session_id, '') AS helper_file_session_id, revocation_reason, credential_kind FROM user_machine_access_sessions AS pending
 WHERE pending.user_machine_id = sqlc.arg(user_machine_id) AND pending.state = 'revoked' AND helper_revoked_at IS NULL;
-
--- name: RevokeUserMachineAccessSessionsForUser :many
--- Revokes the active sessions (a signed credential is done at once: it needs no helper call) and returns every
--- session that still needs its helper told, without rewriting those already revoked.
-WITH revoked AS (
-  UPDATE user_machine_access_sessions AS active
-  SET state = 'revoked', revoked_at = coalesce(active.revoked_at, now()), revocation_reason = sqlc.arg(reason), updated_at = now(),
-    helper_revoked_at = CASE WHEN active.credential_kind = 'control_plane_signed' THEN now() END
-  WHERE active.user_id = sqlc.arg(user_id) AND active.state = 'active'
-  RETURNING id, user_id, user_machine_id, environment_id, cli_client_session_id,
-  http_base_url, coalesce(helper_terminal_session_id, '') AS helper_terminal_session_id,
-  coalesce(helper_file_session_id, '') AS helper_file_session_id, revocation_reason, credential_kind, helper_revoked_at
-)
-SELECT id, user_id, user_machine_id, environment_id, cli_client_session_id,
-  http_base_url, helper_terminal_session_id, helper_file_session_id, revocation_reason, credential_kind FROM revoked WHERE helper_revoked_at IS NULL
-UNION ALL
-SELECT id, user_id, user_machine_id, environment_id, cli_client_session_id,
-  http_base_url, coalesce(helper_terminal_session_id, '') AS helper_terminal_session_id,
-  coalesce(helper_file_session_id, '') AS helper_file_session_id, revocation_reason, credential_kind FROM user_machine_access_sessions AS pending
-WHERE pending.user_id = sqlc.arg(user_id) AND pending.state = 'revoked' AND helper_revoked_at IS NULL;
 
 -- name: ListPendingUserMachineAccessSessionRevocations :many
 SELECT id, user_id, user_machine_id, environment_id, cli_client_session_id,
@@ -1380,7 +1290,7 @@ AND machine_capability_allowed(sqlc.arg(user_id),m.id,sqlc.arg(capability));
 
 -- name: GetVisibleUserMachine :one
 SELECT m.* FROM user_machines m WHERE m.id=sqlc.arg(id) AND m.deleted_at IS NULL
-AND (machine_management_allowed(sqlc.arg(user_id),m.id) OR EXISTS(
+AND (machine_upkeep_allowed(sqlc.arg(user_id),m.id) OR EXISTS(
  SELECT 1 FROM unnest(ARRAY['terminal','exec','managed_ssh','files','tunnel_manage']) capability
  WHERE machine_capability_allowed(sqlc.arg(user_id),m.id,capability))
  OR EXISTS(SELECT 1 FROM team_resource_bindings b WHERE b.resource_kind='machine' AND b.resource_id=m.id AND b.active AND team_machine_reached(sqlc.arg(user_id),b.team_id,m.id)));
@@ -1391,7 +1301,7 @@ SELECT m.* FROM user_machines m WHERE m.id=ANY(sqlc.arg(ids)::text[]) AND m.dele
 
 -- name: GetVisibleUserMachineInWorkspace :one
 SELECT m.* FROM user_machines m WHERE m.id=sqlc.arg(id) AND m.deleted_at IS NULL AND (
-  (NOT sqlc.arg(workspace_set)::boolean AND (machine_management_allowed(sqlc.arg(user_id),m.id) OR EXISTS(
+  (NOT sqlc.arg(workspace_set)::boolean AND (machine_upkeep_allowed(sqlc.arg(user_id),m.id) OR EXISTS(
     SELECT 1 FROM unnest(ARRAY['terminal','exec','managed_ssh','files','tunnel_manage']) capability
     WHERE machine_capability_allowed(sqlc.arg(user_id),m.id,capability))
     OR EXISTS(SELECT 1 FROM team_resource_bindings b WHERE b.resource_kind='machine' AND b.resource_id=m.id AND b.active AND team_machine_reached(sqlc.arg(user_id),b.team_id,m.id))))
@@ -1401,7 +1311,7 @@ SELECT m.* FROM user_machines m WHERE m.id=sqlc.arg(id) AND m.deleted_at IS NULL
     AND EXISTS(SELECT 1 FROM teams t JOIN team_members member USING(team_id)
       WHERE t.team_id=sqlc.narg(workspace_team_id)::text AND t.deleted_at IS NULL AND NOT t.suspended
         AND member.account_id=sqlc.arg(user_id) AND member.active)
-    AND ((m.owner_team_id=sqlc.narg(workspace_team_id)::text AND machine_management_allowed(sqlc.arg(user_id),m.id))
+    AND ((m.owner_team_id=sqlc.narg(workspace_team_id)::text AND machine_upkeep_allowed(sqlc.arg(user_id),m.id))
       OR EXISTS(SELECT 1 FROM unnest(ARRAY['terminal','exec','managed_ssh','files','tunnel_manage']) capability
         WHERE team_machine_capability_allowed(sqlc.arg(user_id),sqlc.narg(workspace_team_id)::text,m.id,capability))
       OR team_machine_reached(sqlc.arg(user_id),sqlc.narg(workspace_team_id)::text,m.id))));

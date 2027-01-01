@@ -94,8 +94,8 @@ func (p task44RuntimePolicy) Policy(frame protocol.Frame) (auth.Policy, error) {
 // observations. Its TLS helper endpoint permits the producer to inspect the same
 // actual PTY before granting access. Revocation checks exercise reconnect, not a
 // synthetic replacement for the native network projection refresh loop.
-func TestTask44ConnectedRuntime(t *testing.T) {
-	dir := os.Getenv("PAPERBOAT_TASK44_DIR")
+func TestConnectedRuntime(t *testing.T) {
+	dir := os.Getenv("PAPERBOAT_TEST_COLLABORATION_DIR")
 	if dir == "" {
 		t.Skip("Task44 connected runtime is opt-in")
 	}
@@ -458,7 +458,7 @@ func TestTask44ConnectedRuntime(t *testing.T) {
 					code = "viewer_missing"
 					break
 				}
-				if _, err := dispatcher.HandleTerminalInput(ctx, authorization, in.TerminalSessionID, viewer.id, snapshot.Generation, 1, []byte("must-not-execute\n")); !errors.Is(err, session.ErrInvalidInput) {
+				if _, err := dispatcher.HandleTerminalInput(ctx, authorization, in.TerminalSessionID, viewer.id, 0, snapshot.Generation, 1, []byte("must-not-execute\n")); !errors.Is(err, session.ErrInvalidInput) {
 					code = "viewer_input_not_denied"
 				}
 			case "revoke_check":
@@ -479,7 +479,7 @@ func TestTask44ConnectedRuntime(t *testing.T) {
 					code = "revoked_attach_leaked_participant"
 					break
 				}
-				if _, err := dispatcher.HandleTerminalInput(ctx, owner, in.TerminalSessionID, "att_task44_owner", snapshot.Generation, 1, []byte("owner-still-usable\n")); err != nil {
+				if _, err := dispatcher.HandleTerminalInput(ctx, owner, in.TerminalSessionID, "att_task44_owner", 0, snapshot.Generation, 1, []byte("owner-still-usable\n")); err != nil {
 					code = "owner_input_failed"
 					break
 				}

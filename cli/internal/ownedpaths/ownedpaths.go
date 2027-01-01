@@ -21,6 +21,7 @@ var hex32 = strings.Repeat("[0-9a-f]", 32)
 
 var diagnostics = Tree{
 	"writer.lock": nil, "events-*": nil, "sentry-flood.json": nil, ".sentry-flood-*": nil,
+	"failures":                    {"writer.lock": nil, "events-*": nil},
 	"last-unexpected-failure.txt": nil, "last-daemon-failure.txt": nil, "last-setup-failure.json": nil, "last-diagnostics-failure.txt": nil, ".last-diagnostics-failure.txt-*": nil,
 }
 
@@ -50,7 +51,7 @@ var hostRuntime = Tree{
 	"state.db": nil, "state.db-wal": nil, "state.db-shm": nil, "state.db-journal": nil, "state.db.reset-*": nil,
 	"hostd-startup-error.log": nil, "carrier-startup-error.log": nil, "availability-policy.json": nil,
 	"authorization": {"jwks.json": nil, "*-jwks.json": nil},
-	"runtime":       nil, "recordings": nil, "file-transfers": nil, "tunnel": nil, "private-access": nil,
+	"runtime":       nil, "recordings": nil, "file-transfers": nil, "inbox-sums": nil, "tunnel": nil, "private-access": nil,
 	"origin-credentials": nil, "config-sync": nil, "environment": nil, "peer-network": nil, "agent": nil,
 	"updates": nil, "session-owners": nil, "workflows": {"tunnel-create": nil}, "hostd": {"fence.json": nil, "owner-stopped": nil, "goodbye": nil},
 }

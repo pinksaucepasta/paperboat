@@ -106,8 +106,7 @@ func TestLoadRejectsDuplicateCanonicalFieldsEvenWithValidChecksum(t *testing.T) 
 	}
 }
 
-// A store written by the previous release (2026.11.16.2, with its since-dropped "operations") loads after an update:
-// testdata/state-2026.11.16.2.json was written by that release's own Save.
+// A store with fields this build does not know (testdata/state-2026.11.16.2.json) loads after an update.
 func TestLoadsStoreWrittenByPreviousRelease(t *testing.T) {
 	raw, err := os.ReadFile("testdata/state-2026.11.16.2.json")
 	if err != nil {

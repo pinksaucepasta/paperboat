@@ -26,15 +26,13 @@ const terminalInteractiveGrace = time.Second
 // uses it up too: each key takes the file's frames in front of it along, and from then on waits behind them (the stream is ordered).
 const terminalReleaseDebt = 10 * time.Second
 
-// terminalPacing paces the frames of one browser terminal with its workspace's terminal cap (Throttles, the Terminal entries; the
-// terminal's runtime host names the workspace): all the workspace's terminals share ONE bucket, so more tabs do not multiply the cap.
-// It is an anti-abuse cap only (a terminal at a few kbit/s never notices it; it stops bulk data going through a terminal at wire
-// speed); the allowance neither counts nor slows terminals. A capped terminal must stay responsive: the inner TLS stream cannot
-// be reordered, so a small frame behind a bulk frame that is waiting for tokens would wait with it. The pacer therefore reads ahead
-// (up to terminalReadAheadBytes) while a bulk frame waits, and an interactive frame it finds releases all the bulk ahead of it (terminalReleaseDebt);
-// their tokens stay taken, so the workspace is in debt and the next bulk frame waits for that debt. The average rate holds, and input
-// echo is delayed by reading and writing, not by the throttle. Limit: an echo behind more than terminalReadAheadBytes of bulk output
-// waits for that backlog at the throttled rate (the stream is ordered and TLS-encrypted end to end, so the edge cannot reorder it).
+// terminalPacing paces one browser terminal with its workspace's terminal cap (Throttles, the Terminal
+// entries): all the workspace's terminals share ONE bucket. It is an anti-abuse cap only; the allowance
+// neither counts nor slows terminals. The inner TLS stream cannot be reordered, so the pacer reads ahead
+// (up to terminalReadAheadBytes) while a bulk frame waits for tokens, and an interactive frame it finds
+// releases all the bulk ahead of it (terminalReleaseDebt). Their tokens stay taken, so the next bulk
+// frame waits for that debt and the average rate holds. An echo behind more than terminalReadAheadBytes
+// of bulk output waits for that backlog at the throttled rate.
 type terminalPacing struct {
 	throttles *Throttles
 	host      string

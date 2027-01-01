@@ -28,8 +28,8 @@ const (
 
 var (
 	ErrDataCarrierRouteInvalid     = errors.New("invalid durable data-carrier route")
-	ErrDataCarrierRouteUnavailable = errors.New("durable data-carrier route is unavailable")
-	ErrDataCarrierRouteTransport   = errors.New("durable data-carrier route transport failed")
+	ErrDataCarrierRouteUnavailable = datacarrier.PeerLabel("durable data-carrier route is unavailable")
+	ErrDataCarrierRouteTransport   = datacarrier.PeerLabel("durable data-carrier route transport failed")
 )
 
 // DataCarrierRouteRegistry owns the edge's authenticated connector sessions.
@@ -78,8 +78,8 @@ type ReplicaState struct {
 	FailureDomain string
 	Latency       time.Duration
 	Capacity      uint32
-	// Engine marks an agent's runtime carrier serving its tunnel routes (PLAN 3a step 4). A public
-	// tunnel stream on it carries no ingress decision preface: the agent has no connector bootstrap authority to check one against.
+	// Engine marks an agent's runtime carrier serving its tunnel routes. A public tunnel stream on it carries
+	// no ingress decision preface: the agent has no connector bootstrap authority to check one against.
 	Engine bool
 }
 
@@ -564,9 +564,9 @@ func (r *DataCarrierRouteRegistry) ProbePrivateRoutes(ctx context.Context, rules
 	return nil
 }
 
-// routeStreamKind is the stream kind for rule on entry. On an agent's runtime carrier a stream
-// admitted by a viewer's browser decision is http_browser: it carries the decision preface the
-// agent re-checks with the server, while a public stream carries none (PLAN 3a 4.4).
+// routeStreamKind is the stream kind for rule on entry. On a runtime carrier a stream admitted by a
+// viewer's browser decision is http_browser and carries the decision preface the agent re-checks with the
+// server; a public stream carries none.
 func routeStreamKind(ctx context.Context, entry *dataCarrierRouteEntry, rule route.RouteRule) string {
 	if _, browser := ctx.Value(browserDecisionKey{}).(connectorprotocol.IngressDecision); browser && entry.state.Engine && rule.Protocol == "http" {
 		return "http_browser"
@@ -647,6 +647,9 @@ func (t *DataCarrierRouteTransport) RoundTrip(request *http.Request) (*http.Resp
 	match, ok := RouteMatchFromContext(request.Context())
 	if !ok || match.Rule.Kind != route.TunnelHTTPSWSS {
 		return nil, ErrDataCarrierRouteInvalid
+	}
+	if match.Rule.WildcardSuffix != "" {
+		match.Rule.Hostname = match.Host // the name this request is for, which its decision is checked against
 	}
 	if (match.Rule.AccessMode == "private" || match.Rule.AccessMode == "team") && !hasBrowserDecision(request.Context(), match) && !hasNativeIngressDecision(request.Context(), match) {
 		// Private durable routes require the explicit private-access decision

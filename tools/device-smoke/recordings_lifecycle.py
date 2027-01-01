@@ -87,7 +87,7 @@ def target_is_windows(target):
 class Session:
     """One pb connect to the target, with the REC mark's presence read from its own output."""
 
-    def __init__(self, target, name, status_bar='on', existing=False):
+    def __init__(self, target, name, status_bar='auto', existing=False):
         self.target, self.name = target, name
         self.windows = target_is_windows(target)  # PowerShell prompt: markers are typed with windows_target, not printf
         arguments = ['connect', target, '--session', name] if existing else ['connect', target, '--name', name]
@@ -134,7 +134,7 @@ class Session:
     def end(self):
         try:
             self.terminal.settle()
-            self.terminal.send('exit\r' if self.windows else b'\x04')  # cmd.exe ignores Ctrl-D; a recording ends with its shell
+            self.terminal.send('exit\r' if self.windows else b'\x04')  # Ctrl-D does not end a Windows shell; a recording ends with its shell
             self.terminal.wait_exit()
         except RuntimeError:
             pass  # the terminal already closed: nothing left to end

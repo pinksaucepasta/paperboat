@@ -34,8 +34,8 @@ func TestRootUninstallAsksTheLoginUsersPbForTheInbox(t *testing.T) {
 	}
 }
 
-// L20: root's uninstall resolves the login user's Inbox from the install record (not root's home), and names it when
-// it holds received files, without deleting anything in the home.
+// Root's uninstall resolves the login user's Inbox from the install record (not root's home), and names it when it holds
+// received files, without deleting anything in the home.
 func TestRootUninstallNamesTheLoginUsersKeptInbox(t *testing.T) {
 	home := t.TempDir()
 	paths := inboxesOf(statedir.Install{LoginUser: "alice", UID: 1000, Home: home})

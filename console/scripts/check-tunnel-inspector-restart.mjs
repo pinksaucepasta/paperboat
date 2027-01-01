@@ -1,4 +1,4 @@
-// Browser check for F17-06: restart the machine's runtime with the inspector page open; the page notices, reconnects,
+// Browser check: restart the machine's runtime with the inspector page open; the page notices, reconnects,
 // keeps its rows without duplicates and shows the next request; then the tunnel is stopped and the page says so.
 // usage: ORIGIN=<console origin> STATE=<playwright storage state of the owner> RESTART_CMD='<restarts the runtime on the machine>'
 //        STOP_CMD='<pb tunnel delete <id> on the machine>' node check-tunnel-inspector-restart.mjs <tunnelId> <tunnelHost>
@@ -41,19 +41,19 @@ page.on("response", (r) => {
 })
 await page.goto(`${origin}/tunnels/${id}/inspect`)
 pass("page connects", !!(await until(() => !!document.querySelector("[data-inspector-phase]"), 40000)))
-await page.evaluate(() => {
-  const s = [...document.querySelectorAll("label")]
-    .find((l) => l.textContent.trim() === "Capture")
-    ?.querySelector("[role=switch]")
-  if (s?.getAttribute("aria-checked") !== "true") s.click()
-})
+await page.waitForFunction(() => /^(on|off)$/.test(document.querySelector("[data-inspector-phase]")?.dataset.capture))
+if ((await page.locator("[data-inspector-phase]").getAttribute("data-capture")) !== "on") {
+  await page.getByRole("button", { name: "More for all requests" }).click()
+  await page.getByRole("menuitemcheckbox", { name: "Capture" }).click()
+  await page.keyboard.press("Escape")
+}
 await until(() => document.querySelector("[data-inspector-phase]")?.dataset.capture === "on")
 const tag = `pbr-${Date.now()}`
 await hit(`/${tag}/before`)
 pass(
   "request before restart is listed",
   !!(await until(
-    () => [...document.querySelectorAll("[data-capture-id]")].some((r) => r.innerText.includes("/before")),
+    () => [...document.querySelectorAll("[data-capture-id]")].some((r) => r.textContent.includes("/before")),
     20000,
   )),
 )
@@ -84,7 +84,7 @@ let got = null
 for (let i = 0; i < 20 && !got; i++) {
   await hit(`/${tag}/after${i}`)
   got = await until(
-    () => [...document.querySelectorAll("[data-capture-id]")].some((r) => r.innerText.includes("/after")),
+    () => [...document.querySelectorAll("[data-capture-id]")].some((r) => r.textContent.includes("/after")),
     3000,
   )
 }

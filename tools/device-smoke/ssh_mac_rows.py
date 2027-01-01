@@ -293,7 +293,7 @@ def refusals():
     report(row, 'PASS' if ran and not bad else 'FAIL', ' '.join(l for l in res.splitlines() if l.startswith('CASE'))[:600])
 
 
-# F5-10 cli mode on a Mac target (twin of ssh_live_revoke.sh): the client holds a `pb ssh` AND a plain managed ssh session
+# The cli mode on a Mac target (twin of ssh_live_revoke.sh): the client holds a `pb ssh` AND a plain managed ssh session
 # to the Mac, `pb logout` revokes its CLI session; both must end within 15 s and both must say access was revoked; a
 # normal exit of either prints nothing. The clock starts before the logout.
 REVOKE = r'''# normal exits print nothing
@@ -801,9 +801,9 @@ check no-x11-pb "display=<>" env DISPLAY=:0 $PB ssh $A -- "$SHOW_DISPLAY"
 echo "RESULT ok:[$ok ] fail:[$fail ]"'''
 
 
-# Agent forwarding INTO a Windows machine is a documented limit (Win32-OpenSSH #1461, #1865: Microsoft's sshd hardcodes /tmp/ssh-XXX and
-# refuses the AF_UNIX server bind; spark/w6-f513-limit-proof.md). On a Windows target `pb ssh -A` must say so, in exactly this line
-# (cli/cmd/pb/ssh_command.go sshWindowsAgentForwardingMessage), and the session must go on. Port forwarding and X11-off stay exact.
+# Agent forwarding INTO a Windows machine is a documented limit (Win32-OpenSSH #1461, #1865: Microsoft's sshd refuses the
+# AF_UNIX server bind). On a Windows target `pb ssh -A` must say so, in exactly this line (cli/cmd/pb/ssh_command.go
+# sshWindowsAgentForwardingMessage), and the session must go on. Port forwarding and X11-off stay exact.
 WINDOWS_AGENT_LIMIT = "Agent forwarding isn't available on Windows machines (Microsoft OpenSSH limitation); port forwarding works."
 WINDOWS_AGENT_CHECKS = (
     'check agent-limit-message "$WINDOWS_AGENT_LIMIT" $PB ssh $A -- -A "echo agent-session-ran"\n'

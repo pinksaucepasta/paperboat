@@ -20,6 +20,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/environment"
+	"github.com/pinksaucepasta/paperboat/server/internal/productusage"
 	"github.com/pinksaucepasta/paperboat/server/internal/testauth"
 	"github.com/pinksaucepasta/paperboat/server/internal/usermachines"
 )
@@ -465,6 +466,23 @@ func TestAccountPreferencesFileTransferModePostgres(t *testing.T) {
 	if code, body := call(http.MethodPatch, `{"terminal_theme":"solarized-light"}`); code != http.StatusOK || !strings.Contains(body, `"terminal_theme":"solarized-light"`) || !strings.Contains(body, `"file_transfer_mode":"unlimited"`) {
 		t.Fatalf("set terminal theme: %d %s", code, body)
 	}
+	// "Hide my email" is off until set, changes alone, and comes with the address in GET /v1/me.
+	me := func() string {
+		rec := httptest.NewRecorder()
+		req := httptest.NewRequest(http.MethodGet, "/v1/me", nil)
+		addCookies(req, cookies)
+		router.ServeHTTP(rec, req)
+		return rec.Body.String()
+	}
+	if body := me(); !strings.Contains(body, `"hide_email":false`) {
+		t.Fatalf("default hide email: %s", body)
+	}
+	if code, body := call(http.MethodPatch, `{"hide_email":true}`); code != http.StatusOK || !strings.Contains(body, `"hide_email":true`) || !strings.Contains(body, `"terminal_theme":"solarized-light"`) {
+		t.Fatalf("set hide email: %d %s", code, body)
+	}
+	if body := me(); !strings.Contains(body, `"hide_email":true`) {
+		t.Fatalf("hide email in /v1/me: %s", body)
+	}
 	// A field this route does not have is ignored (a released pb may send one), an invalid value is refused.
 	for _, bad := range []string{`{"file_transfer_mode":"fast"}`, `{"terminal_theme":"No Theme"}`, `{"terminal_theme":""}`, `not json`} {
 		if code, body := call(http.MethodPatch, bad); code != http.StatusBadRequest {
@@ -480,6 +498,25 @@ func TestAccountPreferencesFileTransferModePostgres(t *testing.T) {
 	router.ServeHTTP(rec, req)
 	if rec.Code != http.StatusForbidden {
 		t.Fatalf("cookie patch without CSRF: %d", rec.Code)
+	}
+}
+
+func TestTheConsoleSaysThatSomebodyIsHerePostgres(t *testing.T) {
+	_, router := newAuthIntegrationRouter(t, func(o *Options) { o.ProductUsage = productusage.NewRecorder(nil) })
+	cookies := loginCookies(t, router, "here:here@example.com:Here")
+	for _, tc := range []struct {
+		cookies []*http.Cookie
+		csrf    string
+		want    int
+	}{{nil, "", http.StatusUnauthorized}, {cookies, "", http.StatusForbidden}, {cookies, csrfCookie(t, cookies), http.StatusNoContent}} {
+		rec := httptest.NewRecorder()
+		req := httptest.NewRequest(http.MethodPost, "/v1/me/activity", nil)
+		addCookies(req, tc.cookies)
+		req.Header.Set(auth.CSRFHeaderName, tc.csrf)
+		router.ServeHTTP(rec, req)
+		if rec.Code != tc.want {
+			t.Errorf("with %d cookies: %d %s, want %d", len(tc.cookies), rec.Code, rec.Body, tc.want)
+		}
 	}
 }
 

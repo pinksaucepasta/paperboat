@@ -11,11 +11,9 @@ import (
 	"github.com/pinksaucepasta/paperboat/edge/internal/control"
 )
 
-/*
- * An access key lets a script, app or webhook sender use a link that is not open to anyone, without a sign-in. It comes
- * in a header, or in the link for senders that cannot set one (prior art: Vercel's protection bypass). A link with a key
- * never opens a page in a browser: that signs in, so passing the link on is no way around a link's people.
- */
+/* An access key lets a script, app or webhook sender use a link that is not open to anyone, without a
+ * sign-in. It comes in a header, or in the link for senders that cannot set one. A link with a key never
+ * opens a page in a browser (that signs in), so passing the link on does not get around its people. */
 const (
 	accessKeyHeader    = "Paperboat-Access-Token"
 	accessKeyParameter = "paperboat-access-token"

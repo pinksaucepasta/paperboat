@@ -11,7 +11,7 @@ import (
 
 // The live facts behind tunnel status are read with SQL the service fake cannot exercise.
 func TestHealthFactsReadDomainAndOriginStateOnPostgres(t *testing.T) {
-	f := newTRK07PostgresFixture(t)
+	f := newTunnelPostgresFixture(t)
 	ctx := context.Background()
 	account, host := f.addAccount(t, "health-facts")
 	tunnel := "tun_health_" + f.suffix
@@ -129,6 +129,12 @@ VALUES ($1,$2,$3,$4,$5,'exact','dns-challenge://test','stable.example.test','gen
 	facts, err = f.repository.HealthFacts(ctx, account, tunnel, now.Add(OriginHealthMaxAge+time.Second))
 	if err != nil || facts.OriginReason != "" {
 		t.Fatalf("an old origin report still counts: %+v err=%v", facts, err)
+	}
+	if err := f.repository.RecordOriginHealth(ctx, host, "corr_origin", []OriginRouteReport{{TunnelID: tunnel, RouteID: route, State: "unreachable", Code: "blocked", ObservedAt: now}}, now); err != nil {
+		t.Fatal(err)
+	}
+	if facts, err = f.repository.HealthFacts(ctx, account, tunnel, now); err != nil || facts.OriginReason != "blocked" {
+		t.Fatalf("a refused target is not the origin's reason: %+v err=%v", facts, err)
 	}
 	for _, report := range []struct {
 		code string

@@ -12,6 +12,10 @@ pb COMMAND --help explains a command; add --json for a structured version.
 Shortcuts and command defaults come from your settings (pb config); flags you type always win and
 --no-customization ignores them.
 
+Exit status is 0 on success, 1 when a command fails, 2 for wrong use and 130 when cancelled.
+pb exec and the ssh tools return the remote command's exit status instead; pb doctor and pb wait
+have their own statuses, named in their help.
+
 ```
 pb [machine] [new] [flags]
 ```
@@ -40,9 +44,9 @@ pb [machine] [new] [flags]
       --record                         record this terminal, or do not open it
       --server string                  paperboat-server base URL override
       --session string                 attach an existing terminal session by name or ID
-      --status-bar string              status bar for this attach: auto, on, or off
+      --status-bar string              status bar for this attach: auto or off
       --status-bar-fullscreen string   status bar in full-screen applications: hide or show
-      --status-bar-theme string        status bar theme: terminal, dark, light, or mono
+      --status-bar-theme string        status bar theme: terminal, dark, or light
   -v, --version                        version for pb
       --workspace string               resource workspace selector: personal or a team slug
 ```

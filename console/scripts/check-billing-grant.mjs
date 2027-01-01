@@ -1,22 +1,7 @@
-// Headless check of the customer console's Billing page for a workspace with a running support grant (F13 plan grants).
-// It builds nothing: it runs the BUILT console (`NEXT_DIST_DIR=<dir> bun run build` first, then this) against a fixture control
-// plane started here, so no WorkOS sign-in and no live account is needed. For each state of a workspace it checks what the
-// page shows and that nothing dead is offered:
-//   granted personal  "Granted" plan, "Granted until", no Ends/Renews, no Manage billing, no top-ups, Subscribe offered
-//   granted team      seats read-only ("N granted · M used", "Subscribe to change seats."), no seat or top-up controls
-//   ended grant       "Free", "Plan ended", plan offers back, nothing to manage
-//   exhausted grant   the quota banner says Subscribe, not Add bandwidth (top-ups need a paid plan)
-//   failed payment    a paid plan past its period with a failed payment is not shown as ended
-//   member            a team member who cannot manage billing sees the grant but cannot start a subscription
-//   ended, first paint  the page never shows the plan it must take back: no frame reads "Pro" before "Free" (a recorder watches every change)
-//   checkout return     ?checkout=done on a granted workspace says "Confirming payment…", offers no plan to buy meanwhile, drops the
-//                       parameter from the address, and shows the paid plan once the payment is confirmed
-//   refused sign-in     /auth/failed?reason=account_banned|ip_blocked names the reason and the support reference; anything else stays plain
-//   switch period     "Switch to yearly" shows the plan's own yearly price from the catalog, never an add-on's (the catalog lists add-ons first)
-//   activity filters  a filter chosen right after a client navigation (while the server renders) survives the page the server then sends
-//   paid (control)    Manage billing, Renews, top-ups and the quota banner's Add bandwidth ARE shown, so the checks above can fail
-// usage: PW_CHROMIUM=<chromium> [PW_MODULE=<playwright-core index.mjs>] [NEXT_DIST_DIR=.next] [APP_PORT=3197] [FIXTURE_PORT=3196]
-//        [SHOT_DIR=<dir>] node scripts/check-billing-grant.mjs
+// Headless check of the Billing page for a workspace with a support grant and its neighbouring states, on the built
+// console against a fixture control plane (no sign-in or live account). Build first (`NEXT_DIST_DIR=<dir> bun run build`).
+// usage: PW_CHROMIUM=<chromium> [PW_MODULE=<playwright-core index.mjs>] [NEXT_DIST_DIR=.next] [APP_PORT=3197]
+//        [FIXTURE_PORT=3196] [SHOT_DIR=<dir>] node scripts/check-billing-grant.mjs
 import { spawn } from "node:child_process"
 import { mkdirSync } from "node:fs"
 import http from "node:http"
@@ -44,13 +29,13 @@ const product = (code, type, interval, amount) => ({
 })
 const personalProducts = [
   product("pro-month", "personal_subscription", "month", 900),
-  product("sso-year", "team_addon", "year", 100000),
+  product("addon-saml-year", "team_addon", "year", 125000),
   product("pro-year", "personal_subscription", "year", 9000),
   { ...product("topup", "top_up", "one_time", 500), unit_bytes: 1e11, max_quantity: 100 },
 ]
 const teamProducts = [
   product("team-month", "team_subscription", "month", 1500),
-  product("scim-year", "team_addon", "year", 100000),
+  product("addon-saml-year", "team_addon", "year", 125000),
   product("team-year", "team_subscription", "year", 15000),
   { ...product("topup", "top_up", "one_time", 500), unit_bytes: 1e11, max_quantity: 100 },
 ]
@@ -76,8 +61,7 @@ const base = {
   throttle_lifted: false,
   throttle_mbit: 10,
   relay_mbit: 100,
-  sso_addon: false,
-  scim_addon: false,
+  saml_addon: false,
 }
 const states = {
   granted: (kind) => ({
@@ -140,6 +124,7 @@ function route(url) {
       status: "active",
       role: "user",
       workos_subject: "wo_u",
+      hide_email: false,
     }
   if (p === "/v1/workspaces")
     return {
@@ -155,12 +140,17 @@ function route(url) {
   if (p === "/v1/billing/workspaces/personal/products")
     return {
       items: personalProducts,
+      total: personalProducts.length,
       pagination: { limit: 50, offset: 0, total: personalProducts.length, next_offset: null },
     }
   if (p === "/v1/billing/workspaces/teams/tg/products")
-    return { items: teamProducts, pagination: { limit: 50, offset: 0, total: teamProducts.length, next_offset: null } }
+    return {
+      items: teamProducts,
+      total: teamProducts.length,
+      pagination: { limit: 50, offset: 0, total: teamProducts.length, next_offset: null },
+    }
   // Everything else the shell asks for (invitations, the team inbox, ...): an empty list.
-  return { items: [], pagination: { limit: 10, offset: 0, total: 0, next_offset: null } }
+  return { items: [], total: 0, pagination: { limit: 10, offset: 0, total: 0, next_offset: null } }
 }
 const fixture = http.createServer(async (req, res) => {
   const url = new URL(req.url, `http://127.0.0.1:${FIXTURE_PORT}`)

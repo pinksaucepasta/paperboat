@@ -164,7 +164,7 @@ func TestFlushHoldOnStreamEndReleasesTheHeldOutput(t *testing.T) {
 	}
 }
 
-// X-24: output already queued for Read when a discarded answer arrives (up to 16 MiB after a flood) is dropped too, not
+// Output already queued for Read when a discarded answer arrives (up to 16 MiB after a flood) is dropped too, not
 // painted for as long as the flood took to print; the screen and what follows the cut are kept.
 func TestHoldDropsOutputAlreadyQueuedForRead(t *testing.T) {
 	c := holdConn()
@@ -190,7 +190,7 @@ func TestHoldDropsOutputAlreadyQueuedForRead(t *testing.T) {
 	}
 }
 
-// X-24: a discarded answer that arrives while Read is part-way through a chunk drops the rest of that chunk: on a slow
+// A discarded answer that arrives while Read is part-way through a chunk drops the rest of that chunk: on a slow
 // console (Windows) one 256 KiB chunk is seconds of painting.
 func TestHoldDropsTheRestOfAChunkReadHalfWay(t *testing.T) {
 	c := holdConn()
@@ -210,9 +210,9 @@ func TestHoldDropsTheRestOfAChunkReadHalfWay(t *testing.T) {
 	}
 }
 
-// The host publishes between the cut and the resync (the Ctrl-C waits there for a stuck paste), so output past the cut is
-// held when the screen that covers it passes. Releasing it after that screen moved the cursor back: the local stream
-// refused it (commitSequence) and the window's output stopped for good while its input worked (N6).
+// The host publishes between the cut and the resync (the Ctrl-C waits there for a stuck paste), so output past the cut
+// is held when the screen that covers it passes. Releasing it after that screen moved the cursor back: the local stream
+// refused it (commitSequence) and the window's output stopped for good while its input worked.
 func TestHoldDropsHeldOutputTheScreenCovers(t *testing.T) {
 	c := holdConn()
 	c.target = &resolver.TerminalTarget{}
@@ -229,9 +229,10 @@ func TestHoldDropsHeldOutputTheScreenCovers(t *testing.T) {
 	}
 }
 
-// X-24: Ctrl-C must not wait for the terminal. With a slow terminal the read loop sits handing a chunk to Read; the hold took the
-// lock the read loop kept there, so the key left only when the terminal had painted its current chunk (CI: 0.9 s of a 1 s budget;
-// never on a paused terminal). The host's answer, and a screen that overtakes it, must be read while the terminal takes nothing.
+// Ctrl-C must not wait for the terminal. With a slow terminal the read loop sits handing a chunk to Read; the hold took
+// the lock the read loop kept there, so the key left only when the terminal had painted its current chunk (CI: 0.9 s of
+// a 1 s budget; never on a paused terminal). The host's answer, and a screen that overtakes it, must be read while the
+// terminal takes nothing.
 func TestCtrlCIsSentAndAnsweredWhileTheTerminalTakesNothing(t *testing.T) {
 	for _, screenFirst := range []bool{false, true} {
 		message := newExecMessageConnection()

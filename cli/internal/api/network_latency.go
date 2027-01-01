@@ -28,7 +28,7 @@ type MachineLatency struct {
 	Name       string `json:"name"`
 	Role       string `json:"role"`
 	SelfHosted bool   `json:"self_hosted"`
-	RTTMillis  int64  `json:"rtt_ms"`
+	RTTMillis  *int64 `json:"rtt_ms"` // nil: listed only because the machine is connected to it
 }
 
 // MachineLatencies lists the latest best connect times (under an hour old) a machine reported to each region's edges and relays.

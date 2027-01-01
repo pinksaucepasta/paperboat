@@ -221,7 +221,7 @@ const rows = {
     const mark = `PBW_TWO_${nonce()}`
     await type(b, emit(mark))
     row("W5 typing in window 2 shows in window 1", await waitText(a, mark), id)
-    // F3-17: the shell has the size of the typing window that was last active.
+    // the shell has the size of the typing window that was last active.
     const first = await sttySize(a)
     await b.setViewportSize({ width: 700, height: 420 })
     await sleep(2000)

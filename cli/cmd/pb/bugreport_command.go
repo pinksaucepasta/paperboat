@@ -30,11 +30,13 @@ func bugreportCommand() *cobra.Command {
 				return fmt.Errorf("start local Paperboat daemon: %w", explainNoLocalService(configPathFlag(command), err))
 			}
 			var server bugreportpkg.Server
+			var remote *refreshingBugreportServer
 			if !local {
 				ctx := actionContext(command, nil)
 				d, depErr := buildDeps(ctx)
 				if depErr == nil {
-					server, depErr = newRefreshingBugreportServer(d.cfg.ServerURL, d.auth)
+					remote, depErr = newRefreshingBugreportServer(d.cfg.ServerURL, d.auth)
+					server = remote
 				}
 				if depErr != nil {
 					return fmt.Errorf("cannot upload the bug report: %w; run `pb bugreport --local` to keep a bundle on this computer", depErr)
@@ -56,13 +58,18 @@ func bugreportCommand() *cobra.Command {
 				BeforeUpload: beforeUpload,
 			})
 			endUpload(runErr == nil)
+			var to bugreportpkg.Recipient
+			if result.Uploaded {
+				to = remote.recipient(command.Context())
+				result.Next = to.Next()
+			}
 			if jsonOutput {
 				if runErr != nil {
 					result.Error = bugreportJSONFailure(runErr, result)
 					result.Error.SupportReference = supportref.FromContext(command.Context())
-					var remote *api.APIError
-					if errors.As(runErr, &remote) && supportref.Valid(remote.SupportReference) {
-						result.Error.SupportReference = remote.SupportReference
+					var refused *api.APIError
+					if errors.As(runErr, &refused) && supportref.Valid(refused.SupportReference) {
+						result.Error.SupportReference = refused.SupportReference
 					}
 				}
 				encoder := json.NewEncoder(command.OutOrStdout())
@@ -81,7 +88,7 @@ func bugreportCommand() *cobra.Command {
 				}
 				return runErr
 			}
-			writeBugreportResult(command.OutOrStdout(), result)
+			writeBugreportResult(command.OutOrStdout(), result, to)
 			return nil
 		},
 	}
@@ -152,9 +159,16 @@ func (s *refreshingBugreportServer) CompleteDiagnosticUploadIntent(ctx context.C
 	return result, err
 }
 
-func writeBugreportResult(output io.Writer, result bugreportpkg.Result) {
+func (s *refreshingBugreportServer) recipient(ctx context.Context) bugreportpkg.Recipient {
+	return bugreportpkg.RecipientOf(ctx, s.serverURL, s.client.ClientConfiguration)
+}
+
+func writeBugreportResult(output io.Writer, result bugreportpkg.Result, to bugreportpkg.Recipient) {
 	if result.Uploaded {
-		fmt.Fprintf(output, "Support reference: %s\nSent redacted categories: %s (%d bytes). Give support this reference.\n", result.ServerCorrelationID, strings.Join(result.Categories, ", "), result.Bytes)
+		fmt.Fprintf(output, "Support reference: %s\n", result.ServerCorrelationID)
+		fmt.Fprintf(output, "Sent to %s with secrets removed: %s (%d bytes).\n", to.Server, strings.Join(result.Categories, ", "), result.Bytes)
+		next := to.Next()
+		fmt.Fprintf(output, "Next: %s\n", strings.ToLower(next[:1])+next[1:])
 		return
 	}
 	fmt.Fprintf(output, "Bundle: %s\n", result.BundlePath)
@@ -172,7 +186,7 @@ func bugreportJSONFailure(err error, result bugreportpkg.Result) *bugreportpkg.F
 	if result.Uploaded {
 		code, message = "bugreport_cleanup_failed", "The redacted bundle was uploaded; closing the local bundle failed. The local copy was preserved."
 	} else if result.BundleCreated {
-		code, message = "bugreport_upload_failed", "The operation did not finish; the local redacted bundle was preserved."
+		code, message = "bugreport_upload_failed", "Could not upload the bug report; the saved bundle is still on this computer. Try again when online."
 	}
 	return &bugreportpkg.Failure{Code: code, Stage: stage, Message: message}
 }

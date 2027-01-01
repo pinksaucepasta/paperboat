@@ -10,4 +10,7 @@ interface TerminalSink {
 
   /** Another window holds the PTY size and this one asks for it: the host sizes the PTY to this view. */
   fun fit()
+
+  /** The terminal is in front of the person, or not: the machine calls nobody's phone to one they look at. */
+  fun visible(on: Boolean)
 }

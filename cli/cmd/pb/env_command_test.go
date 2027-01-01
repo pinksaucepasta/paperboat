@@ -176,8 +176,7 @@ func TestEnvironmentVariableSetCommandRoutesTeamScopeWithoutPlaintext(t *testing
 	}
 	teamKey := bytes.Repeat([]byte{0x42}, 32)
 	defer clear(teamKey)
-	// Seed the team key into the local vault custody (the deleted PasswordVault.UpdateKeys resealed it;
-	// seeding the stored payload is the setup the assertion below needs, cf. the same pattern in
+	// Seed the team key into the local vault custody (seeding the stored payload is the setup the assertion below needs, cf. the same pattern in
 	// environmentmanager's vault_record_rotation_test.go).
 	local, err := fixture.store.LoadPasswordVault(commandVaultIssuer, commandVaultAccount)
 	if err != nil {

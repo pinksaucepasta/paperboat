@@ -384,7 +384,7 @@ class ScopeTest(unittest.TestCase):
 
 class LeftAccounts(unittest.TestCase):
     def test_a_killed_checks_account_is_deleted_with_the_smokes_browser_settings(self):
-        """2026-12-08 r16: the delete ran without ORIGIN and PW_CHROMIUM and left fx-decl-... behind."""
+        """The delete needs ORIGIN and PW_CHROMIUM, or it leaves the account behind."""
         with tempfile.TemporaryDirectory() as directory:
             state = Path(directory) / 'tmp' / 'fx-decl-x-1' / 'state.json'
             state.parent.mkdir(parents=True)

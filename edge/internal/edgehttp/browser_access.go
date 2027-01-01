@@ -1,9 +1,6 @@
-// Package edgehttp is the edge's public and private HTTP ingress. It applies the route policy to each
-// request (hostname, path, access and IP limits), forwards the request through the host carrier that
-// owns the route, handles upgrades and browser access, bridges browser terminals to host output
-// streams, serves the edge's error pages, and tracks the authenticated connector sessions and route
-// replicas it can forward to. The edge terminates TLS for HTTPS routes only; TLS pass-through bytes
-// are forwarded unchanged.
+// Package edgehttp is the edge's public and private HTTP ingress: it applies the route policy to each
+// request, forwards it through the host carrier that owns the route, and handles browser sign-in, browser
+// terminals and error pages. TLS is terminated for HTTPS routes only; pass-through bytes are unchanged.
 package edgehttp
 
 import (
@@ -143,12 +140,9 @@ func clearBrowserHandoff(w http.ResponseWriter) {
 	http.SetCookie(w, &http.Cookie{Name: browserHandoffCookie, Path: "/", Secure: true, HttpOnly: true, SameSite: http.SameSiteNoneMode, MaxAge: -1})
 }
 
-// browserSignInTimeout bounds one sign-in call to control (begin, redeem, the switch-account link): a navigation the
-// person is waiting on, not a per-request check (authorize keeps its 2 s lookup). It matches the control client's own
-// timeout (control_timeout, 5 s in every deployment; BrowserAccess.SignInTimeout carries the configured value). With 2 s a ~4 s stall on the way to the server (us-west-1
-// 2026-12-08 16:11Z and 16:12Z: the server redeemed in 26-134 ms, two seconds after the edge had shown the owner
-// "could not check your access") failed a sign-in that the server completed. Redeem is single-use, so the edge
-// waits instead of resending: a resend after a lost answer could only be refused.
+// browserSignInTimeout bounds one sign-in call to control, a navigation the person is waiting on, and
+// matches the control client's own timeout. A redeem is single-use, so the edge waits instead of
+// resending: a resend after a lost answer could only be refused.
 const browserSignInTimeout = 5 * time.Second
 
 func (b *BrowserAccess) signInTimeout() time.Duration {
@@ -168,7 +162,7 @@ func (b *BrowserAccess) callback(w http.ResponseWriter, r *http.Request, live bo
 		return
 	}
 	if r.Method != http.MethodPost || len(r.Header.Values("Origin")) != 1 || !validLoginOrigin(r.Header.Get("Origin")) || browserReservedDuplicates(r) {
-		writeErrorPage(w, 403, "This sign-in link is not valid. Open the address again to start a new sign-in.")
+		writeErrorPage(w, 403, "This sign-in couldn’t be verified. Open the address again to sign in.")
 		return
 	}
 	state, ok := browserCookie(r, browserHandoffCookie)
@@ -178,17 +172,17 @@ func (b *BrowserAccess) callback(w http.ResponseWriter, r *http.Request, live bo
 	}
 	r.Body = http.MaxBytesReader(w, r.Body, 4096)
 	if r.Header.Get("Content-Type") != "application/x-www-form-urlencoded" || r.ParseForm() != nil || len(r.PostForm) != 2 || len(r.PostForm["transaction_id"]) != 1 || len(r.PostForm["handoff"]) != 1 {
-		writeErrorPage(w, 400, "This sign-in link is not valid. Open the address again to start a new sign-in.")
+		writeErrorPage(w, 400, "This sign-in couldn’t be verified. Open the address again to sign in.")
 		return
 	}
 	transaction, nonce, found := strings.Cut(state, ".")
 	if !found || transaction != r.PostForm.Get("transaction_id") {
-		writeErrorPage(w, 403, "This sign-in link is not valid. Open the address again to start a new sign-in.")
+		writeErrorPage(w, 403, "This sign-in couldn’t be verified. Open the address again to sign in.")
 		return
 	}
 	host, valid := dispatchHost(r.Host)
 	if !valid || r.Host != host {
-		writeErrorPage(w, 400, "This sign-in link is not valid. Open the address again to start a new sign-in.")
+		writeErrorPage(w, 400, "This sign-in couldn’t be verified. Open the address again to sign in.")
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), b.signInTimeout())
@@ -218,13 +212,10 @@ func (b *BrowserAccess) callback(w http.ResponseWriter, r *http.Request, live bo
 	http.Redirect(w, r, session.ReturnPath, http.StatusSeeOther)
 }
 
-// notFoundPage answers a signed-in visitor at a name that does not exist. A name that exists but this account may not
-// open, live or not, gets noAccessPage instead (control's 403, ErrBrowserNoAccess): a 404 there read as "broken". A
-// name's existence is no secret (user decision 2026-12-15: the console tells anyone who tries to create it), so we
-// answer as cloudflared (~/ref/cloudflared/ingress/middleware/jwtvalidator.go) and Teleport
-// (~/ref/teleport/lib/web/app/handler_test.go) do: 403 for a denied user. Nothing beyond "exists, you lack access" is
-// shown. "Use a different account" starts a fresh sign-in with switch=1 for the console to offer an account change;
-// without a new transaction the page has no link.
+// notFoundPage answers a signed-in visitor at a name that does not exist. A name that exists but this
+// account may not open gets noAccessPage (403), live or not: that a name exists is no secret, and a 404
+// there reads as broken. "Use a different account" starts a fresh sign-in with switch=1; without a new
+// transaction the page has no link.
 func (b *BrowserAccess) notFoundPage(ctx context.Context, w http.ResponseWriter, host string) {
 	b.switchAccountPage(ctx, w, host, http.StatusNotFound, "")
 }
@@ -257,21 +248,19 @@ func invalidCredentials(w http.ResponseWriter, r *http.Request) bool {
 	values := requestAccessKeys(r.Context()).values
 	switch {
 	case browserReservedDuplicates(r):
-		writeErrorPage(w, 401, "Your Paperboat sign-in cookie is not valid. Clear cookies for this site and open the address again.")
+		writeErrorPage(w, 401, "Your sign-in cookie isn’t valid. Clear cookies for this site and open the address again.")
 	case len(values) > 0 && (len(values) != 1 || values[0] == "" || strings.TrimSpace(values[0]) != values[0]):
-		writeErrorPage(w, 401, "The access key sent with this request is not valid. Send one key, once, in the header or in the link.")
+		writeErrorPage(w, 401, "The access key isn’t valid. Send a single key in the header or link.")
 	default:
 		return false
 	}
 	return true
 }
 
-// unknownName answers a request for a name that no route serves and that never reached the HTTP handler (the shared TLS
-// listener's unknown-name page). It gives what Policy gives such a name: a signed-out page load starts sign-in, a
-// signed-in one gets notFoundPage, anything else the plain 404, and the sign-in callback still runs. Keep it in step
-// with the unknown-host branch of Policy.ServeHTTP, except lazy temporary tunnel activation: a name only reaches the HTTP
-// handler (and so Activate) once the listener admits it, and a name admitted nowhere never could activate.
-// host (the TLS server name) replaces the Host header, so begin and the callback act on the name that was reached.
+// unknownName answers a name no route serves that never reached the HTTP handler (the TLS listener's
+// unknown-name page). Keep it in step with the unknown-host branch of Policy.ServeHTTP, except lazy
+// activation, which a name admitted nowhere could never use. host (the TLS server name) replaces the Host
+// header, so begin and the callback act on the name that was reached.
 func (b *BrowserAccess) unknownName(w http.ResponseWriter, r *http.Request, host string) {
 	r.Host = host
 	if r.URL.Path == browserCallbackPath {
@@ -379,7 +368,8 @@ func browserError(w http.ResponseWriter, r *http.Request, err error) {
 var errLazyReported = fmt.Errorf("lazy activation is not configured: %w", control.ErrControlUnavailable)
 
 func lazyActivationError(w http.ResponseWriter, r *http.Request, err error) {
-	if errors.Is(err, errLazyReported) {
+	// The app or machine that does not answer is no event of the edge either.
+	if errors.Is(err, errLazyReported) || errors.Is(err, control.ErrLazyOriginUnavailable) || errors.Is(err, control.ErrLazyActivationTimeout) {
 		w = reportedPage{w}
 	}
 	switch {
@@ -401,7 +391,7 @@ func lazyActivationError(w http.ResponseWriter, r *http.Request, err error) {
 	case errors.Is(err, control.ErrBrowserRouteUnavailable), errors.Is(err, control.ErrBrowserCapacity):
 		browserError(w, r, err)
 	case errors.Is(err, control.ErrLazyOriginUnavailable):
-		// The same page as a forwarded request whose app does not answer (502, as cloudflared and zrok answer it).
+		// The same page as a forwarded request whose app does not answer (502).
 		w.Header().Set("X-Paperboat-Error", "upstream_unavailable")
 		writeErrorPage(w, http.StatusBadGateway, upstreamUnavailableMessage)
 	case errors.Is(err, control.ErrLazyActivationTimeout), errors.Is(err, context.DeadlineExceeded):
@@ -454,7 +444,7 @@ func (b *BrowserAccess) begin(w http.ResponseWriter, r *http.Request, host strin
 	}
 	path := r.URL.RequestURI()
 	if !safeBrowserReturn(path) {
-		writeErrorPage(w, 400, "This address cannot be opened after sign-in. Open the app address directly.")
+		writeErrorPage(w, 400, "That redirect address isn’t allowed. Open the app’s address directly.")
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), b.signInTimeout())
@@ -556,8 +546,8 @@ func (b *BrowserAccess) authorize(w http.ResponseWriter, r *http.Request, m rout
 		b.begin(w, r, m.Host)
 		return r, func() {}, false
 	}
-	// User decision 2026-12-02: a visitor a live route does not admit (signed out, another account, removed from its
-	// list) gets the no-access page with a sign-in, never "not found": that is how an owner opens it on another device.
+	// A visitor a live route does not admit (signed out, another account, removed from its list) gets the
+	// no-access page with a sign-in, never "not found": that is how an owner opens it on another device.
 	if errors.Is(err, control.ErrBrowserDenied) || errors.Is(err, control.ErrBrowserUnauthenticated) {
 		if withKey && browserNavigation(r) { // a page load whose key is refused signs in like one without a key
 			none := accessKeys{inLink: requestAccessKeys(r.Context()).inLink}
@@ -568,7 +558,7 @@ func (b *BrowserAccess) authorize(w http.ResponseWriter, r *http.Request, m rout
 		} else if withKey || !browserNavigation(r) {
 			writeErrorPage(w, http.StatusForbidden, refusal)
 		} else {
-			b.noAccessPage(r.Context(), w, m.Host, b.NavigationGated != nil && b.NavigationGated(m.Host))
+			b.noAccessPage(r.Context(), w, m.Host, b.NavigationGated != nil && b.NavigationGated(publishedName(m.Rule, m.Host)))
 		}
 		return r, func() {}, false
 	}

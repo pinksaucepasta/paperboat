@@ -20,7 +20,7 @@ type windowsAuthorizedKeysClient interface {
 }
 
 // The host child asks paperboatd (admin pipe) to write PaperboatSshd's authorized keys: the file must be writable by
-// SYSTEM/Administrators only, so the login user cannot write it itself (P6; the host-service pipe is deleted).
+// SYSTEM/Administrators only, so the login user cannot write it itself.
 var newWindowsAuthorizedKeysClient = func(time.Duration) (windowsAuthorizedKeysClient, error) {
 	return adminSSHKeysClient{}, nil
 }

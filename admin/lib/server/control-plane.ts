@@ -18,7 +18,7 @@ function serverOrigin(): string {
   return url.origin
 }
 
-/** The panel's own browser-facing origin; it must also be a trusted browser origin of the control plane. */
+/** The panel's own browser-facing origin; it must also be the control plane's PAPERBOAT_ADMIN_ORIGIN. */
 export function adminOrigin(): string {
   const configured = process.env.ADMIN_ORIGIN
   if (!configured) throw new Error("ADMIN_ORIGIN is required")

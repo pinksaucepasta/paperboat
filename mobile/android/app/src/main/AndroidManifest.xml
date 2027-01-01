@@ -38,6 +38,15 @@
             android:taskAffinity=""
             android:theme="@android:style/Theme.Translucent.NoTitleBar" />
 
+        <!-- "Claude needs you" starts this; it asks for the terminal and brings the app forward. -->
+        <activity
+            android:name=".terminal.AttentionOpenActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:taskAffinity=""
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+
         <!-- A file notification starts this; it asks for the Files page and brings the app forward. -->
         <activity
             android:name=".notify.FilesOpenActivity"
@@ -98,6 +107,14 @@
             android:exported="false">
             <intent-filter>
                 <action android:name="org.unifiedpush.android.connector.NEW_ENDPOINT" />
+                <action android:name="org.unifiedpush.android.connector.REGISTRATION_FAILED" />
+            </intent-filter>
+        </receiver>
+        <receiver
+            android:name=".notify.UpdatedReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
             </intent-filter>
         </receiver>
 
@@ -118,7 +135,7 @@
             android:exported="false"
             android:foregroundServiceType="dataSync" />
 
-        <!-- Quick Settings tile that turns the VPN on or off (tailscale-android's QuickToggleService entry). -->
+        <!-- Quick Settings tile that turns the VPN on or off. -->
         <service
             android:name=".vpn.PaperboatTileService"
             android:exported="true"

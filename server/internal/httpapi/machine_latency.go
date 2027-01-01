@@ -6,6 +6,8 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"slices"
+	"time"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/auth"
 	"github.com/pinksaucepasta/paperboat/server/internal/machinelatency"
@@ -15,6 +17,8 @@ import (
 type machineLatencyService interface {
 	SaveRelays(context.Context, string, string, []machinelatency.RelaySample) error
 	List(context.Context, string) ([]machinelatency.Item, error)
+	RelaysSilentSince(context.Context, string) (time.Time, error)
+	RelaysMissing(context.Context, string) (string, error)
 }
 
 type machineLookup interface {
@@ -44,7 +48,21 @@ func machineLatencyList(machines machineLookup, latency machineLatencyService) h
 			writeError(w, r, http.StatusInternalServerError, "internal_error", "Internal server error.", err)
 			return
 		}
-		writeJSON(w, http.StatusOK, SuccessResponse{Data: map[string]any{"items": items}})
+		since, err := latency.RelaysSilentSince(r.Context(), machine.ID)
+		if err != nil {
+			writeError(w, r, http.StatusInternalServerError, "internal_error", "Internal server error.", err)
+			return
+		}
+		data := map[string]any{"items": items}
+		if !since.IsZero() {
+			data["relays_silent_since"] = since
+		} else if !slices.ContainsFunc(items, func(item machinelatency.Item) bool { return item.Role == "relay" }) {
+			if data["relays_missing"], err = latency.RelaysMissing(r.Context(), machine.ID); err != nil {
+				writeError(w, r, http.StatusInternalServerError, "internal_error", "Internal server error.", err)
+				return
+			}
+		}
+		writeJSON(w, http.StatusOK, SuccessResponse{Data: data})
 	}
 }
 
@@ -88,7 +106,7 @@ func machineLatencyReport(machines machineLookup, latency machineLatencyService)
 		}
 		if err := latency.SaveRelays(r.Context(), p.User.ID, machine, in.Relays); err != nil {
 			if errors.Is(err, machinelatency.ErrInvalid) {
-				writeError(w, r, http.StatusBadRequest, "invalid_request", "Report between 1 and 64 relays this account can use, with a time from 0 to 10000 ms.")
+				writeError(w, r, http.StatusBadRequest, "invalid_request", "Report up to 64 relays this account can use, with a time from 0 to 10000 ms; an empty list when none answers.")
 				return
 			}
 			writeError(w, r, http.StatusInternalServerError, "internal_error", "Internal server error.", err)

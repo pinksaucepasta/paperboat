@@ -83,8 +83,8 @@ func (e *LimitError) Error() string {
 	return fmt.Sprintf("file %s is %d bytes; limit is %d", e.Name, e.Value, e.Limit)
 }
 
-// AutomaticLimit is the largest Automatic transfer (2,000,000,000 bytes, PLAN 3b File transfer modes): the bound
-// when a caller sets none. An Unlimited send passes its own larger limits.
+// AutomaticLimit is the largest Automatic transfer (2,000,000,000 bytes): the bound when a caller
+// sets none. An Unlimited send passes its own larger limits.
 const AutomaticLimit = int64(2_000_000_000)
 
 // ValidateSources applies a server-returned policy to an already opened and

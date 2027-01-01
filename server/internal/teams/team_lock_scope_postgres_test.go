@@ -12,10 +12,9 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 )
 
-// Membership changes lock only their own team (FIX-TEAMLOCK2). Every ENV vault transaction holds ROW SHARE on the
-// global team write fence (db.LockTeamsFor); while one is open, creating a team, inviting, accepting, resending,
-// declining and removing a member must all complete. With the global lock (teams.Lock) each of them waited for
-// every account's ENV, and every account's ENV waited for them.
+// Membership changes lock only their own team. Every ENV vault transaction holds ROW SHARE on the global team write
+// fence (db.LockTeamsFor); while one is open, creating a team, inviting, accepting, resending, declining and removing
+// a member must all complete, so no account's ENV waits for them or they for it.
 func TestPostgresMembershipChangesDoNotWaitForOtherAccountsENV(t *testing.T) {
 	dsn := os.Getenv("PAPERBOAT_TEST_DATABASE_DSN")
 	if dsn == "" {

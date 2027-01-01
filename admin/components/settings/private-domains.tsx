@@ -13,19 +13,22 @@ const noZone = () => undefined
 export function PrivateDomains() {
   const client = useQueryClient()
   const list = useApiQuery<{ items: Domain[] }>(["private-domains"], path, (data) => domainsRefresh(data?.items))
-  const own = useApiQuery<Data<"/v1/client-configuration">>(
+  const configuration = useApiQuery<Data<"/v1/client-configuration">>(
     ["client-configuration"],
     "/v1/client-configuration",
     undefined,
     Infinity,
-  ).data?.local_access_base_domain
+  )
+  const own = configuration.data?.local_access_base_domain
+  // The server's own domain is the first row: the others wait for it.
+  const pending = list.isPending || configuration.isPending
   return (
     <DomainList
       title="Private access domains"
       domains={{
         manage: useCan("admin"),
         purposes: ["private"],
-        list: { ...list, data: list.data?.items },
+        list: { ...list, data: pending ? undefined : list.data?.items, isPending: pending },
         useZone: noZone,
         add: (hostname, purpose) =>
           act<Schemas["WorkspaceDomain"]>("POST", path, "private-domains", { hostname, purpose }),

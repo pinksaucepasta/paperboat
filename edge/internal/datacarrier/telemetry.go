@@ -384,7 +384,7 @@ func (p *CarrierTelemetry) recordOpenFailure(info StreamInfo, name, message stri
 		outcome, severity = sharedtelemetry.OutcomeCanceled, sharedtelemetry.SeverityInfo
 	}
 	p.emit(p.now(), name, severity, outcome, message, info)
-	if severity == sharedtelemetry.SeverityError {
+	if severity == sharedtelemetry.SeverityError && !PeerEnded(err) {
 		logging.Failure(ctx, 0, err, info.CorrelationID)
 	}
 	if (outcome == sharedtelemetry.OutcomeCanceled || carrierHasDeadline(err)) && p.metrics != nil {
@@ -611,6 +611,9 @@ func (p *CarrierTelemetry) finishStream(stream *TelemetryStream, reason string, 
 		failure := closeErr
 		if failure == nil {
 			failure = context.DeadlineExceeded // failed with no error only by a timeout
+		}
+		if PeerEnded(failure) {
+			return
 		}
 		logging.Failure(stream.ctx, 0, failure, stream.info.CorrelationID)
 	}

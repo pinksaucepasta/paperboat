@@ -15,7 +15,8 @@ body is `operation_id`, `resource_kind` (`machine_service`), `resource_id` (the 
 `route_id` (`tcp:<port>`) and `protocol` (`tcp`). The server authorizes that exact machine
 service for the account (a team's private-access setting can refuse it with 403
 `team_private_access_off`) and requires the port in the machine's current service
-announcement; otherwise it returns 409 `service_not_announced` with `Retry-After`. It binds
+announcement; otherwise it returns 409 `service_not_announced` with `Retry-After`, or 409 `machine_offline` while an
+allowed machine is not connected (401 and 403 are final). It binds
 the grant to a capability-only access session of the calling CLI session and to the exact
 installation, boot, policy and announcement generations, and returns `target`, `credential`
 and `expires_at` with `Cache-Control: no-store`. The loopback origin address appears only

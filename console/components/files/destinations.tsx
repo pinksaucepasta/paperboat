@@ -4,6 +4,7 @@ import { CaretDownIcon, PlusIcon, XIcon } from "@phosphor-icons/react"
 import { useState } from "react"
 import { meQuery, useApiQuery, useMachines, usePhones, useWorkspace, type Machine } from "@/lib/api"
 import type { PhoneMachine } from "@/lib/phones"
+import { teamMachineCarries } from "@/lib/files"
 import { tagsLive } from "@/lib/policy"
 import { narrowed, tagsOf } from "@/lib/send-many"
 import { useShellState } from "@/lib/use-shell-state"
@@ -11,7 +12,7 @@ import { useTimeFormat } from "@/lib/use-time-format"
 import { useIsMobile } from "@/hooks/use-mobile"
 import { DeviceIcon } from "@/components/device-icon"
 import { tagLabel } from "@/components/machine-tags"
-import { StatusDot } from "@/components/status-dot"
+import { StatusDot, WithDot } from "@/components/status-dot"
 import { canHostTerminal } from "@/components/terminal/new-terminal"
 import { Badge } from "@/components/ui/badge"
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "@/components/command"
@@ -57,8 +58,8 @@ export const awayText = (entry: Destination) =>
   entry.online ? `Paperboat is starting on ${entry.label}` : `${entry.label} is offline`
 export const backText = (entry: Destination) => `${entry.label} is ${entry.online ? "ready" : "back"}`
 
-/** Every machine and phone of the workspace, the machines that can take an upload now, and those of them that are the
- * person's own: only these send in the person's name. */
+/** Every machine and phone of the workspace, the machines that can take an upload now, and those of them that can
+ * send it on to a computer in the person's name: their own first, then the team's they manage. */
 export function useDestinations() {
   const workspace = useWorkspace()
   const machines = useMachines(true)
@@ -66,22 +67,24 @@ export function useDestinations() {
   const phones = usePhones(workspace?.kind === "personal")
   const me = useApiQuery(meQuery).data
   const holders = (machines.data ?? []).filter(canUpload)
+  const own = holders.filter((machine) => !machine.owner_team_id && machine.owner_account === me?.id)
+  const managed = holders.filter((machine) => machine.owner_team_id && machine.can_manage)
   return {
     all: [...(machines.data ?? []).map(machineDestination), ...(phones.data ?? []).map(phoneDestination)],
     holders,
-    carriers: holders.filter((machine) => machine.owner_account === me?.id),
+    carriersFor: (target: Destination) => (teamMachineCarries(target.machine, me?.id) ? [...own, ...managed] : own),
     pending: machines.isPending,
   }
 }
 
 /** Why a destination can't be chosen; undefined when it can. */
-function useBlocked(canHold: boolean, canCarry: boolean) {
+function useBlocked(canHold: boolean, canCarry: (destination: Destination) => boolean) {
   const time = useTimeFormat()
   return (destination: Destination): string | undefined => {
     if (destination.kind === "phone") return canHold ? undefined : "No machine to hold files"
     if (!takesLater(destination)) return canUpload(destination.machine) ? undefined : "Can’t receive files"
     if (!destination.machine.capabilities?.file_receive?.configured) return "Can’t receive files"
-    if (canCarry) return
+    if (canCarry(destination)) return
     if (destination.online) return "Paperboat is starting"
     return destination.lastSeen && time.now ? `Last seen ${time.relative(destination.lastSeen)}` : "Offline"
   }
@@ -159,10 +162,14 @@ function DestinationPicker({
                 onSelect={() => onAdd([entry.id])}
               >
                 <DeviceIcon type={entry.machine.device_type} className="size-4" />
-                <span className="min-w-0 truncate" title={entry.label}>
-                  {entry.label}
-                </span>
-                <StatusDot online={entry.online} letters="mixed" />
+                <WithDot
+                  capitals={shown.some((each) => each.kind === "phone")}
+                  dot={<StatusDot online={entry.online} />}
+                >
+                  <span className="min-w-0 truncate" title={entry.label}>
+                    {entry.label}
+                  </span>
+                </WithDot>
                 {(reason || !entry.online || takesLater(entry)) && (
                   <span className="ml-auto shrink-0 text-xs text-muted-foreground">
                     {reason ??
@@ -200,8 +207,8 @@ export function DestinationChips({
   pending: boolean
   /** Whether a machine can hold files for a phone now. */
   canHold: boolean
-  /** Whether one of the person's machines can send to a computer that takes files later. */
-  canCarry: boolean
+  /** Whether one of the person's machines can send to this computer, which takes files later. */
+  canCarry: (destination: Destination) => boolean
   onAdd: (ids: string[]) => void
   onRemove: (id: string) => void
 }) {

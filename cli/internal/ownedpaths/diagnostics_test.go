@@ -2,9 +2,8 @@ package ownedpaths
 
 import "testing"
 
-// TestDiagnosticsRecordsAreOwned: pb doctor reads last-setup-failure.json, so a copy left by uninstall would report
-// an old failure on the next fresh install (golden G-21/G-25 on Linux, macOS and Windows). Every diagnostics record
-// pb writes is owned in each platform's state layout.
+// TestDiagnosticsRecordsAreOwned: pb doctor reads last-setup-failure.json, so a copy left by uninstall would report an
+// old failure on the next fresh install. Every diagnostics record pb writes is owned in each platform's state layout.
 func TestDiagnosticsRecordsAreOwned(t *testing.T) {
 	layouts := map[string][]string{
 		"linux (XDG state)":        {"/home/u/.local/state/paperboat", "diagnostics"},
@@ -24,6 +23,12 @@ func TestDiagnosticsRecordsAreOwned(t *testing.T) {
 		for _, name := range []string{"writer.lock", "last-setup-failure.json", ".last-setup-failure.json123", "last-unexpected-failure.txt", "sentry-flood.json"} {
 			if _, ok := tree.Child(name); !ok {
 				t.Errorf("%s: diagnostics/%s is not owned; pb uninstall would leave it", layout, name)
+			}
+		}
+		failures, ok := tree.Child("failures")
+		for _, name := range []string{"writer.lock", "events-00000000000000000001-00.ndjson"} {
+			if _, owned := failures.Child(name); !ok || !owned {
+				t.Errorf("%s: diagnostics/failures/%s is not owned; pb uninstall would leave it", layout, name)
 			}
 		}
 	}

@@ -243,7 +243,10 @@ func setupHostNetwork(ctx context.Context, run commander, paths hostPaths, out i
 			record.Added = mergeStrings(record.Added, added)
 			if err != nil {
 				_ = writeHostnetRecord(paths.record, record)
-				return fmt.Errorf("%w: %w", commandError(fmt.Sprintf("opening the %s host firewall for %s failed; add the rule by hand or rerun as root", kind, rulesText(record.Rules))), err)
+				if own := commandError(""); errors.As(err, &own) { // it says itself which rule is in the way
+					return err
+				}
+				return fmt.Errorf("%w: %w", commandError(fmt.Sprintf("opening the %s host firewall for %s failed; add the rule by hand or run this command again", kind, rulesText(record.Rules))), err)
 			}
 			fmt.Fprintf(out, "Host firewall (%s): %s open\n", kind, rulesText(record.Rules))
 		}
@@ -288,7 +291,7 @@ func setOutgoingRange(ctx context.Context, run commander, paths hostPaths, recor
 		record.PreviousOutgoing = current
 	}
 	if err := os.WriteFile(paths.sysctl, []byte(want), 0o644); err != nil {
-		return fmt.Errorf("%w: %w", commandError("could not write "+paths.sysctl+"; run pbh install as root"), err)
+		return fmt.Errorf("%w: %w", commandError("could not write "+paths.sysctl+"; run this command again"), err)
 	}
 	record.SysctlWritten = true
 	if _, err := run(ctx, "sysctl", "-w", "net.ipv4.ip_local_port_range="+outgoingRange); err != nil {
@@ -301,10 +304,9 @@ func setOutgoingRange(ctx context.Context, run commander, paths hostPaths, recor
 	return nil
 }
 
-// setUDPBuffers raises net.core.rmem_max and wmem_max to what quic-go asks for, in the running kernel and in a
-// sysctl.d file. The edge's QUIC listeners cannot raise them (the container has no NET_ADMIN) and at the stock
-// 208 KiB a single stream at 50 ms RTT loses packets and stalls (PR-06). A value already higher is left alone.
-// The edge only sees the new limit on sockets it opens afterwards, so the edge is restarted after this runs.
+// setUDPBuffers raises net.core.rmem_max and wmem_max to what quic-go asks for, in the running kernel and
+// a sysctl.d file: the edge container cannot (no NET_ADMIN), and at the stock 208 KiB one stream stalls.
+// A higher value is left alone. Only new sockets see it, so the edge is restarted after this.
 func setUDPBuffers(ctx context.Context, run commander, paths hostPaths, record *hostnetRecord, out io.Writer) error {
 	var file string
 	for _, key := range udpBufferKeys {
@@ -342,7 +344,7 @@ func setUDPBuffers(ctx context.Context, run commander, paths hostPaths, record *
 		return nil
 	}
 	if err := os.WriteFile(paths.udp, []byte(file), 0o644); err != nil {
-		return fmt.Errorf("%w: %w", commandError("could not write "+paths.udp+"; run pbh install as root"), err)
+		return fmt.Errorf("%w: %w", commandError("could not write "+paths.udp+"; run this command again"), err)
 	}
 	return nil
 }
@@ -478,7 +480,7 @@ func firewallAdd(ctx context.Context, run commander, kind string, rules []firewa
 		}
 		for _, r := range rules {
 			if spec := r.Ports + "/" + r.Proto; ufwConflict(status, spec) {
-				return added, fmt.Errorf("ufw has a rule for %s that is not an allow from anywhere; remove or change it first, pbh will not overwrite it", spec)
+				return added, commandError(fmt.Sprintf("ufw has a rule for %s that is not an allow from anywhere; remove or change it first, pbh will not overwrite it", spec))
 			}
 		}
 		for _, r := range rules {
@@ -493,7 +495,7 @@ func firewallAdd(ctx context.Context, run commander, kind string, rules []firewa
 			if ufwUpdated(out) {
 				// The preflight keeps ufw from replacing a rule; if it did anyway, say so instead of ignoring a change
 				// pbh cannot undo.
-				return added, fmt.Errorf("ufw updated an existing rule for %s instead of adding one (%q); check ufw status numbered and restore it", spec, strings.TrimSpace(out))
+				return added, commandError(fmt.Sprintf("ufw updated an existing rule for %s instead of adding one (%q); check sudo ufw status numbered and restore it", spec, strings.TrimSpace(out)))
 			}
 		}
 	case "firewalld":
@@ -886,7 +888,7 @@ func reapplyHostFirewall(ctx context.Context, run commander, paths hostPaths, ou
 			continue
 		}
 		if len(record.Rules) == 0 {
-			fmt.Fprintf(out, "pbh: the host network record lists no firewall rules to re-open; run pbh install again\n")
+			fmt.Fprintf(out, "pbh: the host network record lists no firewall rules to re-open; run pbh doctor to see what is missing\n")
 			break
 		}
 		// Rules the service recreates are pbh's, so uninstall must remove them too.

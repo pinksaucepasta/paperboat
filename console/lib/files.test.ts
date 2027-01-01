@@ -1,15 +1,18 @@
-import { expect, test } from "bun:test"
+import { afterEach, expect, test } from "bun:test"
 import {
   displayRequestFiles,
+  inboxFrom,
   inboxNames,
   inboxSize,
   liveNames,
   pickHost,
   sendForLater,
   sendInboxFile,
+  sendInboxFileToPhone,
   sharedTooLarge,
   shareNewFiles,
   storedNames,
+  teamMachineCarries,
   waitingText,
   type InboxFile,
   type InboxRequest,
@@ -20,6 +23,13 @@ import type { MachineChannels } from "@/lib/terminal/machine-channel"
 
 const item = (id: string, name: string): InboxFile => ({ id, name, size: 1, received_at: "2026-11-11T00:00:00Z" })
 const file = { name: "report.html", size: 100 } as File
+
+test("a row says who sent it as far as the machine knows", () => {
+  expect(inboxFrom({ sender_name: "Ana", sender_machine: "laptop" })).toBe("From Ana on laptop")
+  expect(inboxFrom({ sender_name: "Ana" })).toBe("From Ana") // from a browser
+  expect(inboxFrom({ sender_machine: "laptop" })).toBe("From laptop")
+  expect(inboxFrom({})).toBe("")
+})
 
 /** The three calls, recording how they were used. */
 function steps(options: { receipt?: string; items?: InboxFile[]; uploadFails?: string } = {}) {
@@ -79,7 +89,7 @@ test("the Inbox file is found under the name the machine gave it, not the upload
 
 test("a file missing from the Inbox or a failed upload is a sentence, and nothing is shared", async () => {
   const missing = steps({ items: [item("other", "other.txt")] })
-  await expect(shareNewFiles(input, () => undefined, missing.steps).done).rejects.toThrow(/isn't in its Inbox yet/)
+  await expect(shareNewFiles(input, () => undefined, missing.steps).done).rejects.toThrow(/isn’t in its Inbox yet/)
   expect(missing.calls.shared).toEqual([])
   const failed = steps({ uploadFails: "The browser terminal limit is reached." })
   await expect(shareNewFiles(input, () => undefined, failed.steps).done).rejects.toThrow(/browser terminal limit/)
@@ -529,4 +539,38 @@ test("a folder on a machine that is not signed in as the person is not carried b
   )
   await expect(send.done).rejects.toThrow(/Run pb login there/)
   expect(uploads).toEqual([])
+})
+
+test("a team's machine carries files for the team's computers and teammates', not for one's own", () => {
+  expect(teamMachineCarries({ owner_team_id: "team-1", owner_account: "me" }, "me")).toBe(true)
+  expect(teamMachineCarries({ owner_account: "mate" }, "me")).toBe(true)
+  expect(teamMachineCarries({ owner_account: "me" }, "me")).toBe(false)
+  expect(teamMachineCarries({}, "me")).toBe(false)
+})
+
+const real = { fetch: globalThis.fetch, window: globalThis.window }
+afterEach(() => void Object.assign(globalThis, real))
+
+test("leaving the page asks while a machine copies a file for a phone, and no longer", async () => {
+  const page = new EventTarget()
+  const asks = () => !page.dispatchEvent(new Event("beforeunload", { cancelable: true }))
+  const asked: boolean[] = []
+  let fails = false
+  globalThis.window = page as never
+  globalThis.fetch = (() => {
+    asked.push(asks())
+    if (fails) return Promise.reject(new Error("offline"))
+    return Promise.resolve(
+      Response.json({ data: { delivery_id: "dlv_1", machine_id: "mach_1", copying: asked.length === 1 } }),
+    )
+  }) as unknown as typeof fetch
+  await sendInboxFileToPhone("mach_1", "file_1", "app_1", "personal")
+  expect(asked).toEqual([true, true])
+  expect(asks()).toBe(false)
+  fails = true
+  await sendInboxFileToPhone("mach_1", "file_1", "app_1", "personal").then(
+    () => expect.unreachable(),
+    () => {},
+  )
+  expect(asks()).toBe(false)
 })

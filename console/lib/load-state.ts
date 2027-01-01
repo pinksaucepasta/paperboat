@@ -1,10 +1,8 @@
 import { isFinalRefusal } from "@/lib/api"
 
 /**
- * What a view of a query shows. Data stays through any refetch, a failed one included (a refusal
- * retrying cannot fix replaces it). A failed read that left nothing to show keeps showing the
- * failure while it is tried again. Placeholders are only for the first answer: react-query reports
- * "pending" again on every refetch of a query without data, so `isPending` alone brings them back.
+ * What a view of a query shows: data stays through any refetch, a failed read with nothing to show stays failed while
+ * retried, and placeholders are only for the first answer (`isPending` alone would bring them back).
  */
 export function loadState(query: {
   data: unknown

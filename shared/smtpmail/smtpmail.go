@@ -22,6 +22,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 )
 
 const sendTimeout = 30 * time.Second
@@ -43,7 +44,8 @@ type Server struct {
 	// Dial connects to host:port. Nil dials directly.
 	Dial func(ctx context.Context, network, address string) (net.Conn, error)
 
-	rootCAs *x509.CertPool // tests only; nil is the system's
+	// RootCAs is who may sign the server's certificate. Nil is the system's.
+	RootCAs *x509.CertPool
 }
 
 // Message is one mail. ID and Date must stay the same when it is sent again: the bytes are then the same too, so a
@@ -69,12 +71,56 @@ type Error struct {
 
 func (e *Error) Error() string {
 	if e.Code != 0 {
-		return fmt.Sprintf("mail server refused the %s with code %d", e.Step, e.Code)
+		text := fmt.Sprintf("mail server refused the %s with code %d", e.Step, e.Code)
+		switch {
+		case e.Code == 534 || e.Code == 535:
+			text += ": check the user name and password"
+		case e.Code == 550 || e.Code == 553:
+			text += ": check that it accepts this sender and recipient"
+		case e.Code >= 400 && e.Code < 500:
+			text += ": it cannot take mail right now, try again in a few minutes"
+		}
+		return text
 	}
-	return fmt.Sprintf("mail failed at the %s: %v", e.Step, e.cause)
+	var garbled textproto.ProtocolError
+	var missing *net.DNSError
+	var certificate *tls.CertificateVerificationError
+	var network net.Error
+	switch {
+	case errors.As(e.cause, &garbled): // its text is what the other side sent
+		return fmt.Sprintf("mail failed at the %s: what answered there is not a mail server", e.Step)
+	case errors.As(e.cause, &missing) && missing.IsNotFound:
+		return fmt.Sprintf("mail failed at the %s: the mail server's name was not found", e.Step)
+	case errors.As(e.cause, &missing): // its text names the resolver
+		return fmt.Sprintf("mail failed at the %s: the mail server's name could not be looked up", e.Step)
+	case errors.As(e.cause, &certificate):
+		return fmt.Sprintf("mail failed at the %s: the mail server's certificate is not valid", e.Step)
+	case errors.As(e.cause, &network) && network.Timeout():
+		return fmt.Sprintf("mail failed at the %s: the mail server did not answer in time", e.Step)
+	}
+	cause := e.cause
+	var operation *net.OpError
+	if errors.As(cause, &operation) { // its own text names the address behind the server's name
+		cause = operation.Err
+	}
+	return fmt.Sprintf("mail failed at the %s: %v", e.Step, cause)
 }
 
 func (e *Error) Unwrap() error { return e.cause }
+
+// maxReply is how much of a server's reply Told repeats, in characters.
+const maxReply = 300
+
+// Told is the failure in full for the admin who set the mail server: with the server's own reply, and nothing else it sent.
+// Never for a log, because a reply can hold an address.
+func (e *Error) Told() string {
+	var reply *textproto.Error
+	if !errors.As(e.cause, &reply) {
+		return e.Error()
+	}
+	words := []rune(strings.Join(strings.FieldsFunc(reply.Msg, func(r rune) bool { return unicode.IsSpace(r) || !unicode.IsPrint(r) }), " "))
+	return fmt.Sprintf("mail server refused the %s: %d %s", e.Step, reply.Code, string(words[:min(len(words), maxReply)]))
+}
 
 // Refused reports whether err is a final no to this one mail, so sending it again cannot help: the server said
 // that its address does not exist, or the mail cannot be written. No other 5xx is final: mail services answer one to
@@ -164,7 +210,7 @@ func (s Server) Send(ctx context.Context, message Message) (messageID string, re
 
 // greet returns a client that speaks TLS, or an error: it never goes on in plain text.
 func (s Server) greet(connection net.Conn) (*smtp.Client, error) {
-	config := &tls.Config{MinVersion: tls.VersionTLS12, ServerName: s.Host, RootCAs: s.rootCAs}
+	config := &tls.Config{MinVersion: tls.VersionTLS12, ServerName: s.Host, RootCAs: s.RootCAs}
 	if s.ImplicitTLS {
 		return smtp.NewClient(tls.Client(connection, config), s.Host)
 	}

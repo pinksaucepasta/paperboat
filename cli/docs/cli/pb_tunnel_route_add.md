@@ -4,8 +4,10 @@ Add a tunnel route
 
 ### Synopsis
 
-Add a route to a tunnel. --name and --to are required: --to is the origin URL the route forwards to. --domain is
-the hostname an http or tls route answers at (an exact name, or for http a one-label wildcard) and --path an optional HTTP path
+Add a route to a tunnel. --name is required, and one of --to, the origin URL the route forwards to, or --service, an app or
+device the tunnel's machine publishes (name, name:port or https://name:port). --domain is
+the hostname an http or tls route answers at (an exact name, or for http a one-label wildcard on your own domain; another
+name under the domain of the tunnel's address works too) and --path an optional HTTP path
 prefix, which may end in *. --protocol is http (the default), tcp, udp, tls passthrough or
 tcp_private. A udp:// origin makes a udp route; it gets the same public port number as the tunnel's tcp route.
 --proxy-protocol tells a udp service each client's address (PROXY v2) on the first or every packet.
@@ -21,7 +23,7 @@ A change returns once the request is accepted, and the tunnel may still be conne
 --wait to wait (at most --timeout, default 2m, 1s to 10m) until it finishes, or check pb tunnel
 status.
 
-JSON output is supported with --json.
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
 
 ```
 pb tunnel route add <tunnel> [flags]
@@ -31,6 +33,7 @@ pb tunnel route add <tunnel> [flags]
 
 ```
   pb tunnel route add web --name app --to http://127.0.0.1:8080 --domain app.example.com
+  pb tunnel route add web --name apps --service home:80 --domain '*.example.com'
   pb tunnel route add web --name db --protocol tcp --to tcp://127.0.0.1:5432
   pb tunnel route add game --name voice --to udp://127.0.0.1:9987
   pb tunnel route add web --name docs --to http://127.0.0.1:3000 --domain app.example.com --path /docs --wait
@@ -57,27 +60,19 @@ pb tunnel route add <tunnel> [flags]
       --protocol string                      route protocol (http, tcp, udp, tls passthrough, or tcp_private) (default "http")
       --proxy-protocol string                udp: put the client's address (PROXY v2) before no packet, a client's first packet, or every packet (off, first, every) (default "off")
       --redirect stringArray                 redirect a path prefix: '/from -> [301|302|307|308:]/to-or-https-URL' (repeatable, at most 4)
-      --region string                        your own edges only: the region (id or exact name) a public TCP or UDP tunnel comes in on (default: the workspace's primary region)
+      --region string                        one of the two own regions picked by hand (id or exact name) for a public TCP or UDP tunnel (default: the first one)
       --request-header stringArray           request header rule op:Name=value (op add or set) or remove:Name, sent to the app (repeatable, at most 8)
       --response-header stringArray          response header rule op:Name=value (op add or set) or remove:Name, sent to the visitor (repeatable, at most 8)
       --rewrite-path stringArray             rewrite a path prefix before the app sees it: '/from -> /to'
+      --service string                       an app or device the tunnel's machine publishes, instead of --to: name, name:port, or https://name:port
       --timeout duration                     maximum time to wait for operation completion (default 2m0s)
       --tls-ca string                        trust this CA for the origin (PEM file, e.g. Caddy's tls internal root); sets custom_ca
       --tls-pin string                       pin the origin certificate by its fingerprint (sha256:<hex>), without connecting
       --tls-server-name string               explicit origin TLS server name
       --tls-verification string              origin TLS verification: system, custom_ca, pinned (shows the origin certificate and pins it), or insecure
-      --to string                            origin URL the route forwards to (required)
+      --to string                            origin URL the route forwards to
       --wait                                 wait for the operation to reach a terminal state
       --yes                                  do not ask for confirmation
-```
-
-### Options inherited from parent commands
-
-```
-      --config string      path to the CLI config file
-      --no-customization   ignore local shortcuts, command defaults, and TUI preferences
-      --server string      paperboat-server base URL override
-      --workspace string   resource workspace selector: personal or a team slug
 ```
 
 ### SEE ALSO

@@ -15,15 +15,14 @@ operator access.
 | admin | All operator APIs, account/team suspensions, pricing/policy changes, key and release trust operations |
 
 Set `PAPERBOAT_OPERATOR_EMAIL` to the first operator's email in the server
-environment. The email-first API is `POST /v1/operator/email` with
-`{"email":"..."}`; it returns `setup_password` for the configured email until
-the first operator is created, `password` for an existing active operator, and
-404 otherwise. The first operator also needs the setup token that
-`paperboat-server admin operator-setup-token` prints on the server (in its
-container, with the server's own settings): it follows from the server's
-encryption key, so knowing the email is not enough. Submit
-`{"email":"...","token":"...","password":"...","name":"..."}` to `POST /v1/operator/setup`
-once, or `{"email":"...","password":"..."}` to `POST /v1/operator/login` afterward.
+environment. `paperboat-server admin operator-setup-token` (in the server's
+container, with its own settings; `PAPERBOAT_ADMIN_ORIGIN` or `PAPERBOAT_DOMAIN`
+says where the panel is) prints that operator's link. Its token follows from the
+server's encryption key, so knowing the email is not enough, and no request says
+whether an email is an operator's or whether the first setup is still open. The
+page sends `{"email":"...","token":"...","password":"...","name":"..."}` to
+`POST /v1/operator/setup` once; afterwards `{"email":"...","password":"..."}` goes to
+`POST /v1/operator/login`, which answers an unknown email like a wrong password.
 The first setup is permanently consumed in the database, including across
 restarts and configuration changes. The password is stored as an Argon2id hash.
 
@@ -37,15 +36,15 @@ pending sessions.
 On a server with its own accounts (no `server/ee`) an admin is a person of that server and signs in to the admin panel with
 the same password and second factor. `paperboat-server admin link` prints a one-time link for the first admin, and later one
 for an admin who is locked out: it works for an hour, from any address, and `-reset-second-factor` also removes the second
-factor. Such a server has no setup token.
+factor. Such a server has no setup token. An admin needs an authenticator there too: an account without one
+sets it up at its next sign-in, to the panel or to the console.
 
 ### Second factor (required)
 
 The password step alone gives only a pending session (15 minutes) that the API
 refuses everywhere except the MFA routes; `login` and `setup` answer
 `"mfa": "enroll"` or `"verify"`. Every operator must use an authenticator app
-(RFC 6238 TOTP: 30-second steps, 6 digits, SHA-1, one step of clock skew;
-prior art: Teleport `lib/auth/password.go` checkOTP and its used-token store).
+(RFC 6238 TOTP: 30-second steps, 6 digits, SHA-1, one step of clock skew).
 
 - First sign-in: `POST /v1/operator/mfa/enroll` returns the key and an
   `otpauth://` URI; `POST /v1/operator/mfa/enroll/confirm` with `{"code":"…"}`
@@ -53,6 +52,7 @@ prior art: Teleport `lib/auth/password.go` checkOTP and its used-token store).
   hashes are stored) and completes the session.
 - Later sign-ins: `POST /v1/operator/mfa/verify` with a TOTP code or an unused
   recovery code. A code works once (a replayed step is refused).
+- Either answer carries a new cookie and a new `csrf_token`: the pending session's stop working.
 - `POST /v1/operator/mfa/recovery-codes` with a fresh TOTP code (from a complete
   session) replaces the recovery codes; the old ones stop working.
 - `POST /v1/operator/password` changes your own password (present password and a fresh
@@ -93,7 +93,7 @@ log (`operator.invited`, `operator.disabled`, …) and needs the usual `Operator
 
 ## Reads and status
 
-Use `limit` (1–100, default 50) and `after` (the last page's `next_after`) for lists. They are newest first, and hide what
+Lists answer `items`; use `limit` (1–200, default 50) and `cursor` (the last page's `next_cursor`). They are newest first, and hide what
 is gone (deleted accounts and teams, removed machines and servers, ended blocks) unless `state` asks for it. Every list page
 also carries `total` (rows matching the filters, capped at 100000 with `total_capped: true`).
 
@@ -116,16 +116,20 @@ also carries `total` (rows matching the filters, capped at 100000 with `total_ca
 - `/v1/admin/audit` (admin): the whole audit log, newest first, in the shape the customers' logs have
   (docs/teams-business.md) plus the operator's `note`. Filters `by=staff`, `actor` (id, token or email), `action`
   (comma-separated; `machine` is every `machine.…`), `about` (an account, team, machine, or anything an event names),
-  `result`, `since`, `until` (RFC 3339); `after` is the last page's `next_after`. `/v1/admin/audit/export` takes the
+  `result`, `since`, `until` (RFC 3339); paged by `cursor`. `/v1/admin/audit/export` takes the
   same filters and `format=csv|jsonl`. `customer_record.opened` is left out unless `action` asks for it.
 - `/v1/admin/analytics/site` and `/console`, both with `?days=7|30|90` (admin): product
-  analytics read from PostHog's Query API by the server (visits, page views,
-  console users, funnel, top pages, referrers, countries, devices). Aggregates
-  only, cached for ten minutes. Configure `PAPERBOAT_POSTHOG_HOST` (https origin),
-  `PAPERBOAT_POSTHOG_PROJECT_ID` and `PAPERBOAT_POSTHOG_PERSONAL_API_KEY` (or
-  `_FILE`; a personal key with `query:read` only). Unset: status says not
-  configured and overview answers `analytics_not_configured`. Retention and
-  console country/device views need events the sites do not send yet.
+  analytics, aggregates only. With a PostHog project set under Settings, Server
+  (a personal key with `query:read` only) the server reads them from PostHog's
+  Query API, cached for ten minutes. Without one, `/console` has the server's
+  own counters (`product_usage_days`, one row per person, UTC day and feature,
+  written every 30 seconds, cached for five minutes, pruned after
+  `retention.product_usage`, 200 days) and `/site` answers
+  `analytics_not_configured`: only PostHog has the website's visits. The
+  counters stop within 30 seconds while a PostHog project is set to be read, also
+  when it is down or its key is refused. When it is removed they start again and
+  catch up from the audit log as far as that is kept; visits to the console and
+  terminal, exec, transfer and ssh use of that time are not in it.
 - `/v1/admin/infrastructure/capacity` (operations): every edge, relay and control-plane
   server with CPU (now and a five minute average), memory, connections, version,
   last heartbeat, location, and bytes today and this month (UTC) against the
@@ -140,8 +144,8 @@ also carries `total` (rows matching the filters, capped at 100000 with `total_ca
   days).
 - `/v1/admin/fleet/versions` and `/rollouts` (admin, operations): who runs what. Versions counts
   machines, users and teams per pb version and OS (the version each machine reports in its heartbeat), the oldest
-  version still online and the update failure reasons machines report. Rollouts takes each promoted release from
-  the signed release decisions and counts updated, still older, failed or rolled back, and older machines last seen
+  version still online and the update failure reasons machines report. Rollouts takes each published pb release from
+  `release_target_hashes` (newest version first) and counts updated, still older, failed or rolled back, and older machines last seen
   before the rollout began (offline for the whole window, so they could not have updated); its chart reads
   `fleet_version_daily`, one row per day, OS and version, rewritten every 10 minutes and pruned after
   `retention.fleet_daily` (400 days). The machines themselves: `/v1/admin/machines?version=` and `?update=failed`.
@@ -156,8 +160,12 @@ also carries `total` (rows matching the filters, capped at 100000 with `total_ca
 - `/v1/admin/support`: the errors customers were shown in the last seven days, newest first; `?account=` one account's,
   `?q=` by a whole support reference or request id, `?related=` those around one reference (same request or operation, or
   the same person within ten minutes).
-- `/v1/admin/sentry/issues`: the issues of the error tracker (GlitchTip), only when it is configured: ids, counts, times and
-  a link, never what the error said. Set `PAPERBOAT_SENTRY_API_BASE_URL` (its HTTPS origin), `PAPERBOAT_SENTRY_ORGANIZATION`,
+- `/v1/admin/sentry/issues`: the issues of the error tracker (anything that serves the Sentry web API), only when it is configured: title, ids, counts,
+  times and a link. `/v1/admin/sentry/slow-requests` lists the recorded requests and pages with their typical time and the time one in
+  twenty is over, and `/v1/admin/sentry/logs?q=&part=&level=&hours=` the programs' log lines (both GlitchTip only; another tracker gives an empty list). `/v1/admin/sentry/issues/{project}/{issue_id}` (one issue and its latest event) and
+  `/v1/admin/sentry/events/{event_id}` (one event, as a support record names it) add the error's type and value, up to 50
+  stack frames, Paperboat's own tags, release, environment and up to 30 breadcrumbs; never requests, headers, cookies,
+  users, addresses or contexts. Only the configured projects are read. Set `PAPERBOAT_SENTRY_API_BASE_URL` (its HTTPS origin), `PAPERBOAT_SENTRY_ORGANIZATION`,
   `PAPERBOAT_SENTRY_PROJECTS` (one to eight slugs, separated by commas) and `PAPERBOAT_SENTRY_API_TOKEN_FILE` together; the
   token needs to read those projects only.
 - `/v1/admin/support/{reference}?owner_id=...`: one PB reference, optional exact
@@ -175,7 +183,7 @@ request bodies, provider errors, tokens, keys, terminal or file contents or ENV 
 Every operator mutation requires session/Origin/CSRF checks plus:
 
 - `Operator-Target`: exact resource ID from the path. Product updates use product
-  code; global billing policy uses `billing-policy`; release requests/imports use body `release_id`.
+  code; global billing policy uses `billing-policy`.
 - `Operator-Reason`: why, in plain words, up to 500 characters, percent-encoded. Required for what takes something
   from someone or gives them something (ban, block, pause, drain, grant, …), optional otherwise. For a ban, a block and
   a pause it is what the customer is sent; the body's `note` is then for Paperboat only.
@@ -235,11 +243,11 @@ The admin panel shows "Banned" and the reason on the user and team pages and lis
 IP blocks (`GET/POST /v1/admin/ip-blocks`, `POST /v1/admin/ip-blocks/{id}/remove`; admin only): a block is an address or CIDR (IPv4
 not wider than /8, IPv6 not wider than /16) with the operator's reason and an optional end (`ends_at`). While one runs, sign-up,
 sign-in (WorkOS callback) and CLI login (device authorize and token poll, API-token sessions) from inside it answer 403 `ip_blocked`;
-existing sessions are not cut by address. Operator login is deliberately not blocked by address, so an operator can always lift a block; blocked attempts leave no audit row (the recent-addresses list shows only addresses of sign-ins that happened). The address is the trusted client address the server derives behind its proxy
+existing sessions are not cut by address. A range that takes in loopback, link-local, the unspecified address, or an address of the installation's machines or nodes is refused (400); private networks can be blocked. Operator login is deliberately not blocked by address, so an operator can always lift a block; blocked attempts leave no audit row (the recent-addresses list shows only addresses of sign-ins that happened). The address is the trusted client address the server derives behind its proxy
 (`PAPERBOAT_TRUSTED_PROXY_CIDRS`; the rightmost `X-Forwarded-For` entry inside the trusted ranges, never a client-supplied header).
 `GET /v1/admin/accounts/{id}/ips` (admin only) lists the addresses of the account's recent sign-ins, sign-ups and CLI logins, read from
 the audit log (recent rows and packed chunks), so they exist for as long as the audit log keeps events (the plan's audit retention); each is marked when
-a running block contains it. Blocks and ranges are audited (`ip.blocked`, `ip.unblocked`).
+a running block contains it, and `own` marks the installation itself, which the ban dialog leaves out. Blocks and ranges are audited (`ip.blocked`, `ip.unblocked`).
 Relay drain stops new scheduling; resume requires a new heartbeat before ready.
 
 Draining a managed node has two actions. **Drain** (`drain`) stops new connections: the node leaves placement and the
@@ -270,9 +278,9 @@ a conflict or an uncertain provider operation.
 ## Pricing and runtime billing policy
 
 A server with a Stripe key fills its own catalogue: once a minute it looks for each price it has none for (Pro and Team, a month
-and a year; the SSO and SCIM add-ons; the 100 GB top-up) in Stripe by its lookup key (`paperboat-pro-month`), creates what is
-missing with the starting price (`server/ee/billing/catalogue.go`), and stores it. What is stored is never changed again: the add-on prices in the settings
-(`business.sso_addon_cents` and the others) count only until the server has them. The test
+and a year; the SAML add-on; the 100 GB top-up) in Stripe by its lookup key (`paperboat-pro-month`), creates what is
+missing with the starting price (`server/ee/billing/catalogue.go`), and stores it. What is stored is never changed again: the add-on price in the settings
+(`business.saml_addon_cents`) counts only until the server has it. The test
 mode and the live mode have separate prices. The key needs Products: Write, Prices: Write and Customer portal: Write; a missing one
 is named in the log (`catalogue_ensure_failed`) and the rest of the server runs.
 
@@ -326,10 +334,10 @@ works, it is the server's own.
 
 A new domain needs the two DNS records its panel shows, also when the server could write to that zone itself: a CNAME at
 `_paperboat.<domain>` that proves control, and `*.<domain>` to `127.100.0.1`. The server checks them like a workspace's
-domain. Once they are there, computers and phones pick the domain up by themselves; nothing is installed again. Nobody can
+domain. Once they are there, computers and app machines pick the domain up by themselves; nothing is installed again. Nobody can
 add a domain at or under one of these to a workspace, and one that a workspace has verified cannot be added here.
 
-A phone that signs in to a server of your own uses the domains under that server's own registrable domain and the one official
+The Paperboat app that signs in to a server of your own uses the domains under that server's own registrable domain and the one official
 servers share by default. It says so when the server uses another one.
 
 ## Backups
