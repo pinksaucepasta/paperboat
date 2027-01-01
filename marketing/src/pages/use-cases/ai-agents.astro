@@ -222,21 +222,16 @@ $ curl -fsSL {installerBase} \
           it or its creator leaves.
         </p>
         <Fragment slot="stage">
-          <div class="back dark">
-            <div class="bar d-mono">laptop</div>
-            <pre>$ pb api-token create agent --expires 7d \
-    --scope-file agent-scope.json
-<span class="ok">✓</span> Token agent created
-<span class="dim"># shown once, stored only as a hash</span></pre>
-          </div>
-          <div class="front d-float">
-            <div class="fhead"><b>API token · agent</b><span>scoped</span></div>
-            <ul class="kv">
-              <li><span>Machines</span><code>tag:agents</code></li>
-              <li><span>Actions</span><code>exec, tunnel_manage</code></li>
-              <li><span>Your laptop</span><code class="no">no access</code></li>
-              <li><span>Expires</span><code class="warn">in 7 days</code></li>
-            </ul>
+          <div class="solo">
+            <div class="d-float">
+              <div class="fhead"><b>API token · agent</b><span>scoped</span></div>
+              <ul class="kv">
+                <li><span>Machines</span><code>tag:agents</code></li>
+                <li><span>Actions</span><code>exec, tunnel_manage</code></li>
+                <li><span>Your laptop</span><code class="no">no access</code></li>
+                <li><span>Expires</span><code class="warn">in 7 days</code></li>
+              </ul>
+            </div>
           </div>
         </Fragment>
       </Row>

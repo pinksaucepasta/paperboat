@@ -1,6 +1,7 @@
 ---
 import Feature from "../../layouts/Feature.astro"
 import Row from "../../components/Row.astro"
+import Window from "../../components/Window.astro"
 import Term from "../../components/Term.astro"
 import CloudOrSelfHosted from "../../components/CloudOrSelfHosted.astro"
 import { selfhostInstallUrl } from "../../site"
@@ -181,7 +182,16 @@ const commands: [string, string][] = [
     </p>
     <Fragment slot="stage">
       <div class="solo">
-        <Term title="your server" lines={["$ pbh update", "$ pbh update --abort"]} />
+        <Window title="Version" action="Update to 2027.01.06" plus={false}>
+          <li>
+            <span class="w-name">Running version</span>
+            <span class="w-dim">2026.12.30</span>
+          </li>
+          <li>
+            <span class="w-name">New version</span>
+            <span class="w-dim">2027.01.06</span>
+          </li>
+        </Window>
       </div>
     </Fragment>
   </Row>
@@ -201,7 +211,20 @@ const commands: [string, string][] = [
     </p>
     <Fragment slot="stage">
       <div class="solo">
-        <Term title="your server" lines={["$ pbh restore --to '2027-01-01 12:00'"]} />
+        <Window title="Backups">
+          <li>
+            <span class="w-name">Runs</span>
+            <span class="w-dim">Every day at 01:00</span>
+          </li>
+          <li>
+            <span class="w-name">Every change in between</span>
+            <span class="w-dim">Saved</span>
+          </li>
+          <li>
+            <span class="w-name">Kept</span>
+            <span class="w-dim">14 days</span>
+          </li>
+        </Window>
       </div>
     </Fragment>
   </Row>
