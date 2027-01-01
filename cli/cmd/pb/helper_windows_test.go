@@ -7,6 +7,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -153,6 +154,7 @@ func setupHelperRun(t *testing.T, systemErr error) *helperRun {
 			return filepath.Join(directory, "paperboat-uninstall-helper.exe"), nil
 		}
 		d.runOnceKey = runOnceKey
+		d.removeHelperDirectory = func(context.Context, string) error { return nil } // the test reads the status afterwards
 	})
 
 	run := &helperRun{
@@ -259,6 +261,18 @@ func TestWindowsUninstallHelperGatesCredentialPurgeOnSystemPurge(t *testing.T) {
 		}
 		requireHelperAbsent(t, run.credFile)
 		requireHelperAbsent(t, run.userStateFile)
+	})
+	t.Run("a helper directory that stays is named", func(t *testing.T) {
+		run := setupHelperRun(t, nil)
+		ctx := withWindowsUninstallDependencies(run.ctx, func(d *windowsUninstallDependencies) {
+			d.removeHelperDirectory = func(context.Context, string) error { return errors.New("refused") }
+		})
+		if err := runWindowsUninstallHelper(ctx, run.planPath); err != nil {
+			t.Fatal(err)
+		}
+		if status := readHelperStatus(t, run.statusPath); status.State != "completed" || !slices.Equal(status.Leftover, []string{filepath.Dir(run.planPath)}) {
+			t.Fatalf("status %+v, want completed and the directory named", status)
+		}
 	})
 	t.Run("removal at restart joined with a failure fails", func(t *testing.T) {
 		run := setupHelperRun(t, errors.Join(hostinstall.ErrRemovalAtRestart, systemErr))

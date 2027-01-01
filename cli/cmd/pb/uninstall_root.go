@@ -4,16 +4,15 @@ import (
 	"context"
 	"errors"
 
-	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/hostinstall"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/usermode"
 	"github.com/pinksaucepasta/paperboat/cli/internal/machineguard"
 	"github.com/spf13/cobra"
 )
 
 // rootUninstall is the removal the root CLI runs after paperboatd's OpUninstall stopped both children and the machine
-// guard, or when the service is already down: hostinstall.Uninstall, after the guard's purge.
+// guard, or when the service is already down: platformRuntimeUninstall, after the guard's purge.
 func rootUninstall(command *cobra.Command) error {
-	return uninstallGuardFirst(command.Context(), purgeMachineGuard, hostinstall.Uninstall)
+	return uninstallGuardFirst(command.Context(), purgeMachineGuard, platformRuntimeUninstall)
 }
 
 // machineguardPurge is machineguard.Purge; tests replace it.

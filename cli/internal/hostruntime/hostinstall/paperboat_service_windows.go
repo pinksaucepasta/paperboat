@@ -30,6 +30,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/windowsfirewall"
 	"github.com/pinksaucepasta/paperboat/cli/internal/windowsopenssh"
 	"github.com/pinksaucepasta/paperboat/cli/internal/windowssecurity"
+	"github.com/pinksaucepasta/paperboat/shared/lazyre"
 	"github.com/pinksaucepasta/paperboat/shared/machinename"
 	wire "github.com/pinksaucepasta/paperboat/shared/managedssh"
 	"golang.org/x/sys/windows"
@@ -1007,6 +1008,68 @@ func Uninstall(ctx context.Context) error {
 // removal: it returns exactly ErrRemovalAtRestart when everything else was removed but files in use were left to the
 // next restart.
 func UninstallReportingRestart(ctx context.Context) error {
+	return uninstall(ctx, removeOwnedTreeAtRestart, func() (bool, error) { return removeSetAside(asideAttempts) })
+}
+
+// UninstallBeforeHelper is Uninstall for the installed pb.exe itself: what it holds open is only renamed aside, for the
+// cleanup helper to remove once it ended (UninstallReportingRestart), or RemoveSetAsideAtRestart when none starts.
+func UninstallBeforeHelper(ctx context.Context) error {
+	err := uninstall(ctx, func(root string) (bool, error) {
+		_, err := removeOwnedTreeInUse(root)
+		return false, err
+	}, func() (bool, error) { return false, nil })
+	if err != ErrRemovalAtRestart { // that one alone: another program holds state open, as in Uninstall
+		return err
+	}
+	return nil
+}
+
+// RemoveSetAsideAtRestart leaves what UninstallBeforeHelper renamed aside to the next restart.
+func RemoveSetAsideAtRestart() error {
+	_, err := removeSetAside(1)
+	return err
+}
+
+// asideAttempts, a second apart: a program's file can stay in use for a moment after it ended.
+const asideAttempts = 10
+
+var setAsideName = lazyre.New(`(?i)^Paperboat(\.delete-[0-9]+)+$`)
+
+// removeSetAside removes the program folders an uninstall renamed aside, next to the installed one. The last attempt leaves what is
+// still in use to the restart.
+func removeSetAside(attempts int) (atRestart bool, _ error) {
+	return removeSetAsideIn(filepath.Dir(filepath.Dir(filepath.Dir(installedBinaryPath()))), attempts)
+}
+
+func removeSetAsideIn(parent string, attempts int) (atRestart bool, _ error) {
+	for attempt := 1; ; attempt++ {
+		entries, err := os.ReadDir(parent)
+		if err != nil {
+			return false, err
+		}
+		var result error
+		inUse := false
+		for _, entry := range entries {
+			if !setAsideName.MatchString(entry.Name()) {
+				continue
+			}
+			path := filepath.Join(parent, entry.Name())
+			if attempt < attempts {
+				left, err := removeOwnedTreeInUse(path)
+				inUse, result = inUse || len(left) > 0, errors.Join(result, err)
+				continue
+			}
+			left, err := removeOwnedTreeAtRestart(path)
+			atRestart, result = atRestart || left, errors.Join(result, err)
+		}
+		if result != nil || !inUse {
+			return atRestart, result
+		}
+		time.Sleep(time.Second)
+	}
+}
+
+func uninstall(ctx context.Context, removeProgram func(root string) (atRestart bool, _ error), removeAside func() (atRestart bool, _ error)) error {
 	if allowed, err := checkAdministrator(); err != nil {
 		return err
 	} else if !allowed {
@@ -1047,9 +1110,11 @@ func UninstallReportingRestart(ctx context.Context) error {
 		// A PaperboatSshd still registered runs this pb.exe: keep the binary rather than leave a broken service.
 		return errors.Join(result, errors.New("pb.exe was kept because PaperboatSshd could not be removed"))
 	}
-	binaryAtRestart, err := removeOwnedTreeAtRestart(filepath.Dir(filepath.Dir(installedBinaryPath())))
+	binaryAtRestart, err := removeProgram(filepath.Dir(filepath.Dir(installedBinaryPath())))
 	result = errors.Join(result, err)
-	if result == nil && (stateAtRestart || binaryAtRestart) {
+	asideAtRestart, err := removeAside()
+	result = errors.Join(result, err)
+	if result == nil && (stateAtRestart || binaryAtRestart || asideAtRestart) {
 		return ErrRemovalAtRestart
 	}
 	return result
@@ -1224,18 +1289,7 @@ func removeOwnedTree(root string) error {
 
 // removeOwnedTreeAtRestart is removeOwnedTree that also reports whether something in use was left to the restart.
 func removeOwnedTreeAtRestart(root string) (atRestart bool, _ error) {
-	handle, err := openWindowsDirectoryNoFollow(root, windowsRemoveAccess)
-	if errors.Is(err, windows.ERROR_FILE_NOT_FOUND) || errors.Is(err, windows.ERROR_PATH_NOT_FOUND) {
-		return false, nil
-	}
-	if err != nil {
-		return false, err
-	}
-	defer windows.CloseHandle(handle)
-	if err := requireTrustedOwner(handle, root); err != nil {
-		return false, err
-	}
-	inUse, err := removeWindowsTree(handle, root, 0)
+	inUse, err := removeOwnedTreeInUse(root)
 	// Registered only now that every rename aside is done, so each entry names where it lies at the restart; the
 	// list is post-order (files before their folder), the order Windows needs to empty each folder before it.
 	for _, path := range inUse {
@@ -1244,6 +1298,22 @@ func removeOwnedTreeAtRestart(root string) (atRestart bool, _ error) {
 		}
 	}
 	return len(inUse) > 0, err
+}
+
+// removeOwnedTreeInUse is removeOwnedTree that only renames aside what is in use, and returns it (removeWindowsTree).
+func removeOwnedTreeInUse(root string) (inUse []string, _ error) {
+	handle, err := openWindowsDirectoryNoFollow(root, windowsRemoveAccess)
+	if errors.Is(err, windows.ERROR_FILE_NOT_FOUND) || errors.Is(err, windows.ERROR_PATH_NOT_FOUND) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	defer windows.CloseHandle(handle)
+	if err := requireTrustedOwner(handle, root); err != nil {
+		return nil, err
+	}
+	return removeWindowsTree(handle, root, 0)
 }
 
 const windowsRemoveAccess = windows.DELETE | windows.READ_CONTROL | windows.FILE_LIST_DIRECTORY | windows.FILE_READ_ATTRIBUTES | windows.SYNCHRONIZE

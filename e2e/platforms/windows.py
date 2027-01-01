@@ -426,6 +426,7 @@ class WindowsDevice(Device):
     # ---- cleanliness
     LEFTOVERS = r'''
 foreach ($d in "C:\Program Files\Paperboat", "$env:LOCALAPPDATA\Paperboat", "$env:ProgramData\Paperboat") { if (Test-Path -LiteralPath $d) { "state $d" } }
+Get-Item -Path "C:\Program Files\Paperboat.delete-*" -ErrorAction SilentlyContinue | ForEach-Object { "state $($_.FullName)" }
 Get-Service -Name 'Paperboat*' -ErrorAction SilentlyContinue | ForEach-Object { "unit $($_.Name) $($_.Status)" }
 Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.Name -match '^(pb|paperboat.*)$' } | ForEach-Object { "process $($_.Id) $($_.Name)" }
 Get-ChildItem -LiteralPath 'Cert:\LocalMachine\Root' -ErrorAction SilentlyContinue | Where-Object { $_.Subject -like '*Paperboat Local Root CA*' } | ForEach-Object { "trust $($_.Thumbprint) $($_.Subject)" }
