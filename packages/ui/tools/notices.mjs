@@ -6,6 +6,19 @@ import { dirname, join, resolve } from "node:path"
 
 const named = /^(licen[cs]e|copying|copyright|notice)([._-].*)?$/i
 const read = (file) => JSON.parse(readFileSync(file, "utf8"))
+// Next's image library (with libvips, LGPL): the images are built without it and the sites only use it while building.
+const notShipped = new Set(["sharp"])
+
+// For a package that ships no licence file: the text of the licence it declares (the first of "A OR B" that spdx/ has),
+// under its author. Another licence stops the build, so that its duty is read before it ships.
+function standard({ name, license, author }) {
+  const id = String(license)
+    .split(/\s+OR\s+|[()]/)
+    .find((id) => existsSync(join(import.meta.dirname, "spdx", `${id}.txt`)))
+  if (!id) throw new Error(`notices: ${name} ships no licence text and declares ${license}: add its text`)
+  const who = (typeof author === "string" ? author : author?.name) || `the authors of ${name}`
+  return `Copyright (c) ${who}\n\n${readFileSync(join(import.meta.dirname, "spdx", `${id}.txt`), "utf8").trim()}`
+}
 
 function find(name, from) {
   for (let dir = from; ; dir = dirname(dir)) {
@@ -24,6 +37,7 @@ export function notices(app, extra = []) {
       ...Object.keys(pkg.dependencies ?? {}).map((name) => [name, false]),
       ...Object.keys({ ...pkg.optionalDependencies, ...pkg.peerDependencies }).map((name) => [name, true]),
     ]) {
+      if (notShipped.has(name)) continue
       const found = find(name, dir)
       if (!found) {
         if (!optional) throw new Error(`notices: ${name} of ${pkg.name} is not installed`)
@@ -35,9 +49,7 @@ export function notices(app, extra = []) {
       if (!dependency.name.startsWith("@paperboat/")) {
         const files = readdirSync(found).filter((file) => named.test(file))
         const body = files.map((file) => readFileSync(join(found, file), "utf8").trim()).join("\n\n")
-        // A package that ships no licence file: its declared licence and author are all there is to pass on.
-        const declared = `Licence: ${dependency.license ?? "not declared"}\n${JSON.stringify(dependency.author ?? "")}`
-        texts.push(`=== ${dependency.name} ${dependency.version} ===\n\n${body || declared}`)
+        texts.push(`=== ${dependency.name} ${dependency.version} ===\n\n${body || standard(dependency)}`)
       }
       visit(found)
     }

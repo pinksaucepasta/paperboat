@@ -76,6 +76,8 @@ const nextConfig: NextConfig = {
     // Icon files without the three weights the console never draws.
     rules: { "**/@phosphor-icons/react/dist/defs/*.es.js": { loaders: ["./tools/phosphor-weights-loader.cjs"] } },
   },
+  // No page optimises images, and the images are built without sharp (console/Dockerfile).
+  images: { unoptimized: true },
   cacheComponents: true,
   partialPrefetching: true,
   allowedDevOrigins: publicHost ? [publicHost] : [],

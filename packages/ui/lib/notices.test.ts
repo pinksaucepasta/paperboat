@@ -16,10 +16,21 @@ test("every shipped package's licence is in the notices, our own packages only l
   write("node_modules/@paperboat/ui/LICENSE", "ours")
   pkg("node_modules/a", { name: "a", version: "1", license: "MIT" })
   write("node_modules/a/LICENSE", "text of a")
-  pkg("node_modules/b", { name: "b", version: "2", license: "Apache-2.0" })
+  pkg("node_modules/b", {
+    name: "b",
+    version: "2",
+    license: "MIT OR Apache-2.0",
+    author: { name: "Bea" },
+    optionalDependencies: { sharp: "1" },
+  })
+  pkg("node_modules/sharp", { name: "sharp", version: "1", license: "Apache-2.0" })
   const text = notices(join(root, "app"))
-  rmSync(root, { recursive: true })
   expect(text).toContain("text of a")
-  expect(text).toContain("=== b 2 ===\n\nLicence: Apache-2.0")
+  expect(text).toContain("=== b 2 ===\n\nCopyright (c) Bea\n\nMIT License\n\nPermission is hereby granted")
   expect(text).not.toContain("ours")
+  expect(text).not.toContain("=== sharp")
+  pkg("node_modules/a", { name: "a", version: "1", license: "GPL-3.0" })
+  rmSync(join(root, "node_modules/a/LICENSE"))
+  expect(() => notices(join(root, "app"))).toThrow("declares GPL-3.0")
+  rmSync(root, { recursive: true })
 })
