@@ -18,4 +18,4 @@ live in [`shared/docs/contracts`](../../docs/contracts).
 | NDJSON/JSON vectors | `fixtures/`, `*-v1/fixtures/`, `states/`, `credentials/` | Hand-edited and append-only: add a vector for new behaviour, never loosen or drop one to make a test pass. |
 | Byte goldens | `shared/runtimeattachment/testdata/` | Written by the server tests: `PAPERBOAT_UPDATE_GOLDEN=<that testdata dir> go test ./server/internal/runtimeattachment -run <failing test>` (needs PostgreSQL), then review the diff; edge and cli readers must still pass. |
 | Signed or sealed vectors | `fixtures/credentials/terminal-operation.ed25519.json`, `environment-e2ee-v1/` | Fixed on purpose: other languages verify them. Regenerate only when the format version changes (`cli-vault.json`: seal a new vault with the CLI code, `pb env vault`, and keep `account_id` `user_cli_fixture`), and say so in the commit. |
-| CLI reference docs | `cli/docs` | Generated: `make -C cli cli-docs`. |
+| CLI man pages | `cli/docs/man` | Generated: `make -C cli cli-docs`. |

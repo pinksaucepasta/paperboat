@@ -360,7 +360,7 @@ func (s *Service) raiseFloor(ctx context.Context, run Run, stage *StageState) (b
 // last, MintDrain after the run began: before that, machines still hold credentials signed by them and would be
 // refused by the server until they renew (the drill of 2026-11-18 left both machines offline for the credential's
 // remaining life). The window is the price of not reinstalling machines; the operator who must cut it short revokes
-// the key by hand (control-plane-credential-rotation.md, Emergency revocation).
+// the key by hand.
 func (s *Service) retire(ctx context.Context, run Run, stage *StageState) (bool, error) {
 	if done, _ := stage.Detail["cas_removed_all"].(bool); !done {
 		moved, committed, err := s.advanceAccounts(ctx, run.OperatorID, stage, `HAVING bool_or(state = 'retiring')`, "cas_removed")

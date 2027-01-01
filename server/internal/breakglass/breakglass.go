@@ -7,7 +7,7 @@
 // The run row is the whole state. A worker (Step) advances the current stage one bounded step at a time, so a
 // crashed server resumes where it stopped, and every stage is idempotent against the database. Keys held in
 // server configuration (mint signing keys, the encryption key ring, session keys) are deployed ahead by the
-// operator, as for any rotation (server/docs/runbooks/control-plane-credential-rotation.md), or made by a server that
+// operator, as for any rotation, or made by a server that
 // made the ones before (OwnKeys); Start refuses until they are there, and the preview says which are missing.
 //
 // Prior art: ~/ref/teleport lib/auth/rotate.go (a CA rotates through init, update_clients, update_servers and
