@@ -1,0 +1,263 @@
+---
+/**
+ * What sets Paperboat apart: no network adapter. One laptop with the company VPN and Paperboat connected side by
+ * side, then three contrasts. "Others" is their default setup; the full table is on the private access page.
+ */
+import Icon from "./Icon.astro"
+
+const contrasts = [
+  ["Network adapter", "Adds one", "None"],
+  ["Routes and DNS", "Changed", "Untouched"],
+  ["Your company VPN", "Can clash", "Keeps running"],
+]
+const links = [
+  ["Company VPN", "Office network", "buildings"],
+  ["Paperboat", "Your own machines", "desktop"],
+]
+---
+
+<div class="band">
+  <div class="wrap inner">
+    <h2 class="title" id="adapter-title">No VPN adapter.<br />Your network stays as it is.</h2>
+    <p class="lede">
+      Your company VPN stays connected, and so does Paperboat, on the same computer. Paperboat runs inside its own app,
+      so there is nothing to clash with.
+    </p>
+
+    <div class="picture">
+      <div class="laptop">
+        <Icon name="laptop" size={40} />
+        <span>Your laptop</span>
+      </div>
+      <ul>
+        {links.map(([name, to, icon], n) => <li class:list={{ pb: n === 1 }}>
+          <b>{name}</b>
+          <i aria-hidden="true"></i>
+          <span class="to"><Icon name={icon} size={22} />{to}</span>
+          <em><Icon name="check" size={12} /> connected</em>
+        </li>)}
+      </ul>
+    </div>
+
+    <ul class="contrasts">
+      {contrasts.map(([what, others, ours]) => <li>
+        <h3>{what}</h3>
+        <p class="ours"><span>Paperboat</span>{ours}</p>
+        <p class="others"><span>Tailscale, NetBird</span>{others}</p>
+      </li>)}
+    </ul>
+
+    <p class="note">
+      Tailscale and NetBird as they install by default. This is about computers; the phone app uses Android's VPN
+      switch.
+    </p>
+    <a class="more" href="/features/private-access/#compare"
+      >The full comparison <Icon name="arrow-right" class="link-arrow" /></a
+    >
+  </div>
+</div>
+
+<style>
+  .band {
+    padding-block: clamp(64px, 9vw, 120px);
+    background: radial-gradient(120% 90% at 50% 0%, #2a5cf0, #10339f 55%, #071a57);
+    color: #fff;
+    text-align: center;
+  }
+
+  .title {
+    font-family: var(--font-display);
+    font-weight: 500;
+    font-size: var(--text-h1);
+    line-height: 1.04;
+    letter-spacing: -0.04em;
+    text-wrap: balance;
+  }
+
+  .lede {
+    max-width: 34em;
+    margin: 20px auto 0;
+    font-size: var(--text-lede);
+    line-height: 1.5;
+    color: rgb(255 255 255 / 0.82);
+    text-wrap: balance;
+  }
+
+  .picture {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: center;
+    max-width: 860px;
+    margin: clamp(40px, 6vw, 64px) auto 0;
+    text-align: left;
+  }
+
+  .laptop {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: var(--s2);
+    padding: var(--s6) var(--s5);
+    border-radius: 16px;
+    background: #fff;
+    color: var(--ink);
+    font-weight: 600;
+  }
+
+  .picture ul {
+    display: grid;
+    gap: var(--s4);
+  }
+
+  .picture li {
+    display: grid;
+    grid-template-columns: 112px minmax(32px, 1fr) minmax(0, 220px);
+    align-items: center;
+    column-gap: var(--s3);
+    padding-left: var(--s4);
+  }
+
+  .picture b {
+    grid-row: span 2;
+    font-weight: 600;
+  }
+
+  .picture li i {
+    grid-row: span 2;
+    height: 4px;
+    background: repeating-linear-gradient(90deg, rgb(255 255 255 / 0.6) 0 10px, transparent 10px 18px);
+    animation: run 0.9s linear infinite;
+  }
+
+  .picture li.pb i {
+    background-image: repeating-linear-gradient(90deg, #7ff0b0 0 10px, transparent 10px 18px);
+  }
+
+  .to {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 14px 16px 6px;
+    border-radius: 12px 12px 0 0;
+    background: rgb(255 255 255 / 0.14);
+  }
+
+  .picture em {
+    grid-column: 3;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 0 16px 12px;
+    border-radius: 0 0 12px 12px;
+    background: rgb(255 255 255 / 0.14);
+    font-style: normal;
+    font-size: var(--text-small);
+    color: #7ff0b0;
+  }
+
+  @keyframes run {
+    to {
+      background-position: 18px 0;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .picture li i {
+      animation: none;
+    }
+  }
+
+  .contrasts {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: var(--s3);
+    max-width: 860px;
+    margin: clamp(32px, 5vw, 48px) auto 0;
+    text-align: left;
+  }
+
+  .contrasts li {
+    padding: var(--s5);
+    border-radius: 16px;
+    background: #fff;
+    color: var(--ink);
+  }
+
+  .contrasts h3 {
+    font-size: var(--text-ui);
+    font-weight: 500;
+    color: var(--fog);
+  }
+
+  .contrasts p span {
+    display: block;
+    font-size: var(--text-tiny);
+    font-weight: 500;
+    letter-spacing: 0;
+    color: var(--fog);
+  }
+
+  .ours {
+    margin-top: var(--s3);
+    font-family: var(--font-display);
+    font-weight: 600;
+    font-size: var(--text-h3);
+    line-height: 1.2;
+    letter-spacing: -0.02em;
+    color: var(--cobalt);
+  }
+
+  .others {
+    margin-top: var(--s4);
+    padding-top: var(--s3);
+    border-top: 0.5px solid var(--rule);
+  }
+
+  .note {
+    max-width: 44em;
+    margin: var(--s5) auto 0;
+    font-size: var(--text-small);
+    color: rgb(255 255 255 / 0.65);
+  }
+
+  .more {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-height: 44px;
+    margin-top: var(--s2);
+    font-weight: 500;
+  }
+
+  @media (max-width: 760px) {
+    .picture {
+      grid-template-columns: minmax(0, 1fr);
+      gap: var(--s4);
+    }
+
+    .laptop {
+      padding: var(--s4);
+    }
+
+    .picture li {
+      grid-template-columns: minmax(0, 1fr);
+      padding: 0;
+    }
+
+    .picture b {
+      margin-bottom: var(--s2);
+    }
+
+    .picture li i {
+      display: none;
+    }
+
+    .picture em {
+      grid-column: 1;
+    }
+
+    .contrasts {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
+</style>

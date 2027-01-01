@@ -1,4 +1,6 @@
 ---
+import Icon from "./Icon.astro"
+import { githubPath, sourceUrl } from "../site"
 /**
  * "Encrypted end to end": two machines joined by a direct line, a relay as the fallback, and three facts. Traffic
  * flows along the direct line; on a loop the direct path drops and the relay lights up and carries it, then direct
@@ -18,7 +20,7 @@ const lock =
 ---
 
 <div class="d-head">
-  <h2 class="d-title">Encrypted end to end.</h2>
+  <h2 class="d-title" id="security-title">Encrypted end to end,<br />and open source.</h2>
   <p>
     Terminals, file contents and ENV values are encrypted between your own machines, with keys made on each machine that
     never leave it. We don't read them.
@@ -55,7 +57,76 @@ const lock =
   </ul>
 </div>
 
+<div class="open">
+  <div>
+    <b>Read every line</b>
+    <p>What runs on your machines is MIT. The server and console are AGPL-3.0, except the server/ee folder.</p>
+    <p class="open-links">
+      <a class="d-link" href={sourceUrl} target="_blank" rel="noopener">
+        <svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor" aria-hidden="true">
+          <path d={githubPath}></path>
+        </svg>
+        View on GitHub
+      </a>
+      <a class="d-link" href="/security/">How it's secured <Icon name="arrow-right" class="link-arrow" /></a>
+    </p>
+  </div>
+  <div>
+    <b>Our cloud, or your servers</b>
+    <p>Run all of Paperboat yourself, free, or only your own relays and edges with our cloud.</p>
+    <p class="open-links">
+      <a class="d-link" href="/features/self-hosting/#compare"
+        >How self-hosted differs <Icon name="arrow-right" class="link-arrow" /></a
+      >
+    </p>
+  </div>
+</div>
+
 <style>
+  .open {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--s3);
+    margin-top: var(--s3);
+  }
+
+  .open > div {
+    padding: var(--s5);
+    border: 0.5px solid var(--rule);
+    border-radius: 12px;
+    background: var(--paper);
+  }
+
+  .open b {
+    font-weight: 500;
+  }
+
+  .open p {
+    margin-top: var(--s1);
+    font-size: var(--text-ui);
+    line-height: 1.5;
+    color: var(--fog);
+  }
+
+  .open .open-links {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--s2) var(--s5);
+    margin-top: var(--s3);
+  }
+
+  .open-links a {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+  }
+
+  @media (max-width: 760px) {
+    .open {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
+
   .frame {
     margin-top: var(--s7);
     border: 0.5px solid var(--rule);

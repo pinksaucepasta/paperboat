@@ -83,8 +83,8 @@ const permissions: [string, boolean][] = [
 
 <Feature
   slug="teams"
-  title="Teams and access rules | Paperboat"
-  description="Share machines with your team, one permission at a time, with a policy you can read and an audit log of every action."
+  title="Zero-trust access for teams | Paperboat"
+  description="Zero-trust access for your team: rules per person, machine and action, a policy you can read and an audit log."
   headline="Share machines with your team"
   faq={faq}
   related={["recordings", "ssh", "private-access"]}
@@ -93,8 +93,8 @@ const permissions: [string, boolean][] = [
   commands={commands}
 >
   <p slot="lede">
-    Give each person exactly what they need on each machine: a terminal here, a database port there. Take it back in one
-    step.
+    Zero-trust access: being on the network gives nothing, and what no rule allows is denied. Give each person a
+    terminal here, a database port there. Each machine makes its own keys.
   </p>
 
   <div slot="visual" class="stage hv">

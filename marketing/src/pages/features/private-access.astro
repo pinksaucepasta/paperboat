@@ -34,6 +34,15 @@ const faq = [
   },
 ]
 
+// Their rootless and userspace modes are what the container row is about.
+const fits = [
+  ["Network adapter", "Adds one", "None"],
+  ["Routes and DNS", "Changed", "Untouched"],
+  ["Your company VPN", "Can clash", "Keeps running"],
+  ["In a container without extra rights", "Programs need a proxy to reach machines", "The same as on your laptop"],
+  ["How you reach a machine", "Its 100.x address", `127.100.x.y, or *.${localDomain}`],
+]
+
 const uses = [
   {
     title: "Your dev server, elsewhere",
@@ -52,8 +61,8 @@ const commands: [string, string][] = [
 
 <Feature
   slug="private-access"
-  title="Private access to machines and networks | Paperboat"
-  description="Reach every port on your machines by name, over TCP and UDP. Nothing is published to the internet."
+  title="Zero-trust private access to your machines | Paperboat"
+  description="Zero-trust access to every port on your machines by name, over TCP and UDP. Nothing is published to the internet."
   headline="Every port, its own private address"
   faq={faq}
   related={["services", "exit-node", "tunnels"]}
@@ -106,6 +115,33 @@ const commands: [string, string][] = [
       <li><code class="d-mono">studio.{localDomain}</code><span>Everything studio serves</span></li>
     </ul>
   </div>
+
+  <Row
+    id="trust-title"
+    title="Zero-trust access"
+    flip
+    points={[
+      "Being on the same network gives nothing",
+      "What no rule allows is denied",
+      "Each machine makes its own keys",
+    ]}
+  >
+    <p>
+      There is no trusted network to get onto. Every connection is checked: this person, this machine, this port. Your
+      own machines are yours; anyone else needs a rule.
+    </p>
+    <Fragment slot="stage">
+      <div class="solo">
+        <div class="d-float reach">
+          <div class="fhead"><b>raj asks for db, port 5432</b></div>
+          <ul>
+            <li><i class="good">✓</i>A rule allows raj that port</li>
+            <li class="no"><i>✕</i>The same network, but no rule: denied</li>
+          </ul>
+        </div>
+      </div>
+    </Fragment>
+  </Row>
 
   <Row
     id="tcp-title"
@@ -190,36 +226,86 @@ app=&gt;</pre>
     </Fragment>
   </Row>
 
-  <Row
-    id="vpn-title"
-    title="Runs next to your VPN"
-    points={[
-      "No network adapter, no routes, no DNS settings changed",
-      `Names under ${localDomain} point at your own computer`,
-      "Works inside containers and sandboxes too",
-    ]}
-  >
-    <p>
+  <div id="compare">
+    <h3 class="fit-title">Runs next to your VPN</h3>
+    <p class="fit-lede">
       Paperboat's network runs inside <code>pb</code>, not in your operating system. Your company VPN, Tailscale or
-      WireGuard stay as they are, because there is nothing to clash with.
+      WireGuard stay as they are. This is about computers; the phone app uses Android's VPN switch.
     </p>
-    <Fragment slot="stage">
-      <div class="solo">
-        <div class="d-float reach">
-          <div class="fhead"><b>Your laptop</b><span>with Paperboat running</span></div>
-          <ul>
-            <li><i class="good">✓</i>Your VPN keeps working</li>
-            <li><i class="good">✓</i>No new network adapter</li>
-            <li><i class="good">✓</i>Routes and DNS settings unchanged</li>
-            <li><i class="good">✓</i>staging answers on 127.100.1.7</li>
-          </ul>
-        </div>
-      </div>
-    </Fragment>
-  </Row>
+    <div class="fit">
+      <table>
+        <thead>
+          <tr>
+            <th scope="col"><span class="visually-hidden">What changes</span></th>
+            <th scope="col">Tailscale, NetBird by default</th>
+            <th scope="col">Paperboat</th>
+          </tr>
+        </thead>
+        <tbody>
+          {fits.map(([title, vpn, pb]) => <tr>
+            <th scope="row">{title}</th>
+            <td>{vpn}</td>
+            <td class="pb">{pb}</td>
+          </tr>)}
+        </tbody>
+      </table>
+    </div>
+  </div>
 </Feature>
 
 <style>
+  .fit-title {
+    font-family: var(--font-display);
+    font-weight: 500;
+    font-size: calc(var(--text-h3) * 1.4);
+    letter-spacing: -0.035em;
+    color: var(--ink);
+  }
+
+  .fit-lede {
+    max-width: 60ch;
+    margin-top: var(--s4);
+    line-height: 1.6;
+    color: var(--fog);
+  }
+
+  .fit {
+    margin-top: var(--s5);
+    border: 0.5px solid var(--rule);
+    border-radius: var(--radius-lg);
+    background: var(--paper);
+  }
+
+  .fit table {
+    width: 100%;
+    table-layout: fixed;
+    border-collapse: collapse;
+    font-size: var(--text-small);
+  }
+
+  .fit th,
+  .fit td {
+    padding: 12px var(--s3);
+    border-bottom: 0.5px solid var(--rule);
+    text-align: left;
+    vertical-align: top;
+    overflow-wrap: break-word;
+  }
+
+  .fit tbody tr:last-child > * {
+    border-bottom: 0;
+  }
+
+  .fit td {
+    color: var(--fog);
+  }
+
+  .fit td.pb,
+  .fit thead th:last-child {
+    color: var(--cobalt);
+    font-weight: 500;
+  }
+
   .hv {
     display: grid;
     gap: 20px;

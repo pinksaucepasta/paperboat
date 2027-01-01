@@ -6,7 +6,7 @@ import Plans from "../components/Plans.astro"
 import UseCases from "../components/UseCases.astro"
 import Bento from "../components/Bento.astro"
 import Encrypted from "../components/Encrypted.astro"
-import OpenSource from "../components/OpenSource.astro"
+import NoAdapter from "../components/NoAdapter.astro"
 import FeatureCells from "../components/FeatureCells.astro"
 import Versus from "../components/Versus.astro"
 import NightEnd from "../components/NightEnd.astro"
@@ -48,20 +48,20 @@ const versus = ["tailscale", "ngrok", "cloudflare-tunnel", "teleport", "netbird"
       </div>
     </section>
 
-    <section class="wrap block uc-block" aria-label="Use cases">
-      <UseCases />
-    </section>
-
     <section id="features" class="wrap block" aria-label="Highlights">
       <Bento />
     </section>
 
-    <section id="security" class="wrap block sec-block" aria-labelledby="security-title">
-      <Encrypted />
+    <section class="block" aria-labelledby="adapter-title">
+      <NoAdapter />
     </section>
 
-    <section id="open-source" class="wrap block" aria-labelledby="oss-title">
-      <OpenSource />
+    <section class="wrap block" aria-label="Use cases">
+      <UseCases />
+    </section>
+
+    <section id="security" class="wrap block" aria-labelledby="security-title">
+      <Encrypted />
     </section>
 
     <section class="wrap block" aria-labelledby="all-title">
@@ -216,15 +216,6 @@ const versus = ["tailscale", "ngrok", "cloudflare-tunnel", "teleport", "netbird"
 
   .block {
     padding-top: clamp(56px, 7vw, 96px);
-  }
-
-  .uc-block {
-    padding-top: clamp(64px, 8vw, 96px);
-    padding-bottom: 0;
-  }
-
-  .sec-block {
-    padding-top: clamp(72px, 9vw, 112px);
   }
 
   .price-head > div {

@@ -220,8 +220,8 @@ const faq = [
 ---
 
 <Page
-  title="Security | Paperboat"
-  description="What is end-to-end encrypted, how, what our servers can and cannot see, and what a public link exposes."
+  title="Security and zero-trust access | Paperboat"
+  description="Zero-trust access, what is end-to-end encrypted and how, what our servers can see, and what a public link exposes."
   schema={[breadcrumbSchema(Astro.site, [["Security", "/security/"]]), faqSchema(faq)]}
 >
   <Head title="Your work stays yours" eyebrow="Security">
@@ -429,6 +429,10 @@ const faq = [
       <section id="access" aria-labelledby="access-title">
         <h2 class="h2" id="access-title">Access and revocation</h2>
         <div class="prose">
+          <p>
+            Paperboat gives zero-trust access. Being on the same network gives nothing, and what no rule allows is
+            denied. Rules are per person, machine and action, and each machine makes its own keys.
+          </p>
           <p>
             Every action is checked against your <a href="/features/teams/">policy</a> by our server, and again by the
             machine that is being reached. Joining a team grants nothing by itself.
