@@ -158,8 +158,8 @@ bodies, and --curl prints it as a curl command for this system's shell or the on
 header:name=value, after:15m and before:10:30, which must all match. --har writes the matching requests to a HAR file for
 other tools, without sign-in, cookie and signature headers and secrets in addresses unless --har-secrets; bodies stay as
 captured. --enable and --disable turn capturing on or off, --purge deletes
-the captured requests, and --body and --raw (bodies, exact requests for replay) apply only
-together with --enable.
+the captured requests, and --body (bodies, and exact requests for replay) and --raw (only
+exact requests for replay) apply only together with --enable.
 
 Captures are kept as sent, cookies and tokens included: whoever may inspect and replay can act as
 the captured visitor on your service.`,
@@ -179,7 +179,8 @@ request did, including side effects such as payments or writes. Name the capture
 key is generated unless you pass --idempotency-key; reuse one key to retry safely.
 
 --request, --path, --header and --data change the request first; the rest is sent as captured.
-It always goes to the same service.`,
+It always goes to the same service. Only requests captured with pb tunnel inspect --enable --body (or --raw)
+can be replayed.`,
 		Example: `
   pb tunnel replay web cap_123
   pb tunnel replay web cap_123 --header "X-Debug: 1" --data @body.json
