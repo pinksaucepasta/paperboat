@@ -523,6 +523,7 @@ e2e_job() { # e2e (TestE2ECore, with the PR-06 throughput run when THROUGHPUT is
   start_postgres pg 5432 e2e_test || failed=1
   export PAPERBOAT_TEST_DATABASE_DSN='postgres://postgres:postgres@localhost:5432/e2e_test?sslmode=disable'
   [[ $RUN != *TestE2EAppCore* ]] || start_garage || failed=1 # where its problem report is uploaded
+  [[ $RUN != *TestE2EBrowserTerminal* ]] || { install_node; install_chromium; } # the console's side of the terminal runs in it
   if [ "$job" = e2e-multi ]; then
     apt_install postgresql-client # server/ee/e2e/multi/run.sh's revoke check and failure diagnostics run psql on this machine; the image has none (psql: command not found failed the stage)
     E2E_STAGES='pair exec installpair multi' check server/ee/e2e/multi/run.sh; return
