@@ -1692,6 +1692,7 @@ cpu_percent
 cpu_sustained_seconds
 cpu_usage_ns
 crash_loop
+crcs
 create
 create-and-connect
 create_ack_invalid
@@ -6395,7 +6396,6 @@ recorder
 recording
 recording_active
 recording_already_shared
-recording_archive
 recording_changed
 recording_control
 recording_control_unavailable
@@ -6423,7 +6423,6 @@ recording_policy
 recording_policy_failed
 recording_policy_pending
 recording_replay
-recording_report
 recording_session_ambiguous
 recording_session_gone
 recording_session_not_attached
@@ -6435,7 +6434,6 @@ recording_share_sign_in
 recording_sharing
 recording_start
 recording_started
-recording_stop
 recording_stopped
 recording_storage_failed
 recording_stream_end
@@ -8265,7 +8263,6 @@ terminal_output_unsaved
 terminal_participant_not_found
 terminal_person_in_wider_share
 terminal_reconnect_failed
-terminal_resize
 terminal_resume_failed
 terminal_role_set_by_policy
 terminal_service_unavailable
@@ -8733,6 +8730,7 @@ uncertain
 uncertain_billing
 uncertainty
 unchanged
+unclassified_log
 unconfirmed
 undelivered
 undelivered_create

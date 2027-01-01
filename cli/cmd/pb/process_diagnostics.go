@@ -21,6 +21,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/usermode"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntimecmd"
 	"github.com/pinksaucepasta/paperboat/cli/internal/localapi"
+	"github.com/pinksaucepasta/paperboat/cli/internal/procdiag"
 	"github.com/pinksaucepasta/paperboat/cli/internal/windows/elevation"
 	"github.com/pinksaucepasta/paperboat/shared/diagnosticlog"
 	"github.com/pinksaucepasta/paperboat/shared/logging"
@@ -68,6 +69,7 @@ func openProcessDiagnostics(ctx context.Context, args []string, reporter *errorr
 	if storageErr != nil {
 		recorder = diagnostics.NewMemoryRecorder()
 	}
+	procdiag.SetFailureSource(recorder.FailureTail)
 	ctx = diagnostics.WithRecorder(ctx, recorder)
 	restoreLogger := configureProcessLogging(args, recorder, supportref.FromContext(ctx), reporter)
 	role := "pb"

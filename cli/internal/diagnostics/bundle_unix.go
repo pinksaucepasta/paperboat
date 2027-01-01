@@ -30,6 +30,8 @@ const (
 )
 
 type BundleConfig struct {
+	// ServiceFailures is the failure records the machine's service answered with.
+	ServiceFailures []byte
 	// MenuLog is the menu bar app's log; "" leaves it out.
 	MenuLog   string
 	Directory string
@@ -235,8 +237,12 @@ func CreateBundle(ctx context.Context, config BundleConfig) (Bundle, error) {
 	categories := []string{"manifest", "recent_events", "redacted_events", "status"}
 	stats := config.Recorder.Stats()
 	described := bundleManifest{PersistentFlushSucceeded: config.Recorder.disk != nil && flushErr == nil, PersistentEventsAvailable: config.Recorder.disk != nil && readErr == nil, PersistenceError: persistenceError, Schema: BundleSchemaV1, Correlation: correlation, CreatedAt: createdAt, Categories: categories, PersistenceAvailable: stats.PersistenceAvailable, FailedRecords: stats.FailedRecords, DroppedRecords: stats.DroppedRecords, DroppedBytes: stats.DroppedBytes, ReportingDrops: config.Drops}
+	service := validEvents(config.ServiceFailures)
 	build := func(profiles []procdiag.Collected) ([]byte, error) {
 		extra, listed := profileEntries(profiles)
+		if len(service) > 0 {
+			extra = append(extra, archiveEntry{name: "service-events.ndjson", data: service})
+		}
 		if menu := menuLogTail(config.MenuLog); menu != nil {
 			extra = append(extra, archiveEntry{name: "menu.log.txt", data: menu})
 		}
@@ -265,7 +271,7 @@ func CreateBundle(ctx context.Context, config BundleConfig) (Bundle, error) {
 		return Bundle{}, ErrInvalid
 	}
 	return Bundle{Schema: BundleSchemaV1, Correlation: correlation, CreatedAt: createdAt, Path: finalPath, Bytes: info.Size(), Categories: categories,
-		FailureReferences: failureReferences(events, recentEvents)}, nil
+		FailureReferences: failureReferences(append(service, events...), recentEvents)}, nil
 }
 
 type boundedBundleBuffer struct {
@@ -353,4 +359,19 @@ func MenuLogPath() string {
 		return ""
 	}
 	return filepath.Join(directory, "Paperboat", "menu.log")
+}
+
+// validEvents is the records of data that are events: what another process sent enters a bundle only as such.
+func validEvents(data []byte) []byte {
+	var result bytes.Buffer
+	for _, line := range bytes.Split(data, []byte("\n")) {
+		var event Event
+		if len(line) == 0 || json.Unmarshal(line, &event) != nil || event.Validate() != nil {
+			continue
+		}
+		if encoded, err := json.Marshal(event); err == nil {
+			result.Write(append(encoded, '\n'))
+		}
+	}
+	return result.Bytes()
 }

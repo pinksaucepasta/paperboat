@@ -8,6 +8,7 @@ import { useCallback, useEffect, useRef, useState } from "react"
 import { api, ApiError, type Data } from "@/lib/api"
 import { keepPage } from "@/lib/keep-page"
 import { reportShownError } from "@/lib/sentry-report"
+import { terminalFailure } from "@/lib/terminal/terminal-failure"
 import { copyKeys, focusTerminal } from "@/lib/terminal/copy-keys"
 import { loadGhosttyCores, resizeAsConpty } from "@/lib/terminal/ghostty-core"
 import { historyCoreOptions } from "@/lib/terminal/history"
@@ -950,7 +951,7 @@ export function useTerminalConnection({
           return
         }
         window.clearTimeout(reconnectTimerRef.current)
-        if (outcome.phase === "transport-error") reportShownError(new Error(`terminal ended: ${event.close ?? event.state}`))
+        if (outcome.phase === "transport-error") reportShownError(terminalFailure("terminal_ended", `terminal ended: ${event.close ?? event.state}`))
         else void filePasteUploaderRef.current?.cancel()
         setPhaseValue(outcome.phase)
         setError(
@@ -970,7 +971,7 @@ export function useTerminalConnection({
           !event.columns ||
           !event.rows
         ) {
-          reportShownError(new Error("terminal attach without a screen"))
+          reportShownError(terminalFailure("terminal_no_screen", "terminal attach without a screen"))
           setPhaseValue("transport-error")
           setError("The machine did not send a usable screen. Reconnect and try again.")
           apiRef.current?.leave(connectionID)

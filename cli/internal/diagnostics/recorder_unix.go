@@ -68,7 +68,7 @@ func (r *Recorder) RecordWithSupportReference(category, code, severity, referenc
 	if site := fields["source_function"]; site != "" && r.repeats.suppress(repeatClass(category, code, severity, fields), r.clock()) {
 		return nil
 	}
-	event, err := NewEventWithSupportReference(r.clock().UTC(), category, code, severity, reference, fields)
+	event, err := NewEventWithSupportReference(r.clock().UTC(), category, code, severity, reference, knownFields(fields))
 	if err != nil {
 		return err
 	}
@@ -99,14 +99,15 @@ func (r *Recorder) ReadDiskTail(ctx context.Context, maximum int64) ([]byte, err
 	if r == nil || r.disk == nil {
 		return nil, ErrInvalid
 	}
+	// Each ring refuses to be asked for more than it holds.
 	if r.failures == nil || maximum <= failureBytes {
-		return r.disk.ReadTail(ctx, maximum)
+		return r.disk.ReadTail(ctx, min(maximum, r.disk.config.MaximumBytes))
 	}
-	recent, err := r.disk.ReadTail(ctx, maximum-failureBytes)
+	recent, err := r.disk.ReadTail(ctx, min(maximum-failureBytes, r.disk.config.MaximumBytes))
 	if err != nil {
 		return nil, err
 	}
-	older, err := r.failures.ReadTail(ctx, failureBytes)
+	older, err := r.failures.ReadTail(ctx, r.failures.config.MaximumBytes)
 	if err != nil {
 		return recent, nil
 	}
@@ -120,10 +121,11 @@ func (r *Recorder) Flush(ctx context.Context) error {
 	if r.disk == nil {
 		return nil
 	}
+	err := r.disk.Flush(ctx)
 	if r.failures != nil {
 		_ = r.failures.Flush(ctx)
 	}
-	return r.disk.Flush(ctx)
+	return err
 }
 
 func (r *Recorder) Stats() DiskStats {
@@ -137,20 +139,33 @@ func (r *Recorder) Close() error {
 	if r == nil || r.disk == nil {
 		return nil
 	}
+	err := r.disk.Close()
 	if r.failures != nil {
 		_ = r.failures.Close()
 	}
-	return r.disk.Close()
+	return err
 }
 
 func (r *Recorder) CloseContext(ctx context.Context) error {
 	if r == nil || r.disk == nil {
 		return nil
 	}
+	err := r.disk.CloseContext(ctx)
 	if r.failures != nil {
 		_ = r.failures.CloseContext(ctx)
 	}
-	return r.disk.CloseContext(ctx)
+	return err
+}
+
+// FailureTail is the newest warnings and errors, for another process's bundle.
+func (r *Recorder) FailureTail(ctx context.Context) ([]byte, error) {
+	if r == nil || r.failures == nil {
+		return nil, nil
+	}
+	if err := r.failures.Flush(ctx); err != nil {
+		return nil, err
+	}
+	return r.failures.ReadTail(ctx, r.failures.config.MaximumBytes)
 }
 
 // olderThan is the start of failures, up to the first record that recent already reaches back to.
@@ -183,4 +198,16 @@ func lineTime(data []byte) (time.Time, bool) {
 		return time.Time{}, false
 	}
 	return event.At, true
+}
+
+// knownFields is fields without the names an event does not have, so that one such name does not lose the event. Values
+// are still checked.
+func knownFields(fields map[string]string) map[string]string {
+	known := cloneFields(fields)
+	for key := range known {
+		if !allowedFields[key] && key != "message" && key != "error_message" {
+			delete(known, key)
+		}
+	}
+	return known
 }

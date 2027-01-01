@@ -25,5 +25,11 @@ func TestDiagnosticsRecordsAreOwned(t *testing.T) {
 				t.Errorf("%s: diagnostics/%s is not owned; pb uninstall would leave it", layout, name)
 			}
 		}
+		failures, ok := tree.Child("failures")
+		for _, name := range []string{"writer.lock", "events-00000000000000000001-00.ndjson"} {
+			if _, owned := failures.Child(name); !ok || !owned {
+				t.Errorf("%s: diagnostics/failures/%s is not owned; pb uninstall would leave it", layout, name)
+			}
+		}
 	}
 }

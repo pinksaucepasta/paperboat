@@ -53,5 +53,5 @@ func (s *diagnosticService) CreateBugreport(ctx context.Context) (diagnostics.Bu
 		return diagnostics.Bundle{}, err
 	}
 	drops := procdiag.GatherDrops(ctx, s.peer)
-	return diagnostics.CreateBundle(ctx, diagnostics.BundleConfig{MenuLog: diagnostics.MenuLogPath(), Drops: &drops, Profiles: procdiag.GatherProfiles(ctx, s.peer), Directory: filepath.Join(s.stateRoot, "bugreports"), OwnerUID: s.ownerUID, Recorder: s.recorder, Status: status, Clock: s.clock, RenamePeers: peerAliasRenamer(snapshot.Machines)})
+	return diagnostics.CreateBundle(ctx, diagnostics.BundleConfig{ServiceFailures: procdiag.GatherFailures(ctx, s.peer), MenuLog: diagnostics.MenuLogPath(), Drops: &drops, Profiles: procdiag.GatherProfiles(ctx, s.peer), Directory: filepath.Join(s.stateRoot, "bugreports"), OwnerUID: s.ownerUID, Recorder: s.recorder, Status: status, Clock: s.clock, RenamePeers: peerAliasRenamer(snapshot.Machines)})
 }

@@ -9,6 +9,7 @@ import (
 	"syscall"
 	"testing"
 
+	"github.com/pinksaucepasta/paperboat/cli/internal/diagnostics"
 	"github.com/pinksaucepasta/paperboat/cli/internal/diagnostics/diagnosticstest"
 	"github.com/pinksaucepasta/paperboat/shared/diagnosticlog"
 )
@@ -34,12 +35,15 @@ func TestALogLineKeepsWhatAndWhyAndNothingHostile(t *testing.T) {
 	}
 }
 
-func TestRoutineLinesDoNotPushOutAFailure(t *testing.T) {
+func TestALineWithACodeAndARecordWithAnUnknownFieldAreKept(t *testing.T) {
 	events := diagnosticstest.Capture(t)
-	slog.Warn("the recording index could not be written", "error", syscall.ENOSPC)
-	got := events()
-	diagnosticstest.Wants(t, got, `"cause":"resource_exhausted"`)
-	if strings.Count(got, "resource_exhausted") != 1 {
-		t.Fatalf("the failure is in the bundle more than once:\n%s", got)
+	diagnosticlog.TryWarn("a rule recording could not start", "code", "storage_unavailable")
+	diagnosticstest.Wants(t, events(), `"message":"a rule recording could not start"`, `"code":"storage_unavailable"`)
+	recorder := diagnostics.NewMemoryRecorder()
+	if err := recorder.Record("daemon", "lifecycle", "warning", map[string]string{"state": "ready", "token": "hostile-secret"}); err != nil {
+		t.Fatal(err)
+	}
+	if got := recorder.Recent(); len(got) != 1 || len(got[0].Fields) != 1 || got[0].Fields["state"] != "ready" {
+		t.Fatalf("events %v", got)
 	}
 }

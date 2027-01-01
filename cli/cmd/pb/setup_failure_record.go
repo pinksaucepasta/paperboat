@@ -33,6 +33,10 @@ func recordSetupFailure(directory string, fault errorreport.Fault, now time.Time
 	if directory == "" || fault.Operation == "" {
 		return nil
 	}
+	// A failed uninstall may have removed the folder already: it is not made again for this record.
+	if _, err := os.Stat(directory); fault.Operation == "uninstall" && err != nil {
+		return nil
+	}
 	if err := os.MkdirAll(directory, 0o700); err != nil {
 		return err
 	}

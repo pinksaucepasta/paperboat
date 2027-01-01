@@ -9,6 +9,7 @@ import (
 	"context"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/getsentry/sentry-go"
 	"github.com/pinksaucepasta/paperboat/shared/redact"
@@ -40,11 +41,12 @@ func (s logSink) AdmitLine() bool { return s.reporter.Enabled() && s.reporter.lo
 // already sent as events.
 func (s logSink) CaptureLine(line reporting.Line) {
 	r := s.reporter
-	if line.Level != "warn" || line.Fields["cause"] == "" || !r.beginSubmit(false) {
+	cause := line.Fields["cause"]
+	if line.Level != "warn" || cause == "" || cause == "context_canceled" || !r.beginSubmit(false) {
 		return
 	}
 	defer r.fence.End()
-	if !r.admitSignal(0) {
+	if r.repeatedLine(strings.Join([]string{line.Message, cause, line.Fields["stage"], line.Fields["reason"]}, "|"), time.Now()) || !r.admitSignal(0) {
 		return
 	}
 	delete(line.Fields, "error")
@@ -107,4 +109,18 @@ func (s logSink) CaptureLog(entry reporting.LogEvent) {
 		ctx = supportref.WithContext(ctx, tags["support_reference"])
 	}
 	r.client.CaptureEvent(event, &sentry.EventHint{Context: ctx}, nil)
+}
+
+// repeatedLine is whether the same line was sent within the last 30 s, as a repeated record is left out of the local log.
+func (r *Reporter) repeatedLine(key string, now time.Time) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if last, seen := r.sentLines[key]; seen && now.Sub(last) < 30*time.Second {
+		return true
+	}
+	if r.sentLines == nil || len(r.sentLines) >= 512 {
+		r.sentLines = map[string]time.Time{}
+	}
+	r.sentLines[key] = now
+	return false
 }

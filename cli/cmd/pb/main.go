@@ -367,12 +367,7 @@ func runWithInput(ctx context.Context, args []string, stdin io.Reader, stdout, s
 		return 2
 	}
 	if failure.kind == commandNativeExit {
-		// ssh's own failure, not the exit status of what ran over it.
-		var exited managedssh.NativeExitError
-		var launch managedssh.NativeLaunchError
-		if errors.As(err, &launch) || errors.As(err, &exited) && exited.Code == 255 {
-			reporter.ObserveFailure(ctx, processComponent(args), operation, "ssh_exit", "managed_ssh_failed", err)
-		}
+		observeSSHFailure(ctx, reporter, processComponent(args), operation, err)
 		if exit, ok := failure.owner.(interface{ ExitCode() int }); ok {
 			if _, ok := failure.owner.(jsonFailureExitCodeError); ok && jsonOutput {
 				_ = writeCLIJSONError(stdout, err)
@@ -1036,6 +1031,15 @@ func descriptorFileTransferPolicy(target *resolver.FileTransferTarget) filetrans
 func subcommandOwnsVersionFlag(root *cobra.Command, args []string) bool {
 	target, _, err := root.Find(args)
 	return err == nil && target != root && target.LocalNonPersistentFlags().Lookup("version") != nil
+}
+
+// observeSSHFailure records ssh's own failure, not the exit status of what ran over it.
+func observeSSHFailure(ctx context.Context, reporter *errorreport.Reporter, component, operation string, err error) {
+	var exited managedssh.NativeExitError
+	var launch managedssh.NativeLaunchError
+	if errors.As(err, &launch) || errors.As(err, &exited) && exited.Code == 255 {
+		reporter.ObserveFailure(ctx, component, operation, "ssh_exit", "managed_ssh_failed", err)
+	}
 }
 
 // capturesSetupFailure reports whether a terminal failure of an install/sign-in/pairing command is sent as an
