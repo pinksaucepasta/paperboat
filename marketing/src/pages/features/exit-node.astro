@@ -21,7 +21,7 @@ const facts = [
   ["Turn it off", "The same way, or <code>pb exit off</code>. It stays on until then."],
   ["Who can use yours", "You. Others need a rule; the console writes it for you."],
   ["If it goes offline", "Browsing stops. It never goes out another way unnoticed."],
-  ["Nothing to set up", "On macOS, Windows, Android and Linux with GNOME."],
+  ["Nothing to set up", "On macOS, Windows, Linux and Android. Your browser follows by itself."],
 ]
 const faq = [
   {
@@ -33,8 +33,8 @@ const faq = [
     a: "Because Paperboat adds no network adapter. It uses the system's proxy setting, which browsers follow. On Android it is a VPN, so every app goes through.",
   },
   {
-    q: "What about KDE and other Linux desktops?",
-    a: "There you point a program at the SOCKS5 address that <code>pb exit use</code> prints. With GNOME the browser follows by itself, as on macOS and Windows.",
+    q: "Does it work on every Linux desktop?",
+    a: "Yes. Chrome, Edge, Brave and Firefox follow by themselves on GNOME, KDE, Xfce and window managers such as Sway and i3. On a server without a screen, point a program at the SOCKS5 address that <code>pb exit use</code> prints.",
   },
   {
     q: "Are the sites I visit logged?",
