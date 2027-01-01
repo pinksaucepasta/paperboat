@@ -55,20 +55,24 @@ func TerminalCompressionMetrics() CompressionMetrics {
 // Terminal v1 uses one WebSocket binary message per frame. WebSocket message
 // boundaries provide framing, so terminal frames do not carry another length.
 const (
-	TerminalInputOpcode  byte = 1
-	TerminalOutputOpcode byte = 2
-	TerminalACKOpcode    byte = 3
-	TerminalResizeOpcode byte = 4
-	TerminalEOFOpcode    byte = 5
+	TerminalInputOpcode byte = iota + 1
+	TerminalOutputOpcode
+	TerminalACKOpcode
+	TerminalResizeOpcode
+	TerminalEOFOpcode
 	// TerminalActivityOpcode says the sending window is in use (it was clicked); the PTY size follows the window that
 	// was last active. Typing says the same without a frame.
-	TerminalActivityOpcode byte = 6
+	TerminalActivityOpcode
 	// TerminalInputZstdOpcode is input whose data is one zstd frame: the input header, then the uncompressed length
 	// (uint32). Exec stdin uses it when compression pays, like output (EncodeTerminalInputAdaptive).
-	TerminalInputZstdOpcode byte = 7
+	TerminalInputZstdOpcode
 	// TerminalVisibleOpcode says whether the sending window is on screen: what a program finished counts as seen there.
-	TerminalVisibleOpcode byte = 8
+	TerminalVisibleOpcode
+	// TerminalOpcodeEnd stays last: a new opcode goes above it and is then accepted.
+	TerminalOpcodeEnd
+)
 
+const (
 	TerminalStdout byte = 1
 	TerminalStderr byte = 2
 	// Output channel 3 carries a browser screen checkpoint before live PTY
@@ -575,7 +579,7 @@ func TerminalOpcode(message []byte) (byte, error) {
 	if len(message) == 0 {
 		return 0, &Error{Code: InvalidFrame, Cause: errors.New("terminal frame is empty")}
 	}
-	if message[0] < TerminalInputOpcode || message[0] > TerminalInputZstdOpcode {
+	if message[0] < TerminalInputOpcode || message[0] >= TerminalOpcodeEnd {
 		return 0, &Error{Code: UnsupportedChannel}
 	}
 	return message[0], nil
