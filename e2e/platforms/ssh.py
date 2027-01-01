@@ -39,8 +39,8 @@ def control_options(alias, options=()):
             '-o', 'ControlPersist=600']
 
 
-# The shared jump host sometimes refuses one channel while it is busy (five cells in one second on 2026-12-02): ssh itself
-# fails at once, with exit 255, and the remote command was never started. Only this exact refusal is asked again.
+# The shared jump host sometimes refuses one channel while busy: ssh fails at once with exit 255 and the
+# remote command never started. Only this exact refusal is asked again.
 REFUSED = (b'channel 0: open failed: administratively prohibited: open failed', b'stdio forwarding failed')
 REFUSED_RETRIES = 5
 REFUSED_BACKOFF = 2
@@ -91,8 +91,8 @@ def run_argv(argv, data, timeout, log=lambda text: None):
 class SshHost:
     def __init__(self, alias, options=(), claimed_as=None):
         """claimed_as: the golden machine this host was claimed as (fixtures/pool.golden_host). Without it nothing
-        destructive runs here; and a lane host cannot be addressed at all."""
-        guard.refuse_lane_alias(alias)
+        destructive runs here; and a live host cannot be addressed at all."""
+        guard.refuse_live_alias(alias)
         self.claimed_as, self.identity_confirmed = claimed_as, False
         self.alias = alias
         self.options = [*OPTIONS, *control_options(alias, options), *options]
@@ -100,10 +100,9 @@ class SshHost:
     def argv(self, command, tty=False):
         if not tty:
             return ['ssh', *self.options, self.alias, command]
-        # A pty session opens its own connection (ssh takes an option's first value, so ControlPath=none wins): through
-        # the shared master, a terminal fed from a pipe lost every keystroke after its first line, so sudo never got the
-        # typed password (golden G-33 macOS 2026-12-17; reproduced on a Mac, and gone without the master).
-        # -e none: a test types pb's own detach keys (Enter ~ .); this ssh must pass them on, not disconnect itself.
+        # A pty session opens its own connection (ssh takes an option's first value, so ControlPath=none wins):
+        # through the shared master a terminal fed from a pipe loses keystrokes, so sudo never gets the password.
+        # -e none: a test types pb's own detach keys (Enter ~ .); this ssh must pass them on.
         return ['ssh', '-o', 'ControlPath=none', *self.options, '-tt', '-e', 'none', self.alias, command]
 
     def run(self, command, timeout=60, input=None):

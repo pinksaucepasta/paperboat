@@ -54,11 +54,25 @@ func (l *ShellLauncher) Launch(ctx context.Context, request LaunchRequest) (sess
 	return l.sessions.Create(ctx, session.CreateRequest{ID: request.ID, Name: request.Name, Command: command})
 }
 
+// StartTerminal starts a terminal's stored command, at its creation and at every restart: with the platform's better shell
+// when there is one and it starts. The command keeps the shell that is always there.
+func StartTerminal(command pty.Command, start func(pty.Command) (session.PTYProcess, error)) (session.PTYProcess, error) {
+	if better := platformBetterShell(command.Path); better != "" {
+		preferred := command
+		preferred.Path, preferred.Env = better, replaceEnvironment(command.Env, "SHELL", better)
+		if process, err := start(preferred); err == nil {
+			return process, nil
+		}
+	}
+	return start(command)
+}
+
 var allowedEnvironment = map[string]bool{
 	"HOME": true, "PATH": true, "SHELL": true,
 	"TERM": true, "COLORTERM": true, "TERM_PROGRAM": true, "TERM_PROGRAM_VERSION": true,
 	"LANG": true, "LC_ALL": true, "LC_CTYPE": true, "NO_COLOR": true,
 	"SSL_CERT_FILE": true, "CURL_CA_BUNDLE": true, "GIT_SSL_CAINFO": true, "NODE_EXTRA_CA_CERTS": true, // usermode.CABundleVariables
+	"XDG_STATE_HOME": true, "XDG_RUNTIME_DIR": true, "TMPDIR": true, // usermode.DirectoryVariables
 	"PAPERBOAT_RUNTIME_AGENT_TOKEN_FILE": true,
 	"PAPERBOAT_FILE_TRANSFER_ENDPOINT":   true, "PAPERBOAT_FILE_TRANSFER_STAGING_ENDPOINT": true, "PAPERBOAT_WORKSPACE_ROOT": true, "PAPERBOAT_TERMINAL_SESSION_ID": true,
 }

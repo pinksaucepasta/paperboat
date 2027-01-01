@@ -1,10 +1,6 @@
-// Headless check for F2-09 account deletion on the live console. It DELETES the account, so run
-// it only with a throwaway: STATE=<its Playwright storage state> EMAIL=<its email> CHROME=<a
-// Chromium> CONSOLE_ORIGIN=<console origin> node check-account-deletion.mjs (playwright-core
-// installed). Checks: Account offers Delete account…; the page lists what goes; the red button
-// stays disabled until the exact email is typed; DELETE answers 204; the page ends on
-// /auth/deleted; the session is gone (/me 401). Confirm afterwards: the machine's `pb status` says
-// signed out, the deletion email arrived, and the email can sign up again as a new account.
+// Headless check of account deletion on a live console. It DELETES the account, so run it only with a throwaway:
+//   STATE=<storage state> EMAIL=<its email> CHROME=<Chromium> CONSOLE_ORIGIN=<console origin> node check-account-deletion.mjs
+// Confirm afterwards: the machine's `pb status` says signed out, the email arrived, and the email can sign up again.
 import { chromium } from "playwright-core"
 
 const { STATE, EMAIL, CHROME, CONSOLE_ORIGIN: origin } = process.env
@@ -14,8 +10,8 @@ const browser = await chromium.launch({ executablePath: CHROME })
 const page = await (await browser.newContext({ storageState: STATE })).newPage()
 await page.goto(`${origin}/account`)
 await page.waitForTimeout(5000)
-pass("Account offers Delete account…", (await page.getByText("Delete account…").count()) === 1)
-await page.getByText("Delete account…").click()
+pass("Account offers Delete account…", (await page.getByText("Delete account").count()) === 1)
+await page.getByText("Delete account").click()
 await page.waitForURL(/\/account\/delete/)
 await page.waitForTimeout(5000)
 const text = (await page.locator("main main >> visible=true").first().innerText()).replace(/\s+/g, " ")

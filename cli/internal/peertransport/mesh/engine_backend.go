@@ -69,6 +69,8 @@ type locoBackend struct {
 	contacts map[key.NodePublic]PeerContact
 	// peerProcesses are the peers' processes as their start ids tell them (held_contact.go).
 	peerProcesses map[key.NodePublic]peerProcess
+	// left are the allowed peers that said goodbye (Server.peerLeft) and did not ask since: their contact does not add them back.
+	left map[key.NodePublic]bool
 	// onLocalEndpoints is Server.OnLocalEndpoints.
 	onLocalEndpoints func()
 	policyMu         sync.Mutex // serializes policy replacement through machine synchronization
@@ -207,6 +209,21 @@ func (b *locoBackend) resetPeerSession(k key.NodePublic) {
 	b.mu.Lock()
 	b.resetting = key.NodePublic{}
 	b.mu.Unlock()
+}
+
+// dropPeerPaths forgets every address learned of a peer; those of its signed contact stay. The WireGuard peer keeps the endpoint it was
+// created with, so the caller resets its session.
+func (b *locoBackend) dropPeerPaths(k key.NodePublic) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	n := b.clients[k]
+	if n == nil {
+		return
+	}
+	b.deleteClientLocked(k)
+	b.updateServerMapLocked()
+	b.setClientLocked(k, n)
+	b.updateServerMapLocked()
 }
 
 // noteSessionState records a peer's WireGuard session state; the device calls it on every transition.
@@ -502,6 +519,13 @@ func (b *locoBackend) Start() error {
 // disco key discoPub, adding it as a WireGuard peer. It reports
 // whether the client is allowed and configured, meaning a "meowed"
 // acknowledgment may be sent.
+// allows reports whether src may be a peer.
+func (b *locoBackend) allows(src key.NodePublic) bool {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.allowedPeers[src].IsValid()
+}
+
 func (b *locoBackend) onMeow(src key.NodePublic, discoPub key.DiscoPublic) bool {
 	if src.IsZero() || discoPub.IsLowOrder() {
 		return false
@@ -515,6 +539,7 @@ func (b *locoBackend) onMeow(src key.NodePublic, discoPub key.DiscoPublic) bool 
 		return false
 	}
 	diagnosticlog.TryInfo("native underlay session", "stage", "meow_admitted")
+	delete(b.left, src)
 
 	if n, ok := b.clients[src]; ok {
 		// A node made from the signed contact before any meow carries the configured disco key; the meow

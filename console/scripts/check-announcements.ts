@@ -1,9 +1,6 @@
-// Scripted browser check of the operator announcements in the console: the banner above every page (severity, link,
-// dismissal remembered by the server, no layout overflow on a phone, nothing when there is nothing) and the notices in the
-// header's bell (unread count, mark read). It runs the BUILT console against a fixture control plane (no real server, no
-// database); the fixture keeps what the account did, as the server does.
-//   build first:  NEXT_DIST_DIR=.next-check PAPERBOAT_SERVER_URL=http://127.0.0.1:3197 WORKOS_REDIRECT_URI=http://127.0.0.1:3196/auth/callback bunx next build
-//   run:          PW_MODULE=<playwright-core index.mjs> PW_CHROMIUM=<chromium> bun scripts/check-announcements.ts [screenshot dir]
+// Browser check of the operator announcements (banner and bell) on the built console against a fixture control plane.
+//   build: NEXT_DIST_DIR=.next-check PAPERBOAT_SERVER_URL=http://127.0.0.1:3197 WORKOS_REDIRECT_URI=http://127.0.0.1:3196/auth/callback bunx next build
+//   run:   PW_MODULE=<playwright-core index.mjs> PW_CHROMIUM=<chromium> bun scripts/check-announcements.ts [screenshot dir]
 // Prints PASS/FAIL per step and exits 1 when one failed.
 import { spawn } from "node:child_process"
 import { mkdirSync } from "node:fs"
@@ -58,7 +55,11 @@ const answers: Record<string, () => unknown> = {
       can_manage: true,
       granted: false,
     }),
-  "/v1/billing/workspaces/personal/products": () => ({ items: [] }),
+  "/v1/billing/workspaces/personal/products": () => ({
+    items: [],
+    total: 0,
+    pagination: { limit: 50, offset: 0, total: 0, next_offset: null },
+  }),
   "/v1/client-configuration": () => ({
     version: "1",
     cli_verification_url: "https://example.test/cli",
@@ -73,10 +74,22 @@ const answers: Record<string, () => unknown> = {
   }),
   "/v1/auth/csrf": () => ({ csrf_token: "csrf-check" }),
   "/v1/announcements": view,
-  "/v1/team-invitations": () => ({ items: [], pagination: { limit: 1, offset: 0, total: 0, next_offset: null } }),
-  "/v1/team-inbox/requests": () => ({ requests: [], pagination: { limit: 1, offset: 0, total: 0, next_offset: null } }),
+  "/v1/team-invitations": () => ({
+    items: [],
+    total: 0,
+    pagination: { limit: 1, offset: 0, total: 0, next_offset: null },
+  }),
+  "/v1/team-inbox/requests": () => ({
+    items: [],
+    total: 0,
+    pagination: { limit: 1, offset: 0, total: 0, next_offset: null },
+  }),
   "/v1/machines": () =>
-    sampleFor("GET /v1/machines", { items: [], pagination: { limit: 50, offset: 0, total: 0, next_offset: null } }),
+    sampleFor("GET /v1/machines", {
+      items: [],
+      total: 0,
+      pagination: { limit: 50, offset: 0, total: 0, next_offset: null },
+    }),
 }
 
 const fixture = Bun.serve({

@@ -145,11 +145,10 @@ func (f leaseFixture) slots(t *testing.T, account string, machines ...string) ma
 	return out
 }
 
-// Machine addresses are per account (PLAN 3b "Multi-account hosts", migration 199): the machine list only reads leases
-// (allocating inside it took a table lock per list: 29 s for a 100-machine account), two accounts get the same slot
-// number, a clash inside an account is resolved by the next free slot of that account, 200 allocations at once in one
-// account get distinct slots, one account's open allocation does not hold up another's, and a deleted machine's slot is
-// free again at once (no quarantine).
+// Machine addresses are per account: the machine list only reads leases (allocating inside it would take a
+// table lock per list), two accounts get the same slot number, a clash inside an account is resolved by the
+// next free slot of that account, 200 allocations at once in one account get distinct slots, one account's open
+// allocation does not hold up another's, and a deleted machine's slot is free again at once (no quarantine).
 func TestMachineAddressLeasesArePerAccountOnPostgres(t *testing.T) {
 	f := newLeaseFixture(t)
 	suffix := fmt.Sprint(time.Now().UnixNano())

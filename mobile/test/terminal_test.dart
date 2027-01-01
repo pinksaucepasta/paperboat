@@ -7,6 +7,7 @@ import 'package:paperboat/core/models.dart';
 import 'package:paperboat/state/app_models.dart';
 import 'package:paperboat/ui/terminal/extra_keys.dart';
 import 'package:paperboat/ui/terminal/terminal_overlay.dart';
+import 'package:paperboat/widgets/status_dot.dart';
 
 import 'fake_core.dart';
 import 'harness.dart';
@@ -104,7 +105,12 @@ void main() {
     tester,
   ) async {
     final core = coreOf(await openTerminal(tester));
-    expect(tester.getSize(find.text('shell 1')).width, 140);
+    double width(String label) => tester
+        .getSize(
+          find.ancestor(of: find.text(label), matching: find.byType(DotName)),
+        )
+        .width;
+    expect(width('shell 1'), 180);
     void shows(String title) => core.emit(
       TerminalDetailsEvent(
         'h1',
@@ -117,8 +123,7 @@ void main() {
     ]) {
       shows(title);
       await settle(tester);
-      final text = find.text(label ?? title);
-      expect(tester.getSize(text).width, 140);
+      expect(width(label ?? title), 180);
     }
   });
 
@@ -188,9 +193,25 @@ void main() {
     expect(core.calls, contains('terminal.reconnect h1'));
   });
 
-  testWidgets('a silent link counts up from the last contact, as mosh does', (
+  testWidgets('keys that were not sent are said over an attached terminal', (
     tester,
   ) async {
+    final core = coreOf(await openTerminal(tester));
+    core.emit(
+      const TerminalEvent(
+        handle: 'h1',
+        phase: TerminalPhase.attached,
+        message: 'Not sent.',
+      ),
+    );
+    await settle(tester);
+    expect(find.text('Not sent.'), findsOneWidget);
+    core.emit(const TerminalEvent(handle: 'h1', phase: TerminalPhase.attached));
+    await settle(tester);
+    expect(find.text('Not sent.'), findsNothing);
+  });
+
+  testWidgets('a silent link counts up from the last contact', (tester) async {
     final core = coreOf(await openTerminal(tester));
     final heard = DateTime.now().subtract(const Duration(seconds: 12));
     final event = CoreEvent.parse({
@@ -530,9 +551,16 @@ void main() {
   ) async {
     final handle = tester.ensureSemantics();
     final models = await openTerminal(tester);
-    // Not the extra-keys row: its keys are Termux's size (37.5 dp rows, activity_termux.xml:101), a deliberate choice so
-    // the terminal keeps the screen. Every other control stays at 48 dp.
+    // Not the extra-keys row: its 37.5 dp rows are a deliberate choice so the terminal keeps the screen. The tab bar is
+    // 36 dp high for the same reason; a phone on its side hides it, and every other control stays at 48 dp.
     models.terminalPrefs.setExtraKeys([]);
+    await settle(tester);
+    expect(
+      tester.getSize(find.byTooltip('New terminal')).height,
+      lessThanOrEqualTo(36),
+    );
+    tester.view.physicalSize =
+        const Size(800, 360) * tester.view.devicePixelRatio;
     await settle(tester);
     await expectLater(tester, meetsGuideline(androidTapTargetGuideline));
     handle.dispose();

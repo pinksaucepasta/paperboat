@@ -21,6 +21,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/managedssh"
 	"github.com/pinksaucepasta/paperboat/cli/internal/windowssecurity"
 	"golang.org/x/sys/windows"
+	"golang.org/x/sys/windows/registry"
 )
 
 func initializeProductionManagedSSH(ctx context.Context, host *managedssh.Host, controlURL string, transport http.RoundTripper, registration runtimeidentity.Registration, identity managedSSHIdentitySource, caSets *managedSSHCASets, generation, workerEpoch uint64, keyEvents *machineevents.Subscription) (Service, error) {
@@ -102,9 +103,68 @@ func windowsHostPublicKeys(dir string) func() ([]string, error) {
 	}
 }
 
+// interactiveShell is the shell of a new terminal (not of pb exec, recipes or ssh): PowerShell 7 installed for the
+// machine, in its usual folder or one of installed, else Windows PowerShell, else cmd.exe. Only what an administrator
+// writes is asked, never PATH or the environment, which the user sets. The Store's PowerShell 7 is found at each start
+// (process.StartTerminal), before Windows PowerShell.
+func interactiveShell(programFiles, system string, installed []string) string {
+	paths := []string{filepath.Join(programFiles, "PowerShell", "7", "pwsh.exe")}
+	for _, folder := range installed {
+		paths = append(paths, filepath.Join(folder, "pwsh.exe"))
+	}
+	for _, path := range append(paths, filepath.Join(system, "WindowsPowerShell", "v1.0", "powershell.exe")) {
+		if info, err := os.Lstat(path); err == nil && info.Mode().IsRegular() {
+			return path
+		}
+	}
+	return filepath.Join(system, "cmd.exe")
+}
+
+// powerShellVersions is where PowerShell's installer records each installation (its assets/wix/Product.wxs).
+const powerShellVersions = `SOFTWARE\Microsoft\PowerShellCore\InstalledVersions`
+
+// installedPowerShells are the folders of the released (not preview) PowerShells recorded under path.
+func installedPowerShells(root registry.Key, path string) []string {
+	versions, err := registry.OpenKey(root, path, registry.ENUMERATE_SUB_KEYS)
+	if err != nil {
+		return nil
+	}
+	defer versions.Close()
+	names, _ := versions.ReadSubKeyNames(-1)
+	var folders []string
+	for _, name := range names {
+		key, err := registry.OpenKey(root, path+`\`+name, registry.QUERY_VALUE)
+		if err != nil {
+			continue
+		}
+		version, _, versionErr := key.GetStringValue("SemanticVersion")
+		folder, _, folderErr := key.GetStringValue("InstallLocation")
+		_ = key.Close()
+		if versionErr == nil && folderErr == nil && !strings.Contains(version, "-") && filepath.IsAbs(folder) {
+			folders = append(folders, filepath.Clean(folder))
+		}
+	}
+	return folders
+}
+
+func machineInteractiveShell() (string, error) {
+	programFiles, err := windows.KnownFolderPath(windows.FOLDERID_ProgramFiles, windows.KF_FLAG_DEFAULT)
+	if err != nil {
+		return "", errors.Join(errors.New("find the Program Files folder for the terminal shell"), err)
+	}
+	system, err := windows.GetSystemDirectory()
+	if err != nil {
+		return "", errors.Join(errors.New("find the Windows system folder for the terminal shell"), err)
+	}
+	return interactiveShell(programFiles, system, installedPowerShells(registry.LOCAL_MACHINE, powerShellVersions)), nil
+}
+
 func validatedMachineShell(path string) (string, error) {
 	if strings.TrimSpace(path) == "" {
-		path = os.Getenv("ComSpec")
+		var err error
+		if path, err = machineInteractiveShell(); err != nil {
+			return "", errors.Join(ErrProductionInvalid, err)
+		}
 	}
 	if !filepath.IsAbs(path) || filepath.Clean(path) != path {
 		return "", ErrProductionInvalid

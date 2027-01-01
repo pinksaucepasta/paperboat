@@ -9,9 +9,8 @@ import (
 // collectBatch bounds one collector pass.
 const collectBatch = 100
 
-// CollectMachines removes recipe machines that are due, as Headscale's ephemeral collector does
-// (headscale/hscontrol/app.go): remove_after_offline counts from when a machine was last seen
-// and is cancelled while it is online, so a live machine is never removed for being offline;
+// CollectMachines removes recipe machines that are due: remove_after_offline counts from when a machine was
+// last seen and is cancelled while it is online, so a live machine is never removed for being offline;
 // machine_lifetime (remove_at) removes it either way; a revoked recipe's machines go too. Removal
 // is the pb machine revoke path. A periodic worker calls it every minute.
 func (s *Service) CollectMachines(ctx context.Context) error {

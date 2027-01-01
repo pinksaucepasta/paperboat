@@ -8,12 +8,12 @@ const computerMark = AddressMark(
   'Works on computers running pb',
 );
 
-/// Next to a "Phone IP" label; dimmed while the VPN is off.
+/// Next to an "App IP" label; dimmed while the VPN is off.
 AddressMark phoneMark({required bool vpnOn}) => AddressMark(
   Icons.smartphone,
   vpnOn
-      ? 'Works on a phone with the VPN on'
-      : 'Works on a phone with the VPN on. The VPN is off',
+      ? 'Works in the Paperboat app with the VPN on'
+      : 'Works in the Paperboat app with the VPN on. The VPN is off',
   dim: !vpnOn,
 );
 

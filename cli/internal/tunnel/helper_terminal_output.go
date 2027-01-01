@@ -72,6 +72,9 @@ func (c *helperTerminalConn) decodeScreenCheckpoint(frame protocol.TerminalOutpu
 	return output, nil
 }
 
+// terminalModesOff ends every mode helperResponseTerminalModes can assert.
+const terminalModesOff = "\x1b[?1000l\x1b[?1002l\x1b[?1003l\x1b[?1015l\x1b[?1006l\x1b[?2004l\x1b[?1004l"
+
 // helperResponseTerminalModes lists the modes to re-assert for a joiner. The alternate screen is not one of them: the
 // screen checkpoint (main rows, ESC[?1049h, alternate rows) enters it itself, and entering it first would write the
 // main rows into the alternate buffer, where they are lost when the application leaves it.

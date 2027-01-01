@@ -247,7 +247,7 @@ func TestPreferenceGlobalSelectionUsesLastOccurrenceBeforeDash(t *testing.T) {
 	}
 }
 
-// F21-159: a preferences file from a newer version blocks the commands that read preferences with an error that
+// A preferences file from a newer version blocks the commands that read preferences with an error that
 // names the way out, and the way out works (--no-customization, `pb config customize`, sign-in, help, version);
 // the file itself is never rewritten.
 func TestNewerPreferencesVersionNamesTheRecoveryAndRecoveryWorks(t *testing.T) {
@@ -276,10 +276,8 @@ func TestNewerPreferencesVersionNamesTheRecoveryAndRecoveryWorks(t *testing.T) {
 	}
 }
 
-// 2026-12-17, a Mac: a preferences file pb could not load made `pb install` (and every command) refuse with a
-// message that named neither the file nor why. Commands that set up or remove pb now run without it, after one line
-// that names the file; other commands still refuse, naming the file and the reason.
-// Mutation that fails it: preferenceSetupInvocation returning false, or preferenceLoadFailure without its path.
+// A preferences file pb cannot load does not block commands that set up or remove pb (one line names the file); other
+// commands refuse, naming the file and the reason.
 func TestSetupCommandsRunOverPreferencesTheyCannotLoadAndRefusalsNameTheFile(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	invalid := func(t *testing.T) (string, string) {

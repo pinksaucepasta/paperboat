@@ -108,9 +108,8 @@ func TestFriendlyCommandErrorPreservesStatusAndReference(t *testing.T) {
 	}
 }
 
-// pb ssh doctor names the local step that failed and what to do instead of the generic "could not finish": on a test VM the
-// managed SSH agent socket refused the probe (errors.Join(ErrAgentDenied, ECONNREFUSED)) and the user saw only the
-// generic text with a support reference.
+// pb ssh doctor names the local step that failed and what to do, such as a managed SSH agent socket that refuses the
+// probe (errors.Join(ErrAgentDenied, ECONNREFUSED)).
 func TestSSHDoctorStepFailuresNameTheStep(t *testing.T) {
 	refused := &net.OpError{Op: "dial", Net: "unix", Err: os.NewSyscallError("connect", syscall.ECONNREFUSED)}
 	for step, want := range map[preparationStep]string{prepareSSHAgent: "SSH agent", prepareSSHConfiguration: "OpenSSH configuration", prepareSSHIdentity: "SSH key", prepareSSHTransport: "SSH stream", prepareSSHCertificate: "SSH certificate", prepareSSHHostVerification: "host key"} {

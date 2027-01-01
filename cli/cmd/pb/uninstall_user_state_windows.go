@@ -93,7 +93,7 @@ func windowsFinalPath(path string) (string, error) {
 
 // retryWindowsRemoval removes one user state path for the elevated helper. The user can write there, so a link
 // can appear at any moment, also between the check and the removal. The removal therefore runs as the user
-// without the helper's elevation (what MSI and Chromium's installer do for per-user data): whatever a planted
+// without the helper's elevation (as is usual for per-user data): whatever a planted
 // link points at, only what the user could delete anyway can be deleted. Only what the user's rights were
 // refused is then removed with the helper's elevation, by handle (removeWindowsStateByHandle). An empty request
 // directory that another process holds open is not retried for five minutes: it is returned in leftovers and

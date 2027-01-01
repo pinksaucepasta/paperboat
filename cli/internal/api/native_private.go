@@ -22,6 +22,8 @@ type NativePrivateGrantRequest struct {
 	// subnet service, or the "host:port" an exit node dials (machine_exit).
 	ServiceID     string `json:"service_id,omitempty"`
 	TargetAddress string `json:"target_address,omitempty"`
+	// Workspace is whose offer of the exit node is used, "personal" or a team (machine_exit).
+	Workspace string `json:"workspace,omitempty"`
 }
 type NativePrivateGrant struct {
 	Target struct {

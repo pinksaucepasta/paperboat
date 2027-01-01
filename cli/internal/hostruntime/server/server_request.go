@@ -25,13 +25,13 @@ func (s *Server) startRequest(frame protocol.Frame, writer *lockedWriter, author
 	case s.sem <- struct{}{}:
 	default:
 		s.recordOperation("protocol", "rejected")
-		// A busy host, not a ceiling: "unavailable" is retried by every client. resource_limit read as the 256-terminal
-		// ceiling and ended the open (F21-164: 2 of 100 opens at 3/s while ~48 slow opens held the 32 slots).
+		// A busy host, not a ceiling: every client retries "unavailable", while resource_limit reads as the
+		// terminal ceiling and ends the open.
 		_ = writer.write(errorFrame(frame.RequestID, "unavailable", "operation concurrency limit reached", true))
 		return
 	}
-	// Admission and wg.Add happen under s.mu with the stopped check, so Shutdown's wg.Wait never races an Add
-	// (tailscale ssh/tailssh/tailssh.go attachSessionToConnIfNotShutdown).
+	// Admission and wg.Add happen under s.mu with the stopped check, so Shutdown's wg.Wait never races an
+	// Add.
 	s.mu.Lock()
 	if s.stopped {
 		s.mu.Unlock()
@@ -159,6 +159,7 @@ func (s *Server) startRequest(frame protocol.Frame, writer *lockedWriter, author
 			}
 			var resumeSecret []byte
 			if issued, ok := stream.(*terminalOutputStream); ok {
+				terminalState.hold(streamID, issued.attachmentLease)
 				resumeSecret, issued.resumeSecret = issued.resumeSecret, nil
 			}
 			outcome.Result, streamErr = addStreamID(outcome.Result, streamID, resumeSecret)
@@ -176,7 +177,7 @@ func (s *Server) startRequest(frame protocol.Frame, writer *lockedWriter, author
 		}{Result: outcome.Result, Replay: replay})
 		if err := respond(protocol.Frame{Type: "response", RequestID: frame.RequestID, Version: protocol.ProtocolVersion, OperationID: frame.OperationID, Payload: responsePayload}); err != nil {
 			if sessionID, ok := freshTerminalCreate(frame, outcome, replay); ok {
-				s.closeUndeliveredCreate(sessionID, authorization)
+				s.closeUndeliveredCreate(sessionID)
 			}
 			if hasStream {
 				terminalState.remove(streamID)
@@ -360,9 +361,8 @@ func metricResult(code string, replay bool) string {
 	}
 }
 
-// transientOutcome marks failures with no authoritative cause, such as a session owner restarting during an
-// update activation, so a reconnecting client keeps retrying instead of ending the terminal (mosh and
-// EternalTerminal retry until the server answers).
+// transientOutcome marks failures with no authoritative cause, such as a session owner restarting
+// during an update, so a reconnecting client keeps retrying instead of ending the terminal.
 func transientOutcome(code string) bool {
 	switch code {
 	case "unavailable", "terminal_create_failed", "update_in_progress", "deadline_exceeded":

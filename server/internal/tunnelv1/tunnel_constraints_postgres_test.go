@@ -14,9 +14,9 @@ import (
 // What the database itself holds for a tunnel: one winner per operation key, names used once, and configuration and
 // audit rows that never change.
 func TestTunnelConstraintsOnPostgres(t *testing.T) {
-	f := newTRK07PostgresFixture(t)
+	f := newTunnelPostgresFixture(t)
 	ctx := context.Background()
-	account, host := f.accounts[0], "mch_trk07_primary_"+f.suffix
+	account, host := f.accounts[0], "mch_tunnel_primary_"+f.suffix
 	t.Cleanup(grantProPlan(t, f.database, account))
 	record := func(id, name, key string) CreateRecord {
 		endpointID := testutil.EndpointID("constraints:" + id)
@@ -65,7 +65,7 @@ func TestTunnelConstraintsOnPostgres(t *testing.T) {
 
 	route := func(id, hostname string) RouteRecord {
 		testutil.VerifiedWorkspaceDomain(t, f.database.SQL(), account, "", strings.ReplaceAll(hostname, "_", "-"))
-		return trk07RouteInput(f, account, host, tunnel, id+"_"+f.suffix, "api", hostname)
+		return tunnelRouteInput(f, account, host, tunnel, id+"_"+f.suffix, "api", hostname)
 	}
 	if _, err := f.repository.CreateResourceRoute(ctx, route("rte_first", "first-"+f.suffix+".example.test")); err != nil {
 		t.Fatal(err)

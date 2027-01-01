@@ -24,8 +24,9 @@ import (
 
 var (
 	ErrInvalid = errors.New("invalid exec request")
-	// ErrWorkingDirectory is an invalid request whose working directory does not exist or lies outside the machine's workspace
-	// root. It matches ErrInvalid, and is its own identity so the user can be told which rule refused (X-17).
+	// ErrWorkingDirectory is an invalid request whose working directory does not exist or lies outside the
+	// machine's workspace root. It matches ErrInvalid and has its own identity so the user can be told
+	// which rule refused.
 	ErrWorkingDirectory error = workingDirectoryError{}
 	ErrConflict               = errors.New("exec operation id conflict")
 	ErrCapacity               = errors.New("exec capacity reached")
@@ -209,9 +210,8 @@ func NewPersistent(ctx context.Context, config Config) (*Manager, error) {
 		config.ReplayBytes = 1 << 20
 	}
 	if config.ChunkBytes == 0 {
-		// One pipe read becomes one framed message through the host's processes (session owner, hostd, worker) and the
-		// tunnel. Measured on a quiet pair at 0 ms: 32 KiB gave 10.9 MB/s, 128 KiB 16, 192 KiB 16.3, and the largest
-		// terminal frame (256 KiB) only 5.5: 128 KiB keeps a wide margin below that cliff.
+		// One pipe read becomes one framed message through the host's processes and the tunnel. Throughput
+		// drops sharply at the largest terminal frame (256 KiB), so the read stays well below it.
 		config.ChunkBytes = 128 << 10
 	}
 	if config.CancelGrace == 0 {

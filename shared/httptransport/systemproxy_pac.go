@@ -32,15 +32,15 @@ var pacRetryInterval = time.Second
 const (
 	pacCacheTTL       = 30 * time.Second // like the scutil cache: a PAC change reaches new requests within 30 s
 	pacFailureBackoff = 30 * time.Second // a PAC URL that failed is asked again at most twice a minute
-	// WPAD is on by default on Windows, so most networks have none: a failed discovery waits 5 minutes before the
-	// next one instead of stalling a request every 30 s (Tailscale waits 10 s).
+	// WPAD is on by default on Windows, so most networks have none: a failed discovery waits 5 minutes before
+	// the next one instead of stalling requests.
 	wpadFailureBackoff = 5 * time.Minute
 	pacCacheEntries    = 256
 	pacScriptMaxBytes  = 1 << 20
 )
 
-// pacEvaluate returns the PAC-style answer ("PROXY host:port; DIRECT") for target, or nil where the OS has no PAC
-// engine pb uses (Linux keeps environment variables only, as Tailscale does).
+// pacEvaluate returns the PAC-style answer ("PROXY host:port; DIRECT") for target, or nil where the OS has
+// no PAC engine pb uses (Linux keeps environment variables only).
 var pacEvaluate func(ctx context.Context, snapshot ProxySnapshot, target *url.URL) (string, error)
 
 type pacEntry struct {

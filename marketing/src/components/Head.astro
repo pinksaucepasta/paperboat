@@ -3,6 +3,8 @@
  * The top of an inner page: a small label naming where you are, the page's one h1, one or two
  * sentences, optional buttons, and beside them (slot "aside") the thing itself.
  */
+import { docsUrl, linkTarget } from "../site"
+
 interface Props {
   title: string
   /** A short label above the title: the feature or section the page belongs to. */
@@ -25,7 +27,7 @@ const hasAside = Astro.slots.has("aside")
       <div class="lede head-lede"><slot /></div>
       {actions && <div class="head-actions">
         <a class="button button-primary" href="#get-started">Get started free</a>
-        <a class="button button-quiet" href="/docs/">Read the docs</a>
+        <a class="button button-quiet" href={docsUrl} {...linkTarget(docsUrl)}>Read the docs</a>
       </div>}
       <slot name="actions" />
     </div>

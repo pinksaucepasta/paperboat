@@ -33,7 +33,7 @@ func swapIn(_ context.Context, staged, binary, _ string) error {
 		return err
 	}
 	// The rename happened: callers must not treat the swap as failed. A lost rename (crash before the directory is
-	// durable) leaves the old binary, which ConfirmOrRollback handles as "did not start" (P7 review).
+	// durable) leaves the old binary, which ConfirmOrRollback handles as "did not start".
 	_ = syncDir(filepath.Dir(binary))
 	return nil
 }

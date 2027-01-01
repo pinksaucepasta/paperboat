@@ -115,7 +115,7 @@ func (r staticPolicyResolver) Policy(frame protocol.Frame) (auth.Policy, error) 
 		base.MaxLifetime = recording.TicketLifetime
 	case terminaldetails.Capability:
 		base.CredentialClass = terminaldetails.CredentialClass
-		base.AnyScopes = [][]string{terminaldetails.Scopes(false), terminaldetails.Scopes(true), {terminaldetails.ScopeFiles}}
+		base.AnyScopes = [][]string{terminaldetails.Scopes(""), terminaldetails.Scopes(terminaldetails.ScopePeople), terminaldetails.Scopes(terminaldetails.ScopeOthers), {terminaldetails.ScopeFiles}}
 		base.MaxLifetime = terminaldetails.GrantLifetime
 	case "terminal.v1":
 		base.CredentialClass = r.terminalCredentialClass()
@@ -134,6 +134,11 @@ func (r staticPolicyResolver) Policy(frame protocol.Frame) (auth.Policy, error) 
 	case server.TunnelCreateCapability:
 		base.CredentialClass = "tunnel_create"
 		base.Scopes = []string{"tunnel:create"}
+		base.OperationID = frame.OperationID
+		base.SingleUse = true
+	case server.ConfigPlanCapability:
+		base.CredentialClass = "config_plan"
+		base.Scopes = []string{"config:plan"}
 		base.OperationID = frame.OperationID
 		base.SingleUse = true
 	case "inbox.read.v1":

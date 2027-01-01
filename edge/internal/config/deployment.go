@@ -219,8 +219,8 @@ func carrierEndpoint(address string) error {
 // DefaultTunnelCarrierInterval keeps a new temporary tunnel's wait for edge admission well under a second.
 const DefaultTunnelCarrierInterval = 500 * time.Millisecond
 
-// DefaultPublicTCPIdleTimeout keeps long quiet sessions (SSH, databases) open and still reclaims
-// streams whose peers vanished (coordinator decision 2026-10-26; no lifetime cap).
+// DefaultPublicTCPIdleTimeout keeps long quiet sessions (SSH, databases) open and still reclaims streams
+// whose peers vanished. There is no lifetime cap.
 const DefaultPublicTCPIdleTimeout = time.Hour
 
 // PublicTCPIdle is the effective idle timeout of public TCP and TLS streams.

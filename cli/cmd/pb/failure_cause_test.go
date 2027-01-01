@@ -11,10 +11,8 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntimecmd"
 )
 
-// A service child's failure keeps its cause in its own log (its stderr), beside the public message: on Windows
-// 2026-12-14 the host child printed only "hostd initialization failed", and the diagnostics store that held the cause
-// could not be written. pb install keeps its cause too. Commands a person runs keep causes out of their output, which
-// may carry private paths and payloads.
+// A service child's failure keeps its cause in its own log (stderr), beside the public message, and pb install keeps
+// its cause too. Commands a person runs keep causes out of their output, which may carry private paths and payloads.
 func TestFailureCauseIsKeptForServiceChildrenAndInstall(t *testing.T) {
 	leaf := errors.New(`open C:\ProgramData\Paperboat\user\runtime\agent\token: Access is denied.`)
 	hostd := fmt.Errorf("the host child's hostd failed: %w", hostruntimecmd.StillFinishingFailure("hostd initialization failed", leaf))

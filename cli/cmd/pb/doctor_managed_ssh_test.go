@@ -44,7 +44,7 @@ func TestManagedSSHInstallWarningOnlyWhenMissing(t *testing.T) {
 	}
 }
 
-// No pending state is left (W-SSH-LATE: "downloading in the background" stayed for 8 min with no sshd): a missing
+// No pending state is left: a missing
 // service is a failure with the repair command.
 func TestDoctorManagedSSHMissingIsNeverPending(t *testing.T) {
 	if check := doctorManagedSSHCheck(true, nil, "not_installed"); check.Status != doctorpkg.StatusFail || !strings.Contains(check.Recovery, "pb doctor --repair") {

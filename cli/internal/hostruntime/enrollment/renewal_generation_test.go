@@ -13,8 +13,8 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/identity"
 )
 
-// stg-m1: pb install over a running machine moved the installation generation; the carrier kept the
-// stored credential from the old generation and the server refused it with 401 for 35 min, until the
+// pb install over a running machine moves the installation generation; a carrier that keeps the
+// stored credential from the old generation is refused with 401 until the
 // scheduled renewal. A moved generation renews at once.
 func TestRenewingTokenSourceRenewsWhenTheInstallationGenerationMoves(t *testing.T) {
 	now := time.Now().UTC().Truncate(time.Second)
@@ -65,7 +65,7 @@ func TestRenewingTokenSourceRenewsWhenTheInstallationGenerationMoves(t *testing.
 	}
 }
 
-// stg-m1: a withdrawn signing key made the server refuse a runtime credential that was far from expiry; a
+// A withdrawn signing key makes the server refuse a runtime credential that was far from expiry; a
 // caller's 401 now makes the next Token renew it by proof at once.
 func TestRenewingTokenSourceRenewsARefusedCredentialAtOnce(t *testing.T) {
 	now := time.Now().UTC().Truncate(time.Second)

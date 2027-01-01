@@ -13,14 +13,11 @@ import (
 	"time"
 )
 
-// A dev server (Vite server.allowedHosts, webpack-dev-server allowedHosts, Rails config.hosts, Django
-// ALLOWED_HOSTS) refuses the Host it does not know: the browser's <port>.<machine>.<domain>. It accepts an IP and
-// localhost, so the service opens by its address and not by its name. The gateway sends such a service
-// localhost:<port> instead of the name, as a developer opening it on the machine would. Only a service that
-// refused the name is treated so (an app that checks Origin against Host keeps getting the name), and only the
-// route's own service is addressed: the TCP target is fixed by the route, the Host only picks a virtual host there.
-// Reference products keep the Host (tailscale serve, cloudflared) or rewrite it only on request (ngrok
-// --host-header), leaving the user to edit the dev server's config; here no config is edited.
+// A dev server with an allowed-hosts check (Vite, webpack-dev-server, Rails, Django) refuses the Host it does not know:
+// the browser's <port>.<machine>.<domain>. It accepts an IP and localhost, so the gateway sends such a service
+// localhost:<port> instead of the name, as a developer opening it on the machine would, and no config is edited. Only a
+// service that refused the name is treated so (an app that checks Origin against Host keeps getting the name). The TCP
+// target is fixed by the route; the Host only picks a virtual host there.
 
 // hostRefusals are the bodies dev servers answer a refused Host with.
 var hostRefusals = []string{

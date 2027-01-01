@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Dev tooling, not a canary: sends two kinds of alert to the coordinator thread with `t3 thread send`, all new ones of a run in ONE message.
+"""Dev tooling, not a canary: sends two kinds of alert to the operator thread with `t3 thread send`, all new ones of a run in ONE message.
 1. Problems of our own production: GET <status origin>/api/alerts?after=<seq> (bearer ALERTS_TOKEN from a file), what opened and was solved
    (status/README.md "Problems"), as our own key, source, level and link.
 2. The issues our own CI opens (PREFIXES): "flaky test: <test>" (tools/flaky_issues.py), "main is red: <workflow>" (test.yml, whose `CI` job also

@@ -20,17 +20,14 @@ import (
 	runtimewire "github.com/pinksaucepasta/paperboat/shared/runtimeattachment"
 )
 
-// A server rollout reloads Caddy, which closes its kept-alive client connections; a request the
-// edge had already written onto one gets no answer (production 2026-11-05 10:22:31.515 on the test host:
-// POST /v1/edge/certificates/distributions/pull, end_of_stream, gate failure). The test server
-// answers the first request, then cuts the next `cuts` ones without an answer: the first on the
-// kept-alive connection, later ones on fresh connections. Every idempotent request survives up to
-// controlAttempts-1 cuts with no control failure; register is never resent; a distribution request
-// is signed again for each send, so no nonce reaches the server twice. The requests a user waits on
-// (browser access, private access, the browser terminal handshake) survive the same cuts.
+// A server rollout closes kept-alive connections, so a request already written onto one gets no answer.
+// The test server answers the first request, then cuts the next `cuts`. Every idempotent request survives
+// up to controlAttempts-1 cuts with no control failure; register is never resent; a distribution request
+// is signed again for each send, so no nonce reaches the server twice. Requests a user waits on (browser
+// access, private access, the terminal handshake) survive the same cuts.
 func TestHTTPClientRequestsSurviveRolloutCut(t *testing.T) {
-	// The private-access grant and its decision expire 1 min and 30 s after they are minted. The table runs for far longer
-	// under load, so every subtest mints its own pair (a grant minted once for the whole table was expired by row 15).
+	// The private-access grant and decision expire 1 min and 30 s after they are minted, less than the table
+	// may take under load, so every subtest mints its own pair.
 	var privateInput connectorprotocol.PrivateAccessRequest
 	var privateDecision string
 	mintPrivateGrant := func() {

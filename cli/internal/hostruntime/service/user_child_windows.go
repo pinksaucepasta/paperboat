@@ -9,6 +9,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"io"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"sort"
@@ -23,7 +24,7 @@ import (
 	"golang.org/x/sys/windows"
 )
 
-// SupervisorHandleEnv names the inherited handle of the supervisor pipe in the host child (CONTRACT amendment A1):
+// SupervisorHandleEnv names the inherited handle of the supervisor pipe in the host child:
 // the child writes "ready\n" once its work pipe listens and exits when it reads EOF (paperboatd went away).
 const SupervisorHandleEnv = "PAPERBOAT_SUPERVISOR_HANDLE"
 
@@ -51,7 +52,7 @@ type UserChildSpec struct {
 	Breakaway bool
 	// OwnJob starts the child outside paperboatd's job in a kill-on-close job of its own that the child holds too (a
 	// handle duplicated into it): its children (the runtime worker) still end with it, and it outlives paperboatd, so
-	// after "retire" it hands over to the next host child (L15). paperboatd keeps its handle to end the job on Stop.
+	// after "retire" it hands over to the next host child. paperboatd keeps its handle to end the job on Stop.
 	OwnJob bool
 }
 
@@ -177,7 +178,7 @@ func newSupervisorPipe(sddl string) (server, child windows.Handle, err error) {
 		return 0, 0, err
 	}
 	// Overlapped: the host child reads this end for EOF while it writes "ready". On a synchronous handle Windows
-	// serializes the two, so the write waited forever behind the read (fresh installs 2026-12-14: never ready).
+	// serializes the two, so the write waited forever behind the read (the host child would never be ready).
 	child, err = windows.CreateFile(name16, windows.GENERIC_READ|windows.GENERIC_WRITE, 0, inheritableAttributes(), windows.OPEN_EXISTING, windows.FILE_FLAG_OVERLAPPED|windows.SECURITY_SQOS_PRESENT|windows.SECURITY_IDENTIFICATION, 0)
 	if err != nil {
 		return 0, 0, errors.Join(err, windows.CloseHandle(server))
@@ -189,7 +190,8 @@ func newSupervisorPipe(sddl string) (server, child windows.Handle, err error) {
 	return server, child, nil
 }
 
-func prepareChildIO(spec UserChildSpec) (_ *childIO, resultErr error) {
+// pipeSDDL is supervisorPipeSDDL; see newSupervisorPipe.
+func prepareChildIO(spec UserChildSpec, pipeSDDL string) (_ *childIO, resultErr error) {
 	c := &childIO{}
 	defer func() {
 		if resultErr != nil {
@@ -234,7 +236,7 @@ func prepareChildIO(spec UserChildSpec) (_ *childIO, resultErr error) {
 	}
 	c.inherit = append(c.inherit, c.stderr)
 	if spec.SupervisorPipe {
-		if c.pipeServer, c.pipeChild, err = newSupervisorPipe(supervisorPipeSDDL); err != nil {
+		if c.pipeServer, c.pipeChild, err = newSupervisorPipe(pipeSDDL); err != nil {
 			return nil, err
 		}
 		c.inherit = append(c.inherit, c.pipeChild)
@@ -309,7 +311,7 @@ func StartUserChild(spec UserChildSpec) (result *UserChild, resultErr error) {
 	if err != nil {
 		return nil, err
 	}
-	cio, err := prepareChildIO(spec)
+	cio, err := prepareChildIO(spec, supervisorPipeSDDL)
 	if err != nil {
 		return nil, err
 	}
@@ -378,14 +380,7 @@ func StartUserChild(spec UserChildSpec) (result *UserChild, resultErr error) {
 	}
 	_ = windows.Close(info.Thread)
 	child := &UserChild{process: info.Process, job: job, pid: info.ProcessId, done: make(chan struct{}), ready: make(chan struct{}), sessions: make(chan struct{}, 1), pipe: pipe, ownJob: spec.OwnJob}
-	if spec.Breakaway {
-		// shortcut: a broken-away child (sessions) outlives paperboatd, so its loaded profile (S4U case) is never
-		// unloaded by paperboatd: one profile reference per sessions start, released when paperboatd exits. Upgrade
-		// when the sessions child loads its own profile.
-		profile = nil
-	} else {
-		child.profile, profile = profile, nil // loaded while the child runs
-	}
+	child.profile, profile = profile, nil // loaded while the child runs
 	if spec.Stdin != nil {
 		stdin := os.NewFile(uintptr(cio.stdinWrite), "stdin")
 		cio.stdinWrite = 0
@@ -521,7 +516,7 @@ func (c *UserChild) AnswerSessions(err error) error {
 	}
 	_, writeErr := io.WriteString(pipe, supervisor.SessionsAnswerLine(err))
 	if ok {
-		// Cleared: left set, it failed Retire's write at the next install (canary-t 2026-12-17, Unix).
+		// Cleared: left set, it failed Retire's write at the next install.
 		writeErr = errors.Join(writeErr, deadline.SetWriteDeadline(time.Time{}))
 	}
 	return writeErr
@@ -624,7 +619,7 @@ func holdJobInProcess(job, process windows.Handle) error {
 }
 
 // Retire writes "retire" on the supervisor pipe: paperboatd restarts and exits without stopping the child (OwnJob),
-// which hands over to the next host child once the pipe closes with paperboatd (L15).
+// which hands over to the next host child once the pipe closes with paperboatd.
 func (c *UserChild) Retire() error {
 	c.mu.Lock()
 	pipe := c.pipe
@@ -639,13 +634,25 @@ func (c *UserChild) Retire() error {
 }
 
 // Release closes paperboatd's handles without ending a broken-away child (the sessions child) or one that holds its
-// own job (OwnJob).
+// own job (OwnJob). The child's profile stays loaded until it exits, or paperboatd does.
 func (c *UserChild) Release() error {
 	c.mu.Lock()
 	inJob := c.job != 0 && !c.ownJob
+	var profile *loadedOwnerProfile
+	if !inJob {
+		profile, c.profile = c.profile, nil
+	}
 	c.mu.Unlock()
 	if inJob {
 		return errors.New("a child in a kill-on-close job cannot be released")
+	}
+	if profile != nil {
+		go func() {
+			<-c.done
+			if err := profile.Close(); err != nil {
+				slog.Warn("unload the user profile of an ended child", "error", err.Error())
+			}
+		}()
 	}
 	c.closePipe()
 	return c.closeHandles()

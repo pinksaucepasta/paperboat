@@ -70,7 +70,7 @@ func TestRecordingStartsFromTheScreenAndFollowsOutputAndSize(t *testing.T) {
 	if _, err := manager.AttachParticipant(created.ID, owner, 0); err != nil {
 		t.Fatal(err)
 	}
-	state, err := manager.StartRecording(created.ID, recordings.StartRequest{Trigger: recordings.TriggerManual, ActorAccountID: "acct_1", Key: recordings.Key{Generation: 1, Public: team.Public}, QuotaBytes: 1 << 20})
+	state, err := manager.StartRecording(created.ID, recordings.StartRequest{TeamID: "team_1", Trigger: recordings.TriggerManual, ActorAccountID: "acct_1", Key: recordings.Key{Generation: 1, Public: team.Public}, QuotaBytes: 1 << 20})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -112,7 +112,7 @@ func TestRecordingEndsWithItsSession(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := manager.StartRecording(created.ID, recordings.StartRequest{Trigger: recordings.TriggerRule, Key: recordings.Key{Generation: 1, Public: team.Public}, QuotaBytes: 1 << 20}); err != nil {
+	if _, err := manager.StartRecording(created.ID, recordings.StartRequest{TeamID: "team_1", Trigger: recordings.TriggerRule, Key: recordings.Key{Generation: 1, Public: team.Public}, QuotaBytes: 1 << 20}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := manager.Close(context.Background(), created.ID); err != nil {
@@ -136,15 +136,14 @@ func TestRecordingEndsWithItsSession(t *testing.T) {
 
 func startManualRecording(t *testing.T, manager *Manager, sessionID string, team hybridkemtest.Key) recordings.State {
 	t.Helper()
-	state, err := manager.StartRecording(sessionID, recordings.StartRequest{Trigger: recordings.TriggerManual, ActorAccountID: "acct_1", Key: recordings.Key{Generation: 1, Public: team.Public}, QuotaBytes: 1 << 20})
+	state, err := manager.StartRecording(sessionID, recordings.StartRequest{TeamID: "team_1", Trigger: recordings.TriggerManual, ActorAccountID: "acct_1", Key: recordings.Key{Generation: 1, Public: team.Public}, QuotaBytes: 1 << 20})
 	if err != nil {
 		t.Fatal(err)
 	}
 	return state
 }
 
-// A deleted session leaves no open recording: Delete finalizes it before it returns, so the machine never
-// reports a recording of a session that is gone as still recording (X-23: records stayed "recording").
+// A deleted session leaves no open recording: Delete finalizes it before it returns.
 func TestDeletedSessionEndsItsRecordingBeforeDeleteReturns(t *testing.T) {
 	manager, root, shell, team := recordingManager(t)
 	created, err := manager.Create(context.Background(), CreateRequest{Name: "rec", Command: shellCommand(shell, root, "read line")})
@@ -206,7 +205,7 @@ func TestCloseInterruptedRecordingEndsARecorderOfAGoneSession(t *testing.T) {
 // be recorded never starts.
 func TestShellStartsRecordedOrNotAtAll(t *testing.T) {
 	manager, root, shell, team := recordingManager(t)
-	request := &recordings.StartRequest{Trigger: recordings.TriggerManual, ActorAccountID: "acct_1", Key: recordings.Key{Generation: 1, Public: team.Public}, QuotaBytes: 1 << 20}
+	request := &recordings.StartRequest{TeamID: "team_1", Trigger: recordings.TriggerManual, ActorAccountID: "acct_1", Key: recordings.Key{Generation: 1, Public: team.Public}, QuotaBytes: 1 << 20}
 	ctx := recordings.WithRequest(context.Background(), request)
 	ended := func(want int) []recordings.Meta {
 		t.Helper()
@@ -277,7 +276,7 @@ func (p heldCloseIO) CloseIO() error {
 	return p.PTYProcess.CloseIO()
 }
 
-// A restart while the last shell's recording is still closing waits for it: it used to be refused as "already recorded".
+// A restart while the last shell's recording is still closing waits for it.
 func TestRestartWaitsForTheEndingRecording(t *testing.T) {
 	manager, root, shell, team := recordingManager(t)
 	ending, release := make(chan struct{}), make(chan struct{})
@@ -294,7 +293,7 @@ func TestRestartWaitsForTheEndingRecording(t *testing.T) {
 	}
 	t.Cleanup(func() { recorder.Shutdown() })
 	manager.config.Recordings = recorder
-	ctx := recordings.WithRequest(context.Background(), &recordings.StartRequest{Trigger: recordings.TriggerManual, ActorAccountID: "acct_1", Key: recordings.Key{Generation: 1, Public: team.Public}, QuotaBytes: 1 << 20})
+	ctx := recordings.WithRequest(context.Background(), &recordings.StartRequest{TeamID: "team_1", Trigger: recordings.TriggerManual, ActorAccountID: "acct_1", Key: recordings.Key{Generation: 1, Public: team.Public}, QuotaBytes: 1 << 20})
 	created, err := manager.Create(ctx, CreateRequest{ID: "ses_rec", Name: "rec", Command: shellCommand(shell, root, "printf output-once; exit 3")})
 	if err != nil {
 		t.Fatal(err)
@@ -348,7 +347,7 @@ func TestLateEndOfAClosedShellKeepsTheNewRecording(t *testing.T) {
 		first = false
 		return heldCloseIO{process, release}, nil
 	}
-	ctx := recordings.WithRequest(context.Background(), &recordings.StartRequest{Trigger: recordings.TriggerManual, ActorAccountID: "acct_1", Key: recordings.Key{Generation: 1, Public: team.Public}, QuotaBytes: 1 << 20})
+	ctx := recordings.WithRequest(context.Background(), &recordings.StartRequest{TeamID: "team_1", Trigger: recordings.TriggerManual, ActorAccountID: "acct_1", Key: recordings.Key{Generation: 1, Public: team.Public}, QuotaBytes: 1 << 20})
 	if _, err := manager.Create(ctx, CreateRequest{ID: "ses_rec", Name: "rec", Command: shellCommand(shell, root, "exec sleep 60")}); err != nil {
 		t.Fatal(err)
 	}

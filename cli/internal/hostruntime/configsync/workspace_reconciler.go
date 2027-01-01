@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"sync"
 	"time"
@@ -56,9 +57,8 @@ type ReconciliationDiagnostics struct {
 }
 
 // leavesToOtherDirection reports a resolution that only the other half of a split (pull plus push)
-// assignment can carry out. The pull reconciler used to take "keep the machine's version" and
-// "force push" too: it acknowledged them without publishing anything, or tried to publish and
-// failed the whole sync, so the conflict never resolved and could not be resolved again.
+// assignment can carry out. The pull reconciler must not acknowledge "keep the machine's version" or
+// "force push": it publishes nothing.
 func (r *PlaintextWorkspaceReconciler) leavesToOtherDirection(resolution ConflictResolution) bool {
 	switch r.descriptor.Mode {
 	case ModePullOnly:
@@ -98,11 +98,9 @@ func CombineDirectionalDiagnostics(pull, push ReconciliationDiagnostics) Reconci
 	return push
 }
 
-// uniquePathSummaries keeps one entry per path, the first one given (the pull half's). The two
-// halves keep separate clones and may see the repository at different moments, so one
-// disagreement can carry two revisions; listing both made the user resolve an entry the half that
-// must carry it out did not recognise (test-a, 2026-10-23). Halves match path resolutions by
-// path for the same reason.
+// uniquePathSummaries keeps one entry per path, the first given (the pull half's). The two halves keep
+// separate clones and may see the repository at different moments, so one disagreement can carry two
+// revisions; halves match path resolutions by path for the same reason.
 func uniquePathSummaries(values []PathSummary) []PathSummary {
 	seen := make(map[string]bool, len(values))
 	result := values[:0:0]
@@ -225,12 +223,12 @@ func (r *PlaintextWorkspaceReconciler) Reconcile(ctx context.Context, repository
 		r.diagnostics.ManifestHealth = "invalid"
 		return PreparedPublication{}, err
 	}
-	effective, err := MergeSourceConfigs(shared, r.machineSource, r.descriptor.MachineAlias)
+	effective, err := MergeAssignedConfigs(shared, r.machineSource, r.descriptor.MachineAlias, r.homeRoot, r.descriptor.TeamPolicy, r.descriptor.ReadOnly)
 	if err != nil {
 		return PreparedPublication{}, err
 	}
 	approved := r.approvedConfiguration
-	if !effective.Enabled || effective.Revision != approved.ConfigurationRevision || ProjectionRevision(effective.Mode, effective.AutomaticUpdates, effective.PathRules) != ProjectionRevision(approved.Mode, approved.AutomaticUpdates, approved.PathRules) || !r.targetsMatch(effective) {
+	if effective.Revision != approved.ConfigurationRevision || ProjectionRevision(effective.Mode, effective.AutomaticUpdates, effective.PathRules) != ProjectionRevision(approved.Mode, approved.AutomaticUpdates, approved.PathRules) || !r.targetsMatch(effective) {
 		return PreparedPublication{}, ErrConfigurationChanged
 	}
 	mapping, err := ResolveEffectiveConfig(r.homeRoot, effective)
@@ -300,9 +298,8 @@ func (r *PlaintextWorkspaceReconciler) Reconcile(ctx context.Context, repository
 		return PreparedPublication{}, baselineErr
 	} else if baseline.RepositoryID == r.descriptor.RepositoryID && baseline.AssignmentID == r.descriptor.AssignmentID {
 		// A baseline recorded for another repository or assignment is no ancestor of this one, so it is
-		// ignored like a missing baseline (differing files conflict). A newer policy keeps the ancestor:
-		// files the policy no longer allows are dropped below and the baseline is rewritten with the new
-		// policy revision when the sync commits.
+		// ignored like a missing one. A newer policy keeps the ancestor: files the policy no longer allows are
+		// dropped below and the baseline is rewritten when the sync commits.
 		if baseline.MappingRevision == r.mapping.Revision() || len(baseline.PathDestinations) > 0 {
 			baselineFiles = baseline.Files
 			baselineRevision = baseline.RemoteRevision
@@ -328,15 +325,7 @@ func (r *PlaintextWorkspaceReconciler) Reconcile(ctx context.Context, repository
 	r.adoptPushBaselineAncestors(baselineFiles, localFiles.Files, remoteFiles.Files)
 	pulledAncestors := r.adoptPullBaselineAncestors(baselineFiles, localFiles.Files, remoteFiles.Files)
 	effectiveMode := r.descriptor.Mode
-	writesEnabled := r.descriptor.WriteMode == "leased_writes"
-	if !writesEnabled && effectiveMode == ModeBidirectional {
-		effectiveMode = ModePullOnly
-	}
 	plan := PlanReconciliationMode(baselineFiles, localFiles.Files, remoteFiles.Files, effectiveMode)
-	if !writesEnabled {
-		plan.PublishUpdates = nil
-		plan.PublishDeletes = nil
-	}
 	mergedContents := map[string]mergedContent{}
 	// The identity of each disagreement is needed up front: a frozen conflict is only still frozen while it is the same one.
 	plan.Conflicts = identifyConflicts(
@@ -351,7 +340,7 @@ func (r *PlaintextWorkspaceReconciler) Reconcile(ctx context.Context, repository
 	}
 	run := mergeRun{
 		repositoryRoot: repositoryRoot, worktree: worktree, remoteHash: remoteHash, remoteHome: remoteHome,
-		baselineRevision: baselineRevision, mode: effectiveMode, writesEnabled: writesEnabled,
+		baselineRevision: baselineRevision, mode: effectiveMode,
 		baseline: baselineFiles, local: localFiles.Files, remote: remoteFiles.Files, ancestors: ancestors,
 		baseHomes: map[string]string{},
 	}
@@ -362,6 +351,28 @@ func (r *PlaintextWorkspaceReconciler) Reconcile(ctx context.Context, repository
 	}
 	plan.Conflicts = append(frozenConflicts, mergeCandidates...)
 	sort.Slice(plan.Conflicts, func(i, j int) bool { return plan.Conflicts[i].Path < plan.Conflicts[j].Path })
+	var resolutions []ConflictResolution
+	if r.resolutions != nil {
+		if resolutions, err = r.resolutions.Pending(ctx); err != nil {
+			return PreparedPublication{}, err
+		}
+	}
+	// What a person already chose goes first, also when the push half carries it out; the repository wins what is left at the next sync.
+	chosen := slices.ContainsFunc(resolutions, func(resolution ConflictResolution) bool {
+		return resolution.currentAt(remote.Revision) && (resolution.Scope == "config" ||
+			slices.ContainsFunc(plan.Conflicts, func(conflict PathSummary) bool { return conflict.Path == resolution.Path }))
+	})
+	var won []PathSummary
+	if effective.RepositoryWins && effectiveMode != ModePushOnly && !chosen && len(plan.Conflicts) > 0 {
+		won = identifyConflicts(r.descriptor.RepositoryID, r.descriptor.AssignmentID, remote.Revision, localFiles.Files, remoteFiles.Files, plan.Conflicts)
+		if err := r.preserveConflicts(baselineFiles, localFiles.Files, remoteFiles.Files, won, run.baseHomes, remoteHome, baselineRevision, remote.Revision); err != nil {
+			return PreparedPublication{}, err
+		}
+		for _, conflict := range won {
+			forcePlanPath(&plan, conflict.Path, "force_pull", localFiles.Files, remoteFiles.Files)
+			delete(baselineFrozen, conflict.Path)
+		}
+	}
 	if len(plan.Conflicts) > 0 || r.resolutions != nil {
 		plan.Conflicts = identifyConflicts(
 			r.descriptor.RepositoryID, r.descriptor.AssignmentID, remote.Revision,
@@ -371,18 +382,8 @@ func (r *PlaintextWorkspaceReconciler) Reconcile(ctx context.Context, repository
 		forcedPaths := make(map[string]string)
 		forcedMode := AssignmentMode("")
 		if r.resolutions != nil {
-			resolutions, resolutionErr := r.resolutions.Pending(ctx)
-			if resolutionErr != nil {
-				return PreparedPublication{}, resolutionErr
-			}
 			for _, resolution := range resolutions {
-				if r.leavesToOtherDirection(resolution) {
-					continue
-				}
-				// A path resolution names one disagreement at one remote head, so a stale one waits.
-				// A confirmed force of the whole configuration takes whatever the remote is now:
-				// the head the user saw may already have moved, and waiting for it never ends.
-				if !resolution.Valid() || resolution.Scope != "config" && resolution.ExpectedRemoteRevision != remote.Revision {
+				if r.leavesToOtherDirection(resolution) || !resolution.currentAt(remote.Revision) {
 					continue
 				}
 				if resolution.Scope == "config" {
@@ -425,10 +426,6 @@ func (r *PlaintextWorkspaceReconciler) Reconcile(ctx context.Context, repository
 				plan = PlanReconciliationMode(baselineFiles, localFiles.Files, remoteFiles.Files, planningMode)
 				for path, action := range forcedPaths {
 					forcePlanPath(&plan, path, action, localFiles.Files, remoteFiles.Files)
-				}
-				if !writesEnabled {
-					plan.PublishUpdates = nil
-					plan.PublishDeletes = nil
 				}
 				plan.Conflicts = identifyConflicts(
 					r.descriptor.RepositoryID, r.descriptor.AssignmentID, remote.Revision,
@@ -502,6 +499,10 @@ func (r *PlaintextWorkspaceReconciler) Reconcile(ctx context.Context, repository
 			return PreparedPublication{}, err
 		}
 	}
+	stale, err := r.keepReplaced(won, localFiles.Files)
+	if err != nil {
+		return PreparedPublication{}, err
+	}
 	if len(applyPaths) > 0 {
 		// Retain exactly one bounded, private pre-apply image for deliberate
 		// rollback. A later successful apply atomically replaces it.
@@ -511,6 +512,9 @@ func (r *PlaintextWorkspaceReconciler) Reconcile(ctx context.Context, repository
 		}
 	}
 	applySucceeded = true
+	for _, folder := range stale {
+		_ = os.RemoveAll(folder)
+	}
 	if len(applyPaths) > 0 {
 		r.diagnostics.LastAppliedRevision = remote.Revision
 	}
@@ -554,7 +558,7 @@ func (r *PlaintextWorkspaceReconciler) Reconcile(ctx context.Context, repository
 		}
 		settled := settleConcurrentEdits(merged.Files, localFiles.Files, plan, mergedContents)
 		r.observeLocal(settled, plan.DeleteLocal)
-		accepted := AcceptedBaseline(baselineFiles, settled, remoteFiles.Files, r.descriptor.Mode, writesEnabled)
+		accepted := AcceptedBaseline(baselineFiles, settled, remoteFiles.Files, r.descriptor.Mode)
 		freezeConflictBaseline(accepted, baselineFiles, plan.Conflicts)
 		frozen := nextFrozenPaths(baselineFrozen, plan.Conflicts, baselineRevision)
 		r.pending = &pendingBaseline{CommitID: remote.Revision, Value: Baseline{
@@ -581,7 +585,7 @@ func (r *PlaintextWorkspaceReconciler) Reconcile(ctx context.Context, repository
 	}
 	settled := settleConcurrentEdits(merged.Files, localFiles.Files, plan, mergedContents)
 	r.observeLocal(settled, plan.DeleteLocal)
-	accepted := AcceptedBaseline(baselineFiles, settled, settled, r.descriptor.Mode, writesEnabled)
+	accepted := AcceptedBaseline(baselineFiles, settled, settled, r.descriptor.Mode)
 	freezeConflictBaseline(accepted, baselineFiles, plan.Conflicts)
 	frozen := nextFrozenPaths(baselineFrozen, plan.Conflicts, baselineRevision)
 	r.pending = &pendingBaseline{CommitID: commit.String(), Value: Baseline{
@@ -643,12 +647,10 @@ func (r *PlaintextWorkspaceReconciler) remoteCaseCollisions(repository *git.Repo
 	return r.mapping.TreeCaseCollisions(names, r.descriptor.Policy, manifest), nil
 }
 
-// adoptPushBaselineAncestors makes a local file that still equals what this machine's push half last published count as
-// unchanged for the pull half, so a remote change to it is applied instead of conflicting. The pull half records a file only
-// when it sees local and remote agree; a file created and edited on both machines within one poll is never recorded, its
-// merge ancestor is empty, and the other machine's already merged result would conflict forever. Git does the same with the
-// remote-tracking branch: what we last sent is the base. Only files the remote still has are adopted, so a removal on the
-// remote side is never read as a deletion of a file the pull half never saw.
+// adoptPushBaselineAncestors counts a local file that still equals what this machine's push half last
+// published as unchanged for the pull half, so a remote change applies instead of conflicting: what we
+// last sent is the base. Only files the remote still has are adopted, so a remote removal is never
+// read as deleting a file the pull half never saw.
 func (r *PlaintextWorkspaceReconciler) adoptPushBaselineAncestors(baseline, local, remote map[string]FileState) {
 	if r.pushBaselinePath == "" {
 		return
@@ -668,10 +670,10 @@ func (r *PlaintextWorkspaceReconciler) adoptPushBaselineAncestors(baseline, loca
 	}
 }
 
-// adoptPullBaselineAncestors gives the push half an ancestor for a file the pull half brought in: the pull half recorded it
-// when it wrote it here, so it is what this machine and the remote last shared. Without it, a file the other machine created
-// and both machines edited before this half's next pass has no ancestor and the two edits conflict forever (X-03 M>L). It
-// returns the revision each adopted file is read from; the merge verifies the content against the recorded hash.
+// adoptPullBaselineAncestors gives the push half an ancestor for a file the pull half brought in: what
+// this machine and the remote last shared. Without it, edits on both machines before the next pass
+// conflict forever. It returns the revision each adopted file is read from; the merge verifies the
+// content against the recorded hash.
 func (r *PlaintextWorkspaceReconciler) adoptPullBaselineAncestors(baseline, local, remote map[string]FileState) map[string]string {
 	if r.pullBaselinePath == "" {
 		return nil

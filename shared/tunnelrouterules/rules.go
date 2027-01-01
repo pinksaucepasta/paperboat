@@ -1,13 +1,8 @@
-// Package tunnelrouterules is the one definition of a tunnel route's rewrite rules: request and response header
-// add/set/remove, one path-prefix rewrite and redirects. The CLI parses its flags with it, the CLI and server validate
-// with it, the edge applies what it returns. Rules apply to protocol http routes only, at the edge, before the request
-// goes to the carrier.
-//
-// Prior art: ngrok's traffic policy add-headers/remove-headers actions (~/ref/ngrok-go/internal/pb/middleware.pb.go
-// Headers{Add,Remove}) and tailscale serve's `CODE:target` redirect and mount-prefix strip (~/ref/tailscale/ipn/serve.go,
-// ipn/ipnlocal/serve.go parseRedirectWithCode, StripPrefix); a header named here that the edge owns (forwarded
-// headers, the signed visitor assertion, connection framing, cookies, security headers) is refused, as Teleport's
-// reserved-header list is (~/ref/teleport/lib/srv/app/common/header.go).
+// Package tunnelrouterules is the one definition of a tunnel route's rewrite rules: header add/set/remove,
+// one path-prefix rewrite and redirects. The CLI parses its flags with it, CLI and server validate with it,
+// and the edge applies the result to http routes only, before the request goes to the carrier. A header the
+// edge owns (forwarded headers, the signed visitor assertion, connection framing, cookies, security
+// headers) is refused.
 package tunnelrouterules
 
 import (

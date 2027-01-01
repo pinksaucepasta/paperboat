@@ -79,7 +79,7 @@ func TestSSHHandoverBlipIsATransportLossNotARefusalOrATimeout(t *testing.T) {
 }
 
 // pb exec reattaches for about 30 s when its stream is cut; the server answering machine_offline to the new descriptor
-// while the host restarts must not end that (a test VM update: exec_short exit 1 at the handover).
+// while the host restarts must not end that.
 func TestExecReattachmentRetriesMachineOffline(t *testing.T) {
 	if !retryableExecReattachment(&api.APIError{Code: "machine_offline"}) {
 		t.Fatal("machine_offline ended the exec reattachment")
@@ -139,7 +139,7 @@ func TestSSHDialRetriesTheFirstDialAfterAccessAppears(t *testing.T) {
 
 // A machine paired seconds ago: the first stream open waits its 10 s open timeout and answers peer_transport_unavailable
 // because the host and the relay have not learned this peer yet. The dial repeats within the 30 s bound instead of
-// failing the user's first `pb ssh` (FIX-FIRSTSSH; before, the 10 s handover grace ended the retry after that open).
+// failing the user's first `pb ssh`.
 func TestSSHDialWaitsPastTheFirstStreamOpenTimeoutForANewPeer(t *testing.T) {
 	t.Parallel()
 	calls := 0

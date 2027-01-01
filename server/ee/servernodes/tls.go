@@ -24,8 +24,7 @@ import (
 // One certificate for *.<regional_domain> covers every region name. The worker leader issues and renews it with
 // DNS-01 through the existing ACME issuer (one writer, no port 80, one issuance for all regions and nodes) and
 // stores it encrypted in the shared database; every node serves it from there and picks up renewals without a
-// restart. Prior art: headscale terminates its own TLS in the control server (hscontrol/app.go:1166); Caddy's
-// cluster mode shares one certificate store between instances behind one name.
+// restart.
 
 const certificateKey = "regional-wildcard"
 

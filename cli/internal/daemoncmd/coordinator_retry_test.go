@@ -16,8 +16,8 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/testcert"
 )
 
-// A browser certificate that fails once at start (a second macOS user's daemon on a test Mac timed out issuing it)
-// comes back by the coordinator's own retry: no restart and no new topology snapshot.
+// A browser certificate that fails once at start comes back by the coordinator's own retry: no restart and no new
+// topology snapshot.
 func TestCoordinatorRetriesTheBrowserGatewayAfterAFailedCertificate(t *testing.T) {
 	shorttemp.LocalRoot(t)
 	ca, err := testcert.New()
@@ -169,9 +169,9 @@ func TestCoordinatorNamesAFailedBrowserPortListenerAndRetries(t *testing.T) {
 	}
 }
 
-// A port another program or the OS owns (sshd on 22, a Windows excluded port range) cannot be served by any retry:
-// like a native port conflict it is not a pending step, so pb doctor stays healthy on a Windows PC whose
-// peers export port 22, and the ports that can be bound are still served (Windows test machine, 2026-11-14).
+// A port another program or the OS owns (sshd on 22, a Windows excluded port range) cannot be served by any retry: like
+// a native port conflict it is not a pending step, so pb doctor stays healthy, and the ports that can be bound are
+// still served.
 func TestCoordinatorDoesNotNagAboutABrowserPortAnotherProgramOwns(t *testing.T) {
 	shorttemp.LocalRoot(t)
 	ca, err := testcert.New()

@@ -27,9 +27,8 @@ func (s *waitingService) WaitNext(ctx context.Context, _, _ string, _ uint64) (h
 	return history.Event{}, ctx.Err()
 }
 
-// F21-164: every attachment holds an output wait for up to 25 s. Counted in the request limit, 90 terminals and ~35
-// viewers filled it and every further create or attach was refused with the terminal ceiling message. Waits beyond the
-// request limit must not block other requests or each other.
+// Every attachment holds an output wait; waits beyond the request limit must not block other requests
+// or each other.
 func TestOutputWaitsDoNotFillTheRequestLimit(t *testing.T) {
 	sessions := &waitingService{waiting: make(chan struct{}), release: make(chan struct{})}
 	token := make([]byte, 32)

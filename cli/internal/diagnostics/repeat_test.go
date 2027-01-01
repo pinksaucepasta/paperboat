@@ -10,7 +10,8 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/errorreport"
 )
 
-// X-41: the same failure from the same call site is recorded once per window, whatever its support reference.
+// The same failure from the same call site is recorded once per window, whatever its support
+// reference.
 func TestRepeatedFailureFromOneCallSiteIsRecordedOncePerWindow(t *testing.T) {
 	now := time.Date(2026, 11, 16, 12, 0, 0, 0, time.UTC)
 	recorder := NewMemoryRecorder()

@@ -36,7 +36,7 @@ const (
 //
 // Inspector is the optional shared daemon-local capture store for HTTP(S)
 // routes in both ephemeral and durable tunnels. When nil, forwarding runs
-// exactly as before. When set, enabled resources capture sanitized records
+// unchanged. When set, enabled resources capture sanitized records
 // without blocking, delaying or altering streaming; a full store drops the
 // capture, never the traffic. Raw TCP never captures bodies.
 //
@@ -60,7 +60,7 @@ type OriginStreamForwarder struct {
 	InspectorHTTP    AuthenticatedInspectorHTTP
 	Registry         *inspector.Registry
 	CaptureIdentity  *CaptureIdentity
-	// EngineRoutes: the routes ride the agent's runtime carrier (PLAN 3a step 4). The edge
+	// EngineRoutes: the routes ride the agent's runtime carrier. The edge
 	// confirms them with connector_ready streams; a public stream (HTTP or tcp_public) carries no
 	// ingress decision, and only an http_browser stream does, checked with IngressAuthority (4.4).
 	EngineRoutes bool
@@ -75,15 +75,21 @@ type OriginStreamForwarder struct {
 	cutAfter time.Duration
 }
 
+// RouteTargetAllowed reports whether a route may reach its target from here: this machine itself, or another device as the
+// published service the server filled in (or for a private TCP tunnel). A free-typed address elsewhere is never dialed.
+func RouteTargetAllowed(route hoststate.TunnelConfigRoute) bool {
+	return route.Protocol == "tcp_private" || route.OriginScheme == "unix" || route.OriginScheme == "file" ||
+		connectorprotocol.OriginHostIsLoopback(route.OriginAddress) || connectorprotocol.ServiceOriginAllowed(route.ServiceID, route.OriginAddress)
+}
+
 // opaqueTCP reports a TCP, TLS passthrough or private TCP route: its streams are bytes to a tcp origin.
 func opaqueTCP(route hoststate.TunnelConfigRoute) bool {
 	return route.Protocol == "tcp" || route.Protocol == "tls" || route.Protocol == "tcp_private"
 }
 
 // tcpStreamKind is the stream kind the edge opens for an opaque TCP route. A private TCP stream is
-// opened only after the edge authorized the accessor's signed grant for exactly this route.
-// shortcut: the agent does not re-check a private TCP grant with the server (the edge sends no
-// decision for TCP); add it when the server projects TCP ingress decisions.
+// opened only after the edge authorized the accessor's signed grant for exactly this route. The edge asks the server
+// again every second and on every access change, and ends the stream once access is gone (PrivateAccessStreamBridge).
 func tcpStreamKind(route hoststate.TunnelConfigRoute) string {
 	if route.Protocol == "tcp_private" {
 		return "tcp_private"
@@ -115,7 +121,7 @@ type RunningOriginStreams struct {
 }
 
 // StreamSource yields a carrier's inbound streams: the carrier itself, or one route's share of a
-// carrier whose streams are routed by a hub (the agent's runtime carrier, PLAN 3a).
+// carrier whose streams are routed by a hub (the agent's runtime carrier).
 type StreamSource interface {
 	AcceptStream(context.Context) (*connector.DataCarrierStream, connector.StreamOpen, error)
 }
@@ -232,6 +238,11 @@ func (f OriginStreamForwarder) serve(ctx context.Context, active StreamSource, i
 			_ = stream.Close()
 			continue
 		}
+		if ok && !RouteTargetAllowed(route) {
+			refuseOriginStream(ctx, open, "target_blocked")
+			_ = stream.Close()
+			continue
+		}
 		if !ok || !(route.Protocol == "http" && validOriginStreamKind(open.Kind) || opaqueTCP(route) && open.Kind == tcpStreamKind(route) && (f.IngressAuthority != nil || f.EngineRoutes) ||
 			route.Protocol == "udp" && open.Kind == connectorprotocol.UDPPublic && f.EngineRoutes && f.UDP != nil && !f.Restricted) {
 			refuseOriginStream(ctx, open, "route_binding")
@@ -300,7 +311,7 @@ func (f OriginStreamForwarder) serve(ctx context.Context, active StreamSource, i
 
 // routePermitWait is how long a stream offered to a full route waits for a permit before it is refused. A
 // route near its limit frees a permit within milliseconds when clients disconnect, so a second burst
-// that arrives right after a near-full one is served, not refused (F21-168). It matches the edge's
+// that arrives right after a near-full one is served, not refused. It matches the edge's
 // stream permit wait (edge/internal/datacarrier streamPermitWait).
 const routePermitWait = time.Second
 
@@ -943,6 +954,9 @@ func refuseOriginStream(ctx context.Context, open connectorprotocol.StreamOpen, 
 	cause := error(connectorprotocol.ErrIngressDenied)
 	if stage == "route_binding" {
 		cause = ErrInvalidConfig
+	}
+	if stage == "target_blocked" {
+		cause = ErrOriginBlocked
 	}
 	end.record(stage, cause)
 	end.finish(ctx, stage, nil)

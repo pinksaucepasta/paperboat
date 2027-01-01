@@ -32,7 +32,6 @@ type WorkspaceService struct {
 	topupMaxQuantity int
 	portals          PortalConfigurations
 	mail             config.TransactionalMail
-	mailEnabled      bool
 }
 
 var ErrProductChanged = errors.New("billing product price changed")
@@ -114,7 +113,7 @@ func (s *WorkspaceService) Overview(ctx context.Context, account, team string) (
 		if err != nil {
 			return err
 		}
-		out.Limits, out.BrowserSignInRequired, out.SeatsGranted, out.SSOAddon, out.SCIMAddon = overview.Usage, overview.Gated, overview.Seats, overview.SSO, overview.SCIM
+		out.Limits, out.BrowserSignInRequired, out.SeatsGranted, out.SAMLAddon = overview.Usage, overview.Gated, overview.Seats, overview.SAML
 		addProductLimits(&out, team != "")
 		return s.usageOverviewTx(ctx, tx, &out)
 	})
@@ -234,7 +233,7 @@ func (s *WorkspaceService) Checkout(ctx context.Context, account, email, team, p
 		return CheckoutSession{}, err
 	}
 	// The newest checkout's Stripe state is read before the transaction: WorkspaceTx holds the team write
-	// lock, and no provider call runs under a database lock (F21-20). The transaction uses it only if that
+	// lock, and no provider call runs under a database lock. The transaction uses it only if that
 	// checkout is still the newest.
 	priorState, err := s.priorCheckoutState(ctx, account, team, key)
 	if err != nil {
@@ -551,7 +550,7 @@ func (s *WorkspaceService) reconcileSubscription(ctx context.Context, subscripti
 func (s *WorkspaceService) reconcileSubscriptionWith(ctx context.Context, known StripeSubscription, event *StripeWebhook) (bool, error) {
 	subscriptionID := known.ID
 	// One reconcile per subscription at a time in this process: the Stripe read happens before any
-	// database lock (F21-20), and the snapshot applied is the one read after the previous reconcile.
+	// database lock, and the snapshot applied is the one read after the previous reconcile.
 	gate := &subscriptionReconcileGates[subscriptionGate(subscriptionID)]
 	gate.Lock()
 	defer gate.Unlock()
@@ -685,21 +684,23 @@ func (s *WorkspaceService) reconcileSubscriptionWith(ctx context.Context, known 
 		if catalog != expected {
 			return errors.New("stripe product does not match workspace scope")
 		}
-		if err = updateRenewalGraceTx(ctx, tx, workspaceID, current, event); err != nil {
+		var previousProduct, previousState, previousExpiredInvoice string
+		var previousGraceInvoice sql.NullString
+		var wasCancelling, previousGraceEnded bool
+		if err = tx.QueryRow(ctx, `SELECT coalesce(product_code,''),state,cancel_at_period_end,renewal_grace_invoice_id,renewal_grace_expired_invoice_id,coalesce(renewal_grace_until<=now(),false) FROM billing_workspaces WHERE id=$1`, workspaceID).Scan(&previousProduct, &previousState, &wasCancelling, &previousGraceInvoice, &previousExpiredInvoice, &previousGraceEnded); err != nil {
 			return err
 		}
-		var previousProduct, previousState string
-		var wasCancelling bool
-		if err = tx.QueryRow(ctx, `SELECT coalesce(product_code,''),state,cancel_at_period_end FROM billing_workspaces WHERE id=$1`, workspaceID).Scan(&previousProduct, &previousState, &wasCancelling); err != nil {
+		if err = updateRenewalGraceTx(ctx, tx, workspaceID, current, event); err != nil {
 			return err
 		}
 		if _, err = tx.Exec(ctx, `UPDATE billing_workspaces SET provider_subscription_id=$2,provider_item_id=$3,product_code=$4,state=$5,quantity=$6,period_start=$7,period_end=$8,cancel_at_period_end=$9,bandwidth_anchor=CASE WHEN $5='active' THEN coalesce(bandwidth_anchor,$7) ELSE bandwidth_anchor END,grant_until=NULL,updated_at=now(),revision=revision+1 WHERE id=$1 AND provider_customer_id=$10`, workspaceID, current.ID, current.ItemID, productCode, current.Status, current.Quantity, current.PeriodStart, current.PeriodEnd, current.CancelAtPeriodEnd, current.CustomerID); err != nil {
 			return err
 		}
 		// A plan or state change is a product event (retention, revenue): record it so analytics and support can see it.
-		if productCode != previousProduct || current.Status != previousState {
+		first := !existingSubscription.Valid
+		if productCode != previousProduct || current.Status != previousState || first {
 			if err = audit.NewWriter(nil).WriteTx(ctx, tx, audit.Event{ActorType: audit.ActorSystem, EventType: "plan.changed", ResourceType: "billing_workspace", ResourceID: workspaceID,
-				Metadata: map[string]any{"product_code": productCode, "state": current.Status, "previous_product_code": previousProduct, "previous_state": previousState}}); err != nil {
+				Metadata: map[string]any{"product_code": productCode, "state": current.Status, "previous_product_code": previousProduct, "previous_state": previousState, "first_subscription": first}}); err != nil {
 				return err
 			}
 		}
@@ -714,15 +715,35 @@ func (s *WorkspaceService) reconcileSubscriptionWith(ctx context.Context, known 
 				return err
 			}
 		}
+		if (current.Status == "past_due" || current.Status == "unpaid") && current.RenewalInvoiceID != "" {
+			var deadline sql.NullTime
+			var inGrace bool
+			if err = tx.QueryRow(ctx, `SELECT renewal_grace_until,coalesce(renewal_grace_until>now(),false) AND renewal_grace_expired_invoice_id='' FROM billing_workspaces WHERE id=$1`, workspaceID).Scan(&deadline, &inGrace); err != nil {
+				return err
+			}
+			if inGrace {
+				if err = tryNoticeTx(ctx, tx, workspaceID, "renewal_failed", func(ctx context.Context, tx *db.Tx) error {
+					return s.noticeRenewalFailureTx(ctx, tx, workspaceID, current.RenewalInvoiceID, deadline)
+				}); err != nil {
+					return err
+				}
+			}
+		}
+		if current.Status == "active" && !newSubscription && previousGraceInvoice.Valid &&
+			(previousState == "past_due" || previousState == "unpaid") {
+			wasPaused := previousExpiredInvoice != "" || previousGraceEnded
+			if err = tryNoticeTx(ctx, tx, workspaceID, "renewal_paid", func(ctx context.Context, tx *db.Tx) error {
+				return s.noticeRenewalPaidTx(ctx, tx, workspaceID, previousGraceInvoice.String, wasPaused)
+			}); err != nil {
+				return err
+			}
+		}
 		if _, err = tx.Exec(ctx, `UPDATE billing_workspaces SET scheduled_quantity=NULL,scheduled_quantity_at=NULL WHERE id=$1 AND (scheduled_quantity_at<=$2 OR scheduled_quantity>=quantity OR (team_id IS NULL AND $3))`, workspaceID, current.PeriodStart, current.CancelAtPeriodEnd); err != nil {
 			return err
 		}
-		// A reduction whose date has come (applied or not), one that reduces nothing, or a personal plan's on
-		// cancel, is over.
-		// A scheduled seat reduction is kept while the subscription is cancelling: Stripe releases the schedule
-		// on cancel, and if the customer keeps the plan reapplySeatReductionOnResume schedules it again (L37).
-		// It is dropped once it can no longer apply: the subscription ended or was replaced, or the cancel was
-		// lifted without the reduction being scheduled again (Stripe refused it, or the team uses more seats).
+		// A reduction whose date has come, one that reduces nothing, or a personal plan's on cancel is over. A scheduled seat
+		// reduction is kept while the subscription is cancelling (reapplySeatReductionOnResume schedules it again) and dropped
+		// once it can no longer apply.
 		if newSubscription || current.Status == "canceled" || current.Status == "incomplete_expired" ||
 			(!current.CancelAtPeriodEnd && current.ScheduleID == "" && (wasCancelling || dropReduction)) {
 			if _, err = tx.Exec(ctx, `UPDATE billing_workspaces SET scheduled_quantity=NULL,scheduled_quantity_at=NULL WHERE id=$1`, workspaceID); err != nil {
@@ -786,9 +807,9 @@ func (s *WorkspaceService) priorCheckoutState(ctx context.Context, account, team
 		return checkoutProviderState{}, err
 	}
 	out.session, out.err = s.stripe.GetCheckoutSession(ctx, prior.ProviderSessionID)
-	// An abandoned checkout (L38) stays open on Stripe for a day and would block every new checkout of the
-	// workspace. Expire our own recorded session first (never on a retry of that same checkout, which replays it); if it completed meanwhile Stripe refuses, and the
-	// re-read reports the completion, which still blocks a second subscription.
+	// An abandoned checkout stays open on Stripe for a day and would block every new checkout of the
+	// workspace. Expire our own recorded session first (never on a retry of that same checkout, which replays it); if it
+	// completed meanwhile Stripe refuses, and the re-read reports the completion, which still blocks a second subscription.
 	if expirer, ok := s.stripe.(checkoutSessionExpirer); ok && out.key != key && out.err == nil && out.session.Status == "open" &&
 		out.session.ID == prior.ProviderSessionID && out.session.CustomerID == prior.ProviderCustomerID && out.session.CheckoutOperation == out.key {
 		// Only a caller allowed to manage this workspace's billing may end its checkout.

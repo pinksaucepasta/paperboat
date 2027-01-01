@@ -138,10 +138,9 @@ func (l *sharedLock) Lock() error {
 		} else if !os.IsExist(err) {
 			return safeConfigCause("shared credential lock could not be acquired", err)
 		}
-		// The directory is another process's lock, and that process may release it while it is inspected. On Windows it
-		// then vanishes before the open (ERROR_FILE_NOT_FOUND) or under the open handle (its final path no longer
-		// resolves): "not acquired yet", not a failure. Ten parallel pb.exe and the daemon failed their credential reads
-		// on it (Windows test machine 2026-11-10). Only a directory that stays invalid is refused.
+		// The directory is another process's lock, which may be released while it is inspected. On Windows
+		// it then vanishes before or under the open handle: "not acquired yet", not a failure. Only a
+		// directory that stays invalid is refused.
 		if err := inspectSharedLock(l.path); err != nil {
 			if invalidSince.IsZero() {
 				invalidSince = time.Now()
@@ -217,10 +216,8 @@ func sharedLockIsStale(path, hostname string) (bool, error) {
 	}
 	var owner sharedLockOwner
 	if err := json.Unmarshal(b, &owner); err != nil {
-		// An empty or truncated owner (disk full or a crash while it was written) never names a live holder; waiting
-		// on it forever took a machine's carrier down (canary-a 2026-11-13). Same age rule as an ownerless directory,
-		// so an owner being written right now is not taken. Prior art: gofrs/flock and lockedfile hold no owner file
-		// and rely on the kernel dropping the lock with the process.
+		// An empty or truncated owner (disk full or a crash while writing) never names a live holder. Same
+		// age rule as an ownerless directory, so an owner being written right now is not taken.
 		info, statErr := os.Stat(filepath.Join(path, "owner.json"))
 		if statErr != nil {
 			return false, safeConfigCause("shared credential lock owner could not be inspected", statErr)

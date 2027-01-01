@@ -6,7 +6,6 @@ import Link from "next/link"
 import { useEffect, useRef } from "react"
 import {
   ApiError,
-  clientConfigQuery,
   machineOverviewQuery,
   machinesQuery,
   useApiQuery,
@@ -29,6 +28,8 @@ import {
 } from "@/lib/enrollment"
 import { awaitPresence } from "@/lib/presence"
 import { useFeature } from "@/lib/features"
+import { servicesQuery } from "@/lib/services"
+import { useDebounced } from "@/hooks/use-debounced"
 import { FieldName } from "@/components/fields"
 import { CommandBlock } from "@/components/command-block"
 import { PickMachine } from "@/components/share-machine-dialog"
@@ -45,6 +46,7 @@ import { NewMachineAccess } from "@/components/team/new-machine-access"
 import { ErrorMessage } from "@/components/error-reference"
 import { TextButton } from "@/components/text-button"
 import { useShellState } from "@/lib/use-shell-state"
+import { cleanInput } from "@/lib/lowercase"
 
 /** The Machines page's Add machine button and its window. */
 export function AddMachineDialog() {
@@ -78,9 +80,7 @@ export function AddMachineWindow({ open, onOpenChange }: { open: boolean; onOpen
     <Dialog open={open} onOpenChange={onOpenChange} onOpenChangeComplete={(next) => !next && setSharing(false)}>
       <DialogContent className="gap-4 sm:max-w-md">
         <DialogHeader>
-          <DialogTitle className="pr-8 wrap-anywhere">
-            {team ? `Share a machine with ${team.name}` : "Add a machine"}
-          </DialogTitle>
+          <DialogTitle>{team ? `Share a machine with ${team.name}` : "Add a machine"}</DialogTitle>
         </DialogHeader>
         {team ? (
           <PickMachine team={team} onDone={() => onOpenChange(false)} />
@@ -116,7 +116,6 @@ function AddMachineChoices({
   onDone: () => void
 }) {
   const { data: workspaces } = useApiQuery(workspacesQuery)
-  const { data: server } = useApiQuery(clientConfigQuery)
   const [target, setTarget] = useShellState("add-machine-dialog.tsx:target", workspace.id)
   const [plain, setPlain] = useShellState("add-machine-dialog.tsx:plain", false)
   const destination =
@@ -140,11 +139,6 @@ function AddMachineChoices({
       />
       {destination?.kind === "team" && (
         <NewMachineAccess team={destination} current={destination.id === workspace.id} />
-      )}
-      {server?.features?.includes("own_accounts") && (
-        <Link href="/auth/phone" prefetch={false} className={quietLink}>
-          Add your phone
-        </Link>
       )}
       {workspace.kind === "team" && (
         <TextButton onClick={onShare} className={quietLink}>
@@ -232,9 +226,14 @@ function AddMachine({
   }, [state, machineId, queryClient, track, workspaceKind])
 
   const finalName = name.replace(/-+$/, "")
-  // Names are unique per workspace: a name another machine already has gets no command at all.
+  // Names are unique per workspace: a name a machine or a service already has gets no command at all.
   const { data: machines } = useApiQuery({ ...machinesQuery(workspace) })
-  const problem = nameProblem(name) ?? nameTakenProblem(name, machines?.items, workspaceLabel)
+  const asked = useDebounced(finalName, 200)
+  const { data: services } = useApiQuery({
+    ...servicesQuery(workspace, undefined, asked, 1),
+    enabled: Boolean(workspace && asked),
+  })
+  const problem = nameProblem(name) ?? nameTakenProblem(name, machines?.items, workspaceLabel, services?.items)
   const command = plain
     ? installCommand(installer, shell)
     : enrollment && !problem && installCommand(installer, shell, enrollment.bootstrap_token, finalName || undefined)
@@ -312,7 +311,7 @@ function AddMachine({
               id="machine-name"
               placeholder="Uses the computer’s name"
               value={name}
-              onChange={(event) => setName(normalizeName(event.target.value))}
+              onChange={(event) => setName(cleanInput(event.target, normalizeName))}
               aria-invalid={Boolean(problem)}
               autoComplete="off"
               spellCheck={false}

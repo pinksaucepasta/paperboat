@@ -1,5 +1,5 @@
 import { afterEach, expect, test } from "bun:test"
-import { ApiError, api, post } from "@/lib/api"
+import { ApiError, api, checkOperatorOnRefusal, operatorQuery, pollInterval, post } from "@/lib/api"
 
 /** The ApiError a request is expected to fail with. */
 const failure = (request: Promise<unknown>) =>
@@ -92,4 +92,27 @@ test("a success the panel cannot read is an error with the server's reference", 
   const error = await failure(api("/v1/admin/overview"))
   expect(error.code).toBe("invalid_response")
   expect(error.reference).toBe(header)
+})
+
+test("polling stops on 401 and 403 but continues on other errors", () => {
+  const interval = pollInterval<number>(30_000)
+  expect(interval({ state: { data: undefined, error: new ApiError(401, "unauthenticated", "Sign in.") } })).toBe(false)
+  expect(interval({ state: { data: undefined, error: new ApiError(403, "forbidden", "Forbidden.") } })).toBe(false)
+  expect(interval({ state: { data: undefined, error: new ApiError(503, "unavailable", "Down.") } })).toBe(30_000)
+  expect(interval({ state: { data: 1, error: null } })).toBe(30_000)
+  const dynamic = pollInterval<number>((n) => (n ? 60_000 : 10_000))
+  expect(dynamic({ state: { data: 1, error: null } })).toBe(60_000)
+  expect(dynamic({ state: { data: 1, error: new ApiError(403, "forbidden", "Forbidden.") } })).toBe(false)
+})
+
+test("auth refusals on admin paths re-check the operator session, except /v1/operator/me itself", () => {
+  const invalidated: unknown[] = []
+  const client = {
+    invalidateQueries: (filters: { queryKey: readonly unknown[] }) => invalidated.push(filters.queryKey),
+  }
+  checkOperatorOnRefusal(client, "/v1/admin/overview", new ApiError(403, "forbidden", "Forbidden."))
+  checkOperatorOnRefusal(client, "/v1/admin/overview", new ApiError(401, "unauthenticated", "Sign in."))
+  checkOperatorOnRefusal(client, "/v1/admin/overview", new ApiError(503, "unavailable", "Down."))
+  checkOperatorOnRefusal(client, operatorQuery.path, new ApiError(401, "unauthenticated", "Sign in."))
+  expect(invalidated).toEqual([operatorQuery.key, operatorQuery.key])
 })

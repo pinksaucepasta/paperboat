@@ -81,27 +81,24 @@ class BrandMark extends StatelessWidget {
   }
 }
 
-/// Mark and lowercase wordmark: font size = mark height, gap = two thirds of it.
+/// Mark and lowercase wordmark: font size = mark height, gap = two thirds of it. In dark mode it is the white logo.
 class BrandLockup extends StatelessWidget {
-  const BrandLockup({super.key, this.size = 18, this.reversed = false});
+  const BrandLockup({super.key, this.size = 18});
 
   final double size;
 
-  /// White on the brand blue: Medium instead of SemiBold.
-  final bool reversed;
-
   @override
   Widget build(BuildContext context) {
-    final ink = reversed
-        ? Colors.white
-        : Theme.of(context).colorScheme.onSurface;
+    // White on dark: Medium instead of SemiBold.
+    final reversed = Theme.of(context).brightness == Brightness.dark;
+    final ink = Theme.of(context).colorScheme.onSurface;
     return Semantics(
       label: 'Paperboat',
       excludeSemantics: true,
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          BrandMark(height: size, color: reversed ? Colors.white : brandBlue),
+          BrandMark(height: size, color: reversed ? ink : brandBlue),
           SizedBox(width: size * 2 / 3),
           Text(
             'paperboat',

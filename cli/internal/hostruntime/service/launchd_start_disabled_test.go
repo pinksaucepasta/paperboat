@@ -11,7 +11,7 @@ import (
 )
 
 // disabledLaunchd reports the label disabled and refuses bootstrap with exit 5, as launchd does for a
-// `launchctl disable` override (GO-4Q).
+// `launchctl disable` override.
 type disabledLaunchd struct{ calls [][]string }
 
 func (r *disabledLaunchd) Run(ctx context.Context, name string, args ...string) error {
@@ -31,7 +31,7 @@ func (r *disabledLaunchd) Output(_ context.Context, name string, args ...string)
 	}
 }
 
-// GO-4Q: Start and Enable must not bootstrap a label the owner disabled; they say so at once.
+// Start and Enable must not bootstrap a label the owner disabled; they say so at once.
 func TestLaunchdStartAndEnableRefuseADisabledLabel(t *testing.T) {
 	for name, call := range map[string]func(LaunchdController, context.Context) error{
 		"Start":  func(c LaunchdController, ctx context.Context) error { return c.Start(ctx, "/x/daemon.plist") },
@@ -77,8 +77,8 @@ func (r *loadedDisabledLaunchd) Output(ctx context.Context, name string, args ..
 	return r.disabledLaunchd.Output(ctx, name, args...)
 }
 
-// The GO-4Q refusal is only for a label launchd would not bootstrap: a disabled label that is still loaded starts
-// and enables as before.
+// The refusal is only for a label launchd would not bootstrap: a disabled label that is still loaded starts
+// and enables.
 func TestLaunchdStartAndEnableKeepALoadedDisabledLabel(t *testing.T) {
 	for name, call := range map[string]func(LaunchdController, context.Context) error{
 		"Start":  func(c LaunchdController, ctx context.Context) error { return c.Start(ctx, "/x/daemon.plist") },

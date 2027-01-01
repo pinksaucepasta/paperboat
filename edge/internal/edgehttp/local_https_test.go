@@ -67,7 +67,7 @@ func echo(t *testing.T, conn net.Conn, line string) error {
 // control plane; every other name does not, and an open connection survives the listener until the drain ends.
 func TestLocalNamesGoEncryptedToTheProxyOnThisMachine(t *testing.T) {
 	const host = "app.boat.example.test"
-	clientConfig, serverConfig, _, _, _ := task24Certificates(t, host)
+	clientConfig, serverConfig, _, _, _ := httpCertificates(t, host)
 	clientConfig.ServerName = host
 	address, clients := localProxy(t, serverConfig)
 	local, err := ParseLocalHTTPS(address + " api.boat.example.test " + host)
@@ -144,7 +144,7 @@ func TestLocalNamesGoEncryptedToTheProxyOnThisMachine(t *testing.T) {
 
 func TestTheDrainEndsWithTheLastLocalConnection(t *testing.T) {
 	const host = "app.boat.example.test"
-	_, serverConfig, _, _, _ := task24Certificates(t, host)
+	_, serverConfig, _, _, _ := httpCertificates(t, host)
 	address, _ := localProxy(t, serverConfig)
 	local, err := ParseLocalHTTPS(address + " " + host)
 	if err != nil {

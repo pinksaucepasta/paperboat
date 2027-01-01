@@ -5,11 +5,9 @@ import android.os.Build
 import android.view.WindowManager
 
 /**
- * Keeps what a screen shows out of screenshots, screen recordings and the recents list while that screen is open
- * (`screen.protect`). "secure" is FLAG_SECURE, as Mullvad's SecureScreen.kt:25 and WireGuard's
- * TunnelEditorFragment.kt:324 while a key is on screen; "recents" hides only the recents thumbnail on Android 13+ and
- * leaves screenshots to the user (a terminal), FLAG_SECURE before that. Keyed, so one screen closing never lifts
- * another's protection. Main thread only.
+ * Keeps a screen out of screenshots, recordings and the recents list while it is open (`screen.protect`). "secure" is
+ * FLAG_SECURE; "recents" hides only the recents thumbnail on Android 13+ and leaves screenshots to the user,
+ * FLAG_SECURE before that. Keyed, so one screen closing never lifts another's protection. Main thread only.
  */
 class ScreenGuard(private val activity: Activity) {
     private val levels = HashMap<String, String>()

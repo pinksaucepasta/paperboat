@@ -2,7 +2,9 @@
 
 import Link from "next/link"
 import { useFeature } from "@/lib/features"
-import { trafficBreakdown, useWorkspace, type Machine, type TrafficSource, type Usage } from "@/lib/api"
+import { useWorkspace, type Machine, type TrafficSource, type Usage } from "@/lib/api"
+import { trafficBreakdown } from "@/lib/api"
+import { usageRows, type UsageRow } from "@/lib/usage-rows"
 import { loadState } from "@/lib/load-state"
 import { formatBytes } from "@/lib/format"
 import { cn } from "@/lib/utils"
@@ -11,26 +13,23 @@ import { useListScope } from "@/components/list-scope"
 import { useUrlFilter } from "@/components/list-toolbar"
 import { useCurrentMachine } from "@/components/machine-shell"
 import { Button } from "@/components/button"
-import { Skeleton } from "@/components/ui/skeleton"
 import { LoadError } from "@/components/load-error"
 import { StripedPanel } from "@/components/striped-panel"
 import { SectionHeading } from "@/components/section"
 import { FairUse } from "@/components/usage/fair-use"
 import { BarChartFrame } from "@/components/bar-chart"
-import { bucketsOf, namedPaths, PathName, paths, TrafficChart, useTraffic } from "@/components/usage/traffic"
+import { bucketsOf, useNamedPaths, PathName, paths, TrafficChart, useTraffic } from "@/components/usage/traffic"
 import { Table } from "@/components/data-table"
+import { Way } from "@/components/way"
 import { useLastCount } from "@/lib/last-count"
 import { useWorkspaceId } from "@/lib/workspace"
 import { useShellState } from "@/lib/use-shell-state"
+import { KeptWidth } from "@/components/kept"
+import { TextSkeleton } from "@/components/skeletons"
 
 /*
- * How much traffic Paperboat carried and which way it went: directly between machines, through a
- * relay, or through an edge (tunnels). From `GET /v1/usage`; these are measurements,
- * not a bill. Top to bottom: what is left of this month's allowance (workspace-wide only), then, under one
- * period selector, the traffic by path over time and who used it (per machine; per resource on a machine's tab).
- * Layout after Vercel's Usage (allowance with its reset on top, one period for everything below, a ranked table),
- * Cloudflare's analytics (one time range over a stacked chart and its top-N table) and Fly's usage (a plain
- * figure per kind of traffic).
+ * How much traffic Paperboat carried and which way: directly, through a relay, or through an edge. From `GET /v1/usage`;
+ * measurements, not a bill. This month's allowance, then traffic by path and by user over one selected period.
  */
 
 /** The machine page's Usage tab. */
@@ -78,7 +77,7 @@ export function UsagePage({ machine: tabMachine }: { machine?: Machine }) {
   const workspaceId = useWorkspaceId()
   const lastRows = useLastCount(
     `usage:${workspaceId}:${scope ?? ""}:${period}`,
-    data ? Math.min(rowsOf(data, !scope, "all").length, topRows) : undefined,
+    data ? Math.min(usageRows(data, !scope, "all", kindLabels).length, topRows) : undefined,
   )
 
   return (
@@ -126,45 +125,6 @@ export function UsagePage({ machine: tabMachine }: { machine?: Machine }) {
 
 const topRows = 10
 
-type Row = {
-  key: string
-  name: string
-  detail: string
-  href?: string
-  paths: { mode: string; upload_bytes: number; download_bytes: number }[]
-  up: number
-  down: number
-}
-
-/** The ranked rows: one per machine on the workspace page, one per resource on a machine's tab; with a source, only its traffic. */
-function rowsOf(usage: Usage, perMachine: boolean, source: TrafficSource): Row[] {
-  const rows = new Map<string, Row>()
-  for (const resource of usage.resources) {
-    const { upload, download } = trafficBreakdown({ ...resource, by_path: resource.paths }, source)
-    if (source !== "all" && !upload && !download) continue
-    const key = perMachine
-      ? resource.machine_id
-      : `${resource.resource_kind}:${resource.resource_id}:${resource.resource_route_id ?? ""}`
-    const row = rows.get(key) ?? {
-      key,
-      name: perMachine
-        ? resource.machine_name || resource.machine_id || "Not on a machine"
-        : resource.resource_name || resource.resource_id,
-      detail: perMachine ? "" : (kindLabels[resource.resource_kind] ?? "Other"),
-      href:
-        perMachine && resource.machine_id ? `/machines/${encodeURIComponent(resource.machine_id)}/usage` : undefined,
-      paths: [],
-      up: 0,
-      down: 0,
-    }
-    row.paths.push(...resource.paths.filter((path) => source === "all" || path.hosting === source))
-    row.up += upload
-    row.down += download
-    rows.set(key, row)
-  }
-  return [...rows.values()].sort((a, b) => b.up + b.down - (a.up + a.down))
-}
-
 function Loaded({
   usage,
   source,
@@ -179,8 +139,8 @@ function Loaded({
 }) {
   const { upload, download, byPath } = trafficBreakdown(usage.totals, source)
   const total = upload + download
-  const rows = rowsOf(usage, perMachine, source)
-  const named = namedPaths(byPath).filter((path) => source === "all" || path.mode !== "direct")
+  const rows = usageRows(usage, perMachine, source, kindLabels)
+  const named = useNamedPaths(byPath).filter((path) => source === "all" || path.mode !== "direct")
   // The biggest few answer "what used my bandwidth"; the long tail opens on request.
   const [all, setAll] = useShellState("usage/usage-page.tsx:all", false)
   const shown = all ? rows : rows.slice(0, topRows)
@@ -195,8 +155,14 @@ function Loaded({
             <Figure>{formatBytes(total)}</Figure>
             <span className="flex gap-4 text-xs text-muted-foreground">
               {/* Download is what others get from the machines, so it is what they sent. */}
-              <span>Sent {formatBytes(download)}</span>
-              <span>Received {formatBytes(upload)}</span>
+              <span className="flex items-center gap-1">
+                <Way up label="Sent" />
+                {formatBytes(download)}
+              </span>
+              <span className="flex items-center gap-1">
+                <Way label="Received" />
+                {formatBytes(upload)}
+              </span>
             </span>
           </div>
           <dl className="flex flex-wrap gap-x-6 gap-y-3">
@@ -206,12 +172,14 @@ function Loaded({
                   <PathName path={path} />
                 </dt>
                 <dd className="text-sm">
-                  {formatBytes(byPath[path.mode])}
-                  {total > 0 && (
-                    <span className="ml-1.5 text-xs text-muted-foreground">
-                      {Math.round((byPath[path.mode] / total) * 100)}%
-                    </span>
-                  )}
+                  <KeptWidth name={path.mode}>
+                    {formatBytes(byPath[path.mode])}
+                    {total > 0 && (
+                      <span className="ml-1.5 text-xs text-muted-foreground">
+                        {Math.round((byPath[path.mode] / total) * 100)}%
+                      </span>
+                    )}
+                  </KeptWidth>
                 </dd>
               </div>
             ))}
@@ -234,17 +202,21 @@ function Loaded({
       )}
 
       {/* Footnotes below the table, so they don't push the page down when the data lands. */}
-      {!usage.coverage.native && (
-        <p className="text-sm text-muted-foreground">
-          Not every machine reports its direct traffic yet, so direct totals may be low.
-        </p>
-      )}
+      {!usage.coverage.native && <p className="text-sm text-muted-foreground">Direct totals are approximate.</p>}
     </div>
   )
 }
 
 /** The ranked table; without `rows`, its placeholders. */
-function UsageTable({ perMachine, rows, placeholders }: { perMachine: boolean; rows?: Row[]; placeholders?: number }) {
+function UsageTable({
+  perMachine,
+  rows,
+  placeholders,
+}: {
+  perMachine: boolean
+  rows?: UsageRow[]
+  placeholders?: number
+}) {
   return (
     <Table
       lastLine
@@ -277,6 +249,7 @@ function UsageTable({ perMachine, rows, placeholders }: { perMachine: boolean; r
         },
         {
           header: "Up",
+          head: <Way up label="Up" />,
           className: "hidden w-[12%] text-right sm:table-cell",
           cellClassName: "tabular-nums",
           bar: "w-14",
@@ -284,6 +257,7 @@ function UsageTable({ perMachine, rows, placeholders }: { perMachine: boolean; r
         },
         {
           header: "Down",
+          head: <Way label="Down" />,
           className: "hidden w-[12%] text-right sm:table-cell",
           cellClassName: "tabular-nums",
           bar: "w-14",
@@ -302,7 +276,7 @@ function UsageTable({ perMachine, rows, placeholders }: { perMachine: boolean; r
 }
 
 /** How one row's traffic split across direct, relay and edge, as one thin bar. */
-function PathBar({ paths: entries }: { paths: Row["paths"] }) {
+function PathBar({ paths: entries }: { paths: UsageRow["paths"] }) {
   const sums = paths.map((path) => ({
     ...path,
     bytes: entries
@@ -330,23 +304,24 @@ function PathBar({ paths: entries }: { paths: Row["paths"] }) {
 
 /** The loaded page's panel and table header, with placeholders for the numbers. */
 function UsageSkeleton({ perMachine, rows }: { perMachine: boolean; rows: number }) {
+  const named = useNamedPaths(undefined)
   return (
     <>
       <StripedPanel className="flex flex-col gap-4 p-5">
         <div className="flex flex-wrap items-end justify-between gap-x-8 gap-y-4">
           <div className="flex flex-col gap-1.5">
             <span className="text-xs font-medium text-muted-foreground">Total</span>
-            <Skeleton className="my-1 h-6 w-24 bg-foreground/10" />
-            <Skeleton className="my-[3px] h-3 w-28 bg-foreground/10" />
+            <TextSkeleton line="text-2xl" className="w-24 bg-foreground/10" />
+            <TextSkeleton line="text-xs" className="w-28 bg-foreground/10" />
           </div>
-          <dl className="flex gap-6">
-            {namedPaths().map((path) => (
+          <dl className="flex flex-wrap gap-x-6 gap-y-3">
+            {named.map((path) => (
               <div key={path.mode} className="flex flex-col gap-1">
                 <dt className="text-xs">
                   <PathName path={path} />
                 </dt>
-                <dd>
-                  <Skeleton className="my-1 h-3 w-20 bg-foreground/10" />
+                <dd className="flex h-[1lh] items-center text-sm">
+                  <KeptWidth name={path.mode} className="h-3 w-20 bg-foreground/10" />
                 </dd>
               </div>
             ))}

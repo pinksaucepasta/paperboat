@@ -16,9 +16,9 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/localtestroot"
 )
 
-// GO-N: the whole command. pb daemon --foreground (paperboatd) reports its own failed start, once and with the real
-// cause; a refusal is only observed, and pb's final classifier adds nothing for the exit status. paperboatd never
-// starts its children from a test binary: they are this executable and would run the suite again (it hung CI).
+// The whole command: pb daemon --foreground (paperboatd) reports its own failed start once with the real cause; a
+// refusal is only observed, and the final classifier adds nothing for the exit status. paperboatd never starts its
+// children from a test binary: they are this executable and would run the suite again.
 func TestAForegroundStartFailureIsReportedOnce(t *testing.T) {
 	for _, test := range []struct {
 		name     string

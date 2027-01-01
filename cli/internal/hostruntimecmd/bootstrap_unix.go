@@ -45,7 +45,7 @@ func runBootstrap(ctx context.Context, args []string, stdin io.Reader, stdout, s
 	tokenFile := flags.String("enrollment-token-file", "", "absolute protected dashboard enrollment token file")
 	name := flags.String("name", "", "User machine name")
 	stateRoot := flags.String("state-root", "", "Paperboat runtime state directory")
-	// The host child enrolls with the credential paperboatd gave it on stdin (contract A4) and installs nothing:
+	// The host child enrolls with the credential paperboatd gave it on stdin and installs nothing:
 	// paperboatd is the one service.
 	enrollOnly := flags.Bool("enroll-only", false, "enroll this machine and stop (pb daemon __host)")
 	sshPortFlag := flags.Uint("ssh-port", 0, "loopback port of the SSH server already running here")
@@ -77,11 +77,11 @@ func runBootstrap(ctx context.Context, args []string, stdin io.Reader, stdout, s
 		// name was supplied so a non-interactive curl|bash command never blocks
 		// or fails on an empty stdin stream.
 		if detected, detectErr := os.Hostname(); detectErr == nil {
-			// The host name's first label, as Tailscale: "Zoë's_Build.local" pairs as zoes-build.
+			// The host name's first label: "Zoë's_Build.local" pairs as zoes-build.
 			*name = machinename.FromHostname(detected)
 		}
 	}
-	// A typed name becomes a valid machine name too (Tailscale rules). The server echoes the final name.
+	// A typed name becomes a valid machine name too. The server echoes the final name.
 	*name = machinename.Sanitize(*name)
 	account, err := usermode.CurrentAccount()
 	if err != nil {
@@ -297,15 +297,14 @@ func restartEnrolledHost(ctx context.Context, stateRoot string) error {
 		_, err := adminCall(ctx, adminapi.Request{Op: op})
 		return err
 	}
-	if err := order(adminapi.OpRestartHost); err != nil {
-		return runtimeFailure("restarting the Paperboat host on the new enrollment failed; run `pb doctor`", err)
-	}
-	// The old host child has ended: only a receipt from a newer hostd shows the new host online.
-	// shortcut: should the new host's hostd start before this read (ms of process start vs one file read), pair times
-	// out instead of passing early; read the generation inside paperboatd's restart if that is ever seen.
+	// Only a receipt from a hostd newer than the one running now shows the new host online. Read before the restart, as
+	// Windows does before its install: the new hostd may have started by the time the restart is answered.
 	generation, err := hostruntime.WorkerGeneration(stateRoot)
 	if err != nil {
 		return runtimeFailure("reading this machine's host generation failed; run `pb doctor`", err)
+	}
+	if err := order(adminapi.OpRestartHost); err != nil {
+		return runtimeFailure("restarting the Paperboat host on the new enrollment failed; run `pb doctor`", err)
 	}
 	if err := order(adminapi.OpOnline); err != nil {
 		return runtimeFailure("bringing this machine online on the new enrollment failed; run `pb daemon start`", err)
@@ -540,7 +539,7 @@ type enrollmentClient interface {
 
 // RecipeInstallPreflight refuses a recipe install that could not finish without a password, before
 // the recipe session and machine exist: a refusal after them would use up a max_machines slot on
-// every retry of a CI job (F26 device check, rcp-l8).
+// every retry of a CI job.
 func RecipeInstallPreflight(ctx context.Context) error {
 	if runningAsRoot() || exec.CommandContext(ctx, sudoExecutable, "-n", "true").Run() == nil {
 		return nil
@@ -548,5 +547,5 @@ func RecipeInstallPreflight(ctx context.Context) error {
 	return errRecipeNeedsRoot
 }
 
-// RecipeNeedsRootMessage is the PLAN F26 text for a recipe install without root or passwordless sudo.
+// RecipeNeedsRootMessage is the text for a recipe install without root or passwordless sudo.
 const RecipeNeedsRootMessage = recipeNeedsRootMessage

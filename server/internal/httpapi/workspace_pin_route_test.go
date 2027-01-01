@@ -17,8 +17,10 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
 	"github.com/pinksaucepasta/paperboat/server/internal/controlplane"
 	"github.com/pinksaucepasta/paperboat/server/internal/environment"
+	"github.com/pinksaucepasta/paperboat/server/internal/mcpauth"
 	"github.com/pinksaucepasta/paperboat/server/internal/recipes"
 	"github.com/pinksaucepasta/paperboat/server/internal/recordings"
+	"github.com/pinksaucepasta/paperboat/server/internal/selfhost"
 	"github.com/pinksaucepasta/paperboat/server/internal/teambucket"
 	"github.com/pinksaucepasta/paperboat/server/internal/teaminbox"
 	"github.com/pinksaucepasta/paperboat/server/internal/workspace"
@@ -70,7 +72,8 @@ func TestEveryWorkspaceInAPathIsHeldToThePin(t *testing.T) {
 			teamInvitationAPI
 		}{}, TeamInbox: &teaminbox.Service{}, Policy: struct{ policyAPI }{}, APITokens: &apitokens.Service{}, Recipes: &recipes.Service{},
 		Recordings: &recordings.Service{}, TeamBuckets: &teambucket.Service{},
-		ConfigAssignments: &controlplane.ConfigAssignmentService{}, EnvironmentVariables: &environment.Service{},
+		ConfigAssignments: &controlplane.ConfigAssignmentService{}, EnvironmentVariables: &environment.Service{}, MCPAgents: &mcpauth.Authorizer{},
+		MCPVerifier: struct{ MCPTokenVerifier }{}, MCPAuthorizer: struct{ MCPAuthorizer }{},
 	})
 	answer := func(route, id string, pin workspace.Scope) (out string) {
 		defer func() {
@@ -140,6 +143,23 @@ func TestAPinnedRequestWithoutASelectorIsAboutItsWorkspace(t *testing.T) {
 		request := httptest.NewRequestWithContext(c.ctx, http.MethodGet, "/v1/activity", nil)
 		if got, err := selectedWorkspace(request); err != nil || got != c.want {
 			t.Errorf("%s: %v %v, want %v", name, got, err, c.want)
+		}
+		wantServers := selfhost.Scope{Kind: "account", ID: "user_1"}
+		if c.want.TeamID != "" {
+			wantServers = selfhost.Scope{Kind: "team", ID: c.want.TeamID}
+		}
+		if got := edgePairScope(request, "user_1"); got != wantServers {
+			t.Errorf("%s: regions of %v, want %v", name, got, wantServers)
+		}
+	}
+}
+
+// A route that is renamed cannot leave the list of what a team's token is refused.
+func TestAccountRoutesAreRegistered(t *testing.T) {
+	registered := registeredRoutes(routerSource(t))
+	for _, route := range accountRoutes {
+		if !slices.Contains(registered, route) {
+			t.Errorf("no route is registered as %q", route)
 		}
 	}
 }

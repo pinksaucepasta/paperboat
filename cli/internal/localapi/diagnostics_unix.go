@@ -154,7 +154,6 @@ func writeDiagnosticJSON(writer http.ResponseWriter, requestID string, value any
 	_, _ = writer.Write(append(encoded, '\n'))
 }
 
-// bugreportTimeout bounds creating a bundle: it reads up to the whole disk event ring (50 MB), zips and verifies it, which
-// the generic local API timeout (5 s) did not cover on a loaded host (F21-164: fts-t wrote the 1 MB bundle after the
-// command had already failed "create local bundle" on deadline_exceeded).
+// bugreportTimeout bounds creating a bundle: it reads up to the whole disk event ring (50 MB), zips and verifies it,
+// which can outlast the generic local API timeout on a loaded host.
 const bugreportTimeout = time.Minute

@@ -21,7 +21,7 @@ spec = importlib.util.spec_from_file_location("ci_shards", ROOT / "tools/ci-shar
 shards = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(shards)
 
-SMALL = {"relay": 90, "edge": 130, "shared": 40, "helper": 20, "server": 600}  # seconds of work (CI test steps, 2026-11-20)
+SMALL = {"relay": 90, "edge": 130, "shared": 40, "helper": 20, "server": 600}  # seconds of work (CI test steps)
 CLI_SHARDS = 1  # one job: with -p 2 the whole cli module is ~670 s and the server suite fills the other sudo host
 PARALLEL = 2  # remote-test.sh runs go test -p 2: a shard takes about half its summed package seconds (but never less than its slowest package)
 

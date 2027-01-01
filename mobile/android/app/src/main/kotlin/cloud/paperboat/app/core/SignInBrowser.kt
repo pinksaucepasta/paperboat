@@ -6,9 +6,8 @@ import android.net.Uri
 import android.os.Bundle
 
 /**
- * The browser side of sign-in, as tailscale-android's MainActivity.login (MainActivity.kt:476-515): the sign-in page
- * opens in a Custom Tab, which stays in this app's task, and once the sign-in is approved the app comes back to the
- * front over it. A browser without Custom Tabs (Android TV) opens the page as usual; the user comes back by hand.
+ * The browser side of sign-in: the page opens in a Custom Tab, which stays in this app's task, and once the sign-in is
+ * approved the app comes back to the front over it. Without Custom Tabs (Android TV) the user comes back by hand.
  */
 object SignInBrowser {
     // The Custom Tabs protocol is this one extra (androidx.browser's CustomTabsIntent sets it); no library needed.

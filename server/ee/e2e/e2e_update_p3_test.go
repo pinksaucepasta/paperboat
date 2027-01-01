@@ -22,11 +22,7 @@ import (
 // publisher (cli/tools/tuf-repository, e2etest build) mints a throwaway root, both builds embed it, the server serves
 // the signed metadata from its release directory and a local HTTPS server stands in for GitHub's release assets.
 // Only the e2etest build tag links that root and host; every signature, digest, length and expiry check is the
-// release build's (shared/tufroot, shared/releaseindex). Prior art: tailscale clientupdate/distsign/distsign_test.go
-// (newTestServer: freshly generated root keys sign a local package server, and the real client verifies against them).
-//
-// FROM and TO are official builds of HEAD (automatic updates are on only for official builds) at the two p3Versions; only TO is published,
-// and it is the version the server names (startServer).
+// release build's (shared/tufroot, shared/releaseindex).
 
 const p3Repository = "pinksaucepasta/paperboat"
 

@@ -5,9 +5,8 @@ import (
 	"time"
 )
 
-// StallAfter is how long a host may send nothing before a client flags the terminal as stalled. Hosts send a
-// heartbeat every 5 s (hostruntime terminalHeartbeatInterval); two missed ones, like EternalTerminal's 11 s
-// bound, mean the link is gone. pb connect and the browser terminal both use it.
+// StallAfter is how long a host may send nothing before a client flags the terminal as stalled: two missed
+// 5 s heartbeats. pb connect and the browser terminal both use it.
 const StallAfter = 10 * time.Second
 
 // ReplayGapRejoins bounds how often a client rejoins at the live boundary after replay_gap: a busy terminal

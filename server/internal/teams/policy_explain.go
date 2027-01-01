@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"github.com/pinksaucepasta/paperboat/shared/paging"
 	"slices"
 	"strconv"
 	"strings"
@@ -26,9 +27,24 @@ func (s *Service) ExplainPolicy(ctx context.Context, account, ws string, r Polic
 		if err != nil {
 			return err
 		}
-		inv, err := policyInventoryTx(ctx, tx, sc.w)
+		var drafts []string
+		if r.Policy != nil {
+			drafts = append(drafts, *r.Policy)
+		}
+		inv, err := policyInventoryTx(ctx, tx, sc.w, drafts...)
 		if err != nil {
 			return err
+		}
+		inv.KeepsGroups = r.Policy == nil // the saved file goes on when a group of the provider is gone
+		if r.NewMachine {
+			if r.Src+r.Dst+r.Action+r.APIToken+r.Recipe != "" {
+				return &PolicyInvalidError{Errors: policy.Errors{{Path: "/new_machine", Code: "invalid", Message: "ask about a new machine without src, dst, action, api_token or recipe"}}}
+			}
+			machine := policy.Machine{ID: newMachine, Alias: newMachine, AddedBy: account}
+			if sc.w.TeamID == "" {
+				machine.PersonalOwner = account
+			}
+			inv.Machines = append(inv.Machines, machine)
 		}
 		if r.Src == "" && r.Dst == "" && r.Recipe == "" {
 			r.Src = userLabel(inv, account) // no question at all: what may I do
@@ -95,6 +111,12 @@ func (s *Service) ExplainPolicy(ctx context.Context, account, ws string, r Polic
 			target = t
 		}
 		switch {
+		case r.NewMachine:
+			guardrail, err := guardrailTx(ctx, tx, sc)
+			if err != nil {
+				return err
+			}
+			out.NewMachine = newMachineAccess(c, inv, account, reader, guardrail != "")
 		case src != "" && r.Dst != "" && r.Action != "":
 			d := PolicyDecision{Decision: c.Decide(src, target, r.Action, r.Port)}
 			if token != "" {
@@ -106,11 +128,12 @@ func (s *Service) ExplainPolicy(ctx context.Context, account, ws string, r Polic
 			}
 			if g, err := guardrailTx(ctx, tx, sc); err != nil {
 				return err
-			} else if g != "" && d.Reason != "owner" {
+			} else if g != "" && d.Reason != "owner" && (g != "team_not_entitled" || d.Reason != "admin") {
+				// "admin" is looking after the team's machines, which needs no plan (machine_management_allowed).
 				d.Allowed, d.Guardrail = false, g
 			}
 			if d.Allowed && sc.w.TeamID != "" {
-				// Require SSO (F19-04) is per member: the same guardrail team_machine_bound_for applies.
+				// Require SSO is per member: the same guardrail team_machine_bound_for applies.
 				var ssoOK bool
 				if err := tx.QueryRow(ctx, `SELECT team_member_sso_ok($1,$2)`, sc.w.TeamID, src).Scan(&ssoOK); err != nil {
 					return err
@@ -145,13 +168,38 @@ func (s *Service) ExplainPolicy(ctx context.Context, account, ws string, r Polic
 			}
 			for _, list := range [][]policy.Access{out.WhatCan, out.WhoCan} {
 				for i := range list {
-					list[i].Rules = nil
+					list[i].Rules, list[i].Except = nil, nil // a member is not told of what they cannot reach
 				}
 			}
 		}
 		return nil
 	})
 	return out, err
+}
+
+// newMachine stands for a machine that is not there yet; the space keeps it apart from every real name.
+const newMachine = "new machine"
+
+// newMachineAccess asks the policy about each member and every action that Machine access can give; closed: a guardrail
+// refuses them all.
+func newMachineAccess(c policy.Compiled, inv policy.Inventory, account string, reader, closed bool) *NewMachineAccess {
+	out, people := &NewMachineAccess{}, 0
+	for _, m := range inv.Members {
+		if closed || !slices.ContainsFunc(policy.MachineCapabilities, func(action string) bool {
+			return c.Decide(m.AccountID, policy.Target{Kind: "machine", ID: newMachine}, action, 0).Allowed
+		}) {
+			continue
+		}
+		people++
+		out.You = out.You || m.AccountID == account
+		if reader && len(out.Names) < 2 {
+			out.Names = append(out.Names, m.Email)
+		}
+	}
+	if reader {
+		out.People, out.Everyone = &people, people == len(inv.Members)
+	}
+	return out
 }
 
 func limitRows(a []policy.Access, n int) []policy.Access {
@@ -182,8 +230,8 @@ func guardrailTx(ctx context.Context, tx *db.Tx, sc policyScope) (string, error)
 	return "", nil
 }
 
-func (s *Service) PolicyVersions(ctx context.Context, account, ws string, limit int, cursor string) (Page[PolicyVersion], error) {
-	out := Page[PolicyVersion]{Items: []PolicyVersion{}}
+func (s *Service) PolicyVersions(ctx context.Context, account, ws string, limit int, cursor string) (paging.Page[PolicyVersion], error) {
+	out := paging.New[PolicyVersion](nil)
 	limit, err := pageLimit(limit)
 	if err != nil {
 		return out, err
@@ -200,7 +248,7 @@ func (s *Service) PolicyVersions(ctx context.Context, account, ws string, limit 
 	}
 	err = s.db.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
 		// A replayed transaction (40001) starts from the state before the first attempt.
-		out = Page[PolicyVersion]{Items: []PolicyVersion{}}
+		out = paging.New[PolicyVersion](nil)
 		sc, err := scopeTx(ctx, tx, account, ws)
 		if err != nil {
 			return err
@@ -237,7 +285,7 @@ FROM workspace_policy_versions WHERE policy_id=$1 AND ($2::bigint = 0 OR version
 		return rows.Err()
 	})
 	if err != nil {
-		return Page[PolicyVersion]{Items: []PolicyVersion{}}, err
+		return paging.New[PolicyVersion](nil), err
 	}
 	if len(out.Items) > limit {
 		out.Items = out.Items[:limit]
@@ -287,9 +335,9 @@ func apiTokenScopeTx(ctx context.Context, tx *db.Tx, sc policyScope, src, name s
 func recipeReachTx(ctx context.Context, tx *db.Tx, sc policyScope, r *PolicyExplainRequest, inv *policy.Inventory) (string, error) {
 	var id, creator, email string
 	var canonical, sealed []byte
-	err := tx.QueryRow(ctx, `SELECT r.id, r.account_id, u.primary_email, r.canonical, r.sealed FROM recipes r JOIN users u ON u.id=r.account_id
+	err := tx.QueryRow(ctx, `SELECT r.id, r.account_id, u.primary_email, r.sealed FROM recipes r JOIN users u ON u.id=r.account_id
 	 WHERE r.name=$1 AND r.revoked_at IS NULL AND coalesce(r.team_id,'')=$2 AND (r.account_id=$3 OR r.team_id IS NOT NULL AND $4)`,
-		r.Recipe, sc.w.TeamID, sc.actor.AccountID, sc.readsPolicy()).Scan(&id, &creator, &email, &canonical, &sealed)
+		r.Recipe, sc.w.TeamID, sc.actor.AccountID, sc.readsPolicy()).Scan(&id, &creator, &email, &sealed)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return "", &PolicyInvalidError{Errors: policy.Errors{{Path: "/recipe", Code: "unknown_recipe", Message: "this workspace has no recipe named " + r.Recipe}}}
 	}
@@ -299,7 +347,7 @@ func recipeReachTx(ctx context.Context, tx *db.Tx, sc policyScope, r *PolicyExpl
 	var stored struct {
 		Reach []policy.ScopeEntry `json:"reach"`
 	}
-	if _, canonical, err = tx.UnsealRecipe(sealed, "", canonical); err != nil {
+	if _, canonical, err = tx.UnsealRecipe(sealed); err != nil {
 		return "", err
 	}
 	if err = json.Unmarshal(canonical, &stored); err != nil {

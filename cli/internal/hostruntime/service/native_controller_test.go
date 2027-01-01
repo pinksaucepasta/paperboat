@@ -407,7 +407,7 @@ func TestLaunchdEnableThenStartDoesNotRestartTheStartedJob(t *testing.T) {
 }
 
 // lingeringLaunchd models launchd after bootout: the old job stays registered while it exits, and
-// bootstrap fails until it is gone (macOS pb pair, 2026-11-04: the new daemon was never loaded).
+// bootstrap fails until it is gone.
 type lingeringLaunchd struct {
 	calls              [][]string
 	exitingPrints      int

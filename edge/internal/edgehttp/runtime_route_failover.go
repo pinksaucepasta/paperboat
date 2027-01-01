@@ -5,12 +5,10 @@ import (
 	"net/http"
 )
 
-// A route has at most two carriers here: the current one and, for a moment after a worker
-// handover (pb update), the standby the same machine's newer carrier replaced. Requests go to a
-// live carrier whose host is not draining first; an idempotent request that fails on one carrier
-// before any response is retried once on the other, the way net/http replays a GET on a broken
-// reused connection (net/http/request.go isReplayable) and ngrok swaps a reconnected session in
-// before the old one closes (ngrok-go internal/tunnel/client/reconnecting.go swapRaw).
+// A route has at most two carriers here: the current one and, for a moment after a worker handover, the
+// standby it replaced. Requests go to a live carrier whose host is not draining first; an idempotent
+// request that fails on one before any response is retried once on the other, as net/http replays a GET
+// on a broken reused connection.
 
 // runtimeCandidate is one carrier of a route with the channel closed when it is withdrawn.
 type runtimeCandidate struct {

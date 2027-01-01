@@ -176,11 +176,8 @@ func (e *Execution) removeReader(id uint64) {
 	e.mu.Unlock()
 }
 
-// abandon ends a command no client has been attached to for DetachedLinger,
-// like Teleport's lingerAndDie (lib/srv/sess.go) for a party-less session and
-// Tailscale's killProcessOnContextDone (ssh/tailssh/tailssh.go) once the
-// channel is gone: SIGTERM, then SIGKILL after CancelGrace. A reattach within
-// the linger stops the timer.
+// abandon ends a command no client has been attached to for DetachedLinger: SIGTERM, then SIGKILL
+// after CancelGrace. A reattach within the linger stops the timer.
 func (e *Execution) abandon() {
 	e.mu.Lock()
 	e.linger = nil

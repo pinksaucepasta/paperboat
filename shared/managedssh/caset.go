@@ -26,13 +26,11 @@ var (
 	ErrExpired       = errors.New("managed SSH CA set is expired or not yet valid")
 )
 
-// CASetClaims is what the server signs for one machine: the user CA keys it trusts, the principal every certificate
-// must carry and the key IDs it refuses. OwnerAccountID is the account the CA keys belong to (the machine's owner): a
-// host pins it from a server-authenticated source it holds itself (the enrolment JWT's account_id, the recipe
-// session's account_id, GET /v1/me), so the set of a machine in another account is refused. Version grows with every
-// change of keys or revocations and never goes down, so a host refuses a replayed older set (TUF: a client never
-// accepts older metadata). Revocations have no count cap (6475298dd3): the server keeps a key ID only while its
-// certificate is valid.
+// CASetClaims is what the server signs for one machine: the user CA keys it trusts, the principal every
+// certificate must carry and the key IDs it refuses. OwnerAccountID owns the CA keys (the machine's owner):
+// a host pins it from a server-authenticated source it holds itself, so another account's set is refused.
+// Version grows with every change and never goes down, so a replayed older set is refused. Revocations have
+// no count cap: the server keeps a key ID only while its certificate is valid.
 type CASetClaims struct {
 	Type              string `json:"typ"`
 	MachineID         string `json:"machine_id"`
@@ -86,13 +84,18 @@ type PairingOwnerClaims struct {
 	TokenSHA256 string `json:"token_sha256"`
 	AccountID   string `json:"account_id"`
 	Email       string `json:"email"`
-	IssuedAt    int64  `json:"iat"`
-	ExpiresAt   int64  `json:"exp"`
+	// MachineID and MachineAccountID, once the token was used: the machine it enrolled and the account the server keeps it
+	// under, whose CAs its CA sets carry. Another account than AccountID when an admin sets up a team's machine again.
+	MachineID        string `json:"machine_id,omitempty"`
+	MachineAccountID string `json:"machine_account_id,omitempty"`
+	IssuedAt         int64  `json:"iat"`
+	ExpiresAt        int64  `json:"exp"`
 }
 
 // Check validates the claims on their own and the iat/exp window at now (clockleeway).
 func (c PairingOwnerClaims) Check(now time.Time) error {
 	if len(c.TokenSHA256) != 64 || strings.Trim(c.TokenSHA256, "0123456789abcdef") != "" || !ValidAccountID(c.AccountID) ||
+		(c.MachineID != "" || c.MachineAccountID != "") && (!ValidAccountID(c.MachineID) || !ValidAccountID(c.MachineAccountID)) ||
 		c.Email == "" || len(c.Email) > 320 || strings.ContainsAny(c.Email, "\r\n\t\x00 ") ||
 		c.IssuedAt <= 0 || c.ExpiresAt <= c.IssuedAt || c.ExpiresAt-c.IssuedAt > int64(MaxPairingOwnerLifetime/time.Second) {
 		return ErrInvalidClaims

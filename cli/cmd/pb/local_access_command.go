@@ -30,7 +30,7 @@ func localAccessConfigCommand() *cobra.Command {
 	command := &cobra.Command{
 		Use:   "local-access",
 		Short: "Show the domains of private addresses",
-		Long:  "Show the domains this computer uses for private addresses such as https://3000.homelab.<domain>. A workspace adds its own with `pb domain add <domain> --for private`; every computer and phone of the workspace then uses it by itself.",
+		Long:  "Show the domains this computer uses for private addresses such as https://3000.homelab.<domain>. A workspace adds its own with `pb domain add <domain> --for private`; every computer and app machine of the workspace then uses it by itself.",
 	}
 	show := &cobra.Command{Use: "show", Short: "Show the domains of private addresses", Long: "Show the domains this computer uses for private addresses, and for each private domain whether it works here. This is a read-only view: it changes nothing.", Args: commandArgs(cobra.NoArgs), RunE: func(command *cobra.Command, _ []string) error {
 		cfg, err := config.Load(configPathFlag(command))
@@ -70,7 +70,7 @@ var privateDomainStates = map[string]string{
 	machineguard.PrivateDomainReady:    "works on this computer",
 	machineguard.PrivateDomainChecking: "being checked",
 	machineguard.PrivateDomainRefused:  "not used: its DNS records do not lead to this computer, or it is not verified",
-	machineguard.PrivateDomainBlocked:  "not used yet: this network blocks the DNS check, which needs https://1.1.1.1 and https://8.8.8.8",
+	machineguard.PrivateDomainBlocked:  "not used yet: this network blocks the public DNS check used to verify the name",
 }
 
 func writeLocalAccessShow(command *cobra.Command, cfg *config.Config) error {

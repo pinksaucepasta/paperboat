@@ -9,7 +9,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/shared/reporting"
 )
 
-// TestFaultCarriesSharedFields keeps the deleted reporting.MissingFaultFields
+// TestFaultCarriesSharedFields keeps the MissingFaultFields
 // check inline: every RequiredFaultFields entry must name a Fault field by
 // json tag (or snake_case field name).
 func TestFaultCarriesSharedFields(t *testing.T) {

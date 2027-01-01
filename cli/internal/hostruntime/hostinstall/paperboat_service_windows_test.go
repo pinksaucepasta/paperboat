@@ -155,7 +155,7 @@ func TestStateDirectoryDACLs(t *testing.T) {
 	if strings.Contains(base, "OICI;FA;;;"+testSID) || !strings.Contains(base, testSID) {
 		t.Fatalf("base DACL must let the login user traverse, not own: %q", base)
 	}
-	if !strings.HasPrefix(base, "D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)") { // W2-3: ssh\ inherits them
+	if !strings.HasPrefix(base, "D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)") { // ssh\ inherits them
 		t.Fatalf("base DACL must pass SYSTEM and Administrators on to what is made in it: %q", base)
 	}
 	for _, sddl := range []string{windowsRootDACL(), user, base} {
@@ -192,7 +192,7 @@ func TestInstallRequestValidation(t *testing.T) {
 		"newline user":  func(r *InstallRequest) { r.User = "ana\nroot" },
 		"relative home": func(r *InstallRequest) { r.Home = `Users\ana` },
 		"bad url":       func(r *InstallRequest) { r.ControlURL = "file:///c:/x" },
-		// L3: the Unix installer's control URL rule (ValidControlURL).
+		// The Unix installer's control URL rule (ValidControlURL).
 		"plain http remote":     func(r *InstallRequest) { r.ControlURL = "http://control.example" },
 		"userinfo in url":       func(r *InstallRequest) { r.ControlURL = "https://u:p@control.example" },
 		"query in url":          func(r *InstallRequest) { r.ControlURL = "https://control.example/?a=1" },
@@ -203,7 +203,7 @@ func TestInstallRequestValidation(t *testing.T) {
 		"local service":         func(r *InstallRequest) { r.UserSID = "S-1-5-19" },
 		"admins group":          func(r *InstallRequest) { r.UserSID = "S-1-5-32-544" },
 		"digest without length": func(r *InstallRequest) { r.SourceLength = 0 },
-		// D14: the digest is required and well formed, as on Unix.
+		// The digest is required and well formed, as on Unix.
 		"no digest":             func(r *InstallRequest) { r.SourceSHA256, r.SourceLength = "", 0 },
 		"length without digest": func(r *InstallRequest) { r.SourceSHA256 = "" },
 		"short digest":          func(r *InstallRequest) { r.SourceSHA256 = strings.Repeat("a", 63) },
@@ -286,7 +286,7 @@ func TestWindowsEnrollmentRoundTrip(t *testing.T) {
 		!strings.Contains(string(data), `"name":"build-box"`) {
 		t.Fatalf("enrollment = %q, %v", data, err)
 	}
-	// win-diff-1 W3: the first paperboatd start used to delete it, so an enrollment that failed once was gone for good.
+	// An enrollment that fails once must not lose it: the first paperboatd start does not delete it.
 	if again, err := ReadWindowsEnrollment(); err != nil || string(again) != string(data) {
 		t.Fatalf("the enrollment is gone before a host child confirmed it: %q %v", again, err)
 	}
@@ -347,8 +347,8 @@ func TestEnsureWindowsDirectoryOwner(t *testing.T) {
 	}
 }
 
-// P-17: a second, standard account must be able to start pb.exe, or Windows answers "Access is denied" before pb can
-// say who set it up. The installed file (and so every file the updater stages beside it) grants Users read and run,
+// A second, standard account must be able to start pb.exe, or Windows answers "Access is denied"
+// before pb can say who set it up. The installed file and every staged file grant Users read and run,
 // and no write; nor does its folder.
 func TestInstalledBinaryAdmitsEveryLocalUserToReadAndRun(t *testing.T) {
 	if allowed, err := checkAdministrator(); err != nil {
@@ -373,7 +373,8 @@ func TestInstalledBinaryAdmitsEveryLocalUserToReadAndRun(t *testing.T) {
 		t.Fatal(err)
 	}
 	windowstest.RequireUsersReadRunNoWrite(t, target)
-	// W2-9: Users read and run, but neither pb.exe nor its folder is writable by anyone but SYSTEM or Administrators.
+	// Users read and run, but neither pb.exe nor its folder is writable by anyone but SYSTEM or
+	// Administrators.
 	for _, path := range []string{target, dir} {
 		if err := statedir.CheckAdminOnly(path); err != nil {
 			t.Fatalf("a non-administrator could change %s: %v", path, err)

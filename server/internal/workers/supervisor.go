@@ -85,7 +85,7 @@ func (s *Supervisor) Run(ctx context.Context) error {
 }
 
 // runTerm starts every worker and returns nil when all return cleanly, or the context error. A worker that
-// fails is restarted after a jittered backoff instead of stopping its siblings and the server (F21-16): its
+// fails is restarted after a jittered backoff instead of stopping its siblings and the server: its
 // failure is already recorded by the worker's observer. joined closes once every worker has returned.
 func (s *Supervisor) runTerm(ctx context.Context) (<-chan struct{}, error) {
 	joined := make(chan struct{})

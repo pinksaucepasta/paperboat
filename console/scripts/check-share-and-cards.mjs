@@ -59,22 +59,25 @@ await Promise.all([
     const share = dialog.getByRole("button", { name: "Share", exact: true })
     pass(
       "with several teams none is chosen, and Share waits",
-      (await field.inputValue()) === "" && (await share.isDisabled()),
+      /Choose a team/.test(await field.innerText()) && (await share.isDisabled()),
     )
-    const refused = await field.locator("option:disabled").allInnerTexts()
+    await field.click()
+    const refused = await page.locator('[role="option"][aria-disabled="true"]').allInnerTexts()
     pass(
       "teams that can't take it say why",
-      refused.some((t) => /Bank \(sign in/.test(t)) && refused.some((t) => /Old project \(suspended/.test(t)),
+      refused.some((t) => /Bank/.test(t) && /sign in/.test(t)) &&
+        refused.some((t) => /Old project/.test(t) && /suspended/.test(t)),
       refused.join(", "),
     )
-    await field.selectOption("full")
+    await page.getByRole("option", { name: /^Full/ }).click()
     await share.click()
     await dialog.getByRole("alert").waitFor()
     pass(
       "a team at its limit is said in the dialog, the choice kept",
-      /limit reached: 100 of 100 machines/.test(await text(dialog)) && (await field.inputValue()) === "full",
+      /limit reached: 100 of 100 machines/.test(await text(dialog)) && /Full/.test(await field.innerText()),
     )
-    await field.selectOption("platform")
+    await field.click()
+    await page.getByRole("option", { name: /^Platform/ }).click()
     pass(
       "another choice clears the error and says who accepts",
       (await dialog.getByRole("alert").count()) === 0 && /owner or admin accepts it/.test(await text(dialog)),
@@ -114,7 +117,7 @@ await Promise.all([
   }),
   flow("a file's link", async () => {
     const page = await open("rows", "/files?machine=m1")
-    await page.getByRole("button", { name: "Share a file or folder" }).filter({ visible: true }).first().click()
+    await page.getByRole("button", { name: "Share files", exact: true }).filter({ visible: true }).first().click()
     const dialog = page.getByRole("dialog")
     const who = dialog.getByRole("button", { name: /^Who can open it/ })
     await who.waitFor()
@@ -161,10 +164,10 @@ await Promise.all([
     await card.getByRole("button", { name: "Linux: 2" }).click()
     await rows.nth(2).waitFor({ state: "detached" })
     pass("a system's count filters the table to as many rows", (await rows.count()) === 2)
-    await card.getByRole("button", { name: "Phone: 1" }).click()
+    await card.getByRole("button", { name: "App: 1" }).click()
     await rows.nth(1).waitFor({ state: "detached" })
-    pass("so does the phones'", /Pixel 9/.test(await text(rows.first())), await text(rows.first()))
-    await card.getByRole("button", { name: "Phone: 1" }).click()
+    pass("the App count filters the table too", /Pixel 9/.test(await text(rows.first())), await text(rows.first()))
+    await card.getByRole("button", { name: "App: 1" }).click()
     await rows.nth(4).waitFor()
     pass("again clears it", (await page.getByPlaceholder("Search machines").inputValue()) === "")
     await page.getByRole("button", { name: "Filter" }).first().click()

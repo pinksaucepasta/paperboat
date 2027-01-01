@@ -36,10 +36,9 @@ func asidePath(binary, version string) string {
 	}
 }
 
-// swapIn gives the verified staged file pb.exe's access list (statedir.WindowsBinaryDACL: every local user reads and
-// runs it, only SYSTEM and Administrators write it), moves the running pb.exe aside and the staged file in. If the
-// second move fails, the old one is moved back with the access list it had. The list is set, not inherited from the
-// folder, so a folder that lost the Users entry never yields a pb.exe other accounts cannot start (P-17).
+// swapIn gives the staged file pb.exe's access list (statedir.WindowsBinaryDACL), moves the running
+// pb.exe aside and the staged file in; if the second move fails the old one is moved back. The list is
+// set, not inherited, so a folder that lost the Users entry never yields a pb.exe others cannot start.
 func swapIn(ctx context.Context, staged, binary, replacedVersion string) error {
 	if err := setBinaryDACL(staged); err != nil {
 		return fmt.Errorf("setting the new pb.exe's access list (pb.exe is unchanged): %w; if this repeats, reinstall with pb install from an elevated terminal", err)
@@ -112,7 +111,7 @@ func cleanupReplaced(binary string) {
 }
 
 // checkBinaryLocation refuses to replace a pb.exe, or one in a directory, that someone other than SYSTEM or
-// Administrators owns or can write: the updater does not rely on the installer's ACL alone (P7 review).
+// Administrators owns or can write: the updater does not rely on the installer's ACL alone.
 func checkBinaryLocation(binary string) error {
 	for _, path := range []string{binary, filepath.Dir(binary)} {
 		if err := checkAdminOnly(path); err != nil {

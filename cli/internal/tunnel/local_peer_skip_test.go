@@ -8,8 +8,8 @@ import (
 	"testing"
 )
 
-// F3-15 N4: a probe link attaches from the cursor of its dial while the stalled link it replaces still delivers
-// output; the replayed part came back as duplicate lines. An adopted link drops what the terminal already has.
+// A probe link attaches from the cursor of its dial while the stalled link it replaces still delivers output. An
+// adopted link drops what the terminal already has.
 func TestLocalPeerConnDropsReplayedOutputAnotherLinkDelivered(t *testing.T) {
 	client, peer := net.Pipe()
 	defer peer.Close()
@@ -40,10 +40,9 @@ func TestLocalPeerConnDropsReplayedOutputAnotherLinkDelivered(t *testing.T) {
 	}
 }
 
-// F3-15 N13: the probe link replays from the cursor of its dial as ONE frame (bytes 100..160) while the stalled link
-// delivered through 130 after the network came back. The frame is not wholly delivered, so dropping whole frames left
-// the 30 bytes the terminal already had (66 duplicated lines after a 60 s black hole). A frame that continues the
-// link's own byte cursor is trimmed to what the terminal lacks; a frame that does not (a screen checkpoint) is never cut.
+// The probe link replays from the cursor of its dial as one frame (bytes 100..160) while the stalled link delivered
+// through 130. A frame that continues the link's own byte cursor is trimmed to what the terminal lacks; a frame that
+// does not (a screen checkpoint) is never cut.
 func TestLocalPeerConnTrimsAReplayFrameThatStraddlesWhatAnotherLinkDelivered(t *testing.T) {
 	for name, tc := range map[string]struct {
 		baseline uint64

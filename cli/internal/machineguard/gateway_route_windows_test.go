@@ -29,9 +29,9 @@ func testGateway(t *testing.T, address string, port int, owner func(net.Conn) (s
 	return listener, routes
 }
 
-// F23-01: one gateway listener shared by two OS users queues each connection for the daemon of the user that
-// opened it, never the other's; a user without a route, an unattributable connection and a route whose daemon
-// left get the refusal page on port 80 and reach no daemon.
+// One gateway listener shared by two OS users queues each connection for the daemon of the user that opened it, never
+// the other's; a user without a route, an unattributable connection and a route whose daemon left get the refusal page
+// on port 80 and reach no daemon.
 func TestGatewayRoutesEachConnectionToItsUsersDaemon(t *testing.T) {
 	const userA, userB, userC = "S-1-5-21-1-2-3-1001", "S-1-5-21-1-2-3-1002", "S-1-5-21-1-2-3-1003"
 	var mu sync.Mutex
@@ -130,10 +130,10 @@ func TestGatewayRouteQueueIsBoundedAndClosedWithTheRoute(t *testing.T) {
 	}
 }
 
-// F23-01 on a device: run as an administrator with PB_TWO_USER_SIDS=<sid>,<sid> and PB_TWO_USER_ADDRESS=<ip:port>
-// while each of those OS users runs `curl http://<ip:port>/<its own SID>` in a loop (a new process per
-// connection). The kernel-attributed gateway must queue each request on its own user's route only, 20 each, and
-// refuse this process's own connections (a user without a route) with the refusal page.
+// On a device: run as an administrator with PB_TWO_USER_SIDS=<sid>,<sid> and PB_TWO_USER_ADDRESS=<ip:port> while each
+// of those OS users runs `curl http://<ip:port>/<its own SID>` in a loop (a new process per connection). The gateway
+// must queue each request on its own user's route only, 20 each, and refuse this process's own connections (a user
+// without a route) with the refusal page.
 func TestGatewayRoutesTwoOSUsersOnDevice(t *testing.T) {
 	sids := strings.Split(os.Getenv("PB_TWO_USER_SIDS"), ",")
 	address := os.Getenv("PB_TWO_USER_ADDRESS")

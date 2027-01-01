@@ -21,6 +21,8 @@ func BenchmarkRelayForward(b *testing.B) {
 	ga, gb := f.grant(ka, ca, "a"), f.grant(kb, cb, "b")
 	pairScopes(&ga, &gb)
 	sender, receiver := f.client(address, ca, ga), f.client(address, cb, gb)
+	receiver.config.Process = process(1, 1)
+	sender.config.PeerProcess = func(key.NodePublic, []byte) Process { return process(1, 1) }
 	connect(b, sender)
 	connect(b, receiver)
 	var received, lost atomic.Int64

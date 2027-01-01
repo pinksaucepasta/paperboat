@@ -86,7 +86,7 @@ func TestDiskStoreKeepsPrivateFilesAndSkipsUnsafeOnes(t *testing.T) {
 	}
 }
 
-// The deploy outage: a new edge process serves the previous process's certificate at once, and the server's delivery for
+// A new edge process serves the previous process's certificate at once, and the server's delivery for
 // the new epoch then replaces it through the usual fences, with no conflict and no leftover entry.
 func TestRegistryRestoresPersistedCertificatesBeforeTheServerRedelivers(t *testing.T) {
 	store, err := NewDiskStore(filepath.Join(t.TempDir(), "certificates"))

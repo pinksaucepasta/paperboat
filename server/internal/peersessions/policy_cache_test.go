@@ -13,12 +13,10 @@ import (
 	"github.com/pinksaucepasta/paperboat/shared/peernetwork"
 )
 
-// usePolicyCache runs the service's policy LISTEN session for the test and makes each configuration read its own
-// writes: before a cached document is read it sends a marker notification and waits until the listener has applied
-// it. Notifications reach a listener in commit order, so every notification committed before the marker has been
-// applied too. A test that changes state and asks again therefore gets a fresh document exactly when a notification
-// named a party of the old one: a mutation path without one fails the test's own assertion on the new document.
-// The relay node rows (relay_nodes.go) are reused for at most relayNodeTTL by design; the hook drops them too.
+// usePolicyCache runs the policy LISTEN session and makes each configuration read its own writes: before a cached
+// document is read it sends a marker notification and waits for the listener to apply it. Notifications arrive in
+// commit order, so a mutation path that notifies nothing fails the test's own assertion. The hook drops the cached relay
+// node rows too.
 func usePolicyCache(t *testing.T, s *NetworkService, store *db.DB) {
 	t.Helper()
 	var mu sync.Mutex

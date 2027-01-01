@@ -1,0 +1,37 @@
+.nh
+.TH "PB-SERVICE-TARGET" "1" "Sep 2026" "Paperboat" "Paperboat CLI"
+
+.SH NAME
+pb-service-target - Change the address of a published host
+
+
+.SH SYNOPSIS
+\fBpb service target <service> <ip|host> [flags]\fP
+
+
+.SH DESCRIPTION
+Point a published host at another IP address or DNS name on its machine's network.
+<service> is <name>\&.<machine> or its id. Its name, its 127.100.128.x address, who may
+reach it and the ports you added stay; the other ports are found again.
+
+.PP
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
+
+
+.SH OPTIONS
+\fB-h\fP, \fB--help\fP
+	help for target
+
+.PP
+\fB--json\fP
+	print JSON
+
+
+.SH EXAMPLE
+.EX
+  pb service target nas.homelab 192.168.1.40
+.EE
+
+
+.SH SEE ALSO
+\fBpb-service(1)\fP

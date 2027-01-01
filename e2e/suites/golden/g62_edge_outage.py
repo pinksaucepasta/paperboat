@@ -73,7 +73,7 @@ def gone_status(url, want=404):
         timeout=1800, needs=['account', 'devices:1'],
         breaks={'edge-not-cut': 'the DROP rules name a TEST-NET address instead of the control server, so the edge is '
                                 'never cut and the packets-dropped check fails'},
-        proof_pending='not run live yet: cuts one configured-environment edge off control for 100 s; coordinator runs it')
+        proof_pending='not run live yet: it cuts a live edge off control for 100 s')
 def run(t):
     account = t.account()
     machine = t.machine(account, 'host')  # claimed first: the host budget walks this body with no processes allowed

@@ -71,11 +71,11 @@ await drive(async (h) => {
     }
     return false
   }, 90000, "Manage billing opens the test-mode billing portal")
-  // Stripe's portal opens on Overview (the plan card, "$8.00 due <date>"); its invoices are under the History tab (screenshot of
-  // 2026-12-17). The older layout had no such tab and listed them on the page.
+  // Stripe's portal opens on Overview (the plan card, "$8.00 due <date>"); its invoices are under the History
+  // tab. Another layout has no such tab and lists them on the page.
   await portal.getByText("History", { exact: true }).first().click({ timeout: 20000 }).catch(() => {})
-  // The whole page, not what follows an "Invoice history" heading: Stripe words and places that heading itself, and a
-  // failure that found no heading (2026-12-17, 3 of 3) said nothing of what the portal did show.
+  // The whole page, not what follows an "Invoice history" heading: Stripe words and places that heading
+  // itself, and a failure that found no heading would say nothing of what the portal did show.
   let history = ""
   await until(async () => {
     history = await portal.locator("body").innerText().catch(() => "")

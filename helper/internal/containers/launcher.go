@@ -31,8 +31,7 @@ const HandoverTimeout = StartupTimeout + DrainTimeout
 const commandTimeout = 15 * time.Second
 
 // StopTimeout bounds stopping and removing a runtime container: docker stop waits up to the edge's whole
-// drain (its --stop-timeout is DrainTimeout), plus the inspect and remove around it. A plain pbh stop
-// gave the edge 5 s (docker stop --time 5), which cut its open temporary tunnel websockets mid-drain (1006, prod 12-05..12-11).
+// drain (--stop-timeout DrainTimeout), plus the inspect and remove around it.
 const StopTimeout = DrainTimeout + 2*commandTimeout
 
 type Launcher struct {
@@ -62,10 +61,10 @@ func (l *Launcher) Validate(ctx context.Context, capability, componentDir string
 // so a bad reference or registry failure surfaces before anything is changed. login is nil for a public image.
 func EnsureImage(ctx context.Context, image string, login *RegistryLogin) error {
 	if _, err := exec.LookPath("docker"); err != nil {
-		return errors.New("Docker is unavailable; run the self-host installer")
+		return errors.New("Docker is not installed; run the self-host installer")
 	}
 	if _, err := docker(ctx, "info", "--format", "{{.ServerVersion}}"); err != nil {
-		return errors.New("connect Docker daemon failed; start Docker and retry")
+		return errors.New("could not reach Docker; run sudo systemctl start docker and try again")
 	}
 	const format = `{"Os":{{json .Os}},"Architecture":{{json .Architecture}}}`
 	b, err := docker(ctx, "image", "inspect", "--format", format, image)
@@ -77,12 +76,12 @@ func EnsureImage(ctx context.Context, image string, login *RegistryLogin) error 
 			return err
 		}
 		if err != nil {
-			return errors.New("pull runtime image failed; check registry access and image configuration")
+			return errors.New("could not download the container image; check registry access and the image setting")
 		}
 		b, err = docker(ctx, "image", "inspect", "--format", format, image)
 	}
 	if err != nil {
-		return errors.New("inspect runtime image failed")
+		return errors.New("could not inspect the container image")
 	}
 	var info struct{ Os, Architecture string }
 	if json.Unmarshal(b, &info) != nil || info.Os != "linux" || info.Architecture != runtime.GOARCH {
@@ -116,7 +115,7 @@ func (l *Launcher) Run(ctx context.Context, capability, componentDir string, out
 		return err
 	}
 	if exists && info.Owner != owner {
-		return errors.New("runtime container belongs to another installation; nothing changed")
+		return errors.New("this container belongs to another Paperboat installation; nothing was changed")
 	}
 	spec, err := l.runtimeSpec(ctx, capability, image)
 	if err != nil {
@@ -157,7 +156,7 @@ func (l *Launcher) Run(ctx context.Context, capability, componentDir string, out
 	logs.WaitDelay = 2 * time.Second
 	if err := logs.Start(); err != nil {
 		stopLogs()
-		return errors.New("follow runtime container logs failed")
+		return errors.New("could not read the container logs")
 	}
 	logsDone := make(chan error, 1)
 	go func() { logsDone <- logs.Wait() }()
@@ -240,7 +239,7 @@ func (l *Launcher) handOver(ctx context.Context, capability, image, name, owner 
 		return err
 	}
 	if _, err := docker(ctx, "rename", next, name); err != nil {
-		return errors.New("rename the replacement runtime container failed; it keeps serving as " + next)
+		return errors.New("could not rename the new container; it keeps serving as " + next)
 	}
 	return nil
 }
@@ -338,11 +337,11 @@ func removeOwnedContainer(ctx context.Context, name, owner string, info containe
 		_, err := dockerWithDeadline(stop, "stop", name)
 		cancel()
 		if err != nil {
-			return errors.New("stop owned runtime container failed; state retained")
+			return errors.New("could not stop the container; its data was kept")
 		}
 	}
 	if _, err := docker(ctx, "rm", name); err != nil {
-		return errors.New("remove stopped runtime container failed; state retained")
+		return errors.New("could not remove the stopped container; its data was kept")
 	}
 	return nil
 }
@@ -393,10 +392,8 @@ func (b *cappedOutput) Write(p []byte) (int, error) {
 func (b *cappedOutput) Bytes() []byte { return b.buf.Bytes() }
 func (b *cappedOutput) Len() int      { return b.buf.Len() }
 
-// readinessBaseline is the process epoch a container must differ from to count as ready. A fresh
-// start must show a new epoch. An adopted container, and a replacement that took over by handover,
-// serve under the epoch they already have (the handover inherits it on purpose), so any epoch is
-// fine (the test host, 2026-11-05: a handed-over tunnel was killed 45 s later for "not becoming ready").
+// readinessBaseline is the process epoch a container must differ from to count as ready. A fresh start must
+// show a new epoch. An adopted or handed-over one serves under the epoch it has, so any epoch is fine.
 func readinessBaseline(servingEpoch string, adopted, handedOver bool) string {
 	if adopted || handedOver {
 		return ""

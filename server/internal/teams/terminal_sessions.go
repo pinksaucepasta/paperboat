@@ -3,9 +3,27 @@ package teams
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"github.com/jackc/pgx/v5"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
+	"github.com/pinksaucepasta/paperboat/shared/policy"
 )
+
+// ErrTerminalSharingRefused is a share the workspace policy's terminal_sharing forbids.
+var ErrTerminalSharingRefused = errors.New("the workspace policy does not allow this terminal sharing")
+
+// CheckTerminalSharingTx refuses sharing the terminal with people who sign in (a team, "" for named ones), or with anyone
+// who has its code, where terminal_sharing forbids it.
+func CheckTerminalSharingTx(ctx context.Context, tx *db.Tx, session, team string, code bool) error {
+	var mode string
+	if err := tx.QueryRow(ctx, `SELECT terminal_sharing_mode($1,terminal_policy_teams($1)||array_remove(ARRAY[$2::text],''))`, session, team).Scan(&mode); err != nil {
+		return err
+	}
+	if mode == policy.RecordingSharingOff || code && mode != policy.RecordingSharingAnyone {
+		return ErrTerminalSharingRefused
+	}
+	return nil
+}
 
 func (s *Service) GrantTerminalSession(ctx context.Context, account, team string, r TerminalSessionGrantRequest) (Team, error) {
 	if !validID(r.TerminalSessionID) || (r.Active && r.RuntimeGeneration < 1) || (r.Audience != "all_members" && r.Audience != "selected_member") || (r.Role != "viewer" && r.Role != "interactive") || (r.Audience == "all_members" && r.AccountID != "") || (r.Audience == "selected_member" && !validID(r.AccountID)) {
@@ -28,6 +46,11 @@ func (s *Service) GrantTerminalSession(ctx context.Context, account, team string
 		}
 		if r.Active && (!reported.Valid || uint64(reported.Int64) != r.RuntimeGeneration) {
 			return ErrTerminalProcessChanged
+		}
+		if r.Active {
+			if err = CheckTerminalSharingTx(ctx, tx, r.TerminalSessionID, team, false); err != nil {
+				return err
+			}
 		}
 		if r.Audience == "selected_member" {
 			if _, ok := member(t, r.AccountID); !ok {

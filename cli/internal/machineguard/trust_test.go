@@ -9,7 +9,7 @@ import (
 )
 
 // pb trust reaches the guard running in this process and asks at the screen; without one it is an error, never a
-// silent success (DeepSeek P8 #1).
+// silent success.
 func TestTrustUsesTheRunningGuardWithPrompt(t *testing.T) {
 	if err := Trust(context.Background()); !errors.Is(err, ErrNotInProcess) {
 		t.Fatalf("Trust without a guard = %v, want ErrNotInProcess", err)

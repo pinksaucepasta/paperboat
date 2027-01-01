@@ -31,7 +31,7 @@ func TestBindingRequiresExactCurrentLoopbackTarget(t *testing.T) {
 			}
 		})
 	}
-	// Past its expiry a binding is refused by name, so the host logs why (F21-02).
+	// Past its expiry a binding is refused by name, so the host logs why.
 	expired := validBinding(now)
 	expired.ExpiresAt = now
 	if !errors.Is(expired.Validate(now), ErrExpired) {

@@ -139,9 +139,8 @@ func (openQuota) CheckWorkspaceBandwidthTx(context.Context, *db.Tx, string, time
 }
 
 // A Record that waits for its node's lock decides on what the holder committed: an edge's old and new process pull
-// at once during a switch, and a waiter that took its snapshot before the wait failed with 40001 until its retries
-// ran out (503 on the edge's desired-state pull, 2026-11-12 17:17Z). Here the holder changes the workspace row
-// Record locks; the waiter must succeed on its first attempt.
+// at once during a switch, and a waiter with a snapshot from before the wait would fail with 40001 until its retries
+// ran out. The holder changes the workspace row Record locks; the waiter must succeed on its first attempt.
 func TestRecordWaitingForItsNodeDecidesOnTheHoldersCommitOnPostgres(t *testing.T) {
 	store := testStore(t)
 	ctx := context.Background()

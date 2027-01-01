@@ -1,15 +1,13 @@
-// Package devicedetect names the kind of machine the daemon runs on (a shared/devicetype id), so the console
-// and the app can draw the right icon without the user saying so. It never guesses: when the signals do not
-// settle it, the answer is "" and the server shows the machine as unknown (the user can override it there).
+// Package devicedetect names the kind of machine the daemon runs on (a shared/devicetype id), so the
+// console and the app can draw the right icon. It never guesses: when the signals do not settle it,
+// the answer is "" and the machine shows as unknown (the user can override it).
 //
-// The decisions are pure functions over file contents or command output (below, and in winprobe.go) so each OS
-// has fixture tests; detect_<os>.go only reads the host. No PowerShell/WMI and no console windows: Windows
-// uses syscalls and the registry only.
+// The decisions are pure functions over file contents or command output (below and in winprobe.go);
+// detect_<os>.go only reads the host. Windows uses syscalls and the registry only: no PowerShell or
+// WMI, and no console windows.
 //
-// Prior art, copied: ~/ref/t3code/apps/server/src/environment/ServerEnvironmentMachine.ts (DMI_CHASSIS_KINDS,
-// VIRTUALIZATION_MARKERS, machineKindFromAppleProductName, machineKindFromDmi, detectDarwinMachineKind,
-// detectLinuxMachineKind: same tables, same order). Added here: single-board computers from the devicetree
-// (tailscale hostinfo/hostinfo_linux.go deviceModelLinux reads the same file) and the Windows side.
+// The chassis, model and virtualization tables are adapted from T3 Code (MIT License,
+// Copyright (c) 2026 T3 Tools Inc.).
 package devicedetect
 
 import (
@@ -28,7 +26,7 @@ func Detect() string {
 	return ""
 }
 
-// chassisKinds is SMBIOS 3.x System Enclosure types (table 17), as in T3 Code's DMI_CHASSIS_KINDS.
+// chassisKinds is SMBIOS 3.x System Enclosure types (table 17).
 var chassisKinds = map[int]string{
 	3: devicetype.Desktop, 4: devicetype.Desktop, 5: devicetype.Desktop, 6: devicetype.Desktop, 7: devicetype.Desktop,
 	8: devicetype.Laptop, 9: devicetype.Laptop, 10: devicetype.Laptop, 13: devicetype.Desktop, 14: devicetype.Laptop,
@@ -38,7 +36,7 @@ var chassisKinds = map[int]string{
 	31: devicetype.Laptop, 32: devicetype.Laptop, 35: devicetype.Desktop,
 }
 
-// virtualizationMarkers are T3 Code's VIRTUALIZATION_MARKERS: VMs read as cloud regardless of chassis. Hyper-V is
+// virtualizationMarkers name VMs, which read as cloud regardless of chassis. Hyper-V is
 // matched by its product ("virtual machine"), since Surface shares its vendor.
 var virtualizationMarkers = []string{
 	"qemu", "kvm", "bochs", "vmware", "virtualbox", "innotek", "xen", "parallels", "amazon ec2",
@@ -57,7 +55,7 @@ func isVM(vendor, product string) bool {
 	return false
 }
 
-// appleKind is T3 Code's machineKindFromAppleProductName.
+// appleKind is the device kind an Apple product name stands for.
 func appleKind(name string) string {
 	n := strings.ToLower(strings.Join(strings.Fields(name), ""))
 	switch {
@@ -83,7 +81,7 @@ func ioregProductName(out string) string {
 	return ""
 }
 
-// dmiKind is T3 Code's machineKindFromDmi: virtualization, then Apple product names, then the chassis type.
+// dmiKind reads DMI values: virtualization, then Apple product names, then the chassis type.
 func dmiKind(chassisType, sysVendor, productName string) string {
 	if isVM(sysVendor, productName) {
 		return devicetype.Cloud
@@ -98,7 +96,7 @@ func dmiKind(chassisType, sysVendor, productName string) string {
 	return chassisKinds[n]
 }
 
-// linuxKind is T3 Code's detectLinuxMachineKind with single-board computers first: a Raspberry Pi has no DMI.
+// linuxKind checks single-board computers first: a Raspberry Pi has no DMI.
 // WSL is "linux" before DMI, because WSL 2 presents as a Hyper-V VM there.
 func linuxKind(kernelRelease, deviceTreeModel, chassisType, sysVendor, productName string) string {
 	if isSBC(deviceTreeModel) {

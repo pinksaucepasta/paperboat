@@ -14,6 +14,7 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -26,6 +27,8 @@ var (
 	ErrInvalid       = errors.New("invalid analytics request")
 	// ErrProvider wraps every upstream failure; the HTTP layer maps it to one safe 503 and keeps the cause for the log.
 	ErrProvider = errors.New("posthog query failed")
+	// ErrKeyRefused: PostHog answers, but not to this key.
+	ErrKeyRefused = errors.New("posthog refused the personal API key")
 )
 
 const (
@@ -51,18 +54,11 @@ type Service struct {
 	cfg    Config
 	client *http.Client
 	now    func() time.Time
-	mu     sync.Mutex
-	cache  map[string]cached
-	locks  map[string]*sync.Mutex
-}
-
-type cached struct {
-	at    time.Time
-	value any
+	cache  Cache
 }
 
 func New(cfg Config) *Service {
-	s := &Service{cfg: cfg, client: cfg.Client, now: cfg.Now, cache: map[string]cached{}, locks: map[string]*sync.Mutex{}}
+	s := &Service{cfg: cfg, client: cfg.Client, now: cfg.Now}
 	if s.now == nil {
 		s.now = time.Now
 	}
@@ -77,6 +73,26 @@ func New(cfg Config) *Service {
 	return s
 }
 
+// Live is the service of the project that is set now: with another project come another service and an empty cache.
+type Live struct {
+	Current func(context.Context) (Config, error)
+	mu      sync.Mutex
+	last    *Service
+}
+
+func (l *Live) Service(ctx context.Context) (*Service, error) {
+	cfg, err := l.Current(ctx)
+	if err != nil {
+		return nil, err
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if last := l.last; last == nil || last.cfg.Host != cfg.Host || last.cfg.ProjectID != cfg.ProjectID || last.cfg.Key != cfg.Key {
+		l.last = New(cfg)
+	}
+	return l.last, nil
+}
+
 // projectURL is the PostHog page for the operator to dig deeper (path is relative to the project).
 func (s *Service) projectURL(path string) string {
 	if !analyticsProject.MatchString(s.cfg.ProjectID) {
@@ -87,41 +103,15 @@ func (s *Service) projectURL(path string) string {
 
 var analyticsProject = regexp.MustCompile(`^[0-9]{1,20}$`)
 
-func (s *Service) configured() bool {
-	return s.cfg.Host != "" && s.cfg.ProjectID != "" && s.cfg.Key != ""
+// Configured is whether an admin set a project to read.
+func (s *Service) Configured() bool {
+	return s != nil && s.cfg.Host != "" && s.cfg.ProjectID != "" && s.cfg.Key != ""
 }
 
 type job struct {
 	name  string
 	query string
 	apply func([][]any) error
-}
-
-// cachedValue returns the fresh cache entry for key or runs fetch once (concurrent callers wait for it).
-func (s *Service) cachedValue(key string, ttl time.Duration, fetch func() (any, error)) (any, error) {
-	s.mu.Lock()
-	lock := s.locks[key]
-	if lock == nil {
-		lock = &sync.Mutex{}
-		s.locks[key] = lock
-	}
-	s.mu.Unlock()
-	lock.Lock() // one upstream fetch per key; waiters read the fresh cache entry
-	defer lock.Unlock()
-	s.mu.Lock()
-	hit, ok := s.cache[key]
-	s.mu.Unlock()
-	if ok && s.now().Sub(hit.at) < ttl {
-		return hit.value, nil
-	}
-	value, err := fetch()
-	if err != nil {
-		return nil, err
-	}
-	s.mu.Lock()
-	s.cache[key] = cached{at: s.now(), value: value}
-	s.mu.Unlock()
-	return value, nil
 }
 
 // runJobs runs the queries in parallel. An insight that failed is named in the returned map and left empty, so one
@@ -158,31 +148,30 @@ func (s *Service) runJobs(ctx context.Context, jobs []job) (map[string]string, e
 		}
 	}
 	if failed == len(jobs) {
+		if slices.ContainsFunc(errsByJob, func(err error) bool { return err != nil && errorCode(err) == "unauthorized" }) {
+			return nil, fmt.Errorf("%w: every insight failed: %w", ErrKeyRefused, firstError(errsByJob))
+		}
 		return nil, fmt.Errorf("%w: every insight failed: %w", ErrProvider, firstError(errsByJob))
 	}
 	return failures, nil
 }
 
 func (s *Service) checkRange(days int) (int, error) {
-	if s == nil || !s.configured() {
+	if !s.Configured() {
 		return 0, ErrNotConfigured
 	}
+	return CheckDays(days)
+}
+
+// CheckDays is the asked range, DefaultDays for 0, or ErrInvalid.
+func CheckDays(days int) (int, error) {
 	if days == 0 {
 		days = DefaultDays
 	}
-	if !allowedDays(days) {
+	if !slices.Contains(Days, days) {
 		return 0, ErrInvalid
 	}
 	return days, nil
-}
-
-func allowedDays(days int) bool {
-	for _, d := range Days {
-		if d == days {
-			return true
-		}
-	}
-	return false
 }
 
 func firstError(errs []error) error {

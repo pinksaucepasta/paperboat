@@ -16,11 +16,11 @@ func registerServerNodes(mux *http.ServeMux, opts httpapi.Options, enroller *ser
 		return
 	}
 	mux.Handle("GET /v1/admin/server-nodes", operatorRoute(opts, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		limit, ok := operatorPageLimit(w, r, 100)
+		limit, ok := operatorPageLimit(w, r)
 		if !ok {
 			return
 		}
-		page, err := servernodes.List(r.Context(), servernodes.ReplicaRead(r, enroller.DB), r.URL.Query().Get("after"), limit)
+		page, err := servernodes.List(r.Context(), servernodes.ReplicaRead(r, enroller.DB), r.URL.Query().Get("cursor"), limit)
 		if errors.Is(err, servernodes.ErrInvalidPage) {
 			writeError(w, r, 400, "invalid_request", "Use a bounded positive limit and a node id cursor.")
 			return
@@ -77,7 +77,7 @@ func serverNodeError(w http.ResponseWriter, r *http.Request, err error) {
 	case errors.Is(err, servernodes.ErrNotFound):
 		writeError(w, r, 404, "server_node_not_found", "No server node has this id. Refresh the list.")
 	case errors.Is(err, servernodes.ErrStale):
-		writeError(w, r, 409, "server_node_stopped", "The node has already seen the drain and is shutting down, so it can no longer be resumed (that works only in the first seconds). Remove it and enrol the slot again.")
+		writeError(w, r, 409, "server_node_stopped", "This node is already shutting down and can’t be resumed. Remove it and enroll a new node for this slot.")
 	case errors.Is(err, servernodes.ErrState):
 		writeError(w, r, 409, "server_node_state_conflict", "The node is not in a state this action applies to (only an active node can be drained, only a draining one resumed, and a removed one nothing). Refresh the list.")
 	case errors.Is(err, servernodes.ErrUsed):

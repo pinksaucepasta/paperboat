@@ -49,9 +49,8 @@ type Binding struct {
 type Peer struct {
 	Identity Binding `json:"identity"`
 	Scopes   []Scope `json:"scopes"`
-	// Endpoints are the peer's own candidate UDP addresses ("ip:port": its LAN interfaces, STUN-mapped and
-	// port-mapped addresses), so the engine can reach it directly with no relay (PLAN 3b "Direct paths without a
-	// relay"); absent until the peer reported some.
+	// Endpoints are the peer's own candidate UDP addresses ("ip:port": LAN, STUN-mapped and port-mapped), so
+	// the engine can reach it directly with no relay; absent until the peer reported some.
 	Endpoints []string `json:"endpoints,omitempty"`
 	// HomeRelay is the node id of the regional relay the peer reported it is homed on (empty: not reported).
 	HomeRelay string `json:"home_relay,omitempty"`
@@ -84,9 +83,9 @@ func (c *Configuration) DropUnknownScopes() {
 	c.Peers = peers
 }
 
-// Check applies every rule of a configuration that does not depend on who verifies it (which issuer and local
-// identity): every CLI and daemon calls it after the signature, the mint before signing. Expiry against now is the
-// caller's (a restored configuration is used past its exp, F21-01).
+// Check applies every rule of a configuration that does not depend on who verifies it: every CLI and daemon
+// after the signature, the mint before signing. Expiry against now is the caller's (a restored
+// configuration is used past its exp).
 func (c Configuration) Check(now time.Time) error {
 	if c.Version != 1 || c.Issuer == "" || c.Audience != ConfigurationAudience {
 		return invalid("configuration issuer")
@@ -123,9 +122,9 @@ func configurationScope(self, b Binding, s Scope) bool {
 	// The account mesh pair is taken from the endpoint's own account only.
 	networkOnly := s.ResourceKind == "machine_network" && s.Capability == "connect" && b.AccountID == self.AccountID
 	validResource := networkOnly || s.ResourceKind != "machine_network" && ValidScope(s.ResourceKind, s.Capability)
-	// Until-revoked scopes (expires_at 0, F21-01/F21-11): the network pair, a host's offline session rights
-	// (machine_access accept) and the mirror in a member's CLI document (machine_access dial, named by the host's
-	// endpoint id), whose generation is the deciding policy version.
+	// Until-revoked scopes (expires_at 0): the network pair, a host's offline session rights (machine_access
+	// accept) and the mirror in a member's CLI document (machine_access dial, named by the host's endpoint id),
+	// whose generation is the deciding policy version.
 	sessionRight := s.ResourceKind == "machine_access" && s.Capability != "private_access" && (s.Direction == "accept" || s.ResourceID == b.EndpointID)
 	validGeneration := s.ResourceGeneration == 1 || sessionRight && s.ResourceGeneration >= 1 && s.ResourceGeneration <= MaxSafeInteger
 	switch {

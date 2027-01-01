@@ -1,10 +1,11 @@
 "use client"
 
+import { allItems } from "@/lib/all-items"
 import { WarningIcon, WarningOctagonIcon } from "@phosphor-icons/react"
-import { useQuery } from "@tanstack/react-query"
+import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { ErrorBlock } from "@/components/error-block"
 import { PanelSection } from "@/components/panel-section"
-import { api, useCan, type ApiError, type Schemas } from "@/lib/api"
+import { api, checkOperatorOnRefusal, pollInterval, useCan, type ApiError, type Schemas } from "@/lib/api"
 import { formatBytes, formatCount } from "@/lib/format"
 
 type Capacity = Schemas["OperatorCapacityPage"]
@@ -18,21 +19,25 @@ const levels = {
 
 /** Every page of the capacity report; the thresholds and the fleet's summary are the same on each. */
 function useCapacity(enabled: boolean) {
+  const client = useQueryClient()
+  const path = "/v1/admin/infrastructure/capacity"
   return useQuery<Capacity, ApiError>({
     queryKey: ["capacity"],
     enabled,
-    refetchInterval: 30_000,
+    refetchInterval: pollInterval(30_000),
     queryFn: async ({ signal }) => {
-      const all = await api<Capacity>("/v1/admin/infrastructure/capacity?limit=100", signal)
-      for (let after = all.next_after; after && all.items.length < 1000;) {
-        const page = await api<Capacity>(
-          `/v1/admin/infrastructure/capacity?limit=100&after=${encodeURIComponent(after)}`,
-          signal,
-        )
-        all.items.push(...page.items)
-        after = page.next_after
+      try {
+        let first: Capacity | undefined
+        const items = await allItems<Capacity["items"][number]>(async (at) => {
+          const page = await api<Capacity>(`${path}?${new URLSearchParams(at)}`, signal)
+          first ??= page
+          return page
+        })
+        return { ...first!, items }
+      } catch (error) {
+        checkOperatorOnRefusal(client, path, error)
+        throw error
       }
-      return all
     },
   })
 }
@@ -56,7 +61,7 @@ export function NodeLoad({ nodes }: { nodes: { id: string; roles: string[] }[] }
     const rows: [string, string, string | false, string[]][] = []
     if (load.cpu_sustained_percent !== undefined)
       rows.push([
-        "Processor",
+        "CPU",
         `${Math.round(load.cpu_sustained_percent)}%`,
         !relay && `warning at ${thresholds.edge_cpu_warn_percent}%`,
         ["edge_cpu_high"],

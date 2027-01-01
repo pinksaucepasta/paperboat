@@ -11,9 +11,9 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
 )
 
-// HostdHealth is what this computer's Paperboat host service (hostd) shows this account. Exec, files, terminals and
-// the machine's online state go through it, and the local daemon reports itself ready without it (G-25: a failed
-// update left no hostd while pb daemon status said running). pb doctor and pb daemon status both read it here.
+// HostdHealth is what this computer's Paperboat host service (hostd) shows this account. Exec, files, terminals and the
+// machine's online state go through it, and the local daemon reports itself ready without it. pb doctor and
+// pb daemon status both read it here.
 type HostdHealth struct {
 	// Installed: this computer has the native installation, so a host service is expected.
 	Installed bool `json:"installed"`

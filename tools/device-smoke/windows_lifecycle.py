@@ -166,8 +166,8 @@ def check_install_pair(win, args):
         json.dump(receipt, saved)
     win.pb = receipt['data']['executable']
     paired, machine_id = pair(win, args)
-    # Audit C #26: pair returns only once the local daemon serves (the elevated install waits for it), so the first
-    # status right after it, with no polling, already says ready.
+    # pair returns only once the local daemon serves (the elevated install waits for it), so the first status right after
+    # it, with no polling, already says ready.
     status = win.run('status')
 
     def ready():

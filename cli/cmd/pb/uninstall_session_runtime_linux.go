@@ -11,10 +11,9 @@ import (
 	"syscall"
 )
 
-// removeSessionOwnerRuntime removes the session owner's socket directories an install without systemd leaves in its runtime
-// directory (usermode.RuntimeDir: $XDG_RUNTIME_DIR, else <tmp>/paperboat-<uid>), and that fallback directory once it
-// is empty (G-07: /tmp/paperboat-4711/paperboat-session-owner-system-<generation> survived uninstall). Only real
-// directories this user owns and named for the system instance are touched; a link is never followed.
+// removeSessionOwnerRuntime removes the session owner's socket directories an install without systemd leaves in its
+// runtime directory (usermode.RuntimeDir), and that fallback directory once it is empty. Only real directories this
+// user owns and named for the system instance are touched; a link is never followed.
 func removeSessionOwnerRuntime(uid int, environ func(string) string, tempDir string) error {
 	if uid == 0 {
 		return nil // root's session owner lives under /run and goes with the system purge

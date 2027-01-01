@@ -89,7 +89,7 @@ func (s *Service) requestUpdate(ctx context.Context, actor string, scope Scope, 
 	err = tx.QueryRowContext(ctx, `INSERT INTO paperboat.selfhost_update_requests(node_id,id,target_version,requested_by,state,created_at,updated_at)
 VALUES($1,$2,$3,$4,'requested',$5,$5)
 ON CONFLICT (node_id) DO UPDATE SET id=EXCLUDED.id,target_version=EXCLUDED.target_version,requested_by=EXCLUDED.requested_by,
- state='requested',detail='',support_reference='',created_at=EXCLUDED.created_at,updated_at=EXCLUDED.updated_at
+ state='requested',detail='',support_reference='',created_at=EXCLUDED.created_at,updated_at=EXCLUDED.updated_at,way_back_hours=EXCLUDED.way_back_hours
 WHERE selfhost_update_requests.state IN `+finishedUpdateStates+`
 RETURNING id,target_version,state,updated_at`, node, "upd_"+uuid.NewString(), target, actor, now).Scan(&out.ID, &out.TargetVersion, &out.State, &out.UpdatedAt)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -115,10 +115,16 @@ func (s *Service) runtimeNode(ctx context.Context, credential string) (string, e
 
 // NodeCheck answers a node's check-in: the update it should run, and on a workspace's own server what to run (nil on Paperboat's).
 type NodeCheck struct {
-	Update *UpdateStatus `json:"update"`
-	Run    *ServerRun    `json:"run,omitempty"`
+	Update *NodeUpdate `json:"update"`
+	Run    *ServerRun  `json:"run,omitempty"`
 	// UsageKey says that the key the node signs its usage reports with is to be renewed, or has been (UsageKeyCheck).
 	UsageKey *UsageKeyAnswer `json:"usage_key,omitempty"`
+}
+
+// NodeUpdate is the update a node is to run, and for how long the server may take it back.
+type NodeUpdate struct {
+	UpdateStatus
+	WayBackHours int `json:"way_back_hours"`
 }
 
 // UpdateCheck is a node's check-in. The usage a machine reports is kept only when
@@ -137,9 +143,9 @@ func (s *Service) UpdateCheck(ctx context.Context, credential string, usage *nod
 	if out.Run, err = s.serverRun(ctx, node); err != nil {
 		return out, err
 	}
-	var update UpdateStatus
-	err = s.database.SQL().QueryRowContext(ctx, `SELECT id,target_version,state,updated_at FROM paperboat.selfhost_update_requests
-WHERE node_id=$1 AND state NOT IN `+finishedUpdateStates, node).Scan(&update.ID, &update.TargetVersion, &update.State, &update.UpdatedAt)
+	var update NodeUpdate
+	err = s.database.SQL().QueryRowContext(ctx, `SELECT id,target_version,state,updated_at,way_back_hours FROM paperboat.selfhost_update_requests
+WHERE node_id=$1 AND state NOT IN `+finishedUpdateStates, node).Scan(&update.ID, &update.TargetVersion, &update.State, &update.UpdatedAt, &update.WayBackHours)
 	if errors.Is(err, sql.ErrNoRows) {
 		return out, nil
 	}

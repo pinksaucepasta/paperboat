@@ -116,7 +116,7 @@ func (p Preferences) MaintenanceDue(now time.Time, state MaintenanceState, activ
 }
 
 // Due is MaintenanceDue that also records a version chosen outside a window, so the
-// machine keeps it until the next window instead of updating at once (smoke 1126 mp5).
+// machine keeps it until the next window instead of updating at once.
 func (p Preferences) Due(path string, now time.Time, state MaintenanceState, active string) (bool, error) {
 	if p.MaintenanceDue(now, state, active) {
 		return true, nil

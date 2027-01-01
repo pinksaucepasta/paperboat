@@ -220,9 +220,8 @@ func (w *execWorker) Stop(ctx context.Context) error {
 	return w.signalAndWait(ctx, os.Interrupt, 5*time.Second)
 }
 
-// Drain asks the worker to stop accepting and finish in-flight requests
-// (nginx's graceful QUIT, src/core/ngx_config.h NGX_SHUTDOWN_SIGNAL), killing
-// it when ctx ends or after runtimewire.DrainLimit.
+// Drain asks the worker to stop accepting and finish in-flight requests, killing it when ctx ends or
+// after runtimewire.DrainLimit.
 func (w *execWorker) Drain(ctx context.Context) error {
 	return w.signalAndWait(ctx, syscall.SIGQUIT, runtimewire.DrainLimit)
 }

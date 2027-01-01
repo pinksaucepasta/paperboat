@@ -27,9 +27,8 @@ func (a drainingAttachment) Shutdown(ctx context.Context) error {
 	return nil
 }
 
-// A retiring generation stops accepting on the runtime listener it shares with the next one before any
-// slow drain: a test VM prefix1 (2026-11-05) the old daemon accepted exec streams for 2.7 s after the new one
-// was ready, while its runtime attachment drained, and cut them when it closed its listener last.
+// A retiring generation stops accepting on the shared runtime listener before any slow drain, or it
+// would take streams meant for the next one and cut them.
 func TestRetiringHostStopsAcceptingBeforeItsAttachmentDrains(t *testing.T) {
 	root := t.TempDir()
 	listener := &hostListener{closed: make(chan struct{})}

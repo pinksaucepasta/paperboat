@@ -23,7 +23,7 @@ type fakeBucket struct {
 	getURL    string // when set, PresignGet returns it for every key
 }
 
-func (b *fakeBucket) ServerStore(context.Context, string) (teambucket.ObjectStore, error) {
+func (b *fakeBucket) ServerStore(context.Context, *db.Tx, string) (teambucket.ObjectStore, error) {
 	return nil, teambucket.ErrNotFound
 }
 
@@ -43,7 +43,7 @@ func (b *fakeBucket) PresignGet(_ context.Context, key string, _ time.Duration) 
 	}
 	return shared.Authority{URL: "https://bucket.example.test/" + key + "?get"}, nil
 }
-func (b *fakeBucket) DefaultStorage() bool { return false }
+func (b *fakeBucket) DefaultStorage(context.Context, *db.Tx) (bool, error) { return false, nil }
 
 func (b *fakeBucket) Delete(_ context.Context, key string) error {
 	if b.deleteErr != nil {
@@ -74,7 +74,7 @@ func TestPostgresRecordingsArchive(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	apply(f.prod, recording.KindStarted, recording.Report{RecordingID: recID, SessionID: "sess_1", Trigger: recording.TriggerRule, KeyGeneration: 1, Accounts: []string{f.member}, StartedAt: now})
+	apply(f.prod, recording.KindStarted, recording.Report{RecordingID: recID, TeamID: f.team, SessionID: "sess_1", Trigger: recording.TriggerRule, KeyGeneration: 1, Accounts: []string{f.member}, StartedAt: now})
 	apply(f.prod, recording.KindStopped, recording.Report{RecordingID: recID, Reason: recording.ReasonSessionEnded, Bytes: 4096, Segments: 3, EndedAt: now})
 
 	digest := strings.Repeat("ab", 32)
@@ -213,7 +213,7 @@ func TestPostgresRecordingsArchiveReplaysPastFourThousandSegments(t *testing.T) 
 	}
 	now := time.Now().UTC()
 	const segments = 4097
-	started := recording.Report{RecordingID: recID, SessionID: "sess_1", Trigger: recording.TriggerRule, KeyGeneration: 1, Accounts: []string{f.member}, StartedAt: now}
+	started := recording.Report{RecordingID: recID, TeamID: f.team, SessionID: "sess_1", Trigger: recording.TriggerRule, KeyGeneration: 1, Accounts: []string{f.member}, StartedAt: now}
 	if err := f.store.InTx(f.ctx, func(ctx context.Context, tx *db.Tx) error {
 		return ApplyReportTx(ctx, tx, f.prod, recording.KindStarted, started)
 	}); err != nil {
@@ -249,7 +249,7 @@ func TestPostgresRecordingsArchiveReplayRefusedPastByteBound(t *testing.T) {
 	}
 	now := time.Now().UTC()
 	const segments = 2
-	started := recording.Report{RecordingID: recID, SessionID: "sess_1", Trigger: recording.TriggerRule, KeyGeneration: 1, Accounts: []string{f.member}, StartedAt: now}
+	started := recording.Report{RecordingID: recID, TeamID: f.team, SessionID: "sess_1", Trigger: recording.TriggerRule, KeyGeneration: 1, Accounts: []string{f.member}, StartedAt: now}
 	if err := f.store.InTx(f.ctx, func(ctx context.Context, tx *db.Tx) error {
 		return ApplyReportTx(ctx, tx, f.prod, recording.KindStarted, started)
 	}); err != nil {
@@ -298,7 +298,7 @@ func TestPostgresRecordingsPruneArchiveBoundedByInventory(t *testing.T) {
 	create := func(session string, segments, archived int, end bool, age string) string {
 		t.Helper()
 		id := "rec_" + uuid.NewString()
-		apply(recording.KindStarted, recording.Report{RecordingID: id, SessionID: session, Trigger: recording.TriggerRule, KeyGeneration: 1, Accounts: []string{f.member}, StartedAt: now})
+		apply(recording.KindStarted, recording.Report{RecordingID: id, TeamID: f.team, SessionID: session, Trigger: recording.TriggerRule, KeyGeneration: 1, Accounts: []string{f.member}, StartedAt: now})
 		if end {
 			apply(recording.KindStopped, recording.Report{RecordingID: id, Reason: recording.ReasonSessionEnded, Bytes: 1, Segments: int64(segments), EndedAt: now})
 		}

@@ -1,4 +1,4 @@
-// F2-07: workspace switching and sign-out in the console.
+// Workspace switching and sign-out in the console.
 //   run: node console_signout_switch.mjs run TEAM
 //   end: node console_signout_switch.mjs end            signs out STATE's session if it still lives (cleanup)
 // env: ORIGIN, STATE (a session made for THIS run: it is signed out), OPERATOR_STATE (the shared session, only read:

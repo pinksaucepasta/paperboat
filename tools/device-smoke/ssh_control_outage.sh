@@ -1,6 +1,6 @@
 #!/bin/bash
-# ssh_control_outage.sh HOST BINARY  (check id: ssh-control-outage, CHECKLIST F5-08)
-# SSH keeps working while Paperboat is unreachable (F5-08). Pairs three FRESH throwaway containers on HOST (as
+# ssh_control_outage.sh HOST BINARY  (check id: ssh-control-outage)
+# SSH keeps working while Paperboat is unreachable. Pairs three FRESH throwaway containers on HOST (as
 # ssh_other_user.sh): the target, an unrevoked client C and a client R. R signs out (`pb logout` revokes its access)
 # and the check waits, with the control plane still up, until R is refused by the host, i.e. the host has the
 # withdrawal. Then the control plane's addresses are blackholed inside all three containers only (no server is

@@ -20,7 +20,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/usermode"
 )
 
-// POST /v1/local/recipe/enroll takes P8's JSON and answers {machine_id, identity_public_key, token_id,
+// POST /v1/local/recipe/enroll takes that JSON and answers {machine_id, identity_public_key, token_id,
 // machine_public_key}; the client round-trips it.
 func TestRecipeEnrollTakesTheContractJSON(t *testing.T) {
 	if os.Geteuid() == 0 {
@@ -103,7 +103,7 @@ func TestRecipeEnrollCarriesTheNotKeptAnswer(t *testing.T) {
 	}
 }
 
-// Whatever the work socket's outer gate admits (P1 lets root in), busy answers the login user and paperboatd, recipe
+// Whatever the work socket's outer gate admits (root is let in), busy answers the login user and paperboatd, recipe
 // enroll only paperboatd; recipe enroll refuses a body over its bound.
 func TestBusyAndRecipeEnrollRefusePeersTheyDoNotServe(t *testing.T) {
 	t.Setenv(usermode.Env, "0")

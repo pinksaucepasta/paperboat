@@ -71,7 +71,7 @@ func (r *SQLRepository) UserCAs(ctx context.Context, request UserCAsRequest, can
 	var version int64
 	// Read committed behind the machine's row lock: the account's first CA is one conditional insert (unique per state,
 	// DO NOTHING), and every other write is this machine's own row, so a fetch that queues behind a config write to
-	// its machine beats a 40001 replay (prod 2026-11-20).
+	// its machine beats a 40001 replay.
 	err := r.store.InReadCommittedTx(ctx, func(ctx context.Context, tx *db.Tx) error {
 		result, revoked, version = nil, nil, 0
 		q := tx.Queries()

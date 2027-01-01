@@ -1,14 +1,14 @@
 import type { Metadata } from "next"
-import { Suspense } from "react"
 import { RecordingPlayer } from "@/components/recordings/recording-player"
+import { Part } from "@/components/part"
 
 export const metadata: Metadata = { title: "Recording" }
 
 export default function Page({ params }: PageProps<"/recordings/[id]">) {
   return (
-    <Suspense>
+    <Part>
       <Player params={params} />
-    </Suspense>
+    </Part>
   )
 }
 

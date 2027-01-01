@@ -12,6 +12,7 @@ import (
 	"database/sql"
 	"encoding/base64"
 	"errors"
+	"net/url"
 	"strings"
 	"time"
 
@@ -21,6 +22,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/audit"
 	"github.com/pinksaucepasta/paperboat/server/internal/credentials"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
+	"github.com/pinksaucepasta/paperboat/server/internal/passkeys"
 	"github.com/pinksaucepasta/paperboat/server/internal/signinrules"
 )
 
@@ -65,6 +67,10 @@ type Service struct {
 	// Changed runs when an operator who is an account changes how they sign in: it ends the account's other sign-ins and
 	// tells the person. Set with OwnAccounts.
 	Changed func(ctx context.Context, tx *db.Tx, userID string) error
+	// Notice tells an operator who is an account what changed about their sign-in (signin.Service.NoticeTx). Set with OwnAccounts.
+	Notice func(ctx context.Context, tx *db.Tx, userID, what string, more ...string) error
+	// Passkeys are the admin panel's; nil where none can belong to its address.
+	Passkeys *passkeys.App
 }
 
 func (s *Service) clock() time.Time {
@@ -86,6 +92,7 @@ type Session struct {
 	ExpiresAt   time.Time
 	Account     Account
 	MFA         MFAState
+	Passkeys    *passkeys.AfterSignIn // signed in
 }
 
 type operatorAuthCleanupFailure struct {
@@ -142,35 +149,9 @@ func checkAddress(ctx context.Context, q queryer, userID *string, anyAddress boo
 	return nil
 }
 
-func (s *Service) Discover(ctx context.Context, email string) (string, error) {
-	email = canonicalEmail(email)
-	if email == "" || len(email) > 254 || !strings.Contains(email, "@") {
-		return "", ErrInvalid
-	}
-	if s.OwnAccounts {
-		return "password", nil
-	}
-	var role string
-	err := s.Store.SQL().QueryRowContext(ctx, `SELECT role FROM paperboat.operator_accounts WHERE email=$1 AND status='active'`, email).Scan(&role)
-	if err == nil {
-		return "password", nil
-	}
-	if !errors.Is(err, sql.ErrNoRows) {
-		return "", err
-	}
-	var consumed bool
-	if err = s.Store.SQL().QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM paperboat.operator_bootstrap)`).Scan(&consumed); err != nil {
-		return "", err
-	}
-	if !consumed && email == canonicalEmail(s.BootstrapEmail) {
-		return "setup_password", nil
-	}
-	return "", ErrInvalid
-}
-
-// SetupToken is what the first operator enters besides their email: it follows from the server's encryption key, so
-// only someone who can read this server has it (`paperboat-server admin operator-setup-token` prints it). The first
-// setup consumes it for good.
+// SetupToken is the secret in the first operator's link: it follows from the server's encryption key, so only someone who
+// can read this server has it (`paperboat-server admin operator-setup-token` prints the link). The first setup consumes
+// it for good.
 func (s *Service) SetupToken() (string, error) {
 	if s.SecretKey == "" {
 		return "", ErrMFAUnavailable
@@ -178,6 +159,16 @@ func (s *Service) SetupToken() (string, error) {
 	mac := hmac.New(sha256.New, []byte(s.SecretKey))
 	mac.Write([]byte("operator-setup:" + canonicalEmail(s.BootstrapEmail)))
 	return base64.RawURLEncoding.EncodeToString(mac.Sum(nil)), nil
+}
+
+// SetupLink opens the admin panel's sign-in page for the first operator, like the link of an invitation: what follows the #
+// reaches no server.
+func (s *Service) SetupLink(adminOrigin string) (string, error) {
+	token, err := s.SetupToken()
+	if err != nil {
+		return "", err
+	}
+	return strings.TrimRight(adminOrigin, "/") + "/login#" + url.Values{"invite": {token}, "email": {canonicalEmail(s.BootstrapEmail)}}.Encode(), nil
 }
 
 // Setup sets a new operator's password: the first operator's with the server's setup token, anyone else's with the
@@ -256,22 +247,31 @@ func (s *Service) setupAttempt(ctx context.Context, account Account, encoded str
 	}
 	return tx.Commit()
 }
+
+// mayLogin applies the rules of a server with its own accounts before any operator is looked at.
+func (s *Service) mayLogin(ctx context.Context) error {
+	if !s.OwnAccounts {
+		return nil
+	}
+	rules, err := signinrules.Read(ctx, s.Store.Pool())
+	switch {
+	case err != nil:
+		return err
+	case !rules.AdminFrom(audit.ClientFrom(ctx).IP):
+		return ErrAddress
+	case !rules.Password:
+		return ErrPasswordOff
+	}
+	return nil
+}
+
 func (s *Service) Login(ctx context.Context, email, password string) (Session, error) {
 	email = canonicalEmail(email)
-	if s.OwnAccounts {
-		rules, err := signinrules.Read(ctx, s.Store.Pool())
-		if err != nil {
-			return Session{}, err
-		}
-		if !rules.AdminFrom(audit.ClientFrom(ctx).IP) {
-			return Session{}, ErrAddress
-		}
-		if !rules.Password {
-			return Session{}, ErrPasswordOff
-		}
+	if err := s.mayLogin(ctx); err != nil {
+		return Session{}, err
 	}
 	// The password hash is checked with no transaction open: the row lock is held only to record
-	// the result, so slow hashing never queues other sign-ins behind it (PLAN F21-14).
+	// the result, so slow hashing never queues other sign-ins behind it.
 	read := `SELECT a.id,a.email,a.display_name,a.role,a.user_id,` + storedPassword + ` FROM paperboat.operator_accounts a LEFT JOIN paperboat.user_credentials c ON c.user_id=a.user_id WHERE a.email=$1 AND ` + activeOperator
 	var stored string
 	var account Account
@@ -305,7 +305,7 @@ func (s *Service) Login(ctx context.Context, email, password string) (Session, e
 		// A replayed transaction (40001) starts from the state before the first attempt.
 		session, refused = Session{}, nil
 		kind, holder := holderOf(account.ID, userID)
-		if err := kind.RefuseLocked(ctx, tx, holder); err != nil {
+		if err := kind.RefuseGuess(ctx, tx, holder); err != nil {
 			return err
 		}
 		var again Account
@@ -321,7 +321,7 @@ func (s *Service) Login(ctx context.Context, email, password string) (Session, e
 		}
 		if !passwordOK {
 			refused = ErrInvalid
-			_, err = kind.Fail(ctx, tx, holder)
+			_, err = kind.FailGuess(ctx, tx, holder)
 			return err
 		}
 		if stronger != "" {
@@ -363,8 +363,7 @@ func (s *Service) BeginTx(ctx context.Context, tx *db.Tx, operatorID string, any
 		return Session{}, err
 	}
 	if enrolled {
-		// Wrong codes share the count of wrong passwords, so only the right code clears it (Verify): a known password
-		// must not buy fresh guesses at the code.
+		// Only the right code clears the count of wrong ones (Verify): a known password must not buy fresh guesses at the code.
 		session.MFA = MFAVerify
 		return session, nil
 	}

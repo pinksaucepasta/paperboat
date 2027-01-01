@@ -2,13 +2,18 @@ package usermachines
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"maps"
+	"slices"
+	"strings"
 	"testing"
 	"time"
+
+	"github.com/pinksaucepasta/paperboat/shared/terminaldetails"
 )
 
-func TestOnlyTheOwnerIsToldWhoMayBeAttachedOnPostgres(t *testing.T) {
+func TestPeopleInATerminalAreNamedToEverybodyInItOnPostgres(t *testing.T) {
 	store := testStore(t)
 	ctx := t.Context()
 	prefix := "participants_" + fmt.Sprint(time.Now().UnixNano()) + "_"
@@ -74,9 +79,41 @@ func TestOnlyTheOwnerIsToldWhoMayBeAttachedOnPostgres(t *testing.T) {
 	if got := people(owner)[outsider]; got.email != outsider+"@example.test" {
 		t.Errorf("an allow-listed person's email was hidden from the owner: %+v", got)
 	}
-	// Nobody else is told a name.
-	if got := people(outsider); len(got) != 0 {
-		t.Errorf("a viewer was told %+v", got)
+	// Everybody else in it is told the names alone: no email, and of others an ID that is no account. A name that is an
+	// address, and one nobody gave, are left out.
+	noName, address := prefix+"noname", prefix+"address"
+	t.Cleanup(func() {
+		_, _ = store.SQL().ExecContext(context.Background(), `DELETE FROM paperboat.users WHERE id IN ($1,$2)`, noName, address)
+	})
+	for id, name := range map[string]string{noName: "", address: "real@example.test"} {
+		exec(`INSERT INTO paperboat.users(id,workos_subject,primary_email,email_verified,display_name,status) VALUES($1,$1,$2,true,$3,'active')`, id, id+"@example.test", name)
+		exec(`INSERT INTO paperboat.sessions(id,user_id,session_hash,csrf_hash,expires_at,workos_session_id,workos_access_expires_at) VALUES($1,$1,decode(md5($1)||md5($1),'hex'),decode(md5($1)||md5($1),'hex'),now()+interval '1 hour','session_'||md5($1),now()+interval '1 hour')`, id)
+		exec(`INSERT INTO paperboat.browser_terminal_tickets(token_hash,user_id,browser_session_id,terminal_session_id,origin,role,policy_generation,browser_public_key_sha256,expires_at,consumed_at) VALUES(decode(md5($1)||md5($1),'hex'),$1,$1,$2,'https://app.example.test','viewer',1,repeat('A',43),now()+interval '1 minute',now())`, id, session)
+	}
+	id := func(account string) string { return terminaldetails.PersonID(session, account) }
+	others := map[string]shown{id(owner): {"member", "Ada Owner", ""}, id(mate): {"member", "Bo Mate", ""}, id(guest): {"guest", "Guesty", ""}, id(noName): {"member", "", ""}, id(address): {"member", "", ""}}
+	seen := maps.Clone(others)
+	seen[outsider] = shown{"member", "Cy Outsider", ""}
+	if got := people(outsider); !maps.Equal(got, seen) {
+		t.Errorf("a viewer was told %+v, want %+v", got, seen)
+	}
+	for viewer, ask := range map[string]func() (SharedTerminalSession, error){
+		outsider: func() (SharedTerminalSession, error) { return service.TerminalSessionSharing(ctx, outsider, session) },
+		guest:    func() (SharedTerminalSession, error) { return service.TerminalBrowserSession(ctx, "", guest, session) },
+	} {
+		item, err := ask()
+		if err != nil {
+			t.Fatal(err)
+		}
+		text, err := json.Marshal(item)
+		if err != nil || len(item.People) != 6 || !slices.ContainsFunc(item.People, func(p SessionPerson) bool { return p.AccountID == viewer && p.DisplayName != "" }) {
+			t.Errorf("%s was told %s: %v", viewer, text, err)
+		}
+		for _, account := range []string{owner, mate, outsider, guest, noName, address, "@example.test"} {
+			if account != viewer && strings.Contains(string(text), account) {
+				t.Errorf("%s was told %s: %s", viewer, account, text)
+			}
+		}
 	}
 }
 

@@ -14,28 +14,26 @@ import (
 	"golang.org/x/sys/windows"
 )
 
-// Generation handover on Windows: the same bytes as handover_unix.go without the descriptors, because a named pipe
-// instance or a socket cannot be passed to an unrelated process here (WSADuplicateSocket needs the target's
-// process id and a copy; PLAN Log has that later design). The old generation instead gives its fixed names up
-// at commit and the new one binds them a few milliseconds later; clients retry an absent pipe or a refused
-// connection for up to 2 s (winpipe.Dial, the carrier's worker dial).
+// Generation handover on Windows: the same bytes as handover_unix.go without the descriptors, because
+// a named pipe instance or socket cannot be passed to an unrelated process here. The old generation
+// gives its fixed names up at commit and the new one binds them milliseconds later; clients retry an
+// absent pipe or refused connection for up to 2 s.
 //
-// Wire, on one connection to HandoverPath(socket), whose pipe DACL admits only SYSTEM, Administrators and the
-// enrolled owner:
+// Wire, on one connection to HandoverPath(socket), whose pipe DACL admits only SYSTEM, Administrators
+// and the enrolled owner:
 //
-//	new -> old: 32-byte installation token
-//	old -> new: 'S'
-//	new -> old: 'C' once its worker is ready (started, nothing bound)
-//	old -> new: 'C' once it closed its fixed pipes and its worker's loopback listener (accepted work keeps running)
-//	new -> old: 'A' once it bound them and activated its worker; the old generation then drains and exits.
+// 	new -> old: 32-byte installation token
+// 	old -> new: 'S'
+// 	new -> old: 'C' once its worker is ready (started, nothing bound)
+// 	old -> new: 'C' once it closed its fixed pipes and worker listener (accepted work keeps running)
+// 	new -> old: 'A' once it bound them and activated its worker; the old generation drains and exits.
 //
-// A new generation that fails before its 'C' leaves the old one serving. No 'A' within handoverAckTimeout of the
-// old one's 'C': the old one binds its names again and keeps serving.
+// A new generation that fails before its 'C' leaves the old one serving. No 'A' within
+// handoverAckTimeout of the old one's 'C': the old one binds its names again and keeps serving.
 
-// handoverAckTimeout is a ceiling: the new worker has started every component before its commit and only binds the
-// address after it, which takes milliseconds. It was 5 s while the bind waited for the components that call the
-// control plane; a slow control plane then made the old generation take the address back before the new one bound
-// it ("address already in use", the install timed out: a Windows test VM, 2026-11-12, staging server).
+// handoverAckTimeout is a ceiling: the new worker has started every component before its commit and
+// only binds the address after it. Too short, and a slow start makes the old generation take the
+// address back before the new one bound it.
 const handoverAckTimeout = time.Minute
 
 // HandoverConfig is the old generation's side: Listener is the handover pipe it serves now, StopAccepting gives the

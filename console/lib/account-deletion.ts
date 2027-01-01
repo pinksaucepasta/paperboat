@@ -4,7 +4,7 @@ import { queryOptions } from "@tanstack/react-query"
 import { traceFrom, type ServerTrace } from "@/lib/error-reference"
 import { api, idempotencyKey, send, type Data } from "@/lib/api"
 
-/** Account deletion (F2-09, server 2026.10.23.71). */
+/** Account deletion. */
 export const accountDeletionLive = true
 
 /** What deleting the account removes, from GET /v1/account/deletion-preview. */

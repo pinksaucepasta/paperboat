@@ -19,6 +19,7 @@ export function useUrlParam(key: string, initial = ""): [string, (value: string)
         else params.set(key, next)
         // Another filter is another list: it starts at its first page.
         params.delete("after")
+        params.delete("page")
       })
     },
     [key, initial],
