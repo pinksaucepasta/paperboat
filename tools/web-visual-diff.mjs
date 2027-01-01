@@ -630,6 +630,7 @@ export const lists = [
   ["terminal-tabs", "/terminals/term_1"],
   ["terminal-tabs-end", "/terminals/term_9"],
   ["terminals-recordings", "/terminals", recordings],
+  ["terminals-recordings-address", "/terminals?view=recordings"],
   ["terminals-recordings-team", "/terminals", recordings, false, "acme"],
   ["tunnels", "/tunnels"],
   ["tunnels-many", "/tunnels", undefined, false, "personal", "", "many"],

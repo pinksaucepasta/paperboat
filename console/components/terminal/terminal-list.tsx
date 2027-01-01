@@ -23,7 +23,7 @@ import { NewTerminalButton } from "@/components/terminal/new-terminal"
 import { ProgramTip } from "@/components/terminal/program-status"
 import { StatusDot, WithDot } from "@/components/status-dot"
 import { useListScope } from "@/components/list-scope"
-import { ConfirmAction, ListToolbar, UrlScope, useUrlValue } from "@/components/list-toolbar"
+import { ConfirmAction, ListToolbar, UrlScope, useUrlFilter } from "@/components/list-toolbar"
 import { PageTabs, tabPanelProps } from "@/components/page-tabs"
 import { RecordingList } from "@/components/recordings/recording-list"
 import { RowMenus, type Entry } from "@/components/row-menus"
@@ -102,11 +102,9 @@ export function TerminalList({ machine: tabMachine }: { machine?: Machine }) {
   const ws = workspace?.id ?? ""
   const { now, date } = useTimeFormat(60_000)
   const machines = useMachines(30_000)
-  const picked = useUrlValue("view")
-  const [view, setView] = useShellState<View>(
-    "terminal/terminal-list.tsx:view",
-    picked === "recordings" ? "recordings" : "open",
-  )
+  // In the address, so that the browser's Back returns to the view that was left.
+  const [asked, setView] = useUrlFilter("view", "open")
+  const view: View = asked === "closed" || asked === "recordings" ? asked : "open"
   const [search, setSearch] = useShellState("terminal/terminal-list.tsx:search", "")
   const q = useDeferredValue(search.trim())
   const pages = usePageParam(`${view}|${q}|${scope ?? ""}`)
