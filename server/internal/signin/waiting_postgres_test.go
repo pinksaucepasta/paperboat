@@ -120,7 +120,7 @@ func TestADeviceOfWhoWaitsGetsNoSession(t *testing.T) {
 	id, _ := s.waiting(t, ctx)
 	cli := config.Default().CLIAuth
 	// What pb and the app ask for (cli/internal/api: ClientScopes, AppScopes).
-	for device, scopes := range map[string][]string{"desktop": cli.AllowedScopes, "app": {"account:read", "machines:read", "machines:connect", "session:refresh", "tunnels:read", "inbox:share"}} {
+	for device, scopes := range map[string][]string{"desktop": cli.AllowedScopes, "app": {"account:read", "machines:read", "machines:connect", "session:refresh", "tunnels:read", "inbox:share", "diagnostics:upload"}} {
 		grant, err := s.Devices.Authorize(ctx, auth.DeviceAuthorizationInput{ClientID: cli.ClientID, ClientLabel: "Waiting", DeviceType: device, OS: "linux", Scopes: scopes, Network: "192.0.2.8", Installation: map[string]string{"app": strings.Repeat("a1", 16)}[device]})
 		if err != nil {
 			t.Fatal(err)

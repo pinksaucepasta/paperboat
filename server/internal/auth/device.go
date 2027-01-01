@@ -1041,10 +1041,10 @@ func (s *DeviceService) userCodeHashList(v string) string {
 }
 
 // appScopes: an app reads the account, its machines and their tunnels (to open them) and connects to
-// machines; it never revokes other clients, uploads diagnostics or manages tunnels and operations. It may
-// share files of a machine's Inbox as a link: inbox:share is accepted on POST /v1/machines/{id}/inbox/share
+// machines; it never revokes other clients or manages tunnels and operations. It may send its own error
+// reports (diagnostics:upload) and share files of a machine's Inbox as a link: inbox:share is accepted on POST /v1/machines/{id}/inbox/share
 // only (httpapi router), where it stands for tunnels:write. Keep in step with cli api.AppScopes.
-var appScopes = []string{"account:read", "machines:read", "machines:connect", "session:refresh", "tunnels:read", "inbox:share"}
+var appScopes = []string{"account:read", "machines:read", "machines:connect", "session:refresh", "tunnels:read", "inbox:share", "diagnostics:upload"}
 
 // requestableScopes is the exact scope set a device type must ask for. inbox:share is a narrowing of tunnels:write,
 // so an app may hold it wherever tunnels:write is allowed; it is not in the configured list, which desktop clients

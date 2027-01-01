@@ -28,7 +28,8 @@ list. Unknown clients return `invalid_client`; a non-exact or malformed scope se
 `invalid_scope`. Other malformed authorization requests return `validation_failed`.
 
 An `app` device (the Paperboat app) requests exactly `account:read`, `machines:read`,
-`machines:connect`, `session:refresh`, `tunnels:read` and `inbox:share`.
+`machines:connect`, `session:refresh`, `tunnels:read`, `inbox:share` and `diagnostics:upload`
+(its own error reports and Report a problem).
 `inbox:share` narrows `tunnels:write`: it is requestable only where `tunnels:write` is
 allowed, is not part of the configured set above, and is accepted on one route only,
 `POST /v1/machines/{machine_id}/inbox/share`, with that route's Inbox authorization.

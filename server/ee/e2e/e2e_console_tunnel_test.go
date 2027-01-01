@@ -347,7 +347,7 @@ func (e *e2eCore) signInPhone(owner *mxAuth) (string, string, error) {
 	authBody, _ := json.Marshal(map[string]any{
 		"client_id": "paperboat", "client_label": "E2E Phone", "device_type": "app", "os": "android",
 		"installation_id": "e2e-phone-" + e.id,
-		"scopes":          []string{"account:read", "machines:read", "machines:connect", "session:refresh", "tunnels:read", "inbox:share"},
+		"scopes":          []string{"account:read", "machines:read", "machines:connect", "session:refresh", "tunnels:read", "inbox:share", "diagnostics:upload"},
 	})
 	status, started, code, message, err := e.bearerJSON("", http.MethodPost, "/v1/auth/device/authorize", authBody)
 	if err != nil || status != http.StatusOK {
