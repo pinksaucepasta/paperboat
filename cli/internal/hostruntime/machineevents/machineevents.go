@@ -83,6 +83,9 @@ const (
 	// revocation, also when the server has long been back. One that lasts grows to maxBackoff, as does a refusal.
 	breakBackoff = 4 * time.Second
 	recentBreak  = 2 * time.Minute
+	// Those quick retries bring every machine back within seconds of the server. What moved is heard at once; refreshing
+	// the rest, which did not move, is spread over this, as the slow retries spread it.
+	recoverySpread = 30 * time.Second
 	// A break in the stream this short (a server restart or a rollout) wakes only the consumers whose topics moved
 	// meanwhile: the first answer names every topic's stored generation, so a change made during the break is applied at
 	// once, and a consumer whose own request fell into it repeats that itself. Every machine refreshing everything after
@@ -264,7 +267,13 @@ func (h *Hub) Shutdown(ctx context.Context) error {
 
 func (h *Hub) run(ctx context.Context) {
 	backoff := time.Duration(0)
-	failing, broke := false, time.Time{}
+	failing, quick, broke := false, false, time.Time{}
+	var spread *time.Timer // wakes everybody after a break that was retried quickly
+	defer func() {
+		if spread != nil {
+			spread.Stop()
+		}
+	}()
 	streak := errorreport.Streak{Component: "paperboat-daemon", Operation: "machine_events", Code: "control_request_failed"}
 	for ctx.Err() == nil {
 		topics, changed := h.snapshot()
@@ -302,7 +311,7 @@ func (h *Hub) run(ctx context.Context) {
 			// Revocations and inventory changes stop arriving while waits fail: once per failure streak.
 			streak.Fail(ctx, "delivery", err)
 			most := maxBackoff
-			if (status == 0 || status >= http.StatusInternalServerError) && time.Since(broke) < recentBreak {
+			if quick = (status == 0 || status >= http.StatusInternalServerError) && time.Since(broke) < recentBreak; quick {
 				most = breakBackoff
 			}
 			backoff = min(max(backoff*2, minBackoff), most)
@@ -328,7 +337,18 @@ func (h *Hub) run(ctx context.Context) {
 		case h.recovered <- struct{}{}:
 		default:
 		}
-		if !short {
+		switch {
+		case short:
+		case quick && time.Since(broke) >= shortBreak:
+			if spread != nil {
+				spread.Stop()
+			}
+			spread = time.AfterFunc(time.Duration(jitterrand.Int64N(int64(recoverySpread))), func() {
+				if ctx.Err() == nil {
+					h.wakeAll()
+				}
+			})
+		default:
 			h.wakeAll()
 		}
 	}

@@ -242,6 +242,56 @@ func TestARevocationIsHeardSecondsAfterABreak(t *testing.T) {
 	}
 }
 
+// The server's return after a break of a minute brings every machine back within seconds. Each hears what moved at once, and
+// refreshes the rest within the next half minute, not all together; one that stopped meanwhile refreshes nothing.
+func TestWhatDidNotMoveIsRefreshedSpreadOutAfterABreak(t *testing.T) {
+	first, last := time.Hour, time.Duration(0)
+	for n := range 60 {
+		synctest.Test(t, func(t *testing.T) {
+			hub, _, back := brokenHub(t, errors.New("connection reset"))
+			defer hub.Shutdown(context.Background())
+			moved, still := hub.Subscribe(machineevents.TopicMachineAccess), hub.Subscribe(machineevents.TopicTunnels)
+			time.Sleep(time.Minute)
+			back.Store(true)
+			at := time.Now()
+			<-moved.Changed()
+			heard := time.Since(at)
+			if heard > 7*time.Second {
+				t.Fatalf("what moved was heard after %s", heard)
+			}
+			if n%6 == 0 {
+				if err := hub.Shutdown(context.Background()); err != nil {
+					t.Fatal(err)
+				}
+				time.Sleep(time.Minute)
+				synctest.Wait()
+				select {
+				case <-still.Changed():
+					t.Fatal("refreshed after the hub was shut down")
+				default:
+				}
+				return
+			}
+			<-still.Changed()
+			after := time.Since(at)
+			if after > 37*time.Second {
+				t.Fatalf("the rest was refreshed after %s", after)
+			}
+			first, last = min(first, after-heard), max(last, after-heard)
+			time.Sleep(time.Hour)
+			synctest.Wait()
+			select {
+			case <-still.Changed():
+				t.Fatal("refreshed twice")
+			default:
+			}
+		})
+	}
+	if last-first < 15*time.Second {
+		t.Fatalf("50 machines refreshed within %s of each other", last-first)
+	}
+}
+
 // brokenHub is a started hub whose waits fail until back is set; then the first answers that something was revoked.
 func brokenHub(t *testing.T, failure error) (hub *machineevents.Hub, calls *atomic.Int32, back *atomic.Bool) {
 	calls, back = new(atomic.Int32), new(atomic.Bool)
