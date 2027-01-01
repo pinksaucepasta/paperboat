@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
 """F21-01 / F21-11 (macOS): the control plane is unreachable and a Mac keeps working. Never prod.
 
-control_outage_windows.py with a Mac as the target: MAC is the SSH host of the Mac (a macpool runner, user with
+control_outage_windows.py with a Mac as the target: MAC is the SSH host of the Mac (a throwaway Mac, user with
 passwordless sudo, pb at /usr/local/bin/pb paired as --name), L and R are containers on --host
 (OUTAGE_L / OUTAGE_R, paired by tools/probe/canary-setup.sh). The cut: a pf rule on the Mac that drops TCP to the API
 addresses and port (the SSH that drives the Mac goes to another port), an iptables DROP to the same in the containers;
 the shared server is never touched. A root timer on the Mac lifts the rule whatever happens here.
 
-  control_outage_mac.py drill  --mac macpool-3 --name relmw-mac --server URL     (as control_outage_windows.py drill)
+  control_outage_mac.py drill  --mac mac-1 --name relmw-mac --server URL     (as control_outage_windows.py drill)
   control_outage_mac.py revoke ...                                                (as control_outage_windows.py revoke)
 """
 import argparse, os, contextlib, json, shlex, socket, subprocess, sys, time

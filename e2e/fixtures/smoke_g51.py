@@ -99,7 +99,7 @@ def environment(host, binary, results, tag, sabotage_key=False):
                SMOKE_STRIPE_SANDBOX_KEY_FILE=config.setting(*KEY_FILE),
                # the smoke reads these with ENV[...]: a missing one would be a FAIL receipt (KeyError), not a SETUP-FAIL
                SMOKE_CONSOLE_ORIGIN=config.console_origin(), SMOKE_OPERATOR_API=config.api_url(),
-               SMOKE_PW_CHROMIUM=config.setting('SMOKE_PW_CHROMIUM'))
+               SMOKE_PW_CHROMIUM=config.setting('SMOKE_PW_CHROMIUM'), SMOKE_DATABASE_HOST=config.setting('SMOKE_DATABASE_HOST'))
     if sabotage_key:
         env['SMOKE_STRIPE_SANDBOX_KEY_FILE'] = str(Path(results) / 'no-such-sandbox-key')
     return env

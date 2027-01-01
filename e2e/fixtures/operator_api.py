@@ -1,6 +1,6 @@
 """The operator API of the configured test environment, for the row that sets the client update floor
-(G-64; F14-07). Ported from the former update_floor.py's Operator and region_drain.Operator:
-the credential file (email, password, authenticator key on lines 1-3, mode 600, never printed) signs in
+(G-64; F14-07).
+The credential file (email, password, authenticator key on lines 1-3, mode 600, never printed) signs in
 here, in the cell process on the controller; the password never crosses a command line. The API origin is
 the run's configured one (`config.api_url()`), never a name of its own.
 """

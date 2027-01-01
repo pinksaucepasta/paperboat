@@ -7,7 +7,7 @@ TEST-MODE pages with the test card, and deletes the account at the end (which ca
                             F13-06: the plan screen and the allowance card (relay and edge series, Direct/Relay/Edge cards) per plan, Free and Pro.
                             F13-04B: switching monthly -> yearly -> monthly in Stripe's portal keeps the bandwidth window to the second,
                             the renewal day and time, the allowance and the bytes already spent (seeded by workspace_usage.py).
-  bandwidth-throttle-send   F13-03S as the product works today (the plan-limit cut was removed, 02e55fb13: past the allowance traffic is slowed,
+  bandwidth-throttle-send   F13-03S as the product works today (past the allowance traffic is slowed,
                             never cut off): with the fair-use amount used up, `pb send` over a relay path finishes, intact, at the slowed
                             speed, and says why and where to act; the console's card says "Slowed" (F13-06).
   billing-declined-card     F13-04: a declined test card on Checkout leaves the workspace Free and says why; the good card on the same

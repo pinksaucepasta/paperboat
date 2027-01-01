@@ -143,7 +143,7 @@ def collect(t, directory, since, until, key=''):
         return
     streams = [('server.log', ['server-logs', *window], None)]
     if not EDGES:
-        t.note('logs_not_collected' + key, 'edge and relay logs: rehearsal_edges is not set in the development targets')
+        t.note('logs_not_collected' + key, 'edge and relay logs: E2E_SERVER_EDGES is not set')
     for edge in EDGES:
         streams += [(f'edge-{edge}.log', ['edge-logs', edge, *window], None),
                     (f'relay-{edge}.log', ['edge-logs', edge, *window], {'RELAY': '1'})]

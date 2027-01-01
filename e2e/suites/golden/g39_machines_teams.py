@@ -235,7 +235,7 @@ def run_business(t, biz, peer, team, store_down):
 
 def remote_browser_env(t):
     """The billing checks' browsers run on the cell's browser runner (checks/remote_chrome.sh): node and the
-    sessions stay on the controller, Chromium does not (last night's controller ran ~40 of them at load 22)."""
+    sessions stay on the controller, Chromium does not: many of them overload the controller."""
     host = browser.host_for(t)
     return {'SMOKE_PW_CHROMIUM': str(Path(config.CHECKS) / 'remote_chrome.sh'),
             'SMOKE_BROWSER_HOST': host.alias, 'SMOKE_BROWSER_BIN': browser.chromium_on(host)}

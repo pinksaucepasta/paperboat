@@ -449,8 +449,8 @@ OTHER_ACCESS = ("$me=[Security.Principal.WindowsIdentity]::GetCurrent().User.Val
 # Ctrl-C at a chosen moment: starts $req.exe in a console of its own, evaluates the PowerShell expression $req.when
 # every 5 ms and, the first time it is true, sends CTRL_C to that console (the only signal a Windows console program
 # gets from a user). Prints "<fired 0|1> <exit code, or -1 when it had to be killed>".
-# Ctrl-BREAK to the target's own console (spark/ctrlc-delivery.md, winpool-1: Ctrl-C reached Go's pb.exe 0 of 9 times in
-# every delivery, Ctrl-BREAK 6 of 6). The target runs in a real console (no Hidden window). The caller attaches to it,
+# Ctrl-BREAK to the target's own console (Ctrl-C never reaches Go's pb.exe that way,
+# Ctrl-BREAK always does). The target runs in a real console (no Hidden window). The caller attaches to it,
 # arms a swallow handler AFTER attaching (armed before, the BREAK kills the caller too: rc 58), sends the event to group
 # 0 and detaches at once; its own stdout is unusable after AttachConsole, so the answer is a file: "fired seconds rc pid"
 # (rc -1: the target is still running; the controller reaps it from a fresh session, never from this attached one:
@@ -1179,7 +1179,7 @@ REAL_HOME_VERBS = {'install', 'pair', 'reset', 'uninstall', 'login', 'logout'}
 
 def refuse_real_home(arguments, env=None):
     """Refuse a local pb command that changes the setup of the account running the check, unless the caller said this
-    host is the device under test (PB_SMOKE_ALLOW_REAL_HOME=1; smoke.sh and the container suites set it there).
+    host is the device under test (PB_SMOKE_ALLOW_REAL_HOME=1; the e2e rows set it there).
     Without this a check with no device resets the controller's own pb and wipes its ~/.config/paperboat."""
     words = [str(a) for a in arguments]
     position = 0

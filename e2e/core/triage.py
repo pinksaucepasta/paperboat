@@ -7,7 +7,7 @@ durations, ports, paths, versions and counts stripped) and hashed; cells with th
 `<run dir>/triage.md` and `triage.json` list the signatures, most cells first, with a class guess (product / harness /
 infra) per signature. The tracker file the harness collected for the cell (`tracker-events.json`) is searched for the
 support references; nothing external is called, and when there is no such file the output says `tracker: not queried`
-with a ready-to-run read-only lookup command for the operator's `pb-glitchtip-ro`. Everything written is redacted.
+with a ready-to-run read-only query for the operator's error tracker. Everything written is redacted.
 """
 import gzip
 import hashlib
@@ -619,8 +619,8 @@ def _tracker_info(directory, run_dir, refs):
     files = _tracker_files(directory)
     lookup = None
     if refs:
-        lookup = ("~/bin/pb-glitchtip-ro -c \"select issue_id,title,level from issue_events_issueevent "
-                  f"where data::text like '%{refs[0]}%';\"")
+        lookup = ("select issue_id,title,level from issue_events_issueevent "
+                  f"where data::text like '%{refs[0]}%';")
     if not files:
         return {'status': 'not queried', 'file': None, 'matches': 0, 'refs': refs, 'lookup_command': lookup}
     matches = _scan_matches(directory, run_dir, files, refs, per_file=10_000, total=10_000) if refs else []

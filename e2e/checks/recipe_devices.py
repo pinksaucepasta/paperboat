@@ -238,7 +238,7 @@ class Windows:
     def __init__(self, host, device=None):
         if device is None:
             import winhost
-            device = winhost.WindowsDevice(target=host, password='')  # key login (winpool); never the paired target's password
+            device = winhost.WindowsDevice(target=host, password='')  # key login; never the paired target's password
         self.host, self.device, self._pb, self._work = host, device, None, None
 
     def pb_exe(self):

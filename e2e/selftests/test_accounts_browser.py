@@ -108,7 +108,7 @@ class Accounts(unittest.TestCase):
                                       STORE=self.store)
         patcher.start()
         self.addCleanup(patcher.stop)
-        known = mock.patch.dict(accounts._EGRESS, {'linux-0': '203.0.113.1', 'az-1': '203.0.113.2'})  # its egress address is already learned
+        known = mock.patch.dict(accounts._EGRESS, {'linux-0': '203.0.113.1', 'box-1': '203.0.113.2'})  # its egress address is already learned
         known.start()
         self.addCleanup(known.stop)
 
@@ -232,7 +232,7 @@ class Accounts(unittest.TestCase):
             account.enrollment_token()
 
     def test_a_second_sign_up_waits_for_the_slot(self):
-        host = types.SimpleNamespace(alias='az-1')
+        host = types.SimpleNamespace(alias='box-1')
         with accounts.signup_slot(self.t, host):
             self.assertIsNone(accounts._try_slot())
         handle = accounts._try_slot()
@@ -253,16 +253,16 @@ class Accounts(unittest.TestCase):
         pauses = []
         with mock.patch('e2e.core.context.T.pause', lambda t, seconds, why: pauses.append(seconds)), \
                 mock.patch.object(accounts, 'SIGNUP_SPACING', 8):
-            for alias, answer in (('az-1', (0, '203.0.113.7\n', '')), ('az-2', (0, '203.0.113.7', '')),
-                                  ('az-3', (0, '203.0.113.8', '')), ('az-4', (0, '2001:DB8::1', '')),
-                                  ('az-5', (0, '2001:db8:0::1', '')), ('az-6', (0, '2001:db8::2', ''))):
+            for alias, answer in (('box-1', (0, '203.0.113.7\n', '')), ('box-2', (0, '203.0.113.7', '')),
+                                  ('box-3', (0, '203.0.113.8', '')), ('box-4', (0, '2001:DB8::1', '')),
+                                  ('box-5', (0, '2001:db8:0::1', '')), ('box-6', (0, '2001:db8::2', ''))):
                 accounts._space_out(self.t, accounts._network(self.t, self.egress_runner(alias, answer)))
-        # az-2 shares az-1's address and az-5 is az-4's address spelled differently; the IPv6 neighbour az-6 is another client
+        # box-2 shares box-1's address and box-5 is box-4's address spelled differently; the IPv6 neighbour box-6 is another client
         self.assertEqual(len(pauses), 2, pauses)
 
     def test_the_egress_address_is_learned_once_and_a_missing_one_stops_the_cell(self):
         accounts._EGRESS.clear()
-        runner = self.egress_runner('az-9', (0, '203.0.113.9', ''))
+        runner = self.egress_runner('box-9', (0, '203.0.113.9', ''))
         runner.ssh = mock.Mock(return_value=(0, '203.0.113.9', ''))
         with mock.patch.dict('os.environ', {'E2E_EGRESS_ECHO_URL': ''}), \
                 mock.patch('e2e.core.config.setting', side_effect=V.SetupError('not configured: set E2E_EGRESS_ECHO_URL')):
@@ -273,7 +273,7 @@ class Accounts(unittest.TestCase):
             self.assertEqual(accounts._network(self.t, runner), '203.0.113.9')
             self.assertEqual(accounts._network(self.t, runner), '203.0.113.9')
             runner.ssh.assert_called_once()
-            for alias, answer in (('az-a', (7, '', 'refused')), ('az-b', (0, '<html>blocked</html>', ''))):
+            for alias, answer in (('box-a', (7, '', 'refused')), ('box-b', (0, '<html>blocked</html>', ''))):
                 with self.assertRaisesRegex(V.SetupError, alias):
                     accounts._network(self.t, self.egress_runner(alias, answer))
 

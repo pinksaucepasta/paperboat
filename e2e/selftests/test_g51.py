@@ -106,7 +106,7 @@ class Receipts(unittest.TestCase):
 class Given(unittest.TestCase):
     ENV = {'E2E_STRIPE_SANDBOX_HOST': 'sandbox.example.test', 'E2E_STRIPE_SANDBOX_KEY_FILE': '/keys/sandbox',
            'E2E_CONSOLE_ORIGIN': 'https://console.example.test', 'E2E_API_URL': 'https://api.example.test',
-           'SMOKE_PW_CHROMIUM': '/opt/chromium'}
+           'SMOKE_PW_CHROMIUM': '/opt/chromium', 'SMOKE_DATABASE_HOST': 'db.example.test'}
 
     def test_the_smoke_gets_the_cells_host_build_results_and_the_sandbox_names_only(self):
         with mock.patch.dict(os.environ, self.ENV):

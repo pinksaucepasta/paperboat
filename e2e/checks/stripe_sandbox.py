@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """The Stripe SANDBOX actions the billing rows need and no product screen offers. It runs ON the host that already holds the
-rehearsal's sandbox key (billing_checks.py sends this file over ssh stdin: `python3 -I - KEY_FILE ACTION EMAIL [ARGS]`), so the key
+test server's sandbox key (billing_checks.py sends this file over ssh stdin: `python3 -I - KEY_FILE ACTION EMAIL [ARGS]`), so the key
 is read there and never leaves: it is not printed, copied or written, and an error text has any key-like string masked.
 
 Fences, all checked before anything changes: the key is a test-mode one (sk_test_ / rk_test_); the only customer touched is the one

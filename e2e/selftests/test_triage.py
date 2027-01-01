@@ -37,12 +37,12 @@ def admin_line(ref, machine, hostname):
 class NormaliseAndClassify(unittest.TestCase):
     def test_ids_times_paths_durations_ports_and_versions_are_stripped_but_stable_words_stay(self):
         line = ('2026-12-11T15:42:24Z machine-linux-37-d8f8 pb config set '
-                f'--hostname az-box-c894fd829cd {REF_A} /home/ubuntu/e2e-runs/run-99/G-01/linux/1 '
+                f'--hostname box-c894fd829cd {REF_A} /home/u/e2e-runs/run-99/G-01/linux/1 '
                 '/tmp/pb-new-57fd13 C:\\Users\\alice\\x.tmp https://h.example.test:50331/x '
                 'after 60.7s localhost:50331 2026.12.11.0 ' + 'a' * 40 +
                 ' unknown service operation "browser-domain"')
         out = triage.normalise(line)
-        for gone in (REF_A, 'linux-37', 'az-box-c894', 'e2e-runs', '/tmp/pb-new', 'alice',
+        for gone in (REF_A, 'linux-37', 'box-c894', 'e2e-runs', '/tmp/pb-new', 'alice',
                      '60.7s', '50331', '2026.12.11', 'a' * 40, '2026-12-11'):
             self.assertNotIn(gone, out)
         self.assertIn('unknown service operation "browser-domain"', out)
@@ -50,8 +50,8 @@ class NormaliseAndClassify(unittest.TestCase):
         self.assertIn('after <dur>', out)
 
     def test_same_signature_for_cells_that_differ_only_by_ids(self):
-        one = admin_line(REF_A, 'machine-linux-37-d8f8', 'az-box-aaaa1111')
-        two = admin_line(REF_B, 'machine-linux-3-b59d', 'az-box-bbbb2222')
+        one = admin_line(REF_A, 'machine-linux-37-d8f8', 'box-aaaa1111')
+        two = admin_line(REF_B, 'machine-linux-3-b59d', 'box-bbbb2222')
         self.assertEqual(triage.signature_text(one), triage.signature_text(two))
         self.assertEqual(triage.signature_id(triage.signature_text(one)),
                          triage.signature_id(triage.signature_text(two)))
@@ -62,7 +62,7 @@ class NormaliseAndClassify(unittest.TestCase):
 
     def test_class_guesses_for_the_stacked_runs_real_lines(self):
         cases = [
-            (admin_line(REF_A, 'machine-linux-37-d8f8', 'az-box-c894fd829cd'), 'FAIL', 'cleanup', 'harness'),
+            (admin_line(REF_A, 'machine-linux-37-d8f8', 'box-c894fd829cd'), 'FAIL', 'cleanup', 'harness'),
             ('pb: cause: unknown service operation "browser-domain"', 'FAIL', '', 'product'),
             ('e2e.core.verdict.CheckFailed: pb daemon start exited 1: '
              f'Support reference: {REF_A}.', 'FAIL', 'pb daemon start', 'product'),
@@ -76,7 +76,7 @@ class NormaliseAndClassify(unittest.TestCase):
             ('SetupError: win-11 does not answer over ssh', 'SETUP-FAIL', '', 'infra'),
             ('SetupError: E2E_BUILD_BROKEN does not name the broken update candidate host-exits',
              'SETUP-FAIL', '', 'harness'),
-            ('Traceback (most recent call last):\n  File "/home/ubuntu/x/e2e/core/foo.py", line 1\n'
+            ('Traceback (most recent call last):\n  File "/home/u/x/e2e/core/foo.py", line 1\n'
              "KeyError: 'wording'", 'FAIL', '', 'harness'),
             ('CheckFailed: stale expected wording: console says "hello there friend"', 'FAIL', '', 'harness'),
             ('CheckFailed: the page title was blue', 'FAIL', '', 'unclassified'),
@@ -116,8 +116,8 @@ class SyntheticRun(unittest.TestCase):
         self.addCleanup(lambda: shutil.rmtree(self.run_dir, ignore_errors=True))
 
     def test_groups_by_signature_skips_pass_reads_gz_and_plain_and_never_prints_secrets(self):
-        one = admin_line(REF_A, 'machine-linux-37-d8f8', 'az-box-aaaa1111')
-        two = admin_line(REF_B, 'machine-linux-3-b59d', 'az-box-bbbb2222')
+        one = admin_line(REF_A, 'machine-linux-37-d8f8', 'box-aaaa1111')
+        two = admin_line(REF_B, 'machine-linux-3-b59d', 'box-bbbb2222')
         cell(self.run_dir, 'G-01', 'linux', 1, 'FAIL', step='cleanup: pb uninstall leaves nothing behind',
              reason=one, failed=[{'step': 'cleanup: pb uninstall leaves nothing behind', 'reason': one}],
              transcript=f'step: cleanup\n{one}\n',
@@ -135,10 +135,10 @@ class SyntheticRun(unittest.TestCase):
         cell(self.run_dir, 'G-04', 'linux', 1, 'SETUP-FAIL', step='setup: claim a fresh windows device for machine',
              reason='CellTimeout: deadline reached (signal 14)',
              transcript=('15:00:01Z setup: claim a fresh windows device for machine\n'
-                         '15:00:02Z queued for 1 Windows host(s) at once, holding 0\n'
-                         '15:00:03Z step "winpool.sh start 1 2": exit 1: only 0 of 30 machines are free\n'
+                         '15:00:02Z waiting for 1 windows machine(s)\n'
+                         '15:00:03Z step "ssh win-1 true": exit 1: only 0 of 30 machines are free\n'
                          'Traceback (most recent call last):\n'
-                         '  File "/home/ubuntu/x/e2e/core/cell.py", line 54, in expire\n'
+                         '  File "/home/u/x/e2e/core/cell.py", line 54, in expire\n'
                          'e2e.core.cell.CellTimeout: deadline reached (signal 14)\n'))
         cell(self.run_dir, 'G-05', 'linux', 2, 'FAIL', step='first attempt',
              reason='CheckFailed: first attempt broke',
@@ -173,11 +173,11 @@ class SyntheticRun(unittest.TestCase):
         self.assertIn('found in collected tracker-events.json', by_label['G-01 linux #1']['tracker']['status'])
         not_queried = by_label['G-02 windows #1']['tracker']
         self.assertEqual(not_queried['status'], 'not queried')
-        self.assertIn('pb-glitchtip-ro', not_queried['lookup_command'])
+        self.assertIn('issue_events_issueevent', not_queried['lookup_command'])
         self.assertIn(REF_B, not_queried['lookup_command'])
         timeout_cell = by_label['G-04 linux #1']
         self.assertEqual(timeout_cell['class_guess'], 'infra')
-        self.assertTrue(any('queued for' in item['text'] for item in timeout_cell['timeout_context']),
+        self.assertTrue(any('waiting for' in item['text'] for item in timeout_cell['timeout_context']),
                         'a timeout shows what it was waiting on')
         self.assertIn('G-05 linux #2 attempt-2', by_label)
         self.assertEqual(by_label['G-06 linux #1']['verdict'], 'PROVISIONAL')

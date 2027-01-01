@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Qualify private TCP through the CLI forward and the assigned loopback address.
 
-origin and probe are the two halves smoke.sh runs on two machines. With PB_SMOKE_WINDOWS_PB set the half runs for the
+origin and probe are the two halves run on two machines. With PB_SMOKE_WINDOWS_PB set the half runs for the
 Windows device from this controller: the origin stays here behind an ssh -R forward to the device's loopback, and the
 probe's client is pb.exe, a PowerShell socket and curl.exe on the device. `pair` runs both halves for the device as
 the client: the origin is started on the Unix machine --target with `pb exec` from the device. Its path-direct and
@@ -351,7 +351,7 @@ def probe(args):
 def pair(args):
     binary, device = winhost.pb_path(), winhost.device()
     if not device:
-        raise SystemExit('pair drives the Windows device (PB_SMOKE_WINDOWS_PB); smoke.sh pairs Unix machines')
+        raise SystemExit('pair drives the Windows device (PB_SMOKE_WINDOWS_PB); Unix machines run one half each')
     matches = [m for m in invoke(binary, 'machine', 'list', '--all', '--json')['machines'] if args.target in (m['id'], m['alias'])]
     assert len(matches) == 1, 'the origin machine is not one exact machine of this account'
     marker = 'PB_PRIVATE_' + uuid.uuid4().hex

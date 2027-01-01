@@ -71,7 +71,7 @@ def setup(args):
     ids = {}
     for key, ct in NAMES.items():
         env = dict(os.environ, TOKEN_CMD=args.token_cmd)
-        subprocess.run(["sh", str(HERE.parent / "probe" / "canary-setup.sh"), args.host, ct, ct, args.binary], env=env, check=True, timeout=900)
+        subprocess.run(["sh", str(HERE.parents[1] / "tools" / "probe" / "canary-setup.sh"), args.host, ct, ct, args.binary], env=env, check=True, timeout=900)
         rc, out = in_ct(args.host, ct, f"{PB} status --json", 60)
         ids[key] = machine_id(out, ct)
     STATE.write_text(json.dumps({"host": args.host, "ids": ids}))

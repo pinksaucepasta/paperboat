@@ -314,7 +314,7 @@ class Blocks(unittest.TestCase):
         self.assertEqual(netblock.pending(), [])
 
     def test_a_host_that_is_not_golden_is_never_touched(self):
-        self.host.claimed_as = 'lane2'
+        self.host.claimed_as = 'desk'
         with self.assertRaises(V.SetupError):
             with self.block():
                 pass
@@ -609,7 +609,7 @@ class Machine:
         self.name, self.machine_id, self.workdir = f'{label.lower()}-machine', f'mch_{label}', '/work'
         self.blocked, self.offline = set(), False
         self.dialed, self.holds, self.killed = [], [], []  # open connections of this machine; what it was told to kill
-        self.host = types.SimpleNamespace(claimed_as=f'az-{label.lower()}', alias=f'az-{label.lower()}')
+        self.host = types.SimpleNamespace(claimed_as=f'box-{label.lower()}', alias=f'box-{label.lower()}')
 
     def go_offline(self):
         self.offline = True

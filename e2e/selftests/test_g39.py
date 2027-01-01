@@ -287,12 +287,12 @@ class Wiring(unittest.TestCase):
         with mock.patch.dict('os.environ', {}, clear=True):
             with self.assertRaises(V.SetupError) as error:
                 S.require_stripe_sandbox()
-        for name in ('E2E_STRIPE_SANDBOX_HOST', 'E2E_STRIPE_SANDBOX_KEY_FILE', 'SMOKE_FIXTURE_HOST'):
+        for name in ('E2E_STRIPE_SANDBOX_HOST', 'E2E_STRIPE_SANDBOX_KEY_FILE', 'SMOKE_FIXTURE_HOST', 'SMOKE_DATABASE_HOST'):
             self.assertIn(name, str(error.exception))
 
     def test_with_them_billing_gets_them_under_the_checks_names_and_the_key_stays_a_path(self):
         environment = {'E2E_STRIPE_SANDBOX_HOST': 'root@sandbox.example.test', 'E2E_STRIPE_SANDBOX_KEY_FILE': '/keys/stripe',
-                       'SMOKE_FIXTURE_HOST': 'x', 'E2E_CONSOLE_ORIGIN': 'https://console.example.test',
+                       'SMOKE_FIXTURE_HOST': 'x', 'SMOKE_DATABASE_HOST': 'db', 'E2E_CONSOLE_ORIGIN': 'https://console.example.test',
                        'E2E_API_URL': 'https://api.example.test'}
         with mock.patch.dict('os.environ', environment, clear=True):
             S.require_stripe_sandbox()

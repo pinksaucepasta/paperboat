@@ -28,7 +28,7 @@ SKIPPED = {
     'skip_ssh_control_outage_sh': 'ssh_control_outage.sh enrols its containers from a signed-in operator CLI and revokes '
                                   'them as the operator; the cell has a throwaway account. control_outage.py checks '
                                   'new pb ssh during the cut.',
-    'skip_pl09_server_redeploy': 'a server redeploy restarts the real rehearsal server; recovery after the control '
+    'skip_pl09_server_redeploy': 'a server redeploy restarts the real test server; recovery after the control '
                                  'plane returns is asserted by the drill instead.',
 }
 

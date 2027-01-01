@@ -445,8 +445,7 @@ def doctor_healthy(report):
 
 def await_windows_uninstall(receipt, seconds=360):
     """Windows uninstall ends in a helper that finishes after the command returned (state pending): wait for its status.json
-    to read completed before anything is installed over it (an install that raced the helper died with local_io on
-    winpool-9). Elsewhere the receipt has no status path and nothing waits."""
+    to read completed before anything is installed over it (an install that races the helper dies with local_io). Elsewhere the receipt has no status path and nothing waits."""
     path = (receipt.get('data') or receipt).get('completion_status_path') if isinstance(receipt, dict) else None
     if not path or not winhost.device():
         return

@@ -1,5 +1,5 @@
-"""G-42 (accounts): checks/fresh_account.mjs and plus_alias_signup.mjs, and the console page checks of
-console_pages.py (console/scripts check-layout.mjs, check-answers-readable.mjs, check-requests-menu.mjs), run unchanged on
+"""G-42 (accounts): checks/fresh_account.mjs and plus_alias_signup.mjs, and the console page checks
+(console/scripts check-layout.mjs, check-answers-readable.mjs, check-requests-menu.mjs), run unchanged on
 the cell's browser runner (fixtures/browser.py). Each script is node, run in the runner's drivers directory; that
 directory's node_modules links the pinned Playwright, so the scripts' own `import "playwright-core"` resolves.
 
@@ -20,7 +20,7 @@ from e2e.fixtures import browser, bundlecache
 ACCOUNT_SCRIPTS = ('fresh_account.mjs', 'plus_alias_signup.mjs')  # checks/
 PAGE_CHECKS = ('check-layout.mjs', 'check-answers-readable.mjs', 'check-requests-menu.mjs')  # console/scripts
 STEP = re.compile(r'^(PASS|FAIL|SKIP) {2}(.*)$')
-ALLOWED_SKIPS = ('offline machine state',)  # as console_rows.py: every other skipped step is a failure
+ALLOWED_SKIPS = ('offline machine state',)  # every other skipped step is a failure
 # the Chromium that Playwright installed for this runner (the scripts take its path; the bundled default is not always found)
 CHROME = ('export CHROME="$(find "$HOME/.cache/ms-playwright" -path \'*chrome-linux*\' -name chrome -type f 2>/dev/null | sort | tail -1)"; '
           'test -n "$CHROME" || { echo "no Chromium under ms-playwright" >&2; exit 4; }; export PW_CHROMIUM="$CHROME"; ')

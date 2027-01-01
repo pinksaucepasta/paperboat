@@ -44,7 +44,7 @@ BOOT_TIME = "(Get-CimInstance Win32_OperatingSystem).LastBootUpTime.ToUniversalT
 
 
 # The elevated half of pb install is the bridge helper (elevation/bridge_windows.go: <request dir>\\helper.exe
-# __runtime-service bridge); ".pb-elevated-*" names a temporary copy that never ran during the watch on winpool-9.
+# __runtime-service bridge); ".pb-elevated-*" names a temporary copy that never runs.
 INSTALLER_RUNNING = ("[bool](Get-CimInstance Win32_Process -Filter \"Name = 'helper.exe'\" -ErrorAction SilentlyContinue | "
                      "Where-Object { $_.CommandLine -match '__runtime-service' })")
 

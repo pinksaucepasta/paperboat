@@ -1,7 +1,7 @@
 """G-42: the console's account pages read cleanly, a +tag alias of an existing address is refused, and an account deletes itself.
 
 Wraps checks/ fresh_account.mjs (sign-up, deletion with the sign-in-again rule), plus_alias_signup.mjs (the
-refusal naming the existing address) and the console page checks of console_pages.py, on the cell's browser runner
+refusal naming the existing address) and the console page checks (console/scripts), on the cell's browser runner
 (fixtures/smoke_g42.py). The deletion and the sign-up use the row's own throwaway account; the page checks only read the
 cell's shared account."""
 from e2e.core import platforms as P

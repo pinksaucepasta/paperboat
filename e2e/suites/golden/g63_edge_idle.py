@@ -1,7 +1,6 @@
 """G-63: the edge's idle limit on public TCP, TLS passthrough and private `pb access` streams (F21-37).
 
-Ported from the former staging_edge_idle.py + idle_streams.py (now e2e/fixtures/idle_streams.py)
-to the configured test environment. With the routes' own idle limit at 90 s, one quiet and one busy (a byte
+With the routes' own idle limit at 90 s, one quiet and one busy (a byte
 every 10 s) stream on each path: the quiet ones must close 115-130 s after their last byte with a clean EOF
 (no reset) — the edge's configured 120 s limit, not the route's 90 s — the busy ones must be alive at 200 s
 with every byte echoed, and an HTTPS tunnel on the same edge must answer 200 every 30 s while they are held.

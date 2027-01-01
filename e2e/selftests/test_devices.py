@@ -13,15 +13,6 @@ from e2e.core import verdict as V
 from e2e.fixtures import build, claims, devices
 from e2e.platforms import base, guard
 
-BOARD = '''linux-1 up held 59m another job
-linux-2 down FREE
-linux-3 up FREE
-linux-41 up FREE
-mac-5 up FREE
-lane2 up held 10m other
-'''
-
-
 REAL_CONFIGURED_HOSTNAME = guard.configured_hostname
 
 
@@ -69,8 +60,8 @@ class DestructiveGuard(unittest.TestCase):
                 (container.ContainerDevice, 'debian')]
 
     def test_every_other_name_is_refused_and_named(self):
-        for name in ('lane1', 'lane2', 'lane3', 'lane4', 'desk', 'ctl', 'edge1', 'myhost', 'linuxpool',
-                     'linux-', 'linux-3x', 'linux-3 ', 'xlinuxpool-3', 'AZ-1', 'az1', 'my-az-1'):
+        for name in ('desk', 'ctl', 'edge1', 'myhost', 'linux',
+                     'linux-', 'linux-3x', 'linux-3 ', 'xlinux-3', 'LINUX-3', 'linux3', 'my-linux-3'):
             with self.assertRaisesRegex(V.SetupError, 'refusing ' + name.strip()):
                 guard.require_golden(name, name)
         for name in ('', None, mock.Mock()):
@@ -81,16 +72,16 @@ class DestructiveGuard(unittest.TestCase):
         original = REAL_CONFIGURED_HOSTNAME
         done = subprocess.CompletedProcess([], 0, 'user runner\nhostname 20.1.2.3\nport 22\n', '')
         with mock.patch.object(guard.subprocess, 'run', return_value=done) as run:
-            self.assertEqual(original('az-1'), '20.1.2.3')
-            self.assertEqual(run.call_args.args[0], ['ssh', '-G', 'az-1'])
+            self.assertEqual(original('box-1'), '20.1.2.3')
+            self.assertEqual(run.call_args.args[0], ['ssh', '-G', 'box-1'])
         for broken in (subprocess.CompletedProcess([], 255, 'hostname x\n', ''),
                        subprocess.CompletedProcess([], 0, 'user runner\n', '')):
             with mock.patch.object(guard.subprocess, 'run', return_value=broken), \
-                    self.assertRaisesRegex(V.SetupError, 'refusing az-1'):
-                original('az-1')
+                    self.assertRaisesRegex(V.SetupError, 'refusing box-1'):
+                original('box-1')
         with mock.patch.object(guard.subprocess, 'run', side_effect=OSError('no ssh')), \
                 self.assertRaises(V.SetupError):
-            original('az-1')
+            original('box-1')
 
     def test_no_destructive_call_reaches_a_host_that_is_not_golden(self):
         for claimed_as, alias in (('desk', 'desk'), (None, 'linux-3'), ('linux-3', 'desk'), ('linux-9', 'linux-9')):
