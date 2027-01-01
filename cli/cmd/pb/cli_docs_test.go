@@ -34,7 +34,7 @@ func TestCLIReference(t *testing.T) {
 				t.Fatal(err)
 			}
 		} else if existing, err := os.ReadFile(path); err != nil || !bytes.Equal(existing, data) {
-			t.Errorf("%s is missing or stale; run make cli-docs", name)
+			t.Errorf("%s is missing or stale; run go test ./cmd/pb -run TestCLIReference -args -update-cli-docs", name)
 		}
 	}
 	// Remove obsolete pages when commands disappear.
@@ -56,7 +56,7 @@ func TestCLIReference(t *testing.T) {
 					t.Fatal(err)
 				}
 			} else {
-				t.Errorf("obsolete generated page %s; run make cli-docs", rel)
+				t.Errorf("obsolete generated page %s; run go test ./cmd/pb -run TestCLIReference -args -update-cli-docs", rel)
 			}
 		}
 	}

@@ -74,9 +74,8 @@ class PgTestExecTests(unittest.TestCase):
         self.assertEqual((result.returncode, result.stdout.strip()), (0, ''))
 
     def test_every_server_test_entry_point_goes_through_the_wrapper(self):
-        for directory, target in (('server', 'test'), ('server', 'race')):
-            out = subprocess.run(['make', '-n', '-C', str(ROOT / directory), target], capture_output=True, text=True, check=True).stdout
-            self.assertIn('tools/ci/pg-test-exec.sh', out, (directory, target))
+        self.assertIn('-exec "$root/tools/ci/pg-test-exec.sh"', (ROOT / 'tools/ci/job.sh').read_text())  # CI
+        self.assertIn('go test -exec "$PWD/../tools/ci/pg-test-exec.sh"', (ROOT / 'server/README.md').read_text())
         root = subprocess.run(['make', '-n', '-C', str(ROOT), 'test'], capture_output=True, text=True, check=True).stdout
         for module in ('server', 'edge'):
             line = next(l for l in root.splitlines() if l.startswith(f'cd {module} '))

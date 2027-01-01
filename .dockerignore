@@ -1,12 +1,46 @@
+# Every image builds from the repository root; none of this may enter a build context.
 .git
 **/.git
+
+# Credentials, keys, accounts and local machine access
 **/.env
 **/.env.*
+!**/.env.example
+**/.dev.vars
+**/config.local.json
+**/*.local.json
+**/*.pem
+**/*.key
+.dev
+.claude
+e2e/machines.tsv
+edge/deploy/deployment.json
+edge/deploy/secrets
+
+# Build output and dependencies
 **/.build
 **/.codex-build
 **/bin
 **/build
 **/dist
-**/__pycache__
 **/node_modules
 **/.next
+**/.next-*
+**/.astro
+**/.turbo
+**/.wrangler
+**/__pycache__
+**/*.exe
+**/*.tsbuildinfo
+
+# Test and CI output
+**/coverage
+**/coverage.*
+**/*.out
+**/*.test
+**/*.log
+.dev-check.log*
+e2e/checks/results
+status/drill-results
+gotest-events
+flaky
