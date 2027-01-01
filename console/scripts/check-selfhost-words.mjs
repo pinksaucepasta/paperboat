@@ -27,7 +27,7 @@ const machineTabs = [
   "/config",
   "/usage",
   "/logs",
-  "/recordings",
+  "/terminals?view=recordings",
 ]
 const personal = [
   "/",

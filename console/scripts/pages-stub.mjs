@@ -1,7 +1,7 @@
 // Stub control plane with believable rows for the everyday pages; nothing real is read or sent.
 //   node scripts/pages-stub.mjs     # 127.0.0.1:$STUB_PORT (default 4171)
 //   PAPERBOAT_SERVER_URL=http://127.0.0.1:4171 WORKOS_REDIRECT_URI=http://127.0.0.1:3171/auth/callback bunx next dev -p 3171
-// The pb-dev-session cookie picks the scenario: rows (default), away, empty, many, large, failing, slow, teams, noteam,
+// The pb-dev-session cookie picks the scenario: rows (default), away, empty, noterminals, many, large, failing, slow, teams, noteam,
 // slowed, own, member, admin, billing, auditor. The pb-workspace cookie is "personal" or "acme".
 import { createServer } from "node:http"
 import { readFileSync } from "node:fs"
@@ -1387,7 +1387,7 @@ function answer(path, url, scenario, wrote, workspace = "personal", teamEmpty = 
         closed
           ? pick(closedTerminals, closedTerminals, (row) => row.target.machine_id)
           : pick(openTerminals, big?.terminals ?? manyTerminals, (row) => row.target.machine_id)
-      ).filter((row) => !ownOnly || row.owner_account === me.id)
+      ).filter((row) => scenario !== "noterminals" && (!ownOnly || row.owner_account === me.id))
       return paged(rows, url)
     }
     case "config-sync/team-requests":

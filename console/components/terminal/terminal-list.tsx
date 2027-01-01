@@ -23,7 +23,7 @@ import { NewTerminalButton } from "@/components/terminal/new-terminal"
 import { ProgramTip } from "@/components/terminal/program-status"
 import { StatusDot, WithDot } from "@/components/status-dot"
 import { useListScope } from "@/components/list-scope"
-import { ConfirmAction, ListToolbar, useUrlValue } from "@/components/list-toolbar"
+import { ConfirmAction, ListToolbar, UrlScope, useUrlFilter } from "@/components/list-toolbar"
 import { PageTabs, tabPanelProps } from "@/components/page-tabs"
 import { RecordingList } from "@/components/recordings/recording-list"
 import { RowMenus, type Entry } from "@/components/row-menus"
@@ -84,7 +84,12 @@ type View = "open" | "closed" | "recordings"
 
 /** The machine page's Terminals tab. */
 export function MachineTerminals() {
-  return <TerminalList machine={useCurrentMachine()} />
+  const machine = useCurrentMachine()
+  return (
+    <UrlScope>
+      <TerminalList machine={machine} />
+    </UrlScope>
+  )
 }
 
 /**
@@ -97,11 +102,9 @@ export function TerminalList({ machine: tabMachine }: { machine?: Machine }) {
   const ws = workspace?.id ?? ""
   const { now, date } = useTimeFormat(60_000)
   const machines = useMachines(30_000)
-  const picked = useUrlValue("view")
-  const [view, setView] = useShellState<View>(
-    "terminal/terminal-list.tsx:view",
-    !tabMachine && picked === "recordings" ? "recordings" : "open",
-  )
+  // In the address, so that the browser's Back returns to the view that was left.
+  const [asked, setView] = useUrlFilter("view", "open")
+  const view: View = asked === "closed" || asked === "recordings" ? asked : "open"
   const [search, setSearch] = useShellState("terminal/terminal-list.tsx:search", "")
   const q = useDeferredValue(search.trim())
   const pages = usePageParam(`${view}|${q}|${scope ?? ""}`)
@@ -185,17 +188,16 @@ export function TerminalList({ machine: tabMachine }: { machine?: Machine }) {
       : undefined,
   )
 
-  // Recordings are the team's, across machines: only on the Terminals page, where the machine page has its own tab.
   const views = [
     { id: "open" as const, title: "Open", count: counted(openTotal) },
     { id: "closed" as const, title: "Closed", count: counted(closedTotal) },
-    ...(tabMachine ? [] : [{ id: "recordings" as const, title: "Recordings" }]),
+    { id: "recordings" as const, title: "Recordings" },
   ]
   const tabBar = <PageTabs label="Terminals" tabs={views} value={view} onChange={setView} />
   const empty = (
     <section className="flex flex-col gap-6">
       {/* A member with no terminals of their own still reaches the team's recordings. */}
-      {!tabMachine && tabBar}
+      {tabBar}
       <Empty className="py-16">
         <EmptyHeader>
           <EmptyMedia variant="icon">
@@ -218,7 +220,7 @@ export function TerminalList({ machine: tabMachine }: { machine?: Machine }) {
       <section className="flex flex-col gap-6">
         {tabBar}
         <div {...tabPanelProps(view)}>
-          <RecordingList />
+          <RecordingList machine={tabMachine} openTerminals={() => setView("open")} />
         </div>
       </section>
     )

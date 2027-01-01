@@ -9,7 +9,6 @@ import { MachineEnvironment } from "@/components/environment/environment-page"
 import { MachineFiles } from "@/components/files/file-list"
 import { MachineTerminals } from "@/components/terminal/terminal-list"
 import { MachineTunnels } from "@/components/tunnels/tunnel-list"
-import { MachineRecordings } from "@/components/recordings/recording-list"
 import { MachineServices } from "@/components/services/machine-services"
 
 const views: Record<string, () => React.ReactNode> = {
@@ -22,7 +21,6 @@ const views: Record<string, () => React.ReactNode> = {
   config: MachineConfigSync,
   usage: MachineUsage,
   logs: MachineLogs,
-  recordings: MachineRecordings,
 }
 
 const usePathTab = () => usePathname().split("/")[3] // /machines/<id>/<tab>
