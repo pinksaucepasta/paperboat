@@ -47,7 +47,10 @@ export function BugReportsList({ account = "" }: { account?: string }) {
         {
           header: "From",
           cell: (r) => (
-            <Name href={errorHref(r.support_reference)} title={`${r.app ? "The app" : "pb"} on ${r.computer}`} />
+            <Name
+              href={errorHref(r.support_reference)}
+              title={[r.app ? "The app" : "pb", r.computer].filter(Boolean).join(" on ")}
+            />
           ),
         },
         { header: "Sent", className: "hidden w-36 sm:table-cell", cell: (r) => <Time iso={r.sent_at} relative /> },
