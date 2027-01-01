@@ -260,11 +260,6 @@ a.cell:hover h3 {
   .wide .window {
     width: 820px;
     max-width: none;
-    height: 420px;
-  }
-
-  .wide .window img {
-    height: 461px;
   }
 
   .cells {

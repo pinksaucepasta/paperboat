@@ -5,6 +5,7 @@ import Page from "../layouts/Page.astro"
 import Icon from "../components/Icon.astro"
 import Access from "../components/front/Access.astro"
 import List from "../components/front/List.astro"
+import Film from "../components/front/Film.astro"
 import Player from "../components/front/Player.astro"
 import Recipe from "../components/front/Recipe.astro"
 import Shot from "../components/front/Shot.astro"
@@ -307,9 +308,8 @@ const questions = [
           <a class="line-button" href="/features/terminal/">How terminals work</a>
         </div>
         <div class="scene whole wide g-fuji">
-          <Shot
-            name="claude"
-            alt="A terminal on the machine homelab, open in the browser. Claude Code looked at a pasted screenshot, ran the tests and asks before it changes a file. Ben Osei is watching."
+          <Film
+            label="A terminal on the machine homelab, open in the browser. A screenshot is dragged into it and uploaded. Claude Code reads it, runs the tests, fixes the total and runs the tests again. Ben Osei is watching."
           />
         </div>
         <div class="cells three">
