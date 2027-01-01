@@ -10,9 +10,7 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
 
 ## Paperboat console
 
-Read [DESIGN.md](DESIGN.md) before changing any screen; it holds the product's UI rules (naming,
-theme, dialogs, lists, navigation). [NOTES.md](NOTES.md) lists control-plane gaps the console
-works around.
+Read [README.md](README.md), and [DESIGN.md](DESIGN.md) before changing a screen.
 
 <!-- BEGIN:nextjs-agent-upgrade -->
 

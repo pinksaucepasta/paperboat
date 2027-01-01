@@ -1,52 +1,87 @@
-# Paperboat for Android
+# app
 
-A Flutter app with a native Android layer and the Go peer client as its core. The app signs in with the
-device-code flow as an "app" (it hosts nothing and never becomes a machine), opens terminals on machines, sends
-files to their Inbox and receives files into its own, and reaches machines from other apps through a VPN at
-`100.127.x.y` (the same `x.y` as the machine's `127.100.x.y` slot on a laptop), with DNS and the HTTPS gateway at
-`100.127.0.1`.
+The Paperboat app for Android: terminals on your machines, files to and from their Inboxes, and access to them
+from other apps through a VPN. It is a Flutter app with a native Android layer and pb's Go peer client as its core.
 
-The layers and the exact calls between them are in [CONTRACT.md](CONTRACT.md).
+## How it works
 
-## Build
+```
+Flutter UI (lib/)  ──  Kotlin (android/)  ──  Go core (../cli/appcore, built with gomobile)
+                              │
+                              └── terminal view on libghostty-vt
+```
 
-APKs are built by CI only (`.github/workflows/app.yml`, on `feat/mobile-app` and `feat/mobile-app-**`
-branches and by hand with workflow_dispatch); never on shared or production hosts. The `apk` job:
+- The app signs in with the device-code flow. It hosts nothing and never becomes a machine.
+- The VPN gives each machine an address `100.127.x.y`, the same `x.y` as its `127.100.x.y` address on a computer,
+  with DNS and the HTTPS gateway at `100.127.0.1`.
+- [CONTRACT.md](CONTRACT.md) lists the layers and every call between them.
 
-1. builds `libghostty-vt.so` for each ABI (`tools/build-libghostty-android.sh`, zig),
-2. builds the Go core into `android/app/libs/core.aar` (`tools/build-core.sh`, gomobile, stamped `dev-<sha>`),
-3. builds one universal APK (arm64 and x86_64) with the build-time values below,
-4. runs the Kotlin JVM tests and publishes artifact `paperboat-android-apk` (`app-debug-key.apk` + `SHA256SUMS`).
+## Run it
 
-Build-time values (`--dart-define`), from repository variables, never from code:
-`PAPERBOAT_SERVER_URL` (`vars.PAPERBOAT_DEFAULT_SERVER_URL`), `PAPERBOAT_MOBILE_DSN` (`vars.SENTRY_DSN_MOBILE`,
-empty turns error reporting off) and `PAPERBOAT_RELEASE`. The Go core also gets
-`PAPERBOAT_DEFAULT_LOCAL_ACCESS_DOMAIN`, the domain servers of people's own have by default (`tools/build-core.sh`; a
-release fails without it); the APK build also sets `PAPERBOAT_APP_DOWNLOAD_URL` (the latest release's APK in the
-building repository), which the update banner's button opens. Errors name their file and line by
-themselves (no split debug info, no renaming by R8): the app also reports to servers of people's own, which have no symbols of ours.
+APKs are built by CI only: `.github/workflows/app.yml` on `feat/mobile-app*` branches, or by hand with
+`workflow_dispatch`. Release builds come from `release.yml`. Both use `.github/actions/android-apk`, which:
 
-Both workflows build through `.github/actions/android-apk`. A branch build is signed with the Android debug key and named
-for it. A release tag's build (`release.yml`) is signed with Paperboat's own key by `tools/sign-apk.sh`, in a job of its own,
-and is the release asset `app-release.apk` with a line in `SHA256SUMS`. That script fails without the key, and checks the
-certificate against `android/release-cert.sha256` and the version. The version code comes from the release tag
-(`tools/version-code.sh`: 2026.12.22.3 is 261222003), so it rises with every release. An APK signed with one key cannot
-update one signed with the other: uninstall a branch build before installing a release. Every later release must be signed
-with the same key; losing it means every user has to reinstall.
+1. builds `libghostty-vt.so` for each ABI (`tools/build-libghostty-android.sh`, with zig),
+2. builds the Go core into `android/app/libs/core.aar` (`tools/build-core.sh`, with gomobile),
+3. builds one universal APK for arm64 and x86_64.
 
-## Tests
+A branch build is signed with the Android debug key and published as the artifact `paperboat-android-apk`. A release
+is signed with Paperboat's own key (`tools/sign-apk.sh`) and shipped as `app-release.apk` with a line in
+`SHA256SUMS`. `tools/version-code.sh` turns the release tag into the version code, so it rises with every release.
+An APK signed with one key cannot update one signed with the other. Every release must be signed with the same key.
 
-- `flutter test` (widget and unit tests, `test/`), `dart format`, `flutter analyze`: the `flutter` job.
-- Go core: `go test -race ./appcore/` in `cli/`: the `go` job, plus vet for `GOOS=android`.
-- Terminal resizing on Windows machines: `tools/test-terminal-resize.sh` replays recorded ConPTY output through the
-  app's emulator library: the `apk` job.
-- Kotlin terminal JVM tests (`android/app/src/test/`): the `apk` job.
-- Screens on an emulator: `integration_test/screens_test.dart` runs the app on the fake core (`test/fake_core.dart`),
-  visits every redesigned screen in light, dark and wallpaper colours and screenshots it (`flutter drive
-  --driver=test_driver/integration_test.dart --target=integration_test/screens_test.dart`). The `apk` job uploads the
-  PNGs as the `paperboat-android-screens` artifact; review them before a phone test.
+### Changes to the terminal library
 
-## Not supported yet
+`libghostty-vt` is Ghostty's terminal core, built from source at the revision in `native/libghostty-vt/VERSION`
+with the patches in `native/libghostty-vt/patches/` applied first:
 
-32-bit ARM devices (armeabi-v7a): the Go core does not build for 32-bit, like pb. iOS and iPadOS need a Mac and a
-paid Apple developer account. The VPN carries TCP and UDP; ping does not work.
+| Patch | What it does and why |
+|---|---|
+| `0001-link-android-libvt-with-libc` | Links the Android library with libc, which it needs without SIMD, and leaves out the stderr logger, which is of no use in an app. |
+| `0002-align-android-libvt-to-16kb-pages` | Aligns the library to 16 KB pages, which Android 15 and later require. |
+| `0003-fetch-aro-from-ghosttys-mirror` | Fetches one build dependency (aro) from Ghostty's own mirror: Zig would otherwise take it from Codeberg and crash when that fails. |
+
+## Test it
+
+```sh
+flutter test                                   # widget and unit tests in test/
+flutter analyze
+dart format .
+cd ../cli && go test -race ./appcore/          # the Go core
+```
+
+CI also runs the Kotlin tests in `android/app/src/test/`, `tools/test-terminal-resize.sh` (recorded Windows terminal
+output replayed through the library) and `integration_test/screens_test.dart`, which drives every screen on an
+emulator with a fake core and uploads screenshots.
+
+## Settings
+
+Values are built in, from repository variables in CI and never from code:
+
+| `--dart-define` | Meaning |
+|---|---|
+| `PAPERBOAT_SERVER_URL` | The control plane the app starts with. |
+| `PAPERBOAT_MOBILE_DSN` | Error reporting; empty turns it off. |
+| `PAPERBOAT_RELEASE` | The version the app reports. |
+| `PAPERBOAT_APP_DOWNLOAD_URL` | Where the update banner's button goes. |
+
+The Go core also takes `PAPERBOAT_DEFAULT_LOCAL_ACCESS_DOMAIN`, the local access domain of self-hosted servers; a
+release build fails without it. 32-bit ARM devices and iOS are not supported.
+
+## Layout
+
+| Path | What |
+|---|---|
+| `lib/core/` | the Dart side of the calls into the native layer |
+| `lib/state/` | app state |
+| `lib/ui/` | screens |
+| `lib/theme/`, `lib/widgets/` | look and shared widgets |
+| `android/app/src/main/kotlin/` | VPN, Keystore, notifications and the terminal view |
+| `native/` | the terminal library's headers, patches and C++ tests |
+| `test/`, `integration_test/` | tests, with the fake core |
+| `tools/` | build scripts: Go core with gomobile, the terminal library, signing, version code |
+
+## Licence
+
+MIT, see [LICENSE](../LICENSE). Ghostty's headers keep their own
+[licence](native/libghostty-vt/LICENSE); other notices are in [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md).
