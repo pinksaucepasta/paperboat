@@ -23,6 +23,7 @@ const (
 // Entry is one problem as the admin panel shows it (InstallationProblem).
 type Entry struct {
 	ID         string     `json:"problem_id"`
+	Key        string     `json:"key"` // the same when it comes back
 	Title      string     `json:"title"`
 	Detail     string     `json:"detail"`
 	Link       string     `json:"link,omitempty"`
@@ -46,6 +47,8 @@ func (p Problem) link() string {
 		return "/errors/tracker/" + issue
 	}
 	switch p.Key {
+	case newErrors:
+		return "/errors?tab=tracker"
 	case "update:available":
 		return "/settings?tab=updates"
 	case peopleWaiting:
@@ -57,7 +60,7 @@ func (p Problem) link() string {
 }
 
 func (p Problem) entry(now time.Time) Entry {
-	out := Entry{ID: p.ID, Title: p.Title, Detail: p.Detail, Link: p.link(), Level: p.Level, Since: p.Since.UTC(), Ended: p.Ended}
+	out := Entry{ID: p.ID, Key: p.Key, Title: p.Title, Detail: p.Detail, Link: p.link(), Level: p.Level, Since: p.Since.UTC(), Ended: p.Ended}
 	if p.muted(now) {
 		out.MutedUntil = p.MutedUntil
 	}

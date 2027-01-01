@@ -220,8 +220,8 @@ func apply(ctx context.Context, tx *db.Tx, open []Problem, step Step, now time.T
 		byID[p.ID] = p
 	}
 	for _, p := range step.Update {
-		if _, err := tx.Exec(ctx, `UPDATE paperboat.installation_problems SET source=$2,title=$3,detail=$4,level=$5,shown=$6 WHERE problem_id=$1`,
-			p.ID, p.Source, p.Title, p.Detail, p.Level, p.Shown); err != nil {
+		if _, err := tx.Exec(ctx, `UPDATE paperboat.installation_problems SET source=$2,title=$3,detail=$4,level=$5,shown=$6,since=$7 WHERE problem_id=$1`,
+			p.ID, p.Source, p.Title, p.Detail, p.Level, p.Shown, p.Since); err != nil {
 			return nil, err
 		}
 		byID[p.ID] = p
