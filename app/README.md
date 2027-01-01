@@ -1,5 +1,7 @@
 # app
 
+## What it is
+
 The Paperboat app for Android: terminals on your machines, files to and from their Inboxes, and access to them
 from other apps through a VPN. It is a Flutter app with a native Android layer and pb's Go peer client as its core.
 

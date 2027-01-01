@@ -1,5 +1,7 @@
 # cli
 
+## What it is
+
 `pb`, the Paperboat command, and the service it installs on every machine. It opens terminals, runs commands, moves
 files and publishes tunnels, and on the machine itself it serves those requests.
 

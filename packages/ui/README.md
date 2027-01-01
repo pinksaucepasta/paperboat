@@ -1,5 +1,7 @@
 # packages/ui
 
+## What it is
+
 The parts the console and the admin panel share: theme, primitives, app frame, lists and dialogs. It is a library
 in the Bun workspace with no app of its own.
 

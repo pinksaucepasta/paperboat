@@ -1,5 +1,7 @@
 # shared
 
+## What it is
+
 Go packages used by more than one Paperboat module: wire protocols, peer identity and transport, policy, recipes
 and common helpers. It is a library for `cli`, `server`, `relay`, `edge` and `helper`, with no command of its own.
 

@@ -1,5 +1,7 @@
 # server
 
+## What it is
+
 The Paperboat control plane: accounts, teams, machines, authorization, tunnel policy, billing and metering.
 Terminal, file and tunnel traffic does not pass through it; it decides who may do what and connects the ends.
 

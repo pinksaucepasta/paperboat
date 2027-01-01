@@ -1,5 +1,7 @@
 # brand
 
+## What it is
+
 The Paperboat brand in one place: design tokens, fonts, base styles, the mark and the favicons. The website
 (`marketing/`) and the status page (`status/`) import it, so nothing is copied.
 

@@ -1,5 +1,7 @@
 # status
 
+## What it is
+
 The public status page, built never to show a wrong status. It is a static Astro page and one Cloudflare Worker
 that checks the service from outside and decides what the page says.
 
