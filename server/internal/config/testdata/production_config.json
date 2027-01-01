@@ -309,7 +309,6 @@
   "retry_max": 120000000000
  },
  "config_sync": {
-  "home_override": "",
   "manifest_contract": "paperboat-manifest-v1",
   "manifest_max_bytes": 262144,
   "manifest_max_lines": 20000,
@@ -322,8 +321,6 @@
   "remote_poll_interval": 60000000000,
   "retry_limit": 5,
   "shutdown_flush_timeout": 30000000000,
-  "shutdown_grace_period": 2000000000,
-  "shutdown_report_timeout": 10000000000,
   "stale_heartbeat_after": 120000000000,
   "summary_limit": 50,
   "policy_revision": "1",
@@ -371,7 +368,6 @@
   "config_repo_branch": "main"
  },
  "access": {
-  "route_subdomain_prefix": "pb",
   "connect_ready_timeout": 2000000000,
   "connect_poll_interval": 100000000,
   "file_transfer": {
@@ -389,8 +385,7 @@
   "object_region": "fsn1",
   "object_bucket": "paperboat-diagnostics",
   "object_internal_address": "127.0.0.1:3900",
-  "force_path_style": true,
-  "retention": 1209600000000000
+  "force_path_style": true
  },
  "retention": {
   "expired_credentials": 3600000000000,

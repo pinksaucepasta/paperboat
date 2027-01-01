@@ -1,3 +1,5 @@
+// Package installation is the server's side of the machines that run parts of a self-hosted installation: the
+// codes that add them, their certificates, the settings of their pages and the recovery of a lost one.
 package installation
 
 import (

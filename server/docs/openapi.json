@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Paperboat Server API",
-    "version": "0.11.0",
+    "version": "1",
     "description": "Production control-plane HTTP API for Paperboat dashboard and CLI clients. While the server is in maintenance, almost every path answers 503 with the code maintenance (the Maintenance response)."
   },
   "servers": [

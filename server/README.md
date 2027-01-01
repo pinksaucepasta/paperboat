@@ -17,7 +17,7 @@ relay, edge, machines   ──────────>    │
   `./cmd/paperboat-server` is the core without [`ee/`](ee): it has its own sign-in and no plan limits. Nothing outside
   `ee/` may import it (`tools/check_server_core.py`). A database used by the full server is refused by the core.
 - **Data.** SQL is in `internal/db/queries`, turned into Go by `sqlc`. Goose runs the migrations in
-  `internal/db/migrations`, forward only.
+  `internal/db/migrations`; the server only ever applies them forward.
 - **Names.** Every public name derives from one domain (`internal/config/domain.go`). Put that domain on the
   [Public Suffix List](https://publicsuffix.org/submit/): customers' tunnels are subdomains of it.
 - **Email** addresses are lowercased and lose a `+` suffix, so aliases are one account.
@@ -25,42 +25,36 @@ relay, edge, machines   ──────────>    │
 
 ## Run it
 
-`make dev` at the repository root runs the server with PostgreSQL, the console, the admin panel and a node. To run it
-against your own PostgreSQL, put the settings in `server/.env.local`:
-
-```sh
-make migrate                                    # apply migrations
-make run CONFIG=config/local.example.json       # the full server; needs WorkOS test credentials
-make build                                      # compile every package
-```
-
-In production the server runs under [`pbh`](../helper/README.md), which upgrades it beside the serving one.
+`make dev` at the repository root runs the server with PostgreSQL, the console, the admin panel and a node, and gives
+the server all its settings. In production the server runs under [`pbh`](../helper/README.md), which upgrades it beside
+the serving one.
 
 ## Test it
 
-From `server/`, with `ripgrep` installed:
+From `server/`:
 
 ```sh
-make test       # unit tests; PostgreSQL tests are skipped without a database
-make check      # source rules, metrics, formatting, generated code, vet, tests and build
-make generate   # regenerate database code after changing queries or migrations
+go test ./...     # PostgreSQL tests are skipped without a database
+go vet ./...
 ```
 
 PostgreSQL tests need a disposable PostgreSQL 17 database named `lane_test`, on a server where the role may create
-databases. Never point this at a database you care about: tests erase data.
+databases. Never point this at a database you care about: tests erase data. The tests erase whole schemas, so every
+package needs its own database, which `../tools/ci/pg-test-exec.sh` gives it:
 
 ```sh
-PAPERBOAT_TEST_DATABASE_DSN='postgres://localhost:5432/lane_test?sslmode=disable' make test
+PAPERBOAT_TEST_DATABASE_DSN='postgres://localhost:5432/lane_test?sslmode=disable' \
+  go test -exec "$PWD/../tools/ci/pg-test-exec.sh" ./...
 ```
-
-The tests erase whole schemas, so `make test` gives every package its own database (`../tools/ci/pg-test-exec.sh`). Use
-it, with `go test -exec`, when you run `go test` yourself.
 
 ## Settings
 
-Settings come from built-in defaults, an optional JSON file and `PAPERBOAT_*` environment variables; secrets may
-also be files, named `<NAME>_FILE`. [`deploy/.env.example`](deploy/.env.example) describes them and
-`paperboat-server settings` lists every name. Fixed limits and lifetimes are in `internal/config`.
+The server reads `PAPERBOAT_*` environment variables over built-in defaults; a secret may also be a file, named
+`<NAME>_FILE`. Under `pbh` they are lines of `/etc/paperboat/paperboat.env`:
+[`deploy/.env.example`](deploy/.env.example) lists those an owner sets. `paperboat-server settings` lists every name.
+Fixed limits and lifetimes are in `internal/config`.
+
+A further server of `ee/` (a server node) also takes `serve --config`, the file `enroll-node` wrote for it.
 
 ## Layout
 
@@ -73,9 +67,9 @@ also be files, named `<NAME>_FILE`. [`deploy/.env.example`](deploy/.env.example)
 | `internal/db/` | migrations, queries and generated code |
 | `internal/config/` | defaults and settings |
 | `internal/limits/` | product limits per plan |
-| `config/` | example configuration |
 | `deploy/` | the container image and example settings |
 | `docs/` | API description, team roles and audit events |
+| `tools/` | source checks, load runs and the metric schema |
 
 ## Licence
 

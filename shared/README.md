@@ -44,16 +44,16 @@ None. The code takes its values from the caller.
 
 | Path | What |
 |---|---|
-| `client/` | how clients find the server, call it and keep a session |
+| `client/api/` | calling the server's API |
 | `connectorprotocol/`, `tunnelv1/` | the protocol between a machine and the tunnel edge, and the tunnel model |
-| `peernetwork/`, `peertransport/`, `peeridentity/` | direct and relayed connections between machines |
+| `peernetwork/`, `peeridentity/` | direct and relayed connections between machines |
 | `terminalprotocol/`, `machinechannel/` | terminals and file access between two ends |
 | [`policy/`](policy/README.md) | the access policy file: format and evaluation |
 | [`recipe/`](recipe/README.md) | recipe files for machines that set themselves up |
 | `nodemesh/`, `edgelimits/`, `relaylimits/` | what relays and edges agree on |
 | `reporting/`, `redact/` | error reports and what is removed from them |
 | `testdata/` | shared fixtures and vectors |
-| `docs/contracts/` | the health report every part publishes |
+| [`telemetry/`](telemetry/contracts.md) | the health report every part publishes |
 
 ## Licence
 

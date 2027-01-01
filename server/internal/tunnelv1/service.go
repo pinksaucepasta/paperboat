@@ -28,7 +28,6 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/naming"
 	"github.com/pinksaucepasta/paperboat/server/internal/planlimits"
 	"github.com/pinksaucepasta/paperboat/server/internal/tunnelapi"
-	"github.com/pinksaucepasta/paperboat/server/internal/tunnelendpoint"
 	"github.com/pinksaucepasta/paperboat/server/internal/workspace"
 	wire "github.com/pinksaucepasta/paperboat/shared/connectorprotocol"
 	"github.com/pinksaucepasta/paperboat/shared/lanaddr"
@@ -984,10 +983,6 @@ func validateStableEndpointForID(endpoint, endpointID string) error {
 	}
 
 	return nil
-}
-
-func validateEndpointID(value string) error {
-	return tunnelendpoint.ValidateID(value)
 }
 
 func validateDNSName(host string) error {

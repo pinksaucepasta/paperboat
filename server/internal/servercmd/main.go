@@ -91,13 +91,16 @@ func run(args []string, stdout, stderr io.Writer) error {
 	}
 }
 
+// Only the nodes of server/ee have such a file: every other server is configured by its environment.
+const configUsage = "a server node's configuration file, as enroll-node wrote it"
+
 const adminUsage = "usage: paperboat-server admin mint-key withdraw [flags] | admin operator-setup-token [-config path] | admin link [-email address] [-reset-second-factor] [-config path] | admin machine-code -parts PARTS [-command] [-config path]"
 
 // runAdminWithdrawMintKey takes a mint signing key out of service on every running server.
 func runAdminWithdrawMintKey(args []string, stdout, stderr io.Writer) error {
 	fs := flag.NewFlagSet("admin mint-key withdraw", flag.ContinueOnError)
 	fs.SetOutput(stderr)
-	configPath := fs.String("config", "", "path to JSON config file")
+	configPath := fs.String("config", "", configUsage)
 	actorID := fs.String("actor-user-id", "", "administrator user ID")
 	keyID := fs.String("key-id", "", "mint signing key ID to withdraw")
 	reason := fs.String("reason", "", "why the key is withdrawn")
@@ -152,7 +155,7 @@ func runAdmin(args []string, stdout, stderr io.Writer) error {
 func runAdminMachineCode(args []string, stdout, stderr io.Writer) error {
 	fs := flag.NewFlagSet("admin machine-code", flag.ContinueOnError)
 	fs.SetOutput(stderr)
-	configPath := fs.String("config", "", "path to JSON config file")
+	configPath := fs.String("config", "", configUsage)
 	parts := fs.String("parts", "", "the parts the machine runs, separated by commas")
 	command := fs.Bool("command", false, "print the install command for another machine")
 	if err := fs.Parse(args); err != nil {
@@ -205,7 +208,7 @@ func runAdminLink(args []string, stdout, stderr io.Writer) error {
 	}
 	fs := flag.NewFlagSet("admin link", flag.ContinueOnError)
 	fs.SetOutput(stderr)
-	configPath := fs.String("config", "", "path to JSON config file")
+	configPath := fs.String("config", "", configUsage)
 	email := fs.String("email", "", "the admin's address; PAPERBOAT_OPERATOR_EMAIL when left out")
 	reset := fs.Bool("reset-second-factor", false, "also remove the admin's second factor; they set up a new one")
 	if err := fs.Parse(args); err != nil {
@@ -268,7 +271,7 @@ func setupTokenUsed() (used bool, err error) {
 func runAdminOperatorSetupToken(args []string, stdout, stderr io.Writer) error {
 	fs := flag.NewFlagSet("admin operator-setup-token", flag.ContinueOnError)
 	fs.SetOutput(stderr)
-	configPath := fs.String("config", "", "path to JSON config file")
+	configPath := fs.String("config", "", configUsage)
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -388,7 +391,7 @@ func loadConfig(path string) (config.Config, error) {
 func loadCommandConfig(args []string, stderr io.Writer) (config.Config, error) {
 	fs := flag.NewFlagSet("command", flag.ContinueOnError)
 	fs.SetOutput(stderr)
-	configPath := fs.String("config", "", "path to JSON config file")
+	configPath := fs.String("config", "", configUsage)
 	if err := fs.Parse(args); err != nil {
 		return config.Config{}, err
 	}
@@ -405,7 +408,7 @@ func loadCommandConfig(args []string, stderr io.Writer) (config.Config, error) {
 func runServe(args []string, stdout, stderr io.Writer) error {
 	fs := flag.NewFlagSet("serve", flag.ContinueOnError)
 	fs.SetOutput(stderr)
-	configPath := fs.String("config", "", "path to JSON config file")
+	configPath := fs.String("config", "", configUsage)
 	dumpConfig := fs.Bool("dump-config", false, "print redacted config and exit")
 	if err := fs.Parse(args); err != nil {
 		return err

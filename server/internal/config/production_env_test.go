@@ -11,7 +11,7 @@ import (
 	"testing"
 )
 
-// productionEnv carries every name production's server.env set on 2026-12-14 (names only; every value is a
+// productionEnv carries every name a production server.env sets (names only; every value is a
 // placeholder that keeps the relationships between production's values: one infrastructure domain, a separate
 // console/brand domain, a separate tunnel domain and a separate local-access domain).
 func productionEnv() (map[string]string, map[string]string) {
@@ -156,19 +156,14 @@ var productionDerived = []string{
 	"PAPERBOAT_PROVIDERS_FAKE_MODE",
 }
 
-// productionGoldenDropped are golden fields this change deleted or added on purpose.
+// productionGoldenDropped are fields the golden does not hold.
 var productionGoldenDropped = map[string][]string{
-	"":            {"domain", "state_directory", "regional_domain", "regional_https_address"}, // the last two are server/ee's
-	"access":      {"route_subdomain_prefix"},
-	"secrets":     {"github_app_private_key"},
-	"diagnostics": {"retention"}, // diagnosticuploads.Retention
-	"config_sync": {"home_override", "shutdown_grace_period", "shutdown_report_timeout"},
+	"":        {"domain", "state_directory", "regional_domain", "regional_https_address"}, // the last two are server/ee's
+	"secrets": {"github_app_private_key"},
 }
 
 // TestProductionConfigUnchanged loads today's production names, minus the derived ones, plus PAPERBOAT_DOMAIN, and
-// compares the result with testdata/production_config.json: the configuration the loader before this change built
-// from production's full environment (same placeholder values). The one edit to that capture is on purpose: five
-// more reserved tunnel labels (get, runtime, local, challenges, smoke), the names a one-domain install derives.
+// compares the result with testdata/production_config.json, the configuration of production's full environment.
 func TestProductionConfigUnchanged(t *testing.T) {
 	env, files := productionEnv()
 	for _, name := range productionDerived {

@@ -1,3 +1,5 @@
+// Package metrics is the bounded metric registry every program serves: descriptors, their allowed label values and
+// the exposition format.
 package metrics
 
 import (
