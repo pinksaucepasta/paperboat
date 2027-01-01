@@ -18,8 +18,8 @@ bodies, and --curl prints it as a curl command for this system's shell or the on
 header:name=value, after:15m and before:10:30, which must all match. --har writes the matching requests to a HAR file for
 other tools, without sign-in, cookie and signature headers and secrets in addresses unless --har-secrets; bodies stay as
 captured. --enable and --disable turn capturing on or off, --purge deletes
-the captured requests, and --body and --raw (bodies, exact requests for replay) apply only
-together with --enable.
+the captured requests, and --body (bodies, and exact requests for replay) and --raw (only
+exact requests for replay) apply only together with --enable.
 
 .PP
 Captures are kept as sent, cookies and tokens included: whoever may inspect and replay can act as
@@ -31,7 +31,7 @@ Global options (--config, --json, --no-customization, --server, --workspace) app
 
 .SH OPTIONS
 \fB--body\fP
-	capture request/response bodies with --enable
+	capture request/response bodies, and exact requests for replay, with --enable
 
 .PP
 \fB--curl\fP
@@ -91,7 +91,7 @@ Global options (--config, --json, --no-customization, --server, --workspace) app
 
 .PP
 \fB--raw\fP
-	retain exact raw requests for replay with --enable
+	keep exact requests for replay, without showing bodies, with --enable
 
 .PP
 \fB--route\fP=""

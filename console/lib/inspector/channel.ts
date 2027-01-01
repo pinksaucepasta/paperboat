@@ -46,7 +46,7 @@ export class InspectorError extends Error {
 
 /** Why a capture can't be replayed (inspector.IneligibleError), to go after "Can’t replay: ". */
 export const replayReasons: Record<string, string> = {
-  raw_disabled: "Bodies was off when it arrived. Turn it on for the next ones.",
+  raw_disabled: "the machine didn’t keep the exact request. Turn on Bodies for the next ones.",
   raw_truncated: "its body was too large to keep. Send it again from the app it came from.",
   raw_too_large: "its body is too long to send. Send it again from the app it came from.",
   raw_missing: "the machine didn’t keep all of it. Send it again from the app it came from.",

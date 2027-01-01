@@ -212,6 +212,8 @@ pb tunnel inspect web --disable
 
 In the console, open the tunnel's **Requests** page and click **Turn on capture**.
 
+`--body` keeps bodies and what a replay needs. Requests that arrived without it cannot be replayed.
+
 <Warning>
 Captures keep cookies and tokens as they were sent. Anyone who may inspect and replay can act as your visitor. Replaying repeats the request's effects, such as a payment.
 </Warning>
