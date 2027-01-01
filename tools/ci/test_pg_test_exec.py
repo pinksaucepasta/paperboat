@@ -79,10 +79,7 @@ class PgTestExecTests(unittest.TestCase):
         self.assertIn('-exec "$root/tools/ci/pg-test-exec.sh"', (ROOT / 'tools/ci/job.sh').read_text())  # CI
         self.assertIn('go test -exec "$PWD/../tools/ci/pg-test-exec.sh"', (ROOT / 'server/README.md').read_text())
         root = subprocess.run(['make', '-n', '-C', str(ROOT), 'test'], capture_output=True, text=True, check=True).stdout
-        for module in ('server', 'edge'):
-            line = next(l for l in root.splitlines() if l.startswith(f'cd {module} '))
-            self.assertIn('tools/ci/pg-test-exec.sh', line)
-        self.assertIn('pg-test-exec.sh', (ROOT / 'Makefile').read_text())
+        self.assertIn(f'go test -exec "{ROOT}/tools/ci/pg-test-exec.sh"', root)
 
 
 if __name__ == '__main__':
