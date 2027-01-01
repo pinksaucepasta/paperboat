@@ -421,10 +421,13 @@ func discoverLinuxNSSDatabases(home string) ([]linuxNSSDatabase, error) {
 		dataHome = filepath.Join(canonicalHome, ".local", "share")
 	}
 	chromeInstalled := linuxChromiumInstalled(canonicalHome)
-	if err = add(filepath.Join(dataHome, "pki", "nssdb"), chromeInstalled); err != nil {
+	// Chrome takes ~/.pki/nssdb when it is there, and older ones know no other. One that never ran has neither: both are
+	// made. A store already in use is not hidden behind a new one.
+	dataStore := filepath.Join(dataHome, "pki", "nssdb")
+	if err = add(filepath.Join(canonicalHome, ".pki", "nssdb"), chromeInstalled && !isNSSSQLDatabase(dataStore)); err != nil {
 		return nil, err
 	}
-	if err = add(filepath.Join(canonicalHome, ".pki", "nssdb"), false); err != nil {
+	if err = add(dataStore, chromeInstalled); err != nil {
 		return nil, err
 	}
 
@@ -578,6 +581,26 @@ func linuxChromiumInstalled(home string) bool {
 		}
 	}
 	return false
+}
+
+// UnopenedBrowsers are the installed browsers that keep their certificates in a folder only their first start makes.
+func UnopenedBrowsers() []string {
+	home, err := currentUserHome()
+	if err != nil {
+		return nil
+	}
+	exists := func(path string) bool { _, err := os.Stat(path); return err == nil }
+	var unopened []string
+	if exists("/snap/bin/chromium") && !exists(filepath.Join(home, "snap", "chromium")) {
+		unopened = append(unopened, "Chromium")
+	}
+	for _, app := range []struct{ id, name string }{{"org.chromium.Chromium", "Chromium"}, {"com.google.Chrome", "Google Chrome"}} {
+		installed := exists(filepath.Join("/var/lib/flatpak/app", app.id)) || exists(filepath.Join(home, ".local", "share", "flatpak", "app", app.id))
+		if installed && !exists(filepath.Join(home, ".var", "app", app.id)) {
+			unopened = append(unopened, app.name)
+		}
+	}
+	return unopened
 }
 
 func currentUserHome() (string, error) {

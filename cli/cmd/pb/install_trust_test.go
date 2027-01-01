@@ -179,6 +179,13 @@ func TestTrustCommandIsIdempotentAndReportsPendingAsAWarning(t *testing.T) {
 	if out, _, err := run(true); err != nil || out != "Browser HTTPS is already set up.\n" || retries != 0 || stores != 1 {
 		t.Fatalf("already trusted: out %q err %v retries %d", out, err, retries)
 	}
+	restoreUnopened := unopenedBrowsers
+	t.Cleanup(func() { unopenedBrowsers = restoreUnopened })
+	unopenedBrowsers = func() []string { return []string{"Chromium"} }
+	if _, errOut, err := run(true); err != nil || !strings.Contains(errOut, "Chromium does not trust") {
+		t.Fatalf("a browser that was never opened: %q err %v", errOut, err)
+	}
+	unopenedBrowsers = func() []string { return nil }
 	storeErr = errors.New("install certutil")
 	if out, _, err := run(true); err == nil || out != "" || !strings.Contains(userFacingError(err), "install certutil") {
 		t.Fatalf("a browser that does not trust it: out %q err %v", out, err)

@@ -22,6 +22,9 @@ var retryBrowserTrust = func(ctx context.Context) error {
 // installBrowserStores puts the local certificate into the user's browser stores; tests replace it.
 var installBrowserStores = machineguard.InstallUserTrust
 
+// unopenedBrowsers is replaced in tests.
+var unopenedBrowsers = machineguard.UnopenedBrowsers
+
 func trustCommand() *cobra.Command {
 	return &cobra.Command{
 		Use:   "trust",
@@ -39,6 +42,9 @@ func trustCommand() *cobra.Command {
 			if len(status.RootCA) > 0 {
 				if err := installBrowserStores(command.Context(), status.RootCA); err != nil {
 					return refusalError("This computer's browsers don't trust Paperboat's certificate yet: " + err.Error())
+				}
+				for _, browser := range unopenedBrowsers() {
+					fmt.Fprintf(command.ErrOrStderr(), "%s does not trust Paperboat's certificate yet, because it was never opened. Open it once, then run `pb trust` again.\n", browser)
 				}
 			}
 			if status.TrustReady {

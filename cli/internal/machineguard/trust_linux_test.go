@@ -230,6 +230,52 @@ func TestLinuxUserTrustForRoot(t *testing.T) {
 	}
 }
 
+// A Chrome that never ran has no certificate store: both places it may look in are made. One in use is not hidden.
+func TestLinuxUserTrustForAChromeThatNeverRan(t *testing.T) {
+	rootPEM := localRootPEM(t)
+	root, err := parseLocalTrustRoot(rootPEM)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, used := range []bool{false, true} {
+		home, bin := t.TempDir(), t.TempDir()
+		t.Setenv("HOME", home)
+		t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, ".config"))
+		t.Setenv("XDG_DATA_HOME", "")
+		t.Setenv("PATH", bin)
+		for _, program := range []string{"certutil", "google-chrome"} {
+			if err := os.WriteFile(filepath.Join(bin, program), []byte("#!/bin/sh\n"), 0o755); err != nil {
+				t.Fatal(err)
+			}
+		}
+		old, data := filepath.Join(home, ".pki", "nssdb"), filepath.Join(home, ".local", "share", "pki", "nssdb")
+		if used {
+			if err := os.MkdirAll(data, 0o700); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(data, "cert9.db"), nil, 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		fake := &fakeNSSDatabase{}
+		if err := installLinuxUserTrust(t.Context(), rootPEM, fake.run); err != nil {
+			t.Fatal(err)
+		}
+		if present, err := nssLocalRootTrusted(t.Context(), data, root, fake.run); err != nil || !present {
+			t.Fatalf("used %t: not trusted in %s: %v", used, data, err)
+		}
+		if _, err := os.Stat(old); used != os.IsNotExist(err) {
+			t.Fatalf("used %t: %s: %v", used, old, err)
+		}
+		if used {
+			continue
+		}
+		if present, err := nssLocalRootTrusted(t.Context(), old, root, fake.run); err != nil || !present {
+			t.Fatalf("not trusted in %s: %v", old, err)
+		}
+	}
+}
+
 func TestLinuxFirefoxProfileIndexAllowsOrdinaryReadPermissions(t *testing.T) {
 	home := t.TempDir()
 	uid := uint32(os.Geteuid())
