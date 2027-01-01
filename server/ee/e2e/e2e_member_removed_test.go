@@ -222,8 +222,10 @@ command -v python3`); err != nil {
 				return err
 			}
 			time.Sleep(45 * time.Second)
-			return server(host, "-D")
+			return nil
 		})
+		arriving(names) // what ended by itself in the outage would prove nothing about the removal
+		e.step("the computer has the server again", func() error { return server(host, "-D") })
 	}
 	var removed time.Time
 	e.step("the member is removed", func() error {
