@@ -59,8 +59,9 @@ each says at its top how to run it.
 |---|---|
 | `PAPERBOAT_SERVER_URL` | The control plane. |
 | `WORKOS_CLIENT_ID`, `WORKOS_REDIRECT_URI` | The sign-in client; the redirect address also fixes the console's origin. |
+| `PAPERBOAT_CONSOLE_CLIENT_IP_KEY` | A random key shared by console or admin panel and the server. The pages sign each visitor's IP address with it, so the server can trust it for sign-in limits and the audit log. pbh and make dev create it. |
 
-The full list, with the optional docs link and error reporting, is [`.env.example`](.env.example).
+Every variable the console reads is in [`.env.example`](.env.example).
 
 ## Layout
 
@@ -75,6 +76,7 @@ The full list, with the optional docs link and error reporting, is [`.env.exampl
 | `public/terminal/` | the terminal runtime, served as built |
 | `patches/` | changes to third-party packages |
 | `tools/` | WebAssembly builds and browser checks |
+| `deploy/` | the Dockerfile of the console image |
 
 ## Licence
 
