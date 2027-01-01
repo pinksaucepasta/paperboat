@@ -51,7 +51,7 @@ const now = Date.now(),
       .run()
 await put("drill", {
   until: now + 3_600_000,
-  problems: [{ title: "Sign-in & API is down", detail: "Site check.", level: "now" }],
+  problems: [{ title: "API and sign-in is down", detail: "Site check.", level: "now" }],
 })
 await put("github", {
   runs: { 1: { ok: false, name: "Nightly", at: now - 5_400_000, url: "https://github.example.test/run/1" } },

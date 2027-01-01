@@ -3,13 +3,13 @@
 import base from "../config/components.ts"
 import { withNodes } from "../lib/nodes.ts"
 // the demo's managed nodes, as the server's inventory would list them
-const nodes = ["eu-1", "us-west-1"].flatMap((id, i) =>
+const nodes = ["europe", "india", "us"].flatMap((id) =>
   ["relay", "edge"].map((role) => ({
     id,
     role,
     region: id,
-    region_name: ["Frankfurt", "Oregon"][i],
-    site: "",
+    region_name: id, // as a region installed with a node is named
+    name: "",
     host: `${id}.node.example.test`,
     tcp_port: 443,
   })),
@@ -22,7 +22,10 @@ const out = [`INSERT OR REPLACE INTO kv (k, v) VALUES ('nodes', ${q(JSON.stringi
 let n = 7
 const rnd = () => (n = (n * 1103515245 + 12345) % 2147483648) / 2147483648
 const fresh = process.argv.includes("fresh") // a new deployment: only today has data
-for (const c of catalog.components.filter((c) => !c.admin)) {
+const counted = catalog.components
+  .filter((c) => !c.admin)
+  .flatMap((c) => [c.id, ...new Set(c.units.filter((u) => u.host).map((u) => `${c.id}:region:${u.host.region}`))])
+for (const id of counted) {
   for (let i = fresh ? 0 : 89; i >= 0; i--) {
     const day = new Date(now - i * DAY).toISOString().slice(0, 10)
     const r = rnd()
@@ -31,7 +34,7 @@ for (const c of catalog.components.filter((c) => !c.admin)) {
       delayed = !fresh && r < 0.01 ? 40 : 0,
       minutes = fresh ? 700 : 1440
     out.push(
-      `INSERT INTO uptime_day (component, day, up, degraded, down, delayed) VALUES (${q(c.id)}, ${q(day)}, ${minutes - down - degraded - delayed}, ${degraded}, ${down}, ${delayed});`,
+      `INSERT INTO uptime_day (component, day, up, degraded, down, delayed) VALUES (${q(id)}, ${q(day)}, ${minutes - down - degraded - delayed}, ${degraded}, ${down}, ${delayed});`,
     )
   }
 }
@@ -60,7 +63,7 @@ inc("inc-a", "Elevated sign-in errors", "resolved", ["api"], 3, 1.2, [
     72,
   ],
 ])
-inc("inc-b", "Relay in Frankfurt slow to accept connections", "resolved", ["relays"], 21, 3, [
+inc("inc-b", "Relay in Europe slow to accept connections", "resolved", ["relays"], 21, 3, [
   ["investigating", "Machines that cannot connect directly may take longer to connect.", 0],
   ["monitoring", "We shifted load to the second relay and are watching latency.", 90],
   ["resolved", "Latency is back to normal. Direct connections were never affected.", 180],
@@ -84,7 +87,7 @@ for (let i = 5; i >= 0; i--)
       catalog.components
         .flatMap((c) => c.units)
         .filter((u) => u.vantage === v)
-        .map((u) => [u.id, [process.argv[2] === "degraded" && u.id === "relay:eu-1" ? 0 : 1, 120]]),
+        .map((u) => [u.id, [process.argv[2] === "degraded" && u.id === "relay:europe" ? 0 : 1, 120]]),
     )
     const ts = now - i * 60_000 - 5000
     out.push(
