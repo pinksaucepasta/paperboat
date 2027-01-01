@@ -2,6 +2,8 @@
   "name": "paperboat-admin",
   "version": "0.1.0",
   "private": true,
+  "description": "The operator admin panel of a Paperboat installation.",
+  "license": "AGPL-3.0-only",
   "scripts": {
     "dev": "next dev",
     "prebuild": "bun ../packages/ui/tools/notices.mjs ../packages/ui/licenses/*",
