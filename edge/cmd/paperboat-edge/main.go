@@ -1479,7 +1479,7 @@ func portEightyHandler() http.Handler {
 func reportPublicTCPFailure(reporter *reporting.Reporter) func(context.Context, string, error) {
 	return func(ctx context.Context, phase string, cause error) {
 		switch phase {
-		case "public_tcp_reconcile", "public_tcp_listener", "public_tcp_stream", "tls_dispatch":
+		case "public_tcp_reconcile", "public_tcp_listener", "public_tcp_stream":
 			reporter.ObserveFailure(ctx, phase, cause)
 		case forward.StageDial, forward.StageOpen:
 			reporter.FailStreak(ctx, "", phase, cause)

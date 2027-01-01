@@ -6,6 +6,7 @@ import (
 	"crypto/tls"
 	"errors"
 	"io"
+	"log"
 	"net"
 	"net/http"
 	"time"
@@ -161,7 +162,8 @@ func serveBrandedPage(conn net.Conn, config *tls.Config, handler http.HandlerFun
 		}
 		handler(w, r)
 	})
-	server := &http.Server{ReadHeaderTimeout: 5 * time.Second, Handler: httpaccess.Wrap(httpaccess.Options{Server: "branded_page", HashHost: true}, named)}
+	// ErrorLog: what this server would log is one visitor's connection (a handshake a stranger broke off).
+	server := &http.Server{ReadHeaderTimeout: 5 * time.Second, ErrorLog: log.New(io.Discard, "", 0), Handler: httpaccess.Wrap(httpaccess.Options{Server: "branded_page", HashHost: true}, named)}
 	server.SetKeepAlivesEnabled(false)
 	_ = server.Serve(&oneConnListener{conn: tls.Server(conn, config)})
 }

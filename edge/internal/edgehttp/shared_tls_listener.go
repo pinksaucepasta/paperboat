@@ -222,8 +222,8 @@ func (l *SharedTLSListener) dispatch(conn net.Conn, forwarded bool) {
 		protocols = append(protocols, nodemesh.RelayWSSALPN)
 	}
 	replay, info, err := inspectClientHello(l.hello, conn, l.infrastructureHostname, protocols...)
-	if err != nil {
-		l.observe("tls_dispatch", err)
+	if err != nil { // what a stranger sent, or did not send in time: no fault of the edge, and not a line each
+		l.logClosed("client_hello", "")
 		return
 	}
 	if info.protocol == nodemesh.RelayWSSALPN {

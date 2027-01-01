@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"log"
 	"net"
 	"net/http"
 	"net/url"
@@ -428,10 +429,21 @@ func serve(ctx context.Context, dir string, listen func(string) (net.Listener, e
 	if err != nil {
 		return err
 	}
-	srv := &http.Server{Handler: claimServerHandler(dir, onClaim, observe), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second, WriteTimeout: 20 * time.Second, IdleTimeout: 15 * time.Second, MaxHeaderBytes: 8 << 10, TLSConfig: liveTLSConfig(dir, cert), BaseContext: func(net.Listener) context.Context { return ctx }}
+	srv := &http.Server{Handler: claimServerHandler(dir, onClaim, observe), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second, WriteTimeout: 20 * time.Second, IdleTimeout: 15 * time.Second, MaxHeaderBytes: 8 << 10, TLSConfig: liveTLSConfig(dir, cert), BaseContext: func(net.Listener) context.Context { return ctx },
+		ErrorLog: log.New(strangerHandshakes{os.Stderr}, "", log.LstdFlags)}
 	done := make(chan error, 1)
 	go func() { defer safego.Report(); done <- srv.ServeTLS(listener, "", "") }()
 	return awaitServe(ctx, srv, done)
+}
+
+// strangerHandshakes drops what net/http writes for a handshake somebody on the internet broke off or never meant.
+type strangerHandshakes struct{ next io.Writer }
+
+func (w strangerHandshakes) Write(line []byte) (int, error) {
+	if bytes.Contains(line, []byte("http: TLS handshake error")) {
+		return len(line), nil
+	}
+	return w.next.Write(line)
 }
 
 // claimServerHandler is Handler with its end lines. A 5xx the handler did not observe itself is observed once.
