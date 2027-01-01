@@ -15,8 +15,8 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/peertransport/tailnet"
 )
 
-// workerRelayWatcher measures this machine's relays about every minute and reports them as the machine, so a
-// machine with no person signed in has its times too. A running daemon measures: its round is taken over.
+// workerRelayWatcher measures this machine's relays about every minute, homes the listener by them and reports
+// them as the machine, so a machine with no person signed in has its times too. A running daemon measures: its round is taken over.
 func workerRelayWatcher(authority *tailnet.Authority, api *clientapi.Client, machineID string) *netlatency.Watcher {
 	report := &netlatency.Reporter{
 		Report: func(ctx context.Context, measurements []netlatency.Measurement) error {
@@ -47,7 +47,12 @@ func workerRelayWatcher(authority *tailnet.Authority, api *clientapi.Client, mac
 		Measure: func(ctx context.Context, targets []netlatency.Target) []netlatency.Measurement {
 			return relayTimes(ctx, targets, measureByDaemon, nil)
 		},
-		Observe: func(ctx context.Context, at time.Time, woke bool, _ []string, measurements []netlatency.Measurement) {
+		Observe: func(ctx context.Context, at time.Time, woke bool, probed []string, measurements []netlatency.Measurement) {
+			rtts := make(map[string]time.Duration, len(measurements))
+			for _, m := range measurements {
+				rtts[m.NodeID] = time.Duration(m.RTTMillis) * time.Millisecond
+			}
+			authority.SteerHome(at, probed, rtts) // the times order the allowed relays: peers find this machine on the nearest
 			report.Observe(ctx, at, woke, measurements)
 		},
 	}

@@ -75,6 +75,52 @@ func (a *Authority) SetRelayLatencies(now time.Time, probed []string, rtts map[s
 		old = "" // too old to hold on to: choose afresh
 	}
 	preferred, reason := choosePreferredRelay(old, rtts, listed)
+	a.setHomeLocked(now, probed, rtts, preferred, reason)
+}
+
+// A listening engine's home is where peers find this machine, so it moves less readily than a dialer's choice.
+const (
+	homeMoveRounds  = 3
+	homeMoveSpacing = 5 * time.Minute
+)
+
+// SteerHome is SetRelayLatencies for the listening engine. It keeps the present home unless
+// choosePreferredRelay names the same other relay for homeMoveRounds rounds in a row, moves at most once per
+// homeMoveSpacing, and ignores a round in which no relay answered.
+func (a *Authority) SteerHome(now time.Time, probed []string, rtts map[string]time.Duration) {
+	if a == nil || now.IsZero() {
+		return
+	}
+	current := a.HomeRelay().NodeID
+	a.relay.mu.Lock()
+	listed := make(map[string]bool, len(a.relay.nodes))
+	for _, node := range a.relay.nodes {
+		listed[node.NodeID] = !node.Partial
+	}
+	preferred, reason := choosePreferredRelay(current, rtts, listed)
+	if preferred == "" || preferred == current || current == "" {
+		a.relay.candidate, a.relay.candidateRounds = "", 0
+		if preferred == "" {
+			a.relay.mu.Unlock()
+			return
+		}
+	} else {
+		if a.relay.candidate != preferred {
+			a.relay.candidate, a.relay.candidateRounds = preferred, 0
+		}
+		a.relay.candidateRounds++
+		if a.relay.candidateRounds < homeMoveRounds || !a.relay.movedAt.IsZero() && now.Sub(a.relay.movedAt) < homeMoveSpacing {
+			preferred, reason = current, "home_kept"
+		} else {
+			a.relay.movedAt, a.relay.candidate, a.relay.candidateRounds = now, "", 0
+		}
+	}
+	a.setHomeLocked(now, probed, rtts, preferred, reason)
+}
+
+// setHomeLocked records a round and publishes a changed preferred relay. a.relay.mu is held and released.
+func (a *Authority) setHomeLocked(now time.Time, probed []string, rtts map[string]time.Duration, preferred, reason string) {
+	old := a.relay.probes.preferred
 	moved := preferred != a.relay.probes.preferred
 	a.relay.probes = homeProbes{rtts: maps.Clone(rtts), at: now, preferred: preferred}
 	a.relay.mu.Unlock()

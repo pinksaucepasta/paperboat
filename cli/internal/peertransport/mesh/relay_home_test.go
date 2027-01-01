@@ -3,6 +3,7 @@ package mesh
 import (
 	"context"
 	"fmt"
+	"io"
 	"maps"
 	"net/netip"
 	"sync"
@@ -496,4 +497,89 @@ func TestReplyRouteRacingAHomeChangeKeepsTheHome(t *testing.T) {
 			t.Fatalf("peer is on region %d, want %d (route held: %v)", got, want, route != nil)
 		}
 	}
+}
+
+// A machine that moves its home to another relay keeps the connections that run: the new relay is connected
+// and announced while the old one still carries them, and a peer that has learned nothing yet still reaches it.
+func TestAHomeMoveCutsNoOpenConnection(t *testing.T) {
+	envknob.Setenv("TS_DEBUG_ALWAYS_USE_DERP", "true")
+	t.Cleanup(func() { envknob.Setenv("TS_DEBUG_ALWAYS_USE_DERP", "") })
+	one := integration.RunDERPAndSTUN(t, logger.Discard, "127.0.0.1").Regions[1]
+	two := relayRegionCopy(integration.RunDERPAndSTUN(t, logger.Discard, "127.0.0.1").Regions[1], 2)
+	clientKey, hostKey := key.NewNode(), key.NewNode()
+	clientAddr, hostAddr := netip.MustParseAddr("fd7a:115c:a1e0::60"), netip.MustParseAddr("fd7a:115c:a1e0::61")
+	start := func(k key.NodePrivate, addr netip.Addr, peer key.NodePublic, peerAddr netip.Addr) *Server {
+		s := &Server{Key: k, LocalAddr: addr, AllowedPeers: map[key.NodePublic]netip.Addr{peer: peerAddr},
+			ServedUDPPorts: []filter.PortRange{{First: 443, Last: 443}}, OnUDP: func(uint16) func(ConnPacketConn) {
+				return func(c ConnPacketConn) {
+					defer c.Close()
+					var buffer [64]byte
+					for {
+						n, err := c.Read(buffer[:])
+						if err != nil {
+							return
+						}
+						if _, err := c.Write(buffer[:n]); err != nil {
+							return
+						}
+					}
+				}
+			}}
+		if err := s.SetRelayRegions([]*tailcfg.DERPRegion{one, two}); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.Start(); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = s.Close() })
+		ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+		defer cancel()
+		if err := s.PrepareRelay(ctx, one.RegionID); err != nil {
+			t.Fatal(err)
+		}
+		return s
+	}
+	client := start(clientKey, clientAddr, hostKey.Public(), hostAddr)
+	host := start(hostKey, hostAddr, clientKey.Public(), clientAddr)
+	contact := func(to, from *Server, home tailcfg.DERPRegionID) {
+		c := PeerContact{Disco: from.lb.discoPublic(), Home: home, Endpoints: []netip.AddrPort{netip.AddrPortFrom(netip.MustParseAddr("192.0.2.20"), 40001)}}
+		if err := to.SetPeerContacts(map[key.NodePublic]PeerContact{from.Key.Public(): c}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	contact(client, host, one.RegionID)
+	contact(host, client, one.RegionID)
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+	defer cancel()
+	open, err := client.DialAuthorizedUDP(ctx, host.Key.Public(), host.lb.discoPublic(), netip.AddrPortFrom(host.Addr(), 443))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer open.Close()
+	echo := func(when string) {
+		t.Helper()
+		var body [4]byte
+		// One datagram can be lost; a transport resends, so a few tries a second apart are no cut.
+		for try := 0; try < 3; try++ {
+			_ = open.SetDeadline(time.Now().Add(time.Second))
+			if _, err = open.Write([]byte("open")); err == nil {
+				if _, err = io.ReadFull(open, body[:]); err == nil {
+					return
+				}
+			}
+		}
+		t.Fatalf("%s: the open connection was cut: %v", when, err)
+	}
+	echo("before the move")
+	if err := host.SetRelayRegions([]*tailcfg.DERPRegion{two, one}); err != nil {
+		t.Fatal(err)
+	}
+	if got := host.HomeRegion(); got != two.RegionID {
+		t.Fatalf("home after the move = %d, want %d", got, two.RegionID)
+	}
+	echo("after the move, before the peer has heard of it")
+	restartExchange(t, client, host) // a new connection on the old knowledge
+	contact(client, host, two.RegionID)
+	echo("after the peer has heard of it")
+	restartExchange(t, client, host)
 }

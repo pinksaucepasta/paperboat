@@ -68,6 +68,10 @@ type relayAuthority struct {
 	hostedData map[key.NodePublic]chan struct{}
 	recovery   *regionalRecovery
 	probes     homeProbes // this machine's own relay latency probes and its preferred (home) relay (home_relay.go)
+	// The listening engine's pending home move (SteerHome): the relay that would take over, for how many rounds, and the last move.
+	candidate       string
+	candidateRounds int
+	movedAt         time.Time
 	// regionalRecoveryConfigured distinguishes dynamic regional recovery from
 	// the single fixed-node mode when a stopped worker has been detached.
 	regionalRecoveryConfigured bool
