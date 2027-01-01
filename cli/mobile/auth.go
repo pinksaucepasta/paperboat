@@ -166,7 +166,7 @@ func (c *Core) currentSession() (*session, error) {
 
 func (c *Core) openSession(profile config.Profile) (*session, error) {
 	source := (&auth.Source{Store: c.store, Issuer: c.issuer}).WithContext(c.lifetime)
-	peer, err := tunnel.NewPeerTerminalTunnel(tunnel.PeerTerminalConfig{Issuer: c.issuer, Store: c.store, Auth: source, TLS: c.tls.Clone(), HTTPClient: c.http})
+	peer, err := tunnel.NewPeerTerminalTunnel(tunnel.PeerTerminalConfig{Issuer: c.issuer, Store: c.store, Auth: source, TLS: c.tls.Clone(), HTTPClient: c.http, Background: c.background.Load})
 	if err != nil {
 		return nil, failure("internal", "Paperboat could not start its network on this phone. Restart the app.", err)
 	}

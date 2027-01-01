@@ -230,6 +230,7 @@ type terminalConnectionState struct {
 	expired    chan struct{}
 	expireOnce sync.Once
 	done       <-chan struct{}
+	terminal   string // the terminal session this connection carried, for the record of its loss
 }
 
 func newTerminalConnectionState(revoked ...*atomic.Bool) *terminalConnectionState {

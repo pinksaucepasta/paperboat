@@ -2,9 +2,11 @@ package server
 
 import (
 	"context"
+	"errors"
 	"io"
 	"net"
 	"reflect"
+	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/errorreport"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/browserbroadcastserver"
@@ -13,6 +15,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/protocol"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/session"
 	"github.com/pinksaucepasta/paperboat/cli/internal/managedssh"
+	"github.com/pinksaucepasta/paperboat/cli/internal/peertransport/native"
 )
 
 func streamFailureClassification(capability string) (operation, code string, ok bool) {
@@ -149,6 +152,18 @@ func reportConsumedServeFailure(ctx context.Context, err error) {
 		return
 	}
 	errorreport.Current().CaptureFailure(ctx, "paperboat-daemon", "daemon", "lifecycle", "service_failed", err)
+}
+
+// reportTerminalLoss records why a terminal's connection ended, unless its client closed it or this host is stopping.
+func reportTerminalLoss(state *terminalConnectionState, started, lastHeard time.Time, err error) {
+	state.mu.Lock()
+	terminal := state.terminal
+	state.mu.Unlock()
+	reason := errorreport.LinkEndReason(err)
+	if terminal == "" || errors.Is(err, ErrServerStopped) || native.StreamGivenUp(err) || reason == "goodbye" || reason == "ended_by_peer" {
+		return
+	}
+	errorreport.Current().CaptureLinkLoss(context.Background(), terminal, errorreport.LinkLoss{Reason: reason, Up: time.Since(started), Silent: time.Since(lastHeard), Expected: reason == string(protocol.CredentialExpired)}, err)
 }
 
 func expectedStreamOpenFailure(err error) bool {

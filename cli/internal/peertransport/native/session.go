@@ -159,6 +159,14 @@ func DatagramsFromContext(ctx context.Context) *udpflow.Mux {
 	return nil
 }
 
+// PathFromContext is Path of the session ContextWithPeer named, "" without one.
+func PathFromContext(ctx context.Context) string {
+	if s, ok := ctx.Value(datagramsContextKey{}).(*Session); ok {
+		return s.Path()
+	}
+	return ""
+}
+
 // PeerFromContext returns the peer ContextWithPeer named.
 func PeerFromContext(ctx context.Context) (Peer, bool) {
 	peer, ok := ctx.Value(peerContextKey{}).(Peer)

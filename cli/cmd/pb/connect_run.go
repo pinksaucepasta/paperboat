@@ -867,7 +867,7 @@ func actionConnectTargetInDirectory(cobraCommand *cobra.Command, c *command.Cont
 	var code int
 	if rc, ok := conn.(*tunnel.ReconnectingConn); ok {
 		code, err = runEscapableSession(ctx, conn, func() { _ = rc.Close() }, func(detach func()) io.WriteCloser {
-			return newEscapeInput(interceptor, func() { rc.Redial() }, detach)
+			return newEscapeInput(interceptor, func() { rc.Redial("asked") }, detach)
 		}, runOptions...)
 	} else {
 		code, err = session.Run(ctx, conn, interceptor, runOptions...)

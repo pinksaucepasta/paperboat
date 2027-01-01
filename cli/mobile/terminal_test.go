@@ -412,3 +412,13 @@ func TestOnlyAMoveToAnotherNetworkReconnectsTerminals(t *testing.T) {
 		}
 	}
 }
+
+// A kick for a changed network that only ends a wait says nothing about the next one: the person's Reconnect is theirs.
+func TestAnEndedWaitForgetsTheChangedNetwork(t *testing.T) {
+	term := &terminal{ctx: t.Context(), kick: make(chan struct{}, 1)}
+	core := &Core{terminals: map[string]*terminal{"h": term}}
+	core.TerminalReconnectAll()
+	if !term.moved.Load() || !term.wait(time.Minute) || term.moved.Load() {
+		t.Fatal("the changed network is still noted after the wait it ended")
+	}
+}

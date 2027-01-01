@@ -407,6 +407,9 @@ func (s *terminalConnectionState) bind(authorization Authorization, frame protoc
 		}
 		binding.revoked = revoked
 		s.streams[streamID] = binding
+		if binding.kind == "terminal" {
+			s.terminal = binding.sessionID
+		}
 		parent := s.ctx
 		if parent == nil {
 			parent = context.Background()
