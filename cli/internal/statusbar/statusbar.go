@@ -24,7 +24,6 @@ const (
 	FullscreenHide = "hide"
 	ThemeTerminal  = "terminal"
 	ThemeLight     = "light"
-	ThemeMono      = "mono"
 	minimumWidth   = 20
 )
 
@@ -88,7 +87,6 @@ type Bar struct {
 	transport       string
 	localVersion    string
 	remoteVersion   string
-	configSync      string
 	recording       bool // the team records this session: REC is always shown
 	layout          Layout
 	notice          string

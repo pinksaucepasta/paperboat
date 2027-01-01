@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"os"
@@ -12,7 +13,18 @@ import (
 	"github.com/spf13/cobra"
 )
 
-// preferenceDraft is what Settings edits: the local preference file and the status bar of the CLI
+// cliSettings is the part of the CLI configuration Settings edits.
+type cliSettings struct {
+	bar          config.StatusBarConfig
+	server       string
+	fileFallback bool
+}
+
+func cliSettingsOf(cfg *config.Config) cliSettings {
+	return cliSettings{bar: cfg.StatusBar, server: cfg.ServerURL, fileFallback: cfg.Auth.AllowFileFallback}
+}
+
+// preferenceDraft is what Settings edits: the local preference file and parts of the CLI
 // configuration. Changes stay in the draft until Save.
 type preferenceDraft struct {
 	path          string
@@ -21,8 +33,9 @@ type preferenceDraft struct {
 	loadErr       error
 	replace       bool // the invalid preference file is to be replaced even with nothing else changed
 	configPath    string
-	savedBar, bar config.StatusBarConfig
-	barErr        error // the configuration could not be read: only the Status bar screen needs it
+	saved, edit   cliSettings
+	configErr     error // the configuration could not be read: only the screens that edit it need it
+	barErr        error // the file's status bar is not in use
 }
 
 func openPreferenceDraft(c *cobra.Command) (*preferenceDraft, error) {
@@ -54,10 +67,11 @@ func openPreferenceDraft(c *cobra.Command) (*preferenceDraft, error) {
 	d := &preferenceDraft{path: path, revision: revision, original: original, doc: preferences.Clone(original), loadErr: loadErr, replace: loadErr != nil, configPath: configPathFlag(c)}
 	cfg, err := config.Load(d.configPath)
 	if err != nil {
-		d.barErr = err
+		d.configErr = err
 		return d, nil
 	}
-	d.savedBar, d.bar = cfg.StatusBar, cfg.StatusBar
+	d.configPath, d.barErr = cfg.Path(), cfg.StatusBarProblem()
+	d.saved, d.edit = cliSettingsOf(cfg), cliSettingsOf(cfg)
 	return d, nil
 }
 
@@ -71,11 +85,11 @@ func (d *preferenceDraft) preferenceLines() []string {
 
 // changes is what Save would change, one line each. Empty means there is nothing to save.
 func (d *preferenceDraft) changes() []string {
-	return append(d.preferenceLines(), statusBarChanges(d.savedBar, d.bar)...)
+	return append(d.preferenceLines(), cliChanges(d.saved, d.edit)...)
 }
 
 func (d *preferenceDraft) discard() {
-	d.doc, d.bar, d.replace = preferences.Clone(d.original), d.savedBar, false
+	d.doc, d.edit, d.replace = preferences.Clone(d.original), d.saved, false
 }
 
 func (d *preferenceDraft) save() error {
@@ -84,7 +98,7 @@ func (d *preferenceDraft) save() error {
 			return err
 		}
 	}
-	if len(statusBarChanges(d.savedBar, d.bar)) == 0 {
+	if len(cliChanges(d.saved, d.edit)) == 0 {
 		return nil
 	}
 	// Read again: other settings in this file may have changed since Settings opened.
@@ -92,14 +106,23 @@ func (d *preferenceDraft) save() error {
 	if err != nil {
 		return err
 	}
-	cfg.StatusBar = d.bar
-	if err = cfg.Validate(); err != nil {
-		return err
+	if len(statusBarChanges(d.saved.bar, d.edit.bar)) > 0 {
+		cfg.SetStatusBar(d.edit.bar)
+	}
+	if d.edit.server != d.saved.server {
+		if d.edit.server == "" {
+			cfg.ServerURL = ""
+		} else {
+			cfg.SetServer(d.edit.server)
+		}
+	}
+	if d.edit.fileFallback != d.saved.fileFallback {
+		cfg.Auth.AllowFileFallback = d.edit.fileFallback
 	}
 	if err = cfg.Save(); err != nil {
 		return err
 	}
-	d.savedBar = d.bar
+	d.saved, d.edit = cliSettingsOf(cfg), cliSettingsOf(cfg)
 	return nil
 }
 
@@ -258,12 +281,15 @@ func runSettingsItem(c *cobra.Command, draft *preferenceDraft, id string) error 
 	case "sync":
 		return actionHomeConfigSync(c)
 	case "status-bar":
-		if draft.barErr != nil {
-			return draft.barErr
+		if err := cmp.Or(draft.configErr, draft.barErr); err != nil {
+			return err
 		}
-		return actionHomeStatusBar(c, &draft.bar)
+		return actionHomeStatusBar(c, &draft.edit.bar)
 	case "advanced":
-		return actionHomeConfig(c)
+		if draft.configErr != nil {
+			return draft.configErr
+		}
+		return actionHomeConfig(c, draft)
 	}
 	return errors.New("unknown settings item")
 }
@@ -302,7 +328,7 @@ func editShortcutsAndKeys(c *cobra.Command, doc *preferences.Document) error {
 
 func editHomeLayout(c *cobra.Command, doc *preferences.Document) error {
 	for {
-		choice, err := chooseHomeAction(c, "Home layout", []selector.Item{
+		choice, err := chooseHomeActionIn(c, "Home layout", "The first screen of pb, and the lists it shows.", []selector.Item{
 			{ID: "home", Title: "Home items", Description: "Reorder or hide; Settings always stays"},
 			{ID: "fields", Title: "Columns & panels", Description: "Details shown in lists and panels"},
 		})

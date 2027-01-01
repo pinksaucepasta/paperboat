@@ -161,16 +161,15 @@ func TestDebugVersionIsSessionScopedAndPrecedesTransport(t *testing.T) {
 	}
 }
 
-func TestLayoutUsesConfiguredRegionsAndAccountWidgets(t *testing.T) {
+func TestLayoutUsesConfiguredRegions(t *testing.T) {
 	bar, _ := newTestBar(t, ModeAuto, "xterm-256color", 96, 24, true, time.Second)
 	bar.layout = Layout{
 		Left:   []string{"terminal", "computer"},
 		Center: []string{"activity"},
-		Right:  []string{"config_sync", "connection"},
+		Right:  []string{"connection"},
 	}
 	bar.SetIdentity("demo", "default")
 	bar.SetConnection("connected")
-	bar.SetConfigSync("healthy")
 	bar.Loading("Uploading image")
 	bar.mu.Lock()
 	line := bar.layoutLocked(96)
@@ -181,7 +180,7 @@ func TestLayoutUsesConfiguredRegionsAndAccountWidgets(t *testing.T) {
 	if !strings.Contains(line, "| Uploading image") {
 		t.Fatalf("center layout = %q", line)
 	}
-	if !strings.HasSuffix(line, "sync healthy  connected") {
+	if !strings.HasSuffix(line, "connected") {
 		t.Fatalf("right layout = %q", line)
 	}
 	if got := ansi.StringWidth(line); got != 96 {
@@ -189,14 +188,13 @@ func TestLayoutUsesConfiguredRegionsAndAccountWidgets(t *testing.T) {
 	}
 }
 
-func TestResponsiveLayoutKeepsConnectionAndDropsSyncFirst(t *testing.T) {
+func TestResponsiveLayoutKeepsConnectionOnANarrowScreen(t *testing.T) {
 	bar, _ := newTestBar(t, ModeAuto, "xterm-256color", 30, 24, true, time.Second)
-	bar.layout = Layout{Left: []string{"computer", "terminal"}, Center: []string{"activity"}, Right: []string{"config_sync", "connection"}}
+	bar.layout = Layout{Left: []string{"computer", "terminal"}, Center: []string{"activity"}, Right: []string{"connection"}}
 	bar.SetIdentity("long-project", "default")
-	bar.SetConfigSync("healthy")
 	bar.SetConnection("reconnecting")
 	line := bar.Render(30)
-	if !strings.Contains(line, "reconnecting") || strings.Contains(line, "sync") {
+	if !strings.Contains(line, "reconnecting") || strings.Contains(line, "long-project") {
 		t.Fatalf("responsive layout = %q", line)
 	}
 	if ansi.StringWidth(line) != 30 {
@@ -736,7 +734,7 @@ func BenchmarkWritePlainRemoteOutput(b *testing.B) {
 		b.Fatal(err)
 	}
 	defer input.Close()
-	bar := New(Options{Mode: "on", Term: "xterm-256color", Input: input, Output: output, IsTerminal: func(int) bool { return true }, GetSize: func(int) (int, int, error) { return 120, 40, nil }})
+	bar := New(Options{Mode: ModeAuto, Term: "xterm-256color", Input: input, Output: output, IsTerminal: func(int) bool { return true }, GetSize: func(int) (int, int, error) { return 120, 40, nil }})
 	defer bar.Close()
 	payload := []byte("terminal output without control sequences\r\n")
 	b.ReportAllocs()
@@ -760,7 +758,7 @@ func BenchmarkWriteANSIRemoteOutput(b *testing.B) {
 		b.Fatal(err)
 	}
 	defer input.Close()
-	bar := New(Options{Mode: "on", Term: "xterm-256color", Input: input, Output: output, IsTerminal: func(int) bool { return true }, GetSize: func(int) (int, int, error) { return 120, 40, nil }})
+	bar := New(Options{Mode: ModeAuto, Term: "xterm-256color", Input: input, Output: output, IsTerminal: func(int) bool { return true }, GetSize: func(int) (int, int, error) { return 120, 40, nil }})
 	defer bar.Close()
 	payload := []byte("\x1b[38;5;42mcolored terminal output\x1b[0m\r\n")
 	b.ReportAllocs()

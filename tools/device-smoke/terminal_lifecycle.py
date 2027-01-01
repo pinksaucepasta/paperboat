@@ -288,7 +288,7 @@ STATUS_BAR_DRAWN = b'\x1b[24;1H' if winhost.device() else b'\x1b[1;23r'
 def unix_phases(terminal, check, monitor, entry, cwd, status_bar):
     """Every phase against a Unix target (sh, stty, vim, less, htop); returns the phases that ran."""
     terminal.expect(b'\x1b[?2004h')
-    if status_bar == 'on':
+    if status_bar == 'auto':
         terminal.expect(STATUS_BAR_DRAWN)
     terminal.expect(terminal.marker('READY', 'stty -echo; '))
     if entry == 'new':
@@ -300,7 +300,7 @@ def unix_phases(terminal, check, monitor, entry, cwd, status_bar):
         terminal.expect('PB_UNICODE_λ船')
         terminal.resize(37, 109)
         # Resize travels pb -> daemon -> host; it is applied within a fraction of a second, not instantly.
-        wanted = 'PB_SIZE_' + ('36' if status_bar == 'on' else '37') + ' 109'
+        wanted = 'PB_SIZE_' + ('36' if status_bar == 'auto' else '37') + ' 109'
         deadline = time.monotonic() + 5
         while True:
             terminal.send("printf '\\nPB_SIZE_'; stty size\r")
@@ -369,7 +369,7 @@ def windows_phases(terminal, check, status_bar, cwd_leaf=None):
         return token
 
     terminal.wait_windows_prompt()
-    if status_bar == 'on':
+    if status_bar == 'auto':
         terminal.expect(STATUS_BAR_DRAWN)
     terminal.expect(say('READY'))
     if cwd_leaf is not None:  # pb new: the terminal starts in the directory pb was run from (the leaf name is unique to this run)
@@ -380,7 +380,7 @@ def windows_phases(terminal, check, status_bar, cwd_leaf=None):
     terminal.send(windows_target.typed_marker('PB_UNICODE_', "+'λ船'") + '\r')
     terminal.expect('PB_UNICODE_λ船')
     terminal.resize(37, 109)
-    wanted = 'PB_SIZE ' + ('36' if status_bar == 'on' else '37') + ' 109'
+    wanted = 'PB_SIZE ' + ('36' if status_bar == 'auto' else '37') + ' 109'
     deadline = time.monotonic() + 20  # each reading starts a PowerShell, about a second
     while True:
         terminal.send(windows_target.size_line() + '\r')

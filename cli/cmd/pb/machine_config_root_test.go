@@ -298,6 +298,31 @@ func TestStatusBarConfigCommandsPersistValidatePreviewAndReset(t *testing.T) {
 	}
 }
 
+func TestWrongStatusBarValueDoesNotStopPBAndResetRepairsIt(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.json")
+	if err := os.WriteFile(path, []byte(`{"status_bar":{"left":["unknown"]}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	pb := func(args ...string) (int, string) {
+		var output bytes.Buffer
+		code := run(context.Background(), append([]string{"--config", path, "config", "status-bar"}, args...), &output, &output)
+		return code, output.String()
+	}
+	if code, output := pb("show"); code != 0 {
+		t.Fatalf("show exited %d: %q", code, output)
+	}
+	if code, output := pb("set", "theme", "dark"); code != 2 || !strings.Contains(output, "pb config status-bar reset") {
+		t.Fatalf("set exited %d: %q", code, output)
+	}
+	if code, output := pb("reset"); code != 0 {
+		t.Fatalf("reset exited %d: %q", code, output)
+	}
+	cfg, err := config.Load(path)
+	if err != nil || cfg.StatusBarProblem() != nil {
+		t.Fatalf("not repaired: %v %v", cfg.StatusBarProblem(), err)
+	}
+}
+
 func TestConnectStatusBarOverridesAreValidated(t *testing.T) {
 	var output bytes.Buffer
 	if code := run(context.Background(), []string{"connect", "demo", "--status-bar-theme", "rainbow"}, &output, &output); code != 2 {

@@ -21,11 +21,11 @@ def main():
         prefix = ('--config', config, 'config', 'status-bar')
         invoke(binary, *prefix, raw=True)
         original = invoke(binary, *prefix, 'show', '--json')
-        for key, value in [('mode', 'on'), ('theme', 'mono'), ('privacy', 'true'),
+        for key, value in [('mode', 'off'), ('theme', 'dark'),
                            ('fullscreen', 'hide'), ('notice-seconds', '7')]:
             invoke(binary, *prefix, 'set', key, value, '--json')
         observed = invoke(binary, *prefix, 'show', '--json')
-        for key, value in [('mode', 'on'), ('theme', 'mono'), ('privacy', True),
+        for key, value in [('mode', 'off'), ('theme', 'dark'),
                            ('fullscreen', 'hide'), ('notice_seconds', 7)]:
             if observed.get(key) != value:
                 raise RuntimeError('status-bar preference did not persist: ' + key)
@@ -35,7 +35,7 @@ def main():
         invoke(binary, *prefix, 'reset', '--json')
         if invoke(binary, *prefix, 'show', '--json') != original:
             raise RuntimeError('status-bar reset did not restore product defaults')
-    qualify(binary, args.target, 'main', 'htop', status_bar='on')
+    qualify(binary, args.target, 'main', 'htop', status_bar='auto')
     print(json.dumps({'check': 'status-bar', 'target': args.target, 'status': 'PASS',
                       'preferences_persist': True, 'preview': True, 'reset': True,
                       'live_reserved_row': True}), flush=True)

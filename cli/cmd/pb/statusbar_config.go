@@ -39,6 +39,9 @@ func statusBarConfigCommand() *cobra.Command {
 		if err != nil {
 			return err
 		}
+		if problem := cfg.StatusBarProblem(); problem != nil {
+			return localArgumentError(problem.Error())
+		}
 		if err := setStatusBarValue(&cfg.StatusBar, args[0], args[1]); err != nil {
 			return invocationError(err)
 		}
@@ -60,7 +63,7 @@ func statusBarConfigCommand() *cobra.Command {
 		if err != nil {
 			return err
 		}
-		cfg.StatusBar = config.DefaultStatusBarConfig()
+		cfg.SetStatusBar(config.DefaultStatusBarConfig())
 		if err := cfg.Save(); err != nil {
 			return err
 		}
@@ -88,7 +91,6 @@ func statusBarConfigCommand() *cobra.Command {
 		bar := newConfiguredStatusBar(cfg.StatusBar, statusbar.ModeOff)
 		defer bar.Close()
 		bar.SetIdentity("paperboat", "default")
-		bar.SetConfigSync("healthy")
 		bar.SetConnection("connected")
 		fmt.Fprintln(command.OutOrStdout(), bar.Render(width))
 		bar.SetConnection("reconnecting")

@@ -101,15 +101,6 @@ func (b *Bar) SetRecording(recording bool) {
 	b.mu.Unlock()
 }
 
-// SetConfigSync updates the persistent config_sync widget without exposing
-// server error details or synced paths.
-func (b *Bar) SetConfigSync(state string) {
-	b.mu.Lock()
-	b.configSync = safeLabel(state)
-	b.drawLocked()
-	b.mu.Unlock()
-}
-
 // Text returns the current printable status text. It is useful for terminal
 // integrations that need to observe status without inspecting ANSI output.
 func (b *Bar) Text() string {

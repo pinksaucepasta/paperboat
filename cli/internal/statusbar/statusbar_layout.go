@@ -37,7 +37,7 @@ func (b *Bar) identityLocked() (computer, terminal, connection string) {
 
 func (b *Bar) layoutLocked(width int) string {
 	layout := Layout{Left: append([]string(nil), b.layout.Left...), Center: append([]string(nil), b.layout.Center...), Right: append([]string(nil), b.layout.Right...)}
-	for _, disposable := range []string{"config_sync", "terminal", "computer"} {
+	for _, disposable := range []string{"terminal", "computer"} {
 		left, center, right := b.layoutRegionsLocked(layout)
 		if ansi.StringWidth(left)+ansi.StringWidth(center)+ansi.StringWidth(right)+4 <= width {
 			break
@@ -86,9 +86,6 @@ func (b *Bar) layoutRegionsLocked(layout Layout) (left, center, right string) {
 	if b.transport != "" {
 		right = joinWidgets(right, b.semanticLocked(b.transport, "accent"))
 	}
-	if activity := b.activityLocked(); activity != "" && !containsWidget(layout.Left, "activity") && !containsWidget(layout.Center, "activity") && !containsWidget(layout.Right, "activity") {
-		center = joinWidgets(center, activity)
-	}
 	return left, center, right
 }
 
@@ -129,11 +126,6 @@ func (b *Bar) widgetLocked(widget string) string {
 		return b.semanticLocked(connection, semantic)
 	case "activity":
 		return b.activityLocked()
-	case "config_sync":
-		if b.configSync == "" {
-			return ""
-		}
-		return "sync " + b.configSync
 	default:
 		return ""
 	}
@@ -153,7 +145,7 @@ func (b *Bar) activityLocked() string {
 }
 
 func (b *Bar) barStyleLocked() (style, restore string) {
-	if b.noColor || b.theme == ThemeMono || (b.theme == ThemeTerminal && !b.hasColorOverridesLocked()) || b.appSGROverflow {
+	if b.noColor || (b.theme == ThemeTerminal && !b.hasColorOverridesLocked()) || b.appSGROverflow {
 		if !b.appSGROverflow { // reverse video alone takes the application's colours (vim's green mode bar): start from the default ones
 			return "\x1b[0m\x1b[7m", "\x1b[0m" + string(b.appSGR)
 		}
@@ -189,7 +181,7 @@ func (b *Bar) baseStyleLocked() string {
 }
 
 func (b *Bar) semanticLocked(value, semantic string) string {
-	if value == "" || b.noColor || b.theme == ThemeMono || (b.theme == ThemeTerminal && !b.hasColorOverridesLocked()) {
+	if value == "" || b.noColor || (b.theme == ThemeTerminal && !b.hasColorOverridesLocked()) {
 		return value
 	}
 	color := ""

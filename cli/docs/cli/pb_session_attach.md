@@ -18,9 +18,9 @@ pb session attach [machine] [session] [flags]
       --debug                          show the pb versions used by this terminal session
   -h, --help                           help for attach
       --record                         record this terminal, or do not open it
-      --status-bar string              status bar for this attach: auto, on, or off
+      --status-bar string              status bar for this attach: auto or off
       --status-bar-fullscreen string   status bar in full-screen applications: hide or show
-      --status-bar-theme string        status bar theme: terminal, dark, light, or mono
+      --status-bar-theme string        status bar theme: terminal, dark, or light
 ```
 
 ### SEE ALSO

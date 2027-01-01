@@ -118,6 +118,13 @@ func defaultChanges(l *changeList, before, after map[string]map[string]string) {
 	}
 }
 
+func cliChanges(a, b cliSettings) []string {
+	l := changeList(statusBarChanges(a.bar, b.bar))
+	l.value("Paperboat server", a.server, b.server)
+	l.value("File credential fallback", onOff(a.fileFallback), onOff(b.fileFallback))
+	return l
+}
+
 func statusBarChanges(a, b config.StatusBarConfig) []string {
 	var l changeList
 	l.value("Status bar mode", a.Mode, b.Mode)

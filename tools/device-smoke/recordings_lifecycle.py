@@ -87,7 +87,7 @@ def target_is_windows(target):
 class Session:
     """One pb connect to the target, with the REC mark's presence read from its own output."""
 
-    def __init__(self, target, name, status_bar='on', existing=False):
+    def __init__(self, target, name, status_bar='auto', existing=False):
         self.target, self.name = target, name
         self.windows = target_is_windows(target)  # PowerShell prompt: markers are typed with windows_target, not printf
         arguments = ['connect', target, '--session', name] if existing else ['connect', target, '--name', name]
