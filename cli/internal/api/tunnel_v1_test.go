@@ -738,15 +738,17 @@ func TestCreateTunnelV1RetriesUnavailableWithSameKey(t *testing.T) {
 	}
 }
 
-// The app lists one machine's tunnels as the console's machine page does (machine_id filter).
-func TestTunnelV1ListPassesTheMachineFilter(t *testing.T) {
-	client := tunnelTestClient(t, func(w http.ResponseWriter, r *http.Request) {
-		if got := r.URL.Query().Get("machine_id"); got != "mch_1" {
-			t.Errorf("machine_id = %q", got)
+// The app lists the tunnels of one machine or one service, as the console does.
+func TestTunnelV1ListPassesTheMachineAndServiceFilter(t *testing.T) {
+	for _, key := range []string{"machine_id", "service_id"} {
+		client := tunnelTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+			if got := r.URL.Query().Get(key); got != "one" {
+				t.Errorf("%s = %q", key, got)
+			}
+			writeTunnelTestData(t, w, TunnelPage{})
+		})
+		if _, err := client.ListTunnelsV1(context.Background(), "", 10, url.Values{key: {"one"}}); err != nil {
+			t.Fatal(err)
 		}
-		writeTunnelTestData(t, w, TunnelPage{})
-	})
-	if _, err := client.ListTunnelsV1(context.Background(), "", 10, url.Values{"machine_id": {"mch_1"}}); err != nil {
-		t.Fatal(err)
 	}
 }
