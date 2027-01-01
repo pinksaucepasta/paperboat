@@ -88,7 +88,8 @@ PAPERBOAT_CERTIFICATES_DNS_PROVIDER=cloudflare
 PAPERBOAT_CERTIFICATES_DNS_SETTINGS_FILE=$work/secrets/dns
 EOF
 sudo install -D -m 0600 server.env /etc/paperboat/paperboat.env && rm server.env
-sudo pbh apply --tls internal || fail "pbh apply"
+# CI gives a job a terminal, where pbh waits for a person to confirm the recovery key.
+sudo pbh apply --tls internal </dev/null || fail "pbh apply"
 sudo cp "$pbh_state/server/internal-ca.crt" /usr/local/share/ca-certificates/release-rehearsal.crt && sudo update-ca-certificates >/dev/null
 version() { curl -fsS "$@" "https://$api/v1/server-version" | python3 -c 'import json,sys; print(json.load(sys.stdin)["data"]["version"])'; }
 [ "$(version)" = 2026.01.01.1 ] || fail "the current server does not answer through pbh's Caddy"
