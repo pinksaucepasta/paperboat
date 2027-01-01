@@ -57,11 +57,11 @@ func TestContainerUsers(t *testing.T) {
 	}
 }
 
-// TestStorageIntegration starts Garage for helper/deploy/test_selfhost_database.sh, which runs this as root.
+// TestStorageIntegration starts Garage for helper/deploy/test-selfhost-database.sh, which runs this as root.
 func TestStorageIntegration(t *testing.T) {
 	dir := os.Getenv("PB_IT_STORAGE")
 	if dir == "" {
-		t.Skip("helper/deploy/test_selfhost_database.sh runs this")
+		t.Skip("helper/deploy/test-selfhost-database.sh runs this")
 	}
 	keys, err := PrepareStorage(dir)
 	if err != nil {

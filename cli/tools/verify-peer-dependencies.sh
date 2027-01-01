@@ -3,6 +3,7 @@ set -eu
 
 root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 cd "$root"
+# The pins are the versions cli/go.mod requires, before its replace lines (the tailscale and quic-go forks).
 # The pins are cli/go.mod's: in the workspace another module (server) raises go-systemd to v22.7.0.
 export GOWORK=off
 
@@ -55,12 +56,12 @@ if printf '%s\n' "$compiled_packages" | grep -q '^github.com/pion/transport/v3\(
   exit 1
 fi
 
-if rg -n --glob '*.go' --glob '!upstream/tailscale/**' 'github\.com/pion/(turn|mdns)|github\.com/pion/transport/v3' .; then
+if rg -n --glob '*.go' 'github\.com/pion/(turn|mdns)|github\.com/pion/transport/v3' .; then
   echo "owned source imports a forbidden Pion package" >&2
   exit 1
 fi
 
-if rg -n --glob '*.go' --glob '!upstream/tailscale/**' 'github\.com/gorilla/websocket' .; then
+if rg -n --glob '*.go' 'github\.com/gorilla/websocket' .; then
   echo "owned source imports forbidden Gorilla WebSocket package" >&2
   exit 1
 fi
@@ -70,7 +71,7 @@ if printf '%s\n' "$compiled_packages" | grep -q '^github.com/gorilla/websocket$'
   exit 1
 fi
 
-if rg -n --glob '*.go' --glob '!upstream/tailscale/**' '\.(UnsafeKey|Cipher|SetNonce)\(' internal/peertransport; then
+if rg -n --glob '*.go' '\.(UnsafeKey|Cipher|SetNonce)\(' internal/peertransport; then
   echo "owned E2EE source uses a forbidden Noise cipher API" >&2
   exit 1
 fi

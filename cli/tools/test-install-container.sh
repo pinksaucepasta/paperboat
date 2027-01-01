@@ -1,4 +1,4 @@
-#!/bin/bash
+#!/usr/bin/env bash
 # Runs the fixed install.sh as root in minimal container images that have no ssh-keygen, against a signed fake release
 # (a throwaway key; the script under test is a copy that embeds its public half). The installer must install OpenSSH
 # with the image's package manager, verify the signature, and refuse a tampered release. Needs docker and network (the

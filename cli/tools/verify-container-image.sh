@@ -2,7 +2,7 @@
 set -eu
 
 dockerfile=deploy/container/Dockerfile
-compose=deploy/self-hosted/compose.yaml
+compose=deploy/container/compose.yaml
 
 test -f "$dockerfile"
 test -f "$compose"

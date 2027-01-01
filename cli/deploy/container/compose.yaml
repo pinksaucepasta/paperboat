@@ -1,5 +1,5 @@
 services:
-  paperboat-self-hosted:
+  paperboat-machine:
     image: ${PAPERBOAT_IMAGE:?set PAPERBOAT_IMAGE to an image you built from cli/deploy/container/Dockerfile}
     restart: unless-stopped
     read_only: true

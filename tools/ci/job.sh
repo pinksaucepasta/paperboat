@@ -180,7 +180,8 @@ lint_steps() {
       step "source policy and static analysis"
       apt_install ripgrep
       check ../tools/checks/verify-source-policy.sh "$module"; check ../tools/checks/verify-static-analysis.sh "$module"
-      [ "$module" != cli ] || check ./tools/verify-peer-dependencies.sh # the pinned peer modules and import rules (make -C cli dependencies)
+      [ "$module" != cli ] || check ./tools/verify-peer-dependencies.sh # the pinned peer modules and import rules
+      if [ "$module" = cli ]; then check ./tools/verify-container-image.sh; check ./tools/verify-container-compose.sh; fi # the machine image and its compose file
     fi
   fi
 }
@@ -496,14 +497,14 @@ policy_job() {
   install_go; apt_install python3-yaml python3-cryptography ripgrep
   check tools/checks/verify-go-version.sh # .go-version, every go.mod and Dockerfile, and this runner's go agree
   check tools/dev/go-ensure.sh --check
-  for d in tools/ci tools/checks tools/release tools/hooks server/tools status/tools; do check python3 -m unittest discover -s "$d" -p 'test_*.py'; done
+  for d in tools/ci tools/checks tools/release tools/hooks cli/tools server/tools status/tools; do check python3 -m unittest discover -s "$d" -p 'test_*.py'; done
   check python3 -m unittest e2e.selftests.test_group e2e.selftests.test_plan e2e.selftests.test_core e2e.selftests.test_g19_sweep e2e.selftests.test_g30_console_pages # the walk's plan and groups, and the sweep's tables against the console (25 s; the whole e2e/selftests discover is 743 s)
   check python3 tools/checks/check_domains.py
   check python3 tools/checks/check_doc_links.py
   check python3 tools/checks/error-words.py --check # the word lists against every module's error strings (it was a shared test: shared's group does not read the other modules)
-  apt_install shellcheck; check shellcheck helper/deploy/test_selfhost_database.sh helper/deploy/test_selfhost_restore.sh
-  check sh helper/deploy/test_selfhost_database.sh # pbh's PostgreSQL, backup places and Garage on real software (Ubuntu and Debian containers)
-  check sh helper/deploy/test_selfhost_restore.sh # a backup of one machine restored onto an empty one: same rows, keys and settings
+  apt_install shellcheck; check shellcheck helper/deploy/test-selfhost-database.sh helper/deploy/test-selfhost-restore.sh
+  check sh helper/deploy/test-selfhost-database.sh # pbh's PostgreSQL, backup places and Garage on real software (Ubuntu and Debian containers)
+  check sh helper/deploy/test-selfhost-restore.sh # a backup of one machine restored onto an empty one: same rows, keys and settings
   d=$(ls server/internal/db/migrations | sed -n 's/^\([0-9][0-9]*\)_.*/\1/p' | sort | uniq -d)
   [ -z "$d" ] || { echo "duplicate migration numbers: $d"; failed=1; }
   status_tests

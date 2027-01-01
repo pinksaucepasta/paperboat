@@ -2,7 +2,7 @@
 # The database and file storage of a self-hosted Paperboat on real software (policy CI job; needs docker, sudo and Go):
 # helper/internal/database (install, install for another machine, backup places, the scheduled steps behind `pbh database`)
 # in throwaway Ubuntu and Debian containers against a real SFTP server, and Garage as pbh starts it, as the S3 place.
-# Each step is TestIntegration of the package's test binary. A restore is helper/deploy/test_selfhost_restore.sh.
+# Each step is TestIntegration of the package's test binary. A restore is helper/deploy/test-selfhost-restore.sh.
 set -eu
 cd "$(dirname "$0")/../.."
 work=$(mktemp -d) id=pbsh-$$
@@ -18,8 +18,8 @@ cleanup() {
   exit "$rc"
 }
 trap cleanup EXIT
-fail() { echo "test_selfhost_database: FAIL: $*" >&2; exit 1; }
-step() { echo "test_selfhost_database: $*"; }
+fail() { echo "test-selfhost-database: FAIL: $*" >&2; exit 1; }
+step() { echo "test-selfhost-database: $*"; }
 
 (
   cd helper
@@ -322,4 +322,4 @@ it a uninstall IT_KEEP=false >/dev/null
 [ -z "$(on a pg_lsclusters -h)" ] || fail "the cluster is still there"
 ! on a test -e /var/lib/postgresql/17/paperboat.replaced-20261224T000000Z || fail "a replaced copy is left"
 on a test -d /mnt/nas/paperboat/backup/paperboat || fail "uninstall deleted backups at a place"
-echo "test_selfhost_database: PASS"
+echo "test-selfhost-database: PASS"

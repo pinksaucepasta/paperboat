@@ -34,13 +34,13 @@ machine() { # NAME IMAGE STEP TEST
   docker exec -e PAPERBOAT_TEST_MACHINE="$3" "$id-$1" /shared/machine.test -test.v -test.run "^$4\$" > "$work/$1.log" 2>&1 || {
     grep -v ' INFO: ' "$work/$1.log" | tail -n 60
     docker exec "$id-$1" sh -c '[ ! -f /shared/got.sql ] || diff /shared/expected.sql /shared/got.sql | head -n 20' || true
-    echo "test_selfhost_restore: FAIL ($4)" >&2; exit 1
+    echo "test-selfhost-restore: FAIL ($4)" >&2; exit 1
   }
-  grep -q -- "--- PASS: $4" "$work/$1.log" || { echo "test_selfhost_restore: FAIL: $4 did not run" >&2; exit 1; }
+  grep -q -- "--- PASS: $4" "$work/$1.log" || { echo "test-selfhost-restore: FAIL: $4 did not run" >&2; exit 1; }
 }
 machine back debian:13 back TestMachineGoesBack & back=$!
 machine old ubuntu:24.04 backup TestMachineBacksUp
 docker stop -t 5 "$id-old" >/dev/null # the old machine is off
 machine new debian:13 restore TestMachineRestores
 wait "$back"
-echo "test_selfhost_restore: PASS (backup on Ubuntu 24.04, restore onto an empty Debian 13: same rows, keys and settings; a machine goes back in time)"
+echo "test-selfhost-restore: PASS (backup on Ubuntu 24.04, restore onto an empty Debian 13: same rows, keys and settings; a machine goes back in time)"
