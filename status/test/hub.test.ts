@@ -39,7 +39,7 @@ const ctx = { waitUntil() {} }
 
 before(async () => {
   const p = await getPlatformProxy<{ DB: D1Database }>({
-    configPath: new URL("../dev/wrangler.jsonc", import.meta.url).pathname,
+    configPath: new URL("../wrangler.local.jsonc", import.meta.url).pathname,
     persist: { path: mkdtempSync(join(tmpdir(), "status-hub-")) },
   })
   const real = p.env.DB
@@ -66,7 +66,7 @@ before(async () => {
     },
   } as unknown as D1Database
   dispose = p.dispose
-  for (const stmt of readFileSync(new URL("../schema.sql", import.meta.url), "utf8")
+  for (const stmt of readFileSync(new URL("../lib/schema.sql", import.meta.url), "utf8")
     .replace(/^--.*$/gm, "")
     .split(";")
     .map((s) => s.trim())
@@ -135,7 +135,7 @@ class Answer:
 h.urllib.request.OpenerDirector.open = lambda self, r, timeout: out.append({"path": r.selector, "headers": dict(r.header_items()), "body": r.data.decode()}) or Answer()
 h.report_deploy({"status": {"url": "https://status.example.test", "key_file": key.name}}, "rolled_back", "release 1", "checks")
 print(json.dumps(out))`,
-        new URL("../../deploy", import.meta.url).pathname,
+        new URL("../../tools/release", import.meta.url).pathname,
         KEYS.deploy,
       ],
       { encoding: "utf8", env: { ...process.env, PYTHONDONTWRITEBYTECODE: "1" } },
@@ -453,7 +453,7 @@ test("/problems needs Cloudflare Access: absent without it, refused without a va
         html = await good.text()
       assert.equal(good.status, 200)
       assert.ok(html.includes("&lt;script&gt;x") && !html.includes("<script>") && !html.includes('test/""'))
-      assert.equal((await open(await token())).headers.get("referrer-policy"), "same-origin") // with no-referrer a browser sends "Origin: null" and the button is refused (dev/check-problems.mjs)
+      assert.equal((await open(await token())).headers.get("referrer-policy"), "same-origin") // with no-referrer a browser sends "Origin: null" and the button is refused (test/check-problems.mjs)
       const { seq } = (await db.prepare("SELECT seq FROM problems").first<{ seq: number }>())!,
         form = new URLSearchParams({ seq: String(seq), muted: "1" }).toString(),
         headers = { "content-type": "application/x-www-form-urlencoded" }

@@ -43,7 +43,7 @@ const sitemap = readFileSync(join(dist, "sitemap.xml"), "utf8")
 for (const [path, html] of pages) {
   const body = text(html)
   const noindex = /<meta name="robots" content="noindex"/.test(html)
-  // A redirect (astro.config.mjs: /status/ to the status page) is not a page: it only must stay out of the sitemap.
+  // A redirect (astro.config.ts: /status/ to the status page) is not a page: it only must stay out of the sitemap.
   if (/<meta http-equiv="refresh"/.test(html)) {
     if (sitemap.includes(new URL(path, env.PAPERBOAT_SITE_URL).href + "<")) fail(path, "redirect is in sitemap.xml")
     continue
@@ -143,7 +143,7 @@ for (const claim of [
   if (!pricing.includes(claim)) fail("/pricing/", `missing pricing claim ${claim}`)
 if (!existsSync(join(dist, "robots.txt"))) fail("/robots.txt", "missing")
 
-// Every pb and pbh command on the site runs as written (tools/commands.mjs). Inside the repository this
+// Every pb and pbh command on the site runs as written (test/commands.mjs). Inside the repository this
 // needs a pb built from the same checkout: PB_BIN=/path/to/pb (cd cli && go build -o /path/to/pb ./cmd/pb).
 const repo = new URL("../../", import.meta.url).pathname
 if (existsSync(join(repo, "cli/cmd/pb"))) {

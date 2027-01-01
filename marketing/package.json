@@ -1,5 +1,5 @@
 {
-  "name": "paperboat-astro",
+  "name": "paperboat-marketing",
   "private": true,
   "type": "module",
   "packageManager": "bun@1.4.5",
@@ -9,8 +9,10 @@
     "build": "astro build",
     "preview": "astro preview",
     "check": "astro check",
-    "check:status": "node tools/status.mjs",
-    "check:site": "node tools/site-check.mjs",
+    "check:status": "node test/status.mjs",
+    "check:site": "node test/site-check.mjs",
+    "brand": "bun tools/brand-assets.mjs",
+    "check:brand": "bun tools/brand-assets.mjs --check",
     "format": "prettier --write .",
     "format:check": "prettier --check ."
   },

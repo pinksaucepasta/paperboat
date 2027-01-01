@@ -1,6 +1,6 @@
-// The status page in a real browser, on the real Worker code and a local database filled by dev/seed.mjs: all fine and one region down,
+// The status page in a real browser, on the real Worker code and a local database filled by tools/demo-seed.mjs: all fine and one region down,
 // on a wide screen and on a 360 px phone. Needs the built page (bun run build).
-// usage: PW_MODULE=<playwright-core index.mjs> PW_CHROMIUM=<chromium path> node dev/check-page.mjs [screenshot dir]
+// usage: PW_MODULE=<playwright-core index.mjs> PW_CHROMIUM=<chromium path> node test/check-page.mjs [screenshot dir]
 import assert from "node:assert/strict"
 import { execFileSync } from "node:child_process"
 import { mkdirSync, mkdtempSync, readFileSync, existsSync, statSync } from "node:fs"
@@ -9,7 +9,7 @@ import { tmpdir } from "node:os"
 import { extname, join, normalize } from "node:path"
 import { fileURLToPath } from "node:url"
 import { getPlatformProxy } from "wrangler"
-import "../test/sockets.ts" // Node has no cloudflare:sockets: registered before the Worker's code is loaded
+import "./sockets.ts" // Node has no cloudflare:sockets: registered before the Worker's code is loaded
 
 const { handle } = await import("../lib/api.ts")
 const { buildSnapshot, evaluate, loadCatalog, saveReport } = await import("../lib/store.ts")
@@ -23,14 +23,14 @@ const browser = await chromium.launch(process.env.PW_CHROMIUM ? { executablePath
 try {
   for (const down of [[], ["relay:india"]]) {
     const { env, dispose } = await getPlatformProxy({
-      configPath: here("wrangler.jsonc"),
+      configPath: here("../wrangler.local.jsonc"),
       persist: { path: mkdtempSync(join(tmpdir(), "status-page-")) },
     })
     const run = (sql) => env.DB.prepare(sql).run()
     const statements = (text) => text.split(/;\n/).map((s) => s.trim())
-    for (const sql of statements(readFileSync(here("../schema.sql"), "utf8").replace(/\s*--.*$/gm, "")))
+    for (const sql of statements(readFileSync(here("../lib/schema.sql"), "utf8").replace(/\s*--.*$/gm, "")))
       if (sql) await run(sql)
-    const seed = execFileSync(process.execPath, ["--import", here("../test/sockets.ts"), here("seed.mjs")])
+    const seed = execFileSync(process.execPath, ["--import", here("sockets.ts"), here("../tools/demo-seed.mjs")])
     for (const sql of statements(seed.toString())) if (sql) await run(sql)
     await run("DELETE FROM maintenance")
     await run("DELETE FROM reports")

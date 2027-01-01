@@ -1,23 +1,23 @@
 // The /problems page in a real browser: opens it signed in, presses "Stop mails" and then "Mail again". A browser decides what Origin a form sends, so
 // only this proves the button works; with `no-referrer` instead of the page's own referrer policy the same press must be refused.
-// usage: PW_MODULE=<playwright-core index.mjs> PW_CHROMIUM=<chromium path> node dev/check-problems.mjs [screenshot dir]
+// usage: PW_MODULE=<playwright-core index.mjs> PW_CHROMIUM=<chromium path> node test/check-problems.mjs [screenshot dir]
 import assert from "node:assert/strict"
 import { mkdirSync, mkdtempSync, readFileSync } from "node:fs"
 import { createServer } from "node:http"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { getPlatformProxy } from "wrangler"
-import "../test/sockets.ts" // Node has no cloudflare:sockets: registered before the Worker's code is loaded
+import "./sockets.ts" // Node has no cloudflare:sockets: registered before the Worker's code is loaded
 
 const { problemsRoute } = await import("../lib/api.ts")
 const { tick } = await import("../lib/tick.ts")
 const { chromium } = await import(process.env.PW_MODULE ?? "playwright-core")
 const shots = process.argv[2]
 const { env, dispose } = await getPlatformProxy({
-  configPath: new URL("wrangler.jsonc", import.meta.url).pathname,
+  configPath: new URL("../wrangler.local.jsonc", import.meta.url).pathname,
   persist: { path: mkdtempSync(join(tmpdir(), "status-page-")) },
 })
-for (const sql of readFileSync(new URL("../schema.sql", import.meta.url), "utf8")
+for (const sql of readFileSync(new URL("../lib/schema.sql", import.meta.url), "utf8")
   .replace(/^--.*$/gm, "")
   .split(";")
   .map((s) => s.trim())

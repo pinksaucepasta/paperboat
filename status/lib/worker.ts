@@ -1,6 +1,6 @@
-import { handle, incidentPage, problemsRoute } from "./lib/api.ts"
-import { tick } from "./lib/tick.ts"
-import type { Env } from "./lib/types.ts"
+import { handle, incidentPage, problemsRoute } from "./api.ts"
+import { tick } from "./tick.ts"
+import type { Env } from "./types.ts"
 
 // The whole status service in one Worker: static assets (the Astro build, served by the platform before this code runs), the /api/* routes
 // and the once-a-minute decision (cron trigger). Anything that is neither an asset nor an API route is a 404 from the assets binding.

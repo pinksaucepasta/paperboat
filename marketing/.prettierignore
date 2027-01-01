@@ -1,8 +1,7 @@
-node_modules
 dist
 .astro
+.wrangler
 # Notes and docs are wrapped by hand.
 *.md
-
 # Taken from the console by a script, never by hand.
 src/assets/pieces

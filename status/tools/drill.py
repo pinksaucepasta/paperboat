@@ -3,7 +3,7 @@
 
 For each service: stop it, wait for its component to go red (major), start it again, wait for green. Every poll of the page's
 JSON is a line in the results file; the verdict per service says how long red and green took and whether any other component moved.
-usage: drill.py STATUS_URL SSH_HOST OUT.md [component=systemd-user-unit ...]
+usage: status/tools/drill.py STATUS_URL SSH_HOST OUT.md [component=systemd-user-unit ...]
 """
 import json, subprocess, sys, time, urllib.request
 from datetime import datetime, timezone

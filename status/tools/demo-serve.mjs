@@ -1,5 +1,5 @@
-// Local demo server: serves dist/ and forwards /api/* to a running `wrangler dev` (same-origin, like Pages Functions).
-// usage: node dev/serve.mjs [port] [worker origin]
+// Local demo server: serves the built page (dist/) and forwards /api/* to a running `wrangler dev`, so both have one
+// origin as they do on the Worker. From status/:  node tools/demo-serve.mjs [port] [worker origin]
 import { createServer, request } from "node:http"
 import { readFileSync, statSync } from "node:fs"
 import { extname, join, normalize } from "node:path"

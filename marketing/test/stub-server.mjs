@@ -1,6 +1,6 @@
 // Stands in for the control plane and the source repository while CI builds and checks the site (tools/ci/job.sh
 // marketing_tests): GET /v1/client-configuration, and the two addresses the site asks for a release.
-// usage: node tools/stub-server.mjs [port]
+// usage: node test/stub-server.mjs [port]
 import { createServer } from "node:http"
 
 const port = Number(process.argv[2] ?? 18080)

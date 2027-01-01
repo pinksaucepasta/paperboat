@@ -2,7 +2,7 @@
   "name": "@paperboat/brand",
   "private": true,
   "version": "0.0.0",
-  "description": "Paperboat brand: tokens, fonts, base styles, the mark and lockup, favicons. Imported by the marketing site and the status page; copied by nobody.",
+  "description": "Paperboat brand: tokens, fonts, base styles, the mark and lockup, favicons. Imported by the marketing site and the status page.",
   "dependencies": {
     "@fontsource-variable/figtree": "^5.3.1",
     "@fontsource-variable/geist": "^5.3.1",

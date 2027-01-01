@@ -32,43 +32,49 @@ check are listed and never mailed.
 
 ## Run it
 
-From `status/`, after `bun install` at the repository root:
+From `status/`, after `bun install` at the repository root, the local demo:
 
 ```sh
 bun run build
-npx wrangler dev --config dev/wrangler.staging.jsonc --local --test-scheduled
+node --import ./test/sockets.ts tools/demo-seed.mjs > seed.sql
+npx wrangler d1 execute paperboat-status-dev --config wrangler.local.jsonc --local --file lib/schema.sql
+npx wrangler d1 execute paperboat-status-dev --config wrangler.local.jsonc --local --file seed.sql
+npx wrangler dev --config wrangler.local.jsonc --test-scheduled
+node tools/demo-serve.mjs                       # in a second terminal: the page on port 4330
 ```
 
-Trigger the cron with `GET /cdn-cgi/handler/scheduled`. `dev/seed.mjs` fills a demo database and `node dev/serve.mjs`
-serves the built page against it. Workers Builds deploys from git; `deploy.sh` does the first deploy and sets secrets
-and variables.
+Trigger the cron with `GET /cdn-cgi/handler/scheduled`. `wrangler.staging.jsonc` is the same Worker with the staging
+catalog. Workers Builds deploys from git. The first deploy, and any change of secrets or variables, is
+`tools/deploy.sh`, which needs Cloudflare and mail credentials kept outside the repository.
 
 ## Test it
 
 ```sh
 bun run test      # the rules, the Worker and the Statuspage API shape
 bun run check     # types of the Worker and the page
+bun run format:check
 ```
 
-`drill.py` stops and starts a staging stack and records what the page showed.
+`test/check-page.mjs` and `test/check-problems.mjs` open the pages in a real browser; CI runs them, and each says at its
+top how. `tools/drill.py` stops and starts a staging stack and records what the page showed.
 
 ## Settings
 
-Bindings and the cron are in `wrangler.jsonc`, whose header lists every secret and variable. `deploy.sh` reads them
-from files outside the repository and says which at its top. The components and their units are in
-`config/components.ts`.
+The build has none. The Worker's bindings and cron are in `wrangler.jsonc`, whose header lists every secret and
+variable. `tools/deploy.sh` reads them from files outside the repository and says which at its top. The components and
+their units are in `config/components.ts`.
 
 ## Layout
 
 | Path | What |
 |---|---|
-| `worker.ts` | the Worker: static assets, routes and cron |
-| `lib/` | the rules, checks, storage, mail and APIs |
+| `lib/` | the Worker: entry (`worker.ts`), schema (`schema.sql`), rules, checks, storage, mail and APIs |
 | `config/` | components, units and who decides each |
 | `src/` | the page (Astro), using [`../brand`](../brand/README.md) |
-| `test/` | tests and recorded fixtures |
-| `dev/` | local and staging harness |
-| `public/` | favicons |
+| `public/` | favicons, links into `../brand/public/` |
+| `test/` | tests, browser checks and recorded fixtures |
+| `tools/` | deploy, drill, local demo, and the watcher of the service (`alive.py`) |
+| `wrangler*.jsonc` | the Worker: production, local demo, staging |
 
 ## Licence
 
