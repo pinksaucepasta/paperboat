@@ -128,7 +128,7 @@ func (s *lanRequestService) Start(ctx context.Context) error {
 			if err != nil {
 				failures++
 				interval = backoff.Retry(failures, lanRequestPoll, 15*time.Minute)
-				diagnosticlog.TryWarn("LAN requests (discovery, wake, port check) could not be completed; retrying")
+				diagnosticlog.TryWarn("LAN requests (discovery, wake, port check) could not be completed; retrying", "error", err)
 			} else {
 				failures = 0
 			}
@@ -209,7 +209,7 @@ func (s *lanRequestService) pull(ctx context.Context) (more bool, resultErr erro
 	for _, wake := range requests.Wakes[:min(len(requests.Wakes), lanWakesPerPull)] {
 		if err := s.runWake(ctx, wake); err != nil {
 			// Taken over by the fetch, so it is not sent again: the person reads why and wakes it again.
-			diagnosticlog.TryWarn("a Wake-on-LAN packet could not be sent")
+			diagnosticlog.TryWarn("a Wake-on-LAN packet could not be sent", "error", err)
 			failures = errors.Join(failures, s.reportWake(ctx, wake, false, err))
 			continue
 		}
@@ -280,7 +280,7 @@ func (s *lanRequestService) watchWake(ctx context.Context, wake wire.WakeRequest
 		report, stop := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
 		defer stop()
 		if err := s.reportWake(report, wake, up, nil); err != nil {
-			diagnosticlog.TryWarn("the result of a Wake-on-LAN could not be reported")
+			diagnosticlog.TryWarn("the result of a Wake-on-LAN could not be reported", "error", err)
 		}
 	})
 }
@@ -344,7 +344,7 @@ func (s *lanRequestService) macOf(ctx context.Context, target string) string {
 	}
 	mac, err := s.neighbor(ctx, addr)
 	if err != nil {
-		diagnosticlog.TryWarn("a published device's MAC address could not be read")
+		diagnosticlog.TryWarn("a published device's MAC address could not be read", "error", err)
 		return ""
 	}
 	return mac
@@ -379,7 +379,7 @@ func (s *lanRequestService) learnPass(ctx context.Context) {
 		}
 		report := wire.DiscoveryReport{Learned: &wire.LearnedMAC{ServiceID: request.ServiceID, Target: request.Target, MAC: mac}}
 		if err := s.report(ctx, func(operation string) error { return s.client.ReportLANDiscovery(ctx, operation, report) }); err != nil {
-			diagnosticlog.TryWarn("a published device's MAC address could not be reported")
+			diagnosticlog.TryWarn("a published device's MAC address could not be reported", "error", err)
 			continue
 		}
 		s.mu.Lock()

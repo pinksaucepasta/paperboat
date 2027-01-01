@@ -108,7 +108,7 @@ var errReportSkipped = errors.New("recording report skipped")
 // queue puts one report in the audit queue, or answers errReportSkipped.
 func (c *Controller) queue(kind string, report wire.Report) error {
 	if err := report.Validate(kind, c.config.Now()); err != nil {
-		diagnosticlog.TryWarn("a recording report was skipped", "kind", kind)
+		diagnosticlog.TryWarn("a recording report was skipped", "kind", kind, "error", err)
 		return errReportSkipped
 	}
 	return c.config.Audit.Record(offlineaudit.Event{EventID: eventID(report.RecordingID, kind), Kind: kind, Recording: &report})
@@ -205,7 +205,7 @@ func (c *Controller) report() {
 	}
 	if changed {
 		if err := c.ledger.save(); err != nil {
-			diagnosticlog.TryWarn("the recording report ledger could not be saved; reports may repeat")
+			diagnosticlog.TryWarn("the recording report ledger could not be saved; reports may repeat", "error", err)
 		}
 	}
 }

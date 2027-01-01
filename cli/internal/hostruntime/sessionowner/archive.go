@@ -137,7 +137,7 @@ func heldIDs(ctx context.Context, root string) []string {
 		err = errors.Join(err, durable.Close())
 	}
 	if err != nil {
-		diagnosticlog.TryWarn("the sessions of an owner that does not answer could not be read", "error", err.Error())
+		diagnosticlog.TryWarn("the sessions of an owner that does not answer could not be read", "error", err)
 	}
 	var ids []string
 	for _, record := range records {
@@ -158,7 +158,7 @@ func stoppedSnapshots(records []store.Session) ([]session.Snapshot, bool) {
 			return nil, false
 		}
 		if err != nil {
-			diagnosticlog.TryWarn("an archived terminal record was left out", "state", record.State, "error", err.Error())
+			diagnosticlog.TryWarn("an archived terminal record was left out", "state", record.State, "error", err)
 			continue
 		}
 		snapshots = append(snapshots, snapshot)

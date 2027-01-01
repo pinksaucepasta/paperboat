@@ -173,7 +173,7 @@ func (c *Controller) sessionWorkspace(policies Policies, sessionID string, calle
 	if teamID != "" && teamID != known {
 		c.ledger.Sessions[sessionID] = teamID
 		if err := c.ledger.save(); err != nil {
-			diagnosticlog.TryWarn("a terminal's workspace could not be saved; a restart may stop recording it")
+			diagnosticlog.TryWarn("a terminal's workspace could not be saved; a restart may stop recording it", "error", err)
 		}
 	}
 	return teamID, err
@@ -290,7 +290,7 @@ func (c *Controller) Attached(sessionID, name string, caller Caller) bool {
 	request.Name = name
 	_, err = c.config.Sessions.StartRecording(sessionID, request)
 	if err != nil && !errors.Is(err, recordings.ErrRecording) {
-		diagnosticlog.TryWarn("a rule recording could not start", "error_code", Code(err))
+		diagnosticlog.TryWarn("a rule recording could not start", "code", Code(err), "error", err)
 	}
 	c.wake()
 	return err == nil
@@ -353,7 +353,7 @@ func (c *Controller) reconcileExecs(policies Policies) {
 		recorded := slices.ContainsFunc(meta.Accounts, policy.Records)
 		if !policy.Enabled || meta.Trigger == recordings.TriggerRule && !recorded {
 			if err := c.config.Executions.StopRecording(meta.SessionID); err != nil {
-				diagnosticlog.TryInfo("an exec recording could not be stopped for the policy; the next change retries")
+				diagnosticlog.TryInfo("an exec recording could not be stopped for the policy; the next change retries", "error", err)
 			}
 		}
 	}

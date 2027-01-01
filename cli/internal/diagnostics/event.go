@@ -55,6 +55,7 @@ var allowedFields = map[string]bool{
 	"sdk_submissions_dropped": true, "sdk_http_failures": true, "sdk_http_refused": true, "delta": true,
 	"after_backoff": true, "first_in_process": true, "error_class": true, "caller_canceled": true, // identity renewal
 	"kind": true, // relay connect/read failure type
+	"code": true,
 }
 
 type Event struct {
@@ -104,7 +105,7 @@ func (e Event) Validate() error {
 			continue
 		}
 		// An error's own words, and only in the form that has everything else replaced already.
-		if key == "error_message" {
+		if key == "error_message" || key == "message" {
 			if value == "" || redact.ErrorText(value) != value {
 				return ErrInvalid
 			}

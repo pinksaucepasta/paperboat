@@ -269,6 +269,7 @@ alias
 alias_explicit
 alias_suffix
 aliases
+alive
 all
 all-machines
 all-members
@@ -805,6 +806,7 @@ broke
 broken
 broken_pipe
 broker
+brought
 browser
 browser_accept
 browser_access
@@ -1392,6 +1394,7 @@ company_test
 company_work_only
 compare
 comparing
+comparison
 comparison_complete
 comparison_unavailable
 compartment_id
@@ -1690,6 +1693,7 @@ cpu_percent
 cpu_sustained_seconds
 cpu_usage_ns
 crash_loop
+crcs
 create
 create-and-connect
 create_ack_invalid
@@ -2012,6 +2016,7 @@ dial_retries
 dialcontext
 dialect
 dialer
+dialing
 dialog
 did
 didn't
@@ -2811,6 +2816,7 @@ flows_pending
 flows_unavailable
 flush
 flush_status
+flushed
 flushing
 focus_events
 folder
@@ -3166,6 +3172,7 @@ home_not_answering
 home_relay
 hook
 hook_attributes
+hop
 hop_label
 hop_source_file
 hop_source_line
@@ -3752,6 +3759,7 @@ join_team
 join_unknown
 join_unreachable
 join_used
+joined
 joined_at
 joined_team
 journal
@@ -4475,6 +4483,7 @@ mcp_calls_burst
 mcp_calls_per_minute
 mcp_jwks_unavailable
 mcp_servers
+mcp_tool
 mcp_tool_audit_failed
 mcp_tool_panic
 mcp_workos_revoke_failed
@@ -4736,6 +4745,7 @@ networkmonitor
 networkrecovery
 networks
 never
+never_ready
 new
 new-name
 new-root
@@ -4877,6 +4887,7 @@ not_expected
 not_found
 not_found_or_forbidden
 not_found_page
+not_healthy
 not_holder
 not_in_network
 not_in_subnet
@@ -5711,6 +5722,7 @@ pid
 pin
 pin_cleanup
 ping
+pings
 pinned
 pipe
 pipeauth
@@ -6309,6 +6321,7 @@ reattach
 reauth
 reauthenticated_at
 reauthentication_required
+rebuild
 rebuilding
 receipt
 receipt-email
@@ -6672,6 +6685,7 @@ repair_action
 repairing
 reparse
 reparse_point
+repeat
 repeated
 repeatedly
 repeats
@@ -6915,6 +6929,7 @@ retire
 retire_idle
 retired
 retired_machine_id
+retiring
 retract
 retracted
 retried
@@ -7570,6 +7585,7 @@ shorttemp
 should
 show
 shown
+shown_failure
 shows
 shut
 shutdown
@@ -7622,6 +7638,7 @@ signinrules
 signs
 signup_clicks
 sigv4
+silent
 since
 since_last_response_ms
 single
@@ -7722,6 +7739,7 @@ ssh_cas
 ssh_directory_unsafe
 ssh_domain
 ssh_endings
+ssh_exit
 ssh_host
 ssh_host_ed25519_key
 ssh_host_key_changed
@@ -7869,6 +7887,7 @@ stop_after_server
 stop_recording
 stopped
 stopped_by_owner
+stopped_early
 stopping
 stops
 storage
@@ -8518,6 +8537,7 @@ treating
 treats
 tree
 triage
+tried
 tries
 trip
 true
@@ -8699,6 +8719,7 @@ udplink
 udpsocket
 uid
 unable
+unaffected
 unauthenticated
 unauthorized
 unauthorized_client
@@ -8720,6 +8741,7 @@ under_1h
 under_24h
 under_30s
 under_7d
+underlay
 underscore
 underscores
 understood
@@ -9125,6 +9147,7 @@ warnings
 was
 wasn't
 watch
+watchdog
 watchdog_failure
 watcher
 way
@@ -9181,6 +9204,7 @@ windowssecurity
 winget_registered
 winget_version
 winpipe
+wire
 wireguard
 wireguard_public_key
 wirejson

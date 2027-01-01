@@ -10,7 +10,6 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
-	"os"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -21,7 +20,6 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/originhealth"
 	"github.com/pinksaucepasta/paperboat/cli/internal/inspector"
 	"github.com/pinksaucepasta/paperboat/shared/connectorprotocol"
-	"github.com/pinksaucepasta/paperboat/shared/logging"
 	"github.com/pinksaucepasta/paperboat/shared/safego"
 )
 
@@ -912,9 +910,25 @@ func (r *originHeaderReader) Read(payload []byte) (int, error) {
 
 // Diagnostics contain only fixed stages and typed categories. Request headers,
 // origins, credentials and the original error text never enter the log.
-// originDiagnosticLogger emits only fixed categories; the CLI deliberately discards global transport logs.
+// originDiagnosticLogger writes to the process's own log, so these lines are kept with the other diagnostics.
 // Every line logged with a stream's context names that visitor request's support reference.
-var originDiagnosticLogger = slog.New(supportReferenceHandler{logging.Wrap(slog.NewTextHandler(os.Stderr, nil))})
+var originDiagnosticLogger = slog.New(supportReferenceHandler{processLogHandler{}})
+
+// processLogHandler is the default logger's handler at the time of each record.
+type processLogHandler struct{}
+
+func (processLogHandler) Enabled(ctx context.Context, level slog.Level) bool {
+	return slog.Default().Handler().Enabled(ctx, level)
+}
+func (processLogHandler) Handle(ctx context.Context, record slog.Record) error {
+	return slog.Default().Handler().Handle(ctx, record)
+}
+func (processLogHandler) WithAttrs(attrs []slog.Attr) slog.Handler {
+	return slog.Default().Handler().WithAttrs(attrs)
+}
+func (processLogHandler) WithGroup(name string) slog.Handler {
+	return slog.Default().Handler().WithGroup(name)
+}
 
 // supportReferenceHandler adds the context's support reference (validated, so never visitor text) to each record.
 type supportReferenceHandler struct{ slog.Handler }

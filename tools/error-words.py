@@ -77,7 +77,7 @@ TOKEN = re.compile(r"\"(?:[^\"\\\n]|\\.)*\"|`[^`]*`|'(?:[^'\\\n]|\\.)+'|(//[^\n]
 CONSTRUCTORS = r"(?:errors\.New|[A-Za-z]*Errorf|[A-Za-z]*[Ee]rror(?:String)?|commandError|usageError)\(\s*"
 LITERAL = r"(\"(?:[^\"\\\n]|\\.)*\"|`[^`]*`)"
 # The fixed message of a log line: log.Warn("text"), log.InfoContext(ctx, "text").
-MESSAGE = re.compile(r"\.(?:Debug|Info|Warn|Error)(?:Context\(\s*[^,\"\n]+,|\()\s*" + LITERAL)
+MESSAGE = re.compile(r"\.(?:Try)?(?:Debug|Info|Warn|Error)(?:Context\(\s*[^,\"\n]+,|\()\s*" + LITERAL)
 WORD = re.compile(r"[A-Za-z]+(?:[-_][A-Za-z0-9]+)*")
 
 

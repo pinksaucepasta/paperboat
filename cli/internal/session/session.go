@@ -18,6 +18,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/shared/safego"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/tunnel"
+	"github.com/pinksaucepasta/paperboat/shared/diagnosticlog"
 	"golang.org/x/term"
 )
 
@@ -335,7 +336,7 @@ func pushSize(conn tunnel.Conn, remoteSize func() (uint16, uint16)) {
 	if remoteSize != nil {
 		cols, rows := remoteSize()
 		if cols > 0 && rows > 0 {
-			_ = conn.Resize(rows, cols)
+			resize(conn, rows, cols)
 		}
 		return
 	}
@@ -343,7 +344,14 @@ func pushSize(conn tunnel.Conn, remoteSize func() (uint16, uint16)) {
 	if err != nil {
 		return
 	}
-	_ = conn.Resize(uint16(h), uint16(w))
+	resize(conn, uint16(h), uint16(w))
+}
+
+// resize tells the other side the window's size; the terminal goes on when it cannot.
+func resize(conn tunnel.Conn, rows, cols uint16) {
+	if err := conn.Resize(rows, cols); err != nil {
+		diagnosticlog.TryWarn("terminal resize failed", "error", err)
+	}
 }
 
 // ErrNotTerminal is returned by callers that require an interactive terminal.

@@ -5,15 +5,19 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"io"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+
 	"github.com/google/uuid"
 	"github.com/pinksaucepasta/paperboat/cli/internal/anonymize"
 	"github.com/pinksaucepasta/paperboat/cli/internal/buildinfo"
 	"github.com/pinksaucepasta/paperboat/cli/internal/errorreport"
 	"github.com/pinksaucepasta/paperboat/cli/internal/procdiag"
+	"github.com/pinksaucepasta/paperboat/shared/redact"
 	"github.com/pinksaucepasta/paperboat/shared/supportref"
-	"path/filepath"
-	"strings"
-	"time"
 )
 
 const (
@@ -26,6 +30,10 @@ const (
 )
 
 type BundleConfig struct {
+	// ServiceFailures is the failure records the machine's service answered with.
+	ServiceFailures []byte
+	// MenuLog is the menu bar app's log; "" leaves it out.
+	MenuLog   string
 	Directory string
 	OwnerSID  string
 	OwnerUID  int
@@ -229,8 +237,15 @@ func CreateBundle(ctx context.Context, config BundleConfig) (Bundle, error) {
 	categories := []string{"manifest", "recent_events", "redacted_events", "status"}
 	stats := config.Recorder.Stats()
 	described := bundleManifest{PersistentFlushSucceeded: config.Recorder.disk != nil && flushErr == nil, PersistentEventsAvailable: config.Recorder.disk != nil && readErr == nil, PersistenceError: persistenceError, Schema: BundleSchemaV1, Correlation: correlation, CreatedAt: createdAt, Categories: categories, PersistenceAvailable: stats.PersistenceAvailable, FailedRecords: stats.FailedRecords, DroppedRecords: stats.DroppedRecords, DroppedBytes: stats.DroppedBytes, ReportingDrops: config.Drops}
+	service := validEvents(config.ServiceFailures)
 	build := func(profiles []procdiag.Collected) ([]byte, error) {
 		extra, listed := profileEntries(profiles)
+		if len(service) > 0 {
+			extra = append(extra, archiveEntry{name: "service-events.ndjson", data: service})
+		}
+		if menu := menuLogTail(config.MenuLog); menu != nil {
+			extra = append(extra, archiveEntry{name: "menu.log.txt", data: menu})
+		}
 		described.Profiles = listed
 		manifest, err := json.Marshal(described)
 		if err != nil {
@@ -256,7 +271,7 @@ func CreateBundle(ctx context.Context, config BundleConfig) (Bundle, error) {
 		return Bundle{}, ErrInvalid
 	}
 	return Bundle{Schema: BundleSchemaV1, Correlation: correlation, CreatedAt: createdAt, Path: finalPath, Bytes: info.Size(), Categories: categories,
-		FailureReferences: failureReferences(events, recentEvents)}, nil
+		FailureReferences: failureReferences(append(service, events...), recentEvents)}, nil
 }
 
 type boundedBundleBuffer struct {
@@ -300,4 +315,64 @@ func newCorrelation() (string, error) {
 		return "", err
 	}
 	return "support_" + id.String(), nil
+}
+
+const maximumMenuLog = 16 << 10
+
+// menuLogTail is the last lines of the menu bar app's log, each reduced to the programs' own words after its time.
+func menuLogTail(path string) []byte {
+	if path == "" {
+		return nil
+	}
+	info, err := os.Lstat(path)
+	if err != nil || !info.Mode().IsRegular() {
+		return nil
+	}
+	file, err := os.Open(path)
+	if err != nil {
+		return nil
+	}
+	defer file.Close()
+	data, err := io.ReadAll(io.NewSectionReader(file, max(0, info.Size()-maximumMenuLog), maximumMenuLog))
+	if err != nil {
+		return nil
+	}
+	var result bytes.Buffer
+	for _, line := range strings.Split(string(data), "\n") {
+		at := ""
+		if len(line) > 20 {
+			if _, err := time.Parse("2006/01/02 15:04:05 ", line[:20]); err == nil {
+				at, line = line[:20], line[20:]
+			}
+		}
+		if text := redact.ErrorText(line); text != "" {
+			result.WriteString(at + text + "\n")
+		}
+	}
+	return result.Bytes()
+}
+
+// MenuLogPath is where the menu bar app of this account keeps its log.
+func MenuLogPath() string {
+	//paperboat:allow-source-policy raw-user-path owner=menubar reason=reads-the-menu-bar-app-log
+	directory, err := os.UserCacheDir()
+	if err != nil {
+		return ""
+	}
+	return filepath.Join(directory, "Paperboat", "menu.log")
+}
+
+// validEvents is the records of data that are events: what another process sent enters a bundle only as such.
+func validEvents(data []byte) []byte {
+	var result bytes.Buffer
+	for _, line := range bytes.Split(data, []byte("\n")) {
+		var event Event
+		if len(line) == 0 || json.Unmarshal(line, &event) != nil || event.Validate() != nil {
+			continue
+		}
+		if encoded, err := json.Marshal(event); err == nil {
+			result.Write(append(encoded, '\n'))
+		}
+	}
+	return result.Bytes()
 }

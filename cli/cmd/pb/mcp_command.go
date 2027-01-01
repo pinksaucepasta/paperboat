@@ -17,6 +17,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 	"github.com/pinksaucepasta/paperboat/cli/internal/buildinfo"
+	"github.com/pinksaucepasta/paperboat/cli/internal/errorreport"
 	"github.com/pinksaucepasta/paperboat/shared/mcpcatalog"
 	"github.com/pinksaucepasta/paperboat/shared/terminaldetails"
 )
@@ -212,6 +213,7 @@ func (s *mcpServer) handler(tool mcpcatalog.Tool) mcp.ToolHandler {
 			// The SDK starts handlers on its own goroutines: a panic here would end the whole server.
 			if failure := recover(); failure != nil {
 				result, err = mcpcatalog.ErrorResult(fmt.Sprintf("pb failed inside %s: %v", tool.Name, failure)), nil
+				errorreport.Current().CaptureFailure(ctx, "pb", "mcp", "mcp_tool", "process_panic", errors.New("a tool panicked"))
 			}
 			call.Outcome, call.DurationMS = outcome, time.Since(started).Milliseconds()
 			s.reportCall(*call)
@@ -232,6 +234,9 @@ func (s *mcpServer) handler(tool mcpcatalog.Tool) mcp.ToolHandler {
 		defer mcpReportProgress(ctx, request)()
 		text, err := tool.Run(ctx, &s.caller, arguments)
 		if err != nil {
+			if !errorreport.HTTPAttemptObserved(err) {
+				errorreport.Current().ObserveFailure(ctx, "pb", "mcp", "mcp_tool", "command_failed", err)
+			}
 			message := err.Error()
 			if errors.Is(ctx.Err(), context.DeadlineExceeded) {
 				outcome, message = "timeout", fmt.Sprintf("%s did not finish within %s: %s", tool.Name, tool.Timeout, message)

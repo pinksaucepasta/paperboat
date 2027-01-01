@@ -14,6 +14,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/pinksaucepasta/paperboat/cli/internal/errorreport"
 	clienttransfer "github.com/pinksaucepasta/paperboat/cli/internal/filetransfer"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/auth"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/filetransfer"
@@ -227,7 +228,7 @@ func serveInboxListing(writer http.ResponseWriter, answer inboxListing, err erro
 		return
 	}
 	if err != nil {
-		log.Printf("inbox list failed: %v", err)
+		observeInbox("inbox_list", err)
 		rejectInbox(writer, http.StatusServiceUnavailable, "inbox_unavailable", "list")
 		return
 	}
@@ -251,7 +252,7 @@ func serveInboxSize(writer http.ResponseWriter, root, id string) {
 		rejectInbox(writer, http.StatusRequestEntityTooLarge, "file_too_large", "size")
 		return
 	case err != nil:
-		log.Printf("inbox size failed: %v", err)
+		observeInbox("inbox_size", err)
 		rejectInbox(writer, http.StatusInternalServerError, "inbox_unavailable", "size")
 		return
 	}
@@ -272,7 +273,7 @@ func serveInboxDelete(writer http.ResponseWriter, root, id string) {
 	case errors.Is(err, inbox.ErrFileNotFound):
 		rejectInbox(writer, http.StatusNotFound, "inbox_file_not_found", "delete")
 	default:
-		log.Printf("inbox delete failed: %v", err)
+		observeInbox("inbox_delete", err)
 		rejectInbox(writer, http.StatusInternalServerError, "inbox_unavailable", "delete")
 	}
 }
@@ -375,7 +376,7 @@ func serveInboxHold(writer http.ResponseWriter, request *http.Request, holds *in
 		return
 	}
 	if err != nil {
-		log.Printf("inbox hold failed: %v", err)
+		observeInbox("inbox_hold", err)
 		status, code := http.StatusInternalServerError, "inbox_unavailable"
 		var tooLarge *clienttransfer.LimitError
 		var changed *clienttransfer.SourceChangedError
@@ -463,7 +464,7 @@ func rejectInboxRead(writer http.ResponseWriter, err error) {
 		rejectInbox(writer, http.StatusNotFound, "inbox_file_not_found", "read")
 		return
 	}
-	log.Printf("inbox read failed: %v", err)
+	observeInbox("inbox_read", err)
 	rejectInbox(writer, http.StatusInternalServerError, "inbox_unavailable", "read")
 }
 
@@ -512,4 +513,9 @@ func inboxDispositionName(name string) string {
 		}
 	}
 	return encoded.String()
+}
+
+// observeInbox records why an inbox request was answered "inbox unavailable".
+func observeInbox(stage string, err error) {
+	errorreport.Current().ObserveFailure(context.Background(), "paperboat-daemon", "transfer", stage, "file_transfer_failed", err)
 }

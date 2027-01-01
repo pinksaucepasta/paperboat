@@ -7,6 +7,8 @@ import type { GhosttyCore } from "@wterm/ghostty"
 import { useCallback, useEffect, useRef, useState } from "react"
 import { api, ApiError, type Data } from "@/lib/api"
 import { keepPage } from "@/lib/keep-page"
+import { reportShownError } from "@/lib/sentry-report"
+import { terminalFailure } from "@/lib/terminal/terminal-failure"
 import { copyKeys, focusTerminal } from "@/lib/terminal/copy-keys"
 import { loadGhosttyCores, resizeAsConpty } from "@/lib/terminal/ghostty-core"
 import { historyCoreOptions } from "@/lib/terminal/history"
@@ -804,6 +806,7 @@ export function useTerminalConnection({
         terminal?.destroy()
         core?.dispose()
         if (disposed) return
+        reportShownError(reason)
         setPhaseValue("transport-error")
         setError(
           reason instanceof Error
@@ -948,7 +951,9 @@ export function useTerminalConnection({
           return
         }
         window.clearTimeout(reconnectTimerRef.current)
-        if (outcome.phase !== "transport-error") void filePasteUploaderRef.current?.cancel()
+        if (outcome.phase === "transport-error")
+          reportShownError(terminalFailure("terminal_ended", `terminal ended: ${event.close ?? event.state}`))
+        else void filePasteUploaderRef.current?.cancel()
         setPhaseValue(outcome.phase)
         setError(
           outcome.phase === "denied" && accessMethod === "code"
@@ -967,6 +972,7 @@ export function useTerminalConnection({
           !event.columns ||
           !event.rows
         ) {
+          reportShownError(terminalFailure("terminal_no_screen", "terminal attach without a screen"))
           setPhaseValue("transport-error")
           setError("The machine did not send a usable screen. Reconnect and try again.")
           apiRef.current?.leave(connectionID)
@@ -1024,7 +1030,8 @@ export function useTerminalConnection({
               ackSequenceRef.current = screenSequence
             },
           )
-        } catch {
+        } catch (reason) {
+          reportShownError(reason)
           setPhaseValue("transport-error")
           setError("The terminal screen could not be restored. Reconnect and try again.")
           apiRef.current?.leave(connectionID)
@@ -1179,6 +1186,7 @@ export function useTerminalConnection({
           setError("The terminal service could not be reached. Retrying with a fresh key and ticket.")
           scheduleReconnect()
         } else {
+          reportShownError(reason)
           setError(apiErrorMessage(reason))
           setPhaseValue("transport-error")
         }

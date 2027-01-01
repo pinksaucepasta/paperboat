@@ -25,6 +25,8 @@ const (
 const (
 	ItemDrops   = "drops"
 	ItemVersion = "version"
+	// ItemFailures asks for the newest warnings and errors the process recorded, as diagnostic events.
+	ItemFailures = "failures"
 )
 
 const maximumVersionBytes = 128
@@ -108,7 +110,7 @@ func (a Answer) Valid() bool {
 
 // ValidItem reports whether item can be asked for.
 func ValidItem(item string) bool {
-	return item == ItemDrops || item == ItemVersion || validProfile(item)
+	return item == ItemDrops || item == ItemVersion || item == ItemFailures || validProfile(item)
 }
 
 // Local answers for this process.
@@ -119,6 +121,9 @@ func Local(item string) (Answer, error) {
 	if item == ItemDrops {
 		drops := LocalDrops()
 		return Answer{Drops: &drops}, nil
+	}
+	if item == ItemFailures {
+		return localFailures()
 	}
 	profile, err := Collect(item)
 	if err != nil {
