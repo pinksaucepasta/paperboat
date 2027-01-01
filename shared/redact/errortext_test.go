@@ -9,6 +9,8 @@ func TestErrorTextKeepsTheWordingAndAddressesAndNothingElse(t *testing.T) {
 	for input, want := range map[string]string{
 		"sync durable: lease conflict": "sync durable: lease conflict",
 		"context deadline exceeded":    "context deadline exceeded",
+		"the server's keys changed":    "the server's keys changed",
+		"marta's keys changed":         "<redacted> keys changed",
 		// IP addresses stay.
 		"dial tcp 10.1.2.3:443: connect: connection refused":                     "dial tcp 10.1.2.3:443: connect: connection refused",
 		"dial tcp [2001:db8::7]:443: i/o timeout":                                "dial tcp [2001:db8::7]:443: i/o timeout",

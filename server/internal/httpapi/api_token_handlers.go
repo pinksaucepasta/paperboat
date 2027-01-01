@@ -4,9 +4,10 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"log/slog"
 	"net/http"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -17,17 +18,27 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/apitokens"
 	"github.com/pinksaucepasta/paperboat/server/internal/audit"
 	"github.com/pinksaucepasta/paperboat/server/internal/auth"
+	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/signinrules"
 	"github.com/pinksaucepasta/paperboat/server/internal/workspace"
+	"github.com/pinksaucepasta/paperboat/shared/paging"
 	"github.com/pinksaucepasta/paperboat/shared/policy"
 )
+
+// refusalKey holds, for a request made with an API token, the code it was refused with.
+type refusalKey struct{}
+
+func noteRefusal(r *http.Request, code string) {
+	if refused, ok := r.Context().Value(refusalKey{}).(*string); ok {
+		*refused = code
+	}
+}
 
 // apiTokenAuth authenticates "Authorization: Bearer pbat_…" before routing. The request then
 // carries a principal acting as the token's creator, pinned to the token's workspace: no
 // selector selects it, another selector is 403 workspace_unavailable. Other credentials pass
-// through to the route's own authentication.
-// Failed authentications are limited per client network (F21-14): a network out of attempts is
-// refused before the database is asked.
+// through to the route's own authentication. Failed authentications are limited per client
+// network: a network out of attempts is refused before the database is asked.
 func apiTokenAuth(tokens *apitokens.Service, failures *ratelimit.Limiter, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		secret, ok := bearerToken(r)
@@ -51,9 +62,22 @@ func apiTokenAuth(tokens *apitokens.Service, failures *ratelimit.Limiter, next h
 			return
 		}
 		if err != nil {
-			writeError(w, r, http.StatusServiceUnavailable, "authorization_unavailable", "API token authentication is temporarily unavailable. Please retry.", err)
+			writeError(w, r, http.StatusServiceUnavailable, "authorization_unavailable", "Couldn’t check your API token right now. Try again in a moment.", err)
 			return
 		}
+		var refused string
+		r = r.WithContext(context.WithValue(r.Context(), refusalKey{}, &refused))
+		defer func() {
+			if refused == "" {
+				return
+			}
+			ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), 5*time.Second)
+			defer cancel()
+			if err := tokens.Refused(ctx, token, refused); err != nil {
+				//paperboat:allow-source-policy sensitive-log owner=httpapi reason=fixed-text-and-database-error-only
+				slog.WarnContext(ctx, "a refused API token was not recorded", "error", err)
+			}
+		}()
 		ctx := r.Context()
 		if selection, ok := ctx.Value(workspaceQueryKey{}).(workspaceQuerySelection); ok && selection.present && selection.err == nil && selection.scope != token.Workspace {
 			writeWorkspaceError(w, r, workspace.ErrForbidden)
@@ -64,7 +88,8 @@ func apiTokenAuth(tokens *apitokens.Service, failures *ratelimit.Limiter, next h
 			return
 		}
 		ctx = workspace.WithPin(workspace.WithContext(ctx, token.Workspace), token.Workspace)
-		ctx = audit.WithAPIToken(ctx, token.TokenID)
+		ctx = db.WithCredential(ctx, token.User.ID, token.TokenID)
+		ctx = audit.WithWorkspace(audit.WithAPIToken(ctx, token.TokenID), activityWorkspace(token.User.ID, token.Workspace))
 		ctx = context.WithValue(auth.WithAPIToken(ctx, token.TokenID), tokenGrantKey{}, grant)
 		if grant.narrowed {
 			ctx = auth.WithScopedToken(ctx, token.TokenID)
@@ -98,11 +123,15 @@ type apiTokenJSON struct {
 	// Scope and Permissions are what a limited token may do; a token with neither may do what its person may.
 	Scope       []policy.ScopeEntry   `json:"scope,omitempty"`
 	Permissions auth.TokenPermissions `json:"permissions,omitempty"`
+	// NeedsApproval: the team refuses the token until its person approves it after a company sign-in.
+	NeedsApproval bool `json:"needs_approval,omitempty"`
+	// Mine: the caller made it, so they are the one who can approve it.
+	Mine bool `json:"mine"`
 }
 
-func apiTokenView(t apitokens.Token) apiTokenJSON {
+func apiTokenView(t apitokens.Token, account string) apiTokenJSON {
 	return apiTokenJSON{ID: t.ID, Name: t.Name, Workspace: t.Workspace.ID, CreatedBy: t.CreatedBy, CreatedByName: t.CreatedByName, CreatedAt: t.CreatedAt,
-		ExpiresAt: t.ExpiresAt, LastUsedAt: t.LastUsedAt, RevokedAt: t.RevokedAt, Scope: t.Scope, Permissions: t.Permissions}
+		ExpiresAt: t.ExpiresAt, LastUsedAt: t.LastUsedAt, RevokedAt: t.RevokedAt, Scope: t.Scope, Permissions: t.Permissions, NeedsApproval: t.NeedsApproval, Mine: t.AccountID == account}
 }
 
 // withAPIToken reports whether the request is made with an API token or a session made from one.
@@ -155,13 +184,13 @@ func apiTokenCreate(tokens *apitokens.Service) http.HandlerFunc {
 				days = -1 // explicit 0 is out of range, not the default
 			}
 		}
-		// A retry with the same Idempotency-Key returns the same token and secret (F21-12).
+		// A retry with the same Idempotency-Key returns the same token and secret.
 		token, secret, err := tokens.Create(r.Context(), account, ws, apitokens.CreateInput{Name: in.Name, ExpiresInDays: days, Scope: in.Scope, Permissions: in.Permissions}, r.Header.Get("Idempotency-Key"))
 		if err != nil {
 			writeAPITokenError(w, r, tokens, err)
 			return
 		}
-		writeJSON(w, http.StatusCreated, SuccessResponse{Data: map[string]any{"api_token": apiTokenView(token), "secret": secret}})
+		writeJSON(w, http.StatusCreated, SuccessResponse{Data: map[string]any{"api_token": apiTokenView(token, account), "secret": secret}})
 	}
 }
 
@@ -171,14 +200,10 @@ func apiTokenList(tokens *apitokens.Service) http.HandlerFunc {
 		if !ok {
 			return
 		}
-		limit := 0
-		if v := r.URL.Query().Get("limit"); v != "" {
-			n, err := strconv.Atoi(v)
-			if err != nil {
-				writeAPITokenError(w, r, tokens, apitokens.ErrInvalidPage)
-				return
-			}
-			limit = n
+		limit, limitErr := paging.Limit(r.URL.Query())
+		if limitErr != nil {
+			writeAPITokenError(w, r, tokens, apitokens.ErrInvalidPage)
+			return
 		}
 		q := strings.TrimSpace(r.URL.Query().Get("q"))
 		if len(q) > 160 || !utf8.ValidString(q) || strings.ContainsRune(q, 0) {
@@ -193,13 +218,13 @@ func apiTokenList(tokens *apitokens.Service) http.HandlerFunc {
 		}
 		out := make([]apiTokenJSON, 0, len(page.Items))
 		for _, t := range page.Items {
-			out = append(out, apiTokenView(t))
+			out = append(out, apiTokenView(t, account))
 		}
-		data := map[string]any{"api_tokens": out, "total": page.Total, "active_total": page.Active, "ended_total": page.Ended}
-		if page.NextCursor != "" {
-			data["next_cursor"] = page.NextCursor
-		}
-		writeJSON(w, http.StatusOK, SuccessResponse{Data: data})
+		writeJSON(w, http.StatusOK, SuccessResponse{Data: struct {
+			paging.Page[apiTokenJSON]
+			ActiveTotal int `json:"active_total"`
+			EndedTotal  int `json:"ended_total"`
+		}{paging.Page[apiTokenJSON]{Items: out, Total: &page.Total, NextCursor: page.NextCursor}, page.Active, page.Ended}})
 	}
 }
 
@@ -214,8 +239,38 @@ func apiTokenRevoke(tokens *apitokens.Service) http.HandlerFunc {
 			writeAPITokenError(w, r, tokens, err)
 			return
 		}
-		writeJSON(w, http.StatusOK, SuccessResponse{Data: map[string]any{"api_token": apiTokenView(token)}})
+		writeJSON(w, http.StatusOK, SuccessResponse{Data: map[string]any{"api_token": apiTokenView(token, account)}})
 	}
+}
+
+// apiTokenApprove is the person's own word for a token of theirs: no token, session of a token or agent says it.
+func apiTokenApprove(tokens *apitokens.Service) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		account, ws, ok := apiTokenRequest(w, r, false)
+		if !ok || !personOnly(w, r) {
+			return
+		}
+		token, err := tokens.Approve(r.Context(), account, ws, r.PathValue("id"))
+		if err != nil {
+			writeAPITokenError(w, r, tokens, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, SuccessResponse{Data: map[string]any{"api_token": apiTokenView(token, account)}})
+	}
+}
+
+func isPerson(r *http.Request) bool {
+	p, ok := principalFromContext(r.Context())
+	return ok && !p.MCP && db.Credential(r.Context()) == "" && (p.Client == nil || p.Client.RecipeID == "")
+}
+
+// personOnly refuses what only a person may say, in the console or in pb after their own sign-in.
+func personOnly(w http.ResponseWriter, r *http.Request) bool {
+	if !isPerson(r) {
+		writeError(w, r, http.StatusForbidden, "person_required", "Only you can approve this, signed in to the console or pb. API tokens and AI agents cannot.")
+		return false
+	}
+	return true
 }
 
 func writeAPITokenError(w http.ResponseWriter, r *http.Request, tokens *apitokens.Service, err error) {
@@ -231,7 +286,7 @@ func writeAPITokenError(w http.ResponseWriter, r *http.Request, tokens *apitoken
 	case expectedHTTPErrorOnly(err, apitokens.ErrInvalidName):
 		writeError(w, r, http.StatusBadRequest, "validation_failed", "A token name is 1-63 lowercase letters, digits, dots, underscores or dashes, like a tag name.")
 	case expectedHTTPErrorOnly(err, apitokens.ErrInvalidLifetime):
-		writeErrorDetails(w, r, http.StatusBadRequest, "validation_failed", "expires_in_days must be from 1 to the maximum.", map[string]any{"max_expires_in_days": tokens.MaxLifetimeDays()})
+		writeErrorDetails(w, r, http.StatusBadRequest, "validation_failed", fmt.Sprintf("Choose an expiry between 1 and %d days.", tokens.MaxLifetimeDays()), map[string]any{"max_expires_in_days": tokens.MaxLifetimeDays()})
 	case expectedHTTPErrorOnly(err, apitokens.ErrNameTaken):
 		writeError(w, r, http.StatusConflict, "api_token_name_taken", "You already have a token with this name in this workspace. Choose another name or revoke it.")
 	case expectedHTTPErrorOnly(err, apitokens.ErrLimit):
@@ -247,7 +302,7 @@ func writeAPITokenError(w http.ResponseWriter, r *http.Request, tokens *apitoken
 	case expectedHTTPErrorOnly(err, workspace.ErrInvalid), expectedHTTPErrorOnly(err, workspace.ErrForbidden):
 		writeWorkspaceError(w, r, err)
 	default:
-		writeError(w, r, http.StatusInternalServerError, "internal_error", "API tokens are temporarily unavailable. Please retry.", err)
+		writeError(w, r, http.StatusInternalServerError, "internal_error", "Couldn’t load API tokens right now. Try again in a moment.", err)
 	}
 }
 
@@ -328,7 +383,7 @@ func scopedTokenRead(path string) bool {
 // An endpoint is a machine, or the session itself.
 var pathKind = map[string]string{"machine_id": "machine", "endpoint_id": "machine", "session_id": "terminal",
 	"tunnel_id": "tunnel", "service_id": "service", "recording_id": "recording", "request_id": "inbox_request", "key_id": "access_key",
-	"team_id": "workspace", "ws": "workspace"}
+	"app_id": "machine", "enrollment_id": "enrollment", "team_id": "workspace", "ws": "workspace"}
 
 // scopedPathHarmless are the path values that name nothing by themselves: they are read under one of the ids above, or
 // are the same for everyone. TestScopedRoutesNameOnlyKnownIDs fails for a parameter in neither list.
@@ -338,17 +393,17 @@ type credentialReader interface {
 	CredentialSees(ctx context.Context, account, kind, id string) (bool, error)
 }
 
-// ownMachineAction are the POST actions on a machine that decide its workspace themselves: the first four record a
-// refusal and answer it as a missing machine (usermachines.machineForCapability), the last two finish the setup of the
-// computer the session runs on, before it has joined a team.
+// ownMachineAction are the POST actions on a machine that decide its workspace themselves: those that are true record a
+// refusal and answer it as a missing machine (usermachines.machineForCapability). The last two finish the setup of the
+// computer the session runs on, which a token's scope may not name; one set up with a team's token is the team's by then.
 var ownMachineAction = map[string]bool{"exec-descriptor": true, "file-transfer-descriptor": true, "ssh-descriptor": true,
-	"connection-descriptor": true, "terminal-sessions": true, "machine-installations": true, "control-credentials": true}
+	"connection-descriptor": true, "terminal-sessions": true, "machine-installations": false, "control-credentials": false}
 
 // holdToCredential holds a request made with an API token (directly, or through a pb session made from it) or by a
 // recipe session to its workspace and the token's scope, on every route and method: another workspace named in the
 // path or the selector is refused, and an id the credential does not cover becomes one nothing has, so it answers as
-// what does not exist. own is a pb session and the machine it signed in on, which it always sees. The authentication
-// wrappers call it inside the mux, where the path values are known. False: it answered the request.
+// what does not exist. own is the machine a pb session signed in on, then the session: it always sees both (a team's
+// token the machine only while it is the team's). The authentication wrappers call it inside the mux, where the path values are known. False: it answered the request.
 func holdToCredential(w http.ResponseWriter, r *http.Request, account string, reader credentialReader, own ...string) bool {
 	pin, pinned := workspace.Pinned(r.Context())
 	if !pinned {
@@ -361,18 +416,28 @@ func holdToCredential(w http.ResponseWriter, r *http.Request, account string, re
 	sees := func(kind, id string) (bool, bool) {
 		sees, err := reader.CredentialSees(r.Context(), account, kind, id)
 		if err != nil {
-			writeError(w, r, http.StatusServiceUnavailable, "authorization_unavailable", "API token authentication is temporarily unavailable. Please retry.", err)
+			writeError(w, r, http.StatusServiceUnavailable, "authorization_unavailable", "Couldn’t check your API token right now. Try again in a moment.", err)
 		}
 		return sees, err == nil
 	}
 	path := r.URL.Path
+	_, token := auth.APITokenFromContext(r.Context())
+	isOwn := func(id string) (bool, bool) {
+		if !slices.Contains(own, id) || !token || pin.TeamID == "" || id != own[0] {
+			return slices.Contains(own, id), true
+		}
+		return sees("team_machine", id)
+	}
 	// A team's token never writes its person's own ENV, nor a token reaches that of a machine outside its workspace.
 	if kind := r.PathValue("owner_kind") + r.PathValue("kind"); pin.TeamID != "" && unsafeMethod(r.Method) && strings.HasPrefix(path, "/v1/environment/scopes/") && kind != "team" {
 		writeOtherWorkspace(w, r, pin)
 		return false
 	}
-	if id := r.PathValue("machine_id"); id != "" && strings.HasPrefix(path, "/v1/environment/layers/") && !slices.Contains(own, id) {
-		covered, ok := sees("machine", id)
+	if id := r.PathValue("machine_id"); id != "" && strings.HasPrefix(path, "/v1/environment/layers/") {
+		covered, ok := isOwn(id)
+		if ok && !covered {
+			covered, ok = sees("machine", id)
+		}
 		if ok && !covered {
 			writeOtherWorkspace(w, r, pin)
 		}
@@ -392,11 +457,22 @@ func holdToCredential(w http.ResponseWriter, r *http.Request, account string, re
 	}
 	hide := func(name, kind string) bool {
 		id := r.PathValue(name)
-		if id == "" || kind == "workspace" || kind == "machine" && (slices.Contains(own, id) || r.Method == http.MethodPost && ownMachineAction[path[strings.LastIndexByte(path, '/')+1:]]) {
+		always, listed := ownMachineAction[path[strings.LastIndexByte(path, '/')+1:]]
+		ownAction := listed && (always || pin.TeamID == "") && name == "machine_id" && r.Method == http.MethodPost
+		if id == "" || kind == "workspace" || ownAction {
 			return true
+		}
+		if kind == "machine" {
+			if mine, ok := isOwn(id); mine || !ok {
+				return ok
+			}
+			if token && pin.TeamID != "" && listed && !always {
+				kind = "team_machine" // setting a computer up is for the team's own
+			}
 		}
 		covered, ok := sees(kind, id)
 		if ok && !covered {
+			noteRefusal(r, "outside_token_scope") // answered as missing, yet refused
 			r.SetPathValue(name, missingID(id))
 		}
 		return ok
@@ -428,7 +504,7 @@ func missingID(id string) string {
 }
 
 // apiTokenSessionCreate exchanges an API token (the request's bearer) for a token-backed CLI
-// session of its creator: pb signs in with a token this way (PLAN F18-06).
+// session of its creator: pb signs in with a token this way.
 func apiTokenSessionCreate(machines *auth.DeviceService) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		noStore(w)

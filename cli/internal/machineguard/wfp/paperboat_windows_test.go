@@ -167,8 +167,8 @@ func TestApplyRetiresTheFiltersOfAWithdrawnLease(t *testing.T) {
 	}
 }
 
-// A user without a lease reaches the browser gateway's ports, so the gateway can answer it with the refusal page
-// (X-44); every other address of the range stays blocked for it.
+// A user without a lease reaches the browser gateway's ports, so the gateway can answer it with the refusal page; every
+// other address of the range stays blocked for it.
 func TestApplyLetsAnyUserConnectToTheGateway(t *testing.T) {
 	if !windows.GetCurrentProcessToken().IsElevated() {
 		t.Skip("requires elevated native WFP access")

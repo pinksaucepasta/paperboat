@@ -11,7 +11,6 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/shared/lazyre"
 	"github.com/pinksaucepasta/paperboat/shared/maintenance"
-	"github.com/pinksaucepasta/paperboat/shared/serverfeature"
 )
 
 // ErrUnauthenticated means the server rejected the reused credential. Callers
@@ -57,7 +56,7 @@ type APIError struct {
 	// RetryAfter is the response's Retry-After in whole seconds, 0 when absent.
 	RetryAfter time.Duration
 	// Team is set by the CLI command that knows which team the request was about; it is never decoded
-	// from the response. A team_suspended refusal names it.
+	// from the response. A team_suspended refusal names it, and `pb switch`'s own team_sso_required.
 	Team string
 	// Machine is set by the CLI code that knows which machine the request was about; it is never decoded
 	// from the response. A machine_offline refusal names it.
@@ -65,10 +64,7 @@ type APIError struct {
 	// Workspace is set by the client bound to a workspace when the server refuses that workspace; it is never
 	// decoded from the response. A workspace_unavailable refusal names it.
 	Workspace string
-	// Needed is set by the client when the request was one pb cannot work without; with serverfeature.MissingCode its text
-	// names the way out.
-	Needed bool
-	cause  error
+	cause     error
 }
 
 // ForMachine records on a machine_offline refusal in err which machine it is about, and returns err.
@@ -117,23 +113,12 @@ func (e *APIError) Error() string {
 		return "paperboat-server request failed"
 	}
 	if e.Code == "team_suspended" && e.Team != "" {
-		return fmt.Sprintf("Team %q is suspended, so it cannot be changed. Ask a team owner to restore billing in the console; access returns when the team resumes.", e.Team)
+		return fmt.Sprintf("Team %q is suspended. Contact support.", e.Team)
 	}
-	if e.Code == serverfeature.MissingCode && e.Needed {
-		return "Your server is missing something this pb needs. Ask your admin to update it, or run pb update --to-server-version."
+	if e.Code == TeamSSORequiredCode && e.Team != "" { // `pb switch` itself, where nobody can sign in
+		return fmt.Sprintf("Team %s needs company sign-in. Run `pb switch %s` in a terminal to sign in.", e.Team, e.Team)
 	}
 	return apiErrorMessageFor(e.Code, e.Status, e.Details)
-}
-
-// neededPath reports a request pb cannot work without: signing in, the list of computers and connecting to one.
-func neededPath(path string) bool {
-	path, _, _ = strings.Cut(path, "?")
-	switch path {
-	case "/v1/me", "/v1/machines", "/v1/client-configuration":
-		return true
-	}
-	return strings.HasPrefix(path, "/v1/auth/device/") || strings.HasPrefix(path, "/v1/peer-network/") ||
-		strings.HasPrefix(path, "/v1/machine-peer-network/") || strings.HasPrefix(path, "/v1/native-private-access/")
 }
 
 func (e *APIError) Is(target error) bool {
@@ -151,7 +136,7 @@ func (e *APIError) Retryable() bool {
 }
 
 // Unreachable reports that Paperboat itself could not be reached, the only condition for starting
-// a session from the host's own signed scopes (PLAN 3b "Offline-capable authority" point 3): the
+// a session from the host's own signed scopes: the
 // request did not complete (connection, TLS or timeout) or the API origin answered 503. Any other
 // answer, a refusal included, is final. A server in maintenance refuses on purpose: it is not unreachable, so no
 // connection starts without it.

@@ -119,6 +119,15 @@ func TestDirectoryTCPPortsListsWatchedAndSeededPortsOnly(t *testing.T) {
 	if got := d.TCPPorts(); !slices.Equal(got, []nodemesh.EntryPort{{Entry: "r", Port: 30000}}) {
 		t.Fatalf("ports after the seed expired %v", got)
 	}
+	// Only keys of ports are read for the list, and one nobody holds any more is forgotten.
+	if len(d.portKeys) != 3 {
+		t.Fatalf("read for the list of ports: %v", d.portKeys)
+	}
+	d.DropLink(Source{Node: "a"})
+	d.Sweep()
+	if len(d.portKeys) != 0 || len(d.TCPPorts()) != 0 {
+		t.Fatalf("ports nobody holds: %v", d.portKeys)
+	}
 }
 
 func TestRefusedRemovesMatchingRevision(t *testing.T) {

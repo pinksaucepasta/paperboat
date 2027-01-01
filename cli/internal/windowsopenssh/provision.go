@@ -319,8 +319,8 @@ func validate(config Config) error {
 	return nil
 }
 
-// resolveWinget also looks in every user's packages: App Installer is often registered for the signed-in user only,
-// and the install runs as LocalSystem, which has no packages of its own (2026-11-21: CI-image Windows Server).
+// resolveWinget also looks in every user's packages: App Installer is often registered for the signed-in user only, and
+// the install runs as LocalSystem, which has no packages of its own.
 func resolveWinget(ctx context.Context, runner Runner) (string, error) {
 	resolveCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()

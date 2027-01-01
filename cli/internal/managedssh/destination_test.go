@@ -161,7 +161,7 @@ func TestResolveDestinationMarksOnlyTheSetupUserAsManaged(t *testing.T) {
 	}
 }
 
-// X-28: a Windows account such as "Zoë Test" is a valid managed SSH target; names OpenSSH patterns, its quoting or the
+// A Windows account such as "Zoë Test" is a valid managed SSH target; names OpenSSH patterns, its quoting or the
 // ProxyCommand shell cannot carry are refused. The server's ValidOSUser has the same table.
 func TestValidUsernameAcceptsSpacesAndUnicodeLettersOnly(t *testing.T) {
 	for _, value := range []string{"Zoë Test", "zoë", "東京 ユーザー", "a b", "pb.user_1", "HOST\\Zoë Test", "runneradmin"} {

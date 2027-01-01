@@ -2,10 +2,15 @@ package main
 
 import (
 	"bytes"
+	"io"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 
+	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 	bugreportpkg "github.com/pinksaucepasta/paperboat/cli/internal/bugreport"
+	"github.com/pinksaucepasta/paperboat/cli/internal/config"
 )
 
 // One way only: plain pb bugreport uploads, --local keeps it here.
@@ -22,14 +27,41 @@ func TestBugreportFlags(t *testing.T) {
 func TestWriteBugreportResult(t *testing.T) {
 	result := bugreportpkg.Result{BundlePath: "/tmp/bundle.zip", Categories: []string{"manifest", "status"}, Bytes: 42, CorrelationID: "support_x", ServerCorrelationID: "support_x"}
 	var local bytes.Buffer
-	writeBugreportResult(&local, result)
+	writeBugreportResult(&local, result, bugreportRecipient{})
 	if !strings.Contains(local.String(), "Bundle: /tmp/bundle.zip") || strings.Contains(local.String(), "Support reference") {
 		t.Fatalf("local output %q", local.String())
 	}
 	result.Uploaded = true
-	var uploaded bytes.Buffer
-	writeBugreportResult(&uploaded, result)
-	if !strings.Contains(uploaded.String(), "Support reference: support_x") || !strings.Contains(uploaded.String(), "manifest, status (42 bytes)") {
-		t.Fatalf("uploaded output %q", uploaded.String())
+	for next, to := range map[string]bugreportRecipient{
+		"Next: write to help@example.test,":         {server: "boat.example.test", email: "help@example.test", known: true},
+		"Next: tell the admin of boat.example.test": {server: "boat.example.test", known: true},
+		"Next: contact support,":                    {server: "boat.example.test"},
+	} {
+		var uploaded bytes.Buffer
+		writeBugreportResult(&uploaded, result, to)
+		for _, want := range []string{"Support reference: support_x\n", "Sent to boat.example.test", "manifest, status (42 bytes)", next} {
+			if !strings.Contains(uploaded.String(), want) {
+				t.Fatalf("no %q in %q", want, uploaded.String())
+			}
+		}
+	}
+}
+
+func TestBugreportRecipientIsTheServersSupportAddress(t *testing.T) {
+	status := http.StatusOK
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(status)
+		_, _ = io.WriteString(w, `{"data":{"version":"1","machines_url":"https://boat.example.test/machines","support_email":"help@example.test"}}`)
+	}))
+	defer server.Close()
+	remote := &refreshingBugreportServer{serverURL: server.URL, client: api.New(server.URL, config.Credential{}, nil)}
+	host := strings.TrimPrefix(server.URL, "http://")
+	if to := remote.recipient(t.Context()); to != (bugreportRecipient{host, "help@example.test", true}) {
+		t.Fatalf("recipient %+v", to)
+	}
+	status = http.StatusForbidden
+	if to := remote.recipient(t.Context()); to != (bugreportRecipient{server: host}) {
+		t.Fatalf("recipient without an answer %+v", to)
 	}
 }

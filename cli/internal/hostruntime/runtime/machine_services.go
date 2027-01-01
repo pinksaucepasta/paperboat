@@ -24,8 +24,8 @@ func (s *runtimeObservationSender) machineServicesObservation(ctx context.Contex
 	return s.machineServicesObservationWithin(ctx, 0)
 }
 
-// machineServicesObservationWithin reuses the listener scan of the last maxAge instead of scanning again: the
-// periodic observation follows the port watch by seconds, and on macOS every scan is two lsof spawns (PR-03).
+// machineServicesObservationWithin reuses the listener scan of the last maxAge: on macOS every scan is
+// two lsof spawns.
 func (s *runtimeObservationSender) machineServicesObservationWithin(ctx context.Context, maxAge time.Duration) *api.MachineServicesSnapshot {
 	if s.installationGeneration == 0 || s.lazyBootID == "" || s.lazyStartedAt.IsZero() {
 		return nil
@@ -337,10 +337,9 @@ type portAbsence struct {
 
 type portAbsences map[machineservices.Service]portAbsence
 
-// steady is the listening ports to announce: observed, and a port of the last list (previous) that is away now but had
-// gone and come back within flappingPortHold. A program restarting in a loop flipped one port every few seconds, and each
-// flip was a report to the server and woke every machine of the account (2026-12-22: 1,700 wakes an hour per machine). A
-// port that goes away once is withdrawn at once.
+// steady is the listening ports to announce: those observed, plus a port of the last list that is away
+// now but recently flapped (flappingPortHold), so a program restarting in a loop does not report to
+// the server each time. A port that goes away once is withdrawn at once.
 func (absent *portAbsences) steady(previous, observed []machineservices.Service, now time.Time) []machineservices.Service {
 	if *absent == nil {
 		*absent = portAbsences{}

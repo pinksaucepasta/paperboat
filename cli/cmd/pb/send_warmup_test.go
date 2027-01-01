@@ -34,8 +34,7 @@ func warmDestination(online bool) api.UserMachine {
 	return api.UserMachine{ID: "machine_dst", EnvironmentID: "environment_dst", InstallationGeneration: 7, Online: online}
 }
 
-// Smoke 11-26: `pb send --to` a sleeping machine dialed it before the server refused the send, and the failed dial
-// left a "No path" record on this computer.
+// `pb send --to` a sleeping machine must not leave a "No path" record when the server refuses the send.
 func TestPeerWarmupDoesNotDialAnOfflineDestination(t *testing.T) {
 	probed := make(chan struct{}, 1)
 	peer := daemonProbeFunc(func(context.Context, localapi.PeerStreamRequest) (localapi.PeerProbeResult, error) {

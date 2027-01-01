@@ -109,7 +109,10 @@ func TestOpenAPIFreezesCLIContractSchemas(t *testing.T) {
 		t.Fatalf("authorized-client item ref = %v", itemSchema["$ref"])
 	}
 	pagination := objectValue(t, listProperties["pagination"], "CLIClientSessionList.pagination")
-	paginationRequired := stringSet(t, pagination["required"], "CLIClientSessionList.pagination.required")
+	if pagination["$ref"] != "#/components/schemas/InventoryOffsetPagination" {
+		t.Fatalf("CLIClientSessionList.pagination ref = %v", pagination["$ref"])
+	}
+	paginationRequired := stringSet(t, doc.Components.Schemas["InventoryOffsetPagination"]["required"], "InventoryOffsetPagination.required")
 	if !reflect.DeepEqual(paginationRequired, map[string]bool{
 		"limit": true, "offset": true, "total": true, "next_offset": true,
 	}) {

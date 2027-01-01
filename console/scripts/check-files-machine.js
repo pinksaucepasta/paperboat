@@ -1,12 +1,6 @@
-// Browser check for Files, one machine at a time. Run in a signed-in tab (e.g. a headless
-// Chromium). window.__online: an online machine id whose Inbox holds window.__file (sent with
-// `pb send --to <machine>`); window.__offline: an offline machine id. Checks: /files without a
-// machine lists the machines to choose from; ?machine=<online> lists the file (read
-// from the machine itself over the page's encrypted channel); ?machine=<offline> says "<name> is offline"
-// and lists nothing; the server is asked for a ticket only, never for the Inbox. Prints the steps.
-// With window.__content (the file's exact text) clicking the file must save exactly that; with window.__delete
-// the file is then removed through its row menu and its confirm dialog, and must be gone from the list (the caller looks
-// on the machine). Without them nothing is changed.
+// Browser check of Files, one machine at a time. Set window.__online (machine id whose Inbox holds window.__file) and
+// window.__offline. With window.__content a click must save exactly that text; with window.__delete the file is removed.
+// Prints the steps.
 ;(async () => {
   const steps = []
   const pass = (step, ok, detail = "") => steps.push({ step, ok, detail })

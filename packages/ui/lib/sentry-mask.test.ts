@@ -22,7 +22,11 @@ const dsn = "https://publickey@sentry.example.test/1"
 const Sentry = await import("@sentry/browser")
 const { buildSentryOptions, defaultTracesSampleRate } = await import("@/lib/sentry-options")
 // Generous budgets: the tests here send many events in one minute; the flood tests (sentry-flood.test.ts) use the real ones.
-const sentryOptions = buildSentryOptions(dsn, "test", 1, { eventsPerMinute: 1000, transactionsPerMinute: 1000 })
+const sentryOptions = buildSentryOptions(dsn, "test", 1, {
+  eventsPerMinute: 1000,
+  transactionsPerMinute: 1000,
+  logsPerMinute: 1000,
+})
 const { scrubFile, scrubText } = await import("@/lib/sentry-mask")
 const { errorReference } = await import("@/lib/error-reference")
 const { ApiError } = await import("@/lib/api-error")

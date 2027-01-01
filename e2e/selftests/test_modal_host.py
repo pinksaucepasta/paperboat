@@ -64,7 +64,7 @@ class Guard(unittest.TestCase):
             guard.require_golden(NAME, NAME)
             with self.assertRaisesRegex(V.SetupError, 'only under its own name'):
                 guard.require_golden(NAME, 'other')
-        for address in ('oracle.example.test', NAME, 'modal.host.evil.test'):
+        for address in ('other.example.test', NAME, 'modal.host.evil.test'):
             with mock.patch.object(guard, 'configured_hostname', return_value=address):
                 with self.assertRaisesRegex(V.SetupError, 'does not lead to a .modal.host address'):
                     guard.require_golden(NAME, NAME)
@@ -76,7 +76,7 @@ class Guard(unittest.TestCase):
         host.run.assert_not_called()
 
     def test_lane_hosts_and_look_alikes_stay_refused(self):
-        for name in ('modal-short', 'modal-UPPER12345', 'modal-abc123def456/x', 'anvit-1', 'modal'):
+        for name in ('modal-short', 'modal-UPPER12345', 'modal-abc123def456/x', 'node-1', 'modal'):
             with self.assertRaises(V.SetupError):
                 guard.require_golden(name, name)
 

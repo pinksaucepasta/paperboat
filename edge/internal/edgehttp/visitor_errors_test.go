@@ -33,7 +33,7 @@ func TestVisitorErrorsCountedByCode(t *testing.T) {
 		producer.Handler(h).ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "http://edge.invalid/", nil))
 	}
 	serve(func(w http.ResponseWriter, r *http.Request) {
-		writeRefusal(w, r, http.StatusForbidden, "ip_restricted", "Access restricted", "Access to this link is restricted.", 0)
+		writeRefusal(w, r, http.StatusForbidden, "ip_restricted", "Access restricted", "Your network doesn’t have access to this link. Ask the owner to allow your IP address.", 0)
 	})
 	serve(func(w http.ResponseWriter, r *http.Request) {
 		writeRefusal(w, r, http.StatusServiceUnavailable, "PRIVATE alice@example.com", "t", "m", 0)

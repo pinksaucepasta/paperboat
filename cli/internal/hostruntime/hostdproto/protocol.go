@@ -628,12 +628,9 @@ func (c *Controller) AcquireActive(workerID string, epoch uint64) (func(), error
 	if c.active.workerID != workerID || c.active.epoch != epoch || epoch == 0 {
 		return nil, ErrFenced
 	}
-	// The startup fence (maintenancePending) does not refuse work: this
-	// generation already took the listeners over and the previous one stopped
-	// admitting, so refusing here leaves no generation serving until the native
-	// commit (a test VM feat8: 3 s of refused exec/SSH/dispatch). It still gates
-	// the owner commit below. Prior art: Teleport lib/service/signals.go, nginx
-	// binary upgrade: the new process serves as soon as it is ready.
+	// The startup fence (maintenancePending) does not refuse work: this generation already took the
+	// listeners over and the previous one stopped admitting, so refusing would leave no generation
+	// serving until the native commit. It still gates the owner commit below.
 	if c.replacing || c.maintenanceHeldLocked() {
 		return nil, ErrMaintenanceBusy
 	}
@@ -674,8 +671,8 @@ func (c *Controller) maintenanceHeldLocked() bool {
 // PrepareMaintenanceWithDrain closes hostd admission, waits for admitted
 // requests and the supplied naturally completing workloads, then applies the
 // existing protected-workload policy.
-// maintenanceBusy names the step that refused maintenance in the diagnostics
-// (a test VM feat3/feat4 rolled back with only "maintenance is busy").
+// maintenanceBusy names the step that refused maintenance in the diagnostics, so a rollback does not
+// say only "maintenance is busy".
 func maintenanceBusy(step string) error {
 	diagnosticlog.TryWarn("hostd maintenance busy", "stage", step)
 	return ErrMaintenanceBusy

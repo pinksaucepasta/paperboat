@@ -11,7 +11,7 @@ internal data class FontRange(val min: Float, val max: Float) {
   fun clamp(size: Float): Float = size.coerceIn(min, max)
 }
 
-/** The volume keys as text size, like ConnectBot's volumefont (util/PreferenceConstants.kt:90): up grows, down shrinks. */
+/** The volume keys as text size: up grows, down shrinks. */
 internal object TerminalVolumeKeys {
   fun isVolumeKey(keyCode: Int) = keyCode == KeyEvent.KEYCODE_VOLUME_UP || keyCode == KeyEvent.KEYCODE_VOLUME_DOWN
 

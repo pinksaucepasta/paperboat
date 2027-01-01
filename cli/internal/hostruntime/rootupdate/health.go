@@ -25,7 +25,7 @@ type Health struct {
 }
 
 // offlineCodes are the health items of a computer cut off from the Paperboat server (down or in maintenance) or the network (its relay path
-// fails over then too): an update commits on them and the machine reconnects later (update matrix S11).
+// fails over then too): an update commits on them and the machine reconnects later.
 var offlineCodes = []string{"control_plane_unavailable", maintenance.Code, "network_down", "relay_failover"}
 
 // signedOutCodes are the health items of a signed-out host and nothing else (localdaemon signedOutSnapshot).
@@ -91,9 +91,9 @@ func (u *Updater) settle(ctx context.Context, pending Pending) (reason string, s
 	}
 }
 
-// notWorse is the old baseline rule (5de27f71b6 updated/activation_unix.go unixParticipantReady): the host runs the
-// new version and is ready, or no worse than before the swap: still awaiting enrollment, or degraded only by items it
-// already had or by being cut off from the server, with no fewer machines listed. "" means it is not worse.
+// notWorse reports whether the host runs the new version and is ready, or no worse than before the
+// swap: still awaiting enrollment, or degraded only by items it already had or by being cut off from
+// the server, with no fewer machines listed. "" means it is not worse.
 func notWorse(baseline, now Health, version string) string {
 	degradedAsBefore := now.State == "degraded" && now.Machines >= baseline.Machines &&
 		(subset(now.Codes, offlineCodes) || baseline.State == "degraded" && subset(now.Codes, baseline.Codes))
@@ -112,7 +112,7 @@ func notWorse(baseline, now Health, version string) string {
 	return fmt.Sprintf("the host process is %s on version %s", strings.ReplaceAll(now.State, "_", " "), version)
 }
 
-// degradedSteps names the failing health items for the rollback reason (old supplied_validate_unix.go:71).
+// degradedSteps names the failing health items for the rollback reason.
 func degradedSteps(codes []string) string {
 	var names []string
 	for _, code := range codes {

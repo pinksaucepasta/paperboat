@@ -243,8 +243,8 @@ func TestWorkspaceReconcilerPublishesCleanMergeFromPersistedBase(t *testing.T) {
 	if err := reconciler.PublicationCommitted(context.Background(), resolvedByPath, resolvedByPath.CommitID); err != nil || len(byPath.acknowledged) != 1 {
 		t.Fatalf("resolution by path not acknowledged: %#v, %v", byPath.acknowledged, err)
 	}
-	// A confirmed force of the whole configuration takes the current remote, even when the
-	// repository moved after the status the user saw (a test VM test-a, 2026-10-23: it was never applied).
+	// A confirmed force of the whole configuration takes the current remote, even when the repository
+	// moved after the status the user saw.
 	authority = &testResolutionAuthority{items: []ConflictResolution{{
 		ID: "force-resolution", Path: ".", Scope: "config", Action: "force_pull",
 		ConflictRevision:       diagnostics.Conflicts[0].Revision,
@@ -279,7 +279,7 @@ func resolvedTempDir(t *testing.T) string {
 
 func testRuntimeDescriptor() RuntimeDescriptor {
 	return RuntimeDescriptor{
-		WriteMode: "leased_writes", Mode: ModeBidirectional,
+		Mode:         ModeBidirectional,
 		RepositoryID: "repository", AssignmentID: "assignment", AssignmentVersion: 1, EnvironmentID: "environment",
 		MachineID: "helper", InstallationGeneration: 1, WarningRevision: "warning",
 		Policy: RuntimePolicy{
@@ -497,9 +497,8 @@ func TestOnlyTheMatchingHalfOfASplitAssignmentCarriesOutAResolution(t *testing.T
 	}
 }
 
-// The pull and push halves may name one disagreement with two revisions when they saw the
-// repository at different moments (test-a, 2026-10-23): it is listed once, and the half that
-// must carry out the resolution applies it although the listed revision is the other half's.
+// The pull and push halves may name one disagreement with two revisions: it is listed once, and the
+// half that carries out the resolution applies it although the listed revision is the other half's.
 func TestSplitHalvesListAConflictOnceAndResolveItByPath(t *testing.T) {
 	pull := ReconciliationDiagnostics{Conflicts: []PathSummary{{Path: "cfg/value.txt", Reason: "concurrent_update", Revision: strings.Repeat("a", 64)}}}
 	push := ReconciliationDiagnostics{Conflicts: []PathSummary{{Path: "cfg/value.txt", Reason: "concurrent_update", Revision: strings.Repeat("b", 64)}}}
@@ -509,7 +508,7 @@ func TestSplitHalvesListAConflictOnceAndResolveItByPath(t *testing.T) {
 	}
 }
 
-// F21-170: both halves of a bidirectional assignment skip the same file (one over the 5 MiB bound), which the status lists once.
+// Both halves skip the same oversized file, which the status lists once.
 func TestSplitHalvesListASkippedFileOnce(t *testing.T) {
 	skipped := PathSummary{Path: "cfg/big.txt", Reason: "max_file_bytes"}
 	combined := CombineDirectionalDiagnostics(ReconciliationDiagnostics{Skipped: []PathSummary{skipped}}, ReconciliationDiagnostics{Skipped: []PathSummary{skipped}})
@@ -518,7 +517,7 @@ func TestSplitHalvesListASkippedFileOnce(t *testing.T) {
 	}
 }
 
-// Only a valid configuration-wide force push that the push half carries out stops a split pull half (P-11).
+// Only a valid configuration-wide force push that the push half carries out stops a split pull half.
 func TestForcePushPendingForOtherHalf(t *testing.T) {
 	revision := strings.Repeat("a", 64)
 	force := ConflictResolution{ID: "f", Path: ".", Scope: "config", Action: "force_push", ConflictRevision: revision, ExpectedRemoteRevision: "head"}

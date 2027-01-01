@@ -14,9 +14,9 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/resolver"
 )
 
-// FIX-EXECLAT (a test VM dev-8aafdbab9): every warm `pb exec` to the caller's own machine waited 875-1457 ms for a signed
-// network refresh, because the exec's new access session was not in the cached document. The host admits it by its
-// standing rule for its own account, and the client dials on the personal pair that stands for it: no request.
+// A `pb exec` to the caller's own machine must not wait for a signed network refresh just because its new access
+// session is not in the cached document: the host admits it by its standing rule for its own account, and the client
+// dials on the personal pair that stands for it, with no request.
 func TestWarmExecToOwnMachineSkipsTheNetworkRefresh(t *testing.T) {
 	issuer, accountID, cliID, machineID := "https://api.example.test", "account_connected", "cli_connected", "machine_connected"
 	store := connectedStore(t)

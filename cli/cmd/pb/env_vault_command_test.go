@@ -89,6 +89,7 @@ type commandVaultControl struct {
 	puts             int
 	envelopes        [][]byte
 	beforePut        func([]byte) error
+	passkeys         []environmente2ee.VaultPasskey
 }
 
 func commandVaultScopeKey(kind, owner, machine string) string {
@@ -102,7 +103,11 @@ func (c *commandVaultControl) GetPasswordVault(context.Context) (api.PasswordVau
 	return c.state, nil
 }
 
-func (c *commandVaultControl) PutPasswordVault(_ context.Context, raw []byte) (api.PasswordVaultHead, error) {
+func (c *commandVaultControl) VaultPasskeyKeys(context.Context) ([]environmente2ee.VaultPasskey, error) {
+	return c.passkeys, nil
+}
+
+func (c *commandVaultControl) PutPasswordVault(_ context.Context, raw []byte, _ []environmente2ee.VaultPasskeyWrap) (api.PasswordVaultHead, error) {
 	local, err := c.store.LoadPasswordVault(commandVaultIssuer, commandVaultAccount)
 	if err != nil {
 		return api.PasswordVaultHead{}, err
@@ -707,8 +712,22 @@ func TestVaultUnlockWithTheWrongPasswordSaysSo(t *testing.T) {
 	if !errors.Is(got, environmente2ee.ErrVaultUnlock) || !strings.Contains(got.Error(), "pb env recover") {
 		t.Fatalf("wrong password = %v, want password guidance", got)
 	}
+	// A wrong password is the person's to mend: not a bug of pb, and nothing changed.
+	if kind := classifyCommandFailure(got).kind; kind != commandRejected {
+		t.Fatalf("wrong password classified as %v", kind)
+	}
 	mixed := errors.Join(environmente2ee.ErrVaultUnlock, syscall.EIO)
 	if vaultCredentialCommandError(mixed) != mixed {
 		t.Fatal("an I/O failure was reported as a wrong password")
+	}
+}
+
+func TestNewPasswordNamesThePasskeyItRefused(t *testing.T) {
+	said := vaultPasskeyRefusal(errors.Join(errors.New("password"), &environmente2ee.VaultPasskeyError{Name: "Mac"}))
+	if !strings.Contains(said, `"Mac"`) || !strings.Contains(said, "not changed") || !strings.Contains(said, "Remove it in the console") {
+		t.Fatal(said)
+	}
+	if vaultPasskeyRefusal(environmentmanager.ErrVaultPasskeysChanged) == "" || vaultPasskeyRefusal(errors.New("other")) != "" || vaultPasskeyRefusal(nil) != "" {
+		t.Fatal("a refusal was mistaken")
 	}
 }

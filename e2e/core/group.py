@@ -73,7 +73,7 @@ def group_lease(tests, platform, data=None):
     of the cell (fixture, P95_FACTOR x the rows' measured steps, cleanup) and the end of the row that ends last (the
     steps before it at that pace, then its own lease_term), plus GROUP_MARGIN, at most what the rows ask one by one.
     Summing each row's own ask (setup, margin and 1.5 x p95 of a whole cell, every time) asked 5,000-12,000 s for cells
-    the plan keeps under 30 minutes (golden-20261217); the estimate alone (be50c2272a) left 53 of 61 rows asking more
+    the plan keeps under 30 minutes; the estimate alone left 53 of 61 rows asking more
     than the cell did, so a slow day ended the host under a running row."""
     fixture, steps, cleanup = plan.cell_parts(list(tests), platform)
     rows = durations.SETUP_SECONDS + sum(lease_term(test, platform, data) for test in tests) + durations.LEASE_MARGIN

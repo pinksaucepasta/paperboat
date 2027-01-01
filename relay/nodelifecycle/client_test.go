@@ -204,8 +204,7 @@ func TestNativeRelayLifecycleRevokesConnectedCarrier(t *testing.T) {
 	if err = replayed.Connect(ctx); err == nil {
 		t.Fatal("revoked grant readmitted")
 	}
-	// A lease that ran out is renewed, not a reason to stop: only an explicit refusal fences the relay (F21-01,
-	// TestRelayKeepsServingWhileControlDoesNotAnswer).
+	// A lease that ran out is renewed, not a reason to stop: only an explicit refusal fences the relay.
 	c.lease.ExpiresAt = time.Now().Unix()
 	running, stop := context.WithTimeout(ctx, 2*time.Second)
 	defer stop()
@@ -481,5 +480,27 @@ func TestControlRequestsCarryPaperboatUserAgent(t *testing.T) {
 	}
 	if got != "paperboat/1.2.3" {
 		t.Fatalf("User-Agent=%q, want paperboat/1.2.3", got)
+	}
+}
+
+// A proxy's 502 while the server is down is not the server's answer, so the relay reports it (reporting.ControlFailure).
+func TestRequestFailureKnowsWhoAnswered(t *testing.T) {
+	for id, server := range map[string]bool{"req_1": true, "": false} {
+		api := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			if id != "" {
+				w.Header().Set("Request-Id", id)
+			}
+			w.WriteHeader(http.StatusBadGateway)
+		}))
+		c, err := New(Config{URL: api.URL, HTTP: api.Client(), Credential: strings.Repeat("test", 16), NodeID: "relay", ExpectedGeneration: 1, StatePath: filepath.Join(t.TempDir(), "state")})
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, err = c.post(context.Background(), "/v1/relay/nodes/observe", struct{}{})
+		api.Close()
+		var failure *RequestFailure
+		if !errors.As(err, &failure) || failure.Status != http.StatusBadGateway || failure.DiagnosticAnswered() != server {
+			t.Errorf("request id %q: %+v", id, failure)
+		}
 	}
 }

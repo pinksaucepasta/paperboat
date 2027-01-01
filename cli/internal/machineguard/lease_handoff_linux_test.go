@@ -77,12 +77,11 @@ func TestStoreLeaseSendsTheListeningSocketToSystemd(t *testing.T) {
 	}
 }
 
-// A guard replacement: the socket the old guard stored is inherited by the new one, keeps accepting connects while
-// no guard owns it, and is handed to the daemon that re-acquires the same listener; another user is refused it.
-// runInOwnLoopback reruns the calling test in a new user and network namespace with only loopback up, so the
-// host's own machine guard (which rejects 127.100.0.0/16 except its leases) cannot refuse the test's dials. It
-// (as root of that namespace: only it may bring loopback up) reports true when the rerun did the test; false means run it here (inside the namespace, or where the host
-// allows no unprivileged namespace, such as GitHub runners, which have no guard either).
+// A guard replacement: the socket the old guard stored is inherited by the new one, keeps accepting connects while no
+// guard owns it, and is handed to the daemon that re-acquires the same listener; another user is refused it.
+// runInOwnLoopback reruns the calling test in a new user and network namespace with only loopback up, so the host's own
+// machine guard cannot refuse the test's dials. It reports true when the rerun did the test; false means run it here
+// (inside the namespace, or where the host allows no unprivileged namespace).
 const noOwnLoopback = 42
 
 func runInOwnLoopback(t *testing.T) bool {
@@ -313,5 +312,55 @@ func TestStoreGatewaySendsTheSharedSocketToSystemd(t *testing.T) {
 	want := "FDSTORE=1\nFDNAME=pbg|443|" + strconv.Itoa(listener.Addr().(*net.TCPAddr).Port)
 	if string(buf[:n]) != want {
 		t.Fatalf("datagram %q, want %q", buf[:n], want)
+	}
+}
+
+// A socket the store did not take when it was opened is kept from the next apply on.
+func TestApplyStoresWhatCouldNotBeStoredBefore(t *testing.T) {
+	notify := filepath.Join(t.TempDir(), "notify")
+	t.Setenv("NOTIFY_SOCKET", notify) // nobody listens yet
+	g, conn := limitGuard(t, 0)
+	listener, err := net.Listen("tcp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer listener.Close()
+	shared, err := net.Listen("tcp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer shared.Close()
+	gateway := g.newSharedGateway(8443, shared, false)
+	lease := &guardedLease{uid: "1001", ip: "127.0.0.1", port: 22, hostname: limitHost(1), owner: conn, listener: listener}
+	g.leases = map[string]*guardedLease{"127.0.0.1:22": lease}
+	g.store(lease)
+	if lease.storedName != 0 || gateway.stored {
+		t.Fatal("counted as stored without a store")
+	}
+	store, err := net.ListenPacket("unixgram", notify)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	for range 2 { // the second apply has nothing left to store
+		if _, err := g.handle(context.Background(), conn, "1001", request{Operation: "apply"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if lease.storedName == 0 || g.storedNames != lease.storedName || !gateway.stored {
+		t.Fatalf("not stored by the apply: lease %d of %d, gateway %v", lease.storedName, g.storedNames, gateway.stored)
+	}
+	var got []string
+	_ = store.SetReadDeadline(time.Now().Add(200 * time.Millisecond))
+	for {
+		buf := make([]byte, 512)
+		n, _, err := store.ReadFrom(buf)
+		if err != nil {
+			break
+		}
+		got = append(got, string(buf[:n]))
+	}
+	if len(got) != 2 {
+		t.Fatalf("sent to the store: %q", got)
 	}
 }

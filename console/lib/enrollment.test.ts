@@ -49,6 +49,17 @@ test("a name another machine in the workspace has is refused, ignoring case and 
   expect(nameTakenProblem("studio", undefined, "Personal")).toBeUndefined()
 })
 
+test("a service's short name is refused too, and said to be a service", () => {
+  const services = [
+    { name: "orange", scope: "top_level" },
+    { name: "nas", scope: "machine" },
+  ]
+  expect(nameTakenProblem("orange", [], "Personal", services)).toBe(
+    "A service named orange already exists in Personal. Choose another name.",
+  )
+  expect(nameTakenProblem("nas", [], "Personal", services)).toBeUndefined()
+})
+
 test("switching workspace re-evaluates the name against that workspace's machines", () => {
   const personal = [{ alias: "studio" }]
   const team = [{ alias: "build" }]

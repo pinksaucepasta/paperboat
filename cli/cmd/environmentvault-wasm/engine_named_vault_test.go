@@ -13,7 +13,7 @@ import (
 )
 
 // The browser makes a vault's wraps and wraps its key for a recipe with the CLI's code: the recipe's
-// token opens what the browser wrapped (F26, console Recipes page).
+// token opens what the browser wrapped.
 func TestBrowserNamedVaultWrapsForARecipe(t *testing.T) {
 	e, v := initialized(t)
 	out, err := e.run(context.Background(), request{Action: "named-vault-wraps", Vault: v, Name: "canary-env"})

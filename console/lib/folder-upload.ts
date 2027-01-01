@@ -2,7 +2,7 @@ import { loadBrowserTerminal, type BrowserTerminalAPI, type PipedFile } from "@/
 
 /**
  * A folder chosen in the browser as one file to upload: the tar pb send makes of a folder, which the machine unpacks into a
- * folder of the same name in its Inbox. Go lays it out (cli/cmd/browserterminal-wasm/folder.go) by pb send's rules; the tar
+ * folder of the same name in its Inbox. Go lays it out (cli/internal/browserterminal/folder.go) by pb send's rules; the tar
  * is a Blob of its headers and the chosen files, so no file is read before it is sent.
  */
 

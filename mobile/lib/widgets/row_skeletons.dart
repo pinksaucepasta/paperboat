@@ -167,20 +167,41 @@ class ListSkeleton extends StatelessWidget {
 
 /// The Usage screen's three cards: included traffic, the period, the top machines.
 class UsageSkeleton extends StatelessWidget {
-  const UsageSkeleton({super.key});
+  const UsageSkeleton({super.key, required this.included});
+
+  /// The server sells plans: the included traffic comes first.
+  final bool included;
 
   @override
-  Widget build(BuildContext context) => Semantics(
-    label: 'Loading usage',
-    child: const Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Skeleton(height: 130),
-        SizedBox(height: Space.x2),
-        Skeleton(height: 132),
-        SizedBox(height: Space.x2),
-        Skeleton(height: 280),
-      ],
-    ),
-  );
+  Widget build(BuildContext context) {
+    Widget line(double height, {double? width, double top = Space.x2}) =>
+        Padding(
+          padding: EdgeInsets.fromLTRB(Space.x4, top, Space.x4, 0),
+          child: Align(
+            alignment: Alignment.centerLeft,
+            child: Skeleton(height: height, width: width),
+          ),
+        );
+    return Semantics(
+      label: 'Loading usage',
+      child: Column(
+        children: [
+          if (included) ...[
+            line(14, width: 120, top: Space.x6),
+            line(28, width: 180),
+            line(8),
+            line(14),
+          ],
+          line(14, width: 80, top: Space.x6),
+          line(32),
+          line(28, width: 100, top: Space.x4),
+          line(14, width: 200),
+          for (var i = 0; i < 3; i++) line(20, top: Space.x3),
+          line(136, top: Space.x4),
+          line(14, width: 100, top: Space.x6),
+          for (var i = 0; i < 2; i++) line(48, top: Space.x3),
+        ],
+      ),
+    );
+  }
 }

@@ -25,22 +25,26 @@ type PolicyNames struct {
 	UserNames map[string]string `json:"user_names"`
 	Machines  []string          `json:"machines"`
 	Tunnels   []string          `json:"tunnels"`
+	Services  []string          `json:"services"`
 	Tags      []string          `json:"tags"`
 	Groups    []string          `json:"groups"`
 }
 
 type PolicyView struct {
-	Workspace           string      `json:"workspace"`
-	Version             uint64      `json:"version"`
-	Policy              string      `json:"policy"`
-	Digest              string      `json:"digest"`
-	UpdatedAt           time.Time   `json:"updated_at"`
-	UpdatedBy           string      `json:"updated_by,omitempty"`
-	UpdatedWithAPIToken string      `json:"updated_with_api_token,omitempty"`
-	UpdatedWithRecipe   string      `json:"updated_with_recipe,omitempty"`
-	Message             string      `json:"message"`
-	CanEdit             string      `json:"can_edit"`
-	Names               PolicyNames `json:"names"`
+	Workspace           string               `json:"workspace"`
+	Version             uint64               `json:"version"`
+	Policy              string               `json:"policy"`
+	Digest              string               `json:"digest"`
+	UpdatedAt           time.Time            `json:"updated_at"`
+	UpdatedBy           string               `json:"updated_by,omitempty"`
+	UpdatedWithAPIToken string               `json:"updated_with_api_token,omitempty"`
+	UpdatedWithRecipe   string               `json:"updated_with_recipe,omitempty"`
+	Message             string               `json:"message"`
+	CanEdit             string               `json:"can_edit"`
+	Names               PolicyNames          `json:"names"`
+	Actions             policy.PolicyActions `json:"actions"`
+	// Warnings are about the current file: rules that do not hold for everybody yet.
+	Warnings []string `json:"warnings,omitempty"`
 }
 
 type PolicyTests struct {
@@ -81,6 +85,18 @@ type PolicyExplainRequest struct {
 	// Recipe names a recipe of the workspace: the answer is for its machines (src defaults to
 	// its creator), narrowed by its reach.
 	Recipe string `json:"recipe,omitempty"`
+	// NewMachine asks, alone or with a draft, who could use a machine the caller adds to the workspace now.
+	NewMachine bool `json:"new_machine,omitempty"`
+}
+
+// NewMachineAccess is who the rules let use a machine the caller would add now, before anybody is given it.
+type NewMachineAccess struct {
+	// You: the caller could. Everyone: every member could; People counts them and Names has the first two e-mails.
+	// The last three are left out for a member who may not read the policy.
+	You      bool     `json:"you"`
+	Everyone bool     `json:"everyone,omitempty"`
+	People   *int     `json:"people,omitempty"`
+	Names    []string `json:"names,omitempty"`
 }
 
 type PolicyDecision struct {
@@ -97,6 +113,8 @@ type PolicyExplanation struct {
 	Decision *PolicyDecision `json:"decision,omitempty"`
 	WhoCan   []policy.Access `json:"who_can,omitempty"`
 	WhatCan  []policy.Access `json:"what_can,omitempty"`
+	// NewMachine answers new_machine.
+	NewMachine *NewMachineAccess `json:"new_machine,omitempty"`
 }
 
 type PolicyVersion struct {
@@ -208,13 +226,16 @@ func (s *Service) Policy(ctx context.Context, account, ws string, version uint64
 			return err
 		}
 		out = viewOf(sc, p, inv)
-		return nil
+		if version == 0 {
+			out.Warnings, err = policyWarningsTx(ctx, tx, sc.w.TeamID, p.source)
+		}
+		return err
 	})
 	return out, err
 }
 
 func viewOf(sc policyScope, p storedPolicy, inv policy.Inventory) PolicyView {
-	names := PolicyNames{Users: []string{}, UserNames: map[string]string{}, Machines: []string{}, Tunnels: []string{}, Tags: []string{}, Groups: []string{}}
+	names := PolicyNames{Users: []string{}, UserNames: map[string]string{}, Machines: []string{}, Tunnels: []string{}, Services: []string{}, Tags: []string{}, Groups: []string{}}
 	for _, m := range inv.Members {
 		names.Users = append(names.Users, strings.ToLower(m.Email))
 		if m.Name != "" {
@@ -225,6 +246,14 @@ func viewOf(sc policyScope, p storedPolicy, inv policy.Inventory) PolicyView {
 	for _, m := range inv.Machines {
 		names.Machines = append(names.Machines, machineNames[m.ID])
 	}
+	for _, r := range inv.Resources {
+		names.Tunnels = append(names.Tunnels, r.Name)
+	}
+	for _, s := range inv.Services {
+		if mn := machineNames[s.MachineID]; !s.Gone && mn != "" {
+			names.Services = append(names.Services, mn+"/"+s.Name)
+		}
+	}
 	if d, errs := policy.Parse(external(p.source, inv)); len(errs) == 0 {
 		for t := range d.Tags {
 			names.Tags = append(names.Tags, t)
@@ -233,10 +262,14 @@ func viewOf(sc policyScope, p storedPolicy, inv policy.Inventory) PolicyView {
 			names.Groups = append(names.Groups, g)
 		}
 	}
+	names.Groups = append(names.Groups, inv.ProviderGroupNames()...)
+	slices.Sort(names.Tunnels)
+	slices.Sort(names.Services)
 	slices.Sort(names.Tags)
 	slices.Sort(names.Groups)
 	return PolicyView{Workspace: sc.id, Version: p.version, Policy: string(external(p.source, inv)), Digest: p.digest, UpdatedAt: p.updatedAt,
-		UpdatedBy: userLabel(inv, p.updatedBy), UpdatedWithAPIToken: p.apiToken, UpdatedWithRecipe: p.recipe, Message: p.message, CanEdit: sc.canEdit, Names: names}
+		UpdatedBy: userLabel(inv, p.updatedBy), UpdatedWithAPIToken: p.apiToken, UpdatedWithRecipe: p.recipe, Message: p.message, CanEdit: sc.canEdit, Names: names,
+		Actions: policy.ActionsByTarget(sc.w.TeamID != "")}
 }
 
 func userLabel(inv policy.Inventory, account string) string {
@@ -264,7 +297,7 @@ func (s *Service) ValidatePolicy(ctx context.Context, account, ws string, source
 		if err != nil {
 			return err
 		}
-		inv, err := policyInventoryTx(ctx, tx, sc.w)
+		inv, err := policyInventoryTx(ctx, tx, sc.w, string(source))
 		if err != nil {
 			return err
 		}
@@ -354,7 +387,8 @@ func (s *Service) writePolicy(ctx context.Context, account, ws, machine string, 
 			return err
 		}
 		out = viewOf(sc, p, inv)
-		return nil
+		out.Warnings, err = policyWarningsTx(ctx, tx, sc.w.TeamID, p.source)
+		return err
 	})
 	return out, err
 }

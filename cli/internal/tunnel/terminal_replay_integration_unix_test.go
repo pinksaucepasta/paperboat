@@ -64,7 +64,10 @@ func TestNativeTerminalReattachRestoresCoherentScreenWithoutReplayingInput(t *te
 }
 
 // attachReplayTerminal serves one wire from host and returns the attached client end.
-func attachReplayTerminal(t *testing.T, host *server.Server, authorizer server.Authorizer, target *resolver.TerminalTarget, wire *execCanaryWire) *helperTerminalConn {
+func attachReplayTerminal(t *testing.T, host *server.Server, authorizer server.Authorizer, target *resolver.TerminalTarget, wire interface {
+	server.Connection
+	helperMessageConnection
+}) *helperTerminalConn {
 	t.Helper()
 	done := make(chan struct{})
 	go func() { defer close(done); _ = host.ServeAuthenticated(wire, authorizer) }()
@@ -95,7 +98,7 @@ func terminalReadUntil(t *testing.T, connection *helperTerminalConn, marker []by
 	go func() {
 		var output []byte
 		buffer := make([]byte, 4096)
-		for len(output) < 64<<10 {
+		for len(output) < 256<<10 {
 			n, err := connection.Read(buffer)
 			output = append(output, buffer[:n]...)
 			if bytes.Contains(output, marker) {

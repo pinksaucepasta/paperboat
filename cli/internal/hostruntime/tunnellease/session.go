@@ -23,9 +23,8 @@ import (
 const (
 	TunnelLeaseDefaultRenewInterval = 10 * time.Second
 	// TunnelLeaseBackgroundRenewInterval: a background temporary tunnel (host-owned local lease with a deadline) survives 5 minutes
-	// without a renewal on the server (tunnellease.DefaultBackgroundOwnerGrace), so a minute still leaves four attempts. At 10 s
-	// 1,000 temporary tunnels cost the server 100 renewal transactions a second and renewals fell behind: 299 of 365 temporary tunnels
-	// were marked owner_lost on staging (F21-168).
+	// without a renewal on the server (tunnellease.DefaultBackgroundOwnerGrace), so a minute still leaves four attempts and
+	// keeps the server's renewal load low with many tunnels.
 	TunnelLeaseBackgroundRenewInterval = time.Minute
 	TunnelLeaseDefaultShutdown         = 10 * time.Second
 	TunnelLeaseDefaultReconnect        = 250 * time.Millisecond
@@ -177,10 +176,10 @@ type SessionConfig struct {
 	sleep func(context.Context, time.Duration) bool
 }
 
-// L41: a create the server answered 409 machine_unreachable reached neither the
+// A create the server answered 409 machine_unreachable reached neither the
 // machine nor its edge and is marked failed, so it is retried a bounded number
 // of times, each with a new Idempotency-Key. Other codes (machine_route_moving
-// included) are returned unchanged, as before.
+// included) are returned unchanged.
 const (
 	unreachableCreateAttempts = 3
 	unreachableCreateBudget   = 10 * time.Second
@@ -542,8 +541,8 @@ func retryableLeaseError(err error) bool {
 	if errors.As(err, &retryable) {
 		return retryable.Retryable()
 	}
-	// Any network failure, not only a timeout: a PC just woken from sleep fails its first renewals with "network is
-	// unreachable" or a DNS error, and giving up there loses the lease for good (X-26).
+	// Any network failure, not only a timeout: a PC just woken from sleep fails its first renewals with
+	// "network is unreachable" or a DNS error, and giving up there would lose the lease.
 	var networkErr net.Error
 	return errors.As(err, &networkErr)
 }
@@ -769,9 +768,8 @@ func renewIntervalFor(ownerSessionKind string, userDeadline *time.Time) time.Dur
 // LeasePublicationTimeout bounds initial managed publication, not lease lifetime.
 const LeasePublicationTimeout = 2 * time.Minute
 
-// isPublishedLease is a lease whose public URL is live, also when the app behind it is not answering. Like ngrok,
-// cloudflared and Tailscale serve, a dead local app does not hold the URL back: visitors see "App not responding" until it
-// starts, and the CLI says so.
+// isPublishedLease is a lease whose public URL is live, also when the app behind it is not answering: a
+// dead local app does not hold the URL back; visitors see "App not responding" and the CLI says so.
 func isPublishedLease(lease Lease) bool {
 	return (lease.State == "ready" || lease.State == "origin_unavailable") && lease.EndpointState == "ready"
 }

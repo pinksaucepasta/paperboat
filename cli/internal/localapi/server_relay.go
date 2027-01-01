@@ -19,10 +19,9 @@ import (
 	"github.com/pinksaucepasta/paperboat/shared/safego"
 )
 
-// The daemon keeps a connection to Paperboat open. A pb command that asks the server itself pays for a new one first
-// (name lookup, TCP, TLS: two round trips before the request, ~0.35 s at 0.18 s away), so its requests go over the
-// daemon's, as every tailscale command goes through tailscaled's LocalAPI. The daemon adds nothing to a request and
-// decides nothing: the command's own credential is in it, and the server checks it as before.
+// The daemon keeps a connection to Paperboat open, so a pb command's requests go over it instead of paying for a new
+// one (name lookup, TCP, TLS) first. The daemon adds nothing and decides nothing: the command's own credential is in
+// the request, and the server checks it.
 const (
 	serverRelayPath = "/v1/server"
 	// relayServerHeader names the server the command means; a daemon signed in to another one refuses.

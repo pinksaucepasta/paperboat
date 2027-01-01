@@ -82,12 +82,9 @@ func validEnvironment(values []string) bool {
 		if strings.ContainsRune(value, 0) || len(value) > 1<<20 {
 			return false
 		}
-		// cmd.exe maintains one hidden current-directory entry per active
-		// drive. GetEnvironmentStringsW, and therefore os.Environ, preserves
-		// entries such as "=C:=C:\\Users\\tester". They are required input to
-		// CreateProcess and are the only leading-equals form accepted here.
-		// After any earlier command cmd.exe also hands its children "=ExitCode=00000000" and "=ExitCodeAscii=" (the
-		// pb rsync that follows another command in a cmd window was refused as an invalid request).
+		// cmd.exe keeps one hidden current-directory entry per active drive, such as "=C:=C:\\Users\\tester", and after
+		// any earlier command also "=ExitCode=..." and "=ExitCodeAscii=". os.Environ preserves them and CreateProcess
+		// needs them; they are the only leading-equals form accepted here.
 		if strings.HasPrefix(value, "=ExitCode=") || strings.HasPrefix(value, "=ExitCodeAscii=") {
 			continue
 		}

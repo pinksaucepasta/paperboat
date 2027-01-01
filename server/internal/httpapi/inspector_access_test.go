@@ -144,7 +144,7 @@ func TestInspectorRemoteAccessPostgres(t *testing.T) {
 	}
 }
 
-// insertEngineTunnelCarrier serves the tunnel's route on the endpoint engine (PLAN 3a): an agent
+// insertEngineTunnelCarrier serves the tunnel's route on the endpoint engine: an agent
 // runtime carrier on the edge and a ready assignment of the route to it. It returns the carrier's
 // connector, session and config content hash, the identity the edge names the route by.
 func insertEngineTunnelCarrier(t *testing.T, database *db.DB, owner, machine, tunnel, route, node, epoch, suffix string) (connector, session, contentHash string) {

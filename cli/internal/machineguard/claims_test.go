@@ -85,8 +85,8 @@ func TestEmptyMachineSetReleasesNothing(t *testing.T) {
 	}
 }
 
-// smoke 1126 local access wp1: a re-paired machine (new record, same server address) got another address while
-// the removed record's claim was held, so pb machine list showed an address nothing listened on.
+// A re-paired machine (new record, same server address) must not get another address while the removed
+// record's claim is held, or pb machine list shows an address nothing listens on.
 func TestRepairedMachineTakesTheAddressOfItsReleasedRecord(t *testing.T) {
 	book, now := newClaimBook(), time.Now()
 	slot := netip.MustParseAddr("127.100.1.32")
@@ -164,9 +164,9 @@ func TestClaimDoesNotMoveWhileItsListenersAreBound(t *testing.T) {
 	bound := map[string]bool{}
 	book.bound = func(ip string) bool { return bound[ip] }
 	key := claimKey{UID: "1001", Account: "acct", Machine: "m"}
-	book.Claims[claimKey{UID: "1002", Account: "other", Machine: "o"}.String()] = claim{IP: "127.100.1.29"}
+	book.put(claimKey{UID: "1002", Account: "other", Machine: "o"}.String(), claim{IP: "127.100.1.29"})
 	first, _ := book.assign(key, netip.MustParseAddr("127.100.1.29"), now)
-	delete(book.Claims, claimKey{UID: "1002", Account: "other", Machine: "o"}.String())
+	book.remove(claimKey{UID: "1002", Account: "other", Machine: "o"}.String())
 	bound[first] = true
 	if again, _ := book.assign(key, netip.MustParseAddr("127.100.1.29"), now); again != first {
 		t.Fatalf("a bound claim moved from %s to %s", first, again)
@@ -193,4 +193,86 @@ func TestClaimsUseOnlyTheMachineBlock(t *testing.T) {
 			t.Errorf("%s accepted", value)
 		}
 	}
+}
+
+func TestClaimIndexTracksMovesReactivationAndEarlierExpiry(t *testing.T) {
+	book, now := newClaimBook(), time.Now()
+	bound := map[string]bool{}
+	book.bound = func(ip string) bool { return bound[ip] }
+	checkIndex := func(step string) {
+		t.Helper()
+		wantIP, wantUID, wantHeld := map[string]string{}, map[string]int{}, map[string]time.Time{}
+		for name, c := range book.Claims {
+			wantIP[c.IP] = name
+			if k, ok := parseClaimKey(name); ok {
+				wantUID[k.UID]++
+			}
+			if !c.HeldUntil.IsZero() {
+				wantHeld[name] = c.HeldUntil
+			}
+		}
+		if len(book.byIP) != len(wantIP) || len(book.byUID) != len(wantUID) || len(book.held) != len(wantHeld) {
+			t.Fatalf("%s: index sizes ip=%d/%d uid=%d/%d held=%d/%d", step, len(book.byIP), len(wantIP), len(book.byUID), len(wantUID), len(book.held), len(wantHeld))
+		}
+		for ip, name := range wantIP {
+			if book.byIP[ip] != name {
+				t.Fatalf("%s: byIP[%s]=%q want %q", step, ip, book.byIP[ip], name)
+			}
+		}
+		for uid, count := range wantUID {
+			if book.byUID[uid] != count {
+				t.Fatalf("%s: byUID[%s]=%d want %d", step, uid, book.byUID[uid], count)
+			}
+		}
+		for name, until := range wantHeld {
+			if !book.held[name].Equal(until) {
+				t.Fatalf("%s: held[%s]=%v want %v", step, name, book.held[name], until)
+			}
+		}
+	}
+	// Block preferred so m1 takes a fallback, then release the blocker and move m1 onto preferred.
+	blocker := claimKey{UID: "1002", Account: "b", Machine: "blk"}
+	want := netip.MustParseAddr("127.100.1.20")
+	if _, err := book.assign(blocker, want, now); err != nil {
+		t.Fatal(err)
+	}
+	m1 := claimKey{UID: "1001", Account: "a", Machine: "m1"}
+	fallback, err := book.assign(m1, want, now)
+	if err != nil || fallback == want.String() {
+		t.Fatalf("fallback=%q err=%v", fallback, err)
+	}
+	// Release blocker at a later timestamp first, then release m2 at an earlier timestamp so nextExpiry must move back.
+	_ = book.releaseAbsent("1002", "b", map[string]bool{"keep": true}, now.Add(time.Hour))
+	checkIndex("after later release")
+	m2 := claimKey{UID: "1003", Account: "c", Machine: "m2"}
+	if _, err := book.assign(m2, netip.MustParseAddr("127.100.1.21"), now); err != nil {
+		t.Fatal(err)
+	}
+	_ = book.releaseAbsent("1003", "c", map[string]bool{"keep": true}, now)
+	checkIndex("after earlier release")
+	// At claimHold, m2 expires while blocker (held until claimHold+1h) stays.
+	book.expire(now.Add(claimHold))
+	if _, ok := book.Claims[m2.String()]; ok {
+		t.Fatal("earlier release did not expire when nextExpiry moved back")
+	}
+	if _, ok := book.Claims[blocker.String()]; !ok {
+		t.Fatal("later release expired early")
+	}
+	checkIndex("after earlier expiry")
+	// At claimHold+1h, blocker expires and m1 moves onto want; fallback must be free in byIP.
+	moved, err := book.assign(m1, want, now.Add(claimHold+time.Hour))
+	if err != nil || moved != want.String() {
+		t.Fatalf("moved=%q err=%v, want %s", moved, err, want)
+	}
+	if _, held := book.holder(fallback); held {
+		t.Fatalf("old fallback %s stayed indexed after move", fallback)
+	}
+	checkIndex("after move")
+	// Reactivating a held claim must clear held without double-counting byUID.
+	_ = book.releaseAbsent("1001", "a", map[string]bool{"keep": true}, now.Add(claimHold+2*time.Hour))
+	checkIndex("after release m1")
+	if back, err := book.assign(m1, want, now.Add(claimHold+2*time.Hour+time.Minute)); err != nil || back != want.String() {
+		t.Fatalf("reactivate=%q err=%v", back, err)
+	}
+	checkIndex("after reactivate")
 }

@@ -27,7 +27,7 @@ def rolled_back(failed_step):
                    'version was restored and nothing was changed.'}})
 
 
-# The failed_step words the live runs recorded per variant (2026-11-30 rollback runs, Linux).
+# The failed_step words the live runs recorded per variant (Linux).
 ROLLED_BACK_BY_VARIANT = {
     'host-exits': rolled_back('the new version did not become ready; exit status 1'),
     'host-exits-late': rolled_back("the new version did not become ready; the new version's hostd did not keep running"),

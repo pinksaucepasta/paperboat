@@ -1,4 +1,4 @@
-// F13-07 (first sign-up wins, user decision 2026-11-27): a console sign-up with any other spelling of an existing account's
+// First sign-up wins: a console sign-up with any other spelling of an existing account's
 // canonical address (x+tag after x, x after x+tag) is refused, naming the existing account's exact address.
 // usage: ORIGIN=<console> PW_CHROMIUM=<chromium> [PW_MODULE=...] node plus_alias_signup.mjs ACCOUNT_DIR [WORK_DIR]
 //   ACCOUNT_DIR  a throwaway account made by fresh_account.mjs signup (account.json): its address is the canonical one

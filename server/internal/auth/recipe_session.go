@@ -74,25 +74,24 @@ func (s *DeviceService) StartRecipeSession(ctx context.Context, in RecipeSession
 	var out RecipeSession
 	err := s.db.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
 		var account, teamID string
-		var hash, previous, sealed, canonical []byte
-		var source string
+		var hash, previous, sealed []byte
 		var rotated sql.NullTime
 		var expires time.Time
 		var max, machines int
-		err := tx.QueryRow(ctx, `SELECT r.id, r.account_id, coalesce(r.team_id,''), r.name, r.revision, r.source, r.canonical, r.sealed, r.auth_hash,
+		err := tx.QueryRow(ctx, `SELECT r.id, r.account_id, coalesce(r.team_id,''), r.name, r.revision, r.sealed, r.auth_hash,
 		 coalesce(r.previous_auth_hash,''::bytea), r.rotated_at, r.expires_at, coalesce(r.max_machines,0),
 		 (SELECT count(*) FROM recipe_machines rm JOIN live_user_machines m ON m.id=rm.machine_id WHERE rm.recipe_id=r.id)
 		 FROM recipes r JOIN users u ON u.id=r.account_id
 		 WHERE r.token_id=$1 AND r.revoked_at IS NULL AND u.status='active'
 		  AND (r.team_id IS NULL OR EXISTS(SELECT 1 FROM team_members m JOIN teams t USING(team_id) WHERE m.team_id=r.team_id AND m.account_id=r.account_id AND m.active AND t.deleted_at IS NULL))
-		 FOR UPDATE OF r`, in.TokenID).Scan(&out.RecipeID, &account, &teamID, &out.Name, &out.Revision, &source, &canonical, &sealed, &hash, &previous, &rotated, &expires, &max, &machines)
+		 FOR UPDATE OF r`, in.TokenID).Scan(&out.RecipeID, &account, &teamID, &out.Name, &out.Revision, &sealed, &hash, &previous, &rotated, &expires, &max, &machines)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return &RecipeRefusal{Code: "recipe_invalid"}
 		}
 		if err != nil {
 			return err
 		}
-		if _, out.Recipe, err = tx.UnsealRecipe(sealed, source, canonical); err != nil {
+		if _, out.Recipe, err = tx.UnsealRecipe(sealed); err != nil {
 			return err
 		}
 		got := recipe.AuthHash(in.Auth)
@@ -113,10 +112,7 @@ func (s *DeviceService) StartRecipeSession(ctx context.Context, in RecipeSession
 		}
 		now := s.now()
 		session := dbsqlc.CreateClientSessionParams{ID: sessionID, UserID: account, ClientID: s.cfg.ClientID, ClientLabel: in.Label, DeviceType: in.DeviceType, Os: strings.TrimSpace(in.OS), Scopes: scopes, CreatedAt: now, ApprovedAt: now}
-		if err := CreateClientSessionTx(ctx, tx, session, access, refresh, s.tokenPolicy()); err != nil {
-			return err
-		}
-		if _, err := tx.Exec(ctx, `UPDATE cli_client_sessions SET recipe_id=$2 WHERE id=$1`, sessionID, out.RecipeID); err != nil {
+		if err := CreateClientSessionTx(ctx, tx, ByRecipe(out.RecipeID), session, access, refresh, s.tokenPolicy()); err != nil {
 			return err
 		}
 		if _, err := tx.Exec(ctx, `UPDATE recipes SET last_used_at=$2 WHERE id=$1`, out.RecipeID, now.UTC()); err != nil {

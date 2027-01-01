@@ -2,13 +2,16 @@ package httpapi
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
 	"github.com/pinksaucepasta/paperboat/shared/health"
+	"github.com/pinksaucepasta/paperboat/shared/paging"
 	"io"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"time"
 	"unicode"
@@ -22,6 +25,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/operatorreporting"
 	"github.com/pinksaucepasta/paperboat/server/internal/planlimits"
 	"github.com/pinksaucepasta/paperboat/server/internal/releases"
+	"github.com/pinksaucepasta/paperboat/server/internal/transactionalmail"
 )
 
 // operatorPolicy is what one staff route needs. Staff authority is independent of workspace/team membership; unknown routes deny.
@@ -78,9 +82,32 @@ var operatorPolicies = map[string]operatorPolicy{
 	"POST /v1/admin/settings/sign-in/providers":                       {"admin", "", "sign-in-providers", "sign_in.provider_added", false},
 	"PUT /v1/admin/settings/sign-in/providers/{provider_id}":          {"admin", "provider_id", "", "sign_in.provider_changed", false},
 	"DELETE /v1/admin/settings/sign-in/providers/{provider_id}":       {"admin", "provider_id", "", "sign_in.provider_removed", false},
+	"GET /v1/admin/settings/github":                                   {"admin", "", "github-app", "", false},
+	"POST /v1/admin/settings/github/setups":                           {"admin", "", "github-app", "", false},
+	"POST /v1/admin/settings/github/app":                              {"admin", "", "github-app", "github_app.connected", false},
+	"DELETE /v1/admin/settings/github/app":                            {"admin", "", "github-app", "github_app.removed", false},
+	"GET /v1/admin/settings/mail":                                     {"admin", "", "mail-server", "", false},
+	"PUT /v1/admin/settings/mail":                                     {"admin", "", "mail-server", "mail_server.changed", false},
+	"DELETE /v1/admin/settings/mail":                                  {"admin", "", "mail-server", "mail_server.removed", false},
+	"POST /v1/admin/settings/mail/test":                               {"admin", "", "mail-server", "", false},
+	"GET /v1/admin/settings/links":                                    {"admin", "", "links", "", false},
+	"PUT /v1/admin/settings/links":                                    {"admin", "", "links", "links.changed", false},
+	"GET /v1/admin/settings/analytics":                                {"admin", "", "analytics", "", false},
+	"PUT /v1/admin/settings/analytics":                                {"admin", "", "analytics", "analytics.changed", false},
+	"DELETE /v1/admin/settings/analytics":                             {"admin", "", "analytics", "analytics.removed", false},
+	"GET /v1/admin/settings/backups":                                  {"admin", "", "backup-plan", "", false},
+	"PUT /v1/admin/settings/backups":                                  {"admin", "", "backup-plan", "backup_plan.changed", false},
+	"GET /v1/admin/settings/storage":                                  {"admin", "", "file-storage", "", false},
+	"PUT /v1/admin/settings/storage":                                  {"admin", "", "file-storage", "file_storage.changed", false},
+	"GET /v1/admin/settings/logs":                                     {"admin", "", "log-days", "", false},
+	"PUT /v1/admin/settings/logs":                                     {"admin", "", "log-days", "log_days.changed", false},
 	"POST /v1/admin/users/invitations":                                {"admin", "", "users", "user.invited", false},
 	"POST /v1/admin/users/{user_id}/reset-link":                       {"support", "user_id", "", "user.reset_link_created", false},
 	"POST /v1/admin/users/{user_id}/confirm-email":                    {"admin", "user_id", "", "user.address_confirmed", false},
+	"POST /v1/admin/users/{user_id}/approve":                          {"admin", "user_id", "", "user.approved", false},
+	"POST /v1/admin/users/{user_id}/decline":                          {"admin", "user_id", "", "user.declined", false},
+	"POST /v1/admin/users/approve-waiting":                            {"admin", "", "users", "user.approved", false},
+	"POST /v1/admin/users/decline-waiting":                            {"admin", "", "users", "user.declined", false},
 	"POST /v1/admin/teams":                                            {"admin", "", "teams", "team.created_for", false},
 	"GET /v1/admin/regions":                                           {"operations", "", "regions", "", false},
 	"GET /v1/admin/nodes":                                             {"operations", "", "nodes", "", false},
@@ -96,16 +123,21 @@ var operatorPolicies = map[string]operatorPolicy{
 	"POST /v1/admin/nodes/{node_id}/resume":                           {"admin", "node_id", "", "node.resumed", false},
 	"POST /v1/admin/nodes/{node_id}/retire":                           {"admin", "node_id", "", "node.removed", true},
 	"POST /v1/admin/nodes/{node_id}/verify-ingress":                   {"admin", "node_id", "", "node.address_checked", false},
-	"POST /v1/admin/nodes/{node_id}/site":                             {"admin", "node_id", "", "node.city_set", false},
 	"POST /v1/admin/managed-ssh/accounts/{account_id}/rotate-user-ca": {"admin", "account_id", "", "ssh.user_key_rotated", true},
 	"GET /v1/admin/breakglass/preview":                                {"admin", "", "breakglass", "", false},
 	"POST /v1/admin/breakglass/runs":                                  {"admin", "", "breakglass", "emergency.started", true},
+	"POST /v1/admin/breakglass/keys":                                  {"admin", "", "breakglass", "emergency.keys_added", false},
+	"POST /v1/admin/breakglass/keys/drop-old":                         {"admin", "", "breakglass", "emergency.keys_removed", false},
 	"GET /v1/admin/breakglass/runs/{run_id}":                          {"admin", "run_id", "", "", false},
 	"POST /v1/admin/breakglass/runs/{run_id}/cancel":                  {"admin", "run_id", "", "emergency.cancelled", true},
 
 	"GET /v1/admin/overview":                                                        {"machines", "", "overview", "", false},
 	"GET /v1/admin/support":                                                         {"support", "", "support-references", "", false},
 	"GET /v1/admin/sentry/issues":                                                   {"support", "", "sentry-issues", "", false},
+	"GET /v1/admin/sentry/slow-requests":                                            {"support", "", "sentry-slow-requests", "", false},
+	"GET /v1/admin/sentry/logs":                                                     {"support", "", "sentry-logs", "", false},
+	"GET /v1/admin/sentry/issues/{project}/{issue_id}":                              {"support", "issue_id", "", "", false},
+	"GET /v1/admin/sentry/events/{event_id}":                                        {"support", "event_id", "", "", false},
 	"GET /v1/admin/status":                                                          {"operations", "", "status", "", false},
 	"GET /v1/admin/search":                                                          {"machines", "", "search", "", false},
 	"GET /v1/admin/tunnels":                                                         {"operations", "", "tunnels", "", false},
@@ -169,10 +201,7 @@ var operatorPolicies = map[string]operatorPolicy{
 	"GET /v1/admin/fleet/rollouts":                                                  {"operations", "", "fleet", "", false},
 	"GET /v1/admin/audit/export":                                                    {"admin", "", "audit-search", "", false},
 	"GET /v1/admin/support/{reference}":                                             {"support", "reference", "", "customer_record.opened", false},
-	"GET /v1/admin/release-authority/bundles":                                       {"admin", "", "release-authority", "", false},
-	"POST /v1/admin/release-authority/bundles":                                      {"admin", "body:release_id", "", "release.signature_added", false},
-	"GET /v1/admin/release-authority/requests":                                      {"admin", "", "release-authority", "", false},
-	"POST /v1/admin/release-authority/requests":                                     {"admin", "body:release_id", "", "release.signature_requested", false},
+	"GET /v1/admin/support/{reference}/bundle":                                      {"support", "reference", "", "", false},
 	"POST /v1/admin/mint/signing-keys/{key_id}/revoke":                              {"admin", "key_id", "", "signing_key.revoked", true},
 	"POST /v1/admin/control-operations/{operation_id}/recover":                      {"operations", "operation_id", "", "job.retried", false},
 	"POST /v1/admin/transactional-mails/{mail_id}/redrive":                          {"operations", "mail_id", "", "mail.retried", false},
@@ -339,10 +368,10 @@ func operatorTargetKind(pattern string) string {
 var operatorTargetKinds = map[string]string{
 	"accounts": "account", "managed-ssh/accounts": "account", "teams": "team", "machines": "machine", "tunnels": "tunnel", "support": "support_reference",
 	"billing/workspaces": "billing_workspace", "billing/workspace-operations": "billing_workspace_operation", "publications": "hostname", "operators": "operator_account",
-	"settings/sign-in": "sign_in", "settings/sign-in/providers": "sign_in_provider", "users": "account", "users/invitations": "sign_in",
+	"settings/sign-in": "sign_in", "settings/sign-in/providers": "sign_in_provider", "settings/github/app": "github_app", "settings/mail": "mail_server", "settings/logs": "log_days", "settings/links": "links", "settings/backups": "backup_plan", "settings/storage": "file_storage", "settings/analytics": "analytics", "users": "account", "users/invitations": "sign_in", "users/approve-waiting": "sign_in", "users/decline-waiting": "sign_in",
 	"regions": "region", "nodes": "node", "private-domains": "workspace_domain", "server-nodes": "node", "abuse-reports": "abuse_report", "ip-blocks": "ip_block", "announcements": "announcement",
-	"notices": "customer_notice", "breakglass/runs": "emergency_run", "mint/signing-keys": "signing_key",
-	"release-authority/bundles": "release", "release-authority/requests": "release", "selfhost/servers": "selfhost_installation", "selfhost/joins": "region", "server-nodes/enrollments": "node",
+	"notices": "customer_notice", "breakglass/runs": "emergency_run", "breakglass/keys": "emergency_run", "breakglass/keys/drop-old": "emergency_run", "mint/signing-keys": "signing_key",
+	"selfhost/servers": "selfhost_installation", "selfhost/joins": "region", "server-nodes/enrollments": "node",
 	"updates": "update", "updates/settings": "update", "updates/runs": "update", "updates/regions": "region", "main-servers": "main_server", "main-servers/join-codes": "main_server", "control-operations": "job", "problems": "problem", "transactional-mails": "mail", "plans": "plan_settings", "client-update-policy": "oldest_version", "maintenance": "maintenance",
 }
 
@@ -380,7 +409,26 @@ func registerOperatorRoutes(mux *http.ServeMux, opts Options) {
 	registerOperatorMutations(mux, opts)
 	registerOperatorAnalytics(mux, opts)
 	if opts.OperatorReporting != nil {
-		mux.Handle("GET /v1/admin/sentry/issues", operatorRoute(opts, trackerIssues(opts.OperatorReporting)))
+		mux.Handle("GET /v1/admin/sentry/issues", operatorRoute(opts, trackerList("admin-issues", func(r *http.Request, cursor string, limit int) (operatorreporting.IssuePage, error) {
+			return opts.OperatorReporting.ListIssues(r.Context(), cursor, limit)
+		})))
+		mux.Handle("GET /v1/admin/sentry/slow-requests", operatorRoute(opts, trackerList("admin-slow-requests", func(r *http.Request, cursor string, limit int) (operatorreporting.SlowRequestPage, error) {
+			return opts.OperatorReporting.SlowRequests(r.Context(), cursor, limit)
+		})))
+		mux.Handle("GET /v1/admin/sentry/logs", operatorRoute(opts, trackerList("admin-logs", func(r *http.Request, cursor string, limit int) (operatorreporting.LogPage, error) {
+			q := r.URL.Query()
+			hours, err := strconv.Atoi(cmp.Or(q.Get("hours"), "0"))
+			if err != nil {
+				return operatorreporting.LogPage{}, operatorreporting.ErrInvalid
+			}
+			return opts.OperatorReporting.Logs(r.Context(), operatorreporting.LogFilter{Text: q.Get("q"), Part: q.Get("part"), Level: q.Get("level"), Hours: hours}, cursor, limit)
+		})))
+		mux.Handle("GET /v1/admin/sentry/issues/{project}/{issue_id}", operatorRoute(opts, trackerDetail(func(r *http.Request) (operatorreporting.Detail, error) {
+			return opts.OperatorReporting.IssueDetail(r.Context(), r.PathValue("project"), r.PathValue("issue_id"))
+		})))
+		mux.Handle("GET /v1/admin/sentry/events/{event_id}", operatorRoute(opts, trackerDetail(func(r *http.Request) (operatorreporting.Detail, error) {
+			return opts.OperatorReporting.Event(r.Context(), r.PathValue("event_id"))
+		})))
 	}
 	registerOperatorInfrastructure(mux, opts)
 	registerPrivateDomains(mux, opts)
@@ -392,6 +440,16 @@ func registerOperatorRoutes(mux *http.ServeMux, opts Options) {
 	}
 	if opts.CustomerNotices != nil {
 		registerOperatorNotices(mux, opts)
+	}
+	if opts.Mail != nil {
+		registerOperatorMail(mux, opts)
+		registerOperatorLinks(mux, opts)
+		registerOperatorAnalyticsProject(mux, opts)
+		registerOperatorBackupPlan(mux, opts)
+		registerOperatorLogDays(mux, opts)
+	}
+	if opts.FileStorage != nil {
+		registerOperatorFileStorage(mux, opts)
 	}
 	if opts.Operator == nil {
 		return
@@ -426,30 +484,60 @@ func registerOperatorRoutes(mux *http.ServeMux, opts Options) {
 	mux.Handle("GET /v1/admin/status", operatorRoute(opts, operatorStatus(opts)))
 }
 
-// trackerIssues lists what the error tracker has collected, also what no customer was shown.
-func trackerIssues(service *operatorreporting.Service) http.Handler {
+// trackerList is one page of what the error tracker has collected, also what no customer was shown.
+func trackerList[T any](name string, list func(*http.Request, string, int) (paging.Page[T], error)) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		limit, ok := operatorPageLimit(w, r, 100)
+		limit, ok := operatorPageLimit(w, r)
 		if !ok {
 			return
 		}
-		page, err := service.ListIssues(r.Context(), r.URL.Query().Get("cursor"), limit)
+		cursors := paging.List{Name: name}
+		from, cursorErr := cursors.Key(r.URL.Query().Get("cursor"))
+		if cursorErr != nil {
+			writeError(w, r, 400, "invalid_request", "Use a valid page.")
+			return
+		}
+		page, err := list(r, from, limit)
 		if errors.Is(err, operatorreporting.ErrInvalid) {
 			writeError(w, r, 400, "invalid_request", "Use a valid page.")
 			return
 		}
 		if err != nil {
-			writeError(w, r, 503, "operator_evidence_unavailable", "The error tracker did not answer. Try again in a minute.", err)
+			writeTrackerDown(w, r, err)
 			return
+		}
+		if page.NextCursor != "" {
+			page.NextCursor = cursors.Cursor(page.NextCursor)
 		}
 		writeJSON(w, 200, SuccessResponse{Data: page})
 	})
 }
 
+// trackerDetail is one issue or event of the error tracker.
+func trackerDetail(read func(*http.Request) (operatorreporting.Detail, error)) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		detail, err := read(r)
+		switch {
+		case errors.Is(err, operatorreporting.ErrInvalid):
+			writeError(w, r, 400, "invalid_request", "Use a valid error tracker ID.")
+		case errors.Is(err, operatorreporting.ErrNotFound):
+			writeError(w, r, 404, "not_found", "The error tracker doesn’t have this error.")
+		case err != nil:
+			writeTrackerDown(w, r, err)
+		default:
+			writeJSON(w, 200, SuccessResponse{Data: detail})
+		}
+	})
+}
+
+func writeTrackerDown(w http.ResponseWriter, r *http.Request, err error) {
+	writeError(w, r, 503, "operator_evidence_unavailable", "The error tracker did not answer. Try again in a minute.", err)
+}
+
 func operatorRead(service *operator.Service, kind, param string) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		p, _ := principalFromContext(r.Context())
-		limit, ok := operatorPageLimit(w, r, 100)
+		limit, ok := operatorPageLimit(w, r)
 		if !ok {
 			return
 		}
@@ -457,7 +545,7 @@ func operatorRead(service *operator.Service, kind, param string) http.Handler {
 		if keys, ok := operatorListFilters[kind]; ok {
 			target = operatorFilterTarget(r.URL.Query(), keys)
 		}
-		result, err := service.Read(r.Context(), p.User, kind, target, r.URL.Query().Get("after"), limit)
+		result, err := service.Read(r.Context(), p.User, kind, target, r.URL.Query().Get("cursor"), limit)
 		if err != nil {
 			writeOperatorReadError(w, r, err)
 			return
@@ -474,7 +562,7 @@ var operatorListFilters = map[string][]string{
 	"machines":           {"q", "account", "team", "state", "platform", "version", "update"},
 	"tunnels":            {"account", "team", "machine"},
 	"blocks":             {"q", "state"},
-	"support_references": {"account", "q", "related"},
+	"support_references": {"account", "q", "related", "failures"},
 	"billing_operations": {"state", "workspace"},
 	"control_operations": {"state"},
 	"audit":              {"by", "actor", "action", "about", "result", "since", "until"},
@@ -548,7 +636,7 @@ func registerOperatorMutations(mux *http.ServeMux, opts Options) {
 			mux.Handle(route.pattern, operatorRoute(opts, operatorMutation(opts.OperatorActions, route.kind, route.param)))
 		}
 	}
-	if opts.AbuseReports != nil {
+	if opts.abuseReportsEnabled() {
 		mux.Handle("GET /v1/admin/abuse-reports", operatorRoute(opts, abuseReportList(opts.AbuseReports)))
 		mux.Handle("POST /v1/admin/abuse-reports/{report_id}/triage", operatorRoute(opts, abuseReportTriage(opts.AbuseReports)))
 	}
@@ -583,6 +671,8 @@ func operatorMutationError(w http.ResponseWriter, r *http.Request, err error) bo
 		writeError(w, r, 409, limit.Code(), planLimitMessage(limit))
 	case expectedHTTPErrorOnly(err, operatoractions.ErrForbidden):
 		writeError(w, r, 403, "forbidden", "This staff role cannot perform this action.")
+	case expectedHTTPErrorOnly(err, operatoractions.ErrStaff):
+		writeError(w, r, 409, "operator_conflict", "They can open the admin panel. Shut them out under Settings, Operators first.")
 	case expectedHTTPErrorOnly(err, operatoractions.ErrInvalid):
 		writeError(w, r, 400, "invalid_request", "Use the documented fields and current target revision.")
 	case expectedHTTPErrorOnly(err, operatoractions.ErrNotFound):
@@ -622,9 +712,15 @@ func operatorStatus(opts Options) http.Handler {
 		for name, configured := range opts.Providers {
 			providers[name+"_configured"] = configured
 		}
-		mailMode := "normal"
-		if !opts.Config.Mail.Enabled() {
-			mailMode = "off"
+		mailMode := "off"
+		if opts.Mail != nil {
+			on, err := transactionalmail.On(r.Context(), opts.Mail.DB.Pool())
+			switch {
+			case err != nil:
+				mailMode = "unknown" // the page must still say what is wrong with the server
+			case on:
+				mailMode = "normal"
+			}
 		}
 		writeJSON(w, 200, SuccessResponse{Data: map[string]any{"observed_at": time.Now().UTC(), "build": map[string]string{"version": buildinfo.Version, "commit": buildinfo.Commit}, "readiness": readiness, "dimensions": dimensions, "providers": providers, "configuration": map[string]any{"host_offline_after_seconds": opts.Config.UserMachines.OfflineAfter.Seconds(), "request_timeout_seconds": opts.Config.HTTP.RequestTimeout.Seconds(), "billing_policy": "/v1/admin/config/billing", "deployment_settings": "managed_by_deployment", "mail_mode": mailMode}}})
 	})
@@ -661,6 +757,8 @@ func adminRedriveMail(service *operator.Service) http.Handler {
 			w.WriteHeader(http.StatusNoContent)
 		case errors.Is(err, operator.ErrNotFound):
 			writeError(w, r, http.StatusConflict, "mail_not_failed", "The mail is not in the failed list. It was sent, is still retrying, or does not exist.")
+		case errors.Is(err, transactionalmail.ErrOff):
+			writeError(w, r, http.StatusConflict, "mail_off", "No mail server is set. Set one under Settings, Server.")
 		default:
 			writeError(w, r, http.StatusServiceUnavailable, "operator_unavailable", "The mail could not be requeued. Try again later.", err)
 		}

@@ -67,7 +67,7 @@ def unlock(dev):
 def setv(ctl, name, value, machine=None):
     args = ['env', 'set', name, '--value-stdin'] + (['--machine', machine] if machine else [])
     done = ctl.pb(*args, input=value.encode(), timeout=120)
-    if done.rc != 0 and 'locked' in done.text + done.errtext:  # a Linux machine without a Secret Service forgets the unlock after 15 minutes
+    if done.rc != 0 and 'locked' in done.text + done.errtext:  # a Linux machine without a Secret Service forgets the unlock at a restart
         unlock(ctl)
         done = ctl.pb(*args, input=value.encode(), timeout=120)
     assert done.rc == 0, 'set %s%s: %s' % (name, ' on ' + machine if machine else '', (done.text + done.errtext)[-200:])
@@ -199,7 +199,7 @@ def t_rotation(ctl, devices):
             assert until(ctl, dev, {name: value}) == {name: value}, '%s never received the value before the revoke' % dev.name
             before[dev.name] = fence(host(ctl, dev.alias))
         revoke(ctl, machine_id)
-        # A removal never withholds ENV from the others (bbb8f2bb2): delivery stays published and applied at the same fence.
+        # A removal never withholds ENV from the others: delivery stays published and applied at the same fence.
         time.sleep(10)
         for dev in devices.values():
             ctl.pb('exec', dev.alias, '--', *true_argv(dev), timeout=120)

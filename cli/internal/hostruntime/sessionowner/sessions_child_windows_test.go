@@ -17,7 +17,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/windowssecurity"
 )
 
-// DeepSeek B4b: the sessions process runs as the login user, not SYSTEM, so the catalog and descriptor it publishes
+// The sessions process runs as the login user, not SYSTEM, so the catalog and descriptor it publishes
 // are that user's own. The host child (the same user) must read them back; a catalog other accounts may write is
 // refused.
 func TestSessionsPublishedAsTheLoginUserReadBack(t *testing.T) {

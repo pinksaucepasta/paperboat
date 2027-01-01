@@ -1,5 +1,5 @@
 #!/bin/sh
-# Run ON a disposable Linux host with INSTALL_LINE, an unused install line, in the environment (selfhost_rows.sh does): CHECKLIST S4-07,
+# Run ON a disposable Linux host with INSTALL_LINE, an unused install line, in the environment (selfhost_rows.sh does):
 # the pbh maintenance commands on a freshly added node. Wrong arguments are refused. Removes the node and its data on exit; remove it in
 # the console or the admin panel too.
 set -u

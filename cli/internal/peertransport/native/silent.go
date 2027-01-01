@@ -6,7 +6,6 @@ import (
 	"net"
 	"time"
 
-	"github.com/pinksaucepasta/paperboat/cli/internal/peertransport/mesh"
 	"github.com/pinksaucepasta/paperboat/shared/diagnosticlog"
 	"github.com/pinksaucepasta/paperboat/shared/safego"
 )
@@ -14,8 +13,8 @@ import (
 const (
 	// silentAfter is how long a shared association may carry nothing at all from the machine, while a stream waits on it,
 	// before another one is dialed beside it. A live machine acknowledges the stream's first packet within a round trip,
-	// however slow its admission is, and sends a keepalive every 3 s. No shorter than mesh.SessionHeld: until then the dial could not reach another worker.
-	silentAfter = mesh.SessionHeld
+	// however slow its admission is, and sends a keepalive every 3 s.
+	silentAfter = 4 * time.Second
 	// replacedCheck is how soon a waiting stream notices that another one replaced its silent association.
 	replacedCheck = 250 * time.Millisecond
 	// replaceDialBound is shorter than mesh heldContactWait (3 s): a dial that stays without any answer longer takes the

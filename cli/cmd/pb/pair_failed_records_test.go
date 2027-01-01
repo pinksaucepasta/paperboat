@@ -106,10 +106,8 @@ func (c *failingInstallComputer) recordList() string {
 	return strings.Join(ids, ",")
 }
 
-// Windows test machine, 2026-11-10: the server accepted each pairing and the local service installation then failed,
-// 18 times; every attempt left its machine record in the account (Windows test machine-2 … Windows test machine-19), because each
-// reset noted only the last record and the note forgot the one before. A computer whose pairing keeps
-// failing has one record: each new attempt takes over the unfinished one before it.
+// A pairing that keeps failing after the server accepted it has one record in the account: each new attempt takes over
+// the unfinished one before it.
 func TestAPairingThatKeepsFailingLeavesOneMachineRecord(t *testing.T) {
 	computer := newFailingInstallComputer(t)
 	for attempt := 1; attempt <= 3; attempt++ {
@@ -133,10 +131,9 @@ func TestAPairingThatKeepsFailingLeavesOneMachineRecord(t *testing.T) {
 	}
 }
 
-// F1-09 stays: a record that worked is replaced only once a pairing works. Failed attempts in between
-// take over each other, never the working record, and a replace call that cannot reach the server
-// loses nothing: the working pairing replaces every record this computer left, the oldest last (its
-// name and local address are the ones the new machine keeps).
+// A record that worked is replaced only once a pairing works. Failed attempts in between take over each other, never
+// the working record, and a replace call that cannot reach the server loses nothing: the working pairing replaces every
+// record this computer left, the oldest last (its name and local address are kept).
 func TestFailedPairingsKeepTheWorkingRecordUntilOnePairingWorks(t *testing.T) {
 	computer := newFailingInstallComputer(t)
 	computer.register("machine_old")

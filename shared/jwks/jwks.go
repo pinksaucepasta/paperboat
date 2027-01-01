@@ -35,11 +35,9 @@ type jwk struct {
 	X         string `json:"x"`
 }
 
-// Trust applies trust documents and never re-trusts a key id once any document withdrew it. A rolling
-// rotation behind several control-plane instances can serve new-then-old; without this the node would
-// trust the withdrawn key again until its next poll (Teleport lib/auth/rotate.go: a rotation phase never
-// goes back; TUF: a client never accepts older metadata). The zero value is ready; the set lives as long
-// as the Trust, one process, and is bounded.
+// Trust applies trust documents and never re-trusts a key id once any document withdrew it: a rolling
+// rotation behind several control-plane instances can serve new-then-old, which would trust the withdrawn
+// key until the next poll. The zero value is ready; the set lives as long as the Trust and is bounded.
 type Trust struct {
 	mu        sync.Mutex
 	withdrawn map[string]struct{}

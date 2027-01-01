@@ -128,9 +128,6 @@ func (o *Outbox) run(ctx context.Context, j job) error {
 		}
 		return o.paid.ScheduleCancelAtPeriodEnd(ctx, j.target)
 	case jobConfirmation:
-		if !o.mail.Enabled() {
-			return nil // no mail can be sent, and the address must not wait in the queue for a day it can
-		}
 		return o.db.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
 			_, err := transactionalmail.EnqueueOnceTx(ctx, tx, "account-deleted:"+j.userID, deletedMessage(o.mail, j.recipient))
 			return err
@@ -154,6 +151,10 @@ func (o *Outbox) forgetActor(ctx context.Context, j job) error {
 		var reached int64
 		var err error
 		if reached, done, err = audit.ForgetActorTx(ctx, tx, j.userID, after); err != nil {
+			return err
+		}
+		// The erase does not see what was written while it waited for the account's lock.
+		if _, err = tx.Exec(ctx, `DELETE FROM product_usage_days WHERE account_id=$1`, j.userID); err != nil {
 			return err
 		}
 		_, err = tx.Exec(ctx, `UPDATE account_deletion_jobs SET target=$2, attempts=0 WHERE id=$1`, j.id, strconv.FormatInt(reached, 10))

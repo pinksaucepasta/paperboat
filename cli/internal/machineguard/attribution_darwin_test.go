@@ -40,9 +40,9 @@ func TestPCBListAttributesALiveLoopbackConnectionToItsUID(t *testing.T) {
 	}
 }
 
-// TestPCBListAttributesAnIPv6LoopbackConnectionToItsUID is the F23-02 check of the ::1 layout (inp_dependfaddr and
-// inp_dependladdr at 48 and 64), which was only read from xnu's headers until a live Mac ran it. On failure it logs
-// the pcb records that carry the connection's ports, so a wrong offset can be read off the bytes.
+// TestPCBListAttributesAnIPv6LoopbackConnectionToItsUID checks the ::1 layout (inp_dependfaddr and inp_dependladdr at
+// 48 and 64) on a live Mac. On failure it logs the pcb records that carry the connection's ports, so a wrong offset can
+// be read off the bytes.
 func TestPCBListAttributesAnIPv6LoopbackConnectionToItsUID(t *testing.T) {
 	listener, err := net.Listen("tcp6", "[::1]:0")
 	if err != nil {
@@ -72,13 +72,11 @@ func TestPCBListAttributesAnIPv6LoopbackConnectionToItsUID(t *testing.T) {
 
 const churnRounds = 6
 
-// TestPCBListAttributionUnderTupleReuseChurn is the macOS twin of the Linux churn test (F23-02): a client port reused
-// after a reset reaches the gateway as the same tuple, and each connection is attributed to its user only while its
-// own connecting socket is live; the reset client's stale accepted connection is refused, never given a uid.
-// The round count is small on purpose: macOS drops the SYN of about every other reused tuple and the client
-// retransmits it after exactly 1 s (measured on macos-latest: 100 rounds took 49 s of dial per network, 109 s a
-// run, so -count=20 outran the 15 min workflow timeout). Six rounds still run both kernel paths (immediate and
-// retransmitted reuse) twice or more; more rounds only add kernel retransmit waits.
+// TestPCBListAttributionUnderTupleReuseChurn is the macOS twin of the Linux churn test: a client port reused after a
+// reset reaches the gateway as the same tuple, and each connection is attributed to its user only while its own
+// connecting socket is live; the reset client's stale accepted connection is refused, never given a uid. The round
+// count is small on purpose: macOS drops the SYN of about every other reused tuple and the client retransmits it after
+// 1 s, so more rounds only add kernel retransmit waits.
 func TestPCBListAttributionUnderTupleReuseChurn(t *testing.T) {
 	for _, network := range []string{"tcp4", "tcp6"} {
 		host := map[string]string{"tcp4": "127.0.0.1", "tcp6": "[::1]"}[network]
@@ -151,9 +149,9 @@ func logPCBRecords(t *testing.T, tuple socketTuple) {
 	}
 }
 
-// TestPCBListAttributionBudget (opt-in: PB_PCB_SCALE=1, needs a raised fd limit) holds loopback connections and
-// times attribution. macOS budget (F23-01): <=2 ms worst at 1,000 sockets, <=15 ms worst at 10,000 sockets; the
-// pcb-list copy is linear in the host's sockets and macOS has no per-connection lookup.
+// TestPCBListAttributionBudget (opt-in: PB_PCB_SCALE=1, needs a raised fd limit) holds loopback connections and times
+// attribution. macOS budget: <=2 ms worst at 1,000 sockets, <=15 ms worst at 10,000 sockets; the pcb-list copy is
+// linear in the host's sockets and macOS has no per-connection lookup.
 func TestPCBListAttributionBudget(t *testing.T) {
 	if os.Getenv("PB_PCB_SCALE") != "1" {
 		t.Skip("set PB_PCB_SCALE=1 to hold up to 10,000 sockets")

@@ -29,8 +29,8 @@ import (
 
 type Coordinator struct {
 	cfg CoordinatorConfig
-	// lifeMu guards lifeCancel apart from mu: Stop cancels every running stage before it waits for mu (a
-	// reconcile holds mu while a stage runs). Prior art: Tailscale's shutdownCertRefreshLoop runs without b.mu.
+	// lifeMu guards lifeCancel apart from mu: Stop cancels every running stage before it waits for mu (a reconcile holds mu
+	// while a stage runs).
 	lifeMu     sync.Mutex
 	lifeCancel context.CancelFunc
 	// stageParent is the running reconcile's caller ctx (under mu), which every stage's budget derives from.
@@ -62,10 +62,11 @@ type Coordinator struct {
 	// claimMachines is every machine of the last complete inventory read, online or not (guarded by mu);
 	// the guard releases claims only against it. Nil until the first complete read.
 	claimMachines []string
-	// portNames is each listed machine's server port names and front desk, and machineAliases how many inventory
+	// portNames is each listed machine's port names and front desk in the selected workspace, and machineAliases how many inventory
 	// machines carry each name, from the last ApplyMachines (guarded by mu): browser routes read both.
 	portNames      map[string]api.MachineServicesMachine
 	machineAliases map[string]int
+	shortNames     []string // of services (lanroute.ShortNames)
 	// names is which machine each local name means, from the last ApplyNamedMachines (guarded by mu).
 	names           daemonrpc.MachineNames
 	cleanups        []*generationCleanup
@@ -107,7 +108,9 @@ type Coordinator struct {
 	lastRevision uint64
 	haveSnapshot bool
 	domain       atomic.Pointer[string] // the local access domain, as the machine guard reports it
-	private      privateDomains
+	// pages is the last listing for the gateway's local pages, read without mu: a reconciliation holds that for long.
+	pages   atomic.Pointer[listedPages]
+	private privateDomains
 }
 
 // connectTimeout bounds connecting to the protected machine-name service and stopping the coordinator.
@@ -294,27 +297,31 @@ func (c *Coordinator) applyInventoryLocked(ctx context.Context, machines []api.U
 	for alias := range names.Shared {
 		ambiguous[alias] = true
 	}
-	names.Owner = lanroute.NameServiceMachines(names.Owner, ambiguous, lanroute.ServiceMachines(machines, lanroute.InWorkspace(services, names.Workspace)))
+	selected := lanroute.InWorkspace(services, names.Workspace) // only its services, names and front desks are named here
+	names.Owner = lanroute.NameServiceMachines(names.Owner, ambiguous, lanroute.ServiceMachines(machines, selected))
 	if c.cfg.ObserveServices != nil && c.cfg.ObserveServices(machines, services, names, c.localDomain()) {
 		c.wakeInventory()
 	}
+	serviceNames := lanroute.Names(selected, names.Owner, names.Shared)
 	claimMachines := make([]string, 0, len(machines))
 	for _, m := range machines {
 		if m.ID != "" {
 			claimMachines = append(claimMachines, m.ID)
 		}
 	}
-	byID := make(map[string]api.MachineServicesMachine, len(services))
+	byID, listed := make(map[string]api.MachineServicesMachine, len(services)), make(map[string]api.MachineServicesMachine, len(services))
 	// A listed service stays forwarded until the next list (topic, nudge or idle refresh) or until
 	// its machine leaves the inventory; the server's snapshot lease is the host's to renew.
-	for _, service := range services {
+	for i, service := range services {
 		if service.ExpiresAt.After(listedAt) {
-			byID[service.MachineID] = service
+			byID[service.MachineID], listed[service.MachineID] = service, selected[i]
 		}
 	}
 	for _, service := range byID { // a published LAN host holds a claim like a machine
-		for _, lan := range servedLANHosts(service.LANServices) {
-			claimMachines = append(claimMachines, machineguard.ServiceClaimPrefix+lan.ID)
+		for _, lan := range servedLANHosts(service.LANServices, serviceNames) {
+			if lan.Port == 0 {
+				claimMachines = append(claimMachines, machineguard.ServiceClaimPrefix+lan.ID)
+			}
 		}
 	}
 	machineAliases := make(map[string]int, len(machines))
@@ -325,8 +332,9 @@ func (c *Coordinator) applyInventoryLocked(ctx context.Context, machines []api.U
 	}
 	c.mu.Lock()
 	c.claimMachines = claimMachines
-	c.portNames, c.machineAliases, c.names = byID, machineAliases, names
+	c.portNames, c.machineAliases, c.names, c.shortNames = listed, machineAliases, names, lanroute.ShortNames(selected, serviceNames, names.Owner, names.Shared)
 	c.mu.Unlock()
+	c.pages.Store(&listedPages{byID: listed, owner: names.Owner})
 	peers := make([]*daemonrpc.PeerUpdate, 0, len(machines))
 	for _, m := range machines {
 		if m.AssignedIP == "" || !m.NetworkApproved || !m.Online || m.State != "online" {
@@ -338,10 +346,10 @@ func (c *Coordinator) applyInventoryLocked(ctx context.Context, machines []api.U
 			ports, udpPorts = portNumbers(service.Services), portNumbers(service.UDPServices)
 		}
 		peers = append(peers, &daemonrpc.PeerUpdate{PeerId: m.ID, Alias: m.Alias,
-			AssignedIp: m.AssignedIP, Approved: m.NetworkApproved, Online: m.Online, ExportedPorts: ports, UDPPorts: udpPorts, Services: servedLANHosts(service.LANServices)})
+			AssignedIp: m.AssignedIP, Approved: m.NetworkApproved, Online: m.Online, ExportedPorts: ports, UDPPorts: udpPorts, Services: servedLANHosts(service.LANServices, serviceNames)})
 	}
 	for _, m := range serviceMachines { // no address and no ports: only its services are served here
-		peers = append(peers, &daemonrpc.PeerUpdate{PeerId: m.ID, Alias: m.Alias, Approved: true, Online: true, Services: servedLANHosts(byID[m.ID].LANServices)})
+		peers = append(peers, &daemonrpc.PeerUpdate{PeerId: m.ID, Alias: m.Alias, Approved: true, Online: true, Services: servedLANHosts(byID[m.ID].LANServices, serviceNames)})
 	}
 	c.inventoryRevision++
 	revision := c.inventoryRevision
@@ -605,7 +613,7 @@ func (c *Coordinator) deferToPendingRetry(peers []*daemonrpc.PeerUpdate, revisio
 func samePeer(a, b *daemonrpc.PeerUpdate) bool {
 	return (a == nil) == (b == nil) && (a == nil || a.PeerId == b.PeerId && a.Alias == b.Alias &&
 		a.AssignedIp == b.AssignedIp && a.Online == b.Online && a.Approved == b.Approved &&
-		slices.Equal(a.ExportedPorts, b.ExportedPorts) && slices.Equal(a.UDPPorts, b.UDPPorts) && slices.Equal(a.Services, b.Services))
+		slices.Equal(a.ExportedPorts, b.ExportedPorts) && slices.Equal(a.UDPPorts, b.UDPPorts) && reflect.DeepEqual(a.Services, b.Services))
 }
 
 // PendingLocalAccessStep names the local access step still being retried after the last reconciliation
@@ -697,10 +705,9 @@ func (c *Coordinator) applySnapshotLocked(parent context.Context, peers []*daemo
 			c.rpcBackend.ApplyPeerSnapshot(nil, revision, nil, daemonrpc.MachineNames{})
 			return err
 		}
-		// RPC status must describe acquired native listeners, while browser URLs
-		// can still offer an independently authorized route to an occupied port.
-		// The address is the one the guard bound them on: its per-uid claim differs from the server's preferred
-		// address when another OS user holds that one (a test VM, 2026-11-05: pb resolve said .3, the port was on .18).
+		// RPC status must describe acquired native listeners, while browser URLs can still offer an independently authorized
+		// route to an occupied port. The address is the one the guard bound them on, which differs from the server's preferred
+		// address when another OS user holds that one.
 		c.mu.Lock()
 		active := make(map[string]bool)
 		bound := make(map[string]string)

@@ -49,7 +49,7 @@ func TestSSHDoctorNamesAPendingHostKeyChange(t *testing.T) {
 	}
 }
 
-// C066 on Windows: `pb ssh <machine> -- <command>` runs SSH in pb, so a changed host key arrives as the handshake's
+// On Windows `pb ssh <machine> -- <command>` runs SSH in pb, so a changed host key arrives as the handshake's
 // ErrKnownHosts. It gets the trust-host refusal Linux and macOS print after OpenSSH's exit 255.
 func TestPbSSHInProcessNamesAPendingHostKeyChange(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

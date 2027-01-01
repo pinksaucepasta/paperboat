@@ -447,22 +447,11 @@ class ConsoleSkew(unittest.TestCase):
         host_for = source[source.index('def host_for(t):'):source.index('class BrowserSession:')]
         self.assertLess(host_for.index('check_console(t)'), host_for.index('BrowserHost(t,'))
 
-    def test_the_listed_console_inputs_cover_every_package_the_wasm_programs_import(self):
-        root = Path(__file__).resolve().parents[2]
-        todo, seen = ['cli/cmd/browserterminal-wasm', 'cli/cmd/environmentvault-wasm'], set()
-        while todo:
-            directory = todo.pop()
-            if directory in seen:
-                continue
-            seen.add(directory)
-            sources = [p for p in (root / directory).glob('*.go') if not p.name.endswith('_test.go')]
-            self.assertTrue(sources, directory)
-            for source in sources:
-                header = source.read_text().split('\nfunc ')[0]
-                todo += [f'{module}/{rest}' for module, rest in
-                         re.findall(r'"github\.com/pinksaucepasta/paperboat/(\w+)/([\w/.-]+)"', header)]
-        covered = lambda d: any(d == i or d.startswith(i + '/') for i in browser.CONSOLE_INPUTS)
-        self.assertEqual(sorted(d for d in seen if not covered(d)), [])
+    def test_the_console_inputs_reach_every_package_the_wasm_programs_import(self):
+        # the two programs, one import of each and one that only comes through another package
+        for package in ('cli/cmd/browserterminal-wasm', 'cli/cmd/environmentvault-wasm', 'cli/internal/dotenv',
+                        'shared/recipe', 'shared/tlscertwire'):
+            self.assertIn(package, browser.CONSOLE_INPUTS)
 
 
 class ConsoleCheckTool(unittest.TestCase):

@@ -66,7 +66,7 @@ func TestPipelinedExecRefusalIsNotStarted(t *testing.T) {
 		"admission": func(string) execMessage {
 			return execMessage{err: errors.Join(tailnet.ErrAdmission, errors.New("denied"))}
 		},
-		// P-25: a policy-denied exec read the host's refusal as the bare stream reset and was reported as uncertain.
+		// A policy-denied exec read the host's refusal as the bare stream reset and was reported as uncertain.
 		"bare refusal reset": func(string) execMessage {
 			return execMessage{err: &quic.StreamError{StreamID: 156, ErrorCode: native.AdmissionDenied, Remote: true}}
 		},
@@ -84,7 +84,7 @@ func TestPipelinedExecRefusalIsNotStarted(t *testing.T) {
 		if !errors.As(err, &refused) {
 			t.Fatalf("%s refusal: %v, want errNotAdmitted (DialExec reports not started)", name, err)
 		}
-		// No uncertain marker anywhere in the chain: the local API and pb exec look for it with errors.As (P-25).
+		// No uncertain marker anywhere in the chain: the local API and pb exec look for it with errors.As.
 		var uncertain *ExecStartUncertainError
 		var coded interface{ LocalAPICode() string }
 		if errors.As(err, &uncertain) || errors.As(err, &coded) && coded.LocalAPICode() == "exec_start_uncertain" {

@@ -31,10 +31,6 @@ const (
 	DefaultHeaderTimeout = 20 * time.Second
 	credentialLifetime   = 90 * time.Second
 	maxErrorBody         = 4 << 10
-	// holdHeaderTimeout bounds a hold: the machine copies the file on its own disk before it answers. The edge gives a
-	// machine 100 s to its first byte (edgehttp originFirstByteTimeout), so this one ends first.
-	// shortcut: a copy slower than this fails, answer before copying when files that large need it.
-	holdHeaderTimeout = 90 * time.Second
 )
 
 var (
@@ -50,6 +46,8 @@ var (
 	ErrFileTooLarge       = errors.New("inbox file is too large to hold")
 	// ErrCapabilityDisabled: the machine has turned file receiving off.
 	ErrCapabilityDisabled = errors.New("inbox capability is disabled on the machine")
+	// ErrCopying: the machine still copies the file; Hold asks again with the same request.
+	ErrCopying = errors.New("inbox machine is still copying the file")
 	// ErrNoRoom: the machine has no room to hold the file for an app.
 	ErrNoRoom = errors.New("inbox machine has no room to hold the file")
 )
@@ -122,7 +120,6 @@ func New(config Config) (*Dispatcher, error) {
 	}
 	// A redirect would forward a one-shot credential to another host.
 	copied := *client
-	copied.Timeout = 0
 	copied.CheckRedirect = func(*http.Request, []*http.Request) error { return errors.New("inbox dispatch redirect rejected") }
 	d.client = &copied
 	d.resolve, d.eligible = d.resolveRoute, d.eligibleMachine
@@ -181,7 +178,7 @@ func (d *Dispatcher) Size(ctx context.Context, request Request) (int64, error) {
 }
 
 // Hold has the machine keep a copy of one Inbox file for an app of the actor to collect, and returns its size. The bytes
-// stay on the machine: the app collects them from there.
+// stay on the machine: the app collects them from there. A copy that takes longer than a request is ErrCopying.
 func (d *Dispatcher) Hold(ctx context.Context, request Request) (int64, error) {
 	response, err := d.call(ctx, http.MethodPost, "inbox_hold", "inbox:hold", request)
 	if err != nil {
@@ -202,6 +199,8 @@ func (d *Dispatcher) Hold(ctx context.Context, request Request) (int64, error) {
 
 func statusError(status int) error {
 	switch status {
+	case http.StatusAccepted:
+		return ErrCopying
 	case http.StatusRequestEntityTooLarge:
 		return ErrFileTooLarge
 	case http.StatusInsufficientStorage:
@@ -238,24 +237,17 @@ func (d *Dispatcher) call(ctx context.Context, method, class, scope string, requ
 	httpRequest.Header.Set("Authorization", "Bearer "+token)
 	httpRequest.Header.Set("X-Paperboat-Operation-Id", request.OperationID)
 	httpRequest.Header.Set("Cache-Control", "no-store")
+	// The client's own transport dials the edge that serves the machine now. Answers are a few bytes, so one limit covers
+	// the whole exchange.
 	client := *d.client
-	//paperboat:allow-source-policy default-http owner=inboxdispatch reason=owned-clone-header-timeout-no-redirect
-	transport := http.DefaultTransport.(*http.Transport).Clone()
-	if base, ok := d.client.Transport.(*http.Transport); ok && base != nil {
-		transport = base.Clone()
-	}
-	transport.ResponseHeaderTimeout = d.headerTimeout
-	if class == "inbox_hold" {
-		transport.ResponseHeaderTimeout = holdHeaderTimeout
-	}
-	client.Transport = transport
+	client.Timeout = d.headerTimeout
 	response, err := client.Do(httpRequest)
 	if err != nil {
 		slog.WarnContext(ctx, "inbox request did not reach the machine", "class", class, "machine_id", request.MachineID, "error", err.Error())
 		return nil, errors.Join(ErrMachineUnreachable, err)
 	}
 	switch response.StatusCode {
-	case http.StatusOK, http.StatusNotFound, http.StatusConflict, http.StatusRequestEntityTooLarge, http.StatusInsufficientStorage:
+	case http.StatusOK, http.StatusAccepted, http.StatusNotFound, http.StatusConflict, http.StatusRequestEntityTooLarge, http.StatusInsufficientStorage:
 	default:
 		// The user sees "the machine did not answer"; the status tells an operator why. The start of
 		// the body names the refusing party (the daemon answers a JSON error code, the edge text).

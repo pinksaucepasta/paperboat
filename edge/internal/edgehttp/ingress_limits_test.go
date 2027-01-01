@@ -358,7 +358,7 @@ func TestIngressRetainsTransferAndCleanupCauses(t *testing.T) {
 	next.Release()
 }
 
-// Audit T11: the server's configured set replaces the defaults on new and current keys alike,
+// The server's configured set replaces the defaults on new and current keys alike,
 // and an invalid set changes nothing.
 func TestServerIngressLimitsApplyToCurrentKeys(t *testing.T) {
 	registry, err := NewDataCarrierRouteRegistry(DataCarrierRouteRegistryConfig{})
@@ -434,8 +434,8 @@ func (nopReadWriteCloser) Read([]byte) (int, error)    { return 0, io.EOF }
 func (nopReadWriteCloser) Write(p []byte) (int, error) { return len(p), nil }
 func (nopReadWriteCloser) Close() error                { return nil }
 
-// An operator reads back what an edge applies from one log line, including the first answer, which equals
-// the defaults and used to change nothing silently (F21-47).
+// An operator reads back what an edge applies from one log line, also when the first answer equals the
+// defaults.
 func TestEdgeLogsTheIngressLimitsItApplies(t *testing.T) {
 	var logged bytes.Buffer
 	previous := slog.Default()

@@ -108,8 +108,10 @@ func TestDarwinGuardKernel(t *testing.T) {
 	if os.Geteuid() != 0 {
 		t.Fatal("root required")
 	}
+	previousAnchor, previousPrefix := darwinAnchor, darwinPrefix
+	defer func() { darwinAnchor, darwinPrefix = previousAnchor, previousPrefix }() // after every cleanup below
 	darwinAnchor = "com.apple/000.paperboat-review-guard"
-	darwinPrefix = "{ 127.100.23.68 127.100.23.69 }"
+	darwinPrefix = "{ 127.100.23.68 127.100.23.69 " + splitdns.BrowserGatewayIP + " " + redirectListenIP + " }"
 	existing, checkErr := exec.Command("/sbin/pfctl", "-a", darwinAnchor, "-sr").Output()
 	if checkErr != nil || strings.TrimSpace(string(existing)) != "" {
 		t.Fatal("test anchor already exists or cannot be inspected", checkErr)
@@ -131,7 +133,7 @@ func TestDarwinGuardKernel(t *testing.T) {
 	defer func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
-		for _, address := range []string{"127.100.23.68", "127.100.23.69"} {
+		for _, address := range []string{redirectListenIP} {
 			if exists, _ := darwinAliasExists(address); exists {
 				_, _ = darwinRun(ctx, "", "/sbin/ifconfig", "lo0", "-alias", address)
 			}
@@ -293,7 +295,7 @@ func TestDarwinGuardKernel(t *testing.T) {
 	if err = listener.Close(); err != nil {
 		t.Fatal(err)
 	}
-	// Closing the protected lease retires its alias; an unrelated wildcard must
+	// Closing the protected lease withdraws its redirect; an unrelated wildcard must
 	// not inherit cached traffic, even when the caller is the former owner.
 	wildcard, err := net.Listen("tcp4", fmt.Sprintf("0.0.0.0:%d", port))
 	if err != nil {

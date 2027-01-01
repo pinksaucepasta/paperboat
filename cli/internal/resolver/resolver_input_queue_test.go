@@ -6,8 +6,8 @@ import (
 	"time"
 )
 
-// N11: typing faster than the host answers backs up instead of failing; nothing is lost or reordered, and a
-// terminal that ends stops the wait.
+// Typing faster than the host answers backs up instead of failing; nothing is lost or reordered, and a terminal that
+// ends stops the wait.
 func TestInputQueueWaitsForRoomInsteadOfFailing(t *testing.T) {
 	q := NewTerminalInputQueue(2)
 	done := make(chan struct{})

@@ -31,7 +31,7 @@ func finishedAs(t *testing.T, operation string, err error) []string {
 	return codes
 }
 
-// GO-3A, GO-39, GO-4T: expected endings are observed; the same endings with a fault beside them are still sent.
+// Expected endings are observed; the same endings with a fault beside them are still sent.
 func TestExpectedRuntimeFailuresAreObservedNotCaptured(t *testing.T) {
 	missingSudo := sudoRefusal("Installing", &fs.PathError{Op: "fork/exec", Path: "/usr/bin/sudo", Err: syscall.ENOENT}, "")
 	notAllowed := sudoRefusal("Installing", &exec.ExitError{}, "user is not in the sudoers file")

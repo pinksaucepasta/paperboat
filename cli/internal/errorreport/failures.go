@@ -10,11 +10,10 @@ import (
 	"github.com/getsentry/sentry-go/attribute"
 )
 
-// FailureMetric counts failures by reason (component, operation, stage, code, cause, outcome). The daemon
-// keeps the counts locally and sends only the increase since the last upload, like Tailscale's
-// clientmetric deltas, so "failures by reason per release" can be read in GlitchTip without the
-// user reporting anything. Every label is a fixed code from the fault catalog: never an address,
-// hostname, path, email or user content.
+// FailureMetric counts failures by reason (component, operation, stage, code, cause, outcome). The
+// daemon keeps the counts locally and uploads only the increase, so failures by reason per release
+// can be read without the user reporting anything. Every label is a fixed code from the fault
+// catalog: never an address, hostname, path, email or user content.
 const FailureMetric = "paperboat.failure.count"
 
 const (

@@ -19,7 +19,7 @@ import (
 // PAPERBOAT_E2E_BACKENDS (comma separated host:port), round-robin over the healthy ones. A backend
 // whose connection is refused is dropped at once and the request goes to the next (nothing was sent),
 // and a probe of /healthz every 500 ms brings it back. Long-lived connections to a killed instance
-// break; their clients reconnect through the proxy. Prior art: Envoy and Caddy upstream health checks.
+// break; their clients reconnect through the proxy.
 func TestE2EProxy(t *testing.T) {
 	directory, backends := os.Getenv("PAPERBOAT_E2E_DIR"), strings.Split(os.Getenv("PAPERBOAT_E2E_BACKENDS"), ",")
 	if directory == "" || backends[0] == "" {

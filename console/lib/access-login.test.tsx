@@ -130,8 +130,8 @@ test("the page's HTML is the brand screen with a spinner, not a blank page, unti
 
 test("a member whose team's SSO sign-in is due is led to it and back to the same tunnel", () => {
   const page = renderToStaticMarkup(
-    <Problem error={new ApiError(403, "team_sso_required", "Use SSO.")} transaction="t1" />,
+    <Problem error={new ApiError(403, "team_sso_required", "Use SSO.", { team_id: "acme" })} transaction="t1" />,
   )
-  expect(page).toContain("Sign in with your company’s SSO")
-  expect(page).toContain("/.paperboat/access/login?switch=1&amp;transaction_id=t1")
+  expect(page).toContain("Company sign-in")
+  expect(page).toContain("/login/team/acme?return_to=%2F.paperboat%2Faccess%2Flogin%3Ftransaction_id%3Dt1")
 })

@@ -30,10 +30,7 @@ void main() {
     expect(find.text('Help and privacy'), findsOneWidget);
     expect(find.text('Permissions'), findsOneWidget);
     expect(find.text('Report a problem'), findsOneWidget);
-    expect(
-      find.text('Version 0.1.0 (1), privacy policy and licences'),
-      findsOneWidget,
-    );
+    expect(find.text('Version 0.1.0'), findsOneWidget);
   });
 
   group('About', () {
@@ -68,14 +65,14 @@ void main() {
       );
     });
 
-    testWidgets('a server without a policy address says so', (tester) async {
+    testWidgets('a server without a policy address hides the row', (
+      tester,
+    ) async {
       final core = FakeCore()..onAboutInfo = () async => const AboutInfo();
       await pumpApp(tester, core);
       await openRow(tester, 'About Paperboat');
-      expect(
-        find.textContaining('publishes no privacy policy address'),
-        findsOneWidget,
-      );
+      expect(find.text('Privacy policy'), findsNothing);
+      expect(find.text('Open-source licenses'), findsOneWidget);
     });
 
     testWidgets('an address that could not be loaded is asked for again', (
@@ -102,7 +99,7 @@ void main() {
     testWidgets('the open-source licences open', (tester) async {
       await pumpApp(tester, FakeCore());
       await openRow(tester, 'About Paperboat');
-      await tester.tap(find.text('Open-source licences'));
+      await tester.tap(find.text('Open-source licenses'));
       await settle(tester);
       expect(find.byType(LicensePage), findsOneWidget);
     });

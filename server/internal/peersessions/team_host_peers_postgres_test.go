@@ -10,9 +10,7 @@ import (
 )
 
 // A member's CLI document names every team host it may use (teamHostPeers). The binding check of a (member, host)
-// pair does not depend on the capability, yet it ran once per capability: prod 11-19, a member of a team with 6 hosts
-// spent ~150 ms per build in it (about 2.5 ms a call), and the whole account's configurations were rebuilt about
-// once a second. It must run once per host.
+// pair does not depend on the capability, so it must run once per host, not once per capability.
 func TestTeamHostPeersChecksEachHostBindingOnceOnPostgres(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Minute)
 	defer cancel()

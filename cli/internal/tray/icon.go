@@ -29,7 +29,7 @@ func (i Icon) String() string {
 
 func (i Icon) badged() bool { return i >= IconAttention }
 
-// dim is the alpha of a dimmed part (Tailscale's grey dots; a macOS template keeps alpha).
+// dim is the alpha of a dimmed part (a macOS template keeps alpha).
 const dim = 0.35
 
 // The boat is marketing/public/brand/paperboat-mark-ink.svg: steps of 60 units, a 10 x 6 step grid. Each rect is
@@ -52,15 +52,14 @@ func Render(state Icon, size int, ink color.NRGBA) *image.NRGBA {
 	return draw(state, size, size, step, ox, oy, newBadge(state, size), ink)
 }
 
-// MenuBarWidth and MenuBarHeight are the macOS menu bar image in pixels, drawn for a 2x display: 24 x 18 pt, the
-// height of Tailscale's menu bar icon.
+// MenuBarWidth and MenuBarHeight are the macOS menu bar image in pixels, drawn for a 2x display: 24 x 18 pt.
 const (
 	MenuBarWidth  = 48
 	MenuBarHeight = 36
 )
 
-// RenderMenuBar draws the macOS menu bar template image: the boat at 4 px per step (20 x 12 pt) and Tailscale's badge
-// proportions (an 11 pt disc with a 1 pt stroked glyph, measured from its 2x menu bar), anti-aliased for Retina.
+// RenderMenuBar draws the macOS menu bar template image: the boat at 4 px per step (20 x 12 pt) and a badge (an 11 pt
+// disc with a 1 pt stroked glyph), anti-aliased for Retina.
 func RenderMenuBar(state Icon) *image.NRGBA {
 	b := badgeShape{cx: 38, cy: 11, r: 10, ring: 12, stroke: 1.1}
 	switch state {

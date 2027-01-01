@@ -8,7 +8,7 @@ import (
 	wire "github.com/pinksaucepasta/paperboat/shared/storedfiles"
 )
 
-// PutStored checks parts against the row's count and total only: file sizes are sealed (L12).
+// PutStored checks parts against the row's count and total only: file sizes are sealed.
 func TestValidateStoredPartsMatchCountAndTotal(t *testing.T) {
 	recipients := []wire.Recipient{{MachineID: "m1"}}
 	part := func(index, file int, offset, plain int64) wire.Part {

@@ -37,7 +37,7 @@ func ownerDescriptorDACL(sid string) string {
 }
 
 // custody accepts a path owned by SYSTEM with systemDACL, or one owned by the login user sid with ownerDACL: the
-// sessions process publishes its catalog as the login user (contract B8). Any other owner or DACL, or a reparse
+// sessions process publishes its catalog as the login user. Any other owner or DACL, or a reparse
 // point anywhere on the path, is refused.
 func custody(path, sid, systemDACL, ownerDACL string) error {
 	if err := rejectCatalogReparse(path); err != nil {

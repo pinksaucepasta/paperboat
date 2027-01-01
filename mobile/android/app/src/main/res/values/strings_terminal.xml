@@ -1,5 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="terminal_attention_channel">Terminal needs you</string>
+    <string name="terminal_attention_program">A terminal</string>
+    <string name="terminal_attention_needs">%1$s needs you</string>
+    <string name="terminal_attention_done">%1$s is done</string>
+    <string name="terminal_attention_failed">%1$s failed</string>
     <string name="terminal_bell_channel">Terminal bell</string>
     <string name="terminal_bell_title">Terminal bell</string>
     <string name="terminal_bell_text">A terminal rang its bell</string>

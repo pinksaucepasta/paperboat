@@ -141,7 +141,7 @@ func signExecCanaryCredential(t *testing.T, keyID string, private ed25519.Privat
 	return signed + "." + base64.RawURLEncoding.EncodeToString(ed25519.Sign(private, []byte(signed)))
 }
 
-// staticTestKeys is the KeySource the deleted NewStaticAuthorizer wrapped.
+// staticTestKeys is a KeySource over a fixed key map.
 type staticTestKeys struct{ keys map[string]ed25519.PublicKey }
 
 func (s staticTestKeys) Lookup(_ context.Context, keyID string) (ed25519.PublicKey, bool, error) {
@@ -152,8 +152,7 @@ func (s staticTestKeys) Lookup(_ context.Context, keyID string) (ed25519.PublicK
 func (staticTestKeys) Refresh(context.Context) error { return nil }
 
 // newTestAuthorizerFactory builds the server authorizer factory the way
-// production does (NewCredentialAuthorizer over a credential verifier),
-// replacing the deleted test-only NewStaticAuthorizer.
+// production does (NewCredentialAuthorizer over a credential verifier).
 func newTestAuthorizerFactory(t *testing.T, issuer, environmentID, machineID, helperID string, keys map[string]ed25519.PublicKey, clock auth.Clock) server.AuthorizerFactory {
 	t.Helper()
 	factory, err := hostruntime.NewCredentialAuthorizer(hostruntime.CredentialAuthConfig{

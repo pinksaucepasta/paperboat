@@ -8,9 +8,8 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/managedssh"
 )
 
-// Windows test machine 2026-11-10: interactive `pb ssh Linux test machine` ended at once with the generic failure text. The loopback connection
-// overrides Hostname, so the managed fragment's `Match host <alias> user <user>` group (which offers the managed key)
-// did not apply and ssh.exe had no identity to offer. The managed user's identity is passed on the command line.
+// The loopback connection overrides Hostname, so the managed fragment's `Match host <alias> user <user>` group (which
+// offers the managed key) does not apply; the managed user's identity is passed on the command line.
 func TestWindowsLoopbackOpenSSHArgumentsOfferTheManagedIdentity(t *testing.T) {
 	identity := managedssh.ManagedIdentityArguments(`\\.\pipe\Paperboat-SSH-Agent`, `C:\Users\Tester\.ssh\paperboat_managed_identity.pub`, `C:\Users\Tester\.ssh\paperboat-managed-ssh-certs\hn-cert.pub`)
 	destination := managedssh.Destination{User: "root", Host: "hn.local.example.test", Port: 2222, Managed: true}
@@ -43,8 +42,8 @@ func TestWindowsLoopbackOpenSSHArgumentsOfferTheManagedIdentity(t *testing.T) {
 	}
 }
 
-// P-15: the loopback connection ran `pb __ssh-known-hosts` as its KnownHostsCommand, one more cold pb process per
-// connection. pb ssh writes the host keys to a file and OpenSSH reads that instead.
+// The loopback connection reads host keys from a file pb ssh writes, so OpenSSH starts no extra pb process as its
+// KnownHostsCommand.
 func TestWindowsLoopbackOpenSSHArgumentsKeepDefaultRegisteredPortSeparateFromLoopback(t *testing.T) {
 	destination := managedssh.Destination{User: "root", Host: "hn.local.example.test", Port: 22}
 	got := windowsLoopbackOpenSSHArguments(destination, 50443, `C:\Temp\known_hosts`, nil, []string{"must-not-appear"}, false)

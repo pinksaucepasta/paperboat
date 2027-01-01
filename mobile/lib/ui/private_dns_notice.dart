@@ -7,11 +7,9 @@ import '../theme/space.dart';
 import '../widgets/copy.dart';
 import '../widgets/reason_card.dart';
 
-/// At the top of Home while Android's Private DNS is set to a host (strict mode). Android then sends every
-/// lookup of every app to that host over TLS, Paperboat's own included: when the host is slow, blocks our names or the
-/// network blocks its port, the app loads slowly or fails, and the VPN's machine names cannot resolve at all. The
-/// person fixes it in Android's settings, so the notice says where. Tailscale does not detect this; it is the one
-/// setting we have seen make the app fail with nothing else wrong.
+/// At the top of Home while Android's Private DNS is set to a host (strict mode). Android then sends every lookup of
+/// every app to that host over TLS, Paperboat's included: a slow or blocking host makes the app slow or fail, and the
+/// VPN's machine names cannot resolve. The person fixes it in Android's settings, so the notice says where.
 class PrivateDnsNotice extends StatelessWidget {
   const PrivateDnsNotice({super.key, required this.host});
 
@@ -41,19 +39,28 @@ class PrivateDnsNotice extends StatelessWidget {
   }
 }
 
-/// At the top of Home while the server the person chose uses a domain this phone does not take from it: machine names
-/// under it would let that server stand in for somebody else's site.
+/// At the top of Home while the server names a domain this phone does not take from it: machine names under it would let
+/// that server stand in for somebody else's site.
 class RefusedDomainNotice extends StatelessWidget {
-  const RefusedDomainNotice({super.key, required this.domain});
+  const RefusedDomainNotice({
+    super.key,
+    required this.domain,
+    required this.main,
+  });
 
   final String domain;
+
+  /// It is the server's main domain, not one added to it.
+  final bool main;
 
   @override
   Widget build(BuildContext context) => _NamesNotice(
     title: 'Names under $domain don’t open on this phone',
-    fix:
-        'It isn’t part of your server’s own domain. The server’s admin can use '
-        'one under the server’s own domain instead.',
+    fix: main
+        ? 'It isn’t part of your server’s own domain. The server’s admin can '
+              'use one under the server’s own domain instead.'
+        : 'This phone could not confirm in public DNS that it belongs to your '
+              'workspace. It tries again by itself.',
   );
 }
 

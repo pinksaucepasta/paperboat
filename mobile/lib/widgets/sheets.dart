@@ -52,37 +52,23 @@ Future<bool> confirm(
     ) ??
     false;
 
-const _minSize = 0.25;
-const _maxSize = 0.9;
-
-/// A modal bottom sheet for a list that can be long, as Material 3 does it: it opens at [initialSize] of the screen,
-/// drags up to 90% (never under the status bar) and down to close. [builder] gets the controller of the list it shows
-/// (hand it to the one scrollable); [title] is the sheet's heading under the drag handle, and dragging it moves the
-/// sheet too, so a list that opened scrolled to its chosen row can still be pulled up.
+/// A modal bottom sheet for a list: it opens as tall as its content, up to the space below the status bar (and above
+/// the keyboard), and scrolls only when the content is taller. [builder] gets the list's controller (hand it to the
+/// scrollable, with `shrinkWrap: true`); [title] is the sheet's heading under the drag handle.
 Future<T?> showListSheet<T>(
   BuildContext context, {
   String? title,
-  double initialSize = 0.6,
   required Widget Function(BuildContext context, ScrollController controller)
   builder,
-}) => showModalBottomSheet<T>(
-  context: context,
-  isScrollControlled: true,
-  useSafeArea: true,
-  showDragHandle: true,
-  builder: (_) =>
-      _ListSheet(title: title, initialSize: initialSize, builder: builder),
+}) => showSheet<T>(
+  context,
+  builder: (_) => _ListSheet(title: title, builder: builder),
 );
 
 class _ListSheet extends StatefulWidget {
-  const _ListSheet({
-    required this.title,
-    required this.initialSize,
-    required this.builder,
-  });
+  const _ListSheet({required this.title, required this.builder});
 
   final String? title;
-  final double initialSize;
   final Widget Function(BuildContext, ScrollController) builder;
 
   @override
@@ -90,55 +76,40 @@ class _ListSheet extends StatefulWidget {
 }
 
 class _ListSheetState extends State<_ListSheet> {
-  final _sheet = DraggableScrollableController();
+  final _controller = ScrollController();
 
   @override
   void dispose() {
-    _sheet.dispose();
+    _controller.dispose();
     super.dispose();
-  }
-
-  void _drag(DragUpdateDetails d) {
-    if (!_sheet.isAttached) return;
-    final screen = MediaQuery.sizeOf(context).height;
-    _sheet.jumpTo(
-      (_sheet.size - d.delta.dy / screen).clamp(_minSize, _maxSize),
-    );
   }
 
   @override
   Widget build(BuildContext context) {
     final title = widget.title;
-    return DraggableScrollableSheet(
-      controller: _sheet,
-      expand: false,
-      initialChildSize: widget.initialSize,
-      minChildSize: _minSize,
-      maxChildSize: _maxSize,
-      builder: (context, list) => Column(
+    return Padding(
+      padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           if (title != null)
-            GestureDetector(
-              behavior: HitTestBehavior.opaque,
-              onVerticalDragUpdate: _drag,
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(
-                  Space.x4,
-                  0,
-                  Space.x4,
-                  Space.x2,
-                ),
-                child: Semantics(
-                  header: true,
-                  child: Text(
-                    title,
-                    style: Theme.of(context).textTheme.titleMedium,
-                  ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(
+                Space.x4,
+                0,
+                Space.x4,
+                Space.x2,
+              ),
+              child: Semantics(
+                header: true,
+                child: Text(
+                  title,
+                  style: Theme.of(context).textTheme.titleMedium,
                 ),
               ),
             ),
-          Expanded(child: widget.builder(context, list)),
+          Flexible(child: widget.builder(context, _controller)),
         ],
       ),
     );

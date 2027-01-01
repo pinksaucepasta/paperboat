@@ -67,8 +67,7 @@ func (s *Service) heldPull(node string) *heldPull {
 // PullSince answers an edge's carrier pull. since is the cursor of its last answer: the answer then holds the carriers
 // admitted or rewritten after it, the routes no longer valid, and the deadline of those it keeps. Without a cursor this
 // server knows, it is the full set. What is valid is always read from the database, but only for the carriers that
-// something changed about since the last answer: a resting edge's pull reads none. Prior art: Headscale answers a map
-// request from its node snapshot and the changes to it (~/ref/headscale hscontrol/state/node_store.go, mapper/batcher.go).
+// something changed about since the last answer: a resting edge's pull reads none.
 func (s *Service) PullSince(ctx context.Context, edge carrierauth.LeaseEdgeIdentity, capabilities []string, since string) (runtimewire.Snapshot, error) {
 	draining, err := s.beginPull(ctx, edge, capabilities)
 	if err != nil {

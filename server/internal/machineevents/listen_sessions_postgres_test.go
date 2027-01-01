@@ -9,9 +9,8 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 )
 
-// Every LISTEN session used to take a new connection and wake every held wait when it started: each of N idle machines
-// re-read its generations every 24 s, all at the same moment, and each edge's endpoint wait was answered with nothing
-// changed. The connection now lives across sessions: a session boundary wakes nobody and loses nothing.
+// The LISTEN connection lives across sessions: a session boundary wakes nobody and loses nothing. A new connection
+// and a wake of every held wait per session would make every idle machine re-read its generations at the same moment.
 func TestListenSessionBoundaryWakesNobodyOnPostgres(t *testing.T) {
 	dsn := os.Getenv("PAPERBOAT_TEST_DATABASE_DSN")
 	if dsn == "" {

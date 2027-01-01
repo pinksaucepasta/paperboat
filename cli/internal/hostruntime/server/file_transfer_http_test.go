@@ -63,6 +63,22 @@ func (b *revocableBody) Close() error {
 	return nil
 }
 
+// sentBy is who the Inbox says sent the file at path.
+func sentBy(t *testing.T, path string) string {
+	t.Helper()
+	files, _, err := inbox.Entries(filepath.Dir(path), 0, inbox.ScanLimit)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, file := range files {
+		if file.Name == filepath.Base(path) {
+			return file.Sender.String()
+		}
+	}
+	t.Fatalf("%s is not listed", path)
+	return ""
+}
+
 func fileTransferTestHandler(t *testing.T) (*FileTransferHandler, *store.Store) {
 	t.Helper()
 	root := t.TempDir()
@@ -81,7 +97,7 @@ func fileTransferTestHandler(t *testing.T) (*FileTransferHandler, *store.Store) 
 			return nil, errors.New("invalid")
 		}
 		return authorizerFunc(func(context.Context, protocol.Frame) (Authorization, error) {
-			return Authorization{JournalBinding: "env:1:cli:1", EnvironmentID: "env_1", MachineID: "machine_host", SourceMachineID: "machine_client", UserID: "user_1", ClientID: "cli_1", SessionID: "ses_1"}, nil
+			return Authorization{JournalBinding: "env:1:cli:1", EnvironmentID: "env_1", MachineID: "machine_host", SourceMachineID: "machine_client", UserID: "user_1", ClientID: "cli_1", SessionID: "ses_1", Sender: inbox.Sender{Name: "Ana", Machine: "laptop"}}, nil
 		}), nil
 	}, AuthorizeCreate: func(authorization Authorization, request CreateFileTransferRequest) bool {
 		return request.DestinationMachineID == authorization.MachineID && request.InitiatingUserID == authorization.UserID
@@ -254,6 +270,9 @@ func TestFileTransferHTTPResumesCompletesAndRangesOpaqueContent(t *testing.T) {
 		listed, err := inbox.Find(filepath.Dir(done.Result.Path), done.Result.FileID) // what a share link names
 		if err != nil || listed.Name != filepath.Base(done.Result.Path) {
 			t.Fatalf("the sender was told the id %q of %s: %+v, %v", done.Result.FileID, done.Result.Path, listed, err)
+		}
+		if got := sentBy(t, done.Result.Path); got != "Ana on laptop" {
+			t.Fatalf("the file is from %q", got)
 		}
 	}
 	etag := `"sha256:` + transferDigest(data) + `"`
@@ -546,8 +565,8 @@ func TestFileTransferHTTPDeleteInterruptsBlockedUpload(t *testing.T) {
 	}
 }
 
-// F21-166: a Create refused because the destination is at its transfer limit is not remembered under its operation ID,
-// so the sender's retry (same batch, same ID) gets the slot once one frees instead of the replayed refusal.
+// A Create refused because the destination is at its transfer limit is not remembered under its
+// operation ID, so the sender's retry gets a slot once one frees.
 func TestFileTransferHTTPBusyCreateRefusalIsNotReplayedToTheRetry(t *testing.T) {
 	handler, _ := fileTransferTestHandler(t)
 	data := []byte("x")

@@ -1,6 +1,9 @@
 package dnsrecords
 
 import (
+	"cmp"
+
+	dme "github.com/john-k/dnsmadeeasy"
 	"github.com/libdns/alidns"
 	allinkl "github.com/libdns/all-inkl"
 	"github.com/libdns/arvancloud"
@@ -87,7 +90,7 @@ import (
 // the kits of AWS, Azure and Google, tens of megabytes.
 var openers = map[string]func(map[string]string) provider{
 	"alidns": func(v map[string]string) provider {
-		return &alidns.Provider{CredentialInfo: alidns.CredentialInfo{AccessKeyID: v["access_key_id"], AccessKeySecret: v["access_key_secret"], RegionID: v["region_id"], SecurityToken: v["security_token"]}}
+		return &alidns.Provider{CredentialInfo: alidns.CredentialInfo{AccessKeyID: v["access_key_id"], AccessKeySecret: v["access_key_secret"], RegionID: v["region_id"]}}
 	},
 	"all-inkl": func(v map[string]string) provider {
 		return &allinkl.Provider{KasUsername: v["kas_username"], KasPassword: v["kas_password"]}
@@ -105,13 +108,13 @@ var openers = map[string]func(map[string]string) provider{
 		return &binarylane.Provider{APIToken: v["api_token"]}
 	},
 	"bluecat": func(v map[string]string) provider {
-		return &bluecat.Provider{ServerURL: v["server_url"], Username: v["username"], Password: v["password"], ConfigurationName: v["configuration_name"], ViewName: v["view_name"]}
+		return &bluecat.Provider{ServerURL: v["server_url"], Username: v["username"], Password: v["password"], ViewName: v["view_name"]}
 	},
 	"bunny": func(v map[string]string) provider {
 		return &bunny.Provider{AccessKey: v["access_key"]}
 	},
 	"cloudflare": func(v map[string]string) provider {
-		return &cloudflare.Provider{APIToken: v["api_token"], ZoneToken: v["zone_token"]}
+		return &cloudflare.Provider{APIToken: v["api_token"]}
 	},
 	"cloudns": func(v map[string]string) provider {
 		return &cloudns.Provider{AuthId: v["auth_id"], SubAuthId: v["sub_auth_id"], AuthPassword: v["auth_password"]}
@@ -141,7 +144,7 @@ var openers = map[string]func(map[string]string) provider{
 		return &dnsimple.Provider{APIAccessToken: v["api_access_token"], AccountID: v["account_id"]}
 	},
 	"dnsmadeeasy": func(v map[string]string) provider {
-		return &dnsmadeeasy.Provider{APIKey: v["api_key"], SecretKey: v["secret_key"]}
+		return &dnsmadeeasy.Provider{APIKey: v["api_key"], SecretKey: v["secret_key"], APIEndpoint: dme.Prod}
 	},
 	"dnsupdate": func(v map[string]string) provider {
 		return &dnsupdate.Provider{Addr: v["addr"], TSIG: v["tsig"]}
@@ -162,7 +165,7 @@ var openers = map[string]func(map[string]string) provider{
 		return &easydns.Provider{APIToken: v["api_token"], APIKey: v["api_key"]}
 	},
 	"edgeone": func(v map[string]string) provider {
-		return &edgeone.Provider{SecretId: v["secret_id"], SecretKey: v["secret_key"], SessionToken: v["session_token"], Region: v["region"]}
+		return &edgeone.Provider{SecretId: v["secret_id"], SecretKey: v["secret_key"], Region: v["region"]}
 	},
 	"enum": func(v map[string]string) provider {
 		return &enum.Provider{APIKey: v["api_key"], ProjectID: v["project_id"]}
@@ -234,7 +237,7 @@ var openers = map[string]func(map[string]string) provider{
 		return &namecheap.Provider{APIKey: v["api_key"], User: v["user"], ClientIP: v["client_ip"]}
 	},
 	"namedotcom": func(v map[string]string) provider {
-		return &namedotcom.Provider{Token: v["api_token"], User: v["user"]}
+		return &namedotcom.Provider{Token: v["api_token"], User: v["user"], Server: "https://api.name.com"}
 	},
 	"nameocean": func(v map[string]string) provider {
 		return &nameocean.Provider{APIKey: v["api_key"]}
@@ -285,7 +288,8 @@ var openers = map[string]func(map[string]string) provider{
 		return &rfc2136.Provider{Server: v["server"], KeyName: v["key_name"], KeyAlg: v["key_alg"], Key: v["key"]}
 	},
 	"route53": func(v map[string]string) provider {
-		return &route53.Provider{AccessKeyId: v["access_key_id"], SecretAccessKey: v["secret_access_key"], SessionToken: v["session_token"], Region: v["region"], HostedZoneID: v["hosted_zone_id"]}
+		region := cmp.Or(v["region"], "us-east-1") // Route 53 has one endpoint for every region, and AWS's kit refuses none
+		return &route53.Provider{AccessKeyId: v["access_key_id"], SecretAccessKey: v["secret_access_key"], Region: region, HostedZoneID: v["hosted_zone_id"]}
 	},
 	"scaleway": func(v map[string]string) provider {
 		return &scaleway.Provider{SecretKey: v["secret_key"], OrganizationID: v["organization_id"]}
@@ -297,7 +301,7 @@ var openers = map[string]func(map[string]string) provider{
 		return &servercow.Provider{Username: v["username"], Password: v["password"]}
 	},
 	"simplydotcom": func(v map[string]string) provider {
-		return &simplydotcom.Provider{AccountName: v["account_name"], APIKey: v["api_key"]}
+		return &simplydotcom.Provider{APIKey: v["api_key"]}
 	},
 	"spaceship": func(v map[string]string) provider {
 		return &libdnsspaceship.Provider{APIKey: v["api_key"], APISecret: v["api_secret"]}
@@ -306,13 +310,13 @@ var openers = map[string]func(map[string]string) provider{
 		return &tecnocratica.Provider{APIToken: v["api_token"]}
 	},
 	"tencentcloud": func(v map[string]string) provider {
-		return &tencentcloud.Provider{SecretId: v["secret_id"], SecretKey: v["secret_key"], SessionToken: v["session_token"], Region: v["region"]}
+		return &tencentcloud.Provider{SecretId: v["secret_id"], SecretKey: v["secret_key"], Region: v["region"]}
 	},
 	"thelittlehost": func(v map[string]string) provider {
 		return &thelittlehost.Provider{APIToken: v["api_token"]}
 	},
 	"timeweb": func(v map[string]string) provider {
-		return &timeweb.Provider{ApiURL: v["api_url"], ApiToken: v["api_token"]}
+		return &timeweb.Provider{ApiURL: "https://api.timeweb.cloud", ApiToken: v["api_token"]}
 	},
 	"transip": func(v map[string]string) provider {
 		return &transip.Provider{AuthLogin: v["login"], PrivateKey: v["private_key"], TokenStorage: "memory"}

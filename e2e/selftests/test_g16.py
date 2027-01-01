@@ -31,7 +31,7 @@ if __name__ == '__main__':
 
 
 class MacTrustRight(unittest.TestCase):
-    """G-16 macos #2/#3 (golden 2026-12-17): this computer's new root asks for approval at the Mac's screen,
+    """G-16 macos #2/#3: this computer's new root asks for approval at the Mac's screen,
     which nobody answers in a run; the cell grants the admin trust right for itself and restores it as found."""
 
     class Device:

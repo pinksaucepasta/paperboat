@@ -11,7 +11,7 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-// D10: outside user mode every ancestor of a system directory must be root's (here also this account's, to run
+// Outside user mode every ancestor of a system directory must be root's (here also this account's, to run
 // unprivileged) and closed to group and others; a link is followed and its target checked the same way.
 func TestOpenSystemDirRefusesAGroupWritableAncestor(t *testing.T) {
 	self := uint32(os.Geteuid())

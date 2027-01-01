@@ -7,6 +7,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/shared/machinechannel"
 	"github.com/pinksaucepasta/paperboat/shared/recording"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -17,6 +18,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/protocol"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/pty"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/session"
+	"github.com/pinksaucepasta/paperboat/shared/terminaldetails"
 )
 
 // terminalResumeGrace is how long a native owner attachment outlives its closed connection, so the client can move it
@@ -48,6 +50,8 @@ type terminalOutputStream struct {
 	clientID          string
 	generation        uint64
 	unregisterScreens func()
+	// withoutAccounts is a stream of somebody who does not manage the terminal.
+	withoutAccounts bool
 	// participants is the last participant list this stream reported; participantsCheckedAt
 	// bounds how often a busy stream looks again.
 	participants          string
@@ -67,7 +71,7 @@ type terminalOutputStream struct {
 	pendingEvent error
 }
 
-// participantsInterval bounds how soon a viewer learns that someone joined, left or changed role.
+// participantsInterval bounds how soon a viewer learns that someone joined, left, changed role or types.
 const participantsInterval = 500 * time.Millisecond
 
 // participantsEvent is changeEvent for a browser's stream, which has no output of its own to look beside.
@@ -90,7 +94,19 @@ func (s *terminalOutputStream) changeEvent(snapshot session.Snapshot) error {
 	if err := s.recordingEvent(snapshot); err != nil {
 		return err
 	}
-	signature := strings.Join([]string{participantSignature(snapshot.Participants), snapshot.Title, snapshot.CurrentDirectory, snapshot.ForegroundProcess}, "\x02")
+	status := terminaldetails.Status{}
+	if snapshot.Status != nil {
+		status = *snapshot.Status
+	}
+	if s.keyUpdates == nil { // pb and the app show nobody typing, so they are not woken for it
+		for i := range snapshot.Participants {
+			snapshot.Participants[i].Typing = false
+		}
+	}
+	if s.withoutAccounts {
+		snapshot.Participants = withoutAccounts(s.sessionID, s.accountID, snapshot.Participants)
+	}
+	signature := strings.Join([]string{participantSignature(snapshot.Participants), snapshot.Title, snapshot.CurrentDirectory, snapshot.ForegroundProcess, status.State, status.Kind, status.App, status.Message}, "\x02")
 	if signature == s.participants {
 		return nil
 	}
@@ -107,7 +123,9 @@ func (s *terminalOutputStream) changeEvent(snapshot session.Snapshot) error {
 		StartedIn         string                `json:"started_in"`
 		CurrentDirectory  string                `json:"current_directory"`
 		ForegroundProcess string                `json:"foreground_process"`
-	}{"participants", snapshot.ID, participants, snapshot.Title, snapshot.CWD, snapshot.CurrentDirectory, snapshot.ForegroundProcess})
+
+		Status *terminaldetails.Status `json:"program_status,omitempty"`
+	}{"participants", snapshot.ID, participants, snapshot.Title, snapshot.CWD, snapshot.CurrentDirectory, snapshot.ForegroundProcess, snapshot.Status})
 	if err != nil {
 		return err
 	}
@@ -117,7 +135,7 @@ func (s *terminalOutputStream) changeEvent(snapshot session.Snapshot) error {
 func participantSignature(participants []session.Participant) string {
 	entries := make([]string, 0, len(participants))
 	for _, participant := range participants {
-		entries = append(entries, participant.AttachmentID+"\x00"+participant.AccountID+"\x00"+participant.Role)
+		entries = append(entries, participant.AttachmentID+"\x00"+participant.AccountID+"\x00"+participant.Role+"\x00"+strconv.FormatBool(participant.Typing))
 	}
 	sort.Strings(entries)
 	return "[" + strings.Join(entries, "\x01") + "]"
@@ -205,7 +223,7 @@ func (d *Dispatcher) openTerminalStream(ctx context.Context, authorization Autho
 	if response.Session.Snapshot.Recording != nil {
 		recordingID = response.Session.Snapshot.Recording.ID
 	}
-	stream := &terminalOutputStream{recordingID: recordingID, manager: d.config.Sessions, sessionID: request.SessionID, attachmentID: response.AttachmentID, attachmentLease: response.AttachmentLease, expectedGeneration: expectedGeneration, checkpointSent: true, accountID: authorization.AccountID, clientID: authorization.ClientID, generation: generation}
+	stream := &terminalOutputStream{recordingID: recordingID, manager: d.config.Sessions, sessionID: request.SessionID, attachmentID: response.AttachmentID, attachmentLease: response.AttachmentLease, expectedGeneration: expectedGeneration, checkpointSent: true, accountID: authorization.AccountID, clientID: authorization.ClientID, generation: generation, withoutAccounts: !managesTerminal(authorization)}
 	if authorization.BrowserTerminal || request.AtLiveBoundary {
 		// A browser stays a control-only attachment on the shared feed; a resuming one gets the output it missed
 		// instead of a screen (prepareTerminalCheckpoint).

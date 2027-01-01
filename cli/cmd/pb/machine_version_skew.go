@@ -11,9 +11,9 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/selfupdate"
 )
 
-// machineVersionSkewError says a machine's stream refusal comes from its pb build, not the network (X-36). An older
-// target answers a newer client's stream header with the same bare reset as a denial, so the daemon's code is only
-// "could not reach"; the server knows each machine's running version (update status current_version).
+// machineVersionSkewError says a machine's stream refusal comes from its pb build, not the network. An older target
+// answers a newer client's stream header with the same bare reset as a denial; the server knows each machine's running
+// version (update status current_version).
 type machineVersionSkewError struct {
 	message string
 	cause   error

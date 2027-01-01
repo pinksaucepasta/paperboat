@@ -3,8 +3,6 @@ package main
 import (
 	"context"
 	"errors"
-	"flag"
-	"io"
 	"os"
 	"strings"
 	"testing"
@@ -119,13 +117,17 @@ func TestServerUpgradeAsksTheServiceForTheRollout(t *testing.T) {
 func TestUpgradeFlagsTakeDefaultsFromTheSettingsFileAndFlagsWin(t *testing.T) {
 	file := map[string]string{}
 	parse := func(args ...string) (containers.UpgradeRequest, error) {
-		fs := flag.NewFlagSet("t", flag.ContinueOnError)
-		fs.SetOutput(io.Discard)
-		addUpgradeFlags(fs)
-		if err := fs.Parse(args); err != nil {
-			t.Fatal(err)
+		values := valuesFlags{}
+		for i := 0; i < len(args); i++ {
+			name := strings.TrimPrefix(args[i], "--")
+			if name == "force" || name == "short-stop" || name == "schema-skew-ok" {
+				values[name] = "true"
+				continue
+			}
+			i++
+			values[name] = args[i]
 		}
-		return upgradeFromFlags(fs, func(name string) string { return file[name] })
+		return upgradeFromFlags(values, func(name string) string { return file[name] })
 	}
 	if r, err := parse(); err != nil || r.Hold != containers.DefaultUpgrade.Hold || len(r.Steps) != 3 || r.Force {
 		t.Fatalf("defaults: %+v %v", r, err)

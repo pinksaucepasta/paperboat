@@ -3,6 +3,7 @@ package hostruntimecmd
 import (
 	"bytes"
 	"regexp"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -50,8 +51,7 @@ func TestPairStepOnATerminalSpinsThenLeavesOneFinishedLine(t *testing.T) {
 	}
 }
 
-// G-33: the certificate dialog notice from the helper stopped the spinner and left 28 s of silence. Helper output
-// now prints above the spinner, which keeps going until the step ends.
+// Helper output prints above the spinner, which keeps going until the step ends.
 func TestPairStepKeepsSpinningAroundHelperOutput(t *testing.T) {
 	var out bytes.Buffer
 	step := newPairStepFor(&out, "Starting the machine services...", true)
@@ -108,6 +108,10 @@ func TestSpinnerFramesFollowTheLocale(t *testing.T) {
 		{map[string]string{"LC_ALL": "C", "LANG": "en_US.UTF-8"}, false},
 		{map[string]string{"LANG": "de_DE.utf8"}, true},
 		{map[string]string{}, false},
+		{map[string]string{"TERM": "xterm-256color"}, true}, // a container: no language set, a modern terminal
+		{map[string]string{"TERM": "linux"}, false},
+		// Over SSH into Windows the terminal is the other computer's.
+		{map[string]string{"SSH_CONNECTION": "192.0.2.1 50000 192.0.2.2 22"}, runtime.GOOS == "windows"},
 	} {
 		if got := selector.UTF8Locale(env(c.values)); got != c.braille {
 			t.Fatalf("%v: utf8 = %v", c.values, got)
@@ -115,7 +119,7 @@ func TestSpinnerFramesFollowTheLocale(t *testing.T) {
 	}
 }
 
-// G-33: pb login runs the bootstrap through a tee (terminal + failure tail); its steps must still spin on a console.
+// pb login runs the bootstrap through a tee (terminal and failure tail); its steps must still spin.
 func TestTerminalTeeKeepsTheTerminalAnswer(t *testing.T) {
 	t.Setenv("TERM", "xterm")
 	var copy bytes.Buffer

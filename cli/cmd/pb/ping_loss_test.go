@@ -9,8 +9,8 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/localapi"
 )
 
-// G-59: behind an inspecting proxy whose CA is not trusted, pb ping printed four "lost" lines and nothing else. When
-// no sample is answered it names what this computer's daemon reports, the untrusted certificate among it.
+// When no sample is answered, pb ping names what this computer's daemon reports, such as an untrusted certificate
+// behind an inspecting proxy.
 func TestPingLossNamesTheDaemonsHealth(t *testing.T) {
 	snapshot := localapi.Snapshot{Health: []localapi.HealthItem{
 		{Code: "control_plane_unavailable", Severity: "error", Title: "Control plane is unavailable: this computer does not trust the certificate it was shown (unknown authority)", Recovery: "Add your organization's CA certificate to the system trust store"},

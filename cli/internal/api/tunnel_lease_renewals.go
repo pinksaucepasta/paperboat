@@ -14,7 +14,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/shared/wirejson"
 )
 
-// MaxTunnelLeaseRenewals is the server's batch limit (F21-168).
+// MaxTunnelLeaseRenewals is the server's batch limit.
 const MaxTunnelLeaseRenewals = 100
 
 // TunnelLeaseRenewal is one lease of a batch. Renewing twice is harmless, so it needs no idempotency key.

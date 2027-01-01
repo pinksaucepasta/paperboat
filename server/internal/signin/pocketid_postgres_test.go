@@ -7,7 +7,9 @@ import (
 	"crypto/x509"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/http/cookiejar"
 	"net/url"
@@ -19,6 +21,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/auth"
+	"github.com/pinksaucepasta/paperboat/server/internal/oidclogin"
 	"github.com/pinksaucepasta/paperboat/server/internal/signinrules"
 )
 
@@ -62,18 +65,32 @@ func (p pocketID) person(email string, verified bool) *http.Client {
 	p.t.Helper()
 	var user struct{ ID string }
 	p.call(nil, "POST", "/api/admin/users", map[string]any{"username": strings.Split(email, "@")[0], "email": email, "emailVerified": verified, "firstName": "Lisa", "lastName": "Miller", "displayName": "Lisa Miller"}, &user)
+	return p.signedIn(user.ID)
+}
+
+// signedIn is a new browser with the person signed in.
+func (p pocketID) signedIn(userID string) *http.Client {
+	p.t.Helper()
 	var link struct{ Token string }
-	p.call(nil, "POST", "/api/admin/users/"+user.ID+"/one-time-access-token", map[string]any{"ttl": "10m"}, &link)
+	p.call(nil, "POST", "/api/admin/users/"+userID+"/one-time-access-token", map[string]any{"ttl": "10m"}, &link)
 	jar, _ := cookiejar.New(nil)
 	browser := &http.Client{Transport: p.transport, Timeout: 10 * time.Second, Jar: jar, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	p.call(browser, "POST", "/api/one-time-access-token", map[string]any{"token": link.Token}, nil)
 	return browser
 }
 
+// again is another browser of whoever is signed in in browser.
+func (p pocketID) again(browser *http.Client) *http.Client {
+	p.t.Helper()
+	var me struct{ ID string }
+	p.call(browser, "GET", "/api/users/me", nil, &me)
+	return p.signedIn(me.ID)
+}
+
 // trip opens the address of a sign-in in the person's browser and brings back what Pocket ID sends to callback.
 func (p pocketID) trip(s *Service, ctx context.Context, browser *http.Client, id, purpose, callback, userID string) (Outcome, error) {
 	p.t.Helper()
-	address, cookie, err := s.StartProvider(ctx, id, purpose, userID)
+	address, cookie, err := s.startTrip(ctx, id, purpose, userID)
 	if err != nil {
 		p.t.Fatal(err)
 	}
@@ -102,8 +119,7 @@ func TestPocketID(t *testing.T) {
 	roots := x509.NewCertPool()
 	roots.AppendCertsFromPEM(pem)
 	transport := &http.Transport{TLSClientConfig: &tls.Config{RootCAs: roots}}
-	s.HTTP = ProviderClient()
-	s.HTTP.Transport = boundedReply{transport}
+	s.OIDC.HTTP = oidclogin.HTTPClient(transport)
 	pocket := pocketID{t: t, url: issuer, key: os.Getenv("PAPERBOAT_TEST_POCKET_ID_KEY"), transport: transport}
 
 	// Our admin names the client first: the callback addresses to enter at Pocket ID hold the provider's id.
@@ -116,9 +132,23 @@ func TestPocketID(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = s.RemoveProvider(context.Background(), "operator_test", p.ID) })
-	pocket.call(nil, "POST", "/api/admin/clients", map[string]any{"id": client, "name": "Paperboat", "callbackURLs": []string{p.CallbackURL, p.AdminCallbackURL}, "pkceEnabled": true, "skipConsent": true, "credentials": map[string]any{}}, nil)
+	// Pocket ID runs in a container: it reaches this test at the machine's address there.
+	signOuts := make(chan error, 20)
+	listener, err := (&net.ListenConfig{}).Listen(ctx, "tcp", ":0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	receiver := &http.Server{ReadHeaderTimeout: 10 * time.Second, Handler: http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+		signOuts <- s.ProviderSignOut(ctx, p.ID, r.PostFormValue("logout_token"))
+	})}
+	go func() { _ = receiver.Serve(listener) }()
+	t.Cleanup(func() { _ = receiver.Close() })
+	signOut := fmt.Sprintf("http://host.docker.internal:%d/", listener.Addr().(*net.TCPAddr).Port)
+	pocket.call(nil, "POST", "/api/admin/clients", map[string]any{"id": client, "backchannelLogoutURL": signOut, "name": "Paperboat", "callbackURLs": []string{p.CallbackURL, p.AdminCallbackURL}, "pkceEnabled": true, "skipConsent": true, "credentials": map[string]any{}}, nil)
 	pocket.call(nil, "POST", "/api/admin/clients/"+client+"/secrets", map[string]any{"secret": secret}, nil)
-	s.set(t, func(r *signinrules.Rules) { r.Registrations = signinrules.RegistrationsEveryone })
+	s.set(t, func(r *signinrules.Rules) {
+		r.Registrations, r.AutomaticApproval = signinrules.RegistrationsEveryone, true
+	})
 	console := func(browser *http.Client) (Outcome, error) {
 		t.Helper()
 		return pocket.trip(s, ctx, browser, p.ID, PurposeSignIn, p.CallbackURL, "")
@@ -176,5 +206,54 @@ func TestPocketID(t *testing.T) {
 	}
 	if out, err := console(lisa); err != nil || out.Session.UserID != first.Session.UserID {
 		t.Fatalf("who has an account still comes in: %+v %v", out, err)
+	}
+
+	// Lisa signs out of one browser at Pocket ID; the other one stays, and so does everybody else.
+	open := func(userID string) int { // she is an admin by now, so her last sign-ins still wait for the second factor
+		return s.count(t, `SELECT (SELECT count(*) FROM paperboat.sessions WHERE user_id=$1 AND revoked_at IS NULL)+(SELECT count(*) FROM paperboat.pending_sign_ins WHERE user_id=$1)`, userID)
+	}
+	laptop := pocket.again(lisa)
+	if _, err = console(laptop); err != nil {
+		t.Fatal(err)
+	}
+	before, others := open(first.Session.UserID), open(id)
+	var sessions []struct {
+		ID      string
+		Current bool
+	}
+	pocket.call(laptop, "GET", "/api/sessions", nil, &sessions)
+	ended := func(what string) {
+		t.Helper()
+		select {
+		case err := <-signOuts:
+			if err != nil {
+				t.Fatalf("%s: %v", what, err)
+			}
+		case <-time.After(30 * time.Second):
+			t.Fatalf("%s: Pocket ID sent nothing", what)
+		}
+	}
+	for _, session := range sessions {
+		if session.Current {
+			pocket.call(laptop, "DELETE", "/api/sessions/"+session.ID, nil, nil)
+		}
+	}
+	ended("one browser")
+	if now := open(first.Session.UserID); now != before-1 {
+		t.Fatalf("one browser signed out at Pocket ID: %d sessions, before %d; %+v", now, before, sessions)
+	}
+	var me struct{ ID string }
+	pocket.call(lisa, "GET", "/api/users/me", nil, &me)
+	pocket.call(nil, "DELETE", "/api/admin/users/"+me.ID+"/sessions", nil, nil)
+	for deadline := time.Now().Add(30 * time.Second); open(first.Session.UserID) > 0; time.Sleep(100 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatalf("signed out everywhere at Pocket ID: %d sessions left", open(first.Session.UserID))
+		}
+	}
+	if s.count(t, `SELECT count(*) FROM paperboat.operator_sessions o JOIN paperboat.operator_accounts a ON a.id=o.operator_id WHERE a.user_id=$1 AND o.revoked_at IS NULL`, first.Session.UserID) != 0 {
+		t.Fatal("the admin panel stayed open")
+	}
+	if open(id) != others {
+		t.Fatal("somebody else was signed out")
 	}
 }

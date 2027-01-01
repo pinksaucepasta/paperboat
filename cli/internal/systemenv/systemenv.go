@@ -196,9 +196,9 @@ func (e Env) Files() []File {
 	return files
 }
 
-// userFiles are a plain user's startup files, the ones rustup writes (src/cli/self_update/shell.rs):
-// ~/.profile for login shells, ~/.bashrc first (it returns early when not interactive), ~/.bash_profile
-// when it exists (bash then skips ~/.profile), ~/.zshenv, and fish conf.d when fish is set up.
+// userFiles are a plain user's startup files: ~/.profile for login shells, ~/.bashrc first (it returns early when not
+// interactive), ~/.bash_profile when it exists (bash then skips ~/.profile), ~/.zshenv, and fish conf.d when fish is
+// set up.
 func (e Env) userFiles() []File {
 	home := func(parts ...string) string { return filepath.Join(append([]string{e.Home}, parts...)...) }
 	files := []File{

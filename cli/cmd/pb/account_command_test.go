@@ -12,7 +12,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/config"
 )
 
-// C263: deleting an account is console-only (user decision 2026-10-23); pb prints the link.
+// Deleting an account is console-only; pb prints the link.
 func TestAccountDeleteOnlyPrintsTheConsoleLink(t *testing.T) {
 	link, err := accountDeletionLink("https://console.example.test/")
 	if err != nil || link != "https://console.example.test/account/delete" {

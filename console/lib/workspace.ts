@@ -3,9 +3,8 @@
 import { createContext, useContext, useEffect, useEffectEvent, useSyncExternalStore } from "react"
 
 /**
- * The selected workspace ("personal" or a team slug) lives in a cookie so it survives reloads
- * and new tabs, the way a Tailscale tailnet selection does. The control plane validates the
- * selection on every request; this is only the user's preference.
+ * The selected workspace ("personal" or a team slug) lives in a cookie so it survives reloads and new tabs. The server
+ * validates the selection on every request.
  */
 const cookieName = "pb-workspace"
 const personal = "personal"

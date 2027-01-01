@@ -10,6 +10,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -113,6 +114,20 @@ func TestAKeyThatCannotDoTheWorkIsRefused(t *testing.T) {
 	}
 }
 
+func TestAFailureSaysWhatTheStatusOrTheNetworkMeans(t *testing.T) {
+	for want, err := range map[string]error{
+		"the key was refused":     statusError(403),
+		"(HTTP status 429)":       statusError(429),
+		"it could not be reached": &url.Error{Op: "Get", URL: "https://api.example.test/", Err: io.EOF},
+		"check the key and what":  errors.New("no"),
+	} {
+		_, got := account(t, &fakeZone{fail: err}).List(t.Context(), "example.test", "example.test")
+		if got == nil || !strings.Contains(got.Error(), want) {
+			t.Errorf("no %q in %v", want, got)
+		}
+	}
+}
+
 const challengeName = "_acme-challenge.example.test"
 
 func TestDeletingKeepsTheOtherRecordsOfTheName(t *testing.T) {
@@ -197,7 +212,8 @@ func TestOpenNamesWhatIsMissing(t *testing.T) {
 			t.Errorf("company %+v", c)
 		}
 		names[c.Name] = true
-		if _, err := Open(c.Name, settings, nil); err != nil {
+		linuxOnly := c.Name == "googleclouddns" && runtime.GOOS != "linux" // its key is a file: secretfile_other.go
+		if _, err := Open(c.Name, settings, nil); err != nil && !linuxOnly {
 			t.Errorf("%s: %v", c.Name, err)
 		}
 		if _, err := Open(c.Name, nil, nil); !errors.Is(err, companies.ErrSettings) {

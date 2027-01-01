@@ -18,13 +18,10 @@ abstract class Core {
   /// [deviceName] is the name the person gave this device (the console lists it); null or blank keeps the model name.
   Future<SignInStart> signInStart({String? deviceName});
 
-  /// This device's name as the server has it (the console may have renamed it).
-  Future<String> deviceName();
-
   /// Renames this device on the server; returns the name it kept.
   Future<String> renameDevice(String name);
 
-  /// Completes when approved; throws `access_denied`, `expired`, `cancelled` or `network`.
+  /// Completes when approved; throws `access_denied`, `approval_pending`, `expired`, `cancelled` or `network`.
   Future<Account> signInWait();
   Future<void> signInCancel();
 
@@ -42,6 +39,19 @@ abstract class Core {
   /// Turns the core's error reports on or off (the app's Settings switch).
   Future<void> setErrorReports(bool on);
 
+  /// Whether the server may wake this phone when a terminal needs its person or finishes long work.
+  Future<void> setTerminalNotices(bool on);
+
+  /// Hands an error of the app's own code to the core, which sends it to the account's own server: its type, where it
+  /// was thrown and the [reference] the person was shown, if any.
+  Future<void> reportError({
+    required String type,
+    String? file,
+    String? function,
+    int? line,
+    String? reference,
+  });
+
   Future<MachineList> machines();
 
   /// Sets the icon the person chose for a machine (a `device_types.dart` id); '' returns it to Automatic.
@@ -57,8 +67,8 @@ abstract class Core {
   /// Asks the publishing machine to send a published host a Wake-on-LAN packet.
   Future<void> wakeService(String serviceId);
 
-  /// Each published host of [machineId] by service id.
-  Future<Map<String, WakeStatus>> wakeStatus(String machineId);
+  /// The console's Services list of a machine, in its order.
+  Future<List<PublishedService>> servicesList(String machineId);
 
   Future<ExitNodes> exitNodes();
 
@@ -117,20 +127,21 @@ abstract class Core {
   /// The personal workspace and every team the account is in.
   Future<WorkspaceList> workspaces();
 
-  /// Switches to [id]; a `workspace` event follows when it is done. Throws `not_found`, `forbidden` (the team needs an
-  /// SSO sign-in on the web console) or `invalid_request`.
+  /// Switches to [id]; a `workspace` event follows when it is done. Throws `not_found`, `company_sign_in` (the
+  /// team needs company sign-in first) or `invalid_request`.
   Future<Workspace> setWorkspace(String id);
 
-  /// The selected workspace's included traffic and this period's traffic (`usage.get`); [keptUsage] as it was when
-  /// last read, kept on the device like [cachedMachines].
-  Future<UsageSummary> usage();
+  /// The selected workspace's Usage page (`usage.get`) for [period] (none: the console's default), or a [machine]'s
+  /// alone; [keptUsage] is the default page as last read, kept on the device like [cachedMachines].
+  Future<UsageSummary> usage({String? period, String? machine});
   Future<UsageSummary?> keptUsage();
 
   /// The web console's https address, for the pages the app does not show itself.
   Future<String> consoleUrl();
 
   /// What the server has beyond what every server has; an entry that needs a name not here is not shown.
-  Future<Set<String>> serverFeatures();
+  /// The notice, once, says that the server is older than this app.
+  Future<({Set<String> names, String notice})> serverFeatures();
   Future<TerminalOpen> terminalOpen(
     String machineId, {
     String? sessionId,
@@ -145,11 +156,8 @@ abstract class Core {
   Future<void> terminalEnd(String handle);
   Future<void> terminalInput(String handle, Uint8List data);
 
-  /// [source] is "files", "photos" or "camera" (one picture).
+  /// [source] is "files" or "folder" (one).
   Future<List<LocalFile>> filesPick([String source = 'files']);
-
-  /// A small picture of a picked image, or null when it is not one.
-  Future<Uint8List?> filesThumbnail(String uri);
 
   /// With [accessMode], [people] and [lifetimeHours] ([machineInboxShare]) it ends in one link to them ([Transfer.link]), with or
   /// without a screen; more than one link takes is refused before it is sent.
@@ -273,6 +281,10 @@ abstract class Core {
   /// The account's default terminal theme: a theme's id or 'automatic'.
   Future<String> terminalTheme();
   Future<void> setTerminalTheme(String id);
+
+  /// Whether the console and this app show a stand-in for the account's email.
+  Future<bool> hideEmail();
+  Future<void> setHideEmail(bool on);
 
   Future<VpnState> vpnStart();
   Future<VpnState> vpnStop();

@@ -1,12 +1,7 @@
-// Headless check for F26-04 / F10-08 (named ENV vaults, the Environment page's Vaults tab) on a live console, with one
-// throwaway account (tools/device-smoke/fresh_account.mjs signup DIR). Sets up its variables in the browser, then: New vault
-// makes a named vault and opens its page, a variable is added (its value never reaches the server), it is listed there and
-// not among the account's variables, it is removed, the vault is deleted after its name is typed. Nothing secret is printed.
+// Headless check of named ENV vaults on a live console with a throwaway account; no value reaches the server.
 //   ORIGIN=<console origin> STATE=<storage state> PW_CHROMIUM=<chromium> [PW_MODULE=<playwright-core index.mjs>] \
-//     [PASSWORD_FILE=<mode 600 file keeping the ENV password for reruns>] [SHOT_DIR=<dir>] node check-named-vaults.mjs
-// TEAM=<team id> runs it in that team's workspace instead: the account must own the team (final_fixtures.py makes one with the
-// paid entitlement); the check turns the team's variables on first when they are off, so the new vault is wrapped for the team too.
-// They are left on (the fixture's team is removed with its account); the check's own named vault is deleted.
+//     [PASSWORD_FILE=<mode 600 file>] [SHOT_DIR=<dir>] node check-named-vaults.mjs
+// TEAM=<team id> runs it in a team workspace the account owns; team variables are left on.
 import { randomBytes } from "node:crypto"
 import { existsSync, readFileSync, writeFileSync } from "node:fs"
 
@@ -55,7 +50,7 @@ async function step(name, run) {
 const check = (ok, message) => {
   if (!ok) throw new Error(message)
 }
-/** Opens one of the page's tabs without a page load, which would lock the variables. */
+/** Opens one of the page's tabs without a page load. */
 const tab = (name) => page.locator("main").getByRole("link", { name, exact: true }).click()
 const row = (name) => page.locator(`[data-variable="${name}"]`)
 
@@ -96,7 +91,7 @@ try {
       "the team's variables are on (turned on here when they are off), so a vault can be wrapped for the team",
       async () => {
         await tab("Settings")
-        const on = button("Turn on…")
+        const on = button("Turn on")
         await on.or(page.locator("[data-team-access] [data-member]")).first().waitFor(long)
         if (await on.isVisible()) {
           await on.click()
@@ -153,7 +148,7 @@ try {
   })
   await step("a variable is removed from the vault", async () => {
     await page.getByRole("button", { name: new RegExp(`^Actions for ${variable}`) }).click()
-    await page.getByRole("menuitem", { name: "Remove…" }).click()
+    await page.getByRole("menuitem", { name: "Remove" }).click()
     await dialog().getByRole("button", { name: "Remove", exact: true }).click()
     await page.getByText("No variables yet.").waitFor(long)
   })

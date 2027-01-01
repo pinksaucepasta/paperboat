@@ -63,7 +63,7 @@ func auditedHost(t *testing.T, log *auditLog) *Host {
 
 var auditPeer = Peer{AccountID: "user_a", EndpointID: "cli_a", OperationID: "op_1"}
 
-// F5-12: a served session is audited from its start to its end, with the bytes each way and who it was.
+// A served session is audited from its start to its end, with the bytes each way and who it was.
 func TestServeAuditsTheSessionStartAndEndWithBytes(t *testing.T) {
 	log := &auditLog{}
 	host := auditedHost(t, log)
@@ -108,7 +108,7 @@ func TestServeAuditsRefusalsWithTheirReason(t *testing.T) {
 		t.Fatalf("stale: %v", err)
 	}
 	host.Refused(ctx, extraServer, 0, RefusedNotSetUp)
-	// F5-09: the client reads each reason from the stream.
+	// The client reads each reason from the stream.
 	for range 2 {
 		var refused *RefusedError
 		if err := <-sent; !errors.As(err, &refused) || refused.Reason != RefusedNotSetUp {
@@ -125,7 +125,7 @@ func TestServeAuditsRefusalsWithTheirReason(t *testing.T) {
 func TestServeHasNoSessionLimit(t *testing.T) {
 	host := auditedHost(t, &auditLog{})
 	ctx := WithPeer(context.Background(), auditPeer)
-	const sessions = 40 // above the 32 the host used to cap at
+	const sessions = 40 // more than a small per-host session limit would allow
 	for range sessions {
 		client, server := net.Pipe()
 		t.Cleanup(func() { _ = client.Close() })

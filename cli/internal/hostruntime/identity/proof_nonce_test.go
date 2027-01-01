@@ -28,7 +28,7 @@ func payloadNonce(t *testing.T, proof []byte) string {
 	return claims.Nonce
 }
 
-// Every machine proof carries a nonce and no two proofs share one: the server uses a proof once (F21-13).
+// Every machine proof carries a nonce and no two share one: the server uses a proof once.
 func TestMachineProofCarriesAFreshNonce(t *testing.T) {
 	store, root, now := newControlCauseStore(t)
 	saveControlCauseRegistration(t, store, root, now)

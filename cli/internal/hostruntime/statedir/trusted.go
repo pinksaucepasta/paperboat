@@ -57,7 +57,7 @@ func (e *CustodyError) Error() string {
 // are per platform (rootFileOptions): Unix root:root, or the process's own account in user mode; Windows the
 // root\ DACL (SYSTEM + Administrators, protected), never a POSIX owner.
 func writeTrusted(path string, data []byte) error {
-	if err := insideRoot(path); err != nil { // never a root-owned file in user/ (B8)
+	if err := insideRoot(path); err != nil { // never a root-owned file in user/
 		return err
 	}
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {

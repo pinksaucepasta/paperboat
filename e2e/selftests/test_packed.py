@@ -26,7 +26,7 @@ class Kinds(unittest.TestCase):
         self.assertEqual(plan.machine_kind(['G-10', 'G-47']), 'real')
         for test_id in ('G-32', 'G-45', 'G-47', 'G-48'):
             self.assertEqual(plan.machine_kind([test_id]), 'real', test_id)
-        for test_id in ('G-37', 'G-39', 'G-46', 'G-51', 'G-59', 'G-60', 'G-61'):  # docker, iptables, nft: measured 2026-12-17
+        for test_id in ('G-37', 'G-39', 'G-46', 'G-51', 'G-59', 'G-60', 'G-61'): # docker, iptables, nft
             self.assertEqual(plan.machine_kind([test_id]), 'systemd', test_id)
 
     def test_the_runner_tells_the_cell_and_e2e_pack_0_turns_it_off(self):
@@ -113,7 +113,7 @@ class Places(unittest.TestCase):
     def test_it_takes_all_or_nothing(self):
         for slot in (1, 2, 3):
             (self.world.locks / f'linuxpool-{slot}').mkdir(parents=True)
-            (self.world.locks / f'linuxpool-{slot}' / 'owner').write_text('another lane\n')
+            (self.world.locks / f'linuxpool-{slot}' / 'owner').write_text('another job\n')
         self.assertIsNone(self.take('a', 8))
         self.assertEqual(self.held(), ['linuxpool-1', 'linuxpool-2', 'linuxpool-3'])
 
@@ -302,7 +302,7 @@ class RotatedHostKey(unittest.TestCase):
         self.assertEqual(forget.call_args_list, [mock.call(device), mock.call(device)])
 
     def test_a_box_the_jump_host_refused_a_channel_for_is_made_again(self):
-        # golden G-35 windows #1 2026-12-17: boxpool.sh's plain ssh met the busy jump host's refusal (ssh.REFUSED)
+        # boxpool.sh's plain ssh can meet the busy jump host's refusal (ssh.REFUSED)
         refused = mock.Mock(returncode=255, stdout='', stderr='channel 0: open failed: administratively prohibited: '
                             'open failed\nstdio forwarding failed\n')
         made, other = mock.Mock(returncode=0, stdout='', stderr=''), mock.Mock(returncode=1, stdout='', stderr='full')

@@ -11,10 +11,8 @@ import (
 	"time"
 )
 
-// Restored from main 15fc66e584 trust_pending_test.go TestPendingTrustKeepsInstalledGuardWithoutRollback: an OS
-// trust approval nobody answered keeps the guard. On main the guard's installer kept the installed candidate (no
-// stop, no rollback); the guard now starts inside paperboatd with no installer of its own, so pending trust must keep
-// Serve serving (TrustReady=false) instead of failing it, which would stop paperboatd's guard.
+// An OS trust approval nobody answered keeps the guard: pending trust keeps Serve serving (TrustReady=false) instead of
+// failing it, which would stop paperboatd's guard.
 func TestServeKeepsServingWhileTrustIsPending(t *testing.T) {
 	if os.Geteuid() != 0 {
 		t.Skip("Serve needs root-owned state directories")

@@ -54,8 +54,8 @@ type SocketConfig struct {
 	// Workloads is read-only stable-host state. It is evaluated only when a
 	// status request is returned to the updater.
 	Workloads func() WorkloadStatus
-	// OpenSSH counts the managed SSH connections the worker bridges itself; an update asks it
-	// before it starts so a manual update can refuse while one is open.
+	// OpenSSH counts the managed SSH connections the worker bridges itself; an update asks before it
+	// starts so a manual update can refuse while one is open.
 	OpenSSH       func(context.Context) (int, error)
 	WorkerControl WorkerControlHandler
 	// WorkerDiagnostics asks the active worker for one of its diagnostic items.
@@ -374,10 +374,8 @@ func (s *Server) writeError(ctx context.Context, connection *net.UnixConn, err e
 	return nil
 }
 
-// Listen binds an owner-only socket at path, replacing a stale one, in the
-// lifecycle socket's secured directory. A socket that still accepts belongs to a live server (a generation that
-// a handover has not retired) and is never unlinked; only one that refuses connections is replaced, as daemonrpc
-// and tailscale safesocket/unixsocket.go do.
+// Listen binds an owner-only socket at path in the lifecycle socket's secured directory, replacing a
+// stale one. A socket that still accepts belongs to a live server and is never unlinked.
 func (s *Server) Listen(path string) (*net.UnixListener, error) {
 	directory := filepath.Dir(path)
 	if !filepath.IsAbs(path) || directory != filepath.Dir(s.config.SocketPath) {
@@ -556,8 +554,8 @@ func (c *Client) Active(ctx context.Context) (Status, error) {
 	return *status, nil
 }
 
-// OpenSSH is the number of managed SSH connections the worker bridges now. A worker from before
-// this operation refuses the request.
+// OpenSSH is the number of managed SSH connections the worker bridges now. A worker without this
+// operation refuses the request.
 func (c *Client) OpenSSH(ctx context.Context) (int, error) {
 	response, err := c.Request(ctx, WorkerControlRequest{Operation: "open_ssh"})
 	if err != nil {

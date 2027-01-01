@@ -37,7 +37,7 @@ var startContainerSupervisor = func(ctx context.Context, configPath string) erro
 	return daemoncmd.StartContainerSupervisor(ctx, configPath)
 }
 
-// recipePair hands the recipe token to paperboatd (OpRecipeBind, administrator only; ARCH-SIMPLIFY 1.6): it
+// recipePair hands the recipe token to paperboatd (OpRecipeBind, administrator only): it
 // writes root/recipe-binding.json and has the host child enroll this machine with the token. The login user's pb
 // re-runs itself with sudo/UAC; nothing else prompts. The CLI itself starts no session and writes no file. name is
 // pb pair --name, the machine name setup gives (empty: the host name).

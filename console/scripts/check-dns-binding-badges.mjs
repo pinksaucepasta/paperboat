@@ -1,13 +1,7 @@
-// Browser check that a lasting and a temporary tunnel's own domain show the same DNS badge as its entry in the Domains list: the entry
-// with the same name or, for a name under a listed domain, that domain. Without an entry it offers to add the domain.
-// It runs the console from this checkout against a stub control plane (no real server, nothing is sent or changed) with four states:
-// healthy, wrong address (a stray IP in DNS), missing (a region machine absent from DNS) and not added (no list entry).
-// usage: node scripts/check-dns-binding-badges.mjs     PW_MODULE=<playwright-core index.js> PW_CHROMIUM=<chrome path> when not installed
-// Exits 1 when a step fails.
-// LIVE MODE (read-only, set ORIGIN, or LIVE=1): no stub and no `next dev`; ORIGIN=<real console> DOMAIN=<real test domain, with at least
-// one tunnel bound to a name under it> STATE=<storage state of the signed-in test account> (or EMAIL + PASSWORD_FILE, the stored
-// WorkOS password) [EXPECT_HEALTH=healthy] node scripts/check-dns-binding-badges.mjs. It reads the domain's badge in the Domains list, then
-// the badge on every tunnel page that the domain's "Used by" list names, and requires them to agree.
+// Browser check that a tunnel's own domain shows the same DNS badge as its entry in the Domains list.
+// usage: [PW_MODULE=<playwright-core index.js>] [PW_CHROMIUM=<chrome>] node scripts/check-dns-binding-badges.mjs
+// Read-only live mode: ORIGIN=<console> DOMAIN=<test domain with a bound tunnel> STATE=<storage state>
+// (or EMAIL + PASSWORD_FILE) [EXPECT_HEALTH=healthy]. Exits 1 when a step fails.
 import { createServer } from "node:http"
 import { readFileSync } from "node:fs"
 import { spawn } from "node:child_process"
@@ -136,39 +130,50 @@ const synth = (schema) => {
 const make = (name, over) => ({ ...synth({ $ref: `#/components/schemas/${name}` }), ...over })
 
 const HOST = "shop.example.test"
-const A = "203.0.113.10"
-const B = "203.0.113.11"
+const OWN_TARGET = "own-0123456789abcdef0123456789abcdef.example.test"
+const VALUE = OWN_TARGET
+const OWN_REGION = "own-eu-1a2b3c4d.example.test"
+const WAITING_NOTE =
+  "None of your own nodes can be reached from the internet yet, so the records that send visitors to them are not listed. A new node is checked within a minute; its page under Network shows which ports are closed."
 const STRAY = "198.51.100.7"
 const rec = (name, type, value, purpose, record_status, observed_values) => ({
   name,
   type,
   value,
   purpose,
-  required: purpose !== "apex_routing",
+  required: purpose !== "apex_routing" && purpose !== "region_routing",
   record_status,
   observed_values,
 })
+const verification = () =>
+  rec(`_acme-challenge.${HOST}`, "CNAME", "token.challenge.example.test", "verification", "verified", [
+    "token.challenge.example.test",
+  ])
 const scenarios = {
   healthy: {
     health: "healthy",
-    records: [
-      rec(`*.${HOST}`, "A", A, "routing", "verified", [A, B]),
-      rec(`*.${HOST}`, "A", B, "routing", "verified", [A, B]),
-    ],
+    records: [rec(`*.${HOST}`, "CNAME", VALUE, "routing", "verified", [VALUE])],
   },
   wrong: {
     health: "wrong_address",
-    records: [
-      rec(`*.${HOST}`, "A", A, "routing", "wrong_address", [A, STRAY]),
-      rec(`*.${HOST}`, "A", B, "routing", "wrong_address", [A, STRAY]),
-    ],
+    records: [rec(`*.${HOST}`, "CNAME", VALUE, "routing", "wrong_address", [STRAY])],
   },
   missing: {
     health: "missing",
+    records: [rec(`*.${HOST}`, "CNAME", VALUE, "routing", "missing", [])],
+  },
+  own: {
+    health: "healthy",
     records: [
-      rec(`*.${HOST}`, "A", A, "routing", "verified", [A]),
-      rec(`*.${HOST}`, "A", B, "routing", "missing", [A]),
+      verification(),
+      rec(`*.${HOST}`, "CNAME", OWN_TARGET, "routing", "verified", [OWN_TARGET]),
+      rec(`eu.${HOST}`, "CNAME", OWN_REGION, "region_routing", "verified", [OWN_REGION]),
     ],
+  },
+  ownwaiting: {
+    health: "healthy",
+    routing_note: WAITING_NOTE,
+    records: [verification()],
   },
   notadded: { health: "healthy", records: [] },
 }
@@ -190,6 +195,7 @@ const workspaceDomain = () =>
     created_at: iso,
     records: scenarios[state].records,
     dns_health: scenarios[state].health,
+    ...(scenarios[state].routing_note ? { routing_note: scenarios[state].routing_note } : {}),
   })
 const binding = { state: "ready", dns: { target: "t.example.test" }, certificate: { state: "ready" } }
 const answers = (path) =>
@@ -201,13 +207,18 @@ const answers = (path) =>
       status: "active",
       role: "user",
       workos_subject: "sub_1",
+      hide_email: false,
     },
     workspaces: {
       items: [
         { id: "personal", name: "Personal", kind: "personal", role: "owner", default_access: { tunnels: "public" } },
       ],
     },
-    domains: { items: [workspaceDomain()] },
+    domains: {
+      items: [workspaceDomain()],
+      total: 1,
+      pagination: { limit: 50, offset: 0, total: 1, next_offset: null },
+    },
     announcements: { banner: null, notices: [], unread: 0 },
     "tunnels/tn1": make("Tunnel", { id: "tn1", name: "api tunnel", desired_state: "active" }),
     "tunnels/tn1/routes": {
@@ -231,6 +242,7 @@ const answers = (path) =>
       name: "calm-otter-41",
       desired_state: "active",
       stable_endpoint: `https://${HOST}`,
+      target: { scheme: "http", address: "localhost:3000" },
       lease: make("TunnelLease", {
         state: "ready",
         endpoint_state: "ready",
@@ -249,6 +261,7 @@ await new Promise((resolve) => api.listen(0, "127.0.0.1", resolve))
 const apiPort = api.address().port
 const port = await freePort()
 const next = spawn("bunx", ["next", "dev", "-p", String(port)], {
+  detached: true,
   env: {
     ...process.env,
     PAPERBOAT_SERVER_URL: `http://127.0.0.1:${apiPort}`,
@@ -267,6 +280,8 @@ const expected = {
   healthy: ["healthy", "Healthy"],
   wrong: ["wrong_address", "Wrong address"],
   missing: ["missing", "Missing"],
+  own: ["healthy", "Healthy"],
+  ownwaiting: ["healthy", "Healthy"],
 }
 const notAdded = "Add to domains"
 let browser
@@ -295,8 +310,9 @@ try {
       const listed = page.waitForResponse((response) => /\/api\/v1\/domains\b/.test(response.url()), {
         timeout: 120_000,
       })
+      listed.catch(() => {})
       await page.goto(`${origin}${path}`, { timeout: 120_000 })
-      if (s === "healthy") {
+      if (s === "healthy" || s === "own" || s === "ownwaiting") {
         await page
           .getByText(kind === "lasting" ? HOST : `app.${HOST}`, { exact: true })
           .filter({ visible: true })
@@ -364,11 +380,29 @@ try {
     const panel = await page.waitForSelector('[data-slot="sheet-content"]', { timeout: 60_000 })
     const header = await panel.$eval("[data-dns-health]", (e) => e.getAttribute("data-dns-health"))
     check(`${s}/domains list: the entry says ${expected[s][1]}`, header === expected[s][0], header)
+    if (s === "own") {
+      const types = await panel.$$eval("[data-dns-record] dt + dd", (els) => els.map((e) => e.innerText.trim()))
+      check(`${s}/domains list: has no A or AAAA record`, !types.includes("A") && !types.includes("AAAA"), types.join())
+      const routingText = squash(await panel.$eval("[data-dns-record=routing]", (e) => e.innerText))
+      check(
+        `${s}/domains list: points at own name`,
+        routingText.includes("CNAME") && routingText.includes(OWN_TARGET),
+        routingText,
+      )
+    }
+    if (s === "ownwaiting") {
+      const shownNote = await panel
+        .$eval("[data-dns-routing-note]", (e) => e.innerText.replace(/\s+/g, " "))
+        .catch(() => "")
+      check(`${s}/domains list: shows the routing note`, shownNote === WAITING_NOTE, shownNote)
+    }
     await context.close()
   }
 } finally {
   await browser?.close()
-  next.kill("SIGTERM")
+  try {
+    process.kill(-next.pid, "SIGTERM")
+  } catch {}
   api.close()
 }
 console.log(failed ? `${failed} failed` : "all passed")

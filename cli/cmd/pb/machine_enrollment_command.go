@@ -21,7 +21,7 @@ func machineEnrollmentCommand() *cobra.Command {
 		ctx := actionContext(command, args)
 		name, _ := command.Flags().GetString("name")
 		if strings.TrimSpace(name) != "" {
-			name = machinename.Sanitize(name) // like Tailscale: "Zoë's Mac" becomes zoes-mac
+			name = machinename.Sanitize(name) // "Zoë's Mac" becomes zoes-mac
 		}
 		// machine add is workspace-independent, so the flag is read here: the token is for the workspace the user named.
 		workspace := ""

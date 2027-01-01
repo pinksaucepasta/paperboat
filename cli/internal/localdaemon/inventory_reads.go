@@ -9,7 +9,7 @@ import (
 )
 
 // Reads is what one inventory pass asks the server for. A change topic asks for what it can have changed (the server's
-// publish_* triggers) and the rest is reused: until 2026-12-23 every topic read everything, 7 to 10 requests each.
+// publish_* triggers) and the rest is reused.
 type Reads uint16
 
 const (

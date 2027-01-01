@@ -46,7 +46,7 @@ export function BannerRibbon({
       className="flex items-start gap-3 border-b border-divider bg-surface px-4 py-2.5 text-sm md:px-6"
     >
       <span className="flex h-[1lh] items-center">{icons[banner.severity]}</span>
-      <p className="min-w-0 flex-1 break-words">
+      <p className="min-w-0 flex-1 break-words" data-sentence>
         <span className="font-medium">{banner.title}</span>
         {banner.body && <span className="text-muted-foreground"> {banner.body}</span>}
         {banner.link_url && (

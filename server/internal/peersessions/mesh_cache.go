@@ -9,17 +9,13 @@ import (
 )
 
 // meshCache keeps each account's mesh (endpoint -> entry) as of a mesh_seq in memory. One change makes every
-// endpoint of the account renew: each renewal used to read the account's whole mesh log (DISTINCT ON over an hour
-// of superseded entries) and decode every entry, N renewals x N entries per change. Now the first renewal at a new
-// seq reads only the log entries after the seq held here and the others reuse its result: a change costs its
-// changed entries. Like headscale's batcher, which keeps the node set in memory and applies change sets to it
-// (hscontrol/mapper/batcher.go, change notifications in hscontrol/types/change), and tailscale's control, which
-// sends PeersChanged/PeersRemoved from a per-node peer set rather than recomputing it (tailcfg.MapResponse).
+// endpoint of the account renew; the first renewal at a new seq reads only the log entries after the seq held here
+// and the others reuse its result, so a change costs its changed entries.
 //
 // The log is append-only below the retention worker, which only deletes an entry a later entry of its endpoint
 // replaced (still read here) or a remove kept for days (config.Retention.EndedSessions); so applying the entries
 // in (held, seq] to the held mesh gives exactly latestMeshEntries at seq. A reader at an older seq than the one
-// held (a renewal racing a newer change) reads the log as before.
+// held (a renewal racing a newer change) reads the log itself.
 type meshCache struct {
 	mu       sync.Mutex
 	accounts map[string]meshSnapshot

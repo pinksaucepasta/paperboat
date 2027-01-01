@@ -1,5 +1,5 @@
-// Package nativesession connects direct Tailcat sessions to the existing host
-// application handlers without entering the legacy carrier stack.
+// Package nativesession connects direct peer sessions to the existing host
+// application handlers.
 package nativesession
 
 import (
@@ -105,7 +105,7 @@ const maximumAdmissions = 512
 
 var errQuiescing = errors.New("this runtime worker is handing over to the next one")
 
-// Quiesce lets a retiring worker exit without cutting a stream (L15): it waits, until ctx ends, for an instant with no
+// Quiesce lets a retiring worker exit without cutting a stream: it waits, until ctx ends, for an instant with no
 // stream open, then refuses new ones with AdmissionUnavailable (the client retries those; the host read nothing) and
 // waits for the streams admitted in that instant. Until that instant this worker keeps serving new streams: clients
 // reach the machine through its peer connection until it exits.

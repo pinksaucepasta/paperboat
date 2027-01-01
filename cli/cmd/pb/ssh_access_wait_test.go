@@ -15,7 +15,7 @@ import (
 )
 
 // A machine that has not heard yet that access was given refuses the first streams. pb opens the stream again for a
-// moment and loses nothing the SSH client sent; any other refusal, and one that lasts, is told as before.
+// moment and loses nothing the SSH client sent; any other refusal, and one that lasts, is reported.
 func TestSSHStreamWaitsForAccessJustGiven(t *testing.T) {
 	for name, test := range map[string]struct {
 		refusals int32

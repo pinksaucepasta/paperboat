@@ -29,7 +29,7 @@ func newHistoryFixture(t *testing.T, catalogued bool, records ...store.Session) 
 	t.Helper()
 	t.Cleanup(statedir.SetBaseForTest(t.TempDir(), shorttemp.Dir(t))) // the socket path stays under 100 bytes
 	oldGeneration, activeGeneration := strings.Repeat("1", 32), strings.Repeat("2", 32)
-	active := covRuntimeSessionsDescriptor(t, activeGeneration, SessionsEndpoint(activeGeneration))
+	active := sessionsDescriptor(t, activeGeneration, SessionsEndpoint(activeGeneration))
 	if err := os.Chmod(active.RuntimeRoot, 0o700); err != nil {
 		t.Fatal(err)
 	}

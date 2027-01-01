@@ -61,7 +61,7 @@ still fail a cell. `failed_steps`, and `report.md` line by line, list every fail
 `evidence/before-removal/<nn>-<machine>/` (`fixtures/removal_logs.py`; what is read: `platforms/pblogs.py`). The drivers
 do it immediately before every `uninstall` and `purge` and before a container is removed (diagnostic events, renewal
 lines and renewal records are read last; each directory's newest file comes before any older one): the cleanup check, a row's own uninstall,
-a finished lane's leftovers; G-33 does it before the person's own uninstall. A second removal saves again only if
+a finished run's leftovers; G-33 does it before the person's own uninstall. A second removal saves again only if
 something of pb is still there. Linux: `paperboatd.service`'s journal since the cell started (the one unit; its host and sessions
 children log into it) and other accounts'; containers: `docker logs` and the daemon log; macOS and Windows: the service log files. All:
 `logs`, `diagnostics`, `renewal-lines` and `renewal-state`. A renewal attempt the build records is a diagnostic event
@@ -77,8 +77,8 @@ while it was uninstalled; a log file that went with pb says it is not there.
 
 **G-32 and G-33** (`server_logs_always`) also keep, in every cell whatever its verdict, the server, edge and relay logs
 from the cell's start to after its last cleanup, every uninstall and the account's removal among them:
-`evidence/through-uninstall/` (`server.log.gz`, `edge-<node>.log.gz`, `relay-<node>.log.gz` for `eu-1`, `us-west-1` and
-`anvit`; a failed cell's `evidence/` holds the same files for the seconds to its failure). Each file holds every line
+`evidence/through-uninstall/` (`server.log.gz`, `edge-<node>.log.gz`, `relay-<node>.log.gz` for every node in the
+`rehearsal_edges` of the development targets; a failed cell's `evidence/` holds the same files for the seconds to its failure). Each file holds every line
 stamped inside the cell's window ([cell start − 15 s, capture + 15 s], both ends inclusive, the window `window.txt`
 records), redacted and gzipped, with no size cap and no filtering beyond the window: `window.txt` says the window,
 the bytes kept per file and what is `NOT COLLECTED`. (Plain kept copies from older runs still read as text; the
@@ -185,7 +185,7 @@ the install exits 0.
 run's parent starts, in the background, what the cells still to finish hold at once (`plan.wave`, at most what each
 pool can hold) with the pool's own `<pool>.sh start N HOURS` in `E2E_LINUX_POOL` (circlepool: CircleCI, 30 at once,
 free; linuxpool on the GitHub accounts `linuxpool.sh plan` lists as ready), `macpool.sh` and `winpool.sh`. It never
-waits on a CircleCI job queued behind lane CI (`CIRCLEPOOL_SSH_WAIT=0`; the board shows the host once it is up), and
+waits on a CircleCI job queued behind other CI jobs (`CIRCLEPOOL_SSH_WAIT=0`; the board shows the host once it is up), and
 counts a dispatched host as on its way for `circlepool.sh` QUEUE_WAIT (45 min). A host whose lease no longer covers a
 new cell's take (the hold plus `TAKE_MARGIN_MINUTES`) is not counted, and once nobody holds it, it is ended so that its
 CircleCI job slot goes to its replacement. Each host's real lease end, read from the host, goes into
@@ -229,7 +229,7 @@ kind follows the cell's rows (`core/plan.py`): `plain` when every row has `box=.
 unit); else `systemd` (privileged, driven over ssh as a Linux host, 2 units; `boxpool.sh box`); a `real=...` row keeps
 whole hosts (G-47 reboot, G-32 region by egress address, G-48 sign-in burst from the shared address, G-45 net_blip's
 systemd-unit cut). Docker, iptables, nft and the TLS rig run in a `systemd` box (its `/var/lib/docker` and
-`/var/lib/containerd` are volumes; measured 2026-12-17), so G-37/39/46/51/59/60/61 are boxes. A group's `box`
+`/var/lib/containerd` are volumes), so G-37/39/46/51/59/60/61 are boxes. A group's `box`
 rows run as a cell of their own (`<name>-box`), and so do its `real` rows (`<name>-real`): no row is placed heavier than
 it needs because of a group-mate; `e2e plan` prints the cells per placement and each real host's reason. A host's units come from its memory (20 on 8 GB; `E2E_PACK_UNITS` overrides). The
 browser runner stays a host (slots, below); macOS and Windows machines are hosts. On circlepool
@@ -237,7 +237,7 @@ browser runner stays a host (slots, below); macOS and Windows machines are hosts
 planner's own estimate of it (`group.group_lease`: its fixture, 1.5 x its rows' measured steps, its cleanup, 5 minutes),
 so a planned cell fits a fresh host and never starts on one that ends under it. `e2e plan` runs the cells against
 these leases (`plan.Hosts`, `plan.LEASES`): no host before its first one is up (circlepool: 20 min, the measured CircleCI
-queue behind lane CI plus the tunnel; GitHub: 3 min), a host serves 57 min (circlepool) or up to 5 h (GitHub, sized to the run), takes no cell
+queue behind other CI jobs plus the tunnel; GitHub: 3 min), a host serves 57 min (circlepool) or up to 5 h (GitHub, sized to the run), takes no cell
 below poolwatch's take lease (30 / 40 min) or one it would not outlive by 5 min, and is then ended and replaced.
 
 ## Linux hosts on Modal (`E2E_MODAL=1`)
@@ -248,7 +248,7 @@ hosts (G-47: a real reboot of a reboot host, an Azure VM; G-32: region placement
 `runtime='vm'` one (real kernel: iptables, nft, tc, dockerd) with Ubuntu 24.04, systemd as PID 1 of its own PID namespace,
 user `runner` (sudo -n), sshd, a fresh boot id per boot, and the packages the rows use (`LINUX_PACKAGES`). It is
 a Linux host for the rows: ssh as `runner`, host key pinned at the start (G-13 rotates it on purpose). Measured on one
-host 2026-12-03: systemd, journalctl, /proc/<pid>/ns/pid, writes under /etc /var/lib
+host: systemd, journalctl, /proc/<pid>/ns/pid, writes under /etc /var/lib
 /run, apt, tc, iptables, nft netdev egress + the `netblock` apply/present/remove scripts with their systemd timer, docker
 (privileged, build, a systemd container), the server/install host/UDP, 127.100.x listeners, zsh/fish/bash-completion and
 sshd host-key rotation all work. `region` (`us`, `eu`, ...) places a sandbox (egress country measured DE / US).
@@ -265,8 +265,8 @@ Docker-container rows (G-07 and friends, `container.py`) use the same worker ima
 platform builds from it and every result records it. `E2E_BUILD_REF=<branch of origin>` also lets the pin be a commit
 of that one branch: a release candidate that main will fast-forward to. It does nothing without `E2E_BUILD_SHA`.
 
-`E2E_BUILD_HOST=pbvm2` (only this name; unset: none) builds on that own host when
-`runner take pbvm2 40` gives it to us and that has Go and 5 GB free in `$HOME`, so a build does not wait for a pool runner;
+`E2E_BUILD_HOST=<host>` (only the `build_hosts` of the development targets; unset: none) builds on that own host when
+`runner take <host> 40` gives it to us and that has Go and 5 GB free in `$HOME`, so a build does not wait for a pool runner;
 else a pool runner as usual. It runs live pb installs, so it is build-only: the golden guard still refuses it for
 every device, peer, browser and cleanup, and a build there touches only its own `~/e2e-build-<sha>[-sabotage]-<pid>`
 and its own Go cache `~/.cache/e2e-go-build` (never the host's shared one).
@@ -503,7 +503,7 @@ client). Chromium reaches the IdP through `--host-resolver-rules=MAP <cert CN> 1
 key (`--ignore-certificate-errors-spki-list`, passed in the `CHROMIUM_ARGS` env of console_session.mjs). The container, the temp dir and
 the forward are removed and the runner freed on every exit path. Selftest: `selftests/test_sso_idp.py` (fakes only).
 
-Session lifetime, measured 2026-12-02 from the saved cookies and the server code: the console cookies (`__Host-pb-session`, `__Host-pb-csrf`)
+Session lifetime, from the saved cookies and the server code: the console cookies (`__Host-pb-session`, `__Host-pb-csrf`)
 last 720 h (30 days); the server's login lifetime is 30 days, rotated when under 7 days remain. The WorkOS access-token cookie lasts
 about 6 minutes, but the console session does not depend on it. A rotation by another user of the same state can invalidate the saved
 cookie: `valid()` then fails and the next cell makes a fresh state (about 2 minutes, one runner).
@@ -586,7 +586,7 @@ failed (words per refusal in `refusals()`; the bad flag must name the flag and t
 error or bare 500. The offline step is last: it stops the target's daemon, and the cleanup starts it and waits for Online. A plan limit is not provoked
 (a throwaway Free account is far from its limits); the Go tests keep it. `stale-docs` and `server-unreachable` are the sabotage variants.
 
-## G-62: an edge cut off the control server serves last-good decisions (CHECKLIST F21-17)
+## G-62: an edge cut off the control server serves last-good decisions
 
 Ported from the deleted `tools/device-smoke/staging_edge_outage.py` to the configured test environment (no staging).
 The edge is the first release region of the release config (`E2E_RELEASE_CONFIG`, as G-58) whose deployment reports to
@@ -601,7 +601,7 @@ Deleting the temporary tunnel, then the tunnel, settles each on 404 while the ot
 (`core/plan.py`): it disturbs one shared edge's control connection. Helpers: `e2e/fixtures/release_edges.py`
 (selftests `e2e/selftests/test_g62.py`).
 
-## G-63: edge idle streams EOF at 115-130 s, busy ones alive at 200 s (CHECKLIST F21-37)
+## G-63: edge idle streams EOF at 115-130 s, busy ones alive at 200 s
 
 Ported from the deleted `staging_edge_idle.py` + `idle_streams.py` (the holder and origin now live in
 `e2e/fixtures/idle_streams.py`, staged onto the cell machines). Precondition, guarded before anything is created:
@@ -614,7 +614,7 @@ after their last byte, the busy ones must be alive at 200 s with every byte echo
 answers 200 every 30 s meanwhile. Sabotage `quiet-fed` feeds the quiet streams a byte every 60 s so they never idle
 out. Class: OWN. Selftests `e2e/selftests/test_g63.py` (the judge window, the guard, the holder on real sockets).
 
-## G-64: the update floor refuses an old official build (CHECKLIST F14-07)
+## G-64: the update floor refuses an old official build
 
 Ported from the deleted `tools/device-smoke/update_floor.py`. Through the operator API of the configured test
 environment (`e2e/fixtures/operator_api.py`; credential file `$E2E_OPERATOR_CRED` / `SMOKE_OPERATOR_CRED`, lines
@@ -700,7 +700,7 @@ sabotage) and `test_g31k.py` (G-57 registration, step order, claims first, first
 
 ## G-58: the console terminal keeps every line while its edge restarts (one cell per run)
 
-Restarts a **production** edge, under the coordinator's authorization of 2026-12-09: only the edge container the test
+Restarts a **production** edge, only the edge container the test
 terminal goes through, never a relay, a drain, the database or the server, and once per E2E run: `core/plan.py` marks the
 row `once`, so `e2e plan --copies 3` and `e2e run --copies 3` schedule `G-58 linux #1` only. Not run from a worktree.
 
@@ -798,7 +798,7 @@ with `team_sso_required` while Require SSO is on, working when exempt and when i
 The Windows run of `sso_windows.py` itself is not part of this row.
 
 The SSO team (`E2E_SSO_TEAM` / `SMOKE_SSO_TEAM`, default `paperboat-smoke-sso`: the operator's team whose WorkOS organization has the fixture
-IdP's SAML connection and the verified domain, with the SSO and SCIM add-ons) is the only fixture the copies share. Its steps run under one
+IdP's SAML connection and the verified domain, with the SAML add-on) is the only fixture the copies share. Its steps run under one
 lock on the controller (`smoke_g39.team_lock`, an flock every cell process takes), so copies run at the same time and take turns only there:
 JIT provisioning on (the API; the SSO user becomes a member by signing in), the cell's second account invited and accepted with
 `pb team accept`, the identity parts, SSO sign-in, Require SSO, the as-found check; a cleanup takes the second account out again and turns

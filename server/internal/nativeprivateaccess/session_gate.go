@@ -5,12 +5,9 @@ import (
 	"sync"
 )
 
-// sessionGate serializes the grants of one CLI session inside this process before they take a database
-// connection. The grants already queue on a row lock of the session (see resolveMachineService), but each queued
-// grant held a pooled connection while it waited: a burst of 300 grants from one session used the whole pool, every
-// other request timed out acquiring a connection, and the queued grants themselves hit the 3 s acquire bound
-// (TestNativePrivateGrantBurstSucceedsPostgres, 260 of 300 failed under load). Waiting here costs a goroutine, is
-// bounded by the caller's context, and the row lock still orders grants across server processes.
+// sessionGate serializes the grants of one CLI session in this process before they take a database connection: queued
+// on the session's row lock each would hold a pooled connection, and a burst would use up the pool. The row lock still
+// orders grants across server processes.
 type sessionGate struct {
 	mu    sync.Mutex
 	gates map[string]*gateSlot

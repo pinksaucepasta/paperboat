@@ -1,6 +1,6 @@
 """Where Paperboat writes diagnostic events. The root daemon writes <StateRoot>/diagnostics (cli/internal/localdaemon
 daemon_unix.go:96, daemon_windows.go:51); a pb command run by the user writes its own in the per-user state/diagnostics.
-Checks that read only the per-user directory counted the daemon's events as 0 on a root-only install (golden 2026-12-17)."""
+Checks that read only the per-user directory counted the daemon's events as 0 on a root-only install."""
 import os
 import re
 import subprocess
