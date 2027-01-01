@@ -62,7 +62,7 @@
   if (wantedMachine)
     pass(
       "the tunnel's machine is the chosen one",
-      (await pick("Machine", wantedMachine)) && dialog().innerText.includes(wantedMachine),
+      (await pick("Forwards to", wantedMachine)) && dialog().innerText.includes(wantedMachine),
       wantedMachine,
     )
   pass("it can end by itself", await pick("Keep it running", "1 hour"))

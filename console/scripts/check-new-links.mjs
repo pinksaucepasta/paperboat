@@ -53,7 +53,7 @@ for (const { name: view, ...device } of views)
       const asked = (await dialog.locator("[data-slot=field-label]").allInnerTexts()).map((text) => text.trim())
       pass(
         `${at}: what it asks, in order`,
-        asked.join() === "Machine,Port,Who can open it,Address,Keep it running",
+        asked.join() === "Forwards to,Port,Who can open it,Address,Keep it running",
         asked.join(),
       )
       await shot("tunnel-new")
@@ -181,7 +181,7 @@ for (const { name: view, ...device } of views)
       const ports = (await dialog.locator("[data-slot=field-label]").allInnerTexts()).map((text) => text.trim())
       pass(
         `${at}: no hostname or domain is offered, with a domain of yours either`,
-        ports.join() === "Machine,Protocol,Port,Keep it running" &&
+        ports.join() === "Forwards to,Protocol,Port,Keep it running" &&
           (await dialog.getByRole("button", { name: /^Domain/ }).count()) === 0,
         ports.join(),
       )
@@ -567,7 +567,7 @@ for (const { name: view, ...device } of views)
       })
       await page.reload()
       await start()
-      await dialog.getByRole("button", { name: /^Machine/ }).click()
+      await dialog.getByRole("button", { name: /^Forwards to/ }).click()
       await page.getByRole("option", { name: /container-20261226t005315z/ }).click()
       await port.fill("3000")
       await dialog.getByRole("button", { name: "Create tunnel" }).click()

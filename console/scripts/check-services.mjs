@@ -103,16 +103,14 @@ try {
     "Wake asks the machine, and the panel says the device came on",
   )
 
-  // Create tunnel opens the normal form for this device: its name stands, its port is typed, and nobody else can open it yet.
+  // New tunnel opens the normal form on this device: its port is typed, and nobody else can open it yet.
   await picture("service-tunnel-button")
-  await button(panel, "Create tunnel").click()
+  await button(panel, "New tunnel").click()
   log(await gone(panel), "the panel closes when the form opens")
   await dialog.getByLabel("Port", { exact: true }).fill("80")
   log(
-    (await seen(dialog.getByText("Only me"))) &&
-      (await dialog.getByText("nas", { exact: true }).count()) === 1 &&
-      (await button(dialog, "Choose machine").count()) === 0,
-    "Create tunnel opens the form for the device, open to its owner only",
+    (await seen(dialog.getByText("Only me"))) && (await button(dialog, "Forwards to: nas via homelab").count()) === 1,
+    "New tunnel opens the form for the device, open to its owner only",
   )
   await picture("service-tunnel-web")
   await button(dialog, "TCP / UDP").click()
@@ -137,21 +135,22 @@ try {
   await button(dialog, "Done").click()
   await gone(dialog)
 
-  // The panel is back with the tunnel in the place of the button.
+  // The panel is back with the tunnel, and offers another one.
   const address = "https://nas-443.tunnel.example.test"
   log(
-    (await seen(panel.getByRole("link", { name: address, exact: true }))) &&
+    (await seen(panel.getByRole("link", { name: "nas-443", exact: true }))) &&
+      (await panel.getByText(address, { exact: true }).count()) === 1 &&
       (await button(panel, `Copy ${address}`).count()) === 1 &&
       (await button(panel, `Open ${address}`).count()) === 1 &&
-      (await button(panel, "Create tunnel").count()) === 0,
-    "the panel lists the service's tunnel: its address, copy and open",
+      (await button(panel, "New tunnel").count()) === 1,
+    "the panel lists the service's tunnel: its name, address, copy and open",
     reads.filter((r) => r.includes("tunnels")).join(", "),
   )
   await picture("service-tunnels")
   await page.setViewportSize({ width: 390, height: 844 })
   await picture("service-tunnels-390")
   await page.setViewportSize({ width: 1440, height: 900 })
-  await panel.getByRole("link", { name: address, exact: true }).click()
+  await panel.getByRole("link", { name: "nas-443", exact: true }).click()
 
   // Another hostname of that tunnel: it starts under the workspace's own domain and leads to the same device.
   const add = button(page, "Add").first()
@@ -163,7 +162,7 @@ try {
   log(
     (await seen(domainIs("dev.example.test"))) &&
       (await port.inputValue()) === "443" &&
-      (await button(dialog, "Service: nas").count()) === 1 &&
+      (await button(dialog, "Forwards to: nas").count()) === 1 &&
       (await dialog.getByLabel(/^Path/).count()) === 0,
     "Add starts under the own domain, at the device and port the tunnel has, without a path",
   )

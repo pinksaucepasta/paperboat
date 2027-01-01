@@ -63,16 +63,16 @@
   const host = new URL(mine.stable_endpoint).hostname
   pass("row shows its address", listed.includes(host))
 
-  // New tunnel: machine, port, access, address and how long; Create without a port says so. Nothing is created.
+  // New tunnel: where it leads, port, access, address and how long; Create without a port says so. Nothing is created.
   button("New tunnel")?.click()
   const create = await until(() => dialog())
   const submit = create && button("Create tunnel", create)
   pass(
-    "New tunnel asks for a machine, a port, who can open it and an address",
+    "New tunnel asks where it leads, a port, who can open it and an address",
     Boolean(
       create?.querySelector("#tunnel-address") &&
       create.querySelector("#tunnel-port") &&
-      /Machine/.test(create.innerText) &&
+      /Forwards to/.test(create.innerText) &&
       create.querySelector('[aria-label^="Who can open it"]'),
     ),
     create?.innerText.replace(/\s+/g, " ").slice(0, 120) ?? "",
