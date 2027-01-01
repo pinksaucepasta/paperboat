@@ -1,5 +1,4 @@
-// Package devicetype is the one list of machine icons: the device kinds the daemon detects (copied from T3 Code's
-// EnvironmentMachineKind, ~/ref/t3code/packages/contracts/src/environment.ts, plus raspberry-pi and phone) and the
+// Package devicetype is the one list of machine icons: the device kinds the daemon detects (plus raspberry-pi and phone) and the
 // operating-system logos a person can pick instead. The server stores and validates them; the console and the app
 // show them and read the same list from the server's OpenAPI enum (a server test keeps that enum equal to All).
 package devicetype
@@ -16,7 +15,7 @@ const (
 	Phone       = "phone"
 )
 
-// Operating-system logos: chosen by a person; the daemon reports Linux only for WSL, as T3 Code does.
+// Operating-system logos: chosen by a person; the daemon reports Linux only for WSL.
 const (
 	Linux   = "linux"
 	MacOS   = "macos"

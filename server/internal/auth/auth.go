@@ -13,6 +13,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"slices"
 	"strconv"
@@ -36,6 +37,8 @@ const (
 	SessionCookieName       = "__Host-pb-session"
 	CSRFCookieName          = "__Host-pb-csrf"
 	OAuthStateCookieName    = "__Host-pb-oauth-state"
+	SetupCookieName         = "__Host-pb-team-setup"
+	DevSetupCookieName      = "pb-dev-team-setup"
 	DevSessionCookieName    = "pb-dev-session"
 	DevCSRFCookieName       = "pb-dev-csrf"
 	DevOAuthStateCookieName = "pb-dev-oauth-state"
@@ -94,6 +97,8 @@ type SignInVerifier interface {
 }
 
 type CallbackInput struct {
+	// Session is the one that is open in this browser, or empty.
+	Session      string
 	Code         string
 	RedirectURI  string
 	State        string
@@ -179,12 +184,15 @@ func (s *Service) VerifyCallback(ctx context.Context, input CallbackInput) (User
 	expiresAt := s.now().Add(s.sessionPolicy.LoginLifetime)
 	sessionID := newID("session")
 	var created bool
+	var known string // the account a refused sign-in was for
+	company := profile.AuthenticationMethod == methodSSO
 	err = s.db.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
 		q := tx.Queries()
 		if err := ipblocks.Check(ctx, tx, audit.ClientFrom(ctx).IP); err != nil {
 			return mapIPBlocked(err)
 		}
 		canonical, accountID, err := resolveProviderIdentity(ctx, tx, profile)
+		known = accountID
 		var taken *EmailAlreadyRegisteredError
 		var unverified *SignInError
 		if errors.As(err, &taken) || (errors.As(err, &unverified) && canonical != "") {
@@ -192,6 +200,9 @@ func (s *Service) VerifyCallback(ctx context.Context, input CallbackInput) (User
 			// nothing else (not that the address has an account, not that it must verify first).
 			if banErr := checkNotBanned(ctx, tx, accountID, canonical, profile.Subject); banErr != nil {
 				return banErr
+			}
+			if company && taken != nil {
+				return ErrCompanyAccountFirst
 			}
 			return err
 		}
@@ -212,15 +223,47 @@ func (s *Service) VerifyCallback(ctx context.Context, input CallbackInput) (User
 			return err
 		}
 		created = !existed
+		var connection string
+		said := canonical // the address the provider named; a company's never replaces the account's
+		if company {
+			if connection, err = companyConnectionTx(ctx, tx, profile.OrganizationID); err != nil {
+				return err
+			}
+			if existed {
+				if err = companyOpensTx(ctx, tx, accountID, input.Session, connection); err != nil {
+					return err
+				}
+				// The company's word proves no mailbox: the account keeps its own address.
+				if err = tx.QueryRow(ctx, `SELECT email_verified,primary_email,coalesce(canonical_email,canonical_email_address(primary_email)) FROM users WHERE id=$1`, accountID).Scan(&profile.EmailVerified, &profile.Email, &canonical); err != nil {
+					return err
+				}
+			} else {
+				profile.EmailVerified = false
+			}
+		}
 		row, err := q.UpsertProviderUser(ctx, dbsqlc.UpsertProviderUserParams{CanonicalEmail: sql.NullString{String: canonical, Valid: !legacy}, UserID: accountID, WorkosSubject: profile.Subject, PrimaryEmail: strings.ToLower(strings.TrimSpace(profile.Email)), EmailVerified: profile.EmailVerified, DisplayName: profile.DisplayName})
 		if err != nil {
 			return err
 		}
 		user = User{ID: row.ID, ProviderSubject: row.WorkosSubject, PrimaryEmail: row.PrimaryEmail, EmailVerified: row.EmailVerified, DisplayName: row.DisplayName, Status: row.Status, Role: Role(row.Role), CreatedAt: row.CreatedAt}
-		if err = recordTeamSignInTx(ctx, tx, user.ID, canonical, profile); err != nil {
+		if company && created {
+			if _, err = tx.Exec(ctx, `UPDATE users SET made_by_company=$2 WHERE id=$1`, user.ID, connection); err != nil {
+				return err
+			}
+		} else if !company && profile.EmailVerified {
+			if err = claimAccountTx(ctx, tx, user.ID); err != nil {
+				return err
+			}
+		}
+		if err = recordTeamSignInTx(ctx, tx, user.ID, said, profile); err != nil {
 			return err
 		}
 		err = q.CreateBrowserSession(ctx, dbsqlc.CreateBrowserSessionParams{ID: sessionID, UserID: user.ID, SessionHash: sessionHash, CsrfHash: csrfHash, ExpiresAt: expiresAt, WorkosSessionID: sql.NullString{String: profile.SessionID, Valid: profile.SessionID != ""}, WorkosSubject: sql.NullString{String: profile.Subject, Valid: true}, WorkosRefreshTokenCiphertext: refreshCiphertext, WorkosAccessExpiresAt: sql.NullTime{Time: profile.AccessExpiresAt, Valid: !profile.AccessExpiresAt.IsZero()}})
+		if err == nil && company {
+			if _, err = tx.Exec(ctx, `UPDATE sessions SET by_company=true WHERE id=$1`, sessionID); err == nil {
+				_, err = tx.Exec(ctx, `UPDATE users SET saml_reaches=true WHERE id=$1 AND NOT saml_reaches`, user.ID)
+			}
+		}
 		if err != nil {
 			return err
 		}
@@ -235,12 +278,43 @@ func (s *Service) VerifyCallback(ctx context.Context, input CallbackInput) (User
 		})
 	})
 	if err != nil {
+		s.recordRefusedSignIn(ctx, known, err)
 		return User{}, Session{}, fmt.Errorf("upsert user and session: %w", err)
 	}
 	if created {
 		s.analytics.Capture(posthogcapture.Event{Name: "signed_up", Distinct: user.ID, At: s.now(), UUID: uuid.NewSHA1(uuid.NameSpaceOID, []byte("signed_up:"+user.ID)).String()})
 	}
 	return user, Session{ID: sessionID, UserID: user.ID, Token: sessionToken, CSRFToken: csrfToken, ExpiresAt: expiresAt, SignedInAt: s.now(), ProviderSessionID: profile.SessionID}, nil
+}
+
+// recordRefusedSignIn writes, on the account it was for, a sign-in the provider accepted and this server refused. It
+// is best effort: the refusal stands either way.
+func (s *Service) recordRefusedSignIn(ctx context.Context, account string, refusal error) {
+	var taken *EmailAlreadyRegisteredError
+	var refused *SignInError
+	reason := ""
+	switch {
+	case errors.Is(refusal, ErrAccountBanned):
+		reason = "account_banned"
+	case errors.As(refusal, &taken):
+		reason = "email_already_registered"
+	case errors.As(refusal, &refused):
+		reason = refused.Reason
+	}
+	if account == "" || reason == "" {
+		return
+	}
+	err := s.db.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
+		var exists bool
+		if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM paperboat.users WHERE id=$1)`, account).Scan(&exists); err != nil || !exists {
+			return err // a first sign-up has no account to tell
+		}
+		return s.audit.WriteTx(ctx, tx, audit.Event{ActorUserID: account, ActorType: audit.ActorUser, EventType: "user.sign_in_failed",
+			ResourceType: "user", ResourceID: account, Result: audit.ResultDenied, Reason: reason, Metadata: map[string]any{"provider": "workos"}})
+	})
+	if err != nil {
+		slog.WarnContext(ctx, "a refused sign-in was not recorded", "error", err)
+	}
 }
 
 func (s *Service) NewOAuthState() (string, error) {
@@ -283,7 +357,8 @@ func (s *Service) AuthenticateRequest(ctx context.Context, r *http.Request) (Use
 		}
 		return User{}, Session{}, err
 	}
-	if s.providerEncryptionKey != "" {
+	// A team's company sign-in made the session: no session of the provider stands behind it.
+	if s.providerEncryptionKey != "" && !row.CompanyTeamID.Valid {
 		if !row.WorkosSessionID.Valid || !row.WorkosAccessExpiresAt.Valid {
 			return User{}, Session{}, ErrUnauthenticated
 		}
@@ -438,6 +513,32 @@ func (s *Service) ClearSessionCookies(w http.ResponseWriter) {
 
 func (s *Service) ClearOAuthStateCookie(w http.ResponseWriter) {
 	clearCookie(w, s.oauthStateCookieName(), true, s.cookieSecure)
+}
+
+// SetSetupCookie keeps the browser that a team's setup link was opened in (ee/teamidentity). It ends with the browser, and on
+// the server earlier. It is no sign-in: nothing but the link's own routes reads it.
+func (s *Service) SetSetupCookie(w http.ResponseWriter, value string) {
+	http.SetCookie(w, &http.Cookie{Name: s.setupCookieName(), Value: value, Path: "/", HttpOnly: true, Secure: s.cookieSecure, SameSite: http.SameSiteLaxMode})
+}
+
+func (s *Service) ClearSetupCookie(w http.ResponseWriter) {
+	clearCookie(w, s.setupCookieName(), true, s.cookieSecure)
+}
+
+// SetupCookie is that cookie's value, or empty.
+func (s *Service) SetupCookie(r *http.Request) string {
+	cookie, err := singleCookie(r, s.setupCookieName())
+	if err != nil {
+		return ""
+	}
+	return cookie.Value
+}
+
+func (s *Service) setupCookieName() string {
+	if s.cookieSecure {
+		return SetupCookieName
+	}
+	return DevSetupCookieName
 }
 
 func clearCookie(w http.ResponseWriter, name string, httpOnly bool, secure bool) {

@@ -1,9 +1,7 @@
 package runtime
 
 // newTestProcessCarrierServerTrust mints one in-memory self-signed carrier
-// leaf for tests. It is a copy of the deleted
-// control.NewProcessCarrierServerTrust constructor, kept test-only because
-// production now loads a claimed carrier certificate instead; the live
+// leaf for tests; the live
 // control validation helpers do the pinning/chain work.
 
 import (

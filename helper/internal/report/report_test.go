@@ -125,8 +125,26 @@ func TestAReportIsSignedAndHoldsCertificatesAndBackups(t *testing.T) {
 	}
 	o.MachineID = "another"
 	_, o.Key, _ = ed25519.GenerateKey(nil)
-	if _, err = send(context.Background(), o, report); err == nil || !strings.Contains(err.Error(), "401. refused here") {
+	if _, err = send(context.Background(), o, report); err == nil || !strings.Contains(err.Error(), "401: refused here") {
 		t.Fatalf("a refusal: %v", err)
+	}
+}
+
+// The mail server an admin changes or removes in the panel reaches the watcher with the next report, and nothing of the old one stays.
+func TestTheWatcherForgetsARemovedMailServer(t *testing.T) {
+	w := newWatcher(Options{StateDir: t.TempDir()})
+	for _, step := range []struct{ host, password string }{{"smtp.example.test", "first-password"}, {"other.example.test", "second-password"}, {}} {
+		if err := w.keep(installation.Watch{Mail: installation.WatchMail{Host: step.host, Password: step.password}}); err != nil {
+			t.Fatal(err)
+		}
+		files, err := os.ReadDir(w.o.StateDir)
+		if err != nil || len(files) != 1 {
+			t.Fatalf("files %v, %v", files, err)
+		}
+		raw, err := os.ReadFile(filepath.Join(w.o.StateDir, watchFile))
+		if err != nil || strings.Count(string(raw), "-password") != min(1, len(step.password)) || !strings.Contains(string(raw), step.password) || CannotTell(w.o.StateDir) != (step.host == "") {
+			t.Fatalf("after %q: %v, cannot tell %v", step.host, err, CannotTell(w.o.StateDir))
+		}
 	}
 }
 
@@ -192,5 +210,21 @@ func TestTheWatcherTellsAfterThreeMinutesOnceAndWhenItIsBack(t *testing.T) {
 	}
 	if len(sent) != 2 || !strings.HasSuffix(sent[0], "answers again") {
 		t.Fatalf("back: %q", sent)
+	}
+}
+
+func TestAMachineBehindItsProvidersPublicAddressKeepsIt(t *testing.T) {
+	for _, tc := range []struct{ known, local, want string }{
+		{"152.0.2.60", "10.0.0.76", "152.0.2.60"},
+		{"152.0.2.60", "100.64.0.9", "152.0.2.60"},
+		{"152.0.2.60", "152.0.2.61", "152.0.2.61"},
+		{"10.0.0.76", "10.0.0.77", "10.0.0.77"},
+		{"node.example.test", "10.0.0.76", "node.example.test"},
+		{"152.0.2.60", "", "152.0.2.60"},
+		{"", "10.0.0.76", "10.0.0.76"},
+	} {
+		if got := reached(tc.known, tc.local); got != tc.want {
+			t.Errorf("known %q, local %q: %q, want %q", tc.known, tc.local, got, tc.want)
+		}
 	}
 }

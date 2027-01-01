@@ -44,8 +44,8 @@ func TestRecipePairBindsThroughTheService(t *testing.T) {
 	}
 }
 
-// L14: pb pair --name reaches paperboatd's recipe-bind; --state-root cannot apply to a recipe pairing (the host
-// child enrolls into the machine's own state) and is refused before anything is sent, never silently dropped.
+// pb pair --name reaches paperboatd's recipe-bind; --state-root cannot apply to a recipe pairing (the host child
+// enrolls into the machine's own state) and is refused before anything is sent, never silently dropped.
 func TestRecipePairForwardsNameAndRefusesStateRoot(t *testing.T) {
 	token, _ := recipe.NewToken("")
 	original := adminDo
@@ -70,8 +70,7 @@ func TestRecipePairForwardsNameAndRefusesStateRoot(t *testing.T) {
 	}
 }
 
-// A recipe in a container without systemd pairs like on any Linux host: the token reaches paperboatd's recipe-bind
-// instead of a no_systemd refusal (G-35 under the 12-04 model: Paperboat runs as whoever installs it).
+// A recipe in a container without systemd pairs like on any Linux host: the token reaches paperboatd's recipe-bind.
 func TestRecipePairWithoutSystemdBindsThroughTheService(t *testing.T) {
 	if runtime.GOOS != "linux" {
 		t.Skip("systemd exists only on Linux")
@@ -95,8 +94,8 @@ func TestRecipePairWithoutSystemdBindsThroughTheService(t *testing.T) {
 	}
 }
 
-// G-34/G-35: in a container with no service running, pb pair from a recipe starts paperboatd (the container's one
-// service), then binds. Before, the unanswered admin socket ended it with "start it with pb daemon start".
+// In a container with no service running, pb pair from a recipe starts paperboatd (the container's one service), then
+// binds.
 func TestRecipePairStartsTheContainerServiceWhenNoneRuns(t *testing.T) {
 	if runtime.GOOS != "linux" {
 		t.Skip("systemd exists only on Linux")
@@ -157,8 +156,8 @@ func TestHostMachineNameSanitizesLikeBootstrap(t *testing.T) {
 	}
 }
 
-// A rotated token is refused with 401 recipe_replaced: pb pair says the token was replaced and which
-// recipe to rotate, not that a session must log in again (F26-07 device check, Windows test machine).
+// A rotated token is refused with 401 recipe_replaced: pb pair says the token was replaced and which recipe to rotate,
+// not that a session must log in again.
 func TestRecipePairNamesAReplacedToken(t *testing.T) {
 	token, _ := recipe.NewToken("")
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {

@@ -41,8 +41,25 @@ func (s *Service) signTerminalCredential(ctx context.Context, input mint.Credent
 		}
 	}
 	input.WorkspaceID = selected
+	if input.CredentialClass == "file_transfer" && input.TransferDirection != "receive" {
+		var err error
+		if input.Name, input.SourceMachineName, err = s.SenderNames(ctx, input.UserID, input.MachineID, input.SourceMachineID); err != nil {
+			return "", err
+		}
+	}
 	input.ActorAccountID = input.UserID
 	return admission.Sign(s.controlSigner, input)
+}
+
+// SenderNames is who machine writes down as the sender of a file: account's name, or email address without one, and the name
+// of the machine or phone source. The person is named only on their own machine, their team's, or that of somebody they
+// share a team with.
+func (s *Service) SenderNames(ctx context.Context, account, machine, source string) (person, from string, err error) {
+	err = s.db.SQL().QueryRowContext(ctx, `SELECT coalesce((SELECT coalesce(nullif(u.display_name,''),u.primary_email) FROM users u JOIN user_machines m ON m.id=$2
+ WHERE u.id=$1 AND (m.owner_team_id IS NULL AND m.user_id=u.id OR EXISTS(SELECT 1 FROM team_members mine WHERE mine.account_id=u.id AND mine.active
+  AND (mine.team_id=m.owner_team_id OR m.owner_team_id IS NULL AND EXISTS(SELECT 1 FROM team_members theirs WHERE theirs.team_id=mine.team_id AND theirs.account_id=m.user_id AND theirs.active))))),''),
+ coalesce((SELECT alias FROM user_machines WHERE id=$3),(SELECT name FROM phones WHERE id=$3),'')`, account, machine, source).Scan(&person, &from)
+	return person, from, err
 }
 
 func (s *Service) validateWorkspace(ctx context.Context) func(user, team string) error {
@@ -84,7 +101,8 @@ func (s *Service) signProcessCredential(ctx context.Context, input mint.Credenti
 			if err != nil {
 				return "", err
 			}
-			if owner != input.UserID {
+			// A team's machine is its team's, whoever enrolled it: the caller has checked the person's grant there.
+			if team == "" && owner != input.UserID {
 				return "", ErrNotFound
 			}
 			input.WorkspaceID = "personal"

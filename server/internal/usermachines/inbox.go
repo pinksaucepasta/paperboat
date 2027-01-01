@@ -37,8 +37,8 @@ type MachineChannel struct {
 }
 
 // ResolveMachineChannel says whether userID may open the console's encrypted channel to a machine, and what for:
-// managing its Inbox, or only asking about terminals they can see on it (each question carries its own grant,
-// TerminalDetailGrants). Anyone else gets ErrNotFound, as for a machine that does not exist.
+// managing its Inbox, or only asking about terminals they can see on it and the names of files they sent or got there
+// (each question carries its own grant, TerminalDetailGrants and FileListGrants). Anyone else gets ErrNotFound, as for a machine that does not exist.
 func (s *Service) ResolveMachineChannel(ctx context.Context, userID, machineID string) (MachineChannel, error) {
 	channel := MachineChannel{Inbox: true}
 	err := s.CanManageInbox(ctx, userID, machineID)
@@ -49,7 +49,13 @@ func (s *Service) ResolveMachineChannel(ctx context.Context, userID, machineID s
 		if listErr != nil {
 			return MachineChannel{}, listErr
 		}
-		if len(visible) > 0 {
+		names := false
+		if len(visible) == 0 {
+			if names, listErr = s.namesFilesOf(ctx, userID, machineID); listErr != nil {
+				return MachineChannel{}, listErr
+			}
+		}
+		if len(visible) > 0 || names {
 			err = nil
 		}
 	}

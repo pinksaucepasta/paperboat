@@ -10,14 +10,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/pinksaucepasta/paperboat/shared/paging"
 	"log/slog"
 	"net/netip"
 	"regexp"
 	"strings"
 	"sync"
 	"time"
-	"unicode"
-	"unicode/utf8"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
@@ -74,11 +73,7 @@ type RegionMutation struct {
 	Reason      string `json:"reason"`
 	Revision    int64  `json:"revision"`
 }
-type RegionPage struct {
-	Total     int64    `json:"total"`
-	Items     []Region `json:"items"`
-	NextAfter string   `json:"next_after,omitempty"`
-}
+type RegionPage = paging.Page[Region]
 type Node struct {
 	NodeGeneration    int64      `json:"node_generation"`
 	ObservedAt        *time.Time `json:"observed_at,omitempty"`
@@ -104,11 +99,12 @@ type Node struct {
 	// InRotation is false while the load rule holds the ready node out: an edge is out of the wildcard DNS answers, a
 	// relay out of the relay candidate list; absent for nodes the rule does not manage.
 	InRotation *bool `json:"in_rotation,omitempty"`
+	// Drained: the node was taken out of service; only then it can be put back.
+	Drained bool `json:"drained"`
 	// IngressVerified: the node's public ingress addresses passed the operator's verify-ingress probe.
 	IngressVerified bool `json:"ingress_verified"`
 	// What the region's page shows about the server: its city, version, traffic since the first of the month (UTC), the last
 	// update asked for, and the installation that update and removal name.
-	Site           string `json:"site,omitempty"`
 	Version        string `json:"version,omitempty"`
 	BytesMonth     int64  `json:"bytes_month"`
 	InstallationID string `json:"installation_id,omitempty"`
@@ -123,16 +119,11 @@ type NodeMutation struct {
 	NodeID   string `json:"node_id"`
 	Reason   string `json:"reason"`
 	Revision int64  `json:"revision"`
-	Site     string `json:"site,omitempty"` // city or site shown next to the region; only the site action takes it
 }
 type NodeMutationResult struct {
 	Node Node `json:"node"`
 }
-type NodePage struct {
-	Total     int64  `json:"total"`
-	Items     []Node `json:"items"`
-	NextAfter string `json:"next_after,omitempty"`
-}
+type NodePage = paging.Page[Node]
 
 func (s *Service) MutateRegion(ctx context.Context, actor, key string, in RegionMutation) (Region, error) {
 	var out Region
@@ -156,7 +147,7 @@ func (s *Service) MutateRegion(ctx context.Context, actor, key string, in Region
 			if err != nil {
 				return mapErr(err)
 			}
-			out.NodePrefix = selfhost.NodePrefix(out.ID, out.DisplayName)
+			out.NodePrefix = selfhost.NodePrefix(out.ID)
 			return nil
 		}
 		var enabled bool
@@ -172,7 +163,7 @@ func (s *Service) MutateRegion(ctx context.Context, actor, key string, in Region
 		}
 		event.TargetName = name
 		if in.Action == "replace" {
-			out = Region{ID: in.ID, DisplayName: name, NodePrefix: selfhost.NodePrefix(in.ID, name), Enabled: enabled, Revision: revision}
+			out = Region{ID: in.ID, DisplayName: name, NodePrefix: selfhost.NodePrefix(in.ID), Enabled: enabled, Revision: revision}
 			return tx.QueryRow(ctx, `SELECT updated_at FROM operator_regions WHERE id=$1`, in.ID).Scan(&out.UpdatedAt)
 		}
 		switch in.Action {
@@ -190,7 +181,7 @@ func (s *Service) MutateRegion(ctx context.Context, actor, key string, in Region
 		if err := tx.QueryRow(ctx, `UPDATE operator_regions SET display_name=$2,enabled=$3,revision=revision+1,updated_at=now() WHERE id=$1 RETURNING id,display_name,enabled,revision,updated_at`, in.ID, name, enabled).Scan(&out.ID, &out.DisplayName, &out.Enabled, &out.Revision, &out.UpdatedAt); err != nil {
 			return err
 		}
-		out.NodePrefix = selfhost.NodePrefix(out.ID, out.DisplayName)
+		out.NodePrefix = selfhost.NodePrefix(out.ID)
 		if in.Action == "disable" {
 			_, err := tx.Exec(ctx, `UPDATE control_tunnel_nodes n SET state='draining',ready=false,drain_deadline=coalesce(drain_deadline,now()+interval '30 seconds'),operator_revision=operator_revision+1,version=version+1,updated_at=now() FROM managed_node_authority m WHERE m.node_id=n.id AND m.region_id=$1 AND m.retired_at IS NULL AND n.state<>'retired'`, in.ID)
 			return err
@@ -215,7 +206,7 @@ func (s *Service) MutateRegion(ctx context.Context, actor, key string, in Region
 	return out, nil
 }
 
-var nodeEvents = map[string]string{"verify-ingress": "node.address_checked", "site": "node.city_set", "drain": "node.draining", "drain-move": "node.emptied", "resume": "node.resumed", "retire": "node.removed"}
+var nodeEvents = map[string]string{"verify-ingress": "node.address_checked", "drain": "node.draining", "drain-move": "node.emptied", "resume": "node.resumed", "retire": "node.removed"}
 
 func (s *Service) MutateNode(ctx context.Context, actor, key string, in NodeMutation) (NodeMutationResult, error) {
 	var out NodeMutationResult
@@ -255,20 +246,6 @@ func (s *Service) MutateNode(ctx context.Context, actor, key string, in NodeMuta
 			if err := recordNodeIngress(ctx, tx, probe); err != nil {
 				return err
 			}
-		case "site":
-			// Any non-retired node, managed or a workspace's own.
-			if !validSite(in.Site) {
-				return ErrInvalid
-			}
-			var before string
-			err := tx.QueryRow(ctx, `UPDATE control_tunnel_nodes n SET site=$2 FROM (SELECT id,coalesce(site,'') site FROM control_tunnel_nodes WHERE id=$1 AND state<>'retired' FOR UPDATE) old WHERE n.id=old.id RETURNING old.site`, in.NodeID, in.Site).Scan(&before)
-			if err == pgx.ErrNoRows {
-				return ErrNotFound
-			}
-			if err != nil {
-				return err
-			}
-			event.Changes = audit.Changed(audit.Change{Field: "city", Before: before, After: in.Site})
 		case "drain", "drain-move", "resume", "retire":
 			if in.Revision < 1 {
 				return ErrInvalid
@@ -341,11 +318,13 @@ func (s *Service) MutateNode(ctx context.Context, actor, key string, in NodeMuta
 
 func (s *Service) ListRegions(ctx context.Context, actor, after string, limit int) (RegionPage, error) {
 	var out RegionPage
-	if limit < 1 || limit > 100 || (after != "" && !identifier.MatchString(after)) {
+	cursors := paging.List{Name: "admin-regions"}
+	after, cursorErr := cursors.Key(after)
+	if cursorErr != nil || limit < 1 || limit > paging.MaximumLimit || (after != "" && !identifier.MatchString(after)) {
 		return out, ErrInvalid
 	}
 	err := s.store.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
-		out = RegionPage{Items: []Region{}}
+		out = paging.New[Region](nil)
 		if err := allowRead(ctx, tx, actor); err != nil {
 			return err
 		}
@@ -370,9 +349,9 @@ func (s *Service) ListRegions(ctx context.Context, actor, after string, limit in
 				rows.Close()
 				return errors.Join(err, rows.Err())
 			}
-			v.NodePrefix = selfhost.NodePrefix(v.ID, v.DisplayName)
+			v.NodePrefix = selfhost.NodePrefix(v.ID)
 			if len(out.Items) == limit {
-				out.NextAfter = out.Items[len(out.Items)-1].ID
+				out.NextCursor = cursors.Cursor(out.Items[len(out.Items)-1].ID)
 				break
 			}
 			out.Items = append(out.Items, v)
@@ -390,19 +369,21 @@ func (s *Service) ListNodes(ctx context.Context, actor, region, after string, li
 	if region != "" && !regionIdentifier.MatchString(region) {
 		return out, ErrInvalid
 	}
-	if limit < 1 || limit > 100 || (after != "" && !identifier.MatchString(after)) {
+	cursors := paging.List{Name: "admin-nodes", Owner: region}
+	after, cursorErr := cursors.Key(after)
+	if cursorErr != nil || limit < 1 || limit > paging.MaximumLimit || (after != "" && !identifier.MatchString(after)) {
 		return out, ErrInvalid
 	}
 	err := s.store.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
-		out = NodePage{Items: []Node{}}
+		out = paging.New[Node](nil)
 		if err := allowRead(ctx, tx, actor); err != nil {
 			return err
 		}
 		if err := tx.QueryRow(ctx, `SELECT count(*) FROM control_tunnel_nodes n JOIN managed_node_authority m ON m.node_id=n.id WHERE m.retired_at IS NULL AND ($1='' OR m.region_id=$1)`, region).Scan(&out.Total); err != nil {
 			return err
 		}
-		rows, err := tx.Query(ctx, `SELECT n.id,n.protocol_version,coalesce(m.region_id,n.region,''),n.edge_pool,n.failure_domain,n.state,n.endpoint_host,n.endpoint_tcp_port,n.endpoint_quic_port,n.roles,n.transports,m.revision,n.node_generation,n.last_heartbeat_at,n.registry_expires_at,(n.ready AND n.registry_expires_at>now() AND n.last_heartbeat_at>$4 AND r.enabled AND m.retired_at IS NULL),(SELECT count(DISTINCT a.machine_id) FROM runtime_carrier_attachments a WHERE a.edge_node_id=n.id AND a.expires_at>now()),node_load_percent(n.id)::float8,(SELECT NOT w.out_for_load FROM node_load_out w WHERE w.node_id=n.id),n.public_ingress_verified_at IS NOT NULL,coalesce(n.observation->'forward',n.observation->'mesh'),
- coalesce(n.site,''),coalesce(c.version,''),coalesce((SELECT sum(d.bytes_in+d.bytes_out) FROM node_capacity_daily d WHERE d.node_id=n.id AND d.day>=date_trunc('month',now() AT TIME ZONE 'UTC')::date),0)::bigint,
+		rows, err := tx.Query(ctx, `SELECT n.id,n.protocol_version,coalesce(m.region_id,n.region,''),n.edge_pool,n.failure_domain,n.state,n.endpoint_host,n.endpoint_tcp_port,n.endpoint_quic_port,n.roles,n.transports,m.revision,n.node_generation,n.last_heartbeat_at,n.registry_expires_at,(n.ready AND n.registry_expires_at>now() AND n.last_heartbeat_at>$4 AND r.enabled AND m.retired_at IS NULL),(SELECT count(DISTINCT a.machine_id) FROM runtime_carrier_attachments a WHERE a.edge_node_id=n.id AND a.expires_at>now()),node_load_percent(n.id)::float8,(SELECT NOT w.out_for_load FROM node_load_out w WHERE w.node_id=n.id),(n.state='draining' OR (n.state='offline' AND n.drain_deadline IS NOT NULL)),n.public_ingress_verified_at IS NOT NULL,coalesce(n.observation->'forward',n.observation->'mesh'),
+ coalesce(c.version,''),coalesce((SELECT sum(d.bytes_in+d.bytes_out) FROM node_capacity_daily d WHERE d.node_id=n.id AND d.day>=date_trunc('month',now() AT TIME ZONE 'UTC')::date),0)::bigint,
  coalesce((SELECT i.id FROM selfhost_installations i WHERE i.node_id=n.id AND i.state='active' LIMIT 1),''),coalesce(u.target_version,''),coalesce(u.state,''),coalesce(u.detail,'')
  FROM control_tunnel_nodes n JOIN managed_node_authority m ON m.node_id=n.id JOIN operator_regions r ON r.id=m.region_id
  LEFT JOIN node_capacity c ON c.node_id=n.id LEFT JOIN selfhost_update_requests u ON u.node_id=n.id
@@ -414,14 +395,14 @@ func (s *Service) ListNodes(ctx context.Context, actor, region, after string, li
 		for rows.Next() {
 			var v Node
 			var forward []byte
-			if err = rows.Scan(&v.ID, &v.ProtocolVersion, &v.RegionID, &v.EdgePool, &v.FailureDomain, &v.State, &v.EndpointHost, &v.EndpointTCPPort, &v.EndpointQUICPort, &v.Roles, &v.Transports, &v.Revision, &v.NodeGeneration, &v.ObservedAt, &v.RegistryExpiresAt, &v.Ready, &v.Carriers, &v.LoadPercent, &v.InRotation, &v.IngressVerified, &forward,
-				&v.Site, &v.Version, &v.BytesMonth, &v.InstallationID, &v.UpdateTarget, &v.UpdateState, &v.UpdateDetail); err != nil {
+			if err = rows.Scan(&v.ID, &v.ProtocolVersion, &v.RegionID, &v.EdgePool, &v.FailureDomain, &v.State, &v.EndpointHost, &v.EndpointTCPPort, &v.EndpointQUICPort, &v.Roles, &v.Transports, &v.Revision, &v.NodeGeneration, &v.ObservedAt, &v.RegistryExpiresAt, &v.Ready, &v.Carriers, &v.LoadPercent, &v.InRotation, &v.Drained, &v.IngressVerified, &forward,
+				&v.Version, &v.BytesMonth, &v.InstallationID, &v.UpdateTarget, &v.UpdateState, &v.UpdateDetail); err != nil {
 				rows.Close()
 				return errors.Join(err, rows.Err())
 			}
 			v.Forward = forwardStats(forward)
 			if len(out.Items) == limit {
-				out.NextAfter = out.Items[len(out.Items)-1].ID
+				out.NextCursor = cursors.Cursor(out.Items[len(out.Items)-1].ID)
 				break
 			}
 			out.Items = append(out.Items, v)
@@ -504,7 +485,7 @@ func (s *Service) mutate(ctx context.Context, actor, key, kind, target string, r
 
 func readNodeTx(ctx context.Context, tx *db.Tx, id string, out *Node) error {
 	var forward []byte
-	err := tx.QueryRow(ctx, `SELECT n.id,n.protocol_version,coalesce(m.region_id,n.region,''),n.edge_pool,n.failure_domain,n.state,n.endpoint_host,n.endpoint_tcp_port,n.endpoint_quic_port,n.roles,n.transports,coalesce(m.revision,0),n.node_generation,n.last_heartbeat_at,n.registry_expires_at,(n.ready AND n.registry_expires_at>now() AND n.last_heartbeat_at>$2 AND coalesce(r.enabled,true) AND m.retired_at IS NULL),(SELECT count(DISTINCT a.machine_id) FROM runtime_carrier_attachments a WHERE a.edge_node_id=n.id AND a.expires_at>now()),node_load_percent(n.id)::float8,(SELECT NOT w.out_for_load FROM node_load_out w WHERE w.node_id=n.id),n.public_ingress_verified_at IS NOT NULL,coalesce(n.observation->'forward',n.observation->'mesh') FROM control_tunnel_nodes n LEFT JOIN managed_node_authority m ON m.node_id=n.id LEFT JOIN operator_regions r ON r.id=m.region_id WHERE n.id=$1`, id, time.Now().Add(-controlplane.ControlTunnelNodeStaleAfter())).Scan(&out.ID, &out.ProtocolVersion, &out.RegionID, &out.EdgePool, &out.FailureDomain, &out.State, &out.EndpointHost, &out.EndpointTCPPort, &out.EndpointQUICPort, &out.Roles, &out.Transports, &out.Revision, &out.NodeGeneration, &out.ObservedAt, &out.RegistryExpiresAt, &out.Ready, &out.Carriers, &out.LoadPercent, &out.InRotation, &out.IngressVerified, &forward)
+	err := tx.QueryRow(ctx, `SELECT n.id,n.protocol_version,coalesce(m.region_id,n.region,''),n.edge_pool,n.failure_domain,n.state,n.endpoint_host,n.endpoint_tcp_port,n.endpoint_quic_port,n.roles,n.transports,coalesce(m.revision,0),n.node_generation,n.last_heartbeat_at,n.registry_expires_at,(n.ready AND n.registry_expires_at>now() AND n.last_heartbeat_at>$2 AND coalesce(r.enabled,true) AND m.retired_at IS NULL),(SELECT count(DISTINCT a.machine_id) FROM runtime_carrier_attachments a WHERE a.edge_node_id=n.id AND a.expires_at>now()),node_load_percent(n.id)::float8,(SELECT NOT w.out_for_load FROM node_load_out w WHERE w.node_id=n.id),(n.state='draining' OR (n.state='offline' AND n.drain_deadline IS NOT NULL)),n.public_ingress_verified_at IS NOT NULL,coalesce(n.observation->'forward',n.observation->'mesh') FROM control_tunnel_nodes n LEFT JOIN managed_node_authority m ON m.node_id=n.id LEFT JOIN operator_regions r ON r.id=m.region_id WHERE n.id=$1`, id, time.Now().Add(-controlplane.ControlTunnelNodeStaleAfter())).Scan(&out.ID, &out.ProtocolVersion, &out.RegionID, &out.EdgePool, &out.FailureDomain, &out.State, &out.EndpointHost, &out.EndpointTCPPort, &out.EndpointQUICPort, &out.Roles, &out.Transports, &out.Revision, &out.NodeGeneration, &out.ObservedAt, &out.RegistryExpiresAt, &out.Ready, &out.Carriers, &out.LoadPercent, &out.InRotation, &out.Drained, &out.IngressVerified, &forward)
 	out.Forward = forwardStats(forward)
 	return err
 }
@@ -520,11 +501,6 @@ func forwardStats(raw []byte) *nodemesh.Stats {
 
 var identifier = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$`)
 var regionIdentifier = regexp.MustCompile(`^[a-z][a-z0-9_-]{0,62}$`)
-
-// validSite: a short display name (a city), printable, no surrounding space.
-func validSite(v string) bool {
-	return len(v) <= 80 && strings.TrimSpace(v) == v && v != "" && utf8.ValidString(v) && !strings.ContainsFunc(v, unicode.IsControl)
-}
 
 func validCommon(actor, key, target, reason string) bool {
 	return identifier.MatchString(actor) && len(key) >= 8 && len(key) <= 200 && identifier.MatchString(key) && identifier.MatchString(target) && len(reason) <= audit.MaxText

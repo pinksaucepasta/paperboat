@@ -12,6 +12,8 @@ sql:
         initialisms:
           - id
           - cli
+        rename:
+          sealed_rules: Rules # sealed as read, opened in place (tunnelv1 openRules)
         overrides:
           - column: "audit_events.cursor_sequence"
             go_type: "database/sql.NullInt64"

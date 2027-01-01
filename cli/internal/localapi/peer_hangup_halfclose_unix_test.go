@@ -41,7 +41,7 @@ func unixPair(t *testing.T) (client, server *net.UnixConn) {
 }
 
 // A client that sends its request and half-closes still gets the whole reply: on macOS poll reported the half-close
-// as POLLHUP, the hangup watcher closed the stream, and `pb access machine` with a 280 KiB echo got a reset (P3).
+// as POLLHUP, the hangup watcher closed the stream, and `pb access machine` with a 280 KiB echo got a reset.
 func TestPeerStreamHalfCloseKeepsReplyFlowing(t *testing.T) {
 	client, local := unixPair(t)
 	remote, origin := unixPair(t)

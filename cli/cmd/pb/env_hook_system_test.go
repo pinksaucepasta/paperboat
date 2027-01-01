@@ -34,8 +34,8 @@ func machineEnvTestEnv(t *testing.T) systemenv.Env {
 	return env
 }
 
-// P8 #6: uninstall takes the root recipe binding and paperboatd's applied record with the machine-wide ENV, so
-// nothing re-applies the vault values after a later uninstall step fails.
+// Uninstall takes the root recipe binding and paperboatd's applied record with the machine-wide ENV, so nothing
+// re-applies the vault values after a later uninstall step fails.
 func TestRemoveRecipeEnvDropsTheRootBinding(t *testing.T) {
 	env := machineEnvTestEnv(t)
 	noServiceManager(t)
@@ -254,9 +254,8 @@ func noServiceManager(t *testing.T) {
 	t.Cleanup(func() { envHookSystemManager = old })
 }
 
-// L9 P8: only paperboatd writes the machine scope (from root's recipe binding). A root `pb env hook
-// --install --system` (the host child when the login user is root, or sudo) reads no recipe key and
-// writes nothing machine-wide.
+// Only paperboatd writes the machine scope (from root's recipe binding). A root `pb env hook --install --system`
+// (the host child when the login user is root, or sudo) reads no recipe key and writes nothing machine-wide.
 func TestRootInstallLeavesMachineScopeToService(t *testing.T) {
 	env := machineEnvTestEnv(t)
 	noServiceManager(t)
@@ -274,8 +273,8 @@ func TestRootInstallLeavesMachineScopeToService(t *testing.T) {
 	}
 }
 
-// pb says which scope the recipe ENV has and what it reaches (P-06): a user-scope install names what
-// it does not reach and how to get machine-wide; a machine-wide one does not.
+// pb says which scope the recipe ENV has and what it reaches: a user-scope install names what it does not reach and how
+// to get machine-wide; a machine-wide one does not.
 func TestRecipeEnvStatusNamesItsScope(t *testing.T) {
 	env := machineEnvTestEnv(t)
 	noServiceManager(t)
@@ -296,9 +295,8 @@ func TestRecipeEnvStatusNamesItsScope(t *testing.T) {
 	}
 }
 
-// `pb env hook --install --system` removes the recipe ENV when the server says, finally, that this
-// machine may no longer read the recipe (P-21: `pb daemon --foreground` containers have only this
-// refresh); an outage keeps it.
+// `pb env hook --install --system` removes the recipe ENV when the server says, finally, that this machine may no
+// longer read the recipe (`pb daemon --foreground` containers have only this refresh); an outage keeps it.
 func TestSystemHookRemovesTheEnvOnTheServersFinalAnswer(t *testing.T) {
 	for _, tc := range []struct {
 		name    string
@@ -309,7 +307,7 @@ func TestSystemHookRemovesTheEnvOnTheServersFinalAnswer(t *testing.T) {
 		{"outage", &api.APIError{Status: http.StatusServiceUnavailable}, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			// L9 P8: the machine scope is paperboatd's (recipeenv); pb's own refresh keeps the user scope.
+			// The machine scope is paperboatd's (recipeenv); pb's own refresh keeps the user scope.
 			env := machineEnvTestEnv(t)
 			env.Home = filepath.Join(env.Root, "home")
 			envHookSystemEnv = func() systemenv.Env { return env }

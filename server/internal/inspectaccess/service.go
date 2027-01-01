@@ -1,11 +1,6 @@
-// Package inspectaccess owns server-side inspector authorization: short-lived
-// opaque credentials binding a principal to one exact resource/action, and
-// per-use re-resolution against current owner/team authority. It reuses the
-// teams membership/binding/grant generations and mirrors the browseraccess
-// machine-credential pattern (opaque token, hashed storage, bounded cleanup,
-// 10-second decisions). Inspector actions are exact-match: login, team
-// membership, viewing (use), management (manage) and machine
-// connectivity imply neither inspect nor replay, and inspect does not imply
+// Package inspectaccess owns server-side inspector authorization: short-lived opaque credentials binding a principal to
+// one resource and action, re-checked at every use against current owner and team authority. Actions are exact-match:
+// login, membership, view, manage and machine connectivity imply neither inspect nor replay, and inspect does not imply
 // replay.
 package inspectaccess
 
@@ -22,6 +17,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/pinksaucepasta/paperboat/server/internal/audit"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/teams"
 	"github.com/pinksaucepasta/paperboat/server/internal/workspace"
@@ -164,6 +160,7 @@ func IsExactExpectedRejection(err error) bool {
 // path to it (direct ownership or one team grant).
 type authority struct {
 	kind, id, route, owner string
+	onTeamHost             bool // on a machine the tunnel's team owns: owner is then only the account it is stored under
 	resourceGeneration     uint64
 	routeGeneration        uint64
 	targetGeneration       uint64
@@ -185,10 +182,11 @@ func resolveResource(ctx context.Context, tx *db.Tx, kind, id, route string, now
 	var owner, routeID string
 	var routeGen int64
 	var expiry time.Time
-	err := tx.QueryRow(ctx, `SELECT t.account_id,r.id,r.generation,LEAST(COALESCE(t.expires_at,$3::timestamptz+interval '100 years'),l.lease_deadline)
+	err := tx.QueryRow(ctx, `SELECT t.account_id,r.id,r.generation,LEAST(COALESCE(t.expires_at,$3::timestamptz+interval '100 years'),l.lease_deadline),
+ EXISTS(SELECT 1 FROM user_machines m WHERE m.id=t.created_by_host_id AND m.owner_team_id=t.owner_team_id)
  FROM tunnels t JOIN tunnel_routes r ON r.tunnel_id=t.id LEFT JOIN tunnel_leases l ON l.tunnel_id=t.id
  WHERE t.id=$1 AND r.id=$2 AND t.desired_state='active' AND t.deleted_at IS NULL AND (t.expires_at IS NULL OR t.expires_at>$3)
- AND (l.tunnel_id IS NULL OR (l.end_reason IS NULL AND l.lease_deadline>$3)) AND r.desired_state='active' AND r.deleted_at IS NULL`, id, route, now).Scan(&owner, &routeID, &routeGen, &expiry)
+ AND (l.tunnel_id IS NULL OR (l.end_reason IS NULL AND l.lease_deadline>$3)) AND r.desired_state='active' AND r.deleted_at IS NULL`, id, route, now).Scan(&owner, &routeID, &routeGen, &expiry, &a.onTeamHost)
 	if err != nil {
 		return a, mapMissing(err)
 	}
@@ -270,7 +268,7 @@ func holdToPin(ctx context.Context, tx *db.Tx, a authority, account string) erro
 // machine connectivity) fails closed here.
 func resolvePrincipal(ctx context.Context, tx *db.Tx, a authority, account, action string) (authority, error) {
 	var bothActive bool
-	if err := tx.QueryRow(ctx, `SELECT (SELECT status='active' FROM users WHERE id=$1) IS TRUE AND (SELECT status='active' FROM users WHERE id=$2) IS TRUE`, account, a.owner).Scan(&bothActive); err != nil {
+	if err := tx.QueryRow(ctx, `SELECT (SELECT status='active' FROM users WHERE id=$1) IS TRUE AND ($3 OR (SELECT status='active' FROM users WHERE id=$2) IS TRUE)`, account, a.owner, a.onTeamHost).Scan(&bothActive); err != nil {
 		return a, err
 	}
 	if !bothActive {
@@ -279,7 +277,7 @@ func resolvePrincipal(ctx context.Context, tx *db.Tx, a authority, account, acti
 	if err := holdToPin(ctx, tx, a, account); err != nil {
 		return a, err
 	}
-	if account == a.owner {
+	if account == a.owner && !a.onTeamHost {
 		return a, teams.SSOCheckTunnelTx(ctx, tx, a.id, account)
 	}
 	return resolveTeamPrincipal(ctx, tx, a, account, action)
@@ -330,6 +328,9 @@ func (s *Service) Issue(ctx context.Context, in IssueRequest) (IssueResult, erro
 		}
 		if active >= limits.Teams().ActiveCredentials {
 			return ErrCapacity
+		}
+		if e = audit.NewWriter(nil).WriteTx(ctx, tx, audit.Event{ActorUserID: in.AccountID, ActorType: audit.ActorUser, EventType: "inspector.opened", ResourceType: "tunnel", ResourceID: a.id, Metadata: map[string]any{"action": string(in.Action)}}); e != nil {
+			return e
 		}
 		_, e = tx.Exec(ctx, `INSERT INTO inspector_credentials(credential_id,token_hash,account_id,resource_kind,resource_id,route_id,action,resource_generation,route_generation,target_generation,owner_account_id,team_id,team_generation,membership_generation,binding_generation,grant_generation,issued_at,expires_at) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18)`, id, h[:], in.AccountID, a.kind, a.id, a.route, in.Action, a.resourceGeneration, a.routeGeneration, a.targetGeneration, a.owner, nullString(a.team), nullUint(a.teamGeneration), nullUint(a.membershipGeneration), nullUint(a.bindingGeneration), nullUint(a.grantGeneration), now, out.ExpiresAt)
 		return e

@@ -269,7 +269,7 @@ func transferLeaseUnknown(err error) bool {
 
 // localDaemonRestarting reports whether a renewal or stream failed only because the local daemon is
 // restarting: its socket is missing or not accepting yet, or the old daemon, shutting down for an
-// update, answered the transfer with 503 before it exited (F14-02).
+// update, answered 503.
 func localDaemonRestarting(err error) bool {
 	var dial *net.OpError
 	if errors.As(err, &dial) && dial.Op == "dial" && dial.Net == "unix" &&

@@ -11,6 +11,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/pty"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/store"
 	"github.com/pinksaucepasta/paperboat/shared/sessionname"
+	"github.com/pinksaucepasta/paperboat/shared/terminaldetails"
 	"github.com/pinksaucepasta/paperboat/shared/terminalprotocol"
 )
 
@@ -66,6 +67,9 @@ func (m *Manager) List() []Snapshot {
 	return snapshots
 }
 
+// ListAll is List, which has every session of this process.
+func (m *Manager) ListAll() ([]Snapshot, bool) { return m.List(), true }
+
 // MaxListedRecords is how many terminals a list has room for: the server takes no longer report from a machine.
 const MaxListedRecords = terminalprotocol.MaxListedTerminals
 
@@ -110,6 +114,9 @@ func (m *Manager) get(sessionID string) (*managedSession, error) {
 	return session, nil
 }
 
+// typingFor is how long after a key somebody still counts as typing: a pause between words is no change to report.
+const typingFor = 3 * time.Second
+
 func (s *managedSession) snapshotLocked() Snapshot {
 	state, generation := s.lifecycle.Snapshot()
 	earliest, latest, _ := s.history.Bounds()
@@ -117,7 +124,8 @@ func (s *managedSession) snapshotLocked() Snapshot {
 	snapshot.Title = s.identification.title
 	if state == Running || state == Closing {
 		snapshot.CurrentDirectory = s.identification.directory
-
+	} else {
+		s.identification.status.programEnded()
 	}
 	for _, participant := range s.participants {
 		state, _, err := s.fanout.Status(participant.AttachmentID)
@@ -125,9 +133,17 @@ func (s *managedSession) snapshotLocked() Snapshot {
 			snapshot.Participants = append(snapshot.Participants, participant)
 		}
 	}
+	for i := range snapshot.Participants {
+		p := &snapshot.Participants[i]
+		p.Typing = len(snapshot.Participants) > 1 && p.window() && time.Since(s.sizes.inputTime(p.AttachmentID)) < typingFor
+	}
 	sort.Slice(snapshot.Participants, func(i, j int) bool {
 		return snapshot.Participants[i].AttachmentID < snapshot.Participants[j].AttachmentID
 	})
+	snapshot.Status, snapshot.Notice = s.statusLocked(snapshot.Participants, time.Now())
+	if state != Running { // over: nobody is called to it
+		snapshot.Notice = ""
+	}
 	if s.exit != nil {
 		exit := *s.exit
 		snapshot.Exit = &exit
@@ -136,6 +152,32 @@ func (s *managedSession) snapshotLocked() Snapshot {
 		snapshot.Recording = s.recordings.State(s.id)
 	}
 	return snapshot
+}
+
+// statusLocked is what the program says about its work, after what ended or was looked at since. Only the owner's eyes
+// count: a teammate who watches does not answer for them. attached is who is attached now.
+func (s *managedSession) statusLocked(attached []Participant, now time.Time) (*terminaldetails.Status, string) {
+	status := &s.identification.status
+	if len(status.records) == 0 {
+		status.notice = ""
+		return nil, ""
+	}
+	status.endGroups()
+	looking, present, typedAt := false, false, time.Time{}
+	for _, participant := range attached {
+		if participant.Role != "owner" {
+			continue
+		}
+		typed := s.sizes.inputTime(participant.AttachmentID)
+		if typed.After(typedAt) {
+			typedAt = typed
+		}
+		visible, says := s.visible[participant.AttachmentID]
+		looking = looking || visible
+		present = present || !says && now.Sub(typed) < typedRecently
+	}
+	status.lookedAt(looking, typedAt)
+	return status.shown(), status.noticeAt(now, present)
 }
 
 func (s *managedSession) storeRecordLocked() store.Session {

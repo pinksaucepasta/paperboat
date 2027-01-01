@@ -66,8 +66,6 @@ func TestClientConfigurationPublishesConfiguredDomains(t *testing.T) {
 			cfg.SSHEndings = []string{"box." + base}
 			cfg.Tunnel.BaseDomain = "public." + base
 			cfg.RuntimeBaseDomain = "runtime." + base
-			cfg.Mail.SupportEmail = "abuse@mail." + base
-			cfg.Mail.SMTPHost = "smtp." + base
 			cfg.Mail.SiteURL = "https://www." + base
 			w := httptest.NewRecorder()
 			consent := &PurchaseConsent{Version: "2026-01-01", Text: "No refunds."}
@@ -86,8 +84,6 @@ func TestClientConfigurationPublishesConfiguredDomains(t *testing.T) {
 				"local_access_base_domain": "local." + base,
 				"tunnel_base_domain":       "public." + base,
 				"runtime_base_domain":      "runtime." + base,
-				"support_email":            "abuse@mail." + base,
-				"privacy_url":              "https://www." + base + "/legal/privacy/",
 			} {
 				if response.Data[field] != want {
 					t.Errorf("%s=%q, want %q", field, response.Data[field], want)
@@ -106,31 +102,6 @@ func TestClientConfigurationPublishesConfiguredDomains(t *testing.T) {
 				t.Errorf("without terms to sell under, on our own server: %d %s", w.Code, w.Body)
 			}
 		})
-	}
-}
-
-func TestOnlyAServerWithItsOwnAccountsPublishesItsUsageStatisticsProject(t *testing.T) {
-	a := config.Analytics{PostHogCaptureHost: "https://stats.example.test", PostHogCaptureKey: "phc_own"}
-	if got := ownUsageStatistics([]string{"own_accounts"}, a); got == nil || got.Host != a.PostHogCaptureHost || got.Key != a.PostHogCaptureKey {
-		t.Fatalf("own project = %+v", got)
-	}
-	if got := ownUsageStatistics([]string{"billing"}, a); got != nil {
-		t.Fatalf("the hosted service publishes %+v", got)
-	}
-	if got := ownUsageStatistics([]string{"own_accounts"}, config.Analytics{}); got != nil {
-		t.Fatalf("nothing connected publishes %+v", got)
-	}
-}
-
-func TestPrivacyURLNamesThePolicyOnTheConfiguredSite(t *testing.T) {
-	for site, want := range map[string]string{
-		"":                           "",
-		"https://site.example.test":  "https://site.example.test/legal/privacy/",
-		"https://site.example.test/": "https://site.example.test/legal/privacy/",
-	} {
-		if got := privacyURL(site); got != want {
-			t.Errorf("privacyURL(%q)=%q, want %q", site, got, want)
-		}
 	}
 }
 

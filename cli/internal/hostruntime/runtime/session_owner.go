@@ -16,6 +16,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/envinject"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/execprocess"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/hostdproto"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/process"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/pty"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/recordings"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/session"
@@ -98,7 +99,7 @@ func NewIndependentSessionOwner(ctx context.Context, d sessionowner.Descriptor, 
 			if err != nil {
 				return nil, err
 			}
-			return adapter.Start(c)
+			return process.StartTerminal(c, func(command pty.Command) (session.PTYProcess, error) { return adapter.Start(command) })
 		},
 		Random: rand.Reader, HistoryBytes: r.HistoryBytes,
 		AttachmentBytes: runtimeconfig.DefaultLimits.PendingOutputBytes,
@@ -110,7 +111,7 @@ func NewIndependentSessionOwner(ctx context.Context, d sessionowner.Descriptor, 
 		return nil, err
 	}
 	// Explicit executions live here, not in hostd, so an update that replaces
-	// hostd never waits for or cuts a running command (a test VM feat3/feat4).
+	// hostd never waits for or cuts a running command.
 	executions, err := ownerExecutions(ctx, d.Workspace, d.Shell, durable, recorder)
 	if err != nil {
 		return nil, errors.Join(err, manager.Shutdown(ctx))

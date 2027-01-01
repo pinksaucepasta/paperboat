@@ -1,5 +1,8 @@
 "use client"
 
+import { useCount } from "@/lib/last-count"
+import { ListOrEmpty } from "@/components/list-or-empty"
+import { slug } from "@/lib/format"
 import { EnvelopeSimpleIcon, MinusIcon, PlusIcon, UsersThreeIcon } from "@phosphor-icons/react"
 import { useMutation, useQueryClient } from "@tanstack/react-query"
 import { useRouter, useSearchParams } from "next/navigation"
@@ -13,15 +16,15 @@ import {
   createTeam,
   myInvitationsQuery,
   roleLabels,
-  teamIdPattern,
+  teamIdProblem,
 } from "@/lib/teams"
-import { setWorkspace } from "@/lib/workspace"
-import { TeamManage } from "@/components/team/team-members"
+import { setWorkspace, useWorkspaceId } from "@/lib/workspace"
+import { TeamManage, TeamSkeleton, teamTabOf } from "@/components/team/team-members"
 import { Time } from "@/components/time"
 import { Avatar, AvatarFallback } from "@/components/ui/avatar"
 import { Button } from "@/components/button"
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/dialog"
-import { Field, FieldLabel } from "@/components/ui/field"
+import { Field, FieldError, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/input"
 import { confirmFor, PaymentConfirming, PaymentLate } from "@/components/billing/payment-pending"
 import { PurchaseTerms, usePurchaseTerms } from "@/components/billing/purchase-terms"
@@ -32,12 +35,17 @@ import { SectionHeading } from "@/components/section"
 import { ErrorMessage } from "@/components/error-reference"
 import { ListToolbar } from "@/components/list-toolbar"
 import { useShellState } from "@/lib/use-shell-state"
+import { cleanInput } from "@/lib/lowercase"
+import { TextSkeleton } from "@/components/skeletons"
 
 export function TeamPage() {
   const workspace = useWorkspace()
   // `?team=<id>` (the WorkOS Admin Portal returns to /team?team=<id>&tab=security) opens that
   // team when it is one of yours; the server still checks every request.
-  const wanted = useSearchParams().get("team")
+  const params = useSearchParams()
+  const chosen = useWorkspaceId()
+  const wanted = params.get("team")
+  const create = params.get("create") === "1"
   const workspaces = useApiQuery(workspacesQuery).data
   useEffect(() => {
     // Picking another workspace here takes it out of the address first: the pick wins.
@@ -45,10 +53,11 @@ export function TeamPage() {
     if (wanted && wanted !== workspace?.id && workspaces?.some((item) => item.kind === "team" && item.id === wanted))
       setWorkspace(wanted)
   }, [wanted, workspace?.id, workspaces])
-  // Before the workspace is known (the prerendered shell) the page draws the Teams view, whose
-  // buttons and headings are fixed; only its rows are placeholders.
-  if (!workspace) return <Teams />
-  return workspace.kind === "team" ? <TeamManage workspace={workspace} /> : <Teams />
+  // Before the workspace is known the cookie says which of the two pages it is; the prerendered shell draws the Teams
+  // view, whose buttons and headings are fixed: only its rows are placeholders.
+  if (!workspace && chosen !== "personal") return <TeamSkeleton id={chosen} tab={teamTabOf(params.get("tab"))} />
+  if (!workspace) return <Teams createRequested={create} />
+  return workspace.kind === "team" ? <TeamManage workspace={workspace} /> : <Teams createRequested={create} />
 }
 
 /**
@@ -88,13 +97,15 @@ function useConfirmedTeam(workspaceIds: string[] | undefined) {
 }
 
 /** In Personal: the teams you belong to, invitations waiting for you, and creating a team. */
-function Teams() {
+export function Teams({
+  createRequested = false,
+}: {
+  /** `?create=1` (from the Teams prompt elsewhere) opens Create team once. */ createRequested?: boolean
+}) {
   const workspaces = useApiQuery(workspacesQuery)
   const confirming = useConfirmedTeam(workspaces.data?.map((workspace) => workspace.id))
   const invitations = useApiQuery(myInvitationsQuery)
-  // `?create=1` (from the Teams prompt elsewhere) opens Create team once.
   const router = useRouter()
-  const createRequested = useSearchParams().get("create") === "1"
   const [creating, setCreating] = useShellState("team/team-page.tsx:creating", false)
   // Handled once per arrival: closing the dialog must not reopen it before the URL is cleaned.
   const [handledCreate, setHandledCreate] = useState(false)
@@ -107,7 +118,9 @@ function Teams() {
     if (createRequested) router.replace("/team", { scroll: false })
   }, [createRequested, router])
   const teams = workspaces.data?.filter((workspace) => workspace.kind === "team") ?? []
+  const none = workspaces.isError ? false : workspaces.data && teams.length === 0
   const [search, setSearch] = useShellState("team/team-page.tsx:search", "")
+  const rows = useCount("teams", workspaces.data && teams.length, 3)
   const found = teams.filter((team) => team.name.toLowerCase().includes(search.trim().toLowerCase()))
   const me = useApiQuery(meQuery).data
   const sells = useFeature("billing")
@@ -124,14 +137,14 @@ function Teams() {
   return (
     <div className="flex flex-col gap-10">
       {/* With no team yet, the card below is the one place that offers it. */}
-      {(workspaces.isPending || teams.length > 0) && (
+      <ListOrEmpty isEmpty={none} empty={null}>
         <header className="flex items-center justify-end gap-2">
           <Button size="lg" onClick={() => setCreating(true)}>
             <PlusIcon data-icon="inline-start" />
             Create team
           </Button>
         </header>
-      )}
+      </ListOrEmpty>
 
       {pending.length > 0 && (
         <section className="flex flex-col gap-3">
@@ -159,51 +172,54 @@ function Teams() {
 
       <section className="flex flex-col gap-3">
         <SectionHeading title="Your teams" />
-        {workspaces.isPending ? (
-          <TeamRowsSkeleton />
-        ) : teams.length === 0 ? (
-          <div className="flex flex-col items-center gap-3 surface rounded-lg px-6 py-12 text-center">
-            <UsersThreeIcon className="size-8 text-muted-foreground" />
-            <p className="font-medium">Work on machines together</p>
-            <p className="max-w-sm text-sm text-muted-foreground">
-              Share machines, ENV and config with your team{sells && ", with roles and seats billed together"}.
-            </p>
-            <Button size="lg" onClick={() => setCreating(true)}>
-              Create team
-            </Button>
-          </div>
-        ) : (
-          <>
-            <ListToolbar search={{ value: search, onChange: setSearch, placeholder: "Search teams" }} />
-            {/* An account can be in a hundred teams: the list scrolls, the page stays. */}
-            <div className="flex max-h-96 flex-col divide-y divide-divider overflow-y-auto border-y border-divider">
-              {found.length === 0 && <p className="py-8 text-center text-sm text-muted-foreground">No teams match</p>}
-              {found.map((team) => (
-                <button
-                  key={team.id}
-                  type="button"
-                  onClick={() => setWorkspace(team.id)}
-                  className="flex h-16 shrink-0 items-center gap-3 px-3 text-left text-sm hover:bg-surface"
-                >
-                  <Avatar className="size-9 rounded-md">
-                    <AvatarFallback className="rounded-md bg-primary/12 font-semibold text-primary dark:text-foreground">
-                      {team.name.slice(0, 1).toUpperCase()}
-                    </AvatarFallback>
-                  </Avatar>
-                  <span className="flex min-w-0 flex-1 flex-col">
-                    <span className="truncate font-medium">{team.name}</span>
-                    <span className="truncate text-xs text-muted-foreground">
-                      {needsSso(team)
-                        ? "Sign in with your work email to open this team"
-                        : `${roleLabels[team.role]}${team.name !== team.id ? ` · ${team.id}` : ""}`}
-                    </span>
-                  </span>
-                  <span className="text-muted-foreground">Open</span>
-                </button>
-              ))}
+        <ListOrEmpty
+          isEmpty={none}
+          empty={
+            <div className="flex flex-col items-center gap-3 surface rounded-lg px-6 py-12 text-center">
+              <UsersThreeIcon className="size-8 text-muted-foreground" />
+              <p className="font-medium">Work on machines together</p>
+              <p className="max-w-sm text-sm text-muted-foreground">
+                Share machines, ENV and config with your team{sells && ", with roles and seats billed together"}.
+              </p>
+              <Button size="lg" onClick={() => setCreating(true)}>
+                <PlusIcon data-icon="inline-start" />
+                Create team
+              </Button>
             </div>
-          </>
-        )}
+          }
+        >
+          <ListToolbar search={{ value: search, onChange: setSearch, placeholder: "Search teams" }} />
+          {/* An account can be in a hundred teams: the list scrolls, the page stays. */}
+          <div className="flex max-h-96 flex-col divide-y divide-divider overflow-y-auto border-y border-divider">
+            {workspaces.isPending && <LoadingTeams rows={rows} />}
+            {workspaces.data && found.length === 0 && (
+              <p className="py-8 text-center text-sm text-muted-foreground">No teams match</p>
+            )}
+            {found.map((team) => (
+              <button
+                key={team.id}
+                type="button"
+                onClick={() => setWorkspace(team.id)}
+                className="flex h-16 shrink-0 items-center gap-3 px-3 text-left text-sm hover:bg-surface"
+              >
+                <Avatar className="size-9 rounded-md">
+                  <AvatarFallback className="rounded-md bg-primary/12 font-semibold text-primary dark:text-foreground">
+                    {team.name.slice(0, 1).toUpperCase()}
+                  </AvatarFallback>
+                </Avatar>
+                <span className="flex min-w-0 flex-1 flex-col">
+                  <span className="truncate font-medium">{team.name}</span>
+                  <span className="truncate text-xs text-muted-foreground">
+                    {needsSso(team)
+                      ? "Needs company sign-in"
+                      : `${roleLabels[team.role]}${team.name !== team.id ? ` · ${team.id}` : ""}`}
+                  </span>
+                </span>
+                <span className="text-muted-foreground">Open</span>
+              </button>
+            ))}
+          </div>
+        </ListOrEmpty>
       </section>
 
       <CreateTeamDialog open={creating} onOpenChange={setCreating} />
@@ -241,7 +257,7 @@ function InvitationCard({ id, team, role, expires }: { id: string; team: string;
       <Button variant="outline" size="lg" disabled={answer.isPending} onClick={() => answer.mutate("decline")}>
         Decline
       </Button>
-      <Button size="lg" disabled={answer.isPending} onClick={() => answer.mutate("accept")}>
+      <Button variant="outline" size="lg" disabled={answer.isPending} onClick={() => answer.mutate("accept")}>
         Join team
       </Button>
     </div>
@@ -255,16 +271,21 @@ function CreateTeamDialog({ open, onOpenChange }: { open: boolean; onOpenChange:
         <DialogHeader>
           <DialogTitle>Create team</DialogTitle>
         </DialogHeader>
-        {open && <CreateTeamForm />}
+        {open && <CreateTeamForm onCancel={() => onOpenChange(false)} />}
       </DialogContent>
     </Dialog>
   )
 }
 
-/** Creating a team is paying first (NOTES.md "Teams"); on a server that sells no plans it takes just its ID. */
-function CreateTeamForm() {
+const typedId = (text: string) => text.toLowerCase().replace(/[^a-z0-9-]/g, "-")
+
+/** Creating a team is paying first; on a server that sells no plans it takes just its name and ID. */
+function CreateTeamForm({ onCancel }: { onCancel: () => void }) {
   const queryClient = useQueryClient()
-  const [id, setId] = useShellState("team/team-page.tsx:id", "")
+  const [name, setName] = useShellState("team/team-page.tsx:name", "")
+  const [ownId, setOwnId] = useShellState<string | null>("team/team-page.tsx:id", null)
+  // The ID follows the name until somebody writes their own.
+  const id = ownId ?? slug(name).slice(0, 63).replace(/-+$/, "")
   const [seats, setSeats] = useShellState("team/team-page.tsx:seats", 1)
   const [period, setPeriod] = useShellState<"month" | "year">("team/team-page.tsx:period", "month")
   const terms = usePurchaseTerms()
@@ -273,12 +294,13 @@ function CreateTeamForm() {
   const workspace = useWorkspace()
   const products = useApiQuery({ ...billingProductsQuery(workspace), enabled: paid && Boolean(workspace) })
   // One operation per distinct order: changing the team, seats or interval is a new order.
-  const key = useMemo(() => idempotencyKey(), [id, seats, period, terms]) // eslint-disable-line react-hooks/exhaustive-deps
-  const valid = teamIdPattern.test(id)
+  const key = useMemo(() => idempotencyKey(), [id, name, seats, period, terms]) // eslint-disable-line react-hooks/exhaustive-deps
+  const problem = id ? teamIdProblem(id) : undefined
+  const valid = id !== "" && !problem && name.trim() !== ""
   const create = useMutation({
     mutationFn: async () => {
-      if (paid) return window.location.assign(await createPaidTeam(id, seats, period, key, terms!))
-      const team = await createTeam(id)
+      if (paid) return window.location.assign(await createPaidTeam(id, name.trim(), seats, period, key, terms!))
+      const team = await createTeam(id, name.trim())
       await queryClient.invalidateQueries({ queryKey: workspacesQuery.queryKey })
       setWorkspace(team.team_id)
     },
@@ -292,19 +314,36 @@ function CreateTeamForm() {
       }}
     >
       <Field className="gap-1.5">
+        <FieldLabel htmlFor="team-name">Name</FieldLabel>
+        <Input
+          id="team-name"
+          autoFocus
+          placeholder="Acme Inc"
+          maxLength={63}
+          value={name}
+          onChange={(event) => setName(event.target.value)}
+          autoComplete="off"
+        />
+      </Field>
+      <Field className="gap-1.5" data-invalid={problem ? true : undefined}>
         <FieldLabel htmlFor="team-id">Team ID</FieldLabel>
         <Input
           id="team-id"
-          autoFocus
-          placeholder="acme"
+          placeholder="acme-inc"
           value={id}
-          onChange={(event) => setId(event.target.value.toLowerCase().replace(/[^a-z0-9-]/g, "-"))}
+          onChange={(event) => setOwnId(cleanInput(event.target, typedId))}
+          aria-invalid={Boolean(problem)}
+          autoCapitalize="none"
           autoComplete="off"
           spellCheck={false}
         />
-        <span className="text-xs text-muted-foreground">
-          Lowercase letters, numbers and dashes. It can&apos;t change later.
-        </span>
+        {problem ? (
+          <FieldError>{problem}</FieldError>
+        ) : (
+          <span className="text-xs text-muted-foreground">
+            Used in commands and links. No other team has the same ID, and it can&apos;t change later.
+          </span>
+        )}
       </Field>
       {sells && (
         <Field className="gap-1.5" title={paid ? undefined : notLiveTitle}>
@@ -357,6 +396,9 @@ function CreateTeamForm() {
         </p>
       )}
       <DialogFooter>
+        <Button type="button" size="lg" variant="outline" disabled={create.isPending} onClick={onCancel}>
+          Cancel
+        </Button>
         <Button type="submit" size="lg" disabled={!valid || (paid && !terms) || create.isPending}>
           {create.isPending ? "Creating…" : paid ? "Continue to payment" : "Create team"}
         </Button>
@@ -366,40 +408,15 @@ function CreateTeamForm() {
 }
 
 /** Team rows while they load: avatar tile, name and role lines, and "Open". */
-function TeamRowsSkeleton() {
-  return (
-    <div className="flex flex-col divide-y divide-divider border-y border-divider">
-      {Array.from({ length: 3 }, (_, index) => (
-        <div key={index} className="flex h-16 items-center gap-3 px-3 text-sm">
-          <Skeleton className="size-9 rounded-md" />
-          <span className="flex min-w-0 flex-1 flex-col">
-            <Skeleton className="my-[3px] h-3.5 w-32" />
-            <Skeleton className="my-[3px] h-2.5 w-48" />
-          </span>
-          <span className="text-muted-foreground">Open</span>
-        </div>
-      ))}
+function LoadingTeams({ rows }: { rows: number }) {
+  return Array.from({ length: rows }, (_, index) => (
+    <div key={index} className="flex h-16 shrink-0 items-center gap-3 px-3 text-sm">
+      <Skeleton className="size-9 rounded-md" />
+      <span className="flex min-w-0 flex-1 flex-col">
+        <TextSkeleton className="w-32" />
+        <TextSkeleton line="text-xs" className="w-24" />
+      </span>
+      <span className="text-muted-foreground">Open</span>
     </div>
-  )
-}
-
-/**
- * The Teams page's fixed chrome (its button and heading) over team-row placeholders, for the
- * prerendered shell, which can't read the URL the page itself reads.
- */
-export function TeamsSkeleton() {
-  return (
-    <div className="flex flex-col gap-10">
-      <header className="flex items-center justify-end gap-2">
-        <Button size="lg" tabIndex={-1} aria-hidden className="pointer-events-none">
-          <PlusIcon data-icon="inline-start" />
-          Create team
-        </Button>
-      </header>
-      <section className="flex flex-col gap-3">
-        <SectionHeading title="Your teams" />
-        <TeamRowsSkeleton />
-      </section>
-    </div>
-  )
+  ))
 }

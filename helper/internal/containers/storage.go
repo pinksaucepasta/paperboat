@@ -8,16 +8,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"net"
-	"net/url"
 	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
-	"unicode"
 
-	"github.com/pinksaucepasta/paperboat/shared/installation"
 	"github.com/pinksaucepasta/paperboat/shared/safego"
 )
 
@@ -115,10 +111,13 @@ func readStorageKeys(dir string) (StorageKeys, error) {
 	return k, nil
 }
 
+// userID and groupID are who runs pbh, which is root. Only make dev runs these containers as somebody else, whose files they use.
+var userID, groupID = os.Geteuid, os.Getegid
+
 func storageArgs(dir, owner string, journald bool) []string {
 	folder := StorageFolder(dir)
 	args := []string{"run", "-d", "--name", serverContainer(owner, "storage"), "--label", ownerLabel + "=" + owner,
-		"--network", "host", "--user", "0:0", "--cap-drop", "ALL", "--security-opt", "no-new-privileges",
+		"--network", "host", "--user", fmt.Sprintf("%d:%d", userID(), groupID()), "--cap-drop", "ALL", "--security-opt", "no-new-privileges",
 		"--read-only", "--tmpfs", "/tmp:rw,nosuid,nodev,size=64m", "--memory", storageMemory,
 		"--stop-timeout", strconv.Itoa(serverStopSeconds), "--env-file", storageKeysFile(dir),
 		"--mount", mountBind(storageConfigFile(dir), "/etc/garage.toml", true),
@@ -238,79 +237,7 @@ func StorageUse(ctx context.Context, dir string) (used, share uint64, err error)
 // ServerSettings are the settings that make the server use this storage; filesHost is its public name, which browsers
 // and computers fetch files from.
 func (k StorageKeys) ServerSettings(filesHost string) map[string]string {
-	m := objectSettings("https://"+filesHost, storageRegion, k.Bucket, "true", k.AccessKey, k.SecretKey)
-	m["PAPERBOAT_DIAGNOSTICS_OBJECT_INTERNAL_ADDRESS"] = storageS3
-	return m
-}
-
-func objectSettings(endpoint, region, bucket, pathStyle, access, secret string) map[string]string {
 	const prefix = "PAPERBOAT_DIAGNOSTICS_OBJECT_"
-	return map[string]string{prefix + "ENDPOINT": endpoint, prefix + "REGION": region, prefix + "BUCKET": bucket,
-		"PAPERBOAT_DIAGNOSTICS_FORCE_PATH_STYLE": pathStyle, "PAPERBOAT_DIAGNOSTICS_ACCESS_KEY": access, "PAPERBOAT_DIAGNOSTICS_SECRET_KEY": secret}
-}
-
-var ownStorageFields = []string{"ENDPOINT", "REGION", "BUCKET", "PATH_STYLE", "ACCESS_KEY", "SECRET_KEY"}
-
-// KnownStorageSetting reports whether name is a setting OwnStorage reads, so that a typo is refused.
-func KnownStorageSetting(name string) bool {
-	field, ok := strings.CutPrefix(name, installation.StorageToS3Prefix)
-	for _, known := range ownStorageFields {
-		if ok && field == known {
-			return true
-		}
-	}
-	return false
-}
-
-// OwnStorage turns the settings of the person's own S3 into the server's, nil when none is set. get answers a setting's
-// value, "" when it is not set, with NAME_FILE resolved.
-func OwnStorage(get func(name string) (string, error)) (map[string]string, error) {
-	v, set := map[string]string{}, false
-	for _, field := range ownStorageFields {
-		value, err := get(installation.StorageToS3Prefix + field)
-		if err != nil {
-			return nil, err
-		}
-		if strings.ContainsFunc(value, unicode.IsControl) || value != strings.TrimSpace(value) || len(value) > 4<<10 {
-			return nil, fmt.Errorf("%s%s has a line break or control character, is too long or starts or ends with a space", installation.StorageToS3Prefix, field)
-		}
-		v[field], set = value, set || value != ""
-	}
-	if !set {
-		return nil, nil
-	}
-	if v["PATH_STYLE"] == "" {
-		v["PATH_STYLE"] = "false"
-	}
-	for _, field := range ownStorageFields {
-		if v[field] == "" {
-			return nil, fmt.Errorf("%s%s is missing", installation.StorageToS3Prefix, field)
-		}
-	}
-	bad := func(field, need string) (map[string]string, error) {
-		return nil, fmt.Errorf("%s%s %s", installation.StorageToS3Prefix, field, need)
-	}
-	endpoint := strings.TrimSuffix(v["ENDPOINT"], "/")
-	if !strings.Contains(endpoint, "://") {
-		endpoint = "https://" + endpoint
-	}
-	u, err := url.Parse(endpoint)
-	if err != nil || u.Scheme != "https" || u.User != nil || u.Path != "" || u.RawQuery != "" || u.Fragment != "" ||
-		(!ValidDomain(strings.ToLower(u.Hostname())) && net.ParseIP(u.Hostname()) == nil) {
-		return bad("ENDPOINT", "must be the https address of the S3 service, without a path")
-	}
-	// The limits of the server's own configuration check.
-	switch {
-	case len(v["REGION"]) > 128 || strings.ContainsAny(v["REGION"], "/ "):
-		return bad("REGION", "is not a region name")
-	case len(v["BUCKET"]) < 3 || len(v["BUCKET"]) > 63 || strings.ContainsAny(v["BUCKET"], "/ "):
-		return bad("BUCKET", "is not a bucket name")
-	case v["PATH_STYLE"] != "true" && v["PATH_STYLE"] != "false":
-		return bad("PATH_STYLE", "must be true or false")
-	case len(v["ACCESS_KEY"]) < 3:
-		return bad("ACCESS_KEY", "is too short")
-	case len(v["SECRET_KEY"]) < 8:
-		return bad("SECRET_KEY", "is too short")
-	}
-	return objectSettings(endpoint, v["REGION"], v["BUCKET"], v["PATH_STYLE"], v["ACCESS_KEY"], v["SECRET_KEY"]), nil
+	return map[string]string{prefix + "ENDPOINT": "https://" + filesHost, prefix + "REGION": storageRegion, prefix + "BUCKET": k.Bucket, prefix + "INTERNAL_ADDRESS": storageS3,
+		"PAPERBOAT_DIAGNOSTICS_FORCE_PATH_STYLE": "true", "PAPERBOAT_DIAGNOSTICS_ACCESS_KEY": k.AccessKey, "PAPERBOAT_DIAGNOSTICS_SECRET_KEY": k.SecretKey}
 }

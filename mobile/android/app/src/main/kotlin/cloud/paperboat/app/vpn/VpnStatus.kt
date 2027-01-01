@@ -20,8 +20,7 @@ data class VpnExit(val id: String, val alias: String, val state: String) {
 
 /**
  * What the VPN notification and the Quick Settings tile show: the VPN phase, the current workspace and whether the phone
- * has a network. One copy for the process, fed by the core's "vpn", "network" and "workspace" events (CONTRACT.md); tailscale-android
- * keeps the same in static fields of QuickToggleService (QuickToggleService.java:15-45, set from App.kt:213).
+ * has a network. One copy for the process, fed by the core's "vpn", "network" and "workspace" events (CONTRACT.md).
  */
 object VpnStatus {
     @Volatile var phase = "off" // off | starting | on | stopping | error, as the "vpn" event's state

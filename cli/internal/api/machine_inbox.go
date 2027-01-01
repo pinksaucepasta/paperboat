@@ -58,6 +58,9 @@ type MachineInboxFile struct {
 	ReceivedAt time.Time `json:"received_at"`
 	Folder     bool      `json:"folder"`
 	Items      int       `json:"items"`
+	// Who sent it, when the machine knows.
+	SenderName    string `json:"sender_name"`
+	SenderMachine string `json:"sender_machine"`
 }
 
 func machineInboxPath(machineID string) string {
@@ -194,7 +197,7 @@ func machineInboxListing(ctx context.Context, h *http.Client, machineID string, 
 	}
 	seen := map[string]bool{}
 	for _, f := range *out.Items {
-		if !ValidMachineInboxFileID(f.ID) || seen[f.ID] || f.Name == "" || len(f.Name) > machineInboxNameBytes || !utf8.ValidString(f.Name) || f.Size < 0 || f.Items < 0 || f.ReceivedAt.IsZero() {
+		if !ValidMachineInboxFileID(f.ID) || seen[f.ID] || f.Name == "" || len(f.Name) > machineInboxNameBytes || !utf8.ValidString(f.Name) || len(f.SenderName) > machineInboxNameBytes || len(f.SenderMachine) > machineInboxNameBytes || f.Size < 0 || f.Items < 0 || f.ReceivedAt.IsZero() {
 			return nil, 0, false, fmt.Errorf("%w: a file has an invalid id, name, size or time", ErrMachineInboxInvalid)
 		}
 		seen[f.ID] = true

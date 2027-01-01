@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"testing"
 	"time"
@@ -83,5 +84,25 @@ func TestThePhoneReportsItsPushAddress(t *testing.T) {
 		}
 	case <-time.After(10 * time.Second):
 		t.Fatal("not reported")
+	}
+}
+
+// A server with no address for this phone has the app register again, and not at every list while that fails.
+func TestTheAppIsAskedToRegisterAgainWhenTheServerHasNoAddress(t *testing.T) {
+	c, p := apiCore(t, func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, `{"data":{"deliveries":[],"push_address_missing":true}}`)
+	})
+	for range 3 {
+		if _, err := c.listDeliveries(context.Background(), c.session); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if event := nextEvent(t, p); event["type"] != "push.missing" {
+		t.Fatalf("event = %v; want push.missing", event)
+	}
+	// Then what is told at the first list alone: that no terminal needs the person.
+	if event := nextEvent(t, p); event["type"] != "terminal.attention" || len(p.events) != 0 {
+		t.Fatalf("events = %v and %d more; want push.missing once", event, len(p.events))
 	}
 }

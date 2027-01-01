@@ -81,7 +81,11 @@ func actionHomeTransferHistory(parent *cobra.Command, machineID, title string) e
 		items := []selector.Item{}
 		byID := map[string]filetransfer.Manifest{}
 		for _, item := range page.Items {
-			items = append(items, selector.Item{ID: item.TransferID, Title: item.Basename, Description: item.State + " · " + formatTransferBytes(item.Size)})
+			about := item.State + " · " + formatTransferBytes(item.Size)
+			if item.Sender != "" {
+				about += " · from " + item.Sender
+			}
+			items = append(items, selector.Item{ID: item.TransferID, Title: item.Basename, Description: about})
 			byID[item.TransferID] = item
 		}
 		// Refresh, search, paging and the default destination are keys, not list rows.

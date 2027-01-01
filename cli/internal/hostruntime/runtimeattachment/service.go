@@ -4,6 +4,7 @@ package runtimeattachment
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/base64"
 	"encoding/json"
@@ -34,6 +35,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/machinecontrol"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/tunnellease"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/tunnelmanager"
+	"github.com/pinksaucepasta/paperboat/cli/internal/netlatency"
 	"github.com/pinksaucepasta/paperboat/shared/connectorprotocol"
 	"github.com/pinksaucepasta/paperboat/shared/serverclock"
 	"github.com/pinksaucepasta/paperboat/shared/supportref"
@@ -54,6 +56,8 @@ type Config struct {
 	Wake <-chan struct{}
 	// EdgesChanged says that Paperboat's edges changed: a round follows within edgesChangedSpread.
 	EdgesChanged <-chan struct{}
+	// Measure asks this machine's daemon, which measures all its nodes. Without it, or when no daemon answers, the service measures itself.
+	Measure func(context.Context, []netlatency.Target) ([]netlatency.Measurement, error)
 	// Recorded is closed once the server has recorded this worker's first report. Until then it refuses the worker's
 	// carriers, so the first round waits for it, at most recordedWait. Without it the first round runs at once.
 	Recorded <-chan struct{}
@@ -71,7 +75,7 @@ type Service struct {
 	selector     edgeplacement.Selector
 	preference   *edgeplacement.Preference
 	lastProbe    time.Time
-	latency      []edgeLatency                       // edge probe times to send with the next control request
+	latency      []edgeLatency                       // edge times to send with the next control request
 	probeDial    func(context.Context, string) error // tests only; nil dials TCP
 	attached     func() int                          // tests only; nil counts the broadcaster's browsers
 	endTerminals func()                              // closes the browser terminals this worker holds (OnTerminalHandover)
@@ -79,18 +83,19 @@ type Service struct {
 	cancel       context.CancelFunc
 	done         chan struct{}
 
-	// hubs are the live carriers' stream hubs, by carrier key, for endpoint routes (PLAN 3a);
-	// hubsChanged is closed and replaced whenever the set changes.
+	// hubs are the live carriers' stream hubs, by carrier key, for endpoint routes; hubsChanged is closed
+	// and replaced whenever the set changes.
 	hubsMu sync.Mutex
 	hubs   map[string]*tunnellease.DataCarrierLeaseHub
-	// goaways tells each edge of a live carrier that it is going away (T10), keyed like hubs.
+	// goaways tells each edge of a live carrier that it is going away, keyed like hubs.
 	goaways map[string]func()
 	// edgeSessions is the session last attached to each edge node, so the log can say that it changed; guarded by hubsMu.
 	edgeSessions map[string]attachedSession
 	hubsChanged  chan struct{}
-	// tunnelsServed: every edge of the attachment serves this agent's tunnels as endpoint routes
-	// (PLAN 3a step 4); tunnelsChanged is closed and replaced when it changes.
+	// tunnelsServed: every edge of the attachment serves this agent's tunnels as endpoint routes;
+	// tunnelsChanged is closed and replaced when it or tunnelEdges changes.
 	tunnelsServed  bool
+	tunnelEdges    string
 	tunnelsChanged chan struct{}
 	// leaving is set by the handover: no attachment round runs while the edges move to the next
 	// worker, so this one cannot take its carriers back. handover runs it once (drain or Shutdown).
@@ -178,6 +183,7 @@ type admission struct {
 	ActiveEdgeNodeID       string             `json:"active_edge_node_id,omitempty"`
 	ActiveEdgeProcessEpoch string             `json:"active_edge_process_epoch,omitempty"`
 	TunnelEndpointsServed  bool               `json:"tunnel_endpoints_served,omitempty"`
+	TunnelEdges            string             `json:"tunnel_edges,omitempty"`
 }
 
 type admissionBinding struct {
@@ -203,11 +209,8 @@ type live struct {
 // request, an edge probe and any follow-up request.
 const attachmentCheckTimeout = 10 * time.Second
 
-// revocationConfirmation is how long the control plane must keep refusing this machine (401, 403, 404) before the
-// attachment treats it as revoked and ends for good. A server swap or rollback answers a valid machine with a refusal
-// for a while (2026-11-12: canary-b's attachment ended at the first 401 of a rollback and never came back while the
-// daemon kept running). Tailscale also acts only on the server's explicit key-expired report, not on a refused request
-// (~/ref/tailscale/control/controlclient/direct.go:870).
+// revocationConfirmation is how long the control plane must keep refusing this machine (401, 403,
+// 404) before the attachment ends for good: a server swap or rollback refuses a valid one for a while.
 var revocationConfirmation = 2 * time.Minute
 
 // refusedAttachment is a control-plane refusal that may mean revoked; run ends the attachment only when the
@@ -280,10 +283,8 @@ func (s *Service) Start(ctx context.Context) error {
 	return nil
 }
 
-// handOver is make-before-break, as cloudflared unregisters a connection and serves on for its
-// grace period (connection/control.go waitForUnregister): each edge hears that its carrier is going
-// away and sends new requests to the next worker's carrier once that one has attached there; until
-// then this one keeps serving.
+// handOver is make-before-break: each edge hears that its carrier is going away and sends new requests
+// to the next worker's carrier once attached; until then this one keeps serving.
 func (s *Service) handOver(ctx context.Context) {
 	s.handover.Do(func() {
 		s.leaving.Store(true)
@@ -293,15 +294,10 @@ func (s *Service) handOver(ctx context.Context) {
 	})
 }
 
-// DrainBrowserTerminals is a retiring worker's drain (pb update), as nginx's graceful shutdown keeps an old
-// worker's open connections (ngx_process_cycle.c) and cloudflared serves in-flight streams after it
-// unregisters (connection/control.go:124 waitForUnregister): after the handover the edges send new
-// requests and terminals to the next worker, and this one keeps its carriers for what it already
-// serves: the browser terminals it holds and every open stream (a temporary tunnel's websocket or request),
-// until the last one ends, runtimewire.DrainLimit, or ctx. Shutdown then closes the carriers; it
-// cancelled the route forwarders and closed the pools at once, which cut a temporary tunnel websocket on
-// every worker replacement (websocket close 1006, prod canary 12-05..12-11). A revocation ends a
-// drained terminal at the edge at once. The name stays: Host finds it by interface assertion.
+// DrainBrowserTerminals is a retiring worker's drain (pb update): after the handover the edges send new
+// requests to the next worker, and this one keeps its carriers for the browser terminals and open
+// streams it serves, until the last ends, runtimewire.DrainLimit, or ctx. A revocation ends a drained
+// terminal at the edge at once. Host finds this method by interface assertion.
 func (s *Service) DrainBrowserTerminals(ctx context.Context) error {
 	s.handOver(ctx)
 	// The edges now send to the successor. A browser still on this worker is not served any more by a retiring
@@ -357,8 +353,8 @@ func (s *Service) openStreams() int {
 
 func (s *Service) Shutdown(ctx context.Context) error {
 	s.handOver(ctx)
-	// An earlier drain (browser terminals) may have ended while an edge still holds a route only on this
-	// worker's carrier (a test VM vm1-1a6479a4-124638, the tunnel route for 7 s): serve until it stops sending.
+	// An earlier drain may have ended while an edge still holds a route only on this worker's carrier:
+	// serve until it stops sending.
 	s.awaitHandover(ctx, time.Now(), time.Time{})
 	// Canceling closes the carriers.
 	s.mu.Lock()
@@ -447,9 +443,9 @@ func (s *Service) run(ctx context.Context) {
 		response, err := s.fetch(checkCtx, "", "")
 		var probeErr error
 		if err == nil && len(response.EdgeCandidates) != 0 && (s.lastProbe.IsZero() || time.Since(s.lastProbe) >= 30*time.Second) {
-			measurements, probeFailure := edgeplacement.Probe(checkCtx, response.EdgeCandidates, s.probeDial)
+			first := s.lastProbe.IsZero()
+			measurements, probeFailure := s.measure(checkCtx, response.EdgeCandidates)
 			s.lastProbe = time.Now()
-			s.latency = edgeLatencies(measurements)
 			if probeFailure != nil {
 				// Placement is an optimization: connect with the server's own
 				// ordering and report the probe failure afterwards.
@@ -457,7 +453,7 @@ func (s *Service) run(ctx context.Context) {
 			} else {
 				eligible := measurements[:0]
 				for _, measurement := range measurements {
-					failed := false
+					failed := measurement.Candidate.MeasureOnly
 					for _, retry := range retries {
 						if retry.nodeID == measurement.Candidate.NodeID && retry.epoch == measurement.Candidate.ProcessEpoch && time.Now().Before(retry.next) {
 							failed = true
@@ -470,22 +466,26 @@ func (s *Service) run(ctx context.Context) {
 				}
 				measurements = eligible
 			}
+			// The first times are reported before a carrier is opened: the server places a new workspace by them.
+			report := first && len(s.latency) != 0
 			if probeErr == nil && len(measurements) != 0 {
 				selected, selectErr := s.selector.Select(s.lastProbe, measurements)
 				if selectErr != nil {
 					err = classifyFailure(selectErr, "reconciliation", "service_failed")
 				} else if s.preference == nil || *s.preference != selected {
-					s.preference = &selected
-					response, err = s.fetch(checkCtx, "", "")
+					s.preference, report = &selected, true
 				}
+			}
+			if err == nil && report {
+				response, err = s.fetch(checkCtx, "", "")
 			}
 		}
 		answered := err == nil
 		var retryAt time.Time // when the first carrier that did not connect may be dialed again
 		if answered {
 			s.hubsMu.Lock()
-			if s.tunnelsServed != response.TunnelEndpointsServed {
-				s.tunnelsServed = response.TunnelEndpointsServed
+			if s.tunnelsServed != response.TunnelEndpointsServed || s.tunnelEdges != response.TunnelEdges {
+				s.tunnelsServed, s.tunnelEdges = response.TunnelEndpointsServed, response.TunnelEdges
 				close(s.tunnelsChanged)
 				s.tunnelsChanged = make(chan struct{})
 			}
@@ -634,8 +634,8 @@ func (s *Service) run(ctx context.Context) {
 	<-ctx.Done()
 }
 
-// holdsAll reports whether every listed carrier is up. One the server no longer lists (its edge finishes the open streams
-// after a move) is not waited for: counted, it kept a healthy machine asking every few seconds until the drain ended.
+// holdsAll reports whether every listed carrier is up. One the server no longer lists (its edge
+// finishes open streams after a move) is not waited for.
 func holdsAll(lives map[string]*live, wanted map[string]bool) bool {
 	for key := range wanted {
 		if lives[key] == nil {
@@ -681,24 +681,22 @@ func anyDraining(lives map[string]*live) bool {
 	return false
 }
 
-// maxHeldCarriers is the admitted carriers: every ready node of the pair's two regions, and up to two managed terminal edges (two managed regions) next to a self-hosted pair. A ready carrier the server no longer lists stays up while the pair has room; the edge ends it when its admission leaves the pull snapshot (a node past its drain deadline).
+// maxHeldCarriers is the admitted carriers: every ready node of the pair's two regions, and up to two
+// managed terminal edges next to a self-hosted pair. A ready carrier no longer listed stays up while
+// the pair has room; the edge ends it when its admission leaves the pull snapshot.
 const maxHeldCarriers = runtimewire.MaximumCarriers
 
-// carrierRetired reports whether a live carrier is closed. The server stops listing an edge whose control heartbeat
-// went stale (30 s), which is also what a control outage between that edge and the server looks like, while the
-// carrier to it is healthy and the edge keeps serving from its last decisions (F21-17; cloudflared keeps its tunnel
-// connections without the API). A ready carrier therefore ends only when its pool fails, the edge sends goaway, or
-// more than the pair is held.
+// carrierRetired reports whether a live carrier is closed. The server stops listing an edge whose
+// heartbeat went stale, which a control outage also looks like while the carrier is healthy. A ready
+// carrier therefore ends only when its pool fails, the edge sends goaway, or more than the pair is held.
 func carrierRetired(ready, wanted bool, held int) bool {
 	return !ready || !wanted && held > maxHeldCarriers
 }
 
 func chooseLive(ordered []admissionBinding, lives map[string]*live, activeNode, activeEpoch string) (*live, admissionBinding) {
-	// Preserve the confirmed active carrier while it remains in the measured
-	// pair. A recovered faster edge becomes a ready backup; moving the public
-	// route immediately can strand browsers on their cached DNS address. A
-	// carrier whose edge is draining (goaway, no replacement yet) is chosen only
-	// when no other is live.
+	// Keep the confirmed active carrier while it stays in the measured pair: moving the public route to a
+	// recovered faster edge can strand browsers on their cached DNS address. A draining carrier is chosen
+	// only when no other is live.
 	for _, draining := range []bool{false, true} {
 		usable := func(item *live) bool { return item != nil && (draining || !item.edgeDraining()) }
 		for _, candidate := range ordered {
@@ -755,8 +753,9 @@ func (s *Service) fetch(ctx context.Context, activeNode, activeEpoch string) (ou
 		request["edge_preference"] = s.preference
 	}
 	if len(s.latency) != 0 {
-		// The server shows these to the person; one report per probe is enough.
-		request["edge_latency"], s.latency = s.latency, nil
+		// The server shows these to the person; one report per probe is enough. A request that fails keeps them for the
+		// next one.
+		request["edge_latency"] = s.latency
 	}
 	if activeNode != "" {
 		request["active_edge_node_id"], request["active_edge_process_epoch"] = activeNode, activeEpoch
@@ -784,6 +783,9 @@ func (s *Service) fetch(ctx context.Context, activeNode, activeEpoch string) (ou
 			statusErr = &refusedAttachment{cause: statusErr}
 		}
 		return out, controlFailure(statusErr)
+	}
+	if _, sent := request["edge_latency"]; sent {
+		s.latency = nil
 	}
 	var envelope struct {
 		Data admission `json:"data"`
@@ -869,8 +871,7 @@ func (s *Service) connect(ctx context.Context, a admissionBinding, key string, t
 	}
 	// One hub owns the carrier's inbound streams and routes them by route id: the runtime route
 	// to the origin forwarder, endpoint routes (temporary tunnels) to their route carriers.
-	// A stream the hub refuses (a route not registered on it) is logged: a silent refusal hid that a new worker
-	// served none of its engine tunnels (prod 2026-11-17).
+	// A stream the hub refuses (a route not registered on it) is logged, never refused silently.
 	observe := func(err error) {
 		errorreport.Current().ObserveFailure(ctx, "paperboat-daemon", "runtime_attachment", "stream_open", "transport_failed", err)
 	}
@@ -1058,7 +1059,7 @@ func (s *Service) closeLive(l *live, reason string) error {
 	l.active.LogEvent(connector.CarrierEvent{Event: "detach", Route: l.route, Reason: reason})
 	// No goaway here: the carrier is shared and refcounted (temporary tunnels hold it too), so retiring
 	// this live does not close it; a goaway would leave the edge treating a carrier still in use as
-	// going away (prod 2026-10-26). Shutdown sends the goaways, when every carrier closes.
+	// going away. Shutdown sends the goaways, when every carrier closes.
 	s.setHub(l.key, nil, nil)
 	if l.hub != nil {
 		_ = l.hub.Close()
@@ -1081,6 +1082,44 @@ func randomID(noun string) (string, error) {
 		return "", err
 	}
 	return noun + "_" + id.String(), nil
+}
+
+// measure returns the machine's time to every candidate that answered and keeps the edges' for the
+// next control request. An edge with a relay on its machine is measured at the relay.
+func (s *Service) measure(ctx context.Context, candidates []edgeplacement.Candidate) ([]edgeplacement.Measurement, error) {
+	if len(candidates) > edgeplacement.MaximumCandidates {
+		return nil, edgeplacement.ErrInvalid
+	}
+	nodes := make([]netlatency.Target, len(candidates))
+	for i, c := range candidates {
+		if _, _, err := net.SplitHostPort(c.ProbeAddress); err != nil || c.NodeID == "" || c.ProcessEpoch == "" {
+			return nil, edgeplacement.ErrInvalid
+		}
+		nodes[i] = netlatency.Target{NodeID: cmp.Or(c.RelayNodeID, c.NodeID), Address: c.ProbeAddress}
+	}
+	var times []netlatency.Measurement
+	err := errors.ErrUnsupported
+	if s.config.Measure != nil {
+		times, err = s.config.Measure(ctx, nodes)
+	}
+	if err != nil {
+		times = netlatency.Measure(ctx, nodes, s.probeDial)
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	byNode := make(map[string]int64, len(times))
+	for _, t := range times {
+		byNode[t.NodeID] = t.RTTMillis
+	}
+	measurements := make([]edgeplacement.Measurement, 0, len(candidates))
+	for i, c := range candidates {
+		if rtt := byNode[nodes[i].NodeID]; rtt > 0 {
+			measurements = append(measurements, edgeplacement.Measurement{Candidate: c, RTT: time.Duration(rtt) * time.Millisecond})
+		}
+	}
+	s.latency = edgeLatencies(measurements)
+	return measurements, nil
 }
 
 // edgeLatencies turns successful probe times into the report the server stores. A probe that failed

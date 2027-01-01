@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/auth"
+	"github.com/pinksaucepasta/paperboat/server/internal/emailpolicy"
 )
 
 type deviceEnrollmentFixture struct {
@@ -19,7 +20,13 @@ type deviceEnrollmentFixture struct {
 
 func (f deviceEnrollmentFixture) authorize(body map[string]any, want int) deviceGrant {
 	f.t.Helper()
-	body["client_id"], body["client_label"], body["device_type"], body["os"], body["scopes"] = "paperboat", "Test CLI", "desktop", "linux", cliScopes
+	body["client_id"], body["client_label"], body["os"], body["scopes"] = "paperboat", "Test CLI", "linux", cliScopes
+	if body["device_type"] == nil {
+		body["device_type"] = "desktop"
+	}
+	if body["device_type"] == "app" {
+		body["scopes"] = testAppScopes
+	}
 	raw, _ := json.Marshal(body)
 	req := httptest.NewRequest(http.MethodPost, "/v1/auth/device/authorize", bytes.NewReader(raw))
 	req.RemoteAddr = "198.51.100.20:1234"
@@ -62,6 +69,16 @@ func (f deviceEnrollmentFixture) approve(code, body string, want int) map[string
 	f.router.ServeHTTP(rec, req)
 	if rec.Code != want {
 		f.t.Fatalf("approve %q status=%d want=%d body=%s", body, rec.Code, want, rec.Body.String())
+	}
+	if want == http.StatusForbidden {
+		var refused struct {
+			Error struct {
+				Code    string         `json:"code"`
+				Details map[string]any `json:"details"`
+			} `json:"error"`
+		}
+		_ = json.Unmarshal(rec.Body.Bytes(), &refused)
+		return map[string]any{"code": refused.Error.Code, "details": refused.Error.Details}
 	}
 	if want != http.StatusOK {
 		return nil
@@ -159,6 +176,50 @@ func TestDeviceLoginEnrollsIntoChosenWorkspace(t *testing.T) {
 
 	f.authorize(map[string]any{"workspace": "enroll-mine"}, http.StatusBadRequest)
 	f.authorize(map[string]any{"enroll": true, "enrolled_machine_id": "machine_x"}, http.StatusBadRequest)
+}
+
+// An account that a company's sign-in made adds no computer before its person signed in to it once: the page is told, the
+// approval says where to sign in, and the same request goes on afterwards. A login that adds no machine, and the phone's,
+// need nothing.
+func TestDeviceLoginConfirmsTheEmailFirst(t *testing.T) {
+	store, router := newAuthIntegrationRouter(t)
+	emailpolicy.Configure("https://console.example.test/")
+	t.Cleanup(func() { emailpolicy.Configure("") })
+	cookies := loginCookies(t, router, "workos_confirm:confirm@example.com:Confirm User")
+	user := userIDByEmail(t, store, "confirm@example.com")
+	made := func(by any) {
+		t.Helper()
+		if _, err := store.SQL().Exec(`UPDATE paperboat.users SET made_by_company=$2 WHERE id=$1`, user, by); err != nil {
+			t.Fatal(err)
+		}
+	}
+	made("team")
+	f := deviceEnrollmentFixture{t: t, router: router, cookies: cookies}
+	joining := f.authorize(map[string]any{"enroll": true}, http.StatusOK)
+	if seen := f.request(joining.UserCode); seen["confirm_email"] != true {
+		t.Fatalf("the page is not told: %v", seen)
+	}
+	refused := f.approve(joining.UserCode, `{"workspace_id":"personal"}`, http.StatusForbidden)
+	details, _ := refused["details"].(map[string]any)
+	if refused["code"] != "confirm_email_first" || details["email"] != "confirm@example.com" || details["console_url"] != "https://console.example.test/auth/sign-in?reauth=1" {
+		t.Fatalf("refusal=%v", refused)
+	}
+	installation := map[string]string{"desktop": "", "app": "phone-confirm-email-first"}
+	for _, device := range []string{"desktop", "app"} {
+		plain := f.authorize(map[string]any{"device_type": device, "installation_id": installation[device]}, http.StatusOK)
+		if seen := f.request(plain.UserCode); seen["confirm_email"] != nil {
+			t.Fatalf("%s: a login that adds no machine was held: %v", device, seen)
+		}
+		f.approve(plain.UserCode, "", http.StatusOK)
+		if tokens := f.poll(plain.DeviceCode); tokens["access_token"] == nil {
+			t.Fatalf("%s: no login", device)
+		}
+	}
+	made(nil)
+	if seen := f.request(joining.UserCode); seen["confirm_email"] != false {
+		t.Fatalf("still held: %v", seen)
+	}
+	f.approve(joining.UserCode, `{"workspace_id":"personal"}`, http.StatusOK)
 }
 
 // A device that already is one of the account's machines is shown where it lives and only signs in.

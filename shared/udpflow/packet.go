@@ -1,10 +1,7 @@
-// Package udpflow carries UDP packets of many clients over one connection between an edge and a machine: the packet
-// framing with fragments, a fair bounded send queue, and the flow tables of both ends. Every packet names its client,
-// so there is no session to open or to lose: when the connection is replaced, the next packet simply goes over the new
-// one. It knows nothing of tunnels or edges, so public and private UDP share it.
-//
-// Prior art: cloudflared's QUIC datagram sessions (quic/v3) drop what does not fit one datagram and must migrate a
-// session; frp (pkg/proto/udp) names the client in every packet but sends all packets over one ordered stream.
+// Package udpflow carries UDP packets of many clients over one connection between an edge and a machine:
+// framing with fragments, a fair bounded send queue and the flow tables of both ends. Every packet names its
+// client, so there is no session to open or lose: after a reconnect the next packet just goes over the new
+// connection. Public and private UDP share it.
 package udpflow
 
 import (

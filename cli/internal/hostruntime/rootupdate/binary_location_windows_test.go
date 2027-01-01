@@ -10,11 +10,9 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
 )
 
-// Replaces main 15fc66e584 TestWindowsStagedRuntimeSwappedBeforePublishIsRefused. The tip has no publish step that
-// re-verifies a staged file, because the staged download sits in the same folder as pb.exe and install refuses that
-// folder (and pb.exe) unless only SYSTEM and Administrators can write it (rootupdate.go install CheckBinary), so
-// nobody else can swap the staged bytes between verification and the swap. This pins that refusal. Elevated only
-// (cli/tools/win-test-exec/elevated_tests.txt): binDir makes folders owned by Administrators.
+// The staged download sits beside pb.exe, and install refuses that folder unless only SYSTEM and
+// Administrators can write it, so nobody can swap the staged bytes after verification. Needs
+// elevation.
 func TestWindowsBinaryLocationRefusesAFolderOthersCanWrite(t *testing.T) {
 	open := filepath.Join(binDir(t, "D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;FA;;;BU)"), "pb.exe")
 	writeFile(t, open, "x")

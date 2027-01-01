@@ -13,9 +13,8 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
 )
 
-// Restored from main (purge_nosystemd_unix_test.go). golden G-07 root container (no systemd as PID 1, no
-// systemctl): root uninstall failed on systemctl (errno 2) and kept the whole installation. Without systemd there is
-// no unit, so uninstall runs no service manager command at all and removes the installation.
+// Without systemd there is no unit, so uninstall runs no service manager command and still removes the
+// installation.
 func TestPurgeWithoutSystemdSkipsSystemctl(t *testing.T) {
 	h, _ := testHost(t, "linux")
 	h.managedUnit = false

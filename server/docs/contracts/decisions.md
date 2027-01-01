@@ -10,7 +10,7 @@ The server router and the v1 schemas define the implemented boundaries.
 
 ### Identifiers and Naming
 
-Status: approved convention; rollout evidence is recorded in CHECKLIST.md.
+Status: approved convention.
 
 - Ordinary generated resource, operation, request, and credential-instance IDs use
   one format: `noun_UUID`, with a full singular lowercase noun and canonical
@@ -78,10 +78,8 @@ context, never proof of ownership. Automated diagnosis and issue creation are
 separate future work; this rollout does not add a help endpoint, LLM integration,
 or issue writer.
 
-Reference evidence: Octelium's UUID helpers, NetBird's opaque XIDs and Tailscale's typed IDs
-demonstrate different valid representations. Paperboat chooses one consistent prefix vocabulary
-and UUID representation with explicit ownership types; it does not copy their
-unrelated storage or authorization models.
+Paperboat uses one consistent prefix vocabulary and UUID representation with explicit
+ownership types.
 
 ### Control Plane Boundary
 
@@ -150,7 +148,7 @@ Decision:
 Status: approved model.
 
 Free and Pro have identical personal features and differ only in what an admin sets in the admin panel (Settings, Plans): traffic,
-machines, concurrently active tunnels, console browser terminals, TCP and UDP tunnels, viewers of a shared terminal and speeds.
+machines, running tunnels (each additional name on the global domain counts as one more), console browser terminals, TCP and UDP tunnels, viewers of a shared terminal and speeds.
 Team workspaces are advertised as unlimited and meet only safety ceilings. A team has the Team traffic for each seat, and Free's
 once its plan ended. Team
 subscriptions are billed per active member and apply only to that team's authorized
@@ -207,7 +205,7 @@ Decision:
 - CLI and helper may share only the documented Paperboat credential profile and OS
   secure-store references, never private application state.
 
-## Readable generated names — 2026-10-03
+## Readable generated names
 
 User-approved disjoint lists contain exactly 64 qualities, 64 atmospheres and 64
 waypoints in `internal/naming`. Automatic terminal handles are three independently

@@ -10,16 +10,10 @@ import (
 	"testing"
 )
 
-// `defer store.Close()` runs when the test function returns, before every t.Cleanup. A cleanup that deletes the
-// fixture's rows through the same store then hits a closed pool, the error is swallowed, and the next -count iteration
-// or test of the package collides with the leftovers (operator: 3 tests failed 19 of 20 for this). The store is closed
-// by the first t.Cleanup instead: cleanups run last-in first-out, so it runs after all the others.
-//
-// A heuristic on one function body: it flags `defer V.Close()` when a t.Cleanup literal of the same function mentions V,
-// or when the function passes V (or an expression built from V: store.SQL()) to a same-package test helper whose own
-// t.Cleanup literal mentions that parameter. It looks one helper deep. It does not see a pool reached through another
-// variable inside the helper (db := store.SQL()), a pool held by a receiver, or a close inside a nested function literal.
-// A cleanup inside a t.Run literal belongs to the subtest's t and runs before the outer defer, so it is not flagged.
+// `defer store.Close()` runs before every t.Cleanup, so a cleanup deleting rows through that store hits a closed pool
+// and leaves them behind. Close the store in the first t.Cleanup instead. The check is a heuristic on one function body:
+// it flags `defer V.Close()` when a t.Cleanup literal there, or in a same-package helper given V (one level deep), uses
+// V. It does not follow other variables, receivers or nested literals.
 func TestDeferredCloseDoesNotPrecedeCleanupsThatUseThePool(t *testing.T) {
 	fset := token.NewFileSet()
 	files := map[string][]*ast.File{}

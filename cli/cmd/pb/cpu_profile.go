@@ -10,7 +10,7 @@ import (
 	"time"
 )
 
-// startCPUProfile is the idle-cost diagnostic (PR-03): with PAPERBOAT_CPU_PROFILE=<directory> set in a service's
+// startCPUProfile is the idle-cost diagnostic: with PAPERBOAT_CPU_PROFILE=<directory> set in a service's
 // environment, each pb process waits PAPERBOAT_CPU_PROFILE_AFTER_SECONDS (default 0, so the start-up is out of the
 // profile), then writes <directory>/<pid>-<role>.pprof for PAPERBOAT_CPU_PROFILE_SECONDS (default 300) and stops.
 // `go tool pprof -top <file>` reads it.

@@ -110,10 +110,9 @@ func TestForwardHolderMovedMidRequest(t *testing.T) {
 	eventually(t, "f's map to drop h1", func() bool { return holdersOf(f, appName) == "edge-b" })
 }
 
-// A holder announces a name when its carrier attaches, before the server publishes the name's decision; a visitor
-// forwarded in that gap is refused. The forwarder must try that holder again for the next visitor: forgetting it
-// (not_holder) left every later visitor of a Live temporary tunnel at this node with a 503 (12-17 eu-1 02:40Z, the holder
-// announces a name only once).
+// A holder announces a name when its carrier attaches, before the server publishes its decision; a visitor
+// forwarded in that gap is refused. The forwarder must try that holder again for the next visitor: a holder
+// announces a name only once, so forgetting it would answer 503 for good.
 func TestForwardHolderNotReadyYetIsRetried(t *testing.T) {
 	c := newTrio(t)
 	h, f := c.node(t, "edge-a"), c.node(t, "edge-b")
@@ -659,7 +658,7 @@ func TestForwardLeaseAliasFromNonHolder(t *testing.T) {
 	if a.hits.Load() != 0 || b.hits.Load() != 2 {
 		t.Fatalf("hits a=%d b=%d", a.hits.Load(), b.hits.Load())
 	}
-	// HTTP/3 is gated by the same decision: only the holder answers the alias over QUIC.
+	// The HTTP/3 server has the same gate: only the holder ends the TLS of the alias.
 	if a.public.ServesHTTPS(alias) || !b.public.ServesHTTPS(alias) {
 		t.Fatalf("HTTPS served here: a=%v b=%v, want only the holder", a.public.ServesHTTPS(alias), b.public.ServesHTTPS(alias))
 	}

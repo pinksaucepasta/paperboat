@@ -2,11 +2,14 @@ package datacarrier
 
 import (
 	"context"
+	"errors"
 	"io"
 	"net"
 	"sync"
 	"syscall"
 	"testing"
+
+	yamux "github.com/libp2p/go-yamux/v5"
 
 	"github.com/pinksaucepasta/paperboat/shared/logging"
 	"github.com/pinksaucepasta/paperboat/shared/reporting"
@@ -63,5 +66,20 @@ func TestCarrierFailuresAreOneErrorEventEach(t *testing.T) {
 	})
 	if len(quiet) != 0 {
 		t.Fatalf("cancellation and a clean close are not events: %+v", quiet)
+	}
+}
+
+func TestCarrierPeerEndIsNoErrorEvent(t *testing.T) {
+	producer, _, _ := newTestCarrierTelemetry(t)
+	events := reportedBy(t, func() {
+		_, _ = producer.Open(context.Background(), StreamInfo{}, func(context.Context) (io.ReadWriteCloser, error) {
+			return nil, errors.Join(PeerLabel("transport failed"), &yamux.StreamError{Remote: true})
+		})
+		local, remote := net.Pipe()
+		defer remote.Close()
+		_ = producer.WrapStream(context.Background(), &carrierCloseCause{ReadWriteCloser: local, cause: syscall.ECONNRESET}, StreamInfo{}).Close()
+	})
+	if len(events) != 0 {
+		t.Fatalf("the other side's doing was reported: %+v", events)
 	}
 }

@@ -532,8 +532,8 @@ class ContainerDevice(PosixDevice):
                 'runtime': 'find /var/lib/paperboat/user/logs /var/lib/paperboat/user/runtime "$HOME/.local/state/paperboat-container" /run/paperboat-machineguard -type f -size -2000k 2>/dev/null | head -60 | '
                            'while read -r f; do case "$f" in *.log|*.ndjson|*.txt) echo "== $f"; tail -c 100000 "$f";; '
                            '*) echo "-- $f";; esac; done; true',
-                # "invalid machine identity store" after an accepted enrollment (golden G-15/G-21 windows, 2026-12-17):
-                # the identity's key id beside the one the registration names, with owner, mode and times; no seed
+                # for "invalid machine identity store" after an accepted enrollment: the identity's key id beside the one
+                # the registration names, with owner, mode and times; no seed
                 'identity': 'for f in /var/lib/paperboat/user/runtime/machine-identity.json '
                             '/var/lib/paperboat/user/runtime/machine-registration.json; do '
                             'stat -c "%n %U:%G %a %s bytes mtime %y ctime %z" "$f" 2>&1; '
@@ -578,7 +578,7 @@ class ContainerDevice(PosixDevice):
             return [f'container {self.container} on {self.host.alias}']
         return []
 
-    INSIDE = ('for p in /usr/local/bin/pb; do [ -e "$p" ] && echo "binary $p"; done; '
+    INSIDE = ('for p in /root/.local/bin/pb /usr/local/bin/pb /home/*/.local/bin/pb; do [ -e "$p" ] && echo "binary $p"; done; '
               'for d in /usr/lib/paperboat /var/lib/paperboat /etc/paperboat /etc/profile.d/paperboat-env.sh /etc/fish/conf.d/paperboat-env.fish /run/paperboat /run/paperboat-machineguard /root/.config/paperboat '
               '/root/.local/state/paperboat /home/*/.config/paperboat /home/*/.local/state/paperboat '
               # an ordinary user's sockets: $XDG_RUNTIME_DIR/paperboat (by default under /run/user), else /tmp/paperboat-<uid>

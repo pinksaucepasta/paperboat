@@ -176,7 +176,7 @@ func (r *mcpRun) idle() time.Duration {
 }
 
 // process is this pb run with args. At the end of ctx it gets an interrupt (pb cancels what it started on the machine)
-// and mcpStopGrace later a kill (Teleport stops stdio MCP servers the same way: teleport lib/srv/mcp/stdio.go).
+// and mcpStopGrace later a kill.
 func (s *mcpServer) process(ctx context.Context, workspace string, args ...string) *exec.Cmd {
 	full := append([]string(nil), s.base...)
 	if workspace != "" {

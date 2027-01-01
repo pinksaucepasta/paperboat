@@ -1,14 +1,8 @@
-// Package handover passes an edge process's listening sockets and process epoch to its
-// replacement, so an install hands over instead of stopping. The new process binds nothing
-// itself: it starts on the inherited sockets, warms up while the old one still serves, then
-// takes over accepting while the old one drains and exits. One shared socket means one kernel
-// accept queue, so no connection is refused or reset at the switch.
-//
-// Prior art: nginx binary upgrade (~/ref/nginx/src/core/nginx.c:720, the new binary inherits the
-// listening fds) and Envoy hot restart (listen sockets passed over a Unix socket with SCM_RIGHTS;
-// the parent drains once the child is ready). SO_REUSEPORT was rejected: adding a second UDP
-// socket re-hashes live QUIC flows to the new process before it is ready, and a closing TCP
-// socket's accept queue is reset.
+// Package handover passes an edge process's listening sockets and process epoch to its replacement, so an
+// install hands over instead of stopping. The new process starts on the inherited sockets, warms up while
+// the old one still serves, then takes over accepting while the old one drains. One shared socket means one
+// accept queue, so no connection is refused or reset. SO_REUSEPORT would not do: a second UDP socket
+// re-hashes live QUIC flows before the new process is ready, and closing a TCP socket resets its queue.
 package handover
 
 import (

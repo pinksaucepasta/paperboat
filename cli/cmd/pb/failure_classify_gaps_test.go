@@ -30,7 +30,7 @@ func TestAMissingDaemonServiceIsNotReported(t *testing.T) {
 	}
 }
 
-// GO-4T through pb install: sudo refusing is neither a crash nor a setup failure; a failed step still is.
+// sudo refusing is neither a crash nor a setup failure; a failed step still is.
 func TestASudoRefusalFromInstallIsNotCaptured(t *testing.T) {
 	// The only exported constructor of the authored failure sudoRefusal returns.
 	refused := hostruntimecmd.StillFinishingFailure("refused", &hostruntimecmd.AdministratorRequiredError{Step: "Installing", Reason: "sudo needs a password"}, &exec.ExitError{})

@@ -5,9 +5,9 @@ import (
 	"github.com/go-git/go-git/v5/plumbing/filemode"
 )
 
-// keepExecutableIntent stages a file as executable when HEAD has it executable. A working tree without POSIX bits (Windows)
-// cannot express the mode, so staging would turn every executable file into a 100644 change: a mode flip nobody made that
-// conflicts with the peer and drops the executable intent when the file is edited there (X-04).
+// keepExecutableIntent stages a file as executable when HEAD has it executable. A working tree without
+// POSIX bits (Windows) cannot express the mode, so staging would turn every executable into a 100644
+// change that conflicts with the peer and drops the executable intent.
 func keepExecutableIntent(repository *git.Repository) error {
 	head, err := repository.Head()
 	if err != nil {

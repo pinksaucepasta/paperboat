@@ -14,7 +14,7 @@ def verdict(case, output):
 
 
 class SSHDStopped(unittest.TestCase):
-    def test_only_the_check_sshd_wording_passes(self):  # P-13
+    def test_only_the_check_sshd_wording_passes(self):
         self.assertTrue(verdict('sshd_stopped', 'pb: Paperboat on the machine could not connect to its SSH server; '
                                 'check that Remote Login or sshd is running there, then retry'))
         self.assertFalse(verdict('sshd_stopped', "pb: the machine's SSH server closed the connection before answering"))

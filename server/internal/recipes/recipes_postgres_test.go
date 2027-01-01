@@ -13,6 +13,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/auth"
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
+	"github.com/pinksaucepasta/paperboat/server/internal/emailpolicy"
 	"github.com/pinksaucepasta/paperboat/server/internal/workspace"
 	"github.com/pinksaucepasta/paperboat/shared/recipe"
 )
@@ -108,6 +109,25 @@ func refusal(t *testing.T, err error, code string) {
 	}
 }
 
+// A recipe adds machines without its person: an account that a company's sign-in made makes none before its person signed in.
+func TestAnUnconfirmedAccountMakesNoRecipePostgres(t *testing.T) {
+	f := newFixture(t)
+	f.exec(`UPDATE paperboat.users SET made_by_company='team' WHERE id=$1`, f.account)
+	tok := f.token()
+	create := func() error {
+		_, err := f.service.Create(f.ctx, f.account, f.personal, Input{Name: "confirm", Source: `{"max_machines": 1}`, TokenID: tok.ID, Auth: tok.Auth(), PublicKey: tok.PublicKey()})
+		return err
+	}
+	var confirm *emailpolicy.ConfirmFirstError
+	if err := create(); !errors.As(err, &confirm) {
+		t.Fatalf("made a recipe: %v", err)
+	}
+	f.exec(`UPDATE paperboat.users SET made_by_company=NULL WHERE id=$1`, f.account)
+	if err := create(); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestRecipeLifecycle(t *testing.T) {
 	f := newFixture(t)
 	ci := "// CI\n{\"tags\": [\"ci\"], \"max_machines\": 1, \"remove_after_offline\": \"10m\", \"reach\": [{\"dst\": [\"machine:web\"], \"allow\": [\"exec\"]}]}\n"
@@ -124,38 +144,14 @@ func TestRecipeLifecycle(t *testing.T) {
 	if created.Revision != 1 || created.Recipe.MaxMachines != 1 || !strings.Contains(created.Source, "// CI") || created.ExpiresAt.Sub(created.CreatedAt) != 90*24*time.Hour { // the recipe default expiry ("90d", shared/recipe validate.go)
 		t.Fatalf("created %+v", created)
 	}
-	// People type keys into recipes: the database holds the file encrypted only, also one written before it was sealed.
-	stored := func() (row, repository string) {
-		t.Helper()
-		if err := f.store.SQL().QueryRowContext(f.ctx, `SELECT r::text, config_repository FROM recipes r WHERE id=$1`, created.ID).Scan(&row, &repository); err != nil {
-			t.Fatal(err)
-		}
-		return row, repository
+	// People type keys into recipes: the database holds the file encrypted only.
+	var row string
+	if err := f.store.SQL().QueryRowContext(f.ctx, `SELECT encode(sealed,'escape')||r::text FROM recipes r WHERE id=$1`, created.ID).Scan(&row); err != nil {
+		t.Fatal(err)
 	}
-	if row, _ := stored(); strings.Contains(row, "// CI") || strings.Contains(row, "machine:web") {
+	if strings.Contains(row, "// CI") || strings.Contains(row, "machine:web") {
 		t.Fatalf("the row holds the recipe's file: %s", row)
 	}
-	sealedNow := func() (sealed []byte) {
-		t.Helper()
-		if err := f.store.SQL().QueryRowContext(f.ctx, `SELECT sealed FROM recipes WHERE id=$1`, created.ID).Scan(&sealed); err != nil {
-			t.Fatal(err)
-		}
-		return sealed
-	}
-	asCreated := sealedNow()
-	f.exec(`UPDATE recipes SET sealed=NULL, source=$2, canonical='{"tags":["old-row"],"config":{"repository":"dotfiles"}}' WHERE id=$1`, created.ID, "// old row")
-	for range 2 { // a repeat changes nothing
-		if err := db.SealPlainRows(f.ctx, f.store); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if row, repository := stored(); strings.Contains(row, "old row") || strings.Contains(row, "old-row") || repository != "dotfiles" {
-		t.Fatalf("the old row kept its file (repository %q): %s", repository, row)
-	}
-	if source, canonical, err := f.store.UnsealRecipe(sealedNow(), "", nil); err != nil || source != "// old row" || !strings.Contains(string(canonical), "old-row") {
-		t.Fatalf("the old row opens as %q %s (%v)", source, canonical, err)
-	}
-	f.exec(`UPDATE recipes SET sealed=$2, config_repository='' WHERE id=$1`, created.ID, asCreated)
 	// A lost response retried with the same token returns the same recipe; another token is a name clash.
 	if again, err := f.service.Create(f.ctx, f.account, f.personal, Input{Name: "ci", Source: ci, TokenID: tok.ID, Auth: tok.Auth(), PublicKey: tok.PublicKey()}); err != nil || again.ID != created.ID {
 		t.Fatalf("retry: %v", err)
@@ -196,7 +192,7 @@ func TestRecipeLifecycle(t *testing.T) {
 		t.Fatalf("update: %+v %v", after, err)
 	}
 	moved()
-	// The same file again is no new revision (F26-01 device check: "unchanged (revision 3)").
+	// The same file again is no new revision.
 	if same, again, err := f.service.Update(f.ctx, f.account, f.personal, Input{Name: "ci", Source: strings.Replace(ci, "\"max_machines\": 1", "\"max_machines\": 5", 1)}); err != nil || same.Revision != 2 || again.Revision != 2 {
 		t.Fatalf("unchanged update: %d -> %d %v", same.Revision, again.Revision, err)
 	}
@@ -252,7 +248,7 @@ func TestRecipeLifecycle(t *testing.T) {
 	if _, err := f.device.Refresh(f.ctx, paired.Tokens.RefreshToken, strings.Repeat("ab", 32)); !errors.As(err, &device) || device.Code != "invalid_grant" {
 		t.Fatalf("refresh of a revoked recipe session: %v", err)
 	}
-	if _, err := f.service.List(f.ctx, f.account, f.personal); err != nil {
+	if _, _, err := f.service.List(f.ctx, f.account, f.personal, 200, 0); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -288,16 +284,54 @@ func TestRecipeVaults(t *testing.T) {
 		t.Fatal(err)
 	}
 	moved()
+	var changes int
+	if err := f.service.db.SQL().QueryRowContext(f.ctx, `SELECT count(*) FROM paperboat.audit_events WHERE event_type='vault.values_changed'
+ AND activity_workspace_id='personal:'||$1 AND activity_target_name='canary-env'`, f.account).Scan(&changes); err != nil || changes != 2 {
+		t.Fatalf("vault changes in the activity log: %d %v", changes, err)
+	}
+	// The recipe and the vault are the person's: each event of theirs is in that log, and there only.
+	var logged, elsewhere int
+	if err := f.service.db.SQL().QueryRowContext(f.ctx, `SELECT count(DISTINCT resource_type),count(*) FILTER (WHERE activity_workspace_id IS DISTINCT FROM 'personal:'||$1)
+ FROM paperboat.audit_events WHERE actor_user_id=$1 AND resource_type IN ('recipe','environment_vault')`, f.account).Scan(&logged, &elsewhere); err != nil || logged != 2 || elsewhere != 0 {
+		t.Fatalf("kinds logged %d, events outside the person's log %d (%v)", logged, elsewhere, err)
+	}
 	// The machine reads the vault with nobody online.
 	state, err := f.service.MachineRecipe(f.ctx, created.ID, "")
 	if err != nil || len(state.Vaults) != 1 || string(state.Vaults[0].Envelope) != "values-1b" || string(state.Vaults[0].Wrapped) != "recipe-wrap" {
 		t.Fatalf("machine vaults: %+v %v", state, err)
 	}
+	// A machine reads them only while it is in the recipe's workspace.
+	team := "rct-" + f.account[3:]
+	f.exec(`INSERT INTO paperboat.teams(team_id,owner_account,generation) VALUES($1,$2,1)`, team, f.account)
+	t.Cleanup(func() {
+		for _, q := range []string{`UPDATE paperboat.user_machines SET owner_team_id=NULL WHERE owner_team_id=$1`, `UPDATE paperboat.recipes SET team_id=NULL WHERE team_id=$1`, `DELETE FROM paperboat.team_machine_requests WHERE team_id=$1`,
+			`DELETE FROM paperboat.team_resource_bindings WHERE team_id=$1`, `DELETE FROM paperboat.teams WHERE team_id=$1`} {
+			_, _ = f.store.SQL().ExecContext(context.Background(), q, team)
+		}
+	})
+	for _, c := range []struct {
+		change, state string
+		args          []any
+		vaults        int
+	}{
+		{`UPDATE paperboat.user_machines SET owner_team_id=$2 WHERE id=$1`, "a personal recipe's machine, now a team's", []any{f.web, team}, 0},
+		{`UPDATE paperboat.recipes SET team_id=$2 WHERE id=$1`, "a team recipe's machine, the team's own", []any{created.ID, team}, 1},
+		{`UPDATE paperboat.user_machines SET owner_team_id=NULL WHERE id=$1`, "a team recipe's machine, now personal", []any{f.web}, 0},
+		{`INSERT INTO paperboat.team_resource_bindings(team_id,resource_kind,resource_id,owner_account) VALUES($1,'machine',$2,$3)`, "shared with the team", []any{team, f.web, f.account}, 1},
+		{`UPDATE paperboat.team_resource_bindings SET active=false WHERE team_id=$1`, "no longer shared", []any{team}, 0},
+		{`INSERT INTO paperboat.team_machine_requests(team_id,machine_id,requested_by,state) VALUES($1,$2,$3,'pending')`, "waiting for the team's approval", []any{team, f.web, f.account}, 1},
+		{`UPDATE paperboat.recipes SET team_id=NULL WHERE id=$1`, "a personal recipe's machine", []any{created.ID}, 1},
+	} {
+		f.exec(c.change, c.args...)
+		if state, err := f.service.MachineRecipe(f.ctx, created.ID, f.web); err != nil || len(state.Vaults) != c.vaults {
+			t.Fatalf("%s: %d vaults, want %d (%v)", c.state, len(state.Vaults), c.vaults, err)
+		}
+	}
 	if err := f.service.DeleteVault(f.ctx, f.account, f.personal, "canary-env"); !errors.Is(err, ErrVaultInUse) {
 		t.Fatalf("delete in use: %v", err)
 	}
-	// Revoking the recipe drops its wrap; the vault keeps its key and members keep writing (user rule:
-	// removing one recipe never affects anyone else).
+	// Revoking the recipe drops its wrap; the vault keeps its key and members keep writing
+	// (removing one recipe never affects anyone else).
 	var confirm *ConfirmError
 	_, _, err = f.service.Revoke(f.ctx, f.account, f.personal, "ci", "")
 	if !errors.As(err, &confirm) {
@@ -373,7 +407,7 @@ func (f *fixture) topicWatch(machine string) func() {
 }
 
 // A recipe machine may read the config repository its recipe's [config] names (by display name or short
-// name) and no other; a revoked recipe reads none (F26-05 device check: config sync apply was refused).
+// name) and no other; a revoked recipe reads none.
 func TestRecipeReadsOnlyItsConfigRepository(t *testing.T) {
 	f := newFixture(t)
 	for id, name := range map[string]string{"cfgrepo_a_" + f.account: "octo/dotfiles", "cfgrepo_b_" + f.account: "octo/other"} {
@@ -416,10 +450,10 @@ func TestTeamRecipesAreForWhoReadsThePolicy(t *testing.T) {
 	if _, err := f.service.Create(f.ctx, f.account, ws, Input{Name: "ci", Source: "{}", TokenID: tok.ID, Auth: tok.Auth(), PublicKey: tok.PublicKey()}); err != nil {
 		t.Fatal(err)
 	}
-	if all, err := f.service.List(f.ctx, f.account, ws); err != nil || len(all) != 1 {
+	if all, _, err := f.service.List(f.ctx, f.account, ws, 200, 0); err != nil || len(all) != 1 {
 		t.Fatalf("the owner lists %d %v", len(all), err)
 	}
-	if own, err := f.service.List(f.ctx, plain, ws); err != nil || len(own) != 0 {
+	if own, _, err := f.service.List(f.ctx, plain, ws, 200, 0); err != nil || len(own) != 0 {
 		t.Fatalf("a member lists %d recipes %v", len(own), err)
 	}
 	if _, _, err := f.service.Get(f.ctx, plain, ws, "ci"); !errors.Is(err, ErrNotFound) {

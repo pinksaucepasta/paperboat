@@ -178,8 +178,8 @@ func TestEnsureRegistersMachineOwnedMachineKeyWithoutPairedCLI(t *testing.T) {
 	}
 }
 
-// The approval response carries the whole account trust set; at the supported maximum it is far over the
-// 32 KiB this client used to read, so a machine on a large account could never finish enrolling.
+// The approval response carries the whole account trust set, which at the supported maximum is large;
+// a machine on a large account must still finish enrolling.
 func TestApprovalResponseWithTheLargestTrustSetIsRead(t *testing.T) {
 	keys := make([]api.E2EEKey, endpointidentity.MaxTrustedKeys)
 	for index := range keys {
@@ -210,8 +210,8 @@ func TestApprovalResponseWithTheLargestTrustSetIsRead(t *testing.T) {
 	}
 }
 
-// A machine whose clock is 10 minutes fast (X-27) must date its endpoint certificate on the server's
-// clock, or the server refuses it as issued in the future.
+// A machine whose clock is fast must date its endpoint certificate on the server's clock, or the
+// server refuses it as issued in the future.
 func TestDefaultClockFollowsTheServerClock(t *testing.T) {
 	sent := time.Now()
 	serverclock.Observe(sent.Add(-10*time.Minute).UTC().Format(http.TimeFormat), sent, sent.Add(100*time.Millisecond))

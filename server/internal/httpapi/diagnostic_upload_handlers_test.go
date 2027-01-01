@@ -28,8 +28,8 @@ type diagnosticRepositoryStub struct {
 	completeErr error
 }
 
-func (s *diagnosticRepositoryStub) UploadedForCorrelation(context.Context, string, string) (string, error) {
-	return "", nil
+func (s *diagnosticRepositoryStub) Find(context.Context, string, string) (diagnosticuploads.Intent, error) {
+	return diagnosticuploads.Intent{}, diagnosticuploads.ErrNotFound
 }
 
 func (s *diagnosticRepositoryStub) Reserve(_ context.Context, request diagnosticuploads.CreateRequest, hash [32]byte, proposed diagnosticuploads.Intent, _ diagnosticuploads.DailyByteLimits) (diagnosticuploads.Intent, error) {
@@ -83,6 +83,9 @@ func (s *diagnosticObjectsStub) AuthorizePut(_ context.Context, _ string, _ int6
 		return s.authority, nil
 	}
 	return diagnosticuploads.UploadAuthority{URL: "https://objects.example.test/upload", Headers: map[string]string{"X-Amz-Checksum-Sha256": "checksum", "If-None-Match": "*"}}, nil
+}
+func (s *diagnosticObjectsStub) AuthorizeGet(_ context.Context, key, _ string, _ time.Duration) (string, error) {
+	return "https://objects.example.test/" + key, nil
 }
 func (s *diagnosticObjectsStub) Stat(_ context.Context, _ string) (diagnosticuploads.ObjectMetadata, error) {
 	return s.metadata, s.statErr
@@ -408,8 +411,8 @@ func (s *countingDiagnosticRepository) Get(context.Context, string, string) (dia
 func (s *countingDiagnosticRepository) Complete(context.Context, string, string, diagnosticuploads.ObjectMetadata, time.Time) (diagnosticuploads.Intent, error) {
 	return diagnosticuploads.Intent{}, diagnosticuploads.ErrNotFound
 }
-func (s *countingDiagnosticRepository) UploadedForCorrelation(context.Context, string, string) (string, error) {
-	return "", nil
+func (s *countingDiagnosticRepository) Find(context.Context, string, string) (diagnosticuploads.Intent, error) {
+	return diagnosticuploads.Intent{}, diagnosticuploads.ErrNotFound
 }
 
 // Intent requests are limited per machine (CLI session) and per account after authentication: an unauthenticated

@@ -13,7 +13,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/machineevents"
 )
 
-// C066: the owner regenerates the machine's SSH host keys while change delivery is healthy (no event
+// The owner regenerates the machine's SSH host keys while change delivery is healthy (no event
 // comes for a local change). The host reports the new keys within an interval, so the server holds them
 // as pending and `pb ssh` can name `pb ssh trust-host --fingerprint`; it does not wait for the fallback.
 func TestChangedHostKeysAreReportedWithinAnInterval(t *testing.T) {

@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"maps"
 	"net"
 	"net/netip"
 	"slices"
@@ -20,6 +21,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/tunnellease"
 	"github.com/pinksaucepasta/paperboat/cli/internal/lanroute"
 	"github.com/pinksaucepasta/paperboat/cli/internal/peertransport/networkmonitor"
+	"github.com/pinksaucepasta/paperboat/cli/internal/privatedomain"
 	wire "github.com/pinksaucepasta/paperboat/shared/machineservices"
 	"github.com/pinksaucepasta/paperboat/shared/sshnames"
 	"gvisor.dev/gvisor/pkg/tcpip"
@@ -34,13 +36,11 @@ import (
 	"gvisor.dev/gvisor/pkg/waiter"
 )
 
-// The VPN gives other apps on the device the laptop's private access: each machine at 100.127.x.y (its 127.100.x.y slot)
-// and machine names answered by the device's DNS at 100.127.0.1. Kotlin's VpnService owns the TUN (routes only
-// 100.127.0.0/16, excludes this app so the core's own sockets never loop) and hands its fd here, as tailscale-android
-// does (~/ref/tailscale-android/libtailscale/net.go:186-216). Flows end in a userspace gVisor stack; every TCP flow is
-// carried to the same port on the machine by the laptop's per-connection path (NativePrivateTCPAccess.DialMachine,
-// cli/internal/hostruntime/tunnellease/native_private_tcp.go:187, bridged like daemoncmd/coordinator_forward.go:114-191).
-// UDP is carried per target instead (udp.go).
+// The VPN gives other apps on the device the laptop's private access: each machine at 100.127.x.y (its 127.100.x.y
+// slot) and machine names answered by the device's DNS at 100.127.0.1. Kotlin's VpnService owns the TUN (routes only
+// 100.127.0.0/16, excludes this app so the core's own sockets never loop) and hands its fd here. Flows end in a
+// userspace gVisor stack; every TCP flow is carried to the same port on the machine by the laptop's per-connection path
+// (NativePrivateTCPAccess.DialMachine). UDP is carried per target instead (udp.go).
 
 const (
 	vpnMTU          = 1280
@@ -124,6 +124,7 @@ func (c *Core) StartVPN(fd int) error {
 	c.mu.Unlock()
 	c.succeeded("vpn")
 	c.emit("vpn", c.vpnState())
+	c.presenceChanged()
 	return nil
 }
 
@@ -140,6 +141,7 @@ func (c *Core) StopVPN() {
 	}
 	v.close()
 	c.emit("vpn", c.vpnState())
+	c.presenceChanged()
 }
 
 // restartVPN rebuilds the running VPN's stack on the same TUN for a newly selected workspace: every flow (reset), the
@@ -176,6 +178,7 @@ func (c *Core) restartVPN(s *session) {
 		_ = syscall.Close(v.fd)
 		c.report("vpn", err)
 		c.emit("vpn", c.vpnState())
+		c.presenceChanged()
 	}
 }
 
@@ -195,11 +198,9 @@ func (v *vpnStack) stop() {
 
 // NetworkChanged gives the underlying network's DNS servers (comma separated) for names outside the local domain, its
 // Private DNS hostname ("" when off or automatic), its interface name and its handle (0 when there is no network).
-// The peer engines are told every time, so their sockets and paths (direct and relay) follow the device instead of
-// staying bound to the old network until the app restarts. When the default network itself moved, the terminals
-// reconnect once the engines have read the new state, instead of waiting for their old path to time out; a change
-// of DNS or capabilities alone leaves live streams alone. Tailscale-android does the same
-// (libtailscale/net.go:248-263, backend.go:301-313).
+// The peer engines are told every time, so their sockets and paths follow the device. When the default network itself
+// moved, the terminals reconnect once the engines have read the new state, instead of waiting for their old path to
+// time out; a change of DNS or capabilities alone leaves live streams alone.
 func (c *Core) NetworkChanged(dnsServers, privateDNS, defaultInterface string, network int64) {
 	var servers []string
 	for _, field := range strings.Split(dnsServers, ",") {
@@ -225,6 +226,7 @@ func (c *Core) NetworkChanged(dnsServers, privateDNS, defaultInterface string, n
 	c.dns = servers
 	if askAgain { // another network can have a host of its own by a machine's name
 		c.names = new(sshnames.Checker)
+		maps.DeleteFunc(c.proofs, func(_ string, p *privatedomain.Proof) bool { return p.State() == privatedomain.Blocked }) // this network may let the check through
 	}
 	s, names := c.session, c.names
 	c.mu.Unlock()
@@ -233,8 +235,8 @@ func (c *Core) NetworkChanged(dnsServers, privateDNS, defaultInterface string, n
 	}
 	networkmonitor.SetDefaultInterface(defaultInterface)
 	if moved {
-		// Kept-alive connections to the server are on the old network: the next call (a reattach's resolve) would
-		// wait out its timeout on one. NetBird drops them on a network change too (client/netevents, sweep).
+		// Kept-alive connections to the server are on the old network: the next call (a reattach's resolve) would wait out its
+		// timeout on one.
 		c.http.CloseIdleConnections()
 	}
 	go func() {
@@ -317,6 +319,7 @@ func (c *Core) newStack(endpoint stack.LinkEndpoint, s *session) (*vpnStack, err
 	}}
 	v.gateway = newGateway(c, s, v.guard)
 	v.dns = &resolverDNS{core: c, exitTakes: v.gateway.exitTakes, exitNames: v.exitNames}
+	v.gateway.reread = v.dns.rereadOffline
 	tcpForwarder := tcp.NewForwarder(st, 0, maxVPNFlows, func(r *tcp.ForwarderRequest) { v.acceptTCP(c, r) })
 	st.SetTransportProtocolHandler(tcp.ProtocolNumber, tcpForwarder.HandlePacket)
 	udpForwarder := udp.NewForwarder(st, func(r *udp.ForwarderRequest) bool { return v.acceptUDP(c, r) })
@@ -396,12 +399,10 @@ func (v *vpnStack) acceptTCP(c *Core, r *tcp.ForwarderRequest) {
 		}
 		r.Complete(true)
 	}
-	// As tailscale's forwardTCP (wgengine/netstack/netstack.go:1816-1853): a machine port is dialed before the app's
-	// handshake completes, and a port the machine does not serve is refused with a RST. Accepting first and closing
-	// with no bytes showed a typed bare address as ERR_SSL_PROTOCOL_ERROR instead of falling back to http.
-	// 443 cannot be decided before the hello: a hello naming the machine is the front desk, answered here.
-	// http to a machine with nothing on 80 shows the machine's page, as https://<name> does, so a typed bare address
-	// opens the machine as its name does (phone test 2026-12-16: only 8765 served, the address opened nothing).
+	// A machine port is dialed before the app's handshake completes, and a port the machine does not serve is refused with
+	// a RST, so a typed bare address falls back to http. 443 cannot be decided before the hello: a hello naming the machine
+	// is the front desk, answered here. http to a machine with nothing on 80 shows the machine's page, as https://<name>
+	// does.
 	var remote net.Conn
 	// A LAN host is dialed on any port; only http to one that is known to serve the web elsewhere opens that port, as
 	// its name does on a laptop.
@@ -410,7 +411,7 @@ func (v *vpnStack) acceptTCP(c *Core, r *tcp.ForwarderRequest) {
 	if target != "" && port != 443 {
 		var err error
 		switch {
-		case service && port == 80 && host.web && host.name != "" && wire.DefaultWebPort(host.ports) != 80, !service && port == 80 && !serves() && c.inventory.pageHost(dst) != "":
+		case service && port == 80 && host.web && host.name != "" && !wire.HasPort(host.ports, 80), !service && port == 80 && !serves() && c.inventory.pageHost(dst) != "":
 			page = true
 		case serves():
 			if remote, err = v.guard.dial(v.ctx, dialTarget, target, port); err != nil {
@@ -579,8 +580,8 @@ func (g *flowGuard) refuse(machineID string, port int) {
 	g.refusals[refusalKey(machineID, port)] = time.Now().Add(refusalMemory)
 }
 
-// dial asks for a connection to the machine's port (coordinator_forward.go:143-170). A refusal by the server is
-// remembered, so an app's retries (or a port scan) are refused locally instead of asking for a grant each time.
+// dial asks for a connection to the machine's port. A refusal by the server is remembered, so an app's retries (or a
+// port scan) are refused locally instead of asking for a grant each time.
 func (g *flowGuard) dial(ctx context.Context, dial func(context.Context, string, int) (net.Conn, error), machineID string, port int) (net.Conn, error) {
 	ctx, cancel := context.WithTimeout(ctx, flowDialTimeout)
 	defer cancel()

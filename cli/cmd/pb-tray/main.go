@@ -20,6 +20,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/filelock"
 	"github.com/pinksaucepasta/paperboat/cli/internal/processlaunch"
 	"github.com/pinksaucepasta/paperboat/cli/internal/tray"
+	"github.com/pinksaucepasta/paperboat/cli/internal/userpaths"
 )
 
 // backend is the OS's status item and menu. run blocks on the main thread until quit.
@@ -45,6 +46,8 @@ type app struct {
 	// restart is set when the feed reported a newly installed version: the app starts itself again on exit.
 	restart bool
 	done    chan struct{} // closed when supervise returned (its feed was waited for)
+	showMu  sync.Mutex    // held from a click or a menu of the feed until the menu is handed to ui
+	latch   tray.Latch
 }
 
 func main() {
@@ -108,25 +111,22 @@ func waitReplaced(path string, started os.FileInfo) {
 	}
 }
 
-// appDir is this account's folder for the app's lock and log.
-func appDir() (string, error) {
-	//paperboat:allow-source-policy raw-user-path owner=menubar reason=per-account-single-instance-lock
-	dir, err := os.UserCacheDir()
+// appFile is where name belongs in this account's cache folder; its folder exists.
+func appFile(name string) (string, error) {
+	path, err := userpaths.Cache(name)
 	if err != nil {
 		return "", err
 	}
-	dir = filepath.Join(dir, "Paperboat")
-	return dir, os.MkdirAll(dir, 0o700)
+	return path, os.MkdirAll(filepath.Dir(path), 0o700)
 }
 
-// logToFile sends the app's log (and its feed's errors) to menu.log in appDir, started afresh past 1 MiB: a login
+// logToFile sends the app's log (and its feed's errors) to menu.log, started afresh past 1 MiB: a login
 // item's stderr goes nowhere.
 func logToFile() {
-	dir, err := appDir()
+	path, err := appFile("menu.log")
 	if err != nil {
 		return
 	}
-	path := filepath.Join(dir, "menu.log")
 	flags := os.O_CREATE | os.O_WRONLY | os.O_APPEND
 	if info, err := os.Stat(path); err == nil && info.Size() > 1<<20 {
 		flags |= os.O_TRUNC
@@ -149,15 +149,31 @@ func runDemo(name string, open, notify bool) {
 		log.Fatalf("Paperboat menu: no demo state %q (one of %v)", name, tray.DemoNames)
 	}
 	var ui backend
+	var latch tray.Latch
+	var mu sync.Mutex
+	show := func(state tray.State) {
+		mu.Lock()
+		defer mu.Unlock()
+		ui.show(latch.Show(tray.Build(state)))
+	}
 	ui = newBackend(func(id string) {
-		if id == tray.ActionQuit {
+		switch id {
+		case tray.ActionQuit:
 			ui.quit()
+		case tray.ActionConnect, tray.ActionDisconnect: // the switch works, a moment slower than a click
+			mu.Lock()
+			defer mu.Unlock()
+			request, menu := latch.Click(id == tray.ActionConnect)
+			ui.show(menu)
+			next := tray.DemoStates()[map[string]string{tray.ActionConnect: "connected", tray.ActionDisconnect: "disconnected"}[id]]
+			next.Switch.Click = request.Click
+			time.AfterFunc(2*time.Second, func() { show(next) })
 		}
 	})
 	ui.run(func() {
-		ui.show(tray.Build(state))
+		show(state)
 		if notify {
-			ui.notify(tray.Notification{Title: "2 files are waiting in your Inbox", Body: "From hermes: build.log, report.pdf", Action: tray.ActionInbox})
+			ui.notify(tray.Notification{Title: "2 files are waiting in your Inbox", Body: "From studio: build.log, report.pdf", Action: tray.ActionInbox})
 		}
 		if open {
 			openMenu(ui)
@@ -168,13 +184,13 @@ func runDemo(name string, open, notify bool) {
 // singleInstance holds a per-account lock for the app's lifetime: a second start (login item plus a click on the
 // app) exits at once.
 func singleInstance() (func() error, error) {
-	dir, err := appDir()
+	path, err := appFile("menu.lock")
 	if err != nil {
 		return nil, err
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
 	defer cancel()
-	release, err := filelock.Lock(ctx, filepath.Join(dir, "menu.lock"))
+	release, err := filelock.Lock(ctx, path)
 	if err != nil {
 		return nil, errors.New("the Paperboat menu is already running for this account")
 	}
@@ -260,9 +276,12 @@ func (a *app) runFeed() error {
 	if err := command.Start(); err != nil {
 		return fmt.Errorf("start %s: %w", a.pb, err)
 	}
+	a.showMu.Lock() // a click goes to this feed and its count, or to the one before it and is over with that
+	a.latch.Reset()
 	a.mu.Lock()
 	a.feedIn = stdin
 	a.mu.Unlock()
+	a.showMu.Unlock()
 	readErr := tray.Lines(stdout, a.handle)
 	_ = stdin.Close()
 	waitErr := command.Wait()
@@ -295,7 +314,9 @@ func (a *app) handle(message tray.Message) error {
 		return errQuit
 	}
 	if message.Menu != nil {
-		a.ui.show(*message.Menu)
+		a.showMu.Lock()
+		a.ui.show(a.latch.Show(*message.Menu))
+		a.showMu.Unlock()
 	}
 	if message.Notify != nil {
 		a.ui.notify(*message.Notify)
@@ -314,7 +335,15 @@ func (a *app) click(id string) {
 		a.ui.quit()
 		return
 	}
-	line, _ := json.Marshal(tray.Request{Action: id})
+	request := tray.Request{Action: id}
+	if id == tray.ActionConnect || id == tray.ActionDisconnect {
+		a.showMu.Lock()
+		defer a.showMu.Unlock() // until the request is written, so clicks reach the feed in their order
+		var menu tray.Menu
+		request, menu = a.latch.Click(id == tray.ActionConnect)
+		a.ui.show(menu)
+	}
+	line, _ := json.Marshal(request)
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	if a.feedIn != nil {

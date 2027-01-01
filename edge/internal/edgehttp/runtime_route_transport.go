@@ -28,7 +28,7 @@ var (
 	ErrRuntimeRouteRegistryConflict      = errors.New("data-carrier tunnel route conflicts with an existing route")
 	ErrRuntimeRouteRegistryStale         = errors.New("stale data-carrier tunnel route registration")
 	ErrRuntimeRouteRegistryUnavailable   = errors.New("data-carrier tunnel carrier unavailable")
-	ErrRuntimeRouteTransport             = errors.New("data-carrier tunnel transport failed")
+	ErrRuntimeRouteTransport             = datacarrier.PeerLabel("data-carrier tunnel transport failed")
 	ErrRuntimeRouteResponseHeaderTimeout = errors.New("data-carrier tunnel response headers timed out")
 )
 
@@ -41,7 +41,7 @@ const (
 	runtimeRouteMaxResponseHeader = 64 << 10
 )
 
-var errRuntimeRouteReplaced = errors.New("tunnel carrier route replaced before response headers")
+var errRuntimeRouteReplaced = datacarrier.PeerLabel("tunnel carrier route replaced before response headers")
 
 // RuntimeRoute describes one ready machine runtime route bound to
 // one authenticated edge carrier. Identity is copied from Server when the
@@ -303,11 +303,17 @@ func (r *RuntimeRouteRegistry) DetachAdmission(admission datacarrier.ExpectedAdm
 		}
 		return ErrRuntimeRouteRegistryStale
 	}
-	r.dropStandbyLocked(admission.RouteID)
+	// Another connection with the same admission (a redial) serves on at once; its own handler ends it on a withdrawal.
+	r.removeStandbyLocked(admission.RouteID, func(standby *runtimeRouteEntry) bool {
+		same := standby.route
+		same.Server, same.ExpiresAt = entry.route.Server, entry.route.ExpiresAt
+		return !sameRuntimeRoute(entry.route, same)
+	})
 	delete(r.byRoute, admission.RouteID)
 	delete(r.byHost, entry.host)
 	entry.close()
-	if serverDone(entry.route.Server) {
+	r.promoteStandbyLocked(admission.RouteID)
+	if _, kept := r.byRoute[admission.RouteID]; !kept && serverDone(entry.route.Server) {
 		r.lost.mark(entry.host) // the carrier closed (not a withdrawal); the machine re-dials
 	}
 	return nil
@@ -480,10 +486,9 @@ func sameRuntimeRoute(left, right RuntimeRoute) bool {
 	return left.RouteID == right.RouteID && left.Hostname == right.Hostname && left.Kind == right.Kind && left.Revision == right.Revision && left.Identity == right.Identity && left.Server == right.Server && left.EdgeNodeID == right.EdgeNodeID && left.EdgeProcessEpoch == right.EdgeProcessEpoch && left.AttachmentGeneration == right.AttachmentGeneration && left.ConfigContentHash == right.ConfigContentHash && left.Endpoint == right.Endpoint && left.ExpiresAt.Equal(right.ExpiresAt) && left.MachineIdentityPublicKey == right.MachineIdentityPublicKey && left.MachineIdentityThumbprint == right.MachineIdentityThumbprint
 }
 
-// redialedRuntimeRoute is the same registration (route, session, generations) arriving on another
-// live connection of the same host session: a redial during an edge handover. It is not stale; the newer
-// connection replaces the older one, which stays as a standby while its streams finish (retireLocked).
-// Refusing it logged a route attach refusal for a route that kept serving (2026-11-12, gate .8).
+// redialedRuntimeRoute is the same registration (route, session, generations) on another live connection
+// of the same host session: a redial during an edge handover. It is not stale; the newer connection
+// replaces the older one, which stays as a standby while its streams finish (retireLocked).
 func redialedRuntimeRoute(old, next RuntimeRoute) bool {
 	if next.Server == nil || next.Server == old.Server {
 		return false

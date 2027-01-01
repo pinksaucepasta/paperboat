@@ -3,6 +3,9 @@
 import { api, ApiError, type Data, type Me, type Schemas } from "@/lib/api"
 import { lockVault, vaultCrypto } from "@/lib/envvault/crypto"
 
+const loadFailed =
+  "Couldn’t load your environment variables safely, so nothing is shown. Reload the page. If it keeps happening, contact support."
+
 /*
  * ENV in the browser, the same calls the CLI makes (`pb env set/list`) with the console's session: the encrypted
  * vault, one scope per place, one record per variable, and a host layer for every machine that has no key for the
@@ -15,19 +18,19 @@ export type Vault = Schemas["EnvironmentPasswordVault"]
  * one of them with `machine`.
  */
 export type EnvScope = { kind: "personal" | "team"; owner: string; machine: string; workspace: string }
-type Scope = Schemas["EnvironmentVaultScope"]
+export type Scope = Schemas["EnvironmentVaultScope"]
 export type EnvRecord = Schemas["VaultRecordState"]
 type RecordsPage = Data<"/v1/environment/scopes/{owner_kind}/{owner_id}/records">
 type WorkspaceRecords = Data<"/v1/environment/records">
-type Recipient = Schemas["EnvironmentVaultLayerRecipient"]
+export type Recipient = Schemas["EnvironmentVaultLayerRecipient"]
 type RecipientsPage = Data<"/v1/environment/layers">
-type Team = Data<"/v1/environment/teams/{team_id}">
+export type Team = Data<"/v1/environment/teams/{team_id}">
 
 /** Some machines still need their key for this scope; the saved change reaches them after a retry. */
 export class DeliveryPending extends Error {
   constructor(readonly failed: number) {
     super(
-      `Saved. ${failed === 1 ? "One machine" : `${failed} machines`} will receive it after your next change, or run pb env resume.`,
+      `Saved. ${failed === 1 ? "One machine" : `${failed} machines`} didn’t get it yet. Reload this page to try again.`,
     )
   }
 }
@@ -61,11 +64,14 @@ export async function vaultIssuer(): Promise<string> {
 }
 
 /**
- * The password (or the recovery code) never leaves the browser: it opens the vault inside the worker.
+ * The password (or the recovery code, or what a passkey returned) never leaves the browser: it opens the vault inside the worker.
  * A recovery code opens it too, but the vault stays closed to the page until a new password is
  * published (see `recoverVault`).
  */
-export async function unlockVault(secret: string, kind: "password" | "recovery" = "password"): Promise<void> {
+export async function unlockVault(
+  secret: string | { passkey: Schemas["EnvironmentVaultPasskey"]; prf: string },
+  kind: "password" | "recovery" = "password",
+): Promise<void> {
   const [vault, me] = await Promise.all([readVault(), api<Me>("me")])
   if (!vault) throw new ApiError(404, "not_found", "Your variables aren’t set up yet.")
   if (vault.account_id !== me.id) {
@@ -73,9 +79,11 @@ export async function unlockVault(secret: string, kind: "password" | "recovery" 
     throw new Error("These variables belong to another account. Sign in again.")
   }
   await vaultCrypto(
-    kind === "recovery"
-      ? { action: "recover", vault, code: secret.replace(/\s+/g, "") }
-      : { action: "unlock", vault, password: secret },
+    typeof secret !== "string"
+      ? { action: "passkey-unlock", vault, ...secret }
+      : kind === "recovery"
+        ? { action: "recover", vault, code: secret.replace(/\s+/g, "") }
+        : { action: "unlock", vault, password: secret },
   )
 }
 
@@ -100,7 +108,8 @@ function sameScope(
 export async function readScope(scope: EnvScope, signal?: AbortSignal): Promise<Scope | null> {
   try {
     const anchor = await api<Scope>(`${scopePath(scope)}?${query(scope)}`, { signal })
-    if (!sameScope(scope, anchor)) throw new Error("The encrypted scope did not match the one requested.")
+    if (!sameScope(scope, anchor))
+      throw new Error(loadFailed, { cause: "The encrypted scope did not match the one requested." })
     return anchor
   } catch (error) {
     if (notFound(error)) return null
@@ -122,20 +131,20 @@ export async function readRecords(
     if (through !== undefined) params.set("through_sequence", String(through))
     if (cursor) params.set("cursor", cursor)
     const page = await api<RecordsPage>(`${scopePath(scope)}/records?${params}`, { signal })
-    if (page.records.length > 200 || (through !== undefined && page.sequence !== through)) {
-      throw new Error("ENV record paging was invalid. Nothing is shown.")
+    if (page.items.length > 200 || (through !== undefined && page.sequence !== through)) {
+      throw new Error(loadFailed, { cause: "ENV record paging was invalid. Nothing is shown." })
     }
     through ??= page.sequence
-    for (const record of page.records) {
+    for (const record of page.items) {
       if (!sameScope(scope, record) || seen.has(record.record_id) || record.sequence > through) {
-        throw new Error("An encrypted ENV record did not match its scope.")
+        throw new Error(loadFailed, { cause: "An encrypted ENV record did not match its scope." })
       }
       seen.add(record.record_id)
       records.push(record)
     }
     if (page.next_cursor === undefined) return { records, sequence: through }
-    if (!page.next_cursor || page.records.length === 0 || page.next_cursor === cursor) {
-      throw new Error("ENV record paging did not advance.")
+    if (!page.next_cursor || page.items.length === 0 || page.next_cursor === cursor) {
+      throw new Error(loadFailed, { cause: "ENV record paging did not advance." })
     }
     cursor = page.next_cursor
   }
@@ -179,14 +188,15 @@ async function workspaceRecords(workspace: string, signal?: AbortSignal): Promis
   const records: EnvRecord[] = []
   let cursor: string | undefined
   for (;;) {
-    const params = new URLSearchParams({ workspace, ...(cursor && { cursor }) })
+    const params = new URLSearchParams({ workspace, limit: "200", ...(cursor && { cursor }) })
     const page = await api<WorkspaceRecords>(`environment/records?${params}`, { signal })
-    if (page.records.some((record) => record.workspace_id !== workspace)) {
-      throw new Error("An encrypted variable did not match its workspace.")
+    if (page.items.some((record) => record.workspace_id !== workspace)) {
+      throw new Error(loadFailed, { cause: "An encrypted variable did not match its workspace." })
     }
-    records.push(...page.records)
+    records.push(...page.items)
     if (!page.next_cursor) return records
-    if (page.next_cursor === cursor || page.records.length === 0) throw new Error("The variable list did not advance.")
+    if (page.next_cursor === cursor || page.items.length === 0)
+      throw new Error(loadFailed, { cause: "The variable list did not advance." })
     cursor = page.next_cursor
   }
 }
@@ -208,7 +218,8 @@ async function ensureAnchor(scope: EnvScope, vault: Vault): Promise<Scope> {
       headers: json,
       body: JSON.stringify({ operation_id: operationId(), envelope }),
     })
-    if (!sameScope(scope, created)) throw new Error("The encrypted scope did not match the one requested.")
+    if (!sameScope(scope, created))
+      throw new Error(loadFailed, { cause: "The encrypted scope did not match the one requested." })
     return created
   } catch (error) {
     // A lost response may still have committed the anchor.
@@ -218,50 +229,69 @@ async function ensureAnchor(scope: EnvScope, vault: Vault): Promise<Scope> {
   }
 }
 
-async function recipients(scope: EnvScope): Promise<Recipient[]> {
+export async function recipients(scope: EnvScope): Promise<Recipient[]> {
   const items: Recipient[] = []
-  for (let offset = 0, pages = 0; pages < 100; pages++) {
+  for (let offset = 0; ;) {
     const params = new URLSearchParams({
       workspace: scope.workspace,
       owner_kind: scope.kind,
       owner_id: scope.owner,
       machine_id: scope.machine,
       state: "pending",
-      limit: "50",
+      limit: "200",
       offset: String(offset),
     })
     const page = await api<RecipientsPage>(`environment/layers?${params}`)
     const p = page.pagination
-    if (page.items.length > 50 || p.offset !== offset || p.total < offset + page.items.length) {
-      throw new Error("ENV recipient paging was invalid.")
+    if (page.items.length > 200 || p.offset !== offset || p.total < offset + page.items.length) {
+      throw new Error(loadFailed, { cause: "ENV recipient paging was invalid." })
     }
     items.push(...page.items)
     if (p.next_offset === null) {
-      if (p.total !== offset + page.items.length) throw new Error("The ENV recipient list was incomplete.")
+      if (p.total !== offset + page.items.length)
+        throw new Error(loadFailed, { cause: "The ENV recipient list was incomplete." })
       return items
     }
     if (page.items.length === 0 || p.next_offset !== offset + page.items.length) {
-      throw new Error("ENV recipient paging did not advance.")
+      throw new Error(loadFailed, { cause: "ENV recipient paging did not advance." })
     }
     offset = p.next_offset
   }
-  throw new Error("Too many ENV recipients.")
+}
+
+export const readTeam = (scope: EnvScope) =>
+  api<Team>(`environment/teams/${encodeURIComponent(scope.owner)}?workspace=${encodeURIComponent(scope.workspace)}`)
+
+/** Seals a place's key in the worker to one machine's registered key, and stores it for that machine. */
+export async function sendKey(vault: Vault, anchor: Scope, recipient: Recipient, team?: Team): Promise<void> {
+  const layer = await vaultCrypto<{ operation_id: string; envelope: string }>({
+    action: "host-layer",
+    vault,
+    scope: anchor,
+    workspace_id: anchor.workspace_id,
+    recipient_metadata: recipient,
+    operation_id: operationId(),
+    ...(team ? { team } : {}),
+  })
+  await api(
+    `environment/layers/${encodeURIComponent(recipient.machine_id)}?workspace=${encodeURIComponent(anchor.workspace_id)}`,
+    {
+      method: "PUT",
+      headers: json,
+      body: JSON.stringify({ operation_id: layer.operation_id, envelope: layer.envelope }),
+    },
+  )
 }
 
 /**
  * Like the CLI after every set: each machine allowed to receive this scope but holding no key
- * for it gets one, sealed in the worker to that machine's registered key. Machines that already
- * have the key read new records themselves at their next launch, so most edits seal nothing.
+ * for it gets one. Machines that already have the key read new records themselves at their next
+ * launch, so most edits seal nothing.
  */
 async function deliver(scope: EnvScope, vault: Vault, anchor: Scope): Promise<void> {
   const pending = await recipients(scope)
   if (pending.length === 0) return
-  const team =
-    scope.kind === "team"
-      ? await api<Team>(
-          `environment/teams/${encodeURIComponent(scope.owner)}?workspace=${encodeURIComponent(scope.workspace)}`,
-        )
-      : undefined
+  const team = scope.kind === "team" ? await readTeam(scope) : undefined
   if (team && team.entitled === false) {
     throw new ApiError(
       403,
@@ -272,23 +302,7 @@ async function deliver(scope: EnvScope, vault: Vault, anchor: Scope): Promise<vo
   let failed = 0
   for (const recipient of pending) {
     try {
-      const layer = await vaultCrypto<{ operation_id: string; envelope: string }>({
-        action: "host-layer",
-        vault,
-        scope: anchor,
-        workspace_id: scope.workspace,
-        recipient_metadata: recipient,
-        operation_id: operationId(),
-        ...(team ? { team } : {}),
-      })
-      await api(
-        `environment/layers/${encodeURIComponent(recipient.machine_id)}?workspace=${encodeURIComponent(scope.workspace)}`,
-        {
-          method: "PUT",
-          headers: json,
-          body: JSON.stringify({ operation_id: layer.operation_id, envelope: layer.envelope }),
-        },
-      )
+      await sendKey(vault, anchor, recipient, team)
     } catch {
       failed++
     }
@@ -353,28 +367,8 @@ export const saveVariables = (scope: EnvScope, source: Source, windows = false) 
 export const removeVariables = (scope: EnvScope, names: string[]) =>
   writeRecords(scope, { values: names.map((name) => ({ name, value: "" })), deleted: true })
 
-/** The places whose key one machine still lacks: it was added, or paired again, after they were last changed. */
-export async function placesMissingOn(machine: string, workspace: string, signal?: AbortSignal): Promise<EnvScope[]> {
-  const params = new URLSearchParams({ workspace })
-  const context = await api<Data<"/v1/environment/layers/{machine_id}">>(
-    `environment/layers/${encodeURIComponent(machine)}?${params}`,
-    { signal },
-  )
-  return context.layers
-    .filter((layer) => layer.state === "pending")
-    .map(({ source }) => ({
-      kind: source.owner_kind,
-      owner: source.owner_id,
-      machine: source.machine_id,
-      workspace: source.workspace_id,
-    }))
-}
-
-/** Gives every machine that still lacks a place's key that key. */
-export async function sendKeys(scopes: EnvScope[]): Promise<void> {
-  const vault = await currentVault()
-  for (const scope of scopes) {
-    const anchor = await readScope(scope)
-    if (anchor) await deliver(scope, vault, anchor)
-  }
+/** The places, of those given, whose key one machine lacks and this account may give it. */
+export async function placesMissingOn(machine: string, places: EnvScope[]): Promise<EnvScope[]> {
+  const lists = await Promise.all(places.map((place) => recipients(place)))
+  return places.filter((_, index) => lists[index].some((recipient) => recipient.machine_id === machine))
 }

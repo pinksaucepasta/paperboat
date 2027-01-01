@@ -17,7 +17,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/shorttemp"
 )
 
-// B4 (L6 e2e plan): pb install / pb update --from of the build that already runs and is healthy changes nothing:
+// pb install / pb update --from of the build that already runs and is healthy changes nothing:
 // no privileged step, no restart.
 func TestInstallOfTheRunningBuildStartsNoPrivilegedStep(t *testing.T) {
 	home := shorttemp.Dir(t)
@@ -60,9 +60,8 @@ func TestInstallOfTheRunningBuildStartsNoPrivilegedStep(t *testing.T) {
 	}
 }
 
-// F1-07: a non-admin `pb install` fails in the privileged step. The failure is the only thing the user is told: its
-// authored step and recovery action, never the private reason the step printed (the privileged inventory that
-// followed it, and could bury it under "could not finish the command", is gone).
+// A non-admin `pb install` fails in the privileged step, and the user is told only the authored step and
+// recovery action, never the private reason the step printed.
 func TestFailedPrivilegedInstallKeepsTheAuthoredMessageAndHidesTheReason(t *testing.T) {
 	if os.Geteuid() == 0 {
 		t.Skip("as root the install runs in process, with no privileged step to fail")
@@ -124,9 +123,8 @@ func TestPrivilegedFailedStepPrefersTheCauseLine(t *testing.T) {
 	}
 }
 
-// update-matrix P1 second_upgrade_noop (stack-1, 2026-12-14): `pb install --server S` run again by the login user
-// reinstalled, because the installed server came from root's install.json, which that user cannot read. It comes
-// from paperboatd's status now.
+// `pb install --server S` run again by the login user must not reinstall: the installed server comes
+// from paperboatd's status, since that user cannot read root's install.json.
 func TestAlreadyCurrentWithAnInstallRecordTheCallerCannotRead(t *testing.T) {
 	if os.Geteuid() == 0 {
 		t.Skip("root reads any file")

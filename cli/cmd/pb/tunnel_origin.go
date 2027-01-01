@@ -142,10 +142,9 @@ func applyTunnelRouteOriginFlags(command *cobra.Command, origin api.TunnelRouteO
 		}
 	}
 	if pin, _ := command.Flags().GetString("tls-pin"); command.Flags().Changed("tls-pin") {
-		pin = strings.ToLower(strings.ReplaceAll(pin, ":", "")) // also accept openssl's AB:CD:… form
-		pin = "sha256:" + strings.TrimPrefix(pin, "sha256")
-		if !tunnelTLSPinPattern.MatchString(pin) {
-			return api.TunnelRouteOrigin{}, errors.New("tls-pin must be sha256: followed by 64 hex digits")
+		pin, err := parseTLSPin(pin)
+		if err != nil {
+			return api.TunnelRouteOrigin{}, err
 		}
 		if command.Flags().Changed("tls-verification") && tls.Verification != "pinned" {
 			return api.TunnelRouteOrigin{}, errors.New("--tls-pin needs --tls-verification pinned (or no --tls-verification)")

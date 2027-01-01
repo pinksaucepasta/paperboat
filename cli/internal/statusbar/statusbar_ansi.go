@@ -112,10 +112,9 @@ func (b *Bar) trackSynchronizedOutput(sequence []byte) {
 	}
 }
 
-// cursorSaveSequences returns how the bar saves and restores the cursor. CSI s / CSI u keep the bar out of the remote application's DECSC slot,
-// but Terminal.app ignores both (measured: printf 'abc\e[s\e[10;1HXYZ\e[uDEF' printed DEF after XYZ), so after a bar draw the cursor stayed on the
-// bar row and the shell wrote over it (X-24, vim then the prompt in a Terminal.app window, which sets TERM_PROGRAM=Apple_Terminal).
-// There ESC 7 / ESC 8 work, and share the slot with the remote application, so its ESC 7 is tracked like a CSI s.
+// cursorSaveSequences returns how the bar saves and restores the cursor. CSI s / CSI u keep the bar out of the remote
+// application's DECSC slot, but Terminal.app (TERM_PROGRAM=Apple_Terminal) ignores both. There ESC 7 / ESC 8 work and
+// share the slot with the remote application, so its ESC 7 is tracked like a CSI s.
 func cursorSaveSequences(termProgram string) (save, restore string) {
 	if termProgram == "Apple_Terminal" {
 		return "\x1b7", "\x1b8"
@@ -123,10 +122,8 @@ func cursorSaveSequences(termProgram string) (save, restore string) {
 	return "\x1b[s", "\x1b[u"
 }
 
-// lastColumnFreeFor is 1 in Terminal.app: a bar that fills the last column leaves the cursor in the pending-wrap state, and Terminal.app then
-// scrolls the whole screen up one line when the remote enters or leaves the alternate screen (X-24: after vim the old bar row stayed one row
-// up, a second bar below it, and the prompt landed a row below its text). Measured with the captured bytes of a vim session replayed into a
-// Terminal.app window: a 100-column bar scrolls, a 99-column bar (with or without ESC[K) does not.
+// lastColumnFreeFor is 1 in Terminal.app: a bar that fills the last column leaves the cursor in the pending-wrap state,
+// and Terminal.app then scrolls the whole screen up one line when the remote enters or leaves the alternate screen.
 func lastColumnFreeFor(termProgram string) int {
 	if termProgram == "Apple_Terminal" {
 		return 1

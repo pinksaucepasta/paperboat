@@ -212,7 +212,7 @@ class PlannedLeases(unittest.TestCase):
 
     def test_the_lease_asked_covers_every_row_to_its_own_limit(self):
         """A runner's lease cannot be extended: a host that ends while a row is inside its limit fails that row for a
-        reason that is not the product's. be50c2272a asked the planner's estimate, 53 of 61 rows asked more than the cell."""
+        reason that is not the product's. The planner's estimate alone leaves most rows asking more than the cell."""
         data = durations.load()
         for cell in plan.group_cells(meta.collect(), copies=1, containers=plan.packs(), limit=plan.LIMIT)[0]:
             lease = group.group_lease(cell.tests, cell.platform, data)

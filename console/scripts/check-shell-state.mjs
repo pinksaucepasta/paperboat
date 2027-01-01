@@ -1,22 +1,8 @@
-// Headless check that what the user enters on a page's static shell survives the server page that replaces it.
-// On a client navigation Next renders the page's static shell (WithSession's Suspense fallback) while the server
-// renders; React then replaces the shell's tree (it never reconciles a fallback with its content), so plain
-// `useState` would be lost (lib/use-shell-state.tsx keeps it). Only pages with a `WithSession` leaf show such
-// a shell (tunnels, terminals, config, activity, files, recipes list, [name], [name]/edit,
-// and every page under /machines/[machineId]/ via the machine layout's own leaf); the
-// Files shell has no machine picked (its Inbox filename filter needs one), so it has no case. For each case:
-// hold the page and every control-plane read (they wait on a promise: no sleeping), push the target on the
-// client, enter state on the SHELL (the live tree stays interactive throughout), release, and assert the server
-// page has the same state. The server releases a held render by itself after ~3 s, so everything between the
-// push and the release stays event-driven and scoped to the shell's own tree (whole-page quiescence can outlast
-// the hold on a cold profile). Case routes stay unprefetched: a fresh prefetch entry would render at once
-// instead of suspending, so every push shows a shell. A machine's page has no case: its shell comes with the page itself, and on a
-// click the server reads nothing that would keep it on screen.
-// The run starts with failing reads, so only static shells cache and every push suspends.
-// It runs the BUILT console (`NEXT_DIST_DIR=<dir> bun run build`, then this) against a fixture control plane, so no
-// WorkOS sign-in and no live account is needed.
-// usage: PW_CHROMIUM=<chromium> [PW_MODULE=<playwright-core index.mjs>] [NEXT_DIST_DIR=.next] [APP_PORT=3199] [FIXTURE_PORT=3198]
-//        [ONLY=<substring of a case name>] node scripts/check-shell-state.mjs
+// What the user enters on a page's static shell must survive the server page replacing it (React replaces the Suspense
+// fallback's tree, so plain useState is lost; lib/use-shell-state.tsx keeps it). Server reads are held, state is entered
+// on the shell, then released. Runs the BUILT console against a fixture control plane.
+// usage: PW_CHROMIUM=<chromium> [PW_MODULE=<playwright-core index.mjs>] [NEXT_DIST_DIR=.next] [APP_PORT=3199]
+//        [FIXTURE_PORT=3198] [ONLY=<part of a case name>] node scripts/check-shell-state.mjs
 import { spawn } from "node:child_process"
 import http from "node:http"
 
@@ -31,7 +17,7 @@ if (!process.env.PW_CHROMIUM) throw new Error("PW_CHROMIUM is not set; see the h
 // render instead of showing a fully prefetched page at once. Reads start working once the shells are warm.
 let failing = true
 const world = { hold: null } // a promise every control-plane read waits for while a case runs
-const empty = { items: [], pagination: { limit: 10, offset: 0, total: 0, next_offset: null } }
+const empty = { items: [], total: 0, pagination: { limit: 10, offset: 0, total: 0, next_offset: null } }
 // Validated with checkResponse("GET", "machines/m1" | "machines?…" | "workspaces/personal/tags", …).
 const machineFixture = {
   ownership: "x",
@@ -45,7 +31,8 @@ const machineFixture = {
   seat_state: "x",
   public_identity_key: "x",
   can_manage: true,
-  shared: true,
+  can_maintain: true,
+  in_team: true,
   online: true,
   network_approved: true,
   permissions: ["x"],
@@ -142,6 +129,7 @@ function route(url) {
       status: "active",
       role: "user",
       workos_subject: "wo_u",
+      hide_email: false,
     }
   if (p === "/v1/workspaces")
     return {
@@ -157,7 +145,7 @@ function route(url) {
   // check (lib/api-validate.ts) accepts them.
   if (p === "/v1/machines/m1") return machineFixture
   if (p === "/v1/machines")
-    return { items: [machineFixture], pagination: { limit: 50, offset: 0, total: 1, next_offset: null } }
+    return { items: [machineFixture], total: 1, pagination: { limit: 50, offset: 0, total: 1, next_offset: null } }
   if (p.startsWith("/v1/workspaces/") && p.endsWith("/tags")) return { tags: [], can_edit: "x", policy_version: 1 }
   if (p === "/v1/tunnels/subdomain-availability")
     return { available: true, domain: "tunnel.example.test", subdomain: "x" }

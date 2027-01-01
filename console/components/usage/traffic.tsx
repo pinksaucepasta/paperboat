@@ -16,10 +16,11 @@ import {
 import { useFeature } from "@/lib/features"
 import { allowanceWindow, useBilling, usageWindowStart } from "@/lib/billing"
 import { formatBytes } from "@/lib/format"
+import { useCount } from "@/lib/last-count"
 import { loadState } from "@/lib/load-state"
 import { defaultUsagePeriod, usageParams, usagePeriods, type UsagePeriod } from "@/lib/usage-period"
 import { useTimeFormat } from "@/lib/use-time-format"
-import { BarChart, BarPart } from "@/components/bar-chart"
+import { BarChart, BarChartFrame, BarPart } from "@/components/bar-chart"
 
 /* What the Machines page's Bandwidth card and the Usage page share: the period they count, the paths' names and colours, and the chart. */
 
@@ -32,6 +33,12 @@ export const paths: { mode: TrafficPart; label: string; fill: string }[] = [
 /** The paths to name: "Other" only when there is some. */
 export const namedPaths = (byPath?: Record<TrafficPart, number>) =>
   paths.filter((path) => path.mode !== "other" || (byPath?.other ?? 0) > 0)
+
+/** Those paths; while they load, the ones this page named the last time. */
+export function useNamedPaths(byPath: Record<TrafficPart, number> | undefined) {
+  const other = useCount("other-path", byPath && Number(byPath.other > 0))
+  return paths.filter((path) => path.mode !== "other" || other > 0)
+}
 
 export type TrafficPeriod = UsagePeriod | "billing"
 
@@ -92,6 +99,12 @@ export const bucketsOf = (usage: Usage, source: TrafficSource): Bucket[] =>
 /** Traffic per hour or day (the server's buckets), stacked by path. */
 export function TrafficChart({ buckets, className }: { buckets: Bucket[]; className: string }) {
   const time = useTimeFormat()
+  if (!buckets.some((bucket) => bucket.total))
+    return (
+      <BarChartFrame className={className} from="No traffic in this period">
+        {null}
+      </BarChartFrame>
+    )
   const last = buckets.length - 1
   const hourly = last > 0 && Date.parse(buckets[last].start) - Date.parse(buckets[last - 1].start) <= 3_600_000
   return (

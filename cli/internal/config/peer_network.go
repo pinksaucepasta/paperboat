@@ -110,9 +110,9 @@ func validPeerNetworkState(s PeerNetworkState) bool {
 	return err == nil && len(hash) == 32 && hex.EncodeToString(hash) == s.ConfigHash && len(s.PrivateKey) == 32
 }
 
-// The last verified signed peer network configuration is kept in its own owner-only file beside the profile,
-// so a daemon restarted while Paperboat is unreachable keeps its peers (F21-01). Integrity comes from custody:
-// the reader installs it only if its body hash equals PeerNetworkState.ConfigHash.
+// The last verified signed peer network configuration is kept in its own owner-only file beside the
+// profile, so a daemon restarted while Paperboat is unreachable keeps its peers. It is installed only
+// if its body hash equals PeerNetworkState.ConfigHash.
 func (s ProfileStore) peerNetworkConfigurationPath(issuer, accountID, endpointID string) (string, error) {
 	if s.Path == "" || !validCredentialID(accountID) || !validCredentialID(endpointID) {
 		return "", errors.New("peer network configuration path is invalid")
@@ -194,9 +194,8 @@ func (s ProfileStore) LoadPeerNetworkConfiguration(issuer, accountID, endpointID
 	return string(data), err
 }
 
-// The trust behind this endpoint's verified certificate (the server's endpoint-certificate keys and the key ID that
-// signed it) is kept the same way, so a daemon restarted while Paperboat is unreachable verifies its own certificate
-// without asking (F21-01). Public keys only.
+// The trust behind this endpoint's verified certificate (the server's public keys and the signing key
+// ID) is kept the same way, so a daemon restarted offline can verify its own certificate.
 func (s ProfileStore) peerLocalTrustPath(issuer, accountID, endpointID string) (string, error) {
 	return s.peerFilePath("peer-local-trust-v1-", issuer, accountID, endpointID)
 }
@@ -234,9 +233,9 @@ func (s ProfileStore) LoadPeerNetworkRelays(issuer, accountID, endpointID string
 	return readOwnerFile(path, limit)
 }
 
-// RemoveSupersededPeerNetworkFiles removes the configuration and relay files of every other endpoint, once both files
-// of this one are written (an earlier enrollment's pair stayed beside the new one, 2026-12-08). Only for a store that
-// holds a single endpoint, the host runtime's: the CLI's profile directory keeps one pair per account and session.
+// RemoveSupersededPeerNetworkFiles removes the configuration and relay files of every other endpoint,
+// once both files of this one are written. Only for a store that holds a single endpoint (the host
+// runtime's): the CLI's profile directory keeps one pair per account and session.
 func (s ProfileStore) RemoveSupersededPeerNetworkFiles(issuer, accountID, endpointID string) error {
 	configuration, err := s.peerNetworkConfigurationPath(issuer, accountID, endpointID)
 	if err != nil {

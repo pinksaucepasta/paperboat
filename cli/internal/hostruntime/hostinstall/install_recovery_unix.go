@@ -13,10 +13,8 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
 )
 
-// installPendingFile is statedir.InstallPendingFile. Found while no install holds the install lock, the install was
-// killed (SIGKILL, power loss): its kept previous copies (replaceFile's asides, which only that install made, see
-// install) are put back. Old recoverInterruptedInstall (5de27f71b6) did the same from a journal; teleport-update
-// likewise keeps the active version until a new one is confirmed (lib/autoupdate/agent/updater.go).
+// installPendingFile is statedir.InstallPendingFile. Found while no install holds the install lock,
+// the install was killed: the previous copies it kept aside (replaceFile) are put back.
 func installPendingFile() string { return statedir.InstallPendingFile() }
 
 // RecoverInterrupted runs first in paperboatd (before the install record is read): it undoes a killed install and
@@ -37,9 +35,8 @@ func RecoverInterrupted(ctx context.Context) (restored bool, _ error) {
 	h := newUnixHost()
 	restored, unitRestored, err := h.recoverInterrupted(ctx)
 	if unitRestored && h.platform == "darwin" {
-		// launchd keeps the plist it bootstrapped: only bootout + bootstrap loads the restored one, and a bootout
-		// from inside the job ends this process first. A step in its own session survives it (NetBird's macOS
-		// updater, client/internal/updater/installer/procattr_darwin.go).
+		// launchd keeps the plist it bootstrapped: only bootout + bootstrap loads the restored one, and a
+		// bootout from inside the job ends this process first. A step in its own session survives it.
 		err = errors.Join(err, h.startReload())
 	}
 	return restored, err

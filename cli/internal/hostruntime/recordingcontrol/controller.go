@@ -32,7 +32,10 @@ var (
 	ErrPolicyPending = errors.New("this machine has not received its recording policy")
 	ErrPlanRequired  = errors.New("the team's plan does not include recordings")
 	ErrOff           = errors.New("the machine's team may not record")
-	ErrNoKey         = errors.New("there is no recording key yet")
+	// ErrWorkspaceUnknown: nothing the server said tells which workspace this session is opened in, or that the one asked for
+	// allows it.
+	ErrWorkspaceUnknown = errors.New("this machine cannot tell which team the session is opened in")
+	ErrNoKey            = errors.New("there is no recording key yet")
 )
 
 // Code is the terminal protocol's error code for a start or stop refusal.
@@ -48,6 +51,8 @@ func Code(err error) string {
 		return wire.ErrorTeamPlanRequired
 	case errors.Is(err, ErrOff):
 		return wire.ErrorOff
+	case errors.Is(err, ErrWorkspaceUnknown):
+		return wire.ErrorWorkspaceUnknown
 	case errors.Is(err, ErrNoKey):
 		return wire.ErrorKeyUnavailable
 	case errors.Is(err, ErrKeyUnverified):
@@ -74,7 +79,7 @@ type Sessions interface {
 	StartRecording(sessionID string, request recordings.StartRequest) (recordings.State, error)
 	StopRecording(sessionID, actorAccountID, reason string) (recordings.Meta, error)
 	Recordings() ([]recordings.Meta, error)
-	PruneRecordings(retention time.Duration, quotaBytes int64) ([]recordings.Meta, error)
+	PruneRecordings(teamID string, retention time.Duration, quotaBytes int64) ([]recordings.Meta, error)
 	CloseInterruptedRecording(recordingID string) (recordings.Meta, error)
 	RecordingSegment(recordingID string, index uint32) ([]byte, error)
 }
@@ -91,8 +96,8 @@ type Config struct {
 	// Executions is nil on a host whose commands are not recorded.
 	Executions Executions
 	Policies   *PolicyStore
-	// Fetch reads the current policy from Paperboat; Events wakes the controller when it changed.
-	Fetch func(context.Context) (wire.Policy, error)
+	// Fetch reads the current policies from Paperboat; Events wakes the controller when it changed.
+	Fetch func(context.Context) (wire.Policies, error)
 	// Archive and Put copy closed segments to the team bucket; both nil keeps recordings on this machine only.
 	Archive Archive
 	Put     Put
@@ -116,13 +121,10 @@ type Controller struct {
 	done   chan struct{}
 	// archiveDone closes when archiveLoop returns: uploads never delay the policy and reports in run.
 	archiveDone chan struct{}
-	// archiveNext is the earliest next archive attempt, archiveFailures the streak behind it (archiveLoop only).
-	archiveNext     time.Time
-	archiveFailures int
-	// policyNotices counts policy refreshes. The team has no bucket as of notice noBucketAt (archiveLoop only; -1: not
-	// known): setting one publishes the policy, so nothing is asked before the next refresh.
+	// archives is each workspace's archive progress (archiveLoop only).
+	archives map[string]*archiveState
+	// policyNotices counts policy refreshes (archiveState.noBucketAt).
 	policyNotices atomic.Int64
-	noBucketAt    int64
 	// execUnanswered is when each open exec recording's session owner first failed to answer, while it keeps failing
 	// (report only, under ledger.mu).
 	execUnanswered map[string]time.Time
@@ -143,7 +145,7 @@ func New(config Config) (*Controller, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Controller{config: config, ledger: ledger, kick: make(chan struct{}, 1), execUnanswered: map[string]time.Time{}, noBucketAt: -1,
+	return &Controller{config: config, ledger: ledger, kick: make(chan struct{}, 1), execUnanswered: map[string]time.Time{}, archives: map[string]*archiveState{},
 		policyFailures: errorreport.Streak{Component: "paperboat-daemon", Operation: "recording", Code: "recording_policy_failed"}}, nil
 }
 
@@ -155,44 +157,98 @@ func (c *Controller) wake() {
 }
 
 func (c *Controller) request(trigger, actor string, policy Policy) recordings.StartRequest {
-	return recordings.StartRequest{Trigger: trigger, ActorAccountID: actor, Key: recordings.Key{Generation: policy.Key.Generation, Public: policy.Key.PublicKey}, QuotaBytes: int64(policy.DiskQuotaMB) << 20}
+	return recordings.StartRequest{TeamID: policy.TeamID, Trigger: trigger, ActorAccountID: actor, Key: recordings.Key{Generation: policy.Key.Generation, Public: policy.Key.PublicKey}, QuotaBytes: int64(policy.DiskQuotaMB) << 20}
+}
+
+// sessionWorkspace is the recording scope of a terminal session: what its last signed credential named, which is what
+// the session was opened in. It is kept for streams that carry no credential and for policy changes.
+func (c *Controller) sessionWorkspace(policies Policies, sessionID string, caller Caller) (string, error) {
+	c.ledger.mu.Lock()
+	defer c.ledger.mu.Unlock()
+	known := c.ledger.Sessions[sessionID]
+	if known != "" && !caller.Signed {
+		return known, nil
+	}
+	teamID, err := policies.workspace(caller)
+	if teamID != "" && teamID != known {
+		c.ledger.Sessions[sessionID] = teamID
+		if err := c.ledger.save(); err != nil {
+			diagnosticlog.TryWarn("a terminal's workspace could not be saved; a restart may stop recording it")
+		}
+	}
+	return teamID, err
+}
+
+// manualPolicy is the policy a manual start in teamID follows, or why there is none to follow.
+func manualPolicy(policies Policies, teamID string, err error) (Policy, error) {
+	if err == nil && teamID == "" && len(policies) > 0 {
+		err = ErrWorkspaceUnknown
+	}
+	return policies.of(teamID), err
 }
 
 // StartRecording records a session at the request of someone attached to it; name is what they call the terminal.
-func (c *Controller) StartRecording(sessionID, name, actorAccountID string) (recordings.State, error) {
-	policy := c.config.Policies.Current()
-	if err := policy.manualStart(actorAccountID); err != nil {
+func (c *Controller) StartRecording(sessionID, name string, caller Caller) (recordings.State, error) {
+	policies := c.config.Policies.Current()
+	teamID, err := c.sessionWorkspace(policies, sessionID, caller)
+	policy, err := manualPolicy(policies, teamID, err)
+	if err != nil {
 		return recordings.State{}, err
 	}
-	request := c.request(recordings.TriggerManual, actorAccountID, policy)
+	if err := policy.manualStart(caller.AccountID); err != nil {
+		return recordings.State{}, err
+	}
+	request := c.request(recordings.TriggerManual, caller.AccountID, policy)
 	request.Name = name
 	state, err := c.config.Sessions.StartRecording(sessionID, request)
 	c.wake()
 	return state, err
 }
 
-// ExecRecording decides whether a pb exec run, or a terminal opened with --record, is recorded from its first output: a run by someone a rule records is (trigger rule); --record
-// (manual) asks for it under the same rule as a terminal's manual start. nil and no error: it is not recorded.
-func (c *Controller) ExecRecording(accountID string, manual bool) (*recordings.StartRequest, error) {
-	policy := c.config.Policies.Current()
+// ExecRecording decides whether a pb exec run, or a terminal opened with --record, is recorded from its first output, under the
+// policy of the workspace it is opened in: a run by someone a rule records is (trigger rule); --record (manual) asks for it
+// under the same rule as a terminal's manual start. nil and no error: it is not recorded.
+func (c *Controller) ExecRecording(caller Caller, manual bool) (*recordings.StartRequest, error) {
+	policies := c.config.Policies.Current()
+	teamID, err := policies.workspace(caller)
+	if err != nil {
+		return nil, err
+	}
+	policy := policies.of(teamID)
 	trigger, actor := recordings.TriggerRule, ""
 	switch {
-	case accountID != "" && policy.Usable() && policy.Records(accountID):
+	case caller.AccountID != "" && policy.Usable() && policy.Records(caller.AccountID):
 	case !manual:
 		return nil, nil
 	default:
-		if err := policy.manualStart(accountID); err != nil {
+		if policy, err = manualPolicy(policies, teamID, nil); err != nil {
 			return nil, err
 		}
-		trigger, actor = recordings.TriggerManual, accountID
+		if err := policy.manualStart(caller.AccountID); err != nil {
+			return nil, err
+		}
+		trigger, actor = recordings.TriggerManual, caller.AccountID
 	}
 	request := c.request(trigger, actor, policy)
-	request.Accounts = []string{accountID}
+	request.Accounts = []string{caller.AccountID}
 	return &request, nil
 }
 
-// StopRecording ends a session's recording: a manual one by whoever started it or an admin, one an admin
-// rule started only by an admin (the team owner is an admin).
+// recordingWorkspaces is the workspace of every recording on this machine, by recording id.
+func (c *Controller) recordingWorkspaces() (map[string]string, error) {
+	metas, err := c.config.Sessions.Recordings()
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[string]string, len(metas))
+	for _, meta := range metas {
+		out[meta.ID] = meta.TeamID
+	}
+	return out, nil
+}
+
+// StopRecording ends a session's recording: a manual one by whoever started it or an admin of the workspace it belongs
+// to, one an admin rule started only by such an admin (the team owner is an admin).
 func (c *Controller) StopRecording(sessionID, actorAccountID string) (recordings.Meta, error) {
 	snapshot, err := c.config.Sessions.Snapshot(sessionID)
 	if err != nil {
@@ -203,19 +259,27 @@ func (c *Controller) StopRecording(sessionID, actorAccountID string) (recordings
 		return recordings.Meta{}, recordings.ErrNotRecording
 	}
 	starter := current.Trigger == recordings.TriggerManual && current.StartedBy == actorAccountID
-	if policy := c.config.Policies.Current(); actorAccountID == "" || !starter && !policy.Admin(actorAccountID) {
-		return recordings.Meta{}, policy.forbidden()
+	if actorAccountID == "" || !starter {
+		workspaces, err := c.recordingWorkspaces()
+		if err != nil {
+			return recordings.Meta{}, err
+		}
+		if policy := c.config.Policies.Current().of(workspaces[current.ID]); !policy.Admin(actorAccountID) {
+			return recordings.Meta{}, policy.forbidden()
+		}
 	}
 	meta, err := c.config.Sessions.StopRecording(sessionID, actorAccountID, recordings.ReasonStopped)
 	c.wake()
 	return meta, err
 }
 
-// Attached starts a rule recording when someone a rule records attaches to a session, and reports
+// Attached starts a rule recording when someone a rule of the session's workspace records attaches to it, and reports
 // whether it started one.
-func (c *Controller) Attached(sessionID, name, accountID string) bool {
-	policy := c.config.Policies.Current()
-	if !policy.Usable() || !policy.Records(accountID) {
+func (c *Controller) Attached(sessionID, name string, caller Caller) bool {
+	policies := c.config.Policies.Current()
+	teamID, err := c.sessionWorkspace(policies, sessionID, caller)
+	policy := policies.of(teamID)
+	if err != nil || !policy.Usable() || !policy.Records(caller.AccountID) {
 		return false
 	}
 	snapshot, err := c.config.Sessions.Snapshot(sessionID)
@@ -232,37 +296,48 @@ func (c *Controller) Attached(sessionID, name, accountID string) bool {
 	return err == nil
 }
 
-// reconcile applies a policy to the running sessions: a team that stopped recording (plan, owner
-// team) stops every recording, a rule recording stops when its rule no longer records anyone attached, and people a
-// new rule records are recorded from now on.
-func (c *Controller) reconcile(policy Policy) {
+// reconcile applies each workspace's policy to its running sessions: a workspace that stopped
+// recording stops its recordings, a rule recording stops when its rule no longer records anyone
+// attached, and people a new rule records are recorded from now on.
+func (c *Controller) reconcile(policies Policies) {
+	workspaces, err := c.recordingWorkspaces()
+	if err != nil {
+		return
+	}
 	for _, snapshot := range c.config.Sessions.List() {
 		if snapshot.State != session.Running {
 			continue
 		}
-		if !policy.Enabled && snapshot.Recording != nil {
-			_, _ = c.config.Sessions.StopRecording(snapshot.ID, "", recordings.ReasonPolicy)
+		if snapshot.Recording != nil {
+			teamID, listed := workspaces[snapshot.Recording.ID]
+			if !listed {
+				continue // it started after the list was read, under these policies or newer ones
+			}
+			policy := policies.of(teamID)
+			if !policy.Enabled || snapshot.Recording.Trigger == recordings.TriggerRule && !ruleStillRecords(snapshot, policy) {
+				_, _ = c.config.Sessions.StopRecording(snapshot.ID, "", recordings.ReasonPolicy)
+			}
 			continue
 		}
-		if snapshot.Recording != nil && snapshot.Recording.Trigger == recordings.TriggerRule && !ruleStillRecords(snapshot, policy) {
-			_, _ = c.config.Sessions.StopRecording(snapshot.ID, "", recordings.ReasonPolicy)
+		c.ledger.mu.Lock()
+		policy := policies.of(c.ledger.Sessions[snapshot.ID])
+		c.ledger.mu.Unlock()
+		if !policy.Usable() {
 			continue
 		}
-		if snapshot.Recording == nil && policy.Usable() {
-			for _, participant := range snapshot.Participants {
-				if policy.Records(participant.AccountID) {
-					_, _ = c.config.Sessions.StartRecording(snapshot.ID, c.request(recordings.TriggerRule, "", policy))
-					break
-				}
+		for _, participant := range snapshot.Participants {
+			if policy.Records(participant.AccountID) {
+				_, _ = c.config.Sessions.StartRecording(snapshot.ID, c.request(recordings.TriggerRule, "", policy))
+				break
 			}
 		}
 	}
-	c.reconcileExecs(policy)
+	c.reconcileExecs(policies)
 }
 
-// reconcileExecs stops the recordings of running pb exec runs the policy no longer records: every one when the team
-// stopped recording, a rule one when no rule records the account that ran it. A run is never recorded half way.
-func (c *Controller) reconcileExecs(policy Policy) {
+// reconcileExecs stops the recordings of running pb exec runs their workspace's policy no longer records: every one when
+// it stopped recording, a rule one when no rule records the account that ran it. A run is never recorded half way.
+func (c *Controller) reconcileExecs(policies Policies) {
 	if c.config.Executions == nil {
 		return
 	}
@@ -274,6 +349,7 @@ func (c *Controller) reconcileExecs(policy Policy) {
 		if meta.Kind != wire.KindExec || meta.EndedAt != nil {
 			continue
 		}
+		policy := policies.of(meta.TeamID)
 		recorded := slices.ContainsFunc(meta.Accounts, policy.Records)
 		if !policy.Enabled || meta.Trigger == recordings.TriggerRule && !recorded {
 			if err := c.config.Executions.StopRecording(meta.SessionID); err != nil {
@@ -345,15 +421,15 @@ func (c *Controller) refreshPolicy(ctx context.Context) {
 		}
 		return
 	}
-	policy, err := c.config.Policies.Replace(fetched)
+	policies, err := c.config.Policies.Replace(fetched)
 	if err != nil {
-		// ErrKeyUnverified: the team recording key does not follow the pinned key, and this machine does not record.
+		// ErrKeyUnverified: a workspace's recording key does not follow the pinned key, and this machine does not record there.
 		c.policyFailures.Fail(ctx, "reconciliation", err)
 	} else {
 		c.policyFailures.Succeed(ctx)
 	}
-	if policy.Version != 0 || err == nil {
-		c.reconcile(policy)
+	if policies != nil || err == nil {
+		c.reconcile(policies)
 	}
 }
 

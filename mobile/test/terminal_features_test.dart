@@ -35,13 +35,13 @@ List<String> ids(TerminalPrefs prefs) => [
 
 void main() {
   group('extra keys', () {
-    test('the default rows are Termux\'s two rows', () {
+    test('the default keys are two rows', () {
       List<String> labels(List<ExtraKeyDef> r) => [for (final k in r) k.label];
       final rows = extraKeyRows(defaultExtraKeys);
       expect(rows.length, 2);
       expect(labels(rows[0]), ['Esc', '/', '-', 'Home', '↑', 'End', 'PgUp']);
       expect(labels(rows[1]), ['Tab', 'Ctrl', 'Alt', '←', '↓', '→', 'PgDn']);
-      // Termux's swipe-up key on the dash, and the tilde the old row had on the slash.
+      // The swipe-up key on the dash, and the tilde on the slash.
       expect(rows[0][2].popup!.label, '|');
       expect(rows[0][1].popup!.label, '~');
     });
@@ -479,7 +479,7 @@ void main() {
         SwitchListTile,
         'Volume keys change text size',
       );
-      await tester.ensureVisible(volume);
+      await tester.scrollUntilVisible(volume, 200);
       await settle(tester);
       await tester.tap(volume);
       await settle(tester);
@@ -546,51 +546,44 @@ void main() {
       expect(models.terminalPrefs.themeId, 'nord');
     });
 
-    testWidgets(
-      'the theme list is a half-height sheet that opens on the chosen theme',
-      (tester) async {
-        final models = await openTerminal(tester);
-        models.terminalPrefs.setAccountTheme(
-          'solarized-light',
-        ); // far down the list
-        await openMenu(tester, 'Terminal settings');
-        await tester.tap(find.text('Theme'));
-        await settle(tester);
-        final screen =
-            tester.view.physicalSize.height / tester.view.devicePixelRatio;
-        final sheet = find.byType(DraggableScrollableSheet);
-        // About 60% of the screen, a title under the handle, and the chosen theme in view.
-        expect(tester.getSize(sheet).height / screen, closeTo(0.6, 0.05));
-        expect(
-          find.descendant(
-            of: find.byType(BottomSheet),
-            matching: find.text('Theme'),
-          ),
-          findsOneWidget,
-        );
-        final row = find.descendant(
-          of: sheet,
-          matching: find.text('Solarized Light'),
-        );
-        expect(row, findsOneWidget);
-        expect(
-          tester.getRect(row).bottom,
-          lessThanOrEqualTo(tester.getRect(sheet).bottom),
-        );
-        // Dragging up opens it further, never to the top of the screen.
-        await tester.drag(
-          find.descendant(of: sheet, matching: find.text('Theme')),
-          const Offset(0, -700),
-        );
-        await settle(tester);
-        final grown = tester.getSize(sheet).height / screen;
-        expect(grown, greaterThan(0.8));
-        expect(
-          tester.getTopLeft(sheet).dy,
-          greaterThanOrEqualTo(screen * 0.09),
-        );
-      },
-    );
+    testWidgets('the theme list opens at full height on the chosen theme', (
+      tester,
+    ) async {
+      final models = await openTerminal(tester);
+      models.terminalPrefs.setAccountTheme(
+        'solarized-light',
+      ); // far down the list
+      await openMenu(tester, 'Terminal settings');
+      await tester.tap(find.text('Theme'));
+      await settle(tester);
+      final screen =
+          tester.view.physicalSize.height / tester.view.devicePixelRatio;
+      expect(find.byType(DraggableScrollableSheet), findsNothing);
+      final sheet = find.byType(BottomSheet);
+      // Taller than the screen: fills up to the top safe area, with the title and chosen theme in view.
+      expect(tester.getSize(sheet).height / screen, greaterThan(0.85));
+      expect(tester.getTopLeft(sheet).dy, greaterThanOrEqualTo(0));
+      expect(
+        find.descendant(of: sheet, matching: find.text('Theme')),
+        findsOneWidget,
+      );
+      final row = find.descendant(
+        of: sheet,
+        matching: find.text('Solarized Light'),
+      );
+      expect(row, findsOneWidget);
+      expect(
+        tester.getRect(row).bottom,
+        lessThanOrEqualTo(tester.getRect(sheet).bottom),
+      );
+      // Dragging down on the title closes the sheet.
+      await tester.drag(
+        find.descendant(of: sheet, matching: find.text('Theme')),
+        const Offset(0, 700),
+      );
+      await settle(tester);
+      expect(sheet, findsNothing);
+    });
 
     testWidgets('the key height is a slider in terminal settings', (
       tester,

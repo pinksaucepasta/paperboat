@@ -519,8 +519,8 @@ func TestPrivateTCPAdmissionRulesUseTheRoutesActiveAdmission(t *testing.T) {
 	}
 }
 
-// F21-37: a quiet private TCP stream (the helper/pb access tunnel path) is closed after the idle
-// limit and gives its slot back; data moving in either direction keeps it open.
+// A quiet private TCP stream is closed after the idle limit and gives its slot back; data in either
+// direction keeps it open.
 func TestPrivateTCPStreamClosesWhenIdle(t *testing.T) {
 	now := time.Now().UTC()
 	identity := testEdgeLeaseIdentity(2, 3)

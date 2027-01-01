@@ -18,7 +18,7 @@ const (
 )
 
 var (
-	// ErrLocked: five wrong passwords or codes; nothing is checked for fifteen minutes.
+	// ErrLocked: too many wrong passwords or codes; nothing is checked for fifteen minutes.
 	ErrLocked = errors.New("too many wrong tries")
 	// ErrNoFactor: there is no authenticator in the state the call needs.
 	ErrNoFactor = errors.New("no authenticator in that state")
@@ -56,8 +56,9 @@ func (k Kind) RefuseLocked(ctx context.Context, tx *db.Tx, holder string) error 
 	return nil
 }
 
-// Fail counts a wrong password or code. The fifth in a row locks the holder for fifteen minutes and ends the half-finished
-// sign-ins, so that guessing codes needs the password again each time.
+// Fail counts a wrong code, or a wrong password of somebody who is signed in (FailGuess: of somebody who is not). The fifth in
+// a row locks the holder for fifteen minutes and ends the half-finished sign-ins, so that guessing codes needs the password
+// again each time.
 func (k Kind) Fail(ctx context.Context, tx *db.Tx, holder string) (locked bool, err error) {
 	var failures int
 	if err = tx.QueryRow(ctx, `UPDATE `+k.accounts+` SET failed_attempts=failed_attempts+1 WHERE `+k.id+`=$1 RETURNING failed_attempts`, holder).Scan(&failures); err != nil || failures < MaxFailures {
@@ -74,9 +75,12 @@ func (k Kind) Fail(ctx context.Context, tx *db.Tx, holder string) (locked bool, 
 	return true, nil
 }
 
-// Clear ends the count of wrong tries: the whole sign-in was right.
+// Clear ends the count of wrong tries, from this network too: the whole sign-in was right.
 func (k Kind) Clear(ctx context.Context, tx *db.Tx, holder string) error {
-	_, err := tx.Exec(ctx, `UPDATE `+k.accounts+` SET failed_attempts=0,locked_until=NULL WHERE `+k.id+`=$1`, holder)
+	if _, err := tx.Exec(ctx, `UPDATE `+k.accounts+` SET failed_attempts=0,locked_until=NULL WHERE `+k.id+`=$1`, holder); err != nil {
+		return err
+	}
+	_, err := tx.Exec(ctx, `DELETE FROM auth_rate_limits WHERE bucket_key=$1`, k.guesses(holder, network(ctx)))
 	return err
 }
 
@@ -202,10 +206,12 @@ func (k Kind) ChangePassword(ctx context.Context, tx *db.Tx, holder, before, nex
 	return err == nil && tag.RowsAffected() == 1, err
 }
 
-// SetPassword stores the hash next, whatever was there.
+// SetPassword stores the hash next, whatever was there. Guesses at the one before count no more; wrong codes do.
 func (k Kind) SetPassword(ctx context.Context, tx *db.Tx, holder, next string) error {
-	_, err := tx.Exec(ctx, `UPDATE `+k.accounts+` SET password_hash=$2 WHERE `+k.id+`=$1`, holder, next)
-	return err
+	if _, err := tx.Exec(ctx, `UPDATE `+k.accounts+` SET password_hash=$2 WHERE `+k.id+`=$1`, holder, next); err != nil {
+		return err
+	}
+	return k.forgetGuesses(ctx, tx, holder)
 }
 
 // StartNext stores the authenticator that is to replace the working one, which keeps working until ConfirmNext.

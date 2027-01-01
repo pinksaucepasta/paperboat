@@ -103,13 +103,9 @@ func (r *DistributionReceiver) Stage(ctx context.Context, envelope DistributionE
 	return nil
 }
 
-// StageAndReady authenticates the single server-issued stage action once and
-// then performs the local stage and readiness transitions. The distribution
-// protocol deliberately carries a stage envelope whose successful result is
-// ready; there is no separate wire "ready" action to authenticate. Keeping the
-// authentication here prevents callers from accidentally authenticating the
-// same envelope as a different action while retaining an explicit Stage method
-// for transports that separate those transitions.
+// StageAndReady authenticates the server's stage action once, then stages and marks it ready. The protocol
+// has no separate "ready" action on the wire, so authenticating here keeps one envelope from being
+// authenticated as two actions.
 func (r *DistributionReceiver) StageAndReady(ctx context.Context, envelope DistributionEnvelope) error {
 	if err := r.authenticate(ctx, "stage", envelope); err != nil {
 		return err

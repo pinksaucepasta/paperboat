@@ -81,10 +81,8 @@ function listed({ queryKey, state }: Answered): boolean {
 }
 
 /**
- * How long until machine presence is read again. While the server tells of every change (lib/presence-live.ts) a minute,
- * in case one was missed. Otherwise 3 s while it matters (30 s after `presenceMatters`, or while a join or update is
- * under way), else 10 s. A hidden tab reads nothing (react-query's default), and reads once when shown again
- * (`presence.refetchOnWindowFocus`).
+ * How long until machine presence is read again: a minute while the server pushes changes (lib/presence-live.ts),
+ * otherwise 3 s while it matters and 10 s else. A hidden tab reads nothing and reads once when shown.
  */
 export function presenceInterval(query: Answered): number {
   if (typeof window === "undefined") return seldom // no polling, and no clock, in a prerender

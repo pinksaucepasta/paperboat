@@ -67,7 +67,15 @@ func TestDamagedChunkIsAnError(t *testing.T) {
 }
 
 func TestTermsHoldWhatFiltersAsk(t *testing.T) {
-	got := terms(sampleRows())
+	rows := sampleRows()
+	rows[0].Metadata, rows[1].RequestID = `{"request_id":"request_1"}`, "request_2"
+	got := terms(rows)
+	for _, id := range []string{"request_1", "request_2"} { // a search for a request opens only the chunks that name it
+		var read Read
+		if read.OfRequest(id); len(read.terms) != 1 || !slices.Contains(got, read.terms[0][0]) {
+			t.Errorf("the chunk is not found by %s: %v", id, read.terms)
+		}
+	}
 	for _, want := range []int32{Term(TermType, "machine"), Term(TermType, "machine.access_started"), Term(TermActor, "ada@example.test"), Term(TermResult, "denied"), Term(TermResource, "machine_1")} {
 		if !slices.Contains(got, want) {
 			t.Errorf("term %d is missing", want)

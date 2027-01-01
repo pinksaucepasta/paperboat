@@ -7,12 +7,10 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 )
 
-// RecipeAccessEnded reports that the server said, finally, that this recipe machine may no longer read
-// its recipe (P-21): the session is signed out (SignedOutError: the refresh kept answering 401 past the
-// confirmation window), the refresh answered invalid_grant (a revoked recipe session or removed machine),
-// or the recipe API answered 404 not_found (the recipe was revoked). A bare 401 (a server swap answers it
-// for a while), an outage, or a 404 without the server's code (a proxy) is not. Every error in a joined
-// tree counts, so a refused fetch joined with its confirming refresh is seen.
+// RecipeAccessEnded reports that the server said, finally, that this recipe machine may no longer
+// read its recipe: the session is signed out, the refresh answered invalid_grant, or the recipe API
+// answered 404 not_found. A bare 401, an outage, or a 404 without the server's code is not. Every
+// error in a joined tree counts.
 func RecipeAccessEnded(err error) bool {
 	var signedOut *SignedOutError
 	if errors.As(err, &signedOut) {

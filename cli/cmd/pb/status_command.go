@@ -30,6 +30,7 @@ func statusCommand() *cobra.Command {
 				fmt.Fprintln(command.ErrOrStderr(), notice)
 			}
 			writeMachineServicesNotice(command.ErrOrStderr())
+			writeOlderServerNotice(command)
 			for _, warning := range installedTrustWarnings(command.Context(), command.ErrOrStderr(), false) {
 				fmt.Fprintln(command.ErrOrStderr(), warning)
 			}

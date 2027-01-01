@@ -79,8 +79,8 @@ func Listen(addr string) (net.Listener, error) {
 	return &ownedListener{Listener: listener, lock: lock}, nil
 }
 
-// Accept serves only this user's (or root's) processes: the socket's mode is the first fence, the peer's kernel
-// credentials the second, as tailscale ipnauth GetConnIdentity reads them. Another account's connection is closed.
+// Accept serves only this user's (or root's) processes: the socket's mode is the first fence, the
+// peer's kernel credentials the second. Another account's connection is closed.
 func (l *ownedListener) Accept() (net.Conn, error) {
 	for {
 		conn, err := l.Listener.Accept()

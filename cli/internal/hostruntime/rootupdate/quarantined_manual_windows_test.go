@@ -8,14 +8,8 @@ import (
 	"testing"
 )
 
-// Restores main 15fc66e584 TestWindowsQuarantinedReleaseRetriedManually
-// (updated/update_parity_windows_test.go:17), whose behaviour is: a release rolled back on this machine is
-// refused to automatic updates (windowsReleaseQuarantined(root, false) -> ErrQuarantined) but an explicit
-// manual update retries it (windowsReleaseQuarantined(root, true) -> nil), as on unix. The updated package
-// and its release_quarantined code are gone on the tip (deleted by l9/wDEL2); the successor owner is
-// rootupdate: isBad (rootupdate.go:414, state.go:147) is consulted only in automaticCheck, never in the
-// manual Now (rootupdate.go:512). So a version this machine marked bad refuses the automatic check (no
-// fetch, binary untouched) and a manual Now installs it anyway.
+// A version this machine marked bad is refused to the automatic updater, but a manual update installs
+// it.
 func TestWindowsQuarantinedReleaseRetriedManually(t *testing.T) {
 	h := setup(t, oldVersion)
 	automaticReady(t, oldVersion)

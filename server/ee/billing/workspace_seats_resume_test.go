@@ -9,7 +9,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/ee/billing"
 )
 
-// L37: a team removes a seat (3 to 2 from renewal), cancels, then keeps the plan. Stripe released the
+// A team removes a seat (3 to 2 from renewal), cancels, then keeps the plan. Stripe releases the
 // reduction's schedule on cancel; keeping the plan must schedule the reduction again so it renews at 2.
 func TestSeatReductionSurvivesCancelAndResume(t *testing.T) {
 	store := testStore(t)
@@ -40,7 +40,7 @@ func TestSeatReductionSurvivesCancelAndResume(t *testing.T) {
 	sub := billing.StripeSubscription{ID: "sub_" + team, CustomerID: "cus_" + team, ItemID: "si_" + team, PriceID: price, Status: "active", Quantity: 3, PeriodStart: start, PeriodEnd: end}
 	fake := &membershipStripeFake{subs: map[string]billing.StripeSubscription{sub.ID: sub}, fail: map[string]bool{}, updates: map[string]int{}}
 	service := billing.NewWorkspaceService(store, fake, "seat-resume-test-key")
-	if _, err := service.ChangeSeats(ctx, owner, team, 2, "reduce"+x); err != nil {
+	if _, err := service.ChangeSeats(ctx, owner, team, 2, "reduce"+x, nil); err != nil {
 		t.Fatal(err)
 	}
 	n := 0

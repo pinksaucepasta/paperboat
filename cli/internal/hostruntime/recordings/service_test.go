@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/pinksaucepasta/paperboat/cli/internal/recording"
 	"github.com/pinksaucepasta/paperboat/shared/hybridkem/hybridkemtest"
 )
@@ -33,7 +34,7 @@ func testService(t *testing.T, config Config) (*Service, hybridkemtest.Key) {
 
 func start(t *testing.T, s *Service, team hybridkemtest.Key, sessionID string, quota int64, screen string) State {
 	t.Helper()
-	p, err := s.Prepare(sessionID, StartRequest{Trigger: TriggerManual, ActorAccountID: "acct_a", Accounts: []string{"acct_a"}, Key: Key{Generation: 1, Public: team.Public}, QuotaBytes: quota})
+	p, err := s.Prepare(sessionID, StartRequest{TeamID: "team_1", Trigger: TriggerManual, ActorAccountID: "acct_a", Accounts: []string{"acct_a"}, Key: Key{Generation: 1, Public: team.Public}, QuotaBytes: quota})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -119,7 +120,7 @@ func TestRecordingCapturesScreenOutputAndResizeOnly(t *testing.T) {
 // does not fit, and the recording later marks the gap.
 func TestStuckRecorderNeverBlocksOutput(t *testing.T) {
 	s, team := testService(t, Config{QueueBytes: 4 << 10})
-	p, err := s.Prepare("sess_1", StartRequest{Trigger: TriggerRule, Key: Key{Generation: 1, Public: team.Public}, QuotaBytes: 1 << 20})
+	p, err := s.Prepare("sess_1", StartRequest{TeamID: "team_1", Trigger: TriggerRule, Key: Key{Generation: 1, Public: team.Public}, QuotaBytes: 1 << 20})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -156,7 +157,7 @@ func TestStuckRecorderNeverBlocksOutput(t *testing.T) {
 // index entry is closed, so the caller never sees a stopped session's recording as still open.
 func TestConcurrentStopsBothWaitForTheRecordingToClose(t *testing.T) {
 	s, team := testService(t, Config{})
-	p, err := s.Prepare("sess_1", StartRequest{Trigger: TriggerRule, Key: Key{Generation: 1, Public: team.Public}, QuotaBytes: 1 << 20})
+	p, err := s.Prepare("sess_1", StartRequest{TeamID: "team_1", Trigger: TriggerRule, Key: Key{Generation: 1, Public: team.Public}, QuotaBytes: 1 << 20})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -233,12 +234,12 @@ func TestRetentionAndInterruptedRecordings(t *testing.T) {
 	}
 	start(t, s, team, "b", 1<<20, "b") // left open, as when the host process dies
 	s.Shutdown()
-	_ = s.writeMeta(Meta{ID: metaOf(t, s, "b").ID, SessionID: "b", Trigger: TriggerManual, StartedBy: "acct_a", KeyGeneration: 1, StartedAt: now})
+	_ = s.writeMeta(Meta{ID: metaOf(t, s, "b").ID, TeamID: "team_1", SessionID: "b", Trigger: TriggerManual, StartedBy: "acct_a", KeyGeneration: 1, StartedAt: now})
 	reopened, err := Open(Config{Root: root, Now: clock})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if deleted, err := reopened.Prune(time.Hour, 1); err != nil || len(deleted) != 1 || deleted[0].SessionID != "a" || deleted[0].EndReason != ReasonQuota {
+	if deleted, err := reopened.Prune("team_1", time.Hour, 1); err != nil || len(deleted) != 1 || deleted[0].SessionID != "a" || deleted[0].EndReason != ReasonQuota {
 		t.Fatalf("quota prune %+v %v", deleted, err)
 	}
 	closed, err := reopened.CloseInterrupted(metaOf(t, reopened, "b"))
@@ -246,7 +247,7 @@ func TestRetentionAndInterruptedRecordings(t *testing.T) {
 		t.Fatalf("closed %+v %v", closed, err)
 	}
 	now = now.Add(48 * time.Hour)
-	deleted, err := reopened.Prune(24*time.Hour, 1<<30)
+	deleted, err := reopened.Prune("team_1", 24*time.Hour, 1<<30)
 	if err != nil || len(deleted) != 1 || deleted[0].EndReason != ReasonRetention {
 		t.Fatalf("deleted %+v %v", deleted, err)
 	}
@@ -255,21 +256,54 @@ func TestRetentionAndInterruptedRecordings(t *testing.T) {
 	}
 }
 
+// One workspace's quota and retention never delete, or count, another's recordings.
+func TestWorkspacesDoNotShareQuotaOrRetention(t *testing.T) {
+	now := time.Now()
+	s, team := testService(t, Config{Now: func() time.Time { return now }})
+	key := Key{Generation: 1, Public: team.Public}
+	ids := map[string]string{}
+	for _, workspace := range []string{"team_1", "personal:me"} {
+		request := StartRequest{TeamID: workspace, Trigger: TriggerRule, Key: key, QuotaBytes: 1 << 20}
+		prepared, err := s.Prepare(workspace, request)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := s.Activate(prepared, 80, 24, []byte("screen")); err != nil {
+			t.Fatal(err)
+		}
+		meta, err := s.Stop(workspace, "", ReasonSessionEnded)
+		if err != nil || meta.TeamID != workspace {
+			t.Fatalf("%+v %v", meta, err)
+		}
+		ids[workspace] = meta.ID
+	}
+	now = now.Add(48 * time.Hour)
+	deleted, err := s.Prune("team_1", time.Hour, 1)
+	metas, _ := s.List()
+	if err != nil || len(deleted) > 1 || len(metas) != 1 || metas[0].ID != ids["personal:me"] {
+		t.Fatalf("deleted %+v, left %+v, %v", deleted, metas, err)
+	}
+	if s.used["team_1"] != 0 || s.used["personal:me"] == 0 {
+		t.Fatalf("counted %v, want only the other workspace's recording", s.used)
+	}
+}
+
 func TestPrepareRefusesBadRequests(t *testing.T) {
 	s, team := testService(t, Config{})
 	key := Key{Generation: 1, Public: team.Public}
 	for _, request := range []StartRequest{
-		{Trigger: "other", Key: key, QuotaBytes: 1},
-		{Trigger: TriggerManual, Key: key, QuotaBytes: 1}, // manual needs who started it
-		{Trigger: TriggerRule, Key: Key{Generation: 1, Public: []byte("short")}, QuotaBytes: 1},
-		{Trigger: TriggerRule, Key: key},
+		{Trigger: TriggerRule, Key: key, QuotaBytes: 1}, // no workspace
+		{TeamID: "team_1", Trigger: "other", Key: key, QuotaBytes: 1},
+		{TeamID: "team_1", Trigger: TriggerManual, Key: key, QuotaBytes: 1}, // manual needs who started it
+		{TeamID: "team_1", Trigger: TriggerRule, Key: Key{Generation: 1, Public: []byte("short")}, QuotaBytes: 1},
+		{TeamID: "team_1", Trigger: TriggerRule, Key: key},
 	} {
 		if _, err := s.Prepare("s", request); err == nil {
 			t.Fatalf("accepted %+v", request)
 		}
 	}
 	start(t, s, team, "s", 1<<20, "")
-	if _, err := s.Prepare("s", StartRequest{Trigger: TriggerRule, Key: key, QuotaBytes: 1 << 20}); err != ErrRecording {
+	if _, err := s.Prepare("s", StartRequest{TeamID: "team_1", Trigger: TriggerRule, Key: key, QuotaBytes: 1 << 20}); err != ErrRecording {
 		t.Fatalf("second start: %v", err)
 	}
 	if _, err := s.ReadSegment("../x", 0); err != ErrNotFound {
@@ -294,7 +328,7 @@ func metaOf(t *testing.T, s *Service, sessionID string) Meta {
 
 func TestTerminalRecordingIsNamedAndKeepsItsLastTitle(t *testing.T) {
 	s, team := testService(t, Config{})
-	request := StartRequest{Trigger: TriggerRule, Key: Key{Generation: 1, Public: team.Public}, QuotaBytes: 1 << 20, Name: "api server", Title: "~/api"}
+	request := StartRequest{TeamID: "team_1", Trigger: TriggerRule, Key: Key{Generation: 1, Public: team.Public}, QuotaBytes: 1 << 20, Name: "api server", Title: "~/api"}
 	record := func(session string, request StartRequest, title string) Meta {
 		t.Helper()
 		p, err := s.Prepare(session, request)
@@ -336,5 +370,28 @@ func TestTerminalRecordingIsNamedAndKeepsItsLastTitle(t *testing.T) {
 	request.Name, request.Title = "bad\x1b[2J", ""
 	if meta := record("sess_2", request, ""); meta.NameSealed != nil || meta.CommandSealed != nil {
 		t.Fatalf("meta %+v", meta)
+	}
+}
+
+// Another process may be between making a recording's directory and writing its index entry.
+func TestOpenRemovesOnlyOldHalfMadeStarts(t *testing.T) {
+	root := filepath.Join(t.TempDir(), "recordings")
+	testService(t, Config{Root: root})
+	starting, left := filepath.Join(root, "rec_"+uuid.NewString()), filepath.Join(root, "rec_"+uuid.NewString())
+	for _, dir := range []string{starting, left} {
+		if err := os.Mkdir(dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	old := time.Now().Add(-2 * startAge)
+	if err := os.Chtimes(left, old, old); err != nil {
+		t.Fatal(err)
+	}
+	testService(t, Config{Root: root})
+	if _, err := os.Stat(starting); err != nil {
+		t.Fatalf("a start in progress was removed: %v", err)
+	}
+	if _, err := os.Stat(left); !os.IsNotExist(err) {
+		t.Fatalf("a start left half way stays: %v", err)
 	}
 }

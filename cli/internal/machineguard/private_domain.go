@@ -7,79 +7,39 @@ import (
 	"errors"
 	"log/slog"
 	"maps"
+	"net"
+	"net/http"
 	"strings"
 	"sync"
 	"time"
 
+	"github.com/pinksaucepasta/paperboat/cli/internal/api"
+	"github.com/pinksaucepasta/paperboat/cli/internal/config"
+	"github.com/pinksaucepasta/paperboat/cli/internal/privatedomain"
 	"github.com/pinksaucepasta/paperboat/cli/internal/splitdns"
 	"github.com/pinksaucepasta/paperboat/shared/safego"
 )
 
 // The computer's root carries no name limit, so these rules are the limit: a certificate is signed only under the local access
-// domain, or under a private domain this OS user's daemon asked for and the guard proved itself (private_check.go).
+// domain, or under a private domain this OS user's daemon asked for and the guard proved itself (privatedomain.Check).
 const (
 	// MaxPrivateDomains bounds the private domains one OS user's daemon holds.
 	MaxPrivateDomains = 8
 	// maxPrivateNames bounds the machine names kept as proven for one OS user; above it they are proven again.
 	maxPrivateNames = 4 * maxCachedCertificates
 
-	privateRecheck   = 12 * time.Hour   // how long a proof stands before it is made again
-	privateRetry     = 5 * time.Minute  // a domain's next check after a refusal, or when no answer came
-	privateNameRetry = 10 * time.Second // a machine name's: a browser is waiting for it
-	privateGrace     = 24 * time.Hour   // a proven domain is dropped by two refusals this far apart
+	privateNameRetry = 10 * time.Second // a machine name's next check: a browser is waiting for it
 )
 
 // States of a private domain in RuntimeStatus.PrivateDomains.
 const (
-	PrivateDomainReady    = "ready"
-	PrivateDomainChecking = "checking"
-	PrivateDomainRefused  = "refused" // DNS or the server says it is not this workspace's private domain
-	PrivateDomainBlocked  = "blocked" // the public DNS resolvers or the server could not be asked from this network
+	PrivateDomainReady    = privatedomain.Ready
+	PrivateDomainChecking = privatedomain.Checking
+	PrivateDomainRefused  = privatedomain.Refused
+	PrivateDomainBlocked  = privatedomain.Blocked
 )
 
-// privateProof is what the guard learned about one private domain or one machine name under it.
-type privateProof struct {
-	Verified time.Time `json:"verified,omitzero"` // the last time every check agreed; zero: not to be used
-	Refused  time.Time `json:"refused,omitzero"`  // the first refusal since Verified
-	checked  time.Time
-	blocked  bool
-}
-
-func (p *privateProof) due(now time.Time, retry time.Duration) bool {
-	if p.checked.IsZero() {
-		return now.Sub(p.Verified) >= privateRecheck
-	}
-	if p.Verified.IsZero() || p.blocked {
-		return now.Sub(p.checked) >= retry
-	}
-	return now.Sub(p.checked) >= privateRecheck
-}
-
-// record applies one check. No answer (err) proves nothing and keeps the last one; a refusal ends a proof after grace.
-func (p *privateProof) record(proven bool, err error, now time.Time, grace time.Duration) {
-	p.checked, p.blocked = now, err != nil
-	switch {
-	case err != nil:
-	case proven:
-		p.Verified, p.Refused = now, time.Time{}
-	case grace > 0 && !p.Verified.IsZero() && p.Refused.IsZero():
-		p.Refused = now
-	case now.Sub(p.Refused) >= grace:
-		p.Verified, p.Refused = time.Time{}, time.Time{}
-	}
-}
-
-func (p *privateProof) state() string {
-	switch {
-	case !p.Verified.IsZero():
-		return PrivateDomainReady
-	case p.blocked:
-		return PrivateDomainBlocked
-	case p.checked.IsZero():
-		return PrivateDomainChecking
-	}
-	return PrivateDomainRefused
-}
+type privateProof = privatedomain.Proof
 
 // privateDomains holds every OS user's private domains. Each user proves its own: nothing is shared between them.
 type privateDomains struct {
@@ -89,11 +49,34 @@ type privateDomains struct {
 	checking map[string]bool                     // OS user
 }
 
-// provePrivateDomain and provePrivateName are the checks of private_check.go; tests replace them.
+// provePrivateDomain and provePrivateName are the checks; tests replace them.
 var (
 	provePrivateDomain = checkPrivateDomain
 	provePrivateName   = checkPrivateName
 )
+
+func checkPrivateDomain(ctx context.Context, controlURL, domain string) (bool, error) {
+	return privatedomain.Check(ctx, serverKnowsName(controlURL), domain)
+}
+
+// checkPrivateName reports whether name leads to this computer in public DNS, as our server sees it, and on this network.
+// Only our server and the computer's own resolver learn the name.
+func checkPrivateName(ctx context.Context, controlURL, name string) (bool, error) {
+	return privatedomain.AllAgree(ctx, []func(context.Context) (bool, error){
+		func(ctx context.Context) (bool, error) { return serverKnowsName(controlURL)(ctx, name) },
+		func(ctx context.Context) (bool, error) { return splitdns.NameLeadsHere(ctx, net.DefaultResolver, name) },
+	})
+}
+
+func serverKnowsName(controlURL string) privatedomain.ServerKnows {
+	return func(ctx context.Context, name string) (bool, error) {
+		serverURL, err := config.NormalizeServerURL(controlURL)
+		if err != nil {
+			return false, err
+		}
+		return api.New(serverURL, config.Credential{}, &http.Client{Timeout: privatedomain.CheckTimeout}).CheckPrivateName(ctx, name)
+	}
+}
 
 // setPrivateDomains replaces the private domains of uid and proves the new ones in the background: RuntimeStatus says how it went.
 func (g *guardServer) setPrivateDomains(ctx context.Context, uid string, domains []string) error {
@@ -167,7 +150,7 @@ func (g *guardServer) refreshPrivateDomains(ctx context.Context, uid string) {
 	defer p.mu.Unlock()
 	var due []string
 	for domain, proof := range p.held[uid] {
-		if proof.due(time.Now(), privateRetry) {
+		if proof.Due(time.Now(), privatedomain.Retry) {
 			due = append(due, domain)
 		}
 	}
@@ -192,9 +175,9 @@ func (g *guardServer) refreshPrivateDomains(ctx context.Context, uid string) {
 			}
 			p.mu.Lock()
 			if proof := p.held[uid][domain]; proof != nil {
-				before := proof.state()
-				proof.record(proven, err, time.Now(), privateGrace)
-				if after := proof.state(); after != before {
+				before := proof.State()
+				proof.Record(proven, err, time.Now(), privatedomain.Grace)
+				if after := proof.State(); after != before {
 					slog.Info("private domain checked", "user", uid, "domain", domain, "state", after, "error", err)
 				}
 				if err == nil {
@@ -213,7 +196,7 @@ func (p *privateDomains) states(uid string) map[string]string {
 	defer p.mu.Unlock()
 	states := make(map[string]string, len(p.held[uid]))
 	for domain, proof := range p.held[uid] {
-		states[domain] = proof.state()
+		states[domain] = proof.State()
 	}
 	return states
 }
@@ -250,12 +233,12 @@ func (g *guardServer) proveName(ctx context.Context, uid, name string) error {
 		proof = &privateProof{}
 		p.names[uid][name] = proof
 	}
-	due := proof.due(time.Now(), privateNameRetry)
+	due := proof.Due(time.Now(), privateNameRetry)
 	p.mu.Unlock()
 	if due {
 		proven, err := provePrivateName(ctx, g.cfg.ControlURL, name)
 		p.mu.Lock()
-		proof.record(proven, err, time.Now(), 0) // the name has a record of its own now: at once
+		proof.Record(proven, err, time.Now(), 0) // the name has a record of its own now: at once
 		p.mu.Unlock()
 	}
 	p.mu.Lock()
@@ -263,7 +246,7 @@ func (g *guardServer) proveName(ctx context.Context, uid, name string) error {
 	switch {
 	case !proof.Verified.IsZero():
 		return nil
-	case proof.blocked:
+	case proof.State() == PrivateDomainBlocked:
 		return errPrivateNameUnchecked
 	}
 	return errPrivateNameElsewhere

@@ -23,6 +23,11 @@ AND NOT EXISTS(SELECT 1 FROM runtime_carrier_attachments a LEFT JOIN control_tun
 const UnlapsedTunnel = `NOT EXISTS(SELECT 1 FROM paperboat.tunnel_leases tl WHERE tl.tunnel_id=t.id
  AND tl.end_reason IS NULL AND tl.lease_deadline<=now())`
 
+// EndedTunnel is the SQL predicate (over tunnels t) for one that is over for good: deleted, past its end, its temporary lease
+// run out, or its machine removed. Nothing about it changes any more, and nothing brings it back.
+const EndedTunnel = `(t.desired_state='deleted' OR t.summary_code='expired' OR coalesce(t.expires_at<=now(),false) OR NOT ` + UnlapsedTunnel + `
+ OR EXISTS(SELECT 1 FROM paperboat.user_machines gone WHERE gone.id=t.created_by_host_id AND (gone.revoked_at IS NOT NULL OR gone.deleted_at IS NOT NULL)))`
+
 // engineTunnel is the SQL predicate (over tunnels t) for a live tunnel the engine can serve now:
 // its routes are HTTP (any access; a restricted stream carries the edge's browser decision, which
 // the agent re-checks), public TCP or TLS passthrough, or private TCP (opened only for an accessor
@@ -95,15 +100,13 @@ FROM endpoints e WHERE e.tunnel_id=g.tunnel_id AND e.desired_state='active' AND 
 AND g.activation_state='pending' AND g.generation=(`+newest+`)`, machineID, tunnelID); err != nil {
 		return err
 	}
-	// The route's id is the tunnel route's id, so the edge, the agent and accounting name it the same
-	// way on both paths; its revision follows the route generation.
-	// A route whose revision or hostname changed is no longer observed ready by the edges holding it: each edge must
-	// fetch the change and observe the new revision (ObserveTx drops observations of an older one) before the route
-	// counts as ready; an address change waits for exactly that before it retires the old name. The assignment itself
-	// keeps its generation, so the edge keeps admitting and serving the route while it stages the change.
+	// The route's id is the tunnel route's id, so edge, agent and accounting name it the same way; its revision follows the
+	// route generation. A route whose revision or hostname changed is no longer observed ready until the edge observes the
+	// new revision (an address change waits for that before retiring the old name). The assignment keeps its generation,
+	// so the edge keeps serving the route while it stages the change.
 	if _, err := tx.Exec(ctx, `WITH changed AS (
 INSERT INTO endpoint_routes(id,endpoint_id,hostname,protocol,revision,tunnel_route_id)
-SELECT tr.id,e.id,lower(substring(t.stable_endpoint from 9)),tr.protocol,tr.generation,tr.id
+SELECT tr.id,e.id,lower(CASE WHEN tr.match_type='managed' THEN tr.match_hostname ELSE substring(t.stable_endpoint from 9) END),tr.protocol,tr.generation,tr.id
 FROM endpoints e JOIN tunnels t ON t.id=e.tunnel_id JOIN tunnel_routes tr ON tr.tunnel_id=t.id AND tr.desired_state='active' AND tr.deleted_at IS NULL
 WHERE e.desired_state='active' AND e.agent_machine_id=$1 AND ($2='' OR e.tunnel_id=$2)
 ON CONFLICT(id) DO UPDATE SET revision=EXCLUDED.revision,hostname=EXCLUDED.hostname WHERE endpoint_routes.revision<>EXCLUDED.revision OR endpoint_routes.hostname<>EXCLUDED.hostname

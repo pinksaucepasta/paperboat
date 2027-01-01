@@ -75,6 +75,25 @@ VALUES($1,$2,$3,$4,$5,'exact',$1,$5,'managed','pending','ready','clear',$6)`, "d
 	f.exec(t, `UPDATE workspace_domains SET ownership_state='failed' WHERE id=$1`, workspace)
 	expect("a domain whose ownership lapsed", "")
 
+	// A wildcard is one publication, and a restricted lookup at a name one label under it is bound to that name.
+	f.exec(t, `UPDATE workspace_domains SET ownership_state='verified' WHERE id=$1`, workspace)
+	f.exec(t, `UPDATE tunnel_domains SET hostname='*.'||hostname,match_type='one_label_wildcard' WHERE id=$1`, "domain_"+f.prefix)
+	f.exec(t, `UPDATE tunnel_routes SET match_type='one_label_wildcard',match_hostname=NULL,wildcard_suffix=$2 WHERE id=$1`, route, custom)
+	if _, ingress := published(); ingress != "*."+custom {
+		t.Errorf("a wildcard: ingress at %q, want %q", ingress, "*."+custom)
+	}
+	source := ingressprojection.SQLIngressSource{DB: f.database, ReadOnly: true}
+	if got, err := source.NavigationGatedRoute(f.ctx, f.node, f.edge.ProcessEpoch, route, "app."+custom); err != nil || got.Binding.Hostname != "app."+custom {
+		t.Errorf("a name under the wildcard = %q, %v", got.Binding.Hostname, err)
+	}
+	for _, host := range []string{custom, "a.b." + custom} {
+		if _, err := source.NavigationGatedRoute(f.ctx, f.node, f.edge.ProcessEpoch, route, host); err == nil {
+			t.Errorf("%s is served by the wildcard", host)
+		}
+	}
+	f.exec(t, `UPDATE tunnel_routes SET match_type='exact',match_hostname=$2,wildcard_suffix=NULL WHERE id=$1`, route, custom)
+	f.exec(t, `UPDATE workspace_domains SET ownership_state='failed' WHERE id=$1`, workspace)
+
 	for _, prefix := range []string{"//", "/a//b", "/.", "/a/../b", "/a/..", "/a?b", "/a#b", "/a\nb"} {
 		f.exec(t, `UPDATE tunnel_routes SET match_type='managed',match_hostname=$2,path_prefix=$3 WHERE id=$1`, route, own, prefix)
 		expect("a stored path "+prefix, "")

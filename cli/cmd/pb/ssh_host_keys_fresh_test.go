@@ -51,8 +51,8 @@ func TestFreshenSSHHostKeys(t *testing.T) {
 	}{
 		{name: "keys known: nothing is asked", start: withKeys, wantKeys: 1},
 		{name: "machine added since the last refresh (from the server, keys known): the daemon refreshes its known hosts once", start: withKeys, notInventory: true, wantRefreshes: 1, wantKeys: 1},
-		// G-47: just after a daemon restart its snapshot is not ready, so pb ssh resolves on the server; the file
-		// OpenSSH reads still lists the machine, and waiting for the starting daemon's refresh cost 5 s of a 10 s budget.
+		// Just after a daemon restart its snapshot is not ready, so pb ssh resolves on the server; the file OpenSSH reads still
+		// lists the machine, so pb must not wait for the starting daemon's refresh.
 		{name: "from the server, keys already in the daemon's known hosts: nothing is asked", start: withKeys, notInventory: true, fileHolds: true, wantKeys: 1},
 		{name: "not in the inventory and no keys: one refresh, named", start: api.UserMachine{Alias: "m"}, notInventory: true, wantRefreshes: 1, wantNone: true},
 		{name: "keys published since the last refresh: found by one refresh", start: api.UserMachine{Alias: "m"}, resolved: withKeys, wantRefreshes: 1, wantResolves: 1, wantKeys: 1},
@@ -83,8 +83,8 @@ func TestFreshenSSHHostKeys(t *testing.T) {
 	}
 }
 
-// A machine pb ssh resolves on the server carries the host keys the listing holds; without them the proxy read it
-// as having none, waited for a daemon refresh and named keys that were published (G-47, just after a restart).
+// A machine pb ssh resolves on the server carries the host keys the listing holds, or the proxy would wait for a daemon
+// refresh and name keys that are already published.
 func TestSSHMachineFromTheServerCarriesItsListedHostKeys(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		writeAPIData(t, w, map[string]any{"items": []any{map[string]any{

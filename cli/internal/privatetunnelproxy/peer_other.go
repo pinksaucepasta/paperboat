@@ -2,8 +2,7 @@
 
 package privatetunnelproxy
 
-// shortcut: Windows has no peer attribution yet, so its proxy is not restricted to the owning user; add it
-// with Windows support after launch.
+// Paperboat runs on Linux, macOS and Windows only; this lets the package build elsewhere.
 func platformOwnSID() string { return "" }
 
 func peerRefusalReason(error) string { return refusalLookupFailed }

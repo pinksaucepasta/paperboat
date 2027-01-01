@@ -77,7 +77,7 @@ func (c *LocalOwnerSessionClient) Acquire(ctx context.Context, ownerSessionID st
 
 // AcquireBackground atomically transfers the local owner lifetime to hostd
 // until the absolute deadline. It requires no CLI heartbeat. A restart of hostd
-// resumes the temporary tunnel (BackgroundResume); a reboot does not, so it cannot be
+// resumes the temporary tunnel; a reboot does not, so it cannot be
 // mistaken for durable tunnel ownership.
 func (c *LocalOwnerSessionClient) AcquireBackground(ctx context.Context, ownerSessionID string, target LeaseTarget, expiresAt time.Time) (OwnerSessionLease, error) {
 	key, err := newSessionIdempotencyKey(nil)
@@ -329,7 +329,7 @@ func ownerSessionLeaseHTTPError(status int, data []byte) error {
 }
 
 // leaseStepFailed records why a foreground tunnel lost or could not
-// regain its owner lease (a test VM feat4: both exited with only a generic error).
+// regain its owner lease.
 func leaseStepFailed(stage string, err error) {
 	kind := fmt.Sprintf("%T", err)
 	var transport *ownerSessionLeaseTransportError

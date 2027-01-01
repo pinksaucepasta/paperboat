@@ -15,7 +15,6 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/mint"
-	"github.com/pinksaucepasta/paperboat/server/internal/teams"
 	"github.com/pinksaucepasta/paperboat/server/internal/testutil"
 )
 
@@ -75,7 +74,7 @@ func TestPackagedHelperTeamEnrollmentAndPlacementOnPostgres(t *testing.T) {
 				for _, statement := range []struct {
 					q  string
 					id string
-				}{{`DELETE FROM paperboat.selfhost_placements WHERE installation_id=$1`, item.id}, {`DELETE FROM paperboat.control_usage_verification_keys WHERE edge_node_id=$1`, item.node}, {`DELETE FROM paperboat.selfhost_installations WHERE id=$1`, item.id}, {`DELETE FROM paperboat.control_tunnel_nodes WHERE id=$1`, item.node}} {
+				}{{`DELETE FROM paperboat.control_usage_verification_keys WHERE edge_node_id=$1`, item.node}, {`DELETE FROM paperboat.selfhost_installations WHERE id=$1`, item.id}, {`DELETE FROM paperboat.control_tunnel_nodes WHERE id=$1`, item.node}} {
 					if _, err := store.SQL().ExecContext(cleanup, statement.q, statement.id); err != nil {
 						t.Errorf("fixture cleanup: %v", err)
 					}
@@ -176,7 +175,7 @@ func TestPackagedHelperTeamEnrollmentAndPlacementOnPostgres(t *testing.T) {
 			tunnel = installation
 		}
 	}
-	policy := Policy{Mode: "self-hosted-only", InstallationIDs: relayIDs}
+	policy := Policy{Mode: "self-hosted-only"}
 	for _, actor := range []string{owner, admin, member} {
 		expected := ErrInvalid
 		if actor == member {
@@ -189,8 +188,8 @@ func TestPackagedHelperTeamEnrollmentAndPlacementOnPostgres(t *testing.T) {
 			t.Fatalf("team pool read actor=%s: %v", actor, err)
 		}
 	}
-	if _, err = service.SetPool(ctx, admin, "relay", policy); err != nil {
-		t.Fatalf("personal pool selecting visible team nodes: %v", err)
+	if _, err = service.SetPool(ctx, admin, "relay", policy); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("personal pool enabled self-hosted-only using only a team relay: %v", err)
 	}
 	managedRelay := "team_pool_managed_" + suffix
 	sqlExec(`INSERT INTO paperboat.control_tunnel_nodes(id,edge_pool,protocol_version,process_epoch,endpoint_host,endpoint_tcp_port,endpoint_quic_port,state,ready,region,failure_domain,roles,transports,capacity_used,capacity_observed_at,registry_expires_at) VALUES($1,'managed','1.0','managed_fixture','managed.example.test',443,444,'ready',true,'test','test-managed',ARRAY['relay'],ARRAY['derp_quic','derp_wss'],0,now(),now()+interval '1 hour')`, managedRelay)
@@ -204,7 +203,7 @@ func TestPackagedHelperTeamEnrollmentAndPlacementOnPostgres(t *testing.T) {
 			t.Fatalf("managed relay eligibility=%v want %v: %v", eligible, want, err)
 		}
 	}
-	assertManagedRelay(false)
+	assertManagedRelay(true)
 	// This is a committed membership revocation, consumed directly by every scope
 	// query. Team lifecycle tests separately exercise its mutation endpoint.
 	sqlExec(`UPDATE paperboat.team_members SET active=false,membership_generation=membership_generation+1 WHERE team_id=$1 AND account_id IN($2,$3)`, team, admin, member)
@@ -216,8 +215,11 @@ func TestPackagedHelperTeamEnrollmentAndPlacementOnPostgres(t *testing.T) {
 		if _, err = service.ListScoped(ctx, actor, scope, false); !errors.Is(err, ErrUnauthorized) {
 			t.Fatalf("revoked scoped list: %v", err)
 		}
-		if _, err = service.SetPool(ctx, actor, "relay", Policy{Mode: "self-hosted-only", InstallationIDs: relayIDs}); !errors.Is(err, ErrUnauthorized) {
-			t.Fatalf("revoked member changed pool: %v", err)
+		if _, err = service.SetPool(ctx, actor, "relay", Policy{Mode: "self-hosted-only"}); !errors.Is(err, ErrInvalid) {
+			t.Fatalf("revoked member enabled self-hosted-only without own relay: %v", err)
+		}
+		if _, err = service.SetPool(ctx, actor, "relay", Policy{Mode: "self-hosted-only", InstallationIDs: relayIDs}); !errors.Is(err, ErrInvalid) {
+			t.Fatalf("revoked member named team relays: %v", err)
 		}
 		for _, installation := range installations {
 			var eligible bool
@@ -227,18 +229,14 @@ func TestPackagedHelperTeamEnrollmentAndPlacementOnPostgres(t *testing.T) {
 		}
 	}
 	persisted, err := service.Pool(ctx, admin, "relay")
-	if err != nil || persisted.Mode != policy.Mode || len(persisted.InstallationIDs) != len(relayIDs) {
-		t.Fatalf("own stored pool unavailable or changed after membership revocation: %v", err)
-	}
-	assertManagedRelay(false)
-	if _, err = service.SetPool(ctx, admin, "relay", Policy{Mode: "mixed", InstallationIDs: []string{}}); err != nil {
-		t.Fatalf("clear personal pool after team revocation: %v", err)
+	if err != nil || persisted.Mode != "mixed" || len(persisted.InstallationIDs) != 0 {
+		t.Fatalf("own stored pool unavailable or listed revoked team relays: %+v %v", persisted, err)
 	}
 	assertManagedRelay(true)
-	exerciseTeamLeasePlacement(t, store, service, owner, outsider, tunnel, suffix)
+	exerciseTeamLeasePlacement(t, store, service, owner, outsider, team, tunnel, suffix)
 }
 
-func exerciseTeamLeasePlacement(t *testing.T, store *db.DB, service *Service, owner, outsider string, installation Installation, suffix string) {
+func exerciseTeamLeasePlacement(t *testing.T, store *db.DB, service *Service, owner, outsider, team string, installation Installation, suffix string) {
 	t.Helper()
 	ctx := t.Context()
 	leased, managed := "placement_leased_"+suffix, "placement_managed_"+suffix
@@ -250,14 +248,17 @@ func exerciseTeamLeasePlacement(t *testing.T, store *db.DB, service *Service, ow
 		}
 	}
 	testutil.LeasedTunnel{ID: leased, Host: endpoint + ".tunnels.example.test", Account: owner, Machine: testutil.PublicationMachine(t, store.SQL(), owner)}.Insert(t, store.SQL())
+	testutil.MoveTunnel(t, store.SQL(), leased, team)
+	exec(`INSERT INTO paperboat.team_resource_bindings(team_id,resource_kind,resource_id,owner_account,active,generation) VALUES($1,'tunnel',$2,$3,true,1)`, team, leased, owner)
 	t.Cleanup(func() {
 		cleanup := context.Background()
-		store.SQL().ExecContext(cleanup, `DELETE FROM paperboat.selfhost_placements WHERE resource_kind='tunnel' AND resource_id=$1`, leased)
+		store.SQL().ExecContext(cleanup, `DELETE FROM paperboat.team_resource_bindings WHERE team_id=$1`, team)
+		store.SQL().ExecContext(cleanup, `DELETE FROM paperboat.workspace_edge_sets WHERE scope_id IN ($1,$2)`, owner, team)
 		store.SQL().ExecContext(cleanup, `DELETE FROM paperboat.tunnels WHERE id=$1`, leased)
 		store.SQL().ExecContext(cleanup, `DELETE FROM paperboat.control_tunnel_nodes WHERE id=$1`, managed)
 	})
 	ws := strings.ReplaceAll(uuid.NewString(), "-", "")
-	exec(`INSERT INTO paperboat.workspace_domains(id,account_id,hostname,challenge_reference,ownership_state,created_by_actor_id) VALUES($1,$2,$3,'x','verified',$2)`, "wsd_"+ws, owner, ws+".example.test")
+	exec(`INSERT INTO paperboat.workspace_domains(id,account_id,owner_team_id,hostname,challenge_reference,ownership_state,created_by_actor_id) VALUES($1,$2,$3,$4,'x','verified',$2)`, "wsd_"+ws, owner, team, ws+".example.test")
 	exec(`INSERT INTO paperboat.tunnel_domains(id,account_id,tunnel_id,route_id,hostname,match_type,ownership_challenge_reference,dns_target,certificate_strategy,certificate_state,caa_state,conflict_state,workspace_domain_id) VALUES($1,$2,$3,'rte_'||$3||'_default',$4,'exact','dns:test','target.example.test','managed','ready','ready','clear',$5)`, "placement_domain_"+suffix, owner, leased, "custom-"+endpoint+".example.test", "wsd_"+ws)
 	// A serving Paperboat edge: a global installation in an enabled operator region with verified ingress.
 	exec(`INSERT INTO paperboat.operator_regions(id,display_name) VALUES($1,$1)`, "placement_"+suffix)
@@ -268,58 +269,48 @@ func exerciseTeamLeasePlacement(t *testing.T, store *db.DB, service *Service, ow
 		store.SQL().ExecContext(cleanup, `DELETE FROM paperboat.selfhost_installations WHERE id=$1`, managed)
 		store.SQL().ExecContext(cleanup, `DELETE FROM paperboat.operator_regions WHERE id=$1`, "placement_"+suffix)
 	})
-	// Explicit placement needs a self-hosted workspace: the tunnel policy pairing a region writes (SetEdgePair).
-	exec(`INSERT INTO paperboat.selfhost_pool_policies(scope_kind,scope_id,capability,mode,installation_ids) VALUES('account',$1,'tunnel','self-hosted-only',ARRAY[$2]) ON CONFLICT(scope_kind,scope_id,capability) DO UPDATE SET mode=excluded.mode,installation_ids=excluded.installation_ids`, owner, installation.InstallationID)
-	t.Cleanup(func() {
-		store.SQL().ExecContext(context.Background(), `DELETE FROM paperboat.selfhost_pool_policies WHERE scope_kind='account' AND scope_id=$1 AND capability='tunnel'`, owner)
-	})
-	if _, err := service.SetPlacement(ctx, outsider, leased, &installation.InstallationID); !errors.Is(err, ErrUnauthorized) {
-		t.Fatalf("outsider changed placement: %v", err)
+	// A personal workspace cannot select the team's enrolled node.
+	if _, err := service.SetPool(ctx, owner, "tunnel", Policy{Mode: "self-hosted-only", InstallationIDs: []string{installation.InstallationID}}); !errors.Is(err, ErrUnauthorized) {
+		t.Fatalf("personal workspace selected team edge: %v", err)
 	}
-	// A team's tunnel asks its maker for the team's SSO sign-in.
-	ssoTeam := "placement-sso-" + strings.ReplaceAll(suffix, "_", "-")
-	exec(`INSERT INTO paperboat.teams(team_id,owner_account,generation,sso_required,sso_session_seconds) VALUES($1,$2,1,true,3600)`, ssoTeam, outsider)
-	exec(`INSERT INTO paperboat.team_members(team_id,account_id,membership_generation,role,active) VALUES($1,$2,1,'member',true)`, ssoTeam, owner)
-	testutil.MoveTunnel(t, store.SQL(), leased, ssoTeam)
-	if _, err := service.SetPlacement(ctx, owner, leased, &installation.InstallationID); !errors.Is(err, teams.ErrSSORequired) {
-		t.Fatalf("placement of a team's tunnel without the sign-in: %v", err)
-	}
-	if _, err := service.Placement(ctx, owner, leased); !errors.Is(err, teams.ErrSSORequired) {
-		t.Fatalf("reading the placement of a team's tunnel without the sign-in: %v", err)
-	}
-	testutil.MoveTunnel(t, store.SQL(), leased, "")
-	exec(`DELETE FROM paperboat.teams WHERE team_id=$1`, ssoTeam)
-	placement, err := service.SetPlacement(ctx, owner, leased, &installation.InstallationID)
-	if err != nil || placement.NodeID == nil || *placement.NodeID != installation.NodeID {
-		t.Fatalf("explicit placement: %v", err)
-	}
-	eligible := func(node string, want bool) {
+	teamScope := Scope{Kind: "team", ID: team}
+	eligibleFor := func(node, account string, want bool) {
 		t.Helper()
 		var actual bool
-		if err := store.SQL().QueryRowContext(ctx, `SELECT paperboat.node_route_eligible($1,$2,'rte_'||$3||'_default')`, node, owner, leased).Scan(&actual); err != nil || actual != want {
-			t.Fatalf("placement selection=%v want %v: %v", actual, want, err)
+		if err := store.SQL().QueryRowContext(ctx, `SELECT paperboat.node_route_eligible($1,$2,'rte_'||$3||'_default')`, node, account, leased).Scan(&actual); err != nil || actual != want {
+			t.Fatalf("node=%s account=%s eligible=%v want %v: %v", node, account, actual, want, err)
 		}
 	}
+	eligible := func(node string, want bool) { eligibleFor(node, owner, want) }
 	eligible(installation.NodeID, false)
-	var target, state, recordType string
-	var generation int64
-	if err = store.SQL().QueryRowContext(ctx, `SELECT dns_target,CASE WHEN EXISTS(SELECT 1 FROM paperboat.workspace_domains wd WHERE wd.id=workspace_domain_id AND wd.ownership_state='verified') THEN 'verified' ELSE 'failed' END,expected_records->0->>'type',generation FROM paperboat.tunnel_domains WHERE tunnel_id=$1`, leased).Scan(&target, &state, &recordType, &generation); err != nil || target != "93.184.216.35" || state != "verified" || recordType != "A" || generation != 2 {
-		t.Fatalf("placement DNS reset: %q %q %q %d %v", target, state, recordType, generation, err)
-	}
-	// The claimed edge comes up: it heartbeats ready and its public ingress (the domain's record) is verified.
+	eligible(managed, true)
+	eligibleFor(installation.NodeID, outsider, false)
+	// The claimed edge comes up: it heartbeats ready and its public ingress is verified. Flipping the team workspace
+	// to self-hosted-only keeps the domain record as it is (one workspace target) and admits only the team's edge.
+	exec(`UPDATE paperboat.tunnel_leases SET lease_deadline=now()-interval '1 minute' WHERE tunnel_id=$1`, leased)
 	exec(`UPDATE paperboat.control_tunnel_nodes SET state='ready',ready=true,last_heartbeat_at=now(),registry_expires_at=now()+interval '1 minute',public_ingress_ipv4='93.184.216.35',public_ingress_verified_at=now() WHERE id=$1`, installation.NodeID)
+	if _, err := service.SetPoolScoped(ctx, owner, "tunnel", Policy{Mode: "self-hosted-only", InstallationIDs: []string{installation.InstallationID}}, teamScope); err != nil {
+		t.Fatalf("flip to self-hosted-only: %v", err)
+	}
+	var target string
+	var generation int64
+	if err := store.SQL().QueryRowContext(ctx, `SELECT dns_target,generation FROM paperboat.tunnel_domains WHERE tunnel_id=$1`, leased).Scan(&target, &generation); err != nil || target != "target.example.test" || generation != 1 {
+		t.Fatalf("domain changed on mode flip: target=%q generation=%d err=%v", target, generation, err)
+	}
 	eligible(installation.NodeID, true)
 	eligible(managed, false)
-	if err = service.RemoveScoped(ctx, owner, installation.InstallationID, false); err != nil {
+	eligibleFor(installation.NodeID, outsider, false)
+	// A suspended team's edge no longer serves it.
+	exec(`UPDATE paperboat.teams SET suspended=true,suspended_at=now(),suspended_by=owner_account WHERE team_id=$1`, team)
+	eligible(installation.NodeID, false)
+	exec(`UPDATE paperboat.teams SET suspended=false,suspended_at=NULL,suspended_by=NULL WHERE team_id=$1`, team)
+	eligible(installation.NodeID, true)
+	if err := service.RemoveScoped(ctx, owner, installation.InstallationID, false); err != nil {
 		t.Fatal(err)
 	}
 	eligible(installation.NodeID, false)
 	eligible(managed, false)
 	// Pairing back to Paperboat's edges drops the self-hosted tunnel policy.
-	exec(`DELETE FROM paperboat.selfhost_pool_policies WHERE scope_kind='account' AND scope_id=$1 AND capability='tunnel'`, owner)
-	cleared, err := service.SetPlacement(ctx, owner, leased, nil)
-	if err != nil || cleared.InstallationID != nil || cleared.NodeID != nil {
-		t.Fatalf("clear placement: %v", err)
-	}
+	exec(`DELETE FROM paperboat.selfhost_pool_policies WHERE scope_kind='team' AND scope_id=$1 AND capability='tunnel'`, team)
 	eligible(managed, true)
 }

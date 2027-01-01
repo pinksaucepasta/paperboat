@@ -44,7 +44,7 @@ type AuthenticatedMachineSource struct {
 	Maintenance     func(context.Context) error
 	SourceMachineID string
 	// Account is the account the menu bar app shows (ReadAccount), from what the daemon's refresh already read; nil
-	// on a computer without the app. It asks the server only for the Team Inbox counts, when readInbox says so.
+	// on a computer without the app. It asks the server only for the Team Inbox counts and the account, when readInbox says so.
 	Account func(ctx context.Context, readInbox bool) (*localapi.AccountStatus, error)
 }
 
@@ -75,10 +75,10 @@ func (s AuthenticatedMachineSource) IssuePeerStream(ctx context.Context, request
 	if request.Consumer != "exec" && request.Consumer != "ssh" {
 		return request, errors.New("daemon descriptor issuance is unavailable for this consumer")
 	}
-	// An exec or SSH stream is admitted by the host's signed standing rule for this endpoint (D1, F5-07; Tailscale
-	// tailssh, NetBird): no control-plane request, access session or peer-configuration change per connection. Only a
-	// session the server authorizes per operation (API token, recipe) has no standing rule on hosts, so it asks
-	// Paperboat for each operation's credential, SSH included (else every SSH from it was refused as no_access).
+	// An exec or SSH stream is admitted by the host's signed standing rule for this endpoint: no control-plane request,
+	// access session or peer-configuration change per connection. Only a session the server authorizes per operation
+	// (API token, recipe) has no standing rule on hosts, so it asks Paperboat for each operation's credential, SSH
+	// included.
 	authorized, known := s.Auth.(interface{ ServerAuthorized() (bool, error) })
 	perOperation := false
 	if known {
@@ -138,8 +138,8 @@ func (s AuthenticatedMachineSource) IssuePeerStream(ctx context.Context, request
 	if token == "" || expires.IsZero() {
 		return request, errors.New("operation descriptor has no credential")
 	}
-	// The expiry is the server's, so it is judged on the server clock (F21-02): a local clock 10 min
-	// ahead read the 2-min credential as expired and refused every exec.
+	// The expiry is the server's, so it is judged on the server clock: a local clock 10 min ahead read the 2-min
+	// credential as expired and refused every exec.
 	if serverclock.Until(expires) <= 0 {
 		return request, localapi.CredentialExpiredError{ExpiresAt: expires}
 	}
@@ -304,9 +304,8 @@ func (s AuthenticatedMachineSource) StampLocal(machines []api.UserMachine) {
 	}
 }
 
-// applyListedSSH copies each online machine's listed SSH target into the fields the local
-// status and SSH configuration use. The inventory carries it, so a refresh makes no
-// per-machine lookups (it used to cost two requests per machine on every refresh).
+// applyListedSSH copies each online machine's listed SSH target into the fields the local status and SSH configuration
+// use. The inventory carries it, so a refresh makes no per-machine lookups.
 func applyListedSSH(machines []api.UserMachine) []api.UserMachine {
 	for index := range machines {
 		machine := &machines[index]
@@ -327,8 +326,8 @@ func applyListedSSH(machines []api.UserMachine) []api.UserMachine {
 // received from the host's signed state still ends it at once.
 const offlineStreamLifetime = 12 * time.Hour
 
-// hostRulesPeerStream asks the host to admit the stream from its own signed scopes (F21-11): every SSH stream, every
-// exec of a session with standing rules, and exec or terminal streams while Paperboat is unreachable.
+// hostRulesPeerStream asks the host to admit the stream from its own signed scopes: every SSH stream, every exec of a
+// session with standing rules, and exec or terminal streams while Paperboat is unreachable.
 func hostRulesPeerStream(request localapi.PeerStreamRequest) (localapi.PeerStreamRequest, error) {
 	if !peerconsumer.Offline(request.Consumer) {
 		return request, errors.New("this session needs Paperboat online")

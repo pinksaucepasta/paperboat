@@ -86,7 +86,7 @@ func writeInboxDispatchError(w http.ResponseWriter, r *http.Request, err error) 
 // inboxAppSender holds an Inbox file for one of the actor's apps (*usermachines.Service).
 type inboxAppSender interface {
 	inboxAuthority
-	PrepareInboxAppDelivery(ctx context.Context, userID, appID, machineID string) (deliveryID string, maxBytes int64, err error)
+	PrepareInboxAppDelivery(ctx context.Context, userID, appID, machineID, again string) (deliveryID string, maxBytes int64, err error)
 	RecordInboxAppDelivery(ctx context.Context, userID, appID, deliveryID string, size int64) error
 	FinishAppDelivery(ctx context.Context, userID, appID, deliveryID string) error
 }
@@ -103,6 +103,8 @@ func inboxSendToApp(machines inboxAppSender, inbox InboxAPI) http.HandlerFunc {
 		limitEnvironmentJSON(w, r, 4096)
 		var body struct {
 			AppID string `json:"app_id"`
+			// DeliveryID of an answer that said copying: whether the machine has the file now.
+			DeliveryID string `json:"delivery_id"`
 		}
 		if !decodeStrictJSON(w, r, &body) || !authorizeInbox(w, r, machines, p.User.ID, true) {
 			return
@@ -110,7 +112,7 @@ func inboxSendToApp(machines inboxAppSender, inbox InboxAPI) http.HandlerFunc {
 		request := inboxRequest(r, p.User.ID)
 		request.AppID = body.AppID
 		var err error
-		if request.DeliveryID, request.MaxBytes, err = machines.PrepareInboxAppDelivery(r.Context(), p.User.ID, body.AppID, request.MachineID); writeAppDeliveryError(w, r, err) {
+		if request.DeliveryID, request.MaxBytes, err = machines.PrepareInboxAppDelivery(r.Context(), p.User.ID, body.AppID, request.MachineID, body.DeliveryID); writeAppDeliveryError(w, r, err) {
 			return
 		}
 		giveBack := func() {
@@ -121,6 +123,10 @@ func inboxSendToApp(machines inboxAppSender, inbox InboxAPI) http.HandlerFunc {
 			}
 		}
 		size, err := inbox.Hold(r.Context(), request)
+		if errors.Is(err, inboxdispatch.ErrCopying) {
+			writeJSON(w, http.StatusOK, SuccessResponse{Data: usermachines.BrowserAppDelivery{DeliveryID: request.DeliveryID, MachineID: request.MachineID, Copying: true}})
+			return
+		}
 		if err != nil {
 			giveBack()
 			if errors.Is(err, inboxdispatch.ErrFileTooLarge) {

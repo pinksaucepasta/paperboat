@@ -10,8 +10,8 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/ownedpaths"
 )
 
-// Security review, 2026-11-10: the part of the Windows uninstall that runs with administrator rights in a
-// directory the user can write must not resolve a path or follow a link.
+// The part of the Windows uninstall that runs with administrator rights in a directory the user can write must not
+// resolve a path or follow a link.
 func TestRemoveBelowDirectoryFollowsNoLinkAndKeepsTheInbox(t *testing.T) {
 	base, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
@@ -23,7 +23,7 @@ func TestRemoveBelowDirectoryFollowsNoLinkAndKeepsTheInbox(t *testing.T) {
 	received := filepath.Join(inbox, "received.txt")
 	build := func(t *testing.T) *os.Root {
 		t.Helper()
-		for _, file := range []string{sentinel, received, filepath.Join(state, "config.json"), filepath.Join(state, "runtime", "updates", "state.json")} {
+		for _, file := range []string{sentinel, received, filepath.Join(state, "config.json"), filepath.Join(state, "machineguard", "updates", "state.json")} {
 			if err := os.MkdirAll(filepath.Dir(file), 0o700); err != nil {
 				t.Fatal(err)
 			}
@@ -31,7 +31,7 @@ func TestRemoveBelowDirectoryFollowsNoLinkAndKeepsTheInbox(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
-		for _, link := range []string{filepath.Join(state, "install.lock"), filepath.Join(state, "runtime", "agent")} {
+		for _, link := range []string{filepath.Join(state, "menu.lock"), filepath.Join(state, "machineguard", "agent")} {
 			if err := os.Symlink(filepath.Dir(sentinel), link); err != nil && !errors.Is(err, os.ErrExist) {
 				t.Skipf("symbolic links are not available: %v", err)
 			}
@@ -78,7 +78,7 @@ func TestRemoveBelowDirectoryFollowsNoLinkAndKeepsTheInbox(t *testing.T) {
 		survived(t, received)
 		survived(t, sentinel)
 		// Every directory is checked before it is emptied; a link and the Inbox are never entered.
-		want := []string{state, filepath.Join(state, "runtime"), filepath.Join(state, "runtime", "updates")}
+		want := []string{state, filepath.Join(state, "machineguard"), filepath.Join(state, "machineguard", "updates")}
 		if !slices.Equal(entered, want) {
 			t.Fatalf("checked directories = %v, want %v", entered, want)
 		}
@@ -86,7 +86,7 @@ func TestRemoveBelowDirectoryFollowsNoLinkAndKeepsTheInbox(t *testing.T) {
 	t.Run("a nested directory the check refuses stays with its content", func(t *testing.T) {
 		parent := build(t)
 		refused := errors.New("refused")
-		store := filepath.Join(state, "runtime", "updates")
+		store := filepath.Join(state, "machineguard", "updates")
 		_, err := removeBelowDirectory(parent, "Paperboat", state, nil, ownedpaths.ForRoot(state), func(_ *os.Root, path string) error {
 			if path == store {
 				return refused
@@ -97,7 +97,7 @@ func TestRemoveBelowDirectoryFollowsNoLinkAndKeepsTheInbox(t *testing.T) {
 			t.Fatalf("a refused nested directory: %v, want the refusal", err)
 		}
 		survived(t, filepath.Join(store, "state.json"))
-		for _, gone := range []string{filepath.Join(state, "config.json"), filepath.Join(state, "install.lock"), filepath.Join(state, "runtime", "agent")} {
+		for _, gone := range []string{filepath.Join(state, "config.json"), filepath.Join(state, "menu.lock"), filepath.Join(state, "machineguard", "agent")} {
 			if _, err := os.Lstat(gone); !errors.Is(err, os.ErrNotExist) {
 				t.Fatalf("%s was not removed: %v", gone, err)
 			}

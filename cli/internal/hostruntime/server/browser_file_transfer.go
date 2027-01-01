@@ -15,6 +15,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/operation"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/session"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/store"
+	"github.com/pinksaucepasta/paperboat/cli/internal/inbox"
 )
 
 type browserFileTransferRequest struct {
@@ -251,7 +252,9 @@ func (d *Dispatcher) browserFileTransfer(ctx context.Context, a Authorization, p
 			}
 			// Held for an app: nothing is published here, the app's collection moves it.
 			if transfer.DeliveryClientID == "" {
-				transfer.ReceiptPath, err = service.PublishedPath(operationCtx, transfer.ID)
+				if transfer.ReceiptPath, err = service.PublishedPath(operationCtx, transfer.ID); err == nil {
+					_ = inbox.NoteSender(transfer.ReceiptPath, a.Sender) // never fails a delivery
+				}
 			}
 		}
 	case "cancel":

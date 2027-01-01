@@ -10,8 +10,8 @@ import (
 	"github.com/pinksaucepasta/paperboat/shared/serverclock"
 )
 
-// TestControlClientJudgesExpiryByTheServerClock: on a machine 10 minutes behind the server, the
-// production client (no Clock) judges credential and lease expiry by the server's clock (F21-02).
+// TestControlClientJudgesExpiryByTheServerClock: on a machine behind the server, the production
+// client (no Clock) judges credential and lease expiry by the server's clock.
 func TestControlClientJudgesExpiryByTheServerClock(t *testing.T) {
 	skew := 10 * time.Minute
 	serverclock.Observe(time.Now().UTC().Add(skew).Format(http.TimeFormat), time.Now(), time.Now())

@@ -13,9 +13,8 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/adminapi"
 )
 
-// Restores main 15fc66e584 TestUpdateFromAFileThatCouldNotBeInspectedKeepsItsLocalFailure: a release file this
-// account may not read keeps its permission failure (local_io); only a file that is not there is the unreadable-source
-// refusal. Neither reaches the service.
+// A release file this account may not read keeps its permission failure (local_io); only a file that is not there is
+// the unreadable-source refusal. Neither reaches the service.
 func TestUpdateFromAFileThatCouldNotBeInspectedKeepsItsLocalFailure(t *testing.T) {
 	original := adminDo
 	t.Cleanup(func() { adminDo = original })

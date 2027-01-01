@@ -129,8 +129,8 @@ func testCapacityPageAt(t *testing.T, store *db.DB, now time.Time, days []capaci
 	}
 	exec(`INSERT INTO operator_accounts(id,email,password_hash,status,role) VALUES($1,$2,'unused test login','active','operations')`, actorID, actorID+"@example.test")
 	for _, node := range []struct{ id, role string }{{edgeID, "edge"}, {relayID, "relay"}, {silentID, "edge"}} {
-		exec(`INSERT INTO control_tunnel_nodes(id,edge_pool,protocol_version,process_epoch,endpoint_host,endpoint_tcp_port,endpoint_quic_port,state,ready,last_heartbeat_at,node_generation,region,failure_domain,roles,transports,capacity_used,capacity_observed_at,registry_expires_at,site)
- VALUES($1,'default','1.0','e',$1||'.example.test',443,444,'ready',true,$2,1,'hel','hel-a',ARRAY[$3],ARRAY['http3'],12,$2,$4,'Helsinki')`, node.id, now, node.role, now.Add(time.Hour))
+		exec(`INSERT INTO control_tunnel_nodes(id,edge_pool,protocol_version,process_epoch,endpoint_host,endpoint_tcp_port,endpoint_quic_port,state,ready,last_heartbeat_at,node_generation,region,failure_domain,roles,transports,capacity_used,capacity_observed_at,registry_expires_at)
+ VALUES($1,'default','1.0','e',$1||'.example.test',443,444,'ready',true,$2,1,'hel','hel-a',ARRAY[$3],ARRAY['http3'],12,$2,$4)`, node.id, now, node.role, now.Add(time.Hour))
 	}
 	t.Cleanup(func() {
 		bg := context.Background()
@@ -159,8 +159,8 @@ func testCapacityPageAt(t *testing.T, store *db.DB, now time.Time, days []capaci
 			t.Fatal(err)
 		}
 		page := v.(CapacityPage)
-		if len(page.Items) > 3 || page.Total < int64(len(byID)+len(page.Items)) {
-			t.Fatalf("page of %d items, total %d, after %d seen", len(page.Items), page.Total, len(byID))
+		if len(page.Items) > 3 || page.Count() < len(byID)+len(page.Items) {
+			t.Fatalf("page of %d items, total %d, after %d seen", len(page.Items), page.Count(), len(byID))
 		}
 		for _, n := range page.Items {
 			if n.ID <= after {
@@ -168,7 +168,7 @@ func testCapacityPageAt(t *testing.T, store *db.DB, now time.Time, days []capaci
 			}
 			byID[n.ID] = n
 		}
-		if page.NextAfter == "" {
+		if page.NextCursor == "" {
 			// The summary counts the whole fleet with SQL; it must agree with nodeWarnings over every row walked.
 			var want CapacitySummary
 			for _, n := range byID {
@@ -187,15 +187,15 @@ func testCapacityPageAt(t *testing.T, store *db.DB, now time.Time, days []capaci
 					}
 				}
 			}
-			if page.Summary != want || page.Total != want.Edges+want.Relays+want.Servers {
+			if page.Summary != want || int64(page.Count()) != int64(want.Edges+want.Relays+want.Servers) {
 				t.Fatalf("summary %+v, nodeWarnings over every page %+v", page.Summary, want)
 			}
 			break
 		}
-		after = page.NextAfter
+		after = page.NextCursor
 	}
 	edge, relay, silent, server := byID[edgeID], byID[relayID], byID[silentID], byID[serverID]
-	if edge.Kind != "edge" || relay.Kind != "relay" || server.Kind != "server" || edge.Site != "Helsinki" || edge.Region != "hel" || edge.Version != "dev-x" {
+	if edge.Kind != "edge" || relay.Kind != "relay" || server.Kind != "server" || edge.Region != "hel" || edge.Version != "dev-x" {
 		t.Fatalf("identity: edge=%+v relay=%+v server=%+v", edge, relay, server)
 	}
 	if edge.BytesToday == nil || *edge.BytesToday != wantToday || *edge.BytesMonth != wantMonth || edge.Connections == nil || *edge.Connections != 9 {

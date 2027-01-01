@@ -1,6 +1,7 @@
 package config
 
 import (
+	"cmp"
 	"fmt"
 	"net"
 	"net/url"
@@ -24,6 +25,20 @@ func (c Config) InstallerSelection() (server, version string) {
 		version = buildinfo.Version
 	}
 	return issuer, version
+}
+
+// InstallCommand is the Linux and macOS install line, which a container uses too; the consoles make the Windows one from it.
+// On a server of somebody's own it always installs that server's version.
+func (c Config) InstallCommand() string {
+	base := cmp.Or(NormalizeIssuer(c.ReleaseBaseURL), NormalizeIssuer(c.HTTP.PublicBaseURL))
+	variables := ""
+	if server, version := c.InstallerSelection(); server != "" {
+		variables = "PB_SERVER='" + server + "' "
+		if version != "" {
+			variables += "PB_VERSION='" + version + "' "
+		}
+	}
+	return "curl -fsSL " + strings.TrimRight(base, "/") + " | " + variables + "sh"
 }
 
 // PublishedSSHEndings is ssh_endings as clients get it: always with the local access domain.

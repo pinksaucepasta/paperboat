@@ -17,8 +17,8 @@ type orderListener struct {
 	order *[]string
 }
 
-// L9 D1: where pf matches guard sockets by uid 0 (macOS), every path that ends leases withdraws their rules first
-// and closes the sockets after; elsewhere the sockets still shut down first.
+// Where pf matches guard sockets by uid 0 (macOS), every path that ends leases withdraws their rules first and closes
+// the sockets after; elsewhere the sockets still shut down first.
 func TestRetireOrderFollowsThePlatform(t *testing.T) {
 	for _, rulesFirst := range []bool{true, false} {
 		var order []string

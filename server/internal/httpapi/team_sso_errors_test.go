@@ -12,7 +12,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/workspace"
 )
 
-// PLAN F19-04: a missing SSO sign-in is refused as team_sso_required on every workspace error path
+// A missing SSO sign-in is refused as team_sso_required on every workspace error path
 // and still counts as forbidden for callers that only know ErrForbidden.
 func TestTeamSSORequiredMapsEverywhere(t *testing.T) {
 	if !errors.Is(workspace.ErrSSORequired, workspace.ErrForbidden) || !errors.Is(workspace.ErrSSORequired, teams.ErrSSORequired) {
@@ -49,7 +49,7 @@ func TestTeamSSORequiredMapsEverywhere(t *testing.T) {
 		} {
 			w := httptest.NewRecorder()
 			write(w, httptest.NewRequest("GET", "/v1/workspaces/team/recipes", nil))
-			if w.Code != 403 || !strings.Contains(w.Body.String(), `"team_sso_required"`) || !strings.Contains(w.Body.String(), "your company's SSO") {
+			if w.Code != 403 || !strings.Contains(w.Body.String(), `"team_sso_required"`) || !strings.Contains(w.Body.String(), "your company sign-in") {
 				t.Errorf("%s %d: %d %s", name, status, w.Code, w.Body.String())
 			}
 		}

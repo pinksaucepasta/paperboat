@@ -1,16 +1,11 @@
 import type { Env } from "./types.ts"
 
 /**
- * Failures of the Worker itself, reported to GlitchTip (the Sentry-protocol store endpoint of the DSN in the SENTRY_DSN
- * secret; without it nothing is sent). The SDKs are not used: a Worker needs one POST, and an event here is built from a
- * fixed list of fields so no cause text, request, header, body or user content can be in it: the site (a fixed name of the
- * code path), the error's type, and its stack frames (function and file:line of the bundle; deploy.sh uploads the bundle's
- * source maps under RELEASE, so GlitchTip shows the original file:line).
+ * The Worker's own failures, sent to GlitchTip (SENTRY_DSN; without it nothing is sent) as one POST built from a fixed
+ * list of fields, so no cause text, request or user content can be in it: site name, error type and stack frames.
  *
- * One event per site per streak: the first failure is sent, the rest of the streak is not until `failureOver(site)` (the
- * site worked again). The streak lives in D1 (`kv`), because every cron minute and request may run in a new isolate. A
- * site with no success to observe (the API's catch-all) passes `rearmMs`, so a long outage still sends at most one event
- * per that interval. Reporting never throws and never waits more than a few seconds.
+ * One event per site per streak, until `failureOver(site)`; the streak lives in D1 because each run may be a new
+ * isolate. A site with no success to observe passes `rearmMs`. Reporting never throws and waits only a few seconds.
  */
 type Target = { db: D1Database; dsn?: string; release?: string }
 let target: Target | undefined

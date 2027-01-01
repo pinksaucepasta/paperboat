@@ -101,7 +101,7 @@ func TestProbeNodePortConnectsToANodePortWithoutANonce(t *testing.T) {
 	}
 }
 
-// relayAnswers is what the relay requires of a binding request (tailscale net/stun ParseBindingRequest).
+// relayAnswers is what the relay requires of a binding request.
 func relayAnswers(request []byte) bool {
 	return len(request) == 40 && string(request[:8]) == "\x00\x01\x00\x14\x21\x12\xa4\x42" &&
 		string(request[20:32]) == "\x80\x22\x00\x08tailnode" && string(request[32:36]) == "\x80\x28\x00\x04" &&
@@ -140,8 +140,7 @@ func stunServer(t *testing.T, answer func([]byte) []byte) (net.Conn, *atomic.Int
 	return client, &requests
 }
 
-// stunSuccess is a real binding success: header plus one XOR-MAPPED-ADDRESS attribute (IPv4 203.0.113.9:4242),
-// as ~/ref/tailscale/net/stun/stun.go Response builds it.
+// stunSuccess is a real binding success: header plus one XOR-MAPPED-ADDRESS attribute (IPv4 203.0.113.9:4242).
 func stunSuccess(request []byte) []byte {
 	reply := append([]byte(nil), request[:20]...)
 	binary.BigEndian.PutUint16(reply[0:], 0x0101)

@@ -1,0 +1,621 @@
+{
+  "about": "What the console (console/lib/inspector) and pb (cli/cmd/pb) must read and write alike. Times are UTC.",
+  "now": "2026-12-31T10:00:30Z",
+  "records": [
+    {
+      "id": "hook",
+      "resource_id": "rte_01",
+      "method": "POST",
+      "url": "http://app.example.test/hooks/billing?try=1&token=abc",
+      "url_truncated": false,
+      "request_headers": {
+        "Authorization": [
+          "Bearer sk_live_1"
+        ],
+        "Content-Type": [
+          "application/json"
+        ],
+        "Cookie": [
+          "session=1"
+        ],
+        "Referer": [
+          "https://app.example.test/start?api_key=k1&page=2"
+        ],
+        "Stripe-Signature": [
+          "t=1,v1=ab"
+        ],
+        "X-Forwarded-Host": [
+          "hooks.example.test"
+        ],
+        "X-Forwarded-Proto": [
+          "https"
+        ],
+        "X-Kind": [
+          "Invoice Paid"
+        ]
+      },
+      "response_headers": {
+        "Content-Type": [
+          "text/plain"
+        ],
+        "Set-Cookie": [
+          "a=1"
+        ],
+        "Location": [
+          "https://user:pw@id.example.test/cb#access_token=zz&state=1"
+        ]
+      },
+      "headers_truncated": false,
+      "request_body": "{\"type\":\"invoice.paid\"}",
+      "request_body_state": "complete",
+      "response_body": "no such customer",
+      "response_body_state": "complete",
+      "response_status": 500,
+      "error_code": "none",
+      "state": "complete",
+      "request_bytes": 23,
+      "response_bytes": 16,
+      "started_at": "2026-12-31T09:30:00Z",
+      "finished_at": "2026-12-31T09:30:00.512Z",
+      "responded_at": "2026-12-31T09:30:00.4Z"
+    },
+    {
+      "id": "down",
+      "resource_id": "rte_01",
+      "method": "GET",
+      "url": "http://app.example.test/api/health",
+      "url_truncated": false,
+      "request_headers": {},
+      "response_headers": {},
+      "headers_truncated": false,
+      "request_body": "",
+      "request_body_state": "complete",
+      "response_body": "",
+      "response_body_state": "complete",
+      "response_status": 0,
+      "error_code": "origin_refused",
+      "state": "complete",
+      "request_bytes": 0,
+      "response_bytes": 0,
+      "started_at": "2026-12-31T09:50:00Z",
+      "finished_at": "2026-12-31T09:50:00.004Z"
+    },
+    {
+      "id": "private",
+      "resource_id": "rte_01",
+      "method": "GET",
+      "url": "http://app.example.test/",
+      "url_truncated": false,
+      "request_headers": {},
+      "response_headers": {},
+      "headers_truncated": false,
+      "request_body": "",
+      "request_body_state": "complete",
+      "response_body": "",
+      "response_body_state": "complete",
+      "response_status": 0,
+      "error_code": "opaque_native_connection",
+      "state": "complete",
+      "request_bytes": 0,
+      "response_bytes": 0,
+      "started_at": "2026-12-31T09:55:00Z",
+      "finished_at": "2026-12-31T09:55:00Z"
+    },
+    {
+      "id": "picture",
+      "resource_id": "rte_01",
+      "method": "GET",
+      "url": "http://app.example.test/logo.png?monkey=no&sig=s1&key_id=s2&next=https%3A%2F%2Fid.example.test%2F%3Ftoken%3Ds3&to=https://id.example.test/?access_token=s5&deep=https%253A%252F%252Fid.example.test%252F%253Ftoken%253Ds6&keyId=s7&odd=%FF%3Ftoken%3Ds8&back=%2Fhome%3Fpage%3D2",
+      "url_truncated": false,
+      "request_headers": {
+        "Accept": [
+          "image/*"
+        ],
+        "X-Api_key": [
+          "s4"
+        ],
+        "Referer": [
+          "https://user:p@ss@app.example.test/"
+        ]
+      },
+      "response_headers": {
+        "Content-Type": [
+          "image/png"
+        ]
+      },
+      "headers_truncated": false,
+      "request_body": "",
+      "request_body_state": "complete",
+      "response_body": "iVBORw==",
+      "response_body_state": "truncated",
+      "response_status": 200,
+      "error_code": "none",
+      "state": "complete",
+      "request_bytes": 0,
+      "response_bytes": 70000,
+      "started_at": "2026-12-31T09:58:00Z",
+      "finished_at": "2026-12-31T09:58:00.02Z",
+      "response_body_encoding": "base64",
+      "responded_at": "2026-12-31T09:58:00.008Z"
+    },
+    {
+      "id": "late",
+      "resource_id": "rte_01",
+      "method": "PUT",
+      "url": "http://app.example.test/files/night",
+      "url_truncated": false,
+      "request_headers": {},
+      "response_headers": {},
+      "headers_truncated": false,
+      "request_body": "",
+      "request_body_state": "dropped",
+      "response_body": "",
+      "response_body_state": "complete",
+      "response_status": 404,
+      "error_code": "none",
+      "state": "complete",
+      "request_bytes": 900000,
+      "response_bytes": 0,
+      "started_at": "2026-12-30T23:55:00Z",
+      "finished_at": "2026-12-30T23:55:01Z",
+      "responded_at": "2026-12-30T23:55:01Z"
+    }
+  ],
+  "filters": [
+    {
+      "filter": "",
+      "ids": [
+        "hook",
+        "down",
+        "private",
+        "picture",
+        "late"
+      ]
+    },
+    {
+      "filter": "status:5xx",
+      "ids": [
+        "hook",
+        "down"
+      ]
+    },
+    {
+      "filter": "status:404",
+      "ids": [
+        "late"
+      ]
+    },
+    {
+      "filter": "status:none",
+      "ids": [
+        "down"
+      ]
+    },
+    {
+      "filter": "STATUS:2XX",
+      "ids": [
+        "picture"
+      ]
+    },
+    {
+      "filter": "method:post",
+      "ids": [
+        "hook"
+      ]
+    },
+    {
+      "filter": "path:/HOOKS",
+      "ids": [
+        "hook"
+      ]
+    },
+    {
+      "filter": "path:try=1",
+      "ids": [
+        "hook"
+      ]
+    },
+    {
+      "filter": "header:content-type",
+      "ids": [
+        "hook",
+        "picture"
+      ]
+    },
+    {
+      "filter": "header:content-type=image/",
+      "ids": [
+        "picture"
+      ]
+    },
+    {
+      "filter": "header:x-kind=\"invoice paid\"",
+      "ids": [
+        "hook"
+      ]
+    },
+    {
+      "filter": "header:content-type=json status:5xx",
+      "ids": [
+        "hook"
+      ]
+    },
+    {
+      "filter": "after:15m",
+      "ids": [
+        "down",
+        "private",
+        "picture"
+      ]
+    },
+    {
+      "filter": "after:15m before:3m",
+      "ids": [
+        "down",
+        "private"
+      ]
+    },
+    {
+      "filter": "after:09:50 before:09:56",
+      "ids": [
+        "down",
+        "private"
+      ]
+    },
+    {
+      "filter": "after:23:50 before:00:10",
+      "ids": [
+        "late"
+      ]
+    },
+    {
+      "filter": "after:2026-12-31T09:58",
+      "ids": [
+        "picture"
+      ]
+    },
+    {
+      "filter": "before:2026-12-31",
+      "ids": [
+        "late"
+      ]
+    },
+    {
+      "filter": "after:2026-12-31T09:58:00Z",
+      "ids": [
+        "picture"
+      ]
+    },
+    {
+      "filter": "no such customer",
+      "ids": [
+        "hook"
+      ]
+    },
+    {
+      "filter": "no such status:5xx customer",
+      "ids": [
+        "hook"
+      ]
+    },
+    {
+      "filter": "x-kind: invoice",
+      "ids": [
+        "hook"
+      ]
+    },
+    {
+      "filter": "status:",
+      "ids": []
+    },
+    {
+      "filter": "status:9xx",
+      "ids": []
+    },
+    {
+      "filter": "after:25:00",
+      "ids": []
+    },
+    {
+      "filter": "ivbor",
+      "ids": []
+    },
+    {
+      "filter": "/logo.png method:get",
+      "ids": [
+        "picture"
+      ]
+    },
+    {
+      "filter": "after:10:30 before:11:00",
+      "ids": []
+    }
+  ],
+  "har": {
+    "log": {
+      "version": "1.2",
+      "creator": {
+        "name": "Paperboat",
+        "version": "test"
+      },
+      "entries": [
+        {
+          "startedDateTime": "2026-12-30T23:55:00Z",
+          "time": 1000,
+          "request": {
+            "method": "PUT",
+            "url": "http://app.example.test/files/night",
+            "httpVersion": "HTTP/1.1",
+            "cookies": [],
+            "headers": [],
+            "queryString": [],
+            "headersSize": -1,
+            "bodySize": 900000,
+            "postData": {
+              "mimeType": "",
+              "text": "",
+              "comment": "The body was not kept."
+            }
+          },
+          "response": {
+            "status": 404,
+            "statusText": "",
+            "httpVersion": "HTTP/1.1",
+            "cookies": [],
+            "headers": [],
+            "content": {
+              "size": 0,
+              "mimeType": ""
+            },
+            "redirectURL": "",
+            "headersSize": -1,
+            "bodySize": 0
+          },
+          "cache": {},
+          "timings": {
+            "send": 0,
+            "wait": 1000,
+            "receive": 0
+          }
+        },
+        {
+          "startedDateTime": "2026-12-31T09:30:00Z",
+          "time": 512,
+          "request": {
+            "method": "POST",
+            "url": "https://hooks.example.test/hooks/billing?try=1&token=removed",
+            "httpVersion": "HTTP/1.1",
+            "cookies": [],
+            "headers": [
+              {
+                "name": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "name": "Referer",
+                "value": "https://app.example.test/start?api_key=removed&page=2"
+              },
+              {
+                "name": "X-Forwarded-Host",
+                "value": "hooks.example.test"
+              },
+              {
+                "name": "X-Forwarded-Proto",
+                "value": "https"
+              },
+              {
+                "name": "X-Kind",
+                "value": "Invoice Paid"
+              }
+            ],
+            "queryString": [
+              {
+                "name": "try",
+                "value": "1"
+              },
+              {
+                "name": "token",
+                "value": "removed"
+              }
+            ],
+            "headersSize": -1,
+            "bodySize": 23,
+            "postData": {
+              "mimeType": "application/json",
+              "text": "{\"type\":\"invoice.paid\"}"
+            }
+          },
+          "response": {
+            "status": 500,
+            "statusText": "",
+            "httpVersion": "HTTP/1.1",
+            "cookies": [],
+            "headers": [
+              {
+                "name": "Content-Type",
+                "value": "text/plain"
+              },
+              {
+                "name": "Location",
+                "value": "https://id.example.test/cb#access_token=removed&state=1"
+              }
+            ],
+            "content": {
+              "size": 16,
+              "mimeType": "text/plain",
+              "text": "no such customer"
+            },
+            "redirectURL": "https://id.example.test/cb#access_token=removed&state=1",
+            "headersSize": -1,
+            "bodySize": 16
+          },
+          "cache": {},
+          "timings": {
+            "send": 0,
+            "wait": 400,
+            "receive": 112
+          }
+        },
+        {
+          "startedDateTime": "2026-12-31T09:50:00Z",
+          "time": 4,
+          "request": {
+            "method": "GET",
+            "url": "http://app.example.test/api/health",
+            "httpVersion": "HTTP/1.1",
+            "cookies": [],
+            "headers": [],
+            "queryString": [],
+            "headersSize": -1,
+            "bodySize": 0
+          },
+          "response": {
+            "status": 0,
+            "statusText": "",
+            "httpVersion": "HTTP/1.1",
+            "cookies": [],
+            "headers": [],
+            "content": {
+              "size": 0,
+              "mimeType": ""
+            },
+            "redirectURL": "",
+            "headersSize": -1,
+            "bodySize": 0
+          },
+          "cache": {},
+          "timings": {
+            "send": 0,
+            "wait": 4,
+            "receive": 0
+          },
+          "comment": "No answer: origin_refused"
+        },
+        {
+          "startedDateTime": "2026-12-31T09:55:00Z",
+          "time": 0,
+          "request": {
+            "method": "GET",
+            "url": "http://app.example.test/",
+            "httpVersion": "HTTP/1.1",
+            "cookies": [],
+            "headers": [],
+            "queryString": [],
+            "headersSize": -1,
+            "bodySize": 0
+          },
+          "response": {
+            "status": 0,
+            "statusText": "",
+            "httpVersion": "HTTP/1.1",
+            "cookies": [],
+            "headers": [],
+            "content": {
+              "size": 0,
+              "mimeType": ""
+            },
+            "redirectURL": "",
+            "headersSize": -1,
+            "bodySize": 0
+          },
+          "cache": {},
+          "timings": {
+            "send": 0,
+            "wait": 0,
+            "receive": 0
+          },
+          "comment": "No answer: opaque_native_connection"
+        },
+        {
+          "startedDateTime": "2026-12-31T09:58:00Z",
+          "time": 20,
+          "request": {
+            "method": "GET",
+            "url": "http://app.example.test/logo.png?monkey=removed&sig=removed&key_id=removed&next=removed&to=removed&deep=removed&keyId=removed&odd=removed&back=%2Fhome%3Fpage%3D2",
+            "httpVersion": "HTTP/1.1",
+            "cookies": [],
+            "headers": [
+              {
+                "name": "Accept",
+                "value": "image/*"
+              },
+              {
+                "name": "Referer",
+                "value": "https://app.example.test/"
+              }
+            ],
+            "queryString": [
+              {
+                "name": "monkey",
+                "value": "removed"
+              },
+              {
+                "name": "sig",
+                "value": "removed"
+              },
+              {
+                "name": "key_id",
+                "value": "removed"
+              },
+              {
+                "name": "next",
+                "value": "removed"
+              },
+              {
+                "name": "to",
+                "value": "removed"
+              },
+              {
+                "name": "deep",
+                "value": "removed"
+              },
+              {
+                "name": "keyId",
+                "value": "removed"
+              },
+              {
+                "name": "odd",
+                "value": "removed"
+              },
+              {
+                "name": "back",
+                "value": "/home?page=2"
+              }
+            ],
+            "headersSize": -1,
+            "bodySize": 0
+          },
+          "response": {
+            "status": 200,
+            "statusText": "",
+            "httpVersion": "HTTP/1.1",
+            "cookies": [],
+            "headers": [
+              {
+                "name": "Content-Type",
+                "value": "image/png"
+              }
+            ],
+            "content": {
+              "size": 70000,
+              "mimeType": "image/png",
+              "text": "iVBORw==",
+              "encoding": "base64",
+              "comment": "Only the start of the body was kept."
+            },
+            "redirectURL": "",
+            "headersSize": -1,
+            "bodySize": 70000
+          },
+          "cache": {},
+          "timings": {
+            "send": 0,
+            "wait": 8,
+            "receive": 12
+          }
+        }
+      ],
+      "comment": "Sign-in, cookie and signature headers and secrets in addresses were removed. Bodies are as captured."
+    }
+  }
+}

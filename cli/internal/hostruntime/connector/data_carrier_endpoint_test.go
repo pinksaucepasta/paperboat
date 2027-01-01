@@ -171,7 +171,7 @@ func testDataCarrierCertificates(t *testing.T) (clientTLS, serverTLS *tls.Config
 
 // The QUIC liveness values the HTTP/3 carrier dials with: a keepalive every 5 s and close after
 // 30 s without a packet from the edge, matched by the edge's own QUIC config since the lower
-// idle of the two peers applies (audit T6).
+// idle of the two peers applies.
 func TestDataCarrierQUICLivenessDefaults(t *testing.T) {
 	if quicMaxIdleTimeout != 30*time.Second || quicKeepAlivePeriod != 5*time.Second {
 		t.Fatalf("QUIC liveness keepalive %s idle %s, want 5 s and 30 s", quicKeepAlivePeriod, quicMaxIdleTimeout)
@@ -182,8 +182,8 @@ func TestDataCarrierQUICLivenessDefaults(t *testing.T) {
 	}
 }
 
-// F21-168: the QUIC config's incoming-stream credit must cover the carrier's configured
-// concurrent streams, or stream N+1 waits for an earlier stream to close.
+// The QUIC config's incoming-stream credit must cover the carrier's concurrent streams, or stream N+1
+// waits for an earlier one to close.
 func TestDefaultQUICConfigCoversCarrierStreamCount(t *testing.T) {
 	config := DefaultDataCarrierConfig()
 	if credit := defaultQUICConfig().MaxIncomingStreams; credit < int64(config.MaximumStreams+config.QueueDepth+1) {

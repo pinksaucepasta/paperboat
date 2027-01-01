@@ -27,6 +27,16 @@ type LoopbackTarget struct {
 	// Source is the address an IPv4 connection to sshd is made from (wire.LoopbackSource of the user); zero lets the
 	// system choose.
 	Source netip.Addr
+	// sources makes the connection where Source cannot be bound (HostConfig.Sources).
+	sources SourceGuard
+}
+
+// SourceGuard is the machine guard where the kernel takes no unconfigured 127/8 address as a source (macOS).
+type SourceGuard interface {
+	// Available reports whether the guard answers.
+	Available(ctx context.Context) bool
+	// Socket prepares one connection to 127.0.0.1:port that arrives from source; connect makes it.
+	Socket(ctx context.Context, source netip.Addr, port uint16) (connect func(context.Context) (net.Conn, error), err error)
 }
 
 type SSHReadiness struct {
@@ -105,7 +115,7 @@ func BridgeSSH(ctx context.Context, stream io.ReadWriteCloser, target LoopbackTa
 		return BridgeResult{}, err
 	}
 	dialCtx, cancelDial := context.WithTimeout(ctx, dialTimeout)
-	sshd, err := dialSSHD(dialCtx, net.JoinHostPort(target.Host, strconv.Itoa(int(target.Port))), target.Source)
+	sshd, err := dialSSHD(dialCtx, target)
 	cancelDial()
 	if err != nil {
 		if ctx.Err() != nil {

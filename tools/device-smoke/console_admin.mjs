@@ -74,18 +74,15 @@ try {
   log(new URL(page.url()).pathname === "/login", "a signed-out visitor goes to the sign-in page")
   const anonymous = await context.request.get(origin + "/api/v1/admin/accounts").catch(() => null)
   log([401, 403].includes(anonymous?.status()), "the operator API refuses a signed-out caller", `HTTP ${anonymous?.status()}`)
-  await page.fill("#email", email, { timeout: 30000 })
+  await page.getByLabel("Email").fill(email, { timeout: 30000 })
+  await page.getByLabel("Password").fill(password)
   await page.keyboard.press("Enter")
-  await page.locator("#password").waitFor({ timeout: 30000 })
-  await page.fill("#password", password)
-  await page.keyboard.press("Enter")
-  await page.locator("#code").waitFor({ timeout: 30000 })
+  await page.getByLabel("6-digit code").waitFor({ timeout: 30000 })
   log(true, "a password alone is not enough: the second factor is asked for")
   let signedIn = false
   for (const offset of [0, 1, 2]) {
     if (offset === 2) await page.waitForTimeout(31000) // a code works once: another run may have used these
-    await page.fill("#code", totp(key, offset === 2 ? 0 : offset))
-    await page.keyboard.press("Enter")
+    await page.getByLabel("6-digit code").fill(totp(key, offset === 2 ? 0 : offset)) // the sixth digit sends it
     signedIn = await page.waitForURL((u) => u.pathname !== "/login", { timeout: 15000 }).then(() => true, () => false)
     if (signedIn) break
   }

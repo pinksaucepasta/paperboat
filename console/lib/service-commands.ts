@@ -20,6 +20,9 @@ export const serviceClients: { port: number; command: string }[] = [
 export const webServicePorts = [80, 443, 3000, 5000, 5001, 8000, 8080, 8123, 8443, 8888, 9000, 32400]
 const httpsPorts = [443, 5001, 8443]
 
+/** What a web port speaks by convention. */
+export const webScheme = (port: number) => (httpsPorts.includes(port) ? "https" : "http")
+
 export type Connect = {
   port: number
   /** What is copied: a command, or for "open …" the address alone (`open` exists only on a Mac). */
@@ -28,8 +31,11 @@ export type Connect = {
   href?: string
 }
 
-/** The commands and links for an address, by its canonical ports ("22,80,8000-8100,53/udp"); UDP ports have none. */
-export function connectLines(address: string, ports: string | undefined): Connect[] {
+/** A service's ports in the API: [22, 80, "8000-8100", "53/udp"]. */
+export type ServicePorts = (number | string)[]
+
+/** The commands and links for an address, by its ports ([22, 80, "8000-8100", "53/udp"]); UDP ports have none. */
+export function connectLines(address: string, ports: ServicePorts | undefined): Connect[] {
   return [
     ...serviceClients
       .filter(({ port }) => hasPort(ports, port))
@@ -37,23 +43,27 @@ export function connectLines(address: string, ports: string | undefined): Connec
     ...webServicePorts
       .filter((port) => hasPort(ports, port))
       .map((port) => {
-        const href = `${httpsPorts.includes(port) ? "https" : "http"}://${address}:${port}`
+        const href = `${webScheme(port)}://${address}:${port}`
         return { port, text: href, href }
       }),
   ]
 }
 
-/** The canonical list as its entries: single ports and ranges ("22", "8000-8100", "53/udp"). */
-export const portEntries = (ports: string | undefined) => (ports ? ports.split(",") : [])
+/** The list as text entries: single ports and ranges ("22", "8000-8100", "53/udp"). */
+export const portEntries = (ports: ServicePorts | undefined) => (ports ?? []).map(String)
+
+/** The one TCP port of a list that has no other. */
+export const onlyPort = (ports: ServicePorts | undefined) =>
+  ports?.length === 1 && typeof ports[0] === "number" ? ports[0] : undefined
 
 /** Whether the list has the TCP port. */
-export const hasPort = (ports: string | undefined, port: number) =>
+export const hasPort = (ports: ServicePorts | undefined, port: number) =>
   portEntries(ports).some((range) => {
     if (range.endsWith("/udp")) return false
     const [from, to = from] = range.split("-").map(Number)
     return port >= from && port <= to
   })
 
-/** A host's ports as a row shows them. */
-export const portsText = (ports: string | undefined, checking: boolean) =>
-  [...portEntries(ports), ...(checking ? ["checking…"] : [])].join(", ") || "No ports yet"
+/** A host's ports as a row shows them; more: the device has more open than are listed. */
+export const portsText = (ports: ServicePorts | undefined, checking: boolean, more?: boolean) =>
+  ([...portEntries(ports), ...(checking ? ["checking…"] : [])].join(", ") || "No ports yet") + (more ? " and more" : "")

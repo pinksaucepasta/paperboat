@@ -12,8 +12,7 @@ import cloud.paperboat.app.R
 /**
  * The terminal's rows as nodes a screen reader can walk: one node per non-blank row with its text, moving by
  * character, word or line inside a row, and a "copy line" action. The host is a scrollable collection of the rows
- * on screen; scroll actions move the screen. ConnectBot exposes its terminal the same way (termlib
- * TerminalAccessibilityView.kt:228-300, one virtual node per row). Row text comes from the frame ([setRows]).
+ * on screen; scroll actions move the screen. Row text comes from the frame ([setRows]).
  */
 internal class TerminalAccessibilityHelper(private val canvas: TerminalCanvasView) : ExploreByTouchHelper(canvas) {
   private var rows: List<String> = emptyList()

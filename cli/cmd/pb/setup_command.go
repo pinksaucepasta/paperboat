@@ -104,13 +104,13 @@ func pairCommand() *cobra.Command {
 			}
 			registration, err := identityStore.Registration()
 			if err == nil && registration.MachineID != "" && pairTokenGiven(command) {
-				// A new pairing token re-pairs an enrolled computer, as `tailscale up --authkey` (user decision 12-07): the old
+				// A new pairing token re-pairs an enrolled computer: the old
 				// enrollment is replaced with no flag or prompt, and one line names what it leaves. Nothing is wiped until the
 				// token can be read and the computer's server answers, and the re-pair keeps that server.
 				if err := pairTokenReadable(command); err != nil {
 					return err
 				}
-				// The computer keeps its server: another --server is refused before anything changes, as before.
+				// The computer keeps its server: another --server is refused before anything changes.
 				if flag := command.Flags().Lookup("server"); flag != nil {
 					if given := strings.TrimSpace(flag.Value.String()); given == "" {
 						if err := command.Flags().Set("server", registration.ServerURL); err != nil {
@@ -308,7 +308,7 @@ func setupCommand() *cobra.Command {
 			ctx := actionContext(command, nil)
 			client, err := installDependenciesOf(ctx.Context).setupBackend(ctx)
 			if err != nil && signInCredentialsMissing(err) {
-				// Signed out (a reset, a revoked computer): sign in here instead of stopping (user decision 12-07), then
+				// Signed out (a reset, a revoked computer): sign in here instead of stopping, then
 				// set up as asked. A sign-in whose approval already added this computer has nothing left to set up.
 				added := setupComputerAdded(ctx)
 				if err = setupSignInFirst(command, !added); err != nil {
@@ -419,7 +419,7 @@ func setupCommand() *cobra.Command {
 				registration.SSHUser, registration.SSHPort = previousRegistration.SSHUser, previousRegistration.SSHPort
 				if runtime.GOOS == "windows" {
 					// SetupMachine's answer carries no SSH target and neither does GetUserMachine's for a personal
-					// machine (a Windows test VM debug run: ssh nil, setup 409 with HOST\\user and the default port); the
+					// machine; the
 					// inventory list does, but it is personal-only: a team-enrolled machine is read by id.
 					registered, lookupErr := resolveRegisteredSSHTarget(machine.ID, machine.InstallationGeneration,
 						func() ([]api.UserMachine, error) {
@@ -449,8 +449,8 @@ func setupCommand() *cobra.Command {
 			if err := installDependenciesOf(command.Context()).verifySetupSource(); err != nil {
 				return setupFailure(fmt.Errorf("verify supplied installation executable: %w", err))
 			}
-			// An OS account managed SSH cannot target (a quote, comma, $, % or wildcard in its name) is set up
-			// without managed SSH instead of failing setup (X-28); terminals, exec and files do not need it.
+			// An OS account managed SSH cannot target (a quote, comma, $, % or wildcard in its name) is set up without managed SSH
+			// instead of failing setup; terminals, exec and files do not need it.
 			if managedssh.ValidUsername(sshUser) {
 				if _, err := client.RegisterManagedSSHTarget(command.Context(), machine.ID, uint64(machine.InstallationGeneration), sshUser, uint16(sshPortValue), newIdempotencyKey()); err != nil {
 					return setupFailure(fmt.Errorf("register SSH target: %w", err))
@@ -465,7 +465,7 @@ func setupCommand() *cobra.Command {
 			resume, err := bootstrap.PrepareAuthenticatedSetupResume(stateRoot, d.cfg.ServerURL, publicIdentityKey, strings.TrimSpace(name), machine.ID, machine.InstallationGeneration, time.Now().UTC())
 			if err != nil {
 				if errors.Is(err, bootstrap.ErrResumeBinding) {
-					return fmt.Errorf("machine setup cannot replace the protected unfinished installation: %w; run `pb bootstrap --state-root %s` to recover that installation before starting setup again", err, stateRoot)
+					return unfinishedInstallError{cause: err}
 				}
 				return setupFailure(fmt.Errorf("prepare authenticated machine setup recovery: %w", err))
 			}
@@ -657,8 +657,8 @@ func registeredSSHTarget(machine api.UserMachine, generation int64) api.MachineS
 	return api.MachineSSH{}
 }
 
-// hostMachineName is the machine name a hostname gives, exactly as bootstrap does: its first label, sanitized like
-// Tailscale ("Zoë's_Build.local" becomes zoes-build).
+// hostMachineName is the machine name a hostname gives, exactly as bootstrap does: its first label, sanitized
+// ("Zoë's_Build.local" becomes zoes-build).
 func hostMachineName(host string) string { return machinename.FromHostname(host) }
 
 // setupSignInFirst runs pb login with this command's global options and output. On a computer that is not added yet,
@@ -756,8 +756,8 @@ func repairOverEnrollment(command *cobra.Command, old identity.Registration) err
 	if err := bootstrap.ClearReplacement(); err != nil {
 		return fmt.Errorf("clear the old replacement note before re-pairing: %w", err)
 	}
-	// The old machine leaves with its own credential before the wipe (pb uninstall's self-removal), so the console does
-	// not list it twice whatever account the new token belongs to, as a Tailscale re-auth replaces the node. Best effort.
+	// The old machine leaves with its own credential before the wipe (pb uninstall's self-removal), so the console does not
+	// list it twice whatever account the new token belongs to. Best effort.
 	if err := installDependenciesOf(command.Context()).disconnectMachine(actionContext(command, nil)); err != nil {
 		if _, err := fmt.Fprintf(command.ErrOrStderr(), "The old machine %s could not be removed from its account and may still be listed; remove it in the console (Machines, Remove) if so.\n", old.MachineID); err != nil {
 			return err
@@ -780,3 +780,12 @@ func repairOverEnrollment(command *cobra.Command, old identity.Registration) err
 	}
 	return nil
 }
+
+// unfinishedInstallError is a protected unfinished installation that setup must not replace; the cause stays reachable.
+type unfinishedInstallError struct{ cause error }
+
+func (unfinishedInstallError) Error() string {
+	return "Machine setup cannot replace an unfinished installation here. Run `pb doctor --repair` (or `pb uninstall`) first, then run `pb setup` again."
+}
+
+func (e unfinishedInstallError) Unwrap() error { return e.cause }

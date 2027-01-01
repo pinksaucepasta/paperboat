@@ -5,8 +5,8 @@ import '../../state/app_models.dart';
 import 'terminal_screen.dart';
 
 /// Shows the terminal whose bell notification was tapped (the native side calls `open {handle}` on
-/// `paperboat/terminal`; ConnectBot's notification opens its session the same way). The terminal comes forward in its
-/// machine's tabs; when that machine's terminals are already on screen only the tab changes.
+/// `paperboat/terminal`). The terminal comes forward in its machine's tabs; when that machine's terminals are already
+/// on screen only the tab changes.
 class TerminalOpener {
   TerminalOpener(this._models, this._navigator);
 

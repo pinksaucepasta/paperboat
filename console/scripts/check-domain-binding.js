@@ -1,9 +1,6 @@
-// Browser check for F8-02 (a tunnel hostname under a workspace domain: pick -> served with TLS ->
-// remove). Paste into the console of a signed-in tab on a tunnel page (/tunnels/<id>, Personal
-// workspace) whose service is up, with `window.__domain` set to a new hostname one level under a
-// verified workspace domain (Domains page). The routing record for that one name is published in
-// `window.__dnsRecords` ([{type, name, value}]) for a caller whose DNS cannot hold the domain's
-// wildcard; the script waits for `window.__dnsReady = true`. Prints the steps (window.__checkSteps).
+// Browser check of a tunnel hostname under a workspace domain: pick, served with TLS, remove. Paste into a signed-in tab
+// on a tunnel page whose service is up, with `window.__domain` set to a new name under a verified domain. It puts the
+// record to publish in `window.__dnsRecords` and waits for `window.__dnsReady = true`. Prints the steps.
 ;(async () => {
   const domain = window.__domain
   delete window.__domain
@@ -55,13 +52,11 @@
   pass("the hostname is under a verified workspace domain", Boolean(parent), parent?.hostname ?? "")
   if (!parent) return steps
   ;(await until(() => button("Add")))?.click() // the tunnel page renders Add after its first fetch
-  const yours = await until(() => button("Your domain", dialog() ?? main()))
-  yours?.click()
-  const nameInput = await until(() => dialog()?.querySelector('input[aria-label="Name"]'))
+  const nameInput = await until(() => document.getElementById("hostname-address"))
   pass("Add a public hostname offers a name under your domains", Boolean(nameInput))
   if (!nameInput) return steps
-  const domainMenu = dialog().querySelector('[aria-label="Domain"]')
-  if (domainMenu) {
+  const domainMenu = dialog().querySelector('[aria-label^="Domain: "]')
+  if (domainMenu && !domainMenu.getAttribute("aria-label").endsWith(` ${parent.hostname}`)) {
     domainMenu.click()
     ;(
       await until(() =>

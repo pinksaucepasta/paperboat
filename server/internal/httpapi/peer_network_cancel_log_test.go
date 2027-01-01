@@ -11,8 +11,8 @@ import (
 	"testing"
 )
 
-// Golden run 2026-12-17: 69 WARN "peer network configuration unavailable" error="context canceled" were clients that
-// went away mid-request. A cancelled request logs nothing; a real failure still warns.
+// Clients that go away mid-request must not warn "peer network configuration unavailable". A cancelled
+// request logs nothing; a real failure still warns.
 func TestPeerNetworkErrorWarnsOnlyForLiveRequests(t *testing.T) {
 	var buf bytes.Buffer
 	previous := slog.Default()

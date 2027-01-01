@@ -45,17 +45,17 @@ export class PolicyError extends ApiError {
   }
 }
 
-/** The server answers 404 (or 401 for an unknown path, NOTES.md) until the policy API is deployed. */
+/** The server answers 404 (or 401 for an unknown path) until the policy API is deployed. */
 export const notOnServer = "policy_unavailable"
 
 const sentences: Record<string, string> = {
-  [notOnServer]: "Access policy isn't available on this server yet.",
+  [notOnServer]: "Access policy isn’t available on this server yet.",
   policy_version_conflict: "Someone saved the policy after you opened it.",
   policy_edit_forbidden: "You can change access only for your own machines.",
   policy_read_forbidden: "Only owners, admins and auditors can see the policy.",
-  policy_explain_forbidden: "Only owners and admins can test someone else's access.",
+  policy_explain_forbidden: "Only owners and admins can test someone else’s access.",
   api_token_name_taken: "You already have a token with this name.",
-  forbidden: "You don't have permission to do this.",
+  forbidden: "You don’t have permission to do this.",
 }
 
 async function call<T>(step: string, path: string, init?: RequestInit & { json?: unknown }): Promise<T> {
@@ -105,7 +105,7 @@ export const policyQuery = (workspace: string) =>
     retry: (count, error) => !(error instanceof ApiError && error.status >= 400 && error.status < 500) && count < 2,
   })
 
-/** Machine tags in the console (the tag API, server 2026.10.23.44). */
+/** Machine tags in the console (the tag API). */
 export const tagsLive = true
 
 export type WorkspaceTags = Schemas["WorkspaceTags"]
@@ -194,6 +194,7 @@ export function explainPolicy(
     port?: number
     api_token?: string
     recipe?: string
+    new_machine?: boolean
   },
 ) {
   return call<Explanation>("Testing access", `${ws(workspace)}/policy/explain`, { method: "POST", json: fields })
@@ -202,6 +203,27 @@ export function explainPolicy(
 /** Whether the server refused the policy because this member may not see it (they see what they reach instead). */
 export const policyHidden = (error: unknown) => error instanceof PolicyError && error.code === "policy_read_forbidden"
 
+/** Who may reach a service (`service:home/nas`), as the server decides it: `user:<e-mail>` each once. For who may read the policy. */
+export const serviceReachQuery = (workspace: string, target: string) =>
+  queryOptions({
+    queryKey: ["policy", workspace, "reach", target],
+    queryFn: async () => {
+      const access = (await explainPolicy(workspace, { dst: target, action: "private_access" })).who_can ?? []
+      return [...new Set(access.map(({ subject }) => subject))]
+    },
+    enabled: Boolean(workspace),
+  })
+
+/** "You, Ana, Ben and 4 more": at most three names, yours first. */
+export function peopleLine(people: string[], names: Pick<Policy["names"], "user_names">, me?: string) {
+  const shown = people
+    .map((user) => madeBy(user, personName(names, user), me))
+    .toSorted((a, b) => Number(b === "You") - Number(a === "You") || a.localeCompare(b))
+  const more = shown.length > 4 ? shown.splice(3).length : 0
+  if (more) return `${shown.join(", ")} and ${more} more`
+  return shown.length > 1 ? `${shown.slice(0, -1).join(", ")} and ${shown.at(-1)}` : (shown[0] ?? "Nobody")
+}
+
 /** What the signed-in person can do in the workspace. */
 export const myAccessQuery = (workspace: string) =>
   queryOptions({
@@ -209,6 +231,23 @@ export const myAccessQuery = (workspace: string) =>
     queryFn: async () => (await explainPolicy(workspace, {})).what_can ?? [],
     enabled: Boolean(workspace),
   })
+
+/** Who the rules let use a machine you add to the workspace now. */
+export const newMachineQuery = (workspace: string) =>
+  queryOptions({
+    queryKey: ["policy", workspace, "new-machine"],
+    queryFn: async () => (await explainPolicy(workspace, { new_machine: true })).new_machine ?? null,
+    enabled: Boolean(workspace),
+  })
+
+/** That answer in words, without "Who can use it"; undefined when nobody can, as far as the asker may know. */
+export function newMachineUsers(access: Schemas["NewMachineAccess"], team: string): string | undefined {
+  if (access.people === undefined) return access.you ? "You" : undefined
+  if (access.everyone) return `Everyone in ${team}`
+  const names = access.names ?? []
+  const more = access.people - names.length
+  return more > 0 ? `${names.join(", ")} and ${more} more` : names.join(" and ") || undefined
+}
 
 /** The names of the machines among them, as an API token's scope takes them. */
 export const reachableMachines = (access: Schemas["PolicyAccess"][]) => [
@@ -279,6 +318,15 @@ export function revokeApiToken(workspace: string, id: string) {
   )
 }
 
+/** The person's own word, after signing in at the company, for a token from before the team required that. */
+export function approveApiToken(workspace: string, id: string) {
+  return call<Data<"/v1/workspaces/{ws}/api-tokens/{id}/approve", "post">>(
+    "Approving the token",
+    `${ws(workspace)}/api-tokens/${encodeURIComponent(id)}/approve`,
+    { method: "POST" },
+  )
+}
+
 /** Machine actions in the order the console lists them; `*` is all of them. */
 export const machineActions = [
   "terminal",
@@ -303,26 +351,38 @@ export const actionLabels: Record<string, string> = {
   replay: "Replay requests",
   env_read: "Read team ENV",
   env_write: "Change team ENV",
-  record: "Terminal sessions recorded",
-  recording_view: "Replay recordings",
+  record: "Record sessions",
+  recording_view: "Watch recordings",
+  publish_service: "Publish a service",
+  public_tunnel: "Open a tunnel to everyone",
+  exit_node: "Use as exit node",
+  terminal_watch: "Watch shared terminals",
+  terminal_control: "Type in shared terminals",
+  machine_manage: "Look after the machine",
 }
 
 export const reasonLabels: Record<string, string> = {
-  owner: "The machine's owner always has access",
+  owner: "The machine’s owner always has access",
+  manager: "Managers can publish services unless denied",
+  opener: "The person who shares the terminal decides",
+  admin: "Owners and admins look after every team machine",
+  not_team_owned: "The machine is a member’s own",
   rule: "Allowed by a rule",
   denied_by_rule: "Denied by a rule",
   no_rule: "No rule allows it",
+  unknown_subject: "Not a member of this workspace",
   port_not_allowed: "The rule does not cover this port",
   private_access_off: "Private access is off for this team",
-  outside_token_scope: "Outside the API token's scope",
+  outside_token_scope: "Outside the API token’s scope",
   outside_recipe_reach: "Outside the recipe’s reach",
 }
 
 export const guardrailLabels: Record<string, string> = {
   team_suspended: "The team is suspended",
+  team_sso_required: "Needs company sign-in",
   membership_inactive: "The member is not active in this workspace",
   machine_not_in_workspace: "The machine is not in this workspace",
-  team_not_entitled: "The team's plan does not include this",
+  team_not_entitled: "The team’s plan does not include this",
   machine_service_off: "The service is switched off on the machine",
 }
 
@@ -414,6 +474,9 @@ export function readOnlyNote(policy: Policy) {
 export const configSyncProblems: Record<string, string> = {
   required: "Add a target.",
   unknown_target: "Use machine:* or a tag this policy defines.",
-  invalid_repository: "Use a Git URL (https://, ssh://, user@host:path) or an absolute path.",
+  unknown_repository: "Use the name of a connected repository.",
   invalid_branch: "Not a valid Git branch name.",
+  invalid_start: "Only automatic, and only for a GitHub repository the team connected.",
+  duplicate_target: "Another config_sync rule already has this target.",
+  team_only: "Only in a team's policy.",
 }

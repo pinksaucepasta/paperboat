@@ -9,24 +9,9 @@ import (
 	"testing"
 )
 
-// TestPFAnchorRestoredOnNextApplyAfterExternalFlush pins the macOS PF-anchor
-// gap: protection_darwin.go's applyProtection reloads the anchor
-// (pfctl -a darwinAnchor -f -), re-adds the rdr hook and re-enables PF, but
-// only when it is called. The guard's "apply" operation short-circuits when
-// no lease was acquired since the last apply (server.go policyPending), and
-// nothing polls pf. So if another program flushes or reloads PF
-// (pfctl -F all, pfctl -f /etc/pf.conf, a VPN/firewall app), the rdr rules
-// for 127.100.x.y are gone and the daemon's next reconcile ApplyPolicy is a
-// no-op: the rules are never put back.
-//
-// The darwin pfctl runner has no seam (darwinRun is a plain func, see
-// covbug_darwin_test.go), so this fakes it at the applyPolicy seam
-// (server.go: applyPolicy = applyProtection): the stub standing in for
-// `pfctl -a <anchor> -f -` records the anchor as loaded. The test then
-// simulates the external flush and requires the next apply -- the daemon's
-// per-reconcile ApplyPolicy (coordinator_routes.go) -- to load it again.
-// policyIntact stands in for the PF read-back (protectionIntact) that notices
-// the flush.
+// TestPFAnchorRestoredOnNextApplyAfterExternalFlush: when another program flushes or reloads PF (pfctl -F all, pfctl -f
+// /etc/pf.conf, a VPN or firewall app), the next apply must load the anchor again, even with no new lease. pfctl is
+// faked at the applyPolicy seam, and policyIntact stands in for the PF read-back that notices the flush.
 func TestPFAnchorRestoredOnNextApplyAfterExternalFlush(t *testing.T) {
 	anchorLoaded := false
 	calls := 0

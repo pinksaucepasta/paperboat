@@ -130,10 +130,9 @@ func (c *stallingConn) stall(t *testing.T, stalled bool) {
 	(*c.observer.Load())(stalled)
 }
 
-// A link that goes silent without an error (a NAT mapping or a path that died) used to hang the app with no sign: only
-// desktop pb watched link state. Under the shared supervisor the app says so at once and is attached again when the
-// machine is heard (meanwhile a fresh link is probed, here unavailable, and the silent one kept). Revoked access ends
-// it at once instead, as on desktop.
+// A link that goes silent without an error (a NAT mapping or a path that died): under the shared supervisor the app
+// says so at once and is attached again when the machine is heard (meanwhile a fresh link is probed, here unavailable,
+// and the silent one kept). Revoked access ends it at once instead, as on desktop.
 func TestSilentLinkShowsReconnectingAndRecovers(t *testing.T) {
 	for _, revoked := range []bool{false, true} {
 		t.Run(map[bool]string{false: "recovers", true: "revoked"}[revoked], func(t *testing.T) {
@@ -232,8 +231,7 @@ func TestAttachedTerminalShowsTheCarrierItMovesTo(t *testing.T) {
 	}
 }
 
-// A terminal whose attach was refused shows "Connection lost" with Reconnect. The tap must make a real attempt; it
-// used to reach a terminal whose loop had already returned, so nothing ever happened.
+// A terminal whose attach was refused shows "Connection lost" with Reconnect; the tap must make a real attempt.
 func TestFailedTerminalTriesAgainOnReconnect(t *testing.T) {
 	var asked atomic.Int32
 	c, p := apiCore(t, func(w http.ResponseWriter, r *http.Request) {
@@ -278,8 +276,8 @@ func (c *blockedConn) Write(p []byte) (int, error) {
 	return len(p), nil
 }
 
-// Kotlin calls TerminalWrite on the UI thread. It used to send on that thread, so a silent link froze the app once its
-// input queue filled, and a link made late (after a newer drop) took input again while the supervisor redialed.
+// Kotlin calls TerminalWrite on the UI thread: a silent link must not block it once the input queue fills, and a link
+// made late (after a newer drop) must not take input again while the supervisor redials.
 func TestInputNeverWaitsOnTheLinkAndALateLinkStaysDropped(t *testing.T) {
 	c := testCore(t)
 	term := &terminal{core: c, handle: "t_slow", kick: make(chan struct{}, 1), wrote: make(chan struct{}, 1), cols: 80, rows: 24}

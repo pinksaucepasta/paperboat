@@ -9,7 +9,7 @@ import (
 )
 
 // writePrefaceForTest encodes one preface with the wire layout ReadPreface
-// parses. It is the deleted WritePreface, kept test-only: the production
+// parses. It is test-only: the production
 // writers build their prefaces elsewhere, but ReadPreface (live, used by the
 // server) still needs round-trip coverage.
 func writePrefaceForTest(w io.Writer, p Preface) error {

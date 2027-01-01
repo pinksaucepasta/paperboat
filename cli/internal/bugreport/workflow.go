@@ -53,6 +53,7 @@ type Result struct {
 	Recorded            bool      `json:"recorded"`
 	Uploaded            bool      `json:"uploaded"`
 	ServerCorrelationID string    `json:"server_correlation_id,omitempty"`
+	Next                string    `json:"next,omitempty"` // Recipient.Next of an uploaded report
 	Error               *Failure  `json:"error,omitempty"`
 }
 

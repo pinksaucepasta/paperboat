@@ -104,16 +104,8 @@ func (s *Service) RegenerateRecoveryCodes(ctx context.Context, token, csrf, code
 // ChangePassword needs the present password beside the code and ends the operator's other sessions. ErrPassword and
 // ErrPasswordCommon say what is wrong with the new one. On a server with its own accounts it is the account's password.
 func (s *Service) ChangePassword(ctx context.Context, token, csrf, present, next, code string) error {
-	account, err := s.Authenticate(ctx, token, csrf, true)
-	if err != nil {
-		return err
-	}
-	var stored string
-	if err = s.Store.SQL().QueryRowContext(ctx, `SELECT `+storedPassword+` FROM paperboat.operator_accounts a LEFT JOIN paperboat.user_credentials c ON c.user_id=a.user_id WHERE a.id=$1`, account.ID).Scan(&stored); err != nil {
-		return err
-	}
 	// Both hashes are computed with no transaction open, like Login's.
-	proven, _, err := credentials.VerifyPassword(ctx, stored, present)
+	stored, proven, err := s.provePassword(ctx, token, csrf, present)
 	if err != nil {
 		return err
 	}
@@ -141,6 +133,25 @@ func (s *Service) ChangePassword(ctx context.Context, token, csrf, present, next
 		}
 		return s.ownEvent(ctx, tx, p, "operator.password_changed")
 	})
+}
+
+// provePassword compares present with the password of the signed-in operator, and answers the hash it compared with.
+func (s *Service) provePassword(ctx context.Context, token, csrf, present string) (stored string, proven bool, err error) {
+	account, err := s.Authenticate(ctx, token, csrf, true)
+	if err != nil {
+		return "", false, err
+	}
+	if stored, err = s.passwordOf(ctx, account.ID); err != nil {
+		return "", false, err
+	}
+	proven, _, err = credentials.VerifyPassword(ctx, stored, present)
+	return stored, proven, err
+}
+
+// passwordOf is the hash an operator signs in with, unsetPassword for an operator who only signs in through a provider.
+func (s *Service) passwordOf(ctx context.Context, operatorID string) (stored string, err error) {
+	err = s.Store.SQL().QueryRowContext(ctx, `SELECT `+storedPassword+` FROM paperboat.operator_accounts a LEFT JOIN paperboat.user_credentials c ON c.user_id=a.user_id WHERE a.id=$1`, operatorID).Scan(&stored)
+	return stored, err
 }
 
 // endOtherSignIns ends the operator's other sessions, and on a server with its own accounts those of the account too.

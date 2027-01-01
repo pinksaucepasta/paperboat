@@ -16,7 +16,7 @@ import (
 func TestCoordinatorRedistributesActiveCertificateAfterEdgeProcessReplacement(t *testing.T) {
 	now := time.Date(2026, 8, 31, 12, 0, 0, 0, time.UTC)
 	issuer := &testIssuer{bundle: testBundle(t, []string{"*.edge.example.test"}, now, 60*24*time.Hour)}
-	coordinator, store, _, _ := coordinatorForTest(t, issuer)
+	coordinator, store, _ := coordinatorForTest(t, issuer)
 	distributor := newDistributionLedger()
 	coordinator.config.Distributor = distributor
 
@@ -80,7 +80,7 @@ func TestCoordinatorRedistributesActiveCertificateAfterEdgeProcessReplacement(t 
 func TestCoordinatorRetriesPartialActiveCertificateRedistribution(t *testing.T) {
 	now := time.Date(2026, 8, 31, 12, 0, 0, 0, time.UTC)
 	issuer := &testIssuer{bundle: testBundle(t, []string{"*.edge.example.test"}, now, 60*24*time.Hour)}
-	coordinator, store, _, _ := coordinatorForTest(t, issuer)
+	coordinator, store, _ := coordinatorForTest(t, issuer)
 	distributor := newDistributionLedger()
 	coordinator.config.Distributor = distributor
 	domain := Domain{ID: "platform_cert_runtime_v1", AccountID: PlatformAccountID, TargetKind: TargetPlatformWildcard,
@@ -250,7 +250,7 @@ func distributionTargetDescription(target DistributionTarget) string {
 func TestCoordinatorRedistributionRecoveryPreservesExplicitRenewal(t *testing.T) {
 	now := time.Date(2026, 8, 31, 12, 0, 0, 0, time.UTC)
 	issuer := &testIssuer{bundle: testBundle(t, []string{"app.example.test"}, now, 60*24*time.Hour)}
-	coordinator, store, _, _ := coordinatorForTest(t, issuer)
+	coordinator, store, _ := coordinatorForTest(t, issuer)
 	ledger := newDistributionLedger()
 	coordinator.config.Distributor = ledger
 	domain := testDomain("app.example.test", StrategyDelegatedDNS01)
@@ -297,7 +297,7 @@ func (s *domainRecoveryStore) RecoverDomainCertificateReady(_ context.Context, _
 func TestCoordinatorProjectionRecoveryRejectsUnreadyAndPropagatesFence(t *testing.T) {
 	now := time.Date(2026, 8, 31, 12, 0, 0, 0, time.UTC)
 	issuer := &testIssuer{bundle: testBundle(t, []string{"app.example.test"}, now, 60*24*time.Hour)}
-	coordinator, store, _, _ := coordinatorForTest(t, issuer)
+	coordinator, store, _ := coordinatorForTest(t, issuer)
 	domain := testDomain("app.example.test", StrategyDelegatedDNS01)
 	domain.RouteID = "route_001"
 	result, err := coordinator.Ensure(context.Background(), domain)
@@ -337,7 +337,7 @@ func TestCoordinatorProjectionRecoveryRejectsUnreadyAndPropagatesFence(t *testin
 func TestCoordinatorActivatesReadyEdgesAroundAStraggler(t *testing.T) {
 	now := time.Date(2026, 8, 31, 12, 0, 0, 0, time.UTC)
 	issuer := &testIssuer{bundle: testBundle(t, []string{"app.example.test"}, now, 60*24*time.Hour)}
-	coordinator, store, _, _ := coordinatorForTest(t, issuer)
+	coordinator, store, _ := coordinatorForTest(t, issuer)
 	coordinator.config.DistributionTimeout = 200 * time.Millisecond
 	ledger := newDistributionLedger()
 	ledger.stragglerNode = "edge_b"
@@ -397,7 +397,7 @@ func TestCoordinatorActivatesReadyEdgesAroundAStraggler(t *testing.T) {
 func TestCoordinatorRecoversFirstCertificateNeverRecordedOnTheDomain(t *testing.T) {
 	now := time.Date(2026, 8, 31, 12, 0, 0, 0, time.UTC)
 	issuer := &testIssuer{bundle: testBundle(t, []string{"app.example.test"}, now, 60*24*time.Hour)}
-	coordinator, store, _, _ := coordinatorForTest(t, issuer)
+	coordinator, store, _ := coordinatorForTest(t, issuer)
 	coordinator.config.Distributor = newDistributionLedger()
 	domain := testDomain("app.example.test", StrategyDelegatedDNS01)
 	domain.RouteID = "route_001"
@@ -447,7 +447,7 @@ func TestCoordinatorRecoversFirstCertificateNeverRecordedOnTheDomain(t *testing.
 func TestCoordinatorFailsWhenNoEdgeIsReady(t *testing.T) {
 	now := time.Date(2026, 8, 31, 12, 0, 0, 0, time.UTC)
 	issuer := &testIssuer{bundle: testBundle(t, []string{"app.example.test"}, now, 60*24*time.Hour)}
-	coordinator, _, _, _ := coordinatorForTest(t, issuer)
+	coordinator, _, _ := coordinatorForTest(t, issuer)
 	coordinator.config.DistributionTimeout = 100 * time.Millisecond
 	ledger := newDistributionLedger()
 	coordinator.config.Distributor = ledger

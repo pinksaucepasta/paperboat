@@ -4,7 +4,7 @@ import Faq from "../components/Faq.astro"
 import NightEnd from "../components/NightEnd.astro"
 import Icon from "../components/Icon.astro"
 import Plans from "../components/Plans.astro"
-import { plans, topUp, addons } from "../site"
+import { plans, topUp, samlAddon } from "../site"
 import { faq, featureGroups } from "../pricing-data"
 import { breadcrumbSchema, faqSchema } from "../schema"
 
@@ -20,16 +20,9 @@ const addOns = [
   {
     tag: "TEAM",
     tone: "setup",
-    name: "Single sign-on",
-    price: `$${addons.sso}/mo`,
-    line: "SAML or OIDC, on a team of any size.",
-  },
-  {
-    tag: "TEAM",
-    tone: "setup",
-    name: "Directory sync",
-    price: `$${addons.scim}/mo`,
-    line: `SCIM. With single sign-on, both are $${addons.both}/mo.`,
+    name: "SAML",
+    price: samlAddon.price,
+    line: "Company sign-in over SAML. OpenID Connect is included in Team.",
   },
   {
     tag: "EVERY PLAN",

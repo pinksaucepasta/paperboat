@@ -20,7 +20,7 @@ gate, hook, doc or other script names it. Add a row when you add a file.
 | `testwrapper.py`, `test_testwrapper.py`, `flaky_issues.py`, `test_flaky_issues.py` | `go test` that reruns a failed test alone (retry cap and time budget; a data race is never retried): the run fails either way, the rerun only tells a test that fails sometimes (flaky) from one that always fails; `flaky_issues.py` opens one `flaky test: <name>` issue per flake (the alert relay sends it) | the workflows that run `go test`, `pr-checks.py`, `remote-test.sh`, `win-test.sh`, `cli-root-tests.sh`, `server/Makefile` (`TESTWRAP`); the test in `server-ci.yml` |
 | `nightly.sh` | every fuzz target for a bounded time, and the Docker network-fault topology tests | `nightly.yml`; manual on a Linux test host (`--host`) |
 | `cli-root-tests.sh` | cli tests that need root | `ci-job.sh` |
-| `hooks/pre-push`, `hooks/test_pre_push.py` | gofmt and rollback checks here; build, vet, lint and generated files on a CircleCI job started for the push ([below](#pre-push-hook)); the test compiles, so run it off oracle (`ci-job.sh policy` runs it) | `make hooks` installs it |
+| `hooks/pre-push`, `hooks/test_pre_push.py` | gofmt and rollback checks here; build, vet, lint and generated files on a CircleCI job started for the push ([below](#pre-push-hook)); the test compiles, so run it where `go build` is allowed (`ci-job.sh policy` runs it) | `make hooks` installs it |
 
 ## Pre-push hook
 
@@ -39,7 +39,7 @@ the hook of its own checkout. With an absolute path, every worktree runs the hoo
   The hook starts a CircleCI job of its own for each push (`circle-test.sh prepush`: the
   pushed commit goes to a throwaway `ci/` branch, one pipeline runs `ci-job.sh prepush`, the branch is deleted when
   it ends), so parallel pushes never queue behind each other and nothing stays up afterwards. It never runs on
-  pbvm2, pbvm3 or oracle. A failed or unfinished run (40 min limit) refuses the push and prints the
+  our own hosts or the pushing machine. A failed or unfinished run (40 min limit) refuses the push and prints the
   CircleCI job link. What passed with the same sources is not checked again.
 - **`ci/**` branches** skip the CI step only: the full CI checks the same commit minutes later. The local checks above
   run for them as for every other branch.
@@ -53,7 +53,7 @@ the hook of its own checkout. With an absolute path, every worktree runs the hoo
 | File | What | Called by |
 |---|---|---|
 | `ci-job.sh` | every CI check, written once: the Linux jobs of `.circleci/config.yml` and the macOS and Windows jobs of `test.yml` call it | CircleCI, `test.yml` |
-| `ci_gate.py`, `test_ci_gate.py` | the `CI` check of a commit: waits for every CircleCI job. Every push of a `batch/**` lane branch starts the full CircleCI `test` workflow and `test.yml`: a lane SHA is green only when `ci/circleci: gate` and `test.yml` are green on that SHA | `test.yml` |
+| `ci_gate.py`, `test_ci_gate.py` | the `CI` check of a commit: waits for every CircleCI job. Every push of a `batch/**` branch starts the full CircleCI `test` workflow and `test.yml`: such a SHA is green only when `ci/circleci: gate` and `test.yml` are green on that SHA | `test.yml` |
 | `ci_second_account.py`, `test_ci_second_account.py` | a macOS or Windows job of `test.yml` that GitHub gave no machine ("not acquired by Runner") runs on the second GitHub account's public runner repository, for the same commit; its result counts in the `CI` job and in the reuse records only for exactly that job, commit, run and attempt. It pushes with the repository secret `SECOND_ACCOUNT_KEY`, a deploy key that can write to that one repository. No secret goes there: a job that reads one is refused. The pool hosts (`macpool`, `winpool`) need the tunnel secret and are not started by it | `test.yml` (`CI`), `ci_reuse.py record` |
 | `ci_reuse.py`, `test_ci_reuse.py` | result reuse: a job group (cli, server, e2e, the macOS/Windows jobs, the package builds) whose inputs (a hash of the tree without the modules it cannot read) were green on an earlier commit is not run again; a group's key leaves out the `*_test.go` files of the modules it does not run tests of (`TESTS`), so a test-only change reruns only the groups that run those tests; a group that only builds binaries (e2e, e2e-multi, smoke, package, edge's drain binary, console, mobile) is keyed by the Go source its builds compile (`PACKAGE_KEYS`, `go list -deps`: a `*.go` file no build compiles is no input) and by module when that listing fails; the keys are made once per commit by the job that plans the run (CircleCI `setup`, `changes` of `test.yml` and `mobile.yml`) and handed to the jobs (`reuse_keys`, `REUSE_KEYS`), which only ask git for the ref: no plan, no reuse; green groups are recorded as the refs `refs/ci-green/<group>/<key>` by the `CI` job (the `mobile` group, whose workflow `mobile.yml` is its own, by that workflow's `record` job). The tests check the table against `go.mod`, the paths each module reads and `continue.yml`. `ci-shard-circle.py` holds the measured e2e cell seconds | CircleCI (`hit`, second step of every job), `test.yml` (`changes`, `CI`) |
 | `ci-test.sh`, `circle-test.sh` | the committed HEAD on CI: the full suite (CircleCI and GitHub) or a narrowed job | manual (AGENTS.md); `.github/tests/test_ci_test.py` |
@@ -73,7 +73,7 @@ the hook of its own checkout. With an absolute path, every worktree runs the hoo
 | `verify-main-protection.py` | checks the rule on GitHub | **unreferenced** |
 | `release-version.sh` | release version format check | `release.yml` |
 | `console-prod.sh` | production console deploy (build: the `console-build` action of `release.yml` on a GitHub runner); `PB_CONSOLE_COMMIT` builds a given commit | the release script (`release.sh`, outside the repo), manual; `deploy/console-host/`, `deploy/paperboat-console.service` mention it |
-| `console-sourcemaps.sh` | uploads the console build's browser source maps to GlitchTip under its commit, then removes them from the build (token file `PB_GLITCHTIP_TOKEN_FILE`, default `~/.config/glitchtip/token`). With `PB_SOURCEMAP_KEEP=<dir>` it uploads nothing and keeps scripts and maps in `<dir>`: the image builds do this, and the release run stores them as `paperboat-sourcemaps-console` and `-admin`; `console-sourcemaps.sh <dir> . <commit>` uploads them later | `console-prod.sh`, `console/Dockerfile`, `admin/Dockerfile` |
+| `console-sourcemaps.sh` | uploads the console build's browser source maps to GlitchTip under its commit, then removes them from the build (token file `PB_GLITCHTIP_TOKEN_FILE`, default `~/.config/glitchtip/token`). With `PB_SOURCEMAP_KEEP=<dir>` it uploads nothing and keeps scripts and maps in `<dir>`: the image builds do this and keep them in the image under `/app/sourcemaps`, where `pbh` takes them for the tracker it runs; after `docker cp`, `console-sourcemaps.sh <dir> . <commit>` uploads them to another one | `console-prod.sh`, `console/Dockerfile`, `admin/Dockerfile` |
 
 ## Device qualification (manual, on test machines)
 
@@ -87,8 +87,7 @@ the hook of its own checkout. With an absolute path, every worktree runs the hoo
 
 | Directory | What | Called by |
 |---|---|---|
-| `device-smoke/` | the device suite and its unit tests | `make smoke`, `ci-job.sh smoke`, `release.yml` (final-recheck); see its README |
-| `quick-update/` | parallel feature runs after a build | `release.yml` (quick-update), `gate.sh` |
+| `device-smoke/` | the device suite and its unit tests | `make smoke`, `ci-job.sh smoke`; see its README |
 | `probe/` | production canary and console probes | `ci-job.sh policy`, `deploy/*canary*` units |
 | `e2e/` | core end-to-end (`TestE2ECore`) | `ci-job.sh e2e` |
 | `loadtest/` | scale and failover runs; `link_timing.py`: how long a link takes to work, stop and come back | manual (`link_timing.py` also in CI by hand: `TestE2ELinkTiming`); cited by `server/ee/e2e/load_postgres_test.go` and `device-smoke/perf_budgets.py` |
@@ -103,5 +102,4 @@ and name private test machines, so they never ship. Readers:
   worktrees, symlink `tools/device-smoke/results` to one directory.
 - `device-smoke/green_list.py` (checks that ever passed), `last_green.py` and `release_run.py`
   read the same directory (`last_green.py` also takes `--results-dir`).
-- `smoke.sh` and the other device scripts write there; the final-recheck run of `release.yml` uploads its own
-  `final-recheck-*` files as CI artifacts.
+- `smoke.sh` and the other device scripts write there.

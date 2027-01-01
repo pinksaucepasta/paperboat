@@ -9,7 +9,7 @@ import (
 )
 
 // The production claims function omits home_relay for a client whose capability version predates it, and keeps it
-// for one that understands it (incident 2026-11-19: older clients rejected the whole document).
+// for one that understands it: a client that does not rejects the whole document.
 func TestConfigurationClaimsOmitHomeRelayForOlderClients(t *testing.T) {
 	now := time.Now().UTC().Truncate(time.Second)
 	self, peer := contractBinding("usr_a", "machine_self", peernetwork.RoleMachine, 1), contractBinding("usr_a", "machine_peer", peernetwork.RoleMachine, 2)

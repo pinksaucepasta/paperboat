@@ -105,12 +105,10 @@ func (failingManager) Unset(context.Context, []string) error {
 	return errors.New("service manager refused")
 }
 
-// `pb env run` on a recipe machine through the real client and runtime answer (P-21): Paperboat's final refusal
-// (403 forbidden, 404 not_found_or_forbidden, invalid_grant, a 401 the renewal could not fix; or the recipe's own
-// final answer) fails and the command does not start. Only the server's own answer about the recipe removes the
-// local copy, where the daemon would remove it.
-// An outage, a 5xx, a bare 401, a pending delivery, a stopped runtime or no login of its own (a container's root)
-// still runs on the copy the daemon keeps, and the copy stays.
+// `pb env run` on a recipe machine through the real client and runtime answer: Paperboat's final refusal fails and the
+// command does not start. Only the server's own answer about the recipe removes the local copy. An outage, a 5xx, a
+// bare 401, a pending delivery, a stopped runtime or no login of its own (a container's root) still runs on the copy
+// the daemon keeps.
 func TestEnvRunFallsBackToTheRecipeCopyOnlyUntilPaperboatsFinalAnswer(t *testing.T) {
 	grant := &sessionauth.CredentialFailure{Cause: fmt.Errorf("refresh Paperboat session: %w", &api.APIError{Status: http.StatusBadRequest, Code: "invalid_grant"})}
 	bare401 := &api.APIError{Status: http.StatusUnauthorized, Code: "unauthenticated"}
@@ -119,7 +117,7 @@ func TestEnvRunFallsBackToTheRecipeCopyOnlyUntilPaperboatsFinalAnswer(t *testing
 	const (
 		user      = iota // the record is this user's own scope
 		readOnly         // a plain user reading root's machine-wide copy: it cannot remove it
-		userScope        // the daemon ran as this user (P-06): the copy is in its home
+		userScope        // the daemon ran as this user: the copy is in its home
 		managerFails
 	)
 	for _, tc := range []struct {

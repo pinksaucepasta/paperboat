@@ -31,7 +31,7 @@ func writeMachineTable(out io.Writer, machines []api.UserMachine, wide, lastKnow
 		} else if machine.Online {
 			seen = "now"
 		}
-		rows = append(rows, []string{machine.Alias, state, seen, firstNonEmpty(platformLabel(machine.Platform), "-"),
+		rows = append(rows, []string{machine.Alias, state, seen, firstNonEmpty(machineSystemLabel(machine), "-"),
 			firstNonEmpty(owner, "-"), firstNonEmpty(strings.Join(machine.Tags, ","), "-"), machineAccessLabel(machine, wide), machine.ID})
 	}
 	hidden := map[string]bool{"OWNER": oneOwner, "TAGS": noTags, "YOU MAY": fullAccess}
@@ -62,6 +62,8 @@ func machineAccessLabel(machine api.UserMachine, wide bool) string {
 	allowed := slices.Clone(machine.Permissions)
 	if machine.CanManage {
 		allowed = append(allowed, "manage")
+	} else if machine.CanMaintain {
+		allowed = append(allowed, "upkeep")
 	}
 	return firstNonEmpty(strings.ReplaceAll(strings.Join(allowed, ", "), "_", " "), "nothing")
 }

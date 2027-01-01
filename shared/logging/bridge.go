@@ -1,25 +1,17 @@
-// Package logging is the one logger setup of every Paperboat binary. It wraps a binary's own slog handler, which
-// keeps writing exactly what it wrote before, and hands each Error record (and each Warn record carrying Report) to
-// the component's error reporter, so nobody writes a reporting call next to a log call.
-//
-// The caller never waits for reporting: a forwarded record is read into a small content-free event, put on a bounded
-// queue without blocking, and sent from one background goroutine. A full queue drops the record and counts it.
-// Repeats from one source line are limited (reporting.FloodGuard), and the reporter applies its own limits behind
-// that.
-//
-// An event carries no text of the record: see reporting.LogEvent. A failure the code already reported explicitly is
-// not sent again when its record is logged with a context from reporting.MarkReported, and a record that reporting
-// itself logs (from the reporting, logging or sentry packages, or from inside a sink) never becomes an event.
-//
-// Prior art: Tailscale's types/logger RateLimitedFn (limit per format string, report what was held back) and its
-// logtail's bounded, lossy upload buffer; sentry-go's sentryslog handler forwards every attribute and sends on the
-// caller's goroutine, so it fits neither the privacy rules nor the forwarding path here.
+// Package logging is the one logger setup of every Paperboat binary. It wraps a binary's slog handler,
+// which keeps writing what it wrote, and hands each Error record (and each Warn carrying Report) to the
+// component's error reporter, so nobody writes a reporting call next to a log call.
+// The caller never waits: a record becomes a small event without the record's text (reporting.LogEvent) on
+// a bounded queue, sent from one goroutine; a full queue drops and counts. Repeats from one source line are
+// limited (reporting.FloodGuard). A record logged with a reporting.MarkReported context, or by the
+// reporting, logging or sentry packages or inside a sink, never becomes an event.
 package logging
 
 import (
+	"cmp"
 	"context"
 	"log/slog"
-	"path/filepath"
+	"maps"
 	"runtime"
 	"strings"
 	"sync"
@@ -194,7 +186,7 @@ func (b *Bridge) send(next item) {
 			return
 		}
 		if frame.File != "" {
-			event.SourceFile, event.SourceFunction, event.SourceLine = filepath.Base(frame.File), reporting.SafeSourceFunction(frame.Function), frame.Line
+			event.SourceFile, event.SourceFunction, event.SourceLine = reporting.SafeSourceFile(frame.File), reporting.SafeSourceFunction(frame.Function), frame.Line
 		}
 	}
 	// One limit per call site before the sink does any work for the record (the sink applies the same limit again,
@@ -294,6 +286,7 @@ type preset struct {
 	err       error
 	reference string
 	report    bool
+	fields    map[string]string // of log lines
 }
 
 func (p *preset) read(attr slog.Attr) {
@@ -321,17 +314,26 @@ func (h *handler) Enabled(ctx context.Context, level slog.Level) bool {
 }
 
 func (h *handler) Handle(ctx context.Context, record slog.Record) error {
-	// Everything below Warn costs this one comparison.
 	if record.Level >= slog.LevelWarn {
 		h.forward(ctx, record)
+	}
+	if record.Level >= slog.LevelInfo {
+		h.line(ctx, record)
 	}
 	return h.inner.Handle(ctx, record)
 }
 
 func (h *handler) WithAttrs(attrs []slog.Attr) slog.Handler {
 	next := &handler{inner: h.inner.WithAttrs(attrs), bridge: h.bridge, preset: h.preset}
+	next.preset.fields = maps.Clone(h.preset.fields)
 	for _, attr := range attrs {
 		next.preset.read(attr)
+		if value := reporting.LineField(attr); value != "" {
+			if next.preset.fields == nil {
+				next.preset.fields = map[string]string{}
+			}
+			next.preset.fields[attr.Key] = value
+		}
 	}
 	return next
 }
@@ -380,6 +382,54 @@ func (h *handler) forward(ctx context.Context, record slog.Record) {
 	default:
 		b.dropped.Add(1)
 	}
+}
+
+const ownCode = "github.com/pinksaucepasta/paperboat/"
+
+// line gives the record to a sink that takes log lines. Only what our own code logged: its messages are fixed words.
+func (h *handler) line(ctx context.Context, record slog.Record) {
+	b := h.bridge
+	if b == nil {
+		b = process.Load()
+	}
+	if b == nil || b.stopped.Load() {
+		return
+	}
+	box := b.sink.Load()
+	if box == nil {
+		return
+	}
+	sink, ok := box.sink.(reporting.LineSink)
+	if !ok {
+		return
+	}
+	frame, _ := runtime.CallersFrames([]uintptr{record.PC}).Next()
+	if !strings.HasPrefix(frame.Function, ownCode) || reportingItself(frame.Function) || !sink.AdmitLine() {
+		return
+	}
+	line := reporting.Line{At: record.Time, Level: "info", Message: record.Message, Fields: map[string]string{}}
+	if record.Level >= slog.LevelError {
+		line.Level = "error"
+	} else if record.Level >= slog.LevelWarn {
+		line.Level = "warn"
+	}
+	values := h.preset
+	maps.Copy(line.Fields, values.fields)
+	record.Attrs(func(attr slog.Attr) bool {
+		values.read(attr)
+		if value := reporting.LineField(attr); value != "" {
+			line.Fields[attr.Key] = value
+		}
+		return true
+	})
+	line.Reference = cmp.Or(reporting.SupportReference(ctx), supportref.FromContext(ctx), values.reference)
+	if values.err != nil {
+		projection := reporting.Project(values.err, reporting.Options{Classify: b.classify})
+		line.Fields["cause"], line.Fields["error_type"] = projection.Cause, projection.ErrorType
+		text := reporting.RawErrorText(values.err)
+		line.Fields["error"] = redact.ErrorText(text[:min(len(text), queuedErrorText)])
+	}
+	sink.CaptureLine(line)
 }
 
 func asksReport(record slog.Record) bool {

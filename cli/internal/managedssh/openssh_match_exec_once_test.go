@@ -12,7 +12,7 @@ import (
 	"time"
 )
 
-// P-15: OpenSSH ran the fragment's Match exec certificate helper twice per connection, because the fragment turned on
+// OpenSSH ran the fragment's Match exec certificate helper twice per connection, because the fragment turned on
 // CanonicalizeHostname and OpenSSH then parses the config a second time; each run is a whole pb process (0.7-1.4 s
 // right after a daemon restart). The real ssh evaluates pb's fragment and runs the helper once.
 func TestOpenSSHRunsTheCertificateHelperOncePerConnection(t *testing.T) {
@@ -53,10 +53,9 @@ func TestOpenSSHRunsTheCertificateHelperOncePerConnection(t *testing.T) {
 	}
 }
 
-// P-15: `pb ssh` made the certificate fresh in its own process, then OpenSSH started a second cold pb for the fragment's
-// certificate helper. With pb ssh's ready variable for the machine the real ssh runs no helper and still applies the
-// managed key and certificate; a plain ssh (no variable, or one for another machine, as under ProxyJump) runs the helper,
-// so its first connection and one after the certificate expired still get a certificate.
+// `pb ssh` makes the certificate in its own process. With its ready variable for the machine the real ssh runs no
+// certificate helper and still applies the managed key and certificate; a plain ssh (no variable, or one for another
+// machine, as under ProxyJump) runs the helper, so it still gets a certificate.
 func TestOpenSSHSkipsTheCertificateHelperOnlyForPbSSH(t *testing.T) {
 	ssh, err := exec.LookPath("ssh")
 	if err != nil {
@@ -110,8 +109,8 @@ func TestOpenSSHSkipsTheCertificateHelperOnlyForPbSSH(t *testing.T) {
 	}
 }
 
-// P-15: Windows pb ssh replaces the fragment's KnownHostsCommand (a pb process per connection) with a file it wrote.
-// The real ssh takes the file, quoted path and all, and runs no KnownHostsCommand.
+// Windows pb ssh replaces the fragment's KnownHostsCommand (a pb process per connection) with a file it wrote. The real
+// ssh takes the file, quoted path and all, and runs no KnownHostsCommand.
 func TestOpenSSHReadsPbSSHsKnownHostsFileInsteadOfTheCommand(t *testing.T) {
 	ssh, err := exec.LookPath("ssh")
 	if err != nil {

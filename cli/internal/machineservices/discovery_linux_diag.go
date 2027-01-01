@@ -12,10 +12,9 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-// listenersByDiag lists every user's TCP listeners and unconnected UDP sockets through NETLINK_SOCK_DIAG, the interface `ss -l` uses. The kernel
-// walks only its listening-socket table, so the cost follows the number of listeners; reading /proc/net/tcp renders
-// every socket of the machine (about 15 us each, so a machine with 5,000 connections spent 70 ms of CPU every two
-// seconds in the worker's port watch, which was most of an idle worker's CPU in the 2026-11-11 pprof).
+// listenersByDiag lists every user's TCP listeners and unconnected UDP sockets through NETLINK_SOCK_DIAG, the interface
+// `ss -l` uses. The kernel walks only its listening-socket table, so the cost follows the number of listeners; reading
+// /proc/net/tcp renders every socket of the machine.
 func listenersByDiag(ctx context.Context, ownerUID uint64) ([]Service, error) {
 	fd, err := unix.Socket(unix.AF_NETLINK, unix.SOCK_RAW|unix.SOCK_CLOEXEC, unix.NETLINK_SOCK_DIAG)
 	if err != nil {

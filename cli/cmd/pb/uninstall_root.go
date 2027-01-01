@@ -11,8 +11,7 @@ import (
 )
 
 // rootUninstall is the removal the root CLI runs after paperboatd's OpUninstall stopped both children and the machine
-// guard, or when the service is already down (Fable D15): hostinstall.Uninstall from P5 (Unix) and P6 (Windows),
-// after the guard's purge.
+// guard, or when the service is already down: hostinstall.Uninstall, after the guard's purge.
 func rootUninstall(command *cobra.Command) error {
 	return uninstallGuardFirst(command.Context(), purgeMachineGuard, hostinstall.Uninstall)
 }

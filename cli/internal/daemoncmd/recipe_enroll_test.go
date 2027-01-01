@@ -82,8 +82,8 @@ func TestHostChildRecipeEnrollSignsInSetsUpAndAnswersOnce(t *testing.T) {
 	}
 }
 
-// L13: binding again on a machine whose sign-in the server rejects (removed since: recipe revoked, lifetime,
-// offline) answers how to start over, as the server's refusal, and stores nothing; any other probe failure binds.
+// Binding again on a machine whose sign-in the server rejects answers how to start over, as the server's refusal, and
+// stores nothing; any other probe failure binds.
 func TestRecipeEnrollRefusesRemovedMachine(t *testing.T) {
 	key := recipekey.File{TokenID: "abcdefgh23", PrivateKey: bytes.Repeat([]byte{5}, 32), Machine: bytes.Repeat([]byte{9}, 32)}
 	session := clientapi.TokenSet{AccessToken: "at", RefreshToken: "rt", TokenType: "Bearer", ExpiresIn: 600, CLIClientSessionID: "cs_1"}
@@ -114,7 +114,7 @@ func TestRecipeEnrollRefusesRemovedMachine(t *testing.T) {
 	}
 }
 
-// L14: the setup child gets the pairing's machine name as one argument, only when one was given.
+// The setup child gets the pairing's machine name as one argument, only when one was given.
 func TestRecipeSetupArgs(t *testing.T) {
 	if got := strings.Join(recipeSetupArgs("/state/runtime", ""), " "); got != "setup --enroll-only --state-root /state/runtime" {
 		t.Fatalf("args = %q", got)
@@ -139,8 +139,7 @@ func recipeEnrollConfig(t *testing.T) *config.Config {
 // Only what reached nothing on the server is undone: a failed key save or the server's final refusal of setup put the
 // previous sign-in and recipe key back and answer that the session was not kept (root revokes it; a refusal keeps the
 // server's sentence). Any other setup failure keeps the recipe sign-in and root's key, since the server may have added
-// the machine with it; a failed sign-in has nothing to undo (main's TestRecipePairUndoesItsSignInWhenSetupIsRefused,
-// in the host child).
+// the machine with it; a failed sign-in has nothing to undo.
 func TestHostChildRecipeEnrollUndoesOnlyWhatReachedNoServer(t *testing.T) {
 	session := clientapi.TokenSet{AccessToken: "at", RefreshToken: "rt", TokenType: "Bearer", ExpiresIn: 600, CLIClientSessionID: "cs_1", Scope: "recipe"}
 	key := recipekey.File{TokenID: "abcdefgh23", PrivateKey: bytes.Repeat([]byte{5}, 32), Machine: bytes.Repeat([]byte{9}, 32)}
@@ -230,7 +229,7 @@ func TestHostChildRecipeEnrollUndoesOnlyWhatReachedNoServer(t *testing.T) {
 }
 
 // A recipe key that exists but cannot be read stops the pairing before it signs in, so an undo never deletes it; root
-// revokes the session nobody kept (main's TestRecipePairStopsOnAnUnreadableRecipeKey, in the host child).
+// revokes the session nobody kept.
 func TestHostChildRecipeEnrollStopsOnAnUnreadableRecipeKey(t *testing.T) {
 	cfg := recipeEnrollConfig(t)
 	// A directory where the key file belongs: reading it fails with something other than not-exist.
