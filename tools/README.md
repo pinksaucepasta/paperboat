@@ -81,7 +81,6 @@ the hook of its own checkout. With an absolute path, every worktree runs the hoo
 |---|---|---|
 | `fresh-host.sh` | sourced: a throwaway systemd container | the `qualify-*.sh` scripts, `helper/deploy/qualify-fresh-host.sh` |
 | `qualify-full-disk.sh`, `qualify-logout-survival.sh`, `qualify-pb-installer.sh`, `qualify-revoked-machine.sh`, `qualify-ssh-trust-host.sh`, `qualify-uninstall-inventory.sh` | one scenario each, repeatable on a fresh host | **unreferenced** by code; run by hand |
-| `progress.py`, `test_progress.py` | renders `CHECKLIST.md` as a progress page | **unreferenced**; goes away with `CHECKLIST.md` |
 
 ## Directories
 
