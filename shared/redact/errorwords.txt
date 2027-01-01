@@ -882,6 +882,7 @@ budget
 budgets
 buffer
 bug
+bug_reports
 bugreport
 bugreport_cleanup_failed
 bugreport_failed
@@ -2375,6 +2376,7 @@ ended
 ended_access_sessions
 ended_announcements
 ended_at
+ended_by_peer
 ended_deliveries
 ended_publications
 ended_sessions
@@ -3065,12 +3067,14 @@ guest_token
 h2
 h2c
 h3
+had
 half
 half-close
 half_close
 hand
 hand-off
 handed
+handed_over
 handing
 handle
 handler
@@ -3835,6 +3839,7 @@ lan_access
 lan_blocked
 lan_discover
 lan_elsewhere
+lan_exit_off
 lan_machine_offline
 lan_no_access
 lan_not_answering
@@ -4050,7 +4055,6 @@ local_gateway
 local_gateway_failed
 local_http
 local_https
-local_https_drain_deadline
 local_io
 local_key_id
 local_lease
@@ -4618,7 +4622,6 @@ mode_forbids_publication
 module
 moment
 monitor
-mono
 monotonic
 month
 month_start
@@ -4725,6 +4728,7 @@ netstat
 network
 network_approved
 network_change_pending
+network_changed
 network_cost
 network_days
 network_down
@@ -4815,6 +4819,7 @@ no_reader
 no_ready_edge_targets
 no_relay
 no_relay_answered
+no_reply
 no_rule
 no_scope
 no_ssh_target
@@ -5204,6 +5209,7 @@ output_interval_samples
 output_key_lag
 output_stream_open_failed
 output_symlink
+outran
 outside
 outside_container
 outside_home
@@ -5561,6 +5567,7 @@ path_prefix
 path_rules
 path_style
 path_transition
+path_unknown
 paths
 pattern
 pause
@@ -5915,7 +5922,6 @@ printable
 printed
 prior
 priority
-privacy
 privacy_missing
 privacy_url
 private
@@ -7855,6 +7861,7 @@ statistics
 statm
 stats_reset
 status
+status-bar
 status_bar
 status_changed
 status_class

@@ -145,7 +145,7 @@ func (l *LocalHTTPS) drain(ctx context.Context, listenerDone <-chan struct{}) {
 		}
 		select {
 		case <-ctx.Done():
-			slog.Warn("local_https_drain_deadline", "reason", "drain_deadline", "open_connections", open)
+			slog.Warn("local https: connections still open at the end of the restart wait were cut", "reason", "drain_deadline", "open_connections", open)
 			return
 		case <-ticker.C:
 		}
