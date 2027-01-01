@@ -166,6 +166,7 @@ type Inventory struct {
 	projectionMachines []api.UserMachine
 	held               bool
 	failed             atomic.Bool
+	unheard            bool        // all was well until the server stopped answering the list; guarded by mu
 	accountFailed      atomic.Bool // the last account read failed: the timer repeats it
 	warmed             bool
 	readAllAt          time.Time
@@ -340,6 +341,7 @@ func (i *Inventory) refresh(ctx context.Context, reads Reads) (refreshErr error)
 	portal := i.captivePortalBlocks(ctx, sourceErr, reconcileErr)
 	i.captive.Store(portal)
 	now := i.clock().UTC()
+	i.unheard = (i.held || i.unheard) && sourceErr != nil && controlPlaneUnreachable(sourceErr, i.apiHost())
 	i.held = sourceErr == nil && reconcileErr == nil
 	if i.held && reads&ReadAll == ReadAll {
 		i.readAllAt = now

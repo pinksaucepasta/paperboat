@@ -1623,6 +1623,55 @@ func TestInventoryRestartsTheOutageBackoffWhenTheStreamRecovers(t *testing.T) {
 	}
 }
 
+// After an outage the list is read again only within half a minute, but the server answers: nothing is degraded meanwhile.
+func TestInventoryIsReadyOnceTheStreamIsBackBeforeTheListIsRead(t *testing.T) {
+	source := &outageSource{}
+	store, err := localapi.NewSnapshotStore(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	hub := machineevents.NewPushed()
+	inventory, err := NewInventory(InventoryConfig{Source: source, Store: store, RefreshInterval: time.Hour, RequestTimeout: time.Second, Events: hub.Subscribe(machineevents.TopicInventory)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	hub.Push(nil, true)
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan error, 1)
+	go func() { done <- inventory.Run(ctx) }()
+	defer func() {
+		cancel()
+		<-done
+	}()
+	wait := func(state string) {
+		t.Helper()
+		for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(10 * time.Millisecond) {
+			snapshot, err := store.Snapshot(t.Context())
+			if err == nil && snapshot.DaemonState == state {
+				if len(snapshot.Machines) != 1 || state == "ready" && len(snapshot.Health) != 0 {
+					t.Fatalf("%s: %+v", state, snapshot)
+				}
+				return
+			}
+			if time.Now().After(deadline) {
+				t.Fatalf("daemon state %q, want %q", snapshot.DaemonState, state)
+			}
+		}
+	}
+	wait("ready")
+	time.Sleep(time.Second) // the wake of the first push is answered
+	source.failures.Store(1 << 20)
+	hub.Push(nil, false)
+	_ = inventory.Refresh(ctx)
+	wait("degraded")
+	listings := source.calls.Load()
+	hub.Push(nil, true)
+	wait("ready")
+	if got := source.calls.Load(); got != listings {
+		t.Fatalf("the list was read %d times at once", got-listings)
+	}
+}
+
 // Home and pb ls draw a machine from the service's entry: what they show and offer must be in it.
 func TestMapMachinesKeepsWhatTheMachineListsShow(t *testing.T) {
 	machine := api.UserMachine{ID: "m", Alias: "box", State: "online", Online: true, CanManage: true, Permissions: []string{}, InstallationGeneration: 1}

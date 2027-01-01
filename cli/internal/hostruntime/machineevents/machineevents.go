@@ -580,6 +580,14 @@ func (s *Subscription) Healthy() bool {
 	return s != nil && s.hub.Healthy()
 }
 
+// Recovered is the hub's.
+func (s *Subscription) Recovered() <-chan struct{} {
+	if s == nil {
+		return nil
+	}
+	return s.hub.Recovered()
+}
+
 // Changed exposes wake-ups for consumers that already have their own loop and timer.
 func (s *Subscription) Changed() <-chan struct{} {
 	if s == nil {

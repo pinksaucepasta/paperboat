@@ -4,6 +4,7 @@ import (
 	"context"
 	"time"
 
+	"github.com/pinksaucepasta/paperboat/cli/internal/localapi"
 	"github.com/pinksaucepasta/paperboat/shared/safego"
 )
 
@@ -13,6 +14,26 @@ func (i *Inventory) RequestRefresh() { signal(i.wake) }
 // LocalChange asks it to apply what it holds again, for a change on this computer the server has no part in (managed
 // SSH became ready, or its setup is tried again). It never blocks.
 func (i *Inventory) LocalChange() { signal(i.localWake) }
+
+// serverAnswers ends what only the silent server had made degraded: the change stream is back, and the list is read again
+// within half a minute, spread so that all computers do not ask at once.
+func (i *Inventory) serverAnswers() {
+	i.mu.Lock()
+	defer i.mu.Unlock()
+	if !i.unheard || !i.events.Healthy() {
+		return
+	}
+	i.unheard = false
+	i.captive.Store(false)
+	_, _ = i.store.Update(i.clock().UTC(), func(current *localapi.Snapshot) (localapi.Snapshot, error) {
+		if current == nil || current.DaemonState != "degraded" {
+			return localapi.Snapshot{}, errNothingToPublish
+		}
+		desired := *current
+		desired.DaemonState, desired.Health = "ready", nil
+		return desired, nil
+	})
+}
 
 // Run reads everything once, then coalesces topic moves and local wakes into one bounded debounce; each pass asks the
 // server only for what its wakes can have changed (Reads). Refused event waits read everything immediately; outages
@@ -137,6 +158,8 @@ func (i *Inventory) Run(ctx context.Context) error {
 			onInbox()
 		case <-i.events.Changed():
 			onEvent()
+		case <-i.events.Recovered():
+			i.serverAnswers()
 		case <-i.completionWake:
 			onCompletion()
 		case <-pending:
