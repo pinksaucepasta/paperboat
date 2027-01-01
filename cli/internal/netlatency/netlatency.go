@@ -235,7 +235,7 @@ type Watcher struct {
 	Targets func(context.Context) ([]Target, error)
 	Observe func(ctx context.Context, at time.Time, woke bool, probed []string, measurements []Measurement)
 	Dial    Dial
-	First   time.Duration // zero means 5 s
+	First   time.Duration // zero means 1 s
 	Every   time.Duration // zero means WatchInterval
 	// Wake, when set, returns a channel that fires on a network or link change; the watcher then probes at once. It is
 	// asked again before each wait (the runtime behind it can be replaced).
@@ -245,9 +245,9 @@ type Watcher struct {
 	recent map[string][]int64
 }
 
-// Run blocks until ctx ends. A failed round is retried at the next interval.
+// Run blocks until ctx ends. Until a relay has answered, a failed round is retried sooner, doubling up to the interval.
 func (w *Watcher) Run(ctx context.Context) {
-	wait := cmpOr(w.First, 5*time.Second)
+	wait, answered := cmpOr(w.First, time.Second), false
 	for {
 		var wake <-chan struct{}
 		if w.Wake != nil {
@@ -264,8 +264,12 @@ func (w *Watcher) Run(ctx context.Context) {
 			timer.Stop()
 			woke = true
 		}
-		w.round(ctx, woke)
-		wait = cmpOr(w.Every, WatchInterval)
+		answered = w.round(ctx, woke) || answered
+		if answered {
+			wait = cmpOr(w.Every, WatchInterval)
+		} else {
+			wait = min(2*wait, cmpOr(w.Every, WatchInterval))
+		}
 	}
 }
 

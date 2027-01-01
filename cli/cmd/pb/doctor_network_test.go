@@ -42,6 +42,8 @@ func TestDoctorWarnsWithoutAHomeRelayWhileRelaysExist(t *testing.T) {
 		{&localapi.HomeRelay{NodeID: "a"}, []localapi.RelayCandidate{silent}, doctorpkg.StatusPass},
 		{nil, nil, doctorpkg.StatusPass},
 		{nil, []localapi.RelayCandidate{silent}, doctorpkg.StatusWarning},
+		// Just after a restart a relay has answered and the home relay is not chosen yet: no fault.
+		{nil, []localapi.RelayCandidate{{Roles: []string{"relay"}, ProbedAt: 1}}, doctorpkg.StatusPending},
 	} {
 		if got := doctorHomeRelayCheck(t.Context(), test.home, inventory(test.candidates...)); got.Status != test.status {
 			t.Fatalf("home=%v candidates=%d: %+v", test.home, len(test.candidates), got)

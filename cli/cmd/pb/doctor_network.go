@@ -101,7 +101,9 @@ func doctorHomeRelayCheck(ctx context.Context, home *localapi.HomeRelay, invento
 	case !answered:
 		check.Summary = "No relay answers from this computer."
 	default:
-		check.Summary = "This computer has no home relay yet."
+		// Relays answer, so the service is choosing: the round that names the home relay runs just after it starts.
+		check.Status, check.Summary = doctorpkg.StatusPending, "This computer is still choosing its home relay."
+		return check
 	}
 	check.Status = doctorpkg.StatusWarning
 	check.Recovery = "Machines that cannot reach this computer directly cannot connect to it. Check its network, firewall and DNS, then run `pb relay list`."
