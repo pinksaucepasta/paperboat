@@ -52,7 +52,7 @@ type RowsProps<R> = {
   rowProps?: (row: R) => RowProps
   /** Placeholder rows while loading: as many as the list had last time, and this many before anything is known of it. */
   placeholders?: number
-  /** The key the caller itself keeps the count under (`placeholders` is that count then), for the static shell (ShellRowCount). */
+  /** The key the caller itself keeps the count under (`placeholders` is that count then), for server-made HTML (ShellRowCount). */
   countKey?: string
   /** A line under the last row too. */
   lastLine?: boolean
