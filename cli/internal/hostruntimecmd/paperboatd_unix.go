@@ -66,11 +66,20 @@ type childAccount struct {
 	Shell  string
 }
 
+// accountGone: the recorded login user was deleted, or its name now has another uid.
+type accountGone struct{ error }
+
+func (e accountGone) Unwrap() error { return e.error }
+
 // lookupChildAccount resolves the recorded login user and checks it still has the recorded uid.
 func lookupChildAccount(record statedir.Install) (childAccount, error) {
 	account, err := user.Lookup(record.LoginUser)
 	if err != nil {
-		return childAccount{}, fmt.Errorf("the login user %s does not exist on this computer: %w", record.LoginUser, err)
+		missing := fmt.Errorf("the login user %s does not exist on this computer: %w", record.LoginUser, err)
+		if unknown := user.UnknownUserError(""); errors.As(err, &unknown) {
+			return childAccount{}, accountGone{missing}
+		}
+		return childAccount{}, missing
 	}
 	uid, uidErr := strconv.ParseUint(account.Uid, 10, 32)
 	gid, gidErr := strconv.ParseUint(account.Gid, 10, 32)
@@ -78,7 +87,7 @@ func lookupChildAccount(record statedir.Install) (childAccount, error) {
 		return childAccount{}, err
 	}
 	if record.UID >= 0 && uint64(record.UID) != uid {
-		return childAccount{}, paperboatdRefusal(fmt.Sprintf("the login user %s now has uid %d, not the recorded %d: an administrator can run pb set --user %s", record.LoginUser, uid, record.UID, record.LoginUser))
+		return childAccount{}, accountGone{paperboatdRefusal(fmt.Sprintf("the login user %s now has uid %d, not the recorded %d: an administrator can run pb set --user %s", record.LoginUser, uid, record.UID, record.LoginUser))}
 	}
 	groups := []uint32{uint32(gid)}
 	if ids, err := account.GroupIds(); err == nil {
@@ -519,10 +528,18 @@ func (p *unixPlatform) StopSessions(ctx context.Context, record statedir.Install
 	ctx, cancel := context.WithTimeout(ctx, sessionsStopLimit)
 	defer cancel()
 	command, err := p.command(ctx, record, nil, "daemon", "__sessions", "--stop")
+	if gone := (accountGone{}); errors.As(err, &gone) {
+		return nil // nothing to stop, as for the uninstall (hostinstall.ErrLoginUserGone)
+	}
 	if err != nil {
 		return err
 	}
-	return command.Run()
+	said := &limitedBuffer{limit: 4 << 10}
+	command.Stderr = io.MultiWriter(p.stderr, said)
+	if err := command.Run(); err != nil {
+		return fmt.Errorf("pb daemon __sessions --stop: %w: %s", err, bytes.TrimSpace(said.Bytes()))
+	}
+	return nil
 }
 
 // RunUserDir runs `pb daemon __userdir <op>` as the login user and returns its stdout (bounded). paperboatd never

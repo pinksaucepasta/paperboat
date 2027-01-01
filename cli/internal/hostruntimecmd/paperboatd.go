@@ -514,7 +514,7 @@ func (d *paperboatd) Reset(ctx context.Context) error {
 		record := d.current()
 		if err := d.platform.StopSessions(ctx, record); err != nil {
 			// Wiping under a live sessions process would remove the files that name it.
-			return fmt.Errorf("ending the open terminals failed: %w", err)
+			return fmt.Errorf("ending the open terminals failed, so nothing was reset; restart this computer, then run pb reset again: %w", err)
 		}
 		if d.platform.Root() {
 			if err := d.removeRecipe(ctx); err != nil {
@@ -620,7 +620,12 @@ func (d *paperboatd) Uninstall(ctx context.Context) error {
 	d.retired = true
 	stopGuard := d.stopGuard
 	d.mu.Unlock()
-	err := errors.Join(d.stopHost(ctx), d.platform.StopSessions(ctx, d.current()), d.forgetOwner(ctx))
+	err := d.stopHost(ctx)
+	// Not the uninstall's answer: the removal that follows ends every process of this install, with more rights.
+	if stopErr := d.platform.StopSessions(ctx, d.current()); stopErr != nil {
+		fmt.Fprintln(d.stderr, "paperboatd: ending the terminals failed, left to the removal:", stopErr)
+	}
+	err = errors.Join(err, d.forgetOwner(ctx))
 	if d.ownsInstall() {
 		err = errors.Join(err, d.removeRecipe(ctx)) // no recipe ENV outlives the install
 	}
@@ -651,13 +656,11 @@ func (d *paperboatd) SetUser(ctx context.Context, args adminapi.SetUserArgs) err
 		return paperboatdRefusal(name + " is already this computer's login user")
 	}
 	var stopped error
+	var old string
 	err = d.hold(ctx, func() error {
 		previous := d.current()
-		// A failure does not block the change (the old account may be gone); it is reported after it.
-		stopped = d.platform.StopSessions(ctx, previous)
-		if stopped != nil {
-			stopped = fmt.Errorf("ending %s's open terminals failed: %w", previous.LoginUser, stopped)
-		}
+		// A failure does not block the change; it is reported after it.
+		old, stopped = previous.LoginUser, d.platform.StopSessions(ctx, previous)
 		// The trusted account goes first: a crash after it leaves the new user with none, never the old user's.
 		if err := d.forgetOwner(ctx); err != nil {
 			return err
@@ -688,7 +691,13 @@ func (d *paperboatd) SetUser(ctx context.Context, args adminapi.SetUserArgs) err
 		}
 		return errors.Join(changed, d.platform.StartSessions(ctx, record))
 	})
-	return errors.Join(err, stopped)
+	switch {
+	case stopped == nil:
+		return err
+	case err == nil:
+		return fmt.Errorf("the login user was changed to %s, but %s's terminals may still run; restart this computer to end them: %w", next.LoginUser, old, stopped)
+	}
+	return errors.Join(err, fmt.Errorf("ending %s's open terminals failed: %w", old, stopped))
 }
 
 // sameLoginUser: Windows records have UID -1 on both sides, so they are the same account only by SID; Unix by UID.

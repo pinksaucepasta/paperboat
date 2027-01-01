@@ -38,13 +38,18 @@ func currentSessionsAccount() (sessionsAccount, error) {
 	return sessionsAccount{uid: 0, gid: 0, sid: sid, home: filepath.Clean(home), shell: filepath.Join(system, "cmd.exe")}, nil
 }
 
-// stopUnlistedSessions ends this account's `daemon __sessions` processes of the install at executable, also one
-// whose pb.exe an update or install moved aside. Each is ended while its query handle is open, so the ID is not reused.
+// stopUnlistedSessions is stopSessionsOf for the calling account.
 func stopUnlistedSessions(ctx context.Context, executable string) error {
 	sid, err := currentWindowsSID()
 	if err != nil {
 		return err
 	}
+	return stopSessionsOf(ctx, executable, sid)
+}
+
+// stopSessionsOf ends sid's `daemon __sessions` processes of the install at executable, also one whose pb.exe an
+// update or install moved aside. Each is ended while its query handle is open, so the ID is not reused.
+func stopSessionsOf(ctx context.Context, executable, sid string) error {
 	snapshot, err := windows.CreateToolhelp32Snapshot(windows.TH32CS_SNAPPROCESS, 0)
 	if err != nil {
 		return fmt.Errorf("listing processes to end the terminals: %w", err)

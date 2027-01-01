@@ -1129,13 +1129,17 @@ func stopInstalledPrograms(stopPaperboat, removeSSHD, terminate func() error) (s
 	return sshdErr, errors.Join(err, terminate())
 }
 
-// IsInstalledImage reports whether image is a pb of the install at installed: pb.exe itself, or one an update or an
-// install moved aside while it ran (pb.old-<version>.exe, .pb.exe.pb-install-previous, pb.exe.delete-<time>). Only
-// SYSTEM and Administrators write that folder.
+// IsInstalledImage reports whether image runs from the file at installed. For pb.exe also a pb an update or an install
+// moved aside while it ran (pb.old-<version>.exe, .pb.exe.pb-install-previous, pb.exe.delete-<time>): only SYSTEM and
+// Administrators write that folder.
 func IsInstalledImage(image, installed string) bool {
-	image = filepath.Clean(image)
+	image, installed = filepath.Clean(image), filepath.Clean(installed)
+	if strings.EqualFold(image, installed) {
+		return true
+	}
 	name := strings.ToLower(strings.TrimPrefix(filepath.Base(image), "."))
-	return strings.EqualFold(filepath.Dir(image), filepath.Dir(installed)) && strings.HasPrefix(name, "pb.")
+	return strings.EqualFold(filepath.Base(installed), "pb.exe") && strings.EqualFold(filepath.Dir(image), filepath.Dir(installed)) &&
+		strings.HasPrefix(name, "pb.")
 }
 
 // terminateInstalledProcesses ends every process whose image is a pb of the install (IsInstalledImage), except this one and its ancestors.

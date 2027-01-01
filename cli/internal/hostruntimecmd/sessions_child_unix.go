@@ -5,6 +5,7 @@ package hostruntimecmd
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"syscall"
@@ -61,7 +62,9 @@ func stopUnlistedSessions(ctx context.Context, executable string) error {
 	pids, err := hostinstall.SessionsProcesses(ctx, executable, os.Geteuid())
 	errs := []error{err}
 	for _, pid := range pids {
-		errs = append(errs, stopSessionsProcess(ctx, pid))
+		if err := stopSessionsProcess(ctx, pid); err != nil {
+			errs = append(errs, fmt.Errorf("ending the terminals process %d failed: %w", pid, err))
+		}
 	}
 	return errors.Join(errs...)
 }

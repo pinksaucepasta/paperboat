@@ -423,6 +423,16 @@ func runsSessions(ctx context.Context, pid int, binary string) bool {
 // procRoot is /proc; tests replace it.
 var procRoot = "/proc"
 
+// namespaces names the pid and mount namespace of a procRoot entry, "" when it cannot be read.
+func namespaces(entry string) string {
+	pid, pidErr := os.Readlink(filepath.Join(procRoot, entry, "ns", "pid"))
+	mount, mountErr := os.Readlink(filepath.Join(procRoot, entry, "ns", "mnt"))
+	if pidErr != nil || mountErr != nil {
+		return ""
+	}
+	return pid + " " + mount
+}
+
 type runningProcess struct {
 	exe string
 	uid int
@@ -435,6 +445,11 @@ func processExecutables(ctx context.Context) (map[int]runningProcess, error) {
 		if err != nil {
 			return nil, err
 		}
+		// A container's processes show here with the same uid and path; only this process's namespaces are ours.
+		own := namespaces("self")
+		if own == "" {
+			return nil, errors.New("reading this process's namespaces in /proc failed")
+		}
 		for _, entry := range entries {
 			pid, err := strconv.Atoi(entry.Name())
 			if err != nil {
@@ -442,7 +457,7 @@ func processExecutables(ctx context.Context) (map[int]runningProcess, error) {
 			}
 			exe, err := os.Readlink(filepath.Join(procRoot, entry.Name(), "exe"))
 			info, statErr := os.Stat(filepath.Join(procRoot, entry.Name()))
-			if err != nil || statErr != nil {
+			if err != nil || statErr != nil || namespaces(entry.Name()) != own {
 				continue
 			}
 			if stat, ok := info.Sys().(*syscall.Stat_t); ok {

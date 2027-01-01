@@ -106,7 +106,9 @@ func StopSessionsChildren(ctx context.Context) error {
 	pids, err := sessionowner.RunningSessionsPIDs()
 	errs := []error{err}
 	for _, pid := range pids {
-		errs = append(errs, stopSessionsProcess(ctx, pid))
+		if err := stopSessionsProcess(ctx, pid); err != nil {
+			errs = append(errs, fmt.Errorf("ending the terminals process %d failed: %w", pid, err))
+		}
 	}
 	executable, err := os.Executable()
 	if err == nil {
