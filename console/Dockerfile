@@ -5,7 +5,8 @@ WORKDIR /src
 COPY . .
 RUN console/tools/build-terminal-wasm.sh && console/tools/build-environment-vault-wasm.sh
 
-# The production dependencies of the platform the image is for (sharp's binaries differ), installed without emulation.
+# The production dependencies of the platform the image is for (compiled ones differ), installed without emulation.
+# Without sharp, Next's image library: no page optimises images, and it carries libvips (LGPL).
 FROM --platform=$BUILDPLATFORM oven/bun:1.4.5@sha256:3aa040e5445efa09d75bb428a64ba50db13e2b3ac9b6b0c7f145615f62b2ee18 AS deps
 ARG TARGETARCH
 WORKDIR /src
@@ -19,7 +20,8 @@ COPY packages/ui/package.json packages/ui/
 COPY status/package.json status/
 COPY console/patches console/patches
 RUN case "${TARGETARCH}" in amd64) cpu=x64 ;; arm64) cpu=arm64 ;; *) echo "unsupported architecture ${TARGETARCH}" >&2; exit 1 ;; esac \
-  && bun install --frozen-lockfile --production --filter ./console --os=linux --cpu="$cpu"
+  && bun install --frozen-lockfile --production --filter ./console --os=linux --cpu="$cpu" \
+  && rm -rf node_modules/.bun/sharp@* node_modules/.bun/@img+* node_modules/.bun/node_modules/sharp node_modules/.bun/node_modules/@img
 
 FROM --platform=$BUILDPLATFORM oven/bun:1.4.5@sha256:3aa040e5445efa09d75bb428a64ba50db13e2b3ac9b6b0c7f145615f62b2ee18 AS build
 ARG PAPERBOAT_COMMIT

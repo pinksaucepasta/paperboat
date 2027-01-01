@@ -21,6 +21,8 @@ const release =
 
 const nextConfig: NextConfig = {
   env: { NEXT_PUBLIC_SENTRY_RELEASE: release ?? "" },
+  // No page optimises images, and the images are built without sharp (admin/Dockerfile).
+  images: { unoptimized: true },
   // The workspace: packages/ui and the root node_modules are outside this folder.
   turbopack: { root: join(import.meta.dirname, "..") },
   // Only for a build whose maps tools/release/console-sourcemaps.sh uploads and deletes.
