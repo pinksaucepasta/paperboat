@@ -7,12 +7,9 @@ import (
 	"context"
 	"crypto/ed25519"
 	"crypto/rand"
-	"encoding/base64"
-	"encoding/json"
 	"errors"
 	"io"
 	"os"
-	"sync"
 	"testing"
 	"time"
 
@@ -23,146 +20,16 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/process"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/protocol"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/pty"
-	hostruntime "github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/runtime"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/server"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/session"
 	"github.com/pinksaucepasta/paperboat/cli/internal/resolver"
 	"github.com/pinksaucepasta/paperboat/cli/internal/shorttemp"
 )
 
-type execCanaryClock struct{ now time.Time }
-
-func (c execCanaryClock) Now() time.Time { return c.now }
-
 type execCanaryLauncher struct{}
 
 func (execCanaryLauncher) Launch(context.Context, process.LaunchRequest) (session.Snapshot, error) {
 	return session.Snapshot{}, errors.New("terminal launch is unavailable in exec canary")
-}
-
-type execCanaryWire struct {
-	clientToServer chan execMessage
-	serverToClient chan execMessage
-	done           chan struct{}
-	closeOnce      sync.Once
-}
-
-func newExecCanaryWire() *execCanaryWire {
-	return &execCanaryWire{clientToServer: make(chan execMessage, 32), serverToClient: make(chan execMessage, 32), done: make(chan struct{})}
-}
-
-func (w *execCanaryWire) Read([]byte) (int, error) {
-	return 0, errors.New("application framing required")
-}
-func (w *execCanaryWire) Write(value []byte) (int, error) { return len(value), nil }
-func (w *execCanaryWire) Close() error {
-	w.closeOnce.Do(func() { close(w.done) })
-	return nil
-}
-
-func (w *execCanaryWire) ReadMessage(ctx context.Context) (helperMessageType, []byte, error) {
-	select {
-	case message := <-w.serverToClient:
-		return message.kind, message.data, nil
-	case <-ctx.Done():
-		return 0, nil, ctx.Err()
-	case <-w.done:
-		return 0, nil, io.EOF
-	}
-}
-
-func (w *execCanaryWire) WriteMessage(ctx context.Context, kind helperMessageType, data []byte) error {
-	select {
-	case w.clientToServer <- execMessage{kind: kind, data: append([]byte(nil), data...)}:
-		return nil
-	case <-ctx.Done():
-		return ctx.Err()
-	case <-w.done:
-		return io.ErrClosedPipe
-	}
-}
-
-func (w *execCanaryWire) ReadApplication() (protocol.Frame, []byte, error) {
-	select {
-	case message := <-w.clientToServer:
-		if message.kind == helperBinaryMessage {
-			return protocol.Frame{}, message.data, nil
-		}
-		var frame protocol.Frame
-		if message.kind != helperStructuredMessage || json.Unmarshal(message.data, &frame) != nil {
-			return protocol.Frame{}, nil, errors.New("invalid canary client frame")
-		}
-		return frame, nil, nil
-	case <-w.done:
-		return protocol.Frame{}, nil, io.EOF
-	}
-}
-
-func (w *execCanaryWire) WriteStructured(frame protocol.Frame) error {
-	encoded, err := json.Marshal(frame)
-	if err != nil {
-		return err
-	}
-	return w.sendServer(execMessage{kind: helperStructuredMessage, data: encoded})
-}
-
-func (w *execCanaryWire) WriteBinary(frame protocol.BinaryFrame) error {
-	return w.WriteTerminalOutput(1, frame)
-}
-
-func (w *execCanaryWire) WriteTerminalOutput(streamID uint32, frame protocol.BinaryFrame) error {
-	encoded, err := protocol.EncodeTerminalOutputGated(protocol.TerminalOutputFrame{Channel: frame.Channel, StreamID: streamID, StartSequence: frame.StartSequence, Data: frame.Data}, nil, nil)
-	if err != nil {
-		return err
-	}
-	return w.sendServer(execMessage{kind: helperBinaryMessage, data: encoded})
-}
-
-func (w *execCanaryWire) sendServer(message execMessage) error {
-	select {
-	case w.serverToClient <- message:
-		return nil
-	case <-w.done:
-		return io.ErrClosedPipe
-	}
-}
-
-func signExecCanaryCredential(t *testing.T, keyID string, private ed25519.PrivateKey, claims auth.Claims) string {
-	t.Helper()
-	header, err := json.Marshal(map[string]string{"alg": "EdDSA", "kid": keyID, "typ": "paperboat-credential+jwt"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	payload, err := json.Marshal(claims)
-	if err != nil {
-		t.Fatal(err)
-	}
-	signed := base64.RawURLEncoding.EncodeToString(header) + "." + base64.RawURLEncoding.EncodeToString(payload)
-	return signed + "." + base64.RawURLEncoding.EncodeToString(ed25519.Sign(private, []byte(signed)))
-}
-
-// staticTestKeys is a KeySource over a fixed key map.
-type staticTestKeys struct{ keys map[string]ed25519.PublicKey }
-
-func (s staticTestKeys) Lookup(_ context.Context, keyID string) (ed25519.PublicKey, bool, error) {
-	key, ok := s.keys[keyID]
-	return append(ed25519.PublicKey(nil), key...), ok, nil
-}
-
-func (staticTestKeys) Refresh(context.Context) error { return nil }
-
-// newTestAuthorizerFactory builds the server authorizer factory the way
-// production does (NewCredentialAuthorizer over a credential verifier).
-func newTestAuthorizerFactory(t *testing.T, issuer, environmentID, machineID, helperID string, keys map[string]ed25519.PublicKey, clock auth.Clock) server.AuthorizerFactory {
-	t.Helper()
-	factory, err := hostruntime.NewCredentialAuthorizer(hostruntime.CredentialAuthConfig{
-		Issuer: issuer, EnvironmentID: environmentID, MachineID: machineID, HelperID: helperID,
-		Verifier: auth.Verifier{Keys: staticTestKeys{keys: keys}, Clock: clock, ClockSkew: time.Minute},
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	return factory
 }
 
 func TestExecApplicationProtocolCanary(t *testing.T) {

@@ -2,9 +2,12 @@ package tunnel
 
 import (
 	"context"
+	"errors"
 	"sync"
 	"sync/atomic"
+	"time"
 
+	"github.com/pinksaucepasta/paperboat/cli/internal/errorreport"
 	"github.com/pinksaucepasta/paperboat/shared/safego"
 )
 
@@ -26,6 +29,7 @@ type cursorTerminal struct {
 	helper       *helperTerminalConn
 	sequence     *atomic.Int64
 	observer     atomic.Pointer[func(bool)]
+	redialed     atomic.Pointer[string] // why this side replaces the link
 }
 
 func newCursorTerminal(ctx context.Context, helper *helperTerminalConn, sequence *atomic.Int64, sink func(int)) *cursorTerminal {
@@ -56,6 +60,40 @@ func (c *cursorTerminal) Close() error {
 	c.writeMu.Lock()
 	defer c.writeMu.Unlock()
 	return c.ReconnectingConn.Close()
+}
+
+// reportLoss records how the link ended, unless its terminal ended or was closed.
+func (c *cursorTerminal) reportLoss(machineID string, path func() string, background func() bool) {
+	defer safego.Report()
+	attached := time.Now()
+	<-c.helper.done
+	loss := errorreport.LinkLoss{Path: path(), Up: time.Since(attached), Silent: max(0, time.Since(time.Unix(0, c.helper.lastMessage.Load())))}
+	if background != nil {
+		loss.App = "foreground"
+		if background() {
+			loss.App = "background"
+		}
+	}
+	err := c.helper.exitErr
+	why := c.redialed.Load()
+	switch {
+	case why != nil:
+		loss.Reason, loss.Expected = *why, true
+	case loss.Silent > c.helper.stallAfter:
+		loss.Reason, loss.Expected = "no_reply", loss.App == "background"
+	case err == nil:
+		return
+	case errors.Is(err, ErrHandedOver):
+		loss.Reason, loss.Expected = "handed_over", true
+	case !errors.Is(err, ErrTransportLost):
+		return // the machine's own answer, which the terminal shows
+	default:
+		loss.Reason = errorreport.LinkEndReason(err)
+	}
+	if err == nil {
+		err = ErrTransportLost
+	}
+	errorreport.Current().CaptureLinkLoss(context.Background(), machineID, loss, err)
 }
 
 func (c *cursorTerminal) ObserveLinkState(observer func(bool)) { c.observer.Store(&observer) }

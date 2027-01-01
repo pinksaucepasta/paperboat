@@ -147,6 +147,8 @@ func (s *Server) ServeAuthenticated(conn Connection, authorizer Authorizer) (ser
 	terminalState := newTerminalConnectionState(revocationFlag)
 	terminalState.done = connectionCtx.Done()
 	terminalState.ctx = connectionCtx
+	started, lastHeard := time.Now(), time.Now()
+	defer func() { reportTerminalLoss(terminalState, started, lastHeard, serveErr) }()
 
 	frames := make(chan readResult, 1)
 	readerDone := make(chan struct{})
@@ -179,6 +181,7 @@ func (s *Server) ServeAuthenticated(conn Connection, authorizer Authorizer) (ser
 			if result.err != nil {
 				return result.err
 			}
+			lastHeard = time.Now()
 			if len(result.binary) == 0 && result.frame.Type == "heartbeat" {
 				// A probe (a client checking its connection on resume, with its own deadline) gets the
 				// same heartbeat back at once, ahead of queued output. Other heartbeats, including a
