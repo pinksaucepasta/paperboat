@@ -136,15 +136,13 @@ func TestE2EAppCore(t *testing.T) {
 	})
 
 	e.step("every list takes each filter", func() error {
-		var endpoint string
 		if err := e.serveMarker(machine, "8081", "phone-tunnel"); err != nil {
 			return err
 		}
 		body, _ := json.Marshal(map[string]any{"workspace": "personal", "name": "phone-tunnel", "access_mode": "private",
 			"origin": map[string]any{"scheme": "http", "address": "127.0.0.1:8081"}})
 		if err := waitFor(routeReturnsWithin, func() error {
-			status, data, code, message, err := e.consoleJSON(owner, http.MethodPost, "/v1/machines/"+machineID+"/tunnels", body)
-			endpoint, _ = data["stable_endpoint"].(string)
+			status, _, code, message, err := e.consoleJSON(owner, http.MethodPost, "/v1/machines/"+machineID+"/tunnels", body)
 			if err != nil || status != http.StatusCreated {
 				return fmt.Errorf("create tunnel: status %d %s %s %v", status, code, message, err)
 			}
