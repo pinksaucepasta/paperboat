@@ -12,6 +12,7 @@ import (
 	"time"
 
 	gittransport "github.com/go-git/go-git/v5/plumbing/transport"
+	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/configsync"
 	"github.com/pinksaucepasta/paperboat/shared/serverclock"
 	"github.com/spf13/cobra"
@@ -105,8 +106,25 @@ func checkConfigRepository(ctx context.Context, stateDir, endpoint, transport, b
 		if errors.Is(err, gittransport.ErrAuthenticationRequired) || errors.Is(err, gittransport.ErrAuthorizationFailed) || errors.Is(err, gittransport.ErrRepositoryNotFound) || profile == nil && errors.Is(err, configsync.ErrRepositoryCredentials) {
 			return configSyncRefusal("The repository was not found or refused these credentials. Check the URL, or pass --credentials-file <profile> (the JSON `pb config repository credentials set` reads) for a private repository.")
 		}
-		return configRepositoryReadFailure(err)
+		return configRepositoryReadFailure(err, branch)
 	}
+	return nil
+}
+
+// connectTeamConfigRepository connects the checked repository for the team. Credentials stay with each machine's own entry of
+// it, which applying the policy there makes, so none are saved here.
+func connectTeamConfigRepository(cmd *cobra.Command, client *api.Client, workspace, address, name, branch string) error {
+	team, err := client.GetTeam(cmd.Context(), workspace)
+	if err != nil {
+		return friendlyCommandError(err)
+	}
+	if err := client.ConnectTeamConfigRepository(cmd.Context(), team.TeamID, address, name, branch); err != nil {
+		return friendlyCommandError(err)
+	}
+	if output, _ := cmd.Flags().GetBool("json"); output {
+		return json.NewEncoder(cmd.OutOrStdout()).Encode(map[string]any{"version": "1", "team_id": team.TeamID, "url": address})
+	}
+	fmt.Fprintf(cmd.OutOrStdout(), "Connected for team %s. Name it in the config_sync part of the team's policy to give it to machines.\n", team.Name)
 	return nil
 }
 
@@ -139,7 +157,7 @@ func configRepositoryCobraCommand() *cobra.Command {
 	inventoryFilterFlags(list)
 	addListPaging(list)
 	connect := &cobra.Command{Use: "connect <url-or-absolute-path>", Short: "Check and connect an HTTPS, SSH, or local Git repository", Args: commandArgs(cobra.ExactArgs(1))}
-	connect.Flags().String("name", "", "display name")
+	connect.Flags().String("name", "", "name the config files use (default: the last part of the address)")
 	connect.Flags().String("branch", "main", "Git branch")
 	connect.Flags().String("credentials-file", "", "private credential profile used to check the repository and saved on this machine; - for stdin (required for SSH)")
 	connect.Flags().Bool("json", false, "print JSON")
@@ -169,6 +187,9 @@ func configRepositoryCobraCommand() *cobra.Command {
 		}
 		if err := checkConfigRepository(cmd.Context(), filepath.Dir(root), endpoint, transport, branch, profile); err != nil {
 			return err
+		}
+		if workspace := client.Workspace(); workspaceExplicit(cmd.Context()) && workspace != "" && workspace != "personal" {
+			return connectTeamConfigRepository(cmd, client, workspace, args[0], name, branch)
 		}
 		repository, err := client.ConnectCustomConfigRepository(cmd.Context(), args[0], name, branch)
 		if err != nil {
@@ -201,9 +222,9 @@ func configRepositoryCobraCommand() *cobra.Command {
 			if err != nil {
 				return friendlyCommandError(err)
 			}
-			repository, err := resolveConfigRepository(items, args[0])
+			repository, err := namedConfigRepository(items, args[0])
 			if err != nil {
-				return usageError{err: err, publicMessage: "Select a connected repository with `pb config repository list`."}
+				return err
 			}
 			if repository.Provider != "git" {
 				return localArgumentError("Machine credential profiles require a custom Git repository.")

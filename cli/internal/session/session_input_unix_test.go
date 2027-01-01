@@ -35,8 +35,7 @@ func (s *blockedSink) Close() error { return nil }
 // inputWaitBound ends a wait that would never succeed; every wait below returns the moment its condition holds.
 const inputWaitBound = 30 * time.Second
 
-// F3-11 on macOS: a paste behind a blocked sink stopped stdin reads, so the
-// Ctrl-C after it was never read.
+// A paste behind a blocked sink must not stop stdin reads, or the Ctrl-C after it is never read.
 func TestRunKeepsReadingStdinWhileInputIsBlocked(t *testing.T) {
 	inR, inW, err := os.Pipe()
 	if err != nil {
@@ -89,8 +88,8 @@ func TestRunKeepsReadingStdinWhileInputIsBlocked(t *testing.T) {
 		t.Fatal("stdin was not read while the sink was blocked; Ctrl-C never reached the client")
 	}
 	// A pipe write returns once buffered, not once read, and FIONREAD 0 only says Run read the Ctrl-C, not that it
-	// queued it: a sink released in between rightly sends the paste first (CI flakes, c74bfb329, f8677c627). Run
-	// reads and queues in order, so once a later "z" is read too, the Ctrl-C is queued behind the stuck paste.
+	// queued it: a sink released in between rightly sends the paste first. Run reads and queues in order, so once a
+	// later "z" is read too, the Ctrl-C is queued behind the stuck paste.
 	unread := func() int {
 		n := -1
 		raw, err := inR.SyscallConn()

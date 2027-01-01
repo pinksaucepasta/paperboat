@@ -6,7 +6,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/recipes"
 )
 
-// Named ENV vaults (PLAN F26): keys are made and wrapped on members' computers; the server keeps
+// Named ENV vaults: keys are made and wrapped on members' computers; the server keeps
 // ciphertext and wraps only.
 
 func vaultList(service *recipes.Service) http.HandlerFunc {

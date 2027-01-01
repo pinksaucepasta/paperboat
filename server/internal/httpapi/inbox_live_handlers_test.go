@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -101,8 +102,8 @@ type fakeInboxSender struct {
 	recorded, finished    []string
 }
 
-func (f *fakeInboxSender) PrepareInboxAppDelivery(_ context.Context, _, _, _ string) (string, int64, error) {
-	return "delivery_1", 2000, f.prepareErr
+func (f *fakeInboxSender) PrepareInboxAppDelivery(_ context.Context, _, _, _, again string) (string, int64, error) {
+	return cmp.Or(again, "delivery_1"), 2000, f.prepareErr
 }
 
 func (f *fakeInboxSender) RecordInboxAppDelivery(_ context.Context, userID, appID, deliveryID string, size int64) error {
@@ -126,6 +127,8 @@ func TestInboxSendToAppRecordsOnlyWhatTheMachineHolds(t *testing.T) {
 		records int
 	}{
 		"sent":             {body: `{"app_id":"app_1"}`, status: http.StatusOK, code: "delivery_1", held: 1, records: 1},
+		"copying":          {holdErr: inboxdispatch.ErrCopying, body: `{"app_id":"app_1"}`, status: http.StatusOK, code: "copying", held: 1},
+		"asked again":      {body: `{"app_id":"app_1","delivery_id":"delivery_1"}`, status: http.StatusOK, code: "delivery_1", held: 1, records: 1},
 		"stranger":         {sender: fakeInboxSender{fakeInboxAuthority: fakeInboxAuthority{err: usermachines.ErrNotFound}}, body: `{"app_id":"app_1"}`, status: http.StatusNotFound, code: "user_machine_not_found"},
 		"another's app":    {sender: fakeInboxSender{prepareErr: usermachines.ErrNotFound}, body: `{"app_id":"app_2"}`, status: http.StatusNotFound, code: "not_found"},
 		"machine full":     {holdErr: inboxdispatch.ErrNoRoom, body: `{"app_id":"app_1"}`, status: http.StatusConflict, code: "machine_storage_full", held: 1},

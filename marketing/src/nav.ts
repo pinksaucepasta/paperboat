@@ -1,4 +1,4 @@
-import { consoleUrl, sourceUrl } from "./site"
+import { consoleUrl, docsUrl, sourceUrl } from "./site"
 import { compares } from "./compare-data"
 import { useCases } from "./features"
 import { legalPages } from "./legal-data"
@@ -14,7 +14,7 @@ export const topLinks: NavLink[] = [
   { href: "/compare/", label: "Compare" },
   { href: "/pricing/", label: "Pricing" },
   { href: "/security/", label: "Security" },
-  { href: "/docs/", label: "Docs" },
+  { href: docsUrl, label: "Docs" },
   { href: "/blog/", label: "Blog" },
 ]
 
@@ -29,7 +29,7 @@ export const footerColumns: { title: string; links: NavLink[] }[] = [
       { href: "/apps/", label: "Apps" },
       { href: "/pricing/", label: "Pricing" },
       { href: "/security/", label: "Security" },
-      { href: "/docs/", label: "Docs" },
+      { href: docsUrl, label: "Docs" },
       { href: "/blog/", label: "Blog" },
       { href: consoleUrl, label: "Console" },
     ],
@@ -62,4 +62,7 @@ export const footerColumns: { title: string; links: NavLink[] }[] = [
 ]
 
 /** The legal pages, in the footer's bottom row. */
-export const legalLinks: NavLink[] = legalPages.map((page) => ({ href: `/legal/${page.slug}/`, label: page.short }))
+export const legalLinks: NavLink[] = [
+  ...legalPages.map((page) => ({ href: `/legal/${page.slug}/`, label: page.short })),
+  { href: "/third-party-notices.txt", label: "Open-source licences" },
+]

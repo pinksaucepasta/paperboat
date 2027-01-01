@@ -194,6 +194,45 @@ INSERT INTO paperboat.workspace_policy_rules(policy_id,rule,deny,subject_kind,su
 	}
 	want("setting turned on through the mutation", member, 1)
 
+	// A deny rule on one port says who can change it, only to a member who may use private access here otherwise.
+	exec(`INSERT INTO paperboat.cli_client_sessions(id,user_id,client_id,client_label,device_type,os,scopes,state,created_at,approved_at) VALUES($1,$1,$1,'team list','desktop','linux',ARRAY['machines:connect'],'active',now(),now())`, outsider)
+	refused := func(step, actor string, reason error) {
+		t.Helper()
+		ask := request
+		ask.AccountID, ask.UserID, ask.CLIClientSessionID = actor, actor, actor
+		if _, e := resolver.ResolveNativePrivate(ctx, ask); !errors.Is(e, reason) {
+			t.Errorf("%s: refused with %v, want %v", step, e, reason)
+		}
+	}
+	const denyPort = `INSERT INTO paperboat.workspace_policy_rules(policy_id,rule,deny,subject_kind,subject_id,target_kind,target_id,action,ports,service_machine,service_kind,service_port)
+ SELECT id,99,true,'all','',$2,$3,'private_access',int4range(5432,5433),nullif($4,''),CASE WHEN $4<>'' THEN 'port' END,CASE WHEN $4<>'' THEN 5432 END FROM paperboat.workspace_policies WHERE `
+	allow := func(personal string) {
+		t.Helper()
+		exec(`DELETE FROM paperboat.workspace_policy_rules r USING paperboat.workspace_policies p WHERE p.id=r.policy_id AND r.rule=99 AND (p.team_id=$1 OR p.owner_account=$2)`, teamA, personal)
+	}
+	exec(denyPort+`team_id=$1`, teamA, "service", "gone", machine)
+	refused("a deny on the service that names the port", member, machineservices.ErrPortBlockedByTeam)
+	allow(owner)
+	exec(denyPort+`team_id=$1`, teamA, "machine", machine, "")
+	refused("the team's deny", member, machineservices.ErrPortBlockedByTeam)
+	refused("the team's deny, to a stranger", outsider, nativeprivateaccess.ErrDenied)
+	exec(`UPDATE paperboat.workspace_policies SET allow_private_access=false WHERE team_id=$1`, teamA)
+	refused("the team's deny while private access is off", member, machineservices.ErrTeamPrivateAccessOff)
+	exec(`UPDATE paperboat.workspace_policies SET allow_private_access=true WHERE team_id=$1`, teamA)
+	teamstest.SetMachineAccess(t, store, teamA, machine, "", "terminal")
+	exec(denyPort+`team_id=$1 AND NOT EXISTS(SELECT 1 FROM paperboat.workspace_policy_rules r WHERE r.policy_id=workspace_policies.id AND r.rule=99)`, teamA, "machine", machine, "")
+	refused("the team's deny, to a member without private access", member, nativeprivateaccess.ErrDenied)
+	teamstest.SetMachineAccess(t, store, teamA, machine, "", "terminal", "private_access")
+	allow(owner)
+	exec(`UPDATE paperboat.user_machines SET owner_team_id=NULL WHERE id=$1`, machine)
+	exec(`INSERT INTO paperboat.workspace_policies(owner_account,version,source,digest) VALUES($1,1,'{}','test') ON CONFLICT DO NOTHING`, owner)
+	exec(denyPort+`owner_account=$1`, owner, "machine", machine, "")
+	refused("the deny of the machine's owner", member, machineservices.ErrPortBlockedByOwner)
+	refused("the deny of the machine's owner, to a stranger", outsider, nativeprivateaccess.ErrDenied)
+	allow(owner)
+	exec(`UPDATE paperboat.user_machines SET owner_team_id=$2 WHERE id=$1`, machine, teamA)
+	want("no deny left", member, 1)
+
 	// Two teams granting the same port may be ambiguous.
 	exec(`UPDATE paperboat.team_resource_bindings SET active=true,generation=generation+1 WHERE team_id=$1`, teamB)
 	listed(member) // ResolveTx is the expectation

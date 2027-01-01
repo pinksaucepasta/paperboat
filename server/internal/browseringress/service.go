@@ -184,7 +184,7 @@ func failed(ctx context.Context, a browseraccess.Authorization, step string, err
 	if errors.Is(ctx.Err(), context.Canceled) {
 		return err
 	}
-	slog.WarnContext(ctx, "browser ingress failed", "step", step, "resource_kind", a.ResourceKind, "resource_id", a.ResourceID, "route_id", a.RouteID, "cause", err.Error())
+	slog.WarnContext(ctx, "browser ingress failed", "step", step, "resource_kind", a.ResourceKind, "resource_id", a.ResourceID, "route_id", a.RouteID, "error", err)
 	return err
 }
 

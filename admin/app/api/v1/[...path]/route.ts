@@ -10,11 +10,13 @@ import {
 } from "@/lib/server/control-plane"
 import { outageOver, reportOutage } from "@/lib/outage-report"
 import { consoleClientIpHeaders } from "@/lib/client-ip"
+import { wholeJson } from "@/lib/whole-answer"
 
 // The panel talks to the operator and admin APIs only, and on a server with its own accounts to the few sign-in
 // requests below; everything else on the control plane stays out of reach.
 const allowedRoots = new Set(["operator", "admin"])
-const signInRoutes = /^auth\/(options|links\/(inspect|use)|providers\/[A-Za-z0-9_-]{1,64}\/(start|callback))$/
+const signInRoutes =
+  /^auth\/(options|password\/forgot|links\/(inspect|use)|providers\/[A-Za-z0-9_-]{1,64}\/(start|callback))$/
 const segment = /^[A-Za-z0-9._:~%-]{1,256}$/
 const forwardedRequestHeaders = ["content-type", "accept", "idempotency-key", "operator-target", "operator-reason"]
 const forwardedResponseHeaders = ["content-type", "request-id", "correlation-id", "support-reference", "retry-after"]
@@ -34,7 +36,15 @@ async function relay(request: NextRequest, { params }: { params: Promise<{ path:
   }
   const unsafe = request.method !== "GET" && request.method !== "HEAD"
   if (unsafe && !isSameOrigin(request)) {
-    return NextResponse.json({ error: { code: "origin_failed", message: "Origin is not allowed." } }, { status: 403 })
+    return NextResponse.json(
+      {
+        error: {
+          code: "origin_failed",
+          message: "This request didn’t come from the admin panel. Reload the panel and try again.",
+        },
+      },
+      { status: 403 },
+    )
   }
   const cookies = request.headers.get("cookie")
   // The server counts sign-in tries and applies the admins' address rule by the visitor's address, not the panel's.
@@ -58,6 +68,7 @@ async function relay(request: NextRequest, { params }: { params: Promise<{ path:
       headers,
       body: unsafe ? await request.arrayBuffer() : undefined,
     })
+    upstream = await wholeJson(upstream)
   } catch (error) {
     const reference = `support_${crypto.randomUUID()}`
     if (!request.signal.aborted) reportOutage("admin-relay", error, reference) // the browser going away is not an outage
@@ -77,13 +88,15 @@ async function relay(request: NextRequest, { params }: { params: Promise<{ path:
   // What opens an operator session answers with its CSRF token.
   const signIn =
     request.method === "POST" &&
-    /^(operator\/(login|setup)|auth\/links\/use|auth\/providers\/[^/]+\/callback)$/.test(path.join("/"))
+    /^(operator\/(login|setup|passkeys\/sign-in|mfa\/(verify|enroll\/confirm))|auth\/links\/use|auth\/providers\/[^/]+\/callback)$/.test(
+      path.join("/"),
+    )
   const signOut = request.method === "POST" && path.join("/") === "operator/logout"
-  let body: BodyInit | null = upstream.status === 204 ? null : await upstream.arrayBuffer()
+  let body: BodyInit | null = upstream.body
   let csrfToken: string | undefined
   if (signIn && upstream.ok) {
     // The CSRF token goes into an HttpOnly cookie; the page never sees it.
-    const parsed = JSON.parse(new TextDecoder().decode(body as ArrayBuffer)) as { data?: { csrf_token?: string } }
+    const parsed = JSON.parse(await upstream.text()) as { data?: { csrf_token?: string } }
     csrfToken = parsed.data?.csrf_token
     if (parsed.data) delete parsed.data.csrf_token
     body = JSON.stringify(parsed)
@@ -96,7 +109,8 @@ async function relay(request: NextRequest, { params }: { params: Promise<{ path:
   response.headers.set("cache-control", "no-store")
   for (const cookie of upstream.headers.getSetCookie()) response.headers.append("set-cookie", cookie)
   if (csrfToken) response.headers.append("set-cookie", csrfCookieHeader(csrfToken, sessionSeconds))
-  if (signOut) response.headers.append("set-cookie", csrfCookieHeader("", 0))
+  // Only once the session is over: without its CSRF token a living one can do nothing, not even end.
+  if (signOut && upstream.ok) response.headers.append("set-cookie", csrfCookieHeader("", 0))
   return response
 }
 

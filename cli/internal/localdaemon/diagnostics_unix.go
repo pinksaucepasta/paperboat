@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/diagnostics"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/adminapi"
 	"github.com/pinksaucepasta/paperboat/cli/internal/localapi"
 	"github.com/pinksaucepasta/paperboat/cli/internal/procdiag"
 	"github.com/pinksaucepasta/paperboat/shared/supportref"
@@ -15,7 +16,7 @@ import (
 
 type diagnosticService struct {
 	recorder *diagnostics.Recorder
-	// snapshots is the daemon's snapshot source, so the bug report shows what pb status shows (F21-06).
+	// snapshots is the daemon's snapshot source, so the bug report shows what pb status shows.
 	snapshots interface {
 		Snapshot(context.Context) (localapi.Snapshot, error)
 	}
@@ -53,5 +54,5 @@ func (s *diagnosticService) CreateBugreport(ctx context.Context) (diagnostics.Bu
 		return diagnostics.Bundle{}, err
 	}
 	drops := procdiag.GatherDrops(ctx, s.peer)
-	return diagnostics.CreateBundle(ctx, diagnostics.BundleConfig{Drops: &drops, Profiles: procdiag.GatherProfiles(ctx, s.peer), Directory: filepath.Join(s.stateRoot, "bugreports"), OwnerUID: s.ownerUID, Recorder: s.recorder, Status: status, Clock: s.clock, RenamePeers: peerAliasRenamer(snapshot.Machines)})
+	return diagnostics.CreateBundle(ctx, diagnostics.BundleConfig{ServiceFailures: procdiag.GatherFailures(ctx, adminapi.Failures), MenuLog: diagnostics.MenuLogPath(), Drops: &drops, Profiles: procdiag.GatherProfiles(ctx, s.peer), Directory: filepath.Join(s.stateRoot, "bugreports"), OwnerUID: s.ownerUID, Recorder: s.recorder, Status: status, Clock: s.clock, RenamePeers: peerAliasRenamer(snapshot.Machines)})
 }

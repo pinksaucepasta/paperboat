@@ -18,8 +18,6 @@ import (
 // from the database adapter.
 type SQLStore struct{ db *db.DB }
 
-var _ CertificateGenerationSource = (*SQLStore)(nil)
-
 func NewSQLStore(database *db.DB) (*SQLStore, error) {
 	if database == nil || database.Queries() == nil {
 		return nil, fmt.Errorf("%w: database is required", ErrInvalid)
@@ -97,7 +95,7 @@ func (s *SQLStore) CurrentForHostname(ctx context.Context, domainID, hostname st
 // RevokeDomainCertificatesTx withdraws every certificate generation of a deleted
 // domain, including wildcard exact leaves. The existing CA and edge cleanup
 // workers consume the retained encrypted records. A deleted tunnel's go with
-// endpoints.ReleaseTunnelsTx.
+// db.ReleaseTunnelsTx.
 func RevokeDomainCertificatesTx(ctx context.Context, tx *db.Tx, accountID, tunnelID, domainID string, now time.Time) error {
 	if tx == nil || !validIdentifier(accountID) || !validIdentifier(tunnelID) || !validIdentifier(domainID) || now.IsZero() {
 		return ErrInvalid
@@ -122,8 +120,8 @@ func (s *SQLStore) PutStaged(ctx context.Context, value StoredCertificate) error
 	if err := value.Target().Validate(); err != nil {
 		return err
 	}
-	host, wildcard, err := normalizeHostname(value.Hostname)
-	if err != nil || wildcard || host != value.Hostname {
+	host, _, err := normalizeHostname(value.Hostname)
+	if err != nil || host != value.Hostname {
 		return ErrInvalid
 	}
 	if value.LeafHostname != "" {
@@ -480,6 +478,7 @@ func (l *SQLIssuanceLock) Acquire(ctx context.Context, domainID, owner string, g
 }
 
 // AdmitExactLeaf shares the verified parent domain's budget across hostnames, edge nodes and control replicas.
+// Past it the name waits for the next minute (runOnDemand).
 func (l *SQLIssuanceLock) AdmitExactLeaf(ctx context.Context, domain Domain, now time.Time) error {
 	const attemptsPerMinute = 16
 	window := now.Truncate(time.Minute)
@@ -490,7 +489,7 @@ func (l *SQLIssuanceLock) AdmitExactLeaf(ctx context.Context, domain Domain, now
 		return fmt.Errorf("charge exact-leaf issuance budget: %w", err)
 	}
 	if count > attemptsPerMinute {
-		return ErrIssuerRateLimited
+		return ErrLeafBudget
 	}
 	return nil
 }
@@ -513,29 +512,6 @@ func (l *SQLIssuanceLock) ReleaseGeneration(ctx context.Context, domainID, owner
 	}
 	_, err := l.db.Queries().ReleaseTunnelCertificateIssuanceLockGenerationV1(certificateContext(ctx), dbsqlc.ReleaseTunnelCertificateIssuanceLockGenerationV1Params{DomainID: domainID, OwnerID: owner, DomainGeneration: int64(generation)})
 	return err
-}
-
-type SQLOperationCompleter struct{ db *db.DB }
-
-func NewSQLOperationCompleter(database *db.DB) (*SQLOperationCompleter, error) {
-	if database == nil || database.Queries() == nil {
-		return nil, fmt.Errorf("%w: database is required", ErrInvalid)
-	}
-	return &SQLOperationCompleter{db: database}, nil
-}
-
-func (o *SQLOperationCompleter) CompleteDomainCreate(ctx context.Context, accountID, domainID string, generation uint64) error {
-	if o == nil || o.db == nil || !validIdentifier(accountID) || !validIdentifier(domainID) || generation == 0 {
-		return ErrInvalid
-	}
-	rows, err := o.db.Queries().CompleteTunnelDomainCreateAfterCertificateV1(ctx, dbsqlc.CompleteTunnelDomainCreateAfterCertificateV1Params{Now: sql.NullTime{Time: time.Now().UTC(), Valid: true}, AccountID: accountID, DomainID: sql.NullString{String: domainID, Valid: true}, CertificateGeneration: int64(generation)})
-	if err != nil {
-		return err
-	}
-	if rows == 0 {
-		return ErrCertificateNotReady
-	}
-	return nil
 }
 
 // EdgeCertificateTransport is implemented by the authenticated control

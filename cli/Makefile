@@ -3,7 +3,7 @@ PKG         := ./cmd/pb
 PREFIX      ?= /usr/local
 BINDIR      := $(PREFIX)/bin
 MANDIR      ?= $(PREFIX)/share/man
-VERSION     ?= $(shell ../tools/release-version.sh current)
+VERSION     ?= $(shell ../tools/release/release-version.sh current)
 COMMIT      ?= $(shell git rev-parse --verify HEAD 2>/dev/null || echo unknown)
 PROTOCOL_VERSION ?= 1
 DEFAULT_SERVER_URL ?= https://api.pprbt.dev
@@ -18,13 +18,13 @@ GOFMT       := $(GO_ROOT)/bin/gofmt
 GO_FILES    := $(shell find . \( -path ./.git -o -path ./upstream -o -path ./.build -o -path ./.codex-build \) -prune -o -name '*.go' -print)
 LDFLAGS     := -X github.com/pinksaucepasta/paperboat/cli/internal/buildinfo.Version=$(VERSION) -X github.com/pinksaucepasta/paperboat/cli/internal/buildinfo.Commit=$(COMMIT) -X github.com/pinksaucepasta/paperboat/cli/internal/buildinfo.ProtocolVersion=$(PROTOCOL_VERSION) -X github.com/pinksaucepasta/paperboat/cli/internal/buildinfo.DefaultServerURL=$(DEFAULT_SERVER_URL) -X github.com/pinksaucepasta/paperboat/cli/internal/buildinfo.DefaultReleaseURL=$(DEFAULT_RELEASE_URL)
 
-.PHONY: binary-size-check build check clean complete container-compose-check container-image-check cross-build dependencies fmt fmt-check fuzz generate generate-check install license-check lint metrics-check metrics-generate preflight race release-assets release-binaries release-macos reproducible-builds source-policy static-analysis test tidy tidy-check uninstall upstream-foundations verification verify-toolchain vet vulnerability-check
+.PHONY: binary-size-check build check clean complete container-compose-check container-image-check cross-build dependencies fmt fmt-check fuzz generate generate-check install license-check lint metrics-check metrics-generate preflight race release-assets release-binaries release-macos reproducible-builds source-policy static-analysis test tidy tidy-check uninstall verification verify-toolchain vet vulnerability-check
 
 dependencies:
 	@./tools/verify-peer-dependencies.sh
 
 source-policy:
-	@../tools/verify-source-policy.sh cli
+	@../tools/checks/verify-source-policy.sh cli
 
 metrics-generate:
 	$(GO) run ./tools/metric-schema -write docs/metrics.json
@@ -101,19 +101,17 @@ fuzz: verify-toolchain
 	@./tools/run-fuzz-targets.sh
 
 reproducible-builds: verify-toolchain
-	@VERSION="$(VERSION)" COMMIT="$(COMMIT)" PROTOCOL_VERSION="$(PROTOCOL_VERSION)" ../tools/verify-reproducible-builds.sh cli
+	@VERSION="$(VERSION)" COMMIT="$(COMMIT)" PROTOCOL_VERSION="$(PROTOCOL_VERSION)" ../tools/checks/verify-reproducible-builds.sh cli
 
-upstream-foundations:
-	@./tools/verify-upstream-foundations.sh
 
 static-analysis: verify-toolchain source-policy
-	@../tools/verify-static-analysis.sh cli
+	@../tools/checks/verify-static-analysis.sh cli
 
 vulnerability-check: verify-toolchain
-	@../tools/verify-vulnerabilities.sh cli
+	@../tools/checks/verify-vulnerabilities.sh cli
 
 license-check: verify-toolchain
-	@../tools/verify-licenses.sh cli
+	@../tools/checks/verify-licenses.sh cli
 
 binary-size-check: verify-toolchain
 	@LDFLAGS='$(LDFLAGS)' ./tools/verify-binary-sizes.sh

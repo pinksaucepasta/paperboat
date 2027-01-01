@@ -33,16 +33,22 @@ WHERE ((sqlc.narg(team_id)::text IS NULL AND owner_team_id IS NULL AND account_i
    OR (sqlc.narg(team_id)::text IS NULL AND sqlc.narg(account_id)::text IS NULL AND account_id IS NULL))
   AND strpos(lower(hostname), lower(sqlc.arg(q)::text)) > 0
 ORDER BY hostname
-LIMIT sqlc.arg(row_limit);
+LIMIT sqlc.arg(row_limit) OFFSET sqlc.arg(row_offset);
+
+-- name: CountWorkspaceDomains :one
+SELECT count(*) FROM workspace_domains
+WHERE ((sqlc.narg(team_id)::text IS NULL AND owner_team_id IS NULL AND account_id = sqlc.narg(account_id)::text)
+   OR (sqlc.narg(team_id)::text IS NOT NULL AND owner_team_id = sqlc.narg(team_id)::text)
+   OR (sqlc.narg(team_id)::text IS NULL AND sqlc.narg(account_id)::text IS NULL AND account_id IS NULL));
 
 -- The workspace domain a tunnel hostname lives under: the hostname itself, or its parent
--- (one label below the domain, which the domain's wildcard certificate covers). The longest match wins.
+-- (one label below the domain, which the domain's wildcard certificate covers). A verified one first, then the longest.
 -- name: GetCoveringWorkspaceDomain :one
 SELECT * FROM workspace_domains
 WHERE hostname IN (sqlc.arg(hostname)::text, sqlc.arg(parent)::text)
   AND ((sqlc.narg(team_id)::text IS NULL AND owner_team_id IS NULL AND account_id = sqlc.arg(account_id)::text)
     OR (sqlc.narg(team_id)::text IS NOT NULL AND owner_team_id = sqlc.narg(team_id)::text))
-ORDER BY length(hostname) DESC
+ORDER BY ownership_state = 'verified' DESC, length(hostname) DESC
 LIMIT 1;
 
 -- challenge_reference names the workspace.
@@ -140,6 +146,11 @@ SELECT 'tunnel'::text AS kind, d.workspace_domain_id::text AS workspace_domain_i
        t.id AS resource_id, t.name AS resource_name, d.certificate_state, d.created_at
 FROM tunnel_domains d JOIN tunnels t ON t.id = d.tunnel_id
 WHERE d.workspace_domain_id = ANY(sqlc.arg(ids)::text[]) AND d.deleted_at IS NULL AND t.desired_state <> 'deleted'
+UNION ALL
+-- a TCP or UDP tunnel on own nodes, at the region's name under the domain
+SELECT 'tunnel', e.domain_id, '', rtrim(replace(coalesce(t.entry_region, ''), '_', '-'), '-') || '.' || w.hostname, t.id, t.name, '', t.created_at
+FROM tunnel_entry_domains e JOIN tunnels t ON t.id = e.tunnel_id JOIN workspace_domains w ON w.id = e.domain_id
+WHERE e.domain_id = ANY(sqlc.arg(ids)::text[]) AND t.deleted_at IS NULL
 ORDER BY 2, 4, 8, 3;
 
 -- name: ListVerifiedWorkspaceDomainIDs :many

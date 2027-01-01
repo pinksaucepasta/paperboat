@@ -27,18 +27,11 @@ const (
 	// rolls back (at most 5 min) before it exits (hostinstall windowsActivatorExitWait, 7 min); canceling that
 	// rollback would leave a half-activated installation, so the caller waits for it.
 	PurgeDuration = 10 * time.Minute
-	// Runtime activation only touches local files and SCM registrations. It
-	// must not leave a one-shot installer waiting behind an opaque privileged
-	// child for the general five-minute maintenance window. Measured on a
-	// Windows 11 laptop with Defender on (2026-11-10, in-place update): 77 s
-	// from stopping the services to all of the new ones running (each fresh
-	// 99 MB executable is scanned on first start), then up to 60 s of readiness
-	// checks; 90 s expired in the final health check and rolled a good update back.
-	//
-	// A first pair on a fresh machine then waits for the host service and the per-user daemon to settle (a
-	// first scan of the new executable, the first server refresh, certificate and guard reconcile): Windows test machine and
-	// every fresh hosted runner ran past the former 25 s + 30 s windows after ~100 s and needed a second attempt.
-	// The two readiness windows below, the work before them (~50 s measured) and a margin must fit this budget.
+	// Runtime activation only touches local files and SCM registrations, so it gets a tighter bound than the general
+	// maintenance window: a one-shot installer must not wait behind an opaque privileged child. The bound is still
+	// generous: with antivirus scanning each new executable on first start, stopping and starting the services takes
+	// over a minute, and a first pair also waits for the host service and the per-user daemon to settle. The two
+	// readiness windows below, the work before them and a margin must fit this budget.
 	RuntimeActivationDuration = 4 * time.Minute
 	// Install may first wait for an already-approved signed update's bounded
 	// recovery, then has the usual local activation budget. Other operations

@@ -78,9 +78,8 @@ func chooseRule(rules []RouteRule, host, requestPath string) (RouteRule, error) 
 	return chooseRuleFrom(rules, nil, host, requestPath)
 }
 
-// ruleIndex lists, for a host, the positions of the rules that can match it: exact and named
-// catch-all rules by hostname, one-label wildcards by suffix, unnamed catch-alls always. Matching
-// a request then looks at a handful of rules instead of every rule (audit T7).
+// ruleIndex lists, for a host, the positions of the rules that can match it: exact and named catch-all
+// rules by hostname, one-label wildcards by suffix, unnamed catch-alls always.
 type ruleIndex struct {
 	byHost   map[string][]int
 	bySuffix map[string][]int

@@ -78,7 +78,7 @@ func TestFreeNavigationGateOnAPublicTunnelRoute(t *testing.T) {
 		lastAssertion = request.Header.Get("Paperboat-Visitor-Assertion")
 		return &http.Response{StatusCode: http.StatusOK, Header: http.Header{}, Body: io.NopCloser(strings.NewReader("ok")), Request: request}, nil
 	})
-	policy, err := NewGatewayWithTransports(Config{TunnelBaseDomain: "tunnels.example.test", RuntimeBaseDomain: "runtime.example.test", MaxHeaderBytes: 8192, MaxBodyBytes: 4096, Routes: routes,
+	policy, err := NewGatewayWithTransports(Config{TunnelBaseDomain: "tunnels.example.test", RuntimeBaseDomain: "runtime.example.test", MaxHeaderBytes: 8192, Routes: routes,
 		BrowserAccess:   &BrowserAccess{Authority: authority},
 		NavigationGated: func(h string) bool { return h == host }},
 		"127.0.0.1:1", canonical)
@@ -107,7 +107,7 @@ func TestFreeNavigationGateOnAPublicTunnelRoute(t *testing.T) {
 		"no Sec-Fetch, Accept html": {"Accept": "text/html"},
 		"iframe":                    {"Sec-Fetch-Mode": "navigate", "Sec-Fetch-Dest": "iframe"},
 	} {
-		if got := serve(host, "GET", headers, false); got.Code != http.StatusUnauthorized || !strings.Contains(got.Body.String(), "free plan") || calls != 0 {
+		if got := serve(host, "GET", headers, false); got.Code != http.StatusUnauthorized || !strings.Contains(got.Body.String(), "Only the owner and people they add can open this link") || calls != 0 {
 			t.Fatalf("%s: %d calls %d body %q", name, got.Code, calls, got.Body.String())
 		}
 	}
@@ -132,9 +132,8 @@ func TestFreeNavigationGateOnAPublicTunnelRoute(t *testing.T) {
 	if got := serve(host, "GET", navigate, true); got.Code != http.StatusOK || calls != before+1 {
 		t.Fatalf("signed-in navigation: %d calls %d body %q", got.Code, calls-before, got.Body.String())
 	}
-	// the gate only signs in: the page load forwards on the public decision, never as a browser stream that a pb
-	// older than f27966f5d refuses on a public lease (the edge answered 502 "unexpected EOF"); the app still learns
-	// who signed in
+	// the gate only signs in: the page load forwards on the public decision, never as a browser stream (which
+	// a public lease refuses); the app still learns who signed in
 	if lastBrowser || !strings.HasPrefix(lastAssertion, "visitor-jwt-") {
 		t.Fatalf("signed-in navigation forwarded with browser decision %v, assertion %q", lastBrowser, lastAssertion)
 	}
@@ -173,7 +172,7 @@ func TestEndedSessionSignsInAgainOnAGatedRoute(t *testing.T) {
 		calls++
 		return &http.Response{StatusCode: http.StatusOK, Header: http.Header{}, Body: io.NopCloser(strings.NewReader("ok")), Request: request}, nil
 	})
-	policy, err := NewGatewayWithTransports(Config{TunnelBaseDomain: "tunnels.example.test", RuntimeBaseDomain: "runtime.example.test", MaxHeaderBytes: 8192, MaxBodyBytes: 4096, Routes: routes,
+	policy, err := NewGatewayWithTransports(Config{TunnelBaseDomain: "tunnels.example.test", RuntimeBaseDomain: "runtime.example.test", MaxHeaderBytes: 8192, Routes: routes,
 		BrowserAccess:   &BrowserAccess{Authority: authority},
 		NavigationGated: func(h string) bool { return h == host }},
 		"127.0.0.1:1", canonical)
@@ -218,24 +217,24 @@ func TestEndedSessionSignsInAgainOnAGatedRoute(t *testing.T) {
 	}
 	// A signed-in stranger (control's 403) is told the free-plan rule, not "Page not found".
 	authority.failure = &control.RequestFailure{Status: http.StatusForbidden, Err: control.ErrBrowserDenied}
-	if got := navigate(); got.Code != http.StatusForbidden || !strings.Contains(got.Body.String(), "free plan") || !strings.Contains(got.Body.String(), "Use a different account") || calls != 0 {
+	if got := navigate(); got.Code != http.StatusForbidden || !strings.Contains(got.Body.String(), "This account doesn’t have access to this link") || !strings.Contains(got.Body.String(), "Use a different account") || calls != 0 {
 		t.Fatalf("stranger: %d calls %d body %q", got.Code, calls, got.Body.String())
 	}
-	// User decision 2026-12-02: a removed viewer or another account (control's 404 or 403) gets the no-access page with
-	// a sign-in, never "not found"; only no live machine (control's 409 route_unavailable) is a retryable 503.
+	// A removed viewer or another account (control's 404 or 403) gets the no-access page with a sign-in,
+	// never "not found"; only no live machine (409 route_unavailable) is a retryable 503.
 	authority.failure = &control.RequestFailure{Status: http.StatusNotFound, Err: control.ErrBrowserDenied}
 	if got := navigate(); got.Code != http.StatusForbidden || !strings.Contains(got.Body.String(), "Use a different account") || calls != 0 {
 		t.Fatalf("removed viewer: %d body %q", got.Code, got.Body.String())
 	}
 	authority.failure = &control.RequestFailure{Status: http.StatusServiceUnavailable, Err: control.ErrControlUnavailable}
-	if got := navigate(); got.Code != http.StatusServiceUnavailable || strings.Contains(got.Body.String(), "free plan") || calls != 0 {
+	if got := navigate(); got.Code != http.StatusServiceUnavailable || strings.Contains(got.Body.String(), "Only the owner and people they add can open this link") || calls != 0 {
 		t.Fatalf("control unavailable: %d body %q", got.Code, got.Body.String())
 	}
-	// #151: no live machine behind the route (control's 409 route_unavailable) is the retryable offline page, never
+	// No live machine behind the route (control's 409 route_unavailable) is the retryable offline page, never
 	// "could not check your access" and never the free-plan rule.
 	authority.failure = &control.RequestFailure{Status: http.StatusConflict, Err: control.ErrBrowserRouteUnavailable}
 	if got := navigate(); got.Code != http.StatusServiceUnavailable || got.Header().Get("X-Paperboat-Error") != "route_unavailable" || got.Header().Get("Retry-After") != "1" ||
-		!strings.Contains(got.Body.String(), "offline or reconnecting") || strings.Contains(got.Body.String(), "free plan") || calls != 0 {
+		!strings.Contains(got.Body.String(), "offline or reconnecting") || strings.Contains(got.Body.String(), "Only the owner and people they add can open this link") || calls != 0 {
 		t.Fatalf("no live machine: %d %v body %q", got.Code, got.Header(), got.Body.String())
 	}
 	authority.failure = nil

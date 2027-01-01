@@ -22,6 +22,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/pinksaucepasta/paperboat/cli/internal/userpaths"
 	"github.com/pinksaucepasta/paperboat/shared/reporting"
 )
 
@@ -80,11 +81,6 @@ func installLinuxUserTrust(ctx context.Context, certificatePEM []byte, run nssCo
 		return err
 	}
 	uid := uint32(os.Geteuid())
-	if uid == 0 {
-		// root enrolled itself (its daemon is a system unit): its trust is the system store the
-		// machine guard installs, so nothing is written to root's home and nothing is left to clean.
-		return nil
-	}
 	home, err := currentUserHome()
 	if err != nil {
 		return err
@@ -95,7 +91,7 @@ func installLinuxUserTrust(ctx context.Context, certificatePEM []byte, run nssCo
 	}
 	if len(databases) > 0 {
 		if _, err = exec.LookPath("certutil"); err != nil {
-			return errors.New("Linux browser certificate support requires NSS certutil; install the Paperboat NSS trust prerequisite and retry")
+			return errors.New("browsers need certutil to trust Paperboat's certificate; install it (libnss3-tools on Debian and Ubuntu, nss-tools on Fedora, nss on Arch), then run `pb trust`")
 		}
 	}
 	paths := linuxTrustDatabaseSet(databases)
@@ -246,9 +242,6 @@ func cleanupLinuxUserTrust(ctx context.Context, run nssCommand) error {
 // there, and anything pb or the user keeps in them stays (os.Remove refuses a non-empty directory). After a local
 // domain change (the other CleanupUserTrust caller) the daemon's next trust install re-creates them.
 func pruneLinuxUserTrustParents() {
-	if os.Geteuid() == 0 {
-		return
-	}
 	home, err := currentUserHome()
 	if err != nil {
 		return
@@ -266,9 +259,6 @@ func pruneLinuxUserTrustParents() {
 
 func cleanupLinuxUserTrustExcept(ctx context.Context, active *x509.Certificate, run nssCommand) error {
 	uid := uint32(os.Geteuid())
-	if uid == 0 {
-		return nil // root never installs user trust (installLinuxUserTrust)
-	}
 	home, err := currentUserHome()
 	if err != nil {
 		return err
@@ -345,9 +335,6 @@ func cleanupLinuxUserTrustExcept(ctx context.Context, active *x509.Certificate, 
 
 func removeLinuxUserTrustReceipt(ctx context.Context, certificate *x509.Certificate, run nssCommand) error {
 	uid := uint32(os.Geteuid())
-	if uid == 0 {
-		return nil // root never installs user trust (installLinuxUserTrust)
-	}
 	home, err := currentUserHome()
 	if err != nil {
 		return err
@@ -428,6 +415,7 @@ func discoverLinuxNSSDatabases(home string) ([]linuxNSSDatabase, error) {
 		return nil
 	}
 
+	//paperboat:allow-source-policy raw-user-path owner=machineguard reason=the-browsers-own-certificate-stores
 	dataHome := os.Getenv("XDG_DATA_HOME")
 	if dataHome == "" || !filepath.IsAbs(dataHome) {
 		dataHome = filepath.Join(canonicalHome, ".local", "share")
@@ -579,7 +567,8 @@ func linuxChromiumInstalled(home string) bool {
 		}
 	}
 	for _, path := range []string{
-		"/snap/bin/chromium", "/snap/bin/google-chrome",
+		"/snap/bin/chromium", "/snap/bin/google-chrome", "/opt/google/chrome/chrome",
+		filepath.Join(home, ".cache", "ms-playwright"),
 		filepath.Join(home, "snap", "chromium", "common"),
 		filepath.Join(home, ".var", "app", "org.chromium.Chromium"),
 		filepath.Join(home, ".var", "app", "com.google.Chrome"),
@@ -593,6 +582,11 @@ func linuxChromiumInstalled(home string) bool {
 
 func currentUserHome() (string, error) {
 	home, err := os.UserHomeDir()
+	if os.Geteuid() == 0 { // a system service has no HOME, and sudo may keep the caller's
+		if info, statErr := os.Stat(home); statErr != nil || info.Sys().(*syscall.Stat_t).Uid != 0 {
+			home, err = "/root", nil
+		}
+	}
 	if err != nil {
 		return "", err
 	}
@@ -842,12 +836,11 @@ func clearLinuxUserTrustCache() {
 // linuxUserTrustStatePath is the account's browser trust receipts folder, <config>/paperboat/machineguard/trusted-ca,
 // with <config> inside home.
 func linuxUserTrustStatePath(home string) string {
-	//paperboat:allow-source-policy raw-user-path owner=machineguard reason=user-daemon-home-validated
-	config, err := os.UserConfigDir()
-	if err != nil || config == "" || !filepath.IsAbs(config) || !pathWithin(home, filepath.Clean(config)) {
-		config = filepath.Join(home, ".config")
+	path, err := userpaths.Config("machineguard/trusted-ca")
+	if err != nil || !pathWithin(home, path) {
+		return filepath.Join(home, ".config", "paperboat", "machineguard", "trusted-ca")
 	}
-	return filepath.Join(config, "paperboat", "machineguard", "trusted-ca")
+	return path
 }
 
 func linuxUserTrustStateDirectory(home string, uid uint32, create bool) (string, error) {

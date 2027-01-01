@@ -12,7 +12,7 @@ from e2e.core import config
 BROWSER = config.REPO / 'e2e' / 'suites' / 'golden' / 'browser'
 SCRIPT = BROWSER / 'console_help_links.mjs'
 HELPERS = BROWSER / 'helplinks.mjs'
-# the configured targets, never typed here (tools/check_domains.py): every variant below is derived from them
+# the configured targets, never typed here (tools/checks/check_domains.py): every variant below is derived from them
 DOCS = config.docs_url()
 MAIL = config.support_mailto()
 DOCS_HOST = DOCS.split('://', 1)[1].split('/')[0]

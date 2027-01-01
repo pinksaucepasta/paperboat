@@ -8,7 +8,7 @@ from pathlib import Path
 import yaml
 
 ROOT = Path(__file__).resolve().parents[2]
-TOOL = ROOT / "mobile" / "tool"
+TOOL = ROOT / "app" / "tools"
 SECRETS = ("PAPERBOAT_ANDROID_KEYSTORE", "PAPERBOAT_ANDROID_KEYSTORE_PASSWORD")
 
 

@@ -130,7 +130,7 @@ func TestInspectorCapturePreservesStreaming(t *testing.T) {
 	if got := record.ResponseHeaders.Get("Set-Cookie"); got != "session=origin-secret" {
 		t.Fatalf("response cookie = %q, want it in full", got)
 	}
-	// Query and bodies are kept as sent, like ngrok.
+	// Query and bodies are kept as sent.
 	if !strings.Contains(record.URL, "session=secret") {
 		t.Fatalf("url = %q, want the query as sent", record.URL)
 	}

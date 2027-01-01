@@ -17,9 +17,9 @@ import (
 	"github.com/pinksaucepasta/paperboat/shared/supportref"
 )
 
-// F18-06: exec/ssh on a machine outside an API token's scope is refused by the control plane
-// when the daemon asks for the descriptor; the command must say so, not "local service failed".
-// The refusal also carries the server's support reference, so pb shows and reports the one the server stored.
+// Exec/ssh on a machine outside an API token's scope is refused by the control plane when the daemon asks for the
+// descriptor; the command must say so, not "local service failed". The refusal also carries the server's support
+// reference, so pb shows and reports the one the server stored.
 func TestLocalAPIPeerStreamOpenReportsAnAPITokenScopeRefusal(t *testing.T) {
 	testPeerStreamRefusal(t, TokenScopeCode)
 }
@@ -60,7 +60,7 @@ func testPeerStreamRefusal(t *testing.T, code string) {
 	}
 }
 
-// F14-07: a below-floor client's exec/ssh is refused by the control plane (426 update_required) when the daemon asks for the
+// A below-floor client's exec/ssh is refused by the control plane (426 update_required) when the daemon asks for the
 // descriptor; the command must show the floor, not 'peer stream unavailable'.
 func TestLocalAPIPeerStreamOpenReportsAnUpdateRequiredRefusal(t *testing.T) {
 	socket := filepath.Join(localAPITestDir(t), "floor.sock")

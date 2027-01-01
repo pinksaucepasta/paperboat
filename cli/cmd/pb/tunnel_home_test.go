@@ -1,0 +1,218 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"net/http"
+	"net/url"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/pinksaucepasta/paperboat/cli/internal/api"
+	"github.com/pinksaucepasta/paperboat/shared/prompt"
+	"github.com/pinksaucepasta/paperboat/shared/selector"
+	"github.com/pinksaucepasta/paperboat/shared/tunnelv1"
+	"github.com/spf13/cobra"
+)
+
+func testHomeIDs(items []selector.Item) []string {
+	ids := make([]string, 0, len(items))
+	for _, item := range items {
+		ids = append(ids, item.ID)
+	}
+	return ids
+}
+
+func homeAssertIDs(t *testing.T, what string, items []selector.Item, want []string) {
+	t.Helper()
+	if got := testHomeIDs(items); !slices.Equal(got, want) {
+		t.Errorf("%s ids = %v, want %v", what, got, want)
+	}
+}
+
+func homeWriteData(w http.ResponseWriter, value any) {
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(map[string]any{"data": value})
+}
+
+func homeDomain() api.TunnelDomain {
+	return api.TunnelDomain{
+		Schema: api.TunnelV1Schema, Kind: "domain_binding", ID: "domain_1",
+		AccountID: "account_1", TunnelID: "tun_1", RouteID: "route_1",
+		Hostname: "app.example.test", MatchType: "exact", CertificateStrategy: "managed",
+		State: "ready", DNS: tunnelv1.DomainDNS{Target: "edge.example.test"},
+		Certificate: tunnelv1.DomainCertificate{State: "ready"},
+		Generation:  2, ETag: `"domain:domain_1:2"`,
+	}
+}
+
+func homeRoute() api.TunnelRoute {
+	return api.TunnelRoute{
+		Schema: api.TunnelV1Schema, Kind: "route", ID: "route_1", TunnelID: "tun_1",
+		Name: "api", Protocol: "http", HostMatch: api.TunnelRouteHostMatch{Type: "catch_all"},
+		Origin:               api.TunnelRouteOrigin{Scheme: "http", Address: "127.0.0.1:8080", PreserveHost: true},
+		ConnectTimeoutMS:     10000,
+		IdleTimeoutMS:        300000,
+		MaxConcurrentStreams: 128,
+		DesiredState:         "active",
+		Generation:           2,
+		ETag:                 `"route:route_1:2"`,
+	}
+}
+
+func homeCommand(ctx context.Context) *cobra.Command {
+	parent := &cobra.Command{Use: "pb"}
+	parent.SetContext(ctx)
+	parent.Flags().Bool("no-customization", true, "")
+	parent.SetOut(&bytes.Buffer{})
+	parent.SetErr(&bytes.Buffer{})
+	return parent
+}
+
+func TestHomeTunnelHomeActionsToggleFollowsPausedState(t *testing.T) {
+	running := tunnelHomeActions(false)
+	paused := tunnelHomeActions(true)
+	homeAssertIDs(t, "running tunnel", running, []string{"status", "route", "domain", "logs", "pause", "delete"})
+	homeAssertIDs(t, "paused tunnel", paused, []string{"status", "route", "domain", "logs", "resume", "delete"})
+	if len(running) != 6 || len(paused) != 6 {
+		t.Fatalf("lens = %d/%d, want 6/6", len(running), len(paused))
+	}
+	for _, index := range []int{0, 1, 2, 3, 5} {
+		if running[index] != paused[index] {
+			t.Errorf("item %d changed with state: %+v vs %+v", index, running[index], paused[index])
+		}
+	}
+	wantPause := selector.Item{ID: "pause", Title: "Pause", Description: "Stop new traffic; keep its settings"}
+	wantResume := selector.Item{ID: "resume", Title: "Resume", Description: "Serve its routes again"}
+	if running[4] != wantPause {
+		t.Errorf("running toggle = %+v, want %+v", running[4], wantPause)
+	}
+	if paused[4] != wantResume {
+		t.Errorf("paused toggle = %+v, want %+v", paused[4], wantResume)
+	}
+}
+
+func TestHomePromptInventoryFiltersTrimsPrefillsAndOmitsEmpty(t *testing.T) {
+	var initials, titles []string
+	answers := []string{"  spaced  ", "   ", "  acct_9 "}
+	ctx := withHomeDependencies(t.Context(), func(d *homeDependencies) {
+		d.promptText = func(opts prompt.TextOptions) (string, error) {
+			initials = append(initials, opts.Initial)
+			titles = append(titles, opts.Title)
+			answer := answers[0]
+			answers = answers[1:]
+			return answer, nil
+		}
+	})
+	current := url.Values{"q": {"blue"}, "state": {"active"}, "owner": {"mine"}}
+	got, err := promptInventoryFilters(homeCommand(ctx), current)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(initials, []string{"blue", "active", "mine"}) {
+		t.Errorf("prefilled initials = %v, want [blue active mine]", initials)
+	}
+	if !slices.Equal(titles, []string{"Search resources", "Resource state", "Resource owner"}) {
+		t.Errorf("prompt titles = %v", titles)
+	}
+	if len(answers) != 0 {
+		t.Errorf("%d scripted answers unused", len(answers))
+	}
+	if got.Get("q") != "spaced" || got.Get("owner") != "acct_9" {
+		t.Errorf("filters = %v, want q=spaced owner=acct_9", got)
+	}
+	if _, present := got["state"]; present {
+		t.Errorf("whitespace-only state kept: %v", got)
+	}
+	if len(got) != 2 {
+		t.Errorf("filters = %v, want exactly 2 keys", got)
+	}
+}
+
+func TestHomePromptInventoryFiltersCancelReturnsNil(t *testing.T) {
+	calls := 0
+	ctx := withHomeDependencies(t.Context(), func(d *homeDependencies) {
+		d.promptText = func(prompt.TextOptions) (string, error) {
+			calls++
+			if calls == 2 {
+				return "", prompt.ErrCanceled
+			}
+			return "kept", nil
+		}
+	})
+	got, err := promptInventoryFilters(homeCommand(ctx), url.Values{})
+	if !errors.Is(err, prompt.ErrCanceled) {
+		t.Fatalf("err = %v, want prompt.ErrCanceled", err)
+	}
+	if got != nil {
+		t.Errorf("filters on cancel = %v, want nil (partial values must be dropped)", got)
+	}
+	if calls != 2 {
+		t.Errorf("prompts asked = %d, want 2 (stop at the canceled field)", calls)
+	}
+}
+
+// inventoryScript runs a tunnel's routes or domains screen against pages the server gives by cursor.
+func inventoryScript(t *testing.T, kind string, script *menuScript, page func(cursor string) any) error {
+	t.Helper()
+	script.t = t
+	client := tunnelSelectorTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+		homeWriteData(w, page(r.URL.Query().Get("cursor")))
+	})
+	return actionHomeTunnelInventory(script.command(t.Context()), client, "tun_1", kind)
+}
+
+// The only domain or route opens its details at once: a list of one would say no more.
+func TestTunnelInventoryShowsTheOnlyRowAtOnce(t *testing.T) {
+	for kind, page := range map[string]any{
+		"domain": api.TunnelDomainPage{Items: []api.TunnelDomain{homeDomain()}},
+		"route":  api.TunnelRoutePage{Items: []api.TunnelRoute{homeRoute()}},
+	} {
+		script := &menuScript{}
+		if err := inventoryScript(t, kind, script, func(string) any { return page }); err != nil {
+			t.Fatal(err)
+		}
+		want := map[string]string{
+			"domain": "ready · certificate ready\nDNS target: edge.example.test\nID: domain_1",
+			"route":  "http · active · http://127.0.0.1:8080\nID: route_1\nHost match: catch_all ",
+		}[kind]
+		if len(script.menus) != 0 || !slices.Equal(script.texts, []string{want}) {
+			t.Errorf("%s: menus %v, shown %q, want %q", kind, script.titles, script.texts, want)
+		}
+	}
+}
+
+func TestTunnelInventoryListsPagesAndSaysHowToAdd(t *testing.T) {
+	second := homeDomain()
+	second.ID = "domain_2"
+	script := &menuScript{steps: []menuStep{{pick: "domain_2"}}}
+	wantCanceled(t, inventoryScript(t, "domain", script, func(string) any {
+		return api.TunnelDomainPage{Items: []api.TunnelDomain{homeDomain(), second}}
+	}))
+	if len(script.texts) != 1 || !strings.Contains(script.texts[0], "ID: domain_2") {
+		t.Errorf("shown %q", script.texts)
+	}
+	script = &menuScript{}
+	wantCanceled(t, inventoryScript(t, "route", script, func(string) any { return api.TunnelRoutePage{} }))
+	if len(script.menus[0].Items) != 0 || !strings.Contains(script.menus[0].Empty, "pb tunnel route add") {
+		t.Errorf("without routes the screen says %q", script.menus[0].Empty)
+	}
+}
+
+func TestTunnelInventoryPaginationGuard(t *testing.T) {
+	var cursors []string
+	script := &menuScript{steps: []menuStep{{pick: "domain_1", key: "right"}, {pick: "domain_1", key: "right"}}}
+	err := inventoryScript(t, "domain", script, func(cursor string) any {
+		cursors = append(cursors, cursor)
+		return api.TunnelDomainPage{Items: []api.TunnelDomain{homeDomain()}, NextCursor: "cursor_2"} // the server repeats the cursor
+	})
+	if err == nil || err.Error() != "tunnel pagination did not advance" {
+		t.Fatalf("err = %v", err)
+	}
+	if !slices.Equal(cursors, []string{"", "cursor_2"}) || len(script.menus) != 2 || len(script.menus[1].Keys) != 3 {
+		t.Errorf("cursors %q, menus %v", cursors, script.titles)
+	}
+}

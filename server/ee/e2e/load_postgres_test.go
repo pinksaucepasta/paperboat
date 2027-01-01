@@ -2,18 +2,18 @@
 
 package e2e
 
-// Server load checks for the scale matrix (PLAN 3b). They boot the real router on a real listener over the
+// Server load checks for the scale matrix. They boot the real router on a real listener over the
 // seeded perf database and measure where the control plane first degrades:
 //
 //   - TestLoadHeldEventWaiters: N daemons holding the event long-poll with no changes. Reports database queries per
 //     second (the cost of holding waiters) and checks every wait answers 204 inside the client's 30 s header timeout.
 //   - TestLoadFailover: through a proxy in front of several instances, kills one mid-test and measures the failure
-//     window (tools/loadtest/run-multi-instance.sh).
+//     window (server/tools/load/run-multi-instance.sh).
 //   - TestLoadIdlePollMix: N simulated daemons each running the inventory-refresh request mix every 15 s, ramped
 //     until p99 exceeds 5 s or 1% of requests fail. Reports the first N that degrades and whether it fails with
 //     clear errors or 5xx.
 //
-// Never against production: PAPERBOAT_PERF_DATABASE_DSN must name an isolated *_test database (staging VM).
+// Never against production: PAPERBOAT_PERF_DATABASE_DSN must name an isolated *_test database.
 //
 //	PAPERBOAT_PERF_DATABASE_DSN=... go test -tags load -run TestLoad -v -timeout 60m ./internal/app/
 
@@ -75,7 +75,7 @@ func startLoadServer(t *testing.T) *loadServer {
 	t.Helper()
 	dsn := os.Getenv("PAPERBOAT_PERF_DATABASE_DSN")
 	if dsn == "" {
-		// tools/remote-test.sh gives each package a fresh isolated database.
+		// tools/ci/pg-test-exec.sh gives each package a fresh isolated database.
 		dsn = os.Getenv("PAPERBOAT_TEST_DATABASE_DSN")
 	}
 	if dsn == "" {
@@ -89,7 +89,7 @@ func startLoadServer(t *testing.T) *loadServer {
 	cfg.Database = config.Database{Driver: "postgres", DSN: dsn}
 	cfg.HTTP.BrowserLoginOrigin = loadOrigin
 	// Discovery like a deployed server, so GET /v1/client-configuration answers 200 (unconfigured it is a constant
-	// 503 that counted one in seven requests as failures in the first staging runs). Test domains only.
+	// 503 that would count as failures). Test domains only.
 	cfg.HTTP.PublicBaseURL, cfg.ReleaseBaseURL = "http://api.example.test", "https://api.example.test"
 	cfg.CLIAuth.VerificationURL, cfg.CLIAuth.MachinesURL = loadOrigin+"/cli", loadOrigin+"/machines"
 	cfg.LocalAccessBaseDomain, cfg.RuntimeBaseDomain = "local.example.test", "runtime.example.test"
@@ -251,7 +251,7 @@ func TestLoadHeldEventWaiters(t *testing.T) {
 	}
 }
 
-// The requests one daemon's inventory refresh makes today (prod mix 2026-10-23), with the solo actor's data.
+// The requests one daemon's inventory refresh makes, with the solo actor's data.
 var refreshMix = []string{
 	"/v1/machines?limit=200&offset=0&sort=alias",
 	"/v1/machines?limit=200&offset=0&sort=alias",
@@ -264,8 +264,8 @@ var refreshMix = []string{
 
 func TestLoadIdlePollMix(t *testing.T) {
 	server := startLoadServer(t)
-	// Warm-up: the first list of a freshly seeded account allocates every machine's address lease (about 0.3 s per
-	// machine under a table lock, measured on staging); measure the steady state after it.
+	// Warm-up: the first list of a freshly seeded account allocates every machine's address lease
+	// under a table lock; measure the steady state after it.
 	warm := time.Now()
 	warmCtx, cancelWarm := context.WithTimeout(context.Background(), 5*time.Minute)
 	for attempt := 0; attempt < 30; attempt++ {
@@ -521,8 +521,8 @@ func hostCPU() (busy, total uint64) {
 	return busy, total
 }
 
-// TestLoadRestartStorm is F21-165: a server restart (deploy or crash, the port closed for PAPERBOAT_LOAD_DOWN_SECONDS)
-// under PAPERBOAT_LOAD_DAEMONS held event waits plus the daemon refresh mix, each daemon retrying a failed request
+// TestLoadRestartStorm restarts the server (the port closed for PAPERBOAT_LOAD_DOWN_SECONDS) under
+// PAPERBOAT_LOAD_DAEMONS held event waits plus the daemon refresh mix, each daemon retrying a failed request
 // with the daemons' own schedule (shared/backoff.Retry, doubling and jittered). Pass: every daemon's wait loop is
 // served again (a wait begun on the new server and answered) within 30 s of the new server listening, and the
 // restarted server answers no 5xx.

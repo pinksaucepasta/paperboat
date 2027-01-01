@@ -7,7 +7,6 @@ import {
   LaptopIcon,
   LockKeyIcon,
   PlugsIcon,
-  RobotIcon,
   ScrollIcon,
   ShareNetworkIcon,
   ShieldCheckIcon,
@@ -42,7 +41,6 @@ export const sections = {
   logs: { href: "/logs", title: "Logs", icon: ClockCounterClockwiseIcon, machineScoped: true },
   access: { href: "/access", title: "Access", icon: ShieldCheckIcon, machineScoped: false },
   recipes: { href: "/recipes", title: "Recipes", icon: ScrollIcon, machineScoped: false },
-  agents: { href: "/settings/agents", title: "AI agents", icon: RobotIcon, machineScoped: false },
   team: { href: "/team", title: "Team", icon: UsersThreeIcon, machineScoped: false },
   billing: { href: "/billing", title: "Billing", icon: CreditCardIcon, machineScoped: false, feature: "billing" },
 } satisfies Record<string, Section>
@@ -56,7 +54,7 @@ export const navigationGroups: { label?: string; items: Section[] }[] = [
   { label: "Connect", items: [sections.terminals, sections.tunnels, sections.files] },
   { label: "Configure", items: [sections.recipes, sections.environment, sections.config, sections.network] },
   { label: "Monitor", items: [sections.usage, sections.logs] },
-  { label: "Workspace", items: [sections.team, sections.access, sections.agents, sections.billing] },
+  { label: "Workspace", items: [sections.team, sections.access, sections.billing] },
 ]
 
 /** Whether this server's list has what an entry needs. */
@@ -93,5 +91,4 @@ export const machineTabs: { slug: string; title: string }[] = [
   { slug: "config", title: "Config sync" },
   { slug: "usage", title: "Usage" },
   { slug: "logs", title: "Logs" },
-  { slug: "recordings", title: "Recordings" },
 ]

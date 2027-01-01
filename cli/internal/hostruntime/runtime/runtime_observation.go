@@ -45,16 +45,18 @@ type runtimeObservationService struct {
 	mu       sync.Mutex
 	sender   *runtimeObservationSender
 	interval time.Duration
-	// heartbeat is the wait after a successful observation (zero uses interval): a change is sent at once, so an
-	// unchanged machine reports only this slowly; its presence comes from the held machine-events wait, not from
-	// these posts (PR-03: every 10 s was 0.1 req/s, the whole idle budget).
+	// heartbeat is the wait after a successful observation (zero uses interval): a change is sent at once,
+	// so an unchanged machine reports only this slowly; presence comes from the machine-events wait.
 	heartbeat time.Duration
 	// wake sends an observation at once: a machine event that moved a policy this POST's response carries.
 	wake <-chan struct{}
 	// servicesWake: the ports of some machine of the account changed. It matters only to a machine whose own ports the
 	// server refused at the sharing limit, since another machine may have freed a place; every other machine ignores it.
 	servicesWake <-chan struct{}
-	timeout      time.Duration
+	// attached: somebody may have joined or left a terminal. The observation says which terminals are in use, and is
+	// sent once attachmentSettle later if that changed, so that a reconnect in between sends nothing.
+	attached <-chan struct{}
+	timeout  time.Duration
 	// servicesWatch is how often local listening ports are compared with the last announcement;
 	// zero uses machineServicesWatchInterval.
 	servicesWatch time.Duration
@@ -136,6 +138,9 @@ const servicePlaceCheck = time.Minute
 // runtimeObservationStatePoll is how often the local state an observation carries is compared with the last one sent.
 // The comparison is local; only a difference makes a request.
 const runtimeObservationStatePoll = 10 * time.Second
+
+// attachmentSettle is how long after an attach or detach the observation is compared and sent.
+const attachmentSettle = time.Second
 
 // runtimeObservationMaxRetry caps the wait between observations while the server keeps failing them.
 const runtimeObservationMaxRetry = time.Minute
@@ -231,6 +236,7 @@ func (s *runtimeObservationService) loop(ctx context.Context, done chan<- struct
 		}
 	}
 	var placeChecked time.Time
+	var settled <-chan time.Time
 	for {
 		select {
 		case <-ctx.Done():
@@ -240,6 +246,15 @@ func (s *runtimeObservationService) loop(ctx context.Context, done chan<- struct
 			next.Reset(s.runtimeObservationWait(err, failures))
 		case <-watch.C:
 			if s.sender.machineServicesChanged(ctx) {
+				next.Reset(s.runtimeObservationWait(send(), failures))
+			}
+		case <-s.attached:
+			if settled == nil {
+				settled = time.After(attachmentSettle)
+			}
+		case <-settled:
+			settled = nil
+			if failures == 0 && s.sender.observationChanged(ctx) {
 				next.Reset(s.runtimeObservationWait(send(), failures))
 			}
 		case <-statePoll.C:
@@ -402,7 +417,7 @@ type runtimeObservationSender struct {
 	// the server's lists show them without asking the host through an edge, and the answer names the sessions users
 	// closed or deleted, which the host then closes or deletes.
 	terminals interface {
-		List() []session.Snapshot
+		ListAll() (snapshots []session.Snapshot, all bool)
 		Close(context.Context, string) (session.Snapshot, error)
 		Delete(string) error
 	}
@@ -435,7 +450,7 @@ type observationSnapshot struct {
 
 // snapshot reads the local state an observation carries; the port scan it reuses is at most within old.
 func (s *runtimeObservationSender) snapshot(ctx context.Context, within time.Duration) (observationSnapshot, error) {
-	// The server compares these times with its own clock (X-27): a machine whose clock is off reports the server's.
+	// The server compares these times with its own clock, so a skewed machine reports the server's.
 	now := serverclock.Now().UTC()
 	availabilityState := availabilityObservation(ctx, s.availability)
 	if availabilityState != nil {
@@ -453,7 +468,7 @@ func (s *runtimeObservationSender) snapshot(ctx context.Context, within time.Dur
 			updaterState = &status
 		}
 	}
-	terminalStates, listed, deleted := s.terminalStates()
+	terminalStates, partial, listed, deleted := s.terminalStates()
 	services := s.machineServicesObservationWithin(ctx, within)
 	if s.leavesMachineServices(time.Now()) {
 		services = nil
@@ -469,7 +484,8 @@ func (s *runtimeObservationSender) snapshot(ctx context.Context, within time.Dur
 		Availability       *availability.Observation          `json:"availability,omitempty"`
 		RuntimeDiagnostics *runtimeDiagnosticsObservation     `json:"runtime_diagnostics,omitempty"`
 		Update             *runtimeUpdateObservation          `json:"update,omitempty"`
-		TerminalSessions   []terminalStateObservation         `json:"terminal_sessions"` // null when the list could not be read
+		TerminalSessions   []terminalStateObservation         `json:"terminal_sessions"`                   // null when the list could not be read
+		TerminalsPartial   bool                               `json:"terminal_sessions_partial,omitempty"` // terminals may be missing in it
 	}{
 		MachineServices:    services,
 		LazyRuntime:        s.lazyRuntimeObservation(),
@@ -482,6 +498,7 @@ func (s *runtimeObservationSender) snapshot(ctx context.Context, within time.Dur
 		RuntimeDiagnostics: s.runtimeDiagnostics(now, s.layers != nil),
 		Update:             s.updateObservationFrom(now, availabilityState, updaterState, updaterErr),
 		TerminalSessions:   terminalStates,
+		TerminalsPartial:   partial,
 	})
 	if err != nil {
 		return observationSnapshot{}, err
@@ -750,6 +767,9 @@ type terminalStateObservation struct {
 	ID         string        `json:"id"`
 	State      session.State `json:"state"`
 	Generation uint64        `json:"generation"` // the server ends a share whose process restarted
+	InUse      bool          `json:"in_use"`     // somebody is attached; lists put those first
+	// Attention is "needs_you" or "done" while the owner is to be told so on their phone; the words stay here.
+	Attention string `json:"attention,omitempty"`
 }
 
 const (
@@ -759,26 +779,27 @@ const (
 	maxParallelTerminalOrders = 8
 )
 
-// terminalStates is each session's lifecycle state and process generation; a change (create, exit, close, restart) is
-// sent at the next state poll. Who is attached stays on the machine (shared/terminaldetails). It also returns the listed
-// states by ID, and the terminals deleted by order since the last report, which out names as deleted.
-func (s *runtimeObservationSender) terminalStates() (out []terminalStateObservation, listed map[string]session.State, deleted []string) {
+// terminalStates is each session's lifecycle state, process generation and whether anybody is attached; a change (create,
+// exit, close, restart) is sent at the next state poll, the first attach and the last detach within attachmentSettle.
+// Who is attached stays on the machine (shared/terminaldetails). It also returns the listed
+// states by ID, the terminals deleted by order since the last report, which out names as deleted, and whether out may lack terminals.
+func (s *runtimeObservationSender) terminalStates() (out []terminalStateObservation, partial bool, listed map[string]session.State, deleted []string) {
 	if s.terminals == nil {
-		return nil, nil, nil
+		return nil, false, nil, nil
 	}
 	s.orderingMu.Lock()
 	deleted = slices.Clone(s.deletedTerminals)
 	s.orderingMu.Unlock()
-	snapshots := s.terminals.List()
+	snapshots, all := s.terminals.ListAll()
 	if snapshots == nil {
-		return nil, nil, nil // the list could not be read: an empty one would tell the server that every terminal is gone
+		return nil, false, nil, nil // the list could not be read: an empty one would tell the server that every terminal is gone
 	}
 	out, listed = make([]terminalStateObservation, 0, len(snapshots)+len(deleted)), make(map[string]session.State, len(snapshots))
 	for _, snapshot := range snapshots {
 		if snapshot.State == session.Deleted {
 			continue // still being deleted: the server reads "deleted" as done
 		}
-		out = append(out, terminalStateObservation{ID: snapshot.ID, State: snapshot.State, Generation: snapshot.Generation})
+		out = append(out, terminalStateObservation{ID: snapshot.ID, State: snapshot.State, Generation: snapshot.Generation, InUse: len(snapshot.Participants) > 0, Attention: snapshot.Notice})
 		listed[snapshot.ID] = snapshot.State
 	}
 	for _, id := range deleted {
@@ -786,7 +807,7 @@ func (s *runtimeObservationSender) terminalStates() (out []terminalStateObservat
 			out = append(out, terminalStateObservation{ID: id, State: session.Deleted})
 		}
 	}
-	return out, listed, deleted
+	return out, !all, listed, deleted
 }
 
 // rememberDeletedTerminal keeps id for the next report. One there is no room for is ordered again, and then unknown.
@@ -804,14 +825,11 @@ func (s *runtimeObservationSender) forgetDeletedTerminals(reported []string) {
 	s.deletedTerminals = slices.DeleteFunc(s.deletedTerminals, func(id string) bool { return slices.Contains(reported, id) })
 }
 
-// applyTerminalSessionOrders closes or deletes the sessions the server's answer names (a user closed or deleted them;
-// the server asks no edge to do it). A close is for a session the observation listed; a delete also for one it left out,
-// and the next report names what was deleted. Orders run in parallel, at most
-// maxParallelTerminalOrders at a time, and the wait ends with ctx (the observation's timeout): an order still running
-// then finishes on its own, and its session is not ordered again meanwhile. A session that is starting or restarting
-// is left for a later answer (Close refuses it). A failure is reported, and the server orders it again in its next
-// answer; a session that changes later is reported by the next state poll. It reports whether any session changed
-// within the wait.
+// applyTerminalSessionOrders closes or deletes the sessions the server's answer names. A close is for
+// a session the observation listed; a delete also for one it left out. Orders run in parallel, at
+// most maxParallelTerminalOrders, and the wait ends with ctx; an order still running finishes on its
+// own and is not repeated meanwhile. A starting or restarting session is left for a later answer. It
+// reports whether any session changed within the wait.
 func (s *runtimeObservationSender) applyTerminalSessionOrders(ctx context.Context, body []byte, listed map[string]session.State) bool {
 	if s.terminals == nil {
 		return false
@@ -1087,9 +1105,8 @@ func availabilityObservation(ctx context.Context, source interface {
 	return source.Observation(ctx)
 }
 
-// startedOnServerClock is the process start time on the server's clock. The server accepts a changed started_at
-// within one boot only as a restart, so once the offset is known the value never changes: a clock stepped later
-// moves the offset, not the moment the process started (X-27: every observation after a +10 min jump was refused 409).
+// startedOnServerClock is the process start time on the server's clock. The server takes a changed
+// started_at within one boot only as a restart, so once the offset is known the value never changes.
 func (s *runtimeObservationSender) startedOnServerClock() time.Time {
 	s.startedMu.Lock()
 	defer s.startedMu.Unlock()

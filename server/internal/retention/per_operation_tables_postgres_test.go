@@ -13,12 +13,13 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/testutil"
 )
 
-// Every per-operation table is bounded (F21-23); ended temporary tunnels and deleted tunnels and routes go 30 days later; replay records after a day, finished reconciliation attempts after 7 days, withdrawn DNS publications after 30: for each table that had no retention, one pass deletes a row past
-// its window and keeps a live one (the connector enrollment policy, whose rows need a whole tunnel, runs on the
-// schema in TestRetentionDrainsBacklogsAndKeepsLiveRowsOnPostgres). Fixtures are ordinary rows, so the test runs as
-// a non-superuser app role too. A long-expired peer certificate goes with its revocation, unless an identity
-// still names it; a mesh log entry goes once a newer entry of its endpoint replaced it, or when it is the removal of
-// an endpoint long gone, and the latest entry of a present endpoint stays.
+// Every per-operation table is bounded; ended temporary tunnels and deleted tunnels and routes go 30 days later, replay
+// records after a day, finished reconciliation attempts after 7 days, withdrawn DNS publications after 30. For each, one
+// pass deletes a row past its window and keeps a live one (the connector enrollment policy, whose rows need a whole
+// tunnel, runs on the schema in TestRetentionDrainsBacklogsAndKeepsLiveRowsOnPostgres). Fixtures are ordinary rows, so
+// the test runs as a non-superuser app role too. A long-expired peer certificate goes with its revocation, unless an
+// identity still names it; a mesh log entry goes once a newer entry of its endpoint replaced it, or when it is the
+// removal of an endpoint long gone, and the latest entry of a present endpoint stays.
 func TestRetentionBoundsEveryPerOperationTableOnPostgres(t *testing.T) {
 	dsn := os.Getenv("PAPERBOAT_TEST_DATABASE_DSN")
 	if dsn == "" {
@@ -120,6 +121,10 @@ SELECT $1||k,$1||e,'runtime_https_wss',replace($1||k,'_','-')||'.runtime.example
 FROM (VALUES('_cr_old','_e1','detached',now()-interval '40 days',now()-interval '8 days'),('_cr_new','_e1','attached',now()-interval '1 day',now()),
  ('_cr_only','_e2','detached',now()-interval '40 days',now()-interval '8 days'),
  ('_cr_recent','_e3','detached',now()-interval '40 days',now()),('_cr_recent_new','_e3','attached',now()-interval '1 day',now())) v(k,e,st,c,u)`, user)
+	// Lasting tunnels past their end: one longer than the window ago, one not.
+	exec(`INSERT INTO paperboat.tunnels(id,account_id,name,desired_state,access_mode,generation,stable_endpoint_id,stable_endpoint,created_by_host_id,created_by_actor_id,created_at,updated_at,summary_code,expires_at)
+SELECT $1||k,$1,k,st,'private',1,'endpoint_'||gen_random_uuid(),'https://'||gen_random_uuid()||'.tunnels.example.test',$1||'_host',$1,now()-interval '60 days',now(),'expired',e
+FROM (VALUES('_x_old','active',now()-interval '31 days'),('_x_paused','paused',now()-interval '31 days'),('_x_recent','active',now()-interval '1 day')) v(k,st,e)`, user)
 	// Configuration generations of a live tunnel at generation 5: the oldest two are past their retention, 3 is not, 4 is
 	// the previous generation the next one needs, 5 is active.
 	exec(`INSERT INTO paperboat.tunnels(id,account_id,name,desired_state,access_mode,generation,stable_endpoint_id,stable_endpoint,created_by_host_id,
@@ -163,7 +168,7 @@ FROM generate_series(1,5) g`, user)
 		"peer_endpoint_certificates": {`SELECT string_agg(replace(endpoint_id,$1,''),',' ORDER BY endpoint_id) FROM paperboat.peer_endpoint_certificates WHERE user_id=$1`, "_live,_named"},
 		"revocations":                {`SELECT count(*)::text FROM paperboat.peer_endpoint_certificate_revocations WHERE user_id=$1`, "0"},
 		"tunnel_leases":              {`SELECT string_agg(replace(tunnel_id,$1,''),',' ORDER BY tunnel_id) FROM paperboat.tunnel_leases WHERE owner_machine_id=$1||'_host'`, "_l_active,_l_recent"},
-		"tunnels":                    {`SELECT string_agg(replace(id,$1,''),',' ORDER BY id) FROM paperboat.tunnels WHERE account_id=$1`, "_l_active,_l_recent,_t_gens,_t_live,_t_recent"},
+		"tunnels":                    {`SELECT string_agg(replace(id,$1,''),',' ORDER BY id) FROM paperboat.tunnels WHERE account_id=$1`, "_l_active,_l_recent,_t_gens,_t_live,_t_recent,_x_recent"},
 		"tunnel_routes":              {`SELECT string_agg(replace(id,$1,''),',' ORDER BY id) FROM paperboat.tunnel_routes WHERE id LIKE $1||'%'`, "_r_live"},
 		"control_route_operations":   {`SELECT string_agg(replace(operation_key,$1,''),',' ORDER BY operation_key) FROM paperboat.control_route_operations WHERE operation_key LIKE $1||'%'`, "_pending,_recent"},
 		"vault_operations":           {`SELECT string_agg(replace(operation_id,$1,''),',' ORDER BY operation_id) FROM paperboat.environment_vault_operations WHERE account_id=$1`, "_recent"},

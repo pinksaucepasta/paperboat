@@ -10,13 +10,10 @@ import (
 	"github.com/pinksaucepasta/paperboat/shared/base64url"
 )
 
-// ConfigurationDelta is a signed configuration sent as its changes from the one the endpoint holds, so a peer
-// joining an 88-machine account does not cost every endpoint its whole ~100 KB document (PLAN 3b "Peer network
-// deltas"). Prior art: Tailscale's MapResponse carries PeersChanged/PeersRemoved against the netmap the client holds
-// (tailcfg/tailcfg.go MapResponse; control/controlclient/map.go mapSession.updateStateFromResponse), and headscale
-// diffs against the peers it last sent a node (hscontrol/mapper/batcher.go computePeerDiff). The signature is the
-// full configuration's: the receiver rebuilds the exact token from the one it holds (Rebuild) and verifies it like any
-// other, so a delta carries no authority of its own and a wrong rebuild fails verification.
+// ConfigurationDelta is a signed configuration sent as its changes from the one the endpoint holds, so a
+// peer joining a large account does not cost every endpoint the whole document. The signature is the full
+// configuration's: the receiver rebuilds the exact token (Rebuild) and verifies it like any other, so a
+// delta carries no authority of its own and a wrong rebuild fails verification.
 type ConfigurationDelta struct {
 	// BaseGeneration is the generation of the configuration the changes apply to.
 	BaseGeneration uint64 `json:"base_generation"`

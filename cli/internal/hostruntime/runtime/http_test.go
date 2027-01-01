@@ -211,7 +211,7 @@ func TestHTTPServiceShutdownWaitsForAConnectionAcceptedBeforeIt(t *testing.T) {
 	select {
 	case err := <-stopped:
 		// The handler records its end before returning; a channel closed by a goroutine started here
-		// could still be unscheduled when Shutdown has rightly returned (CI runs 41987517683, 41996939687).
+		// could still be unscheduled when Shutdown has rightly returned.
 		if !finished.Load() {
 			t.Fatal("shutdown returned while a request it accepted was still running")
 		}

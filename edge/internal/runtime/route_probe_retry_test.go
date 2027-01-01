@@ -67,13 +67,12 @@ func startProbeRetryWorker(t *testing.T, carrier *lateServingCarrier, wake, tunn
 }
 
 // The wake for a new tunnel reaches the edge before the machine serves the route: the edge probes it again within a
-// second instead of at its next control tick (prod `pb tunnel create --wait` 7-16 s, both edges waiting a tick).
+// second instead of at its next control tick.
 func TestRouteWorkerReprobesARouteItsMachineServesJustAfterTheTunnelWake(t *testing.T) {
 	assertReprobedAfterTunnelWake(t, &lateServingCarrier{})
 }
 
-// The wake's probe can also fail on a carrier stream cut (prod the test host edge, 00:21:56Z: route_probe end_of_stream);
-// that route was staged only on the next 5 s tick (`pb tunnel create --wait` 5.9 s instead of 1.5 s).
+// The wake's probe can also fail on a carrier stream cut.
 func TestRouteWorkerReprobesARouteWhoseWakeProbeHitAStreamCut(t *testing.T) {
 	assertReprobedAfterTunnelWake(t, &lateServingCarrier{failure: io.ErrUnexpectedEOF})
 }
@@ -107,9 +106,8 @@ func assertReprobedAfterTunnelWake(t *testing.T, carrier *lateServingCarrier) {
 	}
 }
 
-// Edge .23 gate (e6f0122a4): after a restart every route is carrier-pending and wakes keep coming; re-arming the
-// 250 ms re-probe on each of them reconciled 20-40 times in 10 s and timed out the edge's observations. A pending
-// carrier with a TunnelWake every second for 10 s (prod 5 s interval) reconciles at most 8 times.
+// After a restart every route is carrier-pending and wakes keep coming: they must not each re-arm the
+// 250 ms re-probe. With a TunnelWake every second for 10 s it reconciles at most 8 times.
 func TestRouteWorkerDoesNotBurstWhileTunnelWakesFlapOverAPendingCarrier(t *testing.T) {
 	carrier := &lateServingCarrier{}
 	tunnelWake := make(chan struct{}, 1)
@@ -123,7 +121,7 @@ func TestRouteWorkerDoesNotBurstWhileTunnelWakesFlapOverAPendingCarrier(t *testi
 	}
 }
 
-// Carrier connects (Wake) never start a re-probe series: each reconciles once, as before the series existed.
+// Carrier connects (Wake) never start a re-probe series: each reconciles once.
 func TestCarrierWakesOverAPendingCarrierDoNotStartReprobes(t *testing.T) {
 	carrier := &lateServingCarrier{}
 	wake := make(chan struct{}, 1)

@@ -45,7 +45,7 @@ func TestOnlyAllowedLabelsAreSent(t *testing.T) {
 	c := New(Config{Host: "https://ph.example.test", Key: "k"})
 	c.Capture(Event{Name: "feature_used", Distinct: "acct", Props: map[string]string{
 		"feature": "terminal", "email": "a@example.test", "machine_name": "laptop", "command": "ls", "ip": "1.2.3.4"}})
-	body, err := c.body([]Event{<-c.queue})
+	body, err := c.body("k", []Event{<-c.queue})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -119,5 +119,57 @@ func TestRunBatchesAndDropsOnFailure(t *testing.T) {
 	defer mu.Unlock()
 	if len(sizes) != 2 || sizes[0] != batchSize || sizes[1] != 5 {
 		t.Fatalf("batches = %v, want [%d 5] even though every delivery failed", sizes, batchSize)
+	}
+}
+
+// A change of the project reaches a client that runs, off drops what waits, and on again sends to the new one only.
+func TestAClientFollowsItsProject(t *testing.T) {
+	got := make(chan string, 10)
+	server := func(name string) *httptest.Server {
+		s := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+			var body struct {
+				Key   string `json:"api_key"`
+				Batch []struct {
+					Event string `json:"event"`
+				} `json:"batch"`
+			}
+			_ = json.NewDecoder(r.Body).Decode(&body)
+			for _, e := range body.Batch {
+				got <- name + " " + body.Key + " " + e.Event
+			}
+		}))
+		t.Cleanup(s.Close)
+		return s
+	}
+	first, second := server("first"), server("second")
+	host, key := "", ""
+	var failed error
+	c := New(Config{Current: func(context.Context) (string, string, error) { return host, key, failed }})
+	send := func(name string) bool {
+		c.follow(t.Context())
+		if !c.Capture(Event{Name: name, Distinct: "acct"}) {
+			return false
+		}
+		c.deliver(t.Context(), []Event{<-c.queue})
+		return true
+	}
+	if send("before") {
+		t.Fatal("an event was taken without a project")
+	}
+	host, key = first.URL, "one"
+	if !send("a") || <-got != "first one a" {
+		t.Fatal("the project that was set gets nothing")
+	}
+	host, key = second.URL, "two"
+	if !send("b") || <-got != "second two b" {
+		t.Fatal("the changed project gets nothing")
+	}
+	failed = context.DeadlineExceeded // a setting that cannot be read changes nothing
+	if !send("c") || <-got != "second two c" {
+		t.Fatal("an unreadable setting turned it off")
+	}
+	host, key, failed = "", "", nil
+	if send("d") || len(got) != 0 {
+		t.Fatal("it still sends after it was turned off")
 	}
 }

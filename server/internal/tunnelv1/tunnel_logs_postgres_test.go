@@ -12,7 +12,7 @@ import (
 // `pb tunnel logs` reads these rows: a desired-state change and an origin reachability change each leave
 // one line, and a repeat of the same state leaves none.
 func TestTunnelLogsRecordStateAndOriginChangesOnPostgres(t *testing.T) {
-	f := newTRK07PostgresFixture(t)
+	f := newTunnelPostgresFixture(t)
 	ctx := context.Background()
 	account, host := f.addAccount(t, "logs")
 	tunnel := "tun_logs_" + f.suffix

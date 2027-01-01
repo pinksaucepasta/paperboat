@@ -7,7 +7,7 @@ import (
 	"testing"
 )
 
-// Smoke 2026-11-26: pb exec -- pb send took the terminal-only host-local path and failed.
+// pb exec -- pb send must not take the terminal-only host-local path.
 func TestExecutionEnvironmentOmitsHostLocalDeliveryCredentials(t *testing.T) {
 	agent := []string{"HOME=/h", "PAPERBOAT_FILE_TRANSFER_ENDPOINT=http://127.0.0.1:1/v1/file-transfers",
 		"PAPERBOAT_FILE_TRANSFER_STAGING_ENDPOINT=http://127.0.0.1:1/v1/local-file-transfers",

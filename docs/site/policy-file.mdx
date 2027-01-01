@@ -1,0 +1,158 @@
+---
+title: "The policy file"
+description: "One text file that says who may do what."
+---
+
+Each workspace has one policy file. It is JSON that allows comments and trailing commas.
+
+- What no rule allows is denied.
+- A deny always wins. The order of rules does not matter.
+- The owner of a personal machine always keeps access.
+- An unknown key, a duplicate key or a wrong type is an error with line and column.
+
+## Edit it
+
+<Tabs>
+  <Tab title="Terminal">
+    ```sh
+    pb policy get > policy.jsonc
+    pb policy test policy.jsonc          # checks and runs the tests, saves nothing
+    pb policy set policy.jsonc --dry-run
+    pb policy set policy.jsonc --message "give Ann the CI machines"
+    pb policy explain                    # why is something allowed or denied
+    pb policy versions
+    pb policy restore <version>
+    pb policy schema
+    ```
+
+    If a change moves someone's access, `set` lists the changes and asks before it saves (`--yes` confirms in scripts).
+  </Tab>
+  <Tab title="Console">
+    Open **Access**, tab **Policy file**. Errors and test results show as you type. Click **Review changes** to see who gains or loses access and save. **Test** checks one person and target; **History** restores an earlier version.
+  </Tab>
+</Tabs>
+
+## Example
+
+```jsonc
+{
+  "groups": { "group:platform": ["user:ann@example.com"] },
+  "tags":   { "tag:ci": ["machine:ci-1", "machine:ci-2"] },
+  "rules": [
+    { "src": ["group:platform"], "dst": ["tag:ci"], "allow": ["*"] },
+    { "src": ["role:member"], "dst": ["tag:ci"], "allow": ["private_access"], "ports": [5432, "8000-8100"] },
+  ],
+  "tests": [
+    { "src": "user:ann@example.com", "dst": "machine:ci-1", "allow": ["exec"] },
+  ],
+}
+```
+
+## All keys
+
+A personal workspace refuses the keys marked **team**.
+
+| Key | Values | Default |
+|---|---|---|
+| `$schema` | Any address; ignored. | |
+| `allow_private_access` (**team**) | `true` or `false`: may members use private access to each other's and team machines. Personal: always on. | `false` |
+| `hold_files` (**team**) | Who may keep files waiting for an offline machine: `off` (nobody), `own` (the sender's machines), `team` (also team-owned ones), `any` (also other members'). | `"team"` |
+| `approve_new_machines` (**team**) | `true`, `false`, or `{"except": ["user:...", "group:..."]}` (these join without approval). | `true` |
+| `default_access` | `{"tunnels": "public"}`, `"private"` or `"team"`. A TCP tunnel never becomes `team`. | `public` |
+| `recording_sharing` | `anyone`, `emails`, `off`: who recordings may be shared with. | `"anyone"` |
+| `terminal_sharing` | `anyone`, `emails`, `off`: who terminals may be shared with. | `"anyone"` |
+| `recording_start` (**team**) | Who may start a recording by hand: `anyone` or `admins`. | `"anyone"` |
+| `groups` (**team**) | `"group:name": ["user:email", ...]`. Names use lower case letters, digits, `.`, `_`, `-`. | |
+| `tags` | `"tag:name": ["machine:name", ...]`. `machine:*` is not allowed in a tag. | |
+| `rules` | List of [rules](#rules). | |
+| `tests` | List of [tests](#tests). | |
+| `config_sync` | List of [config sync rules](#config_sync). | |
+
+Limits: 256 KiB, 1000 rules (config sync rules count), 500 tags, 200 groups, 500 entries per list, 500 tests. The last 100 versions are kept.
+
+## Rules
+
+A rule has `src`, `dst` and exactly one of `allow` or `deny`.
+
+### `src`: who
+
+| Value | Means |
+|---|---|
+| `*` | Every member. |
+| `user:ann@example.com` | That member. |
+| `group:platform` | A group from `groups` (team). |
+| `group:name@example.com` | A group from your identity provider (team). |
+| `role:owner`, `role:admin`, `role:billing`, `role:auditor`, `role:member` | People with that role. `role:admin` means owners and admins; `role:member` means everyone. |
+
+### `dst`: what
+
+All targets of one rule must be of the same kind.
+
+| Value | Means |
+|---|---|
+| `machine:name`, `machine:*` | Machines. |
+| `tag:name` | Machines with that tag. |
+| `added-by:user:email`, `added-by:group:name` | Machines these people added (team). |
+| `tunnel:name` | A tunnel. |
+| `service:machine/name`, `service:machine/network/address`, `service:machine/*`, `service:*` | [Services](/services). |
+| `env:team` | Team variables (team). |
+
+### Actions
+
+| Action | Allows | Notes |
+|---|---|---|
+| `terminal` | Open terminals. | |
+| `exec` | Run commands. | |
+| `managed_ssh` | SSH, scp, sftp, rsync. | |
+| `files` | Send files. | |
+| `tunnel_manage` | Make and manage tunnels on the machine. | |
+| `private_access` | Reach private names and ports. | The only action for services. |
+| `inspect`, `replay` | Read and replay captured requests. | Tunnels and machines. |
+| `*` | All eight above. | Not the ones below. |
+| `record`, `recording_view` | Record; replay recordings. | Team, machines. |
+| `publish_service` | Publish services. | `deny` only. |
+| `public_tunnel` | Make public tunnels. | `deny` only. |
+| `exit_node` | Use the machine as an [exit node](/exit-node). | `allow` only. |
+| `terminal_watch` | Watch shared terminals. | `deny` only; also takes control away. |
+| `terminal_control` | Type into shared terminals. | In a personal workspace, `deny` only. |
+| `machine_manage` | Look after the machine. | Team. |
+| `env_read`, `env_write` | Read or change team variables. | Only on `env:team`. |
+
+### `ports`
+
+Only when `allow` or `deny` is exactly `["private_access"]`. A port number or a range such as `"8000-8100"`. Without it, an allow on machines covers ports 80, 443 and 1024 to 65535. An allow on services, and every deny, covers all ports.
+
+### `note`
+
+A reminder for you; ignored.
+
+## Tests
+
+A test fails the save if the answer is not what you said.
+
+| Key | Values |
+|---|---|
+| `src` | `user:email` |
+| `dst` | `machine:name`, `tunnel:name`, `service:...` or `env:team` |
+| `allow`, `deny` | Action names, or `private_access:<port>`. At least one of the two. |
+
+## `config_sync`
+
+Which machines use which [config sync](/config-sync) repository. The first rule that matches a machine wins.
+
+| Key | Values | Default |
+|---|---|---|
+| `dst` | `machine:*`, `tag:name`, `added-by:user:email`, `added-by:group:name` | required |
+| `repository` | The name of a connected repository. | required |
+| `branch` | Branch name. | `main` (team); the connected branch (personal) |
+| `allow_other_repository` (**team**) | `false` stops the machine's owner choosing another repository. | `true` |
+| `start` (**team**) | `"automatic"`: sync starts by itself. Team-owned machines at once; a member's machine after they accept. Only for a team GitHub repository. | |
+| `note` | Ignored. | |
+
+## Machine tags from the terminal
+
+```sh
+pb machine tag my-server add ci
+```
+
+This edits `tags` in the active workspace's policy.

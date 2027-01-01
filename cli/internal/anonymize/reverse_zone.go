@@ -1,8 +1,5 @@
 // Copyright (c) 2022-2026 NetBird GmbH & AUTHORS
 // SPDX-License-Identifier: BSD-3-Clause (see LICENSE in this directory)
-//
-// Ported from github.com/netbirdio/netbird client/anonymize/reverse_zone.go at 8397bed4afff8b2e554f8d6ccc5d5f6684972967.
-// Unchanged.
 package anonymize
 
 import (

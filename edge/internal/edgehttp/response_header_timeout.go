@@ -100,5 +100,8 @@ func (e *runtimeRouteResponseHeaderTimeoutError) Is(target error) bool {
 	return target == ErrRuntimeRouteResponseHeaderTimeout
 }
 
+// PeerDoing: an app that does not answer in time is no fault of the edge.
+func (*runtimeRouteResponseHeaderTimeoutError) PeerDoing() {}
+
 func (*runtimeRouteResponseHeaderTimeoutError) Timeout() bool   { return true }
 func (*runtimeRouteResponseHeaderTimeoutError) Temporary() bool { return true }

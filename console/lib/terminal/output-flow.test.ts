@@ -48,7 +48,7 @@ const output = (n: number): Event => ({
 describe("worker output flow", () => {
   test("a flood burst of small records is delivered whole, in order, without an overflow", () => {
     const { flow, sent, drain, overflowed } = flowWithConsumer()
-    // 2 000 records arrive in one go (the WASM emitted 335 in a single second), before the page consumes any.
+    // 2 000 records arrive in one go, before the page consumes any.
     for (let n = 0; n < 2000; n++) expect(flow.push({ ...output(n), channel: n % 2 === 0 ? 1 : 3 })).toBe(true)
     drain()
     expect(overflowed()).toBe(0)

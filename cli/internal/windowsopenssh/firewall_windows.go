@@ -10,12 +10,11 @@ import (
 	"time"
 )
 
-// firewallSnapshotAttempts bounds the retries of one transient ActiveStore read failure (Windows test machine 2026-11-10: a
-// single powershell exit 1 failed a whole install).
+// firewallSnapshotAttempts bounds the retries of one transient ActiveStore read failure.
 const firewallSnapshotAttempts = 3
 
-// firewallCommandLimit bounds one firewall PowerShell command. Measured 2026-12-17 (GitHub runners, the snapshot
-// query): Windows x64 6 s cold, 1.7 s warm; Windows ARM64 25 s warm and over 30 s cold, so 30 s failed ARM machines.
+// firewallCommandLimit bounds one firewall PowerShell command. It is long because a cold start takes over 30 s on
+// Windows ARM64.
 const firewallCommandLimit = 2 * time.Minute
 
 func snapshotFirewall(ctx context.Context, config Config) (snapshot FirewallSnapshot, err error) {

@@ -17,14 +17,14 @@ import (
 )
 
 // TestOriginProxyMatrix drives the real origin transport against reverse proxies that force HTTPS
-// (Caddy, Traefik, nginx, Apache). tools/device-smoke/origin_proxy_matrix.sh starts the proxies in
+// (Caddy, Traefik, nginx, Apache). cli/tools/origin-proxy-matrix.sh starts the proxies in
 // Docker and runs this test with PB_PROXY_MATRIX set to
 // "server=httpPort,httpsPort;..." and PB_PROXY_HOST to the public hostname. It prints one JSON line
 // per (server, mode) cell and fails when a cell the product promises to serve does not.
 func TestOriginProxyMatrix(t *testing.T) {
 	spec, host := os.Getenv("PB_PROXY_MATRIX"), os.Getenv("PB_PROXY_HOST")
 	if spec == "" || host == "" {
-		t.Skip("run tools/device-smoke/origin_proxy_matrix.sh")
+		t.Skip("run cli/tools/origin-proxy-matrix.sh")
 	}
 	modes := []struct {
 		name   string

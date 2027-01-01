@@ -30,7 +30,7 @@ const (
 )
 
 // terminalProbeTimeout bounds one question to a host: a host that does not answer holds a worker this long, not for
-// the rest of the batch budget (four silent hosts used to hold all four workers for the whole 8 s, every sweep).
+// the rest of the batch budget.
 var terminalProbeTimeout = 2 * time.Second
 
 // Why a session ended, shown by the console. Written once, with the close.
@@ -58,7 +58,7 @@ func (s *Service) markTerminalSessionAbsent(ctx context.Context, sessionID strin
 
 // markConfirmedTerminalSessionAbsent is markTerminalSessionAbsent for a session the host has confirmed
 // before. Right after create the host does not have the session yet and answers "unknown"; that must
-// not close it. Sessions the host never confirmed are left to reconcileOrphanTerminalSessions.
+// not close it. Sessions the host never confirmed are left to reconcileTerminalSessions.
 // It reports whether it closed the row.
 func (s *Service) markConfirmedTerminalSessionAbsent(ctx context.Context, sessionID string) (bool, error) {
 	result, err := s.db.SQL().ExecContext(ctx, `UPDATE user_machine_terminal_sessions SET runtime_state='closed',closed_at=coalesce(closed_at,now()),closed_reason=coalesce(closed_reason,'host_gone'),last_runtime_sync_at=now(),updated_at=now()

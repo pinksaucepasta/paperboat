@@ -10,11 +10,8 @@ import (
 	"time"
 )
 
-// `echo hi | pb exec <m> -- cat` printed nothing on every platform after
-// commands moved into session owners (407955aa): hostd serves a forwarded
-// execution, and RemoteServer's write refused it (no WriteContext), so every
-// stdin chunk was dropped. Real process, both hops: stdin bytes in must equal
-// output bytes out, through EOF, for small and large input.
+// A forwarded execution must get its stdin: real process, both hops, stdin bytes in must equal output
+// bytes out, through EOF, for small and large input.
 func TestForwardedExecutionDeliversStdinThroughBothHops(t *testing.T) {
 	root := t.TempDir()
 	owner, err := NewPersistent(context.Background(), Config{WorkspaceRoot: root, BaseEnvironment: []string{"PATH=/usr/bin:/bin"}, MaximumActive: 4, MaximumOperations: 16, ReplayBytes: 4 << 20, ChunkBytes: 32 << 10})

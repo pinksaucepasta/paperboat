@@ -10,9 +10,10 @@ export type DomainRecord = {
   name: string
   value: string
   purpose: string
-  record_status: "verified" | "wrong_address" | "missing" | "pending" | "not_checked"
+  record_status: "verified" | "wrong_address" | "missing" | "pending" | "not_checked" | "root_cname"
   observed_values: string[]
-  addresses?: string[]
+  apex_note?: string
+  note?: string
 }
 
 export type Domain = {
@@ -24,6 +25,7 @@ export type Domain = {
   default?: boolean
   records: DomainRecord[]
   dns_health: "healthy" | "wrong_address" | "missing" | "checking"
+  routing_note?: string
   dns_failure?: { code: string; message: string }
   last_checked_at?: string
   certificate: { state: string; expires_at?: string; failure?: { code: string; message: string } }
@@ -37,8 +39,8 @@ export type Domains = {
   /** What a domain can be added for, the usual one first. */
   purposes: Domain["purpose"][]
   list: { data?: Domain[]; error: Error | null; isPending: boolean; isError: boolean; refetch: () => unknown }
-  /** The zone at the DNS provider that holds a name, where the app can look it up. */
-  useZone: (name: string) => string | undefined
+  /** The zone at the DNS provider that holds a name: undefined while the app looks it up, null when it is not known. */
+  useZone: (name: string) => string | null | undefined
   add: (hostname: string, purpose: Domain["purpose"]) => Promise<Domain>
   check: (id: string) => Promise<unknown>
   remove: (id: string) => Promise<unknown>
@@ -90,6 +92,9 @@ export function domainStatus(domain: Domain): { tone: Tone; label: string } {
   const names = domain.records.find((record) => record.purpose === "private_access")?.record_status
   if (names === "wrong_address") return { tone: "bad", label: "DNS record points elsewhere" }
   if (names && names !== "verified") return { tone: "wait", label: waiting }
+  if (domain.dns_health === "wrong_address") return { tone: "bad", label: "DNS record points elsewhere" }
+  if (domain.dns_health === "missing") return { tone: "bad", label: "DNS record missing" }
+  if (domain.dns_health === "checking") return { tone: "wait", label: waiting }
   const { state, failure, expires_at } = domain.certificate
   if (failure && stillValid(expires_at)) return { tone: "bad", label: "Renewal failed" }
   if (state === "failed" || (failure && expires_at)) return { tone: "bad", label: "Certificate failed" }
@@ -98,7 +103,7 @@ export function domainStatus(domain: Domain): { tone: Tone; label: string } {
 }
 
 /** A record's name as a DNS provider asks for it: relative to the zone, "@" for the zone itself; whole without a zone. */
-export function recordName(name: string, zone?: string): string {
+export function recordName(name: string, zone?: string | null): string {
   if (name === zone) return "@"
   return zone && name.endsWith(`.${zone}`) ? name.slice(0, -zone.length - 1) : name
 }

@@ -21,7 +21,6 @@ import { sendToEach } from "@/lib/send-many"
 import { countItems, isFolder } from "@/lib/folder-upload"
 import { formatBytes } from "@/lib/format"
 import { formatDuration } from "@/lib/recordings"
-import { cn } from "@/lib/utils"
 import { Choice } from "@/components/choice"
 import {
   DestinationChips,
@@ -61,18 +60,16 @@ export function SendFilesButton({
   machine,
   phone,
   choose,
-  variant,
 }: {
   machine?: Machine
   /** A phone to send to, already chosen. */
   phone?: PhoneMachine
   choose?: boolean
-  variant?: "secondary"
 }) {
   const [open, setOpen] = useShellState("files/file-dialogs.tsx:open", false)
   return (
     <>
-      <Button size="lg" variant={variant} onClick={() => setOpen(true)}>
+      <Button size="lg" onClick={() => setOpen(true)}>
         <UploadSimpleIcon data-icon="inline-start" />
         Send files
       </Button>
@@ -132,9 +129,9 @@ function statusLine(runs: Run[], busy: boolean, from?: string) {
   const arrived = uploads.filter((entry) => entry.state === "sent").map((entry) => entry.file)
   const sent = arrived.length
   if (!sent) return `Nothing was sent to ${destination.label}.`
-  // A closed phone has nothing yet: the line says where the files are and what brings them over.
+  // A closed phone is being woken for them.
   if (destination.kind === "phone" && !destination.online)
-    return `${holder} has ${countItems(arrived)} for ${destination.label}. Open Paperboat there to get ${sent === 1 ? "it" : "them"}. ${holder} must be on at that time.`
+    return `Sending ${countItems(arrived)} to ${destination.label}.`
   if (takesLater(destination))
     return holder
       ? `${holder} has ${countItems(arrived)} for ${destination.label} and sends ${sent === 1 ? "it" : "them"} when ${backText(destination)}. ${holder} must be on at that time.`
@@ -164,15 +161,10 @@ function fileStates(files: Item[], transferredBytes: number, filesDone: number):
 }
 
 /**
- * Sends files to one or more machines' Inboxes. The destinations are one line above the drop zone ("To homelab ✕
- * Pixel 6a ✕ Add machine ▾"), so dropping is the only step; each file shows its own progress. A machine takes the
- * files over its encrypted terminal connection. A phone never listens: a machine holds its files ("Machine that keeps the files")
- * until Paperboat is open on it. Files for a computer that is offline wait in storage, or on such a machine without it;
- * one of the person's own machines sends them there (sendForLater).
- *
- * With `inbox` the files are already in a machine's Inbox ("Send to…"): that machine sends them to another machine
- * itself, or holds its own copies for a phone, and the page may close meanwhile. Only a machine that isn't signed in as this
- * person can't: then the page carries the files to the other machine.
+ * Sends files to machines' Inboxes over each machine's encrypted terminal connection. A phone never listens: a machine
+ * holds its files until Paperboat is open on it. Files for an offline computer wait in storage or on one of the person's
+ * machines, which sends them (sendForLater). With `inbox` the files are already on a machine, which sends them itself
+ * and the page may close; if it isn't signed in as this person, the page carries them.
  */
 export function SendFilesDialog({
   machine,
@@ -191,11 +183,14 @@ export function SendFilesDialog({
 }) {
   const queryClient = useQueryClient()
   const workspace = useWorkspace()
-  const { all, holders, carriers, pending } = useDestinations()
+  const { all, holders, carriersFor, pending } = useDestinations()
   const [holderId, setHolderId] = useShellState("files/file-dialogs.tsx:holder", "")
   const canHold = Boolean(inbox || holders.length)
-  // The machine that sends to an offline computer.
-  const carrier = inbox?.machine ?? carriers.find((entry) => entry.id === machine?.id) ?? carriers[0]
+  /** The machine that sends to an offline computer. */
+  const carrierOf = (target: Destination) => {
+    const carriers = carriersFor(target)
+    return inbox?.machine ?? carriers.find((entry) => entry.id === machine?.id) ?? carriers[0]
+  }
   const options = all.filter((entry) => entry.id !== inbox?.machine.id)
   // A phone opened from its own row or page is a destination before the list of phones has loaded.
   if (phone && !options.some((entry) => entry.id === phone.id)) options.push(phoneDestination(phone))
@@ -204,7 +199,7 @@ export function SendFilesDialog({
       ? canHold
       : !takesLater(entry)
         ? holders.some((h) => h.id === entry.id)
-        : Boolean(carrier && entry.machine.capabilities?.file_receive?.configured),
+        : Boolean(carrierOf(entry) && entry.machine.capabilities?.file_receive?.configured),
   )
   // Until the person changes it, the destination is the row's or page's own machine. Only with none in context is it the
   // first machine that can take files: another machine than the one shown is never picked silently.
@@ -219,7 +214,7 @@ export function SendFilesDialog({
   const phones = selected.filter((entry) => entry.kind === "phone")
   const later = selected.filter(takesLater)
   const keepers = useQueries({
-    queries: carrier ? later.map((entry) => holdersQuery(carrier.id, entry.id, workspace?.id ?? "personal")) : [],
+    queries: later.map((entry) => holdersQuery(carrierOf(entry).id, entry.id, workspace?.id ?? "personal")),
   })
   const known = keepers.every((query) => query.data)
   const unkept = keepers.flatMap((query) => (query.data && !query.data.stored ? [query.data] : []))
@@ -234,7 +229,7 @@ export function SendFilesDialog({
       unkept.every((list) => list.holders.some((other) => other.machine_id === entry.id)),
   )
   const holder =
-    [holderId, machine?.id, carrier?.id]
+    [holderId, machine?.id, ...later.map((entry) => carrierOf(entry).id)]
       .map((id) => keeperOptions.find((entry) => entry.id === id))
       .find((entry) => entry) ?? keeperOptions[0]
   const needsHolder = unkept.length > 0 || (phones.length > 0 && !inbox)
@@ -256,7 +251,7 @@ export function SendFilesDialog({
 
   // The machine that keeps the files takes them itself when it is the person's own: they travel once.
   const carrierFor = (target: Destination) =>
-    carriers.find((entry) => !storedFor(target) && entry.id === holder?.id) ?? carrier!
+    carriersFor(target).find((entry) => !storedFor(target) && entry.id === holder?.id) ?? carrierOf(target)
   /** The machine this page uploads to for a destination. */
   const takenBy = (target: Destination) =>
     target.kind === "phone" ? holder!.id : takesLater(target) ? carrierFor(target).id : target.id
@@ -408,9 +403,7 @@ export function SendFilesDialog({
     <Dialog open onOpenChange={(next) => !next && close()}>
       <DialogContent className="gap-4 sm:max-w-md">
         <DialogHeader>
-          <DialogTitle className={cn(inbox && "truncate pr-8")}>
-            {inbox ? `Send ${inboxNames(inbox.files)}` : "Send files"}
-          </DialogTitle>
+          <DialogTitle>{inbox ? `Send ${inboxNames(inbox.files)}` : "Send files"}</DialogTitle>
         </DialogHeader>
         {runs.length ? (
           <div className="flex min-w-0 flex-col gap-3">
@@ -438,7 +431,7 @@ export function SendFilesDialog({
             </p>
             {!busy && (
               <DialogFooter>
-                <Button size="lg" onClick={onClose}>
+                <Button variant="secondary" size="lg" onClick={onClose}>
                   Done
                 </Button>
               </DialogFooter>
@@ -451,7 +444,7 @@ export function SendFilesDialog({
               rest={options.filter((entry) => !ids.includes(entry.id))}
               pending={pending}
               canHold={canHold}
-              canCarry={Boolean(carrier)}
+              canCarry={(entry) => Boolean(carrierOf(entry))}
               onAdd={(added) => setPicked([...ids, ...added])}
               onRemove={(id) => setPicked(ids.filter((entry) => entry !== id))}
             />
@@ -466,7 +459,7 @@ export function SendFilesDialog({
             )}
             {needsHolder && known && holder && (
               <Field className="gap-1.5">
-                <FieldLabel>Machine that keeps the files until then</FieldLabel>
+                <FieldLabel>Machine that keeps the files</FieldLabel>
                 <Choice
                   field
                   min={1}
@@ -482,7 +475,6 @@ export function SendFilesDialog({
               selected={selected}
               usable={usable.length > 0}
               pending={pending}
-              phoneHolder={inbox?.machine.alias ?? holder?.alias}
               later={{
                 offline: later,
                 known,
@@ -494,7 +486,7 @@ export function SendFilesDialog({
             />
             {inbox && (
               <DialogFooter>
-                <Button variant="secondary" size="lg" onClick={onClose}>
+                <Button variant="outline" size="lg" onClick={onClose}>
                   Cancel
                 </Button>
                 <Button size="lg" onClick={startInbox} disabled={!ready}>
@@ -531,7 +523,7 @@ function laterNote({ offline, known, failed, holder, stored, notAllowed }: Later
   if (holder)
     return `${away}. ${holder} keeps the files, encrypted, for up to 7 days and sends them when ${back}. ${holder} must be on at that time.`
   return notAllowed
-    ? `${away}, and the team’s policy (hold_files) doesn’t let another machine keep the files. Send when ${back}.`
+    ? `${away}, and your team’s access rules don’t allow another machine to hold the files. Try again when ${back}.`
     : `${away}, and no machine that is on can keep the files. Turn on a machine signed in to pb, or send when ${back}.`
 }
 
@@ -540,25 +532,20 @@ function SendNote({
   selected,
   usable,
   pending,
-  phoneHolder: holder,
   later,
 }: {
   selected: Destination[]
   usable: boolean
   pending: boolean
-  phoneHolder?: string
   later: Later
 }) {
-  const closed = selected.filter((entry) => entry.kind === "phone" && !entry.online)
   const text = !selected.length
     ? pending || usable
       ? undefined
       : "No machine can receive files right now. Bring a computer online to send."
-    : closed.length && holder
-      ? `${closed.length === 1 ? `${closed[0].label} is` : "Some phones are"} offline. ${holder} keeps the files for up to 7 days and hands them over when you open Paperboat there. ${holder} must be on at that time.`
-      : selected.length === 1 && selected[0].kind === "machine" && !later.offline.length
-        ? `Files land in ${selected[0].machine.platform === "darwin" ? "~/Paperboat/Inbox" : "Downloads/Paperboat"} on ${selected[0].label}, unless another folder was chosen there.`
-        : undefined
+    : selected.length === 1 && selected[0].kind === "machine" && !later.offline.length
+      ? `Files land in ${selected[0].machine.platform === "darwin" ? "~/Paperboat/Inbox" : "Downloads/Paperboat"} on ${selected[0].label}, unless another folder was chosen there.`
+      : undefined
   return [text, later.offline.length > 0 && laterNote(later)].map(
     (line, index) =>
       line && (

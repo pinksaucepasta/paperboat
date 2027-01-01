@@ -16,9 +16,8 @@ func doctorHostdProbes() []doctorpkg.Probe {
 	}}}
 }
 
-// doctorHostdCheck: a computer without the native installation has no host service to check. The local daemon
-// reports itself ready without hostd (a test VM F14-03: a failed update's rollback left no hostd, the machine was
-// offline, and doctor said healthy).
+// doctorHostdCheck: a computer without the native installation has no host service to check. The local daemon reports
+// itself ready without hostd, so hostd needs its own check.
 func doctorHostdCheck(health daemoncmd.HostdHealth, err error) doctorpkg.Check {
 	check := doctorpkg.Check{Category: "local", Code: "hostd"}
 	switch {

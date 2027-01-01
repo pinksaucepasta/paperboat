@@ -1,11 +1,11 @@
-// Package forward links this managed edge node to the other managed edge nodes so that a visitor who reaches a
+// Package forward links this edge node to the other edge nodes it may forward to (Paperboat's to each other, a customer's to
+// those that serve the same workspace, Config.ByWorkspace) so that a visitor who reaches a
 // node that does not hold the carrier is passed on, as raw bytes, to the node that does.
 //
 // The forwarding node never terminates TLS: it copies the visitor's ClientHello and every later byte over an
 // authenticated node link (TLS 1.3 + yamux, peers pinned by the server's peer directory, see shared/nodemesh),
 // and the holder terminates TLS and serves exactly as for a direct visitor. A forwarded visitor is never
 // forwarded again (hop limit 1, enforced by the holder's listener, not by a counter alone).
-// Prior art: tailscale DERP mesh (derp/derpserver), teleport proxy peering (lib/proxy/peer).
 package forward
 
 import (
@@ -52,7 +52,11 @@ type Directory struct {
 	watch  map[Source]*peerWatch
 	byKey  map[string]map[Source]struct{}
 	seed   map[string]map[string]time.Time
-	rev    uint64 // last watch announcement revision handed out
+	marks  map[string]string // key -> the workspace whose it is (nodemesh.Holder.Workspace)
+	// portKeys are the keys of byKey and seed that name a public port, so listing the ports does not read every name; one
+	// that has left both is ignored, and goes at the next Sweep.
+	portKeys map[string]struct{}
+	rev      uint64 // last watch announcement revision handed out
 }
 
 type peerWatch struct {
@@ -70,7 +74,7 @@ func NewDirectory(seedTTL time.Duration, now func() time.Time) *Directory {
 	if now == nil {
 		now = time.Now
 	}
-	return &Directory{now: now, ttl: seedTTL, peers: map[string]nodemesh.Peer{}, watch: map[Source]*peerWatch{}, byKey: map[string]map[Source]struct{}{}, seed: map[string]map[string]time.Time{}}
+	return &Directory{now: now, ttl: seedTTL, peers: map[string]nodemesh.Peer{}, watch: map[Source]*peerWatch{}, byKey: map[string]map[Source]struct{}{}, seed: map[string]map[string]time.Time{}, portKeys: map[string]struct{}{}}
 }
 
 // SetRegion sets the node's own region, as the server's peer answer names it. Until it is set, no holder is
@@ -179,8 +183,17 @@ func (d *Directory) addNameLocked(peer Source, state *peerWatch, name string) {
 	if holders == nil {
 		holders = map[Source]struct{}{}
 		d.byKey[name] = holders
+		d.notePortLocked(name)
 	}
 	holders[peer] = struct{}{}
+}
+
+func (d *Directory) notePortLocked(key string) {
+	_, tcp := nodemesh.ParseTCPKey(key)
+	_, udp := nodemesh.ParseUDPKey(key)
+	if tcp || udp {
+		d.portKeys[key] = struct{}{}
+	}
 }
 
 func (d *Directory) removeLocked(peer Source, state *peerWatch, name string) {
@@ -253,7 +266,7 @@ func (d *Directory) Complete(node string) bool {
 	return false
 }
 
-// seedHidden reports whether node's watches outrank the seed for it: every one of its linked processes sent its whole
+// seedHiddenLocked reports whether node's watches outrank the seed for it: every one of its linked processes sent its whole
 // snapshot. A new process's complete but still empty list does not hide the seed while the old one's is incomplete.
 func (d *Directory) seedHiddenLocked(node string) bool {
 	hidden := false
@@ -270,19 +283,50 @@ func (d *Directory) seedHiddenLocked(node string) bool {
 
 // ApplySeed records a page of the server's holder snapshot; each entry expires after the seed TTL.
 func (d *Directory) ApplySeed(page []nodemesh.Holder) {
-	expires := d.now().Add(d.ttl)
 	d.mu.Lock()
 	defer d.mu.Unlock()
+	d.applySeedLocked(page)
+}
+
+func (d *Directory) applySeedLocked(page []nodemesh.Holder) {
+	expires := d.now().Add(d.ttl)
 	for _, h := range page {
 		nodes := d.seed[h.Name]
 		if nodes == nil {
 			nodes = make(map[string]time.Time, len(h.NodeIDs))
 			d.seed[h.Name] = nodes
+			d.notePortLocked(h.Name)
 		}
 		for _, id := range h.NodeIDs {
 			nodes[id] = expires
 		}
 	}
+}
+
+// ReplaceSeed sets the seed to the server's whole holder snapshot: a key it no longer names has no holder and no workspace.
+func (d *Directory) ReplaceSeed(all []nodemesh.Holder) {
+	marks := make(map[string]string, len(all))
+	for _, h := range all {
+		marks[h.Name] = h.Workspace
+	}
+	d.mu.Lock()
+	d.seed, d.marks = map[string]map[string]time.Time{}, marks
+	d.applySeedLocked(all)
+	d.mu.Unlock()
+}
+
+// Workspace is the mark of the workspace whose key is key, by the exact key or, unless exact, the one-label wildcard covering it; ""
+// when unknown.
+func (d *Directory) Workspace(key string, exact bool) string {
+	d.mu.RLock()
+	defer d.mu.RUnlock()
+	if mark, ok := d.marks[key]; ok || exact {
+		return mark
+	}
+	if wild, ok := nodemesh.WildcardMatch(key); ok {
+		return d.marks[wild]
+	}
+	return ""
 }
 
 // Refused forgets that the process h names holds key: it answered that it does not. h.Rev is the revision observed
@@ -324,6 +368,11 @@ func (d *Directory) Sweep() {
 		}
 		if len(nodes) == 0 {
 			delete(d.seed, key)
+		}
+	}
+	for key := range d.portKeys {
+		if d.byKey[key] == nil && d.seed[key] == nil {
+			delete(d.portKeys, key)
 		}
 	}
 }
@@ -407,9 +456,8 @@ func (d *Directory) Names() int {
 	return n
 }
 
-// TCPPorts lists the public ports of the raw TCP tunnels some peer holds (nodemesh.TCPKey), ascending. It scans the
-// key space once per call; the listener asks every reconcile tick (2 s), which a few hundred thousand keys serve.
-// shortcut: a separate port index would make this O(ports), when a node holds more than ~1M names.
+// TCPPorts lists the public ports of the raw TCP tunnels some peer holds (nodemesh.TCPKey), ascending. The listener
+// asks every reconcile tick (2 s).
 func (d *Directory) TCPPorts() []nodemesh.EntryPort { return d.ports(nodemesh.ParseTCPKey) }
 
 // ports lists the ports of the keys parse takes, as TCPPorts does.
@@ -418,17 +466,16 @@ func (d *Directory) ports(parse func(string) (nodemesh.EntryPort, bool)) []nodem
 	d.mu.RLock()
 	defer d.mu.RUnlock()
 	seen := map[nodemesh.EntryPort]struct{}{}
-	for key := range d.byKey {
-		if port, ok := parse(key); ok {
-			seen[port] = struct{}{}
-		}
-	}
-	for key, nodes := range d.seed {
+	for key := range d.portKeys {
 		port, ok := parse(key)
 		if !ok {
 			continue
 		}
-		for id, expires := range nodes {
+		if d.byKey[key] != nil {
+			seen[port] = struct{}{}
+			continue
+		}
+		for id, expires := range d.seed[key] {
 			if now.Before(expires) && !d.seedHiddenLocked(id) {
 				if _, known := d.peers[id]; known {
 					seen[port] = struct{}{}

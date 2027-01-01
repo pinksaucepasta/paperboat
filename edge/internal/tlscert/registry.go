@@ -1,11 +1,7 @@
-// Package tlscert owns the edge-local public certificate lifecycle.
-//
-// A registry intentionally keeps certificate material in memory only.  The
-// control plane is responsible for decrypting an authenticated distribution
-// payload; this package never writes private keys, returns them in a view, or
-// puts them in an error.  Every lifecycle operation carries the complete
-// domain and edge binding so a delayed message from an older process cannot
-// replace or remove a newer certificate.
+// Package tlscert owns the edge-local public certificate lifecycle: the control plane decrypts an
+// authenticated distribution payload, and every operation carries the domain and edge binding so a delayed
+// message from an older process cannot replace a newer certificate. Keys never appear in a view or an
+// error; the only copy on disk is the private state directory's (persist.go).
 package tlscert
 
 import (

@@ -89,7 +89,8 @@ function Blocking({ teams }: { teams: DeletionPreview["teams_blocking"] }) {
     <div className="flex flex-col gap-2 rounded-md border border-destructive/40 p-4 text-sm" data-deletion-blocked>
       <p className="font-medium">First hand over or delete these teams</p>
       <p className="text-muted-foreground">
-        You own these teams and they have other members. Transfer or delete them first.
+        You own these teams and they have other members. Transfer or delete them first. Only support can delete a
+        suspended team.
       </p>
       <ul className="flex max-h-56 flex-col gap-1 overflow-y-auto">
         {teams.map((team) => (

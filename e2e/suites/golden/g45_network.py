@@ -1,6 +1,6 @@
 """G-45: a network drop, a 5 minute network blip and a UDP block on a Linux machine, and the blip and the relay refusal on a Mac and a Windows PC: the work resumes, or fails with one clear error.
 
-Wraps the existing device-smoke checks network_drop.py (a held terminal through a 30 s drop: same shell, input exactly once),
+Wraps the checks network_drop.py (a held terminal through a 30 s drop: same shell, input exactly once),
 net_blip.py (exec and a native terminal recover within 30 s of a 5 minute blip; doctor is not healthy while it is down) and
 udp_blocked.py (exec falls back to TCP when the target blocks UDP) on the cell's own two Linux machines (e2e/fixtures/smoke_g45.py).
 The client runs the checks; the cuts are made on the client (network_drop, net_blip) and on the target (udp_blocked) only.
@@ -8,7 +8,7 @@ The client runs the checks; the cuts are made on the client (network_drop, net_b
 macOS and Windows: the cell's runner is the client and a Linux peer the target (common.pairs). Only the two net_blip steps run there (the plain
 blip and the forced relay refusal, the same typed events: the fence is shared Go code). network_drop and udp_blocked are Linux steps: a note
 in the result says so on the other platforms (never a silent pass). The Mac's cut is a pf anchor (the helper passes through it with the egid
-`daemon`, tools/device-smoke/network_drop.py); the Windows client is cut by Windows Firewall rules and driven from the controller (winhost.py).
+`daemon`, checks/network_drop.py); the Windows client is cut by Windows Firewall rules and driven from the controller (winhost.py).
 
 PL-03's `pb doctor`/`status` relay + region + why is not asserted here.
 """
@@ -43,7 +43,7 @@ def run(t):
     client, target = common.pairs(t, account)[0]  # macOS and Windows: the runner as the client, its Linux peer as the target
     linux = client.platform == P.LINUX
     with t.setup('build the relay refusal helper and copy it and the smoke checks to the client machine'):
-        directory = smoke_g45.stage(client, *SCRIPTS, files=[(smoke_g45.HELPER, smoke_g45.build_helper(client)),
+        directory = smoke_g45.stage(client, *SCRIPTS, files=[(smoke_g45.HELPER, smoke_g45.build_helper(client, target)),
                                                              *([smoke_g45.CUT_SCRIPT] if linux else [])])
     if t.broken('target-offline'):
         target.go_offline()

@@ -168,7 +168,11 @@ func expectedHead(raw []byte, head VaultHead) VaultHead {
 func unwrapTestDataKey(t *testing.T, head VaultHead, password, raw []byte) []byte {
 	t.Helper()
 	envelope, body, header := decodeTestEnvelope(t, raw)
-	private, _, signer, err := deriveVaultCredential(context.Background(), head, header.Password, password)
+	root, err := vaultRoot(context.Background(), header.Password, password)
+	if err != nil {
+		t.Fatal(err)
+	}
+	private, _, signer, err := deriveVaultCredential(head, header.Password, root)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -21,7 +21,7 @@ func (f ruleFake) MachineRule(context.Context, string, string) (controlplane.Con
 }
 
 // A recipe machine reads its recipe's [config] repository, or the one its workspace policy's
-// config_sync tag rule picks for it (F11-06), and no other.
+// config_sync tag rule picks for it, and no other.
 func TestRecipeMayReadOnlyItsOwnOrItsRulesRepository(t *testing.T) {
 	p := principal{User: auth.User{ID: "account_1"}, Client: &auth.ClientPrincipal{RecipeID: "rcp_1", MachineID: "machine_1"}}
 	recipes := recipeReposFake{"repository_recipe": true}

@@ -69,7 +69,8 @@ func (e *originStreamEnd) finish(parent context.Context, fallback string, err er
 		Stream: "device_origin", Route: e.routeID, Reason: originFailureCode(failure.cause), SupportRef: supportref.FromContext(parent),
 		BytesIn: e.bytesIn.Load(), BytesOut: e.bytesOut.Load(), Duration: time.Since(e.started),
 	}, extra...); ok {
-		originDiagnosticLogger.WarnContext(parent, reporting.StreamFailedMessage, attrs...)
+		cause := reporting.Project(failure.cause, reporting.Options{}).Cause
+		originDiagnosticLogger.WarnContext(parent, reporting.StreamFailedMessage, append(attrs, "cause", cause)...)
 	}
 }
 

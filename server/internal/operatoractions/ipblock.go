@@ -51,6 +51,8 @@ func mapIPBlockError(err error) error {
 	switch {
 	case errors.Is(err, ipblocks.ErrInvalid):
 		return ErrInvalid
+	case errors.Is(err, ipblocks.ErrOwn):
+		return ErrOwnAddress
 	case errors.Is(err, ipblocks.ErrExists):
 		return ErrConflict
 	case errors.Is(err, ipblocks.ErrNotFound):

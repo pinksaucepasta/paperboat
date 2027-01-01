@@ -1,5 +1,5 @@
 name: Build the Android APK
-description: Installs the pinned toolchain and builds the native libraries, the Go core and the universal APK, signed with the debug key. Used by mobile.yml (branch builds) and release.yml (which signs the result with the release key in a job of its own).
+description: Installs the pinned toolchain and builds the native libraries, the Go core and the universal APK, signed with the debug key. Used by pr.yml (pull requests) and release.yml (which signs the result with the release key in a job of its own).
 
 inputs:
   server-url: {description: 'the control plane address built into the app', required: true}
@@ -26,65 +26,48 @@ runs:
     - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
       with:
         path: ~/.gradle/caches
-        key: gradle-${{ hashFiles('mobile/android/**/*.gradle.kts', 'mobile/android/gradle/wrapper/gradle-wrapper.properties') }}
+        key: gradle-${{ hashFiles('app/android/**/*.gradle.kts', 'app/android/gradle/wrapper/gradle-wrapper.properties') }}
     - id: ghostty-cache
       uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
       with:
         path: |
-          mobile/android/app/src/main/jniLibs
-          mobile/native/libghostty-vt/host
-        key: libghostty-vt-${{ hashFiles('mobile/tool/build-libghostty-android.sh', 'mobile/tool/libghostty-android-patches/*', 'mobile/native/libghostty-vt/VERSION') }}
+          app/android/app/src/main/jniLibs
+          app/native/libghostty-vt/host
+        key: libghostty-vt-${{ hashFiles('app/tools/build-libghostty-android.sh', 'app/native/libghostty-vt/patches/*', 'app/native/libghostty-vt/VERSION') }}
     - name: Terminal library
       if: steps.ghostty-cache.outputs.cache-hit != 'true'
       shell: bash
-      run: mobile/tool/build-libghostty-android.sh
+      run: app/tools/build-libghostty-android.sh
     - name: Go core
       shell: bash
       env:
         PAPERBOAT_RELEASE: ${{ inputs.release }}
         PAPERBOAT_DEFAULT_LOCAL_ACCESS_DOMAIN: ${{ inputs.local-access-domain }}
-      run: mobile/tool/build-core.sh
+      run: app/tools/build-core.sh
     - name: Packages, and Gradle at the Maven Central mirror
       shell: bash
-      working-directory: mobile
+      working-directory: app
       run: |
         flutter pub get
-        mkdir -p ~/.gradle/init.d && cp tool/maven-mirror.init.gradle ~/.gradle/init.d/
-    - name: Id of the R8 map
-      shell: bash
-      # sentry-android reads this to match a crash to the ProGuard map uploaded under the same id.
-      run: |
-        uuid=$(cat /proc/sys/kernel/random/uuid)
-        mkdir -p mobile/android/app/src/main/assets
-        echo "io.sentry.ProguardUuids=$uuid" > mobile/android/app/src/main/assets/sentry-debug-meta.properties
-        mkdir -p mobile/build/crash && echo "$uuid" > mobile/build/crash/proguard-uuid
+        mkdir -p ~/.gradle/init.d && cp tools/maven-mirror.init.gradle ~/.gradle/init.d/
     - name: Universal APK
       shell: bash
-      working-directory: mobile
+      working-directory: app
       env:
         SERVER_URL: ${{ inputs.server-url }}
         DSN: ${{ inputs.dsn }}
         RELEASE: ${{ inputs.release }}
       run: |
-        ARGS=(--dart-define=PAPERBOAT_SERVER_URL="$SERVER_URL" --dart-define=PAPERBOAT_MOBILE_DSN="$DSN" --dart-define=PAPERBOAT_RELEASE="${RELEASE:-dev-${GITHUB_SHA::10}}")
+        ARGS=(--dart-define=PAPERBOAT_SERVER_URL="$SERVER_URL" --dart-define=PAPERBOAT_MOBILE_DSN="$DSN" --dart-define=PAPERBOAT_RELEASE="${RELEASE:-dev-${GITHUB_SHA::10}}"
+          --dart-define=PAPERBOAT_APP_DOWNLOAD_URL="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/latest/download/app-release.apk")
         if [ -n "$RELEASE" ]; then
-          code=$(tool/version-code.sh "$RELEASE")
+          code=$(tools/version-code.sh "$RELEASE")
           ARGS+=(--build-name="$RELEASE" --build-number="$code")
         fi
-        # Not --obfuscate: GlitchTip cannot read Dart obfuscation maps (sentry-cli dart-symbol-map upload is refused),
-        # so names stay readable; the split debug info still makes the Dart stack frames symbolicated.
+        # No --obfuscate and no --split-debug-info: the app reports to the tracker of whoever runs its server, which has no
+        # symbols of ours, so an error has to name its file and line by itself (android/app/proguard-rules.pro does the same for Kotlin).
         for attempt in 1 2 3; do
-          flutter build apk --release --target-platform android-arm64,android-x64 "${ARGS[@]}" --split-debug-info=build/symbols && exit 0
+          flutter build apk --release --target-platform android-arm64,android-x64 "${ARGS[@]}" && exit 0
           sleep 60
         done
         exit 1
-    - name: Collect the symbols
-      shell: bash
-      working-directory: mobile/build
-      run: cp -r symbols app/outputs/mapping/release/mapping.txt crash/
-    - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-      with:
-        name: paperboat-android-symbols
-        path: mobile/build/crash/
-        if-no-files-found: error
-        retention-days: 30

@@ -13,24 +13,28 @@ pb-tunnel-inspect - Show daemon-local HTTP captures
 Read or manage the HTTP requests this machine's daemon captured for a tunnel. Name the
 route with --route when the tunnel has several. --id shows one capture with its headers and
 bodies, and --curl prints it as a curl command for this system's shell or the one in --shell; page with --cursor and --limit (1-100, default
-20). --min-size and --min-request-size leave out smaller bodies. The same requests are shown live in the console, on the tunnel's Requests page. --enable and --disable turn capturing on or off, --purge deletes
-the captured requests, and --body and --raw (bodies, exact requests for replay) apply only
-together with --enable.
+20). --min-size and --min-request-size leave out smaller bodies. The same requests are shown live in the console, on the tunnel's Requests page.
+--filter takes what that page's search field takes: text, or status:5xx, status:none, method:post, path:/hooks,
+header:name=value, after:15m and before:10:30, which must all match. --har writes the matching requests to a HAR file for
+other tools, without sign-in, cookie and signature headers and secrets in addresses unless --har-secrets; bodies stay as
+captured. --enable and --disable turn capturing on or off, --purge deletes
+the captured requests, and --body (bodies, and exact requests for replay) and --raw (only
+exact requests for replay) apply only together with --enable.
 
 .PP
 Captures are kept as sent, cookies and tokens included: whoever may inspect and replay can act as
 the captured visitor on your service.
 
 .PP
-JSON output is supported with --json.
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
 
 
 .SH OPTIONS
-\fB--body\fP[=false]
-	capture request/response bodies with --enable
+\fB--body\fP
+	capture request/response bodies, and exact requests for replay, with --enable
 
 .PP
-\fB--curl\fP[=false]
+\fB--curl\fP
 	print the capture named by --id as a curl command
 
 .PP
@@ -38,15 +42,27 @@ JSON output is supported with --json.
 	continue after a capture cursor
 
 .PP
-\fB--disable\fP[=false]
+\fB--disable\fP
 	disable capture for this resource
 
 .PP
-\fB--enable\fP[=false]
+\fB--enable\fP
 	enable capture for this resource
 
 .PP
-\fB-h\fP, \fB--help\fP[=false]
+\fB--filter\fP=""
+	only matching captures: text, status:5xx, method:post, path:/hooks, header:name=value, after:15m, before:10:30
+
+.PP
+\fB--har\fP=""
+	write the matching captures, or the one named by --id, to this HAR file
+
+.PP
+\fB--har-secrets\fP
+	leave sign-in, cookie and signature headers and secrets in addresses in the --har file
+
+.PP
+\fB-h\fP, \fB--help\fP
 	help for inspect
 
 .PP
@@ -54,7 +70,7 @@ JSON output is supported with --json.
 	show one capture by ID, with its headers and bodies
 
 .PP
-\fB--json\fP[=false]
+\fB--json\fP
 	print canonical JSON
 
 .PP
@@ -70,12 +86,12 @@ JSON output is supported with --json.
 	only captures whose response body is at least this big, for example 100KB or 2MB
 
 .PP
-\fB--purge\fP[=false]
+\fB--purge\fP
 	purge retained captures for this resource
 
 .PP
-\fB--raw\fP[=false]
-	retain exact raw requests for replay with --enable
+\fB--raw\fP
+	keep exact requests for replay, without showing bodies, with --enable
 
 .PP
 \fB--route\fP=""
@@ -86,27 +102,12 @@ JSON output is supported with --json.
 	write the --curl command for bash (also zsh), powershell or cmd (default: this system's)
 
 
-.SH OPTIONS INHERITED FROM PARENT COMMANDS
-\fB--config\fP=""
-	path to the CLI config file
-
-.PP
-\fB--no-customization\fP[=false]
-	ignore local shortcuts, command defaults, and TUI preferences
-
-.PP
-\fB--server\fP=""
-	paperboat-server base URL override
-
-.PP
-\fB--workspace\fP=""
-	resource workspace selector: personal or a team slug
-
-
 .SH EXAMPLE
 .EX
   pb tunnel inspect web --limit 10
   pb tunnel inspect web --min-size 1MB
+  pb tunnel inspect web --filter "status:5xx method:post after:1h"
+  pb tunnel inspect web --filter status:5xx --har failed.har
   pb tunnel inspect web --route route_xyz --id cap_123
   pb tunnel inspect web --id cap_123 --curl
   pb tunnel inspect web --enable --body

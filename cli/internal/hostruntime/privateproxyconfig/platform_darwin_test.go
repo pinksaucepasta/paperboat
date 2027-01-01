@@ -3,6 +3,7 @@
 package privateproxyconfig
 
 import (
+	"bytes"
 	"os"
 	"path/filepath"
 	"testing"
@@ -27,7 +28,7 @@ func TestMacRealNetworkSettings(t *testing.T) {
 	}
 	path := filepath.Join(t.TempDir(), "journal.json")
 	manager, _ := New(path, adapter)
-	if err := manager.Install(t.Context(), "http://127.0.0.1:17391/proxy.pac"); err != nil {
+	if err := manager.Install(t.Context(), "http://127.0.0.1:17391/proxy-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.pac"); err != nil {
 		t.Fatal(err)
 	}
 	browser, browserErr := BrowserProxy(t.Context())
@@ -38,7 +39,7 @@ func TestMacRealNetworkSettings(t *testing.T) {
 	if browserErr != nil || browser != BrowserPaperboat {
 		t.Fatalf("browser setting after install %q %v", browser, browserErr)
 	}
-	if matches, err := adapter.Matches(t.Context(), before); err != nil || !matches {
-		t.Fatalf("not restored: %v %v", matches, err)
+	if after, err := adapter.Snapshot(t.Context()); err != nil || !bytes.Equal(after, before) {
+		t.Fatalf("not as before, %v:\n%s\n%s", err, before, after)
 	}
 }

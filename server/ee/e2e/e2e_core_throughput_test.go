@@ -16,7 +16,7 @@ const (
 	throughputBudget = 150.0 // Mbit/s, PR-06: one tunnel stream at 50 ms RTT
 )
 
-// assertTunnelThroughput is PR-06 on a quiet runner (PAPERBOAT_E2E_THROUGHPUT=1, tools/ci-job.sh e2e, THROUGHPUT=1):
+// assertTunnelThroughput is PR-06 on a quiet runner (PAPERBOAT_E2E_THROUGHPUT=1, tools/ci/job.sh e2e, THROUGHPUT=1):
 // one tunnel stream through the real edge sustains throughputBudget at 50 ms RTT. The delay is delayOrigin's netem
 // on the origin container; the visitor is this process, on the host next to the edge.
 func (e *e2eCore) assertTunnelThroughput() {
@@ -74,9 +74,9 @@ func (e *e2eCore) assertTunnelThroughput() {
 }
 
 // delayOrigin puts 50 ms on the origin container's egress before it pairs, so every QUIC connection it makes
-// handshakes at the real RTT. A connection made before the delay keeps its ~1 ms minimum RTT and quic-go's HyStart
-// reads each later 50 ms sample as a delay increase and leaves slow start at once (a 40 KB window, 16 KB/s growth:
-// 88-95 Mbit/s measured instead of 180). limit 100000: netem's default 1000-packet queue drops the flow's bursts.
+// handshakes at the real RTT. A connection made before the delay keeps its ~1 ms minimum RTT, so quic-go's HyStart
+// reads later samples as a delay increase and leaves slow start at once. limit 100000: netem's default
+// 1000-packet queue drops the flow's bursts.
 func (e *e2eCore) delayOrigin(machine string) error {
 	_, err := e.docker(machine, "tc", "qdisc", "replace", "dev", "eth0", "root", "netem", "delay", "50ms", "limit", "100000")
 	return err

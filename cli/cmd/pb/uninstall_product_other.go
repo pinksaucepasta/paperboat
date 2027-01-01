@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/hostinstall"
 	"github.com/pinksaucepasta/paperboat/cli/internal/managedssh"
 	"github.com/spf13/cobra"
 )
@@ -52,10 +53,6 @@ func platformUserRemovalRoots(paths []string) []string { return paths }
 
 func platformRequiresConfirmedDaemonStop() bool { return true }
 
-func unsafeCleanupPathTraversal(_ string, info os.FileInfo) (bool, error) {
-	return info.Mode()&os.ModeSymlink != 0, nil
-}
-
 func platformUninstallHelperCommand() *cobra.Command {
 	return &cobra.Command{Use: "__complete-uninstall", Hidden: true, RunE: func(*cobra.Command, []string) error {
 		return errors.New("deferred uninstall is only available on Windows")
@@ -64,3 +61,6 @@ func platformUninstallHelperCommand() *cobra.Command {
 
 // platformKeptOpenSSH: only Windows pairing installs OpenSSH.
 func platformKeptOpenSSH() (string, bool) { return "", false }
+
+// platformRuntimeUninstall removes the installation.
+var platformRuntimeUninstall = hostinstall.Uninstall

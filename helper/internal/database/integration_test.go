@@ -12,13 +12,13 @@ import (
 	"time"
 )
 
-// TestIntegration is one step of deploy/test_selfhost_database.sh, which builds this test binary and runs it as root in
+// TestIntegration is one step of helper/deploy/test_selfhost_database.sh, which builds this test binary and runs it as root in
 // throwaway containers: PB_IT names the step, /root/keys.json holds the machine keys, and settings come from the
 // environment.
 func TestIntegration(t *testing.T) {
 	step := os.Getenv("PB_IT")
 	if step == "" {
-		t.Skip("deploy/test_selfhost_database.sh runs this")
+		t.Skip("helper/deploy/test_selfhost_database.sh runs this")
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Minute)
 	defer cancel()
@@ -60,10 +60,27 @@ func TestIntegration(t *testing.T) {
 		dsn, err := Install(ctx, out)
 		fail(err)
 		say(dsn)
+	case "tracker":
+		dsn, err := Tracker(ctx, os.Getenv("IT_DSN"))
+		fail(err)
+		say(dsn)
+	case "tracker-elsewhere":
+		dsn, err := TrackerElsewhere(ctx, os.Getenv("IT_DSN"), "tracker-pw")
+		fail(err)
+		say(dsn)
 	case "install-for":
 		from := []netip.Addr{netip.MustParseAddr(os.Getenv("IT_FROM"))}
 		dsn, ca, err := InstallFor(ctx, out, netip.MustParseAddr(os.Getenv("IT_LISTEN")), "", from)
 		fail(err)
+		fail(os.WriteFile("/root/ca.crt", ca, 0o644))
+		say(dsn)
+	case "install-guest":
+		listen := netip.MustParseAddr(os.Getenv("IT_LISTEN"))
+		_, dsn, ca, err := InstallWithGuest(ctx, out, Guest{Listen: listen, Reach: listen, From: netip.MustParseAddr(os.Getenv("IT_FROM"))})
+		if err != nil {
+			say("refused: " + err.Error())
+			return
+		}
 		fail(os.WriteFile("/root/ca.crt", ca, 0o644))
 		say(dsn)
 	case "check-existing":
@@ -89,6 +106,7 @@ func TestIntegration(t *testing.T) {
 			say("ok")
 		}
 	case "set-backups":
+		fail(SaveMachineKeys(keys())) // as pbh apply does; the scheduled check reads them
 		fail(SetBackups(ctx, out, settings(), keys(), "v-test"))
 	case "scheduled":
 		fail(RunScheduled(ctx, out, "v-test", strings.Fields(os.Getenv("IT_ARGS"))))

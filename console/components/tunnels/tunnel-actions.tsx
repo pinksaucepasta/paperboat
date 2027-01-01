@@ -41,7 +41,7 @@ import { useShellState } from "@/lib/use-shell-state"
 /**
  * What can be done to a tunnel, shared by its row menu (and right-click) in the list and its
  * page: open or copy its address, pause or resume it, take its time limit off, and delete it. A temporary one is
- * stopped instead of paused or deleted, and one that ended only has its page.
+ * stopped instead of paused or deleted (resumed when the plan paused it). One that ended, of either kind, only has its page.
  */
 export function useTunnelActions(tunnel: Tunnel, { onDeleted }: { onDeleted?: () => void } = {}) {
   const queryClient = useQueryClient()
@@ -81,7 +81,7 @@ export function useTunnelActions(tunnel: Tunnel, { onDeleted }: { onDeleted?: ()
     ? canMakePermanent(tunnel) && !over
       ? () => setNaming(true)
       : undefined
-    : tunnel.expires_at
+    : tunnel.expires_at && !over
       ? () => keep.mutate()
       : undefined
 
@@ -110,8 +110,11 @@ export function useTunnelActions(tunnel: Tunnel, { onDeleted }: { onDeleted?: ()
     { kind: "separator" },
     ...(temporary
       ? []
+      : [{ kind: "item" as const, label: "Rename", icon: PencilSimpleIcon, onSelect: () => setRenaming(true) }]),
+    // Only the plan pauses a temporary one, and then it can be started again.
+    ...(temporary && !paused
+      ? []
       : [
-          { kind: "item" as const, label: "Rename…", icon: PencilSimpleIcon, onSelect: () => setRenaming(true) },
           {
             kind: "item" as const,
             label: paused ? "Resume" : "Pause",
@@ -123,7 +126,7 @@ export function useTunnelActions(tunnel: Tunnel, { onDeleted }: { onDeleted?: ()
       ? [
           {
             kind: "item" as const,
-            label: temporary ? "Make permanent…" : "Make permanent",
+            label: temporary ? "Make permanent" : "Make permanent",
             icon: PushPinIcon,
             onSelect: makePermanent,
           },
@@ -138,7 +141,7 @@ export function useTunnelActions(tunnel: Tunnel, { onDeleted }: { onDeleted?: ()
       onSelect: () => setDeleting(true),
     },
   ]
-  const entries = temporary && over ? [details] : live
+  const entries = over ? [details] : live
 
   const dialogs = (
     <>

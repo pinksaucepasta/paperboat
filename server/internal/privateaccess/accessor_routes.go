@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"strings"
 	"time"
@@ -65,6 +66,18 @@ func admissionFromValues(now time.Time, accountID, resourceKind, resourceID, tun
 	return admission, nil
 }
 
+// tunnelsLeftOut holds the tunnels of one answer with a row that yields no valid admission: that row is not let through,
+// and the others go as they are.
+type tunnelsLeftOut map[string]bool
+
+// add records one error for each tunnel, however many machines its rows are for.
+func (l tunnelsLeftOut) add(ctx context.Context, tunnelID, routeID, machineID string, err error) {
+	if !l[tunnelID] {
+		l[tunnelID] = true
+		slog.ErrorContext(ctx, "a private tunnel is left out of a private access list", "error", err.Error(), "tunnel_id", tunnelID, "route_id", routeID, "machine_id", machineID)
+	}
+}
+
 func (r *AccessorRepository) MachineRoutes(ctx context.Context, accountID, machineID string) ([]AccessorAdmission, error) {
 	now := r.now().UTC()
 	rows, err := r.queries.ListPrivateAccessRoutesForMachineV1(ctx, dbsqlc.ListPrivateAccessRoutesForMachineV1Params{AccountID: accountID, MachineID: machineID, Now: now})
@@ -72,16 +85,18 @@ func (r *AccessorRepository) MachineRoutes(ctx context.Context, accountID, machi
 		return nil, err
 	}
 	out := make([]AccessorAdmission, 0, len(rows))
+	leftOut := tunnelsLeftOut{}
 	for _, v := range rows {
-		if !v.AccessorPublicKey.Valid {
-			return nil, ErrInvalid
-		}
 		a, err := admissionFromValues(now, v.AccountID, v.ResourceKind, v.ResourceID, v.TunnelName, v.RouteName, v.ConnectorID, v.CarrierSessionID, v.RouteID, v.RouteGeneration, v.SessionGeneration, v.ProcessGeneration, v.ConfigGeneration, v.AssignmentGeneration, v.EdgeNodeID, v.EdgeProcessEpoch, v.Protocol, v.Hostname, v.EdgeEndpoints, v.ExpiresAt, v.TunnelID, v.CarrierConnectorID, v.AssignmentID, v.ConfigContentHash, v.MatchType, v.WildcardSuffix, v.AccessorMachineID, v.InstallationGeneration, v.AccessorPublicKey.String, v.EdgeCarrierServerSpkiSha256, v.EdgeCarrierServerCertificateChainPem)
 		if err != nil {
-			return nil, err
+			leftOut.add(ctx, v.ResourceID, v.RouteID, v.AccessorMachineID, err)
+			continue
 		}
 		a.EdgeAddress = v.EdgeAddress
 		out = append(out, a)
+	}
+	if len(rows) != 0 && len(out) == 0 {
+		return nil, ErrInvalid // not one bad row: an empty list would make the edge and the machines drop what they hold
 	}
 	return out, nil
 }
@@ -93,16 +108,18 @@ func (r *AccessorRepository) EdgeAdmissions(ctx context.Context, nodeID, epoch s
 		return nil, err
 	}
 	out := make([]AccessorAdmission, 0, len(rows))
+	leftOut := tunnelsLeftOut{}
 	for _, v := range rows {
-		if !v.AccessorPublicKey.Valid {
-			return nil, ErrInvalid
-		}
 		a, e := admissionFromValues(now, v.AccountID, v.ResourceKind, v.ResourceID, v.TunnelName, v.RouteName, v.ConnectorID, v.CarrierSessionID, v.RouteID, v.RouteGeneration, v.SessionGeneration, v.ProcessGeneration, v.ConfigGeneration, v.AssignmentGeneration, v.EdgeNodeID, v.EdgeProcessEpoch, v.Protocol, v.Hostname, v.EdgeEndpoints, v.ExpiresAt, v.TunnelID, v.CarrierConnectorID, v.AssignmentID, v.ConfigContentHash, v.MatchType, v.WildcardSuffix, v.AccessorMachineID, v.InstallationGeneration, v.AccessorPublicKey.String, v.EdgeCarrierServerSpkiSha256, v.EdgeCarrierServerCertificateChainPem)
 		if e != nil {
-			return nil, e
+			leftOut.add(ctx, v.ResourceID, v.RouteID, v.AccessorMachineID, e)
+			continue
 		}
 		a.EdgeAddress = v.EdgeAddress
 		out = append(out, a)
+	}
+	if len(rows) != 0 && len(out) == 0 {
+		return nil, ErrInvalid // not one bad row: an empty list would make the edge and the machines drop what they hold
 	}
 	return out, nil
 }

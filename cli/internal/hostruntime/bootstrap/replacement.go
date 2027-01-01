@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/atomicfile"
+	"github.com/pinksaucepasta/paperboat/cli/internal/userpaths"
 )
 
 const (
@@ -37,12 +38,7 @@ type replacementMarker struct {
 
 // ReplacementPath is where the note lives; pb reset keeps it through its wipe.
 func ReplacementPath() (string, error) {
-	//paperboat:allow-source-policy raw-user-path owner=pairing reason=interactive-user-config-note
-	directory, err := os.UserConfigDir()
-	if err != nil {
-		return "", err
-	}
-	return filepath.Join(directory, "paperboat", "replaces-machine.json"), nil
+	return userpaths.Config("replaces-machine.json")
 }
 
 func validReplacementID(value string) bool {

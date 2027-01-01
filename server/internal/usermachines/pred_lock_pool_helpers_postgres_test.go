@@ -16,8 +16,7 @@ const tinyPoolFlags = "-c max_pred_locks_per_transaction=10 -c max_connections=6
 // tables the holder reads, so the holder is certain to hit 53200. PostgreSQL 17 sizes that table as
 // max_pred_locks_per_transaction * (MaxBackends + max_prepared_transactions) (predicate.c NPREDICATELOCKTARGETENTS) with
 // MaxBackends = max_connections + autovacuum_max_workers + 1 + max_worker_processes + max_wal_senders + 2
-// (postinit.c InitializeMaxBackends, NUM_SPECIAL_WORKER_PROCS). Measured on postgres:17: 329 reads before 53200
-// at nominal 340. It returns max_pred_locks_per_transaction.
+// (postinit.c InitializeMaxBackends, NUM_SPECIAL_WORKER_PROCS). It returns max_pred_locks_per_transaction.
 func requireSmallPredicateLockPool(t *testing.T, store *db.DB) int {
 	t.Helper()
 	var perTx, conns, prepared, senders, workers, autovac, tables int

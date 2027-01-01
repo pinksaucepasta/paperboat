@@ -208,7 +208,7 @@ func connectedProductionRuntime(t *testing.T, mode string, fault ...string) {
 	forcedWSS := mode == "wss_fallback"
 	mixed := mode == "quic_sender_wss_receiver"
 	refresh := mode == "receiver_authority_refresh"
-	// host_rules: the stream carries no credential; the machine admits it from its own signed scope (SSH, D1).
+	// host_rules: the stream carries no credential; the machine admits it from its own signed scope (SSH).
 	hostRules := mode == "host_rules" || mode == "host_rules_late_grant"
 	// host_rules_late_grant: the machine was shared and granted after the CLI's cached document was fetched, so that
 	// document lacks it; the first ssh-style dial must find it in a fresh one without any other command refreshing.
@@ -269,7 +269,7 @@ func connectedProductionRuntime(t *testing.T, mode string, fault ...string) {
 	}
 	now := time.Now().Unix()
 	port := relaySocket.LocalAddr().(*net.UDPAddr).Port
-	node := tailnet.RegionalNode{NodeID: "relay_connected", NodeGeneration: 1, ProcessEpoch: "epoch_connected", Region: "test", FailureDomain: "local", Roles: []string{"relay"}, Transports: []string{"derp_quic"}, EndpointHost: "127.0.0.1", EndpointQUICPort: uint16(port), State: "ready", ObservedAt: now, ExpiresAt: now + 90, CapacityUsed: 1, CapacityObservedAt: now}
+	node := tailnet.RegionalNode{NodeID: "relay_connected", NodeGeneration: 1, ProcessEpoch: "epoch_connected", Region: "test", FailureDomain: "local", Roles: []string{"relay"}, Transports: []string{"derp_quic"}, EndpointHost: "127.0.0.1", EndpointQUICPort: uint16(port), State: "ready", ObservedAt: now, ExpiresAt: now + 90, CapacityObservedAt: now}
 	if forcedWSS {
 		node.Transports = append(node.Transports, "derp_wss")
 		node.EndpointTCPPort = tcpPort

@@ -2,7 +2,7 @@
 set -eu
 
 repository_root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
-names=$(cd "$repository_root/../tools/device-smoke" && python3 -c "import mac_names; print(mac_names.DAEMON, mac_names.MENU)")
+names=$(cd "$repository_root/../e2e/checks" && python3 -c "import mac_names; print(mac_names.DAEMON, mac_names.MENU)")
 export PAPERBOAT_TEST_DAEMON="${names% *}" PAPERBOAT_TEST_MENU="${names#* }"
 temporary=$(mktemp -d "${TMPDIR:-/tmp}/paperboat-macos-install.XXXXXX")
 trap 'rm -rf "$temporary"' EXIT HUP INT TERM
@@ -209,7 +209,7 @@ for marker in daemon.plist menubar.plist cli hostd.sock updated.sock; do
   test -e "$PAPERBOAT_TEST_STATE/$marker" || { echo "failed install removed $marker" >&2; exit 1; }
 done
 
-assert_rejected_product bad-digest 'product digest mismatch'
-assert_rejected_product truncated 'product digest mismatch'
+assert_rejected_product bad-digest 'does not match its signed checksum'
+assert_rejected_product truncated 'does not match its signed checksum'
 
 echo 'macOS install preservation: ok'

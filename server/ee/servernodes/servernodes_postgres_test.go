@@ -57,23 +57,23 @@ func TestServerNodesHeartbeatHealthAndRemovalOnPostgres(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if len(page.Nodes) > 2 || page.Total < int64(len(out)+len(page.Nodes)) {
+			if len(page.Items) > 2 || page.Count() < len(out)+len(page.Items) {
 				t.Fatalf("page %+v after %d nodes", page, len(out))
 			}
-			for _, s := range page.Nodes {
+			for _, s := range page.Items {
 				if s.ID <= after {
 					t.Fatalf("page out of order: %q after %q", s.ID, after)
 				}
 				out[s.ID] = s.Healthy
 			}
-			if page.NextAfter == "" {
+			if page.NextCursor == "" {
 				return out
 			}
-			after = page.NextAfter
+			after = page.NextCursor
 		}
 	}
-	if _, err := List(ctx, store.Pool(), "", 101); !errors.Is(err, ErrInvalidPage) {
-		t.Fatalf("limit 101 err = %v", err)
+	if _, err := List(ctx, store.Pool(), "", 201); !errors.Is(err, ErrInvalidPage) {
+		t.Fatalf("limit 201 err = %v", err)
 	}
 	if h := health(); !h[a.ID] || !h[b.ID] {
 		t.Fatalf("fresh nodes not healthy: %v", h)

@@ -44,8 +44,9 @@ type NativeDispatchConfig struct {
 	// AuthorizeResume admits a credential-free terminal resume the carrier already proved from its current
 	// authority; it only gates the feature. Unset, every resume is refused.
 	AuthorizeResume func(context.Context, streamauth.Header) (string, error)
-	// AuthorizeOffline admits a credential-free terminal or exec session the carrier already admitted from its signed
-	// session scopes while Paperboat is unreachable (F21-11); it only gates the feature. Unset, every one is refused.
+	// AuthorizeOffline admits a credential-free terminal or exec session the carrier already admitted from
+	// its signed session scopes while Paperboat is unreachable; it only gates the feature. Unset, every
+	// one is refused.
 	AuthorizeOffline func(context.Context, streamauth.Header) (string, error)
 	ServeStream      func(context.Context, streamauth.Header, net.Conn) error
 	Current          NativePrivateTCPCurrent
@@ -173,11 +174,9 @@ func (h *NativeDispatchHandler) Close(ctx context.Context) error {
 	}
 }
 
-// DrainTransfers is a retiring generation's graceful stop for file transfers (nginx's QUIT,
-// ngx_process_cycle.c ngx_worker_process_cycle; Teleport sshserver.go Shutdown): every accepted transfer stream
-// keeps sending its file here, each connection closing once it holds no unfinished transfer, while new streams
-// already reach the next generation. It returns when none is open or ctx ends; Close then cuts what remains.
-// Revocation still closes a stream at once (httpAdmission binds it to the authorization).
+// DrainTransfers is a retiring generation's graceful stop for file transfers: accepted streams keep
+// sending here while new ones reach the next generation. It returns when none is open or ctx ends;
+// Close then cuts the rest. Revocation still closes a stream at once.
 func (h *NativeDispatchHandler) DrainTransfers(ctx context.Context) error {
 	h.drainingOnce.Do(func() { close(h.draining) })
 	ticker := time.NewTicker(10 * time.Millisecond)
@@ -280,7 +279,7 @@ func NewNativeDispatchHandler(config NativeDispatchConfig) (*NativeDispatchHandl
 			}
 			// An offline header and the carrier-admitted peer likewise come together or not at all, only on a stream, only
 			// for the sessions a host may start offline.
-			if header.Offline != (envelope.Offline != nil) || (envelope.Offline != nil && (operation != "stream" || envelope.Resume != nil || envelope.Offline.AccountID == "" || envelope.Offline.EndpointID == "" || header.Consumer != "terminal" && header.Consumer != "exec")) {
+			if header.Offline != (envelope.Offline != nil) || (envelope.Offline != nil && (operation != "stream" || envelope.Resume != nil || envelope.Offline.AccountID == "" || envelope.Offline.EndpointID == "" || header.Consumer != "terminal" && header.Consumer != "exec" && header.Consumer != "private_tcp")) {
 				recordNativeAdmissionFailure("offline_peer", ErrStreamAuthorization)
 				http.Error(w, "invalid dispatch offline session", http.StatusBadRequest)
 				return
@@ -325,10 +324,11 @@ func NewNativeDispatchHandler(config NativeDispatchConfig) (*NativeDispatchHandl
 				// terminal server owns role expiry and revocation, an exec runs its
 				// single authorized operation to completion, and every transfer
 				// exchange carries its own refreshed authorization, and a recording
-				// replay reads its one recording to the end however long that takes.
+				// replay reads its one recording to the end however long that takes. A
+				// private stream ends when its access is revoked (serveNativePrivate).
 				// Association teardown still closes all of them.
 				lifetime, cancel := context.WithCancel(r.Context())
-				if header.Consumer != "terminal" && header.Consumer != "exec" && header.Consumer != "file_transfer" && header.Consumer != "recording" {
+				if header.Consumer != "terminal" && header.Consumer != "exec" && header.Consumer != "file_transfer" && header.Consumer != "recording" && header.Consumer != "private_tcp" && header.Consumer != "private_udp" {
 					cancel()
 					lifetime, cancel = context.WithTimeout(r.Context(), serverclock.Until(time.Unix(header.DeadlineUnix, 0)))
 				}

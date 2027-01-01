@@ -62,6 +62,17 @@ func (r *PlaintextWorkspaceReconciler) PublicationCommitted(ctx context.Context,
 	return err
 }
 
+// SettledRevision is the commit this machine and the repository last agreed on, "" before the first.
+func (r *PlaintextWorkspaceReconciler) SettledRevision() string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	baseline, err := ReadBaseline(r.baselinePath)
+	if err != nil || baseline.RepositoryID != r.descriptor.RepositoryID || baseline.AssignmentID != r.descriptor.AssignmentID || baseline.MappingRevision != r.mapping.Revision() {
+		return ""
+	}
+	return baseline.RemoteRevision
+}
+
 func (r *PlaintextWorkspaceReconciler) PublicationPrepared(_ context.Context, prepared PreparedPublication) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()

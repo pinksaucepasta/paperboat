@@ -11,7 +11,7 @@ import (
 
 // The live facts behind tunnel status are read with SQL the service fake cannot exercise.
 func TestHealthFactsReadDomainAndOriginStateOnPostgres(t *testing.T) {
-	f := newTRK07PostgresFixture(t)
+	f := newTunnelPostgresFixture(t)
 	ctx := context.Background()
 	account, host := f.addAccount(t, "health-facts")
 	tunnel := "tun_health_" + f.suffix
@@ -112,6 +112,11 @@ VALUES ($1,$2,$3,$4,$5,'exact','dns-challenge://test','stable.example.test','gen
 		if facts, err = f.repository.HealthFacts(ctx, account, tunnel, now.Add(2*time.Hour)); err != nil || facts.HostConnected != online {
 			t.Fatalf("dead edge, machine online=%v: %+v err=%v", online, facts, err)
 		}
+		// The list says so too, and not that it is still connecting.
+		want := map[bool]string{true: "pending", false: connectorOffline}[online]
+		if views, err := f.repository.Views(ctx, []string{tunnel}); err != nil || views[tunnel].SummaryCode != want {
+			t.Fatalf("machine online=%v is listed as %q, want %q (err %v)", online, views[tunnel].SummaryCode, want, err)
+		}
 	}
 	exec(`UPDATE paperboat.runtime_carrier_attachments SET expires_at=$2::timestamptz+interval '1 hour' WHERE route_id=$1`, carrierRoute, now)
 	exec(`INSERT INTO paperboat.endpoint_edge_assignments(route_id,endpoint_id,edge_node_id,edge_process_epoch,carrier_session_id,observed_ready,observed_at) VALUES($1,$2,$3,$4,$5,true,$6)`, route, tunnel, node, epoch, session, now)
@@ -129,6 +134,12 @@ VALUES ($1,$2,$3,$4,$5,'exact','dns-challenge://test','stable.example.test','gen
 	facts, err = f.repository.HealthFacts(ctx, account, tunnel, now.Add(OriginHealthMaxAge+time.Second))
 	if err != nil || facts.OriginReason != "" {
 		t.Fatalf("an old origin report still counts: %+v err=%v", facts, err)
+	}
+	if err := f.repository.RecordOriginHealth(ctx, host, "corr_origin", []OriginRouteReport{{TunnelID: tunnel, RouteID: route, State: "unreachable", Code: "blocked", ObservedAt: now}}, now); err != nil {
+		t.Fatal(err)
+	}
+	if facts, err = f.repository.HealthFacts(ctx, account, tunnel, now); err != nil || facts.OriginReason != "blocked" {
+		t.Fatalf("a refused target is not the origin's reason: %+v err=%v", facts, err)
 	}
 	for _, report := range []struct {
 		code string

@@ -1,5 +1,5 @@
 """G-30 web: the Activity page capitalizes an event's phrase (console/lib/logs.ts eventPhrase: "Signed in"), so the
-check must match the sign-in row without regard to case (golden 2026-12-17: "just now You Signed in" failed 2 of 3)."""
+check must match the sign-in row without regard to case ("just now You Signed in" failed 2 of 3)."""
 import re
 import unittest
 from pathlib import Path
@@ -15,7 +15,7 @@ class SignInRow(unittest.TestCase):
 
 
     def test_the_rows_are_table_rows_of_the_logs_page(self):
-        # console/components/logs/activity-log.tsx renders tr[data-log-row] since dfa42b78c8; "li time" matched nothing (golden 2026-12-17)
+        # console/components/logs/activity-log.tsx renders tr[data-log-row].
         text = CHECK.read_text()
         self.assertNotIn('"li time[datetime]"', text)
         self.assertIn('tr[data-log-row] time[datetime]', text)

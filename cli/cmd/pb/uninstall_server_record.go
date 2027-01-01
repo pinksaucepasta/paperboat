@@ -12,9 +12,8 @@ import (
 
 const uninstallServerRecordTimeout = 15 * time.Second
 
-// disconnectOwnMachine removes this computer's machine record on the server (the call pb machine revoke makes),
-// so peers drop it at once instead of listing an uninstalled machine as offline forever (X-41). A computer that
-// was never added has no record: nothing to do.
+// disconnectOwnMachine removes this computer's machine record on the server (the call pb machine revoke makes), so
+// peers drop it at once. A computer that was never added has no record: nothing to do.
 func disconnectOwnMachine(c *command.Context) error {
 	machineID, err := configuredMachineID()
 	if err != nil {

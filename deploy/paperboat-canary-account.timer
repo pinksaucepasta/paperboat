@@ -1,9 +1,0 @@
-[Unit]
-Description=Run the Paperboat account probe every hour
-
-[Timer]
-OnCalendar=hourly
-AccuracySec=5s
-
-[Install]
-WantedBy=timers.target

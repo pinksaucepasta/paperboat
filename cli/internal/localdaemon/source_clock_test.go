@@ -15,8 +15,8 @@ import (
 	"github.com/pinksaucepasta/paperboat/shared/serverclock"
 )
 
-// F21-02: the exec credential lives 2 min on the server clock. A client clock 10 min ahead read it as
-// expired and refused every exec; 10 min behind it would have outlived its server expiry locally.
+// The exec credential lives 2 min on the server clock. A client clock 10 min ahead read it as expired and refused every
+// exec; 10 min behind it would have outlived its server expiry locally.
 func TestExecDescriptorIsJudgedByTheServerClock(t *testing.T) {
 	t.Cleanup(func() { serverclock.Observe(time.Now().UTC().Format(http.TimeFormat), time.Now(), time.Now()) })
 	for name, clientAhead := range map[string]time.Duration{"client 10 min ahead": 10 * time.Minute, "client 10 min behind": -10 * time.Minute} {

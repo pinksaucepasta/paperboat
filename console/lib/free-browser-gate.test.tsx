@@ -12,8 +12,9 @@ import {
   whoCanOpen,
   whoOpens,
 } from "@/components/tunnels/free-browser-gate"
-import { tunnelWords } from "@/components/tunnels/tunnel-status"
+import { tunnelState, tunnelStatusCell, tunnelWords } from "@/components/tunnels/tunnel-status"
 import type { Tunnel } from "@/lib/tunnels"
+import openapi from "../../server/docs/openapi.json"
 
 test("on Free a public link is the owner's; on Pro it is anyone's", () => {
   expect(audiences[audienceOf("public", false)].label).toBe("Anyone with the link")
@@ -90,6 +91,64 @@ test("a tunnel's page names the region that is down; the list, with less room, s
   } as Tunnel
   expect(tunnelWords(tunnel, false, true)).toBe("The region Europe is down")
   expect(tunnelWords(tunnel, false)).toBe("Region is down")
+})
+
+test("every state a tunnel can have has words", () => {
+  const codes = openapi.components.schemas.Tunnel.properties.summary_code.enum
+  const label = (summary_code: string) => tunnelState({ desired_state: "active", summary_code } as Tunnel).label
+  expect(codes.filter((code) => label(code) === "Not ready")).toEqual([])
+})
+
+test("tunnelStatusCell is never empty: problem, then end time, then one-word state from tunnelState", () => {
+  const now = Date.parse("2026-12-28T10:00:00Z")
+  const inTwoHours = new Date(now + 2 * 60 * 60 * 1000).toISOString()
+  const hourAgo = new Date(now - 60 * 60 * 1000).toISOString()
+  const make = (over: Partial<Tunnel>) =>
+    ({ kind: "tunnel", desired_state: "active", summary_code: "ready", ...over }) as Tunnel
+
+  // Problem wins over end time.
+  const problem = make({ summary_code: "origin_unreachable", expires_at: inTwoHours })
+  expect(tunnelState(problem).healthy).toBe(false)
+  expect(tunnelStatusCell(problem, now)).toBe("Can’t reach the service")
+
+  const pausedByPlan = make({ desired_state: "paused", paused_by_plan: true })
+  expect(tunnelStatusCell(pausedByPlan, now)).toBe("Paused: over the Free plan’s limit")
+
+  // End time before Healthy / state word.
+  const timed = make({ expires_at: inTwoHours })
+  expect(tunnelStatusCell(timed, now)).toBe("ends in 2 hours")
+
+  const temp = make({ lease: { state: "ready", last_renewed_at: hourAgo } } as Partial<Tunnel>)
+  expect(tunnelStatusCell(temp, now)).toBe("until stopped")
+
+  const stopped = make({
+    lease: {
+      state: "stopped",
+      last_renewed_at: new Date(now - 7_200_000).toISOString(),
+      ended_at: hourAgo,
+    },
+  } as Partial<Tunnel>)
+  expect(tunnelStatusCell(stopped, now)).toBe("ended 1 hour ago")
+
+  const ended = make({ expires_at: hourAgo })
+  expect(tunnelStatusCell(ended, now)).toBe("ended 1 hour ago")
+
+  // Healthy only when the dot is green (tunnelState().healthy).
+  const live = make({ summary_code: "ready" })
+  expect(tunnelState(live).healthy).toBe(true)
+  expect(tunnelStatusCell(live, now)).toBe("Healthy")
+
+  for (const [over, want] of [
+    [{ summary_code: "pending" }, "Connecting"],
+    [{ summary_code: "connecting" }, "Starting"],
+    [{ summary_code: "connector_offline" }, "Offline"],
+    [{ summary_code: "something_new" as Tunnel["summary_code"] }, "Not ready"],
+    [{ desired_state: "paused" as const, summary_code: "ready" }, "Paused"],
+  ] as const) {
+    const t = make(over)
+    expect(tunnelState(t).healthy).toBe(false)
+    expect(tunnelStatusCell(t, now)).toBe(want)
+  }
 })
 
 test("an existing link shows the server's effective access, not its stored mode", () => {

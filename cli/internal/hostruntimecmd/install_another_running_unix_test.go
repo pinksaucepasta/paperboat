@@ -11,11 +11,8 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/installlock"
 )
 
-// Main 15fc66e584 TestASecondInstallSaysAnotherInstallIsRunning (install_slow_step_unix_test.go:128), client side.
-// The install lock is root's (hostinstall takes it in the root step), so the refusal crosses sudo as an exit status:
-// the root step exits MaintenanceBusyExitCode for installlock.ErrBusy, and pb names the other install instead of
-// "approve administrator access". Mutation that fails it: runPrivilegedInstall without the MaintenanceBusyExitCode
-// mapping, or serviceFailureExitCode without installlock.ErrBusy.
+// The install lock is taken in the root step, so the refusal crosses sudo as an exit status
+// (MaintenanceBusyExitCode), and pb names the other install instead of "approve administrator access".
 func TestASecondInstallSaysAnotherInstallIsRunning(t *testing.T) {
 	if code := serviceFailureExitCode(installlock.ErrBusy); code != MaintenanceBusyExitCode {
 		t.Fatalf("the root step exits %d for a held install lock, want %d", code, MaintenanceBusyExitCode)

@@ -1,16 +1,24 @@
 package diagnostics
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
+	"path/filepath"
 	"time"
 )
 
+// failureBytes bounds the second ring, which holds only warnings and errors.
+const failureBytes = 4 << 20
+
 type Recorder struct {
-	memory  *MemoryRing
-	disk    *DiskRing
-	clock   func() time.Time
-	repeats repeatLimiter
+	memory *MemoryRing
+	disk   *DiskRing
+	// failures keeps warnings and errors after routine records have pushed them out of disk. Best effort.
+	failures *DiskRing
+	clock    func() time.Time
+	repeats  repeatLimiter
 }
 
 type recorderContextKey struct{}
@@ -44,7 +52,9 @@ func NewRecorder(config DiskConfig) (*Recorder, error) {
 	if clock == nil {
 		clock = time.Now
 	}
-	return &Recorder{memory: &MemoryRing{}, disk: disk, clock: clock}, nil
+	config.Directory, config.MaximumBytes = filepath.Join(config.Directory, "failures"), failureBytes
+	failures, _ := NewDiskRing(config)
+	return &Recorder{memory: &MemoryRing{}, disk: disk, failures: failures, clock: clock}, nil
 }
 
 func (r *Recorder) Record(category, code, severity string, fields map[string]string) error {
@@ -58,12 +68,15 @@ func (r *Recorder) RecordWithSupportReference(category, code, severity, referenc
 	if site := fields["source_function"]; site != "" && r.repeats.suppress(repeatClass(category, code, severity, fields), r.clock()) {
 		return nil
 	}
-	event, err := NewEventWithSupportReference(r.clock().UTC(), category, code, severity, reference, fields)
+	event, err := NewEventWithSupportReference(r.clock().UTC(), category, code, severity, reference, knownFields(fields))
 	if err != nil {
 		return err
 	}
 	if r.disk == nil {
 		return r.memory.Record(event)
+	}
+	if severity != "info" && r.failures != nil {
+		_ = r.failures.Record(event)
 	}
 	return errors.Join(r.memory.Record(event), r.disk.Record(event))
 }
@@ -86,7 +99,19 @@ func (r *Recorder) ReadDiskTail(ctx context.Context, maximum int64) ([]byte, err
 	if r == nil || r.disk == nil {
 		return nil, ErrInvalid
 	}
-	return r.disk.ReadTail(ctx, maximum)
+	// Each ring refuses to be asked for more than it holds.
+	if r.failures == nil || maximum <= failureBytes {
+		return r.disk.ReadTail(ctx, min(maximum, r.disk.config.MaximumBytes))
+	}
+	recent, err := r.disk.ReadTail(ctx, min(maximum-failureBytes, r.disk.config.MaximumBytes))
+	if err != nil {
+		return nil, err
+	}
+	older, err := r.failures.ReadTail(ctx, r.failures.config.MaximumBytes)
+	if err != nil {
+		return recent, nil
+	}
+	return append(olderThan(older, recent), recent...), nil
 }
 
 func (r *Recorder) Flush(ctx context.Context) error {
@@ -96,7 +121,11 @@ func (r *Recorder) Flush(ctx context.Context) error {
 	if r.disk == nil {
 		return nil
 	}
-	return r.disk.Flush(ctx)
+	err := r.disk.Flush(ctx)
+	if r.failures != nil {
+		_ = r.failures.Flush(ctx)
+	}
+	return err
 }
 
 func (r *Recorder) Stats() DiskStats {
@@ -110,12 +139,75 @@ func (r *Recorder) Close() error {
 	if r == nil || r.disk == nil {
 		return nil
 	}
-	return r.disk.Close()
+	err := r.disk.Close()
+	if r.failures != nil {
+		_ = r.failures.Close()
+	}
+	return err
 }
 
 func (r *Recorder) CloseContext(ctx context.Context) error {
 	if r == nil || r.disk == nil {
 		return nil
 	}
-	return r.disk.CloseContext(ctx)
+	err := r.disk.CloseContext(ctx)
+	if r.failures != nil {
+		_ = r.failures.CloseContext(ctx)
+	}
+	return err
+}
+
+// FailureTail is the newest warnings and errors, for another process's bundle.
+func (r *Recorder) FailureTail(ctx context.Context) ([]byte, error) {
+	if r == nil || r.failures == nil {
+		return nil, nil
+	}
+	if err := r.failures.Flush(ctx); err != nil {
+		return nil, err
+	}
+	return r.failures.ReadTail(ctx, r.failures.config.MaximumBytes)
+}
+
+// olderThan is the start of failures, up to the first record that recent already reaches back to.
+func olderThan(failures, recent []byte) []byte {
+	first, ok := lineTime(recent)
+	if !ok {
+		return failures
+	}
+	end := 0
+	for end < len(failures) {
+		at, ok := lineTime(failures[end:])
+		if !ok || !at.Before(first) {
+			break
+		}
+		end += bytes.IndexByte(failures[end:], '\n') + 1
+	}
+	return failures[:end:end]
+}
+
+// lineTime is the time of the first record of NDJSON data.
+func lineTime(data []byte) (time.Time, bool) {
+	index := bytes.IndexByte(data, '\n')
+	if index < 0 {
+		return time.Time{}, false
+	}
+	var event struct {
+		At time.Time `json:"at"`
+	}
+	if json.Unmarshal(data[:index], &event) != nil {
+		return time.Time{}, false
+	}
+	return event.At, true
+}
+
+// knownFields is fields without the names an event does not have, so that one such name does not lose the event. Values
+// are still checked.
+func knownFields(fields map[string]string) map[string]string {
+	known := cloneFields(fields)
+	for key := range known {
+		if !allowedFields[key] && key != "message" && key != "error_message" {
+			delete(known, key)
+		}
+	}
+	return known
 }

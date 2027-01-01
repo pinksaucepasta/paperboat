@@ -475,7 +475,7 @@ func TestSchedulerFailureRetriesAreJitteredAndCapped(t *testing.T) {
 	}
 }
 
-// Update matrix S11 P3: an automatic check while the release server is unreachable is no failure (pb update status shows
+// An automatic check while the release server is unreachable is no failure (pb update status shows
 // none); it backs off like any failed check and the next check, once the server answers, applies the update.
 func TestSchedulerOfflineCheckIsNoFailureAndRetries(t *testing.T) {
 	now := time.Now().UTC()

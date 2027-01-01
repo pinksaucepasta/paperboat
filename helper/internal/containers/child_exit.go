@@ -1,9 +1,6 @@
-// Package containers runs the self-host node's relay and edge as Docker containers for pbh. It checks
-// that the host is supported, saves and loads the configured images, starts the containers with a
-// protected state mount, waits until each reports ready for the current installation epoch, supervises
-// them (reporting the last output line when one stops), and hands unchanged containers, and a serving
-// edge of any image, over to an upgrade without dropping them. Teardown removes the containers it
-// owns.
+// Package containers runs the self-host node's relay and edge as Docker containers for pbh: it checks the
+// host, loads the images, starts and supervises the containers, hands unchanged ones (and a serving edge)
+// over to an upgrade without dropping them, and removes what it owns.
 package containers
 
 import (
@@ -103,10 +100,8 @@ const (
 	handoverLogBytes = 64 << 10
 )
 
-// writeLogTail writes the last handoverLogLines lines of a container's output (timestamped,
-// stdout and stderr merged) to w before the container is removed. A failed handover, an exit or a
-// deadline, must never leave no evidence (the test host, 2026-11-05: three deadline failures and the
-// replacement's output was gone). Best effort: a failed log read writes nothing.
+// writeLogTail writes the last handoverLogLines lines of a container's output to w before the container is
+// removed, so a failed handover always leaves evidence. A failed log read writes nothing.
 func writeLogTail(w io.Writer, name string) {
 	ctx, cancel := context.WithTimeout(context.Background(), commandTimeout)
 	defer cancel()

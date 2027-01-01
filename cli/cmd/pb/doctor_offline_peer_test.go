@@ -32,8 +32,7 @@ func unreachedPeer(alias, state string) localapi.MachineStatus {
 	}}
 }
 
-// Smoke 11-26 LP2: a healthy computer was "unhealthy" because of a sleeping test Mac's record. A machine
-// Paperboat lists offline is information; one it lists online and this computer cannot reach is a failure.
+// A machine Paperboat lists offline is information; one it lists online and this computer cannot reach is a failure.
 func TestDoctorDoesNotFailOnAPeerListedOffline(t *testing.T) {
 	relay := localapi.MachineStatus{ID: "machine_hp", Alias: "laptop", Eligible: true, RuntimeState: "ready", SelectedPath: "relay"}
 	for name, test := range map[string]struct {

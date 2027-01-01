@@ -9,12 +9,8 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/recipeenv"
 )
 
-// Report §5/T5(2): on a non-root (user-mode) platform, RecipeBind must refuse before the recipe token is
-// touched — before recipeenv.Bind can spend it. paperboatd calls recipeenv.Bind directly (it has no seam field
-// like removeRecipe), so the bind is proven unreachable two ways: the refusal is paperboatd's own
-// errUnavailableUserMode and none of Bind's sentinels (token parse, unavailable, not-running) surfaces; and an
-// empty token — which the length check would refuse before Bind anyway — still gets the Root refusal, proving
-// Root() precedes every later check.
+// On a user-mode platform RecipeBind refuses before the recipe token is touched: the refusal is
+// errUnavailableUserMode, none of Bind's errors surfaces, and an empty token gets the same refusal.
 func TestRecipeBindRefusesNonRootBeforeTheBind(t *testing.T) {
 	d := testPaperboatd(t, &fakePlatform{root: false})
 	for name, token := range map[string]string{

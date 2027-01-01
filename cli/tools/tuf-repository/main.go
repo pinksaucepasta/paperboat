@@ -652,7 +652,7 @@ func validateRefreshMetadataFreshness(root *metadata.Metadata[metadata.RootType]
 
 // refreshTargets renews the 90-day targets expiry (and snapshot and timestamp) without changing any target, so a
 // quiet period without releases never lets targets lapse. Unlike refresh it also works on already-expired targets (the
-// recovery path); only an expired root stops it, and that needs the root ceremony (server/docs/runbooks/release-metadata.md).
+// recovery path); only an expired root stops it, and that needs the root ceremony.
 func refreshTargets(repo string) error {
 	repo, err := validateRepository(repo, true)
 	if err != nil {

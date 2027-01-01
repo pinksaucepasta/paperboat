@@ -102,6 +102,27 @@ func TestAgentsAreOneList(t *testing.T) {
 	}
 }
 
+// A container's pb without an install record has nobody else who takes the skill away.
+func TestUninstallRemovesTheAgentSkill(t *testing.T) {
+	uninstallIsolatePurgeHome(t)
+	home := t.TempDir()
+	previous := agentSkillHome
+	agentSkillHome = func() (string, error) { return home, nil }
+	t.Cleanup(func() { agentSkillHome = previous })
+	for name, clean := range map[string]func(){
+		"the user's own uninstall": func() { _ = purgeUserPaperboatState(accountTestCommand(t), nil) },
+		"the login user's step":    func() { cleanOwnAccount(accountTestCommand(t)) },
+	} {
+		if _, _, err := agentskill.Sync(home, nil, true); err != nil {
+			t.Fatal(err)
+		}
+		clean()
+		if _, err := os.Stat(filepath.Join(home, ".agents", "skills", agentskill.Name)); !os.IsNotExist(err) {
+			t.Errorf("%s left the skill: %v", name, err)
+		}
+	}
+}
+
 func TestConfigSetAgentSkill(t *testing.T) {
 	home := t.TempDir()
 	previous := agentSkillHome
@@ -131,6 +152,50 @@ func TestConfigSetAgentSkill(t *testing.T) {
 			t.Fatalf("%s: skill file: %v", step.value, err)
 		}
 	}
+	// A shell with CLAUDE_CONFIG_DIR tells the service, which has no such variable, where Claude Code's skills are.
+	claude := t.TempDir()
+	t.Setenv("CLAUDE_CONFIG_DIR", claude)
+	if err := set("on"); err != nil {
+		t.Fatal(err)
+	}
+	if cfg, err := config.Load(path); err != nil || !slices.Equal(cfg.ClaudeConfigDirs, []string{claude}) {
+		t.Fatalf("saved Claude folder %q, %v", cfg.ClaudeConfigDirs, err)
+	}
+	if _, err := os.Stat(filepath.Join(claude, "skills", agentskill.Name, "SKILL.md")); err != nil {
+		t.Fatal(err)
+	}
+	// A second Claude account has its own folder: both have the skill while it is on, neither when it is off.
+	second := t.TempDir()
+	t.Setenv("CLAUDE_CONFIG_DIR", second)
+	both := func(value string, present bool) {
+		t.Helper()
+		if err := set(value); err != nil {
+			t.Fatal(err)
+		}
+		for _, folder := range []string{claude, second} {
+			if _, err := os.Stat(filepath.Join(folder, "skills", agentskill.Name, "SKILL.md")); (err == nil) != present {
+				t.Fatalf("%s: %s: %v", value, folder, err)
+			}
+		}
+	}
+	both("on", true)
+	t.Setenv("CLAUDE_CONFIG_DIR", "")
+	both("off", false)
+	both("on", true)
+	// The list is short: the folder that leaves it is cleared.
+	for range maxClaudeFolders - 1 {
+		t.Setenv("CLAUDE_CONFIG_DIR", t.TempDir())
+		if err := set("on"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if cfg, err := config.Load(path); err != nil || len(cfg.ClaudeConfigDirs) != maxClaudeFolders || cfg.ClaudeConfigDirs[0] != second {
+		t.Fatalf("saved Claude folders %q, %v", cfg.ClaudeConfigDirs, err)
+	}
+	if _, err := os.Stat(filepath.Join(claude, "skills")); !os.IsNotExist(err) {
+		t.Fatalf("the skill stayed in a folder pb has forgotten: %v", err)
+	}
+	t.Setenv("CLAUDE_CONFIG_DIR", "")
 	if err := set("maybe"); err == nil {
 		t.Fatal("maybe was accepted")
 	}

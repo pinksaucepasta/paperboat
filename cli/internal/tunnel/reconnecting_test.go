@@ -325,7 +325,7 @@ func TestReconnectingConnRedialReplacesTheConnection(t *testing.T) {
 		reconnects.Add(1)
 		return second, nil
 	})
-	c.Redial()
+	c.Redial("asked")
 	got, err := io.ReadAll(c)
 	if err != nil {
 		t.Fatal(err)
@@ -336,8 +336,8 @@ func TestReconnectingConnRedialReplacesTheConnection(t *testing.T) {
 	}
 }
 
-// F3-15: keys typed while the terminal redials are neither dropped nor doubled: the write waits for the new link
-// and is sent on it once.
+// Keys typed while the terminal redials are neither dropped nor doubled: the write waits for the new link and is sent
+// on it once.
 func TestReconnectingConnKeepsInputTypedDuringRedial(t *testing.T) {
 	lost := make(chan struct{})
 	first := &blockingReconnectConn{reconnectTestConn: &reconnectTestConn{}, stop: make(chan struct{})}
@@ -391,8 +391,8 @@ func (c *notSentConn) MarkTransportLost(error) {
 }
 func (c *notSentConn) Wait() (int, error) { <-c.lost; return 1, ErrTransportLost }
 
-// F3-16 (N12): keys typed while the local daemon restarts were not sent, so they go out once on the new link and
-// the terminal stays open instead of ending.
+// Keys typed while the local daemon restarts were not sent, so they go out once on the new link and the terminal stays
+// open instead of ending.
 func TestReconnectingConnResendsInputThatWasNotSent(t *testing.T) {
 	first := &notSentConn{blockingReconnectConn: &blockingReconnectConn{reconnectTestConn: &reconnectTestConn{}, stop: make(chan struct{})}, lost: make(chan struct{})}
 	second := &blockingReconnectConn{reconnectTestConn: &reconnectTestConn{}, stop: make(chan struct{})}
@@ -406,7 +406,7 @@ func TestReconnectingConnResendsInputThatWasNotSent(t *testing.T) {
 	}
 }
 
-// F3-18: the reason is known when ReconnectStarted fires, so the notice can say why the terminal reconnects.
+// The reason is known when ReconnectStarted fires, so the notice can say why the terminal reconnects.
 func TestReconnectingConnSaysWhyItReconnects(t *testing.T) {
 	for _, tc := range []struct {
 		lost error
@@ -463,8 +463,8 @@ type stalledReconnectConn struct{ *blockingReconnectConn }
 
 func (c stalledReconnectConn) ObserveLinkState(observer func(bool)) { go observer(true) }
 
-// A carrier restart on the machine left pb connect on a dead, silent link for ~2 min until TCP gave up
-// (ltc-s1→ltc-s2, 126 s). A stalled link now dials alongside it, retrying a failed dial, and moves to the fresh link.
+// A carrier restart on the machine leaves pb connect on a dead, silent link until TCP gives up. A stalled link dials
+// alongside it, retrying a failed dial, and moves to the fresh link.
 func TestReconnectingConnStalledLinkMovesToAFreshLink(t *testing.T) {
 	first := stalledReconnectConn{&blockingReconnectConn{reconnectTestConn: &reconnectTestConn{}, stop: make(chan struct{})}}
 	second := &reconnectTestConn{Reader: bytes.NewReader([]byte("fresh")), code: 3}
@@ -485,9 +485,8 @@ func TestReconnectingConnStalledLinkMovesToAFreshLink(t *testing.T) {
 	}
 }
 
-// F3-15 N13 (a test VM, 2026-11-05): access to the terminal was revoked while its link was silent. The stalled-link
-// probe was refused for good, stopped probing, and kept the dead link: the terminal said nothing for about
-// 150 s until the transport gave up. A permanent refusal while stalled ends the terminal at once with it.
+// Access revoked while the link is silent: the stalled-link probe is refused for good, and the terminal must end at
+// once with that refusal instead of keeping the dead link.
 func TestReconnectingConnStalledLinkEndsAtOnceWhenTheReattachIsRefused(t *testing.T) {
 	first := stalledReconnectConn{&blockingReconnectConn{reconnectTestConn: &reconnectTestConn{}, stop: make(chan struct{})}}
 	revoked := errors.New("access to this terminal was revoked")
@@ -557,12 +556,8 @@ func (c *handoverConn) exit() {
 	_ = c.Close()
 }
 
-// F3-15 N4/N13 (a test VM -> a test VM, dev-ab41be003, 2026-11-05): after a 45 s drop and a 60 s black hole the terminal
-// printed nothing for 120 s and 150 s. The stalled-link probe reattached once the network was back
-// (13:40:08.484, 13:43:16.359), but the host's handover to it cleared the old link's stall, so the probe discarded
-// its fresh link (probe_discarded) and the host then ended the old one: no link was left and nothing redialed.
-// A probe that has attached supersedes the old link on the host; it is adopted, as ET and mosh let the newest
-// client connection win.
+// The stalled-link probe reattaches once the network is back, and the host's handover to it clears the old link's stall
+// and then ends the old link. The probe must be adopted, not discarded, or no link is left and nothing redials.
 func TestReconnectingConnAdoptsTheProbeWhenTheHostHandsTheTerminalToIt(t *testing.T) {
 	old := newHandoverConn()
 	fresh := &reconnectTestConn{Reader: bytes.NewReader([]byte("resumed")), code: 0}
@@ -583,9 +578,8 @@ func TestReconnectingConnAdoptsTheProbeWhenTheHostHandsTheTerminalToIt(t *testin
 	}
 }
 
-// Windows CI run 42963879264 (075936b86): the old link's handover-cleared end reached the supervisor before the probe
-// stored its fresh link, so the terminal ended with no output and no link (the silent terminal of a41f3d241). The
-// probe here returns only after the terminal ended or the supervisor waits for it, forcing that interleaving.
+// The old link's handover-cleared end can reach the supervisor before the probe stores its fresh link. The probe here
+// returns only after the terminal ended or the supervisor waits for it, forcing that interleaving.
 func TestReconnectingConnAdoptsTheProbeWhenTheOldLinkEndsBeforeTheProbeStoresIt(t *testing.T) {
 	waiting, ended := make(chan struct{}), make(chan struct{})
 	var once sync.Once
@@ -614,10 +608,9 @@ func TestReconnectingConnAdoptsTheProbeWhenTheOldLinkEndsBeforeTheProbeStoresIt(
 	}
 }
 
-// Review of 841635f63: a stall flapped back, then the user typed exit while the probe was still dialing; the clean end
-// waited on the probe, whose terminal dial has no watchdog, so exit hung as long as the dial (unbounded in resolve or
-// QUIC), and 5c24bc0f2 still held it up to 1 s. A shell exit is not a handover: it returns at once. The probe's dial
-// here returns only when its context is cancelled.
+// A stall flaps back, then the user types exit while the probe is still dialing: a shell exit is not a handover and
+// must return at once, not wait for a dial that has no watchdog. The probe's dial here returns only when its context is
+// cancelled.
 func TestReconnectingConnCleanExitDoesNotWaitOutAProbeStillDialing(t *testing.T) {
 	old := newHandoverConn()
 	dialing := make(chan struct{})
@@ -650,8 +643,8 @@ func TestReconnectingConnCleanExitDoesNotWaitOutAProbeStillDialing(t *testing.T)
 	}
 }
 
-// 5c24bc0f2 cancelled the probe 1 s after the old link ended, so a handover over a slow link (high RTT) ended the user's
-// terminal. The host now marks a handover end, and the supervisor waits for the probe however long its attempt takes.
+// A handover over a slow link can take long after the old link ended. The host marks a handover end, and the supervisor
+// waits for the probe however long its attempt takes.
 func TestReconnectingConnAdoptsASlowProbeAfterAHandoverEnd(t *testing.T) {
 	old := newHandoverConn()
 	fresh := &reconnectTestConn{Reader: bytes.NewReader([]byte("resumed")), code: 0}
@@ -772,9 +765,9 @@ type lostLinkConn struct{ stalledReconnectConn }
 
 func (c lostLinkConn) Wait() (int, error) { <-c.stop; return 0, ErrTransportLost }
 
-// F3-15 N4 (45 s network drop) regression: pb wraps every dial error that is not retryable in StopReconnect, and
-// the local-daemon dial fails that way while the network is down. Only a revocation may end a terminal whose link
-// is silent; any other refusal during the outage keeps the link, and the terminal resumes when it is lost.
+// pb wraps every dial error that is not retryable in StopReconnect, and the local-daemon dial fails that way while the
+// network is down. Only a revocation may end a terminal whose link is silent; any other refusal during the outage keeps
+// the link, and the terminal resumes when it is lost.
 func TestReconnectingConnStalledLinkSurvivesANonRevocationRefusalDuringAnOutage(t *testing.T) {
 	first := lostLinkConn{stalledReconnectConn{&blockingReconnectConn{reconnectTestConn: &reconnectTestConn{}, stop: make(chan struct{})}}}
 	second := &reconnectTestConn{Reader: bytes.NewReader([]byte("resumed")), code: 5}
@@ -802,8 +795,7 @@ func TestReconnectingConnStalledLinkSurvivesANonRevocationRefusalDuringAnOutage(
 }
 
 // The probe of a stalled link can connect just after the supervisor replaced that link itself. Such a probe is closed,
-// not adopted when the replacement ends: adopted, it brought an ended terminal back and replayed its output
-// ("resumedresumed", Cross-platform run 42737697330 on macOS).
+// not adopted when the replacement ends: adopting it would bring an ended terminal back and replay its output.
 func TestReconnectingConnDropsAProbeMadeForAnEarlierLink(t *testing.T) {
 	first := &blockingReconnectConn{reconnectTestConn: &reconnectTestConn{}, stop: make(chan struct{})}
 	stale := &blockingReconnectConn{reconnectTestConn: &reconnectTestConn{}, stop: make(chan struct{})}
@@ -838,7 +830,7 @@ func TestReconnectingConnClosesAProbeThatStoredDuringTheSupervisorsRedial(t *tes
 		return second, nil
 	})
 	defer c.Close()
-	c.Redial() // the supervisor leaves the first link and redials
+	c.Redial("asked") // the supervisor leaves the first link and redials
 	<-dialing
 	c.probed.Store(&probedLink{stalled: first, conn: stale}) // the probe stores its link in that window
 	close(release)
@@ -901,10 +893,9 @@ func TestReconnectingConnCloseEndsAStoredProbe(t *testing.T) {
 	}
 }
 
-// F3-15 N4 (1 run in 16): the daemon tore down both silent links at once and each reported a clean end (code 0, no error),
-// which ended the terminal as if the shell had exited, 46 s into a 45 s outage. A shell exit is heard before it is
-// reported, and hearing the host clears the stall; a clean end of a link still flagged silent is a local teardown, so the
-// terminal redials.
+// The daemon can tear down both silent links at once, each reporting a clean end. A shell exit is heard before it is
+// reported, and hearing the host clears the stall, so a clean end of a link still flagged silent is a local teardown
+// and the terminal redials.
 func TestReconnectingConnStalledLinkThatEndsCleanlyIsRedialedNotEnded(t *testing.T) {
 	first := stalledReconnectConn{&blockingReconnectConn{reconnectTestConn: &reconnectTestConn{}, stop: make(chan struct{})}}
 	var down atomic.Bool
@@ -930,5 +921,22 @@ func TestReconnectingConnStalledLinkThatEndsCleanlyIsRedialedNotEnded(t *testing
 	code, err := c.Wait()
 	if err != nil || code != 5 || string(got) != "resumed" {
 		t.Fatalf("code=%d err=%v output=%q: a clean end of a silent link ended the terminal", code, err, got)
+	}
+}
+
+// A link that attaches and is lost at once, whatever ends it, was redialed with no wait every time: an exited terminal
+// whose host dropped each new link looped between attached and reconnecting as fast as the network allowed.
+func TestReconnectingConnSlowsDownWhenEveryLinkDiesAtOnce(t *testing.T) {
+	lost := func() Conn { return &reconnectTestConn{Reader: bytes.NewReader(nil), err: ErrTransportLost} }
+	var redials atomic.Int32
+	c := NewReconnectingConn(context.Background(), lost(), 600, 100*time.Millisecond, func(context.Context) (Conn, error) {
+		redials.Add(1)
+		return lost(), nil
+	})
+	defer c.Close()
+	time.Sleep(time.Second)
+	// Twice at once, then 100, 200 and 400 ms later.
+	if got := redials.Load(); got < 2 || got > 5 {
+		t.Fatalf("redials in 1 s = %d, want a few, with growing waits", got)
 	}
 }

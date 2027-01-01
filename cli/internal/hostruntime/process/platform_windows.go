@@ -10,6 +10,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"unsafe"
 
 	"golang.org/x/sys/windows"
 )
@@ -22,10 +23,48 @@ func platformExecutable(path string, info fs.FileInfo) bool {
 	return err == nil && attributes&windows.FILE_ATTRIBUTE_REPARSE_POINT == 0
 }
 
+// platformBetterShell is the Store's PowerShell 7 for a terminal that would get Windows PowerShell. It is looked up at
+// every start: its folder is named after its version and goes away at an update.
+func platformBetterShell(shell string) string {
+	if !strings.EqualFold(filepath.Base(shell), "powershell.exe") {
+		return ""
+	}
+	return storePowerShell()
+}
+
+// storePowerShell is this account's pwsh.exe from the Store, or "". Only Windows' own package list is asked, and the
+// folder is one only Windows writes to. A variable for tests.
+var storePowerShell = func() string {
+	family, err := windows.UTF16PtrFromString("Microsoft.PowerShell_8wekyb3d8bbwe")
+	if err != nil {
+		return ""
+	}
+	var count, length uint32
+	if code, _, _ := getPackagesByPackageFamily.Call(uintptr(unsafe.Pointer(family)), uintptr(unsafe.Pointer(&count)), 0, uintptr(unsafe.Pointer(&length)), 0); windows.Errno(code) != windows.ERROR_INSUFFICIENT_BUFFER || count == 0 || length == 0 {
+		return ""
+	}
+	names, text := make([]*uint16, count), make([]uint16, length)
+	if code, _, _ := getPackagesByPackageFamily.Call(uintptr(unsafe.Pointer(family)), uintptr(unsafe.Pointer(&count)), uintptr(unsafe.Pointer(&names[0])), uintptr(unsafe.Pointer(&length)), uintptr(unsafe.Pointer(&text[0]))); code != 0 || count == 0 {
+		return ""
+	}
+	folder := make([]uint16, windows.MAX_LONG_PATH)
+	size := uint32(len(folder))
+	if code, _, _ := getPackagePathByFullName.Call(uintptr(unsafe.Pointer(names[0])), uintptr(unsafe.Pointer(&size)), uintptr(unsafe.Pointer(&folder[0]))); code != 0 {
+		return ""
+	}
+	return filepath.Join(windows.UTF16ToString(folder), "pwsh.exe")
+}
+
+var (
+	kernelBase                 = windows.NewLazySystemDLL("kernelbase.dll")
+	getPackagesByPackageFamily = kernelBase.NewProc("GetPackagesByPackageFamily")
+	getPackagePathByFullName   = kernelBase.NewProc("GetPackagePathByFullName")
+)
+
 func platformShellArguments(path string) []string {
 	switch strings.ToLower(filepath.Base(path)) {
 	case "powershell.exe", "pwsh.exe":
-		return []string{"-NoLogo", "-NoExit", "-Command", paperboatPowerShellPrompt}
+		return []string{"-NoLogo", "-NoExit", "-Command", paperboatPowerShellPrompt + "\n" + paperboatPowerShellTitle}
 	case "cmd.exe":
 		return []string{"/d"}
 	default:
@@ -170,6 +209,11 @@ func standardWindowsEnvironment(token windows.Token) map[string]string {
 // Install a session-local prompt after normal profiles have loaded. Preserve the
 // user's prompt and never write profile files or inspect another process's memory.
 const paperboatPowerShellPrompt = `$global:__paperboatOriginalPrompt = (Get-Item Function:\prompt).ScriptBlock; function global:prompt { [Console]::Write(([char]27).ToString()+"]2;"+[char]7); $text = & $global:__paperboatOriginalPrompt; $location = Get-Location; if ($location.Provider.Name -eq 'FileSystem') { try { $uri = ([Uri]$location.ProviderPath).AbsoluteUri; [Console]::Write(([char]27).ToString()+"]7;"+$uri+[char]7) } catch {} } else { [Console]::Write(([char]27).ToString()+"]9;9;"+[char]7) }; $text }`
+
+// A ConPTY has no foreground process group, so a terminal is named by its title. cmd.exe sets one while it runs a
+// command and PowerShell does not: name the command (never its arguments) after the line is read, as VS Code's shell
+// integration wraps the same function. The prompt above clears it. Without PSReadLine there is nothing to wrap.
+const paperboatPowerShellTitle = `if (Test-Path Function:\PSConsoleHostReadLine) { $global:__paperboatReadLine = (Get-Item Function:\PSConsoleHostReadLine).ScriptBlock; function global:PSConsoleHostReadLine { $line = & $global:__paperboatReadLine; try { $command = [Management.Automation.Language.Parser]::ParseInput($line, [ref]$null, [ref]$null).Find({ $args[0] -is [Management.Automation.Language.CommandAst] }, $true); if ($command -and $command.GetCommandName()) { [Console]::Write(([char]27).ToString()+']2;'+[IO.Path]::GetFileNameWithoutExtension($command.GetCommandName())+[char]7) } } catch {}; $line } }`
 
 func platformShellEnvironment(path string, environment []string) []string {
 	if !strings.EqualFold(filepath.Base(path), "cmd.exe") {

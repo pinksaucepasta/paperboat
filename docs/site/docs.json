@@ -1,0 +1,23 @@
+{
+  "$schema": "https://mintlify.com/docs.json",
+  "theme": "mint",
+  "name": "Paperboat",
+  "description": "Reach your own machines from anywhere: terminal, SSH, files, tunnels and more.",
+  "colors": { "primary": "#1d52eb", "light": "#4275f8", "dark": "#0f3dd8" },
+  "background": { "color": { "light": "#fafaf9", "dark": "#141414" } },
+  "fonts": { "heading": { "family": "Figtree" }, "body": { "family": "Geist" } },
+  "logo": { "light": "/logo/light.svg", "dark": "/logo/dark.svg" },
+  "favicon": "/favicon.svg",
+  "navigation": {
+    "groups": [
+      { "group": "Start", "pages": ["index", "quick-start", "machines"] },
+      { "group": "Work on your machines", "pages": ["terminals", "ssh-and-commands", "files"] },
+      { "group": "Networking", "pages": ["tunnels", "web-apps", "services", "exit-node"] },
+      { "group": "Settings and secrets", "pages": ["env", "config-sync", "recipes", "settings"] },
+      { "group": "Teams", "pages": ["teams", "policy-file", "company-sign-in", "audit-log"] },
+      { "group": "Apps and agents", "pages": ["ai-agents", "phone-app", "menu-bar-app"] },
+      { "group": "Run it yourself", "pages": ["self-hosting"] },
+      { "group": "Reference and help", "pages": ["security", "plans", "troubleshooting", "reference/pb", "reference/pbh"] }
+    ]
+  }
+}

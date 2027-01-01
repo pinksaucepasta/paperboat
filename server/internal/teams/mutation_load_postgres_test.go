@@ -2,10 +2,10 @@
 
 package teams
 
-// F21-170: teams hold their bounds under load, no storm and no slow neighbor. Many teams at the member limit (128) change
-// settings at once through Service.Mutate (each takes its team's write bucket, F21-20) while an unrelated small team does the
-// same; the neighbor's latency against its latency alone, the failures (none allowed) and the database's idle-in-transaction
-// samples are the checks, and the member limit still refuses the next member under load.
+// Teams hold their bounds under load, with no storm and no slow neighbor. Many teams at the member limit (128) change
+// settings at once through Service.Mutate (each takes its team's write bucket) while an unrelated small team does the
+// same; the neighbor's latency against its latency alone, the failures (none allowed) and the database's
+// idle-in-transaction samples are the checks, and the member limit still refuses the next member under load.
 //
 //	PAPERBOAT_TEST_DATABASE_DSN=... go test -tags load -run TestLoadTeamMutations -v ./internal/teams/
 //	(PAPERBOAT_LOAD_TEAMS, PAPERBOAT_LOAD_SECONDS, PAPERBOAT_LOAD_PAUSE_MS: 40 teams of 128 members, 20 s, one change per team per second)

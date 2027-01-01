@@ -22,7 +22,7 @@ import (
 
 // These tests put the real gateway (Proxy.ServeHTTP) in front of real dev servers installed from npm, as a
 // browser reaches them by a name: the page loads, the hot-reload websocket connects and a file edit reloads.
-// They need node and the network, so they run only where PB_DEVSERVER_TEST=1 (tools/ci-job.sh cli, dev server step).
+// They need node and the network, so they run only where PB_DEVSERVER_TEST=1 (tools/ci/job.sh cli, dev server step).
 
 type realDevServer struct {
 	dir  string

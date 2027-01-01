@@ -36,6 +36,8 @@ const (
 	lanStreamsPath = "/v1/lan-streams"
 	// lanOpenLimit bounds one stream open: grant issue, peer session and the remote machine's dial.
 	lanOpenLimit = 30 * time.Second
+	// exitNodeHeader names the exit node a stream goes through (lanroute.Routes.ExitNode).
+	exitNodeHeader = "X-Paperboat-Exit-Node"
 )
 
 // Error codes a LAN request answers with, besides lanRefusals.
@@ -50,12 +52,15 @@ var lanRefusals = []struct {
 	status int
 	err    error
 }{
+	{"lan_exit_off", http.StatusForbidden, lanroute.ErrExitOff},
 	{"lan_not_routed", http.StatusForbidden, lanroute.ErrNotRouted},
 	{"lan_not_published", http.StatusForbidden, lanroute.ErrNotPublished},
 	{"lan_blocked", http.StatusForbidden, lanroute.ErrBlocked},
 	{"lan_sign_in_due", http.StatusForbidden, lanroute.ErrSignInDue},
 	{"lan_no_access", http.StatusForbidden, lanroute.ErrNoAccess},
 	{"lan_machine_offline", http.StatusBadGateway, lanroute.ErrOffline},
+	{"lan_elsewhere", http.StatusBadGateway, lanroute.ErrElsewhere},
+	{"lan_two_networks", http.StatusBadGateway, lanroute.ErrTwoNetworks},
 	{"lan_port_closed", http.StatusBadGateway, lanroute.ErrPortClosed},
 	{"lan_not_answering", http.StatusBadGateway, lanroute.ErrNotAnswering},
 }
@@ -149,7 +154,11 @@ func (s *Server) lanStream(writer http.ResponseWriter, request *http.Request, re
 		_ = stream.Close()
 		return
 	}
-	if _, err = buffered.WriteString("HTTP/1.1 200 OK\r\nX-Paperboat-Protocol: " + ProtocolV1 + "\r\nConnection: close\r\n\r\n"); err != nil || buffered.Flush() != nil {
+	exit := ""
+	if through, ok := stream.(interface{ ExitNode() string }); ok && safeText(through.ExitNode()) {
+		exit = exitNodeHeader + ": " + through.ExitNode() + "\r\n"
+	}
+	if _, err = buffered.WriteString("HTTP/1.1 200 OK\r\nX-Paperboat-Protocol: " + ProtocolV1 + "\r\n" + exit + "Connection: close\r\n\r\n"); err != nil || buffered.Flush() != nil {
 		_ = local.Close()
 		_ = stream.Close()
 		return
@@ -222,7 +231,7 @@ func (c *Client) OpenLAN(ctx context.Context, host string, port uint16) (net.Con
 		}
 		return nil, ErrVersionMismatch
 	}
-	return &peerStreamConn{Conn: connection, reader: response.Body}, nil
+	return &peerStreamConn{Conn: connection, reader: response.Body, exitNode: response.Header.Get(exitNodeHeader)}, nil
 }
 
 // lanRemoteError joins the daemon's refusal code back onto lanroute's error so callers branch with errors.Is.

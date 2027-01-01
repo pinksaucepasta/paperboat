@@ -721,11 +721,11 @@ def windows(t, account, device):
         timeout=2100, needs=['account', 'devices:1'],
         breaks={'path-removed': 'whatever the install added to shell startup files or PATH is put back as it was',
                 'silent-gap': 'the terminal shows nothing for 12 s before the one-liner runs',
-                'sudo-prompt-bypassed': 'macOS: the person is not made to type a password (the pool runner\'s own '
+                'sudo-prompt-bypassed': 'macOS: the person is not made to type a password (a test machine\'s own '
                                         'rule lets them sudo without one)',
                 'uninstall-parent-outside-root': 'Windows: the process that runs pb uninstall is outside the '
                                                   'install root, so the helper must not wait for it'})
 def run(t):
     account = t.account()
-    device = t.device('machine', unused=True)  # a stranger's machine: pb was never installed on it
+    device = t.device('machine')  # a person's machine: list one pb was never installed on to see a true first install
     (windows if device.is_windows else mac)(t, account, device)

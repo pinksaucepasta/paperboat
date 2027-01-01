@@ -77,7 +77,7 @@ test("neighbours meet", () => {
 
 test("lines are as thick as the font says", () => {
   const font = readFileSync(
-    new URL("../../../mobile/android/app/src/main/assets/fonts/JetBrainsMono-Regular.ttf", import.meta.url),
+    new URL("../../../app/android/app/src/main/assets/fonts/JetBrainsMono-Regular.ttf", import.meta.url),
   )
   const post = range(0, font.readUInt16BE(4) - 1)
     .map((i) => 12 + 16 * i)

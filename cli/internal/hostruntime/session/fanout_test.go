@@ -394,8 +394,8 @@ func TestOnlyTheControllingOwnerPacesOutput(t *testing.T) {
 	}
 }
 
-// F3-16: a poll whose reply is lost (its deadline raced the answer over the owner RPC) asks again from the same place
-// and gets the same output; only a later poll from past it frees it. A consuming read lost exactly that one event.
+// A poll whose reply is lost asks again from the same place and gets the same output; only a later
+// poll from past it frees it.
 func TestWaitNextFromRedeliversALostReply(t *testing.T) {
 	f := NewFanout()
 	f.Attach("att", 64)
@@ -452,8 +452,8 @@ func TestFanoutControlOnlyAttachmentDoesNotPinRing(t *testing.T) {
 	}
 }
 
-// F21-164: a wait returns all contiguous queued output of one channel, up to waitBatchBytes, so a flood costs each
-// viewer one round trip per batch instead of one per PTY read; a channel change ends the batch.
+// A wait returns all contiguous queued output of one channel up to waitBatchBytes; a channel change
+// ends the batch.
 func TestWaitNextFromJoinsQueuedOutputUpToTheBatchBound(t *testing.T) {
 	f := NewFanout()
 	f.Attach("att", 1<<20)

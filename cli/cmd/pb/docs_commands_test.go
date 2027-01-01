@@ -17,14 +17,14 @@ var (
 	docsFlag        = regexp.MustCompile(`^--[a-z][a-z0-9-]*`)
 )
 
-// The handwritten guides name commands and flags users type. A command or flag
+// The documentation site and the README name commands and flags users type. A command or flag
 // that no longer exists in the command tree fails here instead of misleading users.
 func TestDocumentedCommandsAndFlagsExist(t *testing.T) {
 	root := newRootCommand()
 	root.InitDefaultHelpCmd()
 	root.InitDefaultCompletionCmd()
 	var pages []string
-	for _, pattern := range []string{"../../README.md", "../../docs/*.md"} {
+	for _, pattern := range []string{"../../README.md", "../../../docs/site/*.mdx"} {
 		matches, err := filepath.Glob(pattern)
 		if err != nil {
 			t.Fatal(err)

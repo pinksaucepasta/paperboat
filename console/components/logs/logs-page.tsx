@@ -1,9 +1,11 @@
 "use client"
 
+import { useWorkspaceId } from "@/lib/workspace"
 import { DownloadSimpleIcon } from "@phosphor-icons/react"
 import { useInfiniteQuery } from "@tanstack/react-query"
 import { useMemo, useState } from "react"
 import { useFeature } from "@/lib/features"
+import { useCount } from "@/lib/last-count"
 import { replaceParams } from "@/lib/replace-params"
 import { ApiError, meQuery, useApiQuery, useWorkspace, type Machine } from "@/lib/api"
 import { useBilling } from "@/lib/billing"
@@ -27,6 +29,7 @@ import {
   type LogView,
 } from "@/lib/logs-params"
 import { useTimeFormat } from "@/lib/use-time-format"
+import { formatTimeZoneHint } from "@/lib/format"
 import { AuditStreams } from "@/components/logs/audit-streams"
 import { ActivityLog } from "@/components/logs/activity-log"
 import { NetworkLog } from "@/components/logs/network-log"
@@ -38,6 +41,7 @@ import { PageTabs, tabPanelProps } from "@/components/page-tabs"
 import { useCurrentMachine } from "@/components/machine-shell"
 import { Button } from "@/components/button"
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/dropdown-menu"
+import { TimeZoneHint } from "@/components/fields"
 import { Input } from "@/components/input"
 
 /** The machine page's Logs tab: the same place with its machine fixed. */
@@ -69,6 +73,7 @@ export type LogPlace = {
  */
 export function LogsPage({ machine: tabMachine }: { machine?: Machine }) {
   const workspace = useWorkspace()
+  const workspaceId = useWorkspaceId()
   const time = useTimeFormat(60_000)
   const { scope: picked } = useListScope(tabMachine)
   // A cross-link ("Show connections") narrows to a machine through the address only, which the picked-machine
@@ -89,8 +94,9 @@ export function LogsPage({ machine: tabMachine }: { machine?: Machine }) {
     () => new Map([...(teamData ? memberNamesOf(teamData) : []), ...(me ? [[me.id, "You"] as const] : [])]),
     [teamData, me],
   )
-  // Owners, admins and auditors of a team read its streams and all of its logs (teams-business.md).
-  const auditor = team && ["owner", "admin", "auditor"].includes(workspace.role ?? "")
+  // Owners, admins and auditors of a team read its streams and all of its logs.
+  const auditor =
+    useCount("auditor", workspace && Number(team && ["owner", "admin", "auditor"].includes(workspace.role ?? ""))) === 1
   // The server gives everyone else what they did and what happened on their own machines.
   const ownOnly = team && !auditor
   const sendable = useFeature("audit_streams")
@@ -109,7 +115,7 @@ export function LogsPage({ machine: tabMachine }: { machine?: Machine }) {
     scope: { workspace: workspace?.id ?? "", machineId, filters: { ...filters, view }, ...range },
     showMachine: !machineId,
     memberNames,
-    personal: workspace?.kind === "personal",
+    personal: workspace ? workspace.kind === "personal" : workspaceId === "personal",
     go: (next, machine) => {
       if (machine && !tabMachine) {
         replaceParams((params) => params.set("machine", machine))
@@ -118,11 +124,17 @@ export function LogsPage({ machine: tabMachine }: { machine?: Machine }) {
       setFilters(next)
     },
   }
+  const [reading, setReading] = useState(false)
   const activity = useInfiniteQuery({
     ...activityQuery(place.scope),
     enabled: Boolean(workspace) && view === "activity",
+    ...(reading && { refetchInterval: false, refetchOnWindowFocus: false }),
   })
-  const flows = useInfiniteQuery({ ...flowsQuery(place.scope), enabled: Boolean(workspace) && view === "network" })
+  const flows = useInfiniteQuery({
+    ...flowsQuery(place.scope),
+    enabled: Boolean(workspace) && view === "network",
+    ...(reading && { refetchInterval: false, refetchOnWindowFocus: false }),
+  })
   // A plan without flow logs has nothing to export (the Network view shows the upgrade instead).
   const noFlowPlan = view === "network" && flows.error instanceof ApiError && flows.error.code === "plan_required"
   const retention = (view === "network" ? flows : activity).data?.pages[0]?.retention_days
@@ -140,7 +152,15 @@ export function LogsPage({ machine: tabMachine }: { machine?: Machine }) {
           You see what you did and what happened on your own machines. Owners, admins and auditors see everything.
         </p>
       )}
-      <PageTabs label="Logs" tabs={tabs} value={view} onChange={(next) => setFilters(switchView(filters, next))} />
+      <PageTabs
+        label="Logs"
+        tabs={tabs}
+        value={view}
+        onChange={(next) => {
+          setReading(false)
+          setFilters(switchView(filters, next))
+        }}
+      />
       <div {...tabPanelProps(view)} className="flex flex-col gap-3">
         {view !== "streaming" && !noFlowPlan && (
           <ListToolbar
@@ -169,10 +189,10 @@ export function LogsPage({ machine: tabMachine }: { machine?: Machine }) {
             )}
           </ListToolbar>
         )}
-        {view === "activity" && <ActivityLog place={place} query={activity} />}
-        {view === "network" && <NetworkLog place={place} query={flows} />}
-        {view === "streaming" && workspace && (
-          <AuditStreams team={workspace.id} canConfigure={workspace.role !== "auditor"} />
+        {view === "activity" && <ActivityLog place={place} query={activity} onReadingChange={setReading} />}
+        {view === "network" && <NetworkLog place={place} query={flows} onReadingChange={setReading} />}
+        {view === "streaming" && (
+          <AuditStreams team={workspace?.id ?? workspaceId} canConfigure={workspace?.role !== "auditor"} />
         )}
       </div>
     </section>
@@ -213,6 +233,11 @@ function useLogFilters({
       onChange={(event) => set({ [key]: fromLocalInput(event.target.value) })}
     />
   )
+  const fromLocal = local(filters.since)
+  const untilLocal = local(filters.until)
+  const fromZone = time.now ? formatTimeZoneHint(fromLocal, time.now) : ""
+  const untilZone = time.now ? formatTimeZoneHint(untilLocal, time.now) : ""
+  const splitZone = Boolean(fromLocal && untilLocal && fromZone !== untilZone)
   return [
     view === "activity"
       ? {
@@ -254,8 +279,10 @@ function useLogFilters({
       extra: filters.range === "custom" && (
         <span className="flex flex-wrap items-center gap-1.5 text-sm text-muted-foreground">
           {date("From", "since")}
+          {splitZone && <TimeZoneHint value={fromLocal} />}
           to
           {date("Until", "until")}
+          <TimeZoneHint value={untilLocal || fromLocal} />
         </span>
       ),
     },
@@ -268,6 +295,15 @@ function useLogFilters({
     },
     // Set from an event's details ("Show events like this"); the chip only removes it.
     { key: "action", label: "Event", value: filters.action, options: {}, onChange: () => set({ action: "" }) },
+    // Set by "Show activity" of a connection.
+    {
+      key: "connection",
+      label: "Connection",
+      value: filters.connection,
+      valueLabel: "One connection",
+      options: {},
+      onChange: () => set({ connection: "" }),
+    },
   ]
 }
 

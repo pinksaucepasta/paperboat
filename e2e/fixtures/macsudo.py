@@ -1,6 +1,6 @@
-"""One throwaway user's sudo rule on a wipeable golden Mac: they must type their password, as on a person's Mac.
+"""One throwaway user's sudo rule on a claimed Mac: they must type their password, as on a person's Mac.
 
-The pool's runners let every new administrator sudo without one. sudo takes the last rule that matches, and reads
+A test Mac may let every new administrator sudo without one. sudo takes the last rule that matches, and reads
 /etc/sudoers.d in name order where /etc/sudoers includes it, so a file that sorts last and names only that user wins
 over a NOPASSWD rule before it. Nothing else of sudo's configuration is touched. What proves it won is sudo itself:
 `sudo -n` as that user has to say a password is required.
@@ -84,8 +84,8 @@ def sweep(directory, announce, golden_host=None):
         if not OWN_FILE.fullmatch(path):
             raise ValueError(f'not a file of this harness: {path[:80]!r}')
         if golden_host is None:
-            from e2e.fixtures import pool
-            golden_host = pool.golden_host
+            from e2e.fixtures import claims
+            golden_host = claims.golden_host
         host = golden_host(data['host'])
         guard.require_wipeable(host)
         remove(lambda script, timeout: host.run(script, timeout=timeout), directory, path.rsplit('zzzz_', 1)[1])

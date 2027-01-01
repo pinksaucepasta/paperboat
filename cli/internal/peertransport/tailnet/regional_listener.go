@@ -4,6 +4,7 @@ import (
 	"context"
 	"sync"
 	"sync/atomic"
+	"time"
 )
 
 // prepareListener establishes the initial rendezvous connections. A listener
@@ -34,5 +35,37 @@ func (r *regionalRecovery) prepareListener(lifetime context.Context) {
 	workers.Wait()
 	if !prepared.Load() && lifetime.Err() == nil && r.repair.CompareAndSwap(false, true) {
 		r.poke()
+	}
+}
+
+// keptRelayInterval is how soon a listener connects to a relay it is asked to keep. magicsock closes the connection to any relay but the
+// home after a minute without a packet (wgengine/magicsock/derp.go, derpInactiveCleanupTime); the ping of keptRelayPing prevents that.
+const (
+	keptRelayInterval = 10 * time.Second
+	keptRelayPing     = 30 * time.Second
+)
+
+// keepRelays holds the connections to the relays where the logins of teams look for this machine (RegionalNode.Keep).
+func (r *regionalRecovery) keepRelays(lifetime context.Context) {
+	tick := time.NewTicker(keptRelayInterval)
+	defer tick.Stop()
+	pinged := map[string]time.Time{}
+	for {
+		nodes, _, _, _ := r.snapshot()
+		for _, node := range nodes {
+			if !node.Keep || time.Since(pinged[node.NodeID]) < keptRelayPing {
+				continue
+			}
+			ctx, cancel := context.WithTimeout(lifetime, regionalProbeTimeout)
+			if r.engine.PrepareRelay(ctx, regionalID(node.NodeID)) == nil {
+				pinged[node.NodeID] = time.Now()
+			}
+			cancel()
+		}
+		select {
+		case <-lifetime.Done():
+			return
+		case <-tick.C:
+		}
 	}
 }

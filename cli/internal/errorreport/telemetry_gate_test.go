@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"io/fs"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -36,6 +37,9 @@ func choiceEnv(t *testing.T) func(value string) {
 	oldInstall := readInstall
 	readInstall = func() (statedir.Install, error) { return statedir.Install{}, statedir.ErrNotInstalled }
 	t.Cleanup(func() { readInstall = oldInstall })
+	oldRegistered := readRegistered
+	readRegistered = func() (string, error) { return "", nil }
+	t.Cleanup(func() { readRegistered = oldRegistered })
 	set := func(value string) {
 		t.Helper()
 		cfg, err := config.Load("")
@@ -316,9 +320,9 @@ func newReporter(dsn, release string, transport sentry.Transport) *Reporter {
 	return newSignalReporter(dsn, release, transport, false, false, 0)
 }
 
-// With a server that is not the build's own nothing is sent by default; what the person chose wins, and a change of
+// With a server that is not the build's own the reports go to that server, whatever the person chose, and a change of
 // server reaches a running reporter.
-func TestOnlyOurOwnServerReportsByDefault(t *testing.T) {
+func TestReportsGoToTheServerInUse(t *testing.T) {
 	choiceEnv(t)
 	use := func(server, telemetry string) {
 		t.Helper()
@@ -336,25 +340,26 @@ func TestOnlyOurOwnServerReportsByDefault(t *testing.T) {
 	for _, c := range []struct {
 		name, server, setting, env, dsn string
 		on                              bool
-		source                          string
+		source, to                      string // to: the server of their own the reports go to; "" is ours, or the address in PB_SENTRY_DSN
 	}{
-		{"no server yet", "", "", "", "", false, "unknown_server"},
-		{"no server yet, turned on", "", "on", "", "", true, "config"},
-		{"ours", "https://api.example.test", "", "", "", true, "default"},
-		{"ours, written another way", "https://API.example.test:443/", "", "", "", true, "default"},
-		{"another", other, "", "", "", false, "other_server"},
-		{"another port", "https://api.example.test:8443", "", "", "", false, "other_server"},
-		{"another that begins like ours", "https://api.example.test.evil.test", "", "", "", false, "other_server"},
-		{"another, turned on", other, "on", "", "", true, "config"},
-		{"another, turned on by the environment", other, "", "1", "", true, "env"},
-		{"another, an address of their own", other, "", "", "https://public@own.example.test/1", true, "default"},
-		{"ours, turned off", "https://api.example.test", "off", "", "", false, "config"},
+		{"no server yet", "", "", "", "", false, "unknown_server", ""},
+		{"no server yet, turned on", "", "on", "", "", true, "config", ""},
+		{"ours", "https://api.example.test", "", "", "", true, "default", ""},
+		{"ours, written another way", "https://API.example.test:443/", "", "", "", true, "default", ""},
+		{"another", other, "", "", "", true, "other_server", other},
+		{"another port", "https://api.example.test:8443", "", "", "", true, "other_server", "https://api.example.test:8443"},
+		{"another that begins like ours", "https://api.example.test.evil.test", "", "", "", true, "other_server", "https://api.example.test.evil.test"},
+		{"another, turned on", other, "on", "", "", true, "config", other},
+		{"another, turned on by the environment", other, "", "1", "", true, "env", other},
+		{"another, an address of their own", other, "", "", "https://public@own.example.test/1", true, "default", ""},
+		{"ours, turned off", "https://api.example.test", "off", "", "", false, "config", ""},
+		{"another, turned off", other, "off", "", "", false, "config", ""},
 	} {
 		use(c.server, c.setting)
 		t.Setenv("PB_TELEMETRY", c.env)
 		t.Setenv("PB_SENTRY_DSN", c.dsn)
-		if on, source := ReportingChoice(); on != c.on || source != c.source {
-			t.Errorf("%s: %t %s, want %t %s", c.name, on, source, c.on, c.source)
+		if on, source, to := reportingChoice(buildinfo.DefaultSentryDSN); on != c.on || source != c.source || to != c.to {
+			t.Errorf("%s: %t %s to %q, want %t %s to %q", c.name, on, source, to, c.on, c.source, c.to)
 		}
 	}
 	t.Setenv("PB_TELEMETRY", "")
@@ -364,20 +369,20 @@ func TestOnlyOurOwnServerReportsByDefault(t *testing.T) {
 	reporter := FromEnvironment()
 	defer reporter.Flush(context.Background())
 	for _, step := range []struct {
-		server string
-		on     bool
-	}{{other, false}, {"https://api.example.test", true}, {"", false}} {
+		server  string
+		on, own bool
+	}{{other, true, true}, {"https://api.example.test", true, false}, {"", false, false}} {
 		use(step.server, "")
 		reporter.ApplyChoice()
-		if reporter.Enabled() != step.on {
-			t.Errorf("with the server %q the running reporter is on: %t", step.server, reporter.Enabled())
+		if reporter.Enabled() != step.on || reporter.OwnServer() != step.own {
+			t.Errorf("with the server %q the running reporter is on: %t, to their own: %t", step.server, reporter.Enabled(), reporter.OwnServer())
 		}
 	}
 }
 
-// Nothing is sent when it is not certain that the server is ours: a config that cannot be read, the --server of one command, and
+// Nothing is sent to us when it is not certain that the server is ours: a config that cannot be read, the --server of one command, and
 // everything before a sign-in, pairing or container start has named the server.
-func TestNothingIsSentUnlessTheServerIsCertainlyOurs(t *testing.T) {
+func TestNothingIsSentToUsUnlessTheServerIsCertainlyOurs(t *testing.T) {
 	choiceEnv(t)
 	t.Cleanup(func() { UseCommand(nil) })
 	path := os.Getenv("PAPERBOAT_CONFIG")
@@ -393,22 +398,23 @@ func TestNothingIsSentUnlessTheServerIsCertainlyOurs(t *testing.T) {
 		name, file, container string
 		command               []string
 		source                string
+		to                    string // the server of their own that gets the reports; other_server without one is off
 	}{
-		{"no config", "", "", nil, "unknown_server"},
-		{"a config without a server", `{"diagnostics":{}}`, "", nil, "unknown_server"},
-		{"a broken config", "{not json", "", nil, "unknown_server"},
-		{"a broken config, our server for the command", "{not json", "", []string{"status", "--server", ours}, "unknown_server"},
-		{"ours", saved(ours), "", nil, "default"},
-		{"another server for one command", saved(ours), "", []string{"status", "--server", other}, "other_server"},
-		{"another server for one command, with =", saved(ours), "", []string{"--server=" + other, "status"}, "other_server"},
-		{"another server for a host command", saved(ours), "", []string{"__host", "-server", other}, "other_server"},
-		{"our server for one command", saved(other), "", []string{"status", "--server", ours}, "other_server"},
-		{"the first sign-in, to ours", "", "", []string{"login", "--server", ours}, "default"},
-		{"the first sign-in, to another", "", "", []string{"login", "--server", other}, "other_server"},
-		{"a flag of the remote command", saved(ours), "", []string{"exec", "box", "--", "tool", "--server", other}, "default"},
-		{"another config file", saved(ours), "", []string{"--config", elsewhere, "status"}, "other_server"},
-		{"a container of ours", "", ours, nil, "default"},
-		{"a container of another server", "", other, nil, "other_server"},
+		{"no config", "", "", nil, "unknown_server", ""},
+		{"a config without a server", `{"diagnostics":{}}`, "", nil, "unknown_server", ""},
+		{"a broken config", "{not json", "", nil, "unknown_server", ""},
+		{"a broken config, our server for the command", "{not json", "", []string{"status", "--server", ours}, "unknown_server", ""},
+		{"ours", saved(ours), "", nil, "default", ""},
+		{"another server for one command", saved(ours), "", []string{"status", "--server", other}, "other_server", other},
+		{"another server for one command, with =", saved(ours), "", []string{"--server=" + other, "status"}, "other_server", other},
+		{"another server for a host command", saved(ours), "", []string{"__host", "-server", other}, "other_server", other},
+		{"our server for one command", saved(other), "", []string{"status", "--server", ours}, "other_server", ""},
+		{"the first sign-in, to ours", "", "", []string{"login", "--server", ours}, "default", ""},
+		{"the first sign-in, to another", "", "", []string{"login", "--server", other}, "other_server", other},
+		{"a flag of the remote command", saved(ours), "", []string{"exec", "box", "--", "tool", "--server", other}, "default", ""},
+		{"another config file", saved(ours), "", []string{"--config", elsewhere, "status"}, "other_server", other},
+		{"a container of ours", "", ours, nil, "default", ""},
+		{"a container of another server", "", other, nil, "other_server", other},
 	} {
 		_ = os.Remove(path)
 		if c.file != "" {
@@ -418,8 +424,8 @@ func TestNothingIsSentUnlessTheServerIsCertainlyOurs(t *testing.T) {
 		}
 		t.Setenv("PAPERBOAT_CONTROL_URL", c.container)
 		UseCommand(c.command)
-		if on, source := ReportingChoice(); on != (c.source == "default") || source != c.source {
-			t.Errorf("%s: %t %s, want %s", c.name, on, source, c.source)
+		if on, source, to := reportingChoice(buildinfo.DefaultSentryDSN); on != (c.source == "default" || c.to != "") || source != c.source || to != c.to {
+			t.Errorf("%s: %t %s to %q, want %s to %q", c.name, on, source, to, c.source, c.to)
 		}
 	}
 	t.Setenv("PAPERBOAT_CONTROL_URL", "")
@@ -437,19 +443,19 @@ func TestNothingIsSentUnlessTheServerIsCertainlyOurs(t *testing.T) {
 	for _, c := range []struct {
 		file, record string
 		err          error
-		source       string
+		source, to   string
 	}{
-		{"", ours, nil, "default"},
-		{saved(ours), other, nil, "other_server"},
-		{saved(other), ours, nil, "other_server"},
-		{saved(ours), "", errors.New("the record cannot be read"), "unknown_server"},
+		{"", ours, nil, "default", ""},
+		{saved(ours), other, nil, "other_server", other},
+		{saved(other), ours, nil, "other_server", ""},
+		{saved(ours), "", errors.New("the record cannot be read"), "unknown_server", ""},
 	} {
 		if err := os.WriteFile(path, []byte(cmp.Or(c.file, "{}")), 0o600); err != nil {
 			t.Fatal(err)
 		}
 		readInstall = func() (statedir.Install, error) { return statedir.Install{ControlURL: c.record}, c.err }
-		if _, source := ReportingChoice(); source != c.source {
-			t.Errorf("config %q, record %q, %v: %s, want %s", c.file, c.record, c.err, source, c.source)
+		if on, source, to := reportingChoice(buildinfo.DefaultSentryDSN); on != (c.source == "default" || c.to != "") || source != c.source || to != c.to {
+			t.Errorf("config %q, record %q, %v: %t %s to %q, want %s to %q", c.file, c.record, c.err, on, source, to, c.source, c.to)
 		}
 	}
 	readInstall = func() (statedir.Install, error) { return statedir.Install{}, statedir.ErrNotInstalled }
@@ -458,8 +464,8 @@ func TestNothingIsSentUnlessTheServerIsCertainlyOurs(t *testing.T) {
 		t.Fatal(err)
 	}
 	UseCommand([]string{"--config", elsewhere, "status"})
-	if on, source := ReportingChoice(); on || source != "other_server" {
-		t.Errorf("on in the default config, another file for the command: %t %s", on, source)
+	if _, source, to := reportingChoice(buildinfo.DefaultSentryDSN); source != "other_server" || to != other {
+		t.Errorf("on in the default config, another file for the command: %s to %q", source, to)
 	}
 	// A running reporter stops when its config becomes unreadable.
 	t.Setenv("PAPERBOAT_CONTROL_URL", "")
@@ -477,5 +483,60 @@ func TestNothingIsSentUnlessTheServerIsCertainlyOurs(t *testing.T) {
 	}
 	if reporter.ApplyChoice(); reporter.Enabled() {
 		t.Fatal("a config that cannot be read left the reporter on")
+	}
+}
+
+// The local daemon and hostd (one process) and the worker run as the login user: the root-only install record does not
+// silence them, and the enrollment still keeps another server's computer from reporting to us.
+func TestServiceProcessesReportWithoutTheInstallRecord(t *testing.T) {
+	set := choiceEnv(t)
+	set("")
+	t.Cleanup(func() { UseCommand(nil) })
+	const ours, other = "https://api.example.test", "https://api.boat.example.test"
+	readInstall = func() (statedir.Install, error) {
+		return statedir.Install{}, &os.PathError{Op: "open", Path: "install.json", Err: fs.ErrPermission}
+	}
+	for process, args := range map[string][]string{
+		"daemon and hostd": {"daemon", "__host"},
+		"worker":           {"daemon", "__host", "worker", "--socket", "s"},
+		"pb":               {"status"},
+	} {
+		for _, c := range []struct {
+			saved, enrolled, source, to string
+			on                          bool
+		}{
+			{ours, ours, "default", "", true},
+			{ours, "", "default", "", true},
+			{other, other, "other_server", other, true},
+			{ours, other, "other_server", other, true},
+			{other, ours, "other_server", "", false},
+		} {
+			cfg, err := config.Load("")
+			if err != nil {
+				t.Fatal(err)
+			}
+			cfg.SetServer(c.saved)
+			if err := cfg.Save(); err != nil {
+				t.Fatal(err)
+			}
+			readRegistered = func() (string, error) { return c.enrolled, nil }
+			UseCommand(args)
+			if on, source, to := reportingChoice(buildinfo.DefaultSentryDSN); on != c.on || source != c.source || to != c.to {
+				t.Errorf("%s, saved %s, enrolled %q: %t %s to %q", process, c.saved, c.enrolled, on, source, to)
+			}
+		}
+	}
+}
+
+// Installed but not signed in, as the login user: the record nobody here can read may name another server, so nothing
+// goes to us, also when the person turned reports on.
+func TestAnUnreadableInstallRecordAloneSendsNothingToUs(t *testing.T) {
+	choiceEnv(t)
+	if err := os.WriteFile(os.Getenv("PAPERBOAT_CONFIG"), []byte(`{"diagnostics":{"telemetry":"on"}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	readInstall = func() (statedir.Install, error) { return statedir.Install{}, fs.ErrPermission }
+	if on, source, to := reportingChoice(buildinfo.DefaultSentryDSN); on || source != "unknown_server" || to != "" {
+		t.Fatalf("%t %s to %q", on, source, to)
 	}
 }

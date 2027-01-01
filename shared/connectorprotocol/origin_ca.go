@@ -16,14 +16,17 @@ const originCABlockStart = "-----BEGIN CERTIFICATE-----"
 // originTLSPinPattern is the form of a pinned route's certificate pin: sha256:<hex>.
 var originTLSPinPattern = lazyre.New(`^sha256:[0-9a-f]{64}$`)
 
+// ValidOriginTLSPin reports whether value is a certificate pin.
+func ValidOriginTLSPin(value string) bool { return originTLSPinPattern.MatchString(value) }
+
 // MaximumOriginCABytes bounds the CA a route trusts for its https origin (a root plus intermediates).
 const MaximumOriginCABytes = 16 << 10
 
 // ErrOriginCAInvalid means the route CA is not a bounded PEM list of CA certificates.
 var ErrOriginCAInvalid = errors.New("the origin CA must be PEM CA certificates (at most 8, 16 KiB)")
 
-// ValidateOriginCA accepts what cloudflared's caPool accepts (tlsconfig/origin_ca.go), bounded: one to
-// eight PEM CERTIFICATE blocks, each a CA, and nothing else (no keys, no trailing text).
+// ValidateOriginCA accepts one to eight PEM CERTIFICATE blocks, each a CA, and nothing else (no keys, no
+// trailing text).
 func ValidateOriginCA(value string) error {
 	if value == "" || len(value) > MaximumOriginCABytes {
 		return ErrOriginCAInvalid

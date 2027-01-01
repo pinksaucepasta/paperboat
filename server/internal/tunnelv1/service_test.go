@@ -41,6 +41,7 @@ type fakeTunnelRepository struct {
 	addressSelfHost  bool
 	addressErr       error
 	addressChanges   map[string]tunnelshared.AddressChange
+	targets          map[string]RouteTarget
 	stateResult      MutationRecord
 	facts            HealthFacts
 	factsErr         error
@@ -112,6 +113,8 @@ func (f *fakeTunnelRepository) Patch(_ context.Context, input PatchRecord) (Muta
 	return f.patchResult, nil
 }
 
+func (f *fakeTunnelRepository) FollowServices(context.Context, string) error { return nil }
+
 func (f *fakeTunnelRepository) SettleAddressMoves(context.Context, AddressSettleRecord) error {
 	return nil
 }
@@ -127,7 +130,7 @@ func (f *fakeTunnelRepository) MakeLasting(context.Context, LastingRecord) (Muta
 func (f *fakeTunnelRepository) SettleLasting(context.Context, time.Time) error { return nil }
 
 func (f *fakeTunnelRepository) ViewFacts(context.Context, []string, []string) (ViewFacts, error) {
-	return ViewFacts{AddressChanges: f.addressChanges}, nil
+	return ViewFacts{AddressChanges: f.addressChanges, Targets: f.targets}, nil
 }
 
 func (f *fakeTunnelRepository) CheckAddress(_ context.Context, _, _, label string) (AddressCheck, error) {
@@ -220,7 +223,7 @@ func TestCreateTunnelRequiresVerifiedHostAndPersistsInitialOrigin(t *testing.T) 
 	if err != nil {
 		t.Fatal(err)
 	}
-	if repository.create.HostID != "host_1" || repository.create.ActorID != "user_1" || repository.create.AuditActorID != "host_1" || repository.create.ActorType != "host" || repository.create.Origin.Address != "127.0.0.1:3000" {
+	if repository.create.HostID != "host_1" || repository.create.ActorID != "user_1" || repository.create.AuditActorID != "user_1" || repository.create.ActorType != "user" || repository.create.Origin.Address != "127.0.0.1:3000" {
 		t.Fatalf("create record lost verified host or origin: %+v", repository.create)
 	}
 	if repository.create.AccessMode != AccessPublic || result.Tunnel.AccessMode != AccessPublic {
@@ -316,6 +319,24 @@ func TestStatusProjectsExpiryWithoutChangingDesiredIdentity(t *testing.T) {
 	}
 }
 
+// Pausing another tunnel makes room for a web tunnel on Free, never for one with a TCP or UDP port, whatever its first route is.
+func TestStatusOffersFreeOnlyToAWebTunnelItsPlanPaused(t *testing.T) {
+	for _, c := range []struct {
+		protocols []string
+		offered   bool
+	}{{[]string{"http", "tls"}, true}, {[]string{"tcp_private"}, true}, {[]string{"tcp"}, false}, {[]string{"http", "udp"}, false}} {
+		repository := &fakeTunnelRepository{targets: map[string]RouteTarget{"tun_1": {Protocols: c.protocols}},
+			tunnel: dbsqlc.Tunnel{ID: "tun_1", AccountID: "acct_1", DesiredState: DesiredPaused, PausedByPlan: true, AccessMode: AccessPublic, SummaryCode: "paused", Generation: 1}}
+		status, err := testService(t, repository, sequentialID()).Status(context.Background(), testRequest(false), "tun_1")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if status.Summary != "Paused: over the Free plan's limit." || !strings.Contains(status.RepairAction, "when you upgrade") || strings.Contains(status.RepairAction, "pause another") != c.offered {
+			t.Errorf("%v: %s %s", c.protocols, status.Summary, status.RepairAction)
+		}
+	}
+}
+
 func TestStatusExplainsSelfhostDomainPrerequisite(t *testing.T) {
 	repository := &fakeTunnelRepository{tunnel: dbsqlc.Tunnel{ID: "tun_1", AccountID: "acct_1", DesiredState: DesiredActive, AccessMode: AccessPrivate, SummaryCode: "custom_domain_required", Generation: 1}}
 	service := testService(t, repository, sequentialID())
@@ -346,6 +367,56 @@ func TestOriginValidationAcceptsPrivateLoopbackAndIPv6(t *testing.T) {
 		if err := validateOriginRequest(OriginRequest{Scheme: "http", Address: "127.0.0.1:3000", HostOverride: &host}); err != nil {
 			t.Errorf("host override %q rejected: %v", host, err)
 		}
+	}
+}
+
+// Every create and route change passes validateOriginRequest or normalizeRouteOrigin.
+func TestOriginValidationRefusesBlockedAddresses(t *testing.T) {
+	for _, scheme := range []string{"http", "https", "h2c", "tcp", "udp"} {
+		for _, address := range []string{"169.254.169.254:80", "[fe80::1]:80", "224.0.0.1:80", "0.0.0.0:3000", "[64:ff9b::a9fe:a9fe]:80", "[::ffff:169.254.169.254]:80"} {
+			if err := validateOriginRequest(OriginRequest{Scheme: scheme, Address: address}); !errors.Is(err, ErrTargetBlocked) {
+				t.Errorf("create %s://%s: %v", scheme, address, err)
+			}
+			if _, err := normalizeRouteOrigin(RouteOriginRequest{Scheme: scheme, Address: address}); !errors.Is(err, ErrTargetBlocked) {
+				t.Errorf("route %s://%s: %v", scheme, address, err)
+			}
+		}
+		for _, address := range []string{"127.0.0.1:80", "[::1]:80", "192.168.31.20:8000", "10.0.0.5:80", "nas.example.test:80"} {
+			if err := validateOriginRequest(OriginRequest{Scheme: scheme, Address: address}); err != nil {
+				t.Errorf("%s://%s refused: %v", scheme, address, err)
+			}
+		}
+	}
+}
+
+// Only a private TCP tunnel reaches another device; for the rest the edge refuses it, so it is refused when asked for.
+func TestTargetOnAnotherDeviceIsRefusedUnlessPrivateTCP(t *testing.T) {
+	create := func(access, scheme, address string) error {
+		return ValidateCreateRequest(CreateTunnelRequest{Name: "demo", AccessMode: access, Origin: OriginRequest{Scheme: scheme, Address: address}})
+	}
+	for _, address := range []string{"192.168.31.20:8000", "nas.example.test:8000", "[fd00::20]:8000"} {
+		for _, c := range [][2]string{{"public", "http"}, {"private", "https"}, {"team", "h2c"}, {"", "http"}, {"public", "tcp"}, {"public", "udp"}} {
+			if err := create(c[0], c[1], address); !errors.Is(err, ErrTargetElsewhere) {
+				t.Errorf("create %s %s://%s: %v", c[0], c[1], address, err)
+			}
+		}
+		if err := create("private", "tcp", address); err != nil {
+			t.Errorf("private tcp://%s refused: %v", address, err)
+		}
+		for protocol, scheme := range map[string]string{"http": "http", "tcp": "tcp", "tls": "tcp", "udp": "udp"} {
+			route := dbsqlc.TunnelRoute{Protocol: protocol, OriginScheme: scheme, OriginAddress: address}
+			if err := validateEffectiveRouteCandidate(dbsqlc.Tunnel{AccessMode: AccessPublic}, route); !errors.Is(err, ErrTargetElsewhere) {
+				t.Errorf("%s route to %s: %v", protocol, address, err)
+			}
+		}
+	}
+	for _, address := range []string{"localhost:3000", "LOCALHOST:3000", "127.0.0.1:3000", "[::1]:3000"} {
+		if err := create("public", "http", address); err != nil {
+			t.Errorf("%s refused: %v", address, err)
+		}
+	}
+	if err := create("public", "unix", "/run/app.sock"); err != nil {
+		t.Errorf("unix socket refused: %v", err)
 	}
 }
 

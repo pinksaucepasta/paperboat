@@ -10,7 +10,7 @@ export function planName(code: string): string {
   return `${plan.charAt(0).toUpperCase()}${plan.slice(1)}${period === "year" ? ", yearly" : ""}`
 }
 
-/** What a counted limit is called in the console. The add-ons are switched on or off and have no number. */
+/** What a counted limit is called in the console. The add-on is switched on or off and has no number. */
 export const limitNames: Record<string, string> = {
   machines: "Machines",
   publications: "Tunnels",
@@ -24,8 +24,7 @@ const allowances: Record<string, string> = {
   ...limitNames,
   bandwidth: "Extra traffic",
   throttle_lift: "Full speed",
-  sso: "SSO",
-  scim: "SCIM",
+  saml: "SAML",
 }
 export const allowanceName = (kind: string) => allowances[kind] ?? kind.replaceAll("_", " ")
 
@@ -47,17 +46,17 @@ export const stripeUrl = (customer: string | undefined) => {
 
 /** The mails a customer gets, for the preview beside the reason; the server writes the real one (customers.test.ts holds them together). */
 export const mails = {
-  banned: (subject: string, reason: string) => ({
+  banned: (subject: string, reason: string, ownAccounts = false) => ({
     subject: `Paperboat: ${subject} was banned`,
     paragraphs: [
-      `Paperboat banned ${subject} because it broke the Terms of Service or the Acceptable Use Policy. Sign-in sessions and tokens ended, machines can no longer connect, and public links stopped. Your data is kept.`,
+      `${ownAccounts ? `Paperboat banned ${subject}.` : `Paperboat banned ${subject} because it broke the Terms of Service or the Acceptable Use Policy.`} Sign-in sessions and tokens ended, machines can no longer connect, and public links stopped. Your data is kept.`,
       `Reason: ${reason.replace(/[.…]$/, "")}${reason === "…" ? "…" : "."} Reference for an appeal: (added when it is sent).`,
     ],
   }),
-  blocked: (address: string, reason: string) => ({
+  blocked: (address: string, reason: string, ownAccounts = false) => ({
     subject: `Paperboat: ${address} was disabled`,
     paragraphs: [
-      `Paperboat disabled ${address} because it violated Paperboat's acceptable use policy. Visitors now see a notice instead of your app, and the address stays disabled.`,
+      `${ownAccounts ? "This address was disabled." : "This address was disabled because it broke the acceptable use policy."} Visitors now see a notice instead of your app.`,
       `Reason: ${reason}`,
     ],
   }),

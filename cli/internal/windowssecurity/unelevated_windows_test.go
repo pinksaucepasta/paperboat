@@ -10,8 +10,8 @@ import (
 	"golang.org/x/sys/windows"
 )
 
-// Security review, 2026-11-10: an elevated process must not use its administrator rights in places its user can
-// write. Inside the scope the thread is the same user without them; afterwards it is the process again.
+// An elevated process must not use its administrator rights in places its user can write. Inside the scope the thread
+// is the same user without them; afterwards it is the process again.
 func TestWithUnelevatedTokenIsTheSameUserWithoutAdministratorRights(t *testing.T) {
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()

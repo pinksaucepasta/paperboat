@@ -98,10 +98,9 @@ export class RefusedByMaintenance extends Error {
 export type CsrfCredentials = { cookie: string; token: string; issued?: Response }
 
 /**
- * Resolves the double-submit CSRF token for an unsafe request. The browser never reads it;
- * the console attaches it only after its own same-origin check. A missing token is reissued
- * by the control plane, and `issued` carries the cookie the browser must store. Returns
- * undefined only when the session is gone; other failures throw (maintenance with the server's own answer).
+ * The double-submit CSRF token for an unsafe request, attached only after the console's same-origin check; the browser
+ * never reads it. A missing one is reissued (`issued` carries the cookie to store). Undefined only when the session is
+ * gone; other failures throw.
  */
 export async function csrfCredentials(cookie: string): Promise<CsrfCredentials | undefined> {
   const existing = readCsrfCookie(cookie)

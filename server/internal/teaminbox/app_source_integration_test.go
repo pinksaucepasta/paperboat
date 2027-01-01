@@ -13,7 +13,7 @@ import (
 )
 
 // A signed-in app sends as itself: its source is its machine id. It sends without approval to its
-// account's own machines and through the recipient's approval to a teammate's team machine; an app of another
+// account's own machines and to a team's machine, and through the recipient's approval to a teammate's; an app of another
 // account, a session id or a desktop session posing as a source and a signed-out app are refused.
 func TestPostgresAppSendsAsItsOwnSource(t *testing.T) {
 	store := inboxTestStore(t)
@@ -39,8 +39,11 @@ func TestPostgresAppSendsAsItsOwnSource(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if _, err := store.SQL().ExecContext(ctx, `INSERT INTO paperboat.user_machines(id,user_id,environment_id,platform,architecture,workspace_root,state,seat_state,online,configured_capabilities,observed_capabilities) VALUES($1,$2,$3,'linux','amd64','/workspace','online','occupied',true,ARRAY['file_receive'],ARRAY['file_receive'])`, destination, owner, "env_"+destination); err != nil {
-		t.Fatal(err)
+	personal := destination + "_personal"
+	for _, machine := range []string{destination, personal} {
+		if _, err := store.SQL().ExecContext(ctx, `INSERT INTO paperboat.user_machines(id,user_id,environment_id,platform,architecture,workspace_root,state,seat_state,online,configured_capabilities,observed_capabilities) VALUES($1,$2,$3,'linux','amd64','/workspace','online','occupied',true,ARRAY['file_receive'],ARRAY['file_receive'])`, machine, owner, "env_"+machine); err != nil {
+			t.Fatal(err)
+		}
 	}
 	authority := teams.NewService(store)
 	current, err := authority.Create(ctx, owner, teams.CreateRequest{OperationID: "create_" + suffix, TeamID: team})
@@ -68,16 +71,24 @@ func TestPostgresAppSendsAsItsOwnSource(t *testing.T) {
 	}
 	service, _ := New(store, config.Default().Access.FileTransfer)
 	send := func(sender, source, id string) (Request, error) {
-		var list []byte // only a send to a teammate carries one
-		if sender != owner {
-			list = sealedList()
-		}
-		return service.Create(ctx, RequestInput{RequestID: "tir_" + id + "_" + suffix, OperationID: "op_" + id + "_" + suffix, SenderAccount: sender, SourceMachineID: source, DestinationMachineID: destination, BatchID: "fb_" + id + "_" + suffix, SealedManifest: list, FileCount: 1, TotalBytes: 5, ExpiresAt: time.Now().UTC().Add(time.Hour)})
+		return service.Create(ctx, RequestInput{RequestID: "tir_" + id + "_" + suffix, OperationID: "op_" + id + "_" + suffix, SenderAccount: sender, SourceMachineID: source, DestinationMachineID: destination, BatchID: "fb_" + id + "_" + suffix, FileCount: 1, TotalBytes: 5, ExpiresAt: time.Now().UTC().Add(time.Hour)})
 	}
 	if request, err := send(owner, "machine_"+ownerApp, "own"); err != nil || request.Status != "not_required" {
 		t.Fatalf("app send to the account's own machine = %+v, %v; want not_required", request, err)
 	}
-	request, err := send(member, "machine_"+memberApp, "team")
+	if request, err := send(member, "machine_"+memberApp, "team"); err != nil || request.Status != "not_required" || request.SourceMachineID != "machine_"+memberApp {
+		t.Fatalf("app send to a team's machine = %+v, %v; want not_required from the app", request, err)
+	}
+	if current, err = authority.Get(ctx, owner, team); err != nil {
+		t.Fatal(err)
+	}
+	if current, err = authority.Machine(ctx, owner, team, teams.MachineRequest{OperationID: "share_" + suffix, ExpectedGeneration: current.Generation, MachineID: personal, Action: "share"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = authority.GrantMachine(ctx, owner, team, teams.MachineGrantRequest{OperationID: "grant_shared_" + suffix, ExpectedGeneration: current.Generation, MachineID: personal, Audience: "all_members", Capabilities: []string{"files"}, Active: true}); err != nil {
+		t.Fatal(err)
+	}
+	request, err := service.Create(ctx, RequestInput{RequestID: "tir_mate_" + suffix, OperationID: "op_mate_" + suffix, SenderAccount: member, SourceMachineID: "machine_" + memberApp, DestinationMachineID: personal, BatchID: "fb_mate_" + suffix, SealedManifest: sealedList(), FileCount: 1, TotalBytes: 5, ExpiresAt: time.Now().UTC().Add(time.Hour)})
 	if err != nil || request.Status != "pending" || request.RecipientAccount != owner || request.SourceMachineID != "machine_"+memberApp || request.SourceMachineName != "Pixel 9" {
 		t.Fatalf("app send to a teammate's machine = %+v, %v; want pending from the app", request, err)
 	}

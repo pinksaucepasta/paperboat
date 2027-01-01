@@ -16,9 +16,8 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
 )
 
-// A pb install without --server keeps the server the machine was paired with: install.json is the only place that
-// records it, and the configuration always has the build's default, which used to win (2026-11-13 on macOS, the
-// same order on Windows) and moved a self-hosted machine to the default server.
+// A pb install without --server keeps the server recorded in install.json, not the build's default
+// from configuration.
 func TestInheritedInstallServerPrefersTheRecordedServer(t *testing.T) {
 	t.Setenv(config.EnvConfigPath, "")
 	t.Cleanup(statedir.SetBaseForTest(t.TempDir(), t.TempDir()))

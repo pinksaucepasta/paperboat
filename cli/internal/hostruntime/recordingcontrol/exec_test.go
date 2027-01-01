@@ -49,36 +49,36 @@ func TestExecRecordingDecision(t *testing.T) {
 	first := newKey(t, "team_1", 1, nil)
 	policy := policyWith(1, first.key)
 	controller, _ := testController(t, policy, &fakeSessions{snapshots: map[string]session.Snapshot{}})
-	if request, err := controller.ExecRecording("watched", false); err != nil || request == nil || request.Trigger != recordings.TriggerRule || request.ActorAccountID != "" || request.Accounts[0] != "watched" || request.Key.Generation != 1 || request.QuotaBytes != 64<<20 {
+	if request, err := controller.ExecRecording(member("watched"), false); err != nil || request == nil || request.Trigger != recordings.TriggerRule || request.ActorAccountID != "" || request.Accounts[0] != "watched" || request.Key.Generation != 1 || request.QuotaBytes != 64<<20 {
 		t.Fatalf("a rule's account: %+v, %v", request, err)
 	}
-	if request, err := controller.ExecRecording("watched", true); err != nil || request.Trigger != recordings.TriggerRule {
+	if request, err := controller.ExecRecording(member("watched"), true); err != nil || request.Trigger != recordings.TriggerRule {
 		t.Fatalf("--record by a rule's account: %+v, %v", request, err)
 	}
-	if request, err := controller.ExecRecording("dev", false); err != nil || request != nil {
+	if request, err := controller.ExecRecording(member("dev"), false); err != nil || request != nil {
 		t.Fatalf("an unrecorded run: %+v, %v", request, err)
 	}
-	if request, err := controller.ExecRecording("dev", true); err != nil || request.Trigger != recordings.TriggerManual || request.ActorAccountID != "dev" {
+	if request, err := controller.ExecRecording(member("dev"), true); err != nil || request.Trigger != recordings.TriggerManual || request.ActorAccountID != "dev" {
 		t.Fatalf("--record with anyone allowed: %+v, %v", request, err)
 	}
 	policy.Version, policy.ManualStart = 2, wire.ManualStartAdmins
-	if _, err := controller.config.Policies.Replace(policy); err != nil {
+	if _, err := controller.config.Policies.Replace(policies(policy)); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := controller.ExecRecording("dev", true); !errors.Is(err, ErrForbidden) || Code(err) != wire.ErrorForbidden {
+	if _, err := controller.ExecRecording(member("dev"), true); !errors.Is(err, ErrForbidden) || Code(err) != wire.ErrorForbidden {
 		t.Fatalf("--record by a member with admins only: %v", err)
 	}
-	if request, err := controller.ExecRecording("admin", true); err != nil || request.Trigger != recordings.TriggerManual {
+	if request, err := controller.ExecRecording(member("admin"), true); err != nil || request.Trigger != recordings.TriggerManual {
 		t.Fatalf("--record by an admin: %+v, %v", request, err)
 	}
 	policy.Version, policy.Enabled = 3, false
-	if _, err := controller.config.Policies.Replace(policy); err != nil {
+	if _, err := controller.config.Policies.Replace(policies(policy)); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := controller.ExecRecording("admin", true); !errors.Is(err, ErrOff) || Code(err) != wire.ErrorOff {
+	if _, err := controller.ExecRecording(member("admin"), true); !errors.Is(err, ErrOff) || Code(err) != wire.ErrorOff {
 		t.Fatalf("--record without the plan: %v", err)
 	}
-	if request, err := controller.ExecRecording("watched", false); err != nil || request != nil {
+	if request, err := controller.ExecRecording(member("watched"), false); err != nil || request != nil {
 		t.Fatalf("a rule run without the plan: %+v, %v", request, err)
 	}
 }
@@ -87,8 +87,8 @@ func TestPolicyOffStopsRunningExecRecordings(t *testing.T) {
 	first := newKey(t, "team_1", 1, nil)
 	now := time.Now().UTC()
 	sessions := &fakeSessions{snapshots: map[string]session.Snapshot{}, metas: []recordings.Meta{
-		{ID: "rec_00000000-0000-4000-8000-000000000011", SessionID: "op_rule", Kind: wire.KindExec, Trigger: recordings.TriggerRule, Accounts: []string{"watched"}, KeyGeneration: 1, StartedAt: now},
-		{ID: "rec_00000000-0000-4000-8000-000000000012", SessionID: "op_manual", Kind: wire.KindExec, Trigger: recordings.TriggerManual, StartedBy: "dev", Accounts: []string{"dev"}, KeyGeneration: 1, StartedAt: now},
+		{ID: "rec_00000000-0000-4000-8000-000000000011", TeamID: "team_1", SessionID: "op_rule", Kind: wire.KindExec, Trigger: recordings.TriggerRule, Accounts: []string{"watched"}, KeyGeneration: 1, StartedAt: now},
+		{ID: "rec_00000000-0000-4000-8000-000000000012", TeamID: "team_1", SessionID: "op_manual", Kind: wire.KindExec, Trigger: recordings.TriggerManual, StartedBy: "dev", Accounts: []string{"dev"}, KeyGeneration: 1, StartedAt: now},
 	}}
 	policy := policyWith(1, first.key)
 	controller, _ := testController(t, policy, sessions)
@@ -100,13 +100,13 @@ func TestPolicyOffStopsRunningExecRecordings(t *testing.T) {
 	}
 	// The rule no longer records the account that ran it: its rule recording stops, the manual one goes on.
 	policy.Version, policy.RecordAccounts = 2, []string{"other"}
-	got, _ := controller.config.Policies.Replace(policy)
+	got, _ := controller.config.Policies.Replace(policies(policy))
 	controller.reconcile(got)
 	if len(executions.stopped) != 1 || executions.stopped[0] != "op_rule" {
 		t.Fatalf("rule removal stopped %v", executions.stopped)
 	}
 	policy.Version, policy.Enabled = 3, false
-	got, _ = controller.config.Policies.Replace(policy)
+	got, _ = controller.config.Policies.Replace(policies(policy))
 	controller.reconcile(got)
 	if len(executions.stopped) != 3 || executions.stopped[2] != "op_manual" {
 		t.Fatalf("policy off stopped %v", executions.stopped)
@@ -118,11 +118,11 @@ func TestExecRecordingReportsCarryKindCommandRunAsAndExit(t *testing.T) {
 	now := time.Now().UTC()
 	exit := 4
 	sessions := &fakeSessions{snapshots: map[string]session.Snapshot{}, metas: []recordings.Meta{
-		{ID: "rec_00000000-0000-4000-8000-000000000021", SessionID: "op_done", Kind: wire.KindExec, CommandSealed: []byte{1, 2}, RunAs: "deploy", Trigger: recordings.TriggerRule, KeyGeneration: 1, StartedAt: now, EndedAt: &now, EndReason: recordings.ReasonSessionEnded, ExitCode: &exit},
-		{ID: "rec_00000000-0000-4000-8000-000000000022", SessionID: "op_live", Kind: wire.KindExec, CommandSealed: []byte{3}, Trigger: recordings.TriggerRule, KeyGeneration: 1, StartedAt: now},
-		{ID: "rec_00000000-0000-4000-8000-000000000023", SessionID: "op_gone", Kind: wire.KindExec, CommandSealed: []byte{4}, Trigger: recordings.TriggerRule, KeyGeneration: 1, StartedAt: now},
-		{ID: "rec_00000000-0000-4000-8000-000000000024", SessionID: "sess", Trigger: recordings.TriggerRule, KeyGeneration: 1, StartedAt: now},
-		{ID: "rec_00000000-0000-4000-8000-000000000025", SessionID: "sess_over", NameSealed: []byte{5}, CommandSealed: []byte{6}, KeySealed: make([]byte, wire.KeySealedBytes), Trigger: recordings.TriggerRule, KeyGeneration: 1, StartedAt: now, EndedAt: &now, EndReason: recordings.ReasonSessionEnded},
+		{ID: "rec_00000000-0000-4000-8000-000000000021", TeamID: "team_1", SessionID: "op_done", Kind: wire.KindExec, CommandSealed: []byte{1, 2}, RunAs: "deploy", Trigger: recordings.TriggerRule, KeyGeneration: 1, StartedAt: now, EndedAt: &now, EndReason: recordings.ReasonSessionEnded, ExitCode: &exit},
+		{ID: "rec_00000000-0000-4000-8000-000000000022", TeamID: "team_1", SessionID: "op_live", Kind: wire.KindExec, CommandSealed: []byte{3}, Trigger: recordings.TriggerRule, KeyGeneration: 1, StartedAt: now},
+		{ID: "rec_00000000-0000-4000-8000-000000000023", TeamID: "team_1", SessionID: "op_gone", Kind: wire.KindExec, CommandSealed: []byte{4}, Trigger: recordings.TriggerRule, KeyGeneration: 1, StartedAt: now},
+		{ID: "rec_00000000-0000-4000-8000-000000000024", TeamID: "team_1", SessionID: "sess", Trigger: recordings.TriggerRule, KeyGeneration: 1, StartedAt: now},
+		{ID: "rec_00000000-0000-4000-8000-000000000025", TeamID: "team_1", SessionID: "sess_over", NameSealed: []byte{5}, CommandSealed: []byte{6}, KeySealed: make([]byte, wire.KeySealedBytes), Trigger: recordings.TriggerRule, KeyGeneration: 1, StartedAt: now, EndedAt: &now, EndReason: recordings.ReasonSessionEnded},
 	}}
 	controller, queue := testController(t, policyWith(1, first.key), sessions)
 	controller.config.Executions = &fakeExecutions{running: map[string]bool{"op_live": true}}
@@ -169,7 +169,7 @@ func TestExecRecordingClosedWhenItsOwnerStopsAnswering(t *testing.T) {
 	first := newKey(t, "team_1", 1, nil)
 	start := time.Now().UTC()
 	sessions := &fakeSessions{snapshots: map[string]session.Snapshot{}, metas: []recordings.Meta{
-		{ID: "rec_00000000-0000-4000-8000-000000000031", SessionID: "op_owner", Kind: wire.KindExec, CommandSealed: []byte{1}, Trigger: recordings.TriggerRule, KeyGeneration: 1, StartedAt: start},
+		{ID: "rec_00000000-0000-4000-8000-000000000031", TeamID: "team_1", SessionID: "op_owner", Kind: wire.KindExec, CommandSealed: []byte{1}, Trigger: recordings.TriggerRule, KeyGeneration: 1, StartedAt: start},
 	}}
 	controller, _ := testController(t, policyWith(1, first.key), sessions)
 	executions := &fakeExecutions{running: map[string]bool{"op_owner": true}, unanswered: map[string]bool{"op_owner": true}}
@@ -199,7 +199,7 @@ func TestSkippedStartedReportIsNotSent(t *testing.T) {
 	first := newKey(t, "team_1", 1, nil)
 	now := time.Now().UTC()
 	sessions := &fakeSessions{snapshots: map[string]session.Snapshot{}, metas: []recordings.Meta{
-		{ID: "rec_00000000-0000-4000-8000-000000000041", SessionID: "op_bad", Kind: wire.KindExec, CommandSealed: []byte{1}, RunAs: "a\tb", Trigger: recordings.TriggerRule, KeyGeneration: 1, StartedAt: now, EndedAt: &now, EndReason: recordings.ReasonSessionEnded},
+		{ID: "rec_00000000-0000-4000-8000-000000000041", TeamID: "team_1", SessionID: "op_bad", Kind: wire.KindExec, CommandSealed: []byte{1}, RunAs: "a\tb", Trigger: recordings.TriggerRule, KeyGeneration: 1, StartedAt: now, EndedAt: &now, EndReason: recordings.ReasonSessionEnded},
 	}}
 	controller, queue := testController(t, policyWith(1, first.key), sessions)
 	controller.config.Executions = &fakeExecutions{}
@@ -240,8 +240,8 @@ func TestEachRefusalHasItsOwnCode(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		_, _ = store.Replace(policy)
-		if got := Code(store.Current().manualStart(c.actor)); got != c.want || !wire.StartRefusal(got) {
+		_, _ = store.Replace(policies(policy))
+		if got := Code(store.Current().of(policy.TeamID).manualStart(c.actor)); got != c.want || !wire.StartRefusal(got) {
 			t.Errorf("%s: %q, want %q", name, got, c.want)
 		}
 	}

@@ -275,9 +275,8 @@ func TestOriginStreamForwardsRequestBodyAsItArrives(t *testing.T) {
 	}
 }
 
-// A real gRPC server (grpc-go, grpc-core/Python, Envoy) sends grpc-status in a trailer it never announced with a Trailer
-// header. The agent writes the origin's answer to the carrier as HTTP/1.1, which must still end with that trailer, or the
-// client sees "Data frame with END_STREAM" and no status (F8-11, found on a real tunnel).
+// A real gRPC server sends grpc-status in a trailer it never announced. The agent writes the origin's
+// answer to the carrier as HTTP/1.1, which must still end with that trailer.
 func TestOriginStreamCarriesUnannouncedTrailersFromAnH2COrigin(t *testing.T) {
 	origin := httptest.NewUnstartedServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
 		_, _ = io.Copy(io.Discard, request.Body)

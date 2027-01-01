@@ -29,8 +29,8 @@ type execRequest struct {
 	Record bool `json:"record,omitempty"`
 }
 
-// ExecEnd is one finished execution a peer started. A standing-rule exec makes no control-plane request, so the host
-// queues its end (outcome, exit code, duration) for the audit log, as it does an SSH session's (Teleport's session.end).
+// ExecEnd is one finished execution a peer started. A standing-rule exec makes no control-plane
+// request, so the host queues its end (outcome, exit code, duration) for the audit log.
 type ExecEnd struct {
 	AccountID, EndpointID, OperationID string
 	Offline                            bool
@@ -54,7 +54,9 @@ func (d *Dispatcher) exec(ctx context.Context, authorization Authorization, payl
 		if accountID == "" {
 			accountID = authorization.UserID
 		}
-		ctx, refusal := d.execRecording(ctx, accountID, request.Record)
+		caller := recordingCaller(authorization, accountID)
+		caller.Exec = true
+		ctx, refusal := d.execRecording(ctx, caller, request.Record)
 		if refusal != "" {
 			// A retried start of a run that already started replays it: the policy may have changed in between.
 			if _, err := d.config.Exec.Get(request.OperationID); err != nil {
@@ -119,14 +121,14 @@ func (d *Dispatcher) exec(ctx context.Context, authorization Authorization, payl
 
 // execRecording asks the recording controller whether this run, or with --record this terminal, is recorded and carries
 // its answer beside the start; a refused --record is the typed refusal of pb recordings start, and nothing starts.
-func (d *Dispatcher) execRecording(ctx context.Context, accountID string, manual bool) (context.Context, string) {
+func (d *Dispatcher) execRecording(ctx context.Context, caller recordingcontrol.Caller, manual bool) (context.Context, string) {
 	if d.config.Recordings == nil {
 		if manual {
 			return ctx, recording.ErrorUnavailable
 		}
 		return ctx, ""
 	}
-	request, err := d.config.Recordings.ExecRecording(accountID, manual)
+	request, err := d.config.Recordings.ExecRecording(caller, manual)
 	if err != nil {
 		return ctx, recordingcontrol.Code(err)
 	}

@@ -1,6 +1,6 @@
 """G-36: access. Private local access, the workspace policy file with a deny rule that blocks, machine tags and scoped API tokens.
 
-The row runs the existing device-smoke checks (tools/device-smoke) unchanged against the cell's own throwaway accounts and
+The row runs the checks (checks/) unchanged against the cell's own throwaway accounts and
 machines, one golden step per smoke check (fixtures/smoke_g36.py reads their PASS/FAIL lines and receipts):
   local_access.py          F9-01/F9-02: https://<port>.<machine>.<local domain>, https://<machine>.<local domain>:<port>,
                            raw TCP on the machine's 127.100.x address and `pb access machine --port --listen`

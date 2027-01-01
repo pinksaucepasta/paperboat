@@ -56,10 +56,6 @@ func (e verifiedEdge) moved() bool {
 // Their own relays get an address only while their name leads nowhere: machines dial a relay with an address there alone
 // (peernetwork.RegionalNode.DialHost), and its name may follow the server by itself or lead to it inside its own network. The machines
 // that use one hear of a change at once. Run by the worker leader only.
-//
-// Prior art: pangolin (server/routers/gerbil/createExitNode.ts), headscale's embedded relay (hscontrol/derp/server) and netbird's
-// relay publish the address their operator configured and notice no change; netbird keeps the address a peer connects from as
-// information only (management/server/peer/peer.go ConnectionIP).
 func (s *Service) RecheckIngress(ctx context.Context) error {
 	rows, err := s.database.Pool().Query(ctx, `SELECT i.id,n.id,n.endpoint_host,n.process_epoch,coalesce(host(n.public_ingress_ipv4),''),coalesce(host(n.public_ingress_ipv6),''),
  coalesce(n.observation->>'reported_ip',''),n.tls_spki_sha256,i.runtime_hash,n.public_ingress_failed_at IS NOT NULL,

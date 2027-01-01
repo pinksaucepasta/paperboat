@@ -1,10 +1,10 @@
-"""The device-smoke checks (tools/device-smoke) run unchanged against a cell's own machines, and what they print as golden steps.
+"""The checks (checks/) run unchanged against a cell's own machines, and what they print as golden steps.
 
 Two ways to run one, both with the smoke script as it is:
   on_device   the scripts are copied to the machine and run there (`python3 local_access.py --controller local`): the
               smoke suite's own way for a Unix machine that is the controller;
   from_here   run from the controller (this host) with the machine named by ssh, or, for a Windows machine, by
-              SMOKE_WINDOWS_SSH + PB_SMOKE_WINDOWS_PB (tools/device-smoke/winhost.py) as g06 does.
+              SMOKE_WINDOWS_SSH + PB_SMOKE_WINDOWS_PB (checks/winhost.py) as g06 does.
 A script prints `PASS <check>` / `FAIL <check>: <why>` lines or one JSON receipt; `Report` reads them, `Lazy` runs a script
 once, at the first step that needs it, and every later step of the group reads the same answer."""
 import io
@@ -91,8 +91,8 @@ class Lazy:
 
 
 def archive():
-    """The smoke scripts as one gzipped tar (every .py and .sh of tools/device-smoke, as stage_scripts sends them)."""
-    files = [(path.name, path) for path in sorted(config.DEVICE_SMOKE.iterdir())
+    """The smoke scripts as one gzipped tar (every .py and .sh of checks/, as stage_scripts sends them)."""
+    files = [(path.name, path) for path in sorted(config.CHECKS.iterdir())
              if path.suffix in ('.py', '.sh')]
 
     def make():
@@ -128,8 +128,8 @@ def windows_environment(device):
 
 def from_here(script, *args, environment=None, timeout=900):
     """The script run on this host; -> (exit code, stdout + stderr)."""
-    done = subprocess.run([sys.executable, str(config.DEVICE_SMOKE / script), *map(str, args)], capture_output=True,
-                          text=True, timeout=timeout, env=environment or dict(os.environ), cwd=config.DEVICE_SMOKE,
+    done = subprocess.run([sys.executable, str(config.CHECKS / script), *map(str, args)], capture_output=True,
+                          text=True, timeout=timeout, env=environment or dict(os.environ), cwd=config.CHECKS,
                           stdin=subprocess.DEVNULL, check=False)
     return done.returncode, done.stdout + done.stderr
 

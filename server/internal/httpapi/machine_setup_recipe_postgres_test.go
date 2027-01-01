@@ -54,7 +54,7 @@ func TestMachineSetupRecipeSessionRefusesExistingMachinePostgres(t *testing.T) {
 	key := base64.RawURLEncoding.EncodeToString(pub)
 	exec(`INSERT INTO control_environments(id,workspace_id,owner_user_id) VALUES($1,$1,$2)`, machineID, owner)
 	exec(`INSERT INTO user_machines(id,user_id,environment_id,alias,platform,architecture,workspace_root,state,seat_state,public_identity_key,installation_generation) VALUES($1,$2,$1,'setup-recipe','linux','amd64','/workspace','online','occupied',$3,1)`, machineID, owner, key)
-	exec(`INSERT INTO recipes(id,token_id,account_id,name,source,canonical,auth_hash,expires_at) VALUES($1,$1,$2,'setup-recipe','','{}'::jsonb,sha256(convert_to($1,'UTF8')),now()+interval '1 hour')`, recipeID, owner)
+	exec(`INSERT INTO recipes(id,token_id,account_id,name,auth_hash,expires_at) VALUES($1,$1,$2,'setup-recipe',sha256(convert_to($1,'UTF8')),now()+interval '1 hour')`, recipeID, owner)
 	exec(`INSERT INTO recipe_machines(machine_id,recipe_id) VALUES($1,$2)`, machineID, recipeID)
 	t.Cleanup(func() {
 		c, done := context.WithTimeout(context.Background(), 20*time.Second)

@@ -16,10 +16,9 @@ func TestNoAltSvcAdvertisedForAnyName(t *testing.T) {
 		_, _ = w.Write([]byte("app"))
 	}))
 	defer upstream.Close()
-	gateway, err := NewGatewayWithTransports(Config{TunnelBaseDomain: "tunnels.example.test", RuntimeBaseDomain: "runtime.example.test", MaxHeaderBytes: 4096, MaxBodyBytes: 1024,
-		Readiness: readinessFunc(func(host string) (string, string, bool) {
-			return "ready", "", host == "held.tunnels.example.test"
-		})}, strings.TrimPrefix(upstream.URL, "http://"), nil)
+	gateway, err := NewGatewayWithTransports(Config{TunnelBaseDomain: "tunnels.example.test", RuntimeBaseDomain: "runtime.example.test", MaxHeaderBytes: 4096, Readiness: readinessFunc(func(host string) (string, string, bool) {
+		return "ready", "", host == "held.tunnels.example.test"
+	})}, strings.TrimPrefix(upstream.URL, "http://"), nil)
 	if err != nil {
 		t.Fatal(err)
 	}

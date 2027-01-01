@@ -8,7 +8,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/managedssh"
 )
 
-// Regression 2026-11-22: these commands disable flag parsing, so --help reached the tool path and failed generically.
+// These commands disable flag parsing, so --help must be handled before the tool path.
 func TestManagedSSHToolHelp(t *testing.T) {
 	for _, tool := range []string{"scp", "rsync", "sftp"} {
 		for _, args := range [][]string{{"--help"}, {"-h"}} {
@@ -28,7 +28,7 @@ func TestManagedSSHToolHelp(t *testing.T) {
 	}
 }
 
-// Regression 2026-11-22: a refused operand printed only the generic failure. The reason is shown, the operand never is.
+// A refused operand shows the reason, never the operand.
 func TestManagedSSHOperandRefusalNamesReason(t *testing.T) {
 	const hostile = "evil\x1b[31m"
 	for _, test := range []struct{ tool, operand, want string }{

@@ -14,10 +14,9 @@ import (
 
 var dialTrustedLocalPipe = dialWorkPipe
 
-// dialWorkPipe connects to the host child's work pipe. The login user requires a pipe it created itself. An
-// elevated caller (an administrator terminal, or paperboatd as SYSTEM) is another account: it requires the pipe to
-// be owned by the login user named in the root-only install record (review item 11: a squatted pipe is refused
-// before anything is sent).
+// dialWorkPipe connects to the host child's work pipe. The login user requires a pipe it created itself. An elevated
+// caller (an administrator terminal, or paperboatd as SYSTEM) is another account: it requires the pipe to be owned by
+// the login user named in the root-only install record, so a squatted pipe is refused before anything is sent.
 func dialWorkPipe(ctx context.Context, path string) (net.Conn, error) {
 	if statedir.Privileged() {
 		if record, err := statedir.ReadInstall(); err == nil && record.SID != "" {

@@ -6,9 +6,8 @@ import (
 	"time"
 )
 
-// hang-r2 2026-11-30: the owner reports the origin down right after readiness, so the server
-// projects state origin_unavailable with allocation, edge and endpoint ready. The observer waited
-// for state ready and the CLI hung until the readiness timeout with no message.
+// The owner can report the origin down right after readiness (state origin_unavailable with
+// everything else ready): the observer must not wait for state ready until the timeout.
 func TestLeaseObserverPublishesLeaseWhoseAppIsNotAnswering(t *testing.T) {
 	now := time.Now().UTC()
 	lease := Lease{

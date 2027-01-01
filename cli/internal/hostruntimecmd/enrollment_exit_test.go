@@ -8,8 +8,8 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/bootstrap"
 )
 
-// G-08: `bootstrap --enroll-only` exited 1 for a spent token, the same as a crash, so the host child's supervisor
-// offered the token again forever. A final refusal has its own code; a plain pb pair keeps exit 1.
+// A final enrollment refusal has its own exit code, so the supervisor does not offer a spent token
+// again forever; a plain pb pair keeps exit 1.
 func TestEnrollmentExitCode(t *testing.T) {
 	enrollOnly := []string{"--enroll-only", "--server", "https://api.example.test"}
 	for _, refusal := range []error{bootstrap.ErrEnrollmentTokenUsed, bootstrap.ErrEnrollmentTokenExpired,

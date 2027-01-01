@@ -10,43 +10,23 @@ pb-install - Install this executable and its local service
 
 
 .SH DESCRIPTION
-Install this executable and its local service
+Install this executable and its local background service on the current machine. It installs the one system pb at /usr/lib/paperboat/pb on Linux and under /Library/Application Support/Paperboat/bin on macOS, linked from /usr/local/bin/pb, and at C:\\Program Files\\Paperboat\\bin\\pb.exe on Windows; use pb daemon status after installation to inspect the supervised daemon.
 
 .PP
-Install this executable and its local background service on the current machine. It installs the one system pb at /usr/lib/paperboat/pb on Linux and under /Library/Application Support/Paperboat/bin on macOS, linked from /usr/local/bin/pb; use pb daemon status after installation to inspect the supervised daemon.
-
-.PP
-JSON output is supported with --json.
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
 
 
 .SH OPTIONS
-\fB-h\fP, \fB--help\fP[=false]
+\fB-h\fP, \fB--help\fP
 	help for install
 
 .PP
-\fB--json\fP[=false]
+\fB--json\fP
 	print installation result as JSON
 
 .PP
-\fB--no-menu-bar\fP[=false]
+\fB--no-menu-bar\fP
 	leave out the menu bar app (on by default where a desktop exists); pb install without it adds the app back
-
-
-.SH OPTIONS INHERITED FROM PARENT COMMANDS
-\fB--config\fP=""
-	path to the CLI config file
-
-.PP
-\fB--no-customization\fP[=false]
-	ignore local shortcuts, command defaults, and TUI preferences
-
-.PP
-\fB--server\fP=""
-	paperboat-server base URL override
-
-.PP
-\fB--workspace\fP=""
-	resource workspace selector: personal or a team slug
 
 
 .SH EXAMPLE

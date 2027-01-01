@@ -45,7 +45,7 @@ func layerControlAnswer(response *http.Response, limit int64) ([]byte, error) {
 }
 
 // layerControlRefusal is the control plane refusing an ENV request: a pending delivery for launches
-// (ErrNotReady, as before), typed by status and code so the shell environment tells a final refusal (see
+// (ErrNotReady), typed by status and code so the shell environment tells a final refusal (see
 // environmentAccessEnded) from one that may pass.
 func layerControlRefusal(status int, raw []byte) error {
 	var envelope struct {
@@ -58,6 +58,21 @@ func layerControlRefusal(status int, raw []byte) error {
 		refusal.Code = envelope.Error.Code
 	}
 	return errors.Join(envinject.ErrNotReady, refusal)
+}
+
+// environmentUnanswered reports a failure that says nothing about this machine's ENV: Paperboat was not reached, was too
+// busy or broken to answer (429, 5xx), or its refusal could not be read. A final refusal is always an answer.
+func environmentUnanswered(err error) bool {
+	if _, ended := environmentAccessEnded(err); err == nil || ended {
+		return false
+	}
+	return envinject.LaunchNoticeFor(err) == envinject.LaunchNoticeOffline || walkErrors(err, func(e error) bool {
+		if refusal, ok := e.(*api.APIError); ok && refusal != nil {
+			return refusal.Status == http.StatusTooManyRequests || refusal.Status >= http.StatusInternalServerError
+		}
+		unread, ok := e.(layerControlResponseFailure)
+		return ok && errors.Is(unread, envinject.ErrNotReady)
+	})
 }
 
 type layerControlResponseFailure struct{ cause error }
@@ -136,20 +151,8 @@ func (s *layerEnvironmentService) layerEnvironment(ctx context.Context, names *l
 		}
 		return []string{}, nil
 	}
-	keys, err := productionEnvironmentKeySourceForState(s.stateRoot, s.registration)
-	if err != nil {
+	if err := s.openLayers(); err != nil {
 		return nil, err
-	}
-	marker, ok := keys.(environmentkey.LayerGenesisMarker)
-	if !ok {
-		return nil, environmentkey.ErrUnavailable
-	}
-
-	if s.layers == nil {
-		s.layers, err = envinject.NewLayerStore(envinject.LayerConfig{Path: filepath.Join(s.stateRoot, "environment", "recipient-high-water.json"), Issuer: strings.TrimRight(s.base.String(), "/"), AccountID: s.layerRecipient.RecipientAccount, MachineID: s.registration.MachineID, InstallationGeneration: uint64(s.registration.InstallationGeneration), Keys: keys, Marker: marker, Records: s})
-		if err != nil {
-			return nil, err
-		}
 	}
 	var scopes map[string]string
 	values, scopes, err = s.layers.EnvironmentWithScopes(ctx, binding, bundle)
@@ -162,6 +165,23 @@ func (s *layerEnvironmentService) layerEnvironment(ctx context.Context, names *l
 		envinject.NoteLaunch(ctx, envinject.LaunchNoticeHeld)
 	}
 	return values, err
+}
+
+// openLayers opens the store of sealed values once. The caller holds layerMu.
+func (s *layerEnvironmentService) openLayers() error {
+	if s.layers != nil {
+		return nil
+	}
+	keys, err := productionEnvironmentKeySourceForState(s.stateRoot, s.registration)
+	if err != nil {
+		return err
+	}
+	marker, ok := keys.(environmentkey.LayerGenesisMarker)
+	if !ok {
+		return environmentkey.ErrUnavailable
+	}
+	s.layers, err = envinject.NewLayerStore(envinject.LayerConfig{Path: filepath.Join(s.stateRoot, "environment", "recipient-high-water.json"), Issuer: strings.TrimRight(s.base.String(), "/"), AccountID: s.layerRecipient.RecipientAccount, MachineID: s.registration.MachineID, InstallationGeneration: uint64(s.registration.InstallationGeneration), Keys: keys, Marker: marker, Records: s, Kept: s.keptLayers})
+	return err
 }
 
 // reportLayers tells Paperboat which layers this machine applied. The report is already saved with the layers, so no
@@ -196,6 +216,15 @@ type layerAnswer struct {
 	bundle api.VaultLayerContext
 	err    error
 	order  uint64 // the lookup's
+	moves  int64  // when the lookup was sent: an answer from before a move is not used (current)
+	// restored: from before this process started, so it may be old; a launch gives Paperboat its whole budget first.
+	restored bool
+}
+
+// current: the machine has not changed workspace since. One from before a restart counts until this process hears where
+// the machine is.
+func (a layerAnswer) current(moves int64) bool {
+	return a.moves == moves || a.restored && moves == 0
 }
 
 // layerLookup is one layer-context request, shared by every launch of the same launch context that came before it was
@@ -207,6 +236,7 @@ type layerLookup struct {
 	bundle api.VaultLayerContext
 	err    error
 	order  uint64       // of sending
+	moves  int64        // at sending
 	next   *layerLookup // guarded by lookupMu
 }
 
@@ -216,23 +246,23 @@ func newLayerLookup() *layerLookup {
 
 // currentLayerContext returns the layer context for a launch and whether Paperboat answered it now. When Paperboat
 // does not answer in time (known down, or a silently dead connection) the launch gets Paperboat's last answer for the
-// same launch context (its layer context, or its refusal), and the request keeps running to refresh it. Prior art:
-// tailscale keeps running on its last network map while control is unreachable
-// (ipn/ipnlocal/netmapcache/netmapcache.go). Only a network failure falls back to the last answer.
+// same launch context (its layer context, or its refusal), and the request keeps running to refresh it.
+// Only an outage falls back to the last answer (environmentUnanswered).
 // Every other launch waits for the answer: no machine-events topic moves when an ENV value or key changes, so a
 // held answer cannot be known to be current, and any validity would let a start miss a value just set or a withdrawn grant.
-// shortcut: kept in memory only, so a restarted host process waits its unproven budget; persist it if that case matters.
+// The last answers outlive a restart of the host process (environment_answers.go).
 func (s *layerEnvironmentService) currentLayerContext(ctx context.Context, binding envinject.LaunchContext) (api.VaultLayerContext, bool, error) {
 	// The lookup outlives the launch that starts it, so a launch already cancelled must not start one.
 	if err := ctx.Err(); err != nil {
 		return api.VaultLayerContext{}, false, err
 	}
-	// Paperboat refused this machine's credential for good (it must pair again): its last answer is not served (P-21).
+	// Paperboat refused this machine's credential for good (it must pair again): its last answer is not served.
 	if enrollment.RenewalRefused(s.stateRoot, time.Now().UTC()) {
 		return api.VaultLayerContext{}, false, fmt.Errorf("Paperboat refused this machine's credential: %w", enrollment.ErrRenewalRefused)
 	}
+	s.restoreAnswers(ctx)
 	s.lookupMu.Lock()
-	last, cached := s.lastLayers[binding]
+	last, cached := s.lastAnswerLocked(binding)
 	if controlKnownDown(s.transport) { // no ENV lookup waits out a control plane the host's own requests just failed to reach
 		s.lookupMu.Unlock()
 		if cached {
@@ -256,7 +286,7 @@ func (s *layerEnvironmentService) currentLayerContext(ctx context.Context, bindi
 		return api.VaultLayerContext{}, false, ctx.Err()
 	}
 	budget := environmentBudget(s.transport)
-	if _, cached = s.lastAnswer(binding); cached {
+	if last, cached = s.lastAnswer(binding); cached && !last.restored {
 		budget = min(budget, cachedLookupBudget)
 	}
 	timer := time.NewTimer(budget)
@@ -266,7 +296,7 @@ func (s *layerEnvironmentService) currentLayerContext(ctx context.Context, bindi
 		if lookup.err == nil {
 			return lookup.bundle, true, nil
 		}
-		if envinject.LaunchNoticeFor(lookup.err) == envinject.LaunchNoticeOffline {
+		if environmentUnanswered(lookup.err) {
 			if last, cached := s.lastAnswer(binding); cached {
 				return last.bundle, false, last.err
 			}
@@ -285,8 +315,15 @@ func (s *layerEnvironmentService) currentLayerContext(ctx context.Context, bindi
 func (s *layerEnvironmentService) lastAnswer(binding envinject.LaunchContext) (layerAnswer, bool) {
 	s.lookupMu.Lock()
 	defer s.lookupMu.Unlock()
+	return s.lastAnswerLocked(binding)
+}
+
+func (s *layerEnvironmentService) lastAnswerLocked(binding envinject.LaunchContext) (layerAnswer, bool) {
 	last, ok := s.lastLayers[binding]
-	return last, ok
+	if !ok || !last.current(s.moves()) {
+		return layerAnswer{}, false
+	}
+	return last, true
 }
 
 // sendLayerLookup sends lookup as the running one for binding. The caller holds lookupMu.
@@ -296,7 +333,7 @@ func (s *layerEnvironmentService) sendLayerLookup(launch context.Context, bindin
 	}
 	s.lookups[binding] = lookup
 	s.lookupOrder++
-	lookup.order = s.lookupOrder
+	lookup.order, lookup.moves = s.lookupOrder, s.moves()
 	close(lookup.sent)
 	go s.runLayerLookup(launch, environmentBudget(s.transport), binding, lookup)
 }
@@ -329,18 +366,23 @@ func (s *layerEnvironmentService) runLayerLookup(launch context.Context, budget 
 		lookup.bundle, lookup.err = s.fetchLayerContext(ctx, binding)
 	}
 	s.lookupMu.Lock()
-	defer s.lookupMu.Unlock()
 	// a refusal (pending, or final) is an answer; a failure to read or verify one is not, and must not replace a good answer.
 	// A later good answer replaces a kept refusal the same way, so a user added back to the workspace is seen at once.
 	// A slow lookup's answer never replaces that of one sent after it.
 	_, ended := environmentAccessEnded(lookup.err)
-	answered := lookup.err == nil || ended || envinject.LaunchNoticeFor(lookup.err) == envinject.LaunchNoticePending
+	answered := lookup.err == nil || ended || envinject.LaunchNoticeFor(lookup.err) == envinject.LaunchNoticePending && !environmentUnanswered(lookup.err)
 	if answered && lookup.order > s.lastLayers[binding].order {
 		if s.lastLayers == nil {
 			s.lastLayers = map[envinject.LaunchContext]layerAnswer{}
 		}
-		s.lastLayers[binding] = layerAnswer{lookup.bundle, lookup.err, lookup.order}
+		s.lastLayers[binding] = layerAnswer{bundle: lookup.bundle, err: lookup.err, order: lookup.order, moves: lookup.moves}
 	}
+	s.lookupMu.Unlock()
+	if answered {
+		s.saveAnswers()
+	}
+	s.lookupMu.Lock()
+	defer s.lookupMu.Unlock()
 	close(lookup.done)
 	s.releaseLayerLookup(launch, binding, lookup)
 }

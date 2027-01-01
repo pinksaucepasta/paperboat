@@ -12,8 +12,8 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/installsource"
 )
 
-// Old ensureInstallTree (5de27f71b6 install_state_unix.go:739): a strict root umask or a binary folder left 0700
-// must not keep pb out of the login user's reach (the host child runs it as that user).
+// A strict root umask or a binary folder left 0700 must not keep pb out of the login user's reach (the
+// host child runs it as that user).
 func TestInstallOpensTheBinaryFoldersToTheLoginUser(t *testing.T) {
 	for name, existing := range map[string]bool{"created under umask 077": false, "left 0700 by an earlier install": true} {
 		t.Run(name, func(t *testing.T) {

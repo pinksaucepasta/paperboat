@@ -49,11 +49,8 @@ func TestDoctorRepairFailureNamesTheStepAndNoReportFollows(t *testing.T) {
 	}
 }
 
-// paperboatd's own answer to the repair is named, not replaced: on a machine its owner stopped, going online again
-// can fail on the login-user child paperboatd runs, and the user saw only "the repair did not finish" while the
-// child's exit code was in hand. adminclient.Do hands that answer over as a Refusal wrapping *adminapi.Error.
-// The repair itself (a running machine, not owner-stopped) failing on that child is worded the same: its Refusal was
-// passed through raw ("pb: Pb daemon __userdir ensure exited with code 1 ... bugreport", golden G-09 2026-12-17).
+// paperboatd's own answer to the repair is named, not replaced: adminclient.Do hands it over as a Refusal wrapping
+// *adminapi.Error. That covers a stopped machine going online again and the repair of a running one.
 func TestDoctorRepairFailureKeepsTheServiceAnswerAndExitCode(t *testing.T) {
 	answer := &adminapi.Error{Code: adminapi.CodeFailed, Message: "pb daemon __userdir ensure exited with code 5"}
 	refusal := func(context.Context) error {
@@ -76,8 +73,8 @@ func TestDoctorRepairFailureKeepsTheServiceAnswerAndExitCode(t *testing.T) {
 	}
 }
 
-// doctor --repair is two admin requests: repair, then online (which also undoes pb daemon stop). Both go through
-// the starting call, which starts a unit an administrator stopped (P-14; daemoncmd covers the start itself).
+// doctor --repair is two admin requests: repair, then online (which also undoes pb daemon stop). Both go through the
+// starting call, which starts a unit an administrator stopped.
 func TestDoctorRepairAsksTheServiceToRepairThenGoOnline(t *testing.T) {
 	original := repairAdminDo
 	t.Cleanup(func() { repairAdminDo = original })
@@ -94,9 +91,8 @@ func TestDoctorRepairAsksTheServiceToRepairThenGoOnline(t *testing.T) {
 	}
 }
 
-// win-diff-3 F3: on a computer without Paperboat installed (a fresh Windows Sandbox) `pb doctor --repair` printed only
-// "Paperboat is not installed" and no report. Nothing is asked of paperboatd (nothing would start or elevate) and the
-// normal report follows.
+// On a computer without Paperboat installed, `pb doctor --repair` asks nothing of paperboatd (nothing would start or
+// elevate) and prints the normal report.
 func TestDoctorRepairOnAnUninstalledComputerAsksNothingAndPrintsTheReport(t *testing.T) {
 	original := repairAdminDo
 	t.Cleanup(func() { repairAdminDo = original })

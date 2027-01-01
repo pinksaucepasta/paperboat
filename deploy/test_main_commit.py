@@ -110,7 +110,7 @@ class RequireTest(unittest.TestCase):
         for source in ('deploy/main_commit.py', 'helper/deploy/package-selfhost.sh'):
             (self.author / source).parent.mkdir(parents=True, exist_ok=True)
             shutil.copy(repo / source, self.author / source)
-        for name in ('.gitignore', 'LICENSE', 'relay/tailscale-module/LICENSE'):
+        for name in ('.gitignore', 'LICENSE', 'relay/tailscale-module/LICENSE', 'shared/notices/notices.go'):
             (self.author / name).parent.mkdir(parents=True, exist_ok=True)
             (self.author / name).write_text('.build/\n__pycache__/\n' if name == '.gitignore' else 'license\n')
         (self.author / 'helper' / 'go.mod').write_text('module helper\n')
@@ -126,7 +126,8 @@ class RequireTest(unittest.TestCase):
         (tools / 'go').chmod(0o755)
         images = {part: f'example.test/{part}:1@sha256:{digit * 64}' for part, digit in (('server', 'a'), ('edge', 'b'), ('relay', 'c'), ('caddy', 'd'), ('server-ee', 'e'), ('console', 'f'), ('admin', '1'))}
         env = dict(ENV, PATH=f'{tools}{os.pathsep}{ENV["PATH"]}', PAPERBOAT_SELFHOST_ADDRESS_URL='https://api.example.test/selfhost/address',
-                   PAPERBOAT_SELFHOST_IMAGES='\n'.join(f'{part} {image}' for part, image in images.items()), PAPERBOAT_SELFHOST_RELEASE_URL='https://releases.example.test/tuf')
+                   PAPERBOAT_SELFHOST_IMAGES='\n'.join(f'{part} {image}' for part, image in images.items()), PAPERBOAT_SELFHOST_RELEASE_URL='https://releases.example.test/tuf',
+                   PAPERBOAT_SELFHOST_DOCS_URL='https://docs.example.test/')
         output = self.clone / '.build' / 'selfhost'
 
         def package():

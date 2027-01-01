@@ -51,7 +51,7 @@ func lazyRuleAndDecision(host string) (route.RouteRule, connectorprotocol.Ingres
 
 func newLazyPolicy(t *testing.T, registry *route.GenerationRegistry, authority *lazyAuthorityFixture, next http.Handler) *Policy {
 	t.Helper()
-	p, err := New(Config{BrowserAccess: &BrowserAccess{Authority: authority, LazyAuthority: authority}, TunnelBaseDomain: "tunnels.example.test", RuntimeBaseDomain: "runtime.example.test", MaxHeaderBytes: 4096, MaxBodyBytes: 4096, Routes: registry, RequestID: func() string { return "request_lazy" }}, next)
+	p, err := New(Config{BrowserAccess: &BrowserAccess{Authority: authority, LazyAuthority: authority}, TunnelBaseDomain: "tunnels.example.test", RuntimeBaseDomain: "runtime.example.test", MaxHeaderBytes: 4096, Routes: registry, RequestID: func() string { return "request_lazy" }}, next)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -173,7 +173,7 @@ func TestLazyActivationErrorResponses(t *testing.T) {
 			if w.Code != tc.status || w.Header().Get("Retry-After") != tc.retry {
 				t.Fatalf("status=%d retry=%q", w.Code, w.Header().Get("Retry-After"))
 			}
-			// #151: an offline host gets the same page as a route with no live machine, with its own code.
+			// An offline host gets the same page as a route with no live machine, with its own code.
 			if tc.err == control.ErrLazyHostOffline && (w.Header().Get("X-Paperboat-Error") != "host_offline" || !strings.Contains(w.Body.String(), "offline or reconnecting")) {
 				t.Fatalf("offline page: %v %s", w.Header(), w.Body.String())
 			}
@@ -228,9 +228,8 @@ func TestSignedInUnknownHostLooksLikeDeniedPrivateApp(t *testing.T) {
 		h.Del(referenceHeader)
 		return fmt.Sprint(w.Code, expiresMask.ReplaceAllString(fmt.Sprint(h), "Expires=X"), timeMask.ReplaceAllString(refMask.ReplaceAllString(w.Body.String(), "REF"), "TIME"))
 	}
-	// User decision 2026-12-02: a live private app answers a visitor it does not admit with the no-access page and a
-	// sign-in (how its owner opens it on another device), never "not found"; names the edge does not serve stay 404
-	// and alike.
+	// A live private app answers a visitor it does not admit with the no-access page and a sign-in, never
+	// "not found"; names the edge does not serve stay 404 and alike.
 	if w := get(denied, true); w.Code != 403 || !strings.Contains(w.Body.String(), "Use a different account") || !strings.Contains(w.Body.String(), "cannot open this address") {
 		t.Fatalf("denied private app: status=%d body=%s", w.Code, w.Body.String())
 	}
@@ -292,8 +291,8 @@ func TestSignedInUnknownHostLooksLikeDeniedPrivateApp(t *testing.T) {
 	}
 }
 
-// Should control refuse Begin (the server answers it for every well-formed name now, as a denied sign-in), the edge
-// answers a signed-out browser with the 404 page, never the 403 "no access" page this used to be.
+// Should control refuse Begin, the edge answers a signed-out browser with the 404 page, never the 403
+// "no access" page.
 type beginDeniedAuthority struct{ lazyAuthorityFixture }
 
 func (*beginDeniedAuthority) Begin(context.Context, string, string) (control.BrowserBegin, error) {
@@ -302,7 +301,7 @@ func (*beginDeniedAuthority) Begin(context.Context, string, string) (control.Bro
 
 func TestSignedOutUnknownHostNavigationIs404(t *testing.T) {
 	authority := &beginDeniedAuthority{}
-	p, err := New(Config{BrowserAccess: &BrowserAccess{Authority: authority}, TunnelBaseDomain: "tunnels.example.test", RuntimeBaseDomain: "runtime.example.test", MaxHeaderBytes: 4096, MaxBodyBytes: 4096, Routes: newTestGenerationRegistry(t)}, http.NotFoundHandler())
+	p, err := New(Config{BrowserAccess: &BrowserAccess{Authority: authority}, TunnelBaseDomain: "tunnels.example.test", RuntimeBaseDomain: "runtime.example.test", MaxHeaderBytes: 4096, Routes: newTestGenerationRegistry(t)}, http.NotFoundHandler())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -316,9 +315,9 @@ func TestSignedOutUnknownHostNavigationIs404(t *testing.T) {
 	}
 }
 
-// A name the edge does not serve, a lazy temporary tunnel control will not activate for the session or any other host: a
-// signed-out page load starts sign-in, and a signed-in one shows control's answer (Lookup), so a name that exists never
-// reads "not found" (user rule 2026-12-15). A machine token is no browser and keeps the plain 404.
+// A name the edge does not serve: a signed-out page load starts sign-in, and a signed-in one shows
+// control's answer (Lookup), so a name that exists never reads "not found". A machine token is no browser
+// and keeps the plain 404.
 func TestUnservedNameAsksControlAndNeverSaysNotFoundForANameThatExists(t *testing.T) {
 	const lazy = "p3000-abcdefghijklmnop.tunnels.example.test"
 	authority := &lazyAuthorityFixture{activate: func(context.Context, control.BrowserAuthorizeRequest) (connectorprotocol.IngressDecision, error) {

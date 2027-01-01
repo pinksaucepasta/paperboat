@@ -170,16 +170,16 @@ func TestTunnelV1RejectsUnsafeEndpointIdentityAndURL(t *testing.T) {
 	}
 }
 
-// In a region of the workspace's own edges without a DNS record a TCP or UDP tunnel is at its server's IP address.
-func TestTunnelV1AcceptsAnIPAddressForAPort(t *testing.T) {
+// A TCP or UDP tunnel is at a name, on the workspace's own nodes too: an address that is only an IP is not one of ours.
+func TestTunnelV1RefusesAnIPAddressForAPort(t *testing.T) {
 	tunnel := validTunnelTestValue()
-	for endpoint, ok := range map[string]bool{"192.0.2.10:24567": true, "[2001:db8::10]:24567": true, "[fe80::1%eth0]:24567": false, "192.0.2.10": false, "https://192.0.2.10": false} {
+	for endpoint, ok := range map[string]bool{"eu.example.test:24567": true, "192.0.2.10:24567": false, "[2001:db8::10]:24567": false} {
 		tunnel.StableEndpoint = endpoint
 		if err := validateTunnel(tunnel); (err == nil) != ok {
 			t.Errorf("address %q: %v", endpoint, err)
 		}
 	}
-	for host, ok := range map[string]bool{"192.0.2.10": true, "2001:db8::10": true, "fe80::1%eth0": false} {
+	for host, ok := range map[string]bool{"eu.example.test": true, "192.0.2.10": false, "2001:db8::10": false} {
 		route := TunnelRouteInput{Name: "game", Protocol: "tcp", HostMatch: TunnelRouteHostMatch{Type: "managed_exact", Hostname: host}, Origin: TunnelRouteOrigin{Scheme: "tcp", Address: "127.0.0.1:25565"}, ConnectTimeoutMS: 10000, IdleTimeoutMS: 300000, MaxConcurrentStreams: 128}
 		if err := validateTunnelRouteInput(route, false); (err == nil) != ok {
 			t.Errorf("a TCP route at %q: %v", host, err)
@@ -738,15 +738,17 @@ func TestCreateTunnelV1RetriesUnavailableWithSameKey(t *testing.T) {
 	}
 }
 
-// The app lists one machine's tunnels as the console's machine page does (machine_id filter).
-func TestTunnelV1ListPassesTheMachineFilter(t *testing.T) {
-	client := tunnelTestClient(t, func(w http.ResponseWriter, r *http.Request) {
-		if got := r.URL.Query().Get("machine_id"); got != "mch_1" {
-			t.Errorf("machine_id = %q", got)
+// The app lists the tunnels of one machine or one service, as the console does.
+func TestTunnelV1ListPassesTheMachineAndServiceFilter(t *testing.T) {
+	for _, key := range []string{"machine_id", "service_id"} {
+		client := tunnelTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+			if got := r.URL.Query().Get(key); got != "one" {
+				t.Errorf("%s = %q", key, got)
+			}
+			writeTunnelTestData(t, w, TunnelPage{})
+		})
+		if _, err := client.ListTunnelsV1(context.Background(), "", 10, url.Values{key: {"one"}}); err != nil {
+			t.Fatal(err)
 		}
-		writeTunnelTestData(t, w, TunnelPage{})
-	})
-	if _, err := client.ListTunnelsV1(context.Background(), "", 10, url.Values{"machine_id": {"mch_1"}}); err != nil {
-		t.Fatal(err)
 	}
 }

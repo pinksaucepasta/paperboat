@@ -1,4 +1,4 @@
-"""G-37 (sessions and managed SSH): the wrapper around the device-smoke checks — result mapping, how the scripts are run
+"""G-37 (sessions and managed SSH): the wrapper around the checks — result mapping, how the scripts are run
 and what they are given — with fake devices. The smoke logic itself is not re-tested here."""
 import json
 import unittest
@@ -40,9 +40,9 @@ class Row(unittest.TestCase):
 
     def test_every_wrapped_script_exists(self):
         for name in ('session_lifecycle.py', 'session_sharing_lifecycle.py', 'ssh_doctor_lifecycle.py', 'ssh_forwarding.sh',
-                     'ssh_refusals.sh', 'ssh_live_revoke.sh', 'ssh_other_user.sh', 'test-systemd.Dockerfile', 'stage_fixtures.py',
+                     'ssh_refusals.sh', 'ssh_live_revoke.sh', 'ssh_other_user.sh', 'stage_fixtures.py',
                      *wrap.SHELL_FILES):
-            self.assertTrue((wrap.config.DEVICE_SMOKE / name).is_file(), name)
+            self.assertTrue((wrap.config.CHECKS / name).is_file(), name)
 
 
 class Result(unittest.TestCase):
@@ -79,7 +79,7 @@ class Wiring(unittest.TestCase):
             seen['argv'] = argv[2:]
             seen['files'] = sorted(path.name for path in script.parent.iterdir())
             seen['cleanup'] = (script.parent / 'cleanup_test_account.py').read_text()
-            seen['original'] = script.read_bytes() == (wrap.config.DEVICE_SMOKE / script.name).read_bytes()
+            seen['original'] = script.read_bytes() == (wrap.config.CHECKS / script.name).read_bytes()
             return SimpleNamespace(returncode=0, stdout=PASS + '\n', stderr='')
 
         with mock.patch.object(wrap.subprocess, 'run', fake_run):
@@ -103,7 +103,8 @@ class Wiring(unittest.TestCase):
             host = SimpleNamespace(run=lambda command, **kw: commands.append((command, kw.get('input'))) or
                                    SimpleNamespace(stdout=stdout, ok=lambda: SimpleNamespace(stdout=stdout)))
             t = SimpleNamespace(cleanup=lambda action, what: registered.append((what, action)))
-            self.assertEqual(wrap.ensure_image(t, host), stdout.startswith('BUILT'))
+            with mock.patch.object(wrap, 'DOCKERFILE', mock.Mock(read_bytes=lambda: b'FROM systemd')):
+                self.assertEqual(wrap.ensure_image(t, host), stdout.startswith('BUILT'))
             command, dockerfile = commands[0]
             self.assertIn('image inspect test-systemd', command)
             self.assertIn('build -q -t test-systemd', command)
