@@ -875,3 +875,19 @@ func TestTheMailServerIsRemovedDuringAnInvitationAndASignUp(t *testing.T) {
 		t.Fatalf("%d mails stayed behind", n)
 	}
 }
+
+func TestOnlyAdminsMakeTeamsAtFirst(t *testing.T) {
+	s, ctx := testService(t)
+	admin, _ := s.admin(t, ctx)
+	person, _ := s.account(t, ctx)
+	s.set(t, func(*signinrules.Rules) {})
+	for id, want := range map[string]bool{admin: true, person: false} {
+		if may, err := s.MayCreateTeam(ctx, id); err != nil || may != want {
+			t.Fatalf("%s: %v %v", id, may, err)
+		}
+	}
+	s.set(t, func(r *signinrules.Rules) { r.TeamCreation = signinrules.TeamsByEveryone })
+	if may, err := s.MayCreateTeam(ctx, person); err != nil || !may {
+		t.Fatalf("everyone: %v %v", may, err)
+	}
+}

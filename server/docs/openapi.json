@@ -16157,6 +16157,10 @@
           "hide_email": {
             "type": "boolean",
             "description": "Whether the console and the phone app show a stand-in for this account's email address. Changed with PATCH /v1/me/preferences."
+          },
+          "may_create_team": {
+            "type": "boolean",
+            "description": "Only on a server with its own accounts: whether this person may make a team there."
           }
         }
       },

@@ -1083,9 +1083,13 @@ func registerAuthRoutes(mux *http.ServeMux, opts Options) {
 	}
 	mux.HandleFunc("POST /v1/auth/logout", logout(opts.Auth))
 	mux.Handle("GET /v1/auth/csrf", requireAuth(opts.Auth, csrf(opts.Auth)))
-	meHandler := requireAuth(opts.Auth, me(opts.AccountPreferences))
+	var mayCreateTeam func(context.Context, string) (bool, error)
+	if opts.SignIn != nil {
+		mayCreateTeam = opts.SignIn.MayCreateTeam
+	}
+	meHandler := requireAuth(opts.Auth, me(opts.AccountPreferences, mayCreateTeam))
 	if opts.DeviceAuth != nil {
-		meHandler = requireAnyAuth(opts.Auth, opts.DeviceAuth, me(opts.AccountPreferences))
+		meHandler = requireAnyAuth(opts.Auth, opts.DeviceAuth, me(opts.AccountPreferences, mayCreateTeam))
 	}
 	mux.Handle("GET /v1/me", meHandler)
 	if opts.AccountPreferences != nil && opts.Auth != nil {

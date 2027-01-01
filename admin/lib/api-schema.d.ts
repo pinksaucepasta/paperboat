@@ -17325,6 +17325,8 @@ export interface components {
             workos_subject: string;
             /** @description Whether the console and the phone app show a stand-in for this account's email address. Changed with PATCH /v1/me/preferences. */
             hide_email: boolean;
+            /** @description Only on a server with its own accounts: whether this person may make a team there. */
+            may_create_team?: boolean;
         };
         Machine: {
             ownership: string;
