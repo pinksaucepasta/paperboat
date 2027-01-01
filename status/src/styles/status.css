@@ -273,17 +273,19 @@ main.col {
 .comp {
   padding: 12px 16px;
 }
-.comp + .comp {
+.group + .group {
   border-top: 1px solid var(--rule);
+}
+.comp.region {
+  padding-block: 4px 12px;
+  padding-left: 40px;
 }
 .comp-head {
   display: flex;
   align-items: center;
   gap: 8px;
-  width: 100%;
   min-height: 24px;
-  text-align: left;
-  border-radius: var(--radius);
+  margin-bottom: 6px;
 }
 .comp-name {
   font-size: 14px;
@@ -292,6 +294,9 @@ main.col {
   color: var(--ink);
   min-width: 0;
   overflow-wrap: anywhere;
+}
+.region .comp-name {
+  font-weight: 400;
 }
 .comp-state {
   font-size: 12px;
@@ -310,22 +315,6 @@ main.col {
 .comp-state.none {
   color: var(--fog);
 }
-.comp-more {
-  color: var(--fog);
-  font-size: 12px;
-  line-height: 16px;
-  display: inline-flex;
-  align-items: center;
-  gap: 2px;
-}
-.comp-more svg {
-  width: 12px;
-  height: 12px;
-  transition: transform 0.15s ease;
-}
-.comp-head[aria-expanded="true"] .comp-more svg {
-  transform: rotate(90deg);
-}
 .comp-up {
   margin-left: auto;
   color: var(--fog);
@@ -334,8 +323,14 @@ main.col {
   white-space: nowrap;
 }
 .comp-note {
-  margin: 0 0 6px;
+  margin: -4px 0 8px;
   color: var(--fog);
+  font-size: 12px;
+  line-height: 16px;
+}
+.region-impact {
+  margin-top: 6px;
+  color: var(--text);
   font-size: 12px;
   line-height: 16px;
 }
@@ -350,40 +345,6 @@ main.col {
   font-size: 12px;
   line-height: 16px;
   white-space: nowrap;
-}
-.comp-info {
-  display: inline-flex;
-  color: var(--fog);
-  cursor: default;
-}
-.comp-info svg {
-  width: 14px;
-  height: 14px;
-}
-.units[hidden] {
-  display: none;
-}
-.units {
-  margin: 10px 0 0 24px;
-  display: grid;
-  gap: 6px;
-}
-.unit {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-height: 20px;
-  font-size: 13px;
-  line-height: 20px;
-}
-.unit .ico {
-  width: 14px;
-  height: 14px;
-}
-.unit-state {
-  margin-left: auto;
-  color: var(--fog);
-  font-size: 12px;
 }
 
 /* 90-day bars */
@@ -423,18 +384,12 @@ main.col {
   outline-offset: 1px;
 }
 @media (max-width: 640px) {
-  .comp-more {
-    font-size: 0;
-  }
   .bars {
     gap: 1px;
   }
 }
 @media (pointer: coarse) {
   .btn {
-    min-height: 44px;
-  }
-  .comp-head {
     min-height: 44px;
   }
 }
@@ -637,8 +592,7 @@ details.incident > summary::-webkit-details-marker {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .btn,
-  .comp-more svg {
+  .btn {
     transition: none;
   }
 }
