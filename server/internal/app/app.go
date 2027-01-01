@@ -849,7 +849,7 @@ func New(opts Options) (*App, error) {
 			_ = store.Close()
 			return nil, fmt.Errorf("passkeys of the console: %w", err)
 		}
-		operatorAuthService.Changed, operatorAuthService.Notice = signIn.OperatorChangedTx, signIn.NoticeTx
+		operatorAuthService.Changed, operatorAuthService.Notice = signIn.OperatorChangedTx, signIn.AdminPanelNoticeTx
 		operatorActions.UseOwnAccounts(signIn.OperatorChangedTx)
 		teamService.UseLinks()
 		apiTokens.UseOwnAccounts()

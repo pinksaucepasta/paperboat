@@ -553,6 +553,20 @@ func TestTheNoticeOfANewPasswordNamesThePasskeysThatStay(t *testing.T) {
 	}
 }
 
+// A change that only the admin panel knows is not news for the console: without a mail it stands in the panel's audit log alone.
+func TestTheConsoleSaysNothingAboutTheAdminPanel(t *testing.T) {
+	s, ctx := testService(t)
+	admin, _ := s.admin(t, ctx)
+	if err := s.Store.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
+		return s.Operators.Notice(ctx, tx, admin, "A passkey for the admin panel was added")
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if n := s.count(t, `SELECT count(*) FROM paperboat.announcements WHERE audience_value=$1 AND title LIKE '%admin panel%'`, admin); n != 0 {
+		t.Fatalf("the console shows %d notices about the admin panel", n)
+	}
+}
+
 // A recovery code says that the authenticator is not at hand: no moment to ask for something new.
 func TestNoPasskeyIsOfferedAfterARecoveryCode(t *testing.T) {
 	s, ctx := testService(t)
