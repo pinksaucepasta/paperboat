@@ -15,5 +15,8 @@ const zoneQuery = (domain: string) =>
     retry: false,
   })
 
-/** The zone at the DNS provider that holds `domain`; undefined until it is known, or when DNS does not say. */
-export const useZone = (domain: string) => useQuery(zoneQuery(domain)).data ?? undefined
+/** The zone at the DNS provider that holds `domain`: undefined while it is looked up, null when DNS does not say. */
+export const useZone = (domain: string) => {
+  const { data, isPending } = useQuery(zoneQuery(domain))
+  return isPending ? undefined : (data ?? null)
+}
