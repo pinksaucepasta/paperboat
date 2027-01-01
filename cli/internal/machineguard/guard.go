@@ -94,6 +94,8 @@ type Config struct {
 	// BrowserDomain is recorded as the default local access domain before the CA is prepared, as pb install
 	// records it (container mode, where no install ran).
 	BrowserDomain string
+	// LoginUser is the user Paperboat is installed for.
+	LoginUser func() string
 	// ControlURL (root/install.json) is where RunInProcess discovers the local access domain when none is given or
 	// recorded yet (a fresh install): without one every protected machine name is refused.
 	ControlURL string

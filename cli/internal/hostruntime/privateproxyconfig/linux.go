@@ -22,39 +22,25 @@ const gnomeProxySchema = "org.gnome.system.proxy"
 
 // LinuxAdapter sets the GNOME proxy setting (org.gnome.system.proxy) of the login user's desktop session, which
 // Firefox reads on every desktop and Chrome on most. In a KDE session it also sets KDE's (kioslaverc), which Chrome reads
-// there. On every other desktop (Xfce, LXQt, a window manager) Chrome reads no setting: policy has the machine guard give
-// it the PAC. The worker runs with a fresh environment, so the session bus is found where systemd places it, and the
+// there. On every other desktop (Xfce, LXQt, a window manager) Chrome reads no setting, and NeedsPolicy says so. The worker runs with a fresh environment, so the session bus is found where systemd places it, and the
 // session from the user manager's environment. No bus or session means there is no desktop to configure yet.
 type LinuxAdapter struct {
 	runner CommandRunner
 	getenv func(string) string
 	isBus  func(string) bool
-	policy Policy
-	given  string // the PAC policy has now
 }
 
-// Policy gives this user's Chrome-family browsers the PAC where no desktop setting reaches them.
-type Policy interface {
-	Install(ctx context.Context, pacURL string) error
-	Remove(ctx context.Context) error
-}
-
-func NewLinuxAdapter(runner CommandRunner, getenv func(string) string, policy Policy) *LinuxAdapter {
-	return &LinuxAdapter{runner: runner, getenv: getenv, isBus: isSocket, policy: policy}
+func NewLinuxAdapter(runner CommandRunner, getenv func(string) string) *LinuxAdapter {
+	return &LinuxAdapter{runner: runner, getenv: getenv, isBus: isSocket}
 }
 func (a *LinuxAdapter) Name() string { return "linux-desktop" }
 
-// linuxState is the GNOME setting (Mode is "" where the system has none), in a KDE session KDE's, and the policy where
-// Chrome reads neither.
+// linuxState is the GNOME setting (Mode is "" where the system has none) and, in a KDE session, KDE's.
 type linuxState struct {
 	Mode, URL string
-	KDE       *kdeState    `json:",omitempty"`
-	Policy    *policyState `json:",omitempty"`
-}
-
-type policyState struct {
-	PAC      string // "" for none
-	EnvProxy bool   // the session names a proxy in its environment, which Chrome reads there
+	KDE       *kdeState `json:",omitempty"`
+	// Policy: Chrome reads neither. EnvProxy: it reads a proxy the session names in its environment instead.
+	Policy, EnvProxy bool `json:",omitempty"`
 }
 
 func isSocket(path string) bool {
@@ -109,7 +95,7 @@ func (a *LinuxAdapter) session(ctx context.Context, bus, dir string) (map[string
 }
 
 // proxyVariables are what Chrome reads where there is no desktop setting.
-var proxyVariables = []string{"auto_proxy", "all_proxy", "http_proxy", "https_proxy"}
+var proxyVariables = []string{"auto_proxy", "all_proxy", "http_proxy", "https_proxy", "AUTO_PROXY", "ALL_PROXY", "HTTP_PROXY", "HTTPS_PROXY"}
 
 // gnomeDesktops are those where Chrome reads the GNOME setting.
 var gnomeDesktops = []string{"GNOME", "Unity", "X-Cinnamon", "Deepin", "Pantheon", "UKUI", "MATE"}
@@ -128,7 +114,26 @@ func (a *LinuxAdapter) bus() (bus, dir string, err error) {
 	return bus, dir, nil
 }
 
-// Snapshot needs a desktop session with a setting Paperboat can write.
+// NeedsPolicy reports whether only a browser policy gives this user's Chrome the PAC, now that the settings are made. known is
+// false without a graphical session.
+func (a *LinuxAdapter) NeedsPolicy(ctx context.Context) (needed, known bool, err error) {
+	raw, err := a.Snapshot(ctx)
+	if UnsupportedOnly(err) {
+		return false, false, nil
+	}
+	var s linuxState
+	if err == nil {
+		err = json.Unmarshal(raw, &s)
+	}
+	if err != nil {
+		return false, false, err
+	}
+	other, err := a.Other(raw)
+	// KDE unset: the user logged in to KDE after the settings were made elsewhere.
+	return !other && (s.Policy || s.KDE != nil && s.KDE.Type == kdeNone), true, err
+}
+
+// Snapshot needs a graphical session.
 func (a *LinuxAdapter) Snapshot(ctx context.Context) (resultValue json.RawMessage, resultErr error) {
 	defer protectProxyResult(&resultErr)
 	bus, dir, err := a.bus()
@@ -157,9 +162,8 @@ func (a *LinuxAdapter) Snapshot(ctx context.Context) (resultValue json.RawMessag
 		}
 	}
 	gnome := has.Mode != "" && slices.ContainsFunc(gnomeDesktops, func(name string) bool { return slices.Contains(desktop, name) })
-	if has.KDE == nil && !gnome {
-		has.Policy = &policyState{PAC: a.given, EnvProxy: slices.ContainsFunc(proxyVariables, func(key string) bool { return session[key] != "" })}
-	}
+	has.Policy = has.KDE == nil && !gnome
+	has.EnvProxy = has.Policy && slices.ContainsFunc(proxyVariables, func(key string) bool { return session[key] != "" })
 	state, err := a.read(ctx, has)
 	if err != nil {
 		return nil, err
@@ -174,7 +178,7 @@ func (a *LinuxAdapter) read(ctx context.Context, has linuxState) (linuxState, er
 	if err != nil {
 		return linuxState{}, err
 	}
-	s := linuxState{Policy: has.Policy}
+	s := linuxState{Policy: has.Policy, EnvProxy: has.EnvProxy}
 	if has.Mode != "" {
 		mode, err := a.gsettings(ctx, bus, "get", gnomeProxySchema, "mode")
 		if err != nil {
@@ -199,7 +203,7 @@ func (a *LinuxAdapter) current(ctx context.Context, raw json.RawMessage) (now, p
 	if err := json.Unmarshal(raw, &prior); err != nil {
 		return now, prior, err
 	}
-	if prior.Mode == "" && prior.KDE == nil && prior.Policy == nil || (prior.Mode == "") != (prior.URL == "") {
+	if prior.Mode == "" && prior.KDE == nil && !prior.Policy || (prior.Mode == "") != (prior.URL == "") {
 		return now, prior, errors.New("invalid desktop proxy snapshot")
 	}
 	now, err = a.read(ctx, prior)
@@ -213,7 +217,7 @@ func (a *LinuxAdapter) Other(raw json.RawMessage) (bool, error) {
 		return false, err
 	}
 	return s.Mode == "'manual'" || s.Mode == "'auto'" && !httptransport.IsOwnPAC(strings.Trim(s.URL, `'"`)) ||
-		s.KDE != nil && s.KDE.other() || s.Policy != nil && s.Policy.EnvProxy, nil
+		s.KDE != nil && s.KDE.other() || s.EnvProxy, nil
 }
 
 func (a *LinuxAdapter) Install(ctx context.Context, raw json.RawMessage, pac string) (resultErr error) {
@@ -228,9 +232,6 @@ func (a *LinuxAdapter) Install(ctx context.Context, raw json.RawMessage, pac str
 	}
 	if prior.KDE != nil {
 		want.KDE = &kdeState{Version: prior.KDE.Version, Type: kdePAC, Script: pac}
-	}
-	if prior.Policy != nil {
-		want.Policy = &policyState{PAC: pac}
 	}
 	return a.write(ctx, want)
 }
@@ -250,22 +251,9 @@ func (a *LinuxAdapter) write(ctx context.Context, s linuxState) error {
 		}
 	}
 	if s.KDE != nil {
-		if err := a.writeKDE(ctx, bus, *s.KDE); err != nil {
-			return err
-		}
+		return a.writeKDE(ctx, bus, *s.KDE)
 	}
-	if s.Policy == nil || a.policy == nil { // an uninstall has none: the guard's purge undoes it
-		return nil
-	}
-	if s.Policy.PAC == "" {
-		err = a.policy.Remove(ctx)
-	} else {
-		err = a.policy.Install(ctx, s.Policy.PAC)
-	}
-	if err == nil {
-		a.given = s.Policy.PAC
-	}
-	return err
+	return nil
 }
 
 func gnomeURLIs(value, pac string) bool {

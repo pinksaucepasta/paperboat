@@ -17,7 +17,7 @@ import (
 )
 
 // The proxy keeps its port across restarts, because people put its SOCKS5 address in other apps. Ports are taken from
-// a small range below every system's ephemeral ports, next to the machine guard's PAC port (17391); each OS user's
+// a small range below every system's ephemeral ports, next to the machine guard's PAC port on the Mac (17391); each OS user's
 // proxy gets its own.
 const (
 	firstAccessPort = 17392

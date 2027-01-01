@@ -22,7 +22,7 @@ func (s kdeState) other() bool {
 
 // kde runs KDE's own config tool on kioslaverc in ~/.config, the one place Chrome reads whatever XDG_CONFIG_HOME says.
 func (a *LinuxAdapter) kde(ctx context.Context, bus, tool, version, key string, args ...string) (string, error) {
-	out, err := a.runner.Run(ctx, envCommand, append([]string{"DBUS_SESSION_BUS_ADDRESS=" + bus, "-u", "XDG_CONFIG_HOME",
+	out, err := a.runner.Run(ctx, envCommand, append([]string{"-u", "XDG_CONFIG_HOME", "DBUS_SESSION_BUS_ADDRESS=" + bus,
 		"/usr/bin/" + tool + version, "--file", "kioslaverc", "--group", "Proxy Settings", "--key", key}, args...)...)
 	return strings.TrimSpace(string(out)), err
 }

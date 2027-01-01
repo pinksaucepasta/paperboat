@@ -117,7 +117,7 @@ func (s *AccessService) Start(ctx context.Context) error {
 		}
 		observePrivateAccessAttempt(runContext, err)
 	} else if recoverFirst || proxy.idle() {
-		pacURL = ""
+		pacURL, recoverFirst = "", true // the monitor also withdraws what a hostd before this one left, for example with the exit node turned off since
 	} else if err := s.config.Configurator.Install(ctx, pacURL); err != nil {
 		if !noDesktop(err) {
 			cancel()

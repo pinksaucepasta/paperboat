@@ -1053,7 +1053,7 @@ func (d *paperboatd) runMachineGuard(ctx context.Context) error {
 	wait := d.backoffMin
 	for ctx.Err() == nil {
 		started := d.now()
-		err := d.runGuard(ctx, machineguard.Config{Container: d.container, TCPListeners: machineservices.GuardLister(), ControlURL: d.current().ControlURL})
+		err := d.runGuard(ctx, machineguard.Config{Container: d.container, LoginUser: d.LoginUser, TCPListeners: machineservices.GuardLister(), ControlURL: d.current().ControlURL})
 		if ctx.Err() != nil {
 			return nil
 		}

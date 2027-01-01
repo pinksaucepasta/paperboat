@@ -6,30 +6,20 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"log/slog"
 	"os"
 	"path/filepath"
 )
 
-// NewPlatformManager has no policy: it can only undo (Restore).
-func NewPlatformManager(stateRoot string) (*Manager, error) { return NewLinuxManager(stateRoot, nil) }
-
-// NewLinuxManager also gives browsers the PAC through policy where they read no desktop setting.
-func NewLinuxManager(stateRoot string, policy Policy) (*Manager, error) {
-	if home, err := os.UserHomeDir(); err == nil && policy != nil {
-		if err := keepKDEFile(home); err != nil {
-			slog.Warn("a browser that is open now follows the exit node only after it is opened again", "error", err)
-		}
-	}
-	return New(JournalPath(stateRoot), NewLinuxAdapter(ExecRunner{}, os.Getenv, policy))
+func NewPlatformManager(stateRoot string) (*Manager, error) {
+	return New(JournalPath(stateRoot), NewLinuxAdapter(ExecRunner{}, os.Getenv))
 }
 
 // BrowserProxy reads what this user's desktop proxy setting does now.
 func BrowserProxy(ctx context.Context) (Browser, error) {
-	return adapterBrowser(ctx, NewLinuxAdapter(ExecRunner{}, os.Getenv, nil), func(raw json.RawMessage) (bool, error) {
+	return adapterBrowser(ctx, NewLinuxAdapter(ExecRunner{}, os.Getenv), func(raw json.RawMessage) (bool, error) {
 		var state linuxState
 		err := json.Unmarshal(raw, &state)
-		return state.paperboat(browserPolicySet), err
+		return state.paperboat(BrowserPolicySet), err
 	})
 }
 
@@ -50,12 +40,12 @@ func syncProxyDirectory(path string) error {
 
 // paperboat reports that every setting of a state without another proxy is Paperboat's.
 func (s linuxState) paperboat(policySet func() bool) bool {
-	return (s.Mode == "" || s.Mode == "'auto'") && (s.KDE == nil || s.KDE.Type == kdePAC) && (s.Policy == nil || policySet())
+	return (s.Mode == "" || s.Mode == "'auto'") && ((s.KDE == nil || s.KDE.Type == kdePAC) && !s.Policy || policySet())
 }
 
-// keepKDEFile creates kioslaverc, with KDE's own default, for a KDE user who has none: a running Chrome only follows the
+// KeepKDEFile creates kioslaverc, with KDE's own default, for a KDE user who has none: a running Chrome only follows the
 // file if it was there when Chrome started.
-func keepKDEFile(home string) error {
+func KeepKDEFile(home string) error {
 	config := filepath.Join(home, ".config")
 	if _, err := os.Stat(filepath.Join(config, "kdeglobals")); err != nil {
 		return nil

@@ -26,9 +26,6 @@ import (
 // daemon registered ("tunnel_pac"), so a user's browser is pointed only at that user's tunnel proxy. A browser that is
 // open reads a PAC again only when its address changes, so every change of what a user is served gets a new address.
 
-// LeasePACPort is the loopback port of the guard's PAC endpoint.
-const LeasePACPort = 17391
-
 const (
 	maxLeasePACBody = 32 << 10
 	// directPAC is served to a caller with no registered PAC (no daemon, nothing published): it proxies nothing.

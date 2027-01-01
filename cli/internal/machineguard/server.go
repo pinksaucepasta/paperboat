@@ -661,12 +661,13 @@ func (g *guardServer) handle(ctx context.Context, conn controlConn, uid string, 
 	case "ssh_source_release":
 		return nil, g.releaseSSHSources(ctx, func(port int, source *sshSource) bool { return port == in.Port && source.owner == conn })
 	case "tunnel_pac":
+		if in.PAC != "" && !g.loginUser(uid) {
+			return nil, errors.New("only the user Paperboat is installed for can set the browsers' exit node")
+		}
 		return nil, g.setLeasePAC(conn, in.PAC)
 	case "switch":
-		if runtime.GOOS != "windows" { // hostd read the PAC to register it: the programs read it here
-			if err := g.armSwitch(uid, in.Keep); err != nil || runtime.GOOS == "darwin" || in.Self {
-				return nil, err
-			}
+		if runtime.GOOS == "darwin" || in.Self { // hostd read the PAC to register it: the programs read it here
+			return nil, g.armSwitch(uid, in.Keep)
 		}
 		if len(in.Reader) != 2 || usermode.Enabled() {
 			return nil, errors.New("invalid exit node switch")

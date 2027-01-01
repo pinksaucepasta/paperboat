@@ -14,7 +14,7 @@ import (
 
 // browserPolicyRoots is where the Chrome-family browsers on Linux read settings for every user of the computer. They take a
 // change while they run.
-var browserPolicyRoots = []string{"/etc/opt/chrome", "/etc/chromium", "/etc/opt/edge", "/etc/brave", "/etc/opt/vivaldi"}
+var browserPolicyRoots = []string{"/etc/opt/chrome", "/etc/chromium", "/etc/chromium-browser", "/etc/opt/edge", "/etc/brave", "/etc/opt/vivaldi"}
 
 // browserPolicyFile sorts before a company's own file, which then wins.
 const browserPolicyFile = "policies/managed/00-paperboat-exit-node.json"
@@ -46,13 +46,27 @@ func setBrowserPolicy(roots []string, pacURL string) error {
 		if companyProxy(filepath.Dir(path)) {
 			continue
 		}
-		err := os.MkdirAll(filepath.Dir(path), 0o755)
+		err := makeReadableDirs(filepath.Dir(path))
 		if err == nil {
 			err = atomicfile.Write(path, body, atomicfile.Options{Mode: 0o644, OwnerUID: -1, OwnerGID: -1})
 		}
 		failed = errors.Join(failed, err)
 	}
 	return failed
+}
+
+// makeReadableDirs is os.MkdirAll whose new folders every user can read: paperboatd's umask takes that away.
+func makeReadableDirs(folder string) error {
+	if _, err := os.Stat(folder); !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	if err := makeReadableDirs(filepath.Dir(folder)); err != nil {
+		return err
+	}
+	if err := os.Mkdir(folder, 0o755); err != nil {
+		return err
+	}
+	return os.Chmod(folder, 0o755)
 }
 
 // companyProxy reports that another file in folder sets a proxy.
@@ -83,8 +97,8 @@ func removeBrowserPolicy(roots []string) error {
 	return failed
 }
 
-// browserPolicySet reports that the browsers are pointed at Paperboat's PAC.
-func browserPolicySet() bool {
+// BrowserPolicySet reports that the browsers are pointed at Paperboat's PAC.
+func BrowserPolicySet() bool {
 	for _, root := range browserPolicyRoots {
 		var policy browserPolicy
 		body, err := os.ReadFile(filepath.Join(root, browserPolicyFile))

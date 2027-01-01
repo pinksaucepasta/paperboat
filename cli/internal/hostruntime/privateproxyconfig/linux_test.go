@@ -4,12 +4,11 @@ import (
 	"context"
 	"errors"
 	"path/filepath"
-	"slices"
 	"strings"
 	"testing"
 )
 
-// fakeDesktop is a user's session: the environment of their systemd manager, the GNOME setting, KDE's file and the guard.
+// fakeDesktop is a user's session: the environment of their systemd manager, the GNOME setting and KDE's file.
 type fakeDesktop struct {
 	session   string // what systemctl --user show-environment prints
 	gsettings bool
@@ -17,22 +16,32 @@ type fakeDesktop struct {
 	kdeTools  string // the Plasma version whose tools are installed
 	kdeType   string
 	kdeScript string
-	given     string // the PAC the guard serves this user's browsers
 	writes    int
-	buses     []string
-	fail      string // a command that fails
 }
 
-func (d *fakeDesktop) Run(_ context.Context, _ string, args ...string) ([]byte, error) {
+func (d *fakeDesktop) Run(_ context.Context, name string, args ...string) ([]byte, error) {
+	if name != envCommand {
+		return nil, errors.New("run without env")
+	}
+	// env takes its options before the first assignment, and then a command.
+	for len(args) > 1 && args[0] == "-u" {
+		args = args[2:]
+	}
+	if args[0] != "DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus" {
+		return nil, errors.New("run without the session bus")
+	}
+	for strings.Contains(args[0], "=") {
+		args = args[1:]
+	}
+	if !strings.HasPrefix(args[0], "/usr/bin/") {
+		return nil, errors.New("env: " + args[0] + ": no such file")
+	}
 	line := strings.Join(args, " ")
 	value := args[len(args)-1]
-	d.buses = append(d.buses, args[0])
 	tool := func(name string) bool {
 		return strings.Contains(line, "/usr/bin/"+name+d.kdeTools+" ") && d.kdeTools != ""
 	}
 	switch {
-	case d.fail != "" && strings.Contains(line, d.fail):
-		return nil, errors.New("failed")
 	case strings.Contains(line, "show-environment"):
 		return []byte(d.session), nil
 	case strings.Contains(line, "/usr/bin/gsettings") && !d.gsettings:
@@ -64,14 +73,15 @@ func (d *fakeDesktop) Run(_ context.Context, _ string, args ...string) ([]byte, 
 	return nil, nil
 }
 
-func (d *fakeDesktop) Install(_ context.Context, pac string) error { d.given = pac; return nil }
-func (d *fakeDesktop) Remove(context.Context) error                { d.given = ""; return nil }
+func (d *fakeDesktop) adapter() *LinuxAdapter {
+	a := NewLinuxAdapter(d, func(key string) string { return map[string]string{"XDG_RUNTIME_DIR": "/run/user/1000"}[key] })
+	a.isBus = func(path string) bool { return path == "/run/user/1000/bus" }
+	return a
+}
 
 func (d *fakeDesktop) manager(t *testing.T, journal string) *Manager {
 	t.Helper()
-	a := NewLinuxAdapter(d, func(key string) string { return map[string]string{"XDG_RUNTIME_DIR": "/run/user/1000"}[key] }, d)
-	a.isBus = func(path string) bool { return path == "/run/user/1000/bus" }
-	manager, err := New(journal, a)
+	manager, err := New(journal, d.adapter())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -109,10 +119,10 @@ func TestLinuxSetsWhatTheBrowsersOfEachDesktopRead(t *testing.T) {
 				if c.kde {
 					want.kdeType, want.kdeScript = "2", pac
 				}
-				if c.policy {
-					want.given = pac
+				if needed, known, err := d.adapter().NeedsPolicy(t.Context()); needed != c.policy || !known || err != nil {
+					t.Fatalf("needs the policy: %v known: %v %v", needed, known, err)
 				}
-				if d.mode != want.mode || d.url != want.url || d.kdeType != want.kdeType || d.kdeScript != want.kdeScript || d.given != want.given {
+				if d.mode != want.mode || d.url != want.url || d.kdeType != want.kdeType || d.kdeScript != want.kdeScript {
 					t.Fatalf("got %+v\nwant %+v", d, want)
 				}
 			}
@@ -124,14 +134,11 @@ func TestLinuxSetsWhatTheBrowsersOfEachDesktopRead(t *testing.T) {
 				t.Fatal(err)
 			}
 			check(next)
-			if slices.ContainsFunc(d.buses, func(bus string) bool { return bus != "DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus" }) {
-				t.Fatalf("a command ran without the session bus: %v", d.buses)
-			}
 			d.session = "HOME=/home/u" // logged out of the desktop
 			if err := d.manager(t, journal).Remove(t.Context()); err != nil {
 				t.Fatal(err)
 			}
-			if d.mode != "'none'" || d.url != "'http://old.example.test/p.pac'" || d.kdeType != "" && d.kdeType != "0" || d.kdeScript != "" || d.given != "" {
+			if d.mode != "'none'" || d.url != "'http://old.example.test/p.pac'" || d.kdeType != "" && d.kdeType != "0" || d.kdeScript != "" {
 				t.Fatalf("not put back: %+v", d)
 			}
 		})
@@ -148,7 +155,7 @@ func TestLinuxLeavesAnotherProxyInPlace(t *testing.T) {
 		"environment's, Xfce": {session: "XDG_CURRENT_DESKTOP=XFCE\nhttps_proxy=http://proxy.example.test", mode: "'none'", url: "''"},
 	} {
 		d.gsettings = true
-		if err := d.manager(t, filepath.Join(t.TempDir(), "j")).Install(t.Context(), ownPAC); !errors.Is(err, ErrOtherProxy) || d.writes != 0 || d.given != "" {
+		if err := d.manager(t, filepath.Join(t.TempDir(), "j")).Install(t.Context(), ownPAC); !errors.Is(err, ErrOtherProxy) || d.writes != 0 {
 			t.Errorf("%s: err=%v %+v", name, err, d)
 		}
 	}
@@ -157,23 +164,28 @@ func TestLinuxLeavesAnotherProxyInPlace(t *testing.T) {
 // A lingering user has a bus but no session: nothing is written until they log in.
 func TestLinuxWithoutASessionWritesNothing(t *testing.T) {
 	d := &fakeDesktop{session: "HOME=/home/u", gsettings: true}
-	if err := d.manager(t, filepath.Join(t.TempDir(), "j")).Install(t.Context(), ownPAC); !UnsupportedOnly(err) || d.writes != 0 || d.given != "" {
+	if err := d.manager(t, filepath.Join(t.TempDir(), "j")).Install(t.Context(), ownPAC); !UnsupportedOnly(err) || d.writes != 0 {
 		t.Fatalf("err=%v %+v", err, d)
 	}
 }
 
-// A new address that could not be set everywhere leaves the browsers on the address before, never without one.
-func TestLinuxFailedRefreshKeepsTheAddressBefore(t *testing.T) {
-	d := &fakeDesktop{session: "XDG_CURRENT_DESKTOP=XFCE", gsettings: true, mode: "'none'", url: "''"}
-	manager := d.manager(t, filepath.Join(t.TempDir(), "j"))
-	if err := manager.Install(t.Context(), ownPAC); err != nil {
-		t.Fatal(err)
-	}
-	d.fail = " set org.gnome.system.proxy mode"
-	if err := manager.Refresh(t.Context(), strings.Replace(ownPAC, "f.pac", "e.pac", 1)); err == nil {
-		t.Fatal("the failure is not reported")
-	}
-	if d.given != ownPAC || d.mode != "'auto'" {
-		t.Fatalf("%+v", d)
+// The settings were made on another desktop: the browsers of the one the user is logged in to now still get the PAC, unless it
+// has a proxy of its own.
+func TestLinuxNeedsPolicyFollowsTheDesktop(t *testing.T) {
+	for _, c := range []struct {
+		desktop       fakeDesktop
+		needed, known bool
+	}{
+		{fakeDesktop{session: "XDG_CURRENT_DESKTOP=KDE", kdeTools: "6"}, true, true},
+		{fakeDesktop{session: "XDG_CURRENT_DESKTOP=KDE", kdeTools: "6", kdeType: "1"}, false, true},
+		{fakeDesktop{session: "XDG_CURRENT_DESKTOP=GNOME"}, false, true},
+		{fakeDesktop{session: "XDG_CURRENT_DESKTOP=XFCE"}, true, true},
+		{fakeDesktop{session: "XDG_CURRENT_DESKTOP=XFCE\nHTTPS_PROXY=http://proxy.example.test"}, false, true},
+		{fakeDesktop{session: "HOME=/home/u"}, false, false},
+	} {
+		c.desktop.gsettings, c.desktop.mode, c.desktop.url = true, "'auto'", "'"+ownPAC+"'"
+		if needed, known, err := c.desktop.adapter().NeedsPolicy(t.Context()); needed != c.needed || known != c.known || err != nil {
+			t.Errorf("%q: needed=%v known=%v %v", c.desktop.session, needed, known, err)
+		}
 	}
 }

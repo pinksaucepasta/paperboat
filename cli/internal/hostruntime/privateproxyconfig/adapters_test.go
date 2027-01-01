@@ -74,7 +74,7 @@ func TestMacMatchesIgnoresRetainedURLOnlyWhenProxyIsDisabled(t *testing.T) {
 
 func TestLinuxRequiresADesktopSessionBus(t *testing.T) {
 	r := &scriptedRunner{}
-	a := NewLinuxAdapter(r, func(string) string { return "" }, nil)
+	a := NewLinuxAdapter(r, func(string) string { return "" })
 	a.isBus = func(string) bool { return false }
 	if _, err := a.Snapshot(context.Background()); !errors.Is(err, ErrUnsupported) {
 		t.Fatalf("err=%v", err)
@@ -320,7 +320,7 @@ func TestManagerMacInterruptedOriginalRestorationRecovery(t *testing.T) {
 }
 
 func TestAdaptersPreserveSnapshotParserCausesWithoutPrivateText(t *testing.T) {
-	adapters := []Adapter{NewLinuxAdapter(&scriptedRunner{}, func(string) string { return "GNOME" }, nil), NewMacOSAdapter(&scriptedRunner{}), NewWindowsAdapter(&fakeRegistry{interactive: true})}
+	adapters := []Adapter{NewLinuxAdapter(&scriptedRunner{}, func(string) string { return "GNOME" }), NewMacOSAdapter(&scriptedRunner{}), NewWindowsAdapter(&fakeRegistry{interactive: true})}
 	for _, adapter := range adapters {
 		t.Run(adapter.Name(), func(t *testing.T) {
 			err := adapter.Restore(t.Context(), json.RawMessage(`{"private-proxy-payload":`))

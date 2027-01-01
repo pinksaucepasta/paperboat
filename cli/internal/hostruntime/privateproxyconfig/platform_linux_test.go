@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"syscall"
 	"testing"
 )
 
@@ -14,7 +15,7 @@ func TestKDEFileIsThereBeforeTheBrowserStarts(t *testing.T) {
 	if err := os.Mkdir(filepath.Dir(file), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if err := keepKDEFile(home); err != nil {
+	if err := KeepKDEFile(home); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := os.Stat(file); !errors.Is(err, os.ErrNotExist) {
@@ -24,7 +25,7 @@ func TestKDEFileIsThereBeforeTheBrowserStarts(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, content := range []string{"[Proxy Settings]\nProxyType=0\n", "the user's own"} {
-		if err := keepKDEFile(home); err != nil {
+		if err := KeepKDEFile(home); err != nil {
 			t.Fatal(err)
 		}
 		if got, err := os.ReadFile(file); err != nil || string(got) != content {
@@ -49,8 +50,16 @@ func TestBrowserPolicyComesAndGoesAndLeavesACompanysAlone(t *testing.T) {
 	if err := setBrowserPolicy(roots, "http://elsewhere.example.test/p.pac"); !errors.Is(err, ErrUntrustedPAC) {
 		t.Fatalf("a foreign PAC was taken: %v", err)
 	}
-	if err := setBrowserPolicy(roots, ownPAC); err != nil {
+	before := syscall.Umask(0o077) // paperboatd's
+	err := setBrowserPolicy(roots, ownPAC)
+	syscall.Umask(before)
+	if err != nil {
 		t.Fatal(err)
+	}
+	for path, mode := filepath.Join(roots[0], browserPolicyFile), os.FileMode(0o644); path != etc; path, mode = filepath.Dir(path), 0o755 {
+		if info, err := os.Stat(path); err != nil || info.Mode().Perm() != mode {
+			t.Fatalf("the user's browser cannot read %s: %v %v", path, info, err)
+		}
 	}
 	var policy map[string]map[string]string
 	body, err := os.ReadFile(filepath.Join(roots[0], browserPolicyFile))

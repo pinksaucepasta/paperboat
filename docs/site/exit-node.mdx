@@ -68,7 +68,7 @@ If Paperboat itself is stopped on your computer, the proxy setting is put back a
 |---|---|---|
 | macOS | Sets an automatic proxy on each active network service. | A service with another proxy set is left alone. |
 | Windows | Sets the signed-in user's automatic proxy. | A manual proxy or proxy policy is left alone. |
-| Linux | Sets the GNOME and KDE proxy settings. On other desktops and window managers, Chrome, Chromium, Edge, Brave and Vivaldi get a browser policy. | Another proxy is left alone. Under a browser policy an open browser follows within about 5 seconds, and its menu says it is managed while the exit node is on. Without a desktop, use the SOCKS5 address. |
+| Linux | Sets the GNOME and KDE proxy settings. On other desktops and window managers, Chrome, Chromium, Edge, Brave and Vivaldi get a browser policy. | Another proxy is left alone. Under a browser policy an open browser follows within about 5 seconds, and its menu says it is managed while the exit node is on. The policy is for the whole computer: browsers of its other users go out directly meanwhile, also past a proxy they set themselves. Without a desktop, use the SOCKS5 address. |
 
 When you turn it on or off, Paperboat ends connections that programs still have open directly, so an open browser switches at once. If `pb exit status` says some may remain, close and reopen the program.
 

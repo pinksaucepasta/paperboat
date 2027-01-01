@@ -111,3 +111,6 @@ func leaseProxyLeftover(stateDir string) error {
 	}
 	return nil
 }
+
+// loginUser: every user has their own hostd's PAC here, and the setting is for the whole Mac.
+func (g *guardServer) loginUser(string) bool { return true }

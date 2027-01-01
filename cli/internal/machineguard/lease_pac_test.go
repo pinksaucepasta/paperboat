@@ -3,6 +3,7 @@ package machineguard
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -75,7 +76,8 @@ func TestLeasePACHandlerServesAttributedUserOnly(t *testing.T) {
 
 // refusing is body as it is served while its hostd is away: another user could take that hostd's port.
 func refusing(body string) string {
-	return strings.NewReplacer("127.0.0.1:1'", "127.0.0.1:17391'", "127.0.0.1:2'", "127.0.0.1:17391'").Replace(body)
+	guard := fmt.Sprintf("127.0.0.1:%d'", LeasePACPort)
+	return strings.NewReplacer("127.0.0.1:1'", guard, "127.0.0.1:2'", guard).Replace(body)
 }
 
 // A user's PAC outlives a guard restart and a hostd that went away, until that hostd's user withdraws it. Without the
