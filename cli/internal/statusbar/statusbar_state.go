@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"strings"
 	"time"
+
+	"github.com/charmbracelet/x/ansi/parser"
 )
 
 func (b *Bar) SetIdentity(computer, terminal string) {
@@ -47,17 +49,24 @@ func (b *Bar) restoreTitleLocked() {
 }
 
 // SetConnection shows the state of the link. A link that stopped answering takes the bar's row back from a full-screen
-// application, or a person typing into one would see nothing at all. The bar then stays until the application ends, as
-// REC does. The remote size is the caller's to send once the link answers: now it could only wait for one.
-func (b *Bar) SetConnection(state string) {
+// application, or a person typing into one would see nothing at all. Once connected the row goes back to the application,
+// unless REC or the settings keep the bar there: released says so, and the caller has the application draw it again. The
+// remote size is the caller's to send once the link answers: now it could only wait for one.
+func (b *Bar) SetConnection(state string) (released bool) {
 	b.mu.Lock()
+	defer b.mu.Unlock()
 	b.connection = safeLabel(state)
 	if state == "reconnecting" && b.suspended {
 		b.suspended = false
 		b.scrollDirty = true
 	}
+	if state == "connected" && b.alternate && b.activeLocked() && b.fullscreen == FullscreenHide && !b.recording &&
+		b.ansiState == byte(parser.GroundState) && !b.appCursorSaved && !b.synchronized {
+		b.clearLocked()
+		b.suspended, released = true, true
+	}
 	b.drawLocked()
-	b.mu.Unlock()
+	return released
 }
 
 // SetTransport records the transport used by the active terminal connection.

@@ -790,6 +790,7 @@ func actionConnectTargetInDirectory(cobraCommand *cobra.Command, c *command.Cont
 		}
 		if event == tunnel.ReconnectRecovered {
 			bar.ResetRemoteState()
+			bar.SetConnection("connected") // first: a full-screen application gets its last row back
 			cols, rows := remoteSize()
 			_ = forceTerminalRedraw(conn, rows, cols)
 		}
@@ -819,13 +820,13 @@ func actionConnectTargetInDirectory(cobraCommand *cobra.Command, c *command.Cont
 			bar.SetConnection("reconnecting")
 			bar.LoadingPersistent(notice)
 		case tunnel.ReconnectResumed:
-			cols, rows := remoteSize()
-			_ = conn.Resize(rows, cols) // a full-screen application may have lost its last row to the bar
-			bar.SetConnection("connected")
+			if bar.SetConnection("connected") {
+				cols, rows := remoteSize()
+				_ = forceTerminalRedraw(conn, rows, cols) // the remote's size never changed: only a change makes it draw
+			}
 			bar.Notice(notice)
 		case tunnel.ReconnectRecovered:
 			bar.RecoverFailureFor("connection")
-			bar.SetConnection("connected")
 			bar.Notice(notice)
 		case tunnel.ReconnectFailed:
 			bar.SetConnection("failed")

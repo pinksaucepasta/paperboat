@@ -865,7 +865,18 @@ func TestReconnectingIsShownInFullscreenApplications(t *testing.T) {
 		}
 		shown = append(shown, buffer[:n]...)
 	}
+	if released := bar.SetConnection("connected"); !released {
+		t.Fatal("the application is not asked to draw its last row again")
+	}
+	if _, rows := bar.RemoteSize(); rows != 24 || !bar.suspended {
+		t.Fatalf("connected again: rows = %d suspended=%t, want the whole screen", rows, bar.suspended)
+	}
 	bar.SetViewportChanged(nil)
+	bar.SetRecording(true)
+	if bar.SetConnection("connected") || bar.suspended {
+		t.Fatal("REC lost its row")
+	}
+	bar.SetRecording(false)
 	_, _ = bar.Write([]byte("\x1b[?1049l"))
 	_, _ = bar.Write([]byte("\x1b[?1049h"))
 	if _, rows := bar.RemoteSize(); rows != 24 || !bar.suspended {
