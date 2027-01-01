@@ -372,3 +372,14 @@ func TestTheFirstKeyQuestionSaysWhatTheKeyMayDo(t *testing.T) {
 		}
 	}
 }
+
+func TestANewInstallationSaysWhenTheMachineIsTooSmall(t *testing.T) {
+	if got := installationNeeds(1 << 30); got != "Needs 2 GB of memory; this machine has 1.0 GB" {
+		t.Errorf("1 GB: %q", got)
+	}
+	for _, enough := range []uint64{0, 1900 << 20, 4 << 30} { // 0: not known
+		if got := installationNeeds(enough); got != "" {
+			t.Errorf("%d: %q", enough, got)
+		}
+	}
+}

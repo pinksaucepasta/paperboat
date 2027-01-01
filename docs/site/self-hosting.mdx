@@ -17,6 +17,17 @@ A server you run has no plan limits.
 - A public IP address. A node on a private address (a home LAN, a container) is refused.
 - For the whole of Paperboat: a domain (or a part of one) at a DNS provider Paperboat supports, such as Cloudflare, with an API token that may edit the zone (Cloudflare: **Zone / DNS / Edit** and **Zone / Zone / Read**). Paperboat makes every DNS record itself.
 
+### Size of the server
+
+For the whole of Paperboat on one machine:
+
+| | Minimum | Recommended |
+|---|---|---|
+| CPU | 1 vCPU | 2 vCPU |
+| Memory | 2 GB | 4 GB |
+| Disk | 20 GB | 40 GB |
+| Files and errors | Your own S3 storage, no error tracker | Paperboat's own file storage and error tracker |
+
 ### Open these ports
 
 For a machine that runs everything:
