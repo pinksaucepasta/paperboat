@@ -38,20 +38,21 @@ Your choice stays until you turn it off or sign out.
 
 ## What goes through it
 
-**On a computer:**
+**On a computer** it is the system proxy: browsers and other programs that follow it go through the exit node, over TCP only. Programs that ignore the proxy, and everything over UDP (voice and video calls in the browser, games, other programs' DNS lookups), go out directly; so do Chrome's and Edge's own Secure DNS lookups. Browsers load HTTP/3 sites over HTTP/2 meanwhile.
 
-- Web browsing and programs that use the system proxy.
-- Programs you point at the SOCKS5 address that `pb exit use` prints, for example:
+**On a phone** it is a VPN: TCP and UDP of all apps to public addresses go through the exit node, and names are looked up there (unless Android's **Private DNS** is set to a host name). Your local network stays direct. Ping does not work through it.
 
-  ```sh
-  curl -x socks5h://127.0.0.1:<port> https://example.com
-  ```
+## Check your address
 
-Everything else uses your own network. This carries TCP connections only, not UDP. Local networks, private addresses, names ending in `.local`, `.lan`, `.internal` or `.home.arpa`, your private names, and the Paperboat server and console also stay direct.
+Open any "what is my IP address" website before and after `pb exit use`. The browser should now show the exit node's address.
 
-**On a phone:** all apps' traffic to public addresses. Your local network stays direct.
+A program that follows no proxy keeps showing your own. To send one through, point it at the SOCKS5 address that `pb exit use` prints:
 
-Names are looked up by the exit node. Paperboat does not change your computer's DNS or VPN settings.
+```sh
+curl -x socks5h://127.0.0.1:<port> <address-check-site>
+```
+
+Local networks, private addresses, names ending in `.local`, `.lan`, `.internal` or `.home.arpa`, your private names, and the Paperboat server and console always stay direct. Paperboat does not change your computer's DNS or VPN settings.
 
 ## If the exit node goes away
 
