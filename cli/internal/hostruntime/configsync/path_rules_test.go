@@ -369,7 +369,7 @@ func TestMappedSnapshotBoundsZeroByteEntriesAndHonorsCancellation(t *testing.T) 
 	}
 	policy := testRuntimeDescriptor().Policy
 	policy.ManifestMaxLines = 2
-	if _, err := m.Snapshot(policy, manifest, home, true); !errors.Is(err, ErrSnapshotInvalid) {
+	if _, err := m.Snapshot(policy, manifest, home, true); !errors.Is(err, ErrTooManyFiles) || !strings.Contains(err.Error(), "at most 2") {
 		t.Fatalf("unbounded zero-byte entries: %v", err)
 	}
 	ctx, cancel := context.WithCancel(context.Background())

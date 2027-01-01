@@ -47,6 +47,15 @@ func TestConfigStatusNamesSkippedPaths(t *testing.T) {
 	}
 }
 
+// A file over a limit names the limit and what to do.
+func TestConfigStatusNamesTheSizeLimit(t *testing.T) {
+	item := api.ConfigSyncEnvironmentState{Skipped: []api.ConfigSyncPathSummary{{Path: "cfg/big", Reason: "max_file_bytes", Detail: "at most 25 MiB"}}}
+	want := `  skipped cfg/big: too large to sync (at most 25 MiB per file); leave it out with "exclude", or make it smaller`
+	if lines := configSkippedLines(item); len(lines) != 1 || lines[0] != want {
+		t.Fatalf("lines = %q, want %q", lines, want)
+	}
+}
+
 // A file another account owns names that owner, so the user knows whose file to fix.
 func TestConfigStatusNamesOwnerOfForeignFile(t *testing.T) {
 	var item api.ConfigSyncEnvironmentState

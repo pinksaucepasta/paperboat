@@ -43,14 +43,17 @@ type RepositoryReadAccess struct {
 func (RepositoryReadAccess) String() string     { return "repository read access (redacted)" }
 func (a RepositoryReadAccess) GoString() string { return a.String() }
 
-// Bootstrap repositories are configuration-sized: unrelated repository payload
-// is limited to 64 MiB, 10,000 objects and 16 MiB per inflated object. No working
-// tree, hooks, scripts, publication or mapped destination is opened.
-const repositoryReadMaxBytes int64 = 64 << 20
-const repositoryReadMaxObjectBytes int64 = 16 << 20
-const repositoryReadMaxObjects = 10000
+// A whole history is read: these keep a broken repository from filling the disk (pack), the memory (one object) or hours
+// of time (all objects inflated). No working tree, hooks, scripts, publication or mapped destination is opened.
+const repositoryReadMaxBytes = localMaxBytes
+const repositoryReadMaxObjects = localMaxObjects
+const repositoryReadMaxObjectBytes int64 = 100 << 20
+const repositoryReadMaxInflatedBytes int64 = 10 << 30
 
-var ErrRepositoryReadLimit = errors.New("repository bootstrap exceeds read limits")
+// RepositoryReadLimits names the limits above to a person.
+const RepositoryReadLimits = "500 MiB, 10 GiB unpacked, 100,000 objects, 100 MiB per file"
+
+var ErrRepositoryReadLimit = errors.New("repository exceeds the read limits")
 
 // The granted branch must already exist: config sync reads and fast-forwards
 // it and never creates the first commit or branch.
@@ -81,7 +84,7 @@ func readSharedRepositoryConfig(ctx context.Context, root, credentialRoot string
 		return fail(ErrAuthorization)
 	}
 	defaults := DefaultSourceConfigLimits()
-	if limits.MaxBytes <= 0 || limits.MaxBytes > defaults.MaxBytes || limits.MaxPaths <= 0 || limits.MaxPaths > defaults.MaxPaths || limits.MaxPatterns <= 0 || limits.MaxPatterns > defaults.MaxPatterns || limits.MaxPatternBytes <= 0 || limits.MaxPatternBytes > defaults.MaxPatternBytes {
+	if limits.MaxBytes <= 0 || limits.MaxBytes > defaults.MaxBytes || limits.MaxPaths <= 0 || limits.MaxPaths > defaults.MaxPaths || limits.MaxPatternBytes <= 0 || limits.MaxPatternBytes > defaults.MaxPatternBytes {
 		return fail(ErrSourceConfigInvalid)
 	}
 	if shared := access.SharedConfig; shared != nil {
@@ -90,9 +93,6 @@ func readSharedRepositoryConfig(ctx context.Context, root, credentialRoot string
 		}
 		if shared.Content == "" {
 			return SourceConfig{}, shared.Revision, nil
-		}
-		if len(shared.Content) > limits.MaxBytes {
-			return fail(ErrSourceConfigInvalid)
 		}
 		if source, err = ParseSourceConfig([]byte(shared.Content), limits); err != nil {
 			return fail(err)
@@ -185,8 +185,11 @@ func readSharedRepositoryConfig(ctx context.Context, root, credentialRoot string
 	if err != nil {
 		return fail(sanitizeGitError(err))
 	}
-	if !file.Mode.IsRegular() || file.Size > int64(limits.MaxBytes) {
+	if !file.Mode.IsRegular() {
 		return fail(ErrSourceConfigInvalid)
+	}
+	if file.Size > int64(limits.MaxBytes) {
+		return fail(sourceConfigTooLarge(file.Size, limits))
 	}
 	reader, err := file.Reader()
 	if err != nil {
@@ -205,9 +208,6 @@ func readSharedRepositoryConfig(ctx context.Context, root, credentialRoot string
 		return fail(repositoryUnavailableFailure(closeErr))
 	}
 	defer clear(data)
-	if len(data) > limits.MaxBytes {
-		return fail(ErrSourceConfigInvalid)
-	}
 	source, err = ParseSourceConfig(data, limits)
 	if err != nil {
 		return fail(err)
@@ -375,7 +375,7 @@ func (o *repositoryReadObserver) OnHeader(count uint32) error {
 }
 func (o *repositoryReadObserver) OnInflatedObjectHeader(_ plumbing.ObjectType, size, pos int64) error {
 	o.bytes += size
-	if size < 0 || size > repositoryReadMaxObjectBytes || o.bytes > repositoryReadMaxBytes {
+	if size < 0 || size > repositoryReadMaxObjectBytes || o.bytes > repositoryReadMaxInflatedBytes {
 		return ErrRepositoryReadLimit
 	}
 	return nil

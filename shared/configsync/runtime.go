@@ -39,6 +39,9 @@ type PathRule struct {
 	Exclude        []string `json:"exclude"`
 }
 
+// MaxPathRules bounds the paths of one config sync: each is compared with every other, on the server too.
+const MaxPathRules = 1000
+
 // RepositoryBinding names one repository of an assignment and where it lives.
 type RepositoryBinding struct {
 	RepositoryID string `json:"repository_id"`

@@ -42,7 +42,8 @@ var (
 	ErrRepositoryNotAllowed error = repositoryNotAllowed{}
 )
 
-const maxControlResponseBytes = 64 << 10
+// An assignment carries its path rules, and a repository access its shared file, as a plan does.
+const maxControlResponseBytes = configsync.MaxPlanBytes
 
 type TokenSource interface {
 	Token(context.Context) (string, error)

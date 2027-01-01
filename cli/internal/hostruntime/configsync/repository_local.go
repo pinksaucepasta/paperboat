@@ -62,13 +62,16 @@ func openLocalRepositoryContext(ctx context.Context, path string) (*git.Reposito
 				return err
 			}
 			count++
-			if count > localMaxObjects || d.Type()&os.ModeSymlink != 0 {
+			if count > localMaxObjects {
+				return ErrRepositoryReadLimit
+			}
+			if d.Type()&os.ModeSymlink != 0 {
 				return ErrGitRepositoryInvalid
 			}
 			return nil
 		})
 		if err != nil {
-			if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+			if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) || errors.Is(err, ErrRepositoryReadLimit) {
 				return nil, err
 			}
 			return nil, ErrGitRepositoryInvalid

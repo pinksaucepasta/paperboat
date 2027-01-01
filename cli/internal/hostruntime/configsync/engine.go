@@ -510,6 +510,10 @@ func (e *Engine) syncNow(ctx context.Context) error {
 		e.status.State = "error"
 		e.status.ErrorCode = "repository_credentials_required"
 		e.status.RecoveryActions = []string{"configure_repository_credentials"}
+	case errors.Is(err, ErrTooManyFiles):
+		e.status.State = "error"
+		e.status.ErrorCode = "too_many_files"
+		e.status.RecoveryActions = []string{"fix_path_rules"}
 	case errors.Is(err, ErrPathRuleInvalid):
 		e.status.State = "error"
 		e.status.ErrorCode = "config_path_invalid"
@@ -571,6 +575,7 @@ func retryableSyncError(err error) bool {
 		!errors.Is(err, ErrManifestUnsafePath) &&
 		!errors.Is(err, ErrBaselineInvalid) &&
 		!errors.Is(err, ErrPathRuleInvalid) &&
+		!errors.Is(err, ErrTooManyFiles) &&
 		(!errors.Is(err, ErrRepositoryCredentials) || errors.Is(err, ErrRepositoryUnavailable)) &&
 		!errors.Is(err, ErrConfigurationChanged) &&
 		!errors.Is(err, ErrSourceConfigInvalid)

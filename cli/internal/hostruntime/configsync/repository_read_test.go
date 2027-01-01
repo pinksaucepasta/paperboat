@@ -147,6 +147,14 @@ func TestRepositoryReadPackLimits(t *testing.T) {
 	if !errors.Is(observer.OnInflatedObjectHeader(plumbing.BlobObject, repositoryReadMaxObjectBytes+1, 0), ErrRepositoryReadLimit) {
 		t.Fatal("inflated object unbounded")
 	}
+	// A history of many versions unpacks to far more than its pack.
+	observer = &repositoryReadObserver{bytes: repositoryReadMaxInflatedBytes - 1}
+	if err := observer.OnInflatedObjectHeader(plumbing.BlobObject, 1, 0); err != nil {
+		t.Fatal("history at the limit refused", err)
+	}
+	if !errors.Is(observer.OnInflatedObjectHeader(plumbing.BlobObject, 1, 0), ErrRepositoryReadLimit) {
+		t.Fatal("inflated history unbounded")
+	}
 }
 
 func TestRepositoryReadRejectsOversizedInflatedPack(t *testing.T) {

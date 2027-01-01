@@ -263,6 +263,8 @@ func configStatus(c *command.Context) error {
 			fmt.Fprintln(c.Writer, "  Waiting for your yes: the config sync files changed. Run `pb config sync apply` on this machine to approve them.")
 		case "configuration_invalid":
 			fmt.Fprintln(c.Writer, "  Fix this machine's config-sync.jsonc file, then run pb config sync validate and pb config sync apply.")
+		case "too_many_files":
+			fmt.Fprintln(c.Writer, "  The synced folders hold too many files (at most 20,000). Leave some out with \"exclude\" in the config sync file, then run pb config sync apply.")
 		case "repository_not_allowed":
 			fmt.Fprintln(c.Writer, "  The team's access policy does not let this machine use this repository. Run pb config sync apply on it.")
 		case "repository_unreachable":
@@ -300,6 +302,12 @@ func configSkippedLines(item api.ConfigSyncEnvironmentState) []string {
 		reason := strings.ReplaceAll(skipped.Reason, "_", " ")
 		if skipped.Reason == "owned_by_other_user" && skipped.Detail != "" {
 			reason = "owned by " + skipped.Detail + ", not you, Administrators or SYSTEM"
+		}
+		switch skipped.Reason {
+		case "max_file_bytes":
+			reason = "too large to sync (" + skipped.Detail + " per file); leave it out with \"exclude\", or make it smaller"
+		case "max_batch_bytes":
+			reason = "too much to sync (" + skipped.Detail + " in all); leave large files out with \"exclude\""
 		}
 		lines = append(lines, fmt.Sprintf("  skipped %s: %s", skipped.Path, reason))
 	}

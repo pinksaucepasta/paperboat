@@ -280,7 +280,7 @@ func TestEngineRepositoryRecoveryErrorsKeepConsentIntact(t *testing.T) {
 		err                 error
 		state, code, action string
 		calls               int
-	}{{ErrRepositoryCredentials, "error", "repository_credentials_required", "configure_repository_credentials", 1}, {ErrRepositoryUnavailable, "offline", "repository_unavailable", "check_repository_access", 2}, {&PathRuleError{Code: "unsafe_destination"}, "error", "config_path_invalid", "fix_path_rules", 1}} {
+	}{{ErrRepositoryCredentials, "error", "repository_credentials_required", "configure_repository_credentials", 1}, {ErrRepositoryUnavailable, "offline", "repository_unavailable", "check_repository_access", 2}, {&PathRuleError{Code: "unsafe_destination"}, "error", "config_path_invalid", "fix_path_rules", 1}, {ErrTooManyFiles, "error", "too_many_files", "fix_path_rules", 1}} {
 		t.Run(tc.code, func(t *testing.T) {
 			home := resolvedTempDir(t)
 			syncer := &retryingSyncer{failures: 3, err: tc.err}
