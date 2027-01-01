@@ -1,35 +1,49 @@
 ---
 import Feature from "../../layouts/Feature.astro"
-import Row from "../../components/Row.astro"
-
-const faq = [
-  {
-    q: "What goes through an exit node?",
-    a: "On a computer: your browsers and other programs that use the system proxy, such as Safari, Chrome and Edge. Open connections switch at once. On Android: every app.",
-  },
-  {
-    q: "What stays direct?",
-    a: "Your local network, your private names and, on a computer, programs that follow no proxy.",
-  },
-  {
-    q: "What if the exit node goes offline?",
-    a: "Your browsing stops instead of going out another way. Bring the machine back, or run <code>pb exit off</code>.",
-  },
-  {
-    q: "Who can use my machine?",
-    a: "You can. Anyone else needs a rule in your policy file; the console writes it for you with <b>Allow others</b>.",
-  },
-  {
-    q: "Are the websites I visit logged?",
-    a: "No. A session is one line in the network log, and it never names the websites.",
-  },
-]
+import Part from "../../components/front/Part.astro"
+import Cells from "../../components/front/Cells.astro"
+import Facts from "../../components/front/Facts.astro"
+import MenuBarPicture from "../../components/MenuBarPicture.astro"
 
 const uses = [
-  { title: "Hotel and café Wi-Fi", text: "Browse through your machine at home." },
-  { title: "Office-only sites", text: "Open a site that only knows your office address." },
-  { title: "Test from somewhere else", text: "See your site the way a visitor near your server does." },
-  { title: "On your phone", text: "Send every app on Android through a machine of yours." },
+  ["Café and hotel Wi-Fi", "Websites and the network's owner see your machine at home, not your laptop."],
+  ["Sites that know your office", "Open what only answers to the office address, from anywhere."],
+  ["See it from there", "Look at your own site the way a visitor in that country does."],
+] as const
+const through = [
+  ["Browsers, and what uses the proxy", "Through the exit node", "Through the exit node"],
+  ["Other programs", "Direct, or through SOCKS5", "Through the exit node"],
+  ["Calls and games over UDP", "Direct", "Through the exit node"],
+  ["Your local network and private names", "Direct", "Direct"],
+]
+const facts = [
+  ["Turn it on", "In the menu bar or phone app, or <code>pb exit use homelab</code>."],
+  ["Turn it off", "The same way, or <code>pb exit off</code>. It stays on until then."],
+  ["Who can use yours", "You. Others need a rule; the console writes it for you."],
+  ["If it goes offline", "Browsing stops. It never goes out another way unnoticed."],
+  ["Nothing to set up", "On macOS, Windows, Android and Linux with GNOME."],
+]
+const faq = [
+  {
+    q: "Is this the same as a VPN provider?",
+    a: "No. Your traffic leaves from a machine that is yours, at home, at work or in a data centre you chose. Nobody sells you a country.",
+  },
+  {
+    q: "Why not every program on a computer?",
+    a: "Because Paperboat adds no network adapter. It uses the system's proxy setting, which browsers follow. On Android it is a VPN, so every app goes through.",
+  },
+  {
+    q: "What about KDE and other Linux desktops?",
+    a: "There you point a program at the SOCKS5 address that <code>pb exit use</code> prints. With GNOME the browser follows by itself, as on macOS and Windows.",
+  },
+  {
+    q: "Are the sites I visit logged?",
+    a: "No. A session is one line in the network log, and it never names a website.",
+  },
+  {
+    q: "Does it change my DNS or VPN settings?",
+    a: "No. Only the proxy setting changes, and it is put back when you turn the exit node off.",
+  },
 ]
 ---
 
@@ -38,84 +52,41 @@ const uses = [
   title="Browse through your own machine | Paperboat"
   description="Make one of your machines an exit node and browse the internet through it, from your computer or Android phone."
   headline="Go online from your own machine"
+  lead="Browse through the machine at home or at work. Websites see its address, not the network you happen to be on."
+  docs="/exit-node"
+  scene="dunes"
+  beside
+  facts={facts}
   faq={faq}
-  related={["private-access", "services", "teams"]}
-  compare={["tailscale", "netbird"]}
-  uses={uses}
+  related={["services", "private-access", "teams"]}
+  compare="tailscale"
 >
-  <p slot="lede">
-    Websites see the address of your machine at home or at work, not the network you happen to be on. No network adapter
-    is added.
-  </p>
+  <div slot="visual" class="mac"><MenuBarPicture exitNode="homelab" /></div>
+  <Cells slot="first" items={uses} />
 
-  <div slot="visual" class="stage">
-    <div class="solo">
-      <div class="d-float reach">
-        <div class="fhead"><b>Exit node</b><span>laptop</span></div>
-        <ul class="kv">
-          <li><span>Network</span><code>café Wi-Fi</code></li>
-          <li><span>Browsing through</span><code>homelab</code></li>
-        </ul>
-      </div>
-    </div>
-  </div>
-
-  <Row
-    id="use-title"
-    title="Offer it once, use it anywhere"
-    points={[
-      "From the terminal, the menu bar app or the phone app",
-      "Your choice stays until you turn it off or sign out",
-      "Your computer's DNS and VPN settings stay as they are",
-    ]}
-  >
-    <p>Offer the machine once. From then on, one command sends your browsing through it.</p>
-    <Fragment slot="stage">
-      <div class="solo">
-        <div class="dark">
-          <div class="bar d-mono">laptop</div>
-          <pre class="d-mono"><span class="dim"># once, for the machine at home</span>
-$ pb exit offer homelab
-<span class="dim"># on the road</span>
-$ pb exit use homelab
-<span class="dim"># back to normal</span>
-$ pb exit off</pre>
-        </div>
-      </div>
-    </Fragment>
-  </Row>
-
-  <Row
-    id="scope-title"
+  <Part
+    id="through-title"
     title="What goes through it"
-    flip
-    points={[
-      "On a computer: programs that use the system proxy, over TCP",
-      "On Android: every app, TCP and UDP",
-      "Calls and games over UDP go out directly on a computer",
-    ]}
+    lead="A phone sends everything. A computer sends what follows the system's proxy setting."
+    dark
   >
-    <p>
-      A program on your computer that follows no proxy can still use the exit node through the SOCKS5 address that
-      <code>pb exit use</code> prints.
-    </p>
-    <Fragment slot="stage">
-      <div class="solo">
-        <div class="d-float reach">
-          <div class="fhead"><b>Your laptop</b><span>exit node on</span></div>
-          <ul class="kv">
-            <li><span>Browsers</span><code>through homelab</code></li>
-            <li><span>Local network</span><code>direct</code></li>
-            <li><span>Video call</span><code>direct</code></li>
-          </ul>
-        </div>
-      </div>
-    </Fragment>
-  </Row>
+    <Facts heads={["", "On a computer", "On Android"]} rows={through} label="What goes through an exit node" />
+  </Part>
 </Feature>
 
 <style>
-  .reach {
-    font-size: var(--text-small);
+  .mac {
+    position: absolute;
+    inset: 0;
+  }
+
+  @media (max-width: 960px) {
+    .mac {
+      position: relative;
+      inset: auto;
+      height: 400px;
+      margin: calc(-1 * clamp(16px, 2.4vw, 32px));
+      width: calc(100% + 2 * clamp(16px, 2.4vw, 32px));
+    }
   }
 </style>

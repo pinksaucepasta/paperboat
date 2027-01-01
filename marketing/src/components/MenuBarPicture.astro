@@ -1,17 +1,24 @@
 ---
-/** The menu bar app on a Mac, drawn in HTML with sample data (cli/cmd/pb-tray/main.go has the real menu). */
+/** The menu bar app on a Mac, drawn in HTML with sample data (cli/internal/tray/testdata has the real menus). */
 import { boatPath } from "../site"
 import Icon from "./Icon.astro"
 
+interface Props {
+  /** Opens the Exit Node menu, with this machine chosen. */
+  exitNode?: string
+}
+const { exitNode } = Astro.props
+const nodes = ["homelab", "media-server", "vps-frankfurt"]
+
 const groups: [string, boolean][][] = [
   [
-    ["ann@example.com", true],
+    ["ana@example.com", true],
     ["Workspace: Personal", true],
   ],
   [
-    ["This Machine: studio", false],
-    ["Machines (3 online)", true],
-    ["Exit Node: None", true],
+    ["This Machine: macbook-pro", false],
+    ["Machines (6 online)", true],
+    [`Exit Node: ${exitNode ?? "None"}`, true],
   ],
   [
     ["Settings", true],
@@ -23,7 +30,11 @@ const groups: [string, boolean][][] = [
 <div
   class="mac"
   role="img"
-  aria-label="The Paperboat menu on a Mac: connected, with the account, the workspace, this machine, three machines online, no exit node, settings and the console."
+  aria-label={
+    exitNode
+      ? `The Paperboat menu on a Mac with Exit Node open: None, ${nodes.join(", ")}, and ${exitNode} is chosen`
+      : "The Paperboat menu on a Mac: connected, with the account, the workspace, this machine, six machines online, no exit node, settings and the console."
+  }
 >
   <div class="top" aria-hidden="true">
     <span class="mark">
@@ -45,9 +56,17 @@ const groups: [string, boolean][][] = [
       <i class="switch"></i>
     </div>
     {groups.map((items) => <ul>
-      {items.map(([label, more]) => <li>
+      {items.map(([label, more]) => <li class:list={{ open: exitNode && label.startsWith("Exit Node") }}>
         <span>{label}</span>
         {more && <Icon name="caret-right" size={12} />}
+        {exitNode && label.startsWith("Exit Node") && <div class="sub">
+          <p>None</p>
+          <hr />
+          {nodes.map((node) => <p>
+            {node === exitNode && <Icon name="check" size={12} weight="bold" />}
+            {node}
+          </p>)}
+        </div>}
       </li>)}
     </ul>)}
     <ul>
@@ -205,6 +224,43 @@ const groups: [string, boolean][][] = [
     padding: 4px 10px;
   }
 
+  .open {
+    position: relative;
+    border-radius: 7px;
+    background: #3f82f7;
+  }
+
+  .sub {
+    position: absolute;
+    top: -6px;
+    right: calc(100% + 8px);
+    width: 178px;
+    padding: 6px;
+    border-radius: 12px;
+    background: rgb(52 38 34 / 0.94);
+    box-shadow:
+      0 0 0 0.5px rgb(0 0 0 / 0.4),
+      inset 0 0 0 0.5px rgb(255 255 255 / 0.18),
+      0 18px 40px rgb(0 0 0 / 0.3);
+  }
+
+  .sub p {
+    position: relative;
+    padding: 4px 10px 4px 26px;
+  }
+
+  .sub :global(svg) {
+    position: absolute;
+    top: 7px;
+    left: 8px;
+  }
+
+  .sub hr {
+    margin: 5px 10px;
+    border: 0;
+    border-top: 1px solid rgb(255 255 255 / 0.16);
+  }
+
   .shortcut {
     color: rgb(255 255 255 / 0.38);
   }
@@ -212,6 +268,12 @@ const groups: [string, boolean][][] = [
   @media (max-width: 620px) {
     .menu {
       right: 12px;
+    }
+
+    /* Too narrow for two menus side by side: the second lies over the first, below its row. */
+    .sub {
+      top: calc(100% + 4px);
+      right: 40px;
     }
 
     .day {

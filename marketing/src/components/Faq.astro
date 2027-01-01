@@ -1,6 +1,6 @@
 ---
 /** Questions people ask, answered in a sentence or two. The page also publishes them as FAQPage data (faqSchema). */
-export type Question = { q: string; a: string }
+import type { Question } from "../schema"
 interface Props {
   items: Question[]
   title?: string

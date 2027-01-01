@@ -1,0 +1,14 @@
+---
+/** Three or four facts in cells that touch. A fact with an address is a link. */
+interface Props {
+  items: readonly (readonly [title: string, text: string, href?: string])[]
+}
+const { items } = Astro.props
+---
+
+<div class:list={["cells", items.length % 4 === 0 ? "four" : items.length % 3 === 0 ? "three" : "two"]}>
+  {items.map(([title, text, href]) => <div>
+    <h3>{href ? <a href={href}>{title}</a> : title}</h3>
+    <p set:html={text} />
+  </div>)}
+</div>

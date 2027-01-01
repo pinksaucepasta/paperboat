@@ -1,0 +1,20 @@
+---
+/** Two to four facts beside one piece of the product, which stands in a colour field. */
+interface Props {
+  items: readonly (readonly [title: string, text: string, href?: string])[]
+  scene: string
+  /** The product at the left. */
+  flip?: boolean
+}
+const { items, scene, flip = false } = Astro.props
+---
+
+<div class:list={["part-body", { flip }]}>
+  <ul class="results">
+    {items.map(([title, text, href]) => <li>
+      <h3>{href ? <a href={href}>{title}</a> : title}</h3>
+      <p set:html={text} />
+    </li>)}
+  </ul>
+  <div class:list={["scene", `g-${scene}`]}><slot /></div>
+</div>

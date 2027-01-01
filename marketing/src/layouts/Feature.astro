@@ -1,16 +1,19 @@
 ---
 /**
- * A feature page in the home page's style: the tinted hero (PageHero) with the page's own picture,
- * what people use the feature for, how it works (the page's own Rows), the few commands that matter,
- * then questions, related features and the night-sky ending. The wash follows the feature's group.
+ * A feature's page: the title beside what it does, the feature itself in a colour field, then the page's own sections.
+ * Every page ends with what holds (limits, systems, plans), questions, and where to go next.
  */
+import "../styles/front.css"
+import "../styles/console-ui.css"
 import Page from "./Page.astro"
-import Faq, { type Question } from "../components/Faq.astro"
-import Related from "../components/Related.astro"
+import Ask from "../components/front/Ask.astro"
+import Cells from "../components/front/Cells.astro"
+import Facts from "../components/front/Facts.astro"
 import NightEnd from "../components/NightEnd.astro"
-import PageHero from "../components/PageHero.astro"
+import { compares } from "../compare-data"
 import { feature } from "../features"
-import { breadcrumbSchema, faqSchema } from "../schema"
+import { breadcrumbSchema, faqSchema, type Question } from "../schema"
+import { consoleUrl, docsUrl, linkTarget } from "../site"
 interface Props {
   slug: string
   /** The title tag. */
@@ -18,35 +21,38 @@ interface Props {
   description: string
   /** The h1. */
   headline: string
+  lead: string
+  /** The page of the docs about it. */
+  docs: string
+  /** The colour field behind the feature. */
+  scene?: string
+  /** The feature stands beside the title, not under it: for a small one. */
+  beside?: boolean
+  facts?: readonly (readonly string[])[]
   faq: Question[]
-  related?: string[]
-  compare?: string[]
-  /** What people do with it: three or four short scenes. */
-  uses: { title: string; text: string }[]
-  /** The commands that matter, each with what it does. Every one is checked against the CLI. Only where people do type them. */
-  commands?: [string, string][]
-  /** The heading over the page's rows. */
-  how?: string
+  related: string[]
+  compare?: string
 }
 const {
   slug,
   title,
   description,
   headline,
+  lead,
+  docs,
+  scene,
+  beside = false,
+  facts,
   faq,
-  related = [],
-  compare = [],
-  uses,
-  commands,
-  how = "How it works.",
+  related,
+  compare,
 } = Astro.props
 const item = feature(slug)
-const tints = {
-  "Work on your machines": "#e3e9fb",
-  "Connect and publish": "#fcebdc",
-  "Set up and share": "#dff1e6",
-  More: "#e3e9fb",
-}
+const versus = compares.find((each) => each.slug === compare)
+const next = [
+  ...related.map(feature).map((each) => [each.name, each.line, `/features/${each.slug}/`] as const),
+  ...(versus ? [[`Paperboat vs ${versus.label}`, versus.tagline, `/compare/${versus.slug}/`] as const] : []),
+]
 const schema = [
   breadcrumbSchema(Astro.site, [
     ["Features", "/features/"],
@@ -54,147 +60,76 @@ const schema = [
   ]),
   faqSchema(faq),
 ]
+const docsPage = new URL(docs, docsUrl).href
 ---
 
 <Page title={title} description={description} schema={schema}>
-  <div class="d-page f-page">
-    <PageHero title={headline} tint={tints[item.group]}>
-      <slot name="lede" slot="lede" />
-      <slot name="visual" slot="visual" />
-    </PageHero>
-
-    <section class="wrap f-block" aria-labelledby="uses-title">
-      <div class="d-head">
-        <h2 class="d-title" id="uses-title">What people use it for.</h2>
+  <div class="front">
+    <section class="top">
+      <div class:list={["sheet", { beside }]}>
+        <div class="page-head">
+          <div>
+            <h1>{headline}</h1>
+            <p class="lead" set:html={lead} />
+          </div>
+          <div class="page-actions">
+            <a class="button button-primary" href={consoleUrl}>Get started for free</a>
+            <a class="line-button" href={docsPage} {...linkTarget(docsPage)}>Read the docs</a>
+          </div>
+        </div>
+        {scene && <div class:list={["scene whole wide", `g-${scene}`]}><slot name="visual" /></div>}
+        <slot name="first" />
       </div>
-      <ul class="uses">
-        {uses.map((use) => <li>
-          <h3>{use.title}</h3>
-          <p set:html={use.text} />
-        </li>)}
-      </ul>
     </section>
 
-    {Astro.slots.has("before-how") && <div class="wrap f-block">
-      <slot name="before-how" />
-    </div>}
+    <slot />
 
-    <section class="wrap f-block" aria-labelledby="how-title">
-      <div class="d-head">
-        <h2 class="d-title" id="how-title">{how}</h2>
+    {facts && <section aria-labelledby="facts-title">
+      <div class="sheet known">
+        <h2 id="facts-title">Good to know</h2>
+        <Facts rows={facts} label={`${item.name}: limits and systems`} />
       </div>
-      <div class="rows"><slot /></div>
-    </section>
-
-    {commands && <section class="wrap f-block" aria-labelledby="cli-title">
-      <div class="d-head">
-        <h2 class="d-title" id="cli-title">From the command line.</h2>
-        <p>The commands you'll reach for most:</p>
-      </div>
-      <dl class="sheet d-float">
-        {commands.map(([command, what]) => <div>
-          <dt>
-            <code class="d-mono">{command}</code>
-          </dt>
-          <dd>{what}</dd>
-        </div>)}
-      </dl>
     </section>}
 
-    <div class="f-block">
-      <Faq items={faq} display />
-    </div>
-    <Related features={related} compare={compare} />
-    <NightEnd />
+    <Ask items={faq} />
+
+    <section aria-labelledby="next-title">
+      <div class="sheet">
+        <h2 class="visually-hidden" id="next-title">Related</h2>
+        <div class="next"><Cells items={next} /></div>
+      </div>
+    </section>
   </div>
+  <NightEnd />
 </Page>
 
 <style>
-  .f-block {
-    padding-top: clamp(72px, 9vw, 120px);
-  }
-
-  .rows {
+  .known {
     display: grid;
-    gap: clamp(64px, 8vw, 112px);
-    margin-top: clamp(48px, 6vw, 72px);
+    grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
   }
 
-  .uses {
-    display: grid;
-    gap: var(--s5) var(--s6);
-    margin-top: clamp(32px, 4vw, 48px);
+  .known h2 {
+    padding: clamp(40px, 5vw, 64px) var(--pad);
   }
 
-  @media (min-width: 720px) {
-    .uses {
-      grid-template-columns: repeat(2, minmax(0, 1fr));
-    }
-  }
-
-  @media (min-width: 1080px) {
-    .uses {
-      grid-template-columns: repeat(4, minmax(0, 1fr));
-    }
-  }
-
-  .uses li {
-    padding-top: var(--s4);
-    border-top: 0.5px solid color-mix(in srgb, var(--ink) 18%, transparent);
-  }
-
-  .uses h3 {
-    font-family: var(--font-display);
-    font-weight: 500;
-    font-size: var(--text-card);
-    letter-spacing: -0.02em;
-    color: var(--ink);
-  }
-
-  .uses p {
-    margin-top: var(--s2);
-    font-size: var(--text-ui);
-    line-height: 1.55;
-    color: var(--fog);
-  }
-
-  .uses p :global(a) {
-    color: var(--ink);
-    text-decoration: underline;
-    text-decoration-color: var(--rule);
-    text-underline-offset: 3px;
-  }
-
-  .sheet {
-    margin-top: clamp(32px, 4vw, 48px);
-  }
-
-  .sheet div {
-    display: grid;
-    gap: 4px var(--s5);
-    padding: 14px 20px;
-    border-top: 0.5px solid var(--rule);
-  }
-
-  .sheet div:first-child {
+  .known > :global(.ledger) {
     border-top: 0;
+    border-left: 1px solid var(--line);
   }
 
-  @media (min-width: 760px) {
-    .sheet div {
-      grid-template-columns: minmax(0, 6fr) minmax(0, 5fr);
-      align-items: baseline;
+  @media (max-width: 960px) {
+    .known {
+      grid-template-columns: minmax(0, 1fr);
+    }
+
+    .known > :global(.ledger) {
+      border-top: 1px solid var(--line);
+      border-left: 0;
     }
   }
 
-  .sheet code {
-    font-size: var(--text-small);
-    color: var(--ink);
-    overflow-wrap: anywhere;
-  }
-
-  .sheet dd {
-    font-size: var(--text-ui);
-    color: var(--fog);
+  .next > :global(.cells) {
+    border-top: 0;
   }
 </style>

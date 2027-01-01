@@ -1,49 +1,54 @@
 ---
-import Icon from "../../components/Icon.astro"
 import Feature from "../../layouts/Feature.astro"
-import Row from "../../components/Row.astro"
+import Shot from "../../components/front/Shot.astro"
+import Part from "../../components/front/Part.astro"
+import Cells from "../../components/front/Cells.astro"
+import Piece from "../../components/front/Piece.astro"
+import Split from "../../components/front/Split.astro"
 
+const basics = [
+  ["No path to type", "Every machine has an Inbox folder. What you send lands there, and nothing gets overwritten."],
+  ["Picks up where it stopped", "The train goes into a tunnel at 60 percent. Back online, the rest follows."],
+  ["Waits for a machine that's off", "For up to a week, sealed so that only the other machine can open it."],
+  ["Many at once", "Send to several machines, or to every machine with a tag."],
+] as const
+const ways = [
+  ["Drop it in the browser", "Choose a machine, drop files or a whole folder."],
+  ["From your phone", "Share from any Android app to a machine, or to another phone."],
+  ["From a script", "<code>pb send build.zip --to web-01</code>, or <code>--to tag:web</code> for all of them."],
+] as const
+const people = [
+  [
+    "A link for anyone",
+    "Your computer serves the file, and the link ends by itself after 24 hours at most. On Free it opens for you and the people you add.",
+  ],
+  ["From a teammate", "They ask, you approve once. Or let your team's files in without asking."],
+  ["Nothing kept in between", "The file goes from machine to machine. A relay passes on bytes it can't read."],
+] as const
+const facts = [
+  ["Size", "Up to 2 GB per send through any network."],
+  ["Larger files", "<code>--unlimited</code>: any size, directly or by your own relay."],
+  ["Files and folders", "Up to 10,000 per send. A folder arrives as a folder."],
+  ["Where they land", "<code>Downloads/Paperboat</code>, or <code>~/Paperboat/Inbox</code> on a Mac."],
+  ["Encryption", "End to end, and checked on arrival."],
+]
 const faq = [
   {
-    q: "How big can a file be?",
-    a: "Up to 2 GB per send through any network. In Unlimited mode there is no size limit: the file goes straight between your machines, or through a relay you host. Turn it on per send with <code>--unlimited</code>, or as your default in Settings.",
+    q: "Where does a file wait if the machine is off?",
+    a: "On the computer you sent it from, or on another machine you name with <code>--hold-on</code>. It is sealed for the machine it goes to. On Team, files for a teammate can wait in your team's own storage for up to 30 days.",
   },
   {
-    q: "Where do my files go on the way?",
-    a: "From one machine to the other, encrypted between them. When the two can't connect directly, a relay passes the encrypted bytes along. Nothing is stored in between, except on Team when a teammate's machine is offline or they have to approve the files first: the encrypted parts wait in your team's own storage bucket.",
+    q: "Can I keep two folders the same?",
+    a: 'Use <a href="/features/ssh/">pb rsync</a> for that. Sending is for handing something over once.',
   },
   {
-    q: "How many files can I send at once?",
-    a: 'Up to 10,000 per send, folders included, and a folder arrives as a folder. To keep folders in sync, use <a href="/features/ssh/">pb rsync</a>.',
+    q: "Can I get a file from a machine without my laptop?",
+    a: "Yes. Open the machine's Inbox in the web console and download it, or make a link to it there.",
   },
   {
-    q: "Can a teammate send files to my machine?",
-    a: "Yes. They send a request, and you approve it with <code>pb inbox approve</code> or in the console. You can also accept team requests automatically.",
+    q: "Do I have to approve my own files?",
+    a: "No. Between your own machines nothing asks.",
   },
-  {
-    q: "Can I give someone a link to a file?",
-    a: "Yes. <code>pb share report.pdf</code> makes a web link that works for 24 hours, or for less with <code>--ttl</code>. Your computer serves it, so it has to stay on, or name another machine of yours with <code>--on</code>. Name several files and they share one link. The person who opens it needs no Paperboat, but on Free only you and the people you add can open it, signed in.",
-  },
-  {
-    q: "Can I get to received files from a browser?",
-    a: "Yes. Each machine's page in the web console lists its Inbox, and you can download or remove files there. A file you download this way passes through our servers to your browser, and we don't store it.",
-  },
-]
-
-const uses = [
-  {
-    title: "A build to a server",
-    text: "Hand the tarball you just built to the machine that runs it, without setting up a share.",
-  },
-  {
-    title: "Datasets to a GPU box",
-    text: "Big files over hotel Wi-Fi. A send that stops carries on from where it was.",
-  },
-  {
-    title: "A file from a teammate",
-    text: "They ask to send it, you approve, and it's on your machine. No chat attachment limits.",
-  },
-  { title: "Grab it from a browser", text: "Download what landed on a machine from the console, on any computer." },
 ]
 ---
 
@@ -52,463 +57,28 @@ const uses = [
   title="Send files between machines | Paperboat"
   description="Send files straight to another machine, encrypted end to end. Transfers resume after a drop and are verified."
   headline="Send a file to any machine"
+  lead="Name the file and the machine. It lands in that machine's Inbox, even if the connection drops halfway."
+  docs="/files"
+  scene="tide"
+  facts={facts}
   faq={faq}
-  related={["ssh", "console", "self-hosting"]}
-  compare={["tailscale", "diy"]}
-  uses={uses}
+  related={["ssh", "terminal", "self-hosting"]}
+  compare="tailscale"
 >
-  <p slot="lede">
-    Name the file and the machine. It lands in that machine's Inbox, even if the connection drops halfway.
-  </p>
+  <Shot
+    slot="visual"
+    name="inbox-dark"
+    alt="The Inbox of the machine homelab in the console: a build, a folder with four pictures, a list of customers and an invoice"
+  />
+  <Cells slot="first" items={basics} />
 
-  <div slot="visual" class="stage hv">
-    <div class="d-float finder">
-      <div class="browser"><i></i><i></i><i></i><span class="path d-mono">studio · Paperboat / Inbox</span></div>
-      <ul class="files">
-        <li class="head"><span>Name</span><span>Size</span></li>
-        <li>
-          <span><i class="ext pdf">PDF</i>report.pdf</span><span>2.1 MB</span>
-        </li>
-        <li>
-          <span><i class="ext csv">CSV</i>data.csv</span><span>640 KB</span>
-        </li>
-        <li>
-          <span><i class="ext fig">FIG</i>design-v2.fig</span><span>38 MB</span>
-        </li>
-        <li class="new">
-          <span><i class="ext tar">TAR</i>dataset.tar</span><span>arriving</span>
-        </li>
-      </ul>
-    </div>
-    <div class="d-float send">
-      <p class="d-mono label">dataset.tar <Icon name="arrow-right" class="link-arrow" /> gpu-box</p>
-      <div class="track" aria-hidden="true"><span></span></div>
-      <p class="sub">Resumed after the Wi-Fi dropped</p>
-      <ul class="kv">
-        <li><span>Encrypted</span><code>end to end</code></li>
-        <li><span>Mode</span><code>Unlimited</code></li>
-      </ul>
-    </div>
-  </div>
+  <Part id="ways-title" title="From the browser, your phone or a script">
+    <Split items={ways} scene="dunes">
+      <Piece name="send" label="Send files in the console: three files, ready to go to the machine homelab" />
+    </Split>
+  </Part>
 
-  <Row
-    id="inbox-title"
-    title="It lands in the Inbox"
-    points={["No path to type", "Nothing gets overwritten", "Open it in your file manager or the console"]}
-  >
-    <p>Every machine has an Inbox folder. Whatever you send it shows up there, ready to open.</p>
-    <Fragment slot="stage">
-      <div class="back d-float">
-        <div class="browser"><i></i><i></i><i></i><span class="path d-mono">~/Downloads/Paperboat</span></div>
-        <ul class="icons">
-          <li><i class="ext pdf">PDF</i>report.pdf</li>
-          <li><i class="ext csv">CSV</i>data.csv</li>
-        </ul>
-      </div>
-      <div class="front d-float toast">
-        <span class="tick" aria-hidden="true">✓</span>
-        <div>
-          <b>data.csv delivered to studio</b>
-          <p>Checked on arrival.</p>
-        </div>
-      </div>
-    </Fragment>
-  </Row>
-
-  <Row
-    id="large-title"
-    title="Big files, bad Wi-Fi"
-    flip
-    points={[
-      "A stopped send picks up from the last byte that arrived",
-      "Up to 2 GB per send through any network",
-      "Unlimited mode: any size, straight between machines or your own relay",
-    ]}
-  >
-    <p>The train goes into a tunnel halfway through a 40 GB dataset. When the signal is back, the send carries on.</p>
-    <Fragment slot="stage">
-      <div class="solo">
-        <div class="d-float progress">
-          <div class="fhead">
-            <b>dataset.tar <Icon name="arrow-right" class="link-arrow" /> gpu-box</b><span>Unlimited</span>
-          </div>
-          <ol class="stops">
-            <li><span class="d-mono t">0%</span>Sending, straight to gpu-box</li>
-            <li class="cut"><span class="d-mono t">61%</span>Connection lost</li>
-            <li><span class="d-mono t">61%</span>Back, carrying on from the last byte</li>
-            <li class="done"><span class="d-mono t">100%</span>Delivered and checked</li>
-          </ol>
-          <ul class="kv modes">
-            <li><span>Automatic</span><code>up to 2 GB, any network</code></li>
-            <li><span>Unlimited</span><code>any size, direct or your relay</code></li>
-          </ul>
-        </div>
-      </div>
-    </Fragment>
-  </Row>
-
-  <Row
-    id="team-title"
-    title="Files from your team"
-    points={["A teammate asks, you approve", "Or accept them automatically", "Approve from pb or the console"]}
-  >
-    <p>A teammate has the new designs. They ask to send them to your machine, and you approve once.</p>
-    <Fragment slot="stage">
-      <div class="solo">
-        <div class="d-float req">
-          <div class="req-top">
-            <i class="face">m</i>
-            <div>
-              <b>maya wants to send you a file</b>
-              <p>design-v2.fig · 38 MB · to studio</p>
-            </div>
-          </div>
-          <p class="req-foot">Waiting for you to approve</p>
-        </div>
-        <div class="d-float rule">
-          <span>Team file requests</span>
-          <code class="d-mono">you approve each</code>
-        </div>
-      </div>
-    </Fragment>
-  </Row>
-
-  <Row
-    id="path-title"
-    title="Only the two machines can read it"
-    flip
-    points={[
-      "Encrypted end to end",
-      "Nothing is kept on a server in between",
-      "Checked on arrival before the send counts as done",
-    ]}
-  >
-    <p>
-      The file goes from one machine to the other. When they can't connect directly, a relay passes the encrypted bytes
-      along and keeps nothing.
-    </p>
-    <Fragment slot="stage">
-      <div class="solo">
-        <div class="path-map">
-          <div class="d-float node">
-            <b>laptop</b>
-            <p>encrypts</p>
-          </div>
-          <div class="link"><span>direct</span></div>
-          <div class="d-float node">
-            <b>studio</b>
-            <p>decrypts and checks</p>
-          </div>
-        </div>
-        <div class="relay">
-          <span class="d-float">relay · sees only encrypted bytes, stores nothing</span>
-        </div>
-      </div>
-    </Fragment>
-  </Row>
+  <Part id="people-title" title="To other people" dark>
+    <Cells items={people} />
+  </Part>
 </Feature>
-
-<style>
-  .hv {
-    display: grid;
-    gap: 20px;
-    align-items: center;
-    padding: 28px;
-    min-height: 0;
-  }
-
-  @media (min-width: 860px) {
-    .hv {
-      grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
-    }
-  }
-
-  .path {
-    margin-left: 8px;
-    font-size: var(--text-tiny);
-    color: #3d4047;
-  }
-
-  .files {
-    padding: 0 16px 8px;
-    font-size: var(--text-small);
-  }
-
-  .files li {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) 80px;
-    gap: 12px;
-    align-items: center;
-    padding: 9px 0;
-    border-bottom: 0.5px solid var(--rule);
-  }
-
-  .files li:last-child {
-    border: 0;
-  }
-
-  .files li span:first-child {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    min-width: 0;
-  }
-
-  .files li span:not(:first-child) {
-    font-size: var(--text-tiny);
-    color: #8a8d94;
-  }
-
-  .files .head {
-    font-size: var(--text-tiny);
-    color: #9a9ca3;
-  }
-
-  .files .new span:last-child {
-    color: var(--cobalt);
-  }
-
-  .ext {
-    display: grid;
-    flex: none;
-    place-items: center;
-    width: 28px;
-    height: 22px;
-    border-radius: 4px;
-    font-style: normal;
-    font-size: var(--text-tiny);
-    font-weight: 600;
-    letter-spacing: 0.02em;
-    transform: scale(0.85);
-  }
-
-  .ext {
-    background: var(--surface);
-    color: #6b6e76;
-  }
-
-  .label {
-    font-size: var(--text-tiny);
-    color: #8a8d94;
-  }
-
-  .send {
-    padding-top: 14px;
-    font-size: var(--text-small);
-  }
-
-  .send > .label,
-  .send > .sub {
-    padding: 0 16px;
-  }
-
-  .track {
-    height: 6px;
-    margin: 12px 16px 8px;
-    border-radius: 3px;
-    background: var(--surface);
-    overflow: hidden;
-  }
-
-  .track span {
-    display: block;
-    width: 72%;
-    height: 100%;
-    border-radius: 3px;
-    background: var(--cobalt);
-  }
-
-  .sub {
-    font-size: var(--text-tiny);
-    color: var(--fog);
-  }
-
-  .icons {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 20px;
-    padding: 22px 20px 26px;
-    font-size: var(--text-tiny);
-  }
-
-  .icons li {
-    display: grid;
-    justify-items: center;
-    gap: 8px;
-  }
-
-  .icons .ext {
-    width: 44px;
-    height: 54px;
-    transform: none;
-  }
-
-  .front.toast {
-    display: flex;
-    gap: 12px;
-    width: 52%;
-    padding: 14px 16px;
-  }
-
-  .toast p {
-    margin-top: 2px;
-    color: var(--fog);
-  }
-
-  .tick {
-    display: grid;
-    flex: none;
-    place-items: center;
-    width: 22px;
-    height: 22px;
-    border-radius: 50%;
-    background: #dcf2e4;
-    color: #1f8a4c;
-    font-size: var(--text-tiny);
-  }
-
-  .progress,
-  .req {
-    font-size: var(--text-small);
-  }
-
-  .stops {
-    padding: 4px 16px 8px;
-  }
-
-  .stops li {
-    display: flex;
-    gap: 14px;
-    padding: 9px 0;
-    border-bottom: 0.5px solid var(--rule);
-  }
-
-  .stops li:last-child {
-    border: 0;
-  }
-
-  .stops .t {
-    width: 40px;
-    font-size: var(--text-tiny);
-    color: #8a8d94;
-  }
-
-  .cut {
-    color: #b45309;
-  }
-
-  .done {
-    color: #1f8a4c;
-  }
-
-  .modes {
-    border-top: 0.5px solid var(--rule);
-  }
-
-  .req-top {
-    display: flex;
-    gap: 12px;
-    padding: 16px;
-  }
-
-  .req-top p {
-    margin-top: 2px;
-    font-size: var(--text-tiny);
-    color: var(--fog);
-  }
-
-  .face {
-    display: grid;
-    flex: none;
-    place-items: center;
-    width: 30px;
-    height: 30px;
-    border-radius: 50%;
-    background: #b45309;
-    color: #fff;
-    font-style: normal;
-  }
-
-  .req-foot {
-    padding: 12px 16px;
-    border-top: 0.5px solid var(--rule);
-    font-size: var(--text-tiny);
-    color: var(--fog);
-  }
-
-  .rule {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    gap: 12px;
-    margin-top: 12px;
-    padding: 12px 16px;
-    font-size: var(--text-small);
-  }
-
-  .rule code {
-    font-size: var(--text-tiny);
-    color: var(--fog);
-  }
-
-  .path-map {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(60px, 1fr) minmax(0, 1fr);
-    align-items: center;
-  }
-
-  .node {
-    padding: 14px 16px;
-    font-size: var(--text-small);
-  }
-
-  .node p {
-    margin-top: 2px;
-    font-size: var(--text-tiny);
-    color: var(--fog);
-  }
-
-  .link {
-    position: relative;
-    height: 0;
-    margin: 0 10px;
-    border-top: 0.5px dashed var(--cobalt);
-  }
-
-  .link span {
-    position: absolute;
-    left: 50%;
-    top: -22px;
-    transform: translateX(-50%);
-    font-size: var(--text-tiny);
-    color: var(--cobalt);
-  }
-
-  .relay {
-    display: grid;
-    justify-items: center;
-    margin-top: 28px;
-  }
-
-  .relay span {
-    padding: 8px 14px;
-    font-size: var(--text-tiny);
-    color: var(--fog);
-    text-align: center;
-  }
-
-  @media (max-width: 620px) {
-    .front.toast {
-      width: auto;
-    }
-
-    .path-map {
-      grid-template-columns: 1fr;
-      gap: 26px;
-    }
-
-    .link {
-      display: none;
-    }
-  }
-</style>

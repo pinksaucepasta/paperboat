@@ -5,6 +5,7 @@ import Page from "../layouts/Page.astro"
 import Icon from "../components/Icon.astro"
 import Access from "../components/front/Access.astro"
 import List from "../components/front/List.astro"
+import Ask from "../components/front/Ask.astro"
 import Film from "../components/front/Film.astro"
 import Player from "../components/front/Player.astro"
 import Recipe from "../components/front/Recipe.astro"
@@ -241,28 +242,30 @@ const prices = [
     link: ["Create a team", `${consoleUrl}/team?create=1`],
   },
 ]
-const questions = [
+const questions = (
   [
-    "How is this different from a VPN?",
-    "A VPN joins a device to a network and stops there. Paperboat opens only the machines, apps and ports you allow, and brings the tools you need on them: terminals that keep running, files, public links, secrets and recordings. It doesn't carry all the traffic of a computer, as a VPN can. You don't need one for it, and both can run on the same machine. <a href='/compare/tailscale/'>Compare it with Tailscale</a>, or <a href='/compare/'>with others</a>.",
-  ],
-  [
-    "Do I have to open ports on my router or firewall?",
-    "No. Your machines connect outward, so nothing at home or at work has to be reachable from the internet. It works behind company proxies too.",
-  ],
-  [
-    "Can I host it myself?",
-    "Yes, for free and without plan limits. You need a Linux server with a public address and a domain. <a href='/features/self-hosting/'>See what it takes</a>.",
-  ],
-  [
-    "What happens when I reach the traffic limit?",
-    "Nothing stops. What goes through our servers is slower until the month resets, and what goes straight between your machines is never counted or slowed.",
-  ],
-  [
-    "What happens if your servers are down?",
-    "Open sessions and direct traffic continue. Machines that already trust each other keep working with the access they last verified.",
-  ],
-]
+    [
+      "How is this different from a VPN?",
+      "A VPN joins a device to a network and stops there. Paperboat opens only the machines, apps and ports you allow, and brings the tools you need on them: terminals that keep running, files, public links, secrets and recordings. It doesn't carry all the traffic of a computer, as a VPN can. You don't need one for it, and both can run on the same machine. <a href='/compare/tailscale/'>Compare it with Tailscale</a>, or <a href='/compare/'>with others</a>.",
+    ],
+    [
+      "Do I have to open ports on my router or firewall?",
+      "No. Your machines connect outward, so nothing at home or at work has to be reachable from the internet. It works behind company proxies too.",
+    ],
+    [
+      "Can I host it myself?",
+      "Yes, for free and without plan limits. You need a Linux server with a public address and a domain. <a href='/features/self-hosting/'>See what it takes</a>.",
+    ],
+    [
+      "What happens when I reach the traffic limit?",
+      "Nothing stops. What goes through our servers is slower until the month resets, and what goes straight between your machines is never counted or slowed.",
+    ],
+    [
+      "What happens if your servers are down?",
+      "Open sessions and direct traffic continue. Machines that already trust each other keep working with the access they last verified.",
+    ],
+  ] as const
+).map(([q, a]) => ({ q, a }))
 ---
 
 <Page
@@ -527,17 +530,7 @@ const questions = [
       </div>
     </section>
 
-    <section aria-labelledby="ask-title">
-      <div class="sheet ask">
-        <h2 id="ask-title">Common questions</h2>
-        <div>
-          {questions.map(([q, a], i) => <details name="questions" open={i === 0}>
-            <summary>{q}<Icon name="plus" size={18} /></summary>
-            <div><p set:html={a} /></div>
-          </details>)}
-        </div>
-      </div>
-    </section>
+    <Ask items={questions} />
   </div>
   <NightEnd />
 </Page>
@@ -785,89 +778,7 @@ const questions = [
     gap: 9px;
   }
 
-  .ask {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
-  }
-
-  .ask h2 {
-    padding: clamp(40px, 5vw, 64px) var(--pad);
-  }
-
-  .ask > div {
-    border-left: 1px solid var(--line);
-  }
-
-  details + details {
-    border-top: 1px solid var(--line);
-  }
-
-  summary {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 16px;
-    padding: 23px var(--pad);
-    font-size: var(--text-card);
-    font-weight: 500;
-    line-height: 1.35;
-    color: var(--ink);
-    list-style: none;
-    cursor: pointer;
-  }
-
-  summary::-webkit-details-marker {
-    display: none;
-  }
-
-  summary :global(svg) {
-    flex: none;
-  }
-
-  details[open] summary :global(svg) {
-    rotate: 45deg;
-  }
-
-  /* The answer opens and closes by its height; a row of a grid can grow from nothing without a fixed size. */
-  details::details-content {
-    display: grid;
-    grid-template-rows: 0fr;
-  }
-
-  details[open]::details-content {
-    grid-template-rows: 1fr;
-  }
-
-  details > div {
-    min-height: 0;
-    overflow: hidden;
-  }
-
-  @media (prefers-reduced-motion: no-preference) {
-    summary :global(svg) {
-      transition: rotate 0.25s ease-out;
-    }
-
-    details::details-content {
-      transition:
-        grid-template-rows 0.25s ease-out,
-        content-visibility 0.25s allow-discrete;
-    }
-  }
-
-  details p {
-    max-width: 68ch;
-    padding: 0 var(--pad) 26px;
-  }
-
-  details p :global(a) {
-    color: var(--cobalt);
-    text-decoration: underline;
-    text-underline-offset: 3px;
-  }
-
   @media (max-width: 960px) {
-    .ask,
     .halves,
     .agents {
       grid-template-columns: minmax(0, 1fr);
@@ -884,11 +795,6 @@ const questions = [
 
     .agents .scene {
       order: 1;
-      border-top: 1px solid var(--line);
-    }
-
-    .ask > div {
-      border-left: 0;
       border-top: 1px solid var(--line);
     }
   }

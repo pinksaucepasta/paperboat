@@ -182,6 +182,17 @@ const [wide, narrow] = await Promise.all([poster(computerEnd, 1920), poster(phon
     outline-offset: 2px;
   }
 
+  /* While it plays, the button is there for who points at the film or reaches it with the keyboard. */
+  @media (hover: hover) {
+    button {
+      transition: opacity 0.2s;
+    }
+
+    [data-film="playing"]:not(:hover, :focus-within) button {
+      opacity: 0;
+    }
+  }
+
   button > :global(svg) {
     grid-area: 1 / 1;
     visibility: hidden;
