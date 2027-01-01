@@ -65,6 +65,12 @@ func TestPlainMemberSeesOnlyWhatTheyReach(t *testing.T) {
 	if err != nil || !own.Decision.Allowed || own.Decision.Rules != nil {
 		t.Errorf("own access: %+v %v", own.Decision, err)
 	}
+	if plainly, err := explain(PolicyExplainRequest{Src: f.email(plain), Dst: "machine:db1", Action: "exec"}); err != nil || !plainly.Decision.Allowed {
+		t.Errorf("own access by the address alone: %+v %v", plainly.Decision, err)
+	}
+	if _, err := explain(PolicyExplainRequest{Src: f.email(f.other)}); !errors.Is(err, ErrPolicyExplainForbidden) {
+		t.Errorf("somebody else by the address alone: %v", err)
+	}
 	can, err := explain(PolicyExplainRequest{})
 	if err != nil || len(can.WhatCan) != 1 || can.WhatCan[0].Target != "machine:db1" || can.WhatCan[0].Rules != nil {
 		t.Errorf("what they can: %+v %v", can.WhatCan, err)
