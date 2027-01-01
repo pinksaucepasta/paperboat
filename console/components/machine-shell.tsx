@@ -133,7 +133,7 @@ export function MachineShell({ machineId, children }: { machineId: string; child
             <MachineTitle machine={machine} />
             <MachineTags machine={machine} />
           </div>
-          <div className="flex gap-4">
+          <div className={buttonRow}>
             {personalOwner && (
               <Button
                 variant="outline"
@@ -202,6 +202,9 @@ function MachineTabs({ base, tab }: { base?: string; tab?: string }) {
   )
 }
 
+/** On a phone New terminal comes first, on a line of its own: it stays where it is when Share turns out not to be there. */
+const buttonRow = "flex gap-4 max-sm:w-full max-sm:flex-row-reverse max-sm:justify-end"
+
 /**
  * The loaded header's title and New terminal (always there;
  * Share, for owners, sits left of it) over the real tabs.
@@ -235,7 +238,7 @@ export function MachineSkeleton({ machineId, children }: { machineId?: string; c
             </div>
             <TextSkeleton className="w-16" />
           </div>
-          <div className="flex gap-4">
+          <div className={buttonRow}>
             {/* Share is there for your own machines in Personal, the usual case. */}
             {personal && (
               <Button variant="outline" size="lg" disabled aria-hidden>
