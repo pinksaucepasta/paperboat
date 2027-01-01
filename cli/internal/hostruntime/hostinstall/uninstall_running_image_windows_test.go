@@ -242,7 +242,7 @@ func TestUninstallEndsAPBThatWasMovedAside(t *testing.T) {
 func TestUninstallNamesAProcessItCannotEnd(t *testing.T) {
 	image := filepath.Join(longPathTempDir(t), "bin", "pb.exe")
 	exited, _ := startRunningImage(t, image)
-	denyTerminate(t, image)
+	denyAccess(t, image, "D:P(D;;0x0001;;;WD)(A;;0x101000;;;WD)")
 	err := terminateInstalledProcesses(image)
 	if err == nil || !strings.Contains(err.Error(), "restart this computer") || !strings.Contains(err.Error(), "pb.exe process ") {
 		t.Fatalf("terminateInstalledProcesses = %v, want the process named and what to do", err)
@@ -254,10 +254,40 @@ func TestUninstallNamesAProcessItCannotEnd(t *testing.T) {
 	}
 }
 
-// denyTerminate lets everyone query the processes running image and nobody end them.
-func denyTerminate(t *testing.T, image string) {
+// onlyDebugOpens is the DACL of a process nobody may query or end, as another account's is to an administrator.
+const onlyDebugOpens = "D:P(D;;0x1401;;;WD)(A;;0x100000;;;WD)"
+
+// A process the sweep cannot even query is not called Paperboat's and does not fail the uninstall.
+func TestUninstallLeavesAProcessItCannotCheck(t *testing.T) {
+	image := filepath.Join(longPathTempDir(t), "bin", "pb.exe")
+	exited, _ := startRunningImage(t, image)
+	denyAccess(t, image, onlyDebugOpens)
+	if err := terminateInstalledProcesses(image); err != nil {
+		t.Fatalf("terminateInstalledProcesses = %v, want nil for a process that may be another program's", err)
+	}
+	select {
+	case <-exited:
+		t.Fatal("fixture: the process was ended although it cannot be opened")
+	default:
+	}
+}
+
+// An elevated administrator ends the install's process of another signed-in account: SeDebugPrivilege opens it.
+func TestUninstallEndsAProcessOnlyDebugPrivilegeOpens(t *testing.T) {
+	requireElevatedForOwnedTree(t)
+	image := filepath.Join(longPathTempDir(t), "bin", "pb.exe")
+	exited, _ := startRunningImage(t, image)
+	denyAccess(t, image, onlyDebugOpens)
+	if err := terminateInstalledProcesses(image); err != nil {
+		t.Fatal(err)
+	}
+	waitImageExited(t, exited)
+}
+
+// denyAccess gives the process running image the DACL sddl.
+func denyAccess(t *testing.T, image, sddl string) {
 	t.Helper()
-	descriptor, err := windows.SecurityDescriptorFromString("D:P(D;;0x0001;;;WD)(A;;0x101000;;;WD)")
+	descriptor, err := windows.SecurityDescriptorFromString(sddl)
 	if err != nil {
 		t.Fatal(err)
 	}

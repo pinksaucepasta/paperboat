@@ -29,6 +29,7 @@ import (
 	winenv "github.com/pinksaucepasta/paperboat/cli/internal/windowsenvironment"
 	"github.com/pinksaucepasta/paperboat/cli/internal/windowsfirewall"
 	"github.com/pinksaucepasta/paperboat/cli/internal/windowsopenssh"
+	"github.com/pinksaucepasta/paperboat/cli/internal/windowssecurity"
 	"github.com/pinksaucepasta/paperboat/shared/machinename"
 	wire "github.com/pinksaucepasta/paperboat/shared/managedssh"
 	"golang.org/x/sys/windows"
@@ -1143,8 +1144,20 @@ func IsInstalledImage(image, installed string) bool {
 }
 
 // terminateInstalledProcesses ends every process whose image is installed at executable (IsInstalledImage), except this
-// one and its ancestors.
+// one and its ancestors. SeDebugPrivilege reaches those of other signed-in accounts.
 func terminateInstalledProcesses(executable string) error {
+	ran := false
+	err := windowssecurity.WithDebugPrivilege(func() error {
+		ran = true
+		return sweepInstalledProcesses(executable)
+	})
+	if !ran {
+		return sweepInstalledProcesses(executable) // not held (a policy took it away): end what can be opened
+	}
+	return err
+}
+
+func sweepInstalledProcesses(executable string) error {
 	snapshot, err := windows.CreateToolhelp32Snapshot(windows.TH32CS_SNAPPROCESS, 0)
 	if err != nil {
 		return err
@@ -1172,7 +1185,9 @@ func terminateInstalledProcess(id uint32, executable string) error {
 		return nil // it ended
 	}
 	if err != nil {
-		return err
+		// Unknown whose it is, so neither ours nor a failure: a file it holds is reported by the removal.
+		fmt.Fprintf(os.Stderr, "Could not check whether process %d (%s) is Paperboat's, so it was left running: %v\n", id, filepath.Base(executable), err)
+		return nil
 	}
 	defer windows.CloseHandle(query) // held to the end, so the ID is not reused
 	buffer := make([]uint16, windows.MAX_LONG_PATH)
