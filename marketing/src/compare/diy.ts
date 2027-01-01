@@ -35,7 +35,7 @@ const c = cells(sources, {
   ssh_vscode: ["Yes, through your ssh config file", "vscode"],
   files_send: ["Yes, scp, sftp or rsync", "scp"],
   files_inbox: ["No", "scp"],
-  files_large: ["Yes, rsync --partial resumes", "rsync"],
+  files_large: ["Yes, rsync --partial keeps what arrived", "rsync"],
   env_secrets: ["With sops; you wire up delivery", "sops"],
   env_where: ["Wherever your scripts decrypt them", "sops"],
   config_sync: ["A dotfiles repo and your own scripts"],
@@ -106,7 +106,7 @@ export const diy: Product = {
       us: "Yes, on every plan, encrypted on the machine",
     },
     { label: "Keys handled for you", them: c.ssh_keys, us: "Yes, keys and host trust handled" },
-    { label: "Encrypted variables", them: c.env_secrets, us: "Yes, end-to-end encrypted" },
+    { label: "End-to-end encrypted ENV", them: c.env_secrets, us: "Yes, end-to-end encrypted" },
     { label: "Public link in one command", them: c.tunnel_quick, us: "Yes, pb 3000" },
     { label: "Permanent addresses", them: c.tunnel_permanent, us: "Yes, names that stay" },
     {

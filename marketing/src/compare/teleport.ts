@@ -64,7 +64,7 @@ export const teleport: Product = {
       us: "No keys to copy; ssh, scp, sftp and rsync",
     },
     {
-      label: "Kubernetes and databases",
+      label: "Kubernetes, databases, desktops",
       them: { text: "Yes, with protocol-level audit events", source: sources.matrix },
       us: "Machines and their ports",
     },
@@ -75,7 +75,7 @@ export const teleport: Product = {
     },
     {
       label: "Single sign-on",
-      them: { text: "SAML and OIDC in Enterprise", source: sources.matrix },
+      them: { text: "GitHub; SAML and OIDC in Enterprise", source: sources.matrix },
       us: "OIDC, SCIM 2.0 on Team; SAML add-on",
     },
     {
@@ -85,7 +85,7 @@ export const teleport: Product = {
     },
     {
       label: "What you run",
-      them: { text: "A cluster, or Teleport Cloud", source: sources.start },
+      them: { text: "A cluster, self-hosted or Teleport Cloud", source: sources.start },
       us: "Nothing; or self-host all of it, free",
     },
     {
@@ -163,7 +163,7 @@ export const teleport: Product = {
     tunnel_permanent: ["No public tunnels; apps sit on its proxy", "apps"],
     tunnel_domains: ["Subdomains of your proxy domain", "apps"],
     tunnel_protocols: ["SSH, Kubernetes, databases, web, TCP", "matrix"],
-    tunnel_dns: ["Self-hosted needs wildcard DNS", "apps"],
+    tunnel_dns: ["Self-hosted: wildcard DNS and certificates", "apps"],
     private_network: ["VNet proxies TCP apps and SSH servers", "vnet"],
     private_names: ["Local DNS names through VNet", "vnet"],
     network_subnet: ["No, TCP apps and SSH servers you add", "vnet"],
@@ -171,7 +171,7 @@ export const teleport: Product = {
     no_client: ["Web UI in a browser; otherwise tsh", "web"],
     containers: ["Yes, the images need none", "docker"],
     setup_one_line: ["An agent per server, joined with a token", "joinMethods"],
-    encryption_native: ["End to end for SSH, unless recorded", "recording"],
+    encryption_native: ["End to end for SSH; not if proxy-recorded", "recording"],
     encryption_public: ["n/a"],
     teams: ["Yes, roles in every edition", "matrix"],
     sso: ["GitHub; SAML and OIDC in Enterprise", "matrix"],
@@ -180,15 +180,15 @@ export const teleport: Product = {
     record_archive: ["Yes, any S3-compatible storage", "matrix"],
     machine_approval: ["Agents join with a token an admin issues", "joinMethods"],
     access_rules: ["Roles; full Access Requests in Enterprise", "access"],
-    api_tokens: ["Yes, Machine & Workload Identity", "matrix"],
+    api_tokens: ["Yes, in every edition", "matrix"],
     selfhost: ["Yes, the whole platform, or Teleport Cloud", "matrix"],
-    outage: ["Not documented", "matrix"],
-    updates: ["Not documented", "tshRef"],
+    outage: ["Not documented; Community has no multi-region HA", "matrix"],
+    updates: ["Not documented; tsh update for the client", "tshRef"],
     automation: ["JSON output from tsh; tbot for machines", "tshRef"],
-    mcp: ["Yes, to what it protects", "mcp"],
+    mcp: ["Yes, to MCP servers and databases behind it", "mcp"],
     platforms: ["tsh on Linux, macOS and Windows", "tshGuide"],
     pricing_model: ["Active users and protected resources", "pricing"],
-    free_tier: ["Community Edition, self-hosted", "matrix"],
+    free_tier: ["Community, self-hosted, small companies", "matrix"],
   }),
   pricing: {
     lines: [

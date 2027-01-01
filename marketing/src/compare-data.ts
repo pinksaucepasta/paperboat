@@ -107,7 +107,7 @@ export const sections: Section[] = [
     title: "Environment variables",
     sentence: "The secrets your programs need, delivered to the machine that runs them.",
     rows: [
-      { id: "env_secrets", label: "Encrypted variables" },
+      { id: "env_secrets", label: "End-to-end encrypted ENV" },
       { id: "env_where", label: "Where they are available" },
     ],
   },
@@ -140,7 +140,7 @@ export const sections: Section[] = [
       { id: "private_names", label: "Private HTTPS for every port" },
       { id: "network_subnet", label: "LAN hosts and whole subnets" },
       { id: "network_exit", label: "Exit nodes" },
-      { id: "no_client", label: "No network adapter" },
+      { id: "no_client", label: "No VPN client or adapter" },
       { id: "containers", label: "In a container, no extra rights" },
     ],
   },
@@ -165,7 +165,7 @@ export const sections: Section[] = [
     sentence: "Working with other people, and deciding who may do what.",
     rows: [
       { id: "teams", label: "Members and roles" },
-      { id: "sso", label: "Sign-in and directory sync" },
+      { id: "sso", label: "SSO and directory sync" },
       { id: "audit_log", label: "Audit log" },
       { id: "audit_stream", label: "Export or send on the audit log" },
       { id: "record_archive", label: "Recordings in your S3" },
