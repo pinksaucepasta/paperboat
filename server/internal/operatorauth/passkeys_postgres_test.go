@@ -44,6 +44,7 @@ func TestAnOperatorSignsInWithAPasskey(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() {
+		store.SQL().ExecContext(context.Background(), `DELETE FROM paperboat.announcements WHERE audience_kind='admin' AND audience_value=$1`, id)
 		store.SQL().ExecContext(context.Background(), `DELETE FROM paperboat.operator_accounts WHERE id=$1`, id)
 	})
 	now := time.Now()
@@ -94,6 +95,11 @@ func TestAnOperatorSignsInWithAPasskey(t *testing.T) {
 	}
 	if err = s.AddPasskey(ctx, verified.Token, verified.CSRF, response, "Chrome on macOS"); err != nil {
 		t.Fatal(err)
+	}
+	// An operator who is no account is told in the panel's bell.
+	var told int
+	if err = store.SQL().QueryRowContext(ctx, `SELECT count(*) FROM paperboat.announcements WHERE audience_kind='admin' AND audience_value=$1 AND link_url='/settings?tab=me'`, id).Scan(&told); err != nil || told != 1 {
+		t.Fatalf("the bell says it %d times: %v", told, err)
 	}
 	signIn := func() (Session, error) {
 		options, err := s.StartPasskeySignIn(ctx)

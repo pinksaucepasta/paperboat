@@ -175,12 +175,14 @@ export const selfhostReads = {
     ],
     elsewhere: [{ kind: "storage", address: "s3.example.test", reachable: true, answer_ms: 38 }],
   },
+  "/v1/admin/bell": { notices: [], read: [] },
   "/v1/admin/problems": {
     checked_at: ago(30_000),
     mail: true,
     open: [
       {
         problem_id: "p1",
+        key: "check:p1",
         title: "Disk on db-1 is 82% full",
         detail: "Backups stop when it is full.",
         link: "/servers",
@@ -189,6 +191,7 @@ export const selfhostReads = {
       },
       {
         problem_id: "p4",
+        key: "check:p4",
         title: "2 people wait for approval",
         detail: "Users. Approve or decline them.",
         link: "/users?state=waiting",
@@ -197,6 +200,7 @@ export const selfhostReads = {
       },
       {
         problem_id: "p2",
+        key: "check:p2",
         title: "Version 2027.01.06 is available",
         detail: "Automatic updates are off. Open Settings, Updates to install it.",
         link: "/settings?tab=updates",
@@ -207,6 +211,7 @@ export const selfhostReads = {
     fixed: [
       {
         problem_id: "p3",
+        key: "check:p3",
         title: "Certificate for s3.boat.example.test",
         detail: "Renewed.",
         level: "today",

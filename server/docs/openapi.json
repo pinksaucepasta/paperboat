@@ -25783,6 +25783,7 @@
         "additionalProperties": false,
         "required": [
           "problem_id",
+          "key",
           "title",
           "detail",
           "level",
@@ -25792,6 +25793,11 @@
           "problem_id": {
             "type": "string",
             "maxLength": 128
+          },
+          "key": {
+            "type": "string",
+            "maxLength": 512,
+            "description": "The same when the problem comes back."
           },
           "title": {
             "type": "string",
@@ -27507,6 +27513,90 @@
         "required": [
           "you"
         ]
+      },
+      "AdminBellMark": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "key",
+          "since",
+          "level"
+        ],
+        "properties": {
+          "key": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 512
+          },
+          "since": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "level": {
+            "type": "string",
+            "enum": [
+              "now",
+              "today",
+              "later"
+            ]
+          }
+        }
+      },
+      "AdminBell": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "notices",
+          "read"
+        ],
+        "properties": {
+          "notices": {
+            "type": "array",
+            "maxItems": 20,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "id",
+                "title",
+                "body",
+                "sent_at",
+                "read"
+              ],
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "title": {
+                  "type": "string",
+                  "maxLength": 80
+                },
+                "body": {
+                  "type": "string",
+                  "maxLength": 280
+                },
+                "link_url": {
+                  "type": "string",
+                  "maxLength": 512
+                },
+                "sent_at": {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                "read": {
+                  "type": "boolean"
+                }
+              }
+            }
+          },
+          "read": {
+            "type": "array",
+            "maxItems": 500,
+            "items": {
+              "$ref": "#/components/schemas/AdminBellMark"
+            }
+          }
+        }
       }
     },
     "responses": {
@@ -81330,6 +81420,140 @@
                 }
               }
             }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/v1/admin/bell": {
+      "get": {
+        "operationId": "get_v1_admin_bell",
+        "summary": "The operator's own notices of the admin panel and what they marked as read",
+        "security": [
+          {
+            "operatorCookie": []
+          }
+        ],
+        "x-operator-capability": "self",
+        "responses": {
+          "200": {
+            "description": "Result in a data envelope.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/AdminBell"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/v1/admin/bell/read": {
+      "put": {
+        "operationId": "put_v1_admin_bell_read",
+        "summary": "Keep what the operator has read in the admin panel's bell",
+        "security": [
+          {
+            "operatorCookie": [],
+            "csrfHeader": []
+          }
+        ],
+        "x-operator-capability": "self",
+        "parameters": [
+          {
+            "name": "Operator-Target",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 300
+            }
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "marks",
+                  "complete"
+                ],
+                "properties": {
+                  "marks": {
+                    "type": "array",
+                    "maxItems": 500,
+                    "items": {
+                      "$ref": "#/components/schemas/AdminBellMark"
+                    }
+                  },
+                  "complete": {
+                    "type": "boolean",
+                    "description": "marks is every entry of the bell that is read; older marks are removed."
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "Kept."
           },
           "400": {
             "$ref": "#/components/responses/Error"

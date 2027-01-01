@@ -11,10 +11,42 @@ import (
 // has already required the target, a reason and an Idempotency-Key.
 func registerOperatorAnnouncements(mux *http.ServeMux, opts Options) {
 	s := opts.Announcements
+	mux.Handle("GET /v1/admin/bell", operatorRoute(opts, operatorBell(s)))
+	mux.Handle("PUT /v1/admin/bell/read", operatorRoute(opts, operatorBellRead(s)))
 	mux.Handle("GET /v1/admin/announcements", operatorRoute(opts, operatorAnnouncementList(s)))
 	mux.Handle("POST /v1/admin/announcements", operatorRoute(opts, operatorAnnouncementWrite(s, "")))
 	mux.Handle("PUT /v1/admin/announcements/{announcement_id}", operatorRoute(opts, operatorAnnouncementWrite(s, "announcement_id")))
 	mux.Handle("POST /v1/admin/announcements/{announcement_id}/retract", operatorRoute(opts, operatorAnnouncementRetract(s)))
+}
+
+func operatorBell(s *announcements.Service) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		p, _ := principalFromContext(r.Context())
+		bell, err := s.AdminBell(r.Context(), p.User.ID)
+		if err != nil {
+			writeAnnouncementError(w, r, err)
+			return
+		}
+		writeJSON(w, 200, SuccessResponse{Data: bell})
+	}
+}
+
+func operatorBellRead(s *announcements.Service) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		var input struct {
+			Marks    []announcements.BellMark `json:"marks"`
+			Complete bool                     `json:"complete"`
+		}
+		if !decodeStrictJSON(w, r, &input) {
+			return
+		}
+		p, _ := principalFromContext(r.Context())
+		if err := s.MarkAdminBell(r.Context(), p.User.ID, input.Marks, input.Complete); err != nil {
+			writeAnnouncementError(w, r, err)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	}
 }
 
 func operatorAnnouncementList(s *announcements.Service) http.HandlerFunc {
