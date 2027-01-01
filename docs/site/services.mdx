@@ -25,7 +25,7 @@ Ports 80, 443 and 1024 to 65535 work this way for your own machines, with nothin
 pb trust            # sudo pb trust on Linux
 ```
 
-On a Mac, run it at the Mac itself: the password dialog cannot be approved over SSH. Check the names this computer uses with `pb local-access show`.
+On a Mac, run it at the Mac itself: the password dialog cannot be approved over SSH. Check the names this computer uses with `pb config local-access show`.
 
 ## Publish a service
 
@@ -52,21 +52,23 @@ The first command publishes a device that `my-server` can see (add `--ports 22,8
 
 ```sh
 pb service publish my-server 192.168.1.0/24 --name home
-pb service hosts home
+pb service hosts home.my-server
 ```
 
 `pb` scans the network and gives each host its own address.
 
 ## Manage services
 
+Name a service as `pb service ls` shows it, usually `<name>.<machine>`.
+
 ```sh
 pb service ls
-pb service rename jellyfin media
-pb service target nas 192.168.1.30
-pb service ports add nas 445
-pb service unpublish media
-pb discover                    # what your machines can see
-pb discover wake nas           # Wake-on-LAN
+pb service rename jellyfin.my-server media
+pb service target nas.my-server 192.168.1.30
+pb service ports add nas.my-server 445
+pb service unpublish media.my-server
+pb discover my-server          # what a machine can see
+pb wake nas.my-server          # Wake-on-LAN
 ```
 
 In the console, open **Services** and click **New service**.
