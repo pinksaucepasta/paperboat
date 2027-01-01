@@ -1,7 +1,11 @@
 package e2e
 
 import (
+	"context"
+	"encoding/json"
 	"fmt"
+	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"testing"
@@ -17,9 +21,34 @@ const removedMemberBound = 5 * time.Second
 // TestE2EMemberRemoved removes a member from the team while they have everything open on the team's computer and measures
 // when the last thing they did still arrived there. What they opened long ago, past the two minutes of its credential, and
 // what they opened just now both end, also when the team's policy was saved many times right before.
-func TestE2EMemberRemoved(t *testing.T) {
+func TestE2EMemberRemoved(t *testing.T) { removeMember(t, removal{old: true}) }
+
+// The computer is a member's own, shared with the team.
+func TestE2EMemberRemovedShared(t *testing.T) { removeMember(t, removal{shared: true}) }
+
+// Both sides talk through the relay.
+func TestE2EMemberRemovedRelayed(t *testing.T) { removeMember(t, removal{shared: true, relayed: true}) }
+
+// Both computers are containers, whose main command is pb daemon --foreground.
+func TestE2EMemberRemovedContainers(t *testing.T) {
+	removeMember(t, removal{shared: true, containers: true})
+}
+
+type removal struct{ old, shared, relayed, containers bool }
+
+func removeMember(t *testing.T, how removal) {
 	const owner, host, member = "e2e-a", "e2e-t", "e2e-d"
-	e := startE2E(t, []string{owner, host, member})
+	machines := []string{owner, host, member}
+	if how.containers {
+		machines = machines[:1]
+	}
+	e := startE2E(t, machines)
+	if how.containers {
+		for _, name := range []string{host, member} {
+			e.machines = append(e.machines, name)
+			e.step("container "+name, func() error { return e.startForeground(name) })
+		}
+	}
 	t.Cleanup(func() {
 		if t.Failed() {
 			e.diagnose()
@@ -47,6 +76,12 @@ func TestE2EMemberRemoved(t *testing.T) {
 	e.step("the computer is the team's", func() error {
 		if err := waitFor(time.Minute, func() error { return find("personal") }); err != nil {
 			return err
+		}
+		if how.shared {
+			if err := e.teamWrite(owner, "team", "machine", "share", e2eTeam, machine.id); err != nil {
+				return err
+			}
+			return waitFor(time.Minute, func() error { return find(e2eTeam) })
 		}
 		if err := e.teamWrite(owner, "team", "machine", "transfer-to-team", e2eTeam, machine.id, "--yes"); err != nil {
 			return err
@@ -81,7 +116,9 @@ command -v python3`); err != nil {
 
 	// Each types a line every 0.2 s, and the team's computer writes down when it got it.
 	const lines = `while :; do echo tick || exit; sleep 0.2; done`
-	open := func(round string) []string {
+	var names []string
+	open, closed := 0, make(chan struct{}, 8)
+	start := func(round string) {
 		receive := func(name string) string {
 			return `while read -r l; do date +%s%N >>/tmp/arrived-` + name + round + `; done`
 		}
@@ -90,14 +127,19 @@ command -v python3`); err != nil {
 			"exec":     `(` + lines + `) | pb exec ` + host + ` -- sh -c '` + receive("exec") + `'`,
 			"ssh":      `(` + lines + `) | pb ssh ` + host + ` -- -o BatchMode=yes "` + receive("ssh") + `"`,
 		} {
+			if how.containers && name == "ssh" {
+				continue
+			}
+			names = append(names, name+round)
+			open++
 			go func() {
+				defer func() { closed <- struct{}{} }()
 				started := time.Now()
 				out, err := e.run(12*time.Minute, "docker", "exec", "-u", "pbt", "-e", "HOME=/home/pbt", "-e", "XDG_RUNTIME_DIR=/run/user/1000", "-e", "TERM=xterm",
 					"-w", "/home/pbt", e.ctr(member), "bash", "-c", command+" 2>&1 | tail -c 400")
 				t.Logf("%s%s closed after %s: %v %q", name, round, time.Since(started).Round(time.Millisecond), err, lastBytes(out, 300))
 			}()
 		}
-		return []string{"terminal" + round, "exec" + round, "ssh" + round}
 	}
 	arrived := func(name string) (time.Time, error) {
 		out, err := e.shell(host, "tail -n 1 /tmp/arrived-"+name)
@@ -120,14 +162,23 @@ command -v python3`); err != nil {
 			})
 		}
 	}
-	names := open("-old")
+	if how.relayed {
+		e.step("only the relay is left", e.blockDirect)
+	}
+	if how.old {
+		start("-old")
+	}
 	go func() {
 		_, _ = e.run(12*time.Minute, "docker", "exec", "-u", "pbt", e.ctr(member), "bash", "-c", "while :; do curl -s -m 2 http://"+machine.address+":8080/ >/dev/null; sleep 0.2; done")
 	}()
-	names = append(names, "web")
-	arriving(names)
-	time.Sleep(admission.DefaultLifetime + 20*time.Second)
-	names = append(names, open("-new")...)
+	if how.old {
+		arriving(names)
+		time.Sleep(admission.DefaultLifetime + 20*time.Second)
+	}
+	start("-new")
+	if !how.containers {
+		names = append(names, "web")
+	}
 	arriving(names)
 	e.step("the policy is saved ten times", func() error {
 		for i := range 10 {
@@ -145,7 +196,16 @@ command -v python3`); err != nil {
 		removed = time.Now()
 		return err
 	})
-	time.Sleep(60 * time.Second)
+	// Whatever is still open a minute later is late anyhow.
+	late, stop := context.WithTimeout(t.Context(), time.Minute)
+	defer stop()
+	for range open {
+		select {
+		case <-closed:
+		case <-late.Done():
+		}
+	}
+	time.Sleep(3 * time.Second) // what was on its way, and the web requests
 	for _, name := range names {
 		last, err := arrived(name)
 		if err != nil {
@@ -158,4 +218,36 @@ command -v python3`); err != nil {
 			t.Errorf("%s still reached the computer %s after the member was removed", name, after.Round(time.Millisecond))
 		}
 	}
+}
+
+// startForeground starts a container whose main command is the daemon, as docs/site/machines.mdx has it, and waits until pb
+// in it is signed in.
+func (e *e2eCore) startForeground(name string) error {
+	if err := e.startMachine(name); err != nil {
+		return err
+	}
+	raw, err := os.ReadFile(filepath.Join(e.work, "tokens.json"))
+	if err != nil {
+		return err
+	}
+	var tokens map[string]string
+	if err := json.Unmarshal(raw, &tokens); err != nil {
+		return err
+	}
+	if _, err := e.docker(name, "bash", "-c", `mv /home/pbt/pb /opt/pb && printf '#!/bin/sh\nexport PAPERBOAT_USER_MODE=1\nexec /opt/pb "$@"\n' >/usr/local/bin/pb && chmod 755 /usr/local/bin/pb`); err != nil {
+		return err
+	}
+	if _, err := e.run(time.Minute, "docker", "exec", "-d", "-u", "pbt", "-e", "HOME=/home/pbt", "-w", "/home/pbt", "-e", "PAPERBOAT_USER_MODE=1", "-e", "PAPERBOAT_SSHD=off",
+		"-e", "PAPERBOAT_CONTROL_URL="+e.serverURL(), "-e", "PAPERBOAT_ENROLLMENT_CREDENTIAL="+tokens[name], e.ctr(name),
+		"bash", "-c", "exec /opt/pb daemon --foreground >/home/pbt/foreground.log 2>&1"); err != nil {
+		return err
+	}
+	return waitFor(2*time.Minute, func() error {
+		_, err := e.pb(name, "machine", "list", "--json")
+		if err != nil {
+			log, _ := e.shell(name, "tail -n 15 /home/pbt/foreground.log")
+			err = fmt.Errorf("%w: %s", err, log)
+		}
+		return err
+	})
 }
