@@ -134,5 +134,37 @@ await step("a diff whose file is gone reloads the page, keeps the unsaved policy
   expect((await file.inputValue()).includes("// unsaved"), "the unsaved text is gone")
 })
 
+await step("a script of the page that does not arrive is said, with Try again, and never leaves it empty", async (page) => {
+  const html = await (await page.goto(`${origin}/account/delete`)).text()
+  const scripts = [...new Set([...html.matchAll(/<script[^>]* src="([^"]*\/_next\/static\/[^"]+)"/g)].map(([, src]) => src))]
+  expect(scripts.length > 3, `only ${scripts.length} scripts in the page`)
+  const shown = (tab, text) => tab.getByText(text, { exact: true }).filter({ visible: true }).first()
+  const empty = []
+  let said = 0
+  const left = [...scripts]
+  await Promise.all(
+    Array.from({ length: 4 }, async () => {
+      for (let src; (src = left.pop()); ) {
+        const tab = await page.context().newPage()
+        const file = (url) => url.href.startsWith(new URL(src, origin).href)
+        await tab.route(file, (route) => route.abort("networkchanged").catch(() => route.abort()))
+        await tab.goto(`${origin}/account/delete`)
+        const error = shown(tab, "This page couldn’t load")
+        // Some are only fetched ahead: without them the page is still whole.
+        await error.or(shown(tab, "What is deleted")).first().waitFor({ timeout: 10_000 }).catch(() => empty.push(src))
+        if (await error.isVisible()) {
+          said++
+          await tab.unroute(file)
+          await shown(tab, "Try again").or(shown(tab, "Retry")).first().click()
+          await shown(tab, "What is deleted").waitFor({ timeout: 15_000 })
+        }
+        await tab.close()
+      }
+    }),
+  )
+  console.log(`      ${scripts.length} scripts, each missing once: ${said} times the error, ${empty.length} times an empty page`)
+  expect(said > 0 && empty.length === 0, `the page stays empty without ${empty.join(", ")}`)
+})
+
 await browser.close()
 process.exit(failed === 0 ? 0 : 1)
