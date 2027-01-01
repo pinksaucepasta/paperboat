@@ -79,6 +79,10 @@ const (
 	minBackoff    = time.Second
 	maxBackoff    = 30 * time.Second
 	responseLimit = 4 << 10
+	// A break that just began is retried every few seconds: until a wait gets through, this machine hears of no
+	// revocation, also when the server has long been back. One that lasts grows to maxBackoff, as does a refusal.
+	breakBackoff = 4 * time.Second
+	recentBreak  = 2 * time.Minute
 	// A break in the stream this short (a server restart or a rollout) wakes only the consumers whose topics moved
 	// meanwhile: the first answer names every topic's stored generation, so a change made during the break is applied at
 	// once, and a consumer whose own request fell into it repeats that itself. Every machine refreshing everything after
@@ -260,7 +264,7 @@ func (h *Hub) Shutdown(ctx context.Context) error {
 
 func (h *Hub) run(ctx context.Context) {
 	backoff := time.Duration(0)
-	failing := false
+	failing, broke := false, time.Time{}
 	streak := errorreport.Streak{Component: "paperboat-daemon", Operation: "machine_events", Code: "control_request_failed"}
 	for ctx.Err() == nil {
 		topics, changed := h.snapshot()
@@ -286,14 +290,22 @@ func (h *Hub) run(ctx context.Context) {
 			h.setHealthy(false)
 			// A refused wait (401) is this machine being revoked or signed out: every consumer refreshes now
 			// and learns it, instead of on its next periodic check seconds later.
-			if errorreport.ProjectFault(ctx, "paperboat-daemon", "machine_events", "delivery", "control_request_failed", err).HTTPStatus == http.StatusUnauthorized {
+			status := errorreport.ProjectFault(ctx, "paperboat-daemon", "machine_events", "delivery", "control_request_failed", err).HTTPStatus
+			if status == http.StatusUnauthorized {
 				h.wakeAll()
 			}
 			first := !failing
+			if first {
+				broke = time.Now()
+			}
 			failing = true
 			// Revocations and inventory changes stop arriving while waits fail: once per failure streak.
 			streak.Fail(ctx, "delivery", err)
-			backoff = min(max(backoff*2, minBackoff), maxBackoff)
+			most := maxBackoff
+			if (status == 0 || status >= http.StatusInternalServerError) && time.Since(broke) < recentBreak {
+				most = breakBackoff
+			}
+			backoff = min(max(backoff*2, minBackoff), most)
 			timer := time.NewTimer(retryDelay(backoff, first))
 			select {
 			case <-ctx.Done():

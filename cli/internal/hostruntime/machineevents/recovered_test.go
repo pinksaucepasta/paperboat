@@ -3,11 +3,13 @@ package machineevents_test
 import (
 	"context"
 	"errors"
+	"net/http"
 	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
 
+	"github.com/pinksaucepasta/paperboat/cli/internal/errorreport"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/machineevents"
 )
 
@@ -200,4 +202,66 @@ func TestAShortBreakWakesOnlyWhatMoved(t *testing.T) {
 			})
 		})
 	}
+}
+
+// A machine whose connection broke hears nothing until a wait gets through again: after a break of a minute that has to
+// be seconds after the server is back, or somebody who was just removed keeps their open terminal for as long. A server
+// that stays away, or refuses, is asked less and less often.
+func TestARevocationIsHeardSecondsAfterABreak(t *testing.T) {
+	for _, down := range []time.Duration{5 * time.Second, 20 * time.Second, 40 * time.Second, time.Minute, 100 * time.Second} {
+		for range 20 {
+			synctest.Test(t, func(t *testing.T) {
+				hub, calls, back := brokenHub(t, errors.New("connection reset"))
+				defer hub.Shutdown(context.Background())
+				revoked := hub.Subscribe(machineevents.TopicMachineAccess)
+				time.Sleep(down)
+				back.Store(true)
+				at := time.Now()
+				<-revoked.Changed()
+				if late := time.Since(at); late > 7*time.Second {
+					t.Fatalf("heard %s after the server was back from a break of %s (%d waits)", late, down, calls.Load())
+				}
+			})
+		}
+	}
+	for name, refusal := range map[string]error{"away": errors.New("connection refused"), "refused": errorreport.HTTPStatusFailure(&http.Response{StatusCode: http.StatusForbidden})} {
+		synctest.Test(t, func(t *testing.T) {
+			hub, calls, _ := brokenHub(t, refusal)
+			defer hub.Shutdown(context.Background())
+			if name == "away" {
+				time.Sleep(3 * time.Minute)
+			} else {
+				time.Sleep(time.Minute)
+			}
+			before := calls.Load()
+			time.Sleep(10 * time.Minute)
+			if made := calls.Load() - before; made > 21 {
+				t.Fatalf("%s: %d waits in ten minutes", name, made)
+			}
+		})
+	}
+}
+
+// brokenHub is a started hub whose waits fail until back is set; then the first answers that something was revoked.
+func brokenHub(t *testing.T, failure error) (hub *machineevents.Hub, calls *atomic.Int32, back *atomic.Bool) {
+	calls, back = new(atomic.Int32), new(atomic.Bool)
+	hub, err := machineevents.NewWithWaiter(func(ctx context.Context, known map[machineevents.Topic]int64) (map[machineevents.Topic]int64, error) {
+		calls.Add(1)
+		if !back.Load() {
+			return nil, failure
+		}
+		if known[machineevents.TopicMachineAccess] < 4 {
+			return map[machineevents.Topic]int64{machineevents.TopicMachineAccess: 4}, nil
+		}
+		<-ctx.Done()
+		return nil, ctx.Err()
+	}, time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	hub.Subscribe(machineevents.TopicMachineAccess)
+	if err := hub.Start(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	return hub, calls, back
 }
