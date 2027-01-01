@@ -1,0 +1,28 @@
+.nh
+.TH "PB-API-TOKEN" "1" "" "Paperboat" "Paperboat CLI"
+
+.SH NAME
+pb-api-token - Create, list and revoke workspace API tokens
+
+
+.SH SYNOPSIS
+\fBpb api-token [flags]\fP
+
+
+.SH DESCRIPTION
+An API token lets a script or service call the Paperboat API as you, in one
+workspace, until it expires or is revoked. A scope narrows what it may do using
+the policy's names; a scope never gives more access than you have. The secret
+is shown once, when the token is created.
+
+.PP
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
+
+
+.SH OPTIONS
+\fB-h\fP, \fB--help\fP
+	help for api-token
+
+
+.SH SEE ALSO
+\fBpb(1)\fP, \fBpb-api-token-create(1)\fP, \fBpb-api-token-list(1)\fP, \fBpb-api-token-revoke(1)\fP

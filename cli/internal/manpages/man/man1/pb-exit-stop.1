@@ -1,0 +1,36 @@
+.nh
+.TH "PB-EXIT-STOP" "1" "" "Paperboat" "Paperboat CLI"
+
+.SH NAME
+pb-exit-stop - Stop offering a machine as an exit node
+
+
+.SH SYNOPSIS
+\fBpb exit stop <machine> [flags]\fP
+
+
+.SH DESCRIPTION
+Machine managers only. Withdraw the machine's offer as an exit node in the active workspace, or the one --workspace names: what the people using it as
+their exit node send through it is blocked at once, until they run pb exit off. The machine itself is not touched, and you can offer it again later.
+
+.PP
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
+
+
+.SH OPTIONS
+\fB-h\fP, \fB--help\fP
+	help for stop
+
+.PP
+\fB--json\fP
+	print JSON
+
+
+.SH EXAMPLE
+.EX
+  pb exit stop homelab
+.EE
+
+
+.SH SEE ALSO
+\fBpb-exit(1)\fP

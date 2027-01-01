@@ -1,3 +1,4 @@
+// Package localwait waits until the daemon knows a machine by name and it can be reached.
 package localwait
 
 import (

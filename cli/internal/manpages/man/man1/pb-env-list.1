@@ -1,0 +1,48 @@
+.nh
+.TH "PB-ENV-LIST" "1" "" "Paperboat" "Paperboat CLI"
+
+.SH NAME
+pb-env-list - List variables and who each is set for
+
+
+.SH SYNOPSIS
+\fBpb env list [flags]\fP
+
+
+.SH DESCRIPTION
+List your variables and who each is set for; values are never printed. --machine shows what that machine gets and which value it uses when a name is set more than once.
+
+.PP
+This needs your variables unlocked (pb env unlock). pb env names lists what commands on this machine receive, without the password.
+
+.PP
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
+
+
+.SH OPTIONS
+\fB-h\fP, \fB--help\fP
+	help for list
+
+.PP
+\fB--json\fP
+	print names as JSON, never values
+
+.PP
+\fB--machine\fP=""
+	one of your machines only
+
+.PP
+\fB--team\fP
+	everyone in the active team workspace
+
+
+.SH EXAMPLE
+.EX
+  pb env list
+  pb env list --machine web-1
+  pb env list --team
+.EE
+
+
+.SH SEE ALSO
+\fBpb-env(1)\fP

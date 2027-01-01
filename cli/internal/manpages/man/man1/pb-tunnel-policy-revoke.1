@@ -1,0 +1,42 @@
+.nh
+.TH "PB-TUNNEL-POLICY-REVOKE" "1" "" "Paperboat" "Paperboat CLI"
+
+.SH NAME
+pb-tunnel-policy-revoke - Revoke an on-demand port policy
+
+
+.SH SYNOPSIS
+\fBpb tunnel policy revoke <policy> [flags]\fP
+
+
+.SH DESCRIPTION
+Revoke one on-demand port policy so later activations are denied. --generation is the
+generation you expect; without it the command reads the current one first. Unrelated tunnel
+routes are not affected.
+
+.PP
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
+
+
+.SH OPTIONS
+\fB--generation\fP=0
+	expected policy generation; omitted reads current state first
+
+.PP
+\fB-h\fP, \fB--help\fP
+	help for revoke
+
+.PP
+\fB--json\fP
+	print canonical JSON
+
+
+.SH EXAMPLE
+.EX
+  pb tunnel policy revoke pol_abc
+  pb tunnel policy revoke pol_abc --generation 3
+.EE
+
+
+.SH SEE ALSO
+\fBpb-tunnel-policy(1)\fP

@@ -1,3 +1,4 @@
+// Package clientauthority loads the certificate and keys with which this pb authenticates to machines.
 package clientauthority
 
 import (

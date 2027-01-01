@@ -1,0 +1,49 @@
+.nh
+.TH "PB-SSH-TRUST-HOST" "1" "" "Paperboat" "Paperboat CLI"
+
+.SH NAME
+pb-ssh-trust-host - Approve a changed SSH host identity
+
+
+.SH SYNOPSIS
+\fBpb ssh trust-host <machine> [flags]\fP
+
+
+.SH DESCRIPTION
+Approve a pending SSH host-key change for a machine. Paperboat does not accept a changed
+host identity on its own: check the pending SHA256 fingerprint out of band (for example on the
+machine itself) before you trust it.
+
+.PP
+With --fingerprint the command trusts only if it equals the pending fingerprint; any other
+value changes nothing. Without it, the command shows the current and pending fingerprints and
+asks [y/N] in a terminal, and refuses outside one. --json needs --fingerprint. It does not run
+OpenSSH.
+
+.PP
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
+
+
+.SH OPTIONS
+\fB--fingerprint\fP=""
+	exact pending SHA256 fingerprint to trust (required outside a terminal and with --json)
+
+.PP
+\fB-h\fP, \fB--help\fP
+	help for trust-host
+
+.PP
+\fB--json\fP
+	print JSON
+
+
+.SH EXAMPLE
+.EX
+  pb ssh trust-host homelab
+  pb ssh trust-host homelab --fingerprint SHA256:abc123
+  pb ssh trust-host homelab --fingerprint SHA256:abc123 --json
+.EE
+
+
+.SH SEE ALSO
+\fBpb-ssh(1)\fP

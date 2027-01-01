@@ -1,0 +1,20 @@
+services:
+  paperboat-machine:
+    image: ${PAPERBOAT_IMAGE:?set PAPERBOAT_IMAGE to an image you built from cli/deploy/container/Dockerfile}
+    restart: unless-stopped
+    read_only: true
+    environment:
+      PAPERBOAT_CONTROL_URL: ${PAPERBOAT_CONTROL_URL:?set the HTTPS control-plane URL}
+      # First start only: a token from pb machine add. The state volume keeps the enrollment, so a restart needs none.
+      PAPERBOAT_ENROLLMENT_CREDENTIAL: ${PAPERBOAT_ENROLLMENT_CREDENTIAL:-}
+      PAPERBOAT_WORKSPACE_ROOT: /workspace
+    volumes:
+      - paperboat-state:/state
+      - paperboat-workspace:/workspace
+    tmpfs:
+      - /run:mode=755,nosuid,nodev
+      - /tmp:mode=1777,nosuid,nodev
+
+volumes:
+  paperboat-state:
+  paperboat-workspace:

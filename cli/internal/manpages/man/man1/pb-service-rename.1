@@ -1,0 +1,37 @@
+.nh
+.TH "PB-SERVICE-RENAME" "1" "" "Paperboat" "Paperboat CLI"
+
+.SH NAME
+pb-service-rename - Rename a published service
+
+
+.SH SYNOPSIS
+\fBpb service rename <service> <new-name> [flags]\fP
+
+
+.SH DESCRIPTION
+Give a published service a new name. <service> is its name in pb service ls, or its id. The
+old address stops working at once and the new one takes its place; who may reach the
+service does not change.
+
+.PP
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
+
+
+.SH OPTIONS
+\fB-h\fP, \fB--help\fP
+	help for rename
+
+.PP
+\fB--json\fP
+	print JSON
+
+
+.SH EXAMPLE
+.EX
+  pb service rename nas.homelab files
+.EE
+
+
+.SH SEE ALSO
+\fBpb-service(1)\fP

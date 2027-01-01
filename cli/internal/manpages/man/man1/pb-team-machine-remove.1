@@ -1,0 +1,47 @@
+.nh
+.TH "PB-TEAM-MACHINE-REMOVE" "1" "" "Paperboat" "Paperboat CLI"
+
+.SH NAME
+pb-team-machine-remove - Revoke a team-owned machine's enrollment
+
+
+.SH SYNOPSIS
+\fBpb team machine remove <team> <machine-id> [flags]\fP
+
+
+.SH DESCRIPTION
+Revoke a team-owned machine's enrollment without handing it to a person. This cannot be
+undone: in a terminal pb asks you to type the machine's name; a script passes --yes. If the machine
+was lost or compromised, rotate the team's ENV keys afterwards.
+Pass --generation with the number from pb team get to refuse the change if the team has
+changed since.
+
+.PP
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
+
+
+.SH OPTIONS
+\fB--generation\fP=0
+	refuse the change unless this is the team's current generation (default: the current one)
+
+.PP
+\fB-h\fP, \fB--help\fP
+	help for remove
+
+.PP
+\fB--json\fP
+	print canonical JSON
+
+.PP
+\fB--yes\fP
+	do not ask for confirmation
+
+
+.SH EXAMPLE
+.EX
+  pb team machine remove acme m_abc123
+.EE
+
+
+.SH SEE ALSO
+\fBpb-team-machine(1)\fP

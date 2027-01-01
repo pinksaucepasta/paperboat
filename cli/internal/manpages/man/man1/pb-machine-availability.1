@@ -1,0 +1,47 @@
+.nh
+.TH "PB-MACHINE-AVAILABILITY" "1" "" "Paperboat" "Paperboat CLI"
+
+.SH NAME
+pb-machine-availability - Set machine sleep availability
+
+
+.SH SYNOPSIS
+\fBpb machine availability <machine> [flags]\fP
+
+
+.SH DESCRIPTION
+Choose whether a machine may sleep. --mode allow-sleep lets it sleep when idle; --mode
+keep-awake keeps it available while idle, which can raise battery use and heat and keep a laptop
+awake with the lid closed, so pb prints a one-line note when you choose it.
+
+.PP
+The setting is saved first. The command then waits up to 5 seconds for the machine to report
+that it applied it and says either "applied" or "saved" with the reason (for example while the
+machine is offline).
+
+.PP
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
+
+
+.SH OPTIONS
+\fB-h\fP, \fB--help\fP
+	help for availability
+
+.PP
+\fB--json\fP
+	print JSON
+
+.PP
+\fB--mode\fP=""
+	availability mode: allow-sleep or keep-awake
+
+
+.SH EXAMPLE
+.EX
+  pb machine availability db --mode keep-awake
+  pb machine availability db --mode allow-sleep
+.EE
+
+
+.SH SEE ALSO
+\fBpb-machine(1)\fP

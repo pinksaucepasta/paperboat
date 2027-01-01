@@ -1,0 +1,142 @@
+.nh
+.TH "PB-TUNNEL-CREATE" "1" "" "Paperboat" "Paperboat CLI"
+
+.SH NAME
+pb-tunnel-create - Create a tunnel
+
+
+.SH SYNOPSIS
+\fBpb tunnel create [name] [port|url] [flags]\fP
+
+
+.SH DESCRIPTION
+Create a tunnel that serves a service on this machine. The machine must be enrolled
+first (pb pair). Give the tunnel a name of 1 to 63 letters, digits, ".", "_" or "-",
+not starting with punctuation, then what it serves: a local port, or an origin URL (http,
+https, h2c, tcp, udp or unix). --port and --from say the same as flags. Without a name one is made
+up; without anything, a terminal opens the share screen.
+
+.PP
+--tcp shares a local port as raw TCP (a database, SSH), --udp a UDP one (WireGuard, VoIP, DNS), and
+the two together make one tunnel for a service that needs both, such as many game servers: one
+address and one public port, which stays the same as long as the tunnel exists. Anyone can reach a
+public one without pb; a --private TCP tunnel is opened with pb access tunnel. A few services, such
+as DNS on port 53 or Memcached, are often abused to flood other people: pb asks once before it shares
+one, and --yes answers it.
+
+.PP
+The tunnel is public unless the workspace policy sets another default (default_access); on the
+Free plan a public tunnel is open only to you and the people you add, who sign in.
+--ttl sets how long the link stays up; without it the tunnel stays until you delete it, and
+pb tunnel extend moves the end later while the tunnel has not ended.
+--subdomain chooses the name a web address starts with; without it the address is random. --domain
+serves a web app at a name under your own verified domain too. A TCP or UDP tunnel has one address: its
+region and a port; on your own nodes the region's name is under your own domain, which must be set up first.
+--host-header sends a different Host to the app, for servers that allow-list one (a bare name without a
+port). Plan limits apply only on a server with plans.
+
+.PP
+A change returns once the request is accepted, and the tunnel may still be connecting. Pass
+--wait to wait (at most --timeout, default 2m, 1s to 10m) until it finishes, or check pb tunnel
+status.
+
+.PP
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
+
+
+.SH OPTIONS
+\fB--public\fP
+	let anyone with the link open it (on Free, only you and the people you add)
+
+.PP
+\fB--private\fP
+	only you can open it
+
+.PP
+\fB--team\fP
+	teammates you grant access can open it
+
+.PP
+\fB--allow\fP=[]
+	let these people open it too, after signing in: email addresses or *@domain (comma-separated or repeatable; implies --private)
+
+.PP
+\fB--ttl\fP=0s
+	how long the link stays up, such as 30m or 24h; without it, until you stop or delete it
+
+.PP
+\fB--domain\fP=[]
+	serve it at this verified custom domain too (repeatable)
+
+.PP
+\fB--host-header\fP=""
+	send this Host to the app instead of the public host (http, https, h2c targets; for dev servers with a host allow-list)
+
+.PP
+\fB--port\fP=0
+	local port of the web app to serve (or use --from)
+
+.PP
+\fB--tcp\fP=0
+	local port to serve as raw TCP, such as a database's
+
+.PP
+\fB--udp\fP=0
+	local UDP port to serve, such as a game server's; with --tcp, both at one address and port
+
+.PP
+\fB--region\fP=""
+	one of the two own regions picked by hand (id or exact name) for a public TCP or UDP tunnel (default: the first one)
+
+.PP
+\fB--from\fP=""
+	origin URL: http, https, h2c, tcp, udp or unix (instead of --port)
+
+.PP
+\fB--tls-pin\fP=""
+	with --service over https: trust exactly this certificate of the device (sha256:<hex>), instead of being asked
+
+.PP
+\fB--service\fP=""
+	an app or device this machine publishes, instead of a local port: name, name:port, or tcp://name:port; private unless you say otherwise
+
+.PP
+\fB--subdomain\fP=""
+	web apps: the name the address starts with, instead of a random one
+
+.PP
+\fB--yes\fP
+	do not ask for confirmation
+
+.PP
+\fB--wait\fP
+	wait for the operation to reach a terminal state
+
+.PP
+\fB--timeout\fP=2m0s
+	maximum time to wait for operation completion
+
+.PP
+\fB--json\fP
+	print canonical JSON
+
+.PP
+\fB-h\fP, \fB--help\fP
+	help for create
+
+
+.SH EXAMPLE
+.EX
+  pb tunnel create web 8080
+  pb tunnel create api http://127.0.0.1:9000 --private
+  pb tunnel create docs 3000 --domain docs.example.com --wait
+  pb tunnel create temp 8080 --ttl 24h
+  pb tunnel create shop 3000 --subdomain my-shop
+  pb tunnel create minecraft --tcp 25565 --udp 25565
+  pb tunnel create db --tcp 5432 --private
+  pb tunnel create nas --service nas:8443
+.EE
+
+
+.SH SEE ALSO
+\fBpb-tunnel(1)\fP

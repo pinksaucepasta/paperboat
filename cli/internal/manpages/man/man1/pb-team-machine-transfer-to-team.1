@@ -1,0 +1,46 @@
+.nh
+.TH "PB-TEAM-MACHINE-TRANSFER-TO-TEAM" "1" "" "Paperboat" "Paperboat CLI"
+
+.SH NAME
+pb-team-machine-transfer-to-team - Transfer your machine's enrollment to team ownership
+
+
+.SH SYNOPSIS
+\fBpb team machine transfer-to-team <team> <machine-id> [flags]\fP
+
+
+.SH DESCRIPTION
+Give ownership of a machine you enrolled to the team. This changes who owns and can
+revoke the machine, so pb asks first; a script passes --yes.
+Pass --generation with the number from pb team get to refuse the change if the team has
+changed since.
+
+.PP
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
+
+
+.SH OPTIONS
+\fB--generation\fP=0
+	refuse the change unless this is the team's current generation (default: the current one)
+
+.PP
+\fB-h\fP, \fB--help\fP
+	help for transfer-to-team
+
+.PP
+\fB--json\fP
+	print canonical JSON
+
+.PP
+\fB--yes\fP
+	do not ask for confirmation
+
+
+.SH EXAMPLE
+.EX
+  pb team machine transfer-to-team acme m_abc123
+.EE
+
+
+.SH SEE ALSO
+\fBpb-team-machine(1)\fP

@@ -1,0 +1,32 @@
+.nh
+.TH "PB-CONFIG-STATUS-BAR-RESET" "1" "" "Paperboat" "Paperboat CLI"
+
+.SH NAME
+pb-config-status-bar-reset - Restore status-bar defaults
+
+
+.SH SYNOPSIS
+\fBpb config status-bar reset [flags]\fP
+
+
+.SH DESCRIPTION
+Restore the built-in status-bar preferences. This only changes local presentation and leaves account, terminal sessions, and remote configuration intact.
+
+.PP
+The status bar is rendered by the interactive terminal client. Preferences affect local presentation and do not change remote sessions. Use preview to inspect the result before relying on a theme or width setting.
+
+.PP
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
+
+
+.SH OPTIONS
+\fB-h\fP, \fB--help\fP
+	help for reset
+
+.PP
+\fB--json\fP
+	print JSON
+
+
+.SH SEE ALSO
+\fBpb-config-status-bar(1)\fP

@@ -1,3 +1,5 @@
+// Package autoupdate decides when a machine checks for and installs an update, waiting for a maintenance time when
+// terminals are open.
 package autoupdate
 
 import (

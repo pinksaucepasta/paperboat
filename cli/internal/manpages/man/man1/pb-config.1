@@ -1,0 +1,25 @@
+.nh
+.TH "PB-CONFIG" "1" "" "Paperboat" "Paperboat CLI"
+
+.SH NAME
+pb-config - Change settings, shortcuts and config sync
+
+
+.SH SYNOPSIS
+\fBpb config [flags]\fP
+
+
+.SH DESCRIPTION
+Show local configuration and synchronization commands. Use show for effective values, path for the active file, and status for repository synchronization. Configuration commands distinguish local CLI settings from synchronized repository content; synchronization reports conflicts instead of silently overwriting one side. Interactive terminals open local config controls.
+
+.PP
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
+
+
+.SH OPTIONS
+\fB-h\fP, \fB--help\fP
+	help for config
+
+
+.SH SEE ALSO
+\fBpb(1)\fP, \fBpb-config-approve(1)\fP, \fBpb-config-conflict(1)\fP, \fBpb-config-customize(1)\fP, \fBpb-config-force(1)\fP, \fBpb-config-local-access(1)\fP, \fBpb-config-path(1)\fP, \fBpb-config-repository(1)\fP, \fBpb-config-set(1)\fP, \fBpb-config-show(1)\fP, \fBpb-config-status(1)\fP, \fBpb-config-status-bar(1)\fP, \fBpb-config-sync(1)\fP, \fBpb-config-unassign(1)\fP, \fBpb-config-unset(1)\fP

@@ -1,0 +1,37 @@
+.nh
+.TH "PB-SERVICE-UNPUBLISH" "1" "" "Paperboat" "Paperboat CLI"
+
+.SH NAME
+pb-service-unpublish - Remove a published service
+
+
+.SH SYNOPSIS
+\fBpb service unpublish <service> [flags]\fP
+
+
+.SH DESCRIPTION
+Remove a published service. <service> is its name in pb service ls, or its id. Its address
+stops working for everyone at once; the port, host or network itself is not touched,
+and you can publish it again.
+
+.PP
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
+
+
+.SH OPTIONS
+\fB-h\fP, \fB--help\fP
+	help for unpublish
+
+.PP
+\fB--json\fP
+	print JSON
+
+
+.SH EXAMPLE
+.EX
+  pb service unpublish nas.homelab
+.EE
+
+
+.SH SEE ALSO
+\fBpb-service(1)\fP

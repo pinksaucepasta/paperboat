@@ -1,3 +1,4 @@
+// Package config holds the machine service's settings, paths and resource limits.
 package config
 
 import (

@@ -1,0 +1,39 @@
+.nh
+.TH "PB-INBOX-SET" "1" "" "Paperboat" "Paperboat CLI"
+
+.SH NAME
+pb-inbox-set - Set this machine's Inbox directory
+
+
+.SH SYNOPSIS
+\fBpb inbox set <directory> [flags]\fP
+
+
+.SH DESCRIPTION
+Set the directory received files are written to. Give a full path on this computer, written
+the way this computer writes paths; ~ at the start means your home directory. A relative path is
+refused. The directory is created if it does not exist and must be writable only by you.
+Files already delivered stay where they are.
+
+.PP
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
+
+
+.SH OPTIONS
+\fB-h\fP, \fB--help\fP
+	help for set
+
+.PP
+\fB--json\fP
+	print JSON
+
+
+.SH EXAMPLE
+.EX
+  pb inbox set ~/Inbox
+  pb inbox set /srv/incoming --json
+.EE
+
+
+.SH SEE ALSO
+\fBpb-inbox(1)\fP

@@ -1,0 +1,46 @@
+.nh
+.TH "PB-SEND-CANCEL" "1" "" "Paperboat" "Paperboat CLI"
+
+.SH NAME
+pb-send-cancel - Take back a waiting send, or with --on cancel a file transfer batch
+
+
+.SH SYNOPSIS
+\fBpb send cancel <id> [flags]\fP
+
+
+.SH DESCRIPTION
+Take back a waiting send by its ID in pb send list: the kept copy is deleted. With --on, the machine the
+files were sent to, cancel one outgoing transfer batch by its transfer ID. The command prints the batch's resulting state; files that were already
+delivered are not deleted.
+
+.PP
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
+
+
+.SH OPTIONS
+\fB-h\fP, \fB--help\fP
+	help for cancel
+
+.PP
+\fB--json\fP
+	print JSON
+
+.PP
+\fB--on\fP=""
+	machine the files were sent to, by name or ID; without it, sends that wait for an offline machine or an approval
+
+.PP
+\fB--session\fP=""
+	terminal session ID for destination context
+
+
+.SH EXAMPLE
+.EX
+  pb send cancel request_abc
+  pb send cancel transfer_abc --on laptop
+.EE
+
+
+.SH SEE ALSO
+\fBpb-send(1)\fP

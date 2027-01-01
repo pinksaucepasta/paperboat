@@ -1,3 +1,4 @@
+// Package runtime assembles the machine service from its parts and runs them together.
 package runtime
 
 import "github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/session"

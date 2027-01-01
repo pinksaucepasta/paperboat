@@ -48,7 +48,7 @@ sudo pbh admin link     # a one-time link into the admin panel
 ```
 
 `pbh help` lists every command and `pbh <command> --help` its flags; `man pbh` has the same text. The user guide is on
-the documentation site (`docs/site/`).
+the documentation site ([`docs/site/`](../docs/site) at the repository root).
 
 ## Test it
 
@@ -57,12 +57,14 @@ From `helper/`:
 ```sh
 go vet ./...
 go test ./...
-go test ./cmd/pbh -run TestCLIReference -update-cli-docs   # rewrite the man pages after changing help text
-sh deploy/test-install-args.sh                             # the installer's arguments, every tool stubbed
+go test ./cmd/pbh -run TestCLIReference -update-cli-docs   # rewrite the man pages and the site's pbh page after changing help text
+bash deploy/test-install-args.sh                           # the installer's arguments, every tool stubbed
 ```
 
 `deploy/test-one-machine.sh` and `deploy/test-two-machines.sh` install for real: run them only on throwaway machines,
-as CI does.
+as CI does. `deploy/test-selfhost-database.sh` and `deploy/test-selfhost-restore.sh` run PostgreSQL, the backups and a
+restore in Docker containers (they need Docker and sudo). Files named `<release>-*` under `testdata/` hold what that
+earlier release wrote, which the tests read again.
 
 ## Settings
 
@@ -82,8 +84,9 @@ A name nothing reads is refused, so a typo is caught before anything changes.
 | `internal/proxycert/` | the certificate of the machine's HTTPS proxy |
 | `internal/selfupdate/` | checks and unpacks a signed pbh |
 | `internal/report/` | what the machine reports to the server |
-| `docs/` | the man pages built into pbh |
-| `deploy/` | installer, packaging and installation tests |
+| `internal/steps/` | what an installation is doing, one line per step |
+| `internal/manpages/` | the man pages built into pbh |
+| `deploy/` | `install.sh` (the installer), `package-selfhost.sh` (the release's packages) and their tests |
 
 The relay and edge programs are in [`../relay`](../relay/README.md) and [`../edge`](../edge/README.md).
 

@@ -1,0 +1,37 @@
+.nh
+.TH "PB-RSYNC" "1" "" "Paperboat" "Paperboat CLI"
+
+.SH NAME
+pb-rsync - Run rsync with Paperboat machine resolution
+
+
+.SH SYNOPSIS
+\fBpb rsync <standard rsync arguments...> [flags]\fP
+
+
+.SH DESCRIPTION
+Run the system rsync with Paperboat machine names. Every argument is passed to rsync
+unchanged; pb parses no flags of its own. An operand written [user@]machine:path is replaced
+with the machine's managed SSH address; at least one operand must name a machine. A drive-letter
+path on a Windows machine is converted to the absolute form rsync reads. What is copied or
+deleted, and the exit status, are rsync's: read the command line before using --delete.
+
+.PP
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
+
+
+.SH OPTIONS
+\fB-h\fP, \fB--help\fP
+	help for rsync
+
+
+.SH EXAMPLE
+.EX
+  pb rsync -avz homelab:/srv/app/ ./app/
+  pb rsync -avz ./dist/ deploy@homelab:/srv/app/
+  pb rsync -avz --delete homelab:C:/data/ ./data/
+.EE
+
+
+.SH SEE ALSO
+\fBpb(1)\fP

@@ -1,3 +1,4 @@
+// Package serve runs a tunnel in the foreground until the command is interrupted or its time ends.
 package serve
 
 import (

@@ -1,3 +1,4 @@
+// Package server serves the machine's API: terminals, exec, files, SSH streams and the console's encrypted channels.
 package server
 
 import (

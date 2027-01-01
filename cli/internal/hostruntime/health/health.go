@@ -1,3 +1,4 @@
+// Package health collects the state of each capability of the machine service for pb doctor and the server.
 package health
 
 import (

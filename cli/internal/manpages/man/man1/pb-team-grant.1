@@ -1,0 +1,50 @@
+.nh
+.TH "PB-TEAM-GRANT" "1" "" "Paperboat" "Paperboat CLI"
+
+.SH NAME
+pb-team-grant - Set or revoke an explicit resource permission
+
+
+.SH SYNOPSIS
+\fBpb team grant <team> <account> <env|tunnel> <resource> <permission> [flags]\fP
+
+
+.SH DESCRIPTION
+Give one member a permission on one resource, or revoke it with --active=false. The
+permission is read or write for an ENV vault (env), and use, manage, inspect or replay for a
+tunnel. Each permission stands alone: manage does not imply inspect, and inspect does
+not imply replay. Team membership alone grants none of them.
+Pass --generation with the number from pb team get to refuse the change if the team has
+changed since.
+
+.PP
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
+
+
+.SH OPTIONS
+\fB--active\fP[=true]
+	grant permission; set false to revoke
+
+.PP
+\fB--generation\fP=0
+	refuse the change unless this is the team's current generation (default: the current one)
+
+.PP
+\fB-h\fP, \fB--help\fP
+	help for grant
+
+.PP
+\fB--json\fP
+	print canonical JSON
+
+
+.SH EXAMPLE
+.EX
+  pb team grant acme ana@example.test env vault1 read
+  pb team grant acme ana@example.test tunnel blog manage
+  pb team grant acme ana@example.test tunnel blog manage --active=false
+.EE
+
+
+.SH SEE ALSO
+\fBpb-team(1)\fP

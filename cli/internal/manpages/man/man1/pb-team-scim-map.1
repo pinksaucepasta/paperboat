@@ -1,0 +1,39 @@
+.nh
+.TH "PB-TEAM-SCIM-MAP" "1" "" "Paperboat" "Paperboat CLI"
+
+.SH NAME
+pb-team-scim-map - Map a group of your company to a team role
+
+
+.SH SYNOPSIS
+\fBpb team scim map <team> <group> <admin|billing|auditor|member|none> [flags]\fP
+
+
+.SH DESCRIPTION
+Map a group of your company, by name or ID, to a team role: admin, billing, auditor or member, or none to remove the mapping. Someone in several mapped groups gets the highest role. With --mapped-only, only people in mapped groups join, and everyone else your provider manages is removed. The role of these members changes only through the groups.
+
+.PP
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
+
+
+.SH OPTIONS
+\fB-h\fP, \fB--help\fP
+	help for map
+
+.PP
+\fB--json\fP
+	print JSON
+
+.PP
+\fB--mapped-only\fP
+	only people in mapped groups join
+
+
+.SH EXAMPLE
+.EX
+  pb team scim map acme Engineering member
+.EE
+
+
+.SH SEE ALSO
+\fBpb-team-scim(1)\fP

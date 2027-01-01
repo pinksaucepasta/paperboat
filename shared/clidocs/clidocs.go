@@ -8,7 +8,6 @@ import (
 	"regexp"
 	"sort"
 	"strings"
-	"time"
 
 	"github.com/spf13/cobra"
 	"github.com/spf13/cobra/doc"
@@ -20,13 +19,14 @@ import (
 // PAPERBOAT_BACKUP\fITO\fP. The generated pages carry no italics.
 var manItalics = regexp.MustCompile(`\\fI(.*?)\\fP`)
 
-// date is stamped on every page; a fixed date keeps regeneration byte-stable.
-var date = time.Date(2026, 9, 19, 0, 0, 0, 0, time.UTC)
+// manDate is the date field of a page's .TH line. The pages carry none: Cobra fills in today's when given none, which
+// would change every page on every regeneration.
+var manDate = regexp.MustCompile(`(?m)^(\.TH "[^"]*" "[^"]*" )"[^"]*"`)
 
 // Generate renders one man page per available command of root, and the documentation site's one page for the tool. The
-// returned map is keyed by slash path under the docs directory ("man/man1/pb-team-list.1"). A command whose description
+// returned map is keyed by slash path under the module's internal/manpages directory ("man/man1/pb-team-list.1"). A command whose description
 // is too thin to stand alone is reported in the error, with its page still generated.
-func Generate(root *cobra.Command) (map[string][]byte, error) {
+func Generate(root *cobra.Command, manual string) (map[string][]byte, error) {
 	root.InitDefaultHelpCmd()
 	root.InitDefaultCompletionCmd()
 	files := map[string][]byte{}
@@ -71,7 +71,7 @@ func Generate(root *cobra.Command) (map[string][]byte, error) {
 		name := strings.ReplaceAll(c.CommandPath(), " ", "-")
 		var man bytes.Buffer
 		restore := escapeManPlaceholders(c)
-		manErr := doc.GenMan(c, &doc.GenManHeader{Section: "1", Date: &date, Source: "Paperboat", Manual: "Paperboat CLI"}, &man)
+		manErr := doc.GenMan(c, &doc.GenManHeader{Section: "1", Source: "Paperboat", Manual: manual}, &man)
 		restore()
 		if manErr != nil {
 			short = append(short, fmt.Sprintf("%s man page: %v", c.CommandPath(), manErr))
@@ -81,6 +81,7 @@ func Generate(root *cobra.Command) (map[string][]byte, error) {
 			// A switch's default is off; spelling [=false] after every one is noise.
 			manPage = bytes.ReplaceAll(manPage, []byte("[=false]"), nil)
 			manPage = manItalics.ReplaceAll(manPage, []byte("$1"))
+			manPage = manDate.ReplaceAll(manPage, []byte(`$1""`))
 			if strings.Contains(c.Use, "<") && !bytes.Contains(manPage, []byte("<")) {
 				short = append(short, c.CommandPath()+" man synopsis lost an argument placeholder")
 			}
@@ -95,8 +96,8 @@ func Generate(root *cobra.Command) (map[string][]byte, error) {
 		}
 	}
 	visit(root)
-	// Relative to a module's docs directory, like every other key.
-	files["../../docs/site/reference/"+root.Name()+".mdx"] = []byte(page.String())
+	// Relative to a module's internal/manpages directory, like every other key.
+	files["../../../docs/site/reference/"+root.Name()+".mdx"] = []byte(page.String())
 	if len(short) > 0 {
 		sort.Strings(short)
 		return files, fmt.Errorf("%s", strings.Join(short, "\n"))

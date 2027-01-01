@@ -1,0 +1,39 @@
+.nh
+.TH "PB-CONFIG-STATUS-BAR-SET" "1" "" "Paperboat" "Paperboat CLI"
+
+.SH NAME
+pb-config-status-bar-set - Set a status-bar preference
+
+
+.SH SYNOPSIS
+\fBpb config status-bar set <key> <value> [flags]\fP
+
+
+.SH DESCRIPTION
+Set one status-bar preference by key and value. Preview the result before using it in a full-screen terminal application.
+
+.PP
+The status bar is rendered by the interactive terminal client. Preferences affect local presentation and do not change remote sessions. Use preview to inspect the result before relying on a theme or width setting.
+
+.PP
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
+
+
+.SH OPTIONS
+\fB-h\fP, \fB--help\fP
+	help for set
+
+.PP
+\fB--json\fP
+	print JSON
+
+
+.SH EXAMPLE
+.EX
+  pb config status-bar set mode auto
+  pb config status-bar set theme dark
+.EE
+
+
+.SH SEE ALSO
+\fBpb-config-status-bar(1)\fP

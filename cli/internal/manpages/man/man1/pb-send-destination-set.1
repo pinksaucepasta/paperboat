@@ -1,0 +1,42 @@
+.nh
+.TH "PB-SEND-DESTINATION-SET" "1" "" "Paperboat" "Paperboat CLI"
+
+.SH NAME
+pb-send-destination-set - Set the default transfer destination
+
+
+.SH SYNOPSIS
+\fBpb send destination set <machine> [flags]\fP
+
+
+.SH DESCRIPTION
+Save a machine, by name or ID, as the default destination for pb send: account-wide, or for
+one terminal session with --session. The machine is looked up first, so a wrong name is refused.
+
+.PP
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
+
+
+.SH OPTIONS
+\fB-h\fP, \fB--help\fP
+	help for set
+
+.PP
+\fB--json\fP
+	print JSON
+
+
+.SH OPTIONS INHERITED FROM PARENT COMMANDS
+\fB--session\fP=""
+	terminal session ID for a session-specific destination
+
+
+.SH EXAMPLE
+.EX
+  pb send destination set laptop
+  pb send destination set laptop --session S123
+.EE
+
+
+.SH SEE ALSO
+\fBpb-send-destination(1)\fP

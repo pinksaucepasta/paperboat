@@ -1,0 +1,49 @@
+.nh
+.TH "PB-CONFIG-REPOSITORY-LIST" "1" "" "Paperboat" "Paperboat CLI"
+
+.SH NAME
+pb-config-repository-list - List connected repositories
+
+
+.SH SYNOPSIS
+\fBpb config repository list [flags]\fP
+
+
+.SH DESCRIPTION
+List the connected repositories available to your signed-in account, including their stable IDs, display names, and providers. Commands and config sync files name a repository by its display name.
+
+.PP
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
+
+
+.SH OPTIONS
+\fB--all\fP
+	show every item, up to 10000
+
+.PP
+\fB-h\fP, \fB--help\fP
+	help for list
+
+.PP
+\fB--json\fP
+	print JSON
+
+.PP
+\fB--limit\fP=50
+	show at most this many items (1-200)
+
+.PP
+\fB--owner\fP=""
+	filter owner: mine, shared, or an authorized account ID
+
+.PP
+\fB--q\fP=""
+	filter by resource name or ID
+
+.PP
+\fB--state\fP=""
+	filter by resource state
+
+
+.SH SEE ALSO
+\fBpb-config-repository(1)\fP

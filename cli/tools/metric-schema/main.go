@@ -1,3 +1,5 @@
+// Command metric-schema writes docs/metrics.json from the metrics the machine service declares, or checks that it is
+// current.
 package main
 
 import (

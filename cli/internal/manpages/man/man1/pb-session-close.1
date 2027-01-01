@@ -1,0 +1,45 @@
+.nh
+.TH "PB-SESSION-CLOSE" "1" "" "Paperboat" "Paperboat CLI"
+
+.SH NAME
+pb-session-close - Close one or all terminal sessions
+
+
+.SH SYNOPSIS
+\fBpb session close <machine> [<session>] [flags]\fP
+
+
+.SH DESCRIPTION
+Close one selected terminal session or every applicable session with --all. Closing ends the remote process and deletes its recent output; the closed record remains temporarily. It asks before changing anything; pass --yes to skip the question, and without a terminal the command needs --yes.
+
+.PP
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
+
+
+.SH OPTIONS
+\fB--all\fP
+	close all sessions on the machine
+
+.PP
+\fB-h\fP, \fB--help\fP
+	help for close
+
+.PP
+\fB--json\fP
+	print JSON
+
+.PP
+\fB--yes\fP
+	do not ask for confirmation
+
+
+.SH EXAMPLE
+.EX
+  pb session close Studio sess-1234
+  pb session close Studio --all
+  pb session close Studio --all --yes
+.EE
+
+
+.SH SEE ALSO
+\fBpb-session(1)\fP

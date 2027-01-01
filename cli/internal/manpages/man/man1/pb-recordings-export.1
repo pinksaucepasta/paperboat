@@ -1,0 +1,48 @@
+.nh
+.TH "PB-RECORDINGS-EXPORT" "1" "" "Paperboat" "Paperboat CLI"
+
+.SH NAME
+pb-recordings-export - Write a recording as an asciicast v2 file
+
+
+.SH SYNOPSIS
+\fBpb recordings export <recording-id> [flags]\fP
+
+
+.SH DESCRIPTION
+Write one recording as an asciicast v2 file that standard players read. -o names the file;
+without it the recording goes to standard output. The file is created readable by you only and
+an existing file is never overwritten; a partial file is removed if the export fails. Like a
+replay, the export is audited and needs your unlocked ENV vault. A whole copy
+in the bucket is read first, else the machine's. --archive reads what the bucket holds of a
+recording that is not all there, for when the machine is offline.
+
+.PP
+On a server without plans the bucket is the server's own storage.
+
+.PP
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
+
+
+.SH OPTIONS
+\fB--archive\fP
+	read what the bucket holds, also when it is not the whole recording
+
+.PP
+\fB-h\fP, \fB--help\fP
+	help for export
+
+.PP
+\fB-o\fP, \fB--output\fP=""
+	file to write; standard output when omitted
+
+
+.SH EXAMPLE
+.EX
+  pb recordings export rec_abc123 -o session.cast
+  pb recordings export rec_abc123 --archive > session.cast
+.EE
+
+
+.SH SEE ALSO
+\fBpb-recordings(1)\fP

@@ -1,0 +1,25 @@
+.nh
+.TH "PB-CONFIG-REPOSITORY" "1" "" "Paperboat" "Paperboat CLI"
+
+.SH NAME
+pb-config-repository - Connect custom Git repositories and manage machine credentials
+
+
+.SH SYNOPSIS
+\fBpb config repository [flags]\fP
+
+
+.SH DESCRIPTION
+Connect a Git repository to your account, inspect registered repositories, and configure authentication separately on this machine. Connecting a repository does not select local files; define explicit machine path rules before enabling synchronization.
+
+.PP
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
+
+
+.SH OPTIONS
+\fB-h\fP, \fB--help\fP
+	help for repository
+
+
+.SH SEE ALSO
+\fBpb-config(1)\fP, \fBpb-config-repository-connect(1)\fP, \fBpb-config-repository-credentials(1)\fP, \fBpb-config-repository-list(1)\fP

@@ -1,5 +1,7 @@
 //go:build darwin || linux
 
+// Package localdaemon runs the daemon of the signed-in user: it holds the account's inventory and connections and
+// answers local requests.
 package localdaemon
 
 import (

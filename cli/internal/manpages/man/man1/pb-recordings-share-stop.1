@@ -1,0 +1,37 @@
+.nh
+.TH "PB-RECORDINGS-SHARE-STOP" "1" "" "Paperboat" "Paperboat CLI"
+
+.SH NAME
+pb-recordings-share-stop - Stop sharing a recording
+
+
+.SH SYNOPSIS
+\fBpb recordings share stop <recording-id> [flags]\fP
+
+
+.SH DESCRIPTION
+Stop sharing a recording. Its link stops opening at once, also for whoever is loading it now;
+sharing it again makes a new link. The recording itself stays, and people who already watched it
+may have kept a copy.
+
+.PP
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
+
+
+.SH OPTIONS
+\fB-h\fP, \fB--help\fP
+	help for stop
+
+.PP
+\fB--json\fP
+	print JSON
+
+
+.SH EXAMPLE
+.EX
+  pb recordings share stop rec_abc123
+.EE
+
+
+.SH SEE ALSO
+\fBpb-recordings-share(1)\fP

@@ -1,0 +1,32 @@
+.nh
+.TH "PB-UPDATE-STATUS" "1" "" "Paperboat" "Paperboat CLI"
+
+.SH NAME
+pb-update-status - Show installed Paperboat update state
+
+
+.SH SYNOPSIS
+\fBpb update status [flags]\fP
+
+
+.SH DESCRIPTION
+Show the installed release and updater state, including any pending or failed transition. This reads local update state rather than downloading and installing a new release.
+
+.PP
+Updates use signed release metadata and preserve artifact authenticity and rollback protection. Check asks your server which version it runs; status reports the installed updater state. A failed update should leave the known installation usable and report a recovery action.
+
+.PP
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
+
+
+.SH OPTIONS
+\fB-h\fP, \fB--help\fP
+	help for status
+
+.PP
+\fB--json\fP
+	print JSON
+
+
+.SH SEE ALSO
+\fBpb-update(1)\fP

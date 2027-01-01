@@ -1,0 +1,33 @@
+.nh
+.TH "PB-CONFIG-SYNC" "1" "" "Paperboat" "Paperboat CLI"
+
+.SH NAME
+pb-config-sync - Validate and apply this machine's configuration file
+
+
+.SH SYNOPSIS
+\fBpb config sync [flags]\fP
+
+
+.SH DESCRIPTION
+Inspect, initialize, validate, or apply this machine's authoritative configuration file. The file defines repository choices and explicit path rules. Validate the effective configuration before applying a confirmed change to the enrolled machine's synchronization assignment.
+
+.PP
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
+
+
+.SH OPTIONS
+\fB-h\fP, \fB--help\fP
+	help for sync
+
+
+.SH EXAMPLE
+.EX
+  pb config sync path
+  pb config sync validate
+  pb config sync apply
+.EE
+
+
+.SH SEE ALSO
+\fBpb-config(1)\fP, \fBpb-config-sync-apply(1)\fP, \fBpb-config-sync-init(1)\fP, \fBpb-config-sync-path(1)\fP, \fBpb-config-sync-schema(1)\fP, \fBpb-config-sync-validate(1)\fP

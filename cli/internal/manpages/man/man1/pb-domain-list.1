@@ -1,0 +1,37 @@
+.nh
+.TH "PB-DOMAIN-LIST" "1" "" "Paperboat" "Paperboat CLI"
+
+.SH NAME
+pb-domain-list - List the workspace's domains
+
+
+.SH SYNOPSIS
+\fBpb domain list [flags]\fP
+
+
+.SH DESCRIPTION
+List the workspace's domains with their DNS verification state, certificate state and how many
+tunnels use each. pb domain show has the DNS records. With --json the output is {"items": [...]}.
+
+.PP
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
+
+
+.SH OPTIONS
+\fB-h\fP, \fB--help\fP
+	help for list
+
+.PP
+\fB--json\fP
+	print JSON
+
+
+.SH EXAMPLE
+.EX
+  pb domain list
+  pb domain list --json
+.EE
+
+
+.SH SEE ALSO
+\fBpb-domain(1)\fP

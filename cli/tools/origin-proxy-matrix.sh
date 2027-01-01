@@ -1,4 +1,4 @@
-#!/bin/bash
+#!/usr/bin/env bash
 # Origin reverse-proxy matrix: Caddy, Traefik, nginx and Apache set up to force HTTPS (HTTP -> HTTPS
 # redirect plus host-based virtual hosting), each reached the three ways a tunnel route can reach
 # them. It runs the real origin transport (TestOriginProxyMatrix) and prints one table. Needs Docker

@@ -1,0 +1,29 @@
+.nh
+.TH "PB-CONFIG-SYNC-PATH" "1" "" "Paperboat" "Paperboat CLI"
+
+.SH NAME
+pb-config-sync-path - Show the authoritative machine configuration path
+
+
+.SH SYNOPSIS
+\fBpb config sync path [flags]\fP
+
+
+.SH DESCRIPTION
+Print the authoritative local machine configuration path so you can edit or inspect the source file. This command only resolves the location; it does not create a file or change the machine's synchronization assignment.
+
+.PP
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
+
+
+.SH OPTIONS
+\fB-h\fP, \fB--help\fP
+	help for path
+
+.PP
+\fB--json\fP
+	print the authoritative path as JSON
+
+
+.SH SEE ALSO
+\fBpb-config-sync(1)\fP

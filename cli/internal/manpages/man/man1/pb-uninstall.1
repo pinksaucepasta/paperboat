@@ -1,0 +1,44 @@
+.nh
+.TH "PB-UNINSTALL" "1" "" "Paperboat" "Paperboat CLI"
+
+.SH NAME
+pb-uninstall - Completely remove Paperboat from this machine
+
+
+.SH SYNOPSIS
+\fBpb uninstall [flags]\fP
+
+
+.SH DESCRIPTION
+Remove Paperboat services, binaries, credentials, configuration, and runtime state. It asks once in a terminal; --yes skips the question (required without a terminal). An Inbox that holds received files is kept, and uninstall names it; an empty Inbox is removed. Inspect retained account resources separately. On Windows, when Paperboat installed Microsoft OpenSSH during pairing, it is kept and one line says so: "Kept OpenSSH (C:\\Program Files\\OpenSSH): other programs may use it. Remove it from Settings > Apps if you don't need it." (JSON: openssh_kept and openssh_path).
+
+.PP
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
+
+
+.SH OPTIONS
+\fB-h\fP, \fB--help\fP
+	help for uninstall
+
+.PP
+\fB--json\fP
+	print JSON
+
+.PP
+\fB--state-root\fP=""
+	additional Paperboat runtime state directory to remove
+
+.PP
+\fB-y\fP, \fB--yes\fP
+	remove without asking
+
+
+.SH EXAMPLE
+.EX
+  pb uninstall
+  pb uninstall --yes
+.EE
+
+
+.SH SEE ALSO
+\fBpb(1)\fP

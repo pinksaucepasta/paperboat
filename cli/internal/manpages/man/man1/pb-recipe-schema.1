@@ -1,0 +1,34 @@
+.nh
+.TH "PB-RECIPE-SCHEMA" "1" "" "Paperboat" "Paperboat CLI"
+
+.SH NAME
+pb-recipe-schema - Print the recipe file JSON Schema
+
+
+.SH SYNOPSIS
+\fBpb recipe schema [flags]\fP
+
+
+.SH DESCRIPTION
+Print the JSON Schema of the recipe file, for editors and AI agents that write it.
+The schema is built into pb, so this command works offline and needs no sign-in.
+Its $id names this release; each release also publishes it as recipe.schema.json,
+which a file's "$schema" key can point at.
+
+.PP
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
+
+
+.SH OPTIONS
+\fB-h\fP, \fB--help\fP
+	help for schema
+
+
+.SH EXAMPLE
+.EX
+  pb recipe schema > recipe.schema.json
+.EE
+
+
+.SH SEE ALSO
+\fBpb-recipe(1)\fP

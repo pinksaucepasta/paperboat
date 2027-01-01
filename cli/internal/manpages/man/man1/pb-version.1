@@ -1,0 +1,33 @@
+.nh
+.TH "PB-VERSION" "1" "" "Paperboat" "Paperboat CLI"
+
+.SH NAME
+pb-version - Print the pb version
+
+
+.SH SYNOPSIS
+\fBpb version [flags]\fP
+
+
+.SH DESCRIPTION
+Print this pb's version, the same as \fBpb --version\fR\&. With --json it prints the version and the source commit it was built from, which is what support and bug reports ask for. With --licenses it prints the licences of the open-source software inside pb.
+
+.PP
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
+
+
+.SH OPTIONS
+\fB-h\fP, \fB--help\fP
+	help for version
+
+.PP
+\fB--json\fP
+	print JSON
+
+.PP
+\fB--licenses\fP
+	print the licences of the open-source software inside pb
+
+
+.SH SEE ALSO
+\fBpb(1)\fP

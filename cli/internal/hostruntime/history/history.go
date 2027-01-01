@@ -1,3 +1,4 @@
+// Package history keeps a terminal's recent output, bounded in size, so that a client that reconnects can replay it.
 package history
 
 import (

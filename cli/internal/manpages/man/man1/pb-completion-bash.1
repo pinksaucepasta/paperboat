@@ -1,0 +1,65 @@
+.nh
+.TH "PB-COMPLETION-BASH" "1" "" "Paperboat" "Paperboat CLI"
+
+.SH NAME
+pb-completion-bash - Generate the autocompletion script for bash
+
+
+.SH SYNOPSIS
+\fBpb completion bash\fP
+
+
+.SH DESCRIPTION
+Generate the autocompletion script for the bash shell.
+
+.PP
+This script depends on the 'bash-completion' package.
+If it is not installed already, you can install it via your OS's package manager.
+
+.PP
+To load completions in your current shell session:
+
+.EX
+source <(pb completion bash)
+.EE
+
+.PP
+To load completions for every new session, execute once:
+
+.SS Linux:
+.EX
+pb completion bash > /etc/bash_completion.d/pb
+.EE
+
+.SS macOS:
+.EX
+pb completion bash > $(brew --prefix)/etc/bash_completion.d/pb
+.EE
+
+.PP
+You will need to start a new shell for this setup to take effect.
+
+.PP
+Bash completion requires Bash 4.2+ and bash-completion v2. On macOS: brew install bash bash-completion@2. Start the installed Bash and load bash_completion.sh before sourcing the pb completion script.
+
+.PP
+On macOS, after installing:
+  exec "$(brew --prefix)/bin/bash"
+  source "$(brew --prefix)/etc/profile.d/bash_completion.sh"
+  source <(pb completion bash)
+
+.PP
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
+
+
+.SH OPTIONS
+\fB-h\fP, \fB--help\fP
+	help for bash
+
+.PP
+\fB--no-descriptions\fP
+	disable completion descriptions
+
+
+.SH SEE ALSO
+\fBpb-completion(1)\fP

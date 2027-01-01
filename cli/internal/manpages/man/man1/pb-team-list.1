@@ -1,0 +1,37 @@
+.nh
+.TH "PB-TEAM-LIST" "1" "" "Paperboat" "Paperboat CLI"
+
+.SH NAME
+pb-team-list - List teams
+
+
+.SH SYNOPSIS
+\fBpb team list [flags]\fP
+
+
+.SH DESCRIPTION
+List the teams this account belongs to: your role, and how many members and machines each
+has. Use pb team get for the members, permissions and machines themselves.
+
+.PP
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
+
+
+.SH OPTIONS
+\fB-h\fP, \fB--help\fP
+	help for list
+
+.PP
+\fB--json\fP
+	print canonical JSON
+
+
+.SH EXAMPLE
+.EX
+  pb team list
+  pb team list --json
+.EE
+
+
+.SH SEE ALSO
+\fBpb-team(1)\fP

@@ -1,3 +1,4 @@
+// Package enrollment exchanges a one-time token for a machine's identity and credentials and stores them.
 package enrollment
 
 import (

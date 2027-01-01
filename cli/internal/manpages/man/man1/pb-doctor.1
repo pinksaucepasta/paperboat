@@ -1,0 +1,68 @@
+.nh
+.TH "PB-DOCTOR" "1" "" "Paperboat" "Paperboat CLI"
+
+.SH NAME
+pb-doctor - Find out what is wrong and repair it
+
+
+.SH SYNOPSIS
+\fBpb doctor [machine] [flags]\fP
+
+
+.SH DESCRIPTION
+Check this computer, or this computer and one machine you name.
+
+.PP
+pb doctor only looks: it never starts, restarts or changes anything. --repair
+performs the supported local fixes first, then checks: it repairs the installed
+host service when it is not serving (this asks for administrator approval; on
+Windows a paired computer is always repaired) and starts the background service
+if it is not running.
+
+.PP
+Problems are listed first, each with the one thing to do about it. -v lists
+every check. Marks: ✓ ok, ! warning, ✗ failed, ? not checked, … in progress.
+
+.PP
+Exit status:
+  0  healthy: nothing for you to do (a check that could not be run, or an
+     update or service start still finishing, is not a problem)
+  1  a problem was found (a warning or a failure)
+  2  pb doctor could not run, or the arguments are wrong
+
+.PP
+--json prints one paperboat.doctor/v1 report; needs_action is true when the exit
+status is 1.
+
+.PP
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
+
+
+.SH OPTIONS
+\fB-h\fP, \fB--help\fP
+	help for doctor
+
+.PP
+\fB--json\fP
+	print JSON
+
+.PP
+\fB--repair\fP
+	repair the Paperboat folders and their ownership, restart the host process and start the service, then check (may ask for administrator approval)
+
+.PP
+\fB-v\fP, \fB--verbose\fP
+	list every check
+
+
+.SH EXAMPLE
+.EX
+  pb doctor
+  pb doctor -v
+  pb doctor studio --json
+  pb doctor --repair
+.EE
+
+
+.SH SEE ALSO
+\fBpb(1)\fP

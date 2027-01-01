@@ -1,0 +1,39 @@
+.nh
+.TH "PB-MACHINE-RENAME" "1" "" "Paperboat" "Paperboat CLI"
+
+.SH NAME
+pb-machine-rename - Rename a machine
+
+
+.SH SYNOPSIS
+\fBpb machine rename <machine> <name> [flags]\fP
+
+
+.SH DESCRIPTION
+Rename a machine, selected by its current name or ID. Any name works: it is
+lowercased, accents are dropped and other characters become hyphens ("Zoë's Mac" becomes
+zoes-mac); the assigned name is printed. An app machine keeps its name as typed. Its ID and grants
+stay as they are. Afterwards the local machine list refreshes, so the new name resolves at once.
+
+.PP
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
+
+
+.SH OPTIONS
+\fB-h\fP, \fB--help\fP
+	help for rename
+
+.PP
+\fB--json\fP
+	print JSON
+
+
+.SH EXAMPLE
+.EX
+  pb machine rename old-name db-1
+  pb machine rename m_abc123 db-1 --json
+.EE
+
+
+.SH SEE ALSO
+\fBpb-machine(1)\fP

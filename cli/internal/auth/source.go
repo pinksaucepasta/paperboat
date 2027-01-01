@@ -1,3 +1,4 @@
+// Package auth completes pb's sign-in and hands out the access token, refreshing it when it expires.
 package auth
 
 import (

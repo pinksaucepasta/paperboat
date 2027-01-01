@@ -1,0 +1,39 @@
+.nh
+.TH "PB-DISCOVER" "1" "" "Paperboat" "Paperboat CLI"
+
+.SH NAME
+pb-discover - Find hosts on a machine's network to publish
+
+
+.SH SYNOPSIS
+\fBpb discover <machine> [flags]\fP
+
+
+.SH DESCRIPTION
+Ask a machine to look at its local network and list what it sees: the neighbour
+table and devices that announce names over mDNS. It never sweeps ports. Each device is
+shown with a ready pb service publish command. The machine greets the addresses near it first,
+so quiet devices show up too. pb waits up to 30 seconds; results are kept for 24 hours.
+
+.PP
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
+
+
+.SH OPTIONS
+\fB-h\fP, \fB--help\fP
+	help for discover
+
+.PP
+\fB--json\fP
+	print JSON
+
+
+.SH EXAMPLE
+.EX
+  pb discover homelab
+  pb discover homelab --json
+.EE
+
+
+.SH SEE ALSO
+\fBpb(1)\fP

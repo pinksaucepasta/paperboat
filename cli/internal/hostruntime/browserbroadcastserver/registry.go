@@ -1,3 +1,4 @@
+// Package browserbroadcastserver sends one terminal's encrypted output to its browser viewers through the edge.
 package browserbroadcastserver
 
 import (

@@ -1,0 +1,29 @@
+.nh
+.TH "PB-LOGOUT" "1" "" "Paperboat" "Paperboat CLI"
+
+.SH NAME
+pb-logout - Sign out on this computer
+
+
+.SH SYNOPSIS
+\fBpb logout [flags]\fP
+
+
+.SH DESCRIPTION
+Revoke and remove the current CLI client session, and lock your variables on this computer. If the server cannot be reached, the command reports the pending revocation so it can be retried.
+
+.PP
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
+
+
+.SH OPTIONS
+\fB-h\fP, \fB--help\fP
+	help for logout
+
+.PP
+\fB--json\fP
+	print JSON
+
+
+.SH SEE ALSO
+\fBpb(1)\fP

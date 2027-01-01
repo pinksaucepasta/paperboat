@@ -1,0 +1,37 @@
+.nh
+.TH "PB-TEAM-MACHINE-REQUESTS" "1" "" "Paperboat" "Paperboat CLI"
+
+.SH NAME
+pb-team-machine-requests - List machines waiting for a team owner or admin
+
+
+.SH SYNOPSIS
+\fBpb team machine requests <team> [flags]\fP
+
+
+.SH DESCRIPTION
+List machines waiting for an owner or admin to accept them, one line each with machine ID,
+name, state and who asked. Prints "No machines are waiting." when there are none.
+
+.PP
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
+
+
+.SH OPTIONS
+\fB-h\fP, \fB--help\fP
+	help for requests
+
+.PP
+\fB--json\fP
+	print JSON
+
+
+.SH EXAMPLE
+.EX
+  pb team machine requests acme
+  pb team machine requests acme --json
+.EE
+
+
+.SH SEE ALSO
+\fBpb-team-machine(1)\fP

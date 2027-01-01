@@ -1,0 +1,35 @@
+.nh
+.TH "PB-SESSION-REMOVE" "1" "" "Paperboat" "Paperboat CLI"
+
+.SH NAME
+pb-session-remove - Remove a teammate, including access through an all-team grant
+
+
+.SH SYNOPSIS
+\fBpb session remove <session-id> <account-id> [flags]\fP
+
+
+.SH DESCRIPTION
+Remove one teammate from a session, including access that came through an all-team grant, or one guest who joined with a code (by the ID \fBpb session participants\fR shows). The join code then lets nobody new in, and people who are already in stay. The owner's session remains active for other authorized participants.
+
+.PP
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
+
+
+.SH OPTIONS
+\fB-h\fP, \fB--help\fP
+	help for remove
+
+.PP
+\fB--json\fP
+	print canonical JSON
+
+
+.SH EXAMPLE
+.EX
+  pb session remove session_abc123 account_abc123
+.EE
+
+
+.SH SEE ALSO
+\fBpb-session(1)\fP

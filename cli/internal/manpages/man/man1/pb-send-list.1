@@ -1,0 +1,64 @@
+.nh
+.TH "PB-SEND-LIST" "1" "" "Paperboat" "Paperboat CLI"
+
+.SH NAME
+pb-send-list - List sends that wait for a machine or app, or with --on the file transfers to one
+
+
+.SH SYNOPSIS
+\fBpb send list [flags]\fP
+
+
+.SH DESCRIPTION
+List your sends that wait for an offline machine, an approval or an app machine that has not collected them, where they are kept and what
+they wait for. With --on, list the outgoing transfers to that machine instead. Filter those with --q (file name or transfer ID), --state and --session; page
+with --limit (default 50) and --offset. Use a listed transfer ID with status or cancel. For
+sends to this computer the history is read from the local Inbox.
+
+.PP
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
+
+
+.SH OPTIONS
+\fB-h\fP, \fB--help\fP
+	help for list
+
+.PP
+\fB--json\fP
+	print JSON
+
+.PP
+\fB--limit\fP=50
+	maximum transfers to return
+
+.PP
+\fB--offset\fP=0
+	continue at a transfer history offset
+
+.PP
+\fB--on\fP=""
+	machine the files were sent to, by name or ID; without it, sends that wait for an offline machine or an approval
+
+.PP
+\fB--q\fP=""
+	filter by file basename or transfer ID
+
+.PP
+\fB--session\fP=""
+	terminal session ID for destination context
+
+.PP
+\fB--state\fP=""
+	filter by transfer state
+
+
+.SH EXAMPLE
+.EX
+  pb send list
+  pb send list --on laptop
+  pb send list --on laptop --state failed --json
+.EE
+
+
+.SH SEE ALSO
+\fBpb-send(1)\fP

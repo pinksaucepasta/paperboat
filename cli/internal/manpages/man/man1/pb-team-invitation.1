@@ -1,0 +1,32 @@
+.nh
+.TH "PB-TEAM-INVITATION" "1" "" "Paperboat" "Paperboat CLI"
+
+.SH NAME
+pb-team-invitation - Show an invitation you may receive or administer
+
+
+.SH SYNOPSIS
+\fBpb team invitation <invitation> [flags]\fP
+
+
+.SH DESCRIPTION
+Show one invitation you received or administer, as JSON. The invitation ID comes from pb team
+invitations. This only displays it; use accept, decline or cancel-invite to act on it.
+
+.PP
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
+
+
+.SH OPTIONS
+\fB-h\fP, \fB--help\fP
+	help for invitation
+
+
+.SH EXAMPLE
+.EX
+  pb team invitation inv_abc123
+.EE
+
+
+.SH SEE ALSO
+\fBpb-team(1)\fP

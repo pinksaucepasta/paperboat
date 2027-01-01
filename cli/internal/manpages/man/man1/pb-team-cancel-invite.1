@@ -1,0 +1,43 @@
+.nh
+.TH "PB-TEAM-CANCEL-INVITE" "1" "" "Paperboat" "Paperboat CLI"
+
+.SH NAME
+pb-team-cancel-invite - Cancel an outstanding invitation
+
+
+.SH SYNOPSIS
+\fBpb team cancel-invite <team> <invitation> [flags]\fP
+
+
+.SH DESCRIPTION
+Cancel an invitation that has not been accepted yet, so it can no longer be used. Team
+administrators can cancel invitations of their team; find the ID with pb team invitations <team>\&.
+Pass --generation with the number from pb team get to refuse the change if the team has
+changed since.
+
+.PP
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
+
+
+.SH OPTIONS
+\fB--generation\fP=0
+	refuse the change unless this is the team's current generation (default: the current one)
+
+.PP
+\fB-h\fP, \fB--help\fP
+	help for cancel-invite
+
+.PP
+\fB--json\fP
+	print canonical JSON
+
+
+.SH EXAMPLE
+.EX
+  pb team invitations acme
+  pb team cancel-invite acme inv_abc123
+.EE
+
+
+.SH SEE ALSO
+\fBpb-team(1)\fP

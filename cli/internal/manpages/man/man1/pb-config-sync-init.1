@@ -1,0 +1,29 @@
+.nh
+.TH "PB-CONFIG-SYNC-INIT" "1" "" "Paperboat" "Paperboat CLI"
+
+.SH NAME
+pb-config-sync-init - Create an empty machine configuration without overwriting existing files
+
+
+.SH SYNOPSIS
+\fBpb config sync init [flags]\fP
+
+
+.SH DESCRIPTION
+Create a protected empty machine configuration at its authoritative local path. An existing file is preserved and reported as an error. Edit the created file to define repository choices and explicit synchronization path rules.
+
+.PP
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
+
+
+.SH OPTIONS
+\fB-h\fP, \fB--help\fP
+	help for init
+
+.PP
+\fB--json\fP
+	print the initialized path as JSON
+
+
+.SH SEE ALSO
+\fBpb-config-sync(1)\fP

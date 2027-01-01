@@ -1,0 +1,44 @@
+.nh
+.TH "PB-CONFIG-SYNC-APPLY" "1" "" "Paperboat" "Paperboat CLI"
+
+.SH NAME
+pb-config-sync-apply - Apply the reviewed file configuration to this machine
+
+
+.SH SYNOPSIS
+\fBpb config sync apply [flags]\fP
+
+
+.SH DESCRIPTION
+Read and resolve the machine configuration, preview its effective assignment, then apply the reviewed revision. It asks before changing anything; pass --yes to skip the question, and without a terminal the command needs --yes. Synced files are plaintext in Git, and prior content remains in repository history.
+
+.PP
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
+
+
+.SH OPTIONS
+\fB-h\fP, \fB--help\fP
+	help for apply
+
+.PP
+\fB--json\fP
+	print safe effective projection as JSON
+
+.PP
+\fB--repository\fP=""
+	name of the connected repository to start with (pb config repository list)
+
+.PP
+\fB--yes\fP
+	do not ask for confirmation
+
+
+.SH EXAMPLE
+.EX
+  pb config sync apply
+  pb config sync apply --yes
+.EE
+
+
+.SH SEE ALSO
+\fBpb-config-sync(1)\fP

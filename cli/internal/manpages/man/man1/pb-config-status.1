@@ -1,0 +1,29 @@
+.nh
+.TH "PB-CONFIG-STATUS" "1" "" "Paperboat" "Paperboat CLI"
+
+.SH NAME
+pb-config-status - Show configuration synchronization status
+
+
+.SH SYNOPSIS
+\fBpb config status [machine] [flags]\fP
+
+
+.SH DESCRIPTION
+Report synchronization state and any pending review or conflict for one machine or all assignments. Use this before approving or forcing a direction. Run pb doctor for a deeper check of this machine.
+
+.PP
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
+
+
+.SH OPTIONS
+\fB-h\fP, \fB--help\fP
+	help for status
+
+.PP
+\fB--json\fP
+	print JSON
+
+
+.SH SEE ALSO
+\fBpb-config(1)\fP

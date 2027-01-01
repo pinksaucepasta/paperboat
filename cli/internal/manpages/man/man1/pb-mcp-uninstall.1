@@ -1,0 +1,44 @@
+.nh
+.TH "PB-MCP-UNINSTALL" "1" "" "Paperboat" "Paperboat CLI"
+
+.SH NAME
+pb-mcp-uninstall - Take Paperboat out of AI agents
+
+
+.SH SYNOPSIS
+\fBpb mcp uninstall <agent...> [flags]\fP
+
+
+.SH DESCRIPTION
+Remove the entry pb mcp install added from the settings of one or more AI agents: claude-code, claude-desktop, codex, cursor, vscode, copilot-cli, antigravity, gemini-cli, devin-desktop, zed, opencode, kilo, cline, kiro, junie, goose, amp, warp, droid, grok, qwen-code, kimi-code, auggie, lm-studio, visual-studio. Everything else in the file stays as it is.
+
+.PP
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
+
+
+.SH OPTIONS
+\fB--dry-run\fP
+	show the change without writing it
+
+.PP
+\fB-h\fP, \fB--help\fP
+	help for uninstall
+
+.PP
+\fB--json\fP
+	print JSON
+
+.PP
+\fB--name\fP="paperboat"
+	name of the entry, to keep several (for example one per --config)
+
+
+.SH EXAMPLE
+.EX
+  pb mcp uninstall claude-code
+  pb mcp uninstall codex cursor --dry-run
+.EE
+
+
+.SH SEE ALSO
+\fBpb-mcp(1)\fP

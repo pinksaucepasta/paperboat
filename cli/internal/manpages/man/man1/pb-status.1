@@ -1,0 +1,40 @@
+.nh
+.TH "PB-STATUS" "1" "" "Paperboat" "Paperboat CLI"
+
+.SH NAME
+pb-status - Show whether this computer or a machine is online
+
+
+.SH SYNOPSIS
+\fBpb status [machine] [flags]\fP
+
+
+.SH DESCRIPTION
+Show this machine's Paperboat state, or the observed status of the machine you name. It is
+a snapshot, not a wait: use pb doctor for a deeper check, pb daemon status for the background
+service and pb wait to wait for a condition. On a machine that is waiting to be added, status
+reports the signed-out state; run pb login.
+
+.PP
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
+
+
+.SH OPTIONS
+\fB-h\fP, \fB--help\fP
+	help for status
+
+.PP
+\fB--json\fP
+	print JSON
+
+
+.SH EXAMPLE
+.EX
+  pb status
+  pb status studio
+  pb status --json
+.EE
+
+
+.SH SEE ALSO
+\fBpb(1)\fP

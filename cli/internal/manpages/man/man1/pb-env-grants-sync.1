@@ -1,0 +1,29 @@
+.nh
+.TH "PB-ENV-GRANTS-SYNC" "1" "" "Paperboat" "Paperboat CLI"
+
+.SH NAME
+pb-env-grants-sync - Accept team keys now (pb env unlock does it too)
+
+
+.SH SYNOPSIS
+\fBpb env grants sync [flags]\fP
+
+
+.SH DESCRIPTION
+Takes the team keys waiting for this account, so the team's variables reach your machines. Your variables must be unlocked on this machine; run pb env unlock first when they are locked here.
+
+.PP
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
+
+
+.SH OPTIONS
+\fB-h\fP, \fB--help\fP
+	help for sync
+
+.PP
+\fB--json\fP
+	print JSON
+
+
+.SH SEE ALSO
+\fBpb-env-grants(1)\fP

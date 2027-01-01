@@ -1,0 +1,47 @@
+.nh
+.TH "PB-SEND-STATUS" "1" "" "Paperboat" "Paperboat CLI"
+
+.SH NAME
+pb-send-status - Inspect a waiting send, or with --on a file transfer
+
+
+.SH SYNOPSIS
+\fBpb send status <id> [flags]\fP
+
+
+.SH DESCRIPTION
+Show what a waiting send, named by its ID in pb send list, waits for. With --on, the machine the files
+were sent to, show one outgoing transfer: its delivery progress and receipt. Delivered to the receiver is not the same as verified by it;
+only the receiver's verified receipt means done.
+
+.PP
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
+
+
+.SH OPTIONS
+\fB-h\fP, \fB--help\fP
+	help for status
+
+.PP
+\fB--json\fP
+	print JSON
+
+.PP
+\fB--on\fP=""
+	machine the files were sent to, by name or ID; without it, sends that wait for an offline machine or an approval
+
+.PP
+\fB--session\fP=""
+	terminal session ID for destination context
+
+
+.SH EXAMPLE
+.EX
+  pb send status request_abc
+  pb send status transfer_abc --on laptop
+  pb send status transfer_abc --on laptop --json
+.EE
+
+
+.SH SEE ALSO
+\fBpb-send(1)\fP

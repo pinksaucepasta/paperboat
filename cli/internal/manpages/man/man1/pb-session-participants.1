@@ -1,0 +1,35 @@
+.nh
+.TH "PB-SESSION-PARTICIPANTS" "1" "" "Paperboat" "Paperboat CLI"
+
+.SH NAME
+pb-session-participants - Show terminal sharing and connected participants
+
+
+.SH SYNOPSIS
+\fBpb session participants <session-id> [flags]\fP
+
+
+.SH DESCRIPTION
+Show current participants and sharing grants for one session. Use this to review access before removing a teammate or ending sharing. Change access with pb session share and pb session remove.
+
+.PP
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
+
+
+.SH OPTIONS
+\fB-h\fP, \fB--help\fP
+	help for participants
+
+.PP
+\fB--json\fP
+	print canonical JSON
+
+
+.SH EXAMPLE
+.EX
+  pb session participants session_abc123
+.EE
+
+
+.SH SEE ALSO
+\fBpb-session(1)\fP

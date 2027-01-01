@@ -1,3 +1,4 @@
+// Package session keeps terminals alive independently of their clients and fans their output out to everyone attached.
 package session
 
 import (

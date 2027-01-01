@@ -9,8 +9,8 @@ import (
 	"path/filepath"
 	"testing"
 
-	documentation "github.com/pinksaucepasta/paperboat/cli/docs"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
+	documentation "github.com/pinksaucepasta/paperboat/cli/internal/manpages"
 )
 
 // Restored from main (purge_unix_test.go): pb's own manual pages are removed however the manual tree is moded (Intel

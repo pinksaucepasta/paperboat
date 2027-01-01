@@ -26,11 +26,11 @@ import (
 	"testing"
 	"time"
 
-	documentation "github.com/pinksaucepasta/paperboat/cli/docs"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/hostinstall"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/installlock"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/installsource"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/service"
+	documentation "github.com/pinksaucepasta/paperboat/cli/internal/manpages"
 )
 
 // suppliedInstallBound is the outer bound on the privileged install step.

@@ -1,0 +1,49 @@
+.nh
+.TH "PB-TUNNEL-RESUME" "1" "" "Paperboat" "Paperboat CLI"
+
+.SH NAME
+pb-tunnel-resume - Resume new traffic for a preserved tunnel
+
+
+.SH SYNOPSIS
+\fBpb tunnel resume <tunnel> [flags]\fP
+
+
+.SH DESCRIPTION
+Let a paused tunnel carry new traffic again, with the same address and routes. If the
+machine is offline or the origin is down it will still fail; check pb tunnel status.
+
+.PP
+A change returns once the request is accepted, and the tunnel may still be connecting. Pass
+--wait to wait (at most --timeout, default 2m, 1s to 10m) until it finishes, or check pb tunnel
+status.
+
+.PP
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
+
+
+.SH OPTIONS
+\fB-h\fP, \fB--help\fP
+	help for resume
+
+.PP
+\fB--json\fP
+	print canonical JSON
+
+.PP
+\fB--timeout\fP=2m0s
+	maximum time to wait for operation completion
+
+.PP
+\fB--wait\fP
+	wait for the operation to reach a terminal state
+
+
+.SH EXAMPLE
+.EX
+  pb tunnel resume web --wait
+.EE
+
+
+.SH SEE ALSO
+\fBpb-tunnel(1)\fP

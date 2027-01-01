@@ -1,0 +1,37 @@
+.nh
+.TH "PB-ENV-NAMES-ACCESS" "1" "" "Paperboat" "Paperboat CLI"
+
+.SH NAME
+pb-env-names-access - Show or set whether commands on machines can list ENV names in this workspace
+
+
+.SH SYNOPSIS
+\fBpb env names access [on|off] [flags]\fP
+
+
+.SH DESCRIPTION
+Show, or with on|off set, "Commands on machines can list ENV names" for the active workspace (--workspace, default personal). It is on by default. Off, \fBpb env names\fR on the workspace's machines is refused; \fBpb env run\fR still gives commands their values, so this is a policy for the listing, not a lock. For a team only the owner or an admin may change it.
+
+.PP
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
+
+
+.SH OPTIONS
+\fB-h\fP, \fB--help\fP
+	help for access
+
+.PP
+\fB--json\fP
+	print the setting as JSON
+
+
+.SH EXAMPLE
+.EX
+  pb env names access
+  pb env names access off
+  pb env names access on --workspace my-team
+.EE
+
+
+.SH SEE ALSO
+\fBpb-env-names(1)\fP

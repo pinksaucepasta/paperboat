@@ -1,0 +1,39 @@
+.nh
+.TH "PB-RECIPE-SHOW" "1" "" "Paperboat" "Paperboat CLI"
+
+.SH NAME
+pb-recipe-show - Show a recipe, its file and its machines
+
+
+.SH SYNOPSIS
+\fBpb recipe show <name> [flags]\fP
+
+
+.SH DESCRIPTION
+Show one recipe: its revision, public token id, expiry and creator, the file as it
+was created or last updated (comments kept), and every machine paired from it with
+whether it is online, which revision it applied and any section that failed to
+apply.
+
+.PP
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
+
+
+.SH OPTIONS
+\fB-h\fP, \fB--help\fP
+	help for show
+
+.PP
+\fB--json\fP
+	print JSON
+
+
+.SH EXAMPLE
+.EX
+  pb recipe show ci
+  pb recipe show ci --json
+.EE
+
+
+.SH SEE ALSO
+\fBpb-recipe(1)\fP

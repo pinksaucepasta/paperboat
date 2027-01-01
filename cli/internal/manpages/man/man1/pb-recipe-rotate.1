@@ -1,0 +1,44 @@
+.nh
+.TH "PB-RECIPE-ROTATE" "1" "" "Paperboat" "Paperboat CLI"
+
+.SH NAME
+pb-recipe-rotate - Give a recipe a new token; its machines keep working
+
+
+.SH SYNOPSIS
+\fBpb recipe rotate <name> [flags]\fP
+
+
+.SH DESCRIPTION
+Give a recipe a new token. The old token stops working at once; machines already
+paired from it keep running. In a terminal pb shows what changes and asks. In a
+script it prints a confirmation code; run it again with --confirm <code>, which
+applies exactly the version that was shown. The new token is printed once:
+replace PB_RECIPE everywhere the old one is stored.
+
+.PP
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
+
+
+.SH OPTIONS
+\fB--confirm\fP=""
+	the confirmation code a script got from the run without --confirm
+
+.PP
+\fB-h\fP, \fB--help\fP
+	help for rotate
+
+.PP
+\fB--json\fP
+	print JSON (the new token included, once)
+
+
+.SH EXAMPLE
+.EX
+  pb recipe rotate ci
+  pb recipe rotate ci --confirm K3M9QX
+.EE
+
+
+.SH SEE ALSO
+\fBpb-recipe(1)\fP

@@ -1,5 +1,6 @@
 //go:build darwin || linux || windows
 
+// Package availability keeps a machine's availability policy (whether it may sleep) current and applies it.
 package availability
 
 import (

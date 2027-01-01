@@ -1,0 +1,52 @@
+.nh
+.TH "PB-TUNNEL-DOCTOR" "1" "" "Paperboat" "Paperboat CLI"
+
+.SH NAME
+pb-tunnel-doctor - Diagnose tunnel health
+
+
+.SH SYNOPSIS
+\fBpb tunnel doctor <tunnel> [flags]\fP
+
+
+.SH DESCRIPTION
+Diagnose where a tunnel is failing: placement, the machine's connection, the edge and the
+origin. --bundle shows a bounded support bundle for the absolute path you give and writes
+nothing; add --write-bundle to write the bundle exactly as shown. --bundle-max-bytes
+bounds its size (64KiB to 8MiB, default 2MiB).
+
+.PP
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
+
+
+.SH OPTIONS
+\fB--bundle\fP=""
+	absolute path for a local support-bundle preview
+
+.PP
+\fB--bundle-max-bytes\fP=2097152
+	maximum bundle bytes (64KiB-8MiB)
+
+.PP
+\fB-h\fP, \fB--help\fP
+	help for doctor
+
+.PP
+\fB--json\fP
+	print canonical JSON
+
+.PP
+\fB--write-bundle\fP
+	write the exact previewed bundle (requires --bundle)
+
+
+.SH EXAMPLE
+.EX
+  pb tunnel doctor web
+  pb tunnel doctor web --bundle /tmp/bundle.json
+  pb tunnel doctor web --bundle /tmp/bundle.json --write-bundle
+.EE
+
+
+.SH SEE ALSO
+\fBpb-tunnel(1)\fP

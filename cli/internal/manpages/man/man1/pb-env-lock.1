@@ -1,0 +1,29 @@
+.nh
+.TH "PB-ENV-LOCK" "1" "" "Paperboat" "Paperboat CLI"
+
+.SH NAME
+pb-env-lock - Lock your variables on this machine
+
+
+.SH SYNOPSIS
+\fBpb env lock [flags]\fP
+
+
+.SH DESCRIPTION
+Removes the unlocked keys from this machine's memory or keychain. Machines keep the values they already have; pb env unlock opens your variables again when you need them on this computer.
+
+.PP
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
+
+
+.SH OPTIONS
+\fB-h\fP, \fB--help\fP
+	help for lock
+
+.PP
+\fB--json\fP
+	print canonical JSON
+
+
+.SH SEE ALSO
+\fBpb-env(1)\fP

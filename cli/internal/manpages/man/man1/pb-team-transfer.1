@@ -1,0 +1,41 @@
+.nh
+.TH "PB-TEAM-TRANSFER" "1" "" "Paperboat" "Paperboat CLI"
+
+.SH NAME
+pb-team-transfer - Transfer team ownership
+
+
+.SH SYNOPSIS
+\fBpb team transfer <team> <account> [flags]\fP
+
+
+.SH DESCRIPTION
+Transfer team ownership to another member's account. Only an owner can transfer ownership.
+Pass --generation with the number from pb team get to refuse the change if the team has
+changed since.
+
+.PP
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
+
+
+.SH OPTIONS
+\fB--generation\fP=0
+	refuse the change unless this is the team's current generation (default: the current one)
+
+.PP
+\fB-h\fP, \fB--help\fP
+	help for transfer
+
+.PP
+\fB--json\fP
+	print canonical JSON
+
+
+.SH EXAMPLE
+.EX
+  pb team transfer acme ana@example.test
+.EE
+
+
+.SH SEE ALSO
+\fBpb-team(1)\fP

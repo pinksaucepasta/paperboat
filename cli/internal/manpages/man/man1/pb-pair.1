@@ -1,0 +1,61 @@
+.nh
+.TH "PB-PAIR" "1" "" "Paperboat" "Paperboat CLI"
+
+.SH NAME
+pb-pair - Pair this machine from a recipe token or a one-shot enrollment token
+
+
+.SH SYNOPSIS
+\fBpb pair [pbr_…] [flags]\fP
+
+
+.SH DESCRIPTION
+Pair from a recipe token (the argument, or PB_RECIPE in the environment): the machine joins as the recipe says (tags, reach, ENV, config, tunnels) with no prompt, and running it again on a paired machine does nothing. Or enroll with a one-shot token from the dashboard Add machine command or pb machine add, optionally reading it from a private file. pb login is the way to add a computer with browser approval. Name, shell, and state-root options target the local installation; enrollment binds a new machine identity to the account.
+
+.PP
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
+
+
+.SH OPTIONS
+\fB--account\fP=""
+	Windows: the account id --yes must match
+
+.PP
+\fB--enrollment-token\fP=""
+	single-use pairing token
+
+.PP
+\fB--enrollment-token-file\fP=""
+	absolute protected file containing a single-use pairing token
+
+.PP
+\fB-h\fP, \fB--help\fP
+	help for pair
+
+.PP
+\fB--json\fP
+	print JSON
+
+.PP
+\fB--name\fP=""
+	machine name
+
+.PP
+\fB--state-root\fP=""
+	runtime state directory
+
+.PP
+\fB--yes\fP
+	Windows, in an elevated terminal: trust the token's account for managed SSH without asking (needs --account)
+
+
+.SH EXAMPLE
+.EX
+  pb pair pbr_k7f3q9xa2m_...
+  PB_RECIPE=pbr_k7f3q9xa2m_... pb pair
+  pb pair --enrollment-token-file /root/pb-token
+.EE
+
+
+.SH SEE ALSO
+\fBpb(1)\fP

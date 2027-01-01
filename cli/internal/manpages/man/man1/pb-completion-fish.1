@@ -1,0 +1,46 @@
+.nh
+.TH "PB-COMPLETION-FISH" "1" "" "Paperboat" "Paperboat CLI"
+
+.SH NAME
+pb-completion-fish - Generate the autocompletion script for fish
+
+
+.SH SYNOPSIS
+\fBpb completion fish [flags]\fP
+
+
+.SH DESCRIPTION
+Generate the autocompletion script for the fish shell.
+
+.PP
+To load completions in your current shell session:
+
+.EX
+pb completion fish | source
+.EE
+
+.PP
+To load completions for every new session, execute once:
+
+.EX
+pb completion fish > ~/.config/fish/completions/pb.fish
+.EE
+
+.PP
+You will need to start a new shell for this setup to take effect.
+
+.PP
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
+
+
+.SH OPTIONS
+\fB-h\fP, \fB--help\fP
+	help for fish
+
+.PP
+\fB--no-descriptions\fP
+	disable completion descriptions
+
+
+.SH SEE ALSO
+\fBpb-completion(1)\fP

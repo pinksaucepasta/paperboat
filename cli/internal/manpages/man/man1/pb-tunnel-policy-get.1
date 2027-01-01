@@ -1,0 +1,37 @@
+.nh
+.TH "PB-TUNNEL-POLICY-GET" "1" "" "Paperboat" "Paperboat CLI"
+
+.SH NAME
+pb-tunnel-policy-get - Show an on-demand port policy
+
+
+.SH SYNOPSIS
+\fBpb tunnel policy get <policy> [flags]\fP
+
+
+.SH DESCRIPTION
+Show one on-demand port policy: its target, access mode, state, ID and generation. Use the ID
+and generation to update it with pb tunnel policy allow or end it with pb tunnel policy revoke.
+
+.PP
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
+
+
+.SH OPTIONS
+\fB-h\fP, \fB--help\fP
+	help for get
+
+.PP
+\fB--json\fP
+	print canonical JSON
+
+
+.SH EXAMPLE
+.EX
+  pb tunnel policy get pol_abc
+  pb tunnel policy get pol_abc --json
+.EE
+
+
+.SH SEE ALSO
+\fBpb-tunnel-policy(1)\fP

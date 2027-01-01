@@ -12,7 +12,6 @@ github.com/pinksaucepasta/paperboat/cli/cmd/browserterminal-wasm
 github.com/pinksaucepasta/paperboat/cli/cmd/environmentvault-wasm
 github.com/pinksaucepasta/paperboat/cli/cmd/pb
 github.com/pinksaucepasta/paperboat/cli/cmd/pb-tray
-github.com/pinksaucepasta/paperboat/cli/docs
 github.com/pinksaucepasta/paperboat/cli/internal/adminclient
 github.com/pinksaucepasta/paperboat/cli/internal/agentskill
 github.com/pinksaucepasta/paperboat/cli/internal/anonymize
@@ -137,6 +136,7 @@ github.com/pinksaucepasta/paperboat/cli/internal/machineguard/wfp
 github.com/pinksaucepasta/paperboat/cli/internal/machineloopback
 github.com/pinksaucepasta/paperboat/cli/internal/machineservices
 github.com/pinksaucepasta/paperboat/cli/internal/managedssh
+github.com/pinksaucepasta/paperboat/cli/internal/manpages
 github.com/pinksaucepasta/paperboat/cli/internal/nativeprivate
 github.com/pinksaucepasta/paperboat/cli/internal/neterr
 github.com/pinksaucepasta/paperboat/cli/internal/netlatency
@@ -229,9 +229,9 @@ github.com/pinksaucepasta/paperboat/edge/internal/usage
 github.com/pinksaucepasta/paperboat/edge/tools/metric-schema
 github.com/pinksaucepasta/paperboat/helper/cmd/paperboat-dev-services
 github.com/pinksaucepasta/paperboat/helper/cmd/pbh
-github.com/pinksaucepasta/paperboat/helper/docs
 github.com/pinksaucepasta/paperboat/helper/internal/containers
 github.com/pinksaucepasta/paperboat/helper/internal/database
+github.com/pinksaucepasta/paperboat/helper/internal/manpages
 github.com/pinksaucepasta/paperboat/helper/internal/proxycert
 github.com/pinksaucepasta/paperboat/helper/internal/report
 github.com/pinksaucepasta/paperboat/helper/internal/selfupdate
@@ -396,6 +396,7 @@ github.com/pinksaucepasta/paperboat/shared/capver
 github.com/pinksaucepasta/paperboat/shared/carriertunnel
 github.com/pinksaucepasta/paperboat/shared/certrenewal
 github.com/pinksaucepasta/paperboat/shared/clidocs
+github.com/pinksaucepasta/paperboat/shared/clidocs/maninstall
 github.com/pinksaucepasta/paperboat/shared/client/api
 github.com/pinksaucepasta/paperboat/shared/client/discovery
 github.com/pinksaucepasta/paperboat/shared/client/session

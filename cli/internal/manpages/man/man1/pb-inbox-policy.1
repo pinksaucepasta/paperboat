@@ -1,0 +1,47 @@
+.nh
+.TH "PB-INBOX-POLICY" "1" "" "Paperboat" "Paperboat CLI"
+
+.SH NAME
+pb-inbox-policy - Show or update team file acceptance
+
+
+.SH SYNOPSIS
+\fBpb inbox policy [manual|automatic] [flags]\fP
+
+
+.SH DESCRIPTION
+Show or set how team file requests are accepted. With no argument it prints the current
+setting. manual means you approve each request yourself; automatic accepts them. The setting is
+account-wide, not per machine.
+
+.PP
+Setting the policy also sets the receipt email to match --receipt-email: pass it to send
+receipt email, leave it out to turn receipt email off.
+
+.PP
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
+
+
+.SH OPTIONS
+\fB-h\fP, \fB--help\fP
+	help for policy
+
+.PP
+\fB--json\fP
+	print JSON
+
+.PP
+\fB--receipt-email\fP
+	send receipt email (applies when setting acceptance; omitted turns it off)
+
+
+.SH EXAMPLE
+.EX
+  pb inbox policy
+  pb inbox policy automatic
+  pb inbox policy manual --receipt-email
+.EE
+
+
+.SH SEE ALSO
+\fBpb-inbox(1)\fP

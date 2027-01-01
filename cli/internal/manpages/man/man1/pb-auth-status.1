@@ -1,0 +1,29 @@
+.nh
+.TH "PB-AUTH-STATUS" "1" "" "Paperboat" "Paperboat CLI"
+
+.SH NAME
+pb-auth-status - Show the active Paperboat account
+
+
+.SH SYNOPSIS
+\fBpb auth status [flags]\fP
+
+
+.SH DESCRIPTION
+Report the active account and session for the configured server. Use this before an account-scoped operation to check which identity the CLI will use. With no active session it says so; sign in with pb login.
+
+.PP
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
+
+
+.SH OPTIONS
+\fB-h\fP, \fB--help\fP
+	help for status
+
+.PP
+\fB--json\fP
+	print JSON
+
+
+.SH SEE ALSO
+\fBpb-auth(1)\fP

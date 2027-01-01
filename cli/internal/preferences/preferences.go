@@ -1,3 +1,4 @@
+// Package preferences loads and saves a person's own pb settings, such as columns and panels.
 package preferences
 
 import (

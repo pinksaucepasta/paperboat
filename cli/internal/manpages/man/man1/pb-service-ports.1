@@ -1,0 +1,28 @@
+.nh
+.TH "PB-SERVICE-PORTS" "1" "" "Paperboat" "Paperboat CLI"
+
+.SH NAME
+pb-service-ports - Add or remove the ports of a published LAN service
+
+
+.SH SYNOPSIS
+\fBpb service ports [flags]\fP
+
+
+.SH DESCRIPTION
+A published host's address listens on the ports the service lists: the ones you gave, the ones
+found on the host when it was published, and the ones it announced. Add the port an app uses with
+pb service ports add; remove one with pb service ports remove. Access rules decide who may connect.
+<service> is its name in pb service ls, or its id.
+
+.PP
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
+
+
+.SH OPTIONS
+\fB-h\fP, \fB--help\fP
+	help for ports
+
+
+.SH SEE ALSO
+\fBpb-service(1)\fP, \fBpb-service-ports-add(1)\fP, \fBpb-service-ports-remove(1)\fP

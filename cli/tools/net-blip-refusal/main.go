@@ -1,4 +1,4 @@
-// net-blip-refusal rotates and restores a throwaway CLI endpoint's discovery key
+// Command net-blip-refusal rotates and restores a throwaway CLI endpoint's discovery key
 // through the ordinary registration API while pb.exe's network is blocked.
 package main
 

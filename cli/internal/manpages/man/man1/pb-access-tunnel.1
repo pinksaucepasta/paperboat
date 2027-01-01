@@ -1,0 +1,47 @@
+.nh
+.TH "PB-ACCESS-TUNNEL" "1" "" "Paperboat" "Paperboat CLI"
+
+.SH NAME
+pb-access-tunnel - Open private TCP access to a private tunnel route
+
+
+.SH SYNOPSIS
+\fBpb access tunnel <tunnel-or-route> [flags]\fP
+
+
+.SH DESCRIPTION
+Open private TCP access to an existing private tunnel route, selected by tunnel or route ID.
+The command opens a loopback listener on this computer, prints its address and keeps the access
+alive with periodic heartbeats; the access is released when the command ends or stops
+heartbeating.
+
+.PP
+--listen is an IP address with an optional port; the default 127.0.0.1:0 picks a free
+loopback port. 0.0.0.0 or a LAN address opens it to your network (with a warning).
+
+.PP
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
+
+
+.SH OPTIONS
+\fB-h\fP, \fB--help\fP
+	help for tunnel
+
+.PP
+\fB--json\fP
+	print canonical JSON
+
+.PP
+\fB--listen\fP="127.0.0.1:0"
+	IP address and port to listen on (default: loopback, a free port); 0.0.0.0 opens it to your network
+
+
+.SH EXAMPLE
+.EX
+  pb access tunnel myroute
+  pb access tunnel tun_abc123 --listen 127.0.0.1:8080
+.EE
+
+
+.SH SEE ALSO
+\fBpb-access(1)\fP

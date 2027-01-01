@@ -1,0 +1,29 @@
+.nh
+.TH "PB-CONFIG-PATH" "1" "" "Paperboat" "Paperboat CLI"
+
+.SH NAME
+pb-config-path - Print the config file path
+
+
+.SH SYNOPSIS
+\fBpb config path [flags]\fP
+
+
+.SH DESCRIPTION
+Print the active CLI configuration file path. The result identifies local settings, not a synchronized repository or ENV vault file. Use pb config show for the effective values in that file.
+
+.PP
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
+
+
+.SH OPTIONS
+\fB-h\fP, \fB--help\fP
+	help for path
+
+.PP
+\fB--json\fP
+	print JSON
+
+
+.SH SEE ALSO
+\fBpb-config(1)\fP

@@ -1,0 +1,37 @@
+.nh
+.TH "PB-TUNNEL-POLICY" "1" "" "Paperboat" "Paperboat CLI"
+
+.SH NAME
+pb-tunnel-policy - Manage permission to activate a private port on demand
+
+
+.SH SYNOPSIS
+\fBpb tunnel policy [flags]\fP
+
+
+.SH DESCRIPTION
+Manage permission to open a private port on a machine when someone asks for it, without
+making a tunnel first. A policy authorizes one exact machine port for private or team access. It
+never publishes a public URL and never opens other ports of the machine. Revoking a policy
+blocks later activations. If the application behind an approved port is replaced, the new one
+inherits access; Paperboat does not start the application.
+
+.PP
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
+
+
+.SH OPTIONS
+\fB-h\fP, \fB--help\fP
+	help for policy
+
+
+.SH EXAMPLE
+.EX
+  pb tunnel policy allow homelab 3000
+  pb tunnel policy list
+  pb tunnel policy revoke pol_abc
+.EE
+
+
+.SH SEE ALSO
+\fBpb-tunnel(1)\fP, \fBpb-tunnel-policy-allow(1)\fP, \fBpb-tunnel-policy-get(1)\fP, \fBpb-tunnel-policy-list(1)\fP, \fBpb-tunnel-policy-revoke(1)\fP

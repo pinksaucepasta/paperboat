@@ -1,0 +1,43 @@
+.nh
+.TH "PB-TEAM-ROLE" "1" "" "Paperboat" "Paperboat CLI"
+
+.SH NAME
+pb-team-role - Change a team member's role
+
+
+.SH SYNOPSIS
+\fBpb team role <team> <account> <admin|billing|auditor|member> [flags]\fP
+
+
+.SH DESCRIPTION
+Change one member's role: admin, billing, auditor or member. Admins may only change
+billing admins, auditors and members; appointing admins is an owner's job. The role changes who
+manages the team, not the resource grants the member already has.
+Pass --generation with the number from pb team get to refuse the change if the team has
+changed since.
+
+.PP
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
+
+
+.SH OPTIONS
+\fB--generation\fP=0
+	refuse the change unless this is the team's current generation (default: the current one)
+
+.PP
+\fB-h\fP, \fB--help\fP
+	help for role
+
+.PP
+\fB--json\fP
+	print canonical JSON
+
+
+.SH EXAMPLE
+.EX
+  pb team role acme ana@example.test auditor
+.EE
+
+
+.SH SEE ALSO
+\fBpb-team(1)\fP

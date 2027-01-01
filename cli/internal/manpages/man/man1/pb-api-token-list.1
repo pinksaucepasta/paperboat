@@ -1,0 +1,48 @@
+.nh
+.TH "PB-API-TOKEN-LIST" "1" "" "Paperboat" "Paperboat CLI"
+
+.SH NAME
+pb-api-token-list - List API tokens
+
+
+.SH SYNOPSIS
+\fBpb api-token list [flags]\fP
+
+
+.SH DESCRIPTION
+List the API tokens of the active workspace: your own, or every member's when
+you are an owner or admin. The table shows each token's name, id, creator,
+expiry, last use, state and whether a scope narrows it. Secrets are never
+shown again after creation.
+
+.PP
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
+
+
+.SH OPTIONS
+\fB--all\fP
+	show every item, up to 10000
+
+.PP
+\fB-h\fP, \fB--help\fP
+	help for list
+
+.PP
+\fB--json\fP
+	print JSON
+
+.PP
+\fB--limit\fP=50
+	show at most this many items (1-200)
+
+
+.SH EXAMPLE
+.EX
+  pb api-token list
+  pb api-token list --all
+  pb api-token list --json
+.EE
+
+
+.SH SEE ALSO
+\fBpb-api-token(1)\fP

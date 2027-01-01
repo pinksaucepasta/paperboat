@@ -1,3 +1,5 @@
+// Package environmente2ee is the cryptography of end-to-end encrypted ENV: the keys, the signed statements about them
+// and the encrypted vaults.
 package environmente2ee
 
 import (

@@ -1,3 +1,4 @@
+// Package selfupdate compares Paperboat release versions.
 package selfupdate
 
 import (

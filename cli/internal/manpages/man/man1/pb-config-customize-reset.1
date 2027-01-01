@@ -1,0 +1,36 @@
+.nh
+.TH "PB-CONFIG-CUSTOMIZE-RESET" "1" "" "Paperboat" "Paperboat CLI"
+
+.SH NAME
+pb-config-customize-reset - Reset only local CLI preferences; keep account and connection settings
+
+
+.SH SYNOPSIS
+\fBpb config customize reset [flags]\fP
+
+
+.SH DESCRIPTION
+Remove local shortcuts, command defaults, and appearance choices. This preserves sign-in credentials, configured server, and remote resource state; the confirmation asks before the reset.
+
+.PP
+Customization is local to this CLI installation. It can change shortcuts, command defaults, and terminal appearance without changing account credentials or remote resources. Validate or explain preferences before applying an unfamiliar document.
+
+.PP
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
+
+
+.SH OPTIONS
+\fB-h\fP, \fB--help\fP
+	help for reset
+
+.PP
+\fB--json\fP
+	print machine-readable JSON
+
+.PP
+\fB--yes\fP
+	do not ask for confirmation
+
+
+.SH SEE ALSO
+\fBpb-config-customize(1)\fP

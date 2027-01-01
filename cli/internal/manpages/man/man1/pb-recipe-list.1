@@ -1,0 +1,39 @@
+.nh
+.TH "PB-RECIPE-LIST" "1" "" "Paperboat" "Paperboat CLI"
+
+.SH NAME
+pb-recipe-list - List the workspace's recipes
+
+
+.SH SYNOPSIS
+\fBpb recipe list [flags]\fP
+
+
+.SH DESCRIPTION
+List the recipes of the active workspace (or --workspace) with their tags, how many
+machines each has paired (of its max_machines), when its token expires and when it
+was last used. Tokens are never shown again after create and rotate; the list prints
+only their public id.
+
+.PP
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
+
+
+.SH OPTIONS
+\fB-h\fP, \fB--help\fP
+	help for list
+
+.PP
+\fB--json\fP
+	print JSON
+
+
+.SH EXAMPLE
+.EX
+  pb recipe list
+  pb recipe list --json
+.EE
+
+
+.SH SEE ALSO
+\fBpb-recipe(1)\fP

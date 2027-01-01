@@ -21,5 +21,5 @@ run_compose() {
   compose -f "$1" config >/dev/null
 }
 
-run_compose deploy/self-hosted/compose.yaml
+run_compose deploy/container/compose.yaml
 echo "container compose: valid"

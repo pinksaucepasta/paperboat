@@ -1,0 +1,3 @@
+# `go build ./cmd/<name>` in helper/ writes the program here.
+/pbh
+/paperboat-dev-services

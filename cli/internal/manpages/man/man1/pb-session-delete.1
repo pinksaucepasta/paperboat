@@ -1,0 +1,44 @@
+.nh
+.TH "PB-SESSION-DELETE" "1" "" "Paperboat" "Paperboat CLI"
+
+.SH NAME
+pb-session-delete - Delete a closed terminal session record
+
+
+.SH SYNOPSIS
+\fBpb session delete <machine> [<session>] [flags]\fP
+
+
+.SH DESCRIPTION
+Delete a closed non-default terminal session record, or use --all for all such records on the machine. Close a running terminal first. It asks before deleting; pass --yes to skip the question, and without a terminal the command needs --yes.
+
+.PP
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
+
+
+.SH OPTIONS
+\fB--all\fP
+	delete all sessions on the machine
+
+.PP
+\fB-h\fP, \fB--help\fP
+	help for delete
+
+.PP
+\fB--json\fP
+	print JSON
+
+.PP
+\fB--yes\fP
+	do not ask for confirmation
+
+
+.SH EXAMPLE
+.EX
+  pb session delete Studio sess-1234
+  pb session delete Studio --all --yes
+.EE
+
+
+.SH SEE ALSO
+\fBpb-session(1)\fP

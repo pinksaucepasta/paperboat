@@ -1,3 +1,4 @@
+// Package identity stores the machine's own keys, credential and certificate and signs its requests.
 package identity
 
 import (

@@ -1,0 +1,49 @@
+.nh
+.TH "PB-POLICY-SET" "1" "" "Paperboat" "Paperboat CLI"
+
+.SH NAME
+pb-policy-set - Validate and save a workspace policy file
+
+
+.SH SYNOPSIS
+\fBpb policy set <file|-> [flags]\fP
+
+
+.SH DESCRIPTION
+Check a policy file locally, validate it on the server against the saved
+policy, print any errors, test results and the access each change grants or
+removes, then save it. A save that changes anyone's access asks for
+confirmation; --yes confirms the printed changes without asking. --dry-run
+stops after validation. Use - to read the file from standard input.
+
+.PP
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
+
+
+.SH OPTIONS
+\fB--dry-run\fP
+	validate and print the changes without saving
+
+.PP
+\fB-h\fP, \fB--help\fP
+	help for set
+
+.PP
+\fB--message\fP=""
+	describe the change in the version history
+
+.PP
+\fB--yes\fP
+	confirm the printed access changes without asking
+
+
+.SH EXAMPLE
+.EX
+  pb policy set policy.jsonc
+  pb policy set policy.jsonc --dry-run
+  pb policy get | pb policy set - --yes --message "tidy"
+.EE
+
+
+.SH SEE ALSO
+\fBpb-policy(1)\fP

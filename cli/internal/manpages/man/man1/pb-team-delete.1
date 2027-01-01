@@ -1,0 +1,49 @@
+.nh
+.TH "PB-TEAM-DELETE" "1" "" "Paperboat" "Paperboat CLI"
+
+.SH NAME
+pb-team-delete - Delete a team
+
+
+.SH SYNOPSIS
+\fBpb team delete <team> [flags]\fP
+
+
+.SH DESCRIPTION
+Delete a team. Team-owned machines are revoked; personal resources stay with their owners.
+Check pb team get first for machines and attached resources.
+
+.PP
+In a terminal pb asks you to type the team's name; a script passes --yes.
+Pass --generation with the number from pb team get to refuse the change if the team has
+changed since.
+
+.PP
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
+
+
+.SH OPTIONS
+\fB--generation\fP=0
+	refuse the change unless this is the team's current generation (default: the current one)
+
+.PP
+\fB-h\fP, \fB--help\fP
+	help for delete
+
+.PP
+\fB--json\fP
+	print canonical JSON
+
+.PP
+\fB--yes\fP
+	do not ask for confirmation
+
+
+.SH EXAMPLE
+.EX
+  pb team delete acme
+.EE
+
+
+.SH SEE ALSO
+\fBpb-team(1)\fP

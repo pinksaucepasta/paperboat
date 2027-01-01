@@ -1,0 +1,53 @@
+.nh
+.TH "PB-SESSION-SHARED" "1" "" "Paperboat" "Paperboat CLI"
+
+.SH NAME
+pb-session-shared - List owned and explicitly shared terminal sessions
+
+
+.SH SYNOPSIS
+\fBpb session shared [flags]\fP
+
+
+.SH DESCRIPTION
+List sessions you own and sessions explicitly shared with you. This inventory shows access, not a blanket right to all sessions on a team machine.
+
+.PP
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
+
+
+.SH OPTIONS
+\fB--all\fP
+	show every item, up to 10000
+
+.PP
+\fB--closed\fP
+	filter explicitly by closed state
+
+.PP
+\fB-h\fP, \fB--help\fP
+	help for shared
+
+.PP
+\fB--json\fP
+	print canonical JSON
+
+.PP
+\fB--limit\fP=50
+	show at most this many items (1-200)
+
+.PP
+\fB--owner\fP=""
+	filter owner: mine, shared, or an authorized account ID
+
+.PP
+\fB--q\fP=""
+	filter by resource name or ID
+
+.PP
+\fB--state\fP=""
+	filter by resource state
+
+
+.SH SEE ALSO
+\fBpb-session(1)\fP

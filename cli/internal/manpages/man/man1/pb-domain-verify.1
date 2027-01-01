@@ -1,0 +1,40 @@
+.nh
+.TH "PB-DOMAIN-VERIFY" "1" "" "Paperboat" "Paperboat CLI"
+
+.SH NAME
+pb-domain-verify - Check a domain's DNS now and wait until it is verified
+
+
+.SH SYNOPSIS
+\fBpb domain verify <domain> [flags]\fP
+
+
+.SH DESCRIPTION
+Ask the server to check the domain's DNS now and wait (up to --timeout) until it is verified and its certificate is issued, or show why not.
+
+.PP
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
+
+
+.SH OPTIONS
+\fB-h\fP, \fB--help\fP
+	help for verify
+
+.PP
+\fB--json\fP
+	print JSON
+
+.PP
+\fB--timeout\fP=2m0s
+	how long to wait for verification and the certificate
+
+
+.SH EXAMPLE
+.EX
+  pb domain verify dev.example.com
+  pb domain verify dev.example.com --timeout 10m
+.EE
+
+
+.SH SEE ALSO
+\fBpb-domain(1)\fP

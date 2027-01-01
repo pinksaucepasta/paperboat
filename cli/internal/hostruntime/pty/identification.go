@@ -1,3 +1,4 @@
+// Package pty runs a program on a pseudo-terminal (ConPTY on Windows) and tells which program is in the foreground.
 package pty
 
 // Identification is a best-effort snapshot of the terminal's foreground job.

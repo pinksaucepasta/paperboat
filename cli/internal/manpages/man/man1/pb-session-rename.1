@@ -1,0 +1,35 @@
+.nh
+.TH "PB-SESSION-RENAME" "1" "" "Paperboat" "Paperboat CLI"
+
+.SH NAME
+pb-session-rename - Rename a terminal session
+
+
+.SH SYNOPSIS
+\fBpb session rename <machine> <session> <new-name> [flags]\fP
+
+
+.SH DESCRIPTION
+Change the display name of one durable session. This is an identity label, not a bulk rename; the default session cannot be renamed. Use pb session list --wide to find the session ID of an exact session.
+
+.PP
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
+
+
+.SH OPTIONS
+\fB-h\fP, \fB--help\fP
+	help for rename
+
+.PP
+\fB--json\fP
+	print JSON
+
+
+.SH EXAMPLE
+.EX
+  pb session rename Studio sess-1234 demo
+.EE
+
+
+.SH SEE ALSO
+\fBpb-session(1)\fP

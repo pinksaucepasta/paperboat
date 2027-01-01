@@ -1,3 +1,5 @@
+// Package protocol is the wire format between clients and the machine service: terminal frames, file transfers and
+// close codes.
 package protocol
 
 import (

@@ -1,0 +1,37 @@
+.nh
+.TH "PB-INBOX" "1" "" "Paperboat" "Paperboat CLI"
+
+.SH NAME
+pb-inbox - See files sent to you and answer requests
+
+
+.SH SYNOPSIS
+\fBpb inbox [flags]\fP
+
+
+.SH DESCRIPTION
+Manage this machine's Paperboat Inbox, where files sent to it arrive. Three settings and one
+queue live here: the local directory received files are written to (path, set, reset), the
+account's rule for team file requests (policy), and the team file requests waiting for your
+decision (requests, approve, decline). Files stay in the Inbox until you remove them. Sending
+is pb send.
+
+.PP
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
+
+
+.SH OPTIONS
+\fB-h\fP, \fB--help\fP
+	help for inbox
+
+
+.SH EXAMPLE
+.EX
+  pb inbox path
+  pb inbox requests
+  pb inbox policy automatic
+.EE
+
+
+.SH SEE ALSO
+\fBpb(1)\fP, \fBpb-inbox-approve(1)\fP, \fBpb-inbox-decline(1)\fP, \fBpb-inbox-path(1)\fP, \fBpb-inbox-policy(1)\fP, \fBpb-inbox-requests(1)\fP, \fBpb-inbox-reset(1)\fP, \fBpb-inbox-set(1)\fP

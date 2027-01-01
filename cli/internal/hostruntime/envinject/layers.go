@@ -1,3 +1,5 @@
+// Package envinject puts the account's and team's ENV variables into the environment of processes a machine starts,
+// without writing values to disk.
 package envinject
 
 import (

@@ -1,0 +1,53 @@
+.nh
+.TH "PB-TUNNEL-DELETE" "1" "" "Paperboat" "Paperboat CLI"
+
+.SH NAME
+pb-tunnel-delete - Delete endpoints and routes while preserving user DNS records
+
+
+.SH SYNOPSIS
+\fBpb tunnel delete <tunnel> [flags]\fP
+
+
+.SH DESCRIPTION
+Delete a tunnel with its endpoints, routes and domain bindings. DNS records you keep
+at your own provider are not touched, and audit history stays.
+
+.PP
+Asks before changing anything (y/N). Pass --yes to skip the question; without a terminal
+the command needs --yes.
+
+.PP
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
+
+
+.SH OPTIONS
+\fB-h\fP, \fB--help\fP
+	help for delete
+
+.PP
+\fB--json\fP
+	print canonical JSON
+
+.PP
+\fB--timeout\fP=2m0s
+	maximum time to wait for operation completion
+
+.PP
+\fB--wait\fP
+	wait for the operation to reach a terminal state
+
+.PP
+\fB--yes\fP
+	do not ask for confirmation
+
+
+.SH EXAMPLE
+.EX
+  pb tunnel delete web
+  pb tunnel delete web --yes --json
+.EE
+
+
+.SH SEE ALSO
+\fBpb-tunnel(1)\fP

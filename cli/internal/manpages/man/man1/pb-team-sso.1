@@ -1,0 +1,25 @@
+.nh
+.TH "PB-TEAM-SSO" "1" "" "Paperboat" "Paperboat CLI"
+
+.SH NAME
+pb-team-sso - Single sign-on for a team (owners and admins)
+
+
+.SH SYNOPSIS
+\fBpb team sso [flags]\fP
+
+
+.SH DESCRIPTION
+Single sign-on for a team through WorkOS, with SAML or OpenID Connect and any identity provider such as Okta, Entra ID or Google Workspace. Verify your domain, connect the identity provider in the WorkOS Admin Portal, then optionally require SSO so members reach the team only after signing in through it. The owner and SSO-exempt members are the break-glass accounts.
+
+.PP
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
+
+
+.SH OPTIONS
+\fB-h\fP, \fB--help\fP
+	help for sso
+
+
+.SH SEE ALSO
+\fBpb-team(1)\fP, \fBpb-team-sso-enforce(1)\fP, \fBpb-team-sso-exempt(1)\fP, \fBpb-team-sso-setup(1)\fP, \fBpb-team-sso-status(1)\fP

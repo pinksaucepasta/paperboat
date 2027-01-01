@@ -1,5 +1,7 @@
 //go:build windows
 
+// Package windowssecurity sets and checks the Windows ownership, permissions and privileges that Paperboat's files
+// need.
 package windowssecurity
 
 import (

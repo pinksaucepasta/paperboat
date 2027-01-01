@@ -1,0 +1,55 @@
+.nh
+.TH "PB-SESSION-SHARE" "1" "" "Paperboat" "Paperboat CLI"
+
+.SH NAME
+pb-session-share - Grant a team or teammate viewer or interactive access
+
+
+.SH SYNOPSIS
+\fBpb session share <session-id> [flags]\fP
+
+
+.SH DESCRIPTION
+Sharing includes up to 64 KiB of recent output, further bounded by attachment capacity, then live output. Recent output may reveal secrets regardless of ENV permissions. Interactive typing may interleave in host receive order and uses the shell's OS permissions.
+
+.PP
+Grant a named teammate or team viewer or interactive access to one exact session. --all selects the all-team audience; --role controls whether the recipient can type. Without --team, --member and --role change what somebody who already has access can do, also a guest who joined with a code (by the ID \fBpb session participants\fR shows). After somebody is lowered to viewer, the join code lets new guests only watch.
+
+.PP
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
+
+
+.SH OPTIONS
+\fB--all\fP
+	share with all team members
+
+.PP
+\fB-h\fP, \fB--help\fP
+	help for share
+
+.PP
+\fB--json\fP
+	print canonical JSON
+
+.PP
+\fB--member\fP=""
+	account ID of a teammate, or an ID that pb session participants shows
+
+.PP
+\fB--role\fP="viewer"
+	viewer or interactive
+
+.PP
+\fB--team\fP=""
+	team ID; leave out to change the role of somebody who already has access
+
+
+.SH EXAMPLE
+.EX
+  pb session share session_abc123 --team acme --member account_abc123 --role viewer
+  pb session share session_abc123 --member account_abc123 --role interactive
+.EE
+
+
+.SH SEE ALSO
+\fBpb-session(1)\fP

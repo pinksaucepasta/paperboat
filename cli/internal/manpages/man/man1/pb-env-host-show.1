@@ -1,0 +1,33 @@
+.nh
+.TH "PB-ENV-HOST-SHOW" "1" "" "Paperboat" "Paperboat CLI"
+
+.SH NAME
+pb-env-host-show - Show whether a machine has received its variables
+
+
+.SH SYNOPSIS
+\fBpb env host show [flags]\fP
+
+
+.SH DESCRIPTION
+PUBLISHED means the variables were sent, encrypted for this machine; APPLIED means the machine reported using them. Use --machine for another of your machines. Values are never shown here.
+
+.PP
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
+
+
+.SH OPTIONS
+\fB-h\fP, \fB--help\fP
+	help for show
+
+.PP
+\fB--json\fP
+	print host delivery metadata without ciphertext or keys
+
+.PP
+\fB--machine\fP=""
+	machine name or ID; defaults to this enrolled machine
+
+
+.SH SEE ALSO
+\fBpb-env-host(1)\fP

@@ -1,0 +1,42 @@
+.nh
+.TH "PB-SEND-DESTINATION" "1" "" "Paperboat" "Paperboat CLI"
+
+.SH NAME
+pb-send-destination - Show the default transfer destination
+
+
+.SH SYNOPSIS
+\fBpb send destination [flags]\fP
+
+
+.SH DESCRIPTION
+Show the saved default machine for pb send, or with --session the destination saved for one
+terminal session. --to on a single send overrides it. This setting only chooses where your
+sends go; it does not change any Inbox directory.
+
+.PP
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
+
+
+.SH OPTIONS
+\fB-h\fP, \fB--help\fP
+	help for destination
+
+.PP
+\fB--json\fP
+	print JSON
+
+.PP
+\fB--session\fP=""
+	terminal session ID for a session-specific destination
+
+
+.SH EXAMPLE
+.EX
+  pb send destination
+  pb send destination --session S123 --json
+.EE
+
+
+.SH SEE ALSO
+\fBpb-send(1)\fP, \fBpb-send-destination-clear(1)\fP, \fBpb-send-destination-set(1)\fP

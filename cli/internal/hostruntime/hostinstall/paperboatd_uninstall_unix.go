@@ -29,7 +29,7 @@ import (
 	"syscall"
 	"time"
 
-	documentation "github.com/pinksaucepasta/paperboat/cli/docs"
+	documentation "github.com/pinksaucepasta/paperboat/cli/internal/manpages"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/installlock"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/service"

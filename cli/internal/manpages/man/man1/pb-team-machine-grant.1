@@ -1,0 +1,63 @@
+.nh
+.TH "PB-TEAM-MACHINE-GRANT" "1" "" "Paperboat" "Paperboat CLI"
+
+.SH NAME
+pb-team-machine-grant - Set all-member or selected-member machine capabilities
+
+
+.SH SYNOPSIS
+\fBpb team machine grant <team> <machine-id> [flags]\fP
+
+
+.SH DESCRIPTION
+Set the complete capability list for one all-member or selected-member grant. Effective access is the union of both grants. Use --active=false to revoke this grant. Team roles alone do not grant machine use.
+
+.PP
+Set the complete machine capability list for one member or all members at the expected team generation. --active can withdraw a grant; omitted capabilities are not implied.
+
+.PP
+A personal machine can be shared with a team while ownership stays personal, or explicitly transferred to team ownership and back to the personal account that enrolled it. Sharing and capability grants are separate decisions. Removing a team-owned machine revokes its enrollment; unsharing a personal machine withdraws that team's access.
+
+.PP
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
+
+
+.SH OPTIONS
+\fB--active\fP[=true]
+	set false to revoke this grant
+
+.PP
+\fB--all-members\fP
+	grant every current and future accepted team member
+
+.PP
+\fB--capability\fP=[]
+	exact capabilities: terminal,exec,managed_ssh,files,tunnel_manage,private_access
+
+.PP
+\fB--generation\fP=0
+	refuse the change unless this is the team's current generation (default: the current one)
+
+.PP
+\fB-h\fP, \fB--help\fP
+	help for grant
+
+.PP
+\fB--json\fP
+	print canonical JSON
+
+.PP
+\fB--member\fP=""
+	grant only this member (email address or account ID)
+
+
+.SH EXAMPLE
+.EX
+  pb team machine grant acme m_abc123 --all-members --capability terminal --capability exec
+  pb team machine grant acme m_abc123 --member ana --capability terminal
+  pb team machine grant acme m_abc123 --all-members --capability terminal --active=false
+.EE
+
+
+.SH SEE ALSO
+\fBpb-team-machine(1)\fP

@@ -1,0 +1,46 @@
+.nh
+.TH "PB-INBOX-APPROVE" "1" "" "Paperboat" "Paperboat CLI"
+
+.SH NAME
+pb-inbox-approve - Approve an exact team file request
+
+
+.SH SYNOPSIS
+\fBpb inbox approve <request-id> [flags]\fP
+
+
+.SH DESCRIPTION
+Approve one pending team file request. The sender can then deliver exactly the files in the
+request, no others. File names are checked against this computer's rules first, and a request
+this system cannot store is refused before it is approved.
+
+.PP
+--generation is optional: without it the command uses the request's current generation. Pass it
+to approve only if the request has not changed since you looked at it.
+
+.PP
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
+
+
+.SH OPTIONS
+\fB--generation\fP=0
+	expected request generation (default: the request's current one)
+
+.PP
+\fB-h\fP, \fB--help\fP
+	help for approve
+
+.PP
+\fB--json\fP
+	print JSON
+
+
+.SH EXAMPLE
+.EX
+  pb inbox requests
+  pb inbox approve request_abc123
+.EE
+
+
+.SH SEE ALSO
+\fBpb-inbox(1)\fP

@@ -1,0 +1,174 @@
+.nh
+.TH "PB-TUNNEL-ROUTE-ADD" "1" "" "Paperboat" "Paperboat CLI"
+
+.SH NAME
+pb-tunnel-route-add - Add a tunnel route
+
+
+.SH SYNOPSIS
+\fBpb tunnel route add <tunnel> [flags]\fP
+
+
+.SH DESCRIPTION
+Add a route to a tunnel. --name is required, and one of --to, the origin URL the route forwards to, or --service, an app or
+device the tunnel's machine publishes (name, name:port or https://name:port). --domain is
+the hostname an http or tls route answers at (an exact name, or for http a one-label wildcard on your own domain; another
+name under the domain of the tunnel's address works too) and --path an optional HTTP path
+prefix, which may end in *. --protocol is http (the default), tcp, udp, tls passthrough or
+tcp_private. A udp:// origin makes a udp route; it gets the same public port number as the tunnel's tcp route.
+--proxy-protocol tells a udp service each client's address (PROXY v2) on the first or every packet.
+
+.PP
+Origin options: --host-header or --preserve-host choose the Host the app sees; --tls-verification
+(system, custom_ca, pinned or insecure) with --tls-ca, --tls-pin and --tls-server-name decide
+how the origin's certificate is trusted; --connect-timeout (default 10s), --idle-timeout
+(default 5m) and --max-streams (default no limit) bound the connection. Header, redirect and
+path-rewrite rules are repeatable (--request-header and --response-header up to 8, --redirect up
+to 4).
+
+.PP
+A change returns once the request is accepted, and the tunnel may still be connecting. Pass
+--wait to wait (at most --timeout, default 2m, 1s to 10m) until it finishes, or check pb tunnel
+status.
+
+.PP
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
+
+
+.SH OPTIONS
+\fB--clear-client-credential-reference\fP
+	remove the origin mTLS credential reference
+
+.PP
+\fB--clear-host-header\fP
+	remove the origin Host override
+
+.PP
+\fB--clear-tls-server-name\fP
+	remove the explicit origin TLS server name
+
+.PP
+\fB--client-credential-reference\fP=""
+	protected origin mTLS credential reference
+
+.PP
+\fB--connect-timeout\fP=10s
+	origin connect timeout
+
+.PP
+\fB--domain\fP=""
+	exact hostname or one-label wildcard match
+
+.PP
+\fB-h\fP, \fB--help\fP
+	help for add
+
+.PP
+\fB--host-header\fP=""
+	override the origin Host header
+
+.PP
+\fB--idle-timeout\fP=5m0s
+	stream idle timeout
+
+.PP
+\fB--json\fP
+	print canonical JSON
+
+.PP
+\fB--max-streams\fP=0
+	maximum concurrent streams (0: no limit)
+
+.PP
+\fB--name\fP=""
+	route name (required)
+
+.PP
+\fB--path\fP=""
+	HTTP path prefix, optionally ending in *
+
+.PP
+\fB--preserve-host\fP[=true]
+	preserve the incoming Host header
+
+.PP
+\fB--priority\fP=0
+	route priority
+
+.PP
+\fB--protocol\fP="http"
+	route protocol (http, tcp, udp, tls passthrough, or tcp_private)
+
+.PP
+\fB--proxy-protocol\fP="off"
+	udp: put the client's address (PROXY v2) before no packet, a client's first packet, or every packet (off, first, every)
+
+.PP
+\fB--redirect\fP=[]
+	redirect a path prefix: '/from -> [301|302|307|308:]/to-or-https-URL' (repeatable, at most 4)
+
+.PP
+\fB--region\fP=""
+	one of the two own regions picked by hand (id or exact name) for a public TCP or UDP tunnel (default: the first one)
+
+.PP
+\fB--request-header\fP=[]
+	request header rule op:Name=value (op add or set) or remove:Name, sent to the app (repeatable, at most 8)
+
+.PP
+\fB--response-header\fP=[]
+	response header rule op:Name=value (op add or set) or remove:Name, sent to the visitor (repeatable, at most 8)
+
+.PP
+\fB--rewrite-path\fP=[]
+	rewrite a path prefix before the app sees it: '/from -> /to'
+
+.PP
+\fB--service\fP=""
+	an app or device the tunnel's machine publishes, instead of --to: name, name:port, or https://name:port
+
+.PP
+\fB--timeout\fP=2m0s
+	maximum time to wait for operation completion
+
+.PP
+\fB--tls-ca\fP=""
+	trust this CA for the origin (PEM file, e.g. Caddy's tls internal root); sets custom_ca
+
+.PP
+\fB--tls-pin\fP=""
+	pin the origin certificate by its fingerprint (sha256:<hex>), without connecting
+
+.PP
+\fB--tls-server-name\fP=""
+	explicit origin TLS server name
+
+.PP
+\fB--tls-verification\fP=""
+	origin TLS verification: system, custom_ca, pinned (shows the origin certificate and pins it), or insecure
+
+.PP
+\fB--to\fP=""
+	origin URL the route forwards to
+
+.PP
+\fB--wait\fP
+	wait for the operation to reach a terminal state
+
+.PP
+\fB--yes\fP
+	do not ask for confirmation
+
+
+.SH EXAMPLE
+.EX
+  pb tunnel route add web --name app --to http://127.0.0.1:8080 --domain app.example.com
+  pb tunnel route add web --name apps --service home:80 --domain '*.example.com'
+  pb tunnel route add web --name db --protocol tcp --to tcp://127.0.0.1:5432
+  pb tunnel route add game --name voice --to udp://127.0.0.1:9987
+  pb tunnel route add web --name docs --to http://127.0.0.1:3000 --domain app.example.com --path /docs --wait
+.EE
+
+
+.SH SEE ALSO
+\fBpb-tunnel-route(1)\fP

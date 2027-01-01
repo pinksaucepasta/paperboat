@@ -1,7 +1,7 @@
 /**
  * The feature pages, in one place: the header, the footer, the features index and the home page all
  * read this list. `command` is the one line that best shows the feature; every command here is in
- * the CLI man pages (cli/docs/man).
+ * the CLI man pages (cli/internal/manpages/man).
  */
 export type Feature = {
   slug: string

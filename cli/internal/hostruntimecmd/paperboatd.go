@@ -1,3 +1,5 @@
+// Package hostruntimecmd is the commands behind the installed service: pairing a machine, installing it and running
+// paperboatd.
 package hostruntimecmd
 
 import (

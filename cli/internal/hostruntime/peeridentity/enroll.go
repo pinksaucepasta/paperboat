@@ -1,3 +1,4 @@
+// Package peeridentity obtains and renews the certificate a machine authenticates with to other machines.
 package peeridentity
 
 import (

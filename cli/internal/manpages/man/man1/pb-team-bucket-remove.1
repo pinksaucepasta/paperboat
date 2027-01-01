@@ -1,0 +1,35 @@
+.nh
+.TH "PB-TEAM-BUCKET-REMOVE" "1" "" "Paperboat" "Paperboat CLI"
+
+.SH NAME
+pb-team-bucket-remove - Disconnect the team's bucket
+
+
+.SH SYNOPSIS
+\fBpb team bucket remove <team> [flags]\fP
+
+
+.SH DESCRIPTION
+Disconnect the team's bucket. Paperboat forgets the stored access key and stops giving machines and browsers links to it. What the bucket already holds stays there for the team to manage, and terminal recordings stay on their machines, where they can still be replayed while the machine is online.
+
+.PP
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
+
+
+.SH OPTIONS
+\fB-h\fP, \fB--help\fP
+	help for remove
+
+.PP
+\fB--json\fP
+	print JSON
+
+
+.SH EXAMPLE
+.EX
+  pb team bucket remove acme
+.EE
+
+
+.SH SEE ALSO
+\fBpb-team-bucket(1)\fP

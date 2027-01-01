@@ -1,0 +1,54 @@
+.nh
+.TH "PB-TUNNEL-EXTEND" "1" "" "Paperboat" "Paperboat CLI"
+
+.SH NAME
+pb-tunnel-extend - Move a tunnel's time limit to now plus --ttl
+
+
+.SH SYNOPSIS
+\fBpb tunnel extend <tunnel> --ttl <time> [flags]\fP
+
+
+.SH DESCRIPTION
+Move a tunnel's time limit to now plus --ttl, for example 24h. A tunnel that
+has ended cannot be extended: create a new one.
+
+.PP
+A change returns once the request is accepted, and the tunnel may still be connecting. Pass
+--wait to wait (at most --timeout, default 2m, 1s to 10m) until it finishes, or check pb tunnel
+status.
+
+.PP
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
+
+
+.SH OPTIONS
+\fB-h\fP, \fB--help\fP
+	help for extend
+
+.PP
+\fB--json\fP
+	print canonical JSON
+
+.PP
+\fB--timeout\fP=2m0s
+	maximum time to wait for operation completion
+
+.PP
+\fB--ttl\fP=0s
+	how long the link stays up from now, such as 24h
+
+.PP
+\fB--wait\fP
+	wait for the operation to reach a terminal state
+
+
+.SH EXAMPLE
+.EX
+  pb tunnel extend web --ttl 720h
+  pb tunnel extend tunnel_abc123 --ttl 24h --wait
+.EE
+
+
+.SH SEE ALSO
+\fBpb-tunnel(1)\fP

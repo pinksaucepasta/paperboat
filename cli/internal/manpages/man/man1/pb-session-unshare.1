@@ -1,0 +1,35 @@
+.nh
+.TH "PB-SESSION-UNSHARE" "1" "" "Paperboat" "Paperboat CLI"
+
+.SH NAME
+pb-session-unshare - End sharing while preserving the owner's terminal
+
+
+.SH SYNOPSIS
+\fBpb session unshare <session-id> [flags]\fP
+
+
+.SH DESCRIPTION
+End sharing for one session while preserving the owner's terminal and history. Teammates lose the shared grant, and guests who joined with a code are disconnected, also after the code stopped letting new people join.
+
+.PP
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
+
+
+.SH OPTIONS
+\fB-h\fP, \fB--help\fP
+	help for unshare
+
+.PP
+\fB--json\fP
+	print canonical JSON
+
+
+.SH EXAMPLE
+.EX
+  pb session unshare session_abc123
+.EE
+
+
+.SH SEE ALSO
+\fBpb-session(1)\fP

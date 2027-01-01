@@ -1,5 +1,5 @@
 // Every pb and pbh command the site shows is checked against the real CLI (pb's own `--json` definition; pbh's generated
-// reference, helper/docs/man): command and flags exist, required flags and positional arguments are there. A command
+// reference, helper/internal/manpages/man): command and flags exist, required flags and positional arguments are there. A command
 // inside a sentence is checked for name and flags only.
 import { spawnSync } from "node:child_process"
 import { readFileSync, readdirSync } from "node:fs"
@@ -91,7 +91,7 @@ export function checkCommands(pages, fail, { pb, repo }) {
     helps.get(path) ?? helps.set(path, ask([...path.split(" ").slice(1), "--help", "--json"])).get(path)
 
   // pbh: one man page per command (pbh-admin-link.1) with every flag under OPTIONS.
-  const man = join(repo, "helper/docs/man/man1")
+  const man = join(repo, "helper/internal/manpages/man/man1")
   const helperPages = new Map(
     readdirSync(man).map((name) => [name.slice(0, -2), readFileSync(join(man, name), "utf8")]),
   )

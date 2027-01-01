@@ -1,0 +1,35 @@
+.nh
+.TH "PB-CONFIG-APPROVE" "1" "" "Paperboat" "Paperboat CLI"
+
+.SH NAME
+pb-config-approve - Approve the currently reviewed pull revision
+
+
+.SH SYNOPSIS
+\fBpb config approve <machine> [flags]\fP
+
+
+.SH DESCRIPTION
+Approve the pull revision currently under review for the selected machine. This applies the reviewed revision; it does not approve an unrelated later repository change.
+
+.PP
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
+
+
+.SH OPTIONS
+\fB-h\fP, \fB--help\fP
+	help for approve
+
+.PP
+\fB--json\fP
+	print JSON
+
+
+.SH EXAMPLE
+.EX
+  pb config approve homelab
+.EE
+
+
+.SH SEE ALSO
+\fBpb-config(1)\fP

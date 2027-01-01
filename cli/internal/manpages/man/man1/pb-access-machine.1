@@ -1,0 +1,54 @@
+.nh
+.TH "PB-ACCESS-MACHINE" "1" "" "Paperboat" "Paperboat CLI"
+
+.SH NAME
+pb-access-machine - Forward a local port to an authorized machine service
+
+
+.SH SYNOPSIS
+\fBpb access machine <machine> [flags]\fP
+
+
+.SH DESCRIPTION
+Forward a loopback address on this computer to one TCP port of an enrolled machine, for
+example a database that only listens on that machine. The command runs in the foreground, prints
+the address it listens on, and stops on Ctrl-C (exit status 130). Only this computer can reach
+the listener, up to 128 connections at once.
+
+.PP
+--port is required. --listen is an IP address with an optional port; the default 127.0.0.1:0
+picks a free loopback port. 0.0.0.0 or a LAN address opens it to your network (with a warning). The target machine must offer the
+service and its connection must be authorized. For a team machine that includes a grant of
+private_access.
+
+.PP
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
+
+
+.SH OPTIONS
+\fB-h\fP, \fB--help\fP
+	help for machine
+
+.PP
+\fB--json\fP
+	print canonical JSON
+
+.PP
+\fB--listen\fP="127.0.0.1:0"
+	IP address and port to listen on (default: loopback, a free port); 0.0.0.0 opens it to your network
+
+.PP
+\fB--port\fP=0
+	TCP port on the machine (required, 1-65535)
+
+
+.SH EXAMPLE
+.EX
+  pb access machine db --port 5432
+  pb access machine db --port 6379 --listen 127.0.0.1:6379
+  pb access machine db --port 5432 --json
+.EE
+
+
+.SH SEE ALSO
+\fBpb-access(1)\fP

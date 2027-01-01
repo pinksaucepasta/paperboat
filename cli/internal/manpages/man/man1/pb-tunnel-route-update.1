@@ -1,0 +1,185 @@
+.nh
+.TH "PB-TUNNEL-ROUTE-UPDATE" "1" "" "Paperboat" "Paperboat CLI"
+
+.SH NAME
+pb-tunnel-route-update - Update a tunnel route
+
+
+.SH SYNOPSIS
+\fBpb tunnel route update <tunnel> <route> [flags]\fP
+
+
+.SH DESCRIPTION
+Change the fields you name on one route; the rest stay as they are. The flags are the ones of
+route add. --clear-* flags remove a single override (the Host override, path prefix, TLS server
+name, header rules, redirects or rewrite), and --enable or --disable switches the route on or
+off. Unlike add, update accepts only http and tcp_private for --protocol.
+
+.PP
+A change returns once the request is accepted, and the tunnel may still be connecting. Pass
+--wait to wait (at most --timeout, default 2m, 1s to 10m) until it finishes, or check pb tunnel
+status.
+
+.PP
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
+
+
+.SH OPTIONS
+\fB--clear-client-credential-reference\fP
+	remove the origin mTLS credential reference
+
+.PP
+\fB--clear-host-header\fP
+	remove the origin Host override
+
+.PP
+\fB--clear-path\fP
+	remove the HTTP path prefix
+
+.PP
+\fB--clear-redirects\fP
+	remove every redirect
+
+.PP
+\fB--clear-request-headers\fP
+	remove every request header rule
+
+.PP
+\fB--clear-response-headers\fP
+	remove every response header rule
+
+.PP
+\fB--clear-rewrite-path\fP
+	remove the path rewrite
+
+.PP
+\fB--clear-tls-server-name\fP
+	remove the explicit origin TLS server name
+
+.PP
+\fB--client-credential-reference\fP=""
+	protected origin mTLS credential reference
+
+.PP
+\fB--connect-timeout\fP=0s
+	new origin connect timeout
+
+.PP
+\fB--disable\fP
+	disable the route
+
+.PP
+\fB--domain\fP=""
+	new exact hostname, wildcard, or empty catch-all
+
+.PP
+\fB--enable\fP
+	enable the route
+
+.PP
+\fB-h\fP, \fB--help\fP
+	help for update
+
+.PP
+\fB--host-header\fP=""
+	override the origin Host header
+
+.PP
+\fB--idle-timeout\fP=0s
+	new stream idle timeout
+
+.PP
+\fB--json\fP
+	print canonical JSON
+
+.PP
+\fB--max-streams\fP=0
+	new maximum concurrent streams (0: no limit)
+
+.PP
+\fB--name\fP=""
+	new route name
+
+.PP
+\fB--path\fP=""
+	new HTTP path prefix
+
+.PP
+\fB--preserve-host\fP[=true]
+	preserve the incoming Host header
+
+.PP
+\fB--priority\fP=0
+	new route priority
+
+.PP
+\fB--protocol\fP=""
+	new route protocol (http or tcp_private)
+
+.PP
+\fB--proxy-protocol\fP="off"
+	udp: put the client's address (PROXY v2) before no packet, a client's first packet, or every packet (off, first, every)
+
+.PP
+\fB--redirect\fP=[]
+	redirect a path prefix: '/from -> [301|302|307|308:]/to-or-https-URL' (repeatable, at most 4)
+
+.PP
+\fB--request-header\fP=[]
+	request header rule op:Name=value (op add or set) or remove:Name, sent to the app (repeatable, at most 8)
+
+.PP
+\fB--response-header\fP=[]
+	response header rule op:Name=value (op add or set) or remove:Name, sent to the visitor (repeatable, at most 8)
+
+.PP
+\fB--rewrite-path\fP=[]
+	rewrite a path prefix before the app sees it: '/from -> /to'
+
+.PP
+\fB--service\fP=""
+	an app or device the tunnel's machine publishes, instead of --to: name, name:port, or https://name:port
+
+.PP
+\fB--timeout\fP=2m0s
+	maximum time to wait for operation completion
+
+.PP
+\fB--tls-ca\fP=""
+	trust this CA for the origin (PEM file, e.g. Caddy's tls internal root); sets custom_ca
+
+.PP
+\fB--tls-pin\fP=""
+	pin the origin certificate by its fingerprint (sha256:<hex>), without connecting
+
+.PP
+\fB--tls-server-name\fP=""
+	explicit origin TLS server name
+
+.PP
+\fB--tls-verification\fP=""
+	origin TLS verification: system, custom_ca, pinned (shows the origin certificate and pins it), or insecure
+
+.PP
+\fB--to\fP=""
+	new origin URL
+
+.PP
+\fB--wait\fP
+	wait for the operation to reach a terminal state
+
+.PP
+\fB--yes\fP
+	do not ask for confirmation
+
+
+.SH EXAMPLE
+.EX
+  pb tunnel route update web route_xyz --to http://127.0.0.1:8081
+  pb tunnel route update web route_xyz --disable
+  pb tunnel route update web route_xyz --clear-host-header --wait
+.EE
+
+
+.SH SEE ALSO
+\fBpb-tunnel-route(1)\fP

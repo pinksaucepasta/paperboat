@@ -1,0 +1,38 @@
+.nh
+.TH "PB-ENV-TEAM-CREATE" "1" "" "Paperboat" "Paperboat CLI"
+
+.SH NAME
+pb-env-team-create - Turn on shared variables for a team (its owner, once)
+
+
+.SH SYNOPSIS
+\fBpb env team create <team> [flags]\fP
+
+
+.SH DESCRIPTION
+Only the team's owner can do this. Afterwards set variables with pb env set <name> --team, and give each member the key with pb env team grant.
+
+.PP
+A team's variables are encrypted with a key that only the members you give it to hold.
+
+.PP
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
+
+
+.SH OPTIONS
+\fB-h\fP, \fB--help\fP
+	help for create
+
+.PP
+\fB--json\fP
+	print JSON
+
+
+.SH EXAMPLE
+.EX
+  pb env team create team_abc123
+.EE
+
+
+.SH SEE ALSO
+\fBpb-env-team(1)\fP

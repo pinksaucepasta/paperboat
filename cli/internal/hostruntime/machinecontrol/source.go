@@ -1,3 +1,5 @@
+// Package machinecontrol provides the credential and signed proof for requests a machine makes to the server in its
+// own name.
 package machinecontrol
 
 import (

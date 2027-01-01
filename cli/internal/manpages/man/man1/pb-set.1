@@ -1,0 +1,33 @@
+.nh
+.TH "PB-SET" "1" "" "Paperboat" "Paperboat CLI"
+
+.SH NAME
+pb-set - Change which account uses Paperboat on this computer (administrator)
+
+
+.SH SYNOPSIS
+\fBpb set --user NAME [flags]\fP
+
+
+.SH DESCRIPTION
+Change which local account uses Paperboat on this computer (administrator only). The Paperboat service stops its host and terminals, hands the state directory to the named account, records it in the install record and starts again as that account. Run it with sudo, or from an administrator terminal on Windows.
+
+.PP
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
+
+
+.SH OPTIONS
+\fB-h\fP, \fB--help\fP
+	help for set
+
+.PP
+\fB--json\fP
+	print JSON
+
+.PP
+\fB--user\fP=""
+	the local account that uses Paperboat on this computer
+
+
+.SH SEE ALSO
+\fBpb(1)\fP

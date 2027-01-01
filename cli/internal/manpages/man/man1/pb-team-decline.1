@@ -1,0 +1,37 @@
+.nh
+.TH "PB-TEAM-DECLINE" "1" "" "Paperboat" "Paperboat CLI"
+
+.SH NAME
+pb-team-decline - Decline an invitation bound to this account
+
+
+.SH SYNOPSIS
+\fBpb team decline <invitation> [flags]\fP
+
+
+.SH DESCRIPTION
+Decline an invitation addressed to this account, so you do not join the team. The invitation
+ID comes from pb team invitations. Invitations addressed to other accounts cannot be declined.
+
+.PP
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
+
+
+.SH OPTIONS
+\fB-h\fP, \fB--help\fP
+	help for decline
+
+.PP
+\fB--json\fP
+	print canonical JSON
+
+
+.SH EXAMPLE
+.EX
+  pb team invitations
+  pb team decline inv_abc123
+.EE
+
+
+.SH SEE ALSO
+\fBpb-team(1)\fP

@@ -1,3 +1,4 @@
+// Package environmentkey holds this machine's ENV recipient key in the operating system's secure store.
 package environmentkey
 
 import (

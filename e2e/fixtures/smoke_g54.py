@@ -1,4 +1,4 @@
-"""G-54 helpers: the CLI's own command catalog against the published manual pages (cli/docs/man/man1), and the judgement of a refusal.
+"""G-54 helpers: the CLI's own command catalog against the published manual pages (cli/internal/manpages/man/man1), and the judgement of a refusal.
 
 Pure functions; the row runs pb on a machine and hands their output here."""
 import io
@@ -40,12 +40,12 @@ def docs_pages(directory):
 
 
 def reference_pages(commit, repo=None):
-    """docs_pages of cli/docs/man/man1 AT `commit` (the commit the pb under test was built from), read with git archive: the
+    """docs_pages of cli/internal/manpages/man/man1 AT `commit` (the commit the pb under test was built from), read with git archive: the
     checkout the harness runs from may hold other pages. Only regular pb*.1 files are taken, by basename."""
-    done = subprocess.run(['git', '-C', str(repo or config.REPO), 'archive', commit, 'cli/docs/man/man1'], capture_output=True,
+    done = subprocess.run(['git', '-C', str(repo or config.REPO), 'archive', commit, 'cli/internal/manpages/man/man1'], capture_output=True,
                           timeout=120, check=False, stdin=subprocess.DEVNULL)
     if done.returncode:
-        raise V.SetupError(f'cannot read cli/docs/man/man1 at the build commit {commit[:12]}: {done.stderr[-300:]!r}')
+        raise V.SetupError(f'cannot read cli/internal/manpages/man/man1 at the build commit {commit[:12]}: {done.stderr[-300:]!r}')
     with tempfile.TemporaryDirectory() as folder, tarfile.open(fileobj=io.BytesIO(done.stdout)) as archive:
         for member in archive:
             name = Path(member.name).name
@@ -53,7 +53,7 @@ def reference_pages(commit, repo=None):
                 (Path(folder) / name).write_bytes(archive.extractfile(member).read())
         pages = docs_pages(Path(folder))
     if not pages:
-        raise V.SetupError(f'commit {commit[:12]} has no reference pages under cli/docs/man/man1')
+        raise V.SetupError(f'commit {commit[:12]} has no reference pages under cli/internal/manpages/man/man1')
     return pages
 
 

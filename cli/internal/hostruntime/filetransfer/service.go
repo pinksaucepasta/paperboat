@@ -1,3 +1,5 @@
+// Package filetransfer is the receiving side of file transfers on a machine: it stores uploads, publishes them into
+// the Inbox and expires them.
 package filetransfer
 
 import (

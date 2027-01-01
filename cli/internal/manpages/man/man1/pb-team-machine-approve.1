@@ -1,0 +1,42 @@
+.nh
+.TH "PB-TEAM-MACHINE-APPROVE" "1" "" "Paperboat" "Paperboat CLI"
+
+.SH NAME
+pb-team-machine-approve - Accept a machine a member asked to add to the team
+
+
+.SH SYNOPSIS
+\fBpb team machine approve <team> <machine-id> [flags]\fP
+
+
+.SH DESCRIPTION
+Accept a machine a member asked to add to the team (see pb team machine requests). Only
+owners and admins can. --generation is optional here: without it the command uses the team's
+current generation.
+
+.PP
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
+
+
+.SH OPTIONS
+\fB--generation\fP=0
+	refuse the change unless this is the team's current generation (default: the current one)
+
+.PP
+\fB-h\fP, \fB--help\fP
+	help for approve
+
+.PP
+\fB--json\fP
+	print canonical JSON
+
+
+.SH EXAMPLE
+.EX
+  pb team machine requests acme
+  pb team machine approve acme m_abc123
+.EE
+
+
+.SH SEE ALSO
+\fBpb-team-machine(1)\fP

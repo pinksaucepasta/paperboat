@@ -1,0 +1,39 @@
+.nh
+.TH "PB-API-TOKEN-REVOKE" "1" "" "Paperboat" "Paperboat CLI"
+
+.SH NAME
+pb-api-token-revoke - Revoke an API token
+
+
+.SH SYNOPSIS
+\fBpb api-token revoke <name|id> [flags]\fP
+
+
+.SH DESCRIPTION
+Revoke an API token by name or id. Requests that use it fail from then on.
+You can revoke your own tokens; owners and admins can revoke any member's.
+A name shared by several members' tokens must be given as an id. Without
+--yes, the command asks for confirmation first.
+
+.PP
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
+
+
+.SH OPTIONS
+\fB-h\fP, \fB--help\fP
+	help for revoke
+
+.PP
+\fB--yes\fP
+	revoke without asking
+
+
+.SH EXAMPLE
+.EX
+  pb api-token revoke deploy
+  pb api-token revoke apitok_123 --yes
+.EE
+
+
+.SH SEE ALSO
+\fBpb-api-token(1)\fP

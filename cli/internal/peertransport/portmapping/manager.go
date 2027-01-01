@@ -1,3 +1,4 @@
+// Package portmapping asks the router for a port mapping and uses it only after it was verified from outside.
 package portmapping
 
 import (

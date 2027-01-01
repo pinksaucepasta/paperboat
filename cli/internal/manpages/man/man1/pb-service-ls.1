@@ -1,0 +1,38 @@
+.nh
+.TH "PB-SERVICE-LS" "1" "" "Paperboat" "Paperboat CLI"
+
+.SH NAME
+pb-service-ls - List published services
+
+
+.SH SYNOPSIS
+\fBpb service ls [machine] [flags]\fP
+
+
+.SH DESCRIPTION
+List published services with the address to use: a 127.100.128.x address for a host, which works
+in every app on this computer, or a browser address for a port. Name a machine to list only its
+services; pb service hosts lists a subnet's hosts.
+
+.PP
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
+
+
+.SH OPTIONS
+\fB-h\fP, \fB--help\fP
+	help for ls
+
+.PP
+\fB--json\fP
+	print JSON
+
+
+.SH EXAMPLE
+.EX
+  pb service ls
+  pb service ls homelab --json
+.EE
+
+
+.SH SEE ALSO
+\fBpb-service(1)\fP

@@ -1,0 +1,41 @@
+.nh
+.TH "PB-SEND-DESTINATION-CLEAR" "1" "" "Paperboat" "Paperboat CLI"
+
+.SH NAME
+pb-send-destination-clear - Clear the default transfer destination
+
+
+.SH SYNOPSIS
+\fBpb send destination clear [flags]\fP
+
+
+.SH DESCRIPTION
+Clear the saved default send destination, account-wide or for one --session. Transfers
+already made and files already received are unaffected; later sends need --to again.
+
+.PP
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
+
+
+.SH OPTIONS
+\fB-h\fP, \fB--help\fP
+	help for clear
+
+.PP
+\fB--json\fP
+	print JSON
+
+
+.SH OPTIONS INHERITED FROM PARENT COMMANDS
+\fB--session\fP=""
+	terminal session ID for a session-specific destination
+
+
+.SH EXAMPLE
+.EX
+  pb send destination clear
+.EE
+
+
+.SH SEE ALSO
+\fBpb-send-destination(1)\fP

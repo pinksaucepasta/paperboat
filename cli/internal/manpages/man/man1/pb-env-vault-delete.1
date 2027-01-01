@@ -1,0 +1,36 @@
+.nh
+.TH "PB-ENV-VAULT-DELETE" "1" "" "Paperboat" "Paperboat CLI"
+
+.SH NAME
+pb-env-vault-delete - Delete a vault and its variables
+
+
+.SH SYNOPSIS
+\fBpb env vault delete <vault> [flags]\fP
+
+
+.SH DESCRIPTION
+Delete a vault and its variables. A vault a recipe still reads cannot be deleted:
+remove it from the recipe's env.vaults and run pb recipe update first.
+
+.PP
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
+
+
+.SH OPTIONS
+\fB-h\fP, \fB--help\fP
+	help for delete
+
+.PP
+\fB--json\fP
+	print JSON
+
+
+.SH EXAMPLE
+.EX
+  pb env vault delete staging
+.EE
+
+
+.SH SEE ALSO
+\fBpb-env-vault(1)\fP

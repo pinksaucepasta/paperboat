@@ -1,0 +1,67 @@
+.nh
+.TH "PB-TEAM-ACTIVITY-EXPORT" "1" "" "Paperboat" "Paperboat CLI"
+
+.SH NAME
+pb-team-activity-export - Export the team audit log as CSV or JSON lines
+
+
+.SH SYNOPSIS
+\fBpb team activity export <team> [flags]\fP
+
+
+.SH DESCRIPTION
+Download every audit log event that matches the filters, newest first, as a CSV file or as one JSON object per line, for an archive or a SIEM. The same filters as pb team activity apply. The file is written to a temporary name and renamed when complete, so a failed download never leaves a partial file. Each export is itself recorded in the audit log.
+
+.PP
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
+
+
+.SH OPTIONS
+\fB--action\fP=""
+	action, or a prefix such as team or billing
+
+.PP
+\fB--actor\fP=""
+	account ID, email or API token ID
+
+.PP
+\fB--format\fP="csv"
+	csv or jsonl
+
+.PP
+\fB-h\fP, \fB--help\fP
+	help for export
+
+.PP
+\fB-o\fP, \fB--output\fP=""
+	file to write, or - for standard output
+
+.PP
+\fB--result\fP=""
+	success or denied
+
+.PP
+\fB--search\fP=""
+	text in the action, target name or actor email
+
+.PP
+\fB--since\fP=""
+	start: RFC 3339 time or a duration ago such as 24h or 7d
+
+.PP
+\fB--target\fP=""
+	target resource or machine ID
+
+.PP
+\fB--until\fP=""
+	end: RFC 3339 time or a duration ago
+
+
+.SH EXAMPLE
+.EX
+  pb team activity export acme --output activity.csv
+.EE
+
+
+.SH SEE ALSO
+\fBpb-team-activity(1)\fP

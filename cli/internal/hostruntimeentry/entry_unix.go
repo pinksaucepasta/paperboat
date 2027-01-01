@@ -1,5 +1,6 @@
 //go:build darwin || linux
 
+// Package hostruntimeentry starts the config sync worker with the implementation for this operating system.
 package hostruntimeentry
 
 import (

@@ -1,0 +1,39 @@
+.nh
+.TH "PB-CONFIG-UNASSIGN" "1" "" "Paperboat" "Paperboat CLI"
+
+.SH NAME
+pb-config-unassign - Remove a config repository assignment
+
+
+.SH SYNOPSIS
+\fBpb config unassign <machine> [flags]\fP
+
+
+.SH DESCRIPTION
+Remove a repository assignment from the selected machine. The repository and its content remain; the confirmation names the local synchronization change. Check pb config status afterwards to confirm the assignment is gone.
+
+.PP
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
+
+
+.SH OPTIONS
+\fB-h\fP, \fB--help\fP
+	help for unassign
+
+.PP
+\fB--json\fP
+	print JSON
+
+.PP
+\fB--yes\fP
+	do not ask for confirmation
+
+
+.SH EXAMPLE
+.EX
+  pb config unassign homelab
+.EE
+
+
+.SH SEE ALSO
+\fBpb-config(1)\fP

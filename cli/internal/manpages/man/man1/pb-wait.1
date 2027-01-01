@@ -1,0 +1,51 @@
+.nh
+.TH "PB-WAIT" "1" "" "Paperboat" "Paperboat CLI"
+
+.SH NAME
+pb-wait - Wait for a machine readiness condition
+
+
+.SH SYNOPSIS
+\fBpb wait <machine> [flags]\fP
+
+
+.SH DESCRIPTION
+Wait until a machine satisfies a readiness condition chosen with --for. runtime waits for an
+eligible runtime that is ready or degraded. transport (the default) also probes an authenticated
+connection to the machine. ssh also waits for managed SSH to be ready. --timeout bounds the wait
+(up to 24h); mere connectivity is never treated as readiness.
+
+.PP
+Exit status: 0 ready, 203 timed out, 205 cancelled, 1 any other failure.
+
+.PP
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
+
+
+.SH OPTIONS
+\fB--for\fP="transport"
+	readiness condition: runtime, transport, or ssh
+
+.PP
+\fB-h\fP, \fB--help\fP
+	help for wait
+
+.PP
+\fB--json\fP
+	print JSON
+
+.PP
+\fB--timeout\fP=5m0s
+	maximum time to wait
+
+
+.SH EXAMPLE
+.EX
+  pb wait studio
+  pb wait studio --for ssh --timeout 10m
+  pb wait studio --json
+.EE
+
+
+.SH SEE ALSO
+\fBpb(1)\fP

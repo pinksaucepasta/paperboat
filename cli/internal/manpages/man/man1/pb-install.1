@@ -1,0 +1,40 @@
+.nh
+.TH "PB-INSTALL" "1" "" "Paperboat" "Paperboat CLI"
+
+.SH NAME
+pb-install - Install this executable and its local service
+
+
+.SH SYNOPSIS
+\fBpb install [flags]\fP
+
+
+.SH DESCRIPTION
+Install this executable and its local background service on the current machine. It installs the one system pb at /usr/lib/paperboat/pb on Linux and under /Library/Application Support/Paperboat/bin on macOS, linked from /usr/local/bin/pb, and at C:\\Program Files\\Paperboat\\bin\\pb.exe on Windows; use pb daemon status after installation to inspect the supervised daemon.
+
+.PP
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
+
+
+.SH OPTIONS
+\fB-h\fP, \fB--help\fP
+	help for install
+
+.PP
+\fB--json\fP
+	print installation result as JSON
+
+.PP
+\fB--no-menu-bar\fP
+	leave out the menu bar app (on by default where a desktop exists); pb install without it adds the app back
+
+
+.SH EXAMPLE
+.EX
+  pb install
+  pb install --json
+.EE
+
+
+.SH SEE ALSO
+\fBpb(1)\fP

@@ -30,8 +30,8 @@ var Commit = "unknown"
 var ProtocolVersion = "1"
 
 // DefaultServerURL is the control plane this build talks to unless --server or
-// the configuration says otherwise. Every build sets it with -ldflags (the
-// Makefile and release tooling do); source has no domain of its own.
+// the configuration says otherwise. Release tooling sets it with
+// -ldflags; source has no domain of its own.
 var DefaultServerURL = ""
 
 // DefaultReleaseURL is the independent official release host, set by release

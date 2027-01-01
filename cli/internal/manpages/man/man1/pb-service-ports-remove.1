@@ -1,0 +1,35 @@
+.nh
+.TH "PB-SERVICE-PORTS-REMOVE" "1" "" "Paperboat" "Paperboat CLI"
+
+.SH NAME
+pb-service-ports-remove - Stop a published service opening these ports
+
+
+.SH SYNOPSIS
+\fBpb service ports remove <service> <port>\&... [flags]\fP
+
+
+.SH DESCRIPTION
+Stop a published service opening these ports. Ports are numbers from 1 to 65535, with /udp for a UDP port; the service keeps its other ports. <service> is its name in pb service ls, or its id, and it must be a LAN host or network service.
+
+.PP
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
+
+
+.SH OPTIONS
+\fB-h\fP, \fB--help\fP
+	help for remove
+
+.PP
+\fB--json\fP
+	print JSON
+
+
+.SH EXAMPLE
+.EX
+  pb service ports remove nas.homelab 5000 53/udp
+.EE
+
+
+.SH SEE ALSO
+\fBpb-service-ports(1)\fP

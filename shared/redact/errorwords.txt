@@ -2123,7 +2123,6 @@ dnsfile
 dnsrecords
 do
 docker
-docs
 doctor
 doctor_native
 document
@@ -4376,6 +4375,8 @@ manifest_max_pattern_bytes
 manifest_missing
 manifest_revision
 manifest_sha256
+maninstall
+manpages
 manual
 manual_start
 many

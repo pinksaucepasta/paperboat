@@ -1,0 +1,41 @@
+.nh
+.TH "PB-MACHINE" "1" "" "Paperboat" "Paperboat CLI"
+
+.SH NAME
+pb-machine - List, add, rename and remove machines
+
+
+.SH SYNOPSIS
+\fBpb machine [flags]\fP
+
+
+.SH DESCRIPTION
+List and manage the machines enrolled in your account: print the command that enrolls a new
+one (add), rename it, choose whether it may sleep (availability), tag it, or revoke it. To turn
+a service off on a machine, deny it in the policy (a rule {"src": ["*"], "dst": ["machine:NAME"], "deny": [...]} saved with pb policy set). These commands name any enrolled machine by name
+or ID; pb setup is what configures the machine you are sitting at. Revoking disconnects the
+enrollment, it does not just hide the machine from the list.
+
+.PP
+In an interactive terminal, pb machine with no subcommand opens the machine picker. Elsewhere it
+prints this help.
+
+.PP
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
+
+
+.SH OPTIONS
+\fB-h\fP, \fB--help\fP
+	help for machine
+
+
+.SH EXAMPLE
+.EX
+  pb machine list
+  pb machine add --name db-1
+  pb machine revoke old-laptop
+.EE
+
+
+.SH SEE ALSO
+\fBpb(1)\fP, \fBpb-machine-add(1)\fP, \fBpb-machine-availability(1)\fP, \fBpb-machine-list(1)\fP, \fBpb-machine-rename(1)\fP, \fBpb-machine-revoke(1)\fP, \fBpb-machine-tag(1)\fP

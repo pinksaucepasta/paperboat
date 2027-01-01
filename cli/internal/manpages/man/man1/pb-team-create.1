@@ -1,0 +1,76 @@
+.nh
+.TH "PB-TEAM-CREATE" "1" "" "Paperboat" "Paperboat CLI"
+
+.SH NAME
+pb-team-create - Create a team
+
+
+.SH SYNOPSIS
+\fBpb team create <team> [flags]\fP
+
+
+.SH DESCRIPTION
+Create a team. The command prints a Checkout link, opens it in a
+browser when it can, and then waits until payment completes and the team exists. The owner uses
+one of the seats. Use --name for the name people see, such as "Acme Inc" (default: the team ID).
+
+.PP
+Paying needs your agreement to the no-refund terms: without --accept-terms the command prints
+them and stops. Add --accept-terms to agree and continue.
+
+.PP
+Use --no-wait to print the link and return. Ctrl+C or --wait-timeout stops only the waiting; the
+team is still created once you pay, and pb team get shows it. Running the same command again
+reuses the same order instead of billing twice.
+
+.PP
+On a server with its own accounts there is nothing to buy: the team is created at once, and
+--seats, --interval, --accept-terms, --no-wait and --wait-timeout are refused.
+
+.PP
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
+
+
+.SH OPTIONS
+\fB--accept-terms\fP
+	agree to the no-refund terms the command prints; required to pay
+
+.PP
+\fB-h\fP, \fB--help\fP
+	help for create
+
+.PP
+\fB--interval\fP="month"
+	billing interval: month or year
+
+.PP
+\fB--json\fP
+	print canonical JSON
+
+.PP
+\fB--name\fP=""
+	the name people see, such as "Acme Inc" (default: the team ID)
+
+.PP
+\fB--no-wait\fP
+	print the Checkout link and return without waiting for payment
+
+.PP
+\fB--seats\fP=1
+	seats to buy, including the owner's
+
+.PP
+\fB--wait-timeout\fP=15m0s
+	how long to wait for payment before returning
+
+
+.SH EXAMPLE
+.EX
+  pb team create acme --name "Acme Inc" --seats 5 --accept-terms
+  pb team create acme --seats 5 --interval year --no-wait --accept-terms
+  pb team create acme --json
+.EE
+
+
+.SH SEE ALSO
+\fBpb-team(1)\fP

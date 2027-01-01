@@ -1,0 +1,37 @@
+.nh
+.TH "PB-INBOX-RESET" "1" "" "Paperboat" "Paperboat CLI"
+
+.SH NAME
+pb-inbox-reset - Restore the default Inbox directory
+
+
+.SH SYNOPSIS
+\fBpb inbox reset [flags]\fP
+
+
+.SH DESCRIPTION
+Restore the default receiving directory for future files: Paperboat in your Downloads folder,
+~/Paperboat/Inbox on a Mac. Files already delivered stay where they are, and the account's
+team request policy is unchanged. Use pb inbox set to choose another directory.
+
+.PP
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
+
+
+.SH OPTIONS
+\fB-h\fP, \fB--help\fP
+	help for reset
+
+.PP
+\fB--json\fP
+	print JSON
+
+
+.SH EXAMPLE
+.EX
+  pb inbox reset
+.EE
+
+
+.SH SEE ALSO
+\fBpb-inbox(1)\fP

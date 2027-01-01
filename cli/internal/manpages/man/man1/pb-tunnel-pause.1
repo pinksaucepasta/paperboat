@@ -1,0 +1,49 @@
+.nh
+.TH "PB-TUNNEL-PAUSE" "1" "" "Paperboat" "Paperboat CLI"
+
+.SH NAME
+pb-tunnel-pause - Pause new traffic while preserving tunnel identity and configuration
+
+
+.SH SYNOPSIS
+\fBpb tunnel pause <tunnel> [flags]\fP
+
+
+.SH DESCRIPTION
+Stop new traffic to a tunnel while keeping its address, routes and domains.
+Undo it with pb tunnel resume.
+
+.PP
+A change returns once the request is accepted, and the tunnel may still be connecting. Pass
+--wait to wait (at most --timeout, default 2m, 1s to 10m) until it finishes, or check pb tunnel
+status.
+
+.PP
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
+
+
+.SH OPTIONS
+\fB-h\fP, \fB--help\fP
+	help for pause
+
+.PP
+\fB--json\fP
+	print canonical JSON
+
+.PP
+\fB--timeout\fP=2m0s
+	maximum time to wait for operation completion
+
+.PP
+\fB--wait\fP
+	wait for the operation to reach a terminal state
+
+
+.SH EXAMPLE
+.EX
+  pb tunnel pause web --wait
+.EE
+
+
+.SH SEE ALSO
+\fBpb-tunnel(1)\fP

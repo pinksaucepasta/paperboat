@@ -1,0 +1,45 @@
+.nh
+.TH "PB-POLICY-GET" "1" "" "Paperboat" "Paperboat CLI"
+
+.SH NAME
+pb-policy-get - Print the saved workspace policy
+
+
+.SH SYNOPSIS
+\fBpb policy get [flags]\fP
+
+
+.SH DESCRIPTION
+Print the saved policy file of the active workspace exactly as it was saved,
+comments included, so it can be edited and saved again with pb policy set.
+Use --version to print an earlier version; pb policy versions lists them. With
+--json, print the whole policy record: version, digest, author and the names
+the policy may use.
+
+.PP
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
+
+
+.SH OPTIONS
+\fB-h\fP, \fB--help\fP
+	help for get
+
+.PP
+\fB--json\fP
+	print JSON
+
+.PP
+\fB--version\fP=0
+	print this saved version instead of the current one
+
+
+.SH EXAMPLE
+.EX
+  pb policy get > policy.jsonc
+  pb policy get --version 3
+  pb policy get --json
+.EE
+
+
+.SH SEE ALSO
+\fBpb-policy(1)\fP

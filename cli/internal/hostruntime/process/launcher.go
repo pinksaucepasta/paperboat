@@ -1,3 +1,4 @@
+// Package process starts the shell of a terminal as the login user, with the environment that user would have.
 package process
 
 import (

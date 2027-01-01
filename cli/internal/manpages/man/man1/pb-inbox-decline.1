@@ -1,0 +1,42 @@
+.nh
+.TH "PB-INBOX-DECLINE" "1" "" "Paperboat" "Paperboat CLI"
+
+.SH NAME
+pb-inbox-decline - Decline an exact team file request
+
+
+.SH SYNOPSIS
+\fBpb inbox decline <request-id> [flags]\fP
+
+
+.SH DESCRIPTION
+Decline one pending team file request. The sender is told it was declined and cannot
+deliver those files. --generation is optional: without it the command uses the request's
+current generation.
+
+.PP
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
+
+
+.SH OPTIONS
+\fB--generation\fP=0
+	expected request generation (default: the request's current one)
+
+.PP
+\fB-h\fP, \fB--help\fP
+	help for decline
+
+.PP
+\fB--json\fP
+	print JSON
+
+
+.SH EXAMPLE
+.EX
+  pb inbox decline request_abc123
+  pb inbox decline request_abc123 --json
+.EE
+
+
+.SH SEE ALSO
+\fBpb-inbox(1)\fP

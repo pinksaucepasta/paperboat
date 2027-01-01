@@ -1,0 +1,50 @@
+.nh
+.TH "PB-TEAM-INVITE" "1" "" "Paperboat" "Paperboat CLI"
+
+.SH NAME
+pb-team-invite - Invite a member by email, including before signup
+
+
+.SH SYNOPSIS
+\fBpb team invite <team> <email> [flags]\fP
+
+
+.SH DESCRIPTION
+Invite a person by email address. They do not need an account yet: they sign in, verify
+that email address, then accept the invitation. The invitation is for the member role and
+expires; change the role afterwards with pb team role.
+
+.PP
+The team needs a spare seat, otherwise the invitation is refused and you must add seats first.
+
+.PP
+On a server without plans there are no seats, so an invitation is not refused for one.
+Pass --generation with the number from pb team get to refuse the change if the team has
+changed since.
+
+.PP
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
+
+
+.SH OPTIONS
+\fB--generation\fP=0
+	refuse the change unless this is the team's current generation (default: the current one)
+
+.PP
+\fB-h\fP, \fB--help\fP
+	help for invite
+
+.PP
+\fB--json\fP
+	print canonical JSON
+
+
+.SH EXAMPLE
+.EX
+  pb team get acme
+  pb team invite acme ana@example.test
+.EE
+
+
+.SH SEE ALSO
+\fBpb-team(1)\fP

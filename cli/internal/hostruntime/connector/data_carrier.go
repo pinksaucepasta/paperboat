@@ -1,3 +1,5 @@
+// Package connector multiplexes a machine's tunnel streams over one authenticated connection to an edge and watches
+// its health.
 package connector
 
 import (

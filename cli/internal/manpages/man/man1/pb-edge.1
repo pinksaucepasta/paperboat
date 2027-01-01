@@ -1,0 +1,34 @@
+.nh
+.TH "PB-EDGE" "1" "" "Paperboat" "Paperboat CLI"
+
+.SH NAME
+pb-edge - Inspect the regions tunnels are served from
+
+
+.SH SYNOPSIS
+\fBpb edge [flags]\fP
+
+
+.SH DESCRIPTION
+Inspect the regions that serve the active workspace's tunnels: Paperboat's
+regions, or the regions of the self-hosted servers you selected. Listing a region never grants
+a route admission.
+
+.PP
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
+
+
+.SH OPTIONS
+\fB-h\fP, \fB--help\fP
+	help for edge
+
+
+.SH EXAMPLE
+.EX
+  pb edge list
+  pb edge list --workspace acme --json
+.EE
+
+
+.SH SEE ALSO
+\fBpb(1)\fP, \fBpb-edge-list(1)\fP

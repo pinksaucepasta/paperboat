@@ -1,0 +1,32 @@
+.nh
+.TH "PB-CONFIG-CUSTOMIZE-VALIDATE" "1" "" "Paperboat" "Paperboat CLI"
+
+.SH NAME
+pb-config-customize-validate - Validate preferences without executing any action
+
+
+.SH SYNOPSIS
+\fBpb config customize validate [flags]\fP
+
+
+.SH DESCRIPTION
+Check the current preference document for invalid keys, values, and command expansions. Validation does not execute a shortcut or change preferences.
+
+.PP
+Customization is local to this CLI installation. It can change shortcuts, command defaults, and terminal appearance without changing account credentials or remote resources. Validate or explain preferences before applying an unfamiliar document.
+
+.PP
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
+
+
+.SH OPTIONS
+\fB-h\fP, \fB--help\fP
+	help for validate
+
+.PP
+\fB--json\fP
+	print machine-readable JSON
+
+
+.SH SEE ALSO
+\fBpb-config-customize(1)\fP

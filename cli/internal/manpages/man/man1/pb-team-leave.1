@@ -1,0 +1,42 @@
+.nh
+.TH "PB-TEAM-LEAVE" "1" "" "Paperboat" "Paperboat CLI"
+
+.SH NAME
+pb-team-leave - Leave a team
+
+
+.SH SYNOPSIS
+\fBpb team leave <team> [flags]\fP
+
+
+.SH DESCRIPTION
+Leave a team yourself. An owner must transfer ownership first (pb team transfer) before
+leaving.
+Pass --generation with the number from pb team get to refuse the change if the team has
+changed since.
+
+.PP
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
+
+
+.SH OPTIONS
+\fB--generation\fP=0
+	refuse the change unless this is the team's current generation (default: the current one)
+
+.PP
+\fB-h\fP, \fB--help\fP
+	help for leave
+
+.PP
+\fB--json\fP
+	print canonical JSON
+
+
+.SH EXAMPLE
+.EX
+  pb team leave acme
+.EE
+
+
+.SH SEE ALSO
+\fBpb-team(1)\fP

@@ -1,0 +1,51 @@
+.nh
+.TH "PB-MACHINE-ADD" "1" "" "Paperboat" "Paperboat CLI"
+
+.SH NAME
+pb-machine-add - Add another machine: print its install command and wait for it to join
+
+
+.SH SYNOPSIS
+\fBpb machine add [flags]\fP
+
+
+.SH DESCRIPTION
+Print the one-shot commands that enroll a new machine: one for Linux and macOS, one for
+Windows. Run the printed command on the new machine soon after: the enrollment token in it is
+single-use and expires (--json shows expires_at). With --workspace the token
+is for that workspace. --name suggests the machine's hostname.
+
+.PP
+In a terminal pb then waits and says when the machine joined; Ctrl+C stops waiting and the
+printed command stays valid. In a script (or with --json) it prints the commands and ends.
+
+.PP
+If the printed commands cannot be shown, the unused enrollment is cancelled again.
+
+.PP
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
+
+
+.SH OPTIONS
+\fB-h\fP, \fB--help\fP
+	help for add
+
+.PP
+\fB--json\fP
+	print JSON
+
+.PP
+\fB--name\fP=""
+	optional machine hostname
+
+
+.SH EXAMPLE
+.EX
+  pb machine add
+  pb machine add --name db-1
+  pb machine add --workspace acme --json
+.EE
+
+
+.SH SEE ALSO
+\fBpb-machine(1)\fP

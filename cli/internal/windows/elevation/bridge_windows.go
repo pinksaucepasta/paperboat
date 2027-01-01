@@ -1,5 +1,7 @@
 //go:build windows
 
+// Package elevation runs the parts of pb that need Administrator rights and passes their result back to the unelevated
+// command.
 package elevation
 
 import (

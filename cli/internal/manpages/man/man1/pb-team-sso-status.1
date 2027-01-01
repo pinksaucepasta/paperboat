@@ -1,0 +1,35 @@
+.nh
+.TH "PB-TEAM-SSO-STATUS" "1" "" "Paperboat" "Paperboat CLI"
+
+.SH NAME
+pb-team-sso-status - Show SSO connection, verified domains, Require SSO and exemptions
+
+
+.SH SYNOPSIS
+\fBpb team sso status <team> [flags]\fP
+
+
+.SH DESCRIPTION
+Show the team's single sign-on state as last read from WorkOS: the identity provider connection and its state, verified and pending domains, whether Require SSO is on and its SSO session length, JIT provisioning, and the members marked SSO exempt. Owners, admins and auditors can read it. Use --json for every field.
+
+.PP
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
+
+
+.SH OPTIONS
+\fB-h\fP, \fB--help\fP
+	help for status
+
+.PP
+\fB--json\fP
+	print JSON
+
+
+.SH EXAMPLE
+.EX
+  pb team sso status acme
+.EE
+
+
+.SH SEE ALSO
+\fBpb-team-sso(1)\fP

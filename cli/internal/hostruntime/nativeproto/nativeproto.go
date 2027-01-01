@@ -1,3 +1,5 @@
+// Package nativeproto is the framing of the streams a pb client opens to a machine: the opening preface and the
+// records after it.
 package nativeproto
 
 import (

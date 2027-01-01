@@ -1,0 +1,47 @@
+.nh
+.TH "PB-TUNNEL-STATUS" "1" "" "Paperboat" "Paperboat CLI"
+
+.SH NAME
+pb-tunnel-status - Show tunnel health
+
+
+.SH SYNOPSIS
+\fBpb tunnel status <tunnel> [flags]\fP
+
+
+.SH DESCRIPTION
+Show current health for one tunnel, by ID or name. A route that is configured is not
+necessarily ready to serve. --watch keeps refreshing every --interval (250ms to 1m, default 1s)
+until interrupted.
+
+.PP
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
+
+
+.SH OPTIONS
+\fB-h\fP, \fB--help\fP
+	help for status
+
+.PP
+\fB--interval\fP=1s
+	watch polling interval (250ms-1m)
+
+.PP
+\fB--json\fP
+	print canonical JSON
+
+.PP
+\fB--watch\fP
+	watch for health changes
+
+
+.SH EXAMPLE
+.EX
+  pb tunnel status web
+  pb tunnel status web --watch --interval 5s
+  pb tunnel status web --json
+.EE
+
+
+.SH SEE ALSO
+\fBpb-tunnel(1)\fP

@@ -1,0 +1,40 @@
+.nh
+.TH "PB-TUNNEL-KEY-DELETE" "1" "" "Paperboat" "Paperboat CLI"
+
+.SH NAME
+pb-tunnel-key-delete - Delete an access key, by name or ID
+
+
+.SH SYNOPSIS
+\fBpb tunnel key delete <tunnel> <key> [flags]\fP
+
+
+.SH DESCRIPTION
+Delete an access key of this tunnel, by its name or ID, after asking. Within 10 seconds,
+requests and WebSockets that use the key end and new ones are refused.
+
+.PP
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
+
+
+.SH OPTIONS
+\fB-h\fP, \fB--help\fP
+	help for delete
+
+.PP
+\fB--json\fP
+	print JSON
+
+.PP
+\fB-y\fP, \fB--yes\fP
+	delete without asking
+
+
+.SH EXAMPLE
+.EX
+  pb tunnel key delete web "deploy hook"
+.EE
+
+
+.SH SEE ALSO
+\fBpb-tunnel-key(1)\fP

@@ -1,3 +1,5 @@
+// Package browserterminal is the terminal, file and inspector client that runs in the console's page and talks
+// end-to-end encrypted to a machine through the edge.
 package browserterminal
 
 import (

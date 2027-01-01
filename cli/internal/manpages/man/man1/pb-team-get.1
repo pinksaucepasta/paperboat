@@ -1,0 +1,38 @@
+.nh
+.TH "PB-TEAM-GET" "1" "" "Paperboat" "Paperboat CLI"
+
+.SH NAME
+pb-team-get - Show one team: members, machines and permissions
+
+
+.SH SYNOPSIS
+\fBpb team get <team> [flags]\fP
+
+
+.SH DESCRIPTION
+Show one team: its owner, current generation, state (active, suspended or deleted), the
+members and resource grants, the machines shared with or owned by the team, and the team's ENV
+status.
+
+.PP
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
+
+
+.SH OPTIONS
+\fB-h\fP, \fB--help\fP
+	help for get
+
+.PP
+\fB--json\fP
+	print canonical JSON
+
+
+.SH EXAMPLE
+.EX
+  pb team get acme
+  pb team get acme --json
+.EE
+
+
+.SH SEE ALSO
+\fBpb-team(1)\fP

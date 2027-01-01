@@ -1,0 +1,32 @@
+.nh
+.TH "PB-CONFIG-CUSTOMIZE-SHOW" "1" "" "Paperboat" "Paperboat CLI"
+
+.SH NAME
+pb-config-customize-show - Show the local preference document
+
+
+.SH SYNOPSIS
+\fBpb config customize show [flags]\fP
+
+
+.SH DESCRIPTION
+Show the effective local preference document, including current shortcuts and appearance settings. The command does not execute any customized command.
+
+.PP
+Customization is local to this CLI installation. It can change shortcuts, command defaults, and terminal appearance without changing account credentials or remote resources. Validate or explain preferences before applying an unfamiliar document.
+
+.PP
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
+
+
+.SH OPTIONS
+\fB-h\fP, \fB--help\fP
+	help for show
+
+.PP
+\fB--json\fP
+	print machine-readable JSON
+
+
+.SH SEE ALSO
+\fBpb-config-customize(1)\fP

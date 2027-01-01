@@ -1,0 +1,42 @@
+.nh
+.TH "PB-RECORDINGS" "1" "" "Paperboat" "Paperboat CLI"
+
+.SH NAME
+pb-recordings - List and replay terminal recordings
+
+
+.SH SYNOPSIS
+\fBpb recordings [flags]\fP
+
+
+.SH DESCRIPTION
+List, replay and export terminal recordings, and start or stop recording a session you are
+attached to. Team recordings are made on the recorded machine and stay there, encrypted for the
+team; the team's bucket can hold an archived copy. Replay and export are audited by Paperboat
+before any data moves, come encrypted from the bucket, or from the machine when the bucket does
+not hold the whole recording, and are decrypted on your computer with your unlocked ENV vault (pb env unlock).
+
+.PP
+The policy action record covers Paperboat terminals and pb exec, not ssh, scp, sftp or rsync. On a server without plans, a finished recording is copied to the server's own storage by itself,
+when that storage is set up, and it plays from there first.
+
+.PP
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
+
+
+.SH OPTIONS
+\fB-h\fP, \fB--help\fP
+	help for recordings
+
+
+.SH EXAMPLE
+.EX
+  pb recordings list
+  pb recordings play rec_abc123 --speed 2
+  pb recordings export rec_abc123 -o session.cast
+  pb recordings share rec_abc123 --allow ana@example.com
+.EE
+
+
+.SH SEE ALSO
+\fBpb(1)\fP, \fBpb-recordings-export(1)\fP, \fBpb-recordings-key(1)\fP, \fBpb-recordings-list(1)\fP, \fBpb-recordings-play(1)\fP, \fBpb-recordings-share(1)\fP, \fBpb-recordings-start(1)\fP, \fBpb-recordings-stop(1)\fP

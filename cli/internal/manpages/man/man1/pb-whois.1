@@ -1,0 +1,48 @@
+.nh
+.TH "PB-WHOIS" "1" "" "Paperboat" "Paperboat CLI"
+
+.SH NAME
+pb-whois - Show who is connecting to an app on this machine
+
+
+.SH SYNOPSIS
+\fBpb whois <address:port> [flags]\fP
+
+
+.SH DESCRIPTION
+Show who is connecting to an app on this machine over private access. Give the address your app
+sees the connection come from, such as 127.0.0.1:52144, while the connection is open. The answer
+is the person's email, name and user ID, or the name of the API token or recipe that connects.
+
+.PP
+It answers for the account Paperboat runs as on this machine and for root, and only for
+connections that are open now. Use --udp for a UDP app. An HTTP app does not need this command:
+it gets the same facts in the Paperboat-User-* headers of every request.
+
+.PP
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
+
+
+.SH OPTIONS
+\fB-h\fP, \fB--help\fP
+	help for whois
+
+.PP
+\fB--json\fP
+	print JSON
+
+.PP
+\fB--udp\fP
+	the app uses UDP
+
+
+.SH EXAMPLE
+.EX
+  pb whois 127.0.0.1:52144
+  pb whois 127.0.0.1:52144 --json
+  pb whois 127.0.0.1:52144 --udp
+.EE
+
+
+.SH SEE ALSO
+\fBpb(1)\fP

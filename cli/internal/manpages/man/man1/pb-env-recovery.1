@@ -1,0 +1,37 @@
+.nh
+.TH "PB-ENV-RECOVERY" "1" "" "Paperboat" "Paperboat CLI"
+
+.SH NAME
+pb-env-recovery - Create, replace or turn off the recovery code
+
+
+.SH SYNOPSIS
+\fBpb env recovery [flags]\fP
+
+
+.SH DESCRIPTION
+--recovery-file makes a new code and saves it in that file; an older code stops working. --disable turns it off: a forgotten password then means your variables are lost.
+
+.PP
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
+
+
+.SH OPTIONS
+\fB--disable\fP
+	disable recovery-code access to the current vault
+
+.PP
+\fB-h\fP, \fB--help\fP
+	help for recovery
+
+.PP
+\fB--json\fP
+	print canonical JSON
+
+.PP
+\fB--recovery-file\fP=""
+	save a newly generated recovery code to a new absolute file path
+
+
+.SH SEE ALSO
+\fBpb-env(1)\fP

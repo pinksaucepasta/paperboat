@@ -1,0 +1,43 @@
+.nh
+.TH "PB-RECORDINGS-KEY-RESET" "1" "" "Paperboat" "Paperboat CLI"
+
+.SH NAME
+pb-recordings-key-reset - Replace a recording key nobody holds any more; older recordings become unreadable
+
+
+.SH SYNOPSIS
+\fBpb recordings key reset [flags]\fP
+
+
+.SH DESCRIPTION
+Reset the team's recording key when nobody holds it any more.
+
+.PP
+Only the team owner can. The new key is made here and signed with your ENV vault's writer key, the identity the ENV team-vault reset uses; machines accept it only because that signature verifies under the key they pinned for the team, never because the server says so. Everyone who can replay gets a copy of the new key. Recordings made before cannot be opened by anyone, you included: use \fBpb recordings key replace\fR instead while any member still holds the key.
+
+.PP
+Needs an unlocked ENV vault (\fBpb env unlock\fR).
+
+.PP
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
+
+
+.SH OPTIONS
+\fB-h\fP, \fB--help\fP
+	help for reset
+
+.PP
+\fB--json\fP
+	print JSON
+
+.PP
+\fB--team\fP=""
+	team whose key to reset; defaults to the active workspace
+
+.PP
+\fB--yes\fP
+	do not ask for confirmation
+
+
+.SH SEE ALSO
+\fBpb-recordings-key(1)\fP

@@ -23,7 +23,7 @@ GOTOOLCHAIN=local go mod tidy
 status=0
 for file in "$module/go.mod" "$module/go.sum" go.work.sum; do
   if ! cmp -s "$top/$file" "$work/repository/$file"; then
-    echo "tidy: $file is stale; run make tidy" >&2
+    echo "tidy: $file is stale; run go mod tidy in cli" >&2
     diff -u "$top/$file" "$work/repository/$file" || true
     status=1
   fi

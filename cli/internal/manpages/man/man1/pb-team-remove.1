@@ -1,0 +1,42 @@
+.nh
+.TH "PB-TEAM-REMOVE" "1" "" "Paperboat" "Paperboat CLI"
+
+.SH NAME
+pb-team-remove - Remove a team member
+
+
+.SH SYNOPSIS
+\fBpb team remove <team> <account> [flags]\fP
+
+
+.SH DESCRIPTION
+Remove a member from the team. Their team access and adopted defaults end at once.
+Independently granted Git access and files or secrets they already received remain with them.
+Pass --generation with the number from pb team get to refuse the change if the team has
+changed since.
+
+.PP
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
+
+
+.SH OPTIONS
+\fB--generation\fP=0
+	refuse the change unless this is the team's current generation (default: the current one)
+
+.PP
+\fB-h\fP, \fB--help\fP
+	help for remove
+
+.PP
+\fB--json\fP
+	print canonical JSON
+
+
+.SH EXAMPLE
+.EX
+  pb team remove acme ana@example.test
+.EE
+
+
+.SH SEE ALSO
+\fBpb-team(1)\fP

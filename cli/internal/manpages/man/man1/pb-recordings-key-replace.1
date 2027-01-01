@@ -1,0 +1,43 @@
+.nh
+.TH "PB-RECORDINGS-KEY-REPLACE" "1" "" "Paperboat" "Paperboat CLI"
+
+.SH NAME
+pb-recordings-key-replace - Replace the team's recording key with a new one signed by your copy of the current key
+
+
+.SH SYNOPSIS
+\fBpb recordings key replace [flags]\fP
+
+
+.SH DESCRIPTION
+Replace the team's recording key.
+
+.PP
+The new key is made and signed here with your ENV vault: only a member who holds a copy of the current key can sign the next one, so machines follow it through the signed chain and never because the server says so. Everyone who can replay gets a copy of the new key, and older recordings stay readable through a link sealed to it. The key and its private halves never leave this computer in plaintext.
+
+.PP
+Needs the security permission on the team and an unlocked ENV vault (\fBpb env unlock\fR).
+
+.PP
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
+
+
+.SH OPTIONS
+\fB-h\fP, \fB--help\fP
+	help for replace
+
+.PP
+\fB--json\fP
+	print JSON
+
+.PP
+\fB--team\fP=""
+	team whose key to replace; defaults to the active workspace
+
+.PP
+\fB--yes\fP
+	do not ask for confirmation
+
+
+.SH SEE ALSO
+\fBpb-recordings-key(1)\fP

@@ -1,0 +1,32 @@
+.nh
+.TH "PB-CONFIG-STATUS-BAR-SHOW" "1" "" "Paperboat" "Paperboat CLI"
+
+.SH NAME
+pb-config-status-bar-show - Show the effective status-bar configuration
+
+
+.SH SYNOPSIS
+\fBpb config status-bar show [flags]\fP
+
+
+.SH DESCRIPTION
+Show the effective status-bar settings, including defaults and local overrides. This is read-only and does not attach to a session.
+
+.PP
+The status bar is rendered by the interactive terminal client. Preferences affect local presentation and do not change remote sessions. Use preview to inspect the result before relying on a theme or width setting.
+
+.PP
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
+
+
+.SH OPTIONS
+\fB-h\fP, \fB--help\fP
+	help for show
+
+.PP
+\fB--json\fP
+	print JSON
+
+
+.SH SEE ALSO
+\fBpb-config-status-bar(1)\fP

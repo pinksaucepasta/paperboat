@@ -1,3 +1,4 @@
+// Package inbox delivers received files into the machine's Inbox folder without overwriting anything or leaving it.
 package inbox
 
 import (

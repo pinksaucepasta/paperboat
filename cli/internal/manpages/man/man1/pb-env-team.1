@@ -1,0 +1,25 @@
+.nh
+.TH "PB-ENV-TEAM" "1" "" "Paperboat" "Paperboat CLI"
+
+.SH NAME
+pb-env-team - Share a team's variables: give members the key, replace it, start over
+
+
+.SH SYNOPSIS
+\fBpb env team [flags]\fP
+
+
+.SH DESCRIPTION
+The owner turns team variables on once with create, then gives each member the key with grant. Set them with pb env set <name> --team.
+
+.PP
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
+
+
+.SH OPTIONS
+\fB-h\fP, \fB--help\fP
+	help for team
+
+
+.SH SEE ALSO
+\fBpb-env(1)\fP, \fBpb-env-team-create(1)\fP, \fBpb-env-team-grant(1)\fP, \fBpb-env-team-reset(1)\fP, \fBpb-env-team-revoke(1)\fP, \fBpb-env-team-rotate(1)\fP

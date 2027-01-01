@@ -1,0 +1,37 @@
+.nh
+.TH "PB-INBOX-PATH" "1" "" "Paperboat" "Paperboat CLI"
+
+.SH NAME
+pb-inbox-path - Show this machine's Inbox directory
+
+
+.SH SYNOPSIS
+\fBpb inbox path [flags]\fP
+
+
+.SH DESCRIPTION
+Print the directory on this machine where received files are written. It is a setting of
+this machine only and has nothing to do with where your own sends go.
+
+.PP
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
+
+
+.SH OPTIONS
+\fB-h\fP, \fB--help\fP
+	help for path
+
+.PP
+\fB--json\fP
+	print JSON
+
+
+.SH EXAMPLE
+.EX
+  pb inbox path
+  pb inbox path --json
+.EE
+
+
+.SH SEE ALSO
+\fBpb-inbox(1)\fP

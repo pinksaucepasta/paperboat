@@ -1,0 +1,37 @@
+.nh
+.TH "PB-TEAM-ACCEPT" "1" "" "Paperboat" "Paperboat CLI"
+
+.SH NAME
+pb-team-accept - Accept an invitation bound to this account
+
+
+.SH SYNOPSIS
+\fBpb team accept <invitation> [flags]\fP
+
+
+.SH DESCRIPTION
+Accept an invitation addressed to this account and join the team. Find the invitation ID
+with pb team invitations. The command prints the team as it is after you joined.
+
+.PP
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
+
+
+.SH OPTIONS
+\fB-h\fP, \fB--help\fP
+	help for accept
+
+.PP
+\fB--json\fP
+	print canonical JSON
+
+
+.SH EXAMPLE
+.EX
+  pb team invitations
+  pb team accept inv_abc123
+.EE
+
+
+.SH SEE ALSO
+\fBpb-team(1)\fP

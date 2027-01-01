@@ -1,0 +1,35 @@
+.nh
+.TH "PB-TEAM-SCIM-STATUS" "1" "" "Paperboat" "Paperboat CLI"
+
+.SH NAME
+pb-team-scim-status - Show people, groups and roles from your company
+
+
+.SH SYNOPSIS
+\fBpb team scim status <team> [flags]\fP
+
+
+.SH DESCRIPTION
+Show whether SCIM is on, the address for your provider, the number of people it sent, when they were last applied and any problem, whether only people in mapped groups join, and every group with the team role it gives. Owners, admins and auditors can read it. Use --json for every field.
+
+.PP
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
+
+
+.SH OPTIONS
+\fB-h\fP, \fB--help\fP
+	help for status
+
+.PP
+\fB--json\fP
+	print JSON
+
+
+.SH EXAMPLE
+.EX
+  pb team scim status acme
+.EE
+
+
+.SH SEE ALSO
+\fBpb-team-scim(1)\fP

@@ -1,0 +1,38 @@
+.nh
+.TH "PB-RECORDINGS-STOP" "1" "" "Paperboat" "Paperboat CLI"
+
+.SH NAME
+pb-recordings-stop - Stop the recording of the terminal session you are attached to
+
+
+.SH SYNOPSIS
+\fBpb recordings stop [session-id] [flags]\fP
+
+
+.SH DESCRIPTION
+Stop recording the terminal session that a pb connect on this computer is attached to. The
+session ID is optional; name it when you are attached to more than one session. A recording a
+rule started can only be stopped by an admin.
+
+.PP
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
+
+
+.SH OPTIONS
+\fB-h\fP, \fB--help\fP
+	help for stop
+
+.PP
+\fB--json\fP
+	print JSON
+
+
+.SH EXAMPLE
+.EX
+  pb recordings stop
+  pb recordings stop S123 --json
+.EE
+
+
+.SH SEE ALSO
+\fBpb-recordings(1)\fP

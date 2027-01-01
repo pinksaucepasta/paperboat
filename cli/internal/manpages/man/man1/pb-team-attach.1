@@ -1,0 +1,47 @@
+.nh
+.TH "PB-TEAM-ATTACH" "1" "" "Paperboat" "Paperboat CLI"
+
+.SH NAME
+pb-team-attach - Attach or detach an explicitly selected personal resource
+
+
+.SH SYNOPSIS
+\fBpb team attach <team> tunnel <resource> [flags]\fP
+
+
+.SH DESCRIPTION
+Attach one of your personal tunnels to the team so team grants can refer to it,
+or detach it with --active=false. Only tunnels can be attached.
+Pass --generation with the number from pb team get to refuse the change if the team has
+changed since.
+
+.PP
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
+
+
+.SH OPTIONS
+\fB--active\fP[=true]
+	attach resource; set false to detach
+
+.PP
+\fB--generation\fP=0
+	refuse the change unless this is the team's current generation (default: the current one)
+
+.PP
+\fB-h\fP, \fB--help\fP
+	help for attach
+
+.PP
+\fB--json\fP
+	print canonical JSON
+
+
+.SH EXAMPLE
+.EX
+  pb team attach acme tunnel blog
+  pb team attach acme tunnel blog --active=false
+.EE
+
+
+.SH SEE ALSO
+\fBpb-team(1)\fP

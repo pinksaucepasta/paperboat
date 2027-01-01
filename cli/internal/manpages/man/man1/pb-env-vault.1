@@ -1,0 +1,28 @@
+.nh
+.TH "PB-ENV-VAULT" "1" "" "Paperboat" "Paperboat CLI"
+
+.SH NAME
+pb-env-vault - Manage vaults: sets of variables for machines made from a recipe
+
+
+.SH SYNOPSIS
+\fBpb env vault [flags]\fP
+
+
+.SH DESCRIPTION
+A vault is a separate set of variables, for example canary-env. Machines made from a recipe
+that lists it under env.vaults get them, even with nobody online; your other machines don't.
+On a machine set up by a recipe, a variable set for you or the machine wins over the vault's.
+Add variables with pb env set <name> --vault <vault> or pb env import .env --vault <vault>\&.
+
+.PP
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
+
+
+.SH OPTIONS
+\fB-h\fP, \fB--help\fP
+	help for vault
+
+
+.SH SEE ALSO
+\fBpb-env(1)\fP, \fBpb-env-vault-create(1)\fP, \fBpb-env-vault-delete(1)\fP, \fBpb-env-vault-list(1)\fP

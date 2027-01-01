@@ -1,0 +1,53 @@
+.nh
+.TH "PB-RECORDINGS-PLAY" "1" "" "Paperboat" "Paperboat CLI"
+
+.SH NAME
+pb-recordings-play - Replay a recording in this terminal
+
+
+.SH SYNOPSIS
+\fBpb recordings play <recording-id> [flags]\fP
+
+
+.SH DESCRIPTION
+Replay one recording in this terminal at its recorded pace. --speed scales the pace and
+--idle-limit caps any pause between frames (default 2s); both must be positive. The replay
+is audited and needs your ENV vault unlocked; if it is locked the command says to run
+pb env unlock. A whole copy in the bucket is played first, else the
+machine's. --archive plays what the bucket holds of a recording that is not all there, for when
+the machine is offline.
+
+.PP
+On a server without plans the bucket is the server's own storage.
+
+.PP
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
+
+
+.SH OPTIONS
+\fB--archive\fP
+	replay what the bucket holds, also when it is not the whole recording
+
+.PP
+\fB-h\fP, \fB--help\fP
+	help for play
+
+.PP
+\fB--idle-limit\fP=2s
+	longest pause between frames
+
+.PP
+\fB--speed\fP=1
+	playback speed
+
+
+.SH EXAMPLE
+.EX
+  pb recordings play rec_abc123
+  pb recordings play rec_abc123 --speed 2 --idle-limit 1s
+  pb recordings play rec_abc123 --archive
+.EE
+
+
+.SH SEE ALSO
+\fBpb-recordings(1)\fP

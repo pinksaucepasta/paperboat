@@ -1,0 +1,29 @@
+.nh
+.TH "PB-ENV-RESUME" "1" "" "Paperboat" "Paperboat CLI"
+
+.SH NAME
+pb-env-resume - Finish a change that was interrupted
+
+
+.SH SYNOPSIS
+\fBpb env resume [flags]\fP
+
+
+.SH DESCRIPTION
+Run this when a command says a change is still pending, for example after losing the connection. It sends exactly what was left and updates machines that are still waiting.
+
+.PP
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
+
+
+.SH OPTIONS
+\fB-h\fP, \fB--help\fP
+	help for resume
+
+.PP
+\fB--json\fP
+	print canonical JSON
+
+
+.SH SEE ALSO
+\fBpb-env(1)\fP

@@ -187,7 +187,8 @@ lint_steps() {
       step "source policy and static analysis"
       apt_install ripgrep
       check ../tools/checks/verify-source-policy.sh "$module"; check ../tools/checks/verify-static-analysis.sh "$module"
-      [ "$module" != cli ] || check ./tools/verify-peer-dependencies.sh # the pinned peer modules and import rules (make -C cli dependencies)
+      [ "$module" != cli ] || check ./tools/verify-peer-dependencies.sh # the pinned peer modules and import rules
+      if [ "$module" = cli ]; then check ./tools/verify-container-image.sh; check ./tools/verify-container-compose.sh; fi # the machine image and its compose file
     fi
   fi
 }
@@ -512,9 +513,9 @@ policy_job() {
   check python3 tools/checks/check_doc_envvars.py
   check python3 tools/checks/check_duplicate_packages.py
   check python3 tools/checks/error_words.py --check # the word lists against every module's error strings (it was a shared test: shared's group does not read the other modules)
-  apt_install shellcheck; check shellcheck helper/deploy/test_selfhost_database.sh helper/deploy/test_selfhost_restore.sh
-  check sh helper/deploy/test_selfhost_database.sh # pbh's PostgreSQL, backup places and Garage on real software (Ubuntu and Debian containers)
-  check sh helper/deploy/test_selfhost_restore.sh # a backup of one machine restored onto an empty one: same rows, keys and settings
+  apt_install shellcheck; check shellcheck helper/deploy/test-selfhost-database.sh helper/deploy/test-selfhost-restore.sh
+  check sh helper/deploy/test-selfhost-database.sh # pbh's PostgreSQL, backup places and Garage on real software (Ubuntu and Debian containers)
+  check sh helper/deploy/test-selfhost-restore.sh # a backup of one machine restored onto an empty one: same rows, keys and settings
   d=$(ls server/internal/db/migrations | sed -n 's/^\([0-9][0-9]*\)_.*/\1/p' | sort | uniq -d)
   [ -z "$d" ] || { echo "duplicate migration numbers: $d"; failed=1; }
   status_tests

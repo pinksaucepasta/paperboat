@@ -1,0 +1,57 @@
+.nh
+.TH "PB-NEW" "1" "" "Paperboat" "Paperboat CLI"
+
+.SH NAME
+pb-new - Open a fresh terminal on this machine in the current directory
+
+
+.SH SYNOPSIS
+\fBpb new [flags]\fP
+
+
+.SH DESCRIPTION
+Create and attach a fresh durable terminal on this enrolled machine in the current directory. Its runtime must be running and the selected workspace must authorize this machine. Use --name to name the new session; use pb session attach to reconnect later. --record records it from its first output, or opens nothing.
+
+.PP
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
+
+
+.SH OPTIONS
+\fB--debug\fP
+	show the pb versions used by this terminal session
+
+.PP
+\fB-h\fP, \fB--help\fP
+	help for new
+
+.PP
+\fB--name\fP=""
+	name for the fresh terminal session
+
+.PP
+\fB--record\fP
+	record this terminal, or do not open it
+
+.PP
+\fB--status-bar\fP=""
+	status bar for this attach: auto or off
+
+.PP
+\fB--status-bar-fullscreen\fP=""
+	status bar in full-screen applications: hide or show
+
+.PP
+\fB--status-bar-theme\fP=""
+	status bar theme: terminal, dark, or light
+
+
+.SH EXAMPLE
+.EX
+  pb new
+  pb new --name demo
+  pb new --record
+.EE
+
+
+.SH SEE ALSO
+\fBpb(1)\fP
