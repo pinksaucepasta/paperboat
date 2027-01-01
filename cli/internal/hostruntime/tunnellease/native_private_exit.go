@@ -40,6 +40,9 @@ func exitKeyOf(target lanroute.Target) exitKey {
 // it takes a machine for online again only once that has reported), the exit node is asked under the last access. The server's
 // no is final.
 func (a *NativePrivateTCPAccess) dialExit(ctx context.Context, target lanroute.Target) (net.Conn, error) {
+	if a == nil || ctx == nil {
+		return nil, ErrPrivateTCPClientInvalid
+	}
 	key := exitKeyOf(target)
 	a.exits.mu.Lock()
 	last, known := a.exits.known[key]
