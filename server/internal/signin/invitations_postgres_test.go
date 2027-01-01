@@ -162,7 +162,7 @@ func TestANewInvitationLinkIsMailedAtOnce(t *testing.T) {
 	var mails [2]string
 	for n := range mails {
 		out, err := s.Invite(ctx, admin, email, team, "")
-		if err != nil || !out.Mailed || out.URL != "" {
+		if err != nil || !out.Mailed || out.URL == "" {
 			t.Fatalf("%+v %v", out, err)
 		}
 		// The queue keeps one mail for an invitation: the newest, which has the link that works.
@@ -238,7 +238,8 @@ func TestInvitedAgainAfterARevokeIsMailed(t *testing.T) {
 	if err := s.RevokeInvitation(ctx, admin, s.invited(t, ctx, admin, email)[0].ID); err != nil {
 		t.Fatal(err)
 	}
-	if out, err := s.Invite(ctx, admin, email, team, ""); err != nil || !out.Mailed {
+	// Mailed or not, the server's admin gets the link to copy.
+	if out, err := s.Invite(ctx, admin, email, team, ""); err != nil || !out.Mailed || out.URL == "" {
 		t.Fatalf("%+v %v", out, err)
 	}
 	if n := s.count(t, `SELECT count(*) FROM paperboat.transactional_mail_outbox WHERE invitation_id=$1`, s.invited(t, ctx, admin, email)[0].ID); n != 1 {

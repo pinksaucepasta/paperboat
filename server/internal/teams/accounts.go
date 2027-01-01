@@ -1,6 +1,7 @@
 package teams
 
 import (
+	"cmp"
 	"context"
 	"errors"
 
@@ -80,7 +81,10 @@ func (s *Service) InviteByServerTx(ctx context.Context, tx *db.Tx, admin, team, 
 		if _, err = tx.Exec(ctx, `UPDATE team_invitations SET created_by=$2,mail_requested_at=NULL WHERE invitation_id=$1`, pending, admin); err != nil {
 			return out, err
 		}
-		return s.reinviteTx(ctx, tx, admin, "owner", pending, InviteRequest{OperationID: "admin:" + uuid.NewString()})
+		var mailed string
+		out, err = s.reinviteTx(ctx, tx, admin, "owner", pending, InviteRequest{OperationID: "admin:" + uuid.NewString()}, &mailed)
+		out.URL = cmp.Or(out.URL, mailed)
+		return out, err
 	}
 	if err = reserveInvitationSeatTx(ctx, tx, team); err != nil {
 		return out, err
@@ -90,9 +94,11 @@ func (s *Service) InviteByServerTx(ctx context.Context, tx *db.Tx, admin, team, 
  VALUES($1,$2,$3,$4,now()+$5*interval '1 second',$6) RETURNING expires_at`, out.InvitationID, team, email, admin, s.mail.InvitationLifetimeSeconds, role).Scan(&out.ExpiresAt); err != nil {
 		return out, err
 	}
-	if out.URL, err = s.enqueueInvitation(ctx, tx, out.InvitationID, true); err != nil {
+	var mailed string
+	if out.URL, err = s.enqueueInvitation(ctx, tx, out.InvitationID, true, &mailed); err != nil {
 		return out, err
 	}
+	out.URL = cmp.Or(out.URL, mailed)
 	if err = advance(ctx, tx, team); err != nil {
 		return out, err
 	}

@@ -46981,7 +46981,7 @@ export interface operations {
                         data: {
                             /**
                              * Format: uri
-                             * @description To copy by hand. Absent when it was mailed.
+                             * @description To copy by hand; given when it was mailed too.
                              */
                             url?: string;
                             mailed: boolean;
