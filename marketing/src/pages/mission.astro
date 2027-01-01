@@ -2,8 +2,8 @@
 /**
  * The mission: remote machines as simple as the one in front of you, without a TUN device, and as
  * close to what a TUN device gives you as userspace allows. Claims about TUN clients and userspace
- * limits cite neutral platform docs (kernel, Android, Docker), never a competitor's. Paperboat's side is what ships today; planned items
- * say what they do for the user, never how they will work (the designs aren't settled).
+ * limits cite neutral platform docs (kernel, Android, Docker), never a competitor's. Paperboat's side is what ships today; what comes next
+ * says what it does for the user, never how.
  */
 import Page from "../layouts/Page.astro"
 import Icon from "../components/Icon.astro"
@@ -34,8 +34,8 @@ const costs = [
 ]
 
 // One row per thing a network can give you. `tun` and `space` are what the two approaches allow;
-// `us` is what Paperboat does today, or its plan.
-type Status = "yes" | "planned" | "no"
+// `us` is what Paperboat does today.
+type Status = "yes" | "no"
 const rows: { what: string; tun: string; space: string; us: string; status: Status; source?: string }[] = [
   {
     what: "Reach a TCP port on another machine",
@@ -94,29 +94,17 @@ const rows: { what: string; tun: string; space: string; us: string; status: Stat
     us: "A 127.100.x.y address per machine and published host",
     status: "yes",
   },
-  {
-    what: "Every app, with no setup at all",
-    tun: "Yes",
-    space: "No, each app has to use a proxy or a mapped address",
-    us: "More apps with no setup",
-    status: "planned",
-  },
   { what: "ping and other ICMP", tun: "Yes", space: "No, only the client's own ping", us: "No", status: "no" },
   { what: "Other IP protocols (SCTP, GRE)", tun: "Yes", space: "No, only TCP and UDP", us: "No", status: "no" },
   { what: "Inbound on your own address", tun: "Yes", space: "No", us: "Tunnels instead", status: "no" },
 ]
-const label: Record<Status, string> = { yes: "Today", planned: "Planned", no: "Not possible" }
+const label: Record<Status, string> = { yes: "Today", no: "Not possible" }
 
 // What is being built next. Each says what it does for the user, not how.
 const next = [
-  {
-    title: "More apps with no setup",
-    body: "More of your apps reach your machines without changing a setting in each one.",
-  },
-  {
-    title: "Self-host everything",
-    body: "Run the whole service on your own servers. Today you can run your own region for tunnels and relay.",
-  },
+  { title: "SDK", body: "Use your machines from your own code." },
+  { title: "Screen sharing and access", body: "See and use the screen of a machine that isn't in front of you." },
+  { title: "MCP gateway", body: "One place your AI agents go to for the tools you give them." },
 ]
 ---
 
@@ -165,6 +153,10 @@ const next = [
           Paperboat is an ordinary program instead. It installs next to your VPN and leaves your routes alone. It also
           runs inside agent sandboxes, containers and CI jobs. Behind a company proxy, it uses the system's proxy
           settings, PAC files included.
+        </p>
+        <p>
+          You don't have to use our servers either. The whole of Paperboat is yours to
+          <a href="/features/self-hosting/">run yourself</a>, free and with no plan limits.
         </p>
       </div>
     </section>
@@ -216,8 +208,8 @@ const next = [
     </section>
 
     <section class="wrap block" aria-labelledby="next-title">
-      <h2 class="d-title s-title" id="next-title">What we're building next</h2>
-      <ul class="cells two">
+      <h2 class="d-title s-title" id="next-title">Coming soon</h2>
+      <ul class="cells">
         {next.map((item) => <li class="cell">
           <b>{item.title}</b>
           <p>{item.body}</p>
@@ -302,6 +294,10 @@ const next = [
     margin-top: var(--s6);
   }
 
+  .prose-block a {
+    color: var(--cobalt);
+  }
+
   .more a {
     font-weight: 500;
     color: var(--cobalt);
@@ -322,12 +318,6 @@ const next = [
   @media (max-width: 900px) {
     .cells {
       grid-template-columns: minmax(0, 1fr);
-    }
-  }
-
-  @media (min-width: 901px) {
-    .cells.two {
-      grid-template-columns: repeat(2, minmax(0, 1fr));
     }
   }
 
@@ -429,11 +419,6 @@ const next = [
   .status.yes {
     background: color-mix(in srgb, var(--cobalt) 12%, var(--paper));
     color: var(--cobalt);
-  }
-
-  .status.planned {
-    background: var(--surface);
-    color: var(--ink);
   }
 
   .status.no {

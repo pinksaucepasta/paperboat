@@ -105,7 +105,7 @@ export const faq = [
   },
   {
     q: "What happens when I use all my bandwidth?",
-    a: `Nothing stops. Traffic through our edges and relays is slowed to ${speeds.after[0]} on Free, or ${speeds.after[1]} on Pro and Team, until the month resets. Browser terminals and direct traffic are never slowed. On a paid plan you can add ${topUp.size} for ${topUp.price}. See <a href="/legal/acceptable-use/#fair-use">fair use</a>.`,
+    a: `Nothing stops. Traffic through our edges and relays is slowed to ${speeds.after[0]} on Free, or ${speeds.after[1]} on Pro and Team, until the month resets. Direct traffic is never slowed. Typing and output in browser terminals don't count and aren't slowed with it (they have their own abuse limit of 10 Mbit/s a workspace); files you upload from the browser do count. On a paid plan you can add ${topUp.size} for ${topUp.price}. See <a href="/legal/acceptable-use/#fair-use">fair use</a>.`,
   },
   {
     q: "Are features locked behind a paid plan?",
@@ -121,7 +121,7 @@ export const faq = [
   },
   {
     q: "What if I run my own region?",
-    a: 'Traffic through it is not counted against your plan, and tunnels on it have no plan limit. <a href="/features/self-hosting/">Self-hosting</a> works on every plan, including Free.',
+    a: 'Traffic through it is not counted against your plan, and tunnels on it have no plan limit. It works on every plan, including Free. You can also run <a href="/features/self-hosting/">all of Paperboat</a> on your own servers for free, with no plan limits.',
   },
   {
     q: "What if a payment fails?",

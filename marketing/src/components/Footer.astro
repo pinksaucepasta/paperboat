@@ -1,21 +1,11 @@
 ---
 import Lockup from "../../../brand/src/components/Lockup.astro"
 import { footerColumns, legalLinks } from "../nav"
-import Portal from "./Portal.astro"
 import StatusLine from "./StatusLine.astro"
 import { linkTarget, socials } from "../site"
 ---
 
 <footer class="footer">
-  <img
-    class="footer-art"
-    src="/footer/sea-2000.webp"
-    alt=""
-    width="2000"
-    height="514"
-    loading="lazy"
-    decoding="async"
-  />
   <div class="wrap footer-inner">
     <div class="footer-brand">
       <Lockup />
@@ -50,7 +40,7 @@ import { linkTarget, socials } from "../site"
   </div>
   <div class="wrap footer-bottom">
     <div class="footer-base">
-      <p>© 2026 Paperboat</p>
+      <p>© {new Date().getFullYear()} Paperboat</p>
       <nav aria-label="Legal">
         <ul class="legal">
           {legalLinks.map((link) => <li>
@@ -61,7 +51,6 @@ import { linkTarget, socials } from "../site"
       </nav>
     </div>
   </div>
-  <Portal />
 </footer>
 
 <style>
@@ -71,6 +60,7 @@ import { linkTarget, socials } from "../site"
     isolation: isolate;
     overflow: hidden;
     padding-top: clamp(56px, 7vw, 88px);
+    padding-bottom: var(--s6);
     background: #010106;
     color: rgb(255 255 255 / 0.6);
   }
@@ -205,29 +195,7 @@ import { linkTarget, socials } from "../site"
     }
   }
 
-  .footer-art {
-    display: none;
-  }
-
-  /* Wide screens: the water and the paper boat run along the bottom of the footer, just under the legal line, with
-     the boat at the right. public/footer/sea-2000.webp is the lower part of the picture at full size and quality,
-     loaded lazily; the picture's sky was pure black, so the footer's own black stands in for it. */
   @media (min-width: 1100px) {
-    .footer {
-      padding-top: clamp(64px, 6vw, 96px);
-      padding-bottom: calc(100vw * 514 / 2000 - 40px);
-    }
-
-    .footer-art {
-      display: block;
-      position: absolute;
-      inset: auto 0 0;
-      z-index: -2;
-      width: 100%;
-      height: auto;
-      mask-image: linear-gradient(transparent, #000 20%);
-    }
-
     .footer-inner {
       grid-template-columns: minmax(0, 1.6fr) repeat(5, minmax(0, 1fr));
     }
@@ -238,11 +206,6 @@ import { linkTarget, socials } from "../site"
 
     .links a {
       min-height: 28px;
-    }
-
-    /* The picture below the links is only for narrower screens. */
-    .footer :global(.portal) {
-      display: none;
     }
   }
 </style>

@@ -57,13 +57,6 @@ const uses = [
   { title: "Tests and CI", text: "Runners join, run, and clean themselves up, with secrets loaded and nobody online." },
 ]
 
-const commands: [string, string][] = [
-  ["pb recipe create -f sandbox.jsonc", "Turn the file into a recipe and get its token"],
-  ["pb recipe show sandbox", "See the machines it started and their state"],
-  ["pb recipe schema", "Print every key, limit and example"],
-  ["pb connect sandbox-7", "Open a shell on one of its machines"],
-]
-
 const setup: [string, string][] = [
   ["Tags", "sandbox"],
   ["ENV", "sandbox-env"],
@@ -80,7 +73,6 @@ const setup: [string, string][] = [
   related={["env", "teams", "config-sync"]}
   compare={["tailscale"]}
   uses={uses}
-  commands={commands}
 >
   <p slot="lede">
     Spin up a sandbox for development, an agent, a pull request review or a test run, or a hundred of them. Each one

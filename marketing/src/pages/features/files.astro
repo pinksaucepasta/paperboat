@@ -45,16 +45,6 @@ const uses = [
   },
   { title: "Grab it from a browser", text: "Download what landed on a machine from the console, on any computer." },
 ]
-
-const commands: [string, string][] = [
-  ["pb send ./build.tar.gz --to studio", "Send a file to studio's Inbox"],
-  ["pb send report.pdf data.csv --to studio", "Send several at once"],
-  ["pb send dataset.tar --to gpu-box --unlimited", "Any size, straight between machines"],
-  ["pb share report.pdf", "Make a web link to it"],
-  ["pb inbox requests", "See who wants to send you files"],
-  ["pb inbox approve r_41k", "Accept a request"],
-  ["pb send destination set studio", "Make --to optional"],
-]
 ---
 
 <Feature
@@ -66,7 +56,6 @@ const commands: [string, string][] = [
   related={["ssh", "console", "self-hosting"]}
   compare={["tailscale", "diy"]}
   uses={uses}
-  commands={commands}
 >
   <p slot="lede">
     Name the file and the machine. It lands in that machine's Inbox, even if the connection drops halfway.

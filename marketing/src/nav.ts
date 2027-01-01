@@ -13,7 +13,7 @@ export const compareLinks: NavLink[] = compares.map((item) => ({ href: `/compare
 export const topLinks: NavLink[] = [
   { href: "/compare/", label: "Compare" },
   { href: "/pricing/", label: "Pricing" },
-  { href: "/security/", label: "Security" },
+  { href: "/features/self-hosting/", label: "Self-hosting" },
   { href: docsUrl, label: "Docs" },
   { href: "/blog/", label: "Blog" },
 ]
@@ -55,6 +55,7 @@ export const footerColumns: { title: string; links: NavLink[] }[] = [
   {
     title: "Resources",
     links: [
+      { href: "/features/self-hosting/", label: "Self-hosting" },
       { href: sourceUrl, label: "Source code" },
       { href: "/report-abuse/", label: "Report abuse" },
     ],

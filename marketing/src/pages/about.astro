@@ -17,14 +17,14 @@ const jobs = [
     body: "A shell keeps running when your laptop sleeps or the Wi-Fi drops, and you can pick it up from another machine.",
   },
   {
+    href: "/features/exec/",
+    title: "Commands on any machine",
+    body: "Run a command elsewhere and get its output and exit code back.",
+  },
+  {
     href: "/features/ssh/",
     title: "SSH without keys to manage",
     body: "Short-lived certificates let ssh, scp, rsync, git and VS Code Remote-SSH work with nothing to copy.",
-  },
-  {
-    href: "/features/private-access/",
-    title: "Every port by name",
-    body: "Each service gets its own HTTPS address, and only the people you allow can open it.",
   },
   {
     href: "/features/files/",
@@ -32,14 +32,39 @@ const jobs = [
     body: "Send a file or folder to any of your machines and it waits there for you.",
   },
   {
+    href: "/features/recordings/",
+    title: "Recordings",
+    body: "Record a terminal or a command and play it back later.",
+  },
+  {
+    href: "/features/private-access/",
+    title: "Every port by name",
+    body: "Each port on your machines gets a private name, over TCP and UDP.",
+  },
+  {
+    href: "/features/services/",
+    title: "Services and networks",
+    body: "Name a port, a NAS or a whole home or office network for your workspace.",
+  },
+  {
+    href: "/features/exit-node/",
+    title: "Exit nodes",
+    body: "Browse the internet through one of your own machines.",
+  },
+  {
+    href: "/features/tunnels/",
+    title: "Tunnels",
+    body: "Put a web app, a database or a game server online, for an hour or for good, and inspect and replay its requests.",
+  },
+  {
     href: "/features/env/",
     title: "Encrypted secrets",
     body: "ENV values are sealed on your machine, and only the machines you choose can read them.",
   },
   {
-    href: "/features/tunnels/",
-    title: "Public links",
-    body: "Put a website, a database or a game server online, for an hour or for good.",
+    href: "/features/config-sync/",
+    title: "The same config everywhere",
+    body: "Your dotfiles follow you from your own Git repository.",
   },
   {
     href: "/features/recipes/",
@@ -48,8 +73,23 @@ const jobs = [
   },
   {
     href: "/features/teams/",
-    title: "Teams",
-    body: "Access rules, machine approval, SSO and an audit log for the people you work with.",
+    title: "Teams and access",
+    body: "A policy file with rules for people, groups and machines, approvals, SSO and an audit log.",
+  },
+  {
+    href: "/features/mcp/",
+    title: "AI agents",
+    body: "Claude Code, Cursor or Codex use your machines through MCP, with your say.",
+  },
+  {
+    href: "/features/console/",
+    title: "Web console and apps",
+    body: "Your machines in a browser tab, a menu bar app on your computer and an Android app.",
+  },
+  {
+    href: "/features/self-hosting/",
+    title: "All of it on your servers",
+    body: "Run the whole of Paperboat yourself, free and with no plan limits, or only your own relays and edges.",
   },
 ]
 
@@ -61,7 +101,7 @@ const principles = [
   },
   {
     title: "Your data stays yours",
-    body: "Terminals, files and secrets are encrypted between your machines. Our servers pass along the encrypted form.",
+    body: "Terminals, files and secrets are encrypted between your machines. Tunnels and config sync are not end-to-end encrypted.",
   },
   {
     title: "Open source",
@@ -77,7 +117,7 @@ const principles = [
   },
   {
     title: "Yours to host",
-    body: "You can run your own region, close to your machines. Its traffic never counts on your plan.",
+    body: "Run all of Paperboat yourself, or only your own region with our cloud. Traffic through your own servers never counts on a plan.",
   },
 ]
 ---
@@ -147,8 +187,13 @@ const principles = [
       <h2 class="d-title s-title" id="where-title">Where it runs</h2>
       <div class="prose-block">
         <p>
-          Paperboat runs on Linux and Windows, on Intel and Arm, and on Apple Silicon Macs. Our relays and edges run in
-          Europe and the United States, and you can <a href="/features/self-hosting/">run your own</a>. The source is on
+          Paperboat runs on Linux and Windows, on Intel and Arm, and on Apple Silicon Macs, with an app for Android.
+          Windows 11 or Server 2022 and newer.
+        </p>
+        <p>
+          The server can run in our cloud or on yours. In our cloud, the relays and edges are across the globe, and you
+          can add your own. Or <a href="/features/self-hosting/">run all of it yourself</a>: server, console, admin
+          panel, relay and edge on your own Linux machines, on amd64 or arm64, under your own domain. The source is on
           <a href={sourceUrl} target="_blank" rel="noopener">GitHub</a>.
         </p>
       </div>

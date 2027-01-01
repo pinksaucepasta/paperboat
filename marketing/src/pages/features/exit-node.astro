@@ -1,0 +1,121 @@
+---
+import Feature from "../../layouts/Feature.astro"
+import Row from "../../components/Row.astro"
+
+const faq = [
+  {
+    q: "What goes through an exit node?",
+    a: "On a computer: your browsers and other programs that use the system proxy, such as Safari, Chrome and Edge. Open connections switch at once. On Android: every app.",
+  },
+  {
+    q: "What stays direct?",
+    a: "Your local network, your private names and, on a computer, programs that follow no proxy.",
+  },
+  {
+    q: "What if the exit node goes offline?",
+    a: "Your browsing stops instead of going out another way. Bring the machine back, or run <code>pb exit off</code>.",
+  },
+  {
+    q: "Who can use my machine?",
+    a: "You can. Anyone else needs a rule in your policy file; the console writes it for you with <b>Allow others</b>.",
+  },
+  {
+    q: "Are the websites I visit logged?",
+    a: "No. A session is one line in the network log, and it never names the websites.",
+  },
+]
+
+const uses = [
+  { title: "Hotel and café Wi-Fi", text: "Browse through your machine at home." },
+  { title: "Office-only sites", text: "Open a site that only knows your office address." },
+  { title: "Test from somewhere else", text: "See your site the way a visitor near your server does." },
+  { title: "On your phone", text: "Send every app on Android through a machine of yours." },
+]
+---
+
+<Feature
+  slug="exit-node"
+  title="Browse through your own machine | Paperboat"
+  description="Make one of your machines an exit node and browse the internet through it, from your computer or Android phone."
+  headline="Go online from your own machine"
+  faq={faq}
+  related={["private-access", "services", "teams"]}
+  compare={["tailscale", "netbird"]}
+  uses={uses}
+>
+  <p slot="lede">
+    Websites see the address of your machine at home or at work, not the network you happen to be on. No network adapter
+    is added.
+  </p>
+
+  <div slot="visual" class="stage">
+    <div class="solo">
+      <div class="d-float reach">
+        <div class="fhead"><b>Exit node</b><span>laptop</span></div>
+        <ul class="kv">
+          <li><span>Network</span><code>café Wi-Fi</code></li>
+          <li><span>Browsing through</span><code>homelab</code></li>
+        </ul>
+      </div>
+    </div>
+  </div>
+
+  <Row
+    id="use-title"
+    title="Offer it once, use it anywhere"
+    points={[
+      "From the terminal, the menu bar app or the phone app",
+      "Your choice stays until you turn it off or sign out",
+      "Your computer's DNS and VPN settings stay as they are",
+    ]}
+  >
+    <p>Offer the machine once. From then on, one command sends your browsing through it.</p>
+    <Fragment slot="stage">
+      <div class="solo">
+        <div class="dark">
+          <div class="bar d-mono">laptop</div>
+          <pre class="d-mono"><span class="dim"># once, for the machine at home</span>
+$ pb exit offer homelab
+<span class="dim"># on the road</span>
+$ pb exit use homelab
+<span class="dim"># back to normal</span>
+$ pb exit off</pre>
+        </div>
+      </div>
+    </Fragment>
+  </Row>
+
+  <Row
+    id="scope-title"
+    title="What goes through it"
+    flip
+    points={[
+      "On a computer: programs that use the system proxy, over TCP",
+      "On Android: every app, TCP and UDP",
+      "Calls and games over UDP go out directly on a computer",
+    ]}
+  >
+    <p>
+      A program on your computer that follows no proxy can still use the exit node through the SOCKS5 address that
+      <code>pb exit use</code> prints.
+    </p>
+    <Fragment slot="stage">
+      <div class="solo">
+        <div class="d-float reach">
+          <div class="fhead"><b>Your laptop</b><span>exit node on</span></div>
+          <ul class="kv">
+            <li><span>Browsers</span><code>through homelab</code></li>
+            <li><span>Local network</span><code>direct</code></li>
+            <li><span>Video call</span><code>direct</code></li>
+          </ul>
+        </div>
+      </div>
+    </Fragment>
+  </Row>
+</Feature>
+
+<style>
+  .reach {
+    font-size: var(--text-small);
+  }
+</style>

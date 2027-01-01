@@ -4,6 +4,7 @@ import Faq from "../components/Faq.astro"
 import NightEnd from "../components/NightEnd.astro"
 import Icon from "../components/Icon.astro"
 import Plans from "../components/Plans.astro"
+import CloudOrSelfHosted from "../components/CloudOrSelfHosted.astro"
 import { plans, topUp, samlAddon } from "../site"
 import { faq, featureGroups } from "../pricing-data"
 import { breadcrumbSchema, faqSchema } from "../schema"
@@ -22,14 +23,22 @@ const addOns = [
     tone: "setup",
     name: "SAML",
     price: samlAddon.price,
-    line: "Company sign-in over SAML. OpenID Connect is included in Team.",
+    line: "Company sign-in over SAML. OpenID Connect and SCIM are included in Team.",
   },
   {
     tag: "EVERY PLAN",
     tone: "online",
-    name: "Your own region",
+    name: "Your own relays and edges",
     price: "$0",
-    line: "Your server carries your tunnels and relayed traffic. It is never counted.",
+    line: "With our cloud. Your servers carry your tunnels and relayed traffic, and it is never counted.",
+    href: "/features/self-hosting/",
+  },
+  {
+    tag: "SELF-HOSTED",
+    tone: "online",
+    name: "All of Paperboat",
+    price: "$0",
+    line: "Run the whole of it on your own servers, teams included, with no plan limits.",
     href: "/features/self-hosting/",
   },
 ]
@@ -66,6 +75,8 @@ const addOns = [
         })}
       </div>
     </section>
+
+    <div class="wrap block"><CloudOrSelfHosted /></div>
 
     <section class="wrap block" aria-labelledby="table-title">
       <div class="d-head">

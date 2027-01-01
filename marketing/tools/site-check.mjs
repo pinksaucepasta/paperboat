@@ -112,11 +112,6 @@ for (const [path, html] of pages) {
   if (/\.local\.pprbt\.dev|tunnels\.pprbt\.dev/.test(html)) fail(path, "removed domain")
 }
 
-// Every feature and use-case page shows a real command.
-for (const [path, html] of pages)
-  if (/^\/(features|use-cases)\/[^/]+\/$/.test(path) && !/class="[^"]*\b(sheet|term)\b/.test(html))
-    fail(path, "no command example")
-
 // Claims that must match the server's configuration and the plan table.
 const home = pages.get("/")
 const pricing = text(pages.get("/pricing/")).replace(/\s+/g, " ")
@@ -192,8 +187,8 @@ if (serverConfig) {
     ["Tunnels running at once", "Publications"],
     ["Terminals open in the web console at once", "BrowserTerminals"],
   ]) {
-    const [free, pro] = limit(name)
-    expect("/pricing/", `${row} ${shown(free)} ${shown(pro)} Unlimited`, `${name} limits`)
+    const [free, pro, team] = limit(name)
+    expect("/pricing/", `${row} ${shown(free)} ${shown(pro)} ${shown(team)}`, `${name} limits`)
   }
   // Free has none, so the page shows a dash there.
   const [freeRaw, proRaw, teamRaw] = limit("RawTunnels")

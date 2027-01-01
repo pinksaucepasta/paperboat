@@ -271,7 +271,7 @@ class _CertRow extends StatelessWidget {
   }
 }
 
-/// System, Light, Dark as a segmented button; the choice applies at once. Wallpaper colors below it, on Android 12+.
+/// System, Light, Dark as a segmented button; the choice applies at once. Wallpaper colors below it.
 class _ThemePicker extends StatelessWidget {
   const _ThemePicker({required this.settings, required this.models});
 
@@ -317,7 +317,7 @@ class _ThemePicker extends StatelessWidget {
             ),
           ),
         ),
-        // Hidden where the OS gives no wallpaper colors: before Android 12, and off Android.
+        // Hidden where the OS gives no wallpaper colors.
         DynamicColorBuilder(
           builder: (light, dark) => light == null
               ? const SizedBox.shrink()

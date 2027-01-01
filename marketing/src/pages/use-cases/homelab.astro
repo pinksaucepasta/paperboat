@@ -1,6 +1,7 @@
 ---
 import Icon from "../../components/Icon.astro"
 import UseCase from "../../layouts/UseCase.astro"
+import Window from "../../components/Window.astro"
 import Row from "../../components/Row.astro"
 import { localDomain, plans } from "../../site"
 
@@ -23,7 +24,7 @@ const faq = [
   },
   {
     q: "What about devices that can't run Paperboat?",
-    a: 'Publish your home network through one machine on it, and the NAS, printer and router page work from anywhere too. See <a href="/features/private-access/">private access</a>.',
+    a: 'Publish your home network through one machine on it, and the NAS, printer and router page work from anywhere too. See <a href="/features/services/">services</a>.',
   },
   {
     q: "Can I host a game server?",
@@ -53,7 +54,7 @@ const lock = `<svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke
   tint="#dff3e6"
   closing="Bring your home lab with you"
   faq={faq}
-  related={["private-access", "tunnels", "files", "self-hosting"]}
+  related={["private-access", "services", "exit-node", "self-hosting"]}
   compare={["tailscale", "cloudflare-tunnel", "pangolin"]}
 >
   <p slot="lede">
@@ -127,12 +128,13 @@ const lock = `<svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke
       >
         <p>Name an app once and it opens at <code>jellyfin.{localDomain}</code> on all your machines.</p>
         <Fragment slot="stage">
-          <div class="back dark">
-            <div class="bar d-mono">laptop</div>
-            <pre>$ pb service publish homelab 8096 \
-    --name jellyfin --scope top-level
-<span class="dim"># https://jellyfin.{localDomain}</span></pre>
-          </div>
+          <Window class="back" title="Services" action="New service">
+            <li>
+              <Icon name="app-window" size={18} />
+              <span class="w-name">jellyfin<small>Port 8096 via homelab</small></span>
+              <span class="w-dim d-mono">8096</span>
+            </li>
+          </Window>
           <div class="front d-float">
             <div class="browser">
               <i></i><i></i><i></i>
@@ -189,13 +191,12 @@ grafana</pre>
       >
         <p>Your blog or a photo album for the family gets its own address. Only the apps you publish are public.</p>
         <Fragment slot="stage">
-          <div class="back dark">
-            <div class="bar d-mono">homelab</div>
-            <pre>$ pb domain add example.com
-$ pb domain verify example.com
-$ pb tunnel create photos --port 2342 \
-    --domain photos.example.com</pre>
-          </div>
+          <Window class="back" title="Tunnels" action="New tunnel">
+            <li>
+              <span class="w-name">photos<small class="d-mono">photos.example.com</small></span>
+              <span class="w-status">Live</span>
+            </li>
+          </Window>
           <div class="front d-float narrow">
             <div class="browser">
               <i></i><i></i><i></i>
@@ -231,12 +232,12 @@ $ pb tunnel create photos --port 2342 \
           changes.
         </p>
         <Fragment slot="stage">
-          <div class="back dark">
-            <div class="bar d-mono">laptop</div>
-            <pre>$ pb config repository connect \
-    git@github.com:ana/dotfiles.git
-$ pb config status</pre>
-          </div>
+          <Window class="back" title="Repository" action="Connect a repository" plus={false}>
+            <li>
+              <Icon name="git-branch" size={18} />
+              <span class="w-name d-mono">ana/dotfiles<small>main</small></span>
+            </li>
+          </Window>
           <div class="front d-float">
             <div class="fhead"><b>Config sync</b><span>ana/dotfiles</span></div>
             <ul class="kv">
@@ -261,11 +262,13 @@ $ pb config status</pre>
           Send a file to the server from any of your machines. No laptop with you? Open its terminal in the console.
         </p>
         <Fragment slot="stage">
-          <div class="back dark">
-            <div class="bar d-mono">laptop</div>
-            <pre>$ pb send movie.mkv --to homelab
-<span class="dim"># it waits in homelab's Inbox</span></pre>
-          </div>
+          <Window class="back" title="Files" action="Send files" plus={false}>
+            <li>
+              <Icon name="file" size={18} />
+              <span class="w-name">movie.mkv<small>To homelab</small></span>
+              <span class="w-status">Delivered</span>
+            </li>
+          </Window>
           <div class="front d-float">
             <div class="browser">
               <i></i><i></i><i></i>
@@ -293,16 +296,18 @@ $ pb config status</pre>
         <Fragment slot="stage">
           <div class="solo">
             <div class="d-float">
-              <div class="fhead"><b>Relays</b><span>pb relay list</span></div>
+              <div class="fhead"><b>Relays</b><span>your account</span></div>
               <ul class="log d-mono">
                 <li>
                   <span class="what">home-relay</span><span class="tag yours">yours</span
                   ><span class="time">12 ms</span>
                 </li>
                 <li>
-                  <span class="what">eu-central</span><span class="tag">hosted</span><span class="time">31 ms</span>
+                  <span class="what">paperboat-1</span><span class="tag">hosted</span><span class="time">31 ms</span>
                 </li>
-                <li><span class="what">us-east</span><span class="tag">hosted</span><span class="time">96 ms</span></li>
+                <li>
+                  <span class="what">paperboat-2</span><span class="tag">hosted</span><span class="time">96 ms</span>
+                </li>
               </ul>
             </div>
           </div>

@@ -10,20 +10,6 @@ const art: Record<string, string> = { agents: "g-kyoto", teams: "g-dunes", lab: 
 const id = `uc-${Math.random().toString(36).slice(2, 8)}`
 const cases = [
   {
-    key: "agents",
-    tab: "AI agents",
-    title: "Ready-made sandboxes for your agents.",
-    text: "One recipe can start hundreds of preconfigured sandboxes, all with the ENV, config and tunnels you chose.",
-    rows: [
-      ["Recipes", "hundreds of identical sandboxes"],
-      ["Scoped tokens", "only the machines and actions you allow"],
-      ["ENV", "secrets at run time, not in the image"],
-      ["Remote commands", "pb exec, built for agents"],
-    ],
-    href: "/use-cases/ai-agents/",
-    more: "Paperboat for AI agents",
-  },
-  {
     key: "teams",
     tab: "Teams",
     title: "Shared machines for your team.",
@@ -50,6 +36,20 @@ const cases = [
     ],
     href: "/use-cases/homelab/",
     more: "Paperboat for home labs",
+  },
+  {
+    key: "agents",
+    tab: "AI agents",
+    title: "Ready-made sandboxes for your agents.",
+    text: "One recipe can start hundreds of preconfigured sandboxes, all with the ENV, config and tunnels you chose.",
+    rows: [
+      ["Recipes", "hundreds of identical sandboxes"],
+      ["Scoped tokens", "only the machines and actions you allow"],
+      ["ENV", "secrets at run time, not in the image"],
+      ["Remote commands", "pb exec, built for agents"],
+    ],
+    href: "/use-cases/ai-agents/",
+    more: "Paperboat for AI agents",
   },
 ]
 const bars = [30, 42, 38, 55, 48, 62, 58, 70, 66, 82, 76, 60, 52, 64]
@@ -229,9 +229,9 @@ ok   128 tests passed</pre>
     transition: opacity 0.25s ease;
   }
 
-  .uc-input:nth-of-type(1):checked ~ .panels .p-agents,
-  .uc-input:nth-of-type(2):checked ~ .panels .p-teams,
-  .uc-input:nth-of-type(3):checked ~ .panels .p-lab {
+  .uc-input:nth-of-type(1):checked ~ .panels .p-teams,
+  .uc-input:nth-of-type(2):checked ~ .panels .p-lab,
+  .uc-input:nth-of-type(3):checked ~ .panels .p-agents {
     opacity: 1;
     visibility: visible;
   }

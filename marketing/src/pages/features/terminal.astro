@@ -3,6 +3,7 @@ import { Image } from "astro:assets"
 import Feature from "../../layouts/Feature.astro"
 import Row from "../../components/Row.astro"
 import terminals from "../../assets/console/terminals.png"
+import { plans } from "../../site"
 
 const faq = [
   {
@@ -23,7 +24,7 @@ const faq = [
   },
   {
     q: "How many terminals can I open?",
-    a: "From the pb command, as many as you like, on every plan. In the web console, 10 at once on Free, 100 on Pro and no limit on Team.",
+    a: `From the pb command, as many as you like, on every plan. In the web console, ${plans[0].browserTerminals} at once on Free, ${plans[1].browserTerminals} on Pro and ${plans[2].browserTerminals} on Team.`,
   },
   {
     q: "Can Paperboat read my terminal?",
@@ -178,7 +179,7 @@ pushing…<span class="caret dark-caret"></span></pre>
       <figure class="solo shot">
         <Image
           src={terminals}
-          alt="The console's Terminals page: four open terminals on studio, gpu-box and staging, one in use."
+          alt="The console's Terminals page: open terminals with their machine, what each runs and its folder."
           widths={[1136, 2272]}
           sizes="(min-width: 900px) 680px, 100vw"
           format="png"

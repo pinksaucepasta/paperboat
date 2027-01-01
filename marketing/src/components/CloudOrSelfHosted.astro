@@ -1,0 +1,105 @@
+---
+/** Our cloud beside a server you run. Sources: docs/site/self-hosting, plans and security; server/ee is cloud only. */
+import { samlAddon } from "../site"
+
+const rows: [string, string, string][] = [
+  ["Who runs the servers", "We do, with updates and backups", "You do, with <code>pbh</code>"],
+  ["Price", "Free, Pro or Team", "Free"],
+  ["Limits", "Set by your plan", "No plan limits"],
+  ["Teams", "On the Team plan", "Included"],
+  ["Your data", "On our servers", "On your servers"],
+  ["Relays and edges", "Ours, across the globe. Add your own for $0", "Yours, wherever you put them"],
+  ["Signing in", "A Paperboat account", "Your server's accounts, or your OpenID provider"],
+  ["Company sign-in and SCIM per team", `On Team, SAML ${samlAddon.price}`, "One provider for the whole server"],
+  ["Who can sign up", "Anyone", "You decide"],
+  ["Error reports", "Sent to us, and you can turn them off", "To your server; <code>pbh</code>'s to us, optional"],
+  ["<code>pb</code>, web console, Android app", "Included", "Included"],
+  ["Help", "Docs and GitHub issues", "Docs and GitHub issues"],
+]
+---
+
+<div class="versus" id="compare">
+  <h2 class="d-title" id="compare-title">Our cloud or self-hosted.</h2>
+  <div class="box">
+    <table aria-labelledby="compare-title">
+      <thead>
+        <tr>
+          <th scope="col"><span class="visually-hidden">What differs</span></th>
+          <th scope="col">Our cloud</th>
+          <th scope="col">Self-hosted</th>
+        </tr>
+      </thead>
+      <tbody>
+        {rows.map(([what, cloud, own]) => <tr>
+          <th scope="row" set:html={what} />
+          <td set:html={cloud} />
+          <td set:html={own} />
+        </tr>)}
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<style>
+  .versus {
+    scroll-margin-top: calc(var(--header) + var(--s5));
+  }
+
+  .box {
+    margin-top: var(--s6);
+    border: 0.5px solid var(--rule);
+    border-radius: var(--radius-lg);
+    background: var(--paper);
+    overflow-x: auto;
+  }
+
+  table {
+    width: 100%;
+    table-layout: fixed;
+    border-collapse: collapse;
+    font-size: var(--text-ui);
+    line-height: 1.5;
+  }
+
+  th,
+  td {
+    padding: 13px var(--s5);
+    border-bottom: 0.5px solid var(--rule);
+    text-align: left;
+    vertical-align: top;
+    overflow-wrap: break-word;
+  }
+
+  thead th {
+    font-weight: 600;
+    color: var(--ink);
+  }
+
+  thead th:first-child {
+    width: 28%;
+  }
+
+  tbody th {
+    font-weight: 500;
+    color: var(--ink);
+  }
+
+  td {
+    color: var(--fog);
+  }
+
+  tbody tr:last-child > * {
+    border-bottom: 0;
+  }
+
+  @media (max-width: 620px) {
+    th,
+    td {
+      padding: 10px var(--s2);
+    }
+
+    table {
+      font-size: var(--text-small);
+    }
+  }
+</style>

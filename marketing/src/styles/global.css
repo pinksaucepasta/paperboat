@@ -783,6 +783,10 @@ footer {
   }
 }
 
+:root {
+  --sky: #e8f2fb;
+}
+
 /*
  * Art fields: five-stop palettes for the pictures behind mockups (home bento, use cases). Each is one sweep through
  * its stops, two soft blooms that keep it from looking like a plain linear gradient, and a faint texture on top.

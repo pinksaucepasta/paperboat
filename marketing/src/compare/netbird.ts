@@ -40,21 +40,22 @@ export const netbird: Product = {
   verdict:
     "NetBird is an open-source WireGuard network with built-in SSH, a browser client and a reverse proxy, and you can run all of it yourself; Paperboat adds terminals that keep running, files, secrets and tunnels on top of private access. The two run side by side on the same machines.",
   pickThem: [
-    "You need a full network for every app: DNS zones, exit nodes, and iOS and router clients.",
-    "You want zero-trust controls: posture checks, device approvals, and MDM or EDR integrations.",
+    "You want DNS zones, or iOS, router and NAS clients.",
+    "You need an exit node that carries every app on a computer, or ping across the network.",
+    "You want posture checks and MDM or EDR integrations.",
     "You want SSH tied to your identity provider, with each group mapped to local users.",
   ],
   pickUs: [
     "You want terminals that keep running when you disconnect, with the output you missed.",
     "You send files, share secrets and open tunnels from the same tool you log in with.",
-    "You want public links with a request inspector and replay, on every plan.",
+    "You want tunnels with sign-in, a request inspector and replay.",
     "You want one command to bring a new machine in, set up and ready.",
   ],
   glance: [
     {
       label: "Private network",
       them: { text: "Yes, a WireGuard mesh", source: sources.how },
-      us: "Yes, encrypted end to end",
+      us: "Every port by name, TCP and UDP, end to end",
     },
     {
       label: "SSH",
@@ -67,9 +68,9 @@ export const netbird: Product = {
       us: "Yes, sessions keep running on the machine",
     },
     {
-      label: "Browser terminal",
-      them: { text: "Yes, SSH, RDP and VNC from the dashboard", source: sources.browser },
-      us: "Yes, in the web console",
+      label: "Subnets and exit node",
+      them: { text: "Yes, routing peers and exit nodes", source: sources.exit },
+      us: "Yes; on a computer the exit node serves programs using the system proxy",
     },
     {
       label: "Public links",
@@ -85,12 +86,12 @@ export const netbird: Product = {
     {
       label: "Run it yourself",
       them: { text: "Yes, the whole control plane", source: sources.selfhosted },
-      us: "Your own region: tunnels and relay",
+      us: "All of Paperboat, free, or only your own region",
     },
     {
       label: "Platforms",
       them: { text: "Linux, macOS, Windows, iOS, Android and more", source: sources.install },
-      us: "Linux, macOS and Windows; an early Android app",
+      us: "Linux, macOS and Windows; an Android app",
     },
     {
       label: "Pricing",
@@ -109,7 +110,7 @@ export const netbird: Product = {
     },
     {
       title: "Tunnels you can inspect",
-      body: "One command gives a public link to a port. The inspector shows requests and replays them, in pb and in the console.",
+      body: "One command gives a link to a port, with sign-in. Request logs and the inspector show requests and replay them, in pb and the console.",
     },
     {
       title: "Tunnels and your own domains",
@@ -123,12 +124,12 @@ export const netbird: Product = {
   theyWin: [
     {
       title: "A complete network",
-      body: "NetBird routes traffic to external networks, runs DNS zones, and has clients for iOS, Android, routers and NAS devices. Paperboat reaches a machine's whole network over TCP and UDP. Its Android app is early, and it has no iOS app yet.",
+      body: "NetBird runs DNS zones and has clients for iOS, Android, routers and NAS devices. Paperboat has no iOS app and adds no network adapter on a computer, so it carries no ping.",
       source: sources.repo,
     },
     {
-      title: "Zero-trust device controls",
-      body: "Posture checks look at client version, location, network range, OS and running processes. Device approvals and MDM or EDR integrations come with Business.",
+      title: "Device posture checks",
+      body: "Posture checks look at client version, location, network range, OS and running processes, and NetBird connects to MDM and EDR tools.",
       source: sources.posture,
     },
     {
@@ -210,22 +211,22 @@ export const netbird: Product = {
     },
     { text: "Move shared secrets into ENV and keep your settings in a Git repository for config sync." },
     {
-      text: "Replace reverse proxy services and netbird expose with tunnels, and point your domain at them with two CNAMEs.",
+      text: "Replace reverse proxy services and netbird expose with tunnels, and create the DNS records Paperboat shows for your domain.",
     },
     { text: "Remove the NetBird client from machines that no longer need the network." },
   ],
   faq: [
     {
       q: "Can I self-host Paperboat like NetBird?",
-      a: "In part. You can run your own region, which carries your tunnels and relayed traffic, on every plan. There is no installer for the server and console yet. Their code is public under AGPL-3.0, except the server/ee folder (single sign-on, directory sync, our billing, audit log sending), which has a commercial licence.",
+      a: "Yes. One tool, pbh, installs and updates all of it: server, console, admin panel, relay, edge and error tracker, free with no plan limits. The code is public under AGPL-3.0, except the server/ee folder (company sign-in, directory sync, our billing, audit log sending), which has a commercial licence.",
     },
     {
       q: "Does Paperboat replace my NetBird network?",
-      a: "For many uses. Your machines reach each other's ports over TCP and UDP, a machine can publish its whole network, and it can be the exit node for browsers and apps that use a proxy. Keep NetBird if you need DNS zones, or an exit node for every app on a computer.",
+      a: "For many uses. Your machines reach every port of each other by name over TCP and UDP, publish LAN hosts and subnets, act as exit nodes and follow access rules. Keep NetBird if you need DNS zones or a network adapter on a computer.",
     },
     {
       q: "Can I reach my machines from a phone?",
-      a: "Yes. Paperboat has an early Android app, and its web console opens terminals in a browser on an iPhone or iPad. NetBird has iOS and Android clients.",
+      a: "Yes. Paperboat has an Android app, and its web console opens terminals in a browser on an iPhone or iPad. NetBird has iOS and Android clients.",
     },
     {
       q: "Does NetBird keep a terminal alive when I disconnect?",
@@ -233,7 +234,7 @@ export const netbird: Product = {
     },
     {
       q: "Is NetBird's reverse proxy ready for production?",
-      a: "NetBird labels it beta in its documentation. Paperboat tunnels, with inspector and replay, are on every plan.",
+      a: "NetBird labels it beta in its documentation. Paperboat tunnels, with sign-in, inspector and replay, are on every plan.",
     },
   ],
 }

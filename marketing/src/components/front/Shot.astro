@@ -1,0 +1,25 @@
+---
+/** A picture of the whole console, as a 1920 x 1080 screen shows it, sharp on a screen with double density. */
+import type { ImageMetadata } from "astro"
+import { Image } from "astro:assets"
+
+interface Props {
+  name: string
+  alt: string
+}
+const { name, alt } = Astro.props
+const files = import.meta.glob<{ default: ImageMetadata }>("../../assets/front/*.png", { eager: true })
+const found = files[`../../assets/front/${name}.png`]
+if (!found) throw new Error(`No picture ${name}`)
+---
+
+<div class="window">
+  <Image
+    src={found.default}
+    {alt}
+    widths={[1280, 1920, 2560, 3840]}
+    sizes="(min-width: 1320px) 1232px, (min-width: 761px) 94vw, 820px"
+    format="webp"
+    quality={86}
+  />
+</div>

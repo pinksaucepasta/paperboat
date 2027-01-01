@@ -17,7 +17,7 @@ const faq = [
   },
   {
     q: "How many browser terminals can I open?",
-    a: `${plans[0].browserTerminals} at once on Free, ${plans[1].browserTerminals} on Pro and no limit on Team. Terminals from the pb command have no limit on any plan.`,
+    a: `${plans[0].browserTerminals} at once on Free, ${plans[1].browserTerminals} on Pro and ${plans[2].browserTerminals} on Team. Terminals from the pb command have no limit on any plan.`,
   },
   {
     q: "How do I sign in?",
@@ -40,14 +40,6 @@ const uses = [
     text: "Keep a tunnel open in one tab and its requests in another while you test.",
   },
 ]
-
-const commands: [string, string][] = [
-  ["pb machine add --name build-02", "Add a machine, like Add machine in the console"],
-  ["pb connect studio --session build", "Attach to a shell you opened in the console"],
-  ["pb 3000", "Start a tunnel the console shows"],
-  ["pb env set STRIPE_KEY", "Set a secret, as in the ENV page"],
-  ["pb team activity acme --since 1h", "Read the last hour of activity"],
-]
 ---
 
 <Feature
@@ -58,7 +50,6 @@ const commands: [string, string][] = [
   faq={faq}
   related={["terminal", "tunnels", "teams"]}
   uses={uses}
-  commands={commands}
 >
   <p slot="lede">Open a terminal, check a tunnel, approve a file or change who can reach what, from any browser.</p>
 
@@ -133,7 +124,7 @@ const commands: [string, string][] = [
       <figure class="solo shot">
         <Image
           src={tunnels}
-          alt="The console's Tunnels page: web, TCP and UDP tunnels on three machines, each with its address and status."
+          alt="The console's Tunnels page: web, TCP and UDP tunnels with their addresses, machines and status."
           widths={[1136, 2272]}
           sizes="(min-width: 900px) 680px, 100vw"
           format="webp"

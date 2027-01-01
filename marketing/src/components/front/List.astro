@@ -1,0 +1,182 @@
+---
+/** A list of the console: its tabs, search, button and rows. Columns past `narrow` go where there is no room. */
+import Icon from "../Icon.astro"
+
+type Cell =
+  | string
+  | { name: string; icon?: string; dot?: "on" | "asks" | "done" | ""; status?: string; sub?: string }
+  | { mono: string; sub?: string }
+  | { event: string; what: string; denied?: boolean }
+interface Props {
+  label: string
+  tabs?: readonly (readonly [string, number?])[]
+  /** Which tab is open. */
+  open?: number
+  search?: string
+  button?: string
+  heads: readonly string[]
+  columns: string
+  narrow?: string
+  rows: readonly (readonly Cell[])[]
+}
+const { label, tabs, open = 0, search, button, heads, columns, narrow = "1fr 1fr", rows } = Astro.props
+const kept = narrow.split(" ").length
+---
+
+<div class="ui" role="img" aria-label={label}>
+  <div class="pad" style={`--columns: ${columns}; --narrow: ${narrow}`}>
+    {tabs && <div class="tabs">
+      {tabs.map(([name, count], i) => <span class:list={{ chosen: i === open }}>
+        {name}{count !== undefined && <span class="muted">{count}</span>}
+      </span>)}
+    </div>}
+    {search && <div class="bar">
+      <span class="search muted"><Icon name="magnifying-glass" />{search}</span>
+      {button && <span class="btn main"><Icon name="plus" />{button}</span>}
+    </div>}
+    <div class="row head small muted">
+      {heads.map((head, i) => <span class:list={{ extra: i >= kept }}>{head}</span>)}
+    </div>
+    {rows.map((cells) => <div class="row">
+      {cells.map((cell, i) => <div class:list={["cell", { extra: i >= kept }]}>
+        {typeof cell === "string" ? (
+          <span class:list={["cut", { muted: i !== 1 }]}>{cell}</span>
+        ) : "name" in cell ? (
+          <>
+            <span class="name">
+              {cell.icon && <Icon name={cell.icon} class="kind" />}
+              <span class="strong cut">{cell.name}</span>
+              {cell.dot !== undefined && <i class:list={["dot", cell.dot]} />}
+              {cell.status && <span class="status small muted">{cell.status}</span>}
+            </span>
+            {cell.sub && <span class="small muted cut">{cell.sub}</span>}
+          </>
+        ) : "mono" in cell ? (
+          <>
+            <span class:list={["mono cut", cell.sub ? "address" : "muted"]}>{cell.mono}</span>
+            {cell.sub && <span class="mono muted cut">{cell.sub}</span>}
+          </>
+        ) : (
+          <span class="event">
+            <span>{cell.event}</span><span class="strong cut">{cell.what}</span>
+            {cell.denied && <span class="denied">Denied</span>}
+          </span>
+        )}
+      </div>)}
+    </div>)}
+  </div>
+</div>
+
+<style>
+  .tabs {
+    display: flex;
+    gap: 4px;
+    height: 34px;
+    border-bottom: 1px solid var(--ui-line);
+    color: var(--ui-muted);
+  }
+
+  .tabs > span {
+    display: flex;
+    gap: 7px;
+    height: 34px;
+    padding-inline: 10px;
+    border-bottom: 2px solid transparent;
+  }
+
+  .tabs .chosen {
+    border-color: var(--ui-ink);
+    color: var(--ui-ink);
+  }
+
+  .bar {
+    display: flex;
+    justify-content: space-between;
+    gap: 8px;
+    margin-block: 24px 12px;
+  }
+
+  .search {
+    display: flex;
+    flex: 0 1 384px;
+    align-items: center;
+    gap: 6px;
+    height: 32px;
+    padding-inline: 11px;
+    border-radius: 8px;
+    background: var(--ui-field);
+    white-space: nowrap;
+  }
+
+  .row {
+    display: grid;
+    grid-template-columns: var(--columns);
+    height: 56px;
+    border-bottom: 1px solid var(--ui-line);
+  }
+
+  .row > * {
+    align-self: center;
+    min-width: 0;
+    padding-left: 12px;
+  }
+
+  .row.head {
+    height: 36px;
+  }
+
+  .cell,
+  .cell > .cut {
+    display: block;
+  }
+
+  .name,
+  .event {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    white-space: nowrap;
+  }
+
+  .event {
+    gap: 6px;
+  }
+
+  .name :global(.kind) {
+    color: var(--ui-muted);
+  }
+
+  .status {
+    margin-left: -2px;
+  }
+
+  .address {
+    font-size: var(--text-code);
+    line-height: 20px;
+  }
+
+  .denied {
+    flex: none;
+    height: 20px;
+    padding-inline: 9px;
+    border-radius: 99px;
+    background: rgb(226 39 39 / 0.1);
+    font-size: calc(var(--text-tiny) - 2px);
+    line-height: 20px;
+    color: #dc2627;
+  }
+
+  @container (max-width: 480px) {
+    .row {
+      grid-template-columns: var(--narrow);
+    }
+
+    .row > :first-child {
+      padding-left: 0;
+    }
+
+    .extra {
+      display: none;
+    }
+  }
+</style>

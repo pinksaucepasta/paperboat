@@ -29,13 +29,13 @@ export const teleport: Product = {
   verdict:
     "Teleport is an access platform for servers, Kubernetes, databases, desktops and apps, built for security teams and audits, while Paperboat is for the machines you work on: terminals that keep running, files, secrets and tunnels, with nothing to host. They cover different ground, so you can run both.",
   pickThem: [
-    "You need one identity-based access layer for servers, Kubernetes clusters, databases, desktops and cloud consoles.",
+    "You need one access layer for Kubernetes, databases, desktops and cloud consoles.",
     "Auditors ask for just-in-time Access Requests, dual authorization, device trust or FIPS builds.",
-    "You have a platform or security team to run a cluster and set up its roles.",
+    "You want recordings of database and desktop sessions, or kernel-level command capture.",
   ],
   pickUs: [
     "You want terminals that keep running when you disconnect and show what you missed.",
-    "You want public tunnels, file sending and encrypted environment variables beside SSH.",
+    "You want tunnels, private access, file sending and encrypted environment variables beside SSH.",
     "You want one install per machine and a sign-in, with no cluster to plan.",
     "You want session recording and live sharing on a free plan.",
   ],
@@ -76,7 +76,7 @@ export const teleport: Product = {
     {
       label: "Single sign-on",
       them: { text: "GitHub in Community; SAML and OIDC in Enterprise", source: sources.matrix },
-      us: "OIDC and SCIM on Team, SAML as an add-on",
+      us: "OIDC and SCIM on Team, SAML add-on; OIDC free self-hosted",
     },
     {
       label: "Audit log and SIEM export",
@@ -86,7 +86,7 @@ export const teleport: Product = {
     {
       label: "What you run",
       them: { text: "A cluster: auth service and proxy, self-hosted or Teleport Cloud", source: sources.start },
-      us: "Nothing; a region of your own if you want one",
+      us: "Nothing; or self-host all of it, free",
     },
     {
       label: "Pricing",
@@ -109,7 +109,7 @@ export const teleport: Product = {
     },
     {
       title: "Public tunnels",
-      body: "pb 3000 gives a port a public HTTPS link in one command. Tunnels keep a permanent address on your own domain, and the request inspector can replay requests.",
+      body: "pb 3000 gives a port an HTTPS link in one command. Tunnels keep a permanent address on your own domain, and the request inspector can replay requests.",
     },
     {
       title: "Files, secrets and settings",
@@ -218,7 +218,7 @@ export const teleport: Product = {
     },
     {
       q: "Do I need to run a server?",
-      a: "No. Accounts and sign-in are hosted, so there is nothing to operate. If you want your traffic on your own server, you can run your own region on every plan.",
+      a: "No. Our cloud needs nothing from you. If you want your own servers, run only a relay and edge, or self-host all of Paperboat free with one tool.",
     },
     {
       q: "Is live session sharing free?",

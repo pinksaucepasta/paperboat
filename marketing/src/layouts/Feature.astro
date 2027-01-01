@@ -23,8 +23,8 @@ interface Props {
   compare?: string[]
   /** What people do with it: three or four short scenes. */
   uses: { title: string; text: string }[]
-  /** The commands that matter, each with what it does. Every one is checked against the CLI. */
-  commands: [string, string][]
+  /** The commands that matter, each with what it does. Every one is checked against the CLI. Only where people do type them. */
+  commands?: [string, string][]
   /** The heading over the page's rows. */
   how?: string
 }
@@ -41,7 +41,12 @@ const {
   how = "How it works.",
 } = Astro.props
 const item = feature(slug)
-const tints = { "Work on your machines": "#e3e9fb", "Put things online": "#fcebdc", "Set up and share": "#dff1e6" }
+const tints = {
+  "Work on your machines": "#e3e9fb",
+  "Connect and publish": "#fcebdc",
+  "Set up and share": "#dff1e6",
+  More: "#e3e9fb",
+}
 const schema = [
   breadcrumbSchema(Astro.site, [
     ["Features", "/features/"],
@@ -70,6 +75,10 @@ const schema = [
       </ul>
     </section>
 
+    {Astro.slots.has("before-how") && <div class="wrap f-block">
+      <slot name="before-how" />
+    </div>}
+
     <section class="wrap f-block" aria-labelledby="how-title">
       <div class="d-head">
         <h2 class="d-title" id="how-title">{how}</h2>
@@ -77,7 +86,7 @@ const schema = [
       <div class="rows"><slot /></div>
     </section>
 
-    <section class="wrap f-block" aria-labelledby="cli-title">
+    {commands && <section class="wrap f-block" aria-labelledby="cli-title">
       <div class="d-head">
         <h2 class="d-title" id="cli-title">From the command line.</h2>
         <p>The commands you'll reach for most:</p>
@@ -90,7 +99,7 @@ const schema = [
           <dd>{what}</dd>
         </div>)}
       </dl>
-    </section>
+    </section>}
 
     <div class="f-block">
       <Faq items={faq} display />

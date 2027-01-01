@@ -16,24 +16,25 @@ const groups = {
   "Work on your machines": {
     key: "work",
     title: "Work on your machines.",
-    line: "A shell, a command, a file or a port on any machine you own, as if it were the one in front of you.",
+    line: "A shell, a command or a file on any machine you own, as if it were the one in front of you.",
     // Spans add up to whole rows of three.
     order: [
       ["terminal", 2],
       ["exec", 1],
       ["ssh", 1],
-      ["private-access", 2],
       ["recordings", 2],
-      ["files", 1],
+      ["files", 3],
     ],
   },
-  "Put things online": {
+  "Connect and publish": {
     key: "online",
-    title: "Put things online.",
-    line: "A link for what you're building, a lasting address for what you run, on our servers or yours.",
+    title: "Connect and publish.",
+    line: "Private names for your ports and networks, a way out through your own machine, and links for the rest.",
     order: [
+      ["private-access", 2],
+      ["services", 1],
+      ["exit-node", 1],
       ["tunnels", 2],
-      ["self-hosting", 1],
     ],
   },
   "Set up and share": {
@@ -44,25 +45,33 @@ const groups = {
       ["recipes", 2],
       ["env", 1],
       ["teams", 1],
-      ["console", 2],
       ["config-sync", 2],
-      ["mcp", 1],
+      ["mcp", 3],
+    ],
+  },
+  More: {
+    key: "work",
+    title: "Apps and your own servers.",
+    line: "Paperboat in a browser, and on machines you run yourself.",
+    order: [
+      ["console", 2],
+      ["self-hosting", 1],
     ],
   },
 } as const
+const sections = [...featureGroups, "More"] as const
 
 const bySlug = (slug: string): Feature => {
   const found = features.find((item) => item.slug === slug)
   if (!found) throw new Error(`features index: unknown feature ${slug}`)
   return found
 }
-const placed = featureGroups.flatMap((group) => groups[group].order.map(([slug]) => slug))
+const placed = sections.flatMap((group) => groups[group].order.map(([slug]) => slug))
 if (placed.length !== features.length) throw new Error("features index: every feature must be placed exactly once")
 
 const useCaseTints: Record<string, string> = { "ai-agents": "#dfe7ff", teams: "#e7e2ff", homelab: "#dff3e6" }
 const useCaseIcons: Record<string, string> = { "ai-agents": "robot", teams: "users-three", homelab: "house-line" }
 const termArt = [
-  '<span class="dim">you@laptop $</span> pb connect studio',
   '<span class="ok">reattached</span> npm run dev',
   'ready on :3000 <span class="dim">· still running</span>',
 ].join("\n")
@@ -75,7 +84,7 @@ const fleet = Array.from({ length: 32 }, (_, i) => [5, 17, 26].includes(i))
 
 <Page
   title="Features | Paperboat"
-  description="Terminals, SSH, files, private addresses, tunnels, secrets, recipes and MCP for AI agents, in one install."
+  description="Terminals, SSH, files, private access, services, exit nodes, tunnels, secrets, recipes and MCP, in one install."
   schema={[breadcrumbSchema(Astro.site, [["Features", "/features/"]])]}
 >
   <div class="d-page">
@@ -101,10 +110,15 @@ const fleet = Array.from({ length: 32 }, (_, i) => [5, 17, 26].includes(i))
               </li>)}
           </ul>
         </div>)}
+        <p class="all-more">
+          <a href="/apps/">Apps</a>
+          <a href="/features/console/">Web console</a>
+          <a href="/features/self-hosting/">Self-hosting</a>
+        </p>
       </div>
     </PageHero>
 
-    {featureGroups.map((group) => {
+    {sections.map((group) => {
       const g = groups[group]
       return <section class={`wrap block group ${g.key}`} aria-labelledby={`${g.key}-title`}>
         <div class="d-head">
@@ -138,6 +152,13 @@ const fleet = Array.from({ length: 32 }, (_, i) => [5, 17, 26].includes(i))
                     <span class="arrow" aria-hidden="true"><Icon name="arrow-right" class="link-arrow" /></span>
                     <span class="port-name">{name}</span>
                   </div>)}
+                </div>}
+                {slug === "services" && <div class="art mini">
+                  <div class="row d-mono"><span>nas</span><em>192.168.1.20</em></div>
+                  <div class="row d-mono"><span>home network</span><em class="good">published</em></div>
+                </div>}
+                {slug === "exit-node" && <div class="art mini">
+                  <div class="row d-mono"><span>browsing through</span><em class="good">homelab</em></div>
                 </div>}
                 {slug === "recordings" && <div class="art dark rec">
                   <div class="art-bar d-mono">
@@ -236,8 +257,6 @@ const fleet = Array.from({ length: 32 }, (_, i) => [5, 17, 26].includes(i))
                     <span>maya <Icon name="arrow-right" class="link-arrow" /> db-1</span><em class="bad">denied</em>
                   </div>
                 </div>}
-
-                <code class="cmd d-mono"> <span class="dollar">$</span> {item.command} </code>
               </a>
             </li>
           })}
@@ -291,6 +310,18 @@ const fleet = Array.from({ length: 32 }, (_, i) => [5, 17, 26].includes(i))
     .all-col {
       padding-right: var(--s4);
     }
+  }
+
+  .all-more {
+    grid-column: 1 / -1;
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: var(--s2) var(--s5);
+    margin-top: var(--s5);
+    font-size: var(--text-small);
+    font-weight: 500;
+    color: var(--ink);
   }
 
   .all-group {
@@ -366,6 +397,10 @@ const fleet = Array.from({ length: 32 }, (_, i) => [5, 17, 26].includes(i))
     .span-2 {
       grid-column: span 2;
     }
+
+    .span-3 {
+      grid-column: 1 / -1;
+    }
   }
 
   .cell a {
@@ -414,22 +449,6 @@ const fleet = Array.from({ length: 32 }, (_, i) => [5, 17, 26].includes(i))
     font-size: var(--text-ui);
     line-height: 1.55;
     color: var(--fog);
-  }
-
-  .cmd {
-    margin-top: auto;
-    padding: 9px 12px;
-    border-radius: 8px;
-    background: var(--surface);
-    font-size: var(--text-tiny);
-    color: #3d4047;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
-
-  .dollar {
-    color: #9a9ca3;
   }
 
   /* The small pictures. */

@@ -25,17 +25,22 @@ const faq = [
     a: "Each machine also has its own address on your computer, like <code>127.100.1.7</code>. Point any client at it, on any port you may reach. <code>pb resolve staging</code> shows it.",
   },
   {
-    q: "How do I use a whole home or office network?",
-    a: "Publish its subnet, such as <code>192.168.1.0/24</code>, through one machine on it. Each device gets an address of its own that works in every app, over TCP and UDP; the device itself needs nothing. <code>pb discover homelab</code> lists what the machine sees, over IPv4 only, and <code>pb wake</code> sends a published device a Wake-on-LAN packet.",
-  },
-  {
-    q: "What goes through an exit node?",
-    a: "On a computer: your browsers, and apps that use the system proxy or SOCKS5. On Android: every app. Your local network stays direct. If the exit node goes offline, the traffic stops instead of going out another way.",
+    q: "What about a NAS, a whole network or an exit node?",
+    a: 'Publish a device or a subnet as a <a href="/features/services/">service</a>. To browse from one of your machines, see <a href="/features/exit-node/">exit node</a>.',
   },
   {
     q: "Can the private names be on my own domain?",
-    a: "Yes. Run <code>pb domain add home.example.com --for private</code> and add the two DNS records it shows. Your machines then answer as <code>homelab.home.example.com</code>, on your computers and your phone and nowhere else. A workspace has one such domain.",
+    a: "Yes. Run <code>pb domain add home.example.com --for private</code> and add the DNS records it shows. Your machines then answer as <code>homelab.home.example.com</code>, on your computers and your phone and nowhere else. A workspace has one such domain.",
   },
+]
+
+// Their rootless and userspace modes are what the container row is about.
+const fits = [
+  ["Network adapter", "Adds one", "None"],
+  ["Routes and DNS", "Changed", "Untouched"],
+  ["Your company VPN", "Can clash", "Keeps running"],
+  ["In a container without extra rights", "Programs need a proxy to reach machines", "The same as on your laptop"],
+  ["How you reach a machine", "Its 100.x address", `127.100.x.y, or *.${localDomain}`],
 ]
 
 const uses = [
@@ -44,34 +49,24 @@ const uses = [
     text: "The app running on your desktop, opened from the laptop on the sofa, with real HTTPS.",
   },
   { title: "Home lab apps", text: "Grafana and Jellyfin by name, from anywhere, without opening your router." },
-  { title: "The office network", text: "The NAS and the printer page at work, through one machine that stays there." },
+  { title: "An admin page", text: "The page on staging that should never be public, open on your laptop." },
   { title: "Databases", text: "psql, redis-cli or a GUI client against a server somewhere else, as if it ran here." },
-]
-
-const commands: [string, string][] = [
-  ["pb resolve studio", "Show studio's private addresses"],
-  ["pb service publish homelab 8096 --name jellyfin", "Give a port a name"],
-  ["pb service publish homelab 192.168.1.20 --name nas", "Reach a NAS on homelab's network"],
-  ["pb service publish homelab 192.168.1.0/24", "Reach every device on that network"],
-  ["pb exit use homelab", "Send your browsing through homelab"],
-  ["pb access machine staging --port 5432 --listen 127.0.0.1:5432", "Reach a TCP port on a local address"],
 ]
 ---
 
 <Feature
   slug="private-access"
-  title="Private access to machines and networks | Paperboat"
-  description="Reach every port on your machines, and the network around them, by name. Nothing is published to the internet."
+  title="Zero-trust private access to your machines | Paperboat"
+  description="Zero-trust access to every port on your machines by name, over TCP and UDP. Nothing is published to the internet."
   headline="Every port, its own private address"
   faq={faq}
-  related={["tunnels", "ssh", "teams"]}
+  related={["services", "exit-node", "tunnels"]}
   compare={["tailscale", "netbird", "pangolin"]}
   uses={uses}
-  commands={commands}
 >
   <p slot="lede">
     The dev server on your desktop, Grafana on the box at home, the admin page on staging. Open any of them by name,
-    with real HTTPS, from any of your machines. A device that can't run Paperboat works too, through one that can.
+    with real HTTPS, from any of your machines.
   </p>
 
   <div slot="visual" class="stage hv">
@@ -116,52 +111,26 @@ const commands: [string, string][] = [
   </div>
 
   <Row
-    id="names-title"
-    title="Give a port a name"
-    points={[
-      "The name works on computers with pb, and on phones with the VPN on",
-      "Real HTTPS your browser trusts",
-      "Cookies, logins and service workers behave",
-    ]}
-  >
-    <p>Port 8096 on homelab is hard to remember. Jellyfin isn't. Want it shorter still? Give it a name of its own.</p>
-    <Fragment slot="stage">
-      <div class="solo">
-        <ol class="ladder">
-          <li class="d-float"><span class="d-mono tag">port</span><code class="d-mono">homelab : 8096</code></li>
-          <li class="d-float">
-            <span class="d-mono tag">named</span><code class="d-mono">jellyfin.homelab.{localDomain}</code>
-          </li>
-          <li class="d-float on">
-            <span class="d-mono tag">short</span><code class="d-mono">jellyfin.{localDomain}</code>
-          </li>
-        </ol>
-      </div>
-    </Fragment>
-  </Row>
-
-  <Row
-    id="lan-title"
-    title="A whole network through one machine"
+    id="trust-title"
+    title="Zero-trust access"
     flip
     points={[
-      "One machine on the network runs Paperboat, the rest need nothing",
-      "Each device gets its own address and name",
-      "Two networks with the same addresses never mix",
+      "Being on the same network gives nothing",
+      "What no rule allows is denied",
+      "Each machine makes its own keys",
     ]}
   >
     <p>
-      Publish the network at home or in the office, and use its NAS, printer and router page from anywhere. Or publish
-      just one device.
+      There is no trusted network to get onto. Every connection is checked: this person, this machine, this port. Your
+      own machines are yours; anyone else needs a rule.
     </p>
     <Fragment slot="stage">
       <div class="solo">
         <div class="d-float reach">
-          <div class="fhead"><b>192.168.1.0/24</b><span>through homelab</span></div>
-          <ul class="kv">
-            <li><span>nas</span><code>nas.{localDomain}</code></li>
-            <li><span>printer</span><code>127.100.128.7</code></li>
-            <li><span>router</span><code>127.100.128.1</code></li>
+          <div class="fhead"><b>raj asks for db, port 5432</b></div>
+          <ul>
+            <li><i class="good">✓</i>A rule allows raj that port</li>
+            <li class="no"><i>✕</i>The same network, but no rule: denied</li>
           </ul>
         </div>
       </div>
@@ -198,39 +167,10 @@ app=&gt;</pre>
   </Row>
 
   <Row
-    id="exit-title"
-    title="Browse from home"
-    flip
-    points={[
-      "Browsers, and apps that use the system proxy",
-      "Every app on Android",
-      "If the exit node is offline, browsing stops instead of going direct",
-    ]}
-  >
-    <p>
-      Make a machine an exit node and your browser goes online from there. Handy on hotel Wi-Fi, or for a site that only
-      knows your office address.
-    </p>
-    <Fragment slot="stage">
-      <div class="solo">
-        <div class="dark">
-          <div class="bar d-mono">laptop</div>
-          <pre class="d-mono"><span class="dim"># once, for the machine at home</span>
-$ pb exit offer homelab
-<span class="dim"># on the road</span>
-$ pb exit use homelab
-<span class="dim"># back to normal</span>
-$ pb exit off</pre>
-        </div>
-      </div>
-    </Fragment>
-  </Row>
-
-  <Row
     id="own-title"
     title="Private names on your own domain"
     points={[
-      "Two DNS records, added once",
+      "Your DNS stays where it is",
       "HTTPS your browser trusts, with nothing to approve",
       "Nothing to set up on each computer",
     ]}
@@ -280,36 +220,86 @@ $ pb exit off</pre>
     </Fragment>
   </Row>
 
-  <Row
-    id="vpn-title"
-    title="Runs next to your VPN"
-    points={[
-      "No network adapter, no routes, no DNS settings changed",
-      `Names under ${localDomain} point at your own computer`,
-      "Works inside containers and sandboxes too",
-    ]}
-  >
-    <p>
+  <div id="compare">
+    <h3 class="fit-title">Runs next to your VPN</h3>
+    <p class="fit-lede">
       Paperboat's network runs inside <code>pb</code>, not in your operating system. Your company VPN, Tailscale or
-      WireGuard stay as they are, because there is nothing to clash with.
+      WireGuard stay as they are. This is about computers; the phone app uses Android's VPN switch.
     </p>
-    <Fragment slot="stage">
-      <div class="solo">
-        <div class="d-float reach">
-          <div class="fhead"><b>Your laptop</b><span>with Paperboat running</span></div>
-          <ul>
-            <li><i class="good">✓</i>Your VPN keeps working</li>
-            <li><i class="good">✓</i>No new network adapter</li>
-            <li><i class="good">✓</i>Routes and DNS settings unchanged</li>
-            <li><i class="good">✓</i>staging answers on 127.100.1.7</li>
-          </ul>
-        </div>
-      </div>
-    </Fragment>
-  </Row>
+    <div class="fit">
+      <table>
+        <thead>
+          <tr>
+            <th scope="col"><span class="visually-hidden">What changes</span></th>
+            <th scope="col">Tailscale, NetBird by default</th>
+            <th scope="col">Paperboat</th>
+          </tr>
+        </thead>
+        <tbody>
+          {fits.map(([title, vpn, pb]) => <tr>
+            <th scope="row">{title}</th>
+            <td>{vpn}</td>
+            <td class="pb">{pb}</td>
+          </tr>)}
+        </tbody>
+      </table>
+    </div>
+  </div>
 </Feature>
 
 <style>
+  .fit-title {
+    font-family: var(--font-display);
+    font-weight: 500;
+    font-size: calc(var(--text-h3) * 1.4);
+    letter-spacing: -0.035em;
+    color: var(--ink);
+  }
+
+  .fit-lede {
+    max-width: 60ch;
+    margin-top: var(--s4);
+    line-height: 1.6;
+    color: var(--fog);
+  }
+
+  .fit {
+    margin-top: var(--s5);
+    border: 0.5px solid var(--rule);
+    border-radius: var(--radius-lg);
+    background: var(--paper);
+  }
+
+  .fit table {
+    width: 100%;
+    table-layout: fixed;
+    border-collapse: collapse;
+    font-size: var(--text-small);
+  }
+
+  .fit th,
+  .fit td {
+    padding: 12px var(--s3);
+    border-bottom: 0.5px solid var(--rule);
+    text-align: left;
+    vertical-align: top;
+    overflow-wrap: break-word;
+  }
+
+  .fit tbody tr:last-child > * {
+    border-bottom: 0;
+  }
+
+  .fit td {
+    color: var(--fog);
+  }
+
+  .fit td.pb,
+  .fit thead th:last-child {
+    color: var(--cobalt);
+    font-weight: 500;
+  }
+
   .hv {
     display: grid;
     gap: 20px;
@@ -353,50 +343,6 @@ $ pb exit off</pre>
 
   .addrs .sel code {
     color: var(--cobalt);
-  }
-
-  .ladder {
-    display: grid;
-    gap: 12px;
-  }
-
-  .ladder li {
-    display: flex;
-    align-items: center;
-    gap: 14px;
-    padding: 14px 16px;
-  }
-
-  .ladder li:nth-child(2) {
-    margin-left: 6%;
-  }
-
-  .ladder li:nth-child(3) {
-    margin-left: 12%;
-  }
-
-  .ladder code {
-    font-size: var(--text-small);
-    color: var(--ink);
-    overflow-wrap: anywhere;
-  }
-
-  .ladder .on {
-    border-color: var(--cobalt);
-    box-shadow:
-      0 0 0 0.5px var(--cobalt),
-      0 12px 32px rgb(0 0 0 / 0.07);
-  }
-
-  .ladder .on code {
-    color: var(--cobalt);
-  }
-
-  .tag {
-    flex: none;
-    width: 52px;
-    font-size: var(--text-tiny);
-    color: #8a8d94;
   }
 
   .good {
@@ -448,11 +394,5 @@ $ pb exit off</pre>
 
   .reach .no {
     color: #b42318;
-  }
-
-  @media (max-width: 620px) {
-    .ladder li:nth-child(n) {
-      margin-left: 0;
-    }
   }
 </style>
