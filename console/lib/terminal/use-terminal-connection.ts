@@ -1183,8 +1183,7 @@ export function useTerminalConnection({
             if (code === "limit") setLimit(reason as ApiError)
             setPhaseValue(outcome.phase)
             if (reason instanceof ApiError && reason.code === "team_sso_required") setError(reason.message)
-            if (outcome.phase === "denied" && accessMethod === "code")
-              setError(guestDeniedMessage)
+            if (outcome.phase === "denied" && accessMethod === "code") setError(guestDeniedMessage)
           }
         } else if (reason instanceof WorkerStopped) {
           // Never a dead end: the next attempt starts a fresh worker.
