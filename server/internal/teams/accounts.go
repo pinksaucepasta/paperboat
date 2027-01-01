@@ -90,7 +90,7 @@ func (s *Service) InviteByServerTx(ctx context.Context, tx *db.Tx, admin, team, 
  VALUES($1,$2,$3,$4,now()+$5*interval '1 second',$6) RETURNING expires_at`, out.InvitationID, team, email, admin, s.mail.InvitationLifetimeSeconds, role).Scan(&out.ExpiresAt); err != nil {
 		return out, err
 	}
-	if out.URL, err = s.enqueueInvitation(ctx, tx, out.InvitationID, false); err != nil {
+	if out.URL, err = s.enqueueInvitation(ctx, tx, out.InvitationID, true); err != nil {
 		return out, err
 	}
 	if err = advance(ctx, tx, team); err != nil {

@@ -2,6 +2,7 @@ package signin
 
 import (
 	"context"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"net/url"
@@ -13,6 +14,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/server/internal/auth"
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
+	"github.com/pinksaucepasta/paperboat/server/internal/credentials"
 	"github.com/pinksaucepasta/paperboat/server/internal/operator"
 	"github.com/pinksaucepasta/paperboat/server/internal/signinlinks"
 	"github.com/pinksaucepasta/paperboat/server/internal/signinrules"
@@ -55,8 +57,8 @@ func TestAnAdminListsAndRevokesInvitations(t *testing.T) {
 			found[0].SentAt.IsZero() || !found[0].ExpiresAt.After(found[0].SentAt) {
 			t.Fatalf("into %q: %+v", into, found)
 		}
-		if raw, _ := json.Marshal(found); strings.Contains(string(raw), old) {
-			t.Fatal("the list holds the link")
+		if raw, _ := json.Marshal(found); strings.Contains(string(raw), old) || strings.Contains(string(raw), hex.EncodeToString(credentials.Hash(old))) {
+			t.Fatal("the list holds the link, or the hash it is stored by")
 		}
 		// A new link: still one invitation, and the old link is refused.
 		if out, err = s.Invite(ctx, admin, email, into, ""); err != nil {
@@ -219,5 +221,72 @@ func TestOnlyAdminsReadInvitations(t *testing.T) {
 	})
 	if _, err := reads.Read(ctx, auth.User{ID: staff}, "invitations", "", "", 50); !errors.Is(err, operator.ErrForbidden) {
 		t.Fatalf("support: %v", err)
+	}
+}
+
+// The mail of a revoked invitation does not stand in the way of the next one's.
+func TestInvitedAgainAfterARevokeIsMailed(t *testing.T) {
+	s, ctx := testService(t)
+	s.Mail = config.Default().Mail
+	person, admin := s.admin(t, ctx)
+	team := s.newTeam(t, ctx, person)
+	t.Cleanup(mailtest.On(t, s.Store))
+	email := address("again")
+	if _, err := s.Invite(ctx, admin, email, team, ""); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.RevokeInvitation(ctx, admin, s.invited(t, ctx, admin, email)[0].ID); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := s.Invite(ctx, admin, email, team, ""); err != nil || !out.Mailed {
+		t.Fatalf("%+v %v", out, err)
+	}
+	if n := s.count(t, `SELECT count(*) FROM paperboat.transactional_mail_outbox WHERE invitation_id=$1`, s.invited(t, ctx, admin, email)[0].ID); n != 1 {
+		t.Fatalf("%d mails for the new invitation", n)
+	}
+}
+
+func TestWhoWaitsGetsANewInvitationLink(t *testing.T) {
+	s, ctx := testService(t)
+	_, admin := s.admin(t, ctx)
+	s.set(t, everyoneWaits)
+	_, email := s.waiting(t, ctx)
+	out, err := s.Invite(ctx, admin, email, "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if found := s.invited(t, ctx, admin, email); len(found) != 1 {
+		t.Fatalf("%+v", found)
+	}
+	if used, err := s.UseLink(ctx, LinkUse{Token: token(t, out.URL), Password: testPassword}); err != nil || used.State != StateSignedIn {
+		t.Fatalf("%+v %v", used, err)
+	}
+}
+
+// Whoever got a confirmed account another way needs no link any more, and the old one ends all the same.
+func TestANewTeamLinkEndsTheOldOneOfWhoHasAnAccount(t *testing.T) {
+	s, ctx := testService(t)
+	person, admin := s.admin(t, ctx)
+	team := s.newTeam(t, ctx, person)
+	email := address("known")
+	first, err := s.Invite(ctx, admin, email, team, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	server, err := s.Invite(ctx, admin, email, "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = s.UseLink(ctx, LinkUse{Token: token(t, server.URL), Name: "Lisa", Password: testPassword}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = s.InspectLink(ctx, token(t, first.URL), ""); err != nil {
+		t.Fatalf("before the new link: %v", err)
+	}
+	if _, err = s.Invite(ctx, admin, email, team, ""); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = s.InspectLink(ctx, token(t, first.URL), ""); !errors.Is(err, signinlinks.ErrInvalid) {
+		t.Fatalf("the old link: %v", err)
 	}
 }

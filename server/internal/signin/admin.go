@@ -433,7 +433,7 @@ func (s *Service) Invite(ctx context.Context, admin, email, team, role string) (
 			return err
 		}
 		var taken bool
-		if err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM users WHERE canonical_email=$1 OR paperboat.canonical_email_address(primary_email)=$1)`, canonical).Scan(&taken); err != nil {
+		if err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM users WHERE status<>'waiting' AND (canonical_email=$1 OR paperboat.canonical_email_address(primary_email)=$1))`, canonical).Scan(&taken); err != nil {
 			return err
 		}
 		if taken {
@@ -476,7 +476,7 @@ func (s *Service) RevokeInvitation(ctx context.Context, admin, id string) error 
 			return err
 		}
 		if team == "" {
-			tag, err := tx.Exec(ctx, `DELETE FROM sign_in_links WHERE kind=$1 AND invitation_id IS NULL AND 'link_'||encode(token_hash,'hex')=$2`, signinlinks.Invitation, id)
+			tag, err := tx.Exec(ctx, `DELETE FROM sign_in_links WHERE kind=$1 AND invitation_id IS NULL AND `+signinlinks.PublicID+`=$2`, signinlinks.Invitation, id)
 			if err != nil {
 				return err
 			}

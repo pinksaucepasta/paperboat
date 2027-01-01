@@ -1550,7 +1550,17 @@ try {
           first[1].includes(team.email),
         JSON.stringify(first),
       )
+      // The address stands in the row once, at every width.
+      const once = async (label) => {
+        const text = await row(team.email).innerText()
+        expect(text.split(team.email).length === 2 && text.split("Invited").length === 2 && text.includes(label), text)
+      }
+      await once(`Invited to ${team.team_name}`)
       await shot("users-invited")
+      await p.setViewportSize({ width: 360, height: 800 })
+      await once("Invited")
+      await shot("users-invited-360")
+      await p.setViewportSize({ width: 1280, height: 800 })
       await open(`/users?q=${team.email.slice(0, 8)}`)
       expect((await rows()) === 1, `the search finds ${await rows()}`)
       await open("/users?state=active")
@@ -1569,14 +1579,24 @@ try {
           again.body.team_id === team.team_id,
         JSON.stringify(again),
       )
+      // A new link for an invitation to the server gives it another ID; the dialog stays until the link is copied.
+      await open("/users?state=invited")
+      await act(server.email, "New link")
+      const listed = p.waitForResponse(
+        (r) => r.request().method() === "GET" && r.url().includes("/v1/admin/users/invitations"),
+      )
+      await dialog().getByRole("button", { name: "Make the link", exact: true }).click()
+      await (await listed).finished()
+      await p.waitForTimeout(500)
+      expect(await dialog().locator("[data-secret]").isVisible(), "the new link went away before it was copied")
       await open("/users?state=invited")
       await act(server.email, "Revoke")
       await shot("users-invited-revoke")
       const [revoked] = await confirm("Revoke")
       expect(
         revoked.method === "DELETE" &&
-          revoked.path === `/v1/admin/users/invitations/${server.id}` &&
-          revoked.target === server.id,
+          revoked.path === `/v1/admin/users/invitations/${server.id}_new` &&
+          revoked.target === `${server.id}_new`,
         JSON.stringify(revoked),
       )
       await gone()

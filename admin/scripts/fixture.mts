@@ -2101,6 +2101,11 @@ function write(w: World, { method, path, body, reason }: Write): unknown {
     w.invitations = w.invitations.filter((i) => i.id !== action)
     return {}
   }
+  // The ID of an invitation to the server only names its link, so a new link changes it.
+  if (area === "users" && id === "invitations")
+    w.invitations = w.invitations.map((i) =>
+      i.email === body.email && !i.team_id && !body.team_id ? { ...i, id: `${i.id}_new` } : i,
+    )
   if (area === "users" && id === "invitations")
     return { url: `https://app.boat.example.test/link#token=${"k4Qd92mfXq7ph3ta".repeat(2)}` }
   if (area === "client-update-policy") return body

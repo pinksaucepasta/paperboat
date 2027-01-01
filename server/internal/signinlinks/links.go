@@ -50,10 +50,12 @@ type Link struct {
 	ResetsFactor       bool // Admin
 }
 
+// PublicID names a row of sign_in_links in lists and the audit log: a hash of the hash that is stored, which stays inside.
+const PublicID = `'link_'||encode(sha256(token_hash),'hex')`
+
 // OpenInvitations are the invitations by the server's admins that somebody can still accept: to the server only (team_id is
-// empty, and nobody was let in with the address yet) or into a team. An id names a link by the hash that is stored, which
-// does not lead back to the link.
-const OpenInvitations = `(SELECT 'link_'||encode(l.token_hash,'hex') AS id,l.email,'' AS team_id,'' AS team_name,l.created_at AS sent_at,l.expires_at
+// empty, and nobody was let in with the address yet) or into a team.
+const OpenInvitations = `(SELECT ` + PublicID + ` AS id,l.email,'' AS team_id,'' AS team_name,l.created_at AS sent_at,l.expires_at
  FROM sign_in_links l WHERE l.kind='` + Invitation + `' AND l.invitation_id IS NULL AND l.expires_at>now()
  AND NOT EXISTS(SELECT 1 FROM users u WHERE u.canonical_email=paperboat.canonical_email_address(l.email) AND u.status<>'waiting')
  AND NOT EXISTS(SELECT 1 FROM users u WHERE paperboat.canonical_email_address(u.primary_email)=paperboat.canonical_email_address(l.email) AND u.status<>'waiting')

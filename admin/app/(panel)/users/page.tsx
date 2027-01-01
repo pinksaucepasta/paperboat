@@ -133,7 +133,8 @@ export default function UsersPage() {
           what="the users"
           list={invited.isLoading ? ({ ...list, data: undefined } as typeof list) : list}
           rows={(d): Row[] => [...(invited.data ?? []), ...d.items]}
-          rowKey={(a) => a.id}
+          // A new link gives an invitation a new ID; its row stays, with the dialog that shows the link.
+          rowKey={(a) => (isInvitation(a) ? `${a.team_id ?? ""}:${a.email}` : a.id)}
           empty={filtered ? "No users match." : "No users yet."}
           columns={[
             {
@@ -142,11 +143,7 @@ export default function UsersPage() {
                 isInvitation(a) ? (
                   <Name
                     title={a.email}
-                    mark={
-                      <span title={a.team_name} className="truncate text-xs text-muted-foreground trim-cap">
-                        {a.team_name ? `Invited to ${a.team_name}` : "Invited"}
-                      </span>
-                    }
+                    mark={<span className="text-xs text-muted-foreground trim-cap md:hidden">Invited</span>}
                   />
                 ) : (
                   <Name
@@ -165,7 +162,8 @@ export default function UsersPage() {
             {
               header: "Email",
               className: "hidden w-56 md:table-cell xl:w-[24%]",
-              cell: (a) => (isInvitation(a) ? a.email : a.primary_email),
+              cell: (a) =>
+                isInvitation(a) ? (a.team_name ? `Invited to ${a.team_name}` : "Invited") : a.primary_email,
             },
             ...(sells
               ? [
