@@ -451,6 +451,8 @@ github.com/pinksaucepasta/paperboat/shared/nativeflow
 github.com/pinksaucepasta/paperboat/shared/nativeusage
 github.com/pinksaucepasta/paperboat/shared/nodemesh
 github.com/pinksaucepasta/paperboat/shared/nodemetrics
+github.com/pinksaucepasta/paperboat/shared/notices
+github.com/pinksaucepasta/paperboat/shared/notices/gen
 github.com/pinksaucepasta/paperboat/shared/offlineaudit
 github.com/pinksaucepasta/paperboat/shared/operationrevocation
 github.com/pinksaucepasta/paperboat/shared/paging
