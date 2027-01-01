@@ -41,6 +41,9 @@ func followsTheExitNode(t *testing.T, newSite func(testing.TB, string) *browsert
 	}
 	t.Cleanup(func() { _ = exec.Command("/sbin/ifconfig", "lo0", "-alias", openBrowserIP).Run() })
 	site := newSite(t, openBrowserIP)
+	real := ofThisComputer // the site is; Safari may use the guard's proxy a while longer after the exit node is off
+	ofThisComputer = func(netip.Addr) bool { return false }
+	t.Cleanup(func() { ofThisComputer = real })
 	on, other := exitPAC(site.Proxy(t, browsertest.Exit)), exitPAC(site.Proxy(t, browsertest.OtherExit))
 
 	state := t.TempDir()

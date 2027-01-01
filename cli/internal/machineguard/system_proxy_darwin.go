@@ -14,7 +14,6 @@ import (
 	"os"
 	"slices"
 	"strconv"
-	"strings"
 	"sync"
 	"syscall"
 	"time"
@@ -37,6 +36,7 @@ type systemProxy struct {
 	done     chan struct{}
 	mu       sync.Mutex
 	open     map[uint32]int
+	proxied  map[*ownedConn]string // the daemon's proxy each one goes to, "" for directly
 }
 
 // startSystemProxy serves the proxy, and from then on its PAC.
@@ -45,7 +45,7 @@ func (g *guardServer) startSystemProxy() (func(), error) {
 	if err != nil {
 		return nil, err
 	}
-	p := &systemProxy{guard: g, listener: listener, direct: make(chan net.Conn), done: make(chan struct{}), open: map[uint32]int{}}
+	p := &systemProxy{guard: g, listener: listener, direct: make(chan net.Conn), done: make(chan struct{}), open: map[uint32]int{}, proxied: map[*ownedConn]string{}}
 	server := &http.Server{
 		Handler:           http.HandlerFunc(serveDirect),
 		ReadHeaderTimeout: 10 * time.Second,
@@ -57,7 +57,7 @@ func (g *guardServer) startSystemProxy() (func(), error) {
 	}()
 	go p.accept()
 	g.mu.Lock()
-	g.systemProxy = true
+	g.systemProxy = p.endFormer
 	g.mu.Unlock()
 	return func() { _ = listener.Close(); _ = server.Close() }, nil
 }
@@ -65,6 +65,7 @@ func (g *guardServer) startSystemProxy() (func(), error) {
 // ownedConn counts for its user (admit) until it is closed.
 type ownedConn struct {
 	*net.TCPConn
+	uid  string
 	once sync.Once
 	gone func()
 }
@@ -105,10 +106,18 @@ func (p *systemProxy) route(accepted *net.TCPConn) {
 		_ = accepted.Close()
 		return
 	}
-	conn := &ownedConn{TCPConn: accepted, gone: func() { p.leave(uid) }}
 	owner := strconv.FormatUint(uint64(uid), 10)
+	conn := &ownedConn{TCPConn: accepted, uid: owner}
+	conn.gone = func() { p.leave(uid, conn) }
 	address, known := p.guard.proxyOf(owner)
+	p.mu.Lock()
+	p.proxied[conn] = address
+	p.mu.Unlock()
+	now, still := p.guard.proxyOf(owner)
 	switch {
+	case now != address || still != known: // changed before endFormer knew conn
+		_ = conn.Close()
+		return
 	case !known:
 		select {
 		case p.direct <- conn:
@@ -131,6 +140,21 @@ func (p *systemProxy) route(accepted *net.TCPConn) {
 	copyBothWays(conn, conn, remote)
 }
 
+// endFormer ends uid's connections to another proxy than address ("" is directly): a program would go on sending requests over them.
+func (p *systemProxy) endFormer(uid, address string) {
+	p.mu.Lock()
+	var former []*ownedConn
+	for conn, to := range p.proxied {
+		if conn.uid == uid && to != address {
+			former = append(former, conn)
+		}
+	}
+	p.mu.Unlock()
+	for _, conn := range former {
+		_ = conn.Close()
+	}
+}
+
 func (p *systemProxy) admit(uid uint32) bool {
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -141,9 +165,10 @@ func (p *systemProxy) admit(uid uint32) bool {
 	return true
 }
 
-func (p *systemProxy) leave(uid uint32) {
+func (p *systemProxy) leave(uid uint32, conn *ownedConn) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	delete(p.proxied, conn)
 	if p.open[uid]--; p.open[uid] == 0 {
 		delete(p.open, uid)
 	}
@@ -294,7 +319,7 @@ func (g *guardServer) proxyOf(uid string) (address string, known bool) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	if body := g.registeredPAC(uid); body != "" {
-		return strings.TrimPrefix(proxyAddress.FindString(body), "PROXY "), true
+		return proxyAddressOf(body), true
 	}
 	if g.cfg.StateDir == "" {
 		return "", false

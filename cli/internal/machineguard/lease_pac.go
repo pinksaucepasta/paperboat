@@ -82,6 +82,9 @@ func (g *guardServer) setLeasePAC(conn controlConn, body string) error {
 	}
 	err := g.keepLeasePAC(uid, g.registeredPAC(uid))
 	if g.servedPAC(uid) != before {
+		if g.systemProxy != nil {
+			g.systemProxy(uid, proxyAddressOf(g.registeredPAC(uid)))
+		}
 		select {
 		case g.pacChanged <- struct{}{}:
 		default: // a write is due already
@@ -161,6 +164,10 @@ func (g *guardServer) keepLeasePAC(uid, body string) error {
 // proxyAddress is a user's proxy in their PAC.
 var proxyAddress = lazyre.New(`PROXY 127\.0\.0\.1:[0-9]+`)
 
+func proxyAddressOf(body string) string {
+	return strings.TrimPrefix(proxyAddress.FindString(body), "PROXY ")
+}
+
 // leasePACFor is what uid's browser is served.
 func (g *guardServer) leasePACFor(uid uint32) string {
 	g.mu.Lock()
@@ -170,7 +177,7 @@ func (g *guardServer) leasePACFor(uid uint32) string {
 
 // servedPAC is the PAC uid's program gets: root's is the system's own reader (SystemPAC). Called under g.mu.
 func (g *guardServer) servedPAC(uid string) string {
-	if uid == "0" && g.systemProxy {
+	if uid == "0" && g.systemProxy != nil {
 		return g.systemPAC()
 	}
 	return g.userPAC(uid)
