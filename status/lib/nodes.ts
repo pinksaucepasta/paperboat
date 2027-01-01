@@ -7,7 +7,7 @@ const ROLES = ["edge", "relay"]
 const short = (v: unknown, max: number): v is string => typeof v === "string" && v.length > 0 && v.length <= max
 const HOST = /^[A-Za-z0-9]([A-Za-z0-9.-]{0,251}[A-Za-z0-9])?$/ // a DNS name or an IPv4 address: never a URL, a path or credentials
 
-/** A unit id for one role of one node as one vantage judges it: the Worker's TCP check is `relay:<id>`, the probe device's full check `<vantage>:relay:<id>` (tools/probe/status_report.py node_checks builds the same id). */
+/** A unit id for one role of one node as one vantage judges it: the Worker's TCP check is `relay:<id>`, the probe device's full check `<vantage>:relay:<id>` (deploy/status_report.py node_checks builds the same id). */
 export const nodeUnitId = (n: Pick<StatusNode, "role" | "id">, vantage = WORKER) =>
   `${vantage === WORKER ? "" : `${vantage}:`}${n.role}:${n.id}`
 

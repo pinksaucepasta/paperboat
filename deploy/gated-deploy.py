@@ -15,12 +15,12 @@ Runs on build host. Its verdict is the direct checks (deploy/direct_checks.py) a
      then each edge) to the noted images and runs the direct checks again to report the result. The server goes back
      through pbh (`pbh apply --server-image <previous> --force`), which refuses a server older than a
      post-deployment migration that ran (exit 3) unless the schema-skew check passed for that pair (commit status
-     paperboat/schema-skew/<previous> on the new commit, from tools/device-smoke/skew_check.sh; then
+     paperboat/schema-skew/<previous> on the new commit, from the job `skew` of release.yml; then
      --schema-skew-ok); refused, the new server keeps serving and an alert asks for a roll-forward fix.
 Exit: 0 kept, 1 rolled back and green again, 2 rolled back and still red (or rollback failed),
 3 refused (a direct check red before), 4 deploy lock held by someone else,
 6 red but the server was kept on the migrated schema: roll forward,
-7 kept and green, but the deployed/<version> branch could not be recorded (tools/check_migrations.py reads it),
+7 kept and green, but the deployed/<version> branch could not be recorded (server/tools/check_migrations.py reads it),
 8 refused (a --commit is not on origin/main),
 9 held: a switched image's revision label could not be read; nothing was rolled back, check by hand.
 After a kept deploy the serving server's commit is pushed to origin as a new branch deployed/<version> (the image tag), never
@@ -34,7 +34,7 @@ import direct_checks
 import host_report
 import main_commit
 
-ALERTS = Path.home() / ".local/state/paperboat-canary/alerts.log"  # tools/probe/alerts_relay.py carries it to the status page
+ALERTS = Path.home() / ".local/state/paperboat-canary/alerts.log"  # the host's monitoring reads it
 HOLD, INTERVAL = 300, 60  # seconds the checks must stay green after the switch, and between two rounds
 LABEL_TRIES, LABEL_RETRY_SECONDS = 3, 5  # reads of the switched images' labels before the deploy is held
 PBH = "/usr/local/lib/paperboat-selfhost/pbh"
@@ -95,7 +95,7 @@ class Gate:
             return False, f"deployed branch not recorded: {error}"
 
     def schema_skew_passed(self, previous, current):
-        """True when skew_check.sh's schema stage passed for the previous server image on the current one's schema."""
+        """True when the skew check's schema stage passed for the previous server image on the current one's schema."""
         revisions = []
         for image in (previous, current):
             rc, out = self.sh(self.a.server_host, "sudo -n " + REVISION.format(shlex.quote(image)))

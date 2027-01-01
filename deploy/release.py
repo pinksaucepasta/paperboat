@@ -19,7 +19,7 @@ Steps, in order; a red step rolls back that step and stops, nothing goes further
               The direct checks also run once before anything changes: red there stops the release
   regions     each region in order: pbh install of the new relay and edge, then the direct checks stay green for region_seconds;
               red rolls that region back
-  console     the console command (tools/console-prod.sh at this commit), which keeps the old slot when the new one fails
+  console     the console command of the configuration, which must keep the old slot when the new one fails
 Exit: 0 done, 1 a step was red and rolled back, 2 a rollback failed or the post-deploy migrations failed (act by hand),
 3 refused before anything changed (commit not on main, deploy lock held).
 """
@@ -38,7 +38,7 @@ gate = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(gate)
 
 STEPS = ("backup", "migrations", "server", "regions", "console")
-BACKUP_MAX_AGE = 48 * 3600  # a daily differential or weekly full (deploy/pgbackrest) ends within this
+BACKUP_MAX_AGE = 48 * 3600  # a daily differential or weekly full ends within this
 
 PBH_STATE = gate.PBH_STATE
 SERVING_IMAGE = gate.SERVER_IMAGE  # the image the server host's serving container runs
@@ -265,7 +265,7 @@ class Release:
 
     def run(self):
         try:
-            if self.c.get("require_main", True):  # false only in tools/release-rehearsal.sh, which tests a ci/ branch
+            if self.c.get("require_main", True):  # false only in deploy/release-rehearsal.sh, which tests a ci/ branch
                 self.require_main(self.a.commit)
         except main_commit.NotOnMain as error:
             self.say(f"refused: {error}; nothing was changed")
@@ -363,7 +363,7 @@ def restore_point(since):
 def restore_advice(db, since):
     return (f"Pre-deploy migrations may have run. The previous server keeps serving on them (they are additive). Restore only "
             f"if it fails because of them, and only after every server is stopped: on {db}, "
-            f"paperboat-backup restore '{since}' (deploy/pgbackrest/README.md 'Restore'). Never restore while a server serves.")
+            f"paperboat-backup restore '{since}' (your backup's restore instructions). Never restore while a server serves.")
 
 
 def shell(target, script, stdin=None, timeout=1800):

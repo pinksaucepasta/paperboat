@@ -15,11 +15,11 @@ import (
 // page size: 100 machines (a third of them revoked/offline, as a long-lived account collects) list well under
 // 300 ms.
 //
-// A latency budget: tools/ci-job.sh runs it alone (PAPERBOAT_PERF_TESTS=1, no -race, no neighbour packages), and
+// A latency budget: tools/ci/job.sh runs it alone (PAPERBOAT_PERF_TESTS=1, no -race, no neighbour packages), and
 // it skips in the main test step.
 func TestMachineInventoryListsAHundredMachinesWithoutPerRowQueriesOnPostgres(t *testing.T) {
 	if os.Getenv("PAPERBOAT_PERF_TESTS") == "" {
-		t.Skip("set PAPERBOAT_PERF_TESTS=1 (tools/ci-job.sh runs it serially, without -race, beside no other package)")
+		t.Skip("set PAPERBOAT_PERF_TESTS=1 (tools/ci/job.sh runs it serially, without -race, beside no other package)")
 	}
 	store := testStore(t)
 	ctx := t.Context()

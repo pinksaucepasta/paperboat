@@ -9,7 +9,7 @@ import (
 	"time"
 )
 
-// TestPbhServerProbe is the skew gate's pbh step (tools/device-smoke/skew_check.sh, server/internal/app e2e): this
+// TestPbhServerProbe is the skew gate's pbh step (tools/release/skew.sh): this
 // package is built from the PREVIOUS release's source and run against a server built from HEAD, with the state of a
 // claimed installation. It does what pbh does against the server on every update check and install: read readiness
 // and ask for an update. It does nothing without the state directory.

@@ -21,7 +21,7 @@ interface Props {
 }
 const { title, description, schema = [], noindex = false, ogType = "website", preloadImage } = Astro.props
 const canonical = new URL(Astro.url.pathname, Astro.site).href
-// One share image per page, named after its path (made by checks/og.mjs).
+// One share image per page, named after its path (made by tools/og.mjs).
 const ogName = (!noindex && Astro.url.pathname.replace(/^\/|\/$/g, "").replace(/\//g, "-")) || "home"
 const ogImage = new URL(`/og/${ogName}.png`, Astro.site).href
 const organization = {

@@ -807,7 +807,7 @@ func configuredManagedSSHNames(ctx *command.Context) (sshnames.Endings, error) {
 
 // sshWindowsAgentForwardingMessage is printed when `pb ssh -A` targets a Windows machine. Microsoft's sshd cannot forward an
 // agent (Win32-OpenSSH #1461, #1865: session.c hardcodes /tmp/ssh-XXX and the AF_UNIX server bind is refused), so the session
-// goes on without one. tools/device-smoke/ssh_mac_rows.py asserts this exact line.
+// goes on without one.
 const sshWindowsAgentForwardingMessage = "Agent forwarding isn't available on Windows machines (Microsoft OpenSSH limitation); port forwarding works."
 
 // agentForwardingNotice is the line to print before the session starts: only a Windows machine asked to forward an agent.

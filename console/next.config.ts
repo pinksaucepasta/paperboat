@@ -60,9 +60,9 @@ const nextConfig: NextConfig = {
     NEXT_PUBLIC_TERMINAL_VERSION: workers.terminal,
     NEXT_PUBLIC_VAULT_VERSION: workers["environment-vault"],
   },
-  // tools/console-prod.sh builds into the slot the live server is not running from.
+  // A host with two slots builds into the one the live server is not running from.
   distDir: process.env.NEXT_DIST_DIR || ".next",
-  // Only for tools/console-prod.sh, which uploads the browser maps to GlitchTip and deletes them before the host gets them.
+  // Only for a build whose browser maps tools/release/console-sourcemaps.sh uploads and deletes.
   ...(process.env.PB_CONSOLE_SOURCE_MAPS === "1" && { productionBrowserSourceMaps: true }),
   turbopack: {
     // The workspace: packages/ui and the root node_modules are outside this folder.
@@ -74,7 +74,7 @@ const nextConfig: NextConfig = {
       ]),
     ),
     // Icon files without the three weights the console never draws.
-    rules: { "**/@phosphor-icons/react/dist/defs/*.es.js": { loaders: ["./scripts/phosphor-weights-loader.cjs"] } },
+    rules: { "**/@phosphor-icons/react/dist/defs/*.es.js": { loaders: ["./tools/phosphor-weights-loader.cjs"] } },
   },
   cacheComponents: true,
   partialPrefetching: true,
@@ -134,12 +134,12 @@ const nextConfig: NextConfig = {
     // The persisted dev cache served stale CSS and kept re-emitting the client entry,
     // which made every open tab reload in a loop. Dev starts are fast enough without it.
     turbopackFileSystemCacheForDev: false,
-    // The server and edge bundles' maps, uploaded to GlitchTip and deleted by tools/console-sourcemaps.sh (same switch as the browser maps).
+    // The server and edge bundles' maps, uploaded to GlitchTip and deleted by tools/release/console-sourcemaps.sh (same switch as the browser maps).
     ...(process.env.PB_CONSOLE_SOURCE_MAPS === "1" && { serverSourceMaps: true }),
   },
 }
 
-// Browser source maps are uploaded to GlitchTip by tools/console-sourcemaps.sh, never by the build.
+// Browser source maps are uploaded to GlitchTip by tools/release/console-sourcemaps.sh, never by the build.
 export default withSentryConfig(nextConfig, {
   release: { name: release },
   sourcemaps: { disable: true },

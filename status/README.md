@@ -7,7 +7,7 @@ Public status for Paperboat, built to never show a wrong status.
 | `worker.ts`, `lib/` | one Cloudflare Worker `paperboat-status`: static assets (the Astro build in `dist/`), the `/api/*` routes (probe ingest, state, incidents, RSS, subscribe), the D1 binding and the once-a-minute cron that decides every unit (`lib/decide.ts` is the state machine) | Workers Builds from git (root `status/`); `deploy.sh` for the first deploy, secrets and vars |
 | `src/` | the page: Astro, static, light only, importing the shared `../brand` package (tokens, fonts, base styles, mark and lockup, favicons) | with the Worker |
 | `config/components.ts` | the components and their units, and the one vantage that decides each (`cloudflare` for the public ones, `device` for the `admin` ones). The Machines connect and Tunnels components list no fixed units: one unit per managed node comes from the server's inventory (`GET /v1/operations/status/nodes`, `PAPERBOAT_STATUS_NODES_TOKEN`; `lib/nodes.ts`), so a node enrolled or removed in the admin panel appears or disappears by itself. The Worker connects to each node; the probe device fetches the same list from the Worker (`/api/probe/nodes`, signed) and runs the full check of each node (`status_report.py`: `nodes_url`, `edge_check_url`) | with the Worker |
-| `../tools/probe/status_report.py`, `status_run.py` | the probe: user-path checks, own-internet check, signed report; `canary.py` runs it on the probe device (`tools/probe/device`), `deploy/paperboat-status-probe.timer` on the database-test host | on the probe device |
+| `../deploy/status_report.py`, `status_run.py` | the probe: user-path checks, own-internet check, signed report; `canary.py` runs it on the probe device (`tools/probe/device`), `deploy/paperboat-status-probe.timer` on the database-test host | on the probe device |
 | `../admin/app/(panel)/status` | admin Status section, through `admin/lib/server/status-provider.ts` (the one seam to swap for a hosted provider); optional | with the admin panel |
 | `drill.py`, `drill-results/` | stop/start drill against a staging stack and its results | manual |
 
@@ -56,7 +56,7 @@ opened or solved problem of `now` or `today`, newest 1000 rows and 30 days. A li
 write those. GitHub's problems are not in it; the relay reads the issues our own CI opens.
 
 **When this Worker is dead or out of its daily quota**, `.github/workflows/status-alive.yml` notices: once an hour it reads `page.updated_at` of `/api/v2/status.json` and keeps one GitHub
-issue open while that is older than an hour or missing (`tools/status_alive.py`). It is on where the repository variable `STATUS_URL` is set.
+issue open while that is older than an hour or missing (`status/tools/alive.py`). It is on where the repository variable `STATUS_URL` is set.
 
 **Prove a mail** (one real mail of each kind, nothing has to break): with the environment of `cloudflare.env`,
 ```sh

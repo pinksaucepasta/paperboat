@@ -4,7 +4,7 @@
 `ghcr.io/pinksaucepasta/paperboat/server` (the core, public) and `.../server-ee` (with `server/ee`,
 what the hosted service runs). The `server-ee` package's GHCR visibility must remain private.
 
-Use `tools/release-version.sh next` (repository root) to select a `YYYY.MM.DD.X` tag. Daily sequence
+Use `tools/release/release-version.sh next` (repository root) to select a `YYYY.MM.DD.X` tag. Daily sequence
 numbers start at zero and are contiguous, and the tagged commit must be contained
 in `main`. The common service workflow refuses to overwrite a version tag,
 publishes that immutable version and moves `latest`, attaches OCI source/revision/

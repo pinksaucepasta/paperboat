@@ -3,7 +3,7 @@
 FROM --platform=$BUILDPLATFORM golang:1.27.5-bookworm@sha256:d4287285014a0f2664e06158c254c19ac707abbdc2120e66cf6a5b6b6d29ed8f AS wasm
 WORKDIR /src
 COPY . .
-RUN console/scripts/build-terminal-wasm.sh && console/scripts/build-environment-vault-wasm.sh
+RUN console/tools/build-terminal-wasm.sh && console/tools/build-environment-vault-wasm.sh
 
 # The production dependencies of the platform the image is for (sharp's binaries differ), installed without emulation.
 FROM --platform=$BUILDPLATFORM oven/bun:1.4.5@sha256:3aa040e5445efa09d75bb428a64ba50db13e2b3ac9b6b0c7f145615f62b2ee18 AS deps
@@ -38,13 +38,13 @@ COPY packages packages
 COPY console console
 COPY server/docs/openapi.json server/docs/
 COPY --from=wasm /src/console/public console/public
-COPY tools/console-sourcemaps.sh tools/
+COPY tools/release/console-sourcemaps.sh tools/release/
 WORKDIR /src/console
 # The source maps leave the served folder here. They stay in the image beside it, where pbh takes them for the error tracker.
 RUN printf '%s\n' "${PAPERBOAT_COMMIT}" | grep -Eq '^[0-9a-f]{40}$' \
   && PB_CONSOLE_SOURCE_MAPS=1 SENTRY_RELEASE="${PAPERBOAT_COMMIT}" NEXT_TELEMETRY_DISABLED=1 bun node_modules/next/dist/bin/next build \
   && rm -rf .next/cache && mkdir .next/cache \
-  && PB_SOURCEMAP_KEEP=/sourcemaps sh ../tools/console-sourcemaps.sh . .next "${PAPERBOAT_COMMIT}" \
+  && PB_SOURCEMAP_KEEP=/sourcemaps sh ../tools/release/console-sourcemaps.sh . .next "${PAPERBOAT_COMMIT}" \
   && find .next -name '*.map' -delete \
   && find /sourcemaps -type f ! -name '*.js' ! -name '*.js.map' -delete
 

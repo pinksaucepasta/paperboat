@@ -5,7 +5,7 @@ so running the same command again resumes where it stopped (a finished phase is 
 
   ci       main's HEAD must have a fully green `CI` check (test.yml: macOS, Windows, every CircleCI job); waited for (60 min), refused when red.
   tag      the annotated tag <version> on HEAD, pushed. The tag workflow builds the five products and the images, reads the commit's CI
-           verdict (ci-gate), rehearses the release (tools/circle-test.sh release), runs the skew check (tools/circle-test.sh skew) and, only
+           verdict (ci-gate), rehearses the release (deploy/release-rehearsal.sh), runs the skew check (tools/release/skew.sh) and, only
            when all of that is green, creates the DRAFT release (qualified bytes, signed SHA256SUMS). It publishes nothing.
   build    waits for that run and requires it green.
   next     makes the draft release public (not Latest) and dispatches the publish run of release.yml with channel=next: it signs
@@ -13,7 +13,7 @@ so running the same command again resumes where it stopped (a finished phase is 
            and every other machine are unchanged.
   deploy   release.py's steps (backup .. console) with the run's images and pb binaries. Red: that step is rolled back, the release
            stays out of stable and is never marked Latest (it is already public in next), exit 1/2/3 as release.py.
-  fleet    every public version endpoint (tools/check_fleet_deployed.py, repository variable PAPERBOAT_FLEET) reports this commit.
+  fleet    every public version endpoint (tools/release/check_fleet_deployed.py, repository variable PAPERBOAT_FLEET) reports this commit.
   publish  dispatches the publish run of release.yml (channel=stable) and waits for it: it signs the release into stable TUF metadata
            fresh (versions chain on the live origin, so it cannot be pre-signed), activates it, marks the release Latest and publishes
            the self-host bundle. A release whose deploy or fleet check is red never gets here, so it never reaches stable.
@@ -156,8 +156,8 @@ class Chain:
         sha = self.state["sha"]
         rc, fleet = self.run_(["gh", "variable", "get", "PAPERBOAT_FLEET", "--repo", self.repo], None, 60)
         if rc != 0 or not fleet.strip():
-            raise Refused("the repository variable PAPERBOAT_FLEET is not set (tools/check_fleet_deployed.py)")
-        rc, text = self.run_([sys.executable, str(self.root / "tools/check_fleet_deployed.py"), "--release", sha, "--fleet", fleet.strip(), "--attempts", "20", "--interval", "30"], None, 3600)
+            raise Refused("the repository variable PAPERBOAT_FLEET is not set (tools/release/check_fleet_deployed.py)")
+        rc, text = self.run_([sys.executable, str(self.root / "tools/release/check_fleet_deployed.py"), "--release", sha, "--fleet", fleet.strip(), "--attempts", "20", "--interval", "30"], None, 3600)
         self.say(text.strip()[-800:])
         if rc != 0:
             raise Refused("the fleet does not run this release yet; nothing is published")

@@ -32,13 +32,13 @@ RUN bun install --frozen-lockfile --filter ./admin
 COPY packages packages
 COPY admin admin
 COPY server/docs/openapi.json server/docs/
-COPY tools/console-sourcemaps.sh tools/
+COPY tools/release/console-sourcemaps.sh tools/release/
 WORKDIR /src/admin
 # The source maps leave the served folder here. They stay in the image beside it, where pbh takes them for the error tracker.
 RUN printf '%s\n' "${PAPERBOAT_COMMIT}" | grep -Eq '^[0-9a-f]{40}$' \
   && PB_ADMIN_SOURCE_MAPS=1 SENTRY_RELEASE="${PAPERBOAT_COMMIT}" NEXT_TELEMETRY_DISABLED=1 bun node_modules/next/dist/bin/next build \
   && rm -rf .next/cache && mkdir .next/cache \
-  && PB_SOURCEMAP_KEEP=/sourcemaps sh ../tools/console-sourcemaps.sh . .next "${PAPERBOAT_COMMIT}" \
+  && PB_SOURCEMAP_KEEP=/sourcemaps sh ../tools/release/console-sourcemaps.sh . .next "${PAPERBOAT_COMMIT}" \
   && find .next -name '*.map' -delete \
   && find /sourcemaps -type f ! -name '*.js' ! -name '*.js.map' -delete
 

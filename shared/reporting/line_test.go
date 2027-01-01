@@ -88,7 +88,7 @@ func TestTheProgramsRealLogCalls(t *testing.T) {
 				calls++
 				line, ok := Line{Level: "info", Message: call[1]}.Clean()
 				if mustStand.MatchString(call[1]) && (!ok || line.Message != call[1]) {
-					t.Errorf("%s: the message %q leaves as %q; write it in plain words, then run tools/error-words.py", path, call[1], line.Message)
+					t.Errorf("%s: the message %q leaves as %q; write it in plain words, then run tools/checks/error-words.py", path, call[1], line.Message)
 				}
 				for _, field := range logField.FindAllStringSubmatch(call[2], -1) {
 					if lineFields[field[1]] != nil && field[1] != "error" && personal.MatchString(field[2]) {

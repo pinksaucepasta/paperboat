@@ -12,13 +12,13 @@ import (
 	"time"
 )
 
-// TestIntegration is one step of deploy/test_selfhost_database.sh, which builds this test binary and runs it as root in
+// TestIntegration is one step of helper/deploy/test_selfhost_database.sh, which builds this test binary and runs it as root in
 // throwaway containers: PB_IT names the step, /root/keys.json holds the machine keys, and settings come from the
 // environment.
 func TestIntegration(t *testing.T) {
 	step := os.Getenv("PB_IT")
 	if step == "" {
-		t.Skip("deploy/test_selfhost_database.sh runs this")
+		t.Skip("helper/deploy/test_selfhost_database.sh runs this")
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Minute)
 	defer cancel()

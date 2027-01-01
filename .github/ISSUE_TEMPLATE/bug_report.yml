@@ -1,6 +1,6 @@
 name: Bug report
 description: Something does not work as expected
-labels: [bug]
+labels: ["kind: bug", "state: needs triage"]
 body:
   - type: textarea
     id: what-happened
@@ -18,7 +18,7 @@ body:
     attributes:
       label: OS
       multiple: true
-      options: [Linux, macOS, Windows, Other]
+      options: [Linux, macOS, Windows, Android, Other]
     validations:
       required: true
   - type: input

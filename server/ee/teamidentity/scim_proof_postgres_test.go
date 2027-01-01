@@ -19,7 +19,7 @@ import (
 )
 
 // The proofs without an account at a provider: the steps Okta publishes for a SCIM server, an independent checker of the
-// standard, and a real authentik that pushes. The last two need what tools/ci-job.sh scim starts.
+// standard, and a real authentik that pushes. The last two need what tools/ci/job.sh scim starts.
 
 // The steps of https://developer.okta.com/standards/SCIM/SCIMFiles/Okta-SCIM-20-SPEC-Test.json in their order. Okta asks an
 // app's maker to pass them before an integration.

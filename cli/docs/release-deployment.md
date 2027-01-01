@@ -14,7 +14,7 @@ change until a new release is built and installed.
 
 The release workflow does not talk to the error tracker. Events carry the release identifier the binaries embed
 (`paperboat:<version>` for `pb`), which creates the release in GlitchTip; the console's browser source maps are uploaded
-by `tools/console-sourcemaps.sh`.
+by `tools/release/console-sourcemaps.sh`.
 
 Paperboat updates are signed publication transactions. The host updater accepts
 only metadata obtained through the embedded TUF root and the threshold-signed

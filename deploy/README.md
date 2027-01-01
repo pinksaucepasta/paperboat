@@ -200,7 +200,7 @@ tokens, email addresses and the user name in a home directory path (`/home/<user
 URLs (all but the scheme and an IP host), host names, identifiers, long numbers and quoted values. Any other word,
 such as the name of a tunnel, workspace or machine, becomes `<redacted>`. A name that is itself one of those words
 cannot be told apart from the wording. After adding
-error strings, error codes or packages worth reading in reports, run `tools/error-words.py` and review what it adds.
+error strings, error codes or packages worth reading in reports, run `tools/checks/error-words.py` and review what it adds.
 
 Events from one process can be linked to each other. A `pb` log event without a support reference of its own carries
 the process's support reference (the one that process prints), and server, edge and relay records logged under a
@@ -224,7 +224,7 @@ GitHub runs for hours; no GitHub job waits for it or connects to our hosts. Phas
 4. **deploy**: the steps below with the run's images (ghcr, by tag) and `pb-linux-*` artifacts; the server host pulls the private
    `server-ee` image with the release machine's GitHub login for the length of the deploy. Red: that step is rolled back, the draft stays unpublished,
    exit 1/2/3.
-5. **fleet**: `tools/check_fleet_deployed.py`: the public version endpoints (server `/v1/server-version`, each region's edge
+5. **fleet**: `tools/release/check_fleet_deployed.py`: the public version endpoints (server `/v1/server-version`, each region's edge
    `/version` on its infrastructure host and relay `/version` on the WSS port, console `/api/version`; the repository variable
    `PAPERBOAT_FLEET` lists them) must all report the tag's commit. Edge and relay entries need `"insecure": true`: both serve their own enrolled certificate, not a public one.
 6. **publish**: the draft is made public (`gh release edit --draft=false --latest=false`), then the publish run (`release.yml`
@@ -241,7 +241,7 @@ not done). Dispatching the publish run by hand is always safe too. Secrets of th
 secrets of the CircleCI checks (`CIRCLECI_TOKEN`, `CIRCLECI_PROJECT`, `CIRCLECI_DEFINITION`) and the variable `PAPERBOAT_FLEET`.
 
 The console and admin panel are part of the skew check: an update moves them after the server, so the previous ones must work
-with the new server's API. `tools/api_compat.py` compares the two releases' `server/docs/openapi.json`. To remove an operation
+with the new server's API. `tools/release/api_compat.py` compares the two releases' `server/docs/openapi.json`. To remove an operation
 or a field, stop using it and mark it `deprecated` in one release, and drop it in the next.
 
 The skew check before the CLI publishes (`paperboat/skew-check`, see `release.yml`) is on by default. Pre-launch only,
@@ -658,7 +658,7 @@ force pushes. Fetch the landed tooling before submitting from an older worktree 
 The one required check is `CI` (`tools/branch-protection.json`): the `CI` job of `.github/workflows/test.yml`, which is green only when every
 CircleCI Linux job (`.circleci/config.yml`: every Go module, the PostgreSQL suites, console, admin, smoke unit tests, policy checks, the end-to-end
 core and the skip audit; its `gate` job) and the macOS and Windows jobs passed on the same commit. Both services call the same steps,
-`tools/ci-job.sh`. They run on every push to main, to a `batch/**` lane branch and to a `ci/**` branch (`tools/ci-test.sh` pushes one for a worktree's commit). Before this
+`tools/ci/job.sh`. They run on every push to main, to a `batch/**` lane branch and to a `ci/**` branch (`tools/ci-test.sh` pushes one for a worktree's commit). Before this
 PR and merge-queue path is switched on (at launch, on the new repository) both need `pull_request` and `merge_group` triggers: today a pull request
 would wait forever for `CI`. A red run of test.yml (so also of CircleCI) or nightly.yml on main, and a failed tuf-refresh.yml run, open a
 `main is red: <workflow>` issue whose link `tools/probe/alerts_relay.py` sends to the alert watcher.

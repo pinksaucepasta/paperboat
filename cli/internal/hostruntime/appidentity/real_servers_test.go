@@ -126,7 +126,7 @@ func TestRealPythonServersGetNoForgedNames(t *testing.T) {
 		// "kept by an old line" fools Python 3.12.3 too, but not the newer Python of CI, so it is not asked for here.
 		checkRealServer(t, startServer(t, python, script, "http.server"), "no such method")
 	})
-	// These two are installed by tools/ci-job.sh (cli, real servers step).
+	// These two are installed by tools/ci/job.sh (cli, real servers step).
 	for name, fooled := range map[string][]string{"gunicorn": {"LF in the target"}, "waitress": {"POST, any target", "any method"}} {
 		t.Run(name, func(t *testing.T) {
 			if exec.Command(python, "-c", "import "+name+", "+name+map[string]string{"gunicorn": ".app.base"}[name]).Run() != nil {

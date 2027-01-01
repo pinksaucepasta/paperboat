@@ -32,6 +32,6 @@ tools/device-smoke/results/
 # Local status drill evidence
 status/drill-results/
 
-# CI test events, written into the workspace by the go test steps (tools/ci-job.sh)
+# CI test events, written into the workspace by the go test steps (tools/ci/job.sh)
 /gotest-events/
 /flaky/

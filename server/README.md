@@ -12,7 +12,7 @@ The server is a Go service backed by PostgreSQL. Application SQL is generated wi
 while Goose owns forward-only Postgres migration execution from `internal/db/migrations`.
 
 There are two builds. `./ee/cmd/paperboat-server` is the full server we run and release. `./cmd/paperboat-server` is the
-same server without [`ee/`](ee): nothing outside `ee/` may import it, and `tools/check_server_core.py` checks that in CI.
+same server without [`ee/`](ee): nothing outside `ee/` may import it, and `server/tools/check_server_core.py` checks that in CI.
 The core has no billing, so everything is included: no plan, seat, speed or traffic limit applies, only the ceilings that
 protect the server (`config.WithoutPlans`). The core has its own accounts and sign-in (`internal/signin`): the first admin
 is made with a one-time link (`paperboat-server admin link`, which `pbh` runs). The end-to-end test `TestE2ECoreEdition`
@@ -61,9 +61,9 @@ Create a database named `lane_test` on a server where the role may create databa
 PAPERBOAT_TEST_DATABASE_DSN='postgres://localhost:5432/lane_test?sslmode=disable' make check
 ```
 
-`make test` and `make race` run every package through `tools/pg-test-exec.sh`, which gives each package its own
+`make test` and `make race` run every package through `tools/ci/pg-test-exec.sh`, which gives each package its own
 empty `lane_<package>_test` database on that server; the suites truncate their whole schema, so never run several
-packages against one database yourself (`go test -exec "$PWD/../tools/pg-test-exec.sh" ...` for a direct `go test`).
+packages against one database yourself (`go test -exec "$PWD/../tools/ci/pg-test-exec.sh" ...` for a direct `go test`).
 
 Use your local test credentials if authentication is required. Never point this variable
 at an application database; integration tests can change or remove test data.
@@ -79,7 +79,7 @@ Billing products are managed in Postgres through the operator billing API, which
 verifies each Stripe price before writing it. Deployments do not import a billing
 catalog file.
 
-Release container tags use `YYYY.MM.DD.X`. Run `tools/release-version.sh next` (repository root), create
+Release container tags use `YYYY.MM.DD.X`. Run `tools/release/release-version.sh next` (repository root), create
 that exact tag without a `v` prefix, and push it.
 
 The server image contains only `paperboat-server`. pbh mounts the host release root `/opt/paperboat/releases`

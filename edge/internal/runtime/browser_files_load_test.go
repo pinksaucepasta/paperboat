@@ -21,12 +21,12 @@ import (
 	"github.com/pinksaucepasta/paperboat/edge/internal/edgehttp"
 )
 
-// TestBrowserFilesLoad is the edge of tools/loadtest/browser-files.sh: this edge, with the production terminal cap, between a real
+// TestBrowserFilesLoad is the edge of edge/tools/browser-files/run.sh: this edge, with the production terminal cap, between a real
 // Chrome and a real machine (cli internal/browserterminal TestBrowserFilesMachine). It serves until the machine side ends.
 func TestBrowserFilesLoad(t *testing.T) {
 	dir, binary := os.Getenv("PAPERBOAT_DRAIN_DIR"), os.Getenv("PAPERBOAT_DRAIN_MACHINE_TEST_BINARY")
 	if dir == "" || binary == "" {
-		t.Skip("run by tools/loadtest/browser-files.sh")
+		t.Skip("run by edge/tools/browser-files/run.sh")
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 58*time.Minute)
 	defer cancel()

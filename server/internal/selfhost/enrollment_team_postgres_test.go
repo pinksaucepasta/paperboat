@@ -21,7 +21,7 @@ import (
 func TestPackagedHelperTeamEnrollmentAndPlacementOnPostgres(t *testing.T) {
 	dsn, binary := os.Getenv("PAPERBOAT_TEST_DATABASE_DSN"), os.Getenv("PBH_TEST_BINARY")
 	if dsn != "" && binary == "" && os.Getenv("GITHUB_ACTIONS") == "true" {
-		t.Fatal("CI must build pbh and set PBH_TEST_BINARY (tools/ci-job.sh server)")
+		t.Fatal("CI must build pbh and set PBH_TEST_BINARY (tools/ci/job.sh server)")
 	}
 	if dsn == "" || binary == "" {
 		t.Skip("requires isolated PostgreSQL and packaged pbh")

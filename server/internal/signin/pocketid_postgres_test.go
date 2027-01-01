@@ -25,7 +25,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/signinrules"
 )
 
-// pocketID is a real Pocket ID (tools/ci-job.sh starts it), driven through its API as its admin and through its pages as a person.
+// pocketID is a real Pocket ID (tools/ci/job.sh starts it), driven through its API as its admin and through its pages as a person.
 type pocketID struct {
 	t         *testing.T
 	url, key  string
@@ -109,7 +109,7 @@ func (p pocketID) trip(s *Service, ctx context.Context, browser *http.Client, id
 func TestPocketID(t *testing.T) {
 	issuer := os.Getenv("PAPERBOAT_TEST_POCKET_ID_URL")
 	if issuer == "" {
-		t.Skip("requires the Pocket ID container of tools/ci-job.sh")
+		t.Skip("requires the Pocket ID container of tools/ci/job.sh")
 	}
 	s, ctx := testService(t)
 	pem, err := os.ReadFile(os.Getenv("PAPERBOAT_TEST_POCKET_ID_CA"))

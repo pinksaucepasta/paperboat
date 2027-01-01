@@ -42,7 +42,7 @@ const (
 
 // DefaultTracesSampleRate is the share of the server's requests whose trace goes to GlitchTip (reporting.traces_sample_rate
 // overrides it). GlitchTip runs on 512 MB, CPU-capped, beside the server, and the budget is about 0.3 transactions a second
-// across every component: at the 135 requests a second the fleet makes today (PLAN.md PR-03) 0.1% is 0.14 a second, 11.7k
+// across every component: at the 135 requests a second the fleet makes today 0.1% is 0.14 a second, 11.7k
 // a day. Traffic ten times higher needs a rate ten times lower.
 const DefaultTracesSampleRate float64 = 0.001
 

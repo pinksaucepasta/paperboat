@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Two machines, for real (tools/ci-job.sh helper, on a throwaway CI machine): the server with its console here, and a second machine, a
+# Two machines, for real (tools/ci/job.sh helper, on a throwaway CI machine): the server with its console here, and a second machine, a
 # container with its own systemd and Docker, that gets only the console with one line. The name stays here until the page answers there;
 # then a person opens the real console there and signs in. At the end the console comes back.
 set -euo pipefail

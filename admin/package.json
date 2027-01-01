@@ -13,7 +13,7 @@
     "api:types": "openapi-typescript ../server/docs/openapi.json -o lib/api-schema.d.ts",
     "api:check": "openapi-typescript ../server/docs/openapi.json -o lib/api-schema.d.ts && git diff --exit-code -- lib/api-schema.d.ts",
     "test": "bun test lib",
-    "browser:check": "node scripts/check-admin.mjs"
+    "browser:check": "node tools/check-admin.mjs"
   },
   "dependencies": {
     "@paperboat/ui": "workspace:*",

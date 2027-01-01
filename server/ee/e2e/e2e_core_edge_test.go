@@ -126,7 +126,7 @@ func (e *e2eCore) startEdge() error {
 		return err
 	}
 	defer log.Close()
-	cmd := exec.Command(filepath.Join(e.work, "selfhost-node.test"), "-test.run", "^TestE2ESelfhostNode$", "-test.v", "-test.timeout", "60m") // as long as TestE2ECore may (tools/ci-job.sh)
+	cmd := exec.Command(filepath.Join(e.work, "selfhost-node.test"), "-test.run", "^TestE2ESelfhostNode$", "-test.v", "-test.timeout", "60m") // as long as TestE2ECore may (tools/ci/job.sh)
 	cmd.Env = append(os.Environ(), "PAPERBOAT_E2E_SELFHOST_DIR="+filepath.Join(e.work, "edge"),
 		"PAPERBOAT_E2E_SELFHOST_BINARIES="+filepath.Join(e.work, "bin"), "PAPERBOAT_E2E_SELFHOST_CONFIG="+string(config))
 	cmd.Stdout, cmd.Stderr = log, log

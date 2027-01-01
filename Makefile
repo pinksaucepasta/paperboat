@@ -1,6 +1,6 @@
-.PHONY: build test smoke gate hooks dev start dev-info dev-logs dev-code dev-reset
+.PHONY: build test hooks dev start dev-info dev-logs dev-code dev-reset
 
-# Linux host binaries in ignored .build/. Cross-platform device builds: see AGENTS.md.
+# Linux host binaries in ignored .build/.
 build:
 	@mkdir -p .build
 	cd cli && CGO_ENABLED=0 go build -trimpath -o ../.build/pb ./cmd/pb
@@ -12,8 +12,8 @@ test:
 	cd shared && go vet ./... && go test ./...
 	cd cli && go vet ./... && go test ./...
 	cd relay && go test ./...
-	cd edge && go test -exec "$(CURDIR)/tools/pg-test-exec.sh" ./...
-	cd server && go test -exec "$(CURDIR)/tools/pg-test-exec.sh" ./...
+	cd edge && go test -exec "$(CURDIR)/tools/ci/pg-test-exec.sh" ./...
+	cd server && go test -exec "$(CURDIR)/tools/ci/pg-test-exec.sh" ./...
 
 # Everything Paperboat needs on this computer, rebuilt as it changes (README.md, Developing): server/cmd/paperboat-dev.
 DEV = mkdir -p .dev/bin && cd server && CGO_ENABLED=0 go build -trimpath -buildvcs=false -o ../.dev/bin/paperboat-dev ./cmd/paperboat-dev && cd .. && exec "$(CURDIR)/.dev/bin/paperboat-dev"
@@ -41,15 +41,6 @@ dev-code:
 dev-reset:
 	@$(DEV) reset
 
-smoke:
-	tools/device-smoke/smoke.sh --expect-version "$(VERSION)"
-
-# Regression gate: run before every push (AGENTS.md).
-gate:
-	tools/gate.sh
-
-# Pre-push hook: build, vet and lint the Go packages a push touches on a clean checkout of the pushed commit.
-# One-time per clone (the setting is shared by every worktree of the clone).
+# Git hooks of this clone: formatting before a commit, formatting and source policy before a push.
 hooks:
 	git config core.hooksPath tools/hooks
-	@echo "pre-push hook installed (tools/hooks/pre-push): local gofmt and rollback checks, build, vet, lint and generated files on a CircleCI job"

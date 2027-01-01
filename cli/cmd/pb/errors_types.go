@@ -279,7 +279,7 @@ func missingOperand(command *cobra.Command, values []string) error {
 }
 
 // commandExample is the first example with an argument from the command's help. Error texts take examples from there:
-// a word written in one, such as a machine name, would count as safe to keep in error reports (tools/error-words.py).
+// a word written in one, such as a machine name, would count as safe to keep in error reports (tools/checks/error-words.py).
 func commandExample(command *cobra.Command) string {
 	path := command.CommandPath()
 	for _, line := range strings.Split(command.Example, "\n") {

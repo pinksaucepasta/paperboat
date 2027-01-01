@@ -189,7 +189,7 @@ func TestLinuxUserTrustInstallsAndRemovesExactOwnedRoot(t *testing.T) {
 // without an NSS command and leaves the home directory untouched (the unprivileged test above covers the user path).
 func TestLinuxUserTrustIsSystemTrustForRoot(t *testing.T) {
 	if os.Geteuid() != 0 {
-		t.Skip("needs root; runs in tools/cli-root-tests.sh")
+		t.Skip("needs root; runs in cli/tools/root-tests.sh")
 	}
 	rootPEM := localRootPEM(t)
 	root, err := parseLocalTrustRoot(rootPEM)

@@ -26,7 +26,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/teams"
 )
 
-// Company sign-in against providers we did not write (tools/ci-job.sh names their images): Dex, and an emulator of Okta,
+// Company sign-in against providers we did not write (tools/ci/job.sh names their images): Dex, and an emulator of Okta,
 // Google and Microsoft. Their pages are filled in as a person would. Each stands behind a test certificate, because our
 // server asks no provider without HTTPS.
 
@@ -191,7 +191,7 @@ func image(t *testing.T, name string) string {
 	t.Helper()
 	image := os.Getenv(name)
 	if image == "" {
-		t.Skip("requires the provider images of tools/ci-job.sh")
+		t.Skip("requires the provider images of tools/ci/job.sh")
 	}
 	return image
 }

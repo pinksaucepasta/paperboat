@@ -15,7 +15,7 @@ behave uniformly from 26; gomobile `-androidapi 26`, as tailscale-android does),
 Toolchain pins (in `.github/workflows/app.yml` and `app/android/`): Flutter 3.50.3, AGP 9.3.1, Gradle 9.5.0, Kotlin
 2.4.20, JDK 17, NDK 28.2.13676358, zig 0.17.0, gomobile v0.0.0-20261210021432-8278c22f72ca.
 Server URL: build-time `--dart-define=PAPERBOAT_SERVER_URL=...` from the workflow's `vars.PAPERBOAT_DEFAULT_SERVER_URL`;
-no domain literal anywhere in code (tools/check_domains.py). Dart passes it to native in `core.init`.
+no domain literal anywhere in code (tools/checks/check_domains.py). Dart passes it to native in `core.init`.
 
 ## 1. Dart ↔ Kotlin
 

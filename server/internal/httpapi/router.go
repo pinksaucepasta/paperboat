@@ -1268,7 +1268,7 @@ func accessLogWithHealth(logger *slog.Logger, routes *http.ServeMux, health *rou
 			// The code is otherwise only in the response body, which made account-wide 409s untraceable.
 			attrs = append(attrs, "code", code)
 		}
-		// client stays last of the fixed fields: tools/loadtest/request_mix.py reads it at the end of the line.
+		// client stays last of the fixed fields: log readers take it from the end of the line.
 		requestLogger(r.Context(), logger, reference).Log(r.Context(), level, "http_request", append(attrs, stages.Attrs()...)...)
 	})
 }

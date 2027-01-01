@@ -2,7 +2,7 @@
 // WASM memory, and sealed with a key of this browser that no script can read out, so the vault is still open after a
 // page load: the page holds the sealed keys (lib/envvault/crypto.ts) and dropping them, with this worker, is the lock.
 // Built assets (gitignored):
-// environment-vault.wasm and wasm_exec.js, from scripts/build-environment-vault-wasm.sh.
+// environment-vault.wasm and wasm_exec.js, from tools/build-environment-vault-wasm.sh.
 // Both carry the version this worker was asked for with: browsers keep them for good (next.config.ts).
 const version = self.location.search
 const module = fetch(`/environment-vault/environment-vault.wasm${version}`)

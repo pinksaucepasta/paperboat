@@ -18,7 +18,7 @@ go test -race ./internal/datacarrier ./internal/control ./internal/edgehttp ./in
 
 `.go-version` at the repository root chooses the Go release. `go.mod` (the Makefile reads its
 `GO_VERSION` from there) and the `GO_VERSION` build argument and image tag in `deploy/Dockerfile`
-carry the same release; `tools/verify-go-version.sh` fails when one differs. `make build` refuses
+carry the same release; `tools/checks/verify-go-version.sh` fails when one differs. `make build` refuses
 a different toolchain. Change them together.
 
 ## Before a release

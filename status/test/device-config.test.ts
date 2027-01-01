@@ -1,4 +1,4 @@
-// The probe device's example config (tools/probe/device/status.example.json) names only units the page decides.
+// The probe device's example config (deploy/status.example.json) names only units the page decides.
 import { test } from "node:test"
 import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
@@ -6,7 +6,7 @@ import { catalog } from "../lib/store.ts"
 import { DEVICE, parseDevices, withNodes } from "../lib/nodes.ts"
 
 const example = JSON.parse(
-  readFileSync(new URL("../../tools/probe/device/status.example.json", import.meta.url), "utf8"),
+  readFileSync(new URL("../../deploy/status.example.json", import.meta.url), "utf8"),
 ) as {
   vantage: string
   checks: { unit: string }[]

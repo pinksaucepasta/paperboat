@@ -12,10 +12,10 @@ dependencies:
 	@./tools/verify-dependencies.sh
 
 source-policy:
-	@../tools/verify-source-policy.sh edge
+	@../tools/checks/verify-source-policy.sh edge
 
 static-analysis: verify-toolchain source-policy
-	@../tools/verify-static-analysis.sh edge
+	@../tools/checks/verify-static-analysis.sh edge
 
 metrics-generate:
 	$(GO) run ./tools/metric-schema -write docs/metrics.json

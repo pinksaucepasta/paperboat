@@ -205,7 +205,7 @@ tools/win-remote-test.sh <windows-host> cli                 # whole module; also
 ```
 
 Never run `go test` in a plain SSH session: it is a network logon in session 0 (no console, some pipes and child
-processes refused, git cannot create folders), so a raw `go test ./...` of the cli failed 273 tests that pass for a user. `win-remote-test.sh` syncs the committed HEAD, then runs `tools/win-test.sh` as a scheduled task of the
+processes refused, git cannot create folders), so a raw `go test ./...` of the cli failed 273 tests that pass for a user. `win-remote-test.sh` syncs the committed HEAD, then runs `tools/ci/windows-test.sh` as a scheduled task of the
 machine's own user (`/IT /RL HIGHEST`), which starts in the logged-on console session, the session GitHub's runner steps
 use. `win-test.sh` is also what test.yml's platform job runs, so a Windows test machine result and a CI result mean the same thing:
 every test binary runs through `cli/tools/win-test-exec` with an unelevated token and a private TEMP/APPDATA the token

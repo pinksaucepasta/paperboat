@@ -23,7 +23,7 @@ func garagePlace(t *testing.T) ownstorage.Place {
 	t.Helper()
 	address := os.Getenv("PAPERBOAT_TEST_GARAGE_ADDRESS")
 	if address == "" {
-		t.Skip("tools/ci-job.sh sets PAPERBOAT_TEST_GARAGE_ADDRESS")
+		t.Skip("tools/ci/job.sh sets PAPERBOAT_TEST_GARAGE_ADDRESS")
 	}
 	return ownstorage.Place{Endpoint: "http://" + address, Region: "garage", Bucket: os.Getenv("PAPERBOAT_TEST_GARAGE_BUCKET"), PathStyle: true,
 		AccessKey: os.Getenv("PAPERBOAT_TEST_GARAGE_ACCESS_KEY"), SecretKey: os.Getenv("PAPERBOAT_TEST_GARAGE_SECRET_KEY")}

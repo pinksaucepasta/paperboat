@@ -8,8 +8,8 @@
     "build": "astro build",
     "preview": "astro preview",
     "check": "astro check",
-    "check:status": "node checks/status.mjs",
-    "check:site": "node checks/site-check.mjs",
+    "check:status": "node tools/status.mjs",
+    "check:site": "node tools/site-check.mjs",
     "format": "prettier --write .",
     "format:check": "prettier --check ."
   },

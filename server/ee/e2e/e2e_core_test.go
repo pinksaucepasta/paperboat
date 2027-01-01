@@ -27,7 +27,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/devstack"
 )
 
-// TestE2ECore is the core end-to-end check (tools/ci-job.sh e2e; before a push: tools/ci-test.sh e2e).
+// TestE2ECore is the core end-to-end check (tools/ci/job.sh e2e).
 // The real server (this test binary run again as TestE2EServe, on PostgreSQL, behind TLS) and two real `pb`
 // daemons, each in its own systemd container with its own state, paired like a user pairs them. It asserts
 // exec both ways, managed SSH with a command and a team-owned machine (e2e_core_team_test.go); then restarts the server
@@ -101,7 +101,7 @@ func TestE2ECore(t *testing.T) {
 func startE2E(t *testing.T, machines []string) *e2eCore {
 	t.Helper()
 	if os.Getenv("PAPERBOAT_E2E_CORE") == "" {
-		t.Skip("core end-to-end only: tools/ci-job.sh e2e (PAPERBOAT_E2E_CORE=1, docker, PostgreSQL)")
+		t.Skip("core end-to-end only: tools/ci/job.sh e2e (PAPERBOAT_E2E_CORE=1, docker, PostgreSQL)")
 	}
 	if err := db.ValidateIsolatedTestDSN(os.Getenv("PAPERBOAT_TEST_DATABASE_DSN"), os.Getenv("PAPERBOAT_DATABASE_DSN")); err != nil {
 		t.Fatal(err)
@@ -143,7 +143,7 @@ func startE2E(t *testing.T, machines []string) *e2eCore {
 	e.step("machine image", func() error {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
 		defer cancel()
-		build := exec.CommandContext(ctx, "docker", "build", "--progress=plain", "--network=host", "-t", "paperboat-e2e-machine", "-f", "tools/e2e/machine.Dockerfile", "tools/e2e")
+		build := exec.CommandContext(ctx, "docker", "build", "--progress=plain", "--network=host", "-t", "paperboat-e2e-machine", "-f", "server/ee/e2e/multi/machine.Dockerfile", "tools/e2e")
 		build.Dir = e.root // --network=host: the runner's resolver (GitHub's docker build network resolves no names)
 		out, err := build.CombinedOutput()
 		if err != nil {
@@ -288,7 +288,7 @@ type e2eCore struct {
 	edgeDone     chan error
 	udpPort      int // the public port of the UDP tunnel assertUDP keeps for the whole run
 	// previous is the skew check's directory of the previous release's pb, paperboat-edge, paperboat-relay and
-	// selfhost-node.test (tools/device-smoke/skew_check.sh); empty runs HEAD everywhere.
+	// selfhost-node.test (tools/release/skew.sh); empty runs HEAD everywhere.
 	previous string
 	// ownerAuth is the owner's seeded console session: the server renews its cookies on use, so every step shares it.
 	ownerAuth *mxAuth
@@ -414,7 +414,7 @@ func (e *e2eCore) certificates() error {
 }
 
 func (e *e2eCore) buildPB() error {
-	commit := os.Getenv("GITHUB_SHA") // a synced tree (skew_check.sh, remote-test.sh) has no .git
+	commit := os.Getenv("GITHUB_SHA") // a synced tree (tools/release/skew.sh) has no .git
 	if commit == "" {
 		var err error
 		if commit, err = e.run(time.Minute, "git", "rev-parse", "HEAD"); err != nil {
@@ -442,7 +442,7 @@ func (e *e2eCore) startServer(first bool) error {
 	if err := os.MkdirAll(filepath.Join(e.work, "release"), 0o700); err != nil { // P3 publishes its channel into release/tuf
 		return err
 	}
-	// The server lives as long as TestE2ECore may (tools/ci-job.sh e2e_job: -timeout 60m); at 30m it died mid-matrix
+	// The server lives as long as TestE2ECore may (tools/ci/job.sh e2e_job: -timeout 60m); at 30m it died mid-matrix
 	// once the P3 cells waited for maintenance windows.
 	cmd := exec.Command(os.Args[0], "-test.run", "^TestE2EServe$", "-test.v", "-test.timeout", "60m")
 	_, to := p3Versions() // the server names the P3 channel's TO: its machines go up to the server's version, no further
