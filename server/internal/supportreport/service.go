@@ -955,7 +955,7 @@ func sanitize(e *sentry.Event) *sentry.Event {
 	if e.Tags["outcome"] == "success" && e.Tags["severity"] == "info" && len(e.Exception) > 0 && e.Tags["code"] != logCode {
 		level = sentry.LevelInfo // a streak's recovery (Service.captureRecovery): its failure's event at info level
 	}
-	out := &sentry.Event{EventID: e.EventID, Timestamp: e.Timestamp, Level: level, Platform: "go", Release: e.Release, Environment: e.Environment, Tags: map[string]string{}, Fingerprint: []string{"{{ default }}", "paperboat-server", e.Tags["operation"], e.Tags["stage"], e.Tags["code"], e.Tags["cause"]}}
+	out := &sentry.Event{EventID: e.EventID, Timestamp: e.Timestamp, Level: level, Platform: "go", Sdk: reporting.SDK(), Release: e.Release, Environment: e.Environment, Tags: map[string]string{}, Fingerprint: []string{"{{ default }}", "paperboat-server", e.Tags["operation"], e.Tags["stage"], e.Tags["code"], e.Tags["cause"]}}
 	if trace := safeTraceContext(e.Contexts["trace"]); len(trace) > 0 {
 		out.Contexts = map[string]sentry.Context{"trace": trace}
 	}
@@ -993,7 +993,7 @@ func sanitize(e *sentry.Event) *sentry.Event {
 		if i >= 1 {
 			break
 		}
-		out.Exception = append(out.Exception, sentry.Exception{Type: e.Tags["error_type"], Value: e.Tags["cause"], Stacktrace: cleanStack(ex.Stacktrace)})
+		out.Exception = append(out.Exception, sentry.Exception{Type: e.Tags["code"], Value: e.Tags["cause"], Stacktrace: cleanStack(ex.Stacktrace)})
 	}
 	if message := redact.ExportErrorText(e.Tags["error_message"]); message != "" {
 		out.Tags["error_message"] = message
