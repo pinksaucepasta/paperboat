@@ -126,7 +126,9 @@ func runHomeSelection(command *cobra.Command, home *homeData, selection selector
 		defer home.expire()
 		return actionHomeAddMachine(command)
 	case "share":
-		return shareTarget(command, id)
+		if id != "" { // a typed port; the row itself opens the screen, below
+			return shareTarget(command, id)
+		}
 	case "machine":
 		machine, listed := view.machine(id)
 		if !listed {
