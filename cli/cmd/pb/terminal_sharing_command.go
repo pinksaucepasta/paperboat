@@ -394,8 +394,9 @@ func reconnectResolveError(err error) error {
 }
 
 type accessEndedError struct {
-	reason string
-	cause  error
+	reason  string
+	cause   error
+	refused bool // an answer to the person, whatever the cause: no failure to report
 }
 
 func (e accessEndedError) Error() string { return e.reason }

@@ -211,6 +211,11 @@ func accessWithdrawn(ctx context.Context, client *api.Client, machine api.UserMa
 	ctx, cancel := context.WithTimeout(ctx, withdrawnCheck)
 	defer cancel()
 	current, err := client.GetUserMachine(ctx, machine.ID)
+	return withdrawnReason(machine, permission, current, err)
+}
+
+// withdrawnReason is accessWithdrawn's reading of the server's answer about machine.
+func withdrawnReason(machine api.UserMachine, permission string, current api.UserMachine, err error) string {
 	var apiErr *api.APIError
 	switch {
 	case errors.Is(err, api.ErrUnauthenticated):
@@ -224,6 +229,32 @@ func accessWithdrawn(ctx context.Context, client *api.Client, machine api.UserMa
 		return "access to " + machine.Alias + " was revoked: your account no longer has permission to use it. Ask its owner or team admin."
 	}
 	return ""
+}
+
+// accessNotGiven is the reason a connection to machine never opened (cause) when the server says this account may not do
+// action there, or nil. The account may never have been allowed to, so the words do not speak of a revocation.
+func accessNotGiven(ctx context.Context, client *api.Client, machine api.UserMachine, permission, action string, cause error) error {
+	var refused *api.APIError
+	var unopened *localapi.RemoteError
+	if client == nil || !(errors.As(cause, &refused) && refused.Code == "user_machine_not_found" ||
+		errors.As(cause, &unopened) && (unopened.Code == "peer_stream_unavailable" || unopened.Code == "peer_transport_unavailable")) {
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(ctx, withdrawnCheck)
+	defer cancel()
+	current, err := client.GetUserMachine(ctx, machine.ID)
+	var answer *api.APIError
+	if errors.As(err, &answer) && answer.Status == http.StatusForbidden {
+		return nil // a 403 is about the whole account (sign-in rules, plan), not this permission
+	}
+	reason := withdrawnReason(machine, permission, current, err)
+	if reason == "" || err == nil && !current.PolicyOff(permission) {
+		return nil
+	}
+	if err == nil {
+		reason = "You may not " + action + " on " + machine.Alias + ". Ask its owner or team admin."
+	}
+	return accessEndedError{reason: reason, cause: cause, refused: true}
 }
 
 // explainChangedSSHHostIdentity follows an OpenSSH connection failure (exit 255) with what to do when the

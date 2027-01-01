@@ -503,12 +503,15 @@ func actionConnectTargetInDirectory(cobraCommand *cobra.Command, c *command.Cont
 		if createdSessionID != "" {
 			reportTerminalAuxFailure(ctx, "cleanup", "terminal_session_failed", closeAbandonedSession(backend, createdMachineID, createdSessionID))
 		}
+		if refused, ok := err.(execCommandFailure); ok {
+			return refused
+		}
+		if refused := accessNotGiven(ctx, backend, resolvedMachine, "terminal", "open terminals", err); refused != nil {
+			return refused
+		}
 		var skew *machineVersionSkewError
 		if errors.As(err, &skew) {
 			return err
-		}
-		if refused, ok := err.(execCommandFailure); ok {
-			return refused
 		}
 		name := resolvedMachine.Alias
 		if name == "" {

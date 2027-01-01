@@ -137,6 +137,10 @@ func classifyCommandFailure(err error) (failure commandFailure) {
 				continue
 			}
 		}
+		if ended, ok := current.(accessEndedError); ok && ended.refused {
+			set(commandRejected, current)
+			continue
+		}
 		// A validated remote reference belongs to a captured terminal failure.
 		// Only a leaf may borrow that ownership; joined siblings are still
 		// visited and can require their own local failure report.

@@ -191,6 +191,12 @@ func actionRemoteExec(cobraCommand *cobra.Command, c *command.Context, requested
 		}
 	}
 	if err != nil {
+		if !controlPlaneDown && !initialUncertain && !execStartUncertain(err) {
+			// Before the version: a refused account is not helped by an update.
+			if refused := accessNotGiven(c.Context, client, machine, "exec", "run commands", err); refused != nil {
+				return fail(255, "transport_unavailable", false, false, refused)
+			}
+		}
 		if skew := explainMachineVersionSkew(c.Context, client, machine, client.Workspace(), err); skew != err {
 			return fail(255, "machine_version_skew", false, false, skew)
 		}
