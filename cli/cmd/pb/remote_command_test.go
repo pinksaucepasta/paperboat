@@ -19,6 +19,7 @@ func TestRemoteCommandNeedsNoDash(t *testing.T) {
 		"exec studio":                             "exec studio",
 		"ssh studio uname -a":                     "ssh studio -- uname -a",
 		"ssh --user me studio -L 80:a:80":         "ssh --user me studio -- -L 80:a:80",
+		"ssh studio --user me uptime --x":         "ssh studio --user me -- uptime --x",
 		"ssh studio -- -N":                        "ssh studio -- -N",
 		"ssh doctor studio --json":                "ssh doctor studio --json",
 		"ssh trust-host studio --fingerprint x":   "ssh trust-host studio --fingerprint x",

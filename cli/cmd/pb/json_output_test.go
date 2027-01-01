@@ -34,7 +34,7 @@ func TestJSONParseFailureIsOneStructuredValue(t *testing.T) {
 func TestJSONRejectsByteStreamBeforeCommandExecution(t *testing.T) {
 	shorttemp.LocalRoot(t)
 	var stdout, stderr bytes.Buffer
-	code := run(context.Background(), []string{"ssh", "--json", "example"}, &stdout, &stderr)
+	code := run(context.Background(), []string{"ssh", "example", "--json"}, &stdout, &stderr)
 	if code != 2 {
 		t.Fatalf("exit = %d, want 2", code)
 	}
