@@ -112,7 +112,11 @@ func newForwardComponent(spec forwardSpec) (*forwardComponent, error) {
 		NodeID: spec.nodeID, Certificate: spec.certificate,
 		Peers: sources, Holders: sources, Held: spec.held, Injector: spec.public, TCPInjector: spec.public, UDPInjector: spec.public,
 		DialTimeout: d.ForwardDial(), OpenTimeout: d.ForwardOpen(), PeerInterval: d.ForwardPeers(), MaxPeerStale: d.ForwardPeerStale(), SeedInterval: seed, ByWorkspace: d.SelfHosted, MaxStreamsPerPeer: d.ForwardMaxStreams(),
-		OnFailure: func(stage string, err error) { spec.reporter.ObserveFailure(context.Background(), stage, err) },
+		OnFailure: func(stage string, err error) {
+			if !errors.Is(err, control.ErrMaintenance) {
+				spec.reporter.ObserveFailure(context.Background(), stage, err)
+			}
+		},
 		OnOutcome: func(outcome string) {
 			_ = spec.metrics.IncCounter(edgetelemetry.MetricForward, sharedmetrics.Labels{"outcome": outcome})
 		},

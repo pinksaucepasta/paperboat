@@ -5,6 +5,7 @@ import (
 	"io"
 	"net/http"
 
+	"github.com/pinksaucepasta/paperboat/shared/maintenance"
 	"github.com/pinksaucepasta/paperboat/shared/redact"
 	"github.com/pinksaucepasta/paperboat/shared/supportref"
 )
@@ -29,7 +30,7 @@ const responseExcerptBytes = 200
 
 // responseFailure reads a non-2xx answer (bounded) and keeps its responder and body excerpt.
 func responseFailure(ctx context.Context, path string, response *http.Response, maximum int64) *RequestFailure {
-	head := make([]byte, responseExcerptBytes)
+	head := make([]byte, 16<<10) // a maintenance refusal is read whole; only an excerpt is kept
 	n, _ := io.ReadFull(response.Body, head)
 	_, _ = io.Copy(io.Discard, io.LimitReader(response.Body, maximum))
 	return answeredFailure(ctx, path, response, head[:n])
@@ -37,6 +38,11 @@ func responseFailure(ctx context.Context, path string, response *http.Response, 
 
 // answeredFailure is responseFailure for an answer whose body the caller already read (an excerpt of it is kept).
 func answeredFailure(ctx context.Context, path string, response *http.Response, body []byte) *RequestFailure {
+	// Any request may be the first to hear of maintenance, before a heartbeat told this node; none of them failed.
+	var cause error
+	if _, on := maintenance.FromResponse(response.StatusCode, body); on {
+		cause = ErrMaintenance
+	}
 	body = body[:min(len(body), responseExcerptBytes)]
 	responder := ""
 	if id := response.Header.Get("Request-Id"); id != "" {
@@ -53,7 +59,7 @@ func answeredFailure(ctx context.Context, path string, response *http.Response, 
 		reference = answered
 	}
 	return &RequestFailure{Path: path, Status: response.StatusCode, Category: "http_status", SupportReference: reference,
-		Responder: redact.ErrorText(responder), Body: redact.ResponseText(string(body)), Err: ErrControlUnavailable, Answered: supportref.Answered(response.Header)}
+		Responder: redact.ErrorText(responder), Body: redact.ResponseText(string(body)), Err: ErrControlUnavailable, Cause: cause, Answered: supportref.Answered(response.Header)}
 }
 
 func (e *RequestFailure) Error() string   { return "control request failed" }
