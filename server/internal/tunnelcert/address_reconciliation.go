@@ -275,14 +275,16 @@ const (
 // maxAddressPasses covers replacing every record of a full set of both kinds, one provider mutation per pass.
 const maxAddressPasses = 4*MaxDesiredAddressRecords + 8
 
-// WaitingForDNS reports whether err only means that DNS has not caught up with records the provider
-// holds yet (a normal state for about one TTL after every change), as opposed to a failure.
+// WaitingForDNS reports whether err only means "not yet", as opposed to a failure: DNS has not caught up with records the provider
+// holds (normal for about one TTL after every change), or this server's own pace for the zone has no room for the step right now
+// (normal when a start publishes every name at once).
 func WaitingForDNS(err error) bool {
 	var typed *AddressPublicationError
 	if !errors.As(err, &typed) || typed.Kind != AddressPublicationPending {
 		return false
 	}
 	return typed.Detail == readbackRequiredDetail || typed.Detail == notConvergedDetail || typed.Detail == resolverWaitDetail ||
+		typed.Detail == stepBudgetDetail || typed.Detail == stepSlotDetail ||
 		typed.Detail == lookupFailedDetail && slices.ContainsFunc(typed.Unwrap(), isDNSNotFound)
 }
 

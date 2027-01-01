@@ -581,7 +581,7 @@ func TestAddressPublishWritesNineAddressesOnPostgres(t *testing.T) {
 func TestWaitingForDNSIsOnlyThePropagationWait(t *testing.T) {
 	for detail, want := range map[string]bool{
 		readbackRequiredDetail: true, notConvergedDetail: true, resolverWaitDetail: true,
-		"authoritative address lookup failed": false, "provider step budget unavailable": false,
+		"authoritative address lookup failed": false, "provider step budget unavailable": true, "provider concurrency unavailable": true,
 	} {
 		if got := WaitingForDNS(addressError(AddressPublicationPending, detail)); got != want {
 			t.Fatalf("WaitingForDNS(%q) = %v, want %v", detail, got, want)
