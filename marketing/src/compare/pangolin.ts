@@ -40,14 +40,15 @@ export const pangolin: Product = {
   verdict:
     "Pangolin is an open-source platform on WireGuard that gives an organization identity-aware access to apps, servers and desktops. Paperboat is the toolkit for your own machines (terminals, files, secrets and tunnels), and the two run side by side.",
   pickThem: [
-    "You want web apps, SSH, RDP and VNC to open in a browser, behind SSO and access rules.",
-    "You need an iOS app, or role-based access for contractors and customers.",
-    "You are replacing a VPN or a jump host with per-resource access for an organization.",
+    "You want RDP and VNC desktops that open in a browser.",
+    "You need an iOS app.",
+    "You want PIN codes or country rules in front of your apps.",
+    "You want a lower price per user for a team.",
   ],
   pickUs: [
     "You work in terminals that keep running when you disconnect, replay what you missed, and can be shared or recorded.",
     "You run commands, send files and pass secrets between your own machines, scripts and agents.",
-    "You want a public link or a permanent tunnel with a request inspector, on the Free plan.",
+    "You want tunnels with sign-in, request logs and replay, and private access to subnets.",
     "You want one command to set up any number of Linux, macOS and Windows machines.",
   ],
   glance: [
@@ -74,7 +75,7 @@ export const pangolin: Product = {
     {
       label: "Web apps behind a login",
       them: { text: "Yes, SSO, PINs, expiring links and rules", source: sources.http },
-      us: "Tunnels: public, just you, people you name, or your team",
+      us: "Yes, tunnels for just you, listed people or your team",
     },
     {
       label: "Tunnel protocols",
@@ -89,12 +90,12 @@ export const pangolin: Product = {
     {
       label: "Self-hosting",
       them: { text: "The whole stack, under AGPLv3 in Community Edition", source: sources.hosting },
-      us: "Your own region: tunnels and relay",
+      us: "All of Paperboat, free, or only your own region",
     },
     {
       label: "Platforms",
       them: { text: "Windows, macOS, Linux, iOS and Android", source: sources.platforms },
-      us: "Linux, macOS and Windows; an early Android app",
+      us: "Linux, macOS and Windows; an Android app",
     },
     {
       label: "Pricing",
@@ -117,7 +118,7 @@ export const pangolin: Product = {
     },
     {
       title: "Tunnels with a request inspector",
-      body: "pb 3000 gives a public link in one command. Inspect and replay requests in pb and the console.",
+      body: "pb 3000 gives a link in one command, with sign-in. Read request logs, inspect and replay in pb and the console.",
     },
     {
       title: "Your settings on every machine",
@@ -130,13 +131,13 @@ export const pangolin: Product = {
   ],
   theyWin: [
     {
-      title: "Clientless browser access",
-      body: "Public SSH, RDP and VNC resources render in any browser, and RDP includes file transfer and clipboard. Visitors pass Pangolin's login and access rules first.",
+      title: "Desktops in a browser",
+      body: "RDP and VNC render in any browser, and RDP includes file transfer and clipboard. Paperboat opens terminals in the browser; screen sharing is coming soon.",
       source: sources.rdp,
     },
     {
       title: "Mobile apps",
-      body: "Pangolin has iOS, iPadOS and Android apps next to its desktop clients. Paperboat's Android app is early, and it has no iOS app yet.",
+      body: "Pangolin has iOS, iPadOS and Android apps next to its desktop clients. Paperboat has an Android app and no iOS app.",
       source: sources.platforms,
     },
     {
@@ -208,7 +209,7 @@ export const pangolin: Product = {
   },
   switching: [
     {
-      text: "Keep Pangolin for the web apps and desktops it already publishes. Move only the terminal, file and secret work.",
+      text: "Keep Pangolin for the desktops it already publishes. Move web apps to tunnels, and terminal, file and secret work to pb.",
     },
     { text: "Install Paperboat on each machine you reach with pangolin ssh." },
     {
@@ -221,7 +222,7 @@ export const pangolin: Product = {
   faq: [
     {
       q: "Can Paperboat replace Pangolin?",
-      a: "Only for the developer work. Pangolin publishes web apps, RDP and VNC behind SSO, which Paperboat doesn't do. Paperboat covers terminals, files, secrets and tunnels, so many people use both.",
+      a: "For web apps behind sign-in, private access, subnets, terminals and files, yes. Keep Pangolin for RDP and VNC desktops in a browser.",
     },
     {
       q: "Does Pangolin have persistent terminals?",
@@ -229,11 +230,11 @@ export const pangolin: Product = {
     },
     {
       q: "Can I self-host Paperboat like Pangolin?",
-      a: "In part. You can run your own region, which carries your tunnels and relayed traffic, on every plan. There is no installer for the server and console yet. Their code is public under AGPL-3.0, except the server/ee folder (single sign-on, directory sync, our billing, audit log sending), which has a commercial licence.",
+      a: "Yes. One tool, pbh, installs and updates all of it: server, console, admin panel, relay, edge and error tracker, free with no plan limits. The code is public under AGPL-3.0, except the server/ee folder (company sign-in, directory sync, our billing, audit log sending), which has a commercial licence.",
     },
     {
       q: "Do I need a client on every machine?",
-      a: "Yes, Paperboat runs a small daemon on each machine you reach. It works next to any VPN, including Pangolin's client.",
+      a: "On machines you open terminals on, yes. A LAN host or a whole subnet can be published through one of them with nothing installed on it. pb works next to any VPN, including Pangolin's client.",
     },
     {
       q: "How do the free plans compare?",

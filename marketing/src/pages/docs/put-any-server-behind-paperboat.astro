@@ -108,7 +108,7 @@ const frameworks = [
   [
     "Vite",
     "Host allow-list",
-    'server.allowedHosts: [".example.test"] (and preview.allowedHosts), or run the tunnel with --host-header localhost.',
+    'server.allowedHosts: [".example.test"], or run the tunnel with --host-header localhost.',
   ],
   [
     "Next.js",
@@ -167,13 +167,10 @@ const front = [
   title="Put any server behind Paperboat | Paperboat"
   description="Settings for Caddy, Traefik, nginx, Apache, Coolify and common frameworks behind a Paperboat tunnel."
   schema={[
-    breadcrumbSchema(Astro.site, [
-      ["Docs", "/docs/"],
-      ["Put any server behind Paperboat", "/docs/put-any-server-behind-paperboat/"],
-    ]),
+    breadcrumbSchema(Astro.site, [["Put any server behind Paperboat", "/docs/put-any-server-behind-paperboat/"]]),
   ]}
 >
-  <Head title="Put any server behind Paperboat" eyebrow="Docs" eyebrowHref="/docs/">
+  <Head title="Put any server behind Paperboat" eyebrow="Tunnels" eyebrowHref="/features/tunnels/">
     <p>
       A <a href="/features/tunnels/">tunnel</a> sends each request to a port on your machine. Most servers work as they
       are. These are the settings for the ones that do not: a reverse proxy, a framework that checks the host name, a
