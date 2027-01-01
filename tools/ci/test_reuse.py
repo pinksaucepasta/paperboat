@@ -44,7 +44,7 @@ class Keys(unittest.TestCase):
         commit(self.dir.name, {path: "2"})
         return {g for g in ALL if reuse.key(g, "HEAD") != reuse.key(g, self.base)}
 
-    CLI_READERS = {"cli", "core-web", "edge", "console", "policy", "smoke", "e2e", "e2e-multi", "skip-audit", "platform-cli", "s4u", "macos-root", "package"}
+    CLI_READERS = {"cli", "core-web", "edge", "console", "policy", "smoke", "e2e", "e2e-multi", "skip-audit", "platform-cli", "s4u", "macos-root", "package", "app"}
     CLI_TESTERS = {"cli", "policy", "skip-audit", "platform-cli", "s4u", "macos-root"}
 
     def test_a_cli_change_reruns_what_reads_cli_and_nothing_else(self):
@@ -95,7 +95,7 @@ class Keys(unittest.TestCase):
 
     def test_the_server_documents_are_an_input_of_cli_console_and_admin(self):
         self.assertEqual(self.changed("server/docs/openapi.json"),
-                         {"server", "cli", "console", "admin", "core-web", "policy", "smoke", "e2e", "e2e-multi", "skip-audit", "edge", "platform-cli", "s4u", "macos-root", "package"})
+                         {"server", "cli", "console", "admin", "core-web", "policy", "smoke", "e2e", "e2e-multi", "skip-audit", "edge", "platform-cli", "s4u", "macos-root", "package", "app"})
 
     def test_every_path_a_module_reads_outside_its_dependencies_reruns_that_module(self):
         """Dropping an EXTRA entry (a path another area's tests or builds read) must fail here."""
@@ -126,7 +126,7 @@ class Keys(unittest.TestCase):
 
     def test_only_policy_reads_marketing_and_the_app(self):
         for path, readers in (("marketing/file.txt", {"policy"}),
-                              ("app/file.txt", {"policy"})):
+                              ("app/file.txt", {"policy", "app"})):
             with self.subTest(path=path):
                 self.assertEqual(self.changed(path), readers)
                 sh("git", "reset", "-q", "--hard", self.base, cwd=self.dir.name)
@@ -198,17 +198,17 @@ class PackageKeys(unittest.TestCase):
 
     def test_a_change_in_appcore_only_reruns_the_cli_tests(self):
         for path in ("cli/appcore/main.go", "cli/appcore/new.go"):  # edited and added, non-test
-            self.assertEqual(self.changed(path, "package main\n\nfunc main() { _ = 1 }\n"), self.CLI_TESTERS, path)
+            self.assertEqual(self.changed(path, "package main\n\nfunc main() { _ = 1 }\n"), self.CLI_TESTERS | {"app"}, path)
             sh("git", "reset", "-q", "--hard", self.base, cwd=self.dir.name)
 
     def test_cli_test_only_changes_rerun_the_groups_that_run_those_tests(self):
         self.assertEqual(self.changed("cli/cmd/pb/a_test.go", "package main\n\nvar x = 1\n"), self.CLI_TESTERS)
         sh("git", "reset", "-q", "--hard", self.base, cwd=self.dir.name)
-        self.assertEqual(self.changed("cli/appcore/a_test.go", "package main\n\nvar x = 1\n"), self.CLI_TESTERS)
+        self.assertEqual(self.changed("cli/appcore/a_test.go", "package main\n\nvar x = 1\n"), self.CLI_TESTERS | {"app"})
 
     def test_a_package_pb_imports_reruns_the_groups_that_build_pb(self):
         changed = self.changed("cli/internal/core/core.go", "package core\n\nvar Text = \"x\"\n")
-        self.assertEqual(changed, self.CLI_TESTERS | {"e2e", "e2e-multi", "package"})  # not smoke (no build), console or edge (they do not build pb)
+        self.assertEqual(changed, self.CLI_TESTERS | {"e2e", "e2e-multi", "package", "app"})  # not smoke (no build), console or edge (they do not build pb)
 
     def test_a_package_that_two_builds_import_reruns_both(self):
         changed = self.changed("shared/lib/lib.go", "package lib\n\nvar X = 1\n")
@@ -244,9 +244,9 @@ class PackageKeys(unittest.TestCase):
         self.addCleanup(reuse.compiled.cache_clear)
         self.addCleanup(setattr, reuse, "go_list", real)
         self.assertEqual(self.changed("cli/internal/unused/unused.go", "package unused\n\nvar X = 1\n"),  # like before: everything that reads cli
-                         {"cli", "core-web", "edge", "console", "policy", "e2e", "e2e-multi", "skip-audit", "platform-cli", "s4u", "macos-root", "package"})  # not smoke: it lists no build
+                         {"cli", "core-web", "edge", "console", "policy", "e2e", "e2e-multi", "skip-audit", "platform-cli", "s4u", "macos-root", "package", "app"})  # not smoke: it lists no build
         sh("git", "reset", "-q", "--hard", self.base, cwd=self.dir.name)
-        self.assertEqual(self.changed("cli/appcore/a_test.go", "package main\n\nvar x = 1\n"), self.CLI_TESTERS)  # tests: the groups that run them
+        self.assertEqual(self.changed("cli/appcore/a_test.go", "package main\n\nvar x = 1\n"), self.CLI_TESTERS | {"app"})  # tests: the groups that run them
 
 
 class Table(unittest.TestCase):
@@ -340,7 +340,8 @@ class Plan(unittest.TestCase):
         plan = reuse.github_plan(KEYS, find=lambda group, key: "a" * 40)
         self.assertEqual(json.loads(plan["platform"]), {"include": []})
         self.assertEqual((plan["run_platform"], plan["run_s4u"], plan["run_macos_root"], plan["run_package"]), ("false",) * 4)
-        self.assertEqual(plan["reused"], "platform-shared,platform-cli,s4u,macos-root,package")
+        self.assertEqual(plan["run_app"], "false")
+        self.assertEqual(plan["reused"], "platform-shared,platform-cli,s4u,macos-root,package,app")
 
     def test_a_cli_only_donor_gap_runs_the_cli_cells_and_nothing_else(self):
         plan = reuse.github_plan(KEYS, find=lambda group, key: None if group in ("platform-cli", "package") else "a" * 40)
