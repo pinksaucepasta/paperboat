@@ -44,7 +44,7 @@ pb tunnel 3000        # share a local port with a tunnel that ends by itself
 ## Documentation
 
 The guides for installing, using and self-hosting Paperboat, and every `pb` command, are in `docs/site/`. What changed is in
-the [release notes](CHANGELOG.md).
+the [release notes](CHANGELOG.md), and what comes next in the [roadmap](ROADMAP.md).
 
 ## How it's built
 

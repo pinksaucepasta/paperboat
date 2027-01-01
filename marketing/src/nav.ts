@@ -58,6 +58,7 @@ export const footerColumns: { title: string; links: NavLink[] }[] = [
       { href: new URL("/self-hosting", docsUrl).href, label: "Self-hosting guide" },
       { href: new URL("/reference/pb", docsUrl).href, label: "Commands" },
       { href: new URL("/troubleshooting", docsUrl).href, label: "Troubleshooting" },
+      { href: `${sourceUrl}/blob/main/ROADMAP.md`, label: "Roadmap" },
       { href: sourceUrl, label: "Source code" },
       { href: "/report-abuse/", label: "Report abuse" },
     ],

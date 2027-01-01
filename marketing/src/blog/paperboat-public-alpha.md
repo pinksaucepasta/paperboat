@@ -34,6 +34,10 @@ Everything above works. Some of it will still change while we learn how people u
 
 Terminals, files and private access between your machines are end-to-end encrypted, and go directly from one to the other where the network allows. That doesn't change in the alpha. [Security](/security/) says exactly what we can and can't see.
 
+## What comes next
+
+An MCP gateway for your own tools, screen access, an SDK, more regions and apps for iPhone and the desktop. The [roadmap](https://github.com/paperboat-oss/paperboat/blob/main/ROADMAP.md) has the whole list, in rough order and without dates. Tell us there if something you need is missing or too far down.
+
 ## Get started
 
 Paperboat is free for personal use, with no card needed. Copy the install command from the [home page](/#install) and run it on each machine you want to reach. [Pricing](/pricing/) has the plans for teams, and the [docs](https://docs.paperboat.cloud/quick-start) take you through the first five minutes.

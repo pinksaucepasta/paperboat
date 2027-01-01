@@ -3,6 +3,7 @@
 Thanks for helping. Paperboat is young and changes quickly, so a short conversation first saves wasted work.
 
 - **Bugs:** open an issue with your `pb version`, your system, and what `pb doctor` reports.
+- **Ideas:** look at the [roadmap](ROADMAP.md) first, then open an issue.
 - **Security problems:** never in an issue. Follow [SECURITY.md](SECURITY.md).
 - **Small fixes** (typos, documentation, obvious bugs): send a pull request.
 - **Features and changes in behaviour:** open an issue first and wait for agreement before you write code.
