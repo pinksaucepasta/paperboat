@@ -5,7 +5,7 @@ import { KeyIcon, PencilSimpleIcon, EyeIcon, UserMinusIcon } from "@phosphor-ico
 import { useMutation, useQueryClient } from "@tanstack/react-query"
 import { useState } from "react"
 import { toast } from "sonner"
-import { useApiQuery, type Workspace } from "@/lib/api"
+import { meQuery, useApiQuery, type Workspace } from "@/lib/api"
 import {
   createTeamVault,
   grantTeamKey,
@@ -164,9 +164,10 @@ function Members({
   onChanged: () => Promise<unknown>
 }) {
   const people = useApiQuery(teamQuery(team.id)).data?.members
+  const me = useApiQuery(meQuery).data
   const name = (account: string) => {
     const person = people?.find((entry) => entry.account_id === account)
-    return person?.display_name || person?.email || account
+    return person?.display_name || (account === me?.id ? "You" : person?.email) || account
   }
   const members = state?.members.filter((member) => member.active)
   const waiting = state && members?.filter((member) => needsKey(member, state))

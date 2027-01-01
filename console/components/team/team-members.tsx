@@ -170,7 +170,7 @@ export function TeamManage({ workspace }: { workspace: Workspace }) {
 
   const emails = memberEmails(team.data, invitations.data)
   emails.set(me.data.id, me.data.email)
-  const names = memberNames(team.data)
+  const names = memberNames(team.data, me.data?.id)
   const actor = (team.data.members.find((m) => m.account_id === me.data!.id)?.role ?? "member") as TeamRole
   // Members and settings are managed by the owner and admins; billing admins and auditors only see them.
   const admin = actor === "owner" || actor === "admin"

@@ -68,8 +68,9 @@ export function memberEmails(team: Team, invitations: TeamInvitation[] | undefin
   return emails
 }
 
-/** Account ID → the member's name to show: their e-mail when they have none, and beside it when two members share the name. */
-export function memberNames(team: Team) {
+/** Account ID → the member's name to show: their e-mail when they have none, and beside it when two members share the name.
+ * The viewer (`me`) without a name is "You", so that their own address does not show despite "Hide my email". */
+export function memberNames(team: Team, me?: string) {
   const shared = (name: string) => team.members.filter((member) => member.display_name === name).length > 1
   return new Map(
     team.members.map(({ account_id, display_name, email }) => [
@@ -78,7 +79,9 @@ export function memberNames(team: Team) {
         ? email && shared(display_name)
           ? `${display_name} (${email})`
           : display_name
-        : (email ?? account_id),
+        : account_id === me
+          ? "You"
+          : (email ?? account_id),
     ]),
   )
 }
