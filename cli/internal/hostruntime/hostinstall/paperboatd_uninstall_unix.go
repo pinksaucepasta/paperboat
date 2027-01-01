@@ -412,13 +412,16 @@ func SessionsProcesses(ctx context.Context, binary string, uid int) ([]int, erro
 // runsSessions: pid's arguments are exactly `daemon __sessions`. A process that ended meanwhile is not one.
 func runsSessions(ctx context.Context, pid int, binary string) bool {
 	if runtime.GOOS == "linux" {
-		data, err := os.ReadFile(filepath.Join("/proc", strconv.Itoa(pid), "cmdline"))
+		data, err := os.ReadFile(filepath.Join(procRoot, strconv.Itoa(pid), "cmdline"))
 		arguments := strings.Split(strings.TrimSuffix(string(data), "\x00"), "\x00")
 		return err == nil && len(arguments) == 3 && arguments[1] == "daemon" && arguments[2] == "__sessions"
 	}
 	output, err := exec.CommandContext(ctx, "/bin/ps", "-wwo", "args=", "-p", strconv.Itoa(pid)).Output()
 	return err == nil && strings.TrimSpace(string(output)) == binary+" daemon __sessions"
 }
+
+// procRoot is /proc; tests replace it.
+var procRoot = "/proc"
 
 type runningProcess struct {
 	exe string
@@ -428,7 +431,7 @@ type runningProcess struct {
 func processExecutables(ctx context.Context) (map[int]runningProcess, error) {
 	result := map[int]runningProcess{}
 	if runtime.GOOS == "linux" {
-		entries, err := os.ReadDir("/proc")
+		entries, err := os.ReadDir(procRoot)
 		if err != nil {
 			return nil, err
 		}
@@ -437,8 +440,8 @@ func processExecutables(ctx context.Context) (map[int]runningProcess, error) {
 			if err != nil {
 				continue
 			}
-			exe, err := os.Readlink(filepath.Join("/proc", entry.Name(), "exe"))
-			info, statErr := os.Stat(filepath.Join("/proc", entry.Name()))
+			exe, err := os.Readlink(filepath.Join(procRoot, entry.Name(), "exe"))
+			info, statErr := os.Stat(filepath.Join(procRoot, entry.Name()))
 			if err != nil || statErr != nil {
 				continue
 			}

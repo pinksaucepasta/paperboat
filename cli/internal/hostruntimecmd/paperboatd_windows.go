@@ -305,7 +305,7 @@ func (p *windowsPlatform) RepairManagedSSH(ctx context.Context, install statedir
 }
 
 func (p *windowsPlatform) StopSessions(ctx context.Context, install statedir.Install) error {
-	_, err := p.runAsUser(ctx, install, []string{"daemon", "__sessions", "--stop"}, nil, 0, "sessions-stop")
+	_, err := userDirChild(p, ctx, install, []string{"daemon", "__sessions", "--stop"}, nil, 0, "sessions-stop")
 	return err
 }
 
