@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/hostinstall"
 	"github.com/pinksaucepasta/paperboat/cli/internal/managedssh"
 	"github.com/spf13/cobra"
 )
@@ -60,3 +61,6 @@ func platformUninstallHelperCommand() *cobra.Command {
 
 // platformKeptOpenSSH: only Windows pairing installs OpenSSH.
 func platformKeptOpenSSH() (string, bool) { return "", false }
+
+// platformRuntimeUninstall removes the installation.
+var platformRuntimeUninstall = hostinstall.Uninstall

@@ -157,6 +157,23 @@ func runUnelevated(ctx context.Context, executable string, args ...string) ([]by
 	return output, nil
 }
 
+// StartUnelevated starts executable with the exact command line, without a window, under unelevatedToken, and does not wait for
+// it. It runs in the system directory, so it holds no folder of ours.
+func StartUnelevated(executable, commandLine string) error {
+	token, err := unelevatedToken()
+	if err != nil {
+		return err
+	}
+	defer token.Close()
+	command := exec.Command(executable)
+	command.Dir = filepath.Dir(executable)
+	command.SysProcAttr = &syscall.SysProcAttr{Token: syscall.Token(token), CmdLine: commandLine, HideWindow: true, CreationFlags: windows.CREATE_NO_WINDOW}
+	if err := command.Start(); err != nil {
+		return err
+	}
+	return command.Process.Release()
+}
+
 var procCreateRestrictedToken = windows.NewLazySystemDLL("advapi32.dll").NewProc("CreateRestrictedToken")
 
 // unelevatedToken is this process's token with Administrators deny-only, every privilege but SeChangeNotify

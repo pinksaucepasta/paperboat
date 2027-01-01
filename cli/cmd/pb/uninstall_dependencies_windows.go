@@ -24,18 +24,21 @@ type windowsUninstallDependencies struct {
 	// removeStateElevated is removeWindowsStateByHandle; tests replace it to prove that a removal needed only
 	// the user's rights.
 	removeStateElevated func(path string, preserved []string) error
+	// removeHelperDirectory removes the completed helper's directory after it ended.
+	removeHelperDirectory func(ctx context.Context, directory string) error
 }
 
 func defaultWindowsUninstallDependencies() windowsUninstallDependencies {
 	return windowsUninstallDependencies{
-		executable:          os.Executable,
-		processIsRunning:    isWindowsProcessRunning,
-		helperIsRunning:     windowsExecutableIsRunning,
-		readStatus:          readWindowsUninstallStatus,
-		root:                func() string { return filepath.Join(os.TempDir(), "Paperboat Uninstall") },
-		runOnceKey:          `Software\Microsoft\Windows\CurrentVersion\RunOnce`,
-		afterUserStateCheck: func() {},
-		removeStateElevated: removeWindowsStateByHandle,
+		executable:            os.Executable,
+		processIsRunning:      isWindowsProcessRunning,
+		helperIsRunning:       windowsExecutableIsRunning,
+		readStatus:            readWindowsUninstallStatus,
+		root:                  func() string { return filepath.Join(os.TempDir(), "Paperboat Uninstall") },
+		runOnceKey:            `Software\Microsoft\Windows\CurrentVersion\RunOnce`,
+		afterUserStateCheck:   func() {},
+		removeStateElevated:   removeWindowsStateByHandle,
+		removeHelperDirectory: removeWindowsUninstallHelperDirectory,
 	}
 }
 

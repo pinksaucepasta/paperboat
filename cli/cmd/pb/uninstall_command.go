@@ -87,6 +87,7 @@ func uninstallCommand() *cobra.Command {
 			if err := refuseForegroundDaemonAsPID1(); err != nil {
 				return err
 			}
+			openSSHRoot, openSSHKept := platformKeptOpenSSH() // the runtime step removes the record
 			// Before any step: the system runtime step removes the folder the installed pb.exe runs from (Windows).
 			helper := stagePlatformUninstallHelper(command.Context())
 			defer helper.discardUnlessLaunched()
@@ -252,9 +253,9 @@ func uninstallCommand() *cobra.Command {
 				if len(account.Notes) > 0 {
 					result["notes"] = account.Notes
 				}
-				if root, kept := platformKeptOpenSSH(); kept {
+				if openSSHKept {
 					result["openssh_kept"] = true
-					result["openssh_path"] = root
+					result["openssh_path"] = openSSHRoot
 				}
 				if platformProductHandoffRequired() {
 					result["uninstalled"] = false
@@ -264,8 +265,8 @@ func uninstallCommand() *cobra.Command {
 				return writeCLIJSON(jsonWriter, result)
 			}
 			fmt.Fprintln(command.OutOrStdout(), platformUninstallSuccessMessage())
-			if root, kept := platformKeptOpenSSH(); kept {
-				fmt.Fprintln(command.OutOrStdout(), keptOpenSSHMessage(root))
+			if openSSHKept {
+				fmt.Fprintln(command.OutOrStdout(), keptOpenSSHMessage(openSSHRoot))
 			}
 			for _, inbox := range keptInboxes {
 				fmt.Fprintf(command.OutOrStdout(), "Kept your Paperboat Inbox at %s: it holds files you received. Delete it yourself when you no longer need them.\n", inbox)

@@ -321,3 +321,34 @@ func denyAccess(t *testing.T, image, sddl string) {
 		t.Fatalf("fixture: %d processes run %s, want 1", denied, image)
 	}
 }
+
+// pb uninstall runs from the installed pb.exe: it renames its folder aside and the helper removes that folder once pb ended. Only
+// a folder still in use then is left to the restart; other names stay.
+func TestHelperRemovesTheFolderTheRunningProgramSetAside(t *testing.T) {
+	requireElevatedForOwnedTree(t)
+	parent := longPathTempDir(t)
+	root := filepath.Join(parent, "Paperboat")
+	makeAdministratorsOwnedTreeRoot(t, root)
+	_, stop := startRunningImage(t, filepath.Join(root, "bin", "pb.exe"))
+	other := filepath.Join(parent, "Paperboat.delete-mine")
+	if err := os.Mkdir(other, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	registered := recordRestartDeletions(t)
+
+	if inUse, err := removeOwnedTreeInUse(root); err != nil || len(inUse) == 0 || len(*registered) != 0 {
+		t.Fatalf("first pass: in use %v, registered %v, err %v", inUse, *registered, err)
+	}
+	if atRestart, err := removeSetAsideIn(parent, 1); err != nil || !atRestart || len(*registered) == 0 {
+		t.Fatalf("still running: atRestart=%v registered %v err=%v", atRestart, *registered, err)
+	}
+	*registered = nil
+	stop()
+	if atRestart, err := removeSetAsideIn(parent, asideAttempts); err != nil || atRestart || len(*registered) != 0 {
+		t.Fatalf("after it ended: atRestart=%v registered %v err=%v", atRestart, *registered, err)
+	}
+	entries, err := os.ReadDir(parent)
+	if err != nil || len(entries) != 1 || entries[0].Name() != filepath.Base(other) {
+		t.Fatalf("left %v (%v), want only %s", entries, err, other)
+	}
+}

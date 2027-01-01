@@ -4,6 +4,8 @@ import (
 	"go/ast"
 	"go/parser"
 	"go/token"
+	"os"
+	"strings"
 	"testing"
 )
 
@@ -53,5 +55,17 @@ func TestUninstallStillCallsEveryG07CleanupStep(t *testing.T) {
 		if !callsIn(t, "uninstall_command.go", want.fn, want.call) {
 			t.Errorf("%s no longer calls %s: uninstall would leave G-07 leftovers", want.fn, want.call)
 		}
+	}
+}
+
+// The runtime step removes the record of the OpenSSH that stays, so uninstall reads it first.
+func TestUninstallReadsTheKeptOpenSSHBeforeItsSteps(t *testing.T) {
+	source, err := os.ReadFile("uninstall_command.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	read, steps := strings.Index(string(source), "platformKeptOpenSSH()"), strings.Index(string(source), "performUninstallCleanupShowing(command")
+	if read < 0 || steps < read || strings.Count(string(source), "platformKeptOpenSSH()") != 1 {
+		t.Fatalf("the record is read at %d, the steps start at %d", read, steps)
 	}
 }
