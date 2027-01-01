@@ -6,6 +6,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/server/internal/analytics"
 	"github.com/pinksaucepasta/paperboat/server/internal/backupplan"
+	"github.com/pinksaucepasta/paperboat/server/internal/config"
 	"github.com/pinksaucepasta/paperboat/server/internal/filestorage"
 	"github.com/pinksaucepasta/paperboat/server/internal/links"
 	"github.com/pinksaucepasta/paperboat/server/internal/logdays"
@@ -159,6 +160,9 @@ func registerOperatorBackupPlan(mux *http.ServeMux, opts Options) {
 		out, err := backupplan.Read(r.Context(), opts.SettingsStore.Pool())
 		if err != nil {
 			return err
+		}
+		if opts.Config.Environment == config.EnvironmentDevelopment { // pbh sets production
+			out = out.WithoutPbh()
 		}
 		return data(w, out)
 	})

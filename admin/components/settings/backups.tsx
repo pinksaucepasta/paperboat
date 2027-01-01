@@ -17,7 +17,7 @@ type Plan = Schemas["BackupPlan"]
 
 const path = "/v1/admin/settings/backups"
 const own = "own"
-const states: Plan["state"][] = ["off", "on", "unknown", "elsewhere"]
+const states: Plan["state"][] = ["off", "on", "unknown", "elsewhere", "none"]
 const schedules = [
   { value: "0 * * * *", label: "Every hour" },
   { value: "0 1 * * *", label: "Every day at 01:00" },
@@ -47,6 +47,10 @@ export function Backups() {
       ) : state === "off" ? (
         <p className="text-sm text-muted-foreground">
           The database is not backed up. Run pbh on its machine and choose where backups go.
+        </p>
+      ) : state === "none" ? (
+        <p className="text-sm text-muted-foreground">
+          Nothing backs up the database: this server wasn’t installed with pbh.
         </p>
       ) : state === "unknown" ? (
         <p className="text-sm text-muted-foreground">The database’s machine has not reported yet.</p>
