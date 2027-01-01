@@ -3,7 +3,7 @@
 The machine's own `pb --json` lists every command, `pb <command> --help --json` lists its flags; both are compared with
 the manual pages of the commit the pb under test was built from (cli/internal/manpages/man/man1/pb*.1 at the build manifest's commit, never the
 harness checkout, which may be another commit). Every mismatch is listed.
-the common refusals (signed out, unknown machine, offline machine, a workspace the account is not in, a bad
+The common refusals (signed out, unknown machine, offline machine, a workspace the account is not in, a bad
 flag, a bad subcommand; no machine name is refused, any name is sanitized) run in text and with --json; each says what failed and what to do next, JSON has a code, and nothing
 shows a raw Go error or a bare server error. A plan limit is not reachable on a throwaway Free account (limits of 100+)."""
 from e2e.core import platforms as P
