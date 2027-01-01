@@ -77,12 +77,3 @@ func WindowsPaths(stateRoot, ownerSID string) (Paths, error) {
 		LockPath:    filepath.Join(stateRoot, "daemon.lock"),
 	}, nil
 }
-
-// RemovalCandidates lists the state root CurrentPaths resolves, which it never creates.
-func RemovalCandidates(uid int) []string {
-	paths, err := CurrentPaths(uid)
-	if err != nil {
-		return nil
-	}
-	return []string{paths.StateRoot}
-}

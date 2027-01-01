@@ -4071,7 +4071,6 @@ local_system
 local_time
 local_transport_unavailable
 localapi
-localappdata
 localdaemon
 localhost
 locally

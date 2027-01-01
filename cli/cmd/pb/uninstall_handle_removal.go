@@ -18,10 +18,10 @@ import (
 func removeBelowDirectory(parent *os.Root, name, path string, preserved []string, owned ownedpaths.Tree, check func(directory *os.Root, path string) error) (kept bool, result error) {
 	for _, keep := range preserved {
 		keep = filepath.Clean(keep)
-		if pathWithinOrEqual(keep, path) {
+		if ownedpaths.Within(keep, path) {
 			return true, nil // the Inbox, or something in it
 		}
-		kept = kept || pathWithinOrEqual(path, keep)
+		kept = kept || ownedpaths.Within(path, keep)
 	}
 	info, err := parent.Lstat(name)
 	if errors.Is(err, os.ErrNotExist) {

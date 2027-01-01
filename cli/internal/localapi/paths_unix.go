@@ -93,8 +93,3 @@ func ensureOwnerDirectory(path string, uid int) error {
 	}
 	return nil
 }
-
-// RemovalCandidates lists the local API state root CurrentPaths resolves, without creating it.
-func RemovalCandidates(int) []string {
-	return []string{resolve(statedir.UserOverride).StateRoot}
-}

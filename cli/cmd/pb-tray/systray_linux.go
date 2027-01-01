@@ -8,7 +8,6 @@ import (
 	"log"
 	"os"
 	"os/exec"
-	"path/filepath"
 	"strings"
 	"sync"
 	"time"
@@ -118,12 +117,8 @@ func (d *notifier) setup(click func(string)) {
 		return
 	}
 	d.conn, d.actions = conn, map[uint32]string{}
-	//paperboat:allow-source-policy raw-user-path owner=menubar reason=per-account-notification-icon-cache
-	if dir, err := os.UserCacheDir(); err == nil {
-		path := filepath.Join(dir, "Paperboat", "paperboat.png")
-		if os.MkdirAll(filepath.Dir(path), 0o700) == nil && os.WriteFile(path, tray.AppIconPNG(128), 0o600) == nil {
-			d.icon = path
-		}
+	if path, err := appFile("paperboat.png"); err == nil && os.WriteFile(path, tray.AppIconPNG(128), 0o600) == nil {
+		d.icon = path
 	}
 	_ = conn.AddMatchSignal(dbus.WithMatchInterface("org.freedesktop.Notifications"), dbus.WithMatchMember("ActionInvoked"))
 	_ = conn.AddMatchSignal(dbus.WithMatchInterface("org.freedesktop.Notifications"), dbus.WithMatchMember("NotificationClosed"))

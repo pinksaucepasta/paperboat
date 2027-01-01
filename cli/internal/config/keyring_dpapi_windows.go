@@ -17,6 +17,7 @@ import (
 	"unsafe"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/atomicfile"
+	"github.com/pinksaucepasta/paperboat/cli/internal/userpaths"
 	"github.com/pinksaucepasta/paperboat/cli/internal/windowssecurity"
 	"github.com/pinksaucepasta/paperboat/shared/reporting"
 	"golang.org/x/sys/windows"
@@ -44,11 +45,11 @@ func dpapiSecretPath(ref string) (string, string, error) {
 }
 
 func dpapiCredentialDirectory() (string, error) {
-	base := strings.TrimSpace(os.Getenv("LOCALAPPDATA"))
-	if base == "" || !filepath.IsAbs(base) {
+	directory, err := userpaths.Cache("credentials")
+	if err != nil {
 		return "", ErrCredentialStoreUnavailable
 	}
-	return filepath.Join(filepath.Clean(base), "Paperboat", "credentials"), nil
+	return directory, nil
 }
 
 func currentUserCredentialSDDL() (string, error) {

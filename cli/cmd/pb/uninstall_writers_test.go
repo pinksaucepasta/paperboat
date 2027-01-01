@@ -1,5 +1,3 @@
-//go:build !windows
-
 package main
 
 import (
@@ -7,6 +5,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 	"time"
 
@@ -18,20 +17,25 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/diagnostics"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/bootstrap"
 	helperconfig "github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/config"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/store"
+	"github.com/pinksaucepasta/paperboat/cli/internal/ownedpaths"
 	"github.com/pinksaucepasta/paperboat/cli/internal/preferences"
 	"github.com/pinksaucepasta/paperboat/cli/internal/recipekey"
 	"github.com/pinksaucepasta/paperboat/cli/internal/userpaths"
 	"github.com/spf13/cobra"
 )
 
-// What the real writers create in a home goes, the user's own files and links next to it stay.
+// The disk is the same before the real writers ran and after uninstall, but for the person's own files. Nobody lists what a
+// writer makes: every folder that appears in Paperboat's own place gets a file and a folder no list can know, as a new
+// feature would leave them, and those must go too.
 func TestUninstallRemovesEverythingTheWritersCreated(t *testing.T) {
 	t.Cleanup(xdg.Reload) // first, so it runs last: after t.Setenv put the process's own HOME and XDG_* back
 	home := isolatedReplacementNote(t)
 	// Config, credentials and runtime state live below statedir now; keep it inside this home so the walk below
 	// sees everything the writers made.
 	t.Setenv(localtestroot.EnvName, home)
+	t.Setenv("USERPROFILE", home)
 	t.Setenv("XDG_CACHE_HOME", filepath.Join(home, ".cache"))
 	t.Setenv("XDG_DATA_HOME", filepath.Join(home, ".local", "share"))
 	t.Setenv("XDG_RUNTIME_DIR", filepath.Join(home, "run"))
@@ -60,8 +64,9 @@ func TestUninstallRemovesEverythingTheWritersCreated(t *testing.T) {
 	const issuer = "https://api.example.test"
 	must(profiles.SavePeerNetworkRelays(issuer, "account", "endpoint", []byte("{}")))
 	must(profiles.Save(config.Profile{Version: 1, Issuer: issuer, CLIClientSessionID: "session"}, config.Credential{AccessToken: "a", RefreshToken: "r"}))
-	policy, err := userpaths.Cache("paperboat/update-policy")
-	must(err)
+	menu := &trayFeed{deps: trayFeedDeps{prefPath: trayPrefPath}}
+	must(menu.writePref(func(pref *trayPref) { pref.Hidden = true }))
+	policy := filepath.Join(statedir.CacheDir(), "update-policy")
 	must(saveCLIUpdatePolicy(filepath.Join(policy, "0000000000000000000000000000000000000000000000000000000000000000.json"), api.UpdatePolicy{Schema: "paperboat.client-update-policy/v1"}))
 	root, err := helperconfig.DefaultStateRoot(os.Getenv)
 	must(err)
@@ -69,17 +74,38 @@ func TestUninstallRemovesEverythingTheWritersCreated(t *testing.T) {
 	database, err := store.Open(t.Context(), store.Config{Root: root})
 	must(err)
 	must(database.Close())
-	recorder, err := diagnostics.NewRecorder(diagnostics.DiskConfig{Directory: filepath.Join(filepath.Dir(root), "diagnostics"), OwnerUID: os.Geteuid(), Clock: time.Now})
+	recorder, err := diagnostics.NewRecorder(diagnostics.DiskConfig{Directory: filepath.Join(root, "daemon", "diagnostics"), OwnerUID: os.Geteuid(), Clock: time.Now})
 	must(err)
 	must(recorder.Close())
 
-	// Every other directory Paperboat made holds a file and a link of the user.
+	var made []string
+	must(filepath.WalkDir(statedir.Base(), func(path string, entry fs.DirEntry, err error) error {
+		if err == nil && entry.IsDir() {
+			made = append(made, path)
+		}
+		return err
+	}))
+	if len(made) < 5 {
+		t.Fatalf("the writers made only %v", made)
+	}
+	for _, directory := range made {
+		must(os.Mkdir(filepath.Join(directory, "forgotten"), 0o700))
+		must(os.WriteFile(filepath.Join(directory, "forgotten", "events-1"), nil, 0o600))
+		must(os.WriteFile(filepath.Join(directory, "forgotten.json"), nil, 0o600))
+	}
+
+	// The person's own file and link in every folder that is in the account's own folders.
 	foreign := []string{}
-	for _, directory := range []string{filepath.Dir(configPath), credentials, root, filepath.Dir(policy)} {
+	for _, directory := range userpaths.Folders() {
+		must(os.MkdirAll(directory, 0o700))
 		file, link := filepath.Join(directory, "mine.key"), filepath.Join(directory, "mine-link")
 		must(os.WriteFile(file, []byte("kept"), 0o600))
-		must(os.Symlink(home, link))
-		foreign = append(foreign, file, link)
+		foreign = append(foreign, file)
+		if err := os.Symlink(home, link); err == nil {
+			foreign = append(foreign, link)
+		} else if runtime.GOOS != "windows" {
+			t.Fatal(err)
+		}
 	}
 	command := &cobra.Command{}
 	command.Flags().String("config", "", "")
@@ -89,7 +115,7 @@ func TestUninstallRemovesEverythingTheWritersCreated(t *testing.T) {
 		paths, err := userPaperboatRemovalPaths(command)
 		must(err)
 		for _, path := range paths {
-			must(removePathPreserving(path, nil))
+			must(ownedpaths.Remove(path, nil))
 		}
 	}
 	remove()
@@ -110,7 +136,7 @@ func TestUninstallRemovesEverythingTheWritersCreated(t *testing.T) {
 		must(os.Remove(path))
 	}
 	remove()
-	for _, directory := range []string{filepath.Dir(configPath), root, filepath.Dir(policy)} {
+	for _, directory := range append(userpaths.Folders(), statedir.UserDir()) {
 		if _, err := os.Lstat(directory); !errors.Is(err, os.ErrNotExist) {
 			t.Errorf("%s survived: %v", directory, err)
 		}

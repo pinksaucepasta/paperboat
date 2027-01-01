@@ -22,6 +22,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/pinksaucepasta/paperboat/cli/internal/userpaths"
 	"github.com/pinksaucepasta/paperboat/shared/reporting"
 )
 
@@ -428,6 +429,7 @@ func discoverLinuxNSSDatabases(home string) ([]linuxNSSDatabase, error) {
 		return nil
 	}
 
+	//paperboat:allow-source-policy raw-user-path owner=machineguard reason=the-browsers-own-certificate-stores
 	dataHome := os.Getenv("XDG_DATA_HOME")
 	if dataHome == "" || !filepath.IsAbs(dataHome) {
 		dataHome = filepath.Join(canonicalHome, ".local", "share")
@@ -842,12 +844,11 @@ func clearLinuxUserTrustCache() {
 // linuxUserTrustStatePath is the account's browser trust receipts folder, <config>/paperboat/machineguard/trusted-ca,
 // with <config> inside home.
 func linuxUserTrustStatePath(home string) string {
-	//paperboat:allow-source-policy raw-user-path owner=machineguard reason=user-daemon-home-validated
-	config, err := os.UserConfigDir()
-	if err != nil || config == "" || !filepath.IsAbs(config) || !pathWithin(home, filepath.Clean(config)) {
-		config = filepath.Join(home, ".config")
+	path, err := userpaths.Config("machineguard/trusted-ca")
+	if err != nil || !pathWithin(home, path) {
+		return filepath.Join(home, ".config", "paperboat", "machineguard", "trusted-ca")
 	}
-	return filepath.Join(config, "paperboat", "machineguard", "trusted-ca")
+	return path
 }
 
 func linuxUserTrustStateDirectory(home string, uid uint32, create bool) (string, error) {

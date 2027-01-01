@@ -26,6 +26,8 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/inbox"
 	"github.com/pinksaucepasta/paperboat/cli/internal/machineguard"
 	"github.com/pinksaucepasta/paperboat/cli/internal/managedssh"
+	"github.com/pinksaucepasta/paperboat/cli/internal/ownedpaths"
+	"github.com/pinksaucepasta/paperboat/cli/internal/userpaths"
 )
 
 // ErrLoginUserGone means the recorded login user no longer exists; its home is left alone.
@@ -34,7 +36,8 @@ var ErrLoginUserGone = errors.New("the recorded login user no longer exists")
 // CleanUserHome removes what pb created in the calling account's home: the shell hook line (envhook), pb's unchanged skill
 // for AI agents (agentskill), the SSH config
 // include, pb's managed identity and certificates and its ~/.ssh locks (managedssh), the local root the machine guard put in the
-// account's browser certificate stores (Linux NSS: Chrome, Firefox), and the Inbox only when it holds no user file
+// account's browser certificate stores (Linux NSS: Chrome, Firefox), pb's files in the account's configuration and cache
+// folders (ownedpaths), and the Inbox only when it holds no user file
 // (inbox.Settle). It runs as the login user and refuses to run for another account's home. Nothing follows a link:
 // each helper checks the file it edits (owner = the home's owner, no symlink).
 func CleanUserHome() error {
@@ -82,12 +85,21 @@ func CleanUserHome() error {
 	// Bounded below cleanHomeAsLoginUser's 30 s for this process; each NSS write needs 10 s of it (nssWriteBudget).
 	trustCtx, cancel := context.WithTimeout(context.Background(), 25*time.Second)
 	defer cancel()
+	var kept []string
 	if err := cleanupBrowserTrust(trustCtx); err != nil {
 		result = errors.Join(result, fmt.Errorf("browser certificate trust: %w", err))
+		if receipts, pathErr := userpaths.Config("machineguard"); pathErr == nil {
+			kept = append(kept, receipts) // the next uninstall undoes the trust from them
+		}
 	}
 	received, err := inbox.DefaultPath()
 	if err != nil {
 		return errors.Join(result, err)
+	}
+	for _, folder := range userpaths.Folders() {
+		if err := ownedpaths.Remove(folder, append(kept, received)); err != nil {
+			result = errors.Join(result, fmt.Errorf("Paperboat's files in %s: %w", folder, err))
+		}
 	}
 	inbox.Settle([]string{received}) // a non-empty Inbox stays: it holds received files
 	return result

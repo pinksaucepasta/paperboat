@@ -47,7 +47,6 @@ func TestUninstallStillCallsEveryG07CleanupStep(t *testing.T) {
 		{"uninstallCommand", "stopForegroundDaemons"}, // a no-systemd pb daemon --foreground outlives OpUninstall
 		{"uninstallCommand", "RemoveUserSupervisor"},  // the detached user supervisor's definition
 		{"purgeUserPaperboatState", "removeSessionOwnerRuntime"},
-		{"purgeUserPaperboatState", "pruneEmptyParent"},
 	} {
 		if !callsIn(t, "uninstall_command.go", want.fn, want.call) {
 			t.Errorf("%s no longer calls %s: uninstall would leave G-07 leftovers", want.fn, want.call)

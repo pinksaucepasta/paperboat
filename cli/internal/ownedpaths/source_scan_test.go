@@ -1,6 +1,7 @@
 package ownedpaths
 
 import (
+	"io/fs"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -9,79 +10,70 @@ import (
 	"testing"
 )
 
-// The packages that write into the host runtime's state root (--state-root), and the expressions they name it by.
-var stateRootWriters = map[string]*regexp.Regexp{
-	"../hostruntime/enrollment": regexp.MustCompile(`^((\w+\.)*[sS]tateRoot|root|b\.root)$`),
-	"../hostruntime/identity":   regexp.MustCompile(`^(\w+\.)*StateRoot$`),
-	"../hostruntime/bootstrap":  regexp.MustCompile(`^stateRoot$`),
-	"../hostruntime/runtime":    regexp.MustCompile(`^((\w+\.)*StateRoot|s\.stateRoot|s\.config\.stateRoot)$`),
-}
+// Folders whose StateRoot is another place than the host runtime's state root: the local API's (<root>/daemon), a config
+// sync assignment's, the Windows sshd's, the updater's and a load test's.
+var otherStateRoots = []string{"localapi", "localdaemon", "daemoncmd", "exitnode", "configsync", "windowsopenssh", "rootupdate", "hostinstall", "loadsim"}
 
+// stateRootNames is a path built below the state root, by the names the code gives that folder.
 var (
-	stateRootJoin  = regexp.MustCompile(`(?:filepath\.Join|StateFile)\(([\w.]+),\s*("[^"]+"|\w+)`)
-	nameConstant   = regexp.MustCompile(`(?m)^\s*(\w+)\s*=\s*("[^"]+")`)
-	hostdConstants = regexp.MustCompile(`(?m)^\s*(?:const\s+)?(\w+File)\s*=\s*("[^"]+")`)
+	stateRootNames = regexp.MustCompile(`(?:filepath\.Join|StateFile)\(((?:\w+\.)*(?:[sS]tateRoot|root)), ((?:"[^"]+"|\w+)(?:, (?:"[^"]+"|\w+))*)\)`)
+	nameConstant   = regexp.MustCompile(`(?m)^\s*(?:const\s+)?(\w+)\s*=\s*("[^"]+")`)
 )
 
-// TestStateRootFilesAreOwned fails when code writes a name into the host runtime state root (or hostd's directory) that
-// ownedpaths does not list, so `pb uninstall` would leave it behind.
+// A person can put the state root anywhere (--state-root), so its names are listed. This fails when code anywhere in the
+// CLI builds a path below it that uninstall would leave.
 func TestStateRootFilesAreOwned(t *testing.T) {
-	checked := 0
-	for directory, root := range stateRootWriters {
-		files, err := filepath.Glob(filepath.Join(directory, "*.go"))
-		if err != nil || len(files) == 0 {
-			t.Fatalf("no sources in %s: %v", directory, err)
+	packages := map[string][]string{}
+	if err := filepath.WalkDir("../..", func(path string, entry fs.DirEntry, err error) error {
+		if err != nil || entry.IsDir() || !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
+			return err
 		}
+		raw, err := os.ReadFile(path)
+		packages[filepath.Dir(path)] = append(packages[filepath.Dir(path)], string(raw))
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range otherStateRoots {
+		for directory := range packages {
+			if filepath.Base(directory) == name {
+				delete(packages, directory)
+			}
+		}
+	}
+	checked := 0
+	for directory, sources := range packages {
 		constants := map[string]string{}
-		var sources []string
-		for _, file := range files {
-			if strings.HasSuffix(file, "_test.go") {
-				continue
-			}
-			raw, err := os.ReadFile(file)
-			if err != nil {
-				t.Fatal(err)
-			}
-			sources = append(sources, string(raw))
-			for _, match := range nameConstant.FindAllStringSubmatch(string(raw), -1) {
+		for _, source := range sources {
+			for _, match := range nameConstant.FindAllStringSubmatch(source, -1) {
 				constants[match[1]], _ = strconv.Unquote(match[2])
 			}
 		}
 		for _, source := range sources {
-			for _, match := range stateRootJoin.FindAllStringSubmatch(source, -1) {
-				if !root.MatchString(match[1]) {
+			for _, match := range stateRootNames.FindAllStringSubmatch(source, -1) {
+				// The local API calls its own folder paths.StateRoot; only enrollment calls the state root "root".
+				if strings.Contains(strings.ToLower(match[1]), "paths.") || strings.HasSuffix(match[1], "root") && filepath.Base(directory) != "enrollment" {
 					continue
 				}
-				name, err := strconv.Unquote(match[2])
-				if err != nil {
-					var ok bool
-					if name, ok = constants[match[2]]; !ok {
-						continue // a variable computed at run time
+				tree, owned := hostRuntime, true
+				for _, part := range strings.Split(match[2], ", ") {
+					name, err := strconv.Unquote(part)
+					if err != nil {
+						name = constants[part]
 					}
-				}
-				checked++
-				if _, ok := hostRuntime.Child(name); !ok {
-					t.Errorf("%s writes %q into the state root; add it to hostRuntime in ownedpaths.go", directory, name)
+					if name == "" {
+						break // computed at run time
+					}
+					if tree, owned = tree.Child(name); !owned {
+						t.Errorf("%s writes %s into the state root; add it to hostRuntime in ownedpaths.go", directory, match[2])
+						break
+					}
+					checked++
 				}
 			}
 		}
 	}
-	if checked < 20 {
-		t.Fatalf("source scan matched only %d state-root names; the pattern no longer finds the writers", checked)
-	}
-	raw, err := os.ReadFile("../hostruntime/hostdproto/owner_switch.go")
-	if err != nil {
-		t.Fatal(err)
-	}
-	hostd := hostRuntime["hostd"]
-	matches := hostdConstants.FindAllStringSubmatch(string(raw), -1)
-	if len(matches) == 0 {
-		t.Fatal("no hostd file names found in hostdproto")
-	}
-	for _, match := range matches {
-		name, _ := strconv.Unquote(match[2])
-		if _, ok := hostd.Child(name); !ok {
-			t.Errorf("hostd writes %q; add it to hostRuntime[\"hostd\"] in ownedpaths.go", name)
-		}
+	if checked < 40 {
+		t.Fatalf("the scan found only %d state root names; the pattern no longer finds the writers", checked)
 	}
 }
