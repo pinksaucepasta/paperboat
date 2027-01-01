@@ -531,7 +531,7 @@ func TestCopyWindowsUninstallHelperVerifiesExactBytes(t *testing.T) {
 
 func TestRemovePathPreservingIsCaseInsensitiveOnWindows(t *testing.T) {
 	root := filepath.Join(t.TempDir(), "Paperboat")
-	inboxPath := filepath.Join(root, "State", "Paperboat Inbox")
+	inboxPath := filepath.Join(root, "MachineGuard", "Paperboat Inbox")
 	if err := os.MkdirAll(inboxPath, 0o700); err != nil {
 		t.Fatal(err)
 	}

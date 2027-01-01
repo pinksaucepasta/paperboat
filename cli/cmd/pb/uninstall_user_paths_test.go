@@ -36,7 +36,7 @@ func TestUninstallRemovesTheDaemonRuntimeRoot(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := os.Lstat(daemonState); !os.IsNotExist(err) || slices.Contains(paths, daemonState) {
+	if _, err := os.Lstat(daemonState); !os.IsNotExist(err) || slices.Contains(paths, statedir.UserDir()) {
 		t.Fatalf("resolving removal paths created or listed a missing local API root: %v %v", err, paths)
 	}
 	if entries, _ := os.ReadDir(runtimeDir); len(entries) != 0 {
@@ -55,8 +55,8 @@ func TestUninstallRemovesTheDaemonRuntimeRoot(t *testing.T) {
 			t.Fatalf("the local API keeps %s outside statedir, which uninstall would leave behind", path)
 		}
 	}
-	if paths, err = userPaperboatRemovalPaths(command); err != nil || !slices.Contains(paths, daemonState) {
-		t.Fatalf("%s is not removed on uninstall: %v %v", daemonState, paths, err)
+	if paths, err = userPaperboatRemovalPaths(command); err != nil || !slices.Contains(paths, statedir.UserDir()) {
+		t.Fatalf("%s is not removed on uninstall: %v %v", statedir.UserDir(), paths, err)
 	}
 }
 
