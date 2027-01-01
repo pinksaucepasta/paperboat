@@ -109,6 +109,7 @@ func (s *Directory) Save(v Session) (resultErr error) {
 	if len(raw) > MaxSessionBytes {
 		return errors.New("SDK session state exceeds its size limit")
 	}
+	//paperboat:allow-source-policy atomic-replacement owner=sessionstate reason=synced-private-temp-same-directory
 	file, err := os.CreateTemp(s.path, ".sdk-session-*")
 	if err != nil {
 		return err
