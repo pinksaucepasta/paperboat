@@ -170,7 +170,9 @@ func TestOpenBrowserThroughExitUseAndOff(t *testing.T) {
 			if err != nil {
 				t.Fatalf("%s: %v", step.name, err)
 			}
-			if open := site.Open(what, from); open != 0 {
+			// The page starts the next one only once the former has ended. macOS: the site hears of that when it next sends, and
+			// it sends nothing on the socket.
+			if open := site.Open(what, from); open != 0 && (what != browsertest.Socket || runtime.GOOS != "darwin") {
 				t.Fatalf("%s: a %s still runs over the %s way", step.name, what, from)
 			}
 			t.Logf("%s: the open %s goes the new way after %s more", step.name, what, took.Round(10*time.Millisecond))

@@ -67,6 +67,7 @@ func TestOpenBrowserFollowsTheExitNode(t *testing.T) {
 		{"off", directPAC, browsertest.Direct, browsertest.Exit},
 		{"on again", on, browsertest.Exit, browsertest.Direct},
 	} {
+		downloads, sockets := site.Started(browsertest.Download, step.way), site.Started(browsertest.Socket, step.way)
 		register(step.body)
 		took, err := site.WaitNext(browsertest.Tick, step.way, site.Started(browsertest.Tick, step.way), 15*time.Second)
 		if err != nil {
@@ -79,9 +80,12 @@ func TestOpenBrowserFollowsTheExitNode(t *testing.T) {
 		if late := site.Started(browsertest.Tick, step.left) - before; late != 0 {
 			t.Fatalf("exit node %s: %d requests still went the %s way", step.name, late, step.left)
 		}
-		for _, what := range []string{browsertest.Download, browsertest.Socket} {
-			if open := site.Open(what, step.left); step.left == browsertest.Direct && open != 0 {
-				t.Fatalf("exit node %s: a %s that was open still runs directly", step.name, what)
+		if step.name != "on" {
+			continue // from here on they run through the exit node, whose streams hostd ends; there is none here
+		}
+		for what, before := range map[string]int{browsertest.Download: downloads, browsertest.Socket: sockets} {
+			if _, err := site.WaitNext(what, step.way, before, 15*time.Second); err != nil { // the page starts it once the former has ended
+				t.Fatalf("exit node %s: what was open still runs directly: %v", step.name, err)
 			}
 		}
 	}
