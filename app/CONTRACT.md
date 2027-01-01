@@ -35,7 +35,7 @@ EventChannel `paperboat/events`: stream of `Map` with key `type`.
 
 | Name | Args | Result |
 |---|---|---|
-| `core.init` | `{serverUrl, reportingDsn, release}` (both from `--dart-define=PAPERBOAT_MOBILE_DSN`/`PAPERBOAT_RELEASE`; empty = no reporting) | `{signedIn: bool, account?: Account, vpn: VpnState, serverUrl, customServer: bool, localDomain: String ("" until known), workspace?: {id, name, kind} (signed in only), updateRequired: bool (the server refused this app version), errorReports: bool (the core's last choice), reportsAllowed: bool (at least one account is signed in on this device and every one is on the build's own server; only then error reports go to Paperboat), reportsToServer: bool (the account in use is on a server of its own: error reports go there, `reporting.event`), notice?: String (what a stopped process was sending or sharing, said once)}`. Sends that failed and wait for Retry come again as `transfer` events |
+| `core.init` | `{serverUrl, reportingDsn, release}` (both from `--dart-define=PAPERBOAT_MOBILE_DSN`/`PAPERBOAT_RELEASE`; empty = no reporting) | `{signedIn: bool, account?: Account, vpn: VpnState, serverUrl, customServer: bool, localDomains: [String] (empty until known), workspace?: {id, name, kind} (signed in only), updateRequired: bool (the server refused this app version), errorReports: bool (the core's last choice), reportsAllowed: bool (at least one account is signed in on this device and every one is on the build's own server; only then error reports go to Paperboat), reportsToServer: bool (the account in use is on a server of its own: error reports go there, `reporting.event`), notice?: String (what a stopped process was sending or sharing, said once)}`. Sends that failed and wait for Retry come again as `transfer` events |
 | `server.set` | `{url}` (signed out only; an https origin, checked to answer `/v1/client-configuration`; `""` = the build's server) | same as `core.init`; Kotlin reopens the core on the chosen server. Sign-out returns to the build's server |
 | `signIn.start` | `{deviceName?: String}` (the name the person gave this device, at most 120 bytes without line breaks; absent or blank keeps the model name the app started with; it is sent as the sign-in's `client_label`, which every machine list shows) | `{userCode, verificationUri, verificationUriComplete, expiresIn: int}` — Dart opens `verificationUriComplete` with `browser.open` |
 | `signIn.wait` | `{}` | `{account: Account}` when approved (while it waits Kotlin holds the process in the foreground with a "Signing in to Paperboat" notification, as Tailscale's login: type systemExempted with VPN consent, shortService before it; then Android 13+ is asked to allow notifications, so the account and VPN notices below can show). Errors: `access_denied`, `expired`, `cancelled`, `network` |
@@ -49,7 +49,7 @@ EventChannel `paperboat/events`: stream of `Map` with key `type`.
 | `reporting.event` | `{type, file?, function?, line?: int, reference?}` | `null`: an error of the app's own code, for the account's own server; the core sends its type and place, nothing else. Ignored unless `reportsToServer` and reports are on |
 | `app.foreground` | `{foreground: bool}` | `null`: tells the core whether the app is on screen. The core holds one long poll for the signed-in account (`POST /v1/account/events/wait`) and emits `data.changed` when something moved. The wait is also what says the phone is online: `false` with the VPN off stops it and says goodbye (`PUT /v1/apps/{id}/device {offline: true}`), with the VPN on it goes on for the inventory alone, which moves when a file waits for this phone; `true` asks at once for what moved meanwhile. A new core assumes foreground; Android says `false` itself when the VPN or a push opened it with no screen. Go core (`cli/appcore/account_events.go`), default branch |
 | `machines.list` | `{}` | `{machines: [Machine], localDomain: String?, refusedDomain: String?, workspace: String (id)}`: `refusedDomain` is a domain the chosen server uses that this phone does not take from it; computers and app machines in the server's order (online first, then by name), the phone in hand too; `workspace` is the workspace the rows are from; drop a reply whose `workspace` is not the current one. Error `conflict` when the workspace changed while loading, `signed_out` when the device signed out meanwhile (the same for the lists named under `signOut`) |
-| `exit.list` | `{}` | `{machines: [{id, alias, online}], selected?: {id, alias, state: "active"\|"offline"\|"not_allowed"}}` |
+| `exit.list` | `{}` | `{machines: [{id, alias, online}], selected?: {id, alias, state: "active"\|"offline"\|"not_allowed"\|"sign_in_due"}}` |
 | `exit.set` | `{machineId: String}` (`""`: none) | `VpnState`; the running VPN takes the new routes (event `exit`, for Kotlin only) |
 | `vpn.routes` | `{}` | `{routes: [CIDR]}` for the TUN: the machines' range, and with an exit node every public address (Kotlin only) |
 | `service.wake` | `{serviceId}` | `null`: the publishing machine sends Wake-on-LAN; the server refuses who may not, and a host without a known MAC (codes `machine_offline`, `no_mac`) |
@@ -71,6 +71,9 @@ EventChannel `paperboat/events`: stream of `Map` with key `type`.
 | `terminal.end` | `{handle}` | `null` (ends the session on the machine) |
 | `terminal.theme` | `{}` | `{id}`: the account's default terminal theme, a theme's id or `automatic`. A phone's own choice stays in the app and wins over it |
 | `terminal.setTheme` | `{id}` | `{id}`: changes the account's default, for every browser and phone without a choice of its own |
+| `terminal.notices` | `{on: bool}` | `null`: this phone's choice to be told about terminals, which the server follows |
+| `core.state` | `{}` | as `core.init` (Kotlin only) |
+| `inbox.path` | `{}` | `{path}`: the folder received files are kept in (Kotlin only) |
 | `terminal.input` | `{handle, data: Uint8List}` | `null` (extra-keys row; the native view sends typed keys itself) |
 | `files.pick` | `{source?: "files"\|"folder"}` | `{files: [LocalFile]}` (system picker, or one folder of it; no permission; empty list if cancelled) |
 | `files.send` | `{machineId, files: [LocalFile], accessMode?, people?, lifetimeHours?}` | `{transferId}`; progress via events. With `accessMode` and `lifetimeHours` (as `machines.inboxShare`) it is a share: once the files arrived the core makes one link to them and puts it on `done`, so it needs no screen; more than one link takes is refused before anything is sent (`file_too_large`). A folder picked with `files.pick` stays readable until the process ends (Kotlin keeps the permission), because its files are opened one at a time. Four sends to machines and one to an app machine run at once, the rest wait (`waiting`); at most 100 are kept, failed ones that wait for Retry included |
@@ -154,8 +157,8 @@ When the server is older than the app, every failure its age can cause (a missin
 - `TrafficView {totalBytes, sentBytes (download), receivedBytes (upload), directBytes, relayBytes, edgeBytes, otherBytes, series: [{start, directBytes, relayBytes, edgeBytes, otherBytes}] (every day of the window, or every hour of one up to 48 h), rows: [{id, name, kind, upBytes, downBytes, directBytes, relayBytes, edgeBytes}]}` (rows: machines, `id` empty when removed and `name` is the tunnel's name or empty for Removed machine; with `machine`, its resources; most first)
 - `LocalFile {uri, name, size: int, folder?: bool}` (a folder, picked or shared, is listed when it is sent and arrives as a folder, as with `pb send`, on a computer or another app machine)
 - `InboxFile {id, name, size: int, receivedAt: String, fromMachine: String?, mime: String?, folder: String?, isFolder?: true, items?: int}` (`folder`: where on this device it was saved, null while it is only in the app; `isFolder` with `items`: a folder and how many things it holds)
-- `MachineInboxFile {id: String (16 hex), name, size: int, receivedAt: String, folder: bool, items: int}` (a file or folder in a machine's Inbox, at any depth, with its own id; `name` is the server's, shown only)
-- `TeamInboxRequest {requestId, sourceMachineId, sourceMachineName, destinationMachineId, destinationMachineName ("a removed machine" when gone), files: [{name, size: int}] (empty when stored), fileCount: int, totalBytes: int, stored: bool, expiresAt: String, decisionGeneration: int}`
+- `MachineInboxFile {id: String (16 hex), name, size: int, receivedAt: String, folder: bool, items: int, from: String}` (a file or folder in a machine's Inbox, at any depth, with its own id; `name` is the server's, shown only)
+- `TeamInboxRequest {requestId, senderName, sourceMachineId, sourceMachineName, destinationMachineId, destinationMachineName ("a removed machine" when gone), files: [{name, size: int}] (empty when stored), fileCount: int, totalBytes: int, stored: bool, expiresAt: String, decisionGeneration: int}`
 - `VpnState {state: "off"|"starting"|"on"|"stopping"|"error", message?: String, address?: "100.127.0.1", exit?: {id, alias, state} (the chosen exit node), privateDns?: String (Android Private DNS hostname, named with the VPN on or off: the app loads slowly or fails and machine names cannot resolve; the app says so at its top)}`
 
 ### Events (`type`)
@@ -169,7 +172,8 @@ When the server is older than the app, every failure its age can cause (a missin
 - `transfers` → `{active: int, incoming: int, outgoing: int, sent: int, size: int, name?: String}`: what is moving right now over every send, download from a machine's Inbox and file received in the background together (`preparing`, `sending` and `waiting` count; `done`, `failed` and `cancelled` do not, and a background receive that is cut short is dropped when its run ends). `sent` and `size` are the sums of the active transfers' bytes (`size` is 0 for those whose size is not known yet); `name` is there only while `active` is 1. Sent when `active` changes and at most every 500 ms while bytes move. The Android foreground service (data sync) and its progress notification follow this event alone: start it when `active` goes above 0, update the notification from `sent`/`size`, stop it at 0. The per-transfer `transfer` events stay for the Files page
 - `inbox` → `{}` (the inbox changed; reload)
 - `share` → `{files: [LocalFile]}` (files shared into the running app; those shared before it listens wait for `share.pending`, never both)
-- `open` → `{page: "files"}` (a file notification was tapped, sent once the app listens: show the Files page; the notice of a saved file opens that file instead. From Kotlin, `notify/FilesOpenActivity`, which is not exported)
+- `open` → `{page: "files"}` (a file notification was tapped, sent once the app listens: show the Files page; the notice of a saved file opens that file instead. From Kotlin, `notify/FilesOpenActivity`, which is not exported); `{page: "terminal", machineId, id, name, workspace}` (a terminal notification was tapped)
+- `terminal.attention` → `{terminals: [{id, since, machineId, machine, name, state, workspace, program?, message?}]}` (the terminals that need their person or finished long work, whenever that list changes; Kotlin posts the notifications)
 - `server` → `{address}` (a `paperboat://server?address=…` link was opened, from a self-hosted console or anywhere else; sent once the app listens). The app shows the address and changes nothing until the person agrees: then `server.set`, which checks it. Signed in, it only says to sign out first
 - `session` → `{signedIn: false, message: String}` (Paperboat confirmed it no longer accepts this device's sign-in: revoked in the console or by an administrator. The core has already stopped and removed the account as at sign-out, without asking the server again; the other saved accounts stay. Go to sign-in. Kotlin stops the VPN service and posts an account notification)
 - `update` → `{message: String}` (once per core: the server refused this app version; every refused call fails with code `update_required` and a sentence to update the app)
@@ -180,10 +184,10 @@ When the server is older than the app, every failure its age can cause (a missin
 
 ### Native terminal view
 
-Flutter `AndroidView(viewType: "paperboat/terminal", creationParams: {handle, fontSize: double, minFontSize: double, maxFontSize: double (the one range: pinch and the volume keys clamp to it), theme: {foreground, background, cursor, selection: 0xRRGGBB ints, palette: 16 ints}, volumeKeys: bool, bell: {sound, vibrate, notify, volume: 0..1, label}})`.
+Flutter `AndroidView(viewType: "paperboat/terminal", creationParams: {handle, fontSize: double, minFontSize: double, maxFontSize: double (the one range: pinch and the volume keys clamp to it), theme: {foreground, background, cursor, selection: 0xRRGGBB ints, palette: 16 ints}, volumeKeys: bool, covered: int (pixels at the bottom under the keyboard), bell: {sound, vibrate, notify, volume: 0..1, label}})`.
 Native side attaches the view to the terminal model for `handle` (model survives view recreation).
 Method channel `paperboat/terminal/<viewId>` for view-local calls: `setFontSize {size}`, `setTheme {foreground, background, cursor, selection, palette}` (the same map as the creation param),
-`focus {}`, `copy {}` (copies selection, returns `{copied: bool}`), `paste {}` (pastes clipboard as bracketed paste
+`setCovered {px}`, `focus {}`, `copy {}` (copies selection, returns `{copied: bool}`), `paste {}` (pastes clipboard as bracketed paste
 when the app enabled it), `selectAll {}`, `setModifiers {ctrl, alt, ctrlLock, altLock}` (a latch for the next typed key; a locked one stays on until turned off),
 `sendKey {key}` (a named key: `up`, `down`, `left`, `right`, `home`, `end`, `pageUp`, `pageDown`, `esc`, `tab`, `insert`,
 `delete`, `backspace`, `f1` to `f12`; encoded with the terminal's cursor mode and the latch), `sendText {text}`,
@@ -210,7 +214,7 @@ type Platform interface {          // implemented in Kotlin
     SecretGet(ref string) (string, error)   // "" + nil when missing
     SecretSet(ref, value string) error
     SecretDelete(ref string) error
-    Event(json string)                      // forwarded to the Dart events stream as is
+    Event(json string)                      // forwarded to the Dart events stream; Kotlin keeps push.missing itself
     TerminalOutput(handle string, data []byte)
     TerminalReset(handle string)            // before a full replay
     TerminalHistory(handle string, data []byte) // the terminal again, with older output; replaces it when not scrolled up
@@ -224,6 +228,9 @@ func (c *Core) SetDevice(model, osVersion, appVersion string) // once, right aft
 func (c *Core) Call(method, argsJSON string) (string, error)   // the JSON methods of §1 handled in Go
 func (c *Core) TerminalWrite(handle string, data []byte) error
 func (c *Core) TerminalResize(handle string, cols, rows int) error
+func (c *Core) TerminalFit(handle string) error                   // size the terminal to this view, when another window holds the size
+func (c *Core) TerminalVisible(handle string, visible bool) error // whether the terminal is on the screen
+func (c *Core) Close()                                            // stops everything, when the process ends
 func (c *Core) SendFiles(machineID string, filesJSON string) (string, error) // files carry detached fds: [{fd,name,size}], a folder its list instead: {name, folder: [{path, uri ("" for a folder), size}]}; returns {transferId}
 func (c *Core) SendFilesToShare(machineID, filesJSON, accessMode, people string, lifetimeHours int64) (string, error) // SendFiles that ends in one link
 func (c *Core) SendFilesLater(machineIDsJSON, filesJSON string) (string, error) // the same, to computers that are offline; returns {transferIds}
@@ -235,5 +242,5 @@ func (c *Core) CACertificatePEM() (string, error)
 func (c *Core) PlatformFailure(method, detail string) string // an unexpected Kotlin exception (detail = its class name only): reports it, returns its JSON error {"code","message","reference"} like any core error
 ```
 Kotlin `TerminalModel` (terminal writer) exposes: `TerminalRegistry.model(handle): TerminalModel`,
-`model.feed(ByteArray)`, `model.reset()`, and calls back `TerminalSink.write(ByteArray)` / `TerminalSink.resize(cols, rows)`,
-which the core plugin routes to `Core.TerminalWrite/TerminalResize`.
+`model.feed(ByteArray)`, `model.reset()`, `model.history(ByteArray)`, and calls back `TerminalSink.write(ByteArray)`, `resize(cols, rows)`, `fit()` and `visible(on)`,
+which the core plugin routes to `Core.TerminalWrite/TerminalResize/TerminalFit/TerminalVisible`.
