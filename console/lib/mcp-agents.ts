@@ -98,8 +98,12 @@ export const agentName = (client: Named) => givenName(client) ?? "AI agent"
 
 /** The site of a web address; undefined for anything else (an id, this computer, an app's own scheme). */
 export function webHost(address: string) {
-  const url = URL.canParse(address) ? new URL(address) : undefined
-  return url?.protocol === "https:" ? url.host : undefined
+  try {
+    const url = new URL(address)
+    return url.protocol === "https:" ? url.host : undefined
+  } catch {
+    return undefined
+  }
 }
 
 // --- Activity: events the server files under the "agents" area (connects, permissions, tool calls) ---
