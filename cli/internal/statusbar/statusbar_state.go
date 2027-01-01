@@ -138,7 +138,7 @@ func (b *Bar) Render(width int) string {
 // they remain visible until the responsible lifecycle reports recovery.
 func (b *Bar) Notice(message string) {
 	b.mu.Lock()
-	b.notice = safeLabel(message)
+	b.notice, b.shorter = safeLabel(message), nil
 	b.noticeUntil = time.Now().Add(b.noticeDuration)
 	b.loading = false
 	b.stopSpinnerLocked()
@@ -151,7 +151,7 @@ func (b *Bar) Notice(message string) {
 // message. It is used only for work that is actively progressing.
 func (b *Bar) Loading(message string) {
 	b.mu.Lock()
-	b.notice = safeLabel(message)
+	b.notice, b.shorter = safeLabel(message), nil
 	b.noticeUntil = time.Now().Add(b.noticeDuration)
 	b.loading = true
 	b.resetTimerLocked()
@@ -160,10 +160,15 @@ func (b *Bar) Loading(message string) {
 	b.mu.Unlock()
 }
 
-// LoadingPersistent shows active work until another notice or failure replaces it.
-func (b *Bar) LoadingPersistent(message string) {
+// LoadingPersistent shows active work until another notice or failure replaces it. shorter are the same message with less
+// in it, for a window message does not fit.
+func (b *Bar) LoadingPersistent(message string, shorter ...string) {
 	b.mu.Lock()
 	b.notice = safeLabel(message)
+	b.shorter = nil
+	for _, text := range shorter {
+		b.shorter = append(b.shorter, safeLabel(text))
+	}
 	b.noticeUntil = time.Time{}
 	b.loading = true
 	if b.timer != nil {

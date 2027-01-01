@@ -90,6 +90,7 @@ type Bar struct {
 	recording       bool // the team records this session: REC is always shown
 	layout          Layout
 	notice          string
+	shorter         []string // see LoadingPersistent
 	noticeUntil     time.Time
 	loading         bool
 	spinner         int
