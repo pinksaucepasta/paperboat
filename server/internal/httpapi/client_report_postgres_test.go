@@ -60,6 +60,8 @@ func TestClientReportsAreStoredAsTheReportersOwn(t *testing.T) {
 	f.exec(t, `INSERT INTO users(id,workos_subject,primary_email,status) VALUES($1,$1,$1||'@example.test','active')`, other.user)
 	mine := f.credentials(t, workspace.Scope{ID: "personal"})["pb session"]
 	theirs := other.credentials(t, workspace.Scope{ID: "personal"})["pb session"]
+	// theirs is the app's sign-in, with what it may do.
+	f.exec(t, `UPDATE cli_client_sessions SET scopes=string_to_array($2,' ') WHERE user_id=$1`, other.user, strings.Join(testAppScopes, " "))
 	const path = clientreport.Path
 
 	refused := reportJSON(t, aClientReport())
