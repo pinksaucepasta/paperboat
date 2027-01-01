@@ -14,6 +14,7 @@ abstract class TerminalSurfaceController {
   Future<void> paste();
   Future<void> selectAll();
   Future<void> focus();
+  Future<void> hideKeyboard();
   Future<void> setFontSize(double size);
   Future<void> setTheme(TerminalTheme theme);
 
@@ -196,6 +197,8 @@ class _ChannelController implements TerminalSurfaceController {
 
   @override
   Future<void> focus() => _channel.invokeMethod<void>('focus');
+  @override
+  Future<void> hideKeyboard() => _channel.invokeMethod<void>('hideKeyboard');
 
   @override
   Future<void> setFontSize(double size) =>

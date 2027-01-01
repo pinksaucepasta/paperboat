@@ -36,6 +36,8 @@ class FakeTerminalController implements TerminalSurfaceController {
 
   @override
   Future<void> focus() async => calls.add('focus');
+  @override
+  Future<void> hideKeyboard() async => calls.add('hideKeyboard');
 
   @override
   Future<void> setFontSize(double size) async => calls.add('size $size');
