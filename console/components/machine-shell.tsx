@@ -1,8 +1,7 @@
 "use client"
 
 import { Skeleton } from "@/components/ui/skeleton"
-import { MachineTags, noTagsLine } from "@/components/machine-tags"
-import { ListOrEmpty } from "@/components/list-or-empty"
+import { MachineTags } from "@/components/machine-tags"
 import { LaptopIcon, PlusIcon, ShareNetworkIcon } from "@phosphor-icons/react"
 import Link from "next/link"
 import { useParams, usePathname, useRouter, useSelectedLayoutSegment } from "next/navigation"
@@ -234,9 +233,7 @@ export function MachineSkeleton({ machineId, children }: { machineId?: string; c
               <Skeleton className="mr-1 size-6 shrink-0" />
               {alias ? <PageTitle>{alias}</PageTitle> : <TextSkeleton line="text-2xl" className="w-48" />}
             </div>
-            <ListOrEmpty name={noTagsLine} isEmpty={undefined} empty={null}>
-              <TextSkeleton className="w-16" />
-            </ListOrEmpty>
+            <TextSkeleton className="w-16" />
           </div>
           <div className="flex gap-4">
             {/* Share is there for your own machines in Personal, the usual case. */}

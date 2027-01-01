@@ -1,6 +1,5 @@
 "use client"
 
-import { useLastCount } from "@/lib/last-count"
 import { TextSkeleton } from "@/components/skeletons"
 import { PencilSimpleIcon, PlusIcon } from "@phosphor-icons/react"
 import { useMutation, useQueryClient } from "@tanstack/react-query"
@@ -51,31 +50,31 @@ export function TagChips({ tags, className }: { tags?: string[]; className?: str
   )
 }
 
-/** The key of whether a machine's page has no line for its tags. */
-export const noTagsLine = "machine-untagged:{machine}"
-
 /** Whether the signed-in person may change this machine's tags (owners/admins any; members their own); undefined while not known. */
 function useCanEdit(machine: Machine) {
   const workspace = useWorkspace()
   const tags = useApiQuery(tagsQuery(workspace?.id ?? ""))
   const me = useApiQuery(meQuery).data
   const rights = tags.data?.can_edit
-  // Nobody else's without managing the workspace: known before the tags are, so the line does not come and go.
+  // Nobody else's without managing the workspace: known without waiting for the tags.
   if (me && !managesWorkspace(workspace) && machine.owner_account !== me.id) return false
   if (tags.isPending || !me) return undefined
   return rights === "all" || (rights === "own_machines" && machine.owner_account === me.id)
 }
 
-/** The machine page's tags line, the only place the page shows them: the chips and a small pencil, or "Add tags" when there are none (nothing at all for someone who cannot edit). */
+/**
+ * The machine page's tags line, the only place the page shows them: the chips and a small pencil, or "Add tags" when there
+ * are none. For someone who cannot edit an untagged machine it is empty but keeps its height: who may edit is known only
+ * after the header is drawn.
+ */
 export function MachineTags({ machine }: { machine: Machine }) {
   const [editing, setEditing] = useShellState(`machine-tags.tsx:editing:${machine.id}`, false)
   const canEdit = useCanEdit(machine)
   const has = Boolean(machine.tags?.length)
-  const last = useLastCount(noTagsLine, has ? 0 : canEdit === undefined ? undefined : Number(!canEdit))
-  if (!tagsLive || (!has && (canEdit === undefined ? last === 1 : !canEdit))) return null
-  if (!has && !canEdit) return <TextSkeleton className="w-16" />
+  if (!tagsLive) return null
+  if (!has && canEdit === undefined) return <TextSkeleton className="w-16" />
   return (
-    <span className="flex flex-wrap items-center gap-1.5 text-sm text-muted-foreground" data-machine-tags>
+    <span className="flex min-h-[1lh] flex-wrap items-center gap-1.5 text-sm text-muted-foreground" data-machine-tags>
       <TagChips tags={machine.tags} />
       {canEdit && (
         <TextButton
