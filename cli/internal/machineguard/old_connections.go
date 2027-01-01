@@ -42,7 +42,8 @@ type openConnection struct {
 	udp bool
 	id  []byte // Linux: inet_diag_sockid
 	// macOS, TCP: the next byte the connection expects, and the one after the last it sent
-	seq, ack uint32
+	seq, ack  uint32
+	inProgram bool // macOS: a flow
 }
 
 var switching struct {

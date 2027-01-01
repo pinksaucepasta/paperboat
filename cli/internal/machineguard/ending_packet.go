@@ -11,12 +11,7 @@ func endingPacket(connection openConnection) []byte {
 	const tcp, udp, icmp, icmp6 = 6, 17, 1, 58
 	local, remote := connection.Source, connection.Destination
 	if !connection.udp {
-		reset := make([]byte, 20)
-		binary.BigEndian.PutUint16(reset[0:], remote.Port())
-		binary.BigEndian.PutUint16(reset[2:], local.Port())
-		binary.BigEndian.PutUint32(reset[4:], connection.seq)
-		binary.BigEndian.PutUint32(reset[8:], connection.ack) // a connection still being opened takes only an answer to its SYN
-		reset[12], reset[13] = 5<<4, 0x14                     // header length, RST and ACK
+		reset := bareSegment(remote, local, connection.seq, connection.ack, tcpResetACK) // a connection still being opened takes only an answer to its SYN
 		return loopbackPacket(remote.Addr(), local.Addr(), tcp, reset, 16)
 	}
 	sent := make([]byte, 8) // the datagram that reached nobody
@@ -29,6 +24,22 @@ func endingPacket(connection openConnection) []byte {
 	}
 	unreachable = append(unreachable, loopbackPacket(local.Addr(), remote.Addr(), udp, sent, 6)[4:]...)
 	return loopbackPacket(local.Addr(), local.Addr(), protocol, unreachable, 2)
+}
+
+const (
+	tcpACK      = 0x10
+	tcpResetACK = 0x14
+)
+
+// bareSegment is the TCP header of a packet without data, from -> to, without its checksum.
+func bareSegment(from, to netip.AddrPort, seq, ack uint32, flags byte) []byte {
+	segment := make([]byte, 20)
+	binary.BigEndian.PutUint16(segment[0:], from.Port())
+	binary.BigEndian.PutUint16(segment[2:], to.Port())
+	binary.BigEndian.PutUint32(segment[4:], seq)
+	binary.BigEndian.PutUint32(segment[8:], ack)
+	segment[12], segment[13] = 5<<4, flags // header length
+	return segment
 }
 
 // loopbackPacket is body from -> to, with its checksum put at checksumAt.

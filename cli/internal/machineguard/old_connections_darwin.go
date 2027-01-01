@@ -17,6 +17,9 @@ import (
 const (
 	resetTries = 50 // a reset counts only at the very next byte the connection expects, which a fast download moves
 	resetPause = 5 * time.Millisecond
+
+	flowTries = 30 // the far end's answer takes the way there and back
+	flowPause = 100 * time.Millisecond
 )
 
 func programAt(uid string, tuple socketTuple) (programRun, error) {
@@ -64,18 +67,42 @@ func connectionsOf(run programRun) ([]openConnection, error) {
 	for _, tcp := range []bool{true, false} {
 		err := eachPCB(tcp, func(p pcb) {
 			if p.pid == run.pid && (!tcp || openPCBState(p.state)) {
-				open = append(open, openConnection{socketTuple: p.tuple, udp: !tcp, seq: p.next, ack: p.sent})
+				open = append(open, openConnection{socketTuple: p.tuple, udp: !tcp, seq: p.next, ack: p.sent, inProgram: tcp && p.next == 0 && p.sent == 0})
 			}
 		})
 		if err != nil {
 			return nil, err
 		}
 	}
-	return open, nil
+	flows, err := openFlows()
+	for _, f := range flows {
+		if f.udp && f.pid == run.pid {
+			open = append(open, openConnection{socketTuple: f.socketTuple, udp: true, inProgram: true})
+		}
+	}
+	return open, err
 }
 
-// endConnections resets each connection, and again at the byte it expects by then while it is still open.
-func endConnections(_ programRun, open []openConnection) error {
+// endConnections ends each connection: those inside the program at their far end, the others by a reset, again at the byte
+// they expect by then while they are still open.
+func endConnections(run programRun, open []openConnection) error {
+	var kernels []openConnection
+	var http3 error
+	inProgram := map[socketTuple]bool{}
+	for _, connection := range open {
+		switch {
+		case !connection.inProgram:
+			kernels = append(kernels, connection)
+		case connection.udp:
+			http3 = errors.New("macOS has no way to end an HTTP/3 connection inside a program")
+		default:
+			inProgram[connection.socketTuple] = true
+		}
+	}
+	return errors.Join(endInKernel(kernels), endFlows(run, inProgram), http3)
+}
+
+func endInKernel(open []openConnection) error {
 	if len(open) == 0 {
 		return nil
 	}
@@ -108,6 +135,67 @@ func endConnections(_ programRun, open []openConnection) error {
 		return errors.New("a connection outran its reset")
 	}
 	return nil
+}
+
+// endFlows ends run's TCP flows in tuples through their far end: it takes a reset as from the program, and answers the packet
+// after that, now of a connection it does not know, with a reset at the very byte the program expects.
+func endFlows(run programRun, tuples map[socketTuple]bool) error {
+	for try := 0; len(tuples) > 0; try++ {
+		if try == flowTries {
+			return errors.New("the far end of a connection inside a program did not answer its reset")
+		}
+		flows, err := openFlows()
+		if err != nil {
+			return err
+		}
+		for _, f := range flows {
+			if f.udp || f.pid != run.pid || !tuples[f.socketTuple] {
+				continue
+			}
+			if err := errors.Join(sendToFarEnd(f, tcpResetACK), sendToFarEnd(f, tcpACK)); err != nil {
+				return err
+			}
+		}
+		//paperboat:allow-source-policy sleep owner=machineguard reason=bounded-reset-retry-pacing
+		time.Sleep(flowPause)
+		left := map[socketTuple]bool{}
+		if err := eachPCB(true, func(p pcb) {
+			if p.pid == run.pid && tuples[p.tuple] && openPCBState(p.state) {
+				left[p.tuple] = true
+			}
+		}); err != nil {
+			return err
+		}
+		tuples = left
+	}
+	return nil
+}
+
+func openFlows() ([]flow, error) {
+	list, err := unix.SysctlRaw("kern.skywalk.stats.flow")
+	if err != nil {
+		return nil, fmt.Errorf("read the connections inside programs: %w", err)
+	}
+	return readFlows(list)
+}
+
+// sendToFarEnd sends f's far end a packet without data as f's own end would.
+func sendToFarEnd(f flow, flags byte) error {
+	local, remote := f.Source.Addr().Unmap(), f.Destination.Addr().Unmap()
+	family, from, to := unix.AF_INET6, unix.Sockaddr(&unix.SockaddrInet6{Addr: local.As16()}), unix.Sockaddr(&unix.SockaddrInet6{Addr: remote.As16()})
+	if local.Is4() {
+		family, from, to = unix.AF_INET, &unix.SockaddrInet4{Addr: local.As4()}, &unix.SockaddrInet4{Addr: remote.As4()}
+	}
+	raw, err := unix.Socket(family, unix.SOCK_RAW, unix.IPPROTO_TCP)
+	if err != nil {
+		return err
+	}
+	defer unix.Close(raw)
+	if err := unix.Bind(raw, from); err != nil {
+		return err
+	}
+	packet := loopbackPacket(local, remote, unix.IPPROTO_TCP, bareSegment(f.Source, f.Destination, f.sent, f.received, flags), 16)
+	return unix.Sendto(raw, packet[len(packet)-20:], 0, to) // the system puts its own IP header before the 20 bytes of TCP
 }
 
 // openLoopback opens a packet device that writes to lo0.
