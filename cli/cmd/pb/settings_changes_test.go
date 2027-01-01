@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -84,7 +85,7 @@ func TestSettingsEditorsOpenedAndLeftChangeNothing(t *testing.T) {
 		"mouse", "off", "mouse", "on", "done", // changed and changed back
 		"favorites", "done", "keys", "done", "defaults", "", "",
 		"home", "done", "home", "", "fields",
-		"machines", "done", "sessions", "done", "tunnels", "", "panels", "done", "done", "",
+		"machines", "done", "sessions", "done", "panels", "done", "done", "",
 		"theme", "", "title", "title", "",
 	}
 	s.run(draft)
@@ -236,5 +237,45 @@ func TestSettingsFailedSaveKeepsTheDraft(t *testing.T) {
 	}
 	if saved, err := preferences.Load(draft.path); err != nil || saved.TUI.Theme != "terminal" || saved.TUI.Mouse != "off" {
 		t.Fatalf("other writer's file changed: %+v %v", saved.TUI, err)
+	}
+}
+
+func TestEveryHomeItemCanBeHidden(t *testing.T) {
+	for _, item := range homeItems() {
+		doc := preferences.Default()
+		doc.TUI.HomeHidden = []string{item.ID}
+		shown := slices.ContainsFunc(personalizedHomeItems(doc), func(row selector.Item) bool { return row.ID == item.ID })
+		if shown != (item.ID == "settings") {
+			t.Fatalf("hiding %s: shown = %t", item.ID, shown)
+		}
+	}
+}
+
+func TestAnUnknownPreferenceValueDoesNotStopPB(t *testing.T) {
+	var warnings []string
+	previous := config.Warn
+	config.Warn = func(message string) { warnings = append(warnings, message) }
+	t.Cleanup(func() { config.Warn = previous })
+	configPath := filepath.Join(t.TempDir(), "config.json")
+	path, err := preferences.Path(configPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	body := `{"version":1,"shortcuts":{"mac":{"command":["ssh"],"args":["mac"]},"gone":{"command":["no-such-command"]}},"tui":{"theme":"dark","columns":{"tunnels":["state"]}}}`
+	if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		_, ctx, err := preparePreferences(newRootCommand(), []string{"--config", configPath, "config", "path"}, context.Background())
+		if err != nil {
+			t.Fatal(err)
+		}
+		doc := preferences.FromContext(ctx)
+		if doc.TUI.Theme != "dark" || len(doc.Shortcuts) != 1 || doc.Shortcuts["mac"].Command == nil {
+			t.Fatalf("usable preferences = %+v", doc)
+		}
+	}
+	if len(warnings) != 1 || !strings.Contains(warnings[0], path) || !strings.Contains(warnings[0], `"tunnels"`) || !strings.Contains(warnings[0], "pb config customize reset") {
+		t.Fatalf("warnings = %q", warnings)
 	}
 }

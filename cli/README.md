@@ -277,8 +277,7 @@ Terminal attachments use the native peer path chosen by the connection engine.
 `pb ping` reports the observed direct or relay path.
 
 The bar automatically drops the terminal and computer widgets
-in that order as width becomes constrained. Connection and active failure state retain
-priority. Terminals narrower than 20 columns receive the full viewport without a bar.
+in that order as width becomes constrained. The connection state keeps priority. Terminals narrower than 20 columns receive the full viewport without a bar.
 
 ## File drag and drop
 
