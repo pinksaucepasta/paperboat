@@ -103,7 +103,7 @@ const routeSegment = /^(?:v\d{1,2}|[a-z][a-z_-]{0,40}|\[[.\w-]{1,40}\]|:\w{1,40}
 export function routeName(name: string | undefined, source?: string): string | undefined {
   if (!name) return undefined
   if (source === "url") return "[unparameterized url]"
-  const [, middleware, method, path] = /^(middleware )?([A-Z]+ )?(.*)$/s.exec(name)!
+  const [, middleware, method, path] = /^(middleware )?([A-Z]+ )?([^]*)$/.exec(name)!
   let parts = path.replace(/[?#].*$/, "").split("/")
   // Next names middleware by the address asked for, not by a route: past its first part, any part can be a name.
   if (middleware && parts.length > 2) parts = [...parts.slice(0, 2), "*"]

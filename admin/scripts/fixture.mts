@@ -1088,8 +1088,8 @@ function read(w: World, url: URL, session: string): unknown {
         return {
           account_id: id,
           ips: [
-            { ip: "203.0.113.24", last_seen: ago(3 * minute), count: 41, blocked: false },
-            { ip: "2001:db8:44::9", last_seen: ago(3 * day), count: 2, blocked: true },
+            { ip: "203.0.113.24", last_seen: ago(3 * minute), count: 41, blocked: false, own: false },
+            { ip: "2001:db8:44::9", last_seen: ago(3 * day), count: 2, blocked: true, own: false },
           ],
         } satisfies S["OperatorAccountIPs"]
       return {

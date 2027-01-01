@@ -145,7 +145,10 @@ function Regions() {
   if (length === 0) return null
   return (
     <Panel title="Regions">
-      <ul className="grid grid-cols-1 border-t border-divider sm:grid-cols-2 sm:gap-x-10" data-regions={regions.data?.length}>
+      <ul
+        className="grid grid-cols-1 border-t border-divider sm:grid-cols-2 sm:gap-x-10"
+        data-regions={regions.data?.length}
+      >
         {!regions.data && Array.from({ length }, (_, n) => <PartLoading key={n} alwaysState />)}
         {regions.data?.map((r) => (
           <PartRow key={r.id} part={regionPart(r)} alwaysState />
