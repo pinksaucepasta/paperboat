@@ -181,8 +181,8 @@ func (d *resolverDNS) named(alias string) (netip.Addr, bool) {
 	if addr, ok := d.core.inventory.lanNamed(name); ok {
 		return addr, true
 	}
-	_, isApp := d.core.inventory.browserRoutes()[name] // a port's: the gateway opens it
-	return vpnGateway, isApp
+	_, isApp := d.core.inventory.browserRoutes()[name]                    // a port's: the gateway opens it
+	return vpnGateway, isApp || d.core.inventory.offlineName(name) != nil // the gateway says it is offline
 }
 
 func (d *resolverDNS) refreshDue() bool {

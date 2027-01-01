@@ -114,7 +114,7 @@ func (g *gateway) currentProxy() (*splitdns.Proxy, error) {
 		// HTTPListenAddr is the address http://… pages are opened at (g.Addr); the proxy maps it, and each machine's
 		// address, to the bare domain's and the machine's page, as on a laptop.
 		p, err := splitdns.NewProxy(splitdns.ProxyConfig{Domain: domain, Domains: g.core.inventory.domains, Routes: routes, DialContext: g.dial, HTTPListenAddr: g.Addr().String(),
-			IssueCertificate: g.issueCertificate, AwaitRoute: g.awaitRoute, Listing: g.core.inventory.listing, BlockedPort: g.blockedPort, Phone: true})
+			IssueCertificate: g.issueCertificate, AwaitRoute: g.awaitRoute, Listing: g.core.inventory.listing, Offline: g.core.inventory.offlineName, BlockedPort: g.blockedPort, Phone: true})
 		if err != nil {
 			return nil, err
 		}

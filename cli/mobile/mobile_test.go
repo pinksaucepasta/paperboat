@@ -1089,3 +1089,43 @@ func TestReceiveFailureOfAStoppedCollectionIsDropped(t *testing.T) {
 		t.Fatalf("a stopped collection recorded its failure: %v", listed)
 	}
 }
+
+// With its machine offline a published name, short or under the machine's, resolves and says so, over http and https.
+func TestAnOfflineMachinesNamesSayOffline(t *testing.T) {
+	c := testCore(t)
+	g, dialed := testGateway(t, c)
+	lab := api.UserMachine{ID: "mch_1", Alias: "homelab", State: "online", Online: true, NetworkApproved: true, AssignedIP: "127.100.1.7"}
+	c.inventory.set(0, []api.UserMachine{lab}, []api.MachineServicesMachine{{MachineID: "mch_1", Alias: "homelab", ExpiresAt: time.Now().Add(time.Hour),
+		Services: []api.MachineServicePort{{Port: 8000}}, TopLevelNames: []api.PortName{{Name: "coolify", Port: 8000}},
+		LANServices: []api.LANService{{ID: "svc_web", Name: "web", Names: []string{"web", "web.homelab"}, Kind: "host", Target: "192.168.1.21", Ports: "80", Address: "127.100.128.6"}}}}, "example.test")
+	lab.State, lab.Online = "offline", false
+	c.inventory.set(0, []api.UserMachine{lab}, nil, "example.test") // the server lists online machines only
+
+	dns := &resolverDNS{core: c}
+	for _, name := range []string{"coolify", "web"} {
+		if addr, ok := dns.named(name); !ok || addr != vpnGateway {
+			t.Errorf("%s resolves to %v %t, want the gateway", name, addr, ok)
+		}
+	}
+	for _, host := range []string{"coolify.example.test", "web.example.test", "web.homelab.example.test"} {
+		for _, sni := range []string{"", host} {
+			page := serveGateway(g, host, sni)
+			if page.Code != http.StatusServiceUnavailable || !strings.Contains(page.Body.String(), "homelab is offline") {
+				t.Errorf("%s (sni %q): %d\n%s", host, sni, page.Code, page.Body.String())
+			}
+		}
+		p, err := g.currentProxy()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := p.GetCertificate(&tls.ClientHelloInfo{ServerName: host}); err != nil {
+			t.Errorf("%s: no certificate: %v", host, err)
+		}
+	}
+	if dialed() != "" {
+		t.Error("an offline name dialed the machine")
+	}
+	if _, ok := dns.named("nothing"); ok {
+		t.Error("a name nobody published resolves")
+	}
+}

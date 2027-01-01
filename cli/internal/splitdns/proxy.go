@@ -52,6 +52,8 @@ type ProxyConfig struct {
 	// ConsoleURL returns the console address linked from the bare-domain page when no machine is known;
 	// only https URLs are used. Nil leaves the page without a link.
 	ConsoleURL func(context.Context) string
+	// Offline says that name, which has no route, is one of a machine that is offline.
+	Offline func(name string) *lanroute.Refusal
 	// Listing is the server's listing of published services, as this viewer gets it, of the machine machineID or,
 	// with machineID "", of the machine the name alias means. Nil leaves the pages with ports only.
 	Listing func(alias, machineID string) (api.MachineServicesMachine, bool)
@@ -144,6 +146,7 @@ func NewProxy(cfg ProxyConfig) (*Proxy, error) {
 		blockedPort:      cfg.BlockedPort,
 		consoleURL:       cfg.ConsoleURL,
 		listing:          cfg.Listing,
+		offline:          cfg.Offline,
 		phone:            cfg.Phone,
 	}
 	return p, nil
@@ -363,6 +366,12 @@ func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	p.certCacheMu.RUnlock()
 	nameMatches := r.TLS == nil || strings.EqualFold(strings.TrimSuffix(r.TLS.ServerName, "."), asked)
 	if !found && !machine && nameMatches {
+		if refusal := p.refusedOffline(routeHost); refusal != nil {
+			WriteError(w, http.StatusServiceUnavailable, refusal.Title(), refusal.Message, true)
+			return
+		}
+	}
+	if !found && !machine && nameMatches {
 		if refusal := p.portBlocked(r.Context(), routeHost); refusal != nil {
 			WriteError(w, http.StatusForbidden, refusal.Title(), refusal.Message, false)
 			return
@@ -541,7 +550,7 @@ func (p *Proxy) GetCertificate(hello *tls.ClientHelloInfo) (*tls.Certificate, er
 		cancel()
 	}
 	issueFor := serverName
-	if !permitted && !machine {
+	if !permitted && !machine && p.refusedOffline(serverName) == nil {
 		issueFor = p.unpublishedNameSibling(serverName)
 		if _, base, _ := strings.Cut(serverName, "."); blocked {
 			issueFor = p.routedSibling(base)
@@ -565,6 +574,14 @@ func (p *Proxy) GetCertificate(hello *tls.ClientHelloInfo) (*tls.Certificate, er
 		return nil, errors.New("browser certificate is expired or does not cover this route")
 	}
 	return &cert, nil
+}
+
+// refusedOffline is Offline's answer for name, nil without it.
+func (p *Proxy) refusedOffline(name string) *lanroute.Refusal {
+	if p.offline == nil {
+		return nil
+	}
+	return p.offline(name)
 }
 
 // routedName reports whether name has an active route, or names a machine.
