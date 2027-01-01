@@ -15,7 +15,7 @@ Changes are a draft until you choose **Save changes**. While there are some, the
 |---|---|
 | **Account** | Sign in, switch account, sign out. |
 | **Workspace** | Choose Personal or a team. |
-| **Appearance** | **Theme** (`terminal`, `dark`, `light`, `mono`), **Accent color** (`#RRGGBB` or an ANSI number), **List density** (`comfortable`, `compact`), **Mouse** (`on`, `off`). |
+| **Appearance** | **Theme** (`terminal`, `dark`, `light`, `mono`), **Accent color** (`#RRGGBB` or an ANSI number; not used with the `mono` theme), **List density** (`comfortable`, `compact`), **Mouse** (`on`, `off`). |
 | **Shortcuts & keys** | **Shortcuts**, **Pinned shortcuts**, **Command defaults**, **Keybindings**. |
 | **Home layout** | Reorder or hide **Home items** (Settings always stays) and choose **Columns & panels**. |
 | **Config sync** | Status, repositories, credentials, turn [config sync](/config-sync) on or off. |
@@ -32,7 +32,7 @@ Run any command without your preferences with `--no-customization`.
 
 Names work as the first word only, and cannot be a built-in command or a number. `{1}` is put in as plain text; `{args}` must stand alone and takes the rest. Nothing is expanded by a shell. Check a shortcut with `pb config customize explain -- <name> <arguments>`.
 
-Your preferences are one file of at most 128 KiB (64 shortcuts, 64 command defaults), found with `pb config customize path`. `pb config customize validate`, `import <file>` and `reset` manage it. It stays on this computer. Sign-in, secrets, confirmations, JSON output and the server can never be defaults.
+Your preferences are one file of at most 128 KiB (64 shortcuts, 64 command defaults), found with `pb config customize path`. `pb config customize validate`, `import <file>` and `reset` manage it. It stays on this computer. Sign-in, secrets, confirmations, JSON output and the server can never be defaults. If the file has a value `pb` does not know, `pb` warns once and uses the default for it. The file changes only when you run `pb config customize reset` or choose Save changes in Settings.
 
 ## Status bar
 
