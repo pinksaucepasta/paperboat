@@ -192,8 +192,8 @@ if (serverConfig) {
     ["Tunnels running at once", "Publications"],
     ["Terminals open in the web console at once", "BrowserTerminals"],
   ]) {
-    const [free, pro] = limit(name)
-    expect("/pricing/", `${row} ${shown(free)} ${shown(pro)} Unlimited`, `${name} limits`)
+    const [free, pro, team] = limit(name)
+    expect("/pricing/", `${row} ${shown(free)} ${shown(pro)} ${shown(team)}`, `${name} limits`)
   }
   // Free has none, so the page shows a dash there.
   const [freeRaw, proRaw, teamRaw] = limit("RawTunnels")
