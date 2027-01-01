@@ -18812,6 +18812,8 @@ export interface components {
             count: number;
             /** @description A running block contains the address. */
             blocked: boolean;
+            /** @description The installation itself: no block may contain it. */
+            own: boolean;
         };
         OperatorAccountIPs: {
             account_id: string;

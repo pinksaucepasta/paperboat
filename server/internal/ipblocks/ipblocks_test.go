@@ -78,6 +78,29 @@ func TestBlocksMatchRangesExpireAndLiftPostgres(t *testing.T) {
 		}
 		return err != nil
 	}
+	// The installation itself is never blocked: this computer, its link, no address, its machines, and any range with one of
+	// them in it. Private networks can be: a self-hosted server has visitors from there.
+	machine := "machine_" + reason
+	if _, err = store.SQL().ExecContext(ctx, `INSERT INTO paperboat.installation_machines(machine_id,name,parts,public_key,address) VALUES($1,'own','{watcher}',sha256($1::bytea),'198.18.7.7')`, machine); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		store.SQL().ExecContext(context.Background(), `DELETE FROM paperboat.installation_machines WHERE machine_id=$1`, machine)
+	})
+	for _, in := range []string{"127.0.0.1", "127.0.0.0/8", "::1", "::ffff:127.0.0.1", "::/16", "169.254.3.4", "fe80::1", "0.0.0.0", "::", "198.18.7.7", "198.18.0.0/16"} {
+		prefix, err := Parse(in)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err = store.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
+			_, err := AddTx(ctx, tx, "operator_x", prefix, reason, nil)
+			return err
+		}); !errors.Is(err, ErrOwn) {
+			t.Fatalf("add %s = %v, want ErrOwn", in, err)
+		}
+	}
+	add("10.77.0.0/16", nil)
+	add("fd12:3456::/32", nil)
 	v4 := add("203.0.113.0/24", nil)
 	add("2001:db8:77::/48", nil)
 	add("198.51.100.7", nil)

@@ -21625,7 +21625,8 @@
           "ip",
           "last_seen",
           "count",
-          "blocked"
+          "blocked",
+          "own"
         ],
         "properties": {
           "ip": {
@@ -21642,6 +21643,10 @@
           "blocked": {
             "type": "boolean",
             "description": "A running block contains the address."
+          },
+          "own": {
+            "type": "boolean",
+            "description": "The installation itself: no block may contain it."
           }
         }
       },

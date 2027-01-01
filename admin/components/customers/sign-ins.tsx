@@ -111,7 +111,7 @@ export function SignIns({ id, name, version }: { id: string; name: string; versi
             ]}
             actions={(v) => [
               copyAction("address", v.ip),
-              ...(v.blocked
+              ...(v.blocked || v.own
                 ? []
                 : [
                     {
