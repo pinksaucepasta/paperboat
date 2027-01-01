@@ -199,7 +199,7 @@ func TestEndDirect(t *testing.T) {
 	if err := EndDirect("12345", client, server, nil); err == nil {
 		t.Fatal("another user may end this program's connections")
 	}
-	kept := []netip.Prefix{netip.MustParsePrefix(ip + "/32")}
+	kept := []netip.Prefix{netip.MustParsePrefix("203.0.113.0/24")}
 	if err := EndDirect(me.Uid, client, server, kept); err != nil {
 		t.Fatal(err)
 	}

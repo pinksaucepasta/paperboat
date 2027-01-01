@@ -66,6 +66,7 @@ func NewSite(t testing.TB, ip string) *Site {
 		if time.Since(start) > 5*time.Minute {
 			t.Fatal(err)
 		}
+		//paperboat:allow-source-policy sleep owner=browsertest reason=bounded-test-pacing
 		time.Sleep(time.Second)
 	}
 	t.Cleanup(func() { _ = turn.Close() })
@@ -124,6 +125,7 @@ func (s *Site) handler(way string) http.Handler {
 					return
 				}
 				_ = http.NewResponseController(w).Flush()
+				//paperboat:allow-source-policy sleep owner=browsertest reason=bounded-test-pacing
 				time.Sleep(50 * time.Millisecond)
 			}
 		case Socket:
@@ -163,6 +165,7 @@ func (s *Site) WaitNext(what, way string, before int, within time.Duration) (tim
 		if s.Started(what, way) > before {
 			return time.Since(start), nil
 		}
+		//paperboat:allow-source-policy sleep owner=browsertest reason=bounded-test-pacing
 		time.Sleep(20 * time.Millisecond)
 	}
 	s.mu.Lock()
