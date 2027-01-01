@@ -69,6 +69,8 @@ type NativePrivateTCPAccessConfig struct {
 	Grants NativePrivateGrantIssuer
 	// DialSession opens a session to the grant's machine at the installation generation the grant names.
 	DialSession func(ctx context.Context, machineID string, generation uint64) (NativePrivateSession, error)
+	// DialKnown is DialSession without a new grant, and without the server: an exit node in use goes on with it. nil: it does not.
+	DialKnown func(ctx context.Context, machineID string, generation uint64) (NativePrivateSession, error)
 	// DialPackets is DialSession for a session that carries UDP packets; nil offers no UDP.
 	DialPackets  func(ctx context.Context, machineID string, generation uint64) (NativePrivateSession, error)
 	Now          func() time.Time

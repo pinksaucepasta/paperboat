@@ -51,7 +51,8 @@ func TestExitInUseNeedsNoServerForANewDestination(t *testing.T) {
 			}
 			return grant, nil
 		}),
-		DialSession: func(context.Context, string, uint64) (NativePrivateSession, error) { return session, nil }})
+		DialSession: func(context.Context, string, uint64) (NativePrivateSession, error) { return session, serverErr }, // a new grant needs the server here too
+		DialKnown:   func(context.Context, string, uint64) (NativePrivateSession, error) { return session, nil }})
 	if err != nil {
 		t.Fatal(err)
 	}

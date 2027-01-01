@@ -88,7 +88,7 @@ func (a *NativePrivateTCPAccess) dialLastAccess(ctx context.Context, target lanr
 	if err != nil {
 		return nil, false, err
 	}
-	opened, err := a.openHeader(ctx, header, last, a.config.DialSession)
+	opened, err := a.openHeader(ctx, header, last, a.config.DialKnown)
 	if err == nil {
 		return opened, true, nil
 	}
