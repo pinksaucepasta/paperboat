@@ -114,6 +114,6 @@ func retryableTransportError(err error, tlsFailed, wroteHeaders bool) bool {
 		return true
 	}
 	// A timeout after the headers were sent is never retried here: the caller's one bound covers it, and
-	// retrying stacked 3 transport x 3 read attempts against a blackholed server (F21-40).
+	// retrying would multiply the transport and read attempts against an unreachable server.
 	return false
 }

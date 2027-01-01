@@ -81,10 +81,22 @@ func TestOperatorSecondFactorLifecycle(t *testing.T) {
 	clock := time.Now()
 	s.Now = func() time.Time { return clock }
 	code, _ := credentials.TOTPCode(enrollment.Secret, clock)
-	codes, _, err := s.EnrollConfirm(ctx, first.Token, first.CSRF, code)
+	codes, full, err := s.EnrollConfirm(ctx, first.Token, first.CSRF, code)
 	if err != nil || len(codes) != credentials.RecoveryCodeCount {
 		t.Fatalf("confirm: %d codes %v", len(codes), err)
 	}
+	// Whoever knew the pending session's token has nothing now.
+	renewed := func(pending, full Session) {
+		t.Helper()
+		if _, _, err := s.AuthenticatePending(ctx, pending.Token, "", false); !errors.Is(err, ErrInvalid) {
+			t.Fatalf("the pending token after the code: %v", err)
+		}
+		if _, err := s.Authenticate(ctx, full.Token, pending.CSRF, true); !errors.Is(err, ErrInvalid) {
+			t.Fatalf("the pending CSRF value after the code: %v", err)
+		}
+	}
+	renewed(first, full)
+	first = full
 	if _, err = s.Authenticate(ctx, first.Token, first.CSRF, true); err != nil {
 		t.Fatalf("a confirmed session is complete: %v", err)
 	}
@@ -106,9 +118,11 @@ func TestOperatorSecondFactorLifecycle(t *testing.T) {
 	}
 	clock = clock.Add(credentials.TOTPPeriod * time.Second)
 	next, _ := credentials.TOTPCode(enrollment.Secret, clock)
-	if _, err = s.Verify(ctx, second.Token, second.CSRF, next); err != nil {
+	if full, err = s.Verify(ctx, second.Token, second.CSRF, next); err != nil {
 		t.Fatalf("verify: %v", err)
 	}
+	renewed(second, full)
+	second = full
 	if _, err = s.Authenticate(ctx, second.Token, "", false); err != nil {
 		t.Fatalf("verified session: %v", err)
 	}
@@ -118,7 +132,7 @@ func TestOperatorSecondFactorLifecycle(t *testing.T) {
 
 	// A recovery code opens a pending session once.
 	third, _ := s.Login(ctx, email, password)
-	if _, err = s.Verify(ctx, third.Token, third.CSRF, codes[0]); err != nil {
+	if third, err = s.Verify(ctx, third.Token, third.CSRF, codes[0]); err != nil {
 		t.Fatalf("recovery code: %v", err)
 	}
 	fourth, _ := s.Login(ctx, email, password)
@@ -143,7 +157,7 @@ func TestOperatorSecondFactorLifecycle(t *testing.T) {
 	if _, err = s.Verify(ctx, sixth.Token, sixth.CSRF, codes[1]); !errors.Is(err, ErrMFAInvalid) {
 		t.Fatalf("an old recovery code must be dead after regeneration: %v", err)
 	}
-	if _, err = s.Verify(ctx, sixth.Token, sixth.CSRF, replaced[0]); err != nil {
+	if sixth, err = s.Verify(ctx, sixth.Token, sixth.CSRF, replaced[0]); err != nil {
 		t.Fatalf("a new recovery code works: %v", err)
 	}
 
@@ -199,7 +213,7 @@ func TestOperatorSecondFactorLifecycle(t *testing.T) {
 		t.Fatalf("a code of the present app must not confirm the next: %v", err)
 	}
 	seventh, _ := s.Login(ctx, email, password)
-	if _, err = s.Verify(ctx, seventh.Token, seventh.CSRF, old); err != nil {
+	if seventh, err = s.Verify(ctx, seventh.Token, seventh.CSRF, old); err != nil {
 		t.Fatalf("the present app works until the next is proven: %v", err)
 	}
 	proof, _ := credentials.TOTPCode(nextApp.Secret, clock)

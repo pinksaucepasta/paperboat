@@ -50,9 +50,9 @@ func (e *lateRelayEngine) RelayTransport(tailcfg.DERPRegionID) string {
 }
 func (e *lateRelayEngine) ReSTUN(string) { e.restuns.Add(1) }
 
-// A listener restored after a reboot starts before its relays are known or answer (canary-a 2026-11-11: no relay
-// presence and only a container-private endpoint for hours). Relays that arrive and come up later must be
-// published, connected and re-STUNed within a bound; once connected the idle listener goes quiet again.
+// A listener restored after a reboot starts before its relays are known or answer. Relays that arrive and come up
+// later must be published, connected and re-STUNed within a bound; once connected the idle listener goes quiet
+// again.
 func TestRestoredListenerReachesRelaysThatArriveAfterStart(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		a, cfg, signer, _ := networkTestAuthority(t)
@@ -75,9 +75,10 @@ func TestRestoredListenerReachesRelaysThatArriveAfterStart(t *testing.T) {
 		// As PrepareRegional starts an unbound listener: the sweep and the one-time rendezvous.
 		go r.run(ctx)
 		go r.prepareListener(ctx)
+		go r.keepRelays(ctx)
 		time.Sleep(10 * time.Second)
 
-		node := RegionalNode{NodeID: "relay_late", NodeGeneration: 1, ProcessEpoch: "epoch_late", Region: "test", FailureDomain: "test", Roles: []string{"relay"}, Transports: []string{"derp_quic"}, EndpointHost: "relay.example.test", EndpointQUICPort: 443, State: "ready", ObservedAt: now, ExpiresAt: now + 3600, CapacityUsed: 1, CapacityObservedAt: now}
+		node := RegionalNode{NodeID: "relay_late", NodeGeneration: 1, ProcessEpoch: "epoch_late", Region: "test", FailureDomain: "test", Roles: []string{"relay"}, Transports: []string{"derp_quic"}, EndpointHost: "relay.example.test", EndpointQUICPort: 443, State: "ready", ObservedAt: now, ExpiresAt: now + 3600, CapacityObservedAt: now}
 		candidates := RegionalCandidates{Schema: "paperboat.regional-candidates.v1", Issuer: cfg.Issuer, Audience: "paperboat-regional-candidates", AccountID: cfg.Self.AccountID, EndpointID: cfg.Self.EndpointID, AuthorizationGeneration: cfg.Generation, Generation: 1, IssuedAt: now, ExpiresAt: long, Nodes: []RegionalNode{node}}
 		if err := a.ApplyRegionalCandidates(t.Context(), regionalToken(t, signer, candidates)); err != nil {
 			t.Fatal(err)
@@ -160,6 +161,41 @@ func TestRestoredListenerReachesRelaysThatArriveAfterStart(t *testing.T) {
 		e.mu.Unlock()
 		if regions != 2 || e.prepares.Load() == quiet || r.repair.Load() {
 			t.Fatalf("relay added while idle: published %d regions, %d prepares, repair=%v", regions, e.prepares.Load()-quiet, r.repair.Load())
+		}
+
+		// A team's logins look for the machine at the added relay: it is asked again often enough that the connection, which ends after a
+		// minute without a packet, stays, and only that one.
+		added.Keep = true
+		candidates.Generation, candidates.Nodes = 3, []RegionalNode{node, added}
+		if err := a.ApplyRegionalCandidates(t.Context(), regionalToken(t, signer, candidates)); err != nil {
+			t.Fatal(err)
+		}
+		time.Sleep(time.Minute)
+		synctest.Wait()
+		quiet = e.prepares.Load()
+		time.Sleep(5 * time.Minute)
+		synctest.Wait()
+		if got := e.prepares.Load() - quiet; got < 9 || got > 11 {
+			t.Fatalf("a relay to keep was asked %d times in 5 min, want every 30 s", got)
+		}
+
+		// The home too: the engine's own choice may be another relay, and then it would end this connection.
+		a.relay.mu.Lock()
+		a.relay.probes = homeProbes{at: time.Now(), preferred: node.NodeID}
+		a.relay.mu.Unlock()
+		quiet = e.prepares.Load()
+		time.Sleep(4 * time.Minute)
+		synctest.Wait()
+		if got := e.prepares.Load() - quiet; got < 15 || got > 18 {
+			t.Fatalf("the home and a relay to keep were asked %d times in 4 min, want each every 30 s", got)
+		}
+		// A network change ends the connection: it is back before the next ping is due.
+		quiet = e.prepares.Load()
+		e.connected.Store(false)
+		time.Sleep(11 * time.Second)
+		synctest.Wait()
+		if !e.connected.Load() || e.prepares.Load() == quiet {
+			t.Fatal("the home's ended connection was not noticed")
 		}
 	})
 }

@@ -28,10 +28,9 @@ func menuBarChoice(ctx context.Context) (off, chosen bool) {
 	return off, chosen
 }
 
-// WithCurrentCheck gives an install the caller's check that source is already the active, healthy build: the install
-// then changes nothing and restarts nothing (update-matrix 12-05). Tailscale skips the version it already runs the same
-// way (~/ref/tailscale/clientupdate/clientupdate.go:334). The check lives with the caller, which can ask the updater,
-// the daemon and hostd.
+// WithCurrentCheck gives an install the caller's check that source is already the active, healthy
+// build: it then changes and restarts nothing. The check lives with the caller, which can ask the
+// updater, daemon and hostd.
 func WithCurrentCheck(ctx context.Context, check func(context.Context, installsource.Source) bool) context.Context {
 	return context.WithValue(ctx, currentCheckKey{}, check)
 }

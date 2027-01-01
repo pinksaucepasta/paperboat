@@ -1,0 +1,123 @@
+---
+import Feature from "../../layouts/Feature.astro"
+import Part from "../../components/front/Part.astro"
+import Cells from "../../components/front/Cells.astro"
+import Piece from "../../components/front/Piece.astro"
+import Shot from "../../components/front/Shot.astro"
+import List from "../../components/front/List.astro"
+import Split from "../../components/front/Split.astro"
+import { localDomain } from "../../site"
+
+const kinds = [
+  ["An app", `Port 8096 is hard to remember. https://jellyfin.${localDomain} isn't.`],
+  ["A device", "The NAS, the printer, the camera or the router page, through a machine next to it."],
+  ["A whole network", "Home, an office or a customer's site. Each device gets an address and a name of its own."],
+] as const
+const device = [
+  [
+    "It finds what is there",
+    "Paperboat looks around the machine's network and lists the devices. Pick one and give it a name.",
+  ],
+  ["Nothing to install on it", "One machine on that network runs Paperboat. The camera and the printer never notice."],
+  [
+    "Two networks, one address",
+    "192.168.1.20 at home and at work stay apart, because each device gets its own address from us.",
+  ],
+] as const
+const list = {
+  label: "The services of a workspace in the console: an app, a NAS, an office network and a printer",
+  heads: ["Service", "Address"],
+  columns: "1fr 1fr",
+  narrow: "1fr 150px",
+  rows: [
+    [
+      { name: "grafana", sub: "Port 3000 via homelab" },
+      { mono: `grafana.${localDomain}`, sub: "127.100.1.1:3000" },
+    ],
+    [
+      { name: "nas", sub: "192.168.1.20 via homelab" },
+      { mono: `nas.${localDomain}`, sub: "127.100.128.4" },
+    ],
+    [{ name: "office", sub: "10.20.0.0/24 via office-pc" }, "23 devices"],
+  ],
+} as const
+const facts = [
+  ["Who can open it", "Only you. Publishing by itself lets nobody else in."],
+  ["From where", "Computers with Paperboat, and Android with the app's VPN."],
+  ["What it carries", "TCP and UDP. Web pages also get an https:// name."],
+  ["Asleep?", "<code>pb wake nas</code> wakes it from the machine next to it."],
+  ["Plans", "All of them."],
+]
+const faq = [
+  {
+    q: "Do I need a subnet router or a site-to-site VPN?",
+    a: "No. One machine on the network with Paperboat is enough, and it changes nothing on the router.",
+  },
+  {
+    q: "Can I make a service public?",
+    a: 'Services are private. For a link that others open without Paperboat, make a <a href="/features/tunnels/">tunnel</a> to the service.',
+  },
+  {
+    q: "What happens when that machine is off?",
+    a: "Its services can't be reached until it is back. Use a machine that stays on, a Raspberry Pi is enough.",
+  },
+  {
+    q: "Can my family use it?",
+    a: "Yes, with Paperboat on their own computer or phone and a rule that lets them in, or with a tunnel and nothing to install.",
+  },
+]
+---
+
+<Feature
+  slug="services"
+  title="Private names for ports, devices and networks | Paperboat"
+  description="Publish a port, a device on your LAN or a whole subnet to your workspace by a private name. Nothing to install on it."
+  headline="Reach a whole network through one machine"
+  lead="Give a name to an app, a device or the entire office network, and open it from your computers and phone. None of it is put on the internet."
+  docs="/services"
+  scene="sage"
+  facts={facts}
+  faq={faq}
+  related={["private-access", "exit-node", "tunnels"]}
+  compare="tailscale"
+>
+  <div slot="visual" class="both">
+    <div class="full">
+      <Shot
+        name="services"
+        alt="The services of a workspace: apps on single machines, a NAS, a printer, and an office network with 23 devices, each with its private name"
+      />
+    </div>
+    <div class="small"><List {...list} /></div>
+  </div>
+  <Cells slot="first" items={kinds} />
+
+  <Part id="device-title" title="Point at a device and name it">
+    <Split items={device} scene="kelp">
+      <Piece
+        name="device"
+        label="New service in the console: the devices homelab sees on its network, among them a NAS, a printer and a camera"
+      />
+    </Split>
+  </Part>
+</Feature>
+
+<style>
+  .both {
+    width: 100%;
+  }
+
+  .small {
+    display: none;
+  }
+
+  @media (max-width: 760px) {
+    .full {
+      display: none;
+    }
+
+    .small {
+      display: block;
+    }
+  }
+</style>

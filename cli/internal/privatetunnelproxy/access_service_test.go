@@ -105,7 +105,7 @@ func TestAccessServiceFailsClosedBeforePublishingPAC(t *testing.T) {
 	recoverFailure := errors.New("recover failed")
 	configurator := &accessConfiguratorStub{recoverErr: recoverFailure}
 	service, err := NewAccessService(AccessServiceConfig{
-		Proxy: AccessProxyConfig{Source: &accessTestSource{}}, Configurator: configurator,
+		Proxy: AccessProxyConfig{Source: &accessTestSource{routes: []AccessRoute{{Hostname: "private.example.test"}}}}, Configurator: configurator,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -125,7 +125,7 @@ func TestAccessServiceClosesListenerWhenPACInstallFails(t *testing.T) {
 	installFailure := errors.New("install failed")
 	configurator := &accessConfiguratorStub{installErr: installFailure}
 	service, err := NewAccessService(AccessServiceConfig{
-		Proxy: AccessProxyConfig{Source: &accessTestSource{}}, Configurator: configurator,
+		Proxy: AccessProxyConfig{Source: &accessTestSource{routes: []AccessRoute{{Hostname: "private.example.test"}}}}, Configurator: configurator,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -474,8 +474,8 @@ func TestAccessServiceInitialInstallRetryRequiresSuccessfulRecovery(t *testing.T
 		t.Fatal(err)
 	}
 	defer service.Shutdown(context.Background())
-	// Freeze recovery before making discovery valid so a failed installation
-	// cannot overwrite any settings while ownership remains unresolved.
+	// Freeze recovery before making discovery valid: no installation may
+	// overwrite any settings while ownership remains unresolved.
 	configurator.mu.Lock()
 	configurator.recoverErr = errors.New("ownership conflict")
 	configurator.mu.Unlock()
@@ -490,8 +490,8 @@ func TestAccessServiceInitialInstallRetryRequiresSuccessfulRecovery(t *testing.T
 			installs++
 		}
 	}
-	if installs != 1 {
-		t.Fatalf("retried mutation before recovery: %v", calls)
+	if installs != 0 {
+		t.Fatalf("mutation before recovery: %v", calls)
 	}
 	if _, ok := service.PACURL(); ok {
 		t.Fatal("failed install appeared published")
@@ -577,7 +577,7 @@ func TestAccessServiceServesWithoutADesktopAndInstallsWhenOneAppears(t *testing.
 	noDesktop := errors.New("no desktop session")
 	configurator := &accessConfiguratorStub{recoverErr: noDesktop, installErr: noDesktop}
 	service, err := NewAccessService(AccessServiceConfig{
-		Proxy: AccessProxyConfig{Source: &accessTestSource{}}, Configurator: configurator, PollInterval: 10 * time.Millisecond,
+		Proxy: AccessProxyConfig{Source: &accessTestSource{routes: []AccessRoute{{Hostname: "private.example.test"}}}}, Configurator: configurator, PollInterval: 10 * time.Millisecond,
 		NoDesktop: func(err error) bool { return errors.Is(err, noDesktop) },
 	})
 	if err != nil {
@@ -678,6 +678,65 @@ func TestAccessServiceKeepsTheExitRuleAcrossARestart(t *testing.T) {
 		t.Fatalf("an exit node that was turned off came back: %s", readServicePAC(t, url))
 	}
 	stop(service)
+}
+
+// The system setting is there only while something goes through the proxy: turning the exit node off puts back what was there.
+func TestAccessServicePutsTheSettingBackWithTheExitNodeOff(t *testing.T) {
+	configurator, lan := &accessConfiguratorStub{}, &lanTestSource{}
+	service, err := NewAccessService(AccessServiceConfig{Proxy: AccessProxyConfig{Source: &accessTestSource{}, LAN: lan}, Configurator: configurator, PollInterval: 10 * time.Millisecond})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := service.Start(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	defer service.Shutdown(context.Background())
+	want := []string{"recover", "remove"} // what a hostd before this one left
+	waitServiceCondition(t, func() bool { return reflect.DeepEqual(configurator.snapshot(), want) })
+	for range 2 {
+		for _, exit := range []string{"  return proxy;\n", ""} {
+			lan.mu.Lock()
+			lan.routes = lanroute.Routes{Exit: exit}
+			lan.mu.Unlock()
+			waitServiceCondition(t, func() bool { return len(configurator.snapshot()) > len(want) })
+			time.Sleep(50 * time.Millisecond) // and no further call
+			if url, ok := service.PACURL(); ok {
+				want = append(want, "install:"+url)
+			} else {
+				want = append(want, "remove")
+			}
+			if got := configurator.snapshot(); !reflect.DeepEqual(got, want) || strings.HasPrefix(want[len(want)-1], "install:") != (exit != "") {
+				t.Fatalf("exit %q: calls %v, want %v", exit, got, want)
+			}
+		}
+	}
+}
+
+// A server that could not be asked at the start does not keep what a hostd before this one left.
+func TestAccessServiceWithdrawsAfterAFailedStart(t *testing.T) {
+	source, configurator := &failingOnceSource{}, &accessConfiguratorStub{}
+	service, err := NewAccessService(AccessServiceConfig{Proxy: AccessProxyConfig{Source: source}, Configurator: configurator, PollInterval: 10 * time.Millisecond})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := service.Start(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	defer service.Shutdown(context.Background())
+	waitServiceCondition(t, func() bool { return reflect.DeepEqual(configurator.snapshot(), []string{"recover", "remove"}) })
+}
+
+// failingOnceSource is a server that is away for its first request, and then has nothing.
+type failingOnceSource struct {
+	accessTestSource
+	asked atomic.Bool
+}
+
+func (s *failingOnceSource) Snapshot(ctx context.Context) ([]AccessRoute, error) {
+	if !s.asked.Swap(true) {
+		return nil, errors.New("away")
+	}
+	return s.accessTestSource.Snapshot(ctx)
 }
 
 // hangingSource is a server that takes a request and never answers.

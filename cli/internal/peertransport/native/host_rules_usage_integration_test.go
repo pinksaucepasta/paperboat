@@ -54,9 +54,9 @@ func (c closeSignalConn) Close() error {
 	return err
 }
 
-// Every managed SSH stream is admitted from the host's own rules (D1, 46cc2833d), so it carries no access session.
-// Its usage must still name the peer the native session proved, or the server cannot attribute it and every SSH
-// byte goes unrecorded. 1 MiB each way over a host-rules SSH stream is reported under ssh, for the peer, exactly.
+// Every managed SSH stream is admitted from the host's own rules, so it carries no access session. Its usage must
+// still name the peer the native session proved, or the server cannot attribute it and every SSH byte goes
+// unrecorded. 1 MiB each way over a host-rules SSH stream is reported under ssh, for the peer, exactly.
 func TestHostRulesSSHStreamUsageNamesItsPeer(t *testing.T) {
 	testleak.Check(t)
 	t.Setenv("IN_TS_TEST", "true")
@@ -87,7 +87,7 @@ func TestHostRulesSSHStreamUsageNamesItsPeer(t *testing.T) {
 	// io.Copy returned: QUIC hands the client the last bytes before the host's Write returns and is metered.
 	hostClosed := make(chan struct{}, 1)
 	meter := func(conn net.Conn, binding native.MeterBinding) net.Conn {
-		// The flow log's source and session end come from the native session (L11 B3).
+		// The flow log's source and session end come from the native session.
 		if binding.PeerEndpointID != "cli_client" || binding.Session == nil || binding.Target != "" {
 			t.Errorf("meter binding endpoint %q session %v target %q, want cli_client, the session, no target", binding.PeerEndpointID, binding.Session != nil, binding.Target)
 		}

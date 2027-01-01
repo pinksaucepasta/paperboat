@@ -54,13 +54,13 @@ type relayAuthority struct {
 	retained     *retainedRelayGrants
 	config       *tls.Config
 	node         RegionalNode
-	factory      magicsock.DERPCarrierFactory
+	factory      mesh.CarrierFactory
 	controlPeers []key.NodePublic
 	nodes        map[tailcfg.DERPRegionID]RegionalNode
-	home         tailcfg.DERPRegionID // the last home relay reported (reportedHomeLocked)
-	// listed is the last relay each region was listed with. magicsock builds a region's carrier lazily and keeps
-	// it while the region is unchanged, so a carrier built while its relay was momentarily missing from nodes
-	// took an empty relay (no address, no pin) for good (a test Mac 2026-11-05). Written by setRelayNodesLocked.
+	home         tailcfg.DERPRegionID // the last home relay reported (reportedHomeLocked), at first the one of the pb before (restoreRelays)
+	// listed is the last relay each region was listed with. A region's carrier is built lazily and kept while the
+	// region is unchanged, so a carrier built while its relay is momentarily missing from nodes would take an
+	// empty relay (no address, no pin) for good. Written by setRelayNodesLocked.
 	listed     map[tailcfg.DERPRegionID]RegionalNode
 	usagePeers map[key.NodePublic]*relayUsageObservation
 	// hostedData holds one channel per peer that is closed by the next WireGuard data crossing a
@@ -68,6 +68,10 @@ type relayAuthority struct {
 	hostedData map[key.NodePublic]chan struct{}
 	recovery   *regionalRecovery
 	probes     homeProbes // this machine's own relay latency probes and its preferred (home) relay (home_relay.go)
+	// The listening engine's pending home move (SteerHome): the relay that would take over, for how many rounds, and the last move.
+	candidate       string
+	candidateRounds int
+	movedAt         time.Time
 	// regionalRecoveryConfigured distinguishes dynamic regional recovery from
 	// the single fixed-node mode when a stopped worker has been detached.
 	regionalRecoveryConfigured bool
@@ -122,8 +126,8 @@ func (a *Authority) applyRelayGrants(ctx context.Context, tokens []string, resto
 			recovery.relaysMoved()
 		}
 		if recovery := a.relay.recovery; recovery != nil && resultErr == nil {
-			// Tailscale re-STUNs at once on a DERP map update; do not wait out the probe delay. A parked listener
-			// wakes too, once per refresh, and looks (locally) whether it still holds a relay connection.
+			// Do not wait out the probe delay after new grants. A parked listener wakes too, once per refresh, and
+			// looks (locally) whether it still holds a relay connection.
 			select {
 			case recovery.grantWake <- struct{}{}:
 			default:
@@ -145,8 +149,8 @@ func (a *Authority) applyRelayGrants(ctx context.Context, tokens []string, resto
 	if err != nil {
 		return err
 	}
-	// A grant that does not verify makes only its relay unusable, with every part of that relay's grant; the
-	// other relays still apply (Tailscale fails a DERP region, never the whole map: wgengine/magicsock/derp.go).
+	// A grant that does not verify makes only its relay unusable, with every part of that relay's grant; the other
+	// relays still apply: one region fails, never the whole map.
 	refused := map[string]bool{}
 	control := map[string][]key.NodePublic{}
 	for _, token := range tokens {
@@ -287,12 +291,11 @@ func (a *Authority) ConfigureRelay(nodeID string, config *tls.Config) (*tailcfg.
 }
 
 // RelayRegion is a regional relay as ConfigureRegionalRelays returns it and Listen takes it, so callers outside
-// peertransport need no Tailscale import.
+// peertransport need no relay-library import.
 type RelayRegion = tailcfg.DERPRegion
 
-// ConfigureRegionalRelays installs only verified relay candidates. The factory
-// resolves each magicsock region independently; it never recreates an endpoint
-// engine or selects native DERP/TCP. Call before opening the endpoint engine.
+// ConfigureRegionalRelays installs only verified relay candidates. The factory resolves each region independently;
+// it never recreates an endpoint engine or selects native DERP/TCP. Call before opening the endpoint engine.
 func (a *Authority) ConfigureRegionalRelays(config *tls.Config) ([]*RelayRegion, error) {
 	return a.configureRegionalRelays(config, "")
 }
@@ -374,6 +377,9 @@ func (a *Authority) configureRegionalRelays(config *tls.Config, only string) ([]
 	}
 	a.setRelayNodesLocked(selected)
 	a.relay.updateUsagePeersLocked(a.installedPeersLocked())
+	if i := slices.IndexFunc(regions, func(r *tailcfg.DERPRegion) bool { return r.RegionID == a.relay.home }); i > 0 && !selected[a.relay.home].Partial {
+		regions[0], regions[i] = regions[i], regions[0]
+	}
 	a.relay.node = RegionalNode{}
 	if len(regions) != 0 {
 		a.relay.node = selected[regions[0].RegionID]
@@ -470,8 +476,9 @@ func (a *Authority) verifyRelayGrantsLocked(node RegionalNode, cert *x509.Certif
 		_ = json.Unmarshal(header, &h)
 		pub, found, err := a.options.Keys.Lookup(context.Background(), h.KeyID)
 		if (err != nil || !found) && a.relay.restored {
-			// Checked against this configuration at restore; the relay verifies the signature. Refusing it here left a
-			// CLI restarted from its cache without relays, and its first dial lost its handshake (P-15 staging).
+			// Checked against this configuration at restore; the relay verifies the signature. Refusing it here
+			// would leave a CLI restarted from its cache without relays, and its first dial would lose its
+			// handshake.
 			continue
 		}
 		if err != nil || !found {
@@ -491,8 +498,8 @@ func (a *Authority) verifyRelayGrantsLocked(node RegionalNode, cert *x509.Certif
 func (a *Authority) relayCredential(node RegionalNode, renewing bool) func(context.Context) (string, error) {
 	return func(context.Context) (string, error) {
 		token, err := a.relayToken(node, renewing)
-		// On the node's own missing-grant backoff (apart from its refusals, which a delivered message resets): a relay
-		// withheld from every grant was otherwise asked for on every dial and every 1 s authority poll.
+		// On the node's own missing-grant backoff (apart from its refusals, which a delivered message resets): a
+		// relay withheld from every grant must not be asked for on every dial and every 1 s authority poll.
 		source := missingGrantSource + node.NodeID
 		switch {
 		case err == nil:
@@ -504,13 +511,12 @@ func (a *Authority) relayCredential(node RegionalNode, renewing bool) func(conte
 	}
 }
 
-// errRelayNotCurrent is a relay missing from this machine's current relay set, or a grant not yet issued for
-// its current process: a refresh that landed in a heartbeat gap, a relay marked draining or full, or a set that
-// expired before its refresh. derpquic latches every credential error except ErrExpired for the carrier's
-// lifetime and magicsock's reader stops on it, so this was a relay dead until a restart (a test Mac 2026-11-05,
-// F3-15 N13). As expired authority it is refetched and retried under magicsock's relay reconnect backoff, as
-// Tailscale's DERP client redials after every failure (wgengine/magicsock/derp.go runDerpReader). A relay
-// that is listed again under another identity stays refused: its region changes and gets a new carrier.
+// errRelayNotCurrent is a relay missing from this machine's current relay set, or a grant not yet issued for its
+// current process: a refresh that landed in a heartbeat gap, a relay marked draining or full, or a set that
+// expired before its refresh. derpquic latches every credential error except ErrExpired for the carrier's lifetime
+// and the reader stops on it, which would leave a relay dead until a restart. As expired authority it is refetched
+// and retried under the relay reconnect backoff. A relay that is listed again under another identity stays
+// refused: its region changes and gets a new carrier.
 var errRelayNotCurrent = fmt.Errorf("relay is not in this machine's current relay set; waiting for fresh relay authority: %w", derpquic.ErrExpired)
 
 // relayToken is node's current grant, refused when the relay moved or its grant does not match.
@@ -520,7 +526,7 @@ func (a *Authority) relayToken(node RegionalNode, renewing bool) (string, error)
 	grant, tokens := a.relay.grants[node.NodeID], a.relay.tokens
 	current, listed := a.relay.nodes[regionalID(node.NodeID)]
 	if node.NodeID == "" || listed && (current.NodeID != node.NodeID || current.NodeGeneration != node.NodeGeneration || current.ProcessEpoch != node.ProcessEpoch || current.TLSSPKISHA256 != node.TLSSPKISHA256) {
-		return "", ErrAuthority // the relay moved: its region is redefined and magicsock builds a new carrier
+		return "", ErrAuthority // the relay moved: its region is redefined and gets a new carrier
 	}
 	if !listed || grant.NodeGeneration != node.NodeGeneration || grant.ProcessEpoch != node.ProcessEpoch {
 		return "", errRelayNotCurrent
@@ -594,8 +600,8 @@ func (a *Authority) setRelayNodesLocked(nodes map[tailcfg.DERPRegionID]RegionalN
 	}
 }
 
-func (a *Authority) regionalCarrierFactory(config *tls.Config, namespace [32]byte, disco key.DiscoPublic) magicsock.DERPCarrierFactory {
-	return func(_ key.NodePrivate, region func() *tailcfg.DERPRegion) magicsock.DERPCarrier {
+func (a *Authority) regionalCarrierFactory(config *tls.Config, namespace [32]byte, disco key.DiscoPublic) mesh.CarrierFactory {
+	return func(_ key.NodePrivate, region func() *tailcfg.DERPRegion, processes mesh.PeerProcesses) magicsock.DERPCarrier {
 		r := region()
 		a.relay.mu.Lock()
 		var node RegionalNode
@@ -619,17 +625,12 @@ func (a *Authority) regionalCarrierFactory(config *tls.Config, namespace [32]byt
 		if nodeTLS.ServerName == "" {
 			nodeTLS.ServerName = node.EndpointHost // dialed at its verified address, still verified as its name
 		}
-		connected := func() {
-			if r != nil {
-				a.claimSessions(r.RegionID)
-			}
-		}
 		outdated := func(generation uint64) { a.grantOutdated(node.NodeID, generation, time.Now()) }
-		client := derpquic.NewClient(derpquic.ClientConfig{Address: net.JoinHostPort(node.DialHost(), strconv.Itoa(int(node.EndpointQUICPort))), TLS: nodeTLS.Clone(), Credential: credential, RenewCredential: renew, Namespace: namespace, GenerationDisco: disco, Connected: connected, Outdated: outdated})
+		client := derpquic.NewClient(derpquic.ClientConfig{Address: net.JoinHostPort(node.DialHost(), strconv.Itoa(int(node.EndpointQUICPort))), TLS: nodeTLS.Clone(), Credential: credential, RenewCredential: renew, Namespace: namespace, GenerationDisco: disco, Process: processes.Own, PeerProcess: processes.Of, Accept: processes.Accept, Gone: processes.Gone, Outdated: outdated})
 		var carrier magicsock.DERPCarrier = client
 		if node.EndpointTCPPort != 0 && contains(node.Transports, "derp_wss") {
 			u := (&url.URL{Scheme: "wss", Host: net.JoinHostPort(node.EndpointHost, strconv.Itoa(int(node.EndpointTCPPort))), Path: "/derp"}).String()
-			wss := derpquic.WSSClientConfig{URL: u, DialAddress: net.JoinHostPort(node.DialHost(), strconv.Itoa(int(node.EndpointTCPPort))), TLS: nodeTLS.Clone(), Proxy: relayWSSProxy, Credential: credential, RenewCredential: renew, Namespace: namespace, GenerationDisco: disco, Connected: connected, Outdated: outdated}
+			wss := derpquic.WSSClientConfig{URL: u, DialAddress: net.JoinHostPort(node.DialHost(), strconv.Itoa(int(node.EndpointTCPPort))), TLS: nodeTLS.Clone(), Proxy: relayWSSProxy, Credential: credential, RenewCredential: renew, Namespace: namespace, GenerationDisco: disco, Process: processes.Own, PeerProcess: processes.Of, Accept: processes.Accept, Gone: processes.Gone, Outdated: outdated}
 			wss.Tunnel = relayTunnel(node)
 			if node.TLSSPKISHA256 != "" && node.EndpointTCPPort != 443 {
 				wss.PublicPort = 443 // a workspace's own relay has no tunnel URL, but answers on its public port too
@@ -640,19 +641,6 @@ func (a *Authority) regionalCarrierFactory(config *tls.Config, namespace [32]byt
 			carrier = a.options.TestOnlyDERPCarrier(carrier)
 		}
 		return &usageObservedCarrier{DERPCarrier: carrier, authority: &a.relay, node: node, refresh: func() { a.relayRefused(node.NodeID) }, admitted: func() { a.relayAdmitted(node.NodeID) }}
-	}
-}
-
-// claimSessions tells a relay just connected which peers' sessions are this process's (mesh ClaimSessions).
-func (a *Authority) claimSessions(region tailcfg.DERPRegionID) {
-	a.mu.Lock()
-	engine := a.clientEngine
-	if a.server != nil {
-		engine = a.server.server
-	}
-	a.mu.Unlock()
-	if engine != nil {
-		engine.ClaimSessions(region)
 	}
 }
 

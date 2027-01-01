@@ -7,9 +7,9 @@ import (
 	"github.com/pinksaucepasta/paperboat/shared/peernetwork"
 )
 
-// A merge never changes the grant it extends: a connection's grant, its fence and pair leases still hold it, and an
-// in-place append or refreshed entry moved their memberships under them (audit A P2-4). A membership named again
-// keeps the newest expiry.
+// A merge never changes the grant it extends: a connection's grant, its fence and pair leases still hold it, and
+// an in-place append or refreshed entry would move their memberships under them. A membership named again keeps
+// the newest expiry.
 func TestMergeGrantsLeavesTheCurrentGrantUnchanged(t *testing.T) {
 	now := time.Now()
 	old, renewed := now.Add(time.Hour).Unix(), now.Add(2*time.Hour).Unix()

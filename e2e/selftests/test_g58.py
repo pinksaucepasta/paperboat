@@ -107,7 +107,7 @@ class ReleaseConfig(unittest.TestCase):
         self.assertIn(str(path), message)
         self.assertIn('E2E_RELEASE_CONFIG', message)
         self.assertIn('regions', message)
-        self.assertIn('deploy/release.example.json', message)
+        self.assertIn('tools/release/release.example.json', message)
 
     def test_a_file_without_regions_is_refused_without_echoing_its_values(self):
         self.at(json.dumps({'regions': [], 'server_host': 'root@secret.example.test'}))

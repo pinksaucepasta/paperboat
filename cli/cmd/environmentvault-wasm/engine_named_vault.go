@@ -9,7 +9,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/shared/recipe"
 )
 
-// namedVault is the browser side of named ENV vaults (PLAN F26), with the same code as the CLI:
+// namedVault is the browser side of named ENV vaults, with the same code as the CLI:
 //   - named-vault-wraps {name, team_id?}: a new vault key wrapped for this account (and team);
 //     returns {wraps} for POST /v1/workspaces/{ws}/env-vaults.
 //   - named-vault-recipe-wrap {name, vault_wraps, recipe_public_key, token_id}: the vault's key,

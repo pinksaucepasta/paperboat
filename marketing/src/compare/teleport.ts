@@ -29,21 +29,21 @@ export const teleport: Product = {
   verdict:
     "Teleport is an access platform for servers, Kubernetes, databases, desktops and apps, built for security teams and audits, while Paperboat is for the machines you work on: terminals that keep running, files, secrets and tunnels, with nothing to host. They cover different ground, so you can run both.",
   pickThem: [
-    "You need one identity-based access layer for servers, Kubernetes clusters, databases, desktops and cloud consoles.",
+    "You need one access layer for Kubernetes, databases, desktops and cloud consoles.",
     "Auditors ask for just-in-time Access Requests, dual authorization, device trust or FIPS builds.",
-    "You have a platform or security team to run a cluster and set up its roles.",
+    "You want recordings of database and desktop sessions, or kernel-level command capture.",
   ],
   pickUs: [
     "You want terminals that keep running when you disconnect and show what you missed.",
-    "You want public tunnels, file sending and encrypted environment variables beside SSH.",
+    "You want tunnels, private access, file sending and encrypted environment variables beside SSH.",
     "You want one install per machine and a sign-in, with no cluster to plan.",
     "You want session recording and live sharing on a free plan.",
   ],
   glance: [
     {
       label: "Shell after you disconnect",
-      them: { text: "Connection resumption after network drops", source: sources.tshRef },
-      us: "Sessions keep running on the machine, and replay what you missed",
+      them: { text: "Resumes after a network drop", source: sources.tshRef },
+      us: "Keeps running, replays what you missed",
     },
     {
       label: "Session recording",
@@ -53,15 +53,15 @@ export const teleport: Product = {
     {
       label: "Share a live session",
       them: { text: "Session joining is Enterprise only", source: sources.joining },
-      us: "Yes, view-only or interactive, by invite, on every plan",
+      us: "Yes, on every plan, to watch or type",
     },
     {
       label: "SSH",
       them: {
-        text: "Short-lived certificates; tsh ssh, tsh scp and OpenSSH with tsh config",
+        text: "Short-lived certificates; tsh or OpenSSH",
         source: sources.tshGuide,
       },
-      us: "Keys and host trust handled; pb ssh, scp, sftp, rsync and plain ssh",
+      us: "No keys to copy; ssh, scp, sftp and rsync",
     },
     {
       label: "Kubernetes, databases, desktops",
@@ -75,22 +75,22 @@ export const teleport: Product = {
     },
     {
       label: "Single sign-on",
-      them: { text: "GitHub in Community; SAML and OIDC in Enterprise", source: sources.matrix },
-      us: "SAML, OIDC and SCIM, as Team add-ons",
+      them: { text: "GitHub; SAML and OIDC in Enterprise", source: sources.matrix },
+      us: "OIDC, SCIM 2.0 on Team; SAML add-on",
     },
     {
       label: "Audit log and SIEM export",
       them: { text: "Yes, in every edition", source: sources.matrix },
-      us: "On every plan; export and sending to your server or S3 on Team",
+      us: "On every plan; export and S3 on Team",
     },
     {
       label: "What you run",
-      them: { text: "A cluster: auth service and proxy, self-hosted or Teleport Cloud", source: sources.start },
-      us: "Nothing; a region of your own if you want one",
+      them: { text: "A cluster, self-hosted or Teleport Cloud", source: sources.start },
+      us: "Nothing; or self-host all of it, free",
     },
     {
       label: "Pricing",
-      them: { text: "Active users and protected resources; prices on request", source: sources.pricing },
+      them: { text: "By users and resources; price on request", source: sources.pricing },
       us: "Free, Pro $8 a month, Team $15 per seat",
     },
   ],
@@ -109,7 +109,7 @@ export const teleport: Product = {
     },
     {
       title: "Public tunnels",
-      body: "pb 3000 gives a port a public HTTPS link in one command. Tunnels keep a permanent address on your own domain, and the request inspector can replay requests.",
+      body: "pb 3000 gives a port an HTTPS link in one command. Tunnels keep a permanent address on your own domain, and the request inspector can replay requests.",
     },
     {
       title: "Files, secrets and settings",
@@ -141,7 +141,7 @@ export const teleport: Product = {
   together:
     "Teleport can stay in front of production servers, Kubernetes and databases while Paperboat covers the machines you work on: persistent terminals, files and tunnels.",
   cells: cells(sources, {
-    terminal_persistent: ["Connection resumption after network drops", "tshRef"],
+    terminal_persistent: ["Resumes after a network drop", "tshRef"],
     terminal_replay: ["Recordings replay later with tsh play", "tshRef"],
     terminal_browser: ["Yes, a web terminal in the Web UI", "web"],
     terminal_share: ["Yes, session joining, Enterprise only", "joining"],
@@ -161,34 +161,34 @@ export const teleport: Product = {
     tunnel_inspect: ["No; app requests are audit events", "recording"],
     tunnel_private: ["Yes, apps for signed-in users, by role", "apps"],
     tunnel_permanent: ["No public tunnels; apps sit on its proxy", "apps"],
-    tunnel_domains: ["Apps use subdomains of your proxy domain", "apps"],
-    tunnel_protocols: ["SSH, Kubernetes, databases, web and TCP apps", "matrix"],
-    tunnel_dns: ["Self-hosted needs wildcard DNS and certificates", "apps"],
+    tunnel_domains: ["Subdomains of your proxy domain", "apps"],
+    tunnel_protocols: ["SSH, Kubernetes, databases, web, TCP", "matrix"],
+    tunnel_dns: ["Self-hosted: wildcard DNS and certificates", "apps"],
     private_network: ["VNet proxies TCP apps and SSH servers", "vnet"],
     private_names: ["Local DNS names through VNet", "vnet"],
     network_subnet: ["No, TCP apps and SSH servers you add", "vnet"],
     network_exit: ["No", "vnet"],
     no_client: ["Web UI in a browser; otherwise tsh", "web"],
-    containers: ["Yes, the teleport and tbot images need none", "docker"],
+    containers: ["Yes, the images need none", "docker"],
     setup_one_line: ["An agent per server, joined with a token", "joinMethods"],
-    encryption_native: ["End to end for SSH, unless proxy-recorded", "recording"],
+    encryption_native: ["End to end for SSH; not if proxy-recorded", "recording"],
     encryption_public: ["n/a"],
     teams: ["Yes, roles in every edition", "matrix"],
-    sso: ["Community: GitHub; Enterprise adds SAML, OIDC", "matrix"],
+    sso: ["GitHub; SAML and OIDC in Enterprise", "matrix"],
     audit_log: ["Yes, structured audit log in every edition", "matrix"],
     audit_stream: ["Yes, export to SIEM in every edition", "matrix"],
     record_archive: ["Yes, any S3-compatible storage", "matrix"],
     machine_approval: ["Agents join with a token an admin issues", "joinMethods"],
     access_rules: ["Roles; full Access Requests in Enterprise", "access"],
-    api_tokens: ["Yes, Machine & Workload Identity, in every edition", "matrix"],
+    api_tokens: ["Yes, in every edition", "matrix"],
     selfhost: ["Yes, the whole platform, or Teleport Cloud", "matrix"],
     outage: ["Not documented; Community has no multi-region HA", "matrix"],
-    updates: ["Not documented; tsh update updates client tools", "tshRef"],
+    updates: ["Not documented; tsh update for the client", "tshRef"],
     automation: ["JSON output from tsh; tbot for machines", "tshRef"],
-    mcp: ["Yes, to the MCP servers and databases it protects", "mcp"],
+    mcp: ["Yes, to MCP servers and databases behind it", "mcp"],
     platforms: ["tsh on Linux, macOS and Windows", "tshGuide"],
     pricing_model: ["Active users and protected resources", "pricing"],
-    free_tier: ["Community Edition, self-hosted, small companies", "matrix"],
+    free_tier: ["Community, self-hosted, small companies", "matrix"],
   }),
   pricing: {
     lines: [
@@ -218,7 +218,7 @@ export const teleport: Product = {
     },
     {
       q: "Do I need to run a server?",
-      a: "No. Accounts and sign-in are hosted, so there is nothing to operate. If you want your traffic on your own server, you can run your own region on every plan.",
+      a: "No. Our cloud needs nothing from you. If you want your own servers, run only a relay and edge, or self-host all of Paperboat free with one tool.",
     },
     {
       q: "Is live session sharing free?",

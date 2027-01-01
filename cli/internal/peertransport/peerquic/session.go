@@ -137,8 +137,8 @@ func listenPacket(packetConn net.PacketConn, tlsConfig *tls.Config, quicConfig *
 	}
 	serverTLS := tlsConfig.Clone()
 	if serverTLS.GetCertificate != nil {
-		// crypto/tls calls GetCertificate only with no static certificate or an SNI, and peers send no SNI: the
-		// static leaf issued at startup was served until it expired 23h45m later (canary 2026-11-13, X-41).
+		// crypto/tls calls GetCertificate only with no static certificate or an SNI, and peers send no SNI: with a
+		// static leaf set, the one issued at startup would be served until it expired.
 		serverTLS.Certificates = nil
 	}
 	listener, err := transport.Listen(serverTLS, configured)
@@ -260,15 +260,12 @@ func (s *Session) Close() error {
 	return s.closeErr
 }
 
-// closingPeriod is RFC 9000 section 10.2's closing state, three PTOs (quic-go
-// keeps its closed-connection handler as long: connection.go ReplaceWithClosed).
-// CloseWithError only queues the CONNECTION_CLOSE in a userspace path
-// (netstack, then WireGuard); a carrier shutdown closing that network at once
-// dropped it under CPU load and left the peer waiting for its idle timeout.
-// Closing only the socket keeps the queued frame, so no Close waits: the
-// carrier waits for Listener.ClosingDeadline before its network closes, and
-// socket flow accounting frees at once (RetireIdleClient). Nothing was sent
-// after a remote close or a timeout.
+// closingPeriod is RFC 9000 section 10.2's closing state, three PTOs (quic-go keeps its closed-connection handler
+// as long: connection.go ReplaceWithClosed). CloseWithError only queues the CONNECTION_CLOSE in a userspace path
+// (netstack, then WireGuard); a carrier shutdown closing that network at once would drop it and leave the peer
+// waiting for its idle timeout. Closing only the socket keeps the queued frame, so no Close waits: the carrier
+// waits for Listener.ClosingDeadline before its network closes, and socket flow accounting frees at once
+// (RetireIdleClient). Nothing is sent after a remote close or a timeout.
 func closingPeriod(connection *quic.Conn) time.Duration {
 	var application *quic.ApplicationError
 	var transport *quic.TransportError
@@ -337,7 +334,6 @@ func newPTOTrace() *ptoTrace {
 	return &ptoTrace{id: rand.Text(), confirmed: make(chan struct{})}
 }
 
-func (*ptoTrace) SupportsSchemas(schema string) bool { return schema == qlog.EventSchema }
 func (t *ptoTrace) AddProducer() qlogwriter.Recorder { return &ptoRecorder{ptoTrace: t} }
 
 type ptoRecorder struct {
@@ -364,9 +360,9 @@ func (r *ptoRecorder) RecordEvent(event qlogwriter.Event) {
 
 func (*ptoRecorder) Close() error { return nil }
 
-// maxInteractiveStreams is how many streams one peer may have open on an interactive session. A terminal holds two (control
-// and output) and a machine holds 100 terminals plus the viewers of a shared one (F21-164): the previous 64 stopped a client
-// at 32 terminals, the rest waiting out their credential. It is only stream credit; the connection window still bounds memory.
+// maxInteractiveStreams is how many streams one peer may have open on an interactive session. A terminal holds two
+// (control and output) and a machine holds 100 terminals plus the viewers of a shared one. It is only stream
+// credit; the connection window still bounds memory.
 const maxInteractiveStreams = 512
 
 func quicConfig(sessionConfig SessionConfig) *quic.Config {

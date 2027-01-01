@@ -67,7 +67,7 @@ func testRuntimeObservationBackoff(t *testing.T) {
 	healthy := &livenessObservationTransport{notify: make(chan struct{}, 1024)}
 	run(healthy)
 	// A machine whose network is down keeps the interval: its retries cost the server nothing, and a
-	// backoff kept it offline at the server for up to 90 s after the network came back (N3 on a test VM).
+	// backoff would keep it offline at the server after the network came back.
 	unreachable := &failingObservationTransport{start: livenessObservationTransport{notify: make(chan struct{}, 4)}, unreachable: true}
 	run(unreachable)
 	t.Logf("unreachable server %d", unreachable.calls.Load())

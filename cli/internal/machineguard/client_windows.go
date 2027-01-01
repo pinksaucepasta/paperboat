@@ -169,6 +169,13 @@ func (c *Client) ReplacePrivateDomains(ctx context.Context, domains []string) er
 	_, err := c.exchange(ctx, request{Operation: "private_domains", Domains: domains})
 	return err
 }
+
+// SwitchReader ends what this user's program at the client end of a connection has open straight to the internet (EndDirect).
+func (c *Client) SwitchReader(ctx context.Context, client, server netip.AddrPort, keep []netip.Prefix, _ bool) error {
+	_, err := c.exchange(ctx, request{Operation: "switch", Reader: []netip.AddrPort{client, server}, Keep: keep})
+	return err
+}
+
 func (c *Client) ReplaceNames(ctx context.Context, names map[string]netip.Addr) error {
 	values := make(map[string]string, len(names))
 	for name, ip := range names {

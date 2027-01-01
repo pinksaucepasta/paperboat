@@ -211,9 +211,8 @@ func (c staleTeamControl) CreateVaultTeam(context.Context, api.VaultTeamCreate) 
 	return api.VaultTeamState{}, &api.APIError{Status: 409, Code: "version_conflict"}
 }
 
-// A staged team operation the server rejects with version_conflict can never succeed by resuming (its team
-// generation is gone): the vault must not stay blocked on it (the X-12 account that could only be reset by
-// removing local custody).
+// A staged team operation the server rejects with version_conflict can never succeed by resuming (its
+// team generation is gone), so the vault must not stay blocked on it.
 func TestVaultResumeDropsStagedTeamCreateRejectedAsSuperseded(t *testing.T) {
 	vault, control, store := newVaultScopesFixture(t)
 	vault.Client = staleTeamControl{control}

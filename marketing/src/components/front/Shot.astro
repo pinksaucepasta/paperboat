@@ -1,0 +1,49 @@
+---
+/** A picture of the whole console, as a computer shows it; a phone gets the console as it is on a phone. */
+import type { ImageMetadata } from "astro"
+import { getImage, Image } from "astro:assets"
+
+interface Props {
+  name: string
+  alt: string
+  /** Another picture for phones, where its own says too little there. */
+  phone?: string
+}
+const { name, alt, phone = name } = Astro.props
+const files = import.meta.glob<{ default: ImageMetadata }>("../../assets/front/*.png", { eager: true })
+const found = files[`../../assets/front/${name}.png`]
+if (!found) throw new Error(`No picture ${name}`)
+const onPhone = files[`../../assets/front/${phone}-phone.png`]?.default
+const small = onPhone && (await getImage({ src: onPhone, widths: [780, 1170], format: "webp", quality: 86 }))
+---
+
+<div class:list={["window", { narrow: small }]}>
+  <picture>
+    {small && (
+      <source
+        media="(max-width: 600px)"
+        type="image/webp"
+        srcset={small.srcSet.attribute}
+        sizes="min(390px, 90vw)"
+        width={onPhone.width}
+        height={onPhone.height}
+      />
+    )}
+    <Image
+      src={found.default}
+      {alt}
+      widths={[1280, 1920, 2560, 3840]}
+      sizes="(min-width: 1320px) 1232px, (min-width: 761px) 94vw, 820px"
+      format="webp"
+      quality={86}
+    />
+  </picture>
+</div>
+
+<style>
+  @media (max-width: 600px) {
+    .narrow {
+      max-width: 390px;
+    }
+  }
+</style>

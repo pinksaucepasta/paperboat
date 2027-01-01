@@ -3,6 +3,7 @@ package mesh
 import (
 	"context"
 	"fmt"
+	"io"
 	"maps"
 	"net/netip"
 	"sync"
@@ -17,10 +18,9 @@ import (
 	"tailscale.com/wgengine/filter"
 )
 
-// hop-89: a Windows machine restarted after an update and homed on the other relay of the account's pair. Linux test machine kept
-// sending its handshake to the relay it remembered, which the restarted machine was no longer on, so every exec
-// failed until something else moved Linux test machine. The peer's signed home now replaces the remembered region (one try), and
-// without one the answer to a probe on the other relays is recorded (a bounded fallback).
+// A peer that restarted homed on the other relay of the pair must be found: its signed home replaces the
+// remembered region (one try), and without one the answer to a probe on the other relays is recorded (a bounded
+// fallback).
 func TestPeerRestartedOnTheOtherRelayIsReached(t *testing.T) {
 	envknob.Setenv("TS_DEBUG_ALWAYS_USE_DERP", "true")
 	t.Cleanup(func() { envknob.Setenv("TS_DEBUG_ALWAYS_USE_DERP", "") })
@@ -115,9 +115,9 @@ func testPeerMovedRelay(t *testing.T, one, two *tailcfg.DERPRegion, signed bool,
 	}
 }
 
-// F21-161 (PLAN 3b gap 14): the home region a machine advertises to its peers is the first region of the
-// inventory it was given (the selected relay), not the lowest region id, and promoting the other relay
-// moves it. Real relay regions, a started engine, the self node the peers are told about.
+// The home region a machine advertises to its peers is the first region of the inventory it was given (the
+// selected relay), not the lowest region id, and promoting the other relay moves it. Real relay regions, a started
+// engine, the self node the peers are told about.
 func TestAdvertisedHomeIsTheSelectedRegionNotTheLowestID(t *testing.T) {
 	one := integration.RunDERPAndSTUN(t, logger.Discard, "127.0.0.1").Regions[1]
 	two := relayRegionCopy(integration.RunDERPAndSTUN(t, logger.Discard, "127.0.0.1").Regions[1], 2)
@@ -147,9 +147,9 @@ func TestAdvertisedHomeIsTheSelectedRegionNotTheLowestID(t *testing.T) {
 	}
 }
 
-// F21-29: the only STUN servers the engine can ask are the relays it was given. magicsock and netcheck probe the
-// DERP map's nodes (STUNPort), and the map the engine installs is exactly the relay inventory: no other region,
-// no extra node, and no other address in a node.
+// The only STUN servers the engine can ask are the relays it was given. The DERP map's nodes (STUNPort) are what
+// gets probed, and the map the engine installs is exactly the relay inventory: no other region, no extra node, and
+// no other address in a node.
 func TestTheDERPMapHoldsOnlyTheGivenRelays(t *testing.T) {
 	one := integration.RunDERPAndSTUN(t, logger.Discard, "127.0.0.1").Regions[1]
 	two := relayRegionCopy(integration.RunDERPAndSTUN(t, logger.Discard, "127.0.0.1").Regions[1], 2)
@@ -210,7 +210,7 @@ func peerHome(s *Server, peer key.NodePublic) tailcfg.DERPRegionID {
 	return s.lb.contacts[peer].Home
 }
 
-// nodeRegion is the HomeDERP of peer's netmap node, the region magicsock sends by.
+// nodeRegion is the HomeDERP of peer's netmap node, the region the engine sends by.
 func nodeRegion(s *Server, peer key.NodePublic) tailcfg.DERPRegionID {
 	s.lb.mu.Lock()
 	defer s.lb.mu.Unlock()
@@ -233,9 +233,9 @@ func awaitRegion(t *testing.T, s *Server, peer key.NodePublic, want tailcfg.DERP
 	}
 }
 
-// An answer or a ping that arrives on another relay is a reply route: the peer is reached there while it is fresh, and
-// its signed home is never rewritten (magicsock keeps derpRoute apart from derpAddr). A handshake answered on region two
-// while the peer's home is one does not move the home.
+// An answer or a ping that arrives on another relay is a reply route: the peer is reached there while it is fresh,
+// and its signed home is never rewritten. A handshake answered on region two while the peer's home is one does not
+// move the home.
 func TestAnsweredRegionIsAReplyRouteNotTheHome(t *testing.T) {
 	peer := key.NewNode().Public()
 	s, one, two, _ := startRoutesServer(t, time.Hour, peer)
@@ -247,7 +247,7 @@ func TestAnsweredRegionIsAReplyRouteNotTheHome(t *testing.T) {
 	s.peerReadyMu.Lock()
 	s.peerReady = map[key.NodePublic]*meowWait{peer: w}
 	s.peerReadyMu.Unlock()
-	s.meowed(peer, two.RegionID, w.nonce, testStart)
+	s.meowed(peer, two.RegionID, meowed{nonce: w.nonce, start: testStart})
 	select {
 	case <-w.ready:
 	default:
@@ -282,7 +282,7 @@ func TestPingReplyNeverChangesTheStoredHome(t *testing.T) {
 	awaitRegion(t, s, peer, two.RegionID, time.Second)
 }
 
-// A reply route expires back to the signed home, in the netmap magicsock sends by as well as in the handshake.
+// A reply route expires back to the signed home, in the netmap the engine sends by as well as in the handshake.
 func TestReplyRouteExpiresBackToTheHome(t *testing.T) {
 	peer := key.NewNode().Public()
 	s, one, two, _ := startRoutesServer(t, 300*time.Millisecond, peer)
@@ -303,8 +303,8 @@ func TestReplyRouteExpiresBackToTheHome(t *testing.T) {
 	awaitRegion(t, s, peer, two.RegionID, time.Second)
 }
 
-// Without a signed home a route is the fallback however old (magicsock fallbackDERPRegionForPeer): the engine's own
-// home is only a guess, so expiry must not trade the peer's last working relay for it.
+// Without a signed home a route is the fallback however old: the engine's own home is only a guess, so expiry must
+// not trade the peer's last working relay for it.
 func TestReplyRouteWithoutASignedHomeOutlivesItsTTL(t *testing.T) {
 	peer := key.NewNode().Public()
 	s, _, _, three := startRoutesServer(t, 100*time.Millisecond, peer)
@@ -496,4 +496,92 @@ func TestReplyRouteRacingAHomeChangeKeepsTheHome(t *testing.T) {
 			t.Fatalf("peer is on region %d, want %d (route held: %v)", got, want, route != nil)
 		}
 	}
+}
+
+// A machine that moves its home to another relay keeps the connections that run: the new relay is connected
+// and announced while the old one still carries them, and a peer that has learned nothing yet still reaches it.
+func TestAHomeMoveCutsNoOpenConnection(t *testing.T) {
+	envknob.Setenv("TS_DEBUG_ALWAYS_USE_DERP", "true")
+	t.Cleanup(func() { envknob.Setenv("TS_DEBUG_ALWAYS_USE_DERP", "") })
+	one := integration.RunDERPAndSTUN(t, logger.Discard, "127.0.0.1").Regions[1]
+	two := relayRegionCopy(integration.RunDERPAndSTUN(t, logger.Discard, "127.0.0.1").Regions[1], 2)
+	clientKey, hostKey := key.NewNode(), key.NewNode()
+	clientAddr, hostAddr := netip.MustParseAddr("fd7a:115c:a1e0::60"), netip.MustParseAddr("fd7a:115c:a1e0::61")
+	start := func(k key.NodePrivate, addr netip.Addr, peer key.NodePublic, peerAddr netip.Addr) *Server {
+		s := &Server{Key: k, LocalAddr: addr, AllowedPeers: map[key.NodePublic]netip.Addr{peer: peerAddr},
+			ServedUDPPorts: []filter.PortRange{{First: 443, Last: 443}}, OnUDP: func(uint16) func(ConnPacketConn) {
+				return func(c ConnPacketConn) {
+					defer c.Close()
+					var buffer [64]byte
+					for {
+						n, err := c.Read(buffer[:])
+						if err != nil {
+							return
+						}
+						if _, err := c.Write(buffer[:n]); err != nil {
+							return
+						}
+					}
+				}
+			}}
+		if err := s.SetRelayRegions([]*tailcfg.DERPRegion{one, two}); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.Start(); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = s.Close() })
+		ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+		defer cancel()
+		if err := s.PrepareRelay(ctx, one.RegionID); err != nil {
+			t.Fatal(err)
+		}
+		return s
+	}
+	client := start(clientKey, clientAddr, hostKey.Public(), hostAddr)
+	host := start(hostKey, hostAddr, clientKey.Public(), clientAddr)
+	contact := func(to, from *Server, home tailcfg.DERPRegionID) {
+		c := PeerContact{Disco: from.lb.discoPublic(), Home: home, Endpoints: []netip.AddrPort{netip.AddrPortFrom(netip.MustParseAddr("192.0.2.20"), 40001)}}
+		if err := to.SetPeerContacts(map[key.NodePublic]PeerContact{from.Key.Public(): c}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	contact(client, host, one.RegionID)
+	contact(host, client, one.RegionID)
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+	defer cancel()
+	open, err := client.DialAuthorizedUDP(ctx, host.Key.Public(), host.lb.discoPublic(), netip.AddrPortFrom(host.Addr(), 443))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer open.Close()
+	echo := func(when string) {
+		t.Helper()
+		var body [4]byte
+		// One datagram can be lost; a transport resends, so a few tries a second apart are no cut.
+		for try := 0; try < 3; try++ {
+			_ = open.SetDeadline(time.Now().Add(time.Second))
+			if _, err = open.Write([]byte("open")); err == nil {
+				if _, err = io.ReadFull(open, body[:]); err == nil {
+					return
+				}
+			}
+		}
+		t.Fatalf("%s: the open connection was cut: %v", when, err)
+	}
+	echo("before the move")
+	if err := host.PrepareRelay(ctx, two.RegionID); err != nil { // as the authority does before it moves the home
+		t.Fatal(err)
+	}
+	if err := host.SetRelayRegions([]*tailcfg.DERPRegion{two, one}); err != nil {
+		t.Fatal(err)
+	}
+	if got := host.HomeRegion(); got != two.RegionID {
+		t.Fatalf("home after the move = %d, want %d", got, two.RegionID)
+	}
+	echo("after the move, before the peer has heard of it")
+	restartExchange(t, client, host) // a new connection on the old knowledge
+	contact(client, host, two.RegionID)
+	echo("after the peer has heard of it")
+	restartExchange(t, client, host)
 }

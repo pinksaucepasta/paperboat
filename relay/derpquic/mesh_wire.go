@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"strings"
 	"sync/atomic"
 	"time"
 
@@ -16,14 +17,14 @@ import (
 )
 
 // Control-stream frames of a relay-to-relay mesh link (nodemesh length-prefixed JSON, one frame at most
-// nodemesh.MaxFrame). Prior art: tailscale derp FramePeerPresent / FramePeerGone / FrameWatchConns
-// (derp/derp.go), here as JSON because they are not the hot path (forwarded packets are QUIC datagrams).
+// nodemesh.MaxFrame). JSON because they are not the hot path (forwarded packets are QUIC datagrams).
 const (
-	meshPresent   = "present"    // keys: route keys now connected to the sender
-	meshGone      = "gone"       // keys: route keys no longer connected to the sender
-	meshSnapshot  = "snapshot"   // keys: the sender's connected route keys in chunks (More set until the last); sent on link up
-	meshNeedGrant = "need_grant" // key: the receiver dropped a forwarded packet from this route key and wants its signed grants
-	meshGrant     = "grant"      // key + namespace + one signed grant token of that route key's carrier
+	meshPresent     = "present"      // keys: route keys, each with its process (presenceName), now connected to the sender
+	meshGone        = "gone"         // keys: route keys no longer connected to the sender
+	meshSnapshot    = "snapshot"     // keys: the sender's connected route keys in chunks (More set until the last); sent on link up
+	meshNeedGrant   = "need_grant"   // key: the receiver dropped a forwarded packet from this route key and wants its signed grants
+	meshProcessGone = "process_gone" // key: a sender's route key; keys: its peer's own key and the process it sent to, which the peer's relay does not have
+	meshGrant       = "grant"        // key + namespace + one signed grant token of that route key's carrier
 )
 
 // meshKeysPerFrame bounds the keys one frame carries.
@@ -48,6 +49,10 @@ func (f meshFrame) Validate() error {
 		if len(f.Keys) > meshKeysPerFrame || f.Key != "" || f.Token != "" {
 			return errMeshFrame
 		}
+	case meshProcessGone:
+		if f.Key == "" || len(f.Keys) != 1 || f.Token != "" {
+			return errMeshFrame
+		}
 	case meshNeedGrant:
 		if f.Key == "" || len(f.Keys) != 0 || f.Token != "" {
 			return errMeshFrame
@@ -62,15 +67,38 @@ func (f meshFrame) Validate() error {
 	return nil
 }
 
-// routeKeys decodes the keys of a presence frame.
-func (f meshFrame) routeKeys() ([]key.NodePublic, error) {
-	out := make([]key.NodePublic, 0, len(f.Keys))
+// present is one entry of a presence frame.
+type present struct {
+	route   key.NodePublic
+	process Process
+}
+
+// presenceName is a route key and, when it says one, the process of it: "key" or "key.0123456789abcdef".
+func presenceName(route key.NodePublic, process Process) string {
+	if process == NewestProcess {
+		return KeyString(route)
+	}
+	return KeyString(route) + "." + hex.EncodeToString(process[:])
+}
+
+// presence decodes the entries of a presence frame.
+func (f meshFrame) presence() ([]present, error) {
+	out := make([]present, 0, len(f.Keys))
 	for _, s := range f.Keys {
-		k, err := ParseKey(s)
+		name, process, named := strings.Cut(s, ".")
+		k, err := ParseKey(name)
 		if err != nil {
 			return nil, errMeshFrame
 		}
-		out = append(out, k)
+		p := present{route: k}
+		if named {
+			b, err := hex.DecodeString(process)
+			if err != nil || len(b) != len(p.process) {
+				return nil, errMeshFrame
+			}
+			p.process = Process(b)
+		}
+		out = append(out, p)
 	}
 	return out, nil
 }
@@ -88,6 +116,7 @@ type remoteSource struct {
 	expires   int64
 	dead      atomic.Bool
 	paired    pairMemo
+	goneAt    time.Time // when it was last told that a process is gone (guarded by Server.mu)
 	asked     time.Time // when its relay was last asked for a newer grant (guarded by Server.mu)
 }
 
@@ -119,20 +148,26 @@ func newRemoteSource(g Grant, route key.NodePublic, namespace [32]byte, via *mes
 	return &remoteSource{grant: g, id: g.AccountID + "\x00" + g.EndpointID, root: root, route: route, namespace: namespace, via: via, expires: g.ExpiresAt}
 }
 
+// remoteKey is a remote sender's grants as one relay vouches for them: a machine's two processes can be on two relays, each with its own.
+type remoteKey struct {
+	route key.NodePublic
+	via   *meshLink
+}
+
 // remoteCache is the bounded LRU of remote senders' grants, fetched on demand (NeedGrant). A grant is large (up to
 // 256 memberships), so the bound is maxRemoteGrants, not the whole mesh. Guarded by Mesh.mu.
 type remoteCache struct {
 	limit int
 	list  *list.List // front = most recently used; values are *remoteSource
-	index map[key.NodePublic]*list.Element
+	index map[remoteKey]*list.Element
 }
 
 func newRemoteCache(limit int) *remoteCache {
-	return &remoteCache{limit: limit, list: list.New(), index: make(map[key.NodePublic]*list.Element)}
+	return &remoteCache{limit: limit, list: list.New(), index: make(map[remoteKey]*list.Element)}
 }
 
-// get returns the live entry of a route key, dropping an expired one.
-func (c *remoteCache) get(k key.NodePublic, now time.Time) *remoteSource {
+// get returns the live entry of k, dropping an expired one.
+func (c *remoteCache) get(k remoteKey, now time.Time) *remoteSource {
 	e := c.index[k]
 	if e == nil {
 		return nil
@@ -147,17 +182,19 @@ func (c *remoteCache) get(k key.NodePublic, now time.Time) *remoteSource {
 }
 
 func (c *remoteCache) put(rs *remoteSource) {
-	if old := c.index[rs.route]; old != nil {
+	k := remoteKey{rs.route, rs.via}
+	if old := c.index[k]; old != nil {
 		old.Value.(*remoteSource).dead.Store(true)
 		c.list.Remove(old)
 	}
-	c.index[rs.route] = c.list.PushFront(rs)
+	c.index[k] = c.list.PushFront(rs)
 	for c.list.Len() > c.limit {
-		c.remove(c.list.Back().Value.(*remoteSource).route)
+		oldest := c.list.Back().Value.(*remoteSource)
+		c.remove(remoteKey{oldest.route, oldest.via})
 	}
 }
 
-func (c *remoteCache) remove(k key.NodePublic) {
+func (c *remoteCache) remove(k remoteKey) {
 	if e := c.index[k]; e != nil {
 		e.Value.(*remoteSource).dead.Store(true)
 		c.list.Remove(e)
@@ -167,8 +204,8 @@ func (c *remoteCache) remove(k key.NodePublic) {
 
 // removeVia drops every entry a link vouched for (the link broke).
 func (c *remoteCache) removeVia(l *meshLink) {
-	for k, e := range c.index {
-		if e.Value.(*remoteSource).via == l {
+	for k := range c.index {
+		if k.via == l {
 			c.remove(k)
 		}
 	}

@@ -23,3 +23,13 @@ func tryLock(file *os.File) (busy bool, err error) {
 func unlock(file *os.File) error {
 	return errors.Join(syscall.Flock(int(file.Fd()), syscall.LOCK_UN), file.Close())
 }
+
+// replaced reports whether path is no longer the locked file.
+func replaced(file *os.File, path string) bool {
+	locked, err := file.Stat()
+	if err != nil {
+		return false
+	}
+	there, err := os.Lstat(path)
+	return errors.Is(err, os.ErrNotExist) || err == nil && !os.SameFile(locked, there)
+}

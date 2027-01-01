@@ -18,16 +18,16 @@ async function clock(page) {
   return { at: seconds(found[1]), total: seconds(found[2]) }
 }
 
-/** The rules of the player: locked until the vault password, a wrong one refused, then it plays the recorded shell. */
+/** The rules of the player: locked until the environment password, a wrong one refused, then it plays the recorded shell. */
 async function plays(h, page, line, password, what) {
   await inPhase(page, "locked", `${what}: before unlocking`)
   check(!(await page.locator(".terminal-host").innerText().catch(() => "")).includes(line), `${what}: the recorded text shows before the vault is unlocked`)
-  const field = page.getByLabel("Vault password")
-  await see(page, field, `${what}: the vault password field`)
+  const field = page.getByLabel("Environment password")
+  await see(page, field, `${what}: the environment password field`)
   await field.fill(`${password}-wrong`)
   await page.getByRole("button", { name: "Unlock" }).click()
   await page.waitForTimeout(4000)
-  equal(await phase(page), "locked", `${what}: the player after a wrong vault password`)
+  equal(await phase(page), "locked", `${what}: the player after a wrong environment password`)
   await field.fill(password)
   await page.getByRole("button", { name: "Unlock" }).click()
   await inPhase(page, "ready", `${what}: after unlocking`)
@@ -69,8 +69,8 @@ await drive(async (h) => {
   const record = terminal.page.getByRole("button", { name: "Start recording" }).first()
   await see(terminal.page, record, "the Start recording button")
   await record.click()
-  if (await terminal.page.getByLabel("Vault password").isVisible().catch(() => false)) {
-    await terminal.page.getByLabel("Vault password").fill(vaultPassword)
+  if (await terminal.page.getByLabel("Environment password").isVisible().catch(() => false)) {
+    await terminal.page.getByLabel("Environment password").fill(vaultPassword)
     await terminal.page.getByRole("button", { name: "Unlock" }).click()
   }
   await see(terminal.page, terminal.page.locator("[data-terminal-recording]"), "the recording indicator", 60000)
@@ -79,18 +79,18 @@ await drive(async (h) => {
   await terminal.page.getByRole("button", { name: "Stop recording" }).first().click()
   await terminal.page.locator("[data-terminal-recording]").waitFor({ state: "detached", timeout: 60000 }).catch(() => fail("the recording indicator stays after Stop recording"))
 
-  h.step("open the recording from the machine's tab")
+  h.step("open the recording from the machine's Terminals tab")
   const fromTab = await h.context({ state: h.input.state, label: "tab" })
   const tab = await fromTab.newPage()
-  await tab.goto(`${h.origin}/machines/${machineId}/recordings`, { waitUntil: "domcontentloaded" })
-  await settled(tab, "the machine's Recordings tab")
+  await tab.goto(`${h.origin}/machines/${machineId}/terminals?view=recordings`, { waitUntil: "domcontentloaded" })
+  await settled(tab, "the machine's Recordings view")
   const row = tab.locator("tr[data-recording-id]").first()
   await until(async () => {
     if (await row.count()) return true
     await tab.reload({ waitUntil: "domcontentloaded" })
-    await settled(tab, "the machine's Recordings tab")
+    await settled(tab, "the machine's Recordings view")
     return false
-  }, 90000, "the machine's Recordings tab lists the recording", 5000)
+  }, 90000, "the machine's Recordings view lists the recording", 5000)
   const id = await row.getAttribute("data-recording-id")
   // sabotage: the recorded data cannot be fetched
   if (h.args.breakReplay) await fromTab.route(/\/api\/v1\/recordings\/[^/]+\/replay/, (route) => route.fulfill({ status: 503, contentType: "application/json", body: '{"error":{"code":"unavailable","message":"unavailable"}}' }))

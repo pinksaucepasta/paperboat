@@ -15,6 +15,18 @@ func (m AssignmentMode) Valid() bool {
 	return m == ModePullOnly || m == ModePushOnly || m == ModeBidirectional
 }
 
+// ConflictRule is what a machine does when a file differs on it and in the repository, also at the first sync.
+type ConflictRule string
+
+const (
+	// ConflictAsk changes neither side until a person chooses.
+	ConflictAsk ConflictRule = "ask"
+	// ConflictRepositoryWins writes the repository's version and keeps the machine's as a copy.
+	ConflictRepositoryWins ConflictRule = "repository_wins"
+)
+
+func (r ConflictRule) Valid() bool { return r == ConflictAsk || r == ConflictRepositoryWins }
+
 // PathRule grants a machine an explicit repository-to-machine mapping. Repository data cannot supply or expand the
 // destination; the worker verifies native filesystem safety.
 type PathRule struct {
@@ -27,15 +39,18 @@ type PathRule struct {
 	Exclude        []string `json:"exclude"`
 }
 
+// MaxPathRules bounds the paths of one config sync: each is compared with every other, on the server too.
+const MaxPathRules = 1000
+
 // RepositoryBinding names one repository of an assignment and where it lives.
 type RepositoryBinding struct {
 	RepositoryID string `json:"repository_id"`
 	URL          string `json:"url"`
 }
 
-// RuntimePolicy is the sync tuning the server hands a machine. The two exclusion-root lists are filled by the
-// machine from its own runtime layout and are never serialized (json:"-").
-// shortcut: local-only fields live on the wire type so the machine's descriptor.Policy.* call sites stay one type, split if the server ever needs its own.
+// RuntimePolicy is the sync tuning the server hands a machine. The two exclusion-root lists are filled by
+// the machine from its own runtime layout and never serialized (json:"-"); they sit on the wire type so
+// callers have one type.
 type RuntimePolicy struct {
 	Format                        string        `json:"format"`
 	Revision                      string        `json:"revision"`
@@ -62,7 +77,6 @@ type RuntimeDescriptor struct {
 	ConfigurationRevision string              `json:"configuration_revision"`
 	PathRules             []PathRule          `json:"path_rules"`
 	RepositoryBindings    []RepositoryBinding `json:"repository_bindings"`
-	WriteMode             string              `json:"write_mode"`
 	Mode                  AssignmentMode      `json:"mode"`
 	RepositoryID          string              `json:"repository_id"`
 	PullRepositoryID      string              `json:"pull_repository_id,omitempty"`
@@ -78,6 +92,11 @@ type RuntimeDescriptor struct {
 	SyncRevisionFloor      int64         `json:"sync_revision_floor"`
 	WarningRevision        string        `json:"warning_revision"`
 	Policy                 RuntimePolicy `json:"policy"`
+	// TeamPolicy: the team's policy started this sync. The machine then only pulls, applies updates without asking, and
+	// refuses every destination outside the home folder.
+	TeamPolicy bool `json:"team_policy,omitempty"`
+	// ReadOnly: a team's connection reads the repository, so the machine only pulls, whatever its files say.
+	ReadOnly bool `json:"read_only,omitempty"`
 }
 
 // Assignment is a config assignment as the control plane serves it to the account (user session). Pull is omitted

@@ -68,10 +68,9 @@ func (c *blackholeConn) ReadFromUDPAddrPort(p []byte) (int, netip.AddrPort, erro
 	}
 }
 
-// F21-160 (PLAN 3b gap 13): a direct path that dies silently is noticed in seconds, not by a two minute idle
-// timeout. Two engines with a relay and each other's endpoints connect directly; the direct UDP path is then
-// blackholed and an echo stream must come back over the relay within the bound (Tailscale's heartbeat 3 s and
-// trustUDPAddrDuration 6.5 s, ~/ref/tailscale wgengine/magicsock/magicsock.go:4084-4088).
+// A direct path that dies silently is noticed in seconds, not by a two minute idle timeout. Two engines with a
+// relay and each other's endpoints connect directly; the direct UDP path is then blackholed and an echo stream
+// must come back over the relay within the bound (heartbeat 3 s, direct address trusted for 6.5 s).
 func TestDeadDirectPathFallsBackToTheRelayInSeconds(t *testing.T) {
 	relay := integration.RunDERPAndSTUN(t, logger.Discard, "127.0.0.1").Regions[1]
 	var drop atomic.Bool
@@ -168,12 +167,11 @@ func TestDeadDirectPathFallsBackToTheRelayInSeconds(t *testing.T) {
 	t.Logf("echo back %v after the direct path died; path %q", time.Since(cut), dialer.PeerPath(hostKey.Public()))
 }
 
-// deadlinePathRecovery is the row's "seconds": 6.5 s measured (trustUDPAddrDuration), with headroom for a loaded runner.
+// deadlinePathRecovery is that bound: the 6.5 s trust time of a direct address, with headroom for a loaded runner.
 const deadlinePathRecovery = 12 * time.Second
 
-// F21-160: large packets are not silently dropped because the tunnel MTU is fixed at the safe 1280 (the IPv6
-// minimum) with MaxUDPPayload fitting it exactly, as Tailscale's default; its peer path MTU discovery is opt-in
-// (~/ref/tailscale net/tstun/mtu.go safeTUNMTU, wgengine/magicsock/peermtu.go ShouldPMTUD).
+// Large packets are not silently dropped because the tunnel MTU is fixed at the safe 1280 (the IPv6 minimum) with
+// MaxUDPPayload fitting it exactly; peer path MTU discovery is not turned on.
 func TestUDPPayloadFitsTheSafeTunnelMTU(t *testing.T) {
 	if got := MaxUDPPayload + 40 + 8; got != int(tstun.DefaultTUNMTU()) {
 		t.Fatalf("MaxUDPPayload %d + IPv6 and UDP headers = %d, tunnel MTU is %d", MaxUDPPayload, got, tstun.DefaultTUNMTU())

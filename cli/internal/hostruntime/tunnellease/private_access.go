@@ -190,7 +190,7 @@ func (s *PrivateAccessSource) Snapshot(ctx context.Context) ([]privatetunnelprox
 		}
 		next := make(map[string]privateAccessRoute, len(admissions))
 		for _, a := range admissions {
-			if a.Protocol != "http" {
+			if a.Protocol != "http" || !a.ExpiresAt.After(s.now()) { // a held list outlives a tunnel that ends meanwhile
 				continue
 			}
 			rawHost := a.Hostname
@@ -200,7 +200,7 @@ func (s *PrivateAccessSource) Snapshot(ctx context.Context) ([]privatetunnelprox
 				rawHost = strings.TrimPrefix(rawHost, "*.")
 			}
 			host, err := privateAccessEndpointHost("https://" + rawHost)
-			if err != nil || !a.ExpiresAt.After(s.now()) {
+			if err != nil {
 				return nil, privatetunnelproxy.ErrAccessTemporarilyUnavailable
 			}
 			copy := a

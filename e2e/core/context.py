@@ -20,15 +20,15 @@ from e2e.core.redact import Redactor
 # the reference every user-facing failure prints (shared/supportref): the key into GlitchTip and the server logs
 SUPPORT_REF = re.compile(r'support_[0-9a-f]{8}-[0-9a-f-]{27}')
 
-RUNNER_WAIT = 2400  # seconds one cell may spend waiting for free runners, shared by all claims made while it holds any
-# Seconds a cell may queue, holding nothing, for all its Linux hosts at once (fixtures/hostbudget.py). A run of some 200
-# cells on a dozen hosts keeps its last cells waiting for hours, so this is not the 40 minutes above.
+RUNNER_WAIT = 2400  # seconds one cell may spend waiting for free machines, shared by all claims made while it holds any
+# Seconds a cell may queue, holding nothing, for all its Linux machines at once (fixtures/claims.py). A long run on a few
+# machines keeps its last cells waiting for hours, so this is not the 40 minutes above.
 QUEUE_WAIT = int(os.environ.get('E2E_QUEUE_WAIT') or 6 * 3600)
 
 
 class RunnerWait:
-    """A cell that needs several runners waits for them out of one budget. Waiting is neither setup nor test time, and
-    when the budget ends before the cell has every runner it is SETUP-FAIL and frees what it holds."""
+    """A cell that needs several machines waits for them out of one budget. Waiting is neither setup nor test time, and
+    when the budget ends before the cell has every machine it is SETUP-FAIL and frees what it holds."""
 
     def __init__(self, seconds=RUNNER_WAIT, queue_seconds=None):
         self.left = seconds
@@ -44,7 +44,7 @@ class RunnerWait:
             self.left -= seconds
 
     def queued(self, seconds):
-        """Waiting in the Linux host queue, holding nothing: it has its own budget."""
+        """Waiting for the Linux machines, holding nothing: it has its own budget."""
         self.waiting = True
         try:
             time.sleep(seconds)
@@ -52,40 +52,10 @@ class RunnerWait:
             self.waiting = False
             self.queue_left -= seconds
 
-    @contextlib.contextmanager
-    def spending(self):
-        """What happens in here is waiting too, out of the queue budget: what a Linux reservation does while it holds
-        nothing (the shared state lock, the board, the takes)."""
-        self.waiting, since = True, time.monotonic()
-        try:
-            yield
-        finally:
-            self.waiting = False
-            self.queue_left -= time.monotonic() - since
-
-
-def blame_lost_runner(t, record, failed_at, error, what):
-    """The one place a FAIL can become SETUP-FAIL (a cell's, `t` the cell; a row's, `t` the cell the row runs on). True
-    when it changed the record. Only a FAIL with no recorded step failure and no failed assertion (`error` a CheckFailed)
-    on proof that a claimed runner is gone: the cell then had no fair chance, and the failure it had stays in the reason.
-    A real assertion failure is never SETUP-FAIL; the runner loss is only noted in `runner_gone`."""
-    why = t.lost_runner(failed_at) if record['verdict'] == V.FAIL else None
-    if not why:
-        return False
-    why = t.redact(why)
-    if record['failed_steps'] or isinstance(error, V.CheckFailed):
-        record['runner_gone'] = why
-        t.log(f'verdict stays FAIL, runner gone: {why}')
-    else:
-        record.update(verdict=V.SETUP_FAIL, runner_gone=why,
-                      reason=f'runner gone: {why}. The failure the {what} had: {record["reason"]}')
-        t.log(f'verdict FAIL -> SETUP-FAIL, runner gone: {why}')
-    return True
-
 
 @dataclasses.dataclass
 class LastHost:
-    what: str              # 'the Mac macpool-N'
+    what: str              # 'the Mac <name>'
     device: object
     release: object        # its entry on the cleanup stack
     collectors: int        # how many collectors there were when it was claimed: later ones may need this host
@@ -101,8 +71,7 @@ class T:
         self.started = time.time()
         self.devices = []
         self.runner_wait = RunnerWait()
-        self.linux_hosts = None  # reserved claims not yet used; None until the cell reserves (fixtures/hostbudget.py)
-        self.lease_checked = {}  # host name -> when this cell last found its lease long enough for the whole cell
+        self.linux_hosts = None  # reserved claims not yet used; None until the cell reserves (fixtures/devices.py)
         self.notes = {}
         self.support_refs = []
         self.leftovers = []
@@ -114,11 +83,9 @@ class T:
         self.failed_steps = []
         self._cleanups = []
         self._collectors = []
-        self._runners = []
-        # the LastHost once the cell has its Mac: no host is claimed after it (fixtures/devices.acquire), and it is
+        # the LastHost once the cell has its Mac: no machine is claimed after it (fixtures/devices.acquire), and it is
         # freed before the others
         self.last_host = None
-        self._before_last_free = lambda: None
         self.record = None  # the result record, from the moment the verdict exists
         self._final = False  # True once cleanup is over: only then does result.json carry a `verdict`
         self._lock = threading.Lock()
@@ -231,12 +198,11 @@ class T:
         return f'{prefix}-{self.tag}-{secrets.token_hex(2)}'
 
     # ---- fixtures (imported late: core does not depend on them)
-    def device(self, role='target', platform=None, among=None, unused=False):
-        """A fresh machine of this cell's platform (or `platform`), nothing installed. among, unused: see
-        devices.acquire."""
+    def device(self, role='target', platform=None, among=None):
+        """A fresh machine of this cell's platform (or `platform`), nothing installed. among: see devices.acquire."""
         from e2e.fixtures import devices
         with self.setup(f'claim a fresh {platform or self.platform} device for {role}'):
-            device = devices.acquire(self, role, platform or self.platform, among=among, unused=unused)
+            device = devices.acquire(self, role, platform or self.platform, among=among)
         return device
 
     def account(self, role='owner'):
@@ -270,27 +236,6 @@ class T:
         with self.setup('start a browser'):
             session = browser.open_session(self, account, name)
         return session
-
-    # ---- the cell's runners
-    def watch_runner(self, watch):
-        """watch.gone(failed_at) -> why a claimed runner is gone, or None (fixtures/pool.RunnerWatch)."""
-        self._runners.append(watch)
-
-    def lost_runner(self, failed_at):
-        """Why one of the cell's claimed runners is provably gone, or None."""
-        for watch in self._runners:
-            try:
-                why = watch.gone(failed_at)
-            except Exception as problem:  # no proof: the verdict stands
-                self.log(f'could not check a runner: {type(problem).__name__}: {problem}')
-                continue
-            if why:
-                return why
-        return None
-
-    def _blame_lost_runner(self, record, failed_at, error):
-        if blame_lost_runner(self, record, failed_at, error, 'cell'):
-            self._write(record)
 
     # ---- the cell's Mac: scarce, so claimed last and freed first
     def hold_last(self, what, device, release):
@@ -360,7 +305,6 @@ class T:
         last = self.last_host
         if last:  # what needs that host first, then free it: nothing else here needs it held
             self._gather([of(last.device)] + self._collectors[last.collectors:], directory)
-            self._before_last_free()
             self.free_last_host()
         jobs = [of(device) for device in self.devices if not last or device is not last.device]
         jobs += self._collectors[:last.collectors] if last else self._collectors
@@ -446,7 +390,6 @@ class T:
         except BaseException as caught:  # includes the timeout signal
             error = caught
             self.log('traceback:\n' + ''.join(traceback.format_exception(caught))[-8000:])
-        failed_at = time.time()
         outcome, reason = self.judge(error)
         record = self.record = {
             'id': self.test.id, 'platform': self.platform, 'copy': self.copy, 'run': self.run_id,
@@ -455,12 +398,8 @@ class T:
             'reason': reason, 'failed_steps': self.failed_steps,
         }
         self._write(record)  # a verdict survives even if evidence or cleanup hangs
-        self._blame_lost_runner(record, failed_at, error)
         if record['verdict'] != V.PASS:
-            # a dead Mac has to be asked about while it is still locked: once freed, the board forgets it
-            self._before_last_free = lambda: self._blame_lost_runner(record, failed_at, error)
             self.evidence()
-            self._blame_lost_runner(record, failed_at, error)  # again, before cleanup frees them: the board may have lagged
         self.run_cleanups()
         if self.test.server_logs_always:
             self.server_logs_through_cleanup()

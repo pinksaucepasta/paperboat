@@ -734,10 +734,8 @@ func collectUntil(t *testing.T, manager *Manager, sessionID, attachmentID, marke
 	}
 }
 
-// Ctrl-C under an output flood. Output capture takes opMu for every PTY chunk, so under `yes` the
-// mutex is effectively always held; keyed input used to try-lock it every 5 ms and the interrupt
-// never reached the PTY (round-31 device repro). Input must not need opMu at all: hold it here
-// for the whole write, as a flooding capture loop does, and the Ctrl-C must still land.
+// Ctrl-C under an output flood: capture holds opMu for every PTY chunk, so input must not need opMu at
+// all. Hold it here for the whole write and the Ctrl-C must still land.
 func TestInputReachesThePTYWhileOutputHoldsTheSessionLock(t *testing.T) {
 	manager, root, shell := realManager(t)
 	created, err := manager.Create(context.Background(), CreateRequest{Name: "flood", Command: shellCommand(shell, root, "exec sleep 30")})
@@ -769,8 +767,8 @@ func TestInputReachesThePTYWhileOutputHoldsTheSessionLock(t *testing.T) {
 	waitState(t, manager, created.ID, Exited)
 }
 
-// F3-17: with several windows attached the PTY has the size of the controller window that was last active. Typing
-// moves control, a reconnect never takes it, and a viewer never resizes.
+// With several windows attached the PTY has the size of the controller window last active. Typing moves
+// control, a reconnect never takes it, and a viewer never resizes.
 func TestPTYSizeFollowsTheLatestActiveWindow(t *testing.T) {
 	manager, root, shell := realManager(t)
 	created, err := manager.Create(context.Background(), CreateRequest{Name: "windows", Command: shellCommand(shell, root, "cat")})
@@ -871,9 +869,8 @@ func TestPTYSizeFollowsTheLatestActiveWindow(t *testing.T) {
 	wantSize(pty.Dimensions{Columns: 90, Rows: 28}, "the controller left")
 }
 
-// Two open windows of different size, and a program that asks the terminal something after each size change (Claude Code
-// asks for the cell size and the device attributes): both windows answer, and neither answer may take the size. It flipped
-// 91 times in 4 s, a full redraw each time.
+// Two windows of different size, and a program that queries the terminal after each size change: both
+// answer, and neither answer may take the size.
 func TestAnswersOfTwoWindowsDoNotFlipThePTYSize(t *testing.T) {
 	manager, root, shell := realManager(t)
 	program := `stty raw -echo; trap 'printf "\033[c"' WINCH; while :; do printf ready; sleep 0.02; done`
@@ -1018,8 +1015,8 @@ func (q *terminalQuestions) asked(count int) bool {
 	return len(q.open) == count
 }
 
-// F3-11: a paste into a program that never reads stdin holds the input lock on a blocked PTY write, with more of it
-// queued. Ctrl-C must overtake both, stop the program within a second, and every key keeps a final journal entry.
+// A paste into a program that never reads stdin holds the input lock on a blocked write with more
+// queued. Ctrl-C must overtake both, stop the program, and every key keeps a final journal entry.
 func TestCtrlCOvertakesAPasteTheProgramNeverReads(t *testing.T) {
 	manager, root, shell := realManager(t)
 	created, err := manager.Create(context.Background(), CreateRequest{Name: "paste", Command: shellCommand(shell, root, "exec sleep 30")})
@@ -1089,8 +1086,8 @@ func TestCtrlCWriteAfterItKilledTheProgramIsDelivered(t *testing.T) {
 	}
 }
 
-// A flood with a slow owner and a viewer that does not read (F3-11, F3-13): the owner paces the program and
-// receives every byte in order, never evicted; the viewer is never evicted either, it is told it lagged.
+// A flood with a slow owner and a viewer that does not read: the owner paces the program and receives
+// every byte in order, never evicted; the viewer is never evicted either, it is told it lagged.
 func TestSlowOwnerGetsEveryByteAndAStalledViewerLags(t *testing.T) {
 	manager, root, shell := realManager(t)
 	const total = 4_000_000 // four times the attachment queue and the history
@@ -1134,8 +1131,8 @@ func TestSlowOwnerGetsEveryByteAndAStalledViewerLags(t *testing.T) {
 	}
 }
 
-// A browser's screen (its in-band resync) works every time under a flood, not only the first: a control-only
-// attachment queues no output, so its end used to stay at the first screen's boundary (F3-13).
+// A browser's screen resync works every time under a flood, not only the first: a control-only
+// attachment queues no output.
 func TestBrowserScreenRepeatsUnderAFlood(t *testing.T) {
 	manager, root, shell := realManager(t)
 	created, err := manager.Create(context.Background(), CreateRequest{Name: "flood", Command: shellCommand(shell, root, "yes 0123456789abcdefghijklmnopqrstuvwxyz")})
@@ -1165,8 +1162,8 @@ func TestBrowserScreenRepeatsUnderAFlood(t *testing.T) {
 	}
 }
 
-// N6: a window whose size the host does not know yet still paces a flood (an unsized controller cleared all pacing,
-// so a 50 MB flood ran free and Ctrl-C waited for the backlog), and typing moves pacing at once.
+// A window whose size the host does not know yet still paces a flood (otherwise the flood runs
+// free and Ctrl-C waits for the backlog), and typing moves pacing at once.
 func TestAWindowWithoutASizePacesAndTypingMovesPacingAtOnce(t *testing.T) {
 	manager, root, shell := realManager(t)
 	created, err := manager.Create(context.Background(), CreateRequest{Name: "pacing", Command: shellCommand(shell, root, "cat")})
@@ -1206,7 +1203,7 @@ func TestAWindowWithoutASizePacesAndTypingMovesPacingAtOnce(t *testing.T) {
 	}
 }
 
-// F3-11: Ctrl-C drops the output already queued for a viewer, as a tty flushes its output on VINTR.
+// Ctrl-C drops the output already queued for a viewer, as a tty flushes on VINTR.
 func TestCtrlCDiscardsOutputQueuedForAViewer(t *testing.T) {
 	manager, root, shell := realManager(t)
 	created, err := manager.Create(context.Background(), CreateRequest{Name: "discard", Command: shellCommand(shell, root, "head -c 300000 /dev/zero | tr '\\0' x; exec sleep 30")})
@@ -1236,7 +1233,7 @@ func TestCtrlCDiscardsOutputQueuedForAViewer(t *testing.T) {
 	}
 }
 
-// F3-11: the screen a viewer is resynced to after Ctrl-C already holds what the shell printed in answer to it.
+// The screen a viewer is resynced to after Ctrl-C already holds what the shell printed in answer.
 func TestCtrlCResyncScreenHoldsTheAnswer(t *testing.T) {
 	manager, root, shell := realManager(t)
 	created, err := manager.Create(context.Background(), CreateRequest{Name: "prompt", Command: shellCommand(shell, root, "trap 'echo ANSWER' INT; head -c 300000 /dev/zero | tr '\\0' x; while :; do sleep 0.1; done")})
@@ -1267,12 +1264,9 @@ func TestCtrlCResyncScreenHoldsTheAnswer(t *testing.T) {
 	})
 }
 
-// F3-11: a lone Ctrl-C is always answered with the cut the host made for it, whatever the terminal mode, so the
-// client's hold ends on it: through is the end of the output that predates the key, discarded says the sender's
-// queued output up to there was dropped for a screen.
-// The shells ignore SIGINT (trap ” INT, inherited by the sleep they exec into): the test interrupts and then writes
-// the key, and a program that died of the SIGINT would make that write fail with a stale generation, as it did in CI
-// under -race.
+// A lone Ctrl-C is always answered with the cut the host made for it, so the client's hold ends on it.
+// The shells ignore SIGINT (inherited by the sleep they exec into): the test interrupts and then
+// writes the key, and a program that died of SIGINT would make that write fail with a stale generation.
 func TestLoneCtrlCIsAnsweredWithTheCut(t *testing.T) {
 	flood := "trap '' INT; head -c 300000 /dev/zero | tr '\\0' x; exec sleep 30"
 	cases := []struct {
@@ -1425,8 +1419,8 @@ func TestInterruptRecordIsDroppedWhenTheAttachmentDetaches(t *testing.T) {
 	}
 }
 
-// waitCond blocks until cond holds, woken by the attachment's own output notification, not by a timer: the tests that
-// wait for a flood to be queued no longer depend on how slow the host is (-race on a shared runner).
+// waitCond blocks until cond holds, woken by the attachment's output notification, not a timer, so
+// flood tests do not depend on how slow the host is.
 func waitCond(t *testing.T, manager *Manager, sessionID, attachmentID, what string, cond func() bool) {
 	t.Helper()
 	session, err := manager.get(sessionID)

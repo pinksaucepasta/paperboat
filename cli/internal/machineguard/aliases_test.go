@@ -180,8 +180,8 @@ func TestMachineProxyPatternRequiresOwnedNumericRouteAndWithdraws(t *testing.T) 
 	if _, err := g.certificate(t.Context(), owner, "owner", "third."+base); err == nil {
 		t.Fatal("withdrawn cached certificate returned")
 	}
-	// Another OS user's name blocks an overlapping alias only where names are host-wide; where the gateway is
-	// routed by uid it lives in that user's own namespace (F23-01).
+	// Another OS user's name blocks an overlapping alias only where names are host-wide; where the gateway is routed by
+	// uid it lives in that user's own namespace.
 	g.reserved.Names[nameKey("other", "foreign."+base)] = "other"
 	if err := g.replaceAliases(t.Context(), owner, "owner", aliases); (err == nil) != gatewayRouting {
 		t.Fatalf("foreign reservation with gateway routing %v: %v", gatewayRouting, err)

@@ -67,7 +67,7 @@ func TestRemovingAMachineLeavesEveryDeliveryAndKeyUntouchedPostgres(t *testing.T
 	remove := func(machine string) {
 		t.Helper()
 		if err := store.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
-			return db.CleanupMachineMachineTx(ctx, tx, account, machine, time.Now().UTC())
+			return db.CleanupMachineMachineTx(ctx, tx, machine, time.Now().UTC())
 		}); err != nil {
 			t.Fatal(err)
 		}

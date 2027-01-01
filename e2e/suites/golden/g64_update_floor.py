@@ -1,7 +1,7 @@
 """G-64: a minimum supported version (the update floor) blocks an old official build with a clear message;
 custom builds are unaffected (F14-07).
 
-Ported from the deleted device-smoke update_floor.py to the configured test environment: the operator API
+In the configured test environment: the operator API
 (e2e/fixtures/operator_api.py, the run's configured API) sets and clears the client-update-policy floor;
 the official machine runs the previous published release (the published installer, as G-25 installs it) and
 the floor is the newest published release above it; the custom machine runs the build under test as a dev build: a run of the published release compiles one of the
@@ -68,7 +68,7 @@ def doctor_overall(device):
         timeout=2400, needs=['account', 'devices:2', 'published-release', 'dev-build'],
         breaks={'floor-not-set': 'the floor is never set, so the official build is never refused and the refusal '
                                  'step fails within its bound'},
-        proof_pending='not run live yet: sets the configured environment\'s update floor; coordinator runs it')
+        proof_pending='not run live yet: it sets the update floor of the configured environment')
 def run(t):
     account = t.account()
     official = t.device('official')  # claimed first: the host budget walks this body with no processes allowed

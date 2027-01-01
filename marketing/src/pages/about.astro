@@ -1,59 +1,14 @@
 ---
-/**
- * About: what Paperboat is, what it does, and the principles it is built on. No company facts that
- * aren't settled (founding date, headcount, funding, office) and no personal names.
- */
+/** What Paperboat is and why. No company facts that aren't settled, and no personal names. */
+import "../styles/front.css"
 import Page from "../layouts/Page.astro"
-import Icon from "../components/Icon.astro"
 import NightEnd from "../components/NightEnd.astro"
+import Cells from "../components/front/Cells.astro"
+import Part from "../components/front/Part.astro"
+import Words from "../components/front/Words.astro"
 import { breadcrumbSchema } from "../schema"
 import { sourceUrl } from "../site"
 
-// What it does, one cell per job, each linking to its feature page.
-const jobs = [
-  {
-    href: "/features/terminal/",
-    title: "Terminals that stay open",
-    body: "A shell keeps running when your laptop sleeps or the Wi-Fi drops, and you can pick it up from another machine.",
-  },
-  {
-    href: "/features/ssh/",
-    title: "SSH without keys to manage",
-    body: "Short-lived certificates let ssh, scp, rsync, git and VS Code Remote-SSH work with nothing to copy.",
-  },
-  {
-    href: "/features/private-access/",
-    title: "Every port by name",
-    body: "Each service gets its own HTTPS address, and only the people you allow can open it.",
-  },
-  {
-    href: "/features/files/",
-    title: "Files between machines",
-    body: "Send a file or folder to any of your machines and it waits there for you.",
-  },
-  {
-    href: "/features/env/",
-    title: "Encrypted secrets",
-    body: "ENV values are sealed on your machine, and only the machines you choose can read them.",
-  },
-  {
-    href: "/features/tunnels/",
-    title: "Public links",
-    body: "Put a website, a database or a game server online, for an hour or for good.",
-  },
-  {
-    href: "/features/recipes/",
-    title: "Machines set up the same way",
-    body: "A recipe brings a new machine, or a hundred sandboxes for agents, to the same ready state.",
-  },
-  {
-    href: "/features/teams/",
-    title: "Teams",
-    body: "Access rules, machine approval, SSO and an audit log for the people you work with.",
-  },
-]
-
-// What we hold ourselves to.
 const principles = [
   {
     title: "Works with or without your VPN",
@@ -61,7 +16,7 @@ const principles = [
   },
   {
     title: "Your data stays yours",
-    body: "Terminals, files and secrets are encrypted between your machines. Our servers pass along the encrypted form.",
+    body: "Terminals, files and secrets are encrypted between your machines. Tunnels and config sync are not end-to-end encrypted.",
   },
   {
     title: "Open source",
@@ -77,7 +32,7 @@ const principles = [
   },
   {
     title: "Yours to host",
-    body: "You can run your own region, close to your machines. Its traffic never counts on your plan.",
+    body: "Run all of Paperboat yourself, or only your own region with our cloud. Traffic through your own servers never counts on a plan.",
   },
 ]
 ---
@@ -87,190 +42,49 @@ const principles = [
   description="Paperboat gives you terminals, SSH, ports, files and secrets on every machine you own, with no VPN adapter."
   schema={[breadcrumbSchema(Astro.site, [["About", "/about/"]])]}
 >
-  <div class="d-page">
-    <section class="wrap a-head">
-      <h1 class="a-title">About Paperboat</h1>
-      <p class="a-lede">
-        Paperboat connects the machines you work on, from a laptop to a rack of servers, so each one feels like the
-        machine in front of you. It needs no network adapter and no open ports, and it works from wherever you are.
-      </p>
-    </section>
-
-    <section class="wrap block" aria-labelledby="do-title">
-      <h2 class="d-title s-title" id="do-title">What we do</h2>
-      <ul class="cells">
-        {jobs.map((job) => <li>
-          <a class="cell" href={job.href}>
-            <b>{job.title}</b>
-            <p>{job.body}</p>
-          </a>
-        </li>)}
-      </ul>
-    </section>
-
-    <section class="wrap block" aria-labelledby="why-title">
-      <h2 class="d-title s-title" id="why-title">Why we built it</h2>
-      <div class="prose-block">
-        <p>
-          We needed to reach our own machines from a network whose VPN we couldn't replace. Adding a second network
-          adapter next to it wasn't an option either, so we built Paperboat on userspace networking. It doesn't compete
-          with your VPN for routes, and it runs alongside whatever you already have.
-        </p>
-        <p>
-          A VPN puts you on a network, and the rest is still up to you. You keep a shell alive through dropped
-          connections, copy SSH keys around, open ports and move secrets by hand. Every remote machine ends up needing a
-          bit of setup, and over time that decides which machines are worth the trouble.
-        </p>
-        <p>
-          We think every machine you own should be one command away. Paperboat can replace your VPN for that, or run
-          next to it, and we keep taking it closer to what a VPN can do without adding an adapter.
-        </p>
-        <p class="more">
-          <a href="/mission/">Read our mission <Icon name="arrow-right" class="link-arrow" /></a>
-        </p>
-      </div>
-    </section>
-
-    <section class="wrap block" aria-labelledby="hold-title">
-      <h2 class="d-title s-title" id="hold-title">Our principles</h2>
-      <ul class="cells three">
-        {principles.map((item) => <li>
-          <div class="cell">
-            <b>{item.title}</b>
-            <p>{item.body}</p>
+  <div class="front">
+    <section class="top">
+      <div class="sheet">
+        <div class="page-head">
+          <div>
+            <h1>About Paperboat</h1>
+            <p class="lead">
+              We make the machines you work on, from a laptop to a rack of servers, feel like the one in front of you.
+            </p>
           </div>
-        </li>)}
-      </ul>
-    </section>
-
-    <section class="wrap block last" aria-labelledby="where-title">
-      <h2 class="d-title s-title" id="where-title">Where it runs</h2>
-      <div class="prose-block">
-        <p>
-          Paperboat runs on Linux and Windows, on Intel and Arm, and on Apple Silicon Macs. Our relays and edges run in
-          Europe and the United States, and you can <a href="/features/self-hosting/">run your own</a>. The source is on
-          <a href={sourceUrl} target="_blank" rel="noopener">GitHub</a>.
-        </p>
+          <div class="page-actions">
+            <a class="line-button" href="/features/">What it does</a>
+            <a class="line-button" href="/mission/">Our mission</a>
+          </div>
+        </div>
       </div>
     </section>
 
-    <NightEnd />
+    <Words id="why-title" title="Why we built it">
+      <p>
+        We had to reach our own machines from a network whose VPN we couldn't replace, and a second network adapter next
+        to it wasn't an option. So we built a way in that needs no adapter.
+      </p>
+      <p>
+        Then we noticed that reaching a machine was the smaller half of the work. You still keep a shell alive through
+        dropped connections, copy SSH keys around, open ports and move secrets by hand. In the end you only use the
+        machines that were worth the trouble.
+      </p>
+      <p>Every machine you own should be one command away. That is what we work on.</p>
+    </Words>
+
+    <Part id="hold-title" title="What we hold on to" dark>
+      <Cells items={principles.map((item) => [item.title, item.body] as const)} />
+    </Part>
+
+    <Words id="where-title" title="Where it runs">
+      <p>On Linux and Windows, on Intel and Arm, and on Macs with Apple silicon, with an early app for Android.</p>
+      <p>
+        The server runs in our cloud, with relays and tunnel servers across the globe, or
+        <a href="/features/self-hosting/">on your own machines</a>. The source is on
+        <a href={sourceUrl} target="_blank" rel="noopener">GitHub</a>.
+      </p>
+    </Words>
   </div>
+  <NightEnd />
 </Page>
-
-<style>
-  .a-head {
-    display: grid;
-    justify-items: center;
-    gap: var(--s5);
-    padding-block: clamp(64px, 8vw, 104px) clamp(24px, 4vw, 40px);
-    text-align: center;
-  }
-
-  .a-title {
-    font-family: var(--font-display);
-    font-weight: 500;
-    font-size: var(--text-h1);
-    line-height: 1.04;
-    letter-spacing: -0.04em;
-    color: var(--ink);
-    text-wrap: balance;
-  }
-
-  .a-lede {
-    max-width: 36em;
-    font-size: var(--text-lede);
-    line-height: 1.55;
-    color: var(--fog);
-    text-wrap: balance;
-  }
-
-  .block {
-    padding-top: clamp(72px, 9vw, 112px);
-  }
-
-  .last {
-    padding-bottom: clamp(72px, 9vw, 112px);
-  }
-
-  .s-title {
-    margin-bottom: var(--s5);
-  }
-
-  .prose-block {
-    max-width: 44em;
-  }
-
-  .prose-block p {
-    font-size: var(--text-body);
-    line-height: 1.65;
-    color: var(--text);
-    text-wrap: pretty;
-  }
-
-  .prose-block p + p {
-    margin-top: var(--s4);
-  }
-
-  .prose-block a {
-    color: var(--cobalt);
-  }
-
-  .more a {
-    font-weight: 500;
-  }
-
-  .cells {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 1px;
-    margin-top: var(--s6);
-    background: var(--rule);
-    border: 1px solid var(--rule);
-    border-radius: var(--radius-lg);
-    overflow: hidden;
-  }
-
-  .cells > li {
-    flex: 1 1 280px;
-    display: flex;
-    flex-direction: column;
-  }
-
-  /* Six principles in two rows of three, not four and two. */
-  .cells.three > li {
-    flex-basis: 340px;
-    display: flex;
-    flex-direction: column;
-  }
-
-  .cell {
-    flex: 1;
-    display: block;
-    padding: var(--s5);
-    background: var(--paper);
-    color: inherit;
-    text-decoration: none;
-  }
-
-  a.cell:hover {
-    background: var(--surface);
-  }
-
-  a.cell:hover b {
-    color: var(--cobalt);
-  }
-
-  .cell b {
-    font-weight: 600;
-    color: var(--ink);
-  }
-
-  .cell p {
-    margin-top: var(--s2);
-    font-size: var(--text-ui);
-    line-height: 1.55;
-    color: var(--fog);
-    text-wrap: pretty;
-  }
-</style>

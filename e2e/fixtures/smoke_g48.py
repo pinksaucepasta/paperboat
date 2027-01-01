@@ -2,8 +2,8 @@
 import json
 import shlex
 
-OK_BYTES = (5 << 20) - (100 << 10)   # 4.9 MiB: syncs
-BIG_BYTES = (5 << 20) + 1            # one byte over the 5 MiB config file limit: refused
+OK_BYTES = (25 << 20) - (100 << 10)  # 24.9 MiB: syncs
+BIG_BYTES = (25 << 20) + 1           # one byte over the 25 MiB config file limit: refused
 NAME_129 = 'G48_' + 'A' * 125        # 129 bytes: one over the 128-byte ENV name limit
 VALUE_OVER = 'v' * ((256 << 10) + 1)  # one byte over the 256 KiB live limit of an ENV value
 TTL_OVER = '25h'                     # over the 24 h temporary tunnel maximum
@@ -59,8 +59,8 @@ def retry_after_ok(value):
 
 
 def repo_script(root, ok=True):
-    """Shell run on the device: a bare Git repository under root whose cfg/ holds a 5 MiB + 1 byte file and, when ok,
-    a 4.9 MiB file. Only the files pushed reach the machine."""
+    """Shell run on the device: a bare Git repository under root whose cfg/ holds a 25 MiB + 1 byte file and, when ok,
+    a 24.9 MiB file. Only the files pushed reach the machine."""
     add = 'cfg/big.bin' + (' cfg/ok.bin' if ok else '')
     return f'''set -e
 R={shlex.quote(root)}
@@ -72,8 +72,8 @@ git add {add}; git commit -qm seed; git remote add origin "$R/repo.git"; git pus
 '''
 
 
-def machine_file(repository_id, out):
+def machine_file(repository, out):
     """The device's config sync file (what `pb config sync path` names): both files, pulled from one repository into out/."""
     paths = {f'cfg/{name}': {'local_path': f'{out}/{name}', 'kind': 'file'} for name in ('ok.bin', 'big.bin')}
-    return json.dumps({'version': 1, 'enabled': True, 'automatic_updates': True, 'mode': 'bidirectional',
-                       'pull': {'repository_id': repository_id}, 'push': {'repository_id': repository_id}, 'paths': paths})
+    return json.dumps({'automatic_updates': True, 'mode': 'bidirectional',
+                       'pull': {'repository': repository}, 'push': {'repository': repository}, 'paths': paths})

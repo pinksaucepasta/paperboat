@@ -206,6 +206,11 @@ func writeTunnelMachineProofFailure(w http.ResponseWriter, r *http.Request, err 
 	if writeClockSkew(w, r, err) {
 		return
 	}
+	if machineNotActive(err) { // final: the machine stops asking
+		logHTTPRejection(r, http.StatusUnauthorized, "machine_not_active", err)
+		writeTunnelAPIError(w, r, http.StatusUnauthorized, "machine_not_active", "This machine was removed from Paperboat.", "unchanged", false, "run_on_authorized_host")
+		return
+	}
 	if machineProofRejected(err) {
 		logHTTPRejection(r, http.StatusUnauthorized, "machine_identity_invalid", err)
 		writeTunnelAPIError(w, r, http.StatusUnauthorized, "machine_identity_invalid", "The signed host identity could not be verified.", "unchanged", false, "run_on_authorized_host")
@@ -223,15 +228,19 @@ func writeErrorDetails(w http.ResponseWriter, r *http.Request, status int, code,
 			break
 		}
 		if errors.Is(cause, auth.ErrOutsideReach) {
-			status, code, message, causes = http.StatusForbidden, "outside_recipe_reach", "This machine's recipe does not reach that machine or action. Add it to [[reach]] and run pb recipe update.", nil
+			status, code, message, causes = http.StatusForbidden, "outside_recipe_reach", "This machine’s recipe doesn’t allow that action on that machine. Add it to `reach` in the recipe file and run `pb recipe update -f <file>`.", nil
 			break
 		}
 	}
-	if refusal := phoneRefusal(r, status, code); refusal != "" {
-		status, code, message = http.StatusConflict, "machine_is_a_phone", refusal
+	if status == http.StatusForbidden {
+		noteRefusal(r, code)
 	}
-	if ssoRefusal(r, status, code, causes...) {
-		status, code, message, causes = http.StatusForbidden, "team_sso_required", ssoRequiredMessage, nil
+	if refusal := phoneRefusal(r, status, code); refusal != "" {
+		status, code, message = http.StatusConflict, "machine_is_an_app", refusal
+	}
+	if yes, team := ssoRefusal(r, status, code, causes...); yes {
+		status, causes = http.StatusForbidden, nil
+		code, message, details = ssoAnswer(r, team)
 	}
 	if busy := saturation(r, causes); status == http.StatusInternalServerError && busy != "" {
 		status, code, message = http.StatusServiceUnavailable, busy, "The service is busy right now. Retry in a few seconds."
@@ -270,7 +279,7 @@ func writeClockSkew(w http.ResponseWriter, r *http.Request, err error) bool {
 	return true
 }
 
-// writeClockSkewAnswer is the one clock_skew answer every machine-proof verifier gives (F21-02).
+// writeClockSkewAnswer is the one clock_skew answer every machine-proof verifier gives.
 func writeClockSkewAnswer(w http.ResponseWriter, r *http.Request) {
 	writeErrorDetails(w, r, http.StatusBadRequest, "clock_skew", "This machine's clock is off by more than a minute. Correct the system time; Paperboat retries with the server's time.",
 		map[string]any{"server_time": time.Now().UTC().Format(time.RFC3339), "allowed_skew_seconds": int(controlplane.ProofClockWindow / time.Second)})
@@ -279,13 +288,13 @@ func writeClockSkewAnswer(w http.ResponseWriter, r *http.Request) {
 // busyRetryAfter is the Retry-After of a busy answer, in seconds: about one lock or acquire bound.
 const busyRetryAfter = "2"
 
-// saturation names a failure that is the service being saturated rather than broken (F21-03), or "":
+// saturation names a failure that is the service being saturated rather than broken, or "":
 // database_busy for a lock wait past lock_timeout (55P03), a statement past statement_timeout or cancelled
 // (57014), no free server connection (53300) or a serialization race/deadlock that outlived its replays
 // (40001, 40P01), or a database that is shutting down or restarting (57P01-57P03, a failed connection attempt, a
 // connection lost under the work: db.ErrConnectionLost);
-// service_busy for a deadline that ended inside the request while
-// the request itself was still live (the request pool's acquire bound, or a bounded call to another service).
+// service_busy for a deadline that ended inside the request while the request itself was still live
+// (the request pool's acquire bound, or a bounded call to another service).
 // The request's own deadline is answered by the timeout middleware instead.
 func saturation(r *http.Request, causes []error) string {
 	for _, cause := range causes {

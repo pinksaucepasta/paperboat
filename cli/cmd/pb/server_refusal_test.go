@@ -26,6 +26,19 @@ func TestServerRefusalIsShownInItsOwnWordsWithItsCode(t *testing.T) {
 	}
 }
 
+// A missing domain on own nodes: the server's sentence, then the pb commands for it.
+func TestMissingTunnelDomainSaysWhatIsMissingAndTheNextStep(t *testing.T) {
+	const words = "TCP and UDP tunnels on your own nodes need a domain of your own. Add one on the Domains page first."
+	err := serverRefusal(http.StatusConflict, "tunnel_domain_required", words)
+	message := commandFailureMessage(err, classifyCommandFailure(err))
+	if !strings.Contains(message, words) || !strings.Contains(message, "`pb domain add <domain>`, then `pb domain show <domain>`") {
+		t.Errorf("message = %q", message)
+	}
+	if encoded := classifyCLIJSONError(err); encoded.Code != "tunnel_domain_required" {
+		t.Errorf("json code = %q", encoded.Code)
+	}
+}
+
 // A session refusal (401) and a server error (5xx) keep their own handling.
 func TestServerRefusalKeepsSessionAndServerErrorsAsTheyWere(t *testing.T) {
 	if encoded := classifyCLIJSONError(serverRefusal(http.StatusUnauthorized, "unauthenticated", "x")); encoded.Category != "authentication" {

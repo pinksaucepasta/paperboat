@@ -214,6 +214,10 @@ func TestPrivateTCPProxyOnIPv6LoopbackServesItsOwnerAndRefusesAnotherUser(t *tes
 	if !echo6(start(&peerGate{owner: func(net.Conn) (uint32, error) { return 501, nil }, uid: 501})) {
 		t.Fatal("the owner on ::1 was refused")
 	}
+	root := func(net.Conn) (uint32, error) { return 0, nil }
+	if echo6(start(&peerGate{owner: root, uid: 501})) || !echo6(start(&peerGate{owner: root, uid: 501, guard: true})) {
+		t.Fatal("root connects only where the machine guard brings the user's programs")
+	}
 	if platformPeerOwner != nil {
 		if real := start(nil); !echo6(real) {
 			t.Fatalf("own ::1 connection through the real kernel lookup was refused: %v", real.Refusals())

@@ -104,7 +104,7 @@ func overLimitDetail(machines, ports, browserNames int) string {
 
 // sharedNamesDetail is pb doctor's list of the names that answer for neither machine, each with its machines.
 func sharedNamesDetail(shared map[string][]string) string {
-	const shown = 5 // shortcut: a long list is cut to its first names; pb machine list shows them all
+	const shown = 5 // a long list is cut to its first names; pb machine list shows them all
 	names := slices.Sorted(maps.Keys(shared))
 	var parts []string
 	for _, name := range names[:min(len(names), shown)] {

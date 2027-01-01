@@ -1,10 +1,9 @@
 """G-58: a console terminal shows every line printed while the edge it goes through restarted: no gap, no duplicate.
 
 The edge is the one the terminal's browser ticket names (`edge_node_id`), found by the node id pbh gives its edge
-container (PAPERBOAT_SENTRY_NODE) on the regions of the release config (deploy/release.example.json). Coordinator
-authorization (2026-12-09): restart only that edge container (`pbh restart edge`), never a relay, never a drain, never the
+container (PAPERBOAT_SENTRY_NODE) on the regions of the release config (tools/release/release.example.json). Restart only that edge container (`pbh restart edge`), never a relay, never a drain, never the
 database or server; once per run (core/plan.py `once`); its logs are saved first; then the edge's health
-(deploy/check-edges.sh style) and the direct checks of a deploy (deploy/direct_checks.py) must be green. The row refuses (FAIL) when the edge cannot be told or is the only edge.
+(tools/release/check-edges.sh style) and the direct checks of a deploy (tools/release/direct_checks.py) must be green. The row refuses (FAIL) when the edge cannot be told or is the only edge.
 
 The driver (browser/g58_edge_term.mjs) and this body talk through files in the session's output directory on the browser
 runner: edge.json (driver) -> go -> printing (driver) -> restarted | abort.
@@ -20,14 +19,14 @@ import sys
 import threading
 import time
 
-from e2e.core import platforms as P, verdict as V
+from e2e.core import config as settings, platforms as P, verdict as V
 from e2e.core.meta import golden
 
-SHAPE = 'a JSON object with non-empty "regions" (each with "name" and an ssh "host"), like deploy/release.example.json'
+SHAPE = 'a JSON object with non-empty "regions" (each with "name" and an ssh "host"), like tools/release/release.example.json'
 LINES = 400        # 0.5 s apart: 200 s of output; the restart starts within about a minute of the first line
 DEAD = ('denied', 'closed', 'transport-error')  # phases a terminal does not leave by itself
 NODE = re.compile(r'node_[0-9a-f-]{36}')
-EDGE = "--filter 'name=paperboat-pbh-.*-edge'"  # pbh's edge container (deploy/check-edges.sh)
+EDGE = "--filter 'name=paperboat-pbh-.*-edge'"  # pbh's edge container (tools/release/check-edges.sh)
 # only the one env line leaves the host
 NODE_SCAN = (f"docker ps -q {EDGE} | xargs -r docker inspect --format '{{{{range .Config.Env}}}}{{{{println .}}}}{{{{end}}}}'"
              " | grep -x 'PAPERBOAT_SENTRY_NODE=node_[0-9a-f-]*'")
@@ -35,12 +34,12 @@ LOGS = 'pbh logs edge --since {since} --lines 10000'
 RESTART = 'pbh restart edge'
 RUNNING = f"docker inspect -f '{{{{.State.Running}}}}' $(docker ps -q {EDGE})"
 METRICS = "curl -s --max-time 5 http://127.0.0.1:7278/metrics | grep -x 'paperboat_reporting_enabled [01]'"
-CHECKS = Path(__file__).resolve().parents[3] / 'deploy/direct_checks.py'
+CHECKS = Path(__file__).resolve().parents[3] / 'tools/release/direct_checks.py'
 REFUSALS = ('edge_control_request_failed', 'edge_route_reconcile_failed', 'runtime_route_attach_refused',
             'carrier_connection_failed')
 
 def remote(host, script, timeout=120):
-    """(exit code, stdout and stderr) of a script on a release-config host (root over ssh, as deploy/release.py)."""
+    """(exit code, stdout and stderr) of a script on a release-config host (root over ssh, as tools/release/release.py)."""
     try:
         done = subprocess.run(['ssh', '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=10', host, script],
                               capture_output=True, text=True, timeout=timeout)
@@ -50,9 +49,8 @@ def remote(host, script, timeout=120):
 
 
 def config_path():
-    """The operator-local release config: $E2E_RELEASE_CONFIG, else ~/.config/paperboat-release/release.json.
-    Resolved per call so a caller (a selftest) can point the env var at its own file."""
-    return Path(os.environ.get('E2E_RELEASE_CONFIG') or Path.home() / '.config' / 'paperboat-release' / 'release.json')
+    """The file E2E_RELEASE_CONFIG names, resolved per call."""
+    return Path(settings.setting('E2E_RELEASE_CONFIG'))
 
 
 def release_config():
@@ -60,8 +58,7 @@ def release_config():
     try:
         config = json.loads(path.read_text())
     except (OSError, ValueError) as problem:
-        raise V.SetupError(f'no usable release config at {path} (set E2E_RELEASE_CONFIG to its path or place it '
-                           f'there): it must be {SHAPE}: {problem}') from None
+        raise V.SetupError(f'no usable release config at {path} (E2E_RELEASE_CONFIG): it must be {SHAPE}: {problem}') from None
     if not config.get('regions'):
         raise V.SetupError(f'{path} (E2E_RELEASE_CONFIG) names no regions: it must be {SHAPE}')
     return config
@@ -221,7 +218,7 @@ def edge_health(t, region, restarted_at):
     code, log = remote(region['host'], LOGS.format(since=f'{int(time.time() - restarted_at) + 30}s'), 60)
     keep(t, f'edge-{region["name"]}-after.log', log)
     t.check(code == 0, f'reading the {region["name"]} edge log after the restart failed (exit {code})')
-    t.equal(refusals(log), {}, f'{region["name"]} edge failures since the restart (deploy/check-edges.sh)')
+    t.equal(refusals(log), {}, f'{region["name"]} edge failures since the restart (tools/release/check-edges.sh)')
 
 
 def direct_checks():
@@ -241,7 +238,7 @@ def direct_checks():
                  'direct checks of a deploy are green after it'],
         timeout=1800, needs=['account', 'devices:1', 'browser'],
         breaks={'printer-skips': 'the printer leaves out line 7, so the terminal shows a gap the edge did not cause'},
-        proof_pending='not run live yet: restarts a production edge, run only in the coordinator\'s full E2E')
+        proof_pending='not run live yet: it restarts a live edge, so it runs only in a full run')
 def run(t):
     config = release_config()
     account = t.account()
@@ -282,4 +279,4 @@ def run(t):
     with t.step(f'the {region["name"]} edge is healthy after the restart', independent=True):
         edge_health(t, region, restarted_at)
     with t.step('the direct checks are green after the restart', independent=True):
-        t.equal(direct_checks(), '', 'red direct checks (deploy/direct_checks.py)')
+        t.equal(direct_checks(), '', 'red direct checks (tools/release/direct_checks.py)')

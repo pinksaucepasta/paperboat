@@ -243,6 +243,52 @@ func TestInboxHandlerHoldsAFileForAnApp(t *testing.T) {
 	}
 }
 
+// A copy that outlasts the request goes on, and asking again under the same delivery finds it.
+func TestInboxHandlerHoldsAFileLongerThanARequest(t *testing.T) {
+	answer := inboxHoldAnswer
+	t.Cleanup(func() { inboxHoldAnswer = answer })
+	root := inboxtest.Key(t, t.TempDir())
+	durable, err := store.Open(t.Context(), store.Config{Root: filepath.Join(root, "state")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = durable.Close() })
+	copying := make(chan struct{})
+	service, err := filetransfer.New(filetransfer.Config{Root: filepath.Join(root, "files"), LocalMachineID: "machine_1", Store: durable, FreeSpace: func(string) (uint64, error) {
+		<-copying
+		return 1 << 40, nil
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	handler, _ := inboxFixtureHolding(t, "large.bin", service, func(id, class string) auth.Claims {
+		claims := goodInboxClaims(id, class)
+		claims.SessionID = "delivery_1"
+		return claims
+	})
+	for _, want := range []int{http.StatusAccepted, http.StatusAccepted, http.StatusOK, http.StatusOK} {
+		inboxHoldAnswer = 10 * time.Millisecond
+		if want == http.StatusOK {
+			inboxHoldAnswer = time.Minute
+			select {
+			case <-copying:
+			default:
+				close(copying)
+			}
+		}
+		ctx, cancel := context.WithCancel(t.Context())
+		recorder := httptest.NewRecorder()
+		handler.ServeHTTP(recorder, inboxRequest(http.MethodPost, inboxtest.FileID("large.bin")).WithContext(ctx))
+		cancel() // each request ends, the copy does not
+		if recorder.Code != want {
+			t.Fatalf("status=%d body=%s, want %d", recorder.Code, recorder.Body, want)
+		}
+	}
+	if held, err := service.Pending(t.Context(), "app_1", "delivery_1", 10); err != nil || len(held) != 1 {
+		t.Fatalf("held = %+v, %v, want one copy", held, err)
+	}
+}
+
 // A file over the server's limit for this send is refused before the machine copies any of it.
 func TestInboxHandlerHoldsNothingOverTheSignedLimit(t *testing.T) {
 	root := inboxtest.Key(t, t.TempDir())

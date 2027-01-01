@@ -1,0 +1,201 @@
+/* Pieces of the console, drawn with its own sizes and colours, and with the line heights its fonts have there. */
+@font-face {
+  font-family: "Console Sans";
+  font-weight: 100 900;
+  font-display: swap;
+  src: url("@fontsource-variable/geist/files/geist-latin-wght-normal.woff2") format("woff2");
+  ascent-override: 96.5%;
+  descent-override: 24.5%;
+  line-gap-override: 0%;
+}
+
+@font-face {
+  font-family: "Console Mono";
+  font-weight: 100 800;
+  font-display: swap;
+  src: url("@fontsource-variable/jetbrains-mono/files/jetbrains-mono-latin-wght-normal.woff2") format("woff2");
+  ascent-override: 96.5%;
+  descent-override: 25.5%;
+  line-gap-override: 0%;
+}
+
+.ui {
+  --font-sans: "Console Sans", "Geist Variable", sans-serif;
+  --font-mono: "Console Mono", "JetBrains Mono Variable", monospace;
+  --ui-bg: #fff;
+  --ui-ink: #0d0d0d;
+  --ui-muted: #6c6c6c;
+  --ui-line: #eee;
+  --ui-edge: #d4d4d4;
+  --ui-field: #f7f7f7;
+  --ui-input: rgb(230 230 230 / 0.2);
+  --ui-blue: var(--cobalt);
+  container-type: inline-size;
+  width: 100%;
+  border-radius: 10px;
+  background: var(--ui-bg);
+  box-shadow:
+    0 0 0 1px rgb(10 20 40 / 0.14),
+    0 24px 60px rgb(10 20 40 / 0.3);
+  font-family: var(--font-sans);
+  font-size: var(--text-ui);
+  line-height: 22px;
+  text-align: left;
+  color: var(--ui-ink);
+}
+
+.ui.night {
+  --ui-bg: #121212;
+  --ui-ink: #f5f5f5;
+  --ui-muted: #9b9b9b;
+  --ui-edge: rgb(255 255 255 / 0.16);
+  --ui-input: rgb(255 255 255 / 0.03);
+}
+
+.ui * {
+  box-sizing: border-box;
+}
+
+.ui p {
+  margin: 0;
+  max-width: none;
+  line-height: inherit;
+}
+
+.ui svg {
+  flex: none;
+}
+
+.ui .pad {
+  padding: 24px;
+}
+
+.ui .mono {
+  font-family: var(--font-mono);
+  font-size: var(--text-small);
+  line-height: 18px;
+}
+
+.ui .muted {
+  color: var(--ui-muted);
+}
+
+.ui .small {
+  font-size: var(--text-small);
+  line-height: 18px;
+}
+
+.ui .strong {
+  font-weight: 500;
+}
+
+.ui .cut {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ui .dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: rgb(106 106 106 / 0.35);
+}
+
+.ui .dot.on {
+  background: #10ae65;
+}
+
+.ui .dot.asks {
+  background: #e48e26;
+}
+
+.ui .dot.done {
+  background: var(--ui-blue);
+}
+
+.ui .btn {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  padding-inline: 10px;
+  border: 1px solid var(--ui-edge);
+  border-radius: 8px;
+  font-size: var(--text-small);
+  font-weight: 500;
+  line-height: 22px;
+  white-space: nowrap;
+}
+
+.ui .btn.main {
+  padding-inline: 9px 10px;
+  border-color: transparent;
+  background: var(--ui-blue);
+  color: #fafafa;
+}
+
+.ui .btn.off {
+  opacity: 0.5;
+}
+
+.ui .field {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: 32px;
+  padding-inline: 10px;
+  border: 1px solid var(--ui-edge);
+  border-radius: 8px;
+  background: var(--ui-input);
+  font-size: var(--text-small);
+}
+
+.ui .field > span {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+@container (max-width: 480px) {
+  .ui .pad {
+    padding: 16px;
+  }
+}
+
+/* Its dialogs. */
+.ui.dialog {
+  width: min(448px, 100%);
+  padding: 16px;
+}
+
+.ui .title {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+}
+
+.ui.dialog > .title {
+  font-family: var(--font-brand);
+  font-weight: 500;
+}
+
+.ui .label {
+  margin-block: 16px 6px;
+  font-size: var(--text-small);
+  font-weight: 500;
+  color: var(--ui-ink);
+}
+
+.ui .field.mono {
+  justify-content: flex-start;
+}
+
+.ui .end {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 16px;
+}

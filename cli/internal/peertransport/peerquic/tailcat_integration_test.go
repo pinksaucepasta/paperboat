@@ -374,8 +374,8 @@ func TestTailcatPacketContract(t *testing.T) {
 
 // dialTailcatPeer opens a flow and dials QUIC on it, retrying on a fresh flow when the handshake goes silent for
 // the dial's one-second limit: right after the previous round closed, the first flight can meet a server that has
-// not admitted the new flow yet, and the retry that follows succeeds in milliseconds (SessionConfig.HandshakeTimeout;
-// the native owner redials the same way). A hosted Windows runner lost that first flight now and then (2026-11-17).
+// not admitted the new flow yet, and the retry that follows succeeds in milliseconds
+// (SessionConfig.HandshakeTimeout; the native owner redials the same way).
 func dialTailcatPeer(ctx context.Context, client *tailnet.UDPClient, maximum *atomic.Uint32, clientTLS *tls.Config, config peerquic.SessionConfig) (*peerquic.Session, error) {
 	// A dial gives up on a silent handshake after 1 s by design and the native owner redials; a flow's first WireGuard
 	// handshake can take longer than a few of those on a loaded runner, so retry on a fresh flow until ctx ends (the

@@ -40,13 +40,17 @@ func parseSSHMachineOperand(value string, names func() sshnames.Endings) (target
 }
 
 func actionSSH(command *cobra.Command, args []string) error {
-	dash := command.ArgsLenAtDash()
+	return connectSSH(command, args, command.ArgsLenAtDash())
+}
+
+// connectSSH connects to args[0]; dash is how many arguments stood before --, less than 0 without one.
+func connectSSH(command *cobra.Command, args []string, dash int) error {
 	if len(args) == 0 && dash < 0 && !jsonOutputRequested(command) && hostDependenciesOf(command.Context()).isTerminal() {
 		name, err := chooseTerminalMachine(command, "Connect with SSH")
 		if err != nil {
 			return err
 		}
-		return actionSSH(command, []string{name})
+		return connectSSH(command, []string{name}, -1)
 	}
 	if len(args) == 0 || dash == 0 {
 		return missingOperand(command, nil)
@@ -69,7 +73,7 @@ func actionSSH(command *cobra.Command, args []string) error {
 		return names
 	}
 	if host, user, ok := lanSSHOperand(args[0], lookupNames); ok {
-		return actionLANSSH(command, ctx, host, user, args[1:], dash == 1)
+		return actionLANSSH(command, ctx, host, user, false, args[1:], dash == 1)
 	}
 	targetName, targetUser, err := parseSSHMachineOperand(args[0], lookupNames)
 	if err != nil {
@@ -82,6 +86,9 @@ func actionSSH(command *cobra.Command, args []string) error {
 	}
 	client, machine, target, err := resolveSSHCommandTargetWarm(&connect, targetName)
 	if err != nil {
+		if host, ok := shortLANHost(command.Context(), targetName, lookupNames); ok {
+			return actionLANSSH(command, ctx, host, targetUser, true, args[1:], dash == 1)
+		}
 		return friendlyCommandError(err)
 	}
 	names, err := configuredManagedSSHNames(&connect)
@@ -151,7 +158,7 @@ func explainSSHFailure(command *cobra.Command, machine api.UserMachine, err erro
 	switch {
 	case errors.Is(clientErr, config.ErrNoCredentials):
 		// Signed out (pb logout, or the session revoked and removed): the host closed the session for it.
-		fmt.Fprintf(command.ErrOrStderr(), sshSignInEndedMessage, machine.Alias)
+		fmt.Fprintf(command.ErrOrStderr(), "pb: "+signInEndedMessage+"\n", machine.Alias)
 	case clientErr == nil && !explainRevokedSSHAccess(command, client, machine, err):
 		if !explainSSHVersionSkew(command, client, client.Workspace(), machine) {
 			explainChangedSSHHostIdentity(command, client, machine, err)
@@ -173,33 +180,81 @@ func explainSSHVersionSkew(command *cobra.Command, client machineVersionReader, 
 	return true
 }
 
-const sshSignInEndedMessage = "pb: access to %s was revoked: this sign-in was ended. Run `pb login` to sign in again.\n"
+const signInEndedMessage = "access to %s was revoked: this sign-in was ended. Run `pb login` to sign in again."
 
 // explainRevokedSSHAccess follows an OpenSSH connection failure (exit 255) with the reason when it is a revocation: the
 // host closes open sessions within seconds of the user's access ending, and OpenSSH itself only says the connection closed.
-// The server answers a read of this machine with 401 (this sign-in was revoked), 404 user_machine_not_found (the machine is
-// no longer visible to this account: its grant, the team share or the membership ended) or a machine whose permissions no
-// longer include managed_ssh. The managed-SSH host-key reads cannot tell these apart: they answer 404 for a missing
-// pending set and for no access alike.
 func explainRevokedSSHAccess(command *cobra.Command, client *api.Client, machine api.UserMachine, err error) bool {
 	var exit managedssh.NativeExitError
-	if !errors.As(err, &exit) || exit.Code != 255 || client == nil {
+	if !errors.As(err, &exit) || exit.Code != 255 {
 		return false
 	}
-	current, probeErr := client.GetUserMachine(command.Context(), machine.ID)
+	reason := accessWithdrawn(command.Context(), client, machine, "managed_ssh")
+	if reason != "" {
+		fmt.Fprintf(command.ErrOrStderr(), "pb: %s\n", reason)
+	}
+	return reason != ""
+}
+
+// withdrawnCheck bounds that question after a connection ended.
+const withdrawnCheck = 5 * time.Second
+
+// accessWithdrawn says, for a connection that ended, that this account may not use machine's permission any more, or ""
+// when Paperboat does not say so. It answers a read of the machine with 401 (this sign-in was revoked), 404
+// user_machine_not_found (the machine is no longer visible to this account: its grant, the team share or the membership
+// ended) or a machine whose permissions no longer include it. The managed-SSH host-key reads cannot tell these apart: they
+// answer 404 for a missing pending set and for no access alike.
+func accessWithdrawn(ctx context.Context, client *api.Client, machine api.UserMachine, permission string) string {
+	if client == nil {
+		return ""
+	}
+	ctx, cancel := context.WithTimeout(ctx, withdrawnCheck)
+	defer cancel()
+	current, err := client.GetUserMachine(ctx, machine.ID)
+	return withdrawnReason(machine, permission, current, err)
+}
+
+// withdrawnReason is accessWithdrawn's reading of the server's answer about machine.
+func withdrawnReason(machine api.UserMachine, permission string, current api.UserMachine, err error) string {
 	var apiErr *api.APIError
 	switch {
-	case errors.Is(probeErr, api.ErrUnauthenticated):
-		fmt.Fprintf(command.ErrOrStderr(), sshSignInEndedMessage, machine.Alias)
-	case errors.As(probeErr, &apiErr) && (apiErr.Status == http.StatusNotFound && apiErr.Code == "user_machine_not_found"):
-		fmt.Fprintf(command.ErrOrStderr(), "pb: access to %s was revoked: it is no longer shared with you. Ask its owner or team admin.\n", machine.Alias)
-	case errors.As(probeErr, &apiErr) && apiErr.Status == http.StatusForbidden,
-		probeErr == nil && current.Ownership != "personal" && !slices.Contains(current.Permissions, "managed_ssh"):
-		fmt.Fprintf(command.ErrOrStderr(), "pb: access to %s was revoked: your account no longer has permission to use it. Ask its owner or team admin.\n", machine.Alias)
-	default:
-		return false
+	case errors.Is(err, api.ErrUnauthenticated):
+		return fmt.Sprintf(signInEndedMessage, machine.Alias)
+	case api.IsMachineRemoved(err):
+		return "access to " + machine.Alias + " ended: the machine was removed from your account."
+	case errors.As(err, &apiErr) && apiErr.Status == http.StatusNotFound && apiErr.Code == "user_machine_not_found":
+		return "access to " + machine.Alias + " was revoked: it is no longer shared with you. Ask its owner or team admin."
+	case errors.As(err, &apiErr) && apiErr.Status == http.StatusForbidden,
+		err == nil && current.Ownership != "personal" && !slices.Contains(current.Permissions, permission):
+		return "access to " + machine.Alias + " was revoked: your account no longer has permission to use it. Ask its owner or team admin."
 	}
-	return true
+	return ""
+}
+
+// accessNotGiven is the reason a connection to machine never opened (cause) when the server says this account may not do
+// action there, or nil. The account may never have been allowed to, so the words do not speak of a revocation.
+func accessNotGiven(ctx context.Context, client *api.Client, machine api.UserMachine, permission, action string, cause error) error {
+	var refused *api.APIError
+	var unopened *localapi.RemoteError
+	if client == nil || !(errors.As(cause, &refused) && refused.Code == "user_machine_not_found" ||
+		errors.As(cause, &unopened) && (unopened.Code == "peer_stream_unavailable" || unopened.Code == "peer_transport_unavailable")) {
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(ctx, withdrawnCheck)
+	defer cancel()
+	current, err := client.GetUserMachine(ctx, machine.ID)
+	var answer *api.APIError
+	if errors.As(err, &answer) && answer.Status == http.StatusForbidden {
+		return nil // a 403 is about the whole account (sign-in rules, plan), not this permission
+	}
+	reason := withdrawnReason(machine, permission, current, err)
+	if reason == "" || err == nil && !current.PolicyOff(permission) {
+		return nil
+	}
+	if err == nil {
+		reason = "You may not " + action + " on " + machine.Alias + ". Ask its owner or team admin."
+	}
+	return accessEndedError{reason: reason, cause: cause, refused: true}
 }
 
 // explainChangedSSHHostIdentity follows an OpenSSH connection failure (exit 255) with what to do when the
@@ -305,6 +360,9 @@ func actionSSHProxy(command *cobra.Command, _ []string) error {
 	// stalled step fails with pb's name for it instead of OpenSSH's "timed out during banner exchange".
 	setupCtx, cancelSetup := context.WithDeadline(command.Context(), sshConnectDeadline(time.Now()))
 	defer cancelSetup()
+	if service, _ := command.Flags().GetBool("service"); service {
+		return proxyShortLANSSH(command, actionContext(command, nil), host, portText)
+	}
 	step := "resolve target"
 	named := func(err error) error { return sshSetupStepError(setupCtx, command.Context(), host, step, err) }
 	ctx := actionContext(command, nil)
@@ -467,7 +525,7 @@ func pbSSHEnvironment(environment []string) []string {
 }
 
 // explainEndedSSHProxy says why the stream ended when the host closed it while OpenSSH still held it open: OpenSSH shows
-// this ProxyCommand's stderr, and alone it only prints a broken pipe (F5-10). An ordinary logout closes OpenSSH's side
+// this ProxyCommand's stderr, and alone it only prints a broken pipe. An ordinary logout closes OpenSSH's side
 // first, so it asks nothing and prints nothing; a stream closed for another reason prints nothing either.
 func explainEndedSSHProxy(command *cobra.Command, machine api.UserMachine, inputClosed bool, clientFor func() (*api.Client, error)) {
 	if inputClosed || os.Getenv(sshMessageOwnerEnv) != "" {
@@ -476,7 +534,7 @@ func explainEndedSSHProxy(command *cobra.Command, machine api.UserMachine, input
 	explainSSHFailure(command, machine, managedssh.NativeExitError{Code: 255}, clientFor)
 }
 
-// sshDialError names why pb's ProxyCommand could not open the SSH stream, in pb's words (F5-09).
+// sshDialError names why pb's ProxyCommand could not open the SSH stream, in pb's words.
 type sshDialError struct {
 	message string
 	cause   error
@@ -514,12 +572,10 @@ func sshHandoverBlip(err error) bool {
 	return errors.Is(err, tunnel.ErrTransportLost) || errors.As(err, &remote) && remote.Code == "peer_transport_unavailable"
 }
 
-// retrySSHDial repeats a dial that failed before any byte reached the target (nothing to replay) until the connection
-// deadline while the failure is a blip: the peer transport lost or not there yet (a handover of the target's network, or
-// a machine paired seconds ago that the host and the relay have not learned yet: its first stream open times out at
-// 10 s), the target not yet accepting this machine, or the local service dropping the setup connection. The server
-// already called the target online; like Tailscale's wait for a peer in the netmap, wait for its state up to the bound
-// instead of failing the user's first command.
+// retrySSHDial repeats a dial that failed before any byte reached the target until the connection deadline while the
+// failure is a blip: the peer transport lost or not there yet (a network handover, or a machine paired seconds ago),
+// the target not yet accepting this machine, or the local service dropping the setup connection. The server already
+// called the target online, so wait for it instead of failing the user's first command.
 func retrySSHDial(ctx context.Context, dial func() (tunnel.Conn, error)) (tunnel.Conn, error) {
 	return retryWhile(ctx, timeLeft(ctx), func(err error) bool { return sshHandoverBlip(err) || sshFirstDialBlip(err) }, dial)
 }
@@ -577,11 +633,9 @@ func sshFirstDialBlip(err error) bool {
 }
 
 // sshConnectBudget is the one deadline of a managed SSH connection, shared by every stage inside pb: pb ssh resolving
-// the target and making its certificate fresh, then the proxy OpenSSH starts (it gets pb ssh's deadline in
-// sshConnectDeadlineEnv) resolving, refreshing host keys and opening the stream, where each attempt takes a share of
-// what is left. It stays under OpenSSH's 20 s banner timer and the local API's 20 s request bound, so pb, not OpenSSH,
-// names the step that ran out. One timeout, as NetBird's SSH dial has (~/ref/netbird/client/ssh/client/client.go:301),
-// instead of stacked 7 s attempt, 15 s proxy and 30 s dial budgets that outlasted the limits they sat under.
+// the target and its certificate, then the proxy OpenSSH starts (it gets the deadline in sshConnectDeadlineEnv)
+// resolving, refreshing host keys and opening the stream. It stays under OpenSSH's 20 s banner timer and the local
+// API's 20 s request bound, so pb, not OpenSSH, names the step that ran out.
 var sshConnectBudget = 15 * time.Second
 
 // sshConnectDeadlineEnv carries pb ssh's connection deadline to the proxy its OpenSSH starts.
@@ -664,6 +718,12 @@ func actionSSHKnownHosts(command *cobra.Command, _ []string) error {
 	if err != nil {
 		return err
 	}
+	if service, _ := command.Flags().GetBool("service"); service {
+		if name, err := managedssh.ParseShortServiceHost(host, names); err == nil {
+			printLANKnownHosts(command, names, name, host, portText)
+		}
+		return nil
+	}
 	alias, err := managedssh.ParseAliasHost(host, names)
 	if service, lanMachine, serviceErr := managedssh.ParseServiceHost(host, names); err != nil && serviceErr == nil {
 		printLANKnownHosts(command, names, service+"."+lanMachine, host, portText)
@@ -679,7 +739,7 @@ func actionSSHKnownHosts(command *cobra.Command, _ []string) error {
 	if _, err := managedssh.ValidateDestinationPort(portText, target.Port); err != nil {
 		return err
 	}
-	hostKeys := machine.SSHHostKeys // from the daemon's inventory (F5-07)
+	hostKeys := machine.SSHHostKeys // from the daemon's inventory
 	if len(hostKeys) == 0 {
 		if client, err = sshClientFor(ctx, client); err != nil {
 			return err
@@ -748,8 +808,8 @@ func trustSSHHost(command *cobra.Command, client *api.Client, machine api.UserMa
 	if err != nil {
 		return friendlyCommandError(err)
 	}
-	// pb ssh reads host keys from the daemon's machine list (F5-07): refresh it so the next pb ssh offers the
-	// trusted set at once instead of the old one (C066).
+	// pb ssh reads host keys from the daemon's machine list: refresh it so the next pb ssh offers the
+	// trusted set at once instead of the old one.
 	if err := sshDependenciesOf(command.Context()).refreshInventory(command.Context()); err != nil {
 		fmt.Fprintf(command.ErrOrStderr(), "pb: trusted, but this computer's machine list did not refresh yet; `pb ssh %s` can need a few seconds.\n", machine.Alias)
 	}
@@ -795,7 +855,7 @@ func configuredManagedSSHNames(ctx *command.Context) (sshnames.Endings, error) {
 
 // sshWindowsAgentForwardingMessage is printed when `pb ssh -A` targets a Windows machine. Microsoft's sshd cannot forward an
 // agent (Win32-OpenSSH #1461, #1865: session.c hardcodes /tmp/ssh-XXX and the AF_UNIX server bind is refused), so the session
-// goes on without one. tools/device-smoke/ssh_mac_rows.py asserts this exact line.
+// goes on without one.
 const sshWindowsAgentForwardingMessage = "Agent forwarding isn't available on Windows machines (Microsoft OpenSSH limitation); port forwarding works."
 
 // agentForwardingNotice is the line to print before the session starts: only a Windows machine asked to forward an agent.

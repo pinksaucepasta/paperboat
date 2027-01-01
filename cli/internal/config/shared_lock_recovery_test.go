@@ -106,7 +106,7 @@ func TestEmptyLockCleanupPreservesPublishedOwner(t *testing.T) {
 	}
 }
 
-// canary-a 2026-11-13: a full disk left an empty owner.json and every later Lock failed with "unexpected end of JSON input".
+// A full disk can leave an empty owner.json; a later Lock must not fail on it forever.
 func TestSharedLockBreaksEmptyOrCorruptOwner(t *testing.T) {
 	hostname, _ := os.Hostname()
 	for _, content := range []string{"", `{"pid":12`, "not json"} {

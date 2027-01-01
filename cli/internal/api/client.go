@@ -100,7 +100,7 @@ func (c *Client) reportMachineCredential(status int, token string) {
 func machineAuthorizedRequest(method, path string) bool {
 	if method == http.MethodPost {
 		switch path {
-		case "/v1/tunnels", "/v1/usage/native", "/v1/usage/native-flows", "/v1/machine-peer-network/register", "/v1/machine-peer-network/config", "/v1/machine-peer-network/carrier", "/v1/tunnel-lease-renewals", "/v1/runtime-discoveries":
+		case "/v1/tunnels", "/v1/usage/native", "/v1/usage/native-flows", "/v1/machine-peer-network/register", "/v1/machine-peer-network/config", "/v1/machine-peer-network/carrier", "/v1/tunnel-lease-renewals", "/v1/runtime-discoveries", "/v1/runtime-relay-latency":
 			return true
 		}
 	}
@@ -372,7 +372,7 @@ func (c *Client) responseError(resp *http.Response, path, requestSupportReferenc
 	if decodeErr != nil {
 		cause = errors.Join(cause, &ResponseDecodeError{Err: decodeErr})
 	}
-	return c.workspaceRequestError(path, &APIError{Status: resp.StatusCode, Code: envelope.Error.Code, Message: apiErrorMessageFor(envelope.Error.Code, resp.StatusCode, envelope.Error.Details), ServerMessage: BoundedServerMessage(envelope.Error.Message), RequestID: responseRequestID(resp.Header), SupportReference: responseSupportReference, Details: envelope.Error.Details, RetryAfter: retryAfter(resp.Header), Needed: neededPath(path), cause: cause})
+	return c.workspaceRequestError(path, &APIError{Status: resp.StatusCode, Code: envelope.Error.Code, Message: apiErrorMessageFor(envelope.Error.Code, resp.StatusCode, envelope.Error.Details), ServerMessage: BoundedServerMessage(envelope.Error.Message), RequestID: responseRequestID(resp.Header), SupportReference: responseSupportReference, Details: envelope.Error.Details, RetryAfter: retryAfter(resp.Header), cause: cause})
 }
 
 func safeRequestID(value string) string {

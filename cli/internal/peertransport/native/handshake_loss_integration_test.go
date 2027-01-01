@@ -102,15 +102,15 @@ func testUnconfirmedAssociation(t *testing.T, ctx context.Context, owner *native
 	}
 }
 
-// P-15: a loaded host answered every first flight 1.35 s late, longer than a dial attempt's 1 s handshake silence, so
-// every retry lost and the dial never connected. A retry waits for the handshake until the dial's deadline: the first
-// flow is cut at 1 s, the second completes.
+// A loaded host can answer every first flight later than a dial attempt's 1 s handshake silence, so that every
+// retry would lose. A retry waits for the handshake until the dial's deadline: the first flow is cut at 1 s, the
+// second completes.
 func TestNativeHandshakeSlowerThanOneSecondConnectsWithinTheDeadline(t *testing.T) {
 	testNativeLostHandshake(t, false, false, false, false, true)
 }
 
-// A retry's longer handshake wait is bounded (P-15 review): when the listener misses the first retry's flow too, a
-// third flow follows well inside the dial's deadline instead of the retry waiting the deadline out in silence.
+// A retry's longer handshake wait is bounded: when the listener misses the first retry's flow too, a third flow
+// follows well inside the dial's deadline instead of the retry waiting the deadline out in silence.
 func TestNativeLostRetryFlowIsFollowedByAnotherWithinTheDeadline(t *testing.T) {
 	testNativeLostHandshake(t, false, false, false, false, false, true)
 }
@@ -342,7 +342,7 @@ func testNativeLostHandshake(t *testing.T, live, restart bool, unconfirmed ...bo
 	}
 	defer second.Close()
 	again, err := sender.Client(address, "machine_test")
-	// A failed attempt keeps its client and path for the retry (P-15: rebuilding them per attempt never converged under
+	// A failed attempt keeps its client and path for the retry (rebuilding them per attempt never converges under
 	// load), whether or not a live flow owns it.
 	if err != nil || again != cached {
 		t.Fatal("a lost handshake replaced the warm client", err)

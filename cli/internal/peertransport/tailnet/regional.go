@@ -127,9 +127,9 @@ func eligible(c *RegionalCandidates, role, transport string, regions map[string]
 		return nil, RedundancyNone, ErrRegionalAuthority
 	}
 	// The nodes' observation age and lease are judged as of signing, not now; "observed in the future" stays a
-	// check against now (a heartbeat can land a second after the set's issue time), widened by the clock leeway:
-	// a machine whose clock is seconds behind the server's (below serverclock.Threshold it is not corrected) saw
-	// every relay as observed in the future, refused every grant and failed each refresh (X-27).
+	// check against now (a heartbeat can land a second after the set's issue time), widened by the clock leeway: a
+	// machine whose clock is seconds behind the server's (below serverclock.Threshold it is not corrected) would
+	// see every relay as observed in the future, refuse every grant and fail each refresh.
 	future := now.Add(peernetwork.MaxClockSkew).Unix()
 	at := now
 	if signed := time.Unix(c.IssuedAt, 0); signed.Before(now) {

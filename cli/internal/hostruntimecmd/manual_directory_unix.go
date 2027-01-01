@@ -11,6 +11,8 @@ import (
 	"syscall"
 )
 
+var errUnsafeManualDirectory = errors.New("the manual directory is below one that others than root can change")
+
 // prepareSystemManualDirectory makes path (the system man1 directory root writes pb's manuals into) while proving
 // no other account can redirect the write: every component, from /, must be a real directory owned by root and not
 // writable by group or others, checked before the next one is created below it. An unsafe existing component is
@@ -38,7 +40,7 @@ func prepareSystemManualDirectory(path string) error {
 		}
 		stat, ok := info.Sys().(*syscall.Stat_t)
 		if !info.IsDir() || info.Mode()&os.ModeSymlink != 0 || info.Mode().Perm()&0o022 != 0 || !ok || stat.Uid != 0 {
-			return fmt.Errorf("%s is not a root-owned directory only root can write to (mode %s)", current, info.Mode())
+			return fmt.Errorf("%w: %s (mode %s)", errUnsafeManualDirectory, current, info.Mode())
 		}
 	}
 	return nil

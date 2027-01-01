@@ -7,7 +7,7 @@ const ROLES = ["edge", "relay"]
 const short = (v: unknown, max: number): v is string => typeof v === "string" && v.length > 0 && v.length <= max
 const HOST = /^[A-Za-z0-9]([A-Za-z0-9.-]{0,251}[A-Za-z0-9])?$/ // a DNS name or an IPv4 address: never a URL, a path or credentials
 
-/** A unit id for one role of one node as one vantage judges it: the Worker's TCP check is `relay:<id>`, the probe device's full check `<vantage>:relay:<id>` (tools/probe/status_report.py node_checks builds the same id). */
+/** A unit id for one role of one node as one vantage judges it: the Worker's TCP check is `relay:<id>`, the probe device's full check `<vantage>:relay:<id>` (tools/release/status_report.py node_checks builds the same id). */
 export const nodeUnitId = (n: Pick<StatusNode, "role" | "id">, vantage = WORKER) =>
   `${vantage === WORKER ? "" : `${vantage}:`}${n.role}:${n.id}`
 
@@ -24,8 +24,8 @@ export function parseNodes(body: unknown): StatusNode[] | null {
       !ROLES.includes(n.role as string) ||
       !short(n.region, 63) ||
       !short(n.region_name, 128) ||
-      typeof n.site !== "string" ||
-      n.site.length > 128 ||
+      typeof n.name !== "string" ||
+      n.name.length > 128 ||
       !short(n.host, 253) ||
       !HOST.test(n.host) ||
       typeof n.tcp_port !== "number" ||
@@ -41,7 +41,7 @@ export function parseNodes(body: unknown): StatusNode[] | null {
       role: n.role as StatusNode["role"],
       region: n.region,
       region_name: n.region_name,
-      site: n.site,
+      name: n.name,
       host: n.host,
       tcp_port: n.tcp_port,
     })
@@ -53,6 +53,16 @@ export function parseNodes(body: unknown): StatusNode[] | null {
 export function parseQuiet(body: unknown): Set<string> {
   const list = (body as { data?: { quiet?: unknown } } | null)?.data?.quiet
   return new Set((Array.isArray(list) ? list : []).filter((n): n is string => short(n, 128)).slice(0, MAX_NODES))
+}
+
+/** The region's name as people read it. A region made by installing a node is named by its id ("europe", "us-west-1") until somebody renames it in the admin panel. */
+export function regionName(id: string, name: string): string {
+  if (name !== id) return name
+  return id
+    .split(/[-_]+/)
+    .filter(Boolean)
+    .map((w) => (w.length <= 2 ? w.toUpperCase() : w[0].toUpperCase() + w.slice(1)))
+    .join(" ")
 }
 
 /** Fetch the managed node inventory once a minute; a failed fetch keeps the last list (the probes and the page go on with it). `stored`: the list as the database has it, so an unchanged one is not written again. `quiet`: the nodes the server has not heard from. */
@@ -167,7 +177,7 @@ function readDevices(stored: string | undefined): string[] {
 
 /**
  * The static catalog with "@device" expanded to every registered device (each runs every check; its units are its own: `<device>:exec`, fed by the
- * `exec` it reports) plus one unit per listed node role, named by the node's region and site label.
+ * `exec` it reports) plus one unit per listed node role, named by the node's region and name.
  */
 export function withNodes(base: Catalog, nodes: StatusNode[], devices: string[] = []): Catalog {
   const each = (vantage: string) => (vantage === DEVICE ? devices : [vantage])
@@ -185,14 +195,17 @@ export function withNodes(base: Catalog, nodes: StatusNode[], devices: string[] 
       const mine = each(spec.vantage).flatMap((v) =>
         nodes
           .filter((n) => n.role === spec.role)
-          .map((n): UnitSpec => ({
-            id: nodeUnitId(n, v),
-            name: `${n.region_name} · ${n.site || n.id}`,
-            vantage: v,
-            slowMs: spec.slowMs,
-            host: { region: n.region, region_name: n.region_name },
-            ...(spec.vantage === DEVICE ? { device: v } : {}),
-          })),
+          .map((n): UnitSpec => {
+            const region_name = regionName(n.region, n.region_name)
+            return {
+              id: nodeUnitId(n, v),
+              name: `${region_name} · ${n.name || n.id}`,
+              vantage: v,
+              slowMs: spec.slowMs,
+              host: { region: n.region, region_name },
+              ...(spec.vantage === DEVICE ? { device: v } : {}),
+            }
+          }),
       )
       return { ...c, units: [...fixed, ...mine] }
     }),

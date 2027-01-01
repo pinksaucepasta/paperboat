@@ -52,6 +52,8 @@ func (s *vaultScopesSecretStore) Delete(ref string) error {
 // vaultScopesControl is deliberately strict. Methods outside the scenario
 // under test fail instead of silently making a mock-only path look complete.
 type vaultScopesControl struct {
+	granted []string
+	sharing *api.VaultSharingState
 	store   config.ProfileStore
 	issuer  string
 	account string
@@ -113,7 +115,10 @@ func (c *vaultScopesControl) GetPasswordVault(context.Context) (api.PasswordVaul
 	return c.state, nil
 }
 
-func (c *vaultScopesControl) PutPasswordVault(_ context.Context, raw []byte) (api.PasswordVaultHead, error) {
+func (c *vaultScopesControl) VaultPasskeyKeys(context.Context) ([]environmente2ee.VaultPasskey, error) {
+	return nil, nil
+}
+func (c *vaultScopesControl) PutPasswordVault(_ context.Context, raw []byte, _ []environmente2ee.VaultPasskeyWrap) (api.PasswordVaultHead, error) {
 	local, err := c.store.LoadPasswordVault(c.issuer, c.account)
 	if err != nil {
 		return api.PasswordVaultHead{}, err
@@ -193,7 +198,10 @@ func (c *vaultScopesControl) PutVaultScope(_ context.Context, kind, owner, machi
 }
 
 func (c *vaultScopesControl) GetVaultSharing(context.Context, string) (api.VaultSharingState, error) {
-	return api.VaultSharingState{}, errors.New("unexpected GetVaultSharing")
+	if c.sharing == nil {
+		return api.VaultSharingState{}, errors.New("unexpected GetVaultSharing")
+	}
+	return *c.sharing, nil
 }
 
 func (c *vaultScopesControl) GetVaultTeam(_ context.Context, teamID string) (api.VaultTeamState, error) {
@@ -253,8 +261,9 @@ func (c *vaultScopesControl) CreateVaultTeam(_ context.Context, in api.VaultTeam
 	return c.teams[in.TeamID], nil
 }
 
-func (c *vaultScopesControl) GrantVaultTeamMember(context.Context, string, api.VaultMemberGrant) (api.VaultTeamState, error) {
-	return api.VaultTeamState{}, errors.New("unexpected GrantVaultTeamMember")
+func (c *vaultScopesControl) GrantVaultTeamMember(_ context.Context, team string, in api.VaultMemberGrant) (api.VaultTeamState, error) {
+	c.granted = append(c.granted, in.AccountID)
+	return c.teams[team], nil
 }
 
 func (c *vaultScopesControl) RotateVaultTeam(context.Context, string, api.VaultTeamRotate) (api.VaultTeamState, error) {
@@ -677,5 +686,46 @@ func TestVaultOperationErrorIsNotWrappedInAJoinWhenUnlockSucceeds(t *testing.T) 
 		if _, joined := current.(interface{ Unwrap() []error }); joined {
 			t.Fatalf("operation error wrapped in a join: %T", current)
 		}
+	}
+}
+
+// The owner turns team variables on and gives the key straight away: the refusal names what is missing, and once the member
+// may read them the same command works, with no unlock in between.
+func TestGrantTeamSaysWhatTheMemberLacks(t *testing.T) {
+	vault, control, _ := newVaultScopesFixture(t)
+	ctx := context.Background()
+	if err := vault.CreateTeamAt(ctx, "team_grant", 1, 1); err != nil {
+		t.Fatal(err)
+	}
+	keys, err := environmente2ee.NewVaultKeys()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer keys.Clear()
+	public, err := keys.SharingPublic()
+	if err != nil {
+		t.Fatal(err)
+	}
+	control.sharing = &api.VaultSharingState{AccountID: "account_member", VaultGeneration: 1, SharingPublic: base64.RawURLEncoding.EncodeToString(public)}
+	member := func(permission string, active bool) {
+		team := control.teams["team_grant"]
+		team.Members = append(team.Members[:1:1], api.VaultTeamMember{AccountID: "account_member", MembershipGeneration: 1, Role: "member", Active: active, EnvPermission: permission})
+		control.teams["team_grant"] = team
+	}
+	for _, step := range []struct {
+		permission string
+		active     bool
+		want       error
+	}{{"", true, ErrVaultMemberMayNotRead}, {"read", false, ErrVaultNotTeamMember}, {"read", true, nil}} {
+		member(step.permission, step.active)
+		if err := vault.GrantTeam(ctx, "team_grant", "account_member"); !errors.Is(err, step.want) {
+			t.Fatalf("%+v: %v", step, err)
+		}
+	}
+	if err := vault.GrantTeam(ctx, "team_grant", "account_stranger"); !errors.Is(err, ErrVaultNotTeamMember) {
+		t.Fatalf("a stranger: %v", err)
+	}
+	if len(control.granted) != 1 || control.granted[0] != "account_member" {
+		t.Fatalf("granted %v", control.granted)
 	}
 }

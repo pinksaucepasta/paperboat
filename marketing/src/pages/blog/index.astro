@@ -1,7 +1,8 @@
 ---
+import "../../styles/front.css"
 import Page from "../../layouts/Page.astro"
 import NightEnd from "../../components/NightEnd.astro"
-import Head from "../../components/Head.astro"
+import Top from "../../components/front/Top.astro"
 import { postDate, posts } from "../../blog"
 import { breadcrumbSchema } from "../../schema"
 const all = await posts()
@@ -12,78 +13,78 @@ const all = await posts()
   description="News, releases and how Paperboat works, from the people who build it. New posts land here first."
   schema={[breadcrumbSchema(Astro.site, [["Blog", "/blog/"]])]}
 >
-  <Head title="Blog">
-    <p>News, releases and how Paperboat works, from the people who build it.</p>
-  </Head>
-  <div class="wrap list">
-    <ol>
-      {all.map((post) => <li>
-        <a href={`/blog/${post.id}/`}>
-          <time datetime={post.data.date.toISOString().slice(0, 10)}>{postDate(post.data.date)}</time>
-          <span class="text">
-            <span class="title">{post.data.title}</span>
-            <span class="description">{post.data.description}</span>
-          </span>
-        </a>
-      </li>)}
-    </ol>
+  <div class="front">
+    <Top title="Blog">
+      <p>News, releases and how Paperboat works, from the people who build it.</p>
+      <a slot="actions" class="line-button" href="/blog/rss.xml">RSS</a>
+    </Top>
+    <section aria-label="Posts">
+      <ol class="sheet">
+        {all.map((post) => <li>
+          <a href={`/blog/${post.id}/`}>
+            <time datetime={post.data.date.toISOString().slice(0, 10)}>{postDate(post.data.date)}</time>
+            <span class="text">
+              <span class="title">{post.data.title}</span>
+              <span>{post.data.description}</span>
+            </span>
+          </a>
+        </li>)}
+      </ol>
+    </section>
   </div>
   <NightEnd />
 </Page>
 
 <style>
-  .list {
-    padding-bottom: var(--section);
+  li + li {
+    border-top: 1px solid var(--line);
   }
 
-  ol {
-    border-top: 0.5px solid var(--rule);
-  }
-
-  li {
-    border-bottom: 0.5px solid var(--rule);
-  }
-
-  a {
+  li a {
     display: grid;
-    gap: 6px var(--s6);
-    padding-block: var(--s5);
+    grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
   }
 
-  @media (min-width: 760px) {
-    a {
-      grid-template-columns: 200px minmax(0, 1fr);
-      align-items: baseline;
-    }
-  }
-
-  time {
-    font-size: var(--text-small);
-    color: var(--fog);
+  time,
+  .text {
+    padding: 32px var(--pad);
   }
 
   .text {
     display: grid;
-    gap: 6px;
-    max-width: 680px;
+    gap: 8px;
+    border-left: 1px solid var(--line);
+    line-height: 1.5;
   }
 
   .title {
-    font-family: var(--font-display);
-    font-weight: 500;
-    font-size: var(--text-card);
+    font-family: var(--font-brand);
+    font-weight: 600;
+    font-size: var(--text-h3);
+    line-height: 1.25;
     letter-spacing: -0.02em;
     color: var(--ink);
-    transition: color 0.12s;
+    text-wrap: balance;
   }
 
-  a:hover .title {
-    color: var(--cobalt);
+  li a:hover .title {
+    text-decoration: underline;
+    text-decoration-thickness: 1px;
+    text-underline-offset: 4px;
   }
 
-  .description {
-    font-size: var(--text-ui);
-    line-height: 1.55;
-    color: var(--fog);
+  @media (max-width: 760px) {
+    li a {
+      grid-template-columns: minmax(0, 1fr);
+    }
+
+    time {
+      padding-bottom: 0;
+    }
+
+    .text {
+      padding-top: 8px;
+      border-left: 0;
+    }
   }
 </style>

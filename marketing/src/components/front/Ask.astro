@@ -1,0 +1,126 @@
+---
+/** Questions people ask, one open at a time. The page also publishes them as FAQPage data (faqSchema). */
+import Icon from "../Icon.astro"
+import type { Question } from "../../schema"
+interface Props {
+  items: Question[]
+  title?: string
+  /** Another one on the same page needs its own. */
+  id?: string
+}
+const { items, title = "Common questions", id = "ask-title" } = Astro.props
+---
+
+<section aria-labelledby={id}>
+  <div class="sheet ask">
+    <div class="name">
+      <h2 id={id}>{title}</h2>
+      <slot />
+    </div>
+    <div class="all">
+      {items.map(({ q, a }, i) => <details name={id} open={i === 0}>
+        <summary>{q}<Icon name="plus" size={18} /></summary>
+        <div><p set:html={a} /></div>
+      </details>)}
+    </div>
+  </div>
+</section>
+
+<style>
+  .ask {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
+  }
+
+  .name {
+    display: grid;
+    gap: 24px;
+    align-content: start;
+    justify-items: start;
+    padding: clamp(40px, 5vw, 64px) var(--pad);
+  }
+
+  .all {
+    border-left: 1px solid var(--line);
+  }
+
+  details + details {
+    border-top: 1px solid var(--line);
+  }
+
+  summary {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    padding: 23px var(--pad);
+    font-size: var(--text-card);
+    font-weight: 500;
+    line-height: 1.35;
+    color: var(--ink);
+    list-style: none;
+    cursor: pointer;
+  }
+
+  summary::-webkit-details-marker {
+    display: none;
+  }
+
+  summary :global(svg) {
+    flex: none;
+  }
+
+  details[open] summary :global(svg) {
+    rotate: 45deg;
+  }
+
+  /* The answer opens and closes by its height; a row of a grid can grow from nothing without a fixed size. */
+  details::details-content {
+    display: grid;
+    grid-template-rows: 0fr;
+  }
+
+  details[open]::details-content {
+    grid-template-rows: 1fr;
+  }
+
+  details > div {
+    min-height: 0;
+    overflow: hidden;
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    summary :global(svg) {
+      transition: rotate 0.25s ease-out;
+    }
+
+    details::details-content {
+      transition:
+        grid-template-rows 0.25s ease-out,
+        content-visibility 0.25s allow-discrete;
+    }
+  }
+
+  details p {
+    max-width: 68ch;
+    padding: 0 var(--pad) 26px;
+    line-height: 1.55;
+  }
+
+  details p :global(a) {
+    color: var(--cobalt);
+    text-decoration: underline;
+    text-underline-offset: 3px;
+  }
+
+  @media (max-width: 960px) {
+    .ask {
+      grid-template-columns: minmax(0, 1fr);
+    }
+
+    .all {
+      border-left: 0;
+      border-top: 1px solid var(--line);
+    }
+  }
+</style>

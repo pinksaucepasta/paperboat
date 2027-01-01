@@ -13,6 +13,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/teams"
+	"github.com/pinksaucepasta/paperboat/server/internal/transactionalmail"
 	"github.com/pinksaucepasta/paperboat/shared/smtpmail"
 )
 
@@ -222,7 +223,7 @@ func TestPostgresExactApprovalRevocationAndReceiptDelivery(t *testing.T) {
 	if _, err = store.SQL().ExecContext(ctx, `UPDATE paperboat.team_inbox_receipt_outbox SET status='pending',attempts=0,next_attempt_at=now() WHERE request_id=$1`, request.RequestID); err != nil {
 		t.Fatal(err)
 	}
-	mailOff, _ := NewReceiptWorker(service, nil, time.Millisecond)
+	mailOff, _ := NewReceiptWorker(service, &SMTPReceiptSender{Mail: &transactionalmail.Service{DB: store}}, time.Millisecond)
 	if err = mailOff.DeliverOne(ctx); err != nil {
 		t.Fatal(err)
 	}
@@ -418,6 +419,30 @@ func checkTransferProgress(t *testing.T, ctx context.Context, service *Service, 
 	page, err := service.List(ctx, recipient)
 	if err != nil {
 		t.Fatal(err)
+	}
+	// A request names its sender: the address alone, the name, and both once another member has that name.
+	email := sender + "@invalid.test"
+	for _, named := range []struct{ sender, recipient, want string }{{"", "", email}, {"Ana", "", "Ana"}, {"Ana", "ana", "Ana (" + email + ")"}} {
+		if _, err := service.db.SQL().ExecContext(ctx, `UPDATE paperboat.users SET display_name=CASE id WHEN $1 THEN $3 ELSE $4 END WHERE id IN ($1,$2)`, sender, recipient, named.sender, named.recipient); err != nil {
+			t.Fatal(err)
+		}
+		if got, err := service.Get(ctx, recipient, requestID); err != nil || got.SenderName != named.want {
+			t.Errorf("sender %q, recipient %q: the request is from %q (%v), want %q", named.sender, named.recipient, got.SenderName, err, named.want)
+		}
+	}
+	// Nobody reads the name or address of a person they share no team with any more.
+	for _, left := range []string{sender, recipient} {
+		tx, err := service.db.SQL().BeginTx(ctx, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		name := "not read"
+		if _, err = tx.ExecContext(ctx, `UPDATE paperboat.team_members SET active=false WHERE account_id=$1 AND team_id=(SELECT team_id FROM paperboat.team_inbox_requests WHERE request_id=$2)`, left, requestID); err == nil {
+			err = tx.QueryRowContext(ctx, `SELECT `+senderName+` FROM paperboat.team_inbox_requests r WHERE r.request_id=$1`, requestID).Scan(&name)
+		}
+		if err = errors.Join(err, tx.Rollback()); err != nil || name != "" {
+			t.Errorf("after %s left the team the request is from %q (%v)", left, name, err)
+		}
 	}
 	for _, listed := range page.Requests {
 		if listed.RequestID == requestID && (listed.TransferMode != "unlimited" || listed.TransferState != "done" || listed.CommittedBytes != 5 || listed.TotalBytes != 5) {

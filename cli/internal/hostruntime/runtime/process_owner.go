@@ -166,8 +166,8 @@ func (o *ProcessOwner) HandleUpdateGate(ctx context.Context, r hostdproto.Update
 	//paperboat:allow-source-policy default-http owner=process-owner reason=socket-timeout-bounds-loopback-call
 	res, err := http.DefaultClient.Do(req)
 	if err != nil {
-		// The worker registers the transaction on Target, so every operation goes to it. A stopped machine's hostd is
-		// parked and answers no gate: the automatic updater acts only on a running machine (user decision 2026-12-07).
+		// The worker registers the transaction on Target, so every operation goes to it. A stopped machine's
+		// hostd is parked and answers no gate: the automatic updater acts only on a running machine.
 		return hostdproto.UpdateGateResponse{}, err
 	}
 	defer res.Body.Close()
@@ -241,8 +241,8 @@ func (o *ProcessOwner) Whois(ctx context.Context, network string, address netip.
 	return who, nil
 }
 
-// Diagnostics asks the active worker for one diagnostic item. A worker from before this route answers 404, which is
-// an error here.
+// Diagnostics asks the active worker for one diagnostic item. A worker without this route answers
+// 404, an error here.
 func (o *ProcessOwner) Diagnostics(ctx context.Context, item string) (procdiag.Answer, error) {
 	var result procdiag.Answer
 	if !procdiag.ValidItem(item) {

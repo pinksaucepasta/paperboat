@@ -17,9 +17,9 @@ import (
 	"github.com/pinksaucepasta/paperboat/relay/derpquic"
 )
 
-// A grant the CLI refuses (here: a membership its configuration does not give) makes only that relay unusable: with every relay refused the
-// engine starts direct-only instead of failing the runtime and with it pairing ("relay
-// authorization rejected", a test VM 2026-10-26). An explicitly requested relay still reports it.
+// A grant the CLI refuses (here: a membership its configuration does not give) makes only that relay unusable:
+// with every relay refused the engine starts direct-only instead of failing the runtime and with it pairing. An
+// explicitly requested relay still reports it.
 func TestARefusedRelayGrantLeavesDirectAdmission(t *testing.T) {
 	a, cfg, signer, _ := networkTestAuthority(t)
 	now := time.Now().Unix()
@@ -27,7 +27,7 @@ func TestARefusedRelayGrantLeavesDirectAdmission(t *testing.T) {
 		t.Fatal(err)
 	}
 	node := func(id string) RegionalNode {
-		return RegionalNode{NodeID: id, NodeGeneration: 1, ProcessEpoch: "epoch_" + id, Region: "test", FailureDomain: "test", Roles: []string{"relay"}, Transports: []string{"derp_quic"}, EndpointHost: "relay.example.test", EndpointQUICPort: 443, State: "ready", ObservedAt: now, ExpiresAt: now + 60, CapacityUsed: 1, CapacityObservedAt: now}
+		return RegionalNode{NodeID: id, NodeGeneration: 1, ProcessEpoch: "epoch_" + id, Region: "test", FailureDomain: "test", Roles: []string{"relay"}, Transports: []string{"derp_quic"}, EndpointHost: "relay.example.test", EndpointQUICPort: 443, State: "ready", ObservedAt: now, ExpiresAt: now + 60, CapacityObservedAt: now}
 	}
 	first := node("relay_a")
 	candidates := RegionalCandidates{Schema: "paperboat.regional-candidates.v1", Issuer: cfg.Issuer, Audience: "paperboat-regional-candidates", AccountID: cfg.Self.AccountID, EndpointID: cfg.Self.EndpointID, AuthorizationGeneration: cfg.Generation, Generation: 1, IssuedAt: now, ExpiresAt: now + 60, Nodes: []RegionalNode{first}}
@@ -74,13 +74,13 @@ func TestARefusedRelayGrantLeavesDirectAdmission(t *testing.T) {
 }
 
 // One grant that does not verify (another relay process, a wrong signature, an unlisted relay, a membership the
-// configuration does not give) drops only its own relay: the other relays' grants still apply. Each used to wipe
-// every relay's grant, leaving the machine direct-only until the next refresh (audit A P1-5).
+// configuration does not give) drops only its own relay: the other relays' grants still apply. It must not wipe
+// every relay's grant and leave the machine direct-only until the next refresh.
 func TestOneBadRelayGrantDropsOnlyItsRelay(t *testing.T) {
 	a, cfg, signer, _ := networkTestAuthority(t)
 	now := time.Now().Unix()
 	node := func(id string) RegionalNode {
-		return RegionalNode{NodeID: id, NodeGeneration: 1, ProcessEpoch: "epoch_" + id, Region: "test", FailureDomain: "test", Roles: []string{"relay"}, Transports: []string{"derp_quic"}, EndpointHost: "relay.example.test", EndpointQUICPort: 443, State: "ready", ObservedAt: now, ExpiresAt: now + 60, CapacityUsed: 1, CapacityObservedAt: now}
+		return RegionalNode{NodeID: id, NodeGeneration: 1, ProcessEpoch: "epoch_" + id, Region: "test", FailureDomain: "test", Roles: []string{"relay"}, Transports: []string{"derp_quic"}, EndpointHost: "relay.example.test", EndpointQUICPort: 443, State: "ready", ObservedAt: now, ExpiresAt: now + 60, CapacityObservedAt: now}
 	}
 	good, bad := node("relay_good"), node("relay_bad")
 	candidates := RegionalCandidates{Schema: "paperboat.regional-candidates.v1", Issuer: cfg.Issuer, Audience: "paperboat-regional-candidates", AccountID: cfg.Self.AccountID, EndpointID: cfg.Self.EndpointID, AuthorizationGeneration: cfg.Generation, Generation: 1, IssuedAt: now, ExpiresAt: now + 60, Nodes: []RegionalNode{good, bad}}

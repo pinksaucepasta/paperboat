@@ -187,7 +187,7 @@ func TestCredentialAbsenceConsumersRejectMixedOperationalCause(t *testing.T) {
 	} else {
 		check("peer network state", err, secrets)
 	}
-	// A pending sign-in that cannot be read is dropped and sign-in starts over (user decision 12-07).
+	// A pending sign-in that cannot be read is dropped and sign-in starts over.
 	store, _ = newStore()
 	callbackCalled := false
 	if err := store.WithBrowserLogin(issuer, func(state *BrowserLoginState, _ func() error) error {

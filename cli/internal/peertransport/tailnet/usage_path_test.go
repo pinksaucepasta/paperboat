@@ -21,7 +21,7 @@ func TestPeerUsagePathAuthorization(t *testing.T) {
 		t.Fatalf("foreign peer error = %v", err)
 	}
 	a.mu.Lock()
-	// Past exp the configuration stays in force (F21-01): usage is still classified.
+	// Past exp the configuration stays in force: usage is still classified.
 	configuration.ExpiresAt = 1
 	a.mu.Unlock()
 	if _, err := a.PeerUsagePath("machine_test"); err != nil {

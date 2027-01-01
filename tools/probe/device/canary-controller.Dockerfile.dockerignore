@@ -1,4 +1,0 @@
-*
-!tools/probe/
-!tools/probe/device/run-every.sh
-!tools/probe/device/with-edges.sh

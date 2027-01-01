@@ -9,9 +9,9 @@ import (
 	"tailscale.com/tailcfg"
 )
 
-// Review of b6eb2018c, P2: one failed connect held a region for 5 s, so a relay back 200 ms later got nothing for
-// another 4.8 s. A failure now holds the region for 250 ms, doubling with each further failure up to 5 s, and a
-// success resets the backoff, so a relay that comes back is used again within one step.
+// One failed connect must not hold a region for the full 5 s. A failure holds it for 250 ms, doubling with each
+// further failure up to 5 s, and a success resets the backoff, so a relay that comes back is used again within one
+// step.
 func TestRelayComesBackWithinOneBackoffStep(t *testing.T) {
 	var r relayConnects
 	down := true

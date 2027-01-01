@@ -1,14 +1,15 @@
 "use client"
 
-import { useMutation } from "@tanstack/react-query"
-import { useState } from "react"
-import { accountCall, type SignInResult } from "@/lib/accounts"
+import { useQuery } from "@tanstack/react-query"
+import { useRef, useState } from "react"
+import { accountCall, passkeyServer, signInOptionsQuery, type SignInResult } from "@/lib/accounts"
 import { setWorkspace } from "@/lib/workspace"
-import { AccountCard } from "@/components/accounts/parts"
-import { Failed } from "@/components/error-reference"
 import { SecondFactorSetup } from "@/components/accounts/second-factor"
+import { PasskeyOffer, passkeyOffer } from "@/components/passkey-sign-in"
+import { SecondFactorForm } from "@/components/second-factor"
 import { Button } from "@/components/button"
-import { CodeField } from "@/components/code-field"
+import { SignInCard } from "@/components/sign-in-card"
+import { BackToSignIn } from "@/components/sign-in-form"
 
 /** A full load, so the console reads the new session; someone who just joined a team lands in it. */
 export function enterConsole(returnTo: string, result?: SignInResult) {
@@ -16,15 +17,38 @@ export function enterConsole(returnTo: string, result?: SignInResult) {
   window.location.assign(returnTo)
 }
 
-/** Takes a sign-in's answer: straight into the console, or the step it still needs. */
+/** Takes a sign-in's answer: into the console, or first the step it still needs or the offer of a passkey. */
 export function useSignInResult(returnTo: string) {
   const [pending, setPending] = useState<SignInResult>()
-  const accept = (result: SignInResult) =>
-    result.state === "signed_in" ? enterConsole(returnTo, result) : setPending(result)
-  return { pending, accept }
+  // Also when a second factor comes between the new password and the console.
+  const newPassword = useRef(false)
+  const accept = async (result: SignInResult) => {
+    const offered = result.state === "signed_in" && (await passkeyOffer(result.passkeys))
+    const kept = newPassword.current && Boolean(result.passkeys?.accepted.length)
+    if (result.state === "signed_in" && !offered && !kept) enterConsole(returnTo, result)
+    else setPending(result)
+  }
+  const acceptNewPassword = (result: SignInResult) => {
+    newPassword.current = true
+    return accept(result)
+  }
+  return { pending, accept, acceptNewPassword }
 }
 
-/** The second factor, its set-up, or an address still to confirm. */
+/** The account is made, and an admin has to approve it. */
+function WaitingForApproval({ back }: { back: () => void }) {
+  const mail = useQuery(signInOptionsQuery).data?.mail
+  return (
+    <SignInCard title="Waiting for approval">
+      <p className="text-sm text-muted-foreground">
+        An admin of this server has to let you in.{mail ? " You get an email then." : " Try to sign in again later."}
+      </p>
+      <BackToSignIn onClick={back} />
+    </SignInCard>
+  )
+}
+
+/** Waiting for an admin, the second factor, its set-up, the offer of a passkey, the passkeys that a new password kept, or an address still to confirm. */
 export function AfterSignIn({
   result,
   accept,
@@ -34,44 +58,52 @@ export function AfterSignIn({
   accept: (result: SignInResult) => void
   returnTo: string
 }) {
-  if (result.state === "second_factor") return <SecondFactor accept={accept} />
+  const startAgain = () => window.location.assign("/login")
+  if (result.state === "waiting") return <WaitingForApproval back={startAgain} />
+  if (result.state === "second_factor")
+    return (
+      <SignInCard title="Second factor">
+        <SecondFactorForm
+          verify={(code) => accountCall<SignInResult>("POST", "second-factor/verify", { code })}
+          onVerified={accept}
+          startAgain={startAgain}
+        />
+      </SignInCard>
+    )
   if (result.state === "second_factor_setup")
     return (
-      <AccountCard title="Set up a second factor">
-        <SecondFactorSetup onDone={() => enterConsole(returnTo, result)} />
-      </AccountCard>
+      <SignInCard title="Set up a second factor">
+        <SecondFactorSetup
+          onDone={({ passkeys }) => accept({ ...result, state: "signed_in", passkeys })}
+          startAgain={startAgain}
+        />
+      </SignInCard>
+    )
+  if (result.passkeys?.offer)
+    return (
+      <SignInCard title="Add a passkey">
+        <PasskeyOffer
+          options={result.passkeys.offer}
+          add={passkeyServer.add}
+          skip={() => accountCall("POST", "passkey-offer/answer")}
+          onDone={() => enterConsole(returnTo, result)}
+        />
+      </SignInCard>
+    )
+  if (result.state === "signed_in")
+    return (
+      <SignInCard title="Password changed">
+        <p className="text-sm text-balance text-muted-foreground">
+          Your passkeys still sign you in. Remove any that is not yours under Account.
+        </p>
+        <Button size="lg" onClick={() => enterConsole(returnTo, result)}>
+          Continue
+        </Button>
+      </SignInCard>
     )
   return (
-    <AccountCard title="Check your email">
+    <SignInCard title="Check your email">
       <p className="text-sm text-muted-foreground">Open the link in it to confirm your address.</p>
-    </AccountCard>
-  )
-}
-
-function SecondFactor({ accept }: { accept: (result: SignInResult) => void }) {
-  const [code, setCode] = useState("")
-  const verify = useMutation({
-    mutationFn: () => accountCall<SignInResult>("POST", "second-factor/verify", { code }),
-    onSuccess: accept,
-  })
-  return (
-    <AccountCard title="Second factor">
-      <form
-        className="flex flex-col gap-4"
-        onSubmit={(event) => {
-          event.preventDefault()
-          verify.mutate()
-        }}
-      >
-        <CodeField recovery autoFocus value={code} onChange={setCode} error={verify.error} />
-        <Failed error={verify.error} />
-        <Button type="submit" size="lg" disabled={verify.isPending}>
-          Sign in
-        </Button>
-        <Button type="button" variant="ghost" size="lg" onClick={() => window.location.assign("/login")}>
-          Start again
-        </Button>
-      </form>
-    </AccountCard>
+    </SignInCard>
   )
 }

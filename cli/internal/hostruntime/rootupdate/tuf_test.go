@@ -11,8 +11,6 @@ import (
 	"github.com/pinksaucepasta/paperboat/shared/releasepolicy"
 )
 
-// Ported from the deleted workerupdate package: the same eligibility rules now live in TUFSource here.
-
 type deferralFunc func(context.Context) (releasepolicy.Deferral, bool, error)
 
 func (f deferralFunc) CurrentDeferral(ctx context.Context) (releasepolicy.Deferral, bool, error) {
@@ -115,8 +113,8 @@ func validEligibilityIndex(t *testing.T) (releaseindex.Index, time.Time) {
 	}, now
 }
 
-// A deferral granted for release N is not an error for release N+1: `pb update check` and the automatic check judge the new release
-// on its own (F14-09). A deferral for the same version bound to another plan still fails closed.
+// A deferral for release N does not affect N+1. One for the same version bound to another plan fails
+// closed.
 func TestTUFSourceIgnoresADeferralGrantedForAnOlderRelease(t *testing.T) {
 	index, now := validEligibilityIndex(t)
 	older, err := releasepolicy.Default("2026.08.30.1", strings.Repeat("d", 64), 1, "routine", "worker-test-seed", []releasepolicy.PlatformTarget{{Platform: "linux", Architecture: "amd64"}})

@@ -66,8 +66,8 @@ func (s ProfileStore) WithBrowserLogin(issuer string, fn func(*BrowserLoginState
 	}
 	defer func() { resultErr = errors.Join(resultErr, lock.Unlock()) }()
 	ref := s.browserLoginRef(normalized)
-	// A pending sign-in that cannot be read back (damaged, from another version, or in a store that is
-	// unreachable now) is dropped: sign-in then asks for a new approval instead of stopping (user decision 12-07).
+	// A pending sign-in that cannot be read back (damaged, or in a store that is unreachable now) is
+	// dropped: sign-in then asks for a new approval instead of stopping.
 	state, loadErr := s.loadBrowserLogin(ref, normalized)
 	if loadErr != nil {
 		state = BrowserLoginState{}

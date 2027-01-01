@@ -11,7 +11,7 @@ import (
 // Managed tunnel names are covered by the platform wildcard, so an active tunnel is never queued for DNS; only a
 // publication row still holding provider records (or not verified) is, until its withdrawal is verified.
 func TestTunnelDNSQueueHoldsOnlyUnwithdrawnPublicationsPostgres(t *testing.T) {
-	f := newTRK07PostgresFixture(t)
+	f := newTunnelPostgresFixture(t)
 	ctx := context.Background()
 	account, host := f.addAccount(t, "dns-retirement")
 	tunnel := "tun_dns_retirement_" + f.suffix

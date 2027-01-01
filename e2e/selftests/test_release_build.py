@@ -156,7 +156,7 @@ class DevBuild(unittest.TestCase):
             started.append((test.id, extra))
             return {'id': test.id, 'platform': platform, 'copy': copy, 'verdict': V.PASS}
         cells = [cell('G-64', ('dev-build',)), cell('G-04')]
-        with mock.patch.object(runner, 'launch', launch), mock.patch.object(runner.durations, 'load', side_effect=OSError):
+        with mock.patch.object(runner, 'launch', launch):
             runner.run(temporary(self), 'r', cells, 1, announce=lambda *a, **k: None,
                        dev_env=lambda: {'E2E_BUILD': '/c/dev-x/manifest.json'})
         self.assertEqual(started, [('G-04', {}), ('G-64', {'E2E_BUILD': '/c/dev-x/manifest.json'})])
@@ -179,7 +179,7 @@ class PoolLimits(unittest.TestCase):
                 live.remove(platform)
             return {'id': test.id, 'platform': platform, 'copy': copy, 'verdict': V.PASS}
         cells = [(cell(f'G-0{n}')[0], P.MACOS, 1) for n in range(1, 5)] + [cell('G-07'), cell('G-08')]
-        with mock.patch.object(runner, 'launch', launch), mock.patch.object(runner.durations, 'load', side_effect=OSError):
+        with mock.patch.object(runner, 'launch', launch):
             records = runner.run(temporary(self), 'r', cells, 6, announce=lambda *a, **k: None, limits={P.MACOS: 2})
         self.assertEqual(len(records), 6)
         self.assertEqual(max(most), 2)
@@ -200,8 +200,7 @@ class Background(unittest.TestCase):
                 event.set()  # the candidates are ready once both other cells have started
             return {'id': test.id, 'platform': platform, 'copy': copy, 'verdict': V.PASS}
         cells = [cell('G-25', ('broken-candidate',)), cell('G-04'), cell('G-05')]
-        with mock.patch.object(runner, 'launch', launch), mock.patch.object(runner.durations, 'load',
-                                                                             side_effect=OSError):
+        with mock.patch.object(runner, 'launch', launch):
             records = runner.run(temporary(self), 'r', cells, 2, announce=lambda *a, **k: None, broken_env=broken_env)
         self.assertEqual(len(records), 3)
         self.assertEqual([item for item in started if item[0] != 'G-25'], [('G-04', {}), ('G-05', {})])

@@ -52,7 +52,7 @@ func (m *movingPackets) move() {
 // A phone on a direct path moves from network A to network B (Wi-Fi to mobile data, or to another Wi-Fi). The
 // engine's sockets stay bound to A until it is told (Android's monitor polls every 10 minutes): the session limps
 // on the relay at best. Once the app reports the change, the sockets are rebound on B (a new port) and the direct
-// path is found again within seconds, as tailscale-android does (libtailscale/net.go:248-263, backend.go:301-313).
+// path is found again within seconds.
 func TestDirectPathMovesToTheNewNetworkWhenTheAppReportsTheChange(t *testing.T) {
 	relay := integration.RunDERPAndSTUN(t, logger.Discard, "127.0.0.1").Regions[1]
 	phoneNetwork := &movingPackets{}

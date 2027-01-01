@@ -82,9 +82,11 @@ type UpdateTask struct {
 type UpdateAnswer struct {
 	Task *UpdateTask `json:"task,omitempty"`
 	Run  *UpdateRun  `json:"run,omitempty"`
+	// Tracker is for the server's machine: the one its database has to let in, nil without one.
+	Tracker *TrackerMachine `json:"tracker,omitempty"`
 }
 
-// UpdateStart is `pbh update` on the server's machine. The same RunID never starts a second update.
+// UpdateStart is `pbh update` on the server’s machine. The same RunID never starts a second update.
 type UpdateStart struct {
 	RunID     string `json:"run_id"`
 	Version   string `json:"version"`

@@ -10,10 +10,8 @@ import (
 	"time"
 )
 
-// runWorkerStopHelper is the re-executed worker stand-in, run from TestMain before any test, so it never
-// reaches the test runner (the TestMain re-exec pattern, as tailscale's tailssh tests use).
-// The stop helper reads its control input to the end, then exits 7 (a kill would not give 7). The stop must
-// be a graceful one: the worker's deferred shutdown sends the offline goodbye (G-09).
+// runWorkerStopHelper is the re-executed worker stand-in, run from TestMain. It reads its control input
+// to the end, then exits 7: the stop must be graceful, so the worker sends the offline goodbye.
 func runWorkerStopHelper() {
 	switch {
 	case os.Getenv("PAPERBOAT_TEST_WORKER_STOP_HELPER") == "1":

@@ -1,73 +1,70 @@
 ---
 import Feature from "../../layouts/Feature.astro"
-import Row from "../../components/Row.astro"
-import Term from "../../components/Term.astro"
-import { installerBase, schemaUrl } from "../../site"
+import Shot from "../../components/front/Shot.astro"
+import Part from "../../components/front/Part.astro"
+import Cells from "../../components/front/Cells.astro"
+import Listing from "../../components/front/Listing.astro"
+import Split from "../../components/front/Split.astro"
+import { installerBase, plans, schemaUrl } from "../../site"
 
-const recipeFile = [
-  "{",
-  '  "tags": ["sandbox"],',
-  '  "remove_after_offline": "30m",',
-  '  "env": {"vaults": ["sandbox-env"]},',
-  '  "tunnel": [{"port": 3000, "ttl": "2h"}],',
-  "}",
+const file = `{
+  "tags": ["ci"],
+  "max_machines": 50,
+  "remove_after_offline": "30m",
+  "env": { "vaults": ["ci-env"] },
+  "config": { "repository": "dotfiles" },
+  "reach": [
+    { "dst": ["tag:staging"], "allow": ["exec"] },
+  ],
+}`
+const install = `# PB_RECIPE is the recipe's token, a secret in your CI or cloud
+curl -fsSL ${installerBase} | PB_RECIPE="$PB_RECIPE" sh
+
+# in Docker
+docker run -e PB_RECIPE my-image
+
+# on a machine that has pb already
+pb pair "$PB_RECIPE"`
+const uses = [
+  ["CI runners", "They join, run the job with its secrets, and are gone half an hour after they stop."],
+  ["A machine for each agent", "It reaches only what the recipe names, and is removed with the recipe."],
+  ["A box for each branch", "A fresh machine opens its tunnel by itself, and the reviewer gets the link."],
+  ["Forty servers", "The same access, secrets and settings on each, without signing in on one of them."],
+] as const
+const keys = [
+  ["What they may reach", "Without <code>reach</code>, a new machine can open nothing on your others."],
+  ["Which secrets they read", "Only the <a href='/features/env/'>ENV vaults</a> you list."],
+  ["What they put online", "Tunnels, services, or an exit node, from the first minute."],
+  ["When they go", "After being offline for a while, or at a set age."],
+] as const
+const facts = [
+  ["Machines", `${plans[0].machines} on Free, ${plans[1].machines} on Pro, ${plans[2].machines} on Team.`],
+  ["The token", "Works for 90 days, or up to a year. Shown once."],
+  ["Needs", "<code>root</code>, or <code>sudo</code> without a password."],
+  ["Own commands", "Not in a recipe. Your startup script runs those."],
+  ["Who can make one", "You. In a team, its owner and admins."],
 ]
-
 const faq = [
   {
-    q: "Can an AI agent write the recipe file?",
-    a: `Yes. Give your agent the <a href="${schemaUrl("recipe")}" target="_blank" rel="noopener">recipe schema</a>, or have it run <code>pb recipe schema</code>: every key, limit and example, exact.`,
-  },
-  {
-    q: "What can a recipe set up?",
-    a: "A machine's tags and what it may reach, the ENV vaults it reads, the repository it takes its config from, the tunnels it opens, and when it is removed.",
-  },
-  {
-    q: "How many machines can use one recipe?",
-    a: "As many as your plan allows: 100 on Free, 1,000 on Pro. Set <code>max_machines</code> for a lower ceiling.",
-  },
-  {
-    q: "Where does the token go?",
-    a: "Save it as a secret named <code>PB_RECIPE</code> in your CI, your cloud provider or your sandbox platform. It is shown once and pairs new machines for 90 days by default, up to a year.",
-  },
-  {
-    q: "Can Paperboat read the vaults a recipe uses?",
-    a: 'No. <a href="/features/env/">ENV</a> vaults stay end-to-end encrypted. Only a machine holding the token can work out the key to read them, and Paperboat never sees the secret part of it.',
-  },
-  {
     q: "What if a token leaks?",
-    a: "Rotate the recipe to get a new token, or revoke it. A token can only do what its recipe allows.",
+    a: "Run <code>pb recipe rotate</code>: the old token stops at once and your machines keep running. Then change the secrets in its vaults that matter.",
   },
   {
-    q: "Does the install ask for anything?",
-    a: "No. A recipe install never stops at a prompt, so it runs anywhere nobody is watching.",
+    q: "Can I change a recipe later?",
+    a: "Yes. The token stays the same, and machines that are online take the change.",
   },
-]
-
-const uses = [
   {
-    title: "Development sandboxes",
-    text: "A fresh machine per branch or per developer, with the secrets and config already there.",
+    q: "Can Paperboat read the secrets a recipe uses?",
+    a: "No. The token is made on your computer, and our server stores only a fingerprint of it. The vaults open only with the token.",
   },
-  { title: "Agents", text: "Give each coding agent its own machine that can reach only what the recipe allows." },
   {
-    title: "Pull request reviews",
-    text: "Every pull request gets a machine and a public link reviewers can open right away.",
+    q: "Does the install ask anything?",
+    a: "Never. If something is missing it stops at once and says what.",
   },
-  { title: "Tests and CI", text: "Runners join, run, and clean themselves up, with secrets loaded and nobody online." },
-]
-
-const commands: [string, string][] = [
-  ["pb recipe create -f sandbox.jsonc", "Turn the file into a recipe and get its token"],
-  ["pb recipe show sandbox", "See the machines it started and their state"],
-  ["pb recipe schema", "Print every key, limit and example"],
-  ["pb connect sandbox-7", "Open a shell on one of its machines"],
-]
-
-const setup: [string, string][] = [
-  ["Tags", "sandbox"],
-  ["ENV", "sandbox-env"],
-  ["Tunnel", ":3000 for 2 h"],
+  {
+    q: "Can an AI agent write the file?",
+    a: `Yes, from its <a href="${schemaUrl("recipe")}" target="_blank" rel="noopener">schema</a>, which names every key and limit.`,
+  },
 ]
 ---
 
@@ -75,301 +72,34 @@ const setup: [string, string][] = [
   slug="recipes"
   title="Set up many machines in one command | Paperboat"
   description="Set up one machine or hundreds with one command: access, secrets, config and tunnels, reachable from the start."
-  headline="Every new machine, ready from the start"
+  headline="Set up a hundred machines like one"
+  lead="Write once what a machine may reach, which secrets it reads and when it goes. Every machine you start with the token joins that way."
+  docs="/recipes"
+  scene="sage"
+  facts={facts}
   faq={faq}
   related={["env", "teams", "config-sync"]}
-  compare={["tailscale"]}
-  uses={uses}
-  commands={commands}
+  compare="tailscale"
 >
-  <p slot="lede">
-    Spin up a sandbox for development, an agent, a pull request review or a test run, or a hundred of them. Each one
-    joins your account set up the way you want, and you can reach it from the first second.
-  </p>
+  <Shot
+    slot="visual"
+    name="recipe-dark"
+    alt="The recipe ci-runner in the console: its file, when its token ends, and the machines that joined with it"
+  />
+  <Cells slot="first" items={uses} />
 
-  <div slot="visual" class="stage hv">
-    <div class="d-float file">
-      <div class="bar light d-mono">sandbox.jsonc</div>
-      <pre class="d-mono">{recipeFile.join("\n")}</pre>
-    </div>
-    <svg
-      class="arrow"
-      width="40"
-      height="24"
-      viewBox="0 0 40 24"
-      fill="none"
-      stroke="currentColor"
-      stroke-width="1.6"
-      aria-hidden="true"
-    >
-      <path d="M2 12h34M28 5l8 7-8 7" />
-    </svg>
-    <ul class="clones">
-      {["sandbox-7", "sandbox-8", "sandbox-9"].map((name) => <li class="d-float">
-        <div class="clone-head"><i></i><b>{name}</b><span>online</span></div>
-        <ul class="clone-kv">
-          {setup.map(([key, value]) => <li><span>{key}</span><code class="d-mono">{value}</code></li>)}
-        </ul>
-      </li>)}
-    </ul>
-  </div>
+  <Part id="file-title" title="One short file" link={["Open the schema", schemaUrl("recipe")]}>
+    <Split items={keys} scene="fuji">
+      <Listing name="ci-runner.jsonc" code={file} />
+    </Split>
+  </Part>
 
-  <Row
-    id="create-title"
-    title="Write it once"
-    points={[
-      "Its tags and what it may reach",
-      "The ENV vaults it reads and the repository it takes config from",
-      "The tunnels it opens, and when it's removed",
-    ]}
+  <Part
+    id="install-title"
+    title="One line in your startup script"
+    lead="It asks nothing, and running it twice does no harm."
+    dark
   >
-    <p>
-      Say what every machine of a kind needs. Then turn it into a recipe, and every machine started from it matches.
-    </p>
-    <Fragment slot="stage">
-      <div class="solo">
-        <div class="d-float card">
-          <div class="fhead"><b>Recipe · sandbox</b><span>team acme</span></div>
-          <ul class="kv">
-            <li><span>Tags</span><code>sandbox</code></li>
-            <li><span>ENV vaults</span><code>sandbox-env</code></li>
-            <li><span>Tunnel</span><code>port 3000, 2 hours</code></li>
-            <li><span>Removed after offline</span><code>30 minutes</code></li>
-            <li><span>Machines</span><code>up to the plan limit</code></li>
-          </ul>
-        </div>
-      </div>
-    </Fragment>
-  </Row>
-
-  <Row
-    id="many-title"
-    title="One command, many machines"
-    flip
-    points={[
-      "A sandbox template, a CI job, cloud-init or a Dockerfile",
-      "Never stops at a prompt, so it runs with nobody watching",
-      "The token goes in PB_RECIPE",
-    ]}
-  >
-    <p>
-      Put the same install command wherever machines are born. Start one or a hundred; all of them are set up the same
-      way.
-    </p>
-    <Fragment slot="stage">
-      <div class="solo">
-        <Term
-          title="sandbox-7"
-          lines={[
-            "$ curl -fsSL \\",
-            `    ${installerBase} \\`,
-            "    | PB_RECIPE=$TOKEN sh",
-            "✓ Paired as sandbox-7",
-            "✓ Secrets loaded from sandbox-env",
-            "✓ Tunnel live for 2 hours",
-          ]}
-        />
-      </div>
-    </Fragment>
-  </Row>
-
-  <Row
-    id="reach-title"
-    title="Reachable from the first second"
-    points={["Its terminal, its ports and its public link", "Nothing to pair by hand", "Nothing to wait for"]}
-  >
-    <p>The moment a machine is up, it's in your account and ready to open.</p>
-    <Fragment slot="stage">
-      <div class="back d-float joined">
-        <div class="fhead"><b>sandbox-7</b><span class="good">online</span></div>
-        <ul class="kv">
-          <li><span>Terminal</span><code>pb connect sandbox-7</code></li>
-          <li><span>Tunnel</span><code>port 3000, live</code></li>
-        </ul>
-        <p class="d-mono since">joined 2 seconds ago, from recipe sandbox</p>
-      </div>
-      <div class="front d-float toast">
-        <span class="tick" aria-hidden="true">
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6">
-            <path d="M5 12.5l4.5 4.5L19 7.5" />
-          </svg>
-        </span>
-        <div>
-          <b>sandbox-7 joined acme</b>
-          <p>Secrets loaded, tunnel live</p>
-        </div>
-      </div>
-    </Fragment>
-  </Row>
-
-  <Row
-    id="clean-title"
-    title="Gone when it's gone"
-    flip
-    points={[
-      "Removed by itself after the time you set",
-      "Your machine list stays clean",
-      "<code>max_machines</code> caps how many run at once",
-    ]}
-  >
-    <p>
-      A sandbox that disappears doesn't linger as a dead entry. It's removed after it has been offline for as long as
-      the recipe says.
-    </p>
-    <Fragment slot="stage">
-      <div class="solo">
-        <div class="d-float card">
-          <div class="fhead"><b>Machines from sandbox</b><span>3</span></div>
-          <ul class="kv life">
-            <li>
-              <span><i class="on"></i>sandbox-7</span><code class="good">online</code>
-            </li>
-            <li>
-              <span><i></i>sandbox-6</span><code class="warn">offline, removed in 12m</code>
-            </li>
-            <li class="gone">
-              <span><i></i>sandbox-5</span><code>removed</code>
-            </li>
-          </ul>
-        </div>
-      </div>
-    </Fragment>
-  </Row>
+    <div class="scene whole wide g-ridge"><Listing name="startup.sh" code={install} /></div>
+  </Part>
 </Feature>
-
-<style>
-  .hv {
-    display: grid;
-    gap: 18px;
-    align-items: center;
-    padding: 28px;
-    min-height: 0;
-  }
-
-  @media (min-width: 860px) {
-    .hv {
-      grid-template-columns: minmax(0, 5fr) auto minmax(0, 6fr);
-    }
-  }
-
-  .file pre {
-    color: #3d4047;
-  }
-
-  .arrow {
-    color: #8a8d94;
-    justify-self: center;
-  }
-
-  .clones {
-    display: grid;
-    gap: 10px;
-  }
-
-  .clones > li {
-    padding: 10px 14px;
-    font-size: var(--text-small);
-  }
-
-  .clone-head {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-  }
-
-  .clone-head i,
-  .life i {
-    display: inline-block;
-    width: 7px;
-    height: 7px;
-    margin-right: 8px;
-    border-radius: 50%;
-    background: #d4d4d0;
-  }
-
-  .clone-head i {
-    margin: 0;
-    background: #1f8a4c;
-  }
-
-  .clone-head span {
-    margin-left: auto;
-    font-size: var(--text-tiny);
-    color: #1f8a4c;
-  }
-
-  .clone-kv {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 4px 14px;
-    margin-top: 6px;
-    font-size: var(--text-tiny);
-    color: var(--fog);
-  }
-
-  .clone-kv code {
-    margin-left: 4px;
-    color: var(--ink);
-  }
-
-  .card {
-    max-width: 460px;
-    width: 100%;
-    margin-inline: auto;
-  }
-
-  .life i.on {
-    background: #1f8a4c;
-  }
-
-  .life .gone {
-    opacity: 0.45;
-  }
-
-  .since {
-    padding: 0 16px 16px;
-    font-size: var(--text-tiny);
-    color: #8a8d94;
-  }
-
-  .front.toast {
-    display: flex;
-    gap: 12px;
-    align-items: flex-start;
-    width: 48%;
-    padding: 14px 16px;
-  }
-
-  .toast p {
-    margin-top: 2px;
-    color: var(--fog);
-  }
-
-  .tick {
-    display: grid;
-    flex: none;
-    place-items: center;
-    width: 26px;
-    height: 26px;
-    border-radius: 50%;
-    background: #e2f4ea;
-    color: #127a45;
-  }
-
-  @media (max-width: 859px) {
-    .arrow {
-      transform: rotate(90deg);
-    }
-  }
-
-  @media (max-width: 620px) {
-    .file pre {
-      white-space: pre-wrap;
-      overflow-wrap: anywhere;
-    }
-
-    .front.toast {
-      width: auto;
-    }
-  }
-</style>

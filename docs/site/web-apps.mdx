@@ -1,0 +1,92 @@
+---
+title: "Web apps behind a tunnel"
+description: "Routes, headers, reverse proxies and certificates."
+---
+
+For getting a link at all, see [Tunnels](/tunnels).
+
+## Routes
+
+One tunnel can carry web (`http`), public `tcp` and `udp`, `tls` pass-through and `tcp_private` routes. An exact host name beats a wildcard; then the longest path wins, then `--priority` (lower wins).
+
+Each route has its own settings: the `Host` header, TLS name and checking, timeouts and stream limits.
+
+## What your app receives
+
+Requests arrive from your own machine, so redirects, secure cookies and CSRF checks work unchanged. The edge sets `X-Forwarded-Proto: https`, `X-Forwarded-Host`, `X-Forwarded-Port: 443`, `X-Forwarded-For`, `X-Real-IP` and `Forwarded`, and drops the visitor's own copies.
+
+The original `Host` is kept. Change it with `--host-header`.
+
+## Who the visitor is
+
+On private and team tunnels the edge adds `Paperboat-Visitor-Assertion`, a signed token (JWT, EdDSA) with `sub`, `email`, `name`, `team_id` and `aud` (the host name), valid for at most 5 minutes. Check it against `<API address>/.well-known/jwks.json`, including `aud` and `exp`. Public links never carry it.
+
+An app that listens only on `127.0.0.1` may also read the plain `Paperboat-User-Id`, `-Email` and `-Name` headers. Do not trust them behind TCP or TLS pass-through, or if others can reach the app directly.
+
+## Behind a reverse proxy
+
+| Proxy | Settings |
+|---|---|
+| nginx | `proxy_set_header X-Forwarded-Proto $http_x_forwarded_proto;` (not `$scheme`), `set_real_ip_from 127.0.0.1; real_ip_header X-Forwarded-For;`, `proxy_buffering off;`, raise `client_max_body_size` (default 1 MB). |
+| Caddy | `trusted_proxies static 127.0.0.1/32 ::1/128`; serve `http://name` or set `auto_https disable_redirects`. |
+| Traefik | `forwardedHeaders.trustedIPs=127.0.0.1/32,::1/128` (add the Docker network in a container). |
+| Apache | `RemoteIPHeader` with `RemoteIPInternalProxy`, set `HTTPS=on` from the header, `Proxy100Continue Off` (otherwise uploads fail). |
+
+If the proxy redirects port 80 to HTTPS, point the route at its HTTPS port.
+
+## HTTPS between edge and app
+
+Paperboat holds the certificate for the public name. Your app cannot get one by HTTP or TLS challenge from behind a tunnel. Choose one:
+
+- plain HTTP (simplest, same machine);
+- a private CA, such as Caddy's `tls internal`: `--tls-ca root.crt` trusts only that CA;
+- a long-lived self-signed certificate: `--tls-verification pinned` shows it and pins it, `--tls-pin sha256:<hex>` pins without asking;
+- `--tls-verification insecure`: no check; use only on the same machine;
+- a real certificate by DNS challenge (works by default).
+
+For `https` to `localhost` or an address, the public host name is sent as the TLS name, so your proxy picks the right site.
+
+## Change headers and paths
+
+On `http` routes only:
+
+```sh
+pb tunnel route update web <route> --request-header 'set:X-Env=prod' --rewrite-path '/old -> /new'
+pb tunnel route update web <route> --redirect '/docs -> 301:/help'
+```
+
+Up to 8 header rules each way (`set`, `add`, `remove`), values up to 4096 bytes, and up to 4 redirects (`302` unless you say). `--rewrite-path` matches whole path parts. Rules cannot name forwarding, cookie, authorization or Paperboat headers. Updating a list replaces it; `--clear-request-headers` and similar remove it. Check the exact form with `pb tunnel route update --help`.
+
+## TLS pass-through
+
+A `tls` route forwards the encrypted bytes; your app keeps its own certificate and login, and Paperboat cannot read the traffic. The target is `tcp://host:port`. Visitors use port 443 of the host name and must send SNI. No wildcards, no UDP or QUIC.
+
+```sh
+pb tunnel route add web --name secure --protocol tls --to tcp://127.0.0.1:8443 --domain app.example.com
+```
+
+## UDP and TCP
+
+- A public address is `<region>.<domain>:<port>`. The port is your app's own if free, between 10000 and 59999, and stays with the tunnel.
+- UDP packets up to 9000 bytes pass whole. A silent client is forgotten after 5 minutes (`--idle-timeout`).
+- Your service sees `127.0.0.1`. `--proxy-protocol first` or `every` adds the visitor's address (PROXY protocol v2).
+- To stop abuse, a UDP service sends only a little to a visitor who has not shown it receives replies. Services often abused for this (DNS, NTP, Memcached) ask before sharing.
+
+## Private TCP
+
+```sh
+pb access tunnel db --listen 127.0.0.1:5433
+```
+
+Each connection is authorized again. Closing the command closes only the local port. A `--listen` address other than loopback lets others on your network use your access; `pb` warns.
+
+A refused private connection answers `401` (not signed in), `403` (not allowed) or `503` (temporarily unavailable).
+
+## Let a port open on demand
+
+```sh
+pb tunnel policy allow my-server 3000 --access private --expires 8h
+pb tunnel policy list
+```
+
+This allows private or team access to one port without creating a tunnel. It never starts your app or wakes the machine. Visits end after 5 idle minutes, at most 8 hours.

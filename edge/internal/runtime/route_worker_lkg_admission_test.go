@@ -109,8 +109,8 @@ func TestRouteWorkerRetainsLKGAdmissionUntilReplacementPromotion(t *testing.T) {
 	}
 }
 
-// pb update, 2026-12-24: a tunnel's assignment keeps its id when the machine's next worker takes it over, so the old
-// worker's admission was dropped as a duplicate and every new request got 503 until the new one served (2.5 to 3.9 s).
+// A tunnel's assignment keeps its id when the machine's next worker takes it over: the old worker's
+// admission must not be dropped as a duplicate before the new one serves.
 func TestRouteWorkerKeepsTheOldWorkersAdmissionUntilTheNextServes(t *testing.T) {
 	publicKey, thumbprint := durableWorkerIdentity(t)
 	old := durableWorkerAssignment(publicKey, thumbprint, "route_update", "epa_route_update", route.TunnelHTTPSWSS)

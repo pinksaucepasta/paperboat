@@ -13,7 +13,7 @@ import (
 
 // The machine guard's rules are in place before anything that can block or expose the machine starts: the container's
 // sshd (which may install a package), the login user's state, the sessions child and the host child (enrollment,
-// pairing). Main's TestForegroundStartsTheGuardBeforePairingAndOwners, on paperboatd's own start path.
+// pairing).
 func TestPaperboatdStartsTheGuardBeforeSSHDSessionsAndHost(t *testing.T) {
 	platform := &fakePlatform{root: true}
 	d := testPaperboatd(t, platform)
@@ -62,8 +62,8 @@ func TestPaperboatdStartsTheGuardBeforeSSHDSessionsAndHost(t *testing.T) {
 	}
 }
 
-// A container's paperboatd that is not root (docker run --user) runs the guard, which checks callers itself, and loads no
-// firewall rules: only root can.
+// A non-root container paperboatd runs the guard, which checks callers itself, and loads no firewall
+// rules: only root can.
 func TestPaperboatdWithoutRootRunsTheGuardWithoutRules(t *testing.T) {
 	platform := &fakePlatform{}
 	d := testPaperboatd(t, platform)

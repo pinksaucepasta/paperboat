@@ -105,12 +105,10 @@ func (failingManager) Unset(context.Context, []string) error {
 	return errors.New("service manager refused")
 }
 
-// `pb env run` on a recipe machine through the real client and runtime answer (P-21): Paperboat's final refusal
-// (403 forbidden, 404 not_found_or_forbidden, invalid_grant, a 401 the renewal could not fix; or the recipe's own
-// final answer) fails and the command does not start. Only the server's own answer about the recipe removes the
-// local copy, where the daemon would remove it.
-// An outage, a 5xx, a bare 401, a pending delivery, a stopped runtime or no login of its own (a container's root)
-// still runs on the copy the daemon keeps, and the copy stays.
+// `pb env run` on a recipe machine through the real client and runtime answer: Paperboat's final refusal fails and the
+// command does not start. Only the server's own answer about the recipe removes the local copy. An outage, a 5xx, a
+// bare 401, a pending delivery, a stopped runtime or no login of its own (a container's root) still runs on the copy
+// the daemon keeps.
 func TestEnvRunFallsBackToTheRecipeCopyOnlyUntilPaperboatsFinalAnswer(t *testing.T) {
 	grant := &sessionauth.CredentialFailure{Cause: fmt.Errorf("refresh Paperboat session: %w", &api.APIError{Status: http.StatusBadRequest, Code: "invalid_grant"})}
 	bare401 := &api.APIError{Status: http.StatusUnauthorized, Code: "unauthenticated"}
@@ -119,7 +117,7 @@ func TestEnvRunFallsBackToTheRecipeCopyOnlyUntilPaperboatsFinalAnswer(t *testing
 	const (
 		user      = iota // the record is this user's own scope
 		readOnly         // a plain user reading root's machine-wide copy: it cannot remove it
-		userScope        // the daemon ran as this user (P-06): the copy is in its home
+		userScope        // the daemon ran as this user: the copy is in its home
 		managerFails
 	)
 	for _, tc := range []struct {
@@ -204,10 +202,10 @@ func TestEnvRunFallsBackToTheRecipeCopyOnlyUntilPaperboatsFinalAnswer(t *testing
 				}
 				return
 			}
-			if started || err == nil || !strings.Contains(err.Error(), "Paperboat ENV not loaded: access ended (") || !strings.Contains(err.Error(), "did not run") || !envAccessEnded(err) {
+			if started || err == nil || !strings.Contains(err.Error(), "Paperboat ENV not loaded: access ended") || !strings.Contains(err.Error(), "did not run") || !envAccessEnded(err) {
 				t.Fatalf("err = %v", err)
 			}
-			if tc.kind != "recipe" && !strings.Contains(err.Error(), "access ended ("+tc.kind+")") {
+			if tc.kind != "recipe" && !strings.Contains(err.Error(), (&envinject.AccessEndedError{Kind: tc.kind}).Error()) {
 				t.Fatalf("err = %v, want kind %s", err, tc.kind)
 			}
 			if wiped := len(env.Values()) == 0; wiped != tc.wiped {
@@ -228,7 +226,7 @@ func TestShellEnvironmentAccessEndedRoundTrip(t *testing.T) {
 		failure error
 		kind    string
 	}{
-		{controlRefusal(http.StatusForbidden, "forbidden"), envinject.AccessNoAccess},
+		{controlRefusal(http.StatusForbidden, "forbidden"), envinject.AccessNoAccess}, // says what gives access (below)
 		{controlRefusal(http.StatusNotFound, "not_found_or_forbidden"), envinject.AccessRemoved},
 		{controlRefusal(http.StatusForbidden, "team_entitlement_required"), ""},
 		{controlRefusal(http.StatusBadRequest, "invalid_grant"), envinject.AccessRevoked},
@@ -241,8 +239,13 @@ func TestShellEnvironmentAccessEndedRoundTrip(t *testing.T) {
 		result := requestShellEnvironment(context.Background(), server.URL, "token", runtime.ShellEnvironmentPath, record)
 		server.Close()
 		var ended *envinject.AccessEndedError
-		if final := errors.As(result.err, &ended); final != (tc.kind != "") || final && (ended.Kind != tc.kind || result.reason != "access ended ("+tc.kind+")") || len(result.values) != 0 || result.reason == "" {
+		if final := errors.As(result.err, &ended); final != (tc.kind != "") || final && (ended.Kind != tc.kind || result.reason != (&envinject.AccessEndedError{Kind: tc.kind}).Error()) || len(result.values) != 0 || result.reason == "" {
 			t.Fatalf("%v: result %+v", tc.failure, result)
+		}
+	}
+	for _, want := range []string{"`env_read`", "On your own computer", "`pb team machine share`", "on a team's computer", "Ask a team admin"} {
+		if text := (&envinject.AccessEndedError{Kind: envinject.AccessNoAccess}).Error(); !strings.Contains(text, want) || strings.Contains(text, envinject.AccessNoAccess) {
+			t.Errorf("the refusal does not say %q: %s", want, text)
 		}
 	}
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {

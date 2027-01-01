@@ -21,10 +21,10 @@ import (
 	"tailscale.com/envknob"
 )
 
-// F5-10: a team member's CLI (account_member) and the shared machine (account_host) hold only standing machine_access
-// scopes for each other (no machine_network, no expiring session scope), and the relay is their only path. The relay
-// grants carry those scopes stamped with the grant expiry (peernetwork.RelayGrantKeepsStanding), so the relay pairs them
-// and a stream opens and echoes; with grants that omit the pair (the server before this change) the open fails.
+// A team member's CLI (account_member) and the shared machine (account_host) hold only standing machine_access
+// scopes for each other (no machine_network, no expiring session scope), and the relay is their only path. The
+// relay grants carry those scopes stamped with the grant expiry (peernetwork.RelayGrantKeepsStanding), so the
+// relay pairs them and a stream opens and echoes; with grants that omit the pair the open fails.
 func TestTeamMemberReachesTheSharedHostOverTheRelayWithStandingScopesOnly(t *testing.T) {
 	for _, paired := range []bool{true, false} {
 		name := map[bool]string{true: "relay grants carry the standing scopes", false: "relay grants omit them"}[paired]
@@ -96,7 +96,7 @@ func teamStandingOverRelay(t *testing.T, paired bool) {
 		relay.Wait()
 	})
 	port := relaySocket.LocalAddr().(*net.UDPAddr).Port
-	node := tailnet.RegionalNode{NodeID: nodeID, NodeGeneration: 1, ProcessEpoch: processEpoch, Region: "test", FailureDomain: "test-a", Roles: []string{"relay"}, Transports: []string{"derp_quic"}, EndpointHost: "127.0.0.1", EndpointQUICPort: uint16(port), State: "ready", ObservedAt: now.Unix(), ExpiresAt: now.Add(time.Minute).Unix(), CapacityUsed: 1, CapacityObservedAt: now.Unix()}
+	node := tailnet.RegionalNode{NodeID: nodeID, NodeGeneration: 1, ProcessEpoch: processEpoch, Region: "test", FailureDomain: "test-a", Roles: []string{"relay"}, Transports: []string{"derp_quic"}, EndpointHost: "127.0.0.1", EndpointQUICPort: uint16(port), State: "ready", ObservedAt: now.Unix(), ExpiresAt: now.Add(time.Minute).Unix(), CapacityObservedAt: now.Unix()}
 	// The grant states each standing scope with the grant's expiry; the unpaired variant carries no membership at all.
 	grantShape := func(g *peernetwork.RelayGrant) {
 		if !paired {

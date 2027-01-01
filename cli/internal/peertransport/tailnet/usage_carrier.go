@@ -53,9 +53,8 @@ func (r *relayAuthority) updateUsagePeersLocked(peers []NetworkPeer) {
 	r.usagePeers = current
 }
 
-// usageObservedCarrier observes the carrier chosen after Magicsock's routing,
-// including reverse routes that differ from a peer's advertised home region.
-// Embedding preserves cancellation, reconnect and bounded carrier I/O behavior.
+// usageObservedCarrier observes the carrier chosen after path routing, including reverse routes that differ from a
+// peer's advertised home region. Embedding preserves cancellation, reconnect and bounded carrier I/O behavior.
 type usageObservedCarrier struct {
 	magicsock.DERPCarrier
 	authority *relayAuthority
@@ -142,10 +141,10 @@ func (c *usageObservedCarrier) SendControl(peer key.NodePublic, data []byte) err
 	return c.DERPCarrier.Send(peer, data)
 }
 
-// relayRefusedRead is a relay refusal seen while reading. magicsock stops a region's reader for good on a fatal error
-// and then refuses to prepare that region again, so a grant refused once (a revocation floor the next grant is
-// above) left the relay dead until a restart. The carrier keeps the refusal for the grant it answered and lets a
-// fresh grant through (derpquic refused); magicsock retries with its own backoff meanwhile. No Unwrap: magicsock
+// relayRefusedRead is a relay refusal seen while reading. A region's reader stops for good on a fatal error and
+// then refuses to prepare that region again, so a grant refused once (a revocation floor the next grant is above)
+// would leave the relay dead until a restart. The carrier keeps the refusal for the grant it answered and lets a
+// fresh grant through (derpquic refused); the engine retries with its own backoff meanwhile. No Unwrap: the reader
 // must not see the fatal cause.
 type relayRefusedRead struct{ cause error }
 

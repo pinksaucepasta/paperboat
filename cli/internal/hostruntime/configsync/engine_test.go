@@ -65,7 +65,7 @@ func TestEngineRunsInitialSyncAndBoundedShutdownFlush(t *testing.T) {
 		t.Fatal(err)
 	}
 	descriptor := RuntimeDescriptor{
-		WriteMode: "leased_writes", Mode: ModeBidirectional,
+		Mode:         ModeBidirectional,
 		RepositoryID: "repository", AssignmentID: "assignment", AssignmentVersion: 1, EnvironmentID: "environment",
 		MachineID: "helper", WarningRevision: "warning",
 		InstallationGeneration: 1,
@@ -127,7 +127,7 @@ func TestEngineRestoresAndAdvancesSyncRevision(t *testing.T) {
 	}
 	now := time.Date(2026, 7, 24, 12, 0, 0, 0, time.UTC)
 	descriptor := RuntimeDescriptor{
-		WriteMode: "leased_writes", Mode: ModeBidirectional, RepositoryID: "repository", AssignmentID: "assignment", AssignmentVersion: 1,
+		Mode: ModeBidirectional, RepositoryID: "repository", AssignmentID: "assignment", AssignmentVersion: 1,
 		EnvironmentID: "environment", MachineID: "helper", WarningRevision: "warning",
 		InstallationGeneration: 1,
 		Policy: RuntimePolicy{
@@ -177,7 +177,7 @@ func TestEngineRecordsFailedSyncRevisionWithoutSuccess(t *testing.T) {
 		t.Fatal(err)
 	}
 	descriptor := RuntimeDescriptor{
-		WriteMode: "leased_writes", Mode: ModeBidirectional, RepositoryID: "repository", AssignmentID: "assignment", AssignmentVersion: 1,
+		Mode: ModeBidirectional, RepositoryID: "repository", AssignmentID: "assignment", AssignmentVersion: 1,
 		EnvironmentID: "environment", MachineID: "helper", WarningRevision: "warning",
 		InstallationGeneration: 1,
 		Policy: RuntimePolicy{
@@ -209,7 +209,7 @@ func TestEngineRetriesSafeFailuresAndReportsLeaseContention(t *testing.T) {
 		t.Fatal(err)
 	}
 	descriptor := RuntimeDescriptor{
-		WriteMode: "leased_writes", Mode: ModeBidirectional, RepositoryID: "repository", AssignmentID: "assignment", AssignmentVersion: 1,
+		Mode: ModeBidirectional, RepositoryID: "repository", AssignmentID: "assignment", AssignmentVersion: 1,
 		EnvironmentID: "environment", MachineID: "helper", WarningRevision: "warning", InstallationGeneration: 1,
 		Policy: RuntimePolicy{
 			Format: "paperboat-config-plaintext-v1", Revision: "policy", ManifestContract: ManifestContractVersion,
@@ -264,7 +264,7 @@ func TestEngineDoesNotRetryUncertainPublication(t *testing.T) {
 
 func testEngineDescriptor(retryLimit int) RuntimeDescriptor {
 	return RuntimeDescriptor{
-		WriteMode: "leased_writes", Mode: ModeBidirectional, RepositoryID: "repository", AssignmentID: "assignment", AssignmentVersion: 1,
+		Mode: ModeBidirectional, RepositoryID: "repository", AssignmentID: "assignment", AssignmentVersion: 1,
 		EnvironmentID: "environment", MachineID: "helper", WarningRevision: "warning", InstallationGeneration: 1,
 		Policy: RuntimePolicy{
 			Format: "paperboat-config-plaintext-v1", Revision: "policy", ManifestContract: ManifestContractVersion,
@@ -280,7 +280,7 @@ func TestEngineRepositoryRecoveryErrorsKeepConsentIntact(t *testing.T) {
 		err                 error
 		state, code, action string
 		calls               int
-	}{{ErrRepositoryCredentials, "error", "repository_credentials_required", "configure_repository_credentials", 1}, {ErrRepositoryUnavailable, "offline", "repository_unavailable", "check_repository_access", 2}, {&PathRuleError{Code: "unsafe_destination"}, "error", "config_path_invalid", "fix_path_rules", 1}} {
+	}{{ErrRepositoryCredentials, "error", "repository_credentials_required", "configure_repository_credentials", 1}, {ErrRepositoryUnavailable, "offline", "repository_unavailable", "check_repository_access", 2}, {&PathRuleError{Code: "unsafe_destination"}, "error", "config_path_invalid", "fix_path_rules", 1}, {ErrTooManyFiles, "error", "too_many_files", "fix_path_rules", 1}} {
 		t.Run(tc.code, func(t *testing.T) {
 			home := resolvedTempDir(t)
 			syncer := &retryingSyncer{failures: 3, err: tc.err}
@@ -419,8 +419,8 @@ func TestEngineCleanPassDoesNotStartPushFloor(t *testing.T) {
 	}
 }
 
-// P-09: a repository the server says is gone is final (no in-pass retries, says what to do) and holds the engine's
-// timed passes instead of polling it at RemotePollInterval; a later success clears the hold.
+// A repository the server says is gone is final (no retries in the pass, says what to do) and holds
+// the timed passes instead of polling; a later success clears the hold.
 func TestEngineUnreachableRepositoryIsFinalAndHoldsTimedPasses(t *testing.T) {
 	now := time.Date(2026, 12, 9, 12, 0, 0, 0, time.UTC)
 	clock := func() time.Time { return now }

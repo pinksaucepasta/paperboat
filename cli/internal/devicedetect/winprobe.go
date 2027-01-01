@@ -8,12 +8,10 @@ const (
 	productTypeWorkstation = 1   // OSVERSIONINFOEX.ProductType VER_NT_WORKSTATION; 2 and 3 are domain controller and server
 )
 
-// windowsKind decides from the BIOS strings under HKLM\HARDWARE\DESCRIPTION\System\BIOS (same markers as the
-// other OSes: a VM first, its battery flag says nothing), GetSystemPowerStatus.BatteryFlag (a battery is a
-// laptop), and RtlGetVersion's ProductType (a Server SKU is a server); any other machine with no battery is a desktop.
-// shortcut: SMBIOS chassis type is not in the registry (only WMI Win32_SystemEnclosure has it, which needs
-// PowerShell/WMI and flashes a console), so a laptop with its battery removed reads as desktop and a mini PC as
-// desktop; upgrade when a syscall for the SMBIOS table is worth carrying.
+// windowsKind decides from the BIOS strings in the registry (a VM first, its battery flag says
+// nothing), the battery flag (a battery is a laptop) and ProductType (a Server SKU is a server); any
+// other machine without a battery is a desktop. The SMBIOS chassis type is only in WMI, so a laptop
+// with its battery removed and a mini PC both read as desktop.
 func windowsKind(batteryFlag, productType byte, biosManufacturer, biosProduct string) string {
 	switch {
 	case isVM(biosManufacturer, biosProduct):

@@ -20,22 +20,16 @@ import (
 	"github.com/pinksaucepasta/paperboat/shared/safego"
 )
 
-// An upgrade rolls a server installation's new files out beside the serving server, on the same database, with no
-// gap for users (prior art: the Compose rollout and release canary it replaced; Teleport's
-// halt-on-error rollout, ~/ref/teleport/lib/autoupdate/rollout/strategy_haltonerror.go:147-195):
-//  1. pre-deployment migrations only: the serving server runs beside them;
+// An upgrade rolls new files out beside the serving server, on the same database, with no gap for users:
+//  1. pre-deployment migrations only, which the serving server runs beside;
 //  2. the new server starts in the other slot (serverSlots) and must answer /readyz;
-//  3. traffic steps through the proxy, each a config reload with no restart: from the start, every request with
-//     NextServerHeader (a probe device) while the new server is healthy, and Steps[0]% of new clients; then each
-//     further share, then 100%. Each step holds for Hold and is green only
-//     if the new server ran and answered /readyz at every check and answered no request with a 5xx (hold);
-//  4. green at 100%: the new slot serves, the old server hands over its background workers (SIGUSR1), drains its open
-//     connections and stops;
+//  3. traffic moves by proxy reloads: probe requests (NextServerHeader) and Steps[0]% of new clients, then
+//     each further share, then 100%. A step holds for Hold and is green only if the new server answered
+//     every /readyz check and no request with a 5xx (hold);
+//  4. the new slot serves; the old server hands over its background workers (SIGUSR1), drains and stops;
 //  5. only then the post-deployment migrations.
-// With the same image only the settings changed: step 3 is every request at once, and nobody waits for the old server's connections.
-// A red step, an abort request (pbh update --abort) or a stop of the service sends every request back to the old
-// server and stops the new one; only pre-deployment migrations ran, which the old server runs beside. Force skips the
-// steps: the new server takes every request once it is ready.
+// With the same image (settings only) step 3 is every request at once. A red step, an abort (pbh update
+// --abort) or a service stop sends every request back to the old server. Force skips the steps.
 
 // UpgradeRequest is what install asks of the next upgrade (server/upgrade.json); the service takes it once.
 type UpgradeRequest struct {
@@ -125,7 +119,7 @@ var (
 )
 
 func (s *serverRuntime) upgrade(ctx context.Context) error {
-	req := takeUpgradeRequest(s.dir) // an abort sent before this point counts: WriteUpgradeRequest cleared older ones
+	req := takeUpgradeRequest(s.dir) // an abort sent before this point counts: WriteUpgradeRequest cleared older requests
 	next, image := otherSlot(s.slot), s.c.Images.Server
 	// What serves decides, not the files: they may name a version that was never watched.
 	serving, _, err := inspectContainer(ctx, slotContainer(s.owner, s.slot))
@@ -291,7 +285,7 @@ func (s *serverRuntime) promote(ctx context.Context, next string, sameImage bool
 			}
 		})
 	} else {
-		progress("the new server serves; the previous one drains its open connections")
+		progress("everybody is on the new server; waiting for the last open connections of the previous one, until " + time.Now().Add(ServerDrainTimeout).Format("15:04") + " at the latest")
 		if err := retire(); err != nil {
 			// Never a post-deployment migration while an older server may still run: the next service start retries.
 			s.status("migrate_failed", s.c.Images.Server, "the previous server did not stop, so the post-deployment migrations wait: "+err.Error()+"; run pbh restart")
@@ -343,7 +337,7 @@ func (s *serverRuntime) aborted() error {
 	return nil
 }
 
-// hold is one traffic step's gate, deploy/release.py's hold (every check round green, and the server 5xx count since
+// hold is one traffic step's gate, tools/release/release.py's hold (every check round green, and the server 5xx count since
 // the step began 0, release.py:142-160): for d, every upgradeTick, the new server must run and answer /readyz, the
 // serving one must run, and the new server's 5xx count must still be base, its count when it started. An abort
 // request or a stop of the service ends it red. beside is false when the serving server was stopped to make room (replace).

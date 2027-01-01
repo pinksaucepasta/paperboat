@@ -6,7 +6,7 @@ import (
 	"testing"
 )
 
-// F21-42: the team list reads the same number of statements whether the team has 4 members or 1,000.
+// The team list reads the same number of statements whether the team has 4 members or 1,000.
 func TestPostgresTeamListStatementsDoNotGrowWithMembers(t *testing.T) {
 	f := newPolicyFixture(t)
 	var statements atomic.Int64

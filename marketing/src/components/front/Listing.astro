@@ -1,0 +1,73 @@
+---
+/** A file or a few commands, where they are the point of the page. */
+interface Props {
+  /** The file's name, or where the commands are typed. */
+  name: string
+  code: string
+}
+const { name, code } = Astro.props
+const escape = (text: string) => text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
+/** Comments step back, strings stand out; nothing else needs a colour. */
+const html = escape(code.trim()).replace(/(^|\s)((?:#|\/\/).*)|("(?:[^"\\]|\\.)*")/gm, (all, before, comment, text) =>
+  comment ? `${before}<i>${comment}</i>` : `<b>${text}</b>`,
+)
+/** A flag or a name with a hyphen stays in one piece when a phone breaks the line. */
+const whole = (html: string) => html.replace(/[^\s<>]*-[^\s<>]*/g, "<span>$&</span>")
+---
+
+<figure class="listing">
+  <figcaption>{name}</figcaption>
+  <pre tabindex="0"><code set:html={whole(html)} /></pre>
+</figure>
+
+<style>
+  .listing {
+    width: 100%;
+    max-width: 760px;
+    border-radius: 10px;
+    overflow: hidden;
+    background: #121212;
+    color: #ededed;
+    box-shadow:
+      0 0 0 1px rgb(255 255 255 / 0.1),
+      0 24px 60px rgb(10 20 40 / 0.32);
+  }
+
+  figcaption {
+    padding: 11px 20px;
+    border-bottom: 1px solid rgb(255 255 255 / 0.1);
+    font-family: var(--font-mono);
+    font-size: var(--text-small);
+    color: #9b9b9b;
+  }
+
+  pre {
+    padding: 18px 20px 20px;
+    font-family: var(--font-mono);
+    font-size: var(--text-small);
+    line-height: 1.8;
+    overflow-x: auto;
+  }
+
+  /* A phone breaks a long line: nothing is hidden at its edge. */
+  @media (max-width: 600px) {
+    pre {
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+    }
+
+    pre :global(span) {
+      white-space: nowrap;
+    }
+  }
+
+  pre :global(i) {
+    font-style: normal;
+    color: #8f8f8f;
+  }
+
+  pre :global(b) {
+    font-weight: 400;
+    color: #a9c7ff;
+  }
+</style>

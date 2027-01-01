@@ -18,13 +18,13 @@ GOFMT := $(GO_ROOT)/bin/gofmt
 load-env = set -a; [ -f $(ENV_FILE) ] && . ./$(ENV_FILE); set +a
 config-arg = $(if $(strip $(CONFIG)),-config $(CONFIG),)
 
-.PHONY: policy-checks binary-size-check build check clean control-storm dependencies fmt fmt-check generate generate-check license-check metrics-check metrics-generate migrate race reproducible-builds run scenario-matrix-check scenario-matrix-generate source-policy static-analysis test tidy topology-fault-smoke topology-smoke verification verify-toolchain vet vulnerability-check standalone-build
+.PHONY: policy-checks binary-size-check build check clean control-storm dependencies fmt fmt-check generate generate-check license-check metrics-check metrics-generate migrate race reproducible-builds run source-policy static-analysis test tidy topology-fault-smoke topology-smoke verification verify-toolchain vet vulnerability-check standalone-build
 
 dependencies:
 	@./tools/verify-dependencies.sh
 
 source-policy:
-	@../tools/verify-source-policy.sh server
+	@../tools/checks/verify-source-policy.sh server
 
 metrics-generate:
 	$(GO) run ./tools/metric-schema -write docs/metrics.json
@@ -59,22 +59,16 @@ generate:
 generate-check:
 	@before="$$(git diff -- internal/db/dbsqlc)"; $(MAKE) generate >/dev/null || exit 1; test "$$(git diff -- internal/db/dbsqlc)" = "$$before" || { echo "generated sqlc output is stale; run make generate" >&2; git diff -- internal/db/dbsqlc; exit 1; }
 
-## policy-checks: the non-test checks of `make check`; tools/ci-test.sh runs them too, so a green CI run means main's checks pass
-policy-checks: standalone-build verify-toolchain dependencies source-policy metrics-check scenario-matrix-check fmt-check generate-check
+## policy-checks: the non-test checks of `make check`; CI runs them too
+policy-checks: standalone-build verify-toolchain dependencies source-policy metrics-check fmt-check generate-check
 
 check: policy-checks vet test build
 
-scenario-matrix-generate:
-	$(GO) run ./tools/scenario-matrix testdata/topology/scenarios.json internal/testtopology/topology_test.go ../.github/server-generated/topology-matrix.json
-
-scenario-matrix-check:
-	$(GO) run ./tools/scenario-matrix -check testdata/topology/scenarios.json internal/testtopology/topology_test.go ../.github/server-generated/topology-matrix.json
-
 # Every PostgreSQL suite truncates its whole schema, so packages must never share a database: with
 # PAPERBOAT_TEST_DATABASE_DSN (database lane_test) the wrapper gives each package its own; without it, it just runs the binary.
-PGEXEC := -exec $(CURDIR)/../tools/pg-test-exec.sh
+PGEXEC := -exec $(CURDIR)/../tools/ci/pg-test-exec.sh
 
-# TESTWRAP: CI passes "python3 ../tools/testwrapper.py" (a failed test runs again alone; one that then passes is flaky and the run passes).
+# TESTWRAP: CI passes "python3 ../tools/ci/testwrapper.py" (a failed test runs again alone; one that then passes is flaky and the run passes).
 TESTWRAP ?=
 
 ## test: run the test suite
@@ -85,19 +79,19 @@ race:
 	GOTOOLCHAIN=local $(TESTWRAP) go test -race $(PGEXEC) $(TESTFLAGS) ./...
 
 reproducible-builds: verify-toolchain
-	@../tools/verify-reproducible-builds.sh server
+	@../tools/checks/verify-reproducible-builds.sh server
 
 binary-size-check: verify-toolchain
 	@./tools/verify-binary-sizes.sh
 
 static-analysis: verify-toolchain source-policy
-	@../tools/verify-static-analysis.sh server
+	@../tools/checks/verify-static-analysis.sh server
 
 vulnerability-check: verify-toolchain
-	@../tools/verify-vulnerabilities.sh server
+	@../tools/checks/verify-vulnerabilities.sh server
 
 license-check: verify-toolchain
-	@../tools/verify-licenses.sh server
+	@../tools/checks/verify-licenses.sh server
 
 control-storm:
 	@./tools/run-control-storm.sh

@@ -17,8 +17,8 @@ import (
 	"tailscale.com/tstest/integration"
 )
 
-// One client holds many terminals on one machine over ONE QUIC association (one UDP flow), not one association each
-// (F21-164: tailnet.MaxFlows = 64 flows per client stopped it at ~40 terminals).
+// One client holds many terminals on one machine over ONE QUIC association (one UDP flow), not one association
+// each, which tailnet.MaxFlows (64 flows per client) would cap at ~40 terminals.
 func TestNativeDialSharedHoldsHundredTerminalsOnOneAssociation(t *testing.T) {
 	serveConcurrentAdmission := func(ctx context.Context, session *native.Session) error {
 		for {
@@ -162,9 +162,9 @@ func startSharedPair(t *testing.T, serve func(context.Context, *native.Session) 
 	}
 }
 
-// pb exec with a big stdin that the command never reads, interrupted with Ctrl-C, then another command seconds later (inside
-// associationLinger): the second command's streams must open on the lingering association (device repro, 2026-11-16: the
-// second run's cancel took 25 s and every exec after it hung until the daemon restarted).
+// pb exec with a big stdin that the command never reads, interrupted with Ctrl-C, then another command seconds
+// later (inside associationLinger): the second command's streams must open on the lingering association, without
+// hanging behind the first.
 func TestNativeDialSharedOpensStreamsAfterAClogReset(t *testing.T) {
 	notReading := func(ctx context.Context, session *native.Session) error {
 		for {

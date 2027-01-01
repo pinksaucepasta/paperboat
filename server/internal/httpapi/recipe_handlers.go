@@ -3,18 +3,21 @@ package httpapi
 import (
 	"context"
 	"errors"
+	"github.com/pinksaucepasta/paperboat/shared/paging"
 	"net/http"
 	"strings"
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/auth"
+	"github.com/pinksaucepasta/paperboat/server/internal/browseraccess"
 	"github.com/pinksaucepasta/paperboat/server/internal/controlplane"
 	"github.com/pinksaucepasta/paperboat/server/internal/recipes"
+	"github.com/pinksaucepasta/paperboat/server/internal/teams"
 	"github.com/pinksaucepasta/paperboat/server/internal/workspace"
 	"github.com/pinksaucepasta/paperboat/shared/recipe"
 )
 
-// Recipes (PLAN F26). Byte fields (auth, wrapped, sealed, envelope) are standard base64 in JSON.
+// Recipes. Byte fields (auth, wrapped, sealed, envelope) are standard base64 in JSON.
 
 func teamOrPersonal(team string) workspace.Scope {
 	if team == "" {
@@ -195,7 +198,11 @@ func recipeList(service *recipes.Service) http.HandlerFunc {
 		if !ok {
 			return
 		}
-		list, err := service.List(r.Context(), account, ws)
+		limit, offset, ok := readOffsetPage(w, r)
+		if !ok {
+			return
+		}
+		list, total, err := service.List(r.Context(), account, ws, limit, offset)
 		if err != nil {
 			writeRecipeError(w, r, err)
 			return
@@ -204,7 +211,7 @@ func recipeList(service *recipes.Service) http.HandlerFunc {
 		for _, x := range list {
 			out = append(out, recipeView(x))
 		}
-		writeJSON(w, http.StatusOK, SuccessResponse{Data: map[string]any{"recipes": out}})
+		writeJSON(w, http.StatusOK, SuccessResponse{Data: paging.ByOffset(out, limit, offset, total)})
 	}
 }
 
@@ -292,7 +299,15 @@ func writeRecipeError(w http.ResponseWriter, r *http.Request, err error) {
 	var name *recipes.NameError
 	var confirm *recipes.ConfirmError
 	var wrap *recipes.WrapMissingError
+	var refused *teams.PolicyInvalidError
 	switch {
+	case errors.As(err, &refused):
+		writePolicyRefusal(w, r, refused)
+	case expectedHTTPErrorOnly(err, browseraccess.ErrNotAuthorized):
+		writeError(w, r, http.StatusForbidden, "tunnel_people_forbidden", "Your access does not let you choose who can open a tunnel made from this recipe, so nothing changed.")
+	case errors.Is(err, teams.ErrSSORequired), errors.Is(err, workspace.ErrSSORequired):
+		writeWorkspaceError(w, r, workspace.ErrSSORequired)
+	case writeConfirmEmailFirst(w, r, err):
 	case errors.As(err, &file):
 		details := make([]map[string]any, 0, len(file.Errors))
 		for _, e := range file.Errors {
@@ -328,7 +343,7 @@ func writeRecipeError(w http.ResponseWriter, r *http.Request, err error) {
 	case expectedHTTPErrorOnly(err, workspace.ErrInvalid), expectedHTTPErrorOnly(err, workspace.ErrForbidden):
 		writeWorkspaceError(w, r, err)
 	default:
-		writeError(w, r, http.StatusInternalServerError, "internal_error", "Recipes are temporarily unavailable. Please retry.", err)
+		writeError(w, r, http.StatusInternalServerError, "internal_error", "Recipes are unavailable right now. Try again in a moment.", err)
 	}
 }
 
@@ -351,20 +366,7 @@ func recipeSessionCreate(machines *auth.DeviceService) http.HandlerFunc {
 		if writeSDKLimitError(w, r, err) {
 			return
 		}
-		var refusal *auth.RecipeRefusal
-		if errors.As(err, &refusal) {
-			details := map[string]any{"recipe": refusal.Name}
-			if !refusal.At.IsZero() {
-				details["at"] = refusal.At
-			}
-			if refusal.Max > 0 {
-				details["max_machines"] = refusal.Max
-			}
-			status := http.StatusUnauthorized
-			if refusal.Code == "recipe_full" {
-				status = http.StatusConflict
-			}
-			writeErrorDetails(w, r, status, refusal.Code, recipeRefusalText(refusal), details)
+		if writeRecipeRefusal(w, r, err) {
 			return
 		}
 		if writeDeviceError(w, r, err) {
@@ -375,6 +377,28 @@ func recipeSessionCreate(machines *auth.DeviceService) http.HandlerFunc {
 			"expires_in": t.ExpiresIn, "scope": t.Scope, "cli_client_session_id": t.CLIClientSessionID, "account_id": out.AccountID,
 			"recipe": map[string]any{"id": out.RecipeID, "name": out.Name, "revision": out.Revision, "workspace": out.Workspace.ID, "recipe": out.Recipe}}})
 	}
+}
+
+// writeRecipeRefusal answers a recipe token that starts no session, and logs why: the computer that asked has no account to look under.
+func writeRecipeRefusal(w http.ResponseWriter, r *http.Request, err error) bool {
+	var refusal *auth.RecipeRefusal
+	if !errors.As(err, &refusal) {
+		return false
+	}
+	details := map[string]any{"recipe": refusal.Name}
+	if !refusal.At.IsZero() {
+		details["at"] = refusal.At
+	}
+	if refusal.Max > 0 {
+		details["max_machines"] = refusal.Max
+	}
+	status := http.StatusUnauthorized
+	if refusal.Code == "recipe_full" {
+		status = http.StatusConflict
+	}
+	logHTTPRejection(r, status, refusal.Code, err)
+	writeErrorDetails(w, r, status, refusal.Code, recipeRefusalText(refusal), details)
+	return true
 }
 
 func recipeRefusalText(e *auth.RecipeRefusal) string {
@@ -435,6 +459,36 @@ func recipeMachineApply(service *recipes.Service) http.HandlerFunc {
 	}
 }
 
+// recipeMachineTunnel says which entry of its recipe a machine made a tunnel from. Who may open it the server takes from the
+// stored recipe: the machine cannot name anyone.
+func recipeMachineTunnel(service *recipes.Service) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		noStore(w)
+		p, ok := principalFromContext(r.Context())
+		if !ok || p.Client == nil || p.Client.RecipeID == "" || p.Client.MachineID == "" {
+			writeError(w, r, http.StatusForbidden, "recipe_session_required", "Only a paired machine from a recipe reports this.")
+			return
+		}
+		var in struct {
+			Entry string `json:"entry"`
+		}
+		limitEnvironmentJSON(w, r, 4<<10)
+		if !decodeStrictJSON(w, r, &in) {
+			return
+		}
+		err := service.LinkTunnel(r.Context(), p.Client.RecipeID, p.Client.MachineID, r.PathValue("tunnel_id"), in.Entry)
+		if expectedHTTPErrorOnly(err, recipes.ErrNotFound) {
+			writeError(w, r, http.StatusNotFound, "not_found", "This machine made no such tunnel from its recipe as it is now.")
+			return
+		}
+		if err != nil {
+			writeRecipeError(w, r, err)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	}
+}
+
 func registerRecipeRoutes(mux *http.ServeMux, service *recipes.Service, read, write func(http.Handler) http.Handler, device *auth.DeviceService) {
 	mux.Handle("POST /v1/workspaces/{ws}/recipes", write(recipeCreate(service)))
 	mux.Handle("GET /v1/workspaces/{ws}/recipes", read(recipeList(service)))
@@ -452,6 +506,7 @@ func registerRecipeRoutes(mux *http.ServeMux, service *recipes.Service, read, wr
 		mux.Handle("POST /v1/auth/recipe-sessions", recipeSessionCreate(device))
 		mux.Handle("GET /v1/recipe-machine", requireBearerAuth(device, recipeMachine(service)))
 		mux.Handle("PUT /v1/recipe-machine/apply", requireBearerAuth(device, recipeMachineApply(service)))
+		mux.Handle("PUT /v1/recipe-machine/tunnels/{tunnel_id}", requireBearerAuth(device, recipeMachineTunnel(service)))
 	}
 }
 

@@ -41,7 +41,7 @@ func offers(business config.Business) []offer {
 		{Code: "team-month", CatalogType: "team_subscription", Product: "paperboat_team", ProductName: "Paperboat Team", Interval: "month", Cents: 1500},
 		{Code: "team-year", CatalogType: "team_subscription", Product: "paperboat_team", ProductName: "Paperboat Team", Interval: "year", Cents: 15000},
 	}
-	names := map[string]string{"sso": "SSO", "scim": "SCIM", "sso_scim": "SSO + SCIM"}
+	names := map[string]string{"saml": "SAML"}
 	for _, addon := range Addons {
 		for _, interval := range []string{"month", "year"} {
 			cents, _ := business.AddonPriceCents(addon, interval)

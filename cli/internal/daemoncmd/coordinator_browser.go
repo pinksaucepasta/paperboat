@@ -17,7 +17,9 @@ import (
 	"strings"
 	"time"
 
+	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 	"github.com/pinksaucepasta/paperboat/cli/internal/errorreport"
+	"github.com/pinksaucepasta/paperboat/cli/internal/lanroute"
 	"github.com/pinksaucepasta/paperboat/cli/internal/machineguard"
 	"github.com/pinksaucepasta/paperboat/cli/internal/machineservices"
 	"github.com/pinksaucepasta/paperboat/cli/internal/splitdns"
@@ -64,7 +66,7 @@ func (c *Coordinator) prepareBrowserGatewayLocked(ctx context.Context, client gu
 		err = coordinatorOperationFailure("browser_https_listener", err)
 		return guardedWebRoute{}, err
 	}
-	if err := client.ReplaceAliases(ctx, aliases); err != nil {
+	if err := c.replaceAliases(ctx, client, aliases); err != nil {
 		return guardedWebRoute{}, coordinatorOperationFailure("browser_aliases", err)
 	}
 	if err := c.issueBrowserRouteCertificates(client, routes, nil); err != nil {
@@ -73,7 +75,7 @@ func (c *Coordinator) prepareBrowserGatewayLocked(ctx context.Context, client gu
 	state := &browserGatewayState{}
 	state.set(routes, denied)
 	life := c.ctx // the handshake's certificate and trust steps also end when Stop cancels the coordinator
-	proxy, err := splitdns.NewProxy(splitdns.ProxyConfig{ConsoleURL: c.cfg.ConsoleURL, DeniedHosts: denied, Domain: c.localDomain(), Domains: c.private.served, Routes: routes, IssueCertificate: func(certCtx context.Context, asked string) (tls.Certificate, error) {
+	proxy, err := splitdns.NewProxy(splitdns.ProxyConfig{ConsoleURL: c.cfg.ConsoleURL, Listing: c.pageListing, Offline: c.offlineName, BlockedPort: c.cfg.BlockedPort, DeniedHosts: denied, Domain: c.localDomain(), Domains: c.private.served, Routes: routes, IssueCertificate: func(certCtx context.Context, asked string) (tls.Certificate, error) {
 		certCtx, cancel := context.WithCancel(certCtx)
 		defer cancel()
 		if life != nil {
@@ -88,6 +90,9 @@ func (c *Coordinator) prepareBrowserGatewayLocked(ctx context.Context, client gu
 			return c.issueBrowserCertificate(certCtx, client, asked, "", 0)
 		}
 		route, ok := browserRouteForHostDomain(current, hostname, c.localDomain())
+		if !ok && c.offlineName(hostname) != nil {
+			return c.issueBrowserCertificate(certCtx, client, offlineCertificateName(asked, hostname, c.localDomain()), "", 0)
+		}
 		if !ok {
 			return tls.Certificate{}, errors.New("unregistered browser certificate route")
 		}
@@ -100,7 +105,12 @@ func (c *Coordinator) prepareBrowserGatewayLocked(ctx context.Context, client gu
 			return nil, nil, errors.New("local certificate status service is unavailable")
 		}
 		current, _ := state.get()
-		for name := range current {
+		names := slices.Collect(maps.Keys(current))
+		if c.cfg.LAN != nil { // with no route at all an offline machine's certificate still needs its list
+			offline, _ := c.cfg.LAN.OfflineNames()
+			names = append(names, offline...)
+		}
+		for _, name := range names {
 			if strings.HasPrefix(name, "*.") {
 				continue
 			}
@@ -151,6 +161,70 @@ func (c *Coordinator) prepareBrowserGatewayLocked(ctx context.Context, client gu
 	return web, nil
 }
 
+// offlineName is splitdns.ProxyConfig.Offline.
+func (c *Coordinator) offlineName(name string) *lanroute.Refusal {
+	if c.cfg.LAN == nil {
+		return nil
+	}
+	return c.cfg.LAN.Offline(name)
+}
+
+// offlineCertificateName is the name whose certificate covers asked, a name of an offline machine or a short one: the machine's
+// own, and for a name under one of its devices (<app>.<device>.<machine>) any port of that device. local is asked under domain,
+// the local access domain; only their endings differ.
+func offlineCertificateName(asked, local, domain string) string {
+	labels := strings.Split(strings.TrimSuffix(local, "."+domain), ".")
+	if len(labels) > 2 {
+		return "443" + strings.TrimPrefix(asked, labels[0])
+	}
+	return strings.TrimPrefix(asked, strings.Join(append(labels[:len(labels)-1:len(labels)-1], ""), "."))
+}
+
+// replaceAliases registers aliases. The names of offline machines only carry a notice, so when the guard refuses the set it is
+// tried without them: they never cost a machine that is online its names.
+func (c *Coordinator) replaceAliases(ctx context.Context, client guardedNameClient, aliases map[string]string) error {
+	err := client.ReplaceAliases(ctx, aliases)
+	if err == nil || len(c.offlineAliases) == 0 || ctx.Err() != nil {
+		return err
+	}
+	routed := maps.Clone(aliases)
+	maps.DeleteFunc(routed, func(name, _ string) bool { return c.offlineAliases[name] })
+	if len(routed) == len(aliases) {
+		return err
+	}
+	return client.ReplaceAliases(ctx, routed)
+}
+
+// offlineAliasesLocked registers the names of offline machines with the guard, which signs for registered names only, so the
+// gateway can say over HTTPS that the machine is offline. Nothing is routed for them. It reports whether there are any.
+func (c *Coordinator) offlineAliasesLocked(aliases *browserAliasSet) bool {
+	c.offlineAliases = map[string]bool{}
+	if c.cfg.LAN == nil {
+		return false
+	}
+	add := func(name, target string) bool {
+		if _, routed := aliases.names[name]; routed || !aliases.add(name, target) {
+			return false
+		}
+		c.offlineAliases[name] = true
+		return true
+	}
+	machines, short := c.cfg.LAN.OfflineNames()
+	for _, name := range machines {
+		machine := strings.TrimSuffix(name, "."+c.localDomain())
+		if host, err := splitdns.BrowserHostname(machine, 443, c.localDomain()); err == nil && machine != "gateway" && add(host, splitdns.BrowserGatewayHostname) {
+			add("*."+name, host)
+		}
+	}
+	for _, name := range short {
+		label, _, err := splitdns.ParseBrowserHostname(name, c.localDomain())
+		if err == nil && label != "gateway" && c.machineAliases[label] == 0 {
+			add(name, splitdns.BrowserGatewayHostname)
+		}
+	}
+	return len(c.offlineAliases) > 0
+}
+
 // acquireBrowserHTTPLocked binds the gateway's :80. Another program there (HTTP.sys holds 0.0.0.0:80 on stock
 // Windows) turns off only the http:// links: https:// URLs on :443 do not need it. It returns a nil listener then
 // and sets browserHTTPBusy, so pb doctor names the owner and the reconcile retry binds :80 once it is free.
@@ -192,7 +266,7 @@ func (c *Coordinator) updateBrowserGatewayLocked(ctx context.Context, client gua
 	if err != nil {
 		return guardedWebRoute{}, err
 	}
-	if err := client.ReplaceAliases(ctx, aliases); err != nil {
+	if err := c.replaceAliases(ctx, client, aliases); err != nil {
 		return guardedWebRoute{}, coordinatorOperationFailure("browser_aliases", err)
 	}
 	if err := c.issueBrowserRouteCertificates(client, routes, old.browserRoutes); err != nil {
@@ -213,6 +287,25 @@ func (c *Coordinator) updateBrowserGatewayLocked(ctx context.Context, client gua
 	old.browserRoutes = routes
 	c.webRoutes[old.base] = old
 	return old, nil
+}
+
+// listedPages is one inventory's listed machines, with the selected workspace's services, and which of them each local name means.
+type listedPages struct {
+	byID  map[string]api.MachineServicesMachine
+	owner map[string]string
+}
+
+// pageListing is splitdns.ProxyConfig.Listing over the last inventory.
+func (c *Coordinator) pageListing(alias, machineID string) (api.MachineServicesMachine, bool) {
+	listed := c.pages.Load()
+	if listed == nil {
+		return api.MachineServicesMachine{}, false
+	}
+	if machineID == "" {
+		machineID = listed.owner[strings.ToLower(alias)]
+	}
+	listing, ok := listed.byID[machineID]
+	return listing, ok
 }
 
 // browserGatewayRoutes validates routes and returns the denied alias hostnames.
@@ -237,9 +330,8 @@ func browserGatewayRoutes(routes map[string]splitdns.BrowserRoute, aliases map[s
 	return denied, nil
 }
 
-// issueBrowserRouteCertificates issues the certificate of every routed name not in previous. The
-// local certificate service knows a name only after its aliases are replaced, so this runs after
-// ReplaceAliases (issuing first left the gateway without listeners, round 22).
+// issueBrowserRouteCertificates issues the certificate of every routed name not in previous. The local certificate
+// service knows a name only after its aliases are replaced, so this runs after ReplaceAliases.
 func (c *Coordinator) issueBrowserRouteCertificates(client guardedNameClient, routes, previous map[string]splitdns.BrowserRoute) error {
 	// One stage budget for every new route, so N routes never hold c.mu for N certificate and trust steps; the
 	// routes it does not reach leave the browser step pending, and the reconcile retry finishes them.
@@ -314,8 +406,8 @@ func (c *Coordinator) addBrowserPortListeners(ctx context.Context, client guarde
 		listener, err := client.Acquire(acquireCtx, splitdns.BrowserGatewayHostname, ip, port)
 		cancel()
 		if errors.Is(err, machineguard.ErrPortInUse) {
-			// Another program (sshd on 22) or a Windows excluded port range owns the port: permanent, like a
-			// native port conflict. Retrying and a doctor warning cannot fix it (Windows test machine, 2026-11-14).
+			// Another program (sshd on 22) or a Windows excluded port range owns the port: permanent, like a native port conflict.
+			// Retrying and a doctor warning cannot fix it.
 			diagnosticlog.TryInfo("browser port URL unavailable: another program or the OS owns the port", "port", port)
 			continue
 		}
@@ -423,7 +515,11 @@ func (c *Coordinator) issueBrowserCertificate(ctx context.Context, client guarde
 	trustCtx, cancel := context.WithTimeout(ctx, browserTrustBudget)
 	defer cancel()
 	if err = machineguard.InstallUserTrust(trustCtx, bundle.RootCAPEM); err != nil {
-		return tls.Certificate{}, fmt.Errorf("install browser certificate trust: %w", err)
+		if os.Geteuid() != 0 {
+			return tls.Certificate{}, fmt.Errorf("install browser certificate trust: %w", err)
+		}
+		// root's programs trust the system's list; only a browser root starts itself misses it, and pb trust names why.
+		diagnosticlog.TryWarn("root's browsers do not trust the local certificate", "error", err)
 	}
 	return cert, nil
 }

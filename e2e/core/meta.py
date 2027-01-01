@@ -37,7 +37,6 @@ class Test:
     body: object = dataclasses.field(compare=False, repr=False)
     proof_pending: str = ''  # why no run has proved the row can fail yet; such a row has no entry in proofs.json
     server_logs_always: bool = False  # the server's logs through the end of cleanup, whatever the verdict
-    lease_term: int = 0  # a grouped cell: the whole lease it asks of each runner (group.group_lease); 0 = by timeout/p95
 
     def export(self, proofs):
         data = {field.name: getattr(self, field.name) for field in dataclasses.fields(self) if field.name != 'body'}
@@ -47,7 +46,7 @@ class Test:
 
 def golden(test_id, *, title, platforms, asserts, timeout, needs=(), breaks=None, operator=False, proof_pending='',
            server_logs_always=False):
-    """operator=True: the test uses the operator login, so its driver runs on oracle and one at a time.
+    """operator=True: the test uses the operator login, so its driver runs on the controller and one at a time.
     proof_pending: the row's sabotage switches have not been shown to fail on a live run yet, and why. It is listed as
     pending, never as proven, and the mark is removed with the first recorded proof.
     server_logs_always=True: every cell, whatever its verdict, keeps the server, edge and relay logs from its start to

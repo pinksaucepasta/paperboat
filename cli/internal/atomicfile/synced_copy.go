@@ -2,11 +2,8 @@ package atomicfile
 
 import "io"
 
-// SyncBytes bounds how much unwritten data one large copy leaves to the kernel.
-// One unsynced 90 MB binary copy saturated the test host SD card for ~10 s, and
-// processes faulting in their own pages (session owners, hostd) stalled 5-6 s,
-// pausing every running terminal (direct2c, direct1d). dpkg bounds writeback
-// the same way (sync_file_range after each file).
+// SyncBytes bounds how much unwritten data one large copy leaves to the kernel: flushing it all at once can
+// stall other processes on a slow disk for seconds.
 const SyncBytes = 8 << 20
 
 // WriteSyncer is a destination that can flush its written data to disk.

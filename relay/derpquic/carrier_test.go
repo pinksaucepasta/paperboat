@@ -698,8 +698,7 @@ func TestStaleRelayProcessGrantDoesNotLatchCarrier(t *testing.T) {
 }
 
 // A revocation floor closes a live carrier as refused. The refusal holds for the grant it answered, and the next
-// grant above the floor connects on the same carrier; it used to latch the carrier, and magicsock the region,
-// until a restart (audit A P1-8).
+// grant above the floor connects on the same carrier; it must not latch the carrier or the region until a restart.
 func TestRefusedCarrierConnectsWithTheNextGrant(t *testing.T) {
 	f := newFixture(t)
 	server, address, _ := f.start("127.0.0.1:0")

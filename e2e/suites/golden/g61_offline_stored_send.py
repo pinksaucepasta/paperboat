@@ -63,7 +63,7 @@ def configure_bucket(t, sender, team_id, store):
                  'with the sent sha256 and the request is no longer pending'],
         timeout=1800, needs=['account:2', 'team', 'devices:2'],
         breaks={'bucket-unreachable': 'the team bucket fixture address is blocked on the sender while the stored send uploads'},
-        proof_pending='not yet run live: on 2026-12-11 the pool had no host source and every claim timed out before a cell started; qualify in the stacked run')
+        proof_pending='not run live yet: nothing has shown that the stored send can fail this row')
 def run(t):
     owner = t.account('owner')
     member = t.account('member')

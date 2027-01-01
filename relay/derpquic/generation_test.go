@@ -178,10 +178,9 @@ func TestCachedMultipartGrantAdmitsGenerationWithoutNarrowingServingAuthority(t 
 	}
 }
 
-// a test VM run3b/run8: a staged carrier refreshes its own copy of the machine's
-// grant. Same generation and authority, newer issue time, so a different
-// signature. The relay must admit it beside the serving generation; a
-// same-generation grant with different authority stays refused.
+// A staged carrier refreshes its own copy of the machine's grant: same generation and authority, newer issue time,
+// so a different signature. The relay must admit it beside the serving generation; a same-generation grant with
+// different authority stays refused.
 func TestRelayGenerationAdmitsReissuedGrantOfSameAuthority(t *testing.T) {
 	f := newFixture(t)
 	_, address, _ := f.start("127.0.0.1:0")

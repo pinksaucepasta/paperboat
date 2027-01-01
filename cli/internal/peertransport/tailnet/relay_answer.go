@@ -3,7 +3,6 @@ package tailnet
 import (
 	"context"
 	"net"
-	"net/netip"
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/shared/backoff"
@@ -36,10 +35,9 @@ func (a *Authority) relayAnswer() {
 }
 
 // awaitRelayAnswer sends a STUN binding request to every relay of the last candidate set (stale ones too: only the
-// address is used) every relayAnswerInterval until one answers, then reports true: packets flow again. A network that
-// drops everything and returns, or a NAT that rebinds, changes no local link, so nothing else says so; Tailscale learns
-// it the same way, from a STUN answer or a DERP reconnect (wgengine/magicsock/magicsock.go ReSTUN, derp.go
-// runDerpReader). Relays answer STUN statelessly; Paperboat's API is never asked.
+// address is used) every relayAnswerInterval until one answers, then reports true: packets flow again. A network
+// that drops everything and returns, or a NAT that rebinds, changes no local link, so nothing else says so. Relays
+// answer STUN statelessly; Paperboat's API is never asked.
 func (a *Authority) awaitRelayAnswer(ctx context.Context) bool {
 	socket, err := listenRelayProbe()
 	if err != nil {
@@ -75,15 +73,10 @@ func (a *Authority) awaitRelayAnswer(ctx context.Context) bool {
 			if n.EndpointHost == "" || n.EndpointTCPPort == 0 {
 				continue
 			}
-			// A resolver of its own: the shared one would join a lookup sent into the outage.
-			ips, err := []netip.Addr(nil), error(nil)
-			if address, parseErr := netip.ParseAddr(n.DialHost()); parseErr == nil {
-				ips = []netip.Addr{address} // the server's verified address: no lookup
-			} else {
-				lookup, cancel := context.WithTimeout(ctx, time.Second)
-				ips, err = dnscap.New().LookupNetIP(lookup, "ip", n.EndpointHost)
-				cancel()
-			}
+			// The server's verified address or the kept one needs no lookup; one gets long enough to pass a dead DNS server.
+			lookup, cancel := context.WithTimeout(ctx, 5*time.Second)
+			ips, err := dnscap.Addresses(lookup, n.DialHost())
+			cancel()
 			if err == nil && len(ips) > 0 {
 				_, _ = socket.WriteToUDP(stun.Request(stun.NewTxID()), &net.UDPAddr{IP: ips[0].AsSlice(), Port: int(n.EndpointTCPPort)})
 			}

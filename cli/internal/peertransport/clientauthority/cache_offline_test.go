@@ -13,10 +13,9 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 )
 
-// With Paperboat unreachable the verified local identity is still served while its certificate
-// lasts, so offline sessions keep starting (F21-11), and a server that does not answer at all (a
-// dropped port: the request hangs) never blocks the caller (F21-01). A refusal the server answers
-// drops the identity: the next resolution reports it.
+// With Paperboat unreachable the verified local identity is still served while its certificate lasts, so offline
+// sessions keep starting, and a server that does not answer at all (a dropped port: the request hangs) never
+// blocks the caller. A refusal the server answers drops the identity: the next resolution reports it.
 func TestResolveLocalKeepsTheVerifiedIdentityWhilePaperboatIsUnreachable(t *testing.T) {
 	cache := NewCache()
 	var answerMu sync.Mutex

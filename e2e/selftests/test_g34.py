@@ -398,9 +398,9 @@ class UnreachableLog(unittest.TestCase):
 class World:
     """The machine, the account's repositories and the server's log as P-09 sees them."""
 
-    def __init__(self, fixture='repo_fixture', throw='repo_throw'):
+    def __init__(self, fixture='repo_fixture', throw='owner/e2e-p09-x-x'):
         self.fixture, self.throw = fixture, throw
-        self.files = {'/m/cfg': '// recipe\n' + json.dumps({'version': 1, 'pull': {'repository_id': fixture}, 'paths': {}})}
+        self.files = {'/m/cfg': '// recipe\n' + json.dumps({'version': 1, 'pull': {'repository': fixture}, 'paths': {}})}
         self.pull, self.deleted, self.applied, self.answers = fixture, False, [], 1
         self.validate_text = g34.GONE_MESSAGE
         self.status_text = 'm1 error\n  ' + g34.GONE_STATUS_LINE + '\n'
@@ -426,7 +426,7 @@ class Target:
         if args[:3] == ('config', 'sync', 'path'):
             return result(out=json.dumps({'path': '/m/cfg'}))
         if args[:3] == ('config', 'sync', 'apply'):
-            w.pull = json.loads(w.files['/m/cfg'].split('\n', 1)[1])['pull']['repository_id']
+            w.pull = json.loads(w.files['/m/cfg'].split('\n', 1)[1])['pull']['repository']
             w.applied.append(w.pull)
             return result(out='{}')
         if args[:3] == ('config', 'sync', 'validate'):

@@ -115,8 +115,8 @@ func validateTunnelLease(lease TunnelLease) error {
 			return fmt.Errorf("%w: ready endpoint must be an HTTPS URL", ErrTunnelLeaseInvalid)
 		}
 	case "ended":
-		if lease.Endpoint != "" || lease.State != "owner_disconnected" && lease.State != "expired" && lease.State != "stopped" {
-			return fmt.Errorf("%w: an ended lease must have no endpoint and a terminal state", ErrTunnelLeaseInvalid)
+		if lease.Endpoint != "" && !validLeaseHTTPSURL(lease.Endpoint) || lease.State != "owner_disconnected" && lease.State != "expired" && lease.State != "stopped" {
+			return fmt.Errorf("%w: an ended lease must have a terminal state, and its former endpoint is an HTTPS URL", ErrTunnelLeaseInvalid)
 		}
 	case "custom_domain_not_ready":
 		if lease.Endpoint != "" || lease.State == "ready" {
@@ -167,7 +167,7 @@ func ValidateTunnelTarget(target TunnelTarget) error {
 
 func validTunnelLeaseState(value string) bool {
 	switch value {
-	case "connecting", "ready", "origin_unavailable", "owner_disconnected", "expired", "stopped":
+	case "connecting", "ready", "origin_unavailable", "paused", "owner_disconnected", "expired", "stopped":
 		return true
 	default:
 		return false

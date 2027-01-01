@@ -14,6 +14,7 @@ Read the message first: pb says what failed and what to do. With `--json` use `e
 | Exit status 255 | No connection; the command did not run. Run `pb status homelab`, then try once more. |
 | Exit status 124 | Your `--timeout` ran out and the command was stopped. Check what it left behind. |
 | `service_not_running` | `pb daemon start`, then try again. |
+| A link does not open | `pb tunnel doctor web` says whether the app, this computer or the address fails. |
 | Anything else | `pb doctor --json` lists each problem and its fix. Add a name to check a machine: `pb doctor homelab`. |
 
 ## Access refused
@@ -27,6 +28,8 @@ This shows what the rules allow. Actions include `terminal`, `exec`, `files`, `m
 Access is given by a person: the machine's owner, or a team owner or admin. Tell the person which machine and which
 action is missing. Do not look for a way around it with another machine, account or token, and do not change the policy or
 a grant unless the person who may decide asks you to.
+
+For Paperboat's support the person can run `pb bugreport`, which sends a redacted report and prints its reference.
 
 ## Do not
 

@@ -1,0 +1,112 @@
+---
+title: "Teams, people and access"
+description: "Invite people and decide who may use which machine."
+---
+
+You always have a **Personal** workspace. A **team** is another workspace, with its own members, machines and rules. Teams need the [Team plan](/plans).
+
+Being a member gives no access to any machine. Access comes from the [policy file](/policy-file) and explicit grants.
+
+## Switch workspace
+
+```sh
+pb switch <team>
+pb ls --workspace <team>
+```
+
+## Create a team
+
+```sh
+pb team create <team> --name "My team" --seats 3 --interval month --accept-terms
+```
+
+It prints a payment link and waits until you paid. `--accept-terms` agrees to the terms it prints; payments are not refunded except where the law requires it. In the console, open **Team**.
+
+On a self-hosted server there is nothing to buy: run `pb team create <team>`. An admin of the server decides who may make teams, only admins at first: in the admin panel, **Settings**, **Sign-in**, **Create teams**.
+
+## Invite people
+
+```sh
+pb team invite <team> ann@example.com
+```
+
+Or in the console: **Team**, **Members**, **Invite members**. An invitation lasts 30 days and uses a seat while it is pending. Inviting again sends it again.
+
+The person runs:
+
+```sh
+pb team invitations            # sent to you
+pb team invitations <team>     # sent by a team you manage
+pb team invitation <invitation>
+pb team cancel-invite <team> <invitation>
+pb team accept <invitation>
+pb team decline <invitation>
+```
+
+## Roles
+
+Roles are about running the team. They do not give access to machines.
+
+| Role | Can |
+|---|---|
+| owner | Everything. There is one; hand it over with `pb team transfer`. |
+| admin | Manage members, settings and security, read and stream the audit log. |
+| billing | Manage payment. |
+| auditor | Read everything an admin sees, including the policy and audit log. Change nothing. |
+| member | See the team. |
+
+```sh
+pb team role <team> ann@example.com admin
+pb team remove <team> ann@example.com
+pb team leave <team>
+pb team delete <team>
+```
+
+Only the owner makes admins. Every member takes a seat, whatever the role. Roles are for administration; they never give the key to team variables.
+
+The owner must hand over ownership before leaving. Removing someone withdraws what they shared, stops their machines reading team repositories and cancels their pending file requests. It does not take back files or secrets they already received, or access you gave them directly at your Git provider.
+
+## Team machines
+
+```sh
+pb team machine share <team> <machine-id>          # your machine stays yours
+pb team machine unshare <team> <machine-id>
+pb team machine transfer-to-team <team> <machine-id>
+pb team machine transfer-to-personal <team> <machine-id>
+pb team machine remove <team> <machine-id>
+```
+
+Get machine IDs with `pb ls --wide`.
+
+- Only the owner of a personal machine who is also a team owner or admin can transfer it to the team. The team then controls it, and it stays when that person leaves.
+- `transfer-to-personal` keeps the machine's ID and history. The person who added it must still be a member.
+- Deleting the team removes team-owned machines; they do not become personal.
+
+New machines that members add wait for an owner or admin, unless the policy says otherwise:
+
+```sh
+pb team machine requests <team>
+pb team machine approve <team> <machine-id>
+pb team machine decline <team> <machine-id>
+```
+
+In the console these are under **Machines waiting**.
+
+## Give access
+
+The usual way is a rule in the [policy file](/policy-file). For one machine you can also grant directly:
+
+```sh
+pb team machine grant <team> <machine-id> --member ann@example.com --capability terminal,exec
+pb team machine grant <team> <machine-id> --all-members --capability files
+```
+
+Capabilities: `terminal`, `exec`, `managed_ssh`, `files`, `tunnel_manage`, `private_access`. The list replaces the earlier one for that member; `--active=false` takes it away. A grant for all members also covers people who join later.
+
+Each person uses their own account and `pb`. Work runs as the system user who installed Paperboat on that machine, so a grant is not a sandbox: that user's files and programs are reachable. A grant never lets someone into another person's terminal, and gives no rights to team variables or public links. `tunnel_manage` covers tunnels that already exist; create new ones on the machine.
+
+Private access to teammates' machines is also off until you set `allow_private_access` in the policy (or turn it on in the team settings).
+
+## Company sign-in and audit log
+
+See [Company sign-in and directory sync](/company-sign-in) and [Audit log](/audit-log).

@@ -26,22 +26,21 @@ const sources = {
 export const ngrok: Product = {
   slug: "ngrok",
   label: "ngrok",
-  tagline: "Terminals, SSH and files on the machines behind your public links.",
-  description:
-    "Paperboat vs ngrok: tunnels and your own domains, plus terminals, SSH and files. Differences and pricing.",
+  tagline: "Tunnels with sign-in, request logs and replay, on your own domain.",
+  description: "Paperboat vs ngrok: tunnels with sign-in and a request inspector, plus terminals and SSH.",
   verdict:
-    "ngrok puts a service on a public address and adds a gateway in front of it, with sign-in, rules and logs. Paperboat gives you the machine behind the link, with terminals, SSH, files and secrets, plus tunnels, and the two run side by side.",
+    "ngrok puts a service on a public address and adds a gateway in front of it, with sign-in, rules and logs. Paperboat has tunnels with sign-in, request logs and replay, plus the machine behind the link: terminals, SSH, files, secrets and private access. The two run side by side.",
   pickThem: [
-    "You want sign-in, rate limits or URL rewrites at the edge, written as Traffic Policy rules.",
-    "You want a searchable request log in the cloud, kept up to 90 days with an add-on.",
-    "You embed ngrok in your own app or reach devices in other networks, and want per-device pricing.",
+    "You want rate limits, JWT checks or scripted request rules at the edge.",
+    "You want visitors to sign in through an OAuth provider you choose for each endpoint.",
+    "You want request history kept in the cloud, up to 90 days with an add-on.",
     "You need mutual TLS, SOC 2 Type II or HIPAA terms from your vendor.",
   ],
   pickUs: [
-    "You also want a terminal, SSH, files and secrets on the same machines.",
-    "You want your own domains and request inspection on the free plan.",
-    "You prefer plans that differ by bandwidth, with Team priced per seat.",
-    "You want to run the tunnel server yourself.",
+    "You want tunnels with sign-in, request logs and an inspector that replays requests.",
+    "You also want terminals, SSH, files, secrets and private access on the same machines.",
+    "You want your own domain on a tunnel on the free plan.",
+    "You want to run it all on your own servers, free.",
   ],
   glance: [
     {
@@ -51,28 +50,28 @@ export const ngrok: Product = {
     },
     {
       label: "See and replay requests",
-      them: { text: "Yes, local and cloud inspector; kept 24 to 72 hours", source: sources.inspector },
-      us: "Yes, in pb and the console, on every plan",
+      them: { text: "Yes, local and cloud; kept 24 to 72 hours", source: sources.inspector },
+      us: "Yes, with replay, on every plan",
     },
     {
       label: "Your own domains",
-      them: { text: "Pay-as-you-go plan, $0.01 per active hour", source: sources.pricing },
+      them: { text: "Pay-as-you-go, $0.01 per active hour", source: sources.pricing },
       us: "Yes, on every plan",
     },
     {
       label: "Protocols",
       them: { text: "HTTP, TCP and TLS; TLS on paid plans", source: sources.pricing },
-      us: "HTTP/1–3, WebSocket, gRPC, TLS passthrough, TCP and UDP",
+      us: "HTTP/1–3, WebSocket, gRPC, TLS, TCP, UDP",
     },
     {
       label: "Links just for you or your team",
       them: { text: "Yes, with OAuth, basic auth or IP rules", source: sources.policy },
-      us: "Yes, just you, people you name, or your team",
+      us: "Yes, for you, listed people or your team",
     },
     {
       label: "Keeps a terminal running",
       them: { text: "No", source: sources.agent },
-      us: "Yes, sessions keep running on the machine",
+      us: "Yes, on the machine",
     },
     {
       label: "SSH",
@@ -84,11 +83,15 @@ export const ngrok: Product = {
       them: { text: "No", source: sources.agent },
       us: "Yes, pb send, files and folders, resumes",
     },
-    { label: "Run it yourself", them: { text: "No", source: sources.agent }, us: "Your own region: tunnels and relay" },
+    {
+      label: "Run it yourself",
+      them: { text: "No", source: sources.agent },
+      us: "All of it, free, or only your own region",
+    },
     {
       label: "How you pay",
       them: { text: "A plan plus usage: hours, data and requests", source: sources.pricing },
-      us: "By bandwidth through our servers; Team per seat",
+      us: "By bandwidth; Team per seat",
     },
   ],
   gains: [
@@ -98,7 +101,7 @@ export const ngrok: Product = {
     },
     {
       title: "Your own domains on every plan",
-      body: "Add a domain on Free with two CNAME records and Paperboat issues the certificate. Tunnels run on every plan.",
+      body: "Add a domain on Free with the records Paperboat shows, and Paperboat issues the certificate.",
     },
     {
       title: "SSH without keys to copy",
@@ -109,14 +112,14 @@ export const ngrok: Product = {
       body: "Free has 5 GB a month and Pro has 100 GB. Past that, traffic through our servers is slowed, not stopped, and direct traffic between your machines is never counted.",
     },
     {
-      title: "A region of your own",
-      body: "Run the tunnel server on your own machine, on every plan. Its traffic is never counted, and TCP and UDP tunnels on it need no paid plan.",
+      title: "Your own servers",
+      body: "Self-host all of Paperboat, free, or only a relay and edge beside our cloud. Their traffic is never counted, and TCP and UDP tunnels on them need no paid plan.",
     },
   ],
   theyWin: [
     {
       title: "Rules at the edge",
-      body: "Traffic Policy authenticates with OAuth, OIDC or JWT, rate limits, rewrites and blocks requests before they reach your service. That is a real gateway, and Paperboat does not replace it.",
+      body: "Traffic Policy rate limits, checks JWTs, signs visitors in with OAuth or OIDC and runs rules on each request. Paperboat has sign-in, IP rules, header rewrites and redirects, but no rate limits or scripted rules.",
       source: sources.policy,
     },
     {
@@ -130,13 +133,13 @@ export const ngrok: Product = {
       source: sources.pricing,
     },
     {
-      title: "Devices and customer networks",
-      body: "ngrok reaches devices in remote networks with no open ports, and an SDK can embed it in your own app.",
+      title: "An SDK for your app",
+      body: "An SDK can embed ngrok in your own program. A Paperboat SDK is coming soon.",
       source: sources.agent,
     },
   ],
   together:
-    "Keep ngrok where you want its gateway, such as OAuth in front of a staging app, and use Paperboat for the terminals, SSH, files, secrets and tunnels on the same machines. The two run side by side.",
+    "Keep ngrok where you want its gateway rules, such as rate limits in front of an API, and use Paperboat for the terminals, SSH, files, secrets and tunnels on the same machines. The two run side by side.",
   cells: cells(sources, {
     terminal_persistent: ["No", "agent"],
     terminal_replay: ["No", "agent"],
@@ -169,7 +172,7 @@ export const ngrok: Product = {
     containers: ["Yes, the agent needs no extra privileges", "docker"],
     setup_one_line: ["Per machine: install, add an authtoken", "authtokens"],
     encryption_native: ["n/a"],
-    encryption_public: ["TLS ends at ngrok; end-to-end TLS optional", "tls"],
+    encryption_public: ["Ends at ngrok; end-to-end TLS optional", "tls"],
     teams: ["Yes, 3 users on Pay-as-you-go, then $5", "pricing"],
     sso: ["SAML and OIDC $10 a user; SCIM $15", "pricing"],
     audit_log: ["Yes, in the $15 a user governance add-on", "pricing"],
@@ -199,18 +202,20 @@ export const ngrok: Product = {
   switching: [
     { text: "Install Paperboat on the machine that runs your service." },
     { text: "Replace ngrok http 3000 with a Paperboat tunnel for short-lived links.", code: "pb 3000" },
-    { text: "For a lasting address, create a tunnel, add your domain, and point its two CNAME records at the tunnel." },
-    { text: "Set each link to public, just you, people you name, or your team in place of ngrok's sign-in rules." },
+    { text: "For a lasting address, create a tunnel, add your domain, and create the DNS records Paperboat shows." },
+    {
+      text: "Set each link to public, just you, people you name, or your team in place of ngrok's sign-in rules. A public web link needs Pro or your own edge.",
+    },
     { text: "Stop the ngrok agent and remove the domain from your ngrok account once nothing points at it." },
   ],
   faq: [
     {
       q: "Does Paperboat have a request inspector like ngrok's?",
-      a: "Yes. Inspect and replay requests in pb and the console, on every plan.",
+      a: "Yes. Request logs, inspect and replay, in pb and the console, on every plan.",
     },
     {
       q: "Can I put sign-in in front of a link?",
-      a: "Yes. A Paperboat link can be public, just for you, for people you name by email, or for your team, and they sign in with Paperboat. For visitors who sign in through an identity provider you choose, ngrok's OAuth action is built for that.",
+      a: "Yes. A Paperboat link can be public, just for you, for people you name by email, or for your team, and they sign in with Paperboat; public links to anyone start with Pro. On a self-hosted server they can sign in with your own OpenID Connect provider.",
     },
     {
       q: "Does Paperboat have TCP endpoints?",
@@ -218,7 +223,7 @@ export const ngrok: Product = {
     },
     {
       q: "Can I keep my domain when I move?",
-      a: "Yes. Add the domain to a Paperboat tunnel and change its CNAME records; the certificate is issued for you.",
+      a: "Yes. Add the domain to a Paperboat tunnel and change its DNS records to the ones Paperboat shows; the certificate is issued for you.",
     },
   ],
 }

@@ -68,7 +68,7 @@ func TestExecRecoveryKeepsItsBudgetAfterTransientReplacementHandshake(t *testing
 }
 
 func execCommandBrokerFixture(
-	t *testing.T, descriptors *atomic.Int32, online bool,
+	t *testing.T, descriptors *atomic.Int32, online bool, change ...func(*api.UserMachine),
 ) (string, localapi.Paths, localapi.ServerConfig) {
 	t.Helper()
 	_, configPath := localDaemonReadinessTestConfig(t, true)
@@ -79,6 +79,9 @@ func execCommandBrokerFixture(
 	}
 	if !online {
 		machine.State = "offline"
+	}
+	for _, apply := range change {
+		apply(&machine)
 	}
 	backend := execRecoveryBackend(t, machine, descriptors)
 	t.Cleanup(backend.Close)
@@ -231,8 +234,8 @@ type unansweredPeerFailure struct{}
 func (unansweredPeerFailure) Error() string            { return "private peer dial failure" }
 func (unansweredPeerFailure) TransportRetryable() bool { return true }
 
-// G-12: a machine that just stopped is still listed online, and nothing answers the dial to it. Text and JSON name it
-// and do not claim it is offline: the server has not said so.
+// A machine that just stopped is still listed online, and nothing answers the dial to it. Text and JSON name it and do
+// not claim it is offline: the server has not said so.
 func TestExecUnansweredDialToAListedOnlineMachineSaysItCouldNotReachIt(t *testing.T) {
 	for _, jsonOutput := range []bool{false, true} {
 		t.Run(fmt.Sprintf("json=%t", jsonOutput), func(t *testing.T) {
@@ -270,6 +273,52 @@ func TestExecUnansweredDialToAListedOnlineMachineSaysItCouldNotReachIt(t *testin
 	}
 }
 
+// Someone who was only given files on a machine is told so by pb connect and pb exec, without a raw code. The same
+// failures of a person who may use it, or a server that does not say, keep their own words.
+func TestConnectAndExecNameAMissingPermissionOnlyWhenTheServerDoes(t *testing.T) {
+	shared := func(permissions ...string) func(*api.UserMachine) {
+		return func(m *api.UserMachine) { m.Ownership, m.Permissions = "team", permissions }
+	}
+	const ask = " on target. Ask its owner or team admin."
+	for name, test := range map[string]struct {
+		machine func(*api.UserMachine)
+		args    []string
+		want    string
+		refused bool
+	}{
+		"connect, files only":      {shared("files"), []string{"connect", "target"}, "You may not open terminals" + ask, true},
+		"connect, terminals given": {shared("files", "terminal"), []string{"connect", "target"}, "Machine was not found", false},
+		"exec, files only":         {shared("files"), []string{"exec", "target", "--", "hostname"}, "You may not run commands" + ask, true},
+		"exec json, files only":    {shared("files"), []string{"exec", "target", "--json", "--", "hostname"}, "You may not run commands" + ask, true},
+		"exec, commands given":     {shared("files", "exec"), []string{"exec", "target", "--", "hostname"}, "did not open the connection", false},
+		"exec, own machine":        {func(m *api.UserMachine) { m.Ownership = "personal" }, []string{"exec", "target", "--", "hostname"}, "did not open the connection", false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			var descriptors atomic.Int32
+			configPath, paths, cfg := execCommandBrokerFixture(t, &descriptors, true, test.machine)
+			cfg.PeerStreams = execRecoveryBroker(func(context.Context, localapi.Peer, localapi.PeerStreamRequest) (net.Conn, error) {
+				return nil, errors.New("private peer admission failure")
+			})
+			server, err := localapi.NewServer(cfg)
+			if err != nil {
+				t.Fatal(err)
+			}
+			ctx, cancel := context.WithCancel(t.Context())
+			done := make(chan error, 1)
+			go func() { done <- server.Run(ctx) }()
+			defer stopLocalDaemonReadinessServer(t, cancel, done)
+			waitForCommandSocket(t, paths.SocketPath)
+			var stdout, stderr bytes.Buffer
+			code := run(t.Context(), append([]string{"--config", configPath, "--no-customization"}, test.args...), &stdout, &stderr)
+			output := stdout.String() + stderr.String()
+			if code == 0 || !strings.Contains(output, test.want) || strings.Contains(output, "You may not") != test.refused ||
+				test.refused && (strings.Contains(output, "user_machine_not_found") || strings.Contains(output, "peer_stream") || strings.Contains(output, "bugreport")) {
+				t.Fatalf("exit code=%d output=%q", code, output)
+			}
+		})
+	}
+}
+
 func execRecoveryBackend(t *testing.T, machine api.UserMachine, descriptors *atomic.Int32) *httptest.Server {
 	t.Helper()
 	return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -278,6 +327,14 @@ func execRecoveryBackend(t *testing.T, machine api.UserMachine, descriptors *ato
 			writeAPIData(t, w, map[string]any{"items": []api.UserMachine{machine}, "pagination": api.Pagination{Limit: 200, Total: 1}})
 		case "/v1/workspaces": // an unknown name is also looked up in the account's team workspaces
 			writeAPIData(t, w, map[string]any{"items": []map[string]string{{"id": "personal", "name": "Personal", "kind": "personal", "role": "owner"}}})
+		case "/v1/machines/machine_target": // asked after a connection ended: this one is still allowed
+			writeAPIData(t, w, machine)
+		case "/healthz":
+			w.WriteHeader(200)
+		case "/v1/machines/machine_target/connection-descriptor": // what an account without terminals there is told
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(404)
+			_, _ = w.Write([]byte(`{"error":{"code":"user_machine_not_found","message":"Machine was not found."}}`))
 		case "/v1/machines/machine_target/update-status":
 			writeAPIData(t, w, map[string]any{})
 		case "/v1/machines/machine_target/exec-descriptor":
@@ -326,7 +383,7 @@ func TestExecOfflineTargetReportsCertainFailureWithoutOpeningStream(t *testing.T
 			}
 			args = append(args, "--", "fixture-command")
 			code := run(blip, args, &stdout, &stderr)
-			// 255 is the reserved "nothing ran" code, in human and JSON mode alike. The message names the machine (G-12).
+			// 255 is the reserved "nothing ran" code, in human and JSON mode alike. The message names the machine.
 			if code != 255 {
 				t.Fatalf("offline exit code=%d, want 255", code)
 			}

@@ -12,9 +12,8 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/supportreport"
 )
 
-// One route whose decision cannot be issued must not fail an edge's whole ingress snapshot (prod
-// 2026-10-23: ~1 in 3 desired-state pulls answered 503 control_unavailable, so every route on the
-// edge kept retrying). In an edge snapshot that route is withheld; elsewhere the projection fails.
+// One route whose decision cannot be issued must not fail an edge's whole ingress snapshot. In an edge
+// snapshot that route is withheld; elsewhere the projection fails.
 func TestIngressRowFailureWithholdsOneRouteOnlyInAnEdgeSnapshot(t *testing.T) {
 	ctx := context.Background()
 	edge, daemon := SQLIngressSource{edge: true}, SQLIngressSource{}

@@ -53,7 +53,8 @@ const (
 	// TopicRecordingPolicy moves when the machine's team recording policy or key changed.
 	TopicRecordingPolicy Topic = recording.Topic
 	TopicStoredFiles     Topic = "stored_files"
-	// TopicRecipe moves when what a machine paired from a recipe applies changed (GET /v1/recipe-machine).
+	// TopicRecipe moves when what a machine paired from a recipe applies changed (GET /v1/recipe-machine), and when
+	// any machine changes workspace.
 	TopicRecipe Topic = "recipe"
 	// TopicTeamInbox moves when a Team Inbox request arrives for this account or changes state.
 	TopicTeamInbox Topic = "team_inbox"
@@ -67,10 +68,9 @@ const (
 )
 
 const (
-	// DefaultFallbackInterval is how often a subscriber still refreshes while the wait loop is healthy. A topic's
-	// generation is stored and every wait compares it, so no change is missed, not even one made while waits failed:
-	// this is only the net under a mistake in that (Tailscale and Headscale send no refresh at all while a map stream is
-	// up). A refresh that failed is repeated with Retry, not after this.
+	// DefaultFallbackInterval is how often a subscriber still refreshes while the wait loop is healthy.
+	// Every wait compares a stored generation, so no change is missed; this is only a safety net. A
+	// refresh that failed is repeated with Retry, not after this.
 	DefaultFallbackInterval = time.Hour
 	// requestTimeout exceeds the 55 s the server holds a request (machineevents.MaxWait), with room for the round trip.
 	requestTimeout = 70 * time.Second
@@ -79,6 +79,13 @@ const (
 	minBackoff    = time.Second
 	maxBackoff    = 30 * time.Second
 	responseLimit = 4 << 10
+	// A break that just began is retried every few seconds: until a wait gets through, this machine hears of no
+	// revocation, also when the server has long been back. One that lasts grows to maxBackoff, as does a refusal.
+	breakBackoff = 4 * time.Second
+	recentBreak  = 2 * time.Minute
+	// Those quick retries bring every machine back within seconds of the server. What moved is heard at once; refreshing
+	// the rest, which did not move, is spread over this, as the slow retries spread it.
+	recoverySpread = 30 * time.Second
 	// A break in the stream this short (a server restart or a rollout) wakes only the consumers whose topics moved
 	// meanwhile: the first answer names every topic's stored generation, so a change made during the break is applied at
 	// once, and a consumer whose own request fell into it repeats that itself. Every machine refreshing everything after
@@ -205,6 +212,13 @@ func (h *Hub) Subscribe(topics ...Topic) *Subscription {
 	return sub
 }
 
+// Generation is the last one heard for topic, 0 before the first answer. It moves before the topic's subscribers wake.
+func (h *Hub) Generation(topic Topic) int64 {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.known[topic]
+}
+
 // Healthy reports whether the last wait request succeeded.
 func (h *Hub) Healthy() bool {
 	h.mu.Lock()
@@ -253,7 +267,13 @@ func (h *Hub) Shutdown(ctx context.Context) error {
 
 func (h *Hub) run(ctx context.Context) {
 	backoff := time.Duration(0)
-	failing := false
+	failing, quick, broke := false, false, time.Time{}
+	var spread *time.Timer // wakes everybody after a break that was retried quickly
+	defer func() {
+		if spread != nil {
+			spread.Stop()
+		}
+	}()
 	streak := errorreport.Streak{Component: "paperboat-daemon", Operation: "machine_events", Code: "control_request_failed"}
 	for ctx.Err() == nil {
 		topics, changed := h.snapshot()
@@ -278,15 +298,23 @@ func (h *Hub) run(ctx context.Context) {
 			}
 			h.setHealthy(false)
 			// A refused wait (401) is this machine being revoked or signed out: every consumer refreshes now
-			// and learns it, instead of on its next periodic check seconds later (C036).
-			if errorreport.ProjectFault(ctx, "paperboat-daemon", "machine_events", "delivery", "control_request_failed", err).HTTPStatus == http.StatusUnauthorized {
+			// and learns it, instead of on its next periodic check seconds later.
+			status := errorreport.ProjectFault(ctx, "paperboat-daemon", "machine_events", "delivery", "control_request_failed", err).HTTPStatus
+			if status == http.StatusUnauthorized {
 				h.wakeAll()
 			}
 			first := !failing
+			if first {
+				broke = time.Now()
+			}
 			failing = true
 			// Revocations and inventory changes stop arriving while waits fail: once per failure streak.
 			streak.Fail(ctx, "delivery", err)
-			backoff = min(max(backoff*2, minBackoff), maxBackoff)
+			most := maxBackoff
+			if quick = (status == 0 || status >= http.StatusInternalServerError) && time.Since(broke) < recentBreak; quick {
+				most = breakBackoff
+			}
+			backoff = min(max(backoff*2, minBackoff), most)
 			timer := time.NewTimer(retryDelay(backoff, first))
 			select {
 			case <-ctx.Done():
@@ -309,16 +337,25 @@ func (h *Hub) run(ctx context.Context) {
 		case h.recovered <- struct{}{}:
 		default:
 		}
-		if !short {
+		switch {
+		case short:
+		case quick && time.Since(broke) >= shortBreak:
+			if spread != nil {
+				spread.Stop()
+			}
+			spread = time.AfterFunc(time.Duration(jitterrand.Int64N(int64(recoverySpread))), func() {
+				if ctx.Err() == nil {
+					h.wakeAll()
+				}
+			})
+		default:
 			h.wakeAll()
 		}
 	}
 }
 
-// reconnectSpread is the window a first retry is spread over. A server rollout ends every held wait at once; with
-// the old 1-1.5 s retry ~300 daemons came back in the same half second, each followed by its consumers' refreshes
-// (68 req/s against 20 steady, 2026-11-16). Tailscale jitters its control client retries the same way
-// (util/backoff/backoff.go, used by control/controlclient/auto.go).
+// reconnectSpread is the window a first retry is spread over: a server rollout ends every held wait at
+// once, and without jitter all daemons would come back together.
 const reconnectSpread = 5 * time.Second
 
 // retryDelay is how long the wait loop sleeps after a failed wait: the first failure after a healthy stream is
@@ -465,7 +502,7 @@ func (w *signedWaiter) wait(ctx context.Context, topics map[Topic]int64) (map[To
 }
 
 // Subscription is one consumer's view of a topic. A nil Subscription is valid and means the consumer
-// polls at its own interval, as before machine events existed.
+// polls at its own interval.
 type Subscription struct {
 	hub  *Hub
 	wake chan struct{}
@@ -541,6 +578,14 @@ func (h *Hub) Turned() <-chan struct{} { return h.turned }
 // Healthy reports whether the hub's wait loop is currently receiving changes; a nil Subscription never is.
 func (s *Subscription) Healthy() bool {
 	return s != nil && s.hub.Healthy()
+}
+
+// Recovered is the hub's.
+func (s *Subscription) Recovered() <-chan struct{} {
+	if s == nil {
+		return nil
+	}
+	return s.hub.Recovered()
 }
 
 // Changed exposes wake-ups for consumers that already have their own loop and timer.

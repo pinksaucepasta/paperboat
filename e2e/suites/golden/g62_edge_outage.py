@@ -2,13 +2,12 @@
 their edge is cut off the control server for 100 s (F21-17), stay served after it returns, and drop only
 when each is deleted.
 
-Ported from the deleted device-smoke staging_edge_outage.py to the configured test environment: the edge
-is the first release region (deploy/release config, as G-58 reads it) whose deployment reports to the
+The edge is the first release region (the release config, as G-58 reads it) whose deployment reports to the
 run's configured API; the cut is tagged DROP rules in that edge container's network namespace only (public
 traffic still arrives), with a dead-man timer on the edge host removing them even if this cell dies. The
 real server is never stopped; other edges keep taking fresh decisions, and this row runs once per run
-(core/plan.py `once`). That the cut was real is proven by the packets the tagged rules dropped (the old
-row's heartbeat-age check needs the server's database, which a cell does not read).
+(core/plan.py `once`). That the cut was real is proven by the packets the tagged rules dropped (a
+heartbeat-age check would need the server's database, which a cell does not read).
 """
 import secrets
 import shlex
@@ -73,7 +72,7 @@ def gone_status(url, want=404):
         timeout=1800, needs=['account', 'devices:1'],
         breaks={'edge-not-cut': 'the DROP rules name a TEST-NET address instead of the control server, so the edge is '
                                 'never cut and the packets-dropped check fails'},
-        proof_pending='not run live yet: cuts one configured-environment edge off control for 100 s; coordinator runs it')
+        proof_pending='not run live yet: it cuts a live edge off control for 100 s')
 def run(t):
     account = t.account()
     machine = t.machine(account, 'host')  # claimed first: the host budget walks this body with no processes allowed

@@ -32,6 +32,8 @@ const (
 	pgVersion = "17"
 	pgCluster = "paperboat"
 	dbName    = "paperboat" // the database and its role
+	// trackerDB is the error tracker's database and its role, which cannot open Paperboat's.
+	trackerDB = "glitchtip"
 	etcDir    = "/etc/postgresql/" + pgVersion + "/" + pgCluster
 	pgBin     = "/usr/lib/postgresql/" + pgVersion + "/bin"
 	// LogFile is where the cluster writes its log (Debian's pg_ctlcluster).
@@ -47,11 +49,51 @@ func Restart(ctx context.Context) error {
 // Install puts PostgreSQL on this machine for a server on the same machine and returns its connection string. Running it
 // again returns the same one and changes nothing that is in place.
 func Install(ctx context.Context, out io.Writer) (string, error) {
-	password, port, err := install(ctx, out, netip.Addr{}, "", nil)
+	password, port, err := install(ctx, out, access{})
 	if err != nil {
 		return "", err
 	}
 	return dsn(password, "127.0.0.1", port, "disable"), nil
+}
+
+// Tracker makes the error tracker's own database beside Paperboat's and returns its connection string. connection is what
+// Install or InstallFor answered: the same server, reached the same way.
+func Tracker(ctx context.Context, connection string) (string, error) {
+	u, err := url.Parse(connection)
+	if err != nil {
+		return "", errors.New("the database's address is not a connection string") // the error would repeat the password
+	}
+	port, err := strconv.Atoi(u.Port())
+	if err != nil {
+		return "", errors.New("the database's address has no port")
+	}
+	password, err := ensureRole(ctx, port, trackerDB)
+	if err != nil {
+		return "", fmt.Errorf("make the error tracker's database and its user: %w", err)
+	}
+	if _, err := psql(ctx, port, "postgres", "ALTER ROLE "+trackerDB+trackerLimit+";"); err != nil {
+		return "", fmt.Errorf("limit the error tracker's connections: %w", err)
+	}
+	return trackerDSN(*u, password), nil
+}
+
+// TrackerAgain is Tracker after the database of this machine went back to a moment that may lie before the tracker was added.
+func TrackerAgain(ctx context.Context) error {
+	list, err := run(ctx, command{}, "pg_lsclusters", "-h")
+	if err != nil {
+		return fmt.Errorf("list the database clusters: %w", err)
+	}
+	port, _ := findCluster(list)
+	_, err = Tracker(ctx, dsn("", "127.0.0.1", port, "disable"))
+	return err
+}
+
+// trackerLimit leaves the rest of the connections to Paperboat: 20 for the tracker, five for a script pbh runs in it.
+const trackerLimit = " CONNECTION LIMIT 25"
+
+func trackerDSN(u url.URL, password string) string {
+	u.User, u.Path = url.UserPassword(trackerDB, password), "/"+trackerDB
+	return u.String()
 }
 
 // InstallFor is Install for "the database alone on this machine": it also listens on listen, with TLS only, for the
@@ -70,7 +112,7 @@ func InstallFor(ctx context.Context, out io.Writer, listen netip.Addr, name stri
 			return "", nil, errors.New("a server machine's address is not valid")
 		}
 	}
-	password, port, err := install(ctx, out, listen, name, from)
+	password, port, err := install(ctx, out, access{listen: listen, reach: listen, name: name, from: from, alone: true})
 	if err != nil {
 		return "", nil, err
 	}
@@ -91,7 +133,47 @@ func dsn(password, host string, port int, sslmode string) string {
 	return u.String()
 }
 
-func install(ctx context.Context, out io.Writer, listen netip.Addr, name string, from []netip.Addr) (string, int, error) {
+// access is who reaches the database beside this machine, none without listen.
+type access struct {
+	listen netip.Addr // this machine's address PostgreSQL also listens on
+	reach  netip.Addr // where the others find it, in the certificate: listen, or the public address in front of it
+	name   string     // a DNS name in the certificate too
+	from   []netip.Addr
+	alone  bool // the server is among them: this machine has only the database. Otherwise they get into the error tracker's alone
+}
+
+// Guest is the machine of an error tracker that does not run beside the server; see access.
+type Guest struct{ Listen, Reach, From netip.Addr }
+
+// InstallWithGuest is Install, and lets the error tracker on the machine g.From into its own database, with TLS only. It also returns the
+// connection string for there, which checks the certificate against ca.
+func InstallWithGuest(ctx context.Context, out io.Writer, g Guest) (connection, tracker string, ca []byte, err error) {
+	for _, a := range []netip.Addr{g.Listen, g.Reach, g.From} {
+		if !a.IsValid() || a.IsUnspecified() || a.IsMulticast() || a.IsLoopback() || a.Zone() != "" {
+			return "", "", nil, errors.New("the database cannot be opened for the error tracker's machine: an address is not valid")
+		}
+	}
+	password, port, err := install(ctx, out, access{listen: g.Listen, reach: g.Reach, from: []netip.Addr{g.From}})
+	if err != nil {
+		return "", "", nil, err
+	}
+	if ca, err = os.ReadFile(filepath.Join(etcDir, "paperboat-tls", "ca.crt")); err != nil {
+		return "", "", nil, err
+	}
+	tracker, err = Tracker(ctx, dsn("", g.Reach.String(), port, "verify-full"))
+	return dsn(password, "127.0.0.1", port, "disable"), tracker, ca, err
+}
+
+// CheckReach installs psql and signs in to connection.
+func CheckReach(ctx context.Context, connection string) error {
+	if err := ensurePackages(ctx, nil, "postgresql-client-"+pgVersion); err != nil {
+		return err
+	}
+	_, err := Query(ctx, connection, "select 1;")
+	return err
+}
+
+func install(ctx context.Context, out io.Writer, a access) (string, int, error) {
 	if os.Geteuid() != 0 {
 		return "", 0, errors.New("installing the database needs root")
 	}
@@ -102,7 +184,11 @@ func install(ctx context.Context, out io.Writer, listen netip.Addr, name string,
 	if err != nil {
 		return "", 0, err
 	}
-	changed, err := configureCluster(listen, name, from)
+	before, err := readFiles(clusterFiles...)
+	if err != nil {
+		return "", 0, err
+	}
+	changed, err := configureCluster(a)
 	if err != nil {
 		return "", 0, fmt.Errorf("configure the database: %w", err)
 	}
@@ -113,14 +199,51 @@ func install(ctx context.Context, out io.Writer, listen netip.Addr, name string,
 	if changed {
 		action = "restart"
 	}
-	if _, err := run(ctx, command{}, "pg_ctlcluster", pgVersion, pgCluster, action); err != nil && !Running(ctx) {
+	if _, err := run(ctx, command{}, "pg_ctlcluster", pgVersion, pgCluster, action); err != nil && (changed || !Running(ctx)) {
+		if before[clusterFiles[0]] != nil && before[clusterFiles[1]] != nil { // it ran with what was there before
+			back := restoreFiles(before)
+			if !Running(ctx) {
+				back = errors.Join(back, Restart(ctx))
+			}
+			if back != nil {
+				err = errors.Join(err, fmt.Errorf("go back to the settings from before: %w", back))
+			}
+		}
 		return "", 0, fmt.Errorf("start the database (see %s): %w", LogFile, err)
 	}
-	password, err := ensureRole(ctx, port)
+	password, err := ensureRole(ctx, port, dbName)
 	if err != nil {
 		return "", 0, fmt.Errorf("make the database and its user: %w", err)
 	}
 	return password, port, nil
+}
+
+// clusterFiles are what configureCluster writes; the certificate is there only when others reach the database.
+var clusterFiles = []string{filepath.Join(etcDir, "conf.d", "paperboat.conf"), filepath.Join(etcDir, "pg_hba.conf"),
+	filepath.Join(etcDir, "paperboat-tls", "server.crt"), filepath.Join(etcDir, "paperboat-tls", "server.key")}
+
+func readFiles(paths ...string) (map[string][]byte, error) {
+	files := map[string][]byte{}
+	for _, path := range paths {
+		data, err := os.ReadFile(path)
+		if errors.Is(err, os.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		files[path] = data
+	}
+	return files, nil
+}
+
+// restoreFiles writes them back in place, so owner and mode stay.
+func restoreFiles(files map[string][]byte) error {
+	var errs []error
+	for path, data := range files {
+		errs = append(errs, os.WriteFile(path, data, 0o600))
+	}
+	return errors.Join(errs...)
 }
 
 // priorityDrop gives the database processor and disk before the tunnels and pages on the same machine (100 is everybody's share).
@@ -227,19 +350,30 @@ func machineMemory() (uint64, error) {
 }
 
 // pgHBA is who may connect: this machine, and over TLS the server machines in from.
-func pgHBA(from []netip.Addr) string {
+func pgHBA(from []netip.Addr, databases ...string) string {
 	var out strings.Builder
 	out.WriteString("# Written by pbh.\nlocal all all peer\nhost all all 127.0.0.1/32 scram-sha-256\nhost all all ::1/128 scram-sha-256\n")
 	for _, a := range from {
 		a = a.Unmap()
-		fmt.Fprintf(&out, "hostssl %s %s %s scram-sha-256\n", dbName, dbName, netip.PrefixFrom(a, a.BitLen()))
+		for _, name := range databases {
+			fmt.Fprintf(&out, "hostssl %s %s %s scram-sha-256\n", name, name, netip.PrefixFrom(a, a.BitLen()))
+		}
 	}
 	return out.String()
 }
 
+// trackerLocks is what the error tracker's partitioned tables need (glitchtip.com/documentation/install#postgresql-tuning). Always set,
+// also without a tracker: it takes a restart, and adding the tracker later must not cost one.
+const trackerLocks = "max_locks_per_transaction = 512\n"
+
+// databaseConnections: four servers during an update take up to 116 (server/internal/db RolloutInstances), the tracker 25, and the
+// backups, pbh and PostgreSQL's own reserve a few.
+const databaseConnections = "max_connections = 155\n"
+
 // configureCluster writes what belongs to this machine into /etc, never with ALTER SYSTEM: that would be in the data
 // folder, travel with a backup and stop PostgreSQL on a smaller machine.
-func configureCluster(listen netip.Addr, name string, from []netip.Addr) (bool, error) {
+func configureCluster(a access) (bool, error) {
+	listen := a.listen
 	_, gid, err := postgresIDs()
 	if err != nil {
 		return false, err
@@ -254,22 +388,26 @@ func configureCluster(listen netip.Addr, name string, from []netip.Addr) (bool, 
 			addresses += "," + listen.String()
 		}
 		dir := filepath.Join(etcDir, "paperboat-tls")
-		if tlsChanged, err = ensureCertificates(dir, listen, name); err != nil {
+		if tlsChanged, err = ensureCertificates(dir, a.reach, a.name); err != nil {
 			return false, fmt.Errorf("make the certificate: %w", err)
 		}
 		tlsLines = fmt.Sprintf("ssl = on\nssl_cert_file = '%s/server.crt'\nssl_key_file = '%s/server.key'\n", dir, dir)
 	}
 	conf := "# Written by pbh.\nlisten_addresses = '" + addresses + "'\npassword_encryption = 'scram-sha-256'\n" +
-		"wal_compression = zstd\ncheckpoint_timeout = '15min'\n" + memorySettings(memory, listen.IsValid()) + tlsLines
+		"wal_compression = zstd\ncheckpoint_timeout = '15min'\n" + databaseConnections + trackerLocks + memorySettings(memory, a.alone) + tlsLines
 	confChanged, err := writeFile(filepath.Join(etcDir, "conf.d", "paperboat.conf"), []byte(conf), 0o644, 0, 0)
 	if err != nil {
 		return false, err
 	}
-	hbaChanged, err := writeFile(filepath.Join(etcDir, "pg_hba.conf"), []byte(pgHBA(from)), 0o640, 0, gid)
+	databases := []string{trackerDB}
+	if a.alone {
+		databases = []string{dbName, trackerDB}
+	}
+	hbaChanged, err := writeFile(filepath.Join(etcDir, "pg_hba.conf"), []byte(pgHBA(a.from, databases...)), 0o640, 0, gid)
 	return confChanged || hbaChanged || tlsChanged, err
 }
 
-// ensureCertificates keeps a certificate authority of this machine and a server certificate for listen and name under
+// ensureCertificates keeps a certificate authority of this machine and a server certificate for listen, the address others use, and name under
 // dir. The authority stays when the address changes, so the server machines keep trusting what they have.
 func ensureCertificates(dir string, listen netip.Addr, name string) (bool, error) {
 	uid, gid, err := postgresIDs()
@@ -386,12 +524,13 @@ func Running(ctx context.Context) bool {
 	return err == nil
 }
 
-var passwordFile = etcDir + "/paperboat-password"
+func passwordFile(name string) string { return etcDir + "/" + name + "-password" }
 
-// ensureRole makes the role and database "paperboat" once. The password is kept owner-only beside the cluster's config
-// and set again only when it does not log in (after a restore the role has the one of the machine that made the backup).
-func ensureRole(ctx context.Context, port int) (string, error) {
-	data, err := os.ReadFile(passwordFile)
+// ensureRole makes the role name and its database of the same name once, closed to every other role. The password is kept
+// owner-only beside the cluster's config and set again only when it does not log in (after a restore the role has the one of the machine that made the backup).
+func ensureRole(ctx context.Context, port int, name string) (string, error) {
+	path := passwordFile(name)
+	data, err := os.ReadFile(path)
 	password := strings.TrimSpace(string(data))
 	if errors.Is(err, os.ErrNotExist) {
 		random := make([]byte, 24)
@@ -399,48 +538,52 @@ func ensureRole(ctx context.Context, port int) (string, error) {
 			return "", err
 		}
 		password = hex.EncodeToString(random)
-		_, err = writeFile(passwordFile, []byte(password+"\n"), 0o600, 0, 0)
+		_, err = writeFile(path, []byte(password+"\n"), 0o600, 0, 0)
 	}
 	if err != nil {
 		return "", err
 	}
 	if _, err := hex.DecodeString(password); err != nil || len(password) != 48 {
-		return "", errors.New(passwordFile + " is damaged; delete it and run this again")
+		return "", errors.New(path + " is damaged; delete it and run this again")
 	}
-	role, err := psql(ctx, port, "postgres", "select count(*) from pg_roles where rolname = '"+dbName+"';")
+	role, err := psql(ctx, port, "postgres", "select count(*) from pg_roles where rolname = '"+name+"';")
 	if err != nil {
 		return "", err
 	}
 	verb := ""
 	if role == "0" {
 		verb = "CREATE"
-	} else if !logsIn(ctx, port, password) {
+	} else if !logsIn(ctx, port, name, password) {
 		verb = "ALTER"
 	}
 	if verb != "" {
 		// The statement holds the password: it must not reach the server's log when it fails.
 		if _, err := psql(ctx, port, "postgres", "SET log_min_error_statement = panic; SET log_statement = none;\n"+
-			verb+" ROLE "+dbName+" LOGIN PASSWORD '"+password+"';"); err != nil {
-			return "", errors.New("set the database user's password failed")
+			verb+" ROLE "+name+" LOGIN PASSWORD '"+password+"';"); err != nil {
+			return "", errors.New("could not set the database user's password")
 		}
 	}
-	database, err := psql(ctx, port, "postgres", "select count(*) from pg_database where datname = '"+dbName+"';")
+	database, err := psql(ctx, port, "postgres", "select count(*) from pg_database where datname = '"+name+"';")
 	if err != nil {
 		return "", err
 	}
 	if database == "0" {
-		if _, err := psql(ctx, port, "postgres", "CREATE DATABASE "+dbName+" OWNER "+dbName+";"); err != nil {
+		if _, err := psql(ctx, port, "postgres", "CREATE DATABASE "+name+" OWNER "+name+";"); err != nil {
 			return "", err
 		}
+	}
+	// PostgreSQL lets every role into a new database.
+	if _, err := psql(ctx, port, "postgres", "REVOKE ALL ON DATABASE "+name+" FROM PUBLIC;"); err != nil {
+		return "", err
 	}
 	return password, nil
 }
 
-func logsIn(ctx context.Context, port int, password string) bool {
+func logsIn(ctx context.Context, port int, name, password string) bool {
 	bounded, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 	_, err := run(bounded, command{env: []string{"PGPASSWORD=" + password}}, pgBin+"/psql", "-X", "-Atq", "-w",
-		"-h", "127.0.0.1", "-p", strconv.Itoa(port), "-U", dbName, "-d", "postgres", "-c", "select 1")
+		"-h", "127.0.0.1", "-p", strconv.Itoa(port), "-U", name, "-d", "postgres", "-c", "select 1")
 	return err == nil
 }
 
@@ -550,23 +693,77 @@ func CheckExisting(ctx context.Context, connection string) error {
 	if err := ensurePackages(ctx, nil, "postgresql-client-"+pgVersion); err != nil {
 		return err
 	}
-	dir, err := os.MkdirTemp("", "paperboat-psql-")
+	out, err := existing(ctx, given, existingQuery)
 	if err != nil {
 		return err
+	}
+	return judgeExisting(out)
+}
+
+// Query runs sql, one statement or several, in the database connection names, as its user.
+func Query(ctx context.Context, connection, sql string) (string, error) {
+	given, err := parseExisting(connection)
+	if err != nil {
+		return "", err
+	}
+	return existing(ctx, given, sql)
+}
+
+func existing(ctx context.Context, given existingDatabase, sql string) (string, error) {
+	dir, err := os.MkdirTemp("", "paperboat-psql-")
+	if err != nil {
+		return "", err
 	}
 	defer os.RemoveAll(dir)
 	passfile := filepath.Join(dir, "pass")
 	if err := os.WriteFile(passfile, []byte(given.pass), 0o600); err != nil {
-		return err
+		return "", err
 	}
 	bounded, cancel := context.WithTimeout(ctx, time.Minute)
 	defer cancel()
-	out, err := run(bounded, command{stdin: existingQuery, env: append(given.env, "PGPASSFILE="+passfile)},
+	return run(bounded, command{stdin: sql, env: append(given.env, "PGPASSFILE="+passfile)},
 		pgBin+"/psql", "-X", "-Atq", "-w", "-v", "ON_ERROR_STOP=1", "-F", " ")
+}
+
+// TrackerElsewhere makes the error tracker's database on the server of the database the owner brought, as the user of connection, and
+// returns its connection string. When that user may not, the error says what the owner has to make.
+func TrackerElsewhere(ctx context.Context, connection, password string) (string, error) {
+	u, err := url.Parse(connection)
 	if err != nil {
-		return fmt.Errorf("connect to the database: %w", err)
+		return "", errors.New("the database's address is not a connection string")
 	}
-	return judgeExisting(out)
+	own := trackerDSN(*u, password)
+	if _, err := Query(ctx, own, "select 1;"); err == nil {
+		return own, nil
+	}
+	may, err := Query(ctx, connection, "select rolsuper or (rolcreaterole and rolcreatedb) from pg_roles where rolname = current_user;")
+	if err != nil {
+		return "", err
+	}
+	manual := fmt.Errorf("the user %s may not make it. Run there: CREATE ROLE %s LOGIN PASSWORD '<a password>'; CREATE DATABASE %s OWNER %s; and put its connection string into PAPERBOAT_ERROR_TRACKER_DATABASE_DSN",
+		u.User.Username(), trackerDB, trackerDB, trackerDB)
+	if strings.TrimSpace(may) != "t" {
+		return "", manual
+	}
+	revoke := "revoke " + trackerDB + " from current_user;" // it is only needed to make the database: the server's user reads nothing of the tracker
+	// Each on its own: CREATE DATABASE runs in no transaction. What failed may quote the password, so it is not repeated.
+	for _, sql := range []string{
+		"do $$ begin if not exists (select from pg_roles where rolname = '" + trackerDB + "') then create role " + trackerDB + "; end if; end $$;",
+		"alter role " + trackerDB + " login password '" + password + "'" + trackerLimit + ";",
+		"grant " + trackerDB + " to current_user;",
+		"select 'create database " + trackerDB + " owner " + trackerDB + "' where not exists (select from pg_database where datname = '" + trackerDB + "')\\gexec\n",
+		"revoke all on database " + trackerDB + " from public;",
+		revoke,
+	} {
+		if _, err := Query(ctx, connection, sql); err != nil {
+			_, _ = Query(context.WithoutCancel(ctx), connection, revoke) // no error when it never had it; the owner is told what to make
+			return "", manual
+		}
+	}
+	if _, err := Query(ctx, own, "select 1;"); err != nil {
+		return "", errors.New("the database " + trackerDB + " was made, but its user cannot sign in from this machine; let it in on your database server (pg_hba.conf)")
+	}
+	return own, nil
 }
 
 func judgeExisting(out string) error {

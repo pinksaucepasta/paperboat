@@ -21,6 +21,12 @@ import (
 
 var ErrVaultTeamGrantRequired = errors.New("ENV team key grant is required")
 
+// A team's key goes only to a member who may read its variables.
+var (
+	ErrVaultNotTeamMember    = errors.New("the account is not a member of the team")
+	ErrVaultMemberMayNotRead = errors.New("the member may not read the team's variables")
+)
+
 type VaultDataClient interface {
 	GetVaultScope(context.Context, string, string, string) (api.VaultScopeState, error)
 	PutVaultScope(context.Context, string, string, string, api.VaultScopePut) (api.VaultScopeState, error)
@@ -393,15 +399,20 @@ func (v PasswordVault) GrantTeam(ctx context.Context, teamID, accountID string) 
 			return ErrVaultChanged
 		}
 		var previous uint64
-		eligible := false
+		refused := ErrVaultNotTeamMember
 		for _, member := range team.Members {
-			if member.AccountID == accountID {
-				previous = member.MembershipGeneration
-				eligible = member.Active && (member.EnvPermission == "read" || member.EnvPermission == "write")
+			if member.AccountID == accountID && member.Active {
+				previous, refused = member.MembershipGeneration, nil
+				if member.EnvPermission != "read" && member.EnvPermission != "write" {
+					refused = ErrVaultMemberMayNotRead
+				}
 			}
 		}
-		if !eligible || previous == 0 {
-			return ErrVaultChanged
+		if refused != nil {
+			return refused
+		}
+		if previous == 0 {
+			return ErrIntegrity
 		}
 		membership := previous
 		recipient, err := c.GetVaultSharing(ctx, accountID)

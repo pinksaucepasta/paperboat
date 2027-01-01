@@ -31,7 +31,7 @@ func TestInventoryCompletionOutageRetainsProjectionAndReportsOncePerOwner(t *tes
 				_, _ = w.Write([]byte(`{"error":{"code":"unavailable","message":"PRIVATE"}}`))
 				return
 			}
-			_, _ = w.Write([]byte(`{"data":{"sessions":[],"pagination":{"limit":200,"offset":0,"total":0,"next_offset":null}}}`))
+			_, _ = w.Write([]byte(`{"data":{"items":[],"pagination":{"limit":200,"offset":0,"total":0,"next_offset":null}}}`))
 		default:
 			http.NotFound(w, r)
 		}

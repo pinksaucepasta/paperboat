@@ -5,6 +5,7 @@ package supportref
 import (
 	"context"
 	"errors"
+	"net/http"
 
 	"github.com/google/uuid"
 
@@ -102,4 +103,10 @@ func FromError(err error) string {
 		}
 	}
 	return ""
+}
+
+// Answered is whether an answer with these headers is the server's own: it names each with its Request-Id, and with the support
+// reference it stored. A proxy in front of a server that is down (502) names neither.
+func Answered(header http.Header) bool {
+	return header.Get("Request-Id") != "" || Valid(header.Get(Header))
 }

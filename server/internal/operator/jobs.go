@@ -2,6 +2,7 @@ package operator
 
 import (
 	"context"
+	"github.com/pinksaucepasta/paperboat/shared/paging"
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
@@ -21,11 +22,7 @@ type ControlOperation struct {
 	UpdatedAt     time.Time  `json:"updated_at"`
 }
 
-type ControlOperationPage struct {
-	Counted
-	Operations []ControlOperation `json:"operations"`
-	NextAfter  string             `json:"next_after,omitempty"`
-}
+type ControlOperationPage = paging.Page[ControlOperation]
 
 func readControlOperations(ctx context.Context, tx *db.Tx, target, after string, limit int) (p ControlOperationPage, err error) {
 	f, err := parseFilter(target, "state")
@@ -36,7 +33,7 @@ func readControlOperations(ctx context.Context, tx *db.Tx, target, after string,
 	if f["state"] != "" {
 		rows.and(`o.state=?`, f["state"])
 	}
-	p.Counted, p.Operations, p.NextAfter, err = newest(ctx, tx, rows, "o.created_at", "o.id",
+	p, err = newest(ctx, tx, rows, paging.List{Name: "admin-control-operations"}, "o.created_at", "o.id",
 		`o.operation_type,o.state,o.attempts,o.next_attempt_at,o.uncertain_at,o.completed_at,o.created_at,o.updated_at FROM p JOIN control_operations o ON o.id=p.id`, after, limit,
 		func(v *ControlOperation) []any {
 			return []any{&v.ID, &v.Type, &v.State, &v.Attempts, &v.NextAttemptAt, &v.UncertainAt, &v.CompletedAt, &v.CreatedAt, &v.UpdatedAt}

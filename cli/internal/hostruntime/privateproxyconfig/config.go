@@ -184,7 +184,7 @@ func (m *Manager) Remove(ctx context.Context) (resultErr error) {
 		if matches {
 			return m.removeJournal()
 		}
-		return ErrConflict
+		return m.giveUp(ctx)
 	}
 	return m.restoreJournal(ctx, j)
 }
@@ -219,9 +219,28 @@ func (m *Manager) Recover(ctx context.Context) (resultErr error) {
 		if matches {
 			return m.removeJournal()
 		}
-		return ErrConflict
+		return m.giveUp(ctx)
 	}
 	return m.restoreJournal(ctx, j)
+}
+
+// giveUp forgets an install whose setting the user changed since: it is theirs, and the next install starts from it. While one
+// of its fields still uses a PAC of Paperboat's, it stays a conflict.
+func (m *Manager) giveUp(ctx context.Context) error {
+	adapter, ok := m.adapter.(interface {
+		UsesOwnPAC(json.RawMessage) (bool, error)
+	})
+	if !ok {
+		return ErrConflict
+	}
+	now, err := m.adapter.Snapshot(ctx)
+	if err != nil {
+		return errors.Join(ErrConflict, err)
+	}
+	if used, err := adapter.UsesOwnPAC(now); err != nil || used {
+		return errors.Join(ErrConflict, err)
+	}
+	return m.removeJournal()
 }
 
 func validatePACURL(value string) error {
@@ -473,9 +492,15 @@ func UnsupportedOnly(err error) bool {
 	return allProxyLeaves(err, func(leaf error) bool { return leaf == ErrUnsupported })
 }
 
-// NothingToSet proves that err only says there is no setting Paperboat could make now: no desktop, or another proxy.
+// NothingToSet proves that err only says there is no setting Paperboat could make now: no desktop, another proxy, or one the
+// user changed since.
 func NothingToSet(err error) bool {
-	return allProxyLeaves(err, func(leaf error) bool { return leaf == ErrUnsupported || leaf == ErrOtherProxy })
+	return allProxyLeaves(err, func(leaf error) bool { return leaf == ErrUnsupported || leaf == ErrOtherProxy || leaf == ErrConflict })
+}
+
+// OnlyLeaf proves that err says nothing but want.
+func OnlyLeaf(err, want error) bool {
+	return allProxyLeaves(err, func(leaf error) bool { return leaf == want })
 }
 
 // Restore puts this user's setting back from the journal a stopped or crashed hostd left (uninstall). A setting changed

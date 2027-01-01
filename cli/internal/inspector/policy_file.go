@@ -4,8 +4,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/atomicfile"
 )
@@ -55,6 +57,13 @@ func (s *Store) RestorePolicies(path string) error {
 // Forget is Revoke for a resource whose capture setting the owner ended: its stored policy goes too.
 func (s *Store) Forget(resourceID string) error {
 	return s.Revoke(resourceID)
+}
+
+// Captured lists the resources that have a capture setting.
+func (s *Store) Captured() []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return slices.Collect(maps.Keys(s.policies))
 }
 
 // SaveWhile stops writing the policy file once running reports false. Stopping the runtime ends every temporary tunnel's

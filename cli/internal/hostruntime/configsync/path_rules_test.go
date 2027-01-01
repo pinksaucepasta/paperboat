@@ -369,7 +369,7 @@ func TestMappedSnapshotBoundsZeroByteEntriesAndHonorsCancellation(t *testing.T) 
 	}
 	policy := testRuntimeDescriptor().Policy
 	policy.ManifestMaxLines = 2
-	if _, err := m.Snapshot(policy, manifest, home, true); !errors.Is(err, ErrSnapshotInvalid) {
+	if _, err := m.Snapshot(policy, manifest, home, true); !errors.Is(err, ErrTooManyFiles) || !strings.Contains(err.Error(), "at most 2") {
 		t.Fatalf("unbounded zero-byte entries: %v", err)
 	}
 	ctx, cancel := context.WithCancel(context.Background())
@@ -379,9 +379,8 @@ func TestMappedSnapshotBoundsZeroByteEntriesAndHonorsCancellation(t *testing.T) 
 	}
 }
 
-// F21-170: a mapped file over the per-file bound (5 MiB by default) or the batch bound is reported as skipped by name and
-// reason while the files beside it still sync; it used to fail the whole snapshot with a nameless error (status
-// repository_unavailable).
+// A mapped file over the per-file or batch bound is reported as skipped by name and reason while the
+// files beside it still sync.
 func TestMappedSnapshotSkipsFilesOverTheBounds(t *testing.T) {
 	home := resolvedTempDir(t)
 	directory := resolvedTempDir(t)
@@ -696,8 +695,8 @@ func TestMappedReconcileReportsARepositoryLinkAndKeepsSyncingTheRest(t *testing.
 	}
 }
 
-// Flake on 8dd4c9ad35: go-git's racy-entry check reported the committed repository link as modified in the working tree
-// only (nothing staged); that entry was then validated as a file to publish and refused the whole repository.
+// go-git's racy-entry check can report the committed repository link as modified in the working tree
+// only (nothing staged); that entry must not be validated as a file to publish.
 func TestRepositoryBatchIgnoresWorkingTreeOnlyEntries(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("symlink creation needs privilege on Windows")

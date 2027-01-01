@@ -17,11 +17,12 @@ beforeEach(() => {
     const ids = Array.from({ length: Math.max(0, Math.min(limit, count - start)) }, (_, i) => start + i + 1)
     const next = start + limit < count ? String(start + limit) : undefined
     const base = sampleFor("GET /v1/selfhost/installations")
-    const item = (base.installations as object[])[0]
+    const item = (base.items as object[])[0]
     const data = {
       ...base,
-      pagination: { limit, offset: 0, total: count, next_offset: null, ...(next && { next_cursor: next }) },
-      installations: ids.map((n) => ({ ...item, installation_id: `i${n}`, node_id: `n${n}`, capability: "relay" })),
+      pagination: { limit, offset: 0, total: count, next_offset: null },
+      ...(next && { next_cursor: next }),
+      items: ids.map((n) => ({ ...item, installation_id: `i${n}`, node_id: `n${n}`, capability: "relay" })),
     }
     return Response.json({ data })
   }) as unknown as typeof fetch

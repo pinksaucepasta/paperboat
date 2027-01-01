@@ -14,8 +14,8 @@ import (
 	"github.com/pinksaucepasta/paperboat/shared/serverclock"
 )
 
-// A machine whose clock is 10 minutes fast or slow (X-27) reports sampled_at and the process start on the
-// server's clock: the server refused the whole heartbeat (400, machine offline) when they were ahead of its time.
+// A machine with a skewed clock reports sampled_at and the process start on the server's clock, or the
+// server refuses the whole heartbeat.
 func TestObservationTimesAreOnTheServerClockWhenTheMachineClockIsOff(t *testing.T) {
 	for _, skew := range []time.Duration{10 * time.Minute, -10 * time.Minute} {
 		serverNow := time.Now().Add(-skew) // the machine's clock reads skew ahead of this
@@ -63,8 +63,7 @@ func startedAt(v *struct {
 	return v.StartedAt
 }
 
-// The server takes a changed started_at within one boot only as a restart and answers 409 to everything after it. A clock
-// stepped 10 minutes while the process runs moves the offset, so the reported start must not move with it (X-27).
+// A clock stepped while the process runs moves the offset, so the reported start must not move.
 func TestProcessStartDoesNotMoveWhenTheClockIsSteppedLater(t *testing.T) {
 	t.Cleanup(func() { serverclock.Observe(time.Now().UTC().Format(http.TimeFormat), time.Now(), time.Now()) })
 	sent := time.Now()

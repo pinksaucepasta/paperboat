@@ -5,8 +5,8 @@ import (
 	"time"
 )
 
-// X-27: a machine whose clock is seconds behind the server's (below serverclock.Threshold, so not corrected) judged a
-// relay observed at the set's issue time as observed in the future and selected no relay.
+// A machine whose clock is seconds behind the server's (below serverclock.Threshold, so not corrected) must not
+// judge a relay observed at the set's issue time as observed in the future and select none.
 func TestEligibleToleratesAClockBehindTheServer(t *testing.T) {
 	server := time.Now()
 	node := func(observed time.Time) RegionalNode {

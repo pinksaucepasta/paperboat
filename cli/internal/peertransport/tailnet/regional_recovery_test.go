@@ -151,7 +151,7 @@ func TestRegionalStatusDoesNotExposePreparationErrorText(t *testing.T) {
 	node := RegionalNode{
 		NodeID: "relay_test", NodeGeneration: 1, ProcessEpoch: "epoch_test", Region: "test", FailureDomain: "domain_test",
 		Roles: []string{"relay"}, Transports: []string{"derp_quic"}, EndpointHost: "127.0.0.1", EndpointQUICPort: 443,
-		State: "ready", ObservedAt: now, ExpiresAt: now + 60, CapacityUsed: 1, CapacityObservedAt: now,
+		State: "ready", ObservedAt: now, ExpiresAt: now + 60, CapacityObservedAt: now,
 	}
 	a.regional = &RegionalCandidates{IssuedAt: now, ExpiresAt: now + 60, Nodes: []RegionalNode{node}}
 	a.relay.mu.Lock()
@@ -203,8 +203,8 @@ func TestRegionalStatusWithNoBoundPairReportsNothing(t *testing.T) {
 	}
 }
 
-// Regional recovery follows the pair last dialed successfully: it stayed on the first peer ever prepared and
-// pb status warned about that pair while the machines in use reached their relays (Linux test machine 2026-10-27).
+// Regional recovery follows the pair last dialed successfully, not the first peer ever prepared, so status
+// reflects the machines in use.
 func TestRegionalRecoveryFollowsTheLastDialedPair(t *testing.T) {
 	a := &Authority{}
 	r := &regionalRecovery{authority: a, engine: &failingRegionalEngine{cause: errors.New("unused")}, peerID: "machine_first"}
@@ -221,8 +221,8 @@ func TestRegionalRecoveryFollowsTheLastDialedPair(t *testing.T) {
 	}
 }
 
-// An unusable relay state shows only once it has lasted regionalWarningDelay (Tailscale's TimeToVisible): a
-// probe round between relays is not a warning.
+// An unusable relay state shows only once it has lasted regionalWarningDelay: a probe round between relays is not
+// a warning.
 func TestUnusableRelayIsReportedAfterTheWarningDelay(t *testing.T) {
 	previous := regionalWarningDelay
 	regionalWarningDelay = 200 * time.Millisecond
@@ -376,9 +376,9 @@ func (e *scriptedRegionalEngine) state() (attempts int, registered, released int
 	return e.attempts, e.registered, e.released
 }
 
-// After every relay refused admission, the loop tries them again on its own (no new grant, no restart): the
-// 22-minute wedge of F21-48 on Windows held the relay path until a daemon restart.
-// refusingRecovery is a recovery loop (not started) over one relay that refuses admission until engine.allow.
+// After every relay refused admission, the loop tries them again on its own (no new grant, no restart), so the
+// relay path is not held until a daemon restart. refusingRecovery is a recovery loop (not started) over one relay
+// that refuses admission until engine.allow.
 func refusingRecovery(t *testing.T) (*Authority, *regionalRecovery, *scriptedRegionalEngine) {
 	a, configuration, signer, _ := networkTestAuthority(t)
 	if err := a.Apply(t.Context(), networkToken(t, signer, configuration)); err != nil {
@@ -388,7 +388,7 @@ func refusingRecovery(t *testing.T) (*Authority, *regionalRecovery, *scriptedReg
 	node := RegionalNode{
 		NodeID: "relay_test", NodeGeneration: 1, ProcessEpoch: "epoch_test", Region: "test", FailureDomain: "domain_test",
 		Roles: []string{"relay"}, Transports: []string{"derp_quic"}, EndpointHost: "127.0.0.1", EndpointQUICPort: 443,
-		State: "ready", ObservedAt: now, ExpiresAt: now + 600, CapacityUsed: 1, CapacityObservedAt: now,
+		State: "ready", ObservedAt: now, ExpiresAt: now + 600, CapacityObservedAt: now,
 	}
 	a.regional = &RegionalCandidates{IssuedAt: now, ExpiresAt: now + 600, Nodes: []RegionalNode{node}}
 	a.relay.mu.Lock()
@@ -440,9 +440,10 @@ func TestRegionalRecoveryTriesRefusedRelaysAgainWithoutANewGrant(t *testing.T) {
 	engine.callback()
 }
 
-// G-45: while every relay refuses and renewals fail (the API was cut), the fence keeps asking for a fresh grant on
-// its backoff and tells Run a relay answered, so a renewal on its failure backoff retries now; once a relay accepts,
-// both typed admission events are on the recorder a PrepareRegional caller lent; the refused status is cleared.
+// While every relay refuses and renewals fail (the API is unreachable), the fence keeps asking for a fresh grant
+// on its backoff and tells Run a relay answered, so a renewal on its failure backoff retries now; once a relay
+// accepts, both typed admission events are on the recorder a PrepareRegional caller lent; the refused status is
+// cleared.
 func TestRegionalRefusalKeepsAskingForAGrantAndRecordsAdmissionEvents(t *testing.T) {
 	a, r, engine := refusingRecovery(t)
 	recorder := diagnostics.NewMemoryRecorder()
@@ -490,8 +491,8 @@ func TestRegionalRefusalKeepsAskingForAGrantAndRecordsAdmissionEvents(t *testing
 	}
 }
 
-// pbvm4 12-02: one relay refusing every grant about every 5 s made ~22 renewals a minute. Every refusal (fence sweep,
-// carrier dial or read) shares one jittered 2 s to 1 min backoff, reset only by an admission.
+// One relay refusing every grant every few seconds must not make many renewals a minute. Every refusal (fence
+// sweep, carrier dial or read) shares one jittered 2 s to 1 min backoff, reset only by an admission.
 func TestRelayRefusalsAskForAGrantOnABoundedBackoff(t *testing.T) {
 	var b refusalBackoff
 	now := time.Unix(1000, 0)
@@ -501,7 +502,7 @@ func TestRelayRefusalsAskForAGrantOnABoundedBackoff(t *testing.T) {
 			asks++
 		}
 	}
-	// 2+4+8+16+32 s, then a minute each (jittered 0.5x-1.5x): about 9; the old once-per-refusal path made 300.
+	// 2+4+8+16+32 s, then a minute each (jittered 0.5x-1.5x): about 9; once per refusal would make 300.
 	if asks > 14 {
 		t.Fatalf("%d grant requests in 5 minutes of refusals, want at most 14", asks)
 	}
@@ -543,11 +544,10 @@ func TestCarrierRefusalsShareTheAuthorityBackoff(t *testing.T) {
 	}
 }
 
-// G-45 (run 20261202T142649Z): every relay refused the machine, then its own identity changed (the forced refusal
-// rotates and restores the key; a real machine re-registers on ErrSelfMismatch), and installLocked dropped the
-// recovery loop (authority.go installLocked -> dropLocked). The next dial built a new loop with a zero fence, so
-// when relays admitted the machine relay_admission_restored was never written. The announced denial belongs to the
-// Authority and survives a new loop.
+// Every relay refused the machine, then its own identity changed (a re-registration on ErrSelfMismatch) and
+// installLocked dropped the recovery loop (installLocked -> dropLocked). The next dial builds a new loop with a
+// zero fence, and relay_admission_restored must still be written: the announced denial belongs to the Authority
+// and survives a new loop.
 func TestAdmissionRestoredIsRecordedByTheRecoveryLoopThatReplacedTheDenyingOne(t *testing.T) {
 	a, r, _ := refusingRecovery(t)
 	recorder := diagnostics.NewMemoryRecorder()

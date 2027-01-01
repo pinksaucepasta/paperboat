@@ -143,7 +143,7 @@ func platformConnPeer(conn net.Conn) (peer, error) {
 }
 
 // roleForUID: root = admin; in user mode the service's own account is admin (and so also the user); the recorded
-// login user = user; everyone else = other. No group makes an account admin (Fable B9: a macOS admin-group process
+// login user = user; everyone else = other. No group makes an account admin (a macOS admin-group process
 // needs no password, so it must still go through sudo). loginUser: uid is the recorded login user itself. Both come
 // from one read of the install record, which every call to the service pays for.
 func roleForUID(uid int) (role Role, loginUser bool) {

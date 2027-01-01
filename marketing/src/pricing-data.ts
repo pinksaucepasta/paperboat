@@ -1,8 +1,8 @@
 /**
- * What the pricing page compares (user pricing decisions 2026-10-22). Free and Pro have everything
+ * What the pricing page compares. Free and Pro have everything
  * for personal use and differ in limits, bandwidth (`plans` in site.ts) and who can open a public link; Team adds people.
  */
-import { auditRetention, flowLogRetention, plans, rawTunnels, speeds, addonPrices, addons, topUp } from "./site"
+import { auditRetention, flowLogRetention, plans, rawTunnels, speeds, samlAddon, topUp } from "./site"
 
 const limitCells = (key: "machines" | "publications" | "browserTerminals"): [PlanCell, PlanCell, PlanCell] => [
   plans[0][key],
@@ -77,10 +77,8 @@ export const featureGroups: { title: string; rows: { feature: string; cells: [Pl
       { feature: "Network flow logs kept for", cells: [false, flowLogRetention[1], flowLogRetention[2]] },
       { feature: "Team members with lasting access to shared machines", cells: [false, false, true] },
       { feature: "Roles: owner, admin, billing, auditor, member", cells: [false, false, true] },
-      {
-        feature: "Single sign-on (SAML, OIDC) and directory sync (SCIM), as add-ons",
-        cells: [false, false, "From $" + addons.sso + "/mo"],
-      },
+      { feature: "Company sign-in (OpenID Connect) and directory sync (SCIM 2.0)", cells: [false, false, true] },
+      { feature: "Company sign-in over SAML, as an add-on", cells: [false, false, samlAddon.price] },
       {
         feature: "Audit log export (CSV, JSON), and sending it to your server or S3 bucket",
         cells: [false, false, true],
@@ -107,11 +105,11 @@ export const faq = [
   },
   {
     q: "What happens when I use all my bandwidth?",
-    a: `Nothing stops. Traffic through our edges and relays is slowed to ${speeds.after[0]} on Free, or ${speeds.after[1]} on Pro and Team, until the month resets. Browser terminals and direct traffic are never slowed. On a paid plan you can add ${topUp.size} for ${topUp.price}. See <a href="/legal/acceptable-use/#fair-use">fair use</a>.`,
+    a: `Nothing stops. Traffic through our edges and relays is slowed to ${speeds.after[0]} on Free, or ${speeds.after[1]} on Pro and Team, until the month resets. Direct traffic is never slowed. Typing and output in browser terminals don't count and aren't slowed with it (they have their own abuse limit of 10 Mbit/s a workspace); files you upload from the browser do count. On a paid plan you can add ${topUp.size} for ${topUp.price}. See <a href="/legal/acceptable-use/#fair-use">fair use</a>.`,
   },
   {
     q: "Are features locked behind a paid plan?",
-    a: `Some. Terminals, SSH, files, private access, ENV, config sync, recordings and tunnels work on Free, within its limits. Pro opens public links to everyone and adds TCP and UDP tunnels, network flow logs and extra bandwidth. Team adds what a company needs: members, roles and audit log export, and, for any team size, single sign-on and directory sync as paid add-ons (${addonPrices}). A year of an add-on costs ${addons.yearlyMonths} months.`,
+    a: `Some. Terminals, SSH, files, private access, ENV, config sync, recordings and tunnels work on Free, within its limits. Pro opens public links to everyone and adds TCP and UDP tunnels, network flow logs and extra bandwidth. Team adds what a company needs: members, roles, audit log export, company sign-in with OpenID Connect and directory sync. SAML is a paid add-on (${samlAddon.price}); a year of it costs ${samlAddon.yearlyMonths} months.`,
   },
   {
     q: "Do I need Team to share with someone?",
@@ -123,7 +121,7 @@ export const faq = [
   },
   {
     q: "What if I run my own region?",
-    a: 'Traffic through it is not counted against your plan, and tunnels on it have no plan limit. <a href="/features/self-hosting/">Self-hosting</a> works on every plan, including Free.',
+    a: 'Traffic through it is not counted against your plan, and tunnels on it have no plan limit. It works on every plan, including Free. You can also run <a href="/features/self-hosting/">all of Paperboat</a> on your own servers for free, with no plan limits.',
   },
   {
     q: "What if a payment fails?",

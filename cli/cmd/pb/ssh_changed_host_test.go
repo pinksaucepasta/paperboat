@@ -17,10 +17,11 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 	"github.com/pinksaucepasta/paperboat/cli/internal/config"
 	"github.com/pinksaucepasta/paperboat/cli/internal/managedssh"
+	"github.com/pinksaucepasta/paperboat/cli/internal/tunnel"
 	"github.com/spf13/cobra"
 )
 
-// C066: after the target's host keys change, OpenSSH fails (exit 255) with its own known_hosts advice; pb
+// After the target's host keys change, OpenSSH fails (exit 255) with its own known_hosts advice; pb
 // ssh adds the exact pending identity and the trust-host command. Other failures add nothing.
 func TestManagedSSHNamesTheTrustHostCommandAfterAHostKeyChange(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -54,7 +55,7 @@ func TestManagedSSHNamesTheTrustHostCommandAfterAHostKeyChange(t *testing.T) {
 	}
 }
 
-// F5-10: a session closed by revocation says so: a signed-out CLI (401), a machine the account can no longer see (a
+// A session closed by revocation says so: a signed-out CLI (401), a machine the account can no longer see (a
 // withdrawn grant or share, a removed member: 404 user_machine_not_found; the host-key reads answer 404 for that and for an
 // ordinary missing pending set alike, so they cannot be the probe) and a machine still visible without managed_ssh. A
 // machine that is still usable, and other failures, say nothing.
@@ -106,7 +107,48 @@ func TestManagedSSHSaysAccessWasRevoked(t *testing.T) {
 	}
 }
 
-// F5-10: after `pb logout` this computer has no credentials, so no server can be asked; the session the host
+// A command that runs while its access is taken away says so, with the exit code and JSON code a lost connection has. A
+// connection that is only lost, or a server that does not answer, claims nothing.
+func TestExecSaysAccessWasRevokedOnlyWhenTheServerDoes(t *testing.T) {
+	status, body := 0, ""
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(status)
+		_, _ = io.WriteString(w, body)
+	}))
+	defer server.Close()
+	client := api.New(server.URL, config.Credential{AccessToken: "token"}, server.Client())
+	machine := api.UserMachine{ID: "machine_1", Alias: "studio"}
+	lost := errors.Join(tunnel.ErrTransportLost, io.EOF)
+	const unknown = "did not finish, so it may or may not have run"
+	for name, test := range map[string]struct {
+		status     int
+		body, want string
+		err        error
+	}{
+		"not shared any more":  {404, `{"error":{"code":"user_machine_not_found","message":"x"}}`, "access to studio was revoked: it is no longer shared with you. Ask its owner", lost},
+		"exec taken away":      {200, `{"data":{"id":"machine_1","ownership":"team","permissions":["files"]}}`, "access to studio was revoked: your account no longer has permission to use it. Ask its owner", lost},
+		"own machine removed":  {410, `{"error":{"code":"user_machine_removed","message":"x"}}`, "the machine was removed from your account", lost},
+		"only lost":            {200, `{"data":{"id":"machine_1","ownership":"team","permissions":["exec"]}}`, unknown, lost},
+		"server away":          {500, `{"error":{"code":"internal_error","message":"x"}}`, unknown, lost},
+		"the machine's answer": {404, `{"error":{"code":"user_machine_not_found","message":"x"}}`, "exceeded its time limit", &tunnel.RemoteExecError{Code: "exec_timeout"}},
+	} {
+		status, body = test.status, test.body
+		err := execAccessWithdrawn(t.Context(), client, machine, test.err)
+		var was, is interface{ ExitCode() int }
+		var before, text, stream bytes.Buffer
+		if !errors.As(finishExecResult(io.Discard, &before, "operation", false, false, 0, test.err), &was) ||
+			!errors.As(finishExecResult(io.Discard, &text, "operation", false, false, 0, err), &is) || was.ExitCode() != is.ExitCode() {
+			t.Fatalf("%s: the exit code changed", name)
+		}
+		_ = finishExecResult(&stream, io.Discard, "operation", true, false, 0, err)
+		if !strings.Contains(text.String(), test.want) || !strings.Contains(stream.String(), test.want) || !strings.Contains(stream.String(), `"transport_lost"`) {
+			t.Fatalf("%s: %q %q", name, text.String(), stream.String())
+		}
+	}
+}
+
+// After `pb logout` this computer has no credentials, so no server can be asked; the session the host
 // closed is still explained as a revocation.
 func TestManagedSSHSaysAccessWasRevokedWhenSignedOut(t *testing.T) {
 	var stderr bytes.Buffer
@@ -121,7 +163,7 @@ func TestManagedSSHSaysAccessWasRevokedWhenSignedOut(t *testing.T) {
 	}
 }
 
-// F5-10: a plain `ssh` through the managed config shows this ProxyCommand's stderr. The host closing the stream
+// A plain `ssh` through the managed config shows this ProxyCommand's stderr. The host closing the stream
 // while OpenSSH still holds it open, after `pb logout`, says the access was revoked.
 func TestSSHProxySaysAccessWasRevokedWhenTheHostClosedTheStream(t *testing.T) {
 	var stderr bytes.Buffer

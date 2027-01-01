@@ -12,9 +12,8 @@ import (
 
 // During pb update the next worker reports its generation before its attach replaces the old carrier,
 // and the old worker keeps reporting until it stops. Through that overlap the machine's recorded worker
-// generation only moves forward, and the old carrier keeps the machine's route current (migration 229
-// made the carrier valid, but runtime_carrier_current still required the exact generation, so every
-// helper route lookup found nothing until the attach).
+// generation only moves forward, and the old carrier keeps the machine's route current, or every
+// helper route lookup finds nothing until the attach.
 func TestWorkerHandoverKeepsTheRouteAndTheGenerationPostgres(t *testing.T) {
 	f := newAgentFixture(t, "handover")
 	// The placement pins f.node as primary: the attach otherwise orders the edges by a per-machine hash.

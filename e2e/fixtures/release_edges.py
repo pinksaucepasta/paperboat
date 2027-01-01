@@ -1,8 +1,7 @@
-"""The configured test environment's edges, for the rows that must name one (G-62, G-63): the release
-regions of the operator-local release config (`$E2E_RELEASE_CONFIG`, else
-`~/.config/paperboat-release/release.json`, the same config G-58 reads), each region's pbh edge container,
-its control_url and its configured public TCP idle timeout; and the tagged, dead-man-timed cut of one edge
-off the control server (G-62), ported from the deleted staging_edge_outage.py. Nothing here names a host,
+"""The configured test environment's edges, for the rows that must name one (G-62, G-63): the release regions of the
+file E2E_RELEASE_CONFIG names (the same one G-58 reads), each region's pbh edge container, its control_url and its
+configured public TCP idle timeout; and the tagged, dead-man-timed cut of one edge off the control server (G-62).
+Nothing here names a host,
 address or domain of its own: regions come from the config, the control server from the run's configured
 API URL, the cut address from resolving that name on the edge host.
 """
@@ -13,10 +12,10 @@ import subprocess
 from collections import namedtuple
 from pathlib import Path
 
-from e2e.core import verdict as V
+from e2e.core import config as settings, verdict as V
 
-SHAPE = 'a JSON object with non-empty "regions" (each with "name" and an ssh "host"), like deploy/release.example.json'
-EDGE = "--filter 'name=paperboat-pbh-.*-edge'"  # pbh's edge container (deploy/check-edges.sh, as G-58)
+SHAPE = 'a JSON object with non-empty "regions" (each with "name" and an ssh "host"), like tools/release/release.example.json'
+EDGE = "--filter 'name=paperboat-pbh-.*-edge'"  # pbh's edge container (tools/release/check-edges.sh, as G-58)
 CONTAINER = f"docker ps -q {EDGE} | head -1"
 NODE_SCAN = (f"docker ps -q {EDGE} | xargs -r docker inspect --format '{{{{range .Config.Env}}}}{{{{println .}}}}{{{{end}}}}'"
              " | grep -x 'PAPERBOAT_SENTRY_NODE=node_[0-9a-f-]*'")
@@ -28,7 +27,7 @@ Edge = namedtuple('Edge', 'region host container node control_url idle_seconds')
 
 
 def remote(host, script, timeout=120):
-    """(exit code, stdout and stderr) of a script on a release-config host (root over ssh, as deploy/release.py)."""
+    """(exit code, stdout and stderr) of a script on a release-config host (root over ssh, as tools/release/release.py)."""
     try:
         done = subprocess.run(['ssh', '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=10', host, script],
                               capture_output=True, text=True, timeout=timeout)
@@ -38,8 +37,8 @@ def remote(host, script, timeout=120):
 
 
 def config_path():
-    """The operator-local release config, resolved per call (a selftest can point E2E_RELEASE_CONFIG at its own file)."""
-    return Path(os.environ.get('E2E_RELEASE_CONFIG') or Path.home() / '.config' / 'paperboat-release' / 'release.json')
+    """The file E2E_RELEASE_CONFIG names, resolved per call."""
+    return Path(settings.setting('E2E_RELEASE_CONFIG'))
 
 
 def release_config():
@@ -47,8 +46,7 @@ def release_config():
     try:
         config = json.loads(path.read_text())
     except (OSError, ValueError) as problem:
-        raise V.SetupError(f'no usable release config at {path} (set E2E_RELEASE_CONFIG to its path or place it '
-                           f'there): it must be {SHAPE}: {problem}') from None
+        raise V.SetupError(f'no usable release config at {path} (E2E_RELEASE_CONFIG): it must be {SHAPE}: {problem}') from None
     if not config.get('regions'):
         raise V.SetupError(f'{path} (E2E_RELEASE_CONFIG) names no regions: it must be {SHAPE}')
     return config

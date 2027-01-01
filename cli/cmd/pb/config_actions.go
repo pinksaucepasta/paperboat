@@ -17,6 +17,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/identity"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
 	"github.com/pinksaucepasta/paperboat/cli/internal/managedssh"
+	"github.com/pinksaucepasta/paperboat/shared/configsync"
 	"github.com/spf13/cobra"
 )
 
@@ -144,11 +145,11 @@ func configApproveRevision(c *command.Context) error {
 	}
 	items, err := selectConfigEnvironments(status.Environments, target.id)
 	if err != nil || len(items) != 1 {
-		return errors.Join(errors.New("configuration revision is unavailable"), err)
+		return errors.Join(configSyncRefusal(target.name+" does not sync configuration. Run `pb config sync apply` on it first."), err)
 	}
 	item := items[0]
 	if item.RemoteRevision == "" || item.AssignmentVersion < 1 {
-		return errors.New("no reviewed configuration revision is pending")
+		return configSyncRefusal("No configuration revision of " + target.name + " is waiting for approval.")
 	}
 	if len(item.Review) > 0 && !c.Bool("json") {
 		fmt.Fprintf(c.Writer, "Revision %s changes:\n", item.RemoteRevision)
@@ -171,8 +172,7 @@ func configApproveRevision(c *command.Context) error {
 // observe the order configUnassign removes and (on server failure) reinstalls it.
 var configServiceManager = manageConfigService
 
-// manageConfigService installs or removes this machine's config sync worker. A failure names this step: unnamed it ended in the
-// generic "could not finish the command" (a Windows apply whose service step failed, X-36).
+// manageConfigService installs or removes this machine's config sync worker. A failure names this step.
 func manageConfigService(ctx context.Context, machineID string, install bool) error {
 	err := changeConfigService(ctx, machineID, install)
 	if err == nil || ctx.Err() != nil {
@@ -244,27 +244,70 @@ func configStatus(c *command.Context) error {
 		for _, line := range append(configSkippedLines(item), configConflictLines(item)...) {
 			fmt.Fprintln(c.Writer, line)
 		}
+		if request := item.TeamRequest; request != nil && request.Replaces != nil {
+			from, to := configSyncNames(*request.Replaces, request.RepositoryName, request.Branch)
+			fmt.Fprintf(c.Writer, "  Team %s wants to sync its config here from %s instead of %s. Run `pb config sync apply` on this machine to switch, or decline in the console.\n", request.TeamName, to, from)
+			continue
+		}
+		if request := item.TeamRequest; request != nil {
+			fmt.Fprintf(c.Writer, "  Team %s wants to sync its config here from %s. Run `pb config sync apply` on this machine to accept, or `pb config unassign %s` to decline.\n", request.TeamName, request.RepositoryName, name)
+			continue
+		}
+		if item.TeamFailure != "" {
+			fmt.Fprintf(c.Writer, "  The team's config sync did not start: %s\n", item.TeamFailure)
+		}
 		switch item.ErrorCode {
+		case "review_required":
+			fmt.Fprintf(c.Writer, "  Waiting for your yes: the repository has changes to %s. Run `pb config approve %s` to take them.\n", configReviewPaths(item.Review), name)
 		case "configuration_changed":
-			fmt.Fprintln(c.Writer, "  Configuration changed; run pb config sync apply on this machine to approve it.")
+			fmt.Fprintln(c.Writer, "  Waiting for your yes: the config sync files changed. Run `pb config sync apply` on this machine to approve them.")
 		case "configuration_invalid":
 			fmt.Fprintln(c.Writer, "  Fix this machine's config-sync.jsonc file, then run pb config sync validate and pb config sync apply.")
+		case "too_many_files":
+			fmt.Fprintln(c.Writer, "  The synced folders hold too many files (at most 20,000). Leave some out with \"exclude\" in the config sync file, then run pb config sync apply.")
 		case "repository_not_allowed":
 			fmt.Fprintln(c.Writer, "  The team's access policy does not let this machine use this repository. Run pb config sync apply on it.")
 		case "repository_unreachable":
-			fmt.Fprintln(c.Writer, "  The repository is gone, or GitHub no longer gives Paperboat access to it. Reconnect GitHub in the console, or choose another repository with pb config sync apply --repository.")
+			fmt.Fprintln(c.Writer, "  The repository is gone, or GitHub no longer gives Paperboat access to it. Reconnect GitHub in the console, or choose another repository with `pb config sync apply --repository <repository>`.")
 		}
 	}
 	return nil
 }
 
-// configSkippedLines names each file the machine left out of the sync and why (a link, an unsafe file, a name clash).
+// configReviewPaths names the first files that wait for approval.
+func configReviewPaths(review []api.ConfigSyncPathSummary) string {
+	if len(review) == 0 {
+		return "its files"
+	}
+	paths := make([]string, 0, 3)
+	for _, item := range review[:min(len(review), 3)] {
+		paths = append(paths, item.Path)
+	}
+	text := strings.Join(paths, ", ")
+	if more := len(review) - len(paths); more > 0 {
+		text += fmt.Sprintf(" and %d more", more)
+	}
+	return text
+}
+
+// configSkippedLines names each file the machine left out of the sync and why (a link, an unsafe file, a name clash), and each one
+// the repository replaced ("on_conflict": "repository_wins").
 func configSkippedLines(item api.ConfigSyncEnvironmentState) []string {
 	lines := make([]string, 0, len(item.Skipped))
 	for _, skipped := range item.Skipped {
+		if skipped.Reason == "repository_won" {
+			lines = append(lines, fmt.Sprintf("  replaced %s: the repository's version won; the machine's own is kept there at %s", skipped.Path, skipped.Detail))
+			continue
+		}
 		reason := strings.ReplaceAll(skipped.Reason, "_", " ")
 		if skipped.Reason == "owned_by_other_user" && skipped.Detail != "" {
 			reason = "owned by " + skipped.Detail + ", not you, Administrators or SYSTEM"
+		}
+		switch skipped.Reason {
+		case "max_file_bytes":
+			reason = "too large to sync (" + skipped.Detail + " per file); leave it out with \"exclude\", or make it smaller"
+		case "max_batch_bytes":
+			reason = "too much to sync (" + skipped.Detail + " in all); leave large files out with \"exclude\""
 		}
 		lines = append(lines, fmt.Sprintf("  skipped %s: %s", skipped.Path, reason))
 	}
@@ -539,25 +582,24 @@ func findConfigConflict(item api.ConfigSyncEnvironmentState, requested string) (
 	return api.ConfigSyncPathSummary{}, configSyncRefusal(fmt.Sprintf("%s has no configuration conflict at %q, so there is nothing to compare or resolve. Run `pb config status` to see current conflicts.", item.Alias, requested))
 }
 
-func resolveConfigRepository(items []api.ConfigRepository, requested string) (api.ConfigRepository, error) {
-	for _, item := range items {
-		if item.ID == requested {
-			return item, nil
+// namedConfigRepository finds a repository by its name, "owner/name" or "name". One's own comes before one a team's policy
+// gave a machine: that one is chosen by the policy, never by a name.
+func namedConfigRepository(items []api.ConfigRepository, name string) (api.ConfigRepository, error) {
+	for _, team := range []bool{false, true} {
+		var some []api.ConfigRepository
+		var names []string
+		for _, item := range items {
+			if (item.TeamID != "") == team {
+				some, names = append(some, item), append(names, item.DisplayName)
+			}
+		}
+		at, several := configsync.Named(name, names)
+		if several {
+			return api.ConfigRepository{}, configSyncRefusal(fmt.Sprintf("More than one connected repository is called %q. Write its whole name, like owner/name (see `pb config repository list`).", name))
+		}
+		if at >= 0 {
+			return some[at], nil
 		}
 	}
-	matches := make([]api.ConfigRepository, 0, 1)
-	for _, item := range items {
-		// A recipe names its repository by "owner/name" or by "name" (server recipes.repositoryNamesTx).
-		_, short, _ := strings.Cut(item.DisplayName, "/")
-		if strings.EqualFold(item.DisplayName, requested) || strings.EqualFold(item.ExternalRef, requested) || (short != "" && strings.EqualFold(short, requested)) {
-			matches = append(matches, item)
-		}
-	}
-	if len(matches) == 1 {
-		return matches[0], nil
-	}
-	if len(matches) > 1 {
-		return api.ConfigRepository{}, fmt.Errorf("config repository %q is ambiguous; use a stable repository ID", requested)
-	}
-	return api.ConfigRepository{}, fmt.Errorf("config repository %q was not found", requested)
+	return api.ConfigRepository{}, configSyncRefusal(fmt.Sprintf("No connected config repository is called %q. See `pb config repository list`, or connect it with `pb config repository connect`.", name))
 }

@@ -8,7 +8,7 @@ import (
 // sessionsReasonLimit bounds the reason in a "sessions failed" line (the host child reads lines of at most 1 KiB).
 const sessionsReasonLimit = 512
 
-// SessionsAnswerLine is paperboatd's answer to the host child's "sessions" request (contract A1): "sessions ok", or
+// SessionsAnswerLine is paperboatd's answer to the host child's "sessions" request: "sessions ok", or
 // "sessions failed <reason>" with the start's own error on one line, so hostd reports the real cause at once.
 func SessionsAnswerLine(err error) string {
 	if err == nil {

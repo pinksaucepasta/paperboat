@@ -22,9 +22,9 @@ type scopeConn struct {
 }
 
 // leaseEnd is why the lease ended, as the connection's error: revoked access is an admission failure; the client's
-// connection ending (the lease lives under the QUIC connection) or the lease being closed means the client is already
-// gone, which is a closed stream (net.ErrClosed), not a refusal. Read and Write once reported every lease end as an
-// admission error: a client that left as sshd ended audited its finished macOS session as failed (F5-12).
+// connection ending (the lease lives under the QUIC connection) or the lease being closed means the client is
+// already gone, which is a closed stream (net.ErrClosed), not a refusal, so a finished session is not audited as
+// failed.
 func (c *scopeConn) leaseEnd() error {
 	cause := c.lease.Check()
 	switch {
@@ -53,8 +53,8 @@ func (c *scopeConn) Write(p []byte) (int, error) {
 	return c.Conn.Write(p)
 }
 
-// CloseWrite sends the FIN; a lease that already ended makes it moot (see leaseEnd). Measured on a fresh Windows
-// carrier (F5-12): the late Windows sshd end let the client leave first and this returned a plain admission error.
+// CloseWrite sends the FIN; a lease that already ended makes it moot (see leaseEnd). The client can leave before
+// sshd's end arrives, which is not an admission error.
 func (c *scopeConn) CloseWrite() error {
 	if err := c.leaseEnd(); err != nil {
 		return err

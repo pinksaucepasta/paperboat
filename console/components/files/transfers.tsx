@@ -3,8 +3,8 @@
 import { useMutation, useQueryClient, type QueryKey } from "@tanstack/react-query"
 import { toast } from "sonner"
 import { cancelPhoneSend, meQuery, useApiQuery, useMachines, usePhones, useWorkspace } from "@/lib/api"
-import { cancelRequest, fileKeys, requestsQuery, waitingText, type InboxRequest } from "@/lib/files"
-import type { PhoneMachine } from "@/lib/phones"
+import { cancelRequest, fileKeys, transfersQuery, waitingText, type InboxRequest } from "@/lib/files"
+import { phoneSendWords, type PhoneMachine } from "@/lib/phones"
 import { RequestFileName } from "@/components/files/request-files"
 import { formatBytes } from "@/lib/format"
 import { pauseText, transferModesLive } from "@/lib/transfer-mode"
@@ -14,22 +14,20 @@ import { Button } from "@/components/button"
 import { SectionHeading } from "@/components/section"
 
 /**
- * Transfers in progress (approved Team Inbox requests that are sending, paused or failed), to or
- * from your machines, with how far each got. Paused ones say what they wait for. Files that a machine or storage keeps
- * for a computer that is offline are listed until they arrive; their sender can cancel them. So are
- * files a phone has not collected.
+ * Transfers in progress to or from your machines, plus files that a machine or storage keeps for an offline computer or
+ * a phone (their sender can cancel them).
  */
 export function Transfers({ scope }: { scope?: string | null }) {
   const workspace = useWorkspace()
   const { data: me } = useApiQuery(meQuery)
   const machines = useMachines()
   const requests = useApiQuery({
-    ...requestsQuery(workspace?.id ?? ""),
+    ...transfersQuery(workspace?.id ?? ""),
     enabled: Boolean(workspace) && transferModesLive.progress,
   })
   const phones = usePhones(workspace?.kind === "personal")
   const waiting = (phones.data ?? []).flatMap((phone) =>
-    phone.phone.waiting
+    phone.app.waiting
       .filter((send) => !scope || phone.id === scope || send.machine_id === scope)
       .map((send) => ({ phone, send })),
   )
@@ -111,7 +109,7 @@ function TransferRow({ request, from, to, mine }: { request: InboxRequest; from:
 }
 
 /** Files the phone has not collected yet, on the machine that keeps them. */
-function PhoneRow({ phone, send }: { phone: PhoneMachine; send: PhoneMachine["phone"]["waiting"][number] }) {
+function PhoneRow({ phone, send }: { phone: PhoneMachine; send: PhoneMachine["app"]["waiting"][number] }) {
   return (
     <div className="flex flex-wrap items-center gap-x-4 gap-y-2 py-3 text-sm">
       <div className="flex min-w-0 flex-1 flex-col gap-1">
@@ -128,8 +126,7 @@ function PhoneRow({ phone, send }: { phone: PhoneMachine; send: PhoneMachine["ph
           <span className="shrink-0 text-muted-foreground">to {phone.alias}</span>
         </div>
         <span className="text-xs text-muted-foreground">
-          {formatBytes(send.total_bytes)} · Waiting on {send.machine_name}, which must be on. If they do not arrive,
-          open Paperboat on {phone.alias}.
+          {formatBytes(send.total_bytes)} · {phoneSendWords(phone, send)}
         </span>
       </div>
       <Cancel call={() => cancelPhoneSend(phone.id, send.id)} changed={["machines"]} to={phone.alias} />
@@ -149,7 +146,7 @@ function Cancel({ call, changed, to }: { call: () => Promise<unknown>; changed: 
     onError: (error) => errorToast("Couldn’t cancel the send", error),
   })
   return (
-    <Button variant="secondary" disabled={cancel.isPending} onClick={() => cancel.mutate()}>
+    <Button variant="outline" disabled={cancel.isPending} onClick={() => cancel.mutate()}>
       Cancel
     </Button>
   )

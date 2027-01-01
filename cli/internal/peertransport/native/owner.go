@@ -1,15 +1,12 @@
-// Package native owns Paperboat QUIC sessions over signed Tailcat authority.
-// Application session ownership stays above the authorized carrier selection.
-//
-// Peer client cache rule: reuse the authority-owned client while its signed peer
-// identity is unchanged; relay/bootstrap hints do not define identity. Authority
-// revocation or identity replacement closes the affected client's flows immediately.
-// A failed pre-application transport (closed socket or lost QUIC handshake) keeps
-// the client, its peer and their path; only an unanswered WireGuard handshake is
-// restarted. A detected peer restart retires the idle client (or resets its peer
-// when flows still own it). Recheck current authority and retry the transport
-// failure while the caller's deadline allows. Never retry
-// authority, TLS, overload or caller cancellation; never replay application bytes.
+// Package native owns Paperboat QUIC sessions over signed Tailcat authority. Application session ownership stays
+// above the authorized carrier selection.
+// Peer client cache rule: reuse the authority-owned client while its signed peer identity is unchanged;
+// relay/bootstrap hints do not define identity. Authority revocation or identity replacement closes the affected
+// client's flows immediately. A failed pre-application transport (closed socket or lost QUIC handshake) keeps the
+// client, its peer and their path; only an unanswered WireGuard handshake is restarted. A detected peer restart
+// retires the idle client (or resets its peer when flows still own it). Recheck current authority and retry the
+// transport failure while the caller's deadline allows. Never retry authority, TLS, overload or caller
+// cancellation; never replay application bytes.
 package native
 
 import (
@@ -301,12 +298,12 @@ func (o *Owner) dialOnce(ctx context.Context, descriptor mesh.Addr, peerID strin
 	if err != nil {
 		return nil, o.dialFailure(ctx, peerID, "peer_authority", "peer_authority_failed", err)
 	}
-	// A peer whose own endpoints the signed configuration gives is reachable directly with no relay
-	// (PLAN 3b "Direct paths without a relay"); only a peer without them needs a usable relay first.
-	// A peer on this host with its endpoints never needs one: regional recovery bound to it probed a relay pair with
-	// itself and reported "No relay is usable" while every other machine had relays (Linux test machine 2026-10-27).
-	// A peer without its endpoints is reachable only through a relay, so with none ready within pathReadyBudget the dial
-	// is refused with what is missing (PathNotReadyError) instead of waiting for its deadline (F20-02/04).
+	// A peer whose own endpoints the signed configuration gives is reachable directly with no relay; only a peer
+	// without them needs a usable relay first. A peer on this host with its endpoints never needs one: regional
+	// recovery bound to it would probe a relay pair with itself and report "No relay is usable" while every other
+	// machine had relays. A peer without its endpoints is reachable only through a relay, so with none ready
+	// within pathReadyBudget the dial is refused with what is missing (PathNotReadyError) instead of waiting for
+	// its deadline.
 	hasEndpoints := o.authority.PeerHasEndpoints(peerID)
 	if !hasEndpoints && !o.authority.HasRelay() {
 		return nil, o.dialFailure(ctx, peerID, "peer_connect", "native_private_failed", &PathNotReadyError{})
@@ -494,9 +491,8 @@ func boundTLS(base *tls.Config, peer tailnet.NetworkBinding, server bool) *tls.C
 			return ErrInvalid
 		}
 		leaf := state.PeerCertificates[0]
-		// Both peers stamp and judge leaves on the server clock (F21-02), like Tailscale judges key expiry on control's
-		// time (~/ref/tailscale/ipn/ipnlocal/expiry.go); the leaf's NotBefore is backdated a minute (endpointidentity) for
-		// the skew below serverclock.Threshold that is not corrected.
+		// Both peers stamp and judge leaves on the server clock; the leaf's NotBefore is backdated a minute
+		// (endpointidentity) for the skew below serverclock.Threshold that is not corrected.
 		now := serverclock.Now()
 		if now.Before(leaf.NotBefore) || !now.Before(leaf.NotAfter) {
 			diagnosticlog.TryWarn("native peer certificate refused", "reason", "outside_validity", "peer", peer.EndpointID,

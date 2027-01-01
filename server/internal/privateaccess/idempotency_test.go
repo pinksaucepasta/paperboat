@@ -32,8 +32,8 @@ func (s *testIdempotency) Bind(_ context.Context, account, session, key, fingerp
 	return true, nil
 }
 
-// F21-54: an idempotency key bound on one server instance refuses a different body on another, keeps
-// accepting the same body, and frees itself when it expires. Before, each instance kept its own cache.
+// An idempotency key bound on one server instance refuses a different body on another, keeps
+// accepting the same body, and frees itself when it expires.
 func TestPrivateAccessIdempotencyKeyBindsAcrossInstancesOnPostgres(t *testing.T) {
 	dsn := strings.TrimSpace(os.Getenv("PAPERBOAT_TEST_DATABASE_DSN"))
 	if dsn == "" {

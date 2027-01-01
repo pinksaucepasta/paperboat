@@ -17,10 +17,10 @@ import (
 	"tailscale.com/types/key"
 )
 
-// F21-01: Paperboat unreachable for 10 minutes past the configuration's refresh hint. The daemon keeps its last
-// verified peers (machine_network scopes without expiry), retries with the failure backoff instead of every
-// 100 ms, and applies a revocation (a newer generation without the peer) as soon as it reconnects; a replayed
-// lower generation stays refused.
+// Paperboat unreachable for 10 minutes past the configuration's refresh hint. The daemon keeps its last verified
+// peers (machine_network scopes without expiry), retries with the failure backoff instead of every 100 ms, and
+// applies a revocation (a newer generation without the peer) as soon as it reconnects; a replayed lower generation
+// stays refused.
 func TestNetworkOutageKeepsPeersUntilARevocationArrives(t *testing.T) {
 	a, cfg, signer, _ := networkTestAuthority(t)
 	cfg.Self.Role, cfg.Self.MachineID, cfg.Self.MachineGeneration = "machine", cfg.Self.EndpointID, 1
@@ -80,8 +80,8 @@ func TestOnlyNetworkScopesMayLastUntilRevoked(t *testing.T) {
 	}
 }
 
-// F21-11: a host's offline session rights are machine_access accept scopes without expiry, at the deciding
-// policy version; Allows answers for them past the refresh hint.
+// A host's offline session rights are machine_access accept scopes without expiry, at the deciding policy version;
+// Allows answers for them past the refresh hint.
 func TestHostSessionRightsLastUntilRevoked(t *testing.T) {
 	a, cfg, signer, _ := networkTestAuthority(t)
 	cfg.Self.Role, cfg.Self.MachineID, cfg.Self.MachineGeneration = "machine", cfg.Self.EndpointID, 1
@@ -132,8 +132,8 @@ func (unreachableKeys) Lookup(context.Context, string) (ed25519.PublicKey, bool,
 	return nil, false, errors.New("paperboat unreachable")
 }
 
-// F21-01: a daemon restarted while Paperboat is unreachable (signing keys unreachable too) restores the
-// configuration it last verified and keeps its peers; an altered persisted file is refused.
+// A daemon restarted while Paperboat is unreachable (signing keys unreachable too) restores the configuration it
+// last verified and keeps its peers; an altered persisted file is refused.
 func TestRestartWithoutPaperboatRestoresTheLastVerifiedPeers(t *testing.T) {
 	a, cfg, signer, _ := networkTestAuthority(t)
 	cfg.Self.Role, cfg.Self.MachineID, cfg.Self.MachineGeneration = "machine", cfg.Self.EndpointID, 1
@@ -280,9 +280,8 @@ func TestConfigurationRequestsAskForUntilRevokedAuthority(t *testing.T) {
 	}
 }
 
-// Prod 2026-10-27: an engine refused (429) before its first configuration retried every second forever, because
-// the 1 s first-configuration cadence also capped the failure backoff (2 req/s per carrier install). Failures
-// before the first configuration back off like any other.
+// An engine refused (429) before its first configuration must not retry every second forever: failures before the
+// first configuration back off like any other, they are not capped at the 1 s first-configuration cadence.
 func TestRefusalsBeforeTheFirstConfigurationBackOff(t *testing.T) {
 	a, _, _, _ := networkTestAuthority(t)
 	requests, elapsed := 0, time.Duration(0)

@@ -15,14 +15,14 @@ import (
 	"tailscale.com/tailcfg"
 )
 
-// F5-10: the host closes the sessions of a withdrawn peer, then the path is cut. A relay grant that dropped the pair
-// would be presented to the relay one poll later and make it drop the pair at once, eating the close of a session the
-// host had not yet closed (device: one of two plain ssh sessions survived, the close frame never arrived). The
-// previous grant stays in force within the withdrawal grace; a grant that adds a pair is never held back.
+// The host closes the sessions of a withdrawn peer, then the path is cut. A relay grant that dropped the pair
+// would be presented to the relay one poll later and make it drop the pair at once, eating the close of a session
+// the host had not yet closed. The previous grant stays in force within the withdrawal grace; a grant that adds a
+// pair is never held back.
 func TestNarrowedRelayGrantWaitsForTheWithdrawalGrace(t *testing.T) {
 	a, cfg, signer, _ := networkTestAuthority(t)
 	now := time.Now().Unix()
-	node := RegionalNode{NodeID: "relay_withdrawal", NodeGeneration: 1, ProcessEpoch: "epoch_withdrawal", Region: "test", FailureDomain: "test", Roles: []string{"relay"}, Transports: []string{"derp_quic"}, EndpointHost: "relay.example.test", EndpointQUICPort: 443, State: "ready", ObservedAt: now, ExpiresAt: now + 60, CapacityUsed: 1, CapacityObservedAt: now}
+	node := RegionalNode{NodeID: "relay_withdrawal", NodeGeneration: 1, ProcessEpoch: "epoch_withdrawal", Region: "test", FailureDomain: "test", Roles: []string{"relay"}, Transports: []string{"derp_quic"}, EndpointHost: "relay.example.test", EndpointQUICPort: 443, State: "ready", ObservedAt: now, ExpiresAt: now + 60, CapacityObservedAt: now}
 	scope := derpquic.Scope{ResourceKind: "machine_access", ResourceID: "grant_test", ResourceGeneration: 1, Capability: "terminal", Direction: "dial", Port: 443, ExpiresAt: now + 300}
 	apply := func(c NetworkConfiguration, withPeer bool) string {
 		t.Helper()

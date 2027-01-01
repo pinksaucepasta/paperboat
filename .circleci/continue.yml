@@ -1,18 +1,13 @@
-# The jobs of a pipeline; .circleci/config.yml (the setup config) continues into this file. A new pipeline parameter goes in both files.
-#   - workflow `test`: every push to main, to a batch/** lane branch and to a ci/** branch (tools/ci-test.sh pushes one for a worktree's commit).
-#     A job whose group of jobs was green with the same inputs on an earlier commit ends at its second step (tools/ci_reuse.py; the keys are
-#     made once by the setup config and arrive as the parameter reuse_keys); the CI check of
-#     test.yml records the groups that are green on a commit.
-#   - workflow `skip`: instead of `test` when the commit changes only paths no test builds or runs (tools/ci_changes.py): the `policy` job
-#     (it reads marketing/: domains, doc links) and `gate`.
-#   - workflow `narrow`: started by tools/ci-test.sh through the API with a job, a go test -run pattern and a count, on a commit
-#     that is not pushed with a run of its own (its message has "[skip ci]").
+# The jobs, continued from config.yml. A new pipeline parameter goes in both files. Workflows:
+#   test     everything; a job that was green with the same inputs before is not run again (tools/ci/reuse.py)
+#   skip     when only files changed that no test reads (tools/ci/changes.py)
+#   narrow   one job, started by hand with the parameter `module`
 version: 2.1
 
 parameters:
   module:
     type: string
-    default: "" # tools/ci-job.sh job to run alone (shared cli relay edge helper server console admin smoke policy e2e e2e-multi); "" = the full `test` workflow
+    default: "" # tools/ci/job.sh job to run alone (shared cli relay edge helper server console admin smoke policy e2e e2e-multi); "" = the full `test` workflow
   run:
     type: string
     default: "" # go test -run pattern
@@ -24,10 +19,10 @@ parameters:
     default: "" # go test packages (space separated, default all); shards a module across pipelines
   lint:
     type: string
-    default: "" # LINT_ONLY=1: gofmt, vet, policy checks and extras only (circle-test.sh --lint)
+    default: "" # LINT_ONLY=1: gofmt, vet, policy checks and extras only
   shard:
     type: string
-    default: "" # shard jobs: 1-based shard (needs shards); ci-job.sh computes the package list itself,
+    default: "" # shard jobs: 1-based shard (needs shards); job.sh computes the package list itself,
   shards:
     type: string
     default: "" # shard jobs: shard count (needs shard); keeps long package lists out of the API call
@@ -36,10 +31,10 @@ parameters:
     default: "" # the ci/ branch holding the commit to test (an API run uses main's config and fetches it)
   skip_code:
     type: boolean
-    default: false # set by the setup config: tools/ci_changes.py found only skippable paths
+    default: false # set by the setup config: tools/ci/changes.py found only skippable paths
   reuse_keys:
     type: string
-    default: "" # set by the setup config: `group=key,...` (tools/ci_reuse.py plan); empty = no job is reused
+    default: "" # set by the setup config: `group=key,...` (tools/ci/reuse.py plan); empty = no job is reused
 
 jobs:
   ci:
@@ -93,39 +88,35 @@ jobs:
             [ -z "$REF" ] && { git log --oneline -1; exit 0; }
             [[ $REF =~ ^ci/[A-Za-z0-9._/-]+$ ]] || { echo "ref must be a ci/ branch"; exit 1; }
             git fetch -q origin "refs/heads/$REF" && git checkout -q FETCH_HEAD && git log --oneline -1
-      # A job group (tools/ci_reuse.py) that was green with these exact inputs is not run again: the job ends here, green, and says which commit
-      # was green. The test workflow only; a narrowed run (module set) always runs.
       - run:
           name: reuse a green result of the same inputs
           environment:
-            REUSE_KEYS: << pipeline.parameters.reuse_keys >> # made once by the setup config; the step only asks git whether its group has a green ref
+            REUSE_KEYS: << pipeline.parameters.reuse_keys >>
           command: |
             [ -z "<< pipeline.parameters.module >>" ] || exit 0
-            python3 tools/ci_reuse.py hit "$CIRCLE_JOB" && circleci-agent step halt
+            python3 tools/ci/reuse.py hit "$CIRCLE_JOB" && circleci-agent step halt
             exit 0
       - when:
           condition: << parameters.events >>
           steps:
             - attach_workspace:
                 at: .
-      - run: mkdir -p ~/.cache/go-build ~/go/pkg/mod # the cache paths exist for every job, Go or not
-      # Each run saves its own entry; the newest one of the job is restored (CircleCI keeps entries for 15 days). The Go release is in the key:
-      # a new release rebuilds every object, so restoring the old release's cache only adds to it (12 GiB grew to 24 GiB and filled the 4 vCPU disk).
+      - run: mkdir -p ~/.cache/go-build ~/go/pkg/mod
+      # The Go release is in the key: an older release's cache is of no use and only fills the disk.
       - restore_cache:
           keys:
             - go-<< parameters.job >>-{{ checksum ".go-version" }}-{{ checksum "go.work.sum" }}-
             - go-<< parameters.job >>-{{ checksum ".go-version" }}-
       - run: touch /tmp/go-cache-restored # the cache's age is measured from here (the trim step below)
       - run:
-          name: tools/ci-job.sh << parameters.job >>
+          name: tools/ci/job.sh << parameters.job >>
           no_output_timeout: 60m
-          # The whole output is also an artifact: the v2 API gives no step log, so it is how a failure is read later.
+          # The output is also kept as an artifact: CircleCI's API has no step logs.
           command: |
             set -o pipefail
             mkdir -p /tmp/ci-output /tmp/ci-results
-            tools/ci-job.sh << parameters.job >> 2>&1 | tee /tmp/ci-output/ci-job.log
-      # Only what this run (and the 2 h before it) used is saved: Go refreshes an entry's mtime on use when it is over 1 h old, so the
-      # entries nobody read in this run are older than the restore time. Without this every run only adds objects (12 -> 24 GiB filled the disk).
+            tools/ci/job.sh << parameters.job >> 2>&1 | tee /tmp/ci-output/job.log
+      # Go refreshes an entry's time when it is used, so what is older than this run was not needed. Otherwise the cache only grows.
       - run:
           name: keep only the Go build cache entries this run used
           command: |
@@ -141,14 +132,14 @@ jobs:
           path: /tmp/ci-output
           destination: ci-output
           when: always
-      - store_test_results: # JUnit XML of the Go tests (tools/ci-job.sh junit_results): the job's test list
+      - store_test_results: # JUnit XML of the Go tests (tools/ci/job.sh junit_results): the job's test list
           path: /tmp/ci-results
           when: always
       - store_artifacts: # every go test event, for the skip audit and for comparing runs; kept after a failure too
           path: gotest-events
           destination: gotest-events
           when: always
-      - store_artifacts: # the tests that failed and passed on retry (tools/flaky_issues.py reads them)
+      - store_artifacts: # the tests that failed and passed on retry (tools/ci/flaky_issues.py reads them)
           path: flaky
           destination: flaky
           when: always
@@ -168,7 +159,7 @@ workflows:
     when:
       and:
         - equal: ["", << pipeline.parameters.module >>]
-        - matches: {pattern: "^(main|batch/.*|ci/.*)$", value: << pipeline.git.branch >>}
+        - matches: {pattern: "^(main|batch/.*|ci/.*|gh-readonly-queue/.*)$", value: << pipeline.git.branch >>}
         - not: << pipeline.parameters.skip_code >>
     jobs:
       - ci: {name: shared, job: shared}
@@ -181,18 +172,26 @@ workflows:
       - ci: {name: cli-shard-5, job: cli, shard: "5", shards: "5"}
       - ci: {name: relay, job: relay}
       - ci: {name: edge, job: edge}
-      - ci: {name: helper, job: helper}
+      - ci: {name: helper-shard-1, job: helper, shard: "1", shards: "5"} # what each holds: helper_extras in tools/ci/job.sh
+      - ci: {name: helper-shard-2, job: helper, shard: "2", shards: "5"}
+      - ci: {name: helper-shard-3, job: helper, shard: "3", shards: "5"}
+      - ci: {name: helper-shard-4, job: helper, shard: "4", shards: "5"}
+      - ci: {name: helper-shard-5, job: helper, shard: "5", shards: "5"}
       - ci: {name: server-lint, job: server, lint: "1"}
       - ci: {name: server-shard-1, job: server, shard: "1", shards: "4"}
       - ci: {name: server-shard-2, job: server, shard: "2", shards: "4"}
       - ci: {name: server-shard-3, job: server, shard: "3", shards: "4"}
       - ci: {name: server-shard-4, job: server, shard: "4", shards: "4"}
-      - ci: {name: console, job: console}
+      - ci: {name: scim, job: scim} # the team directory against scim2-tester and a real authentik; only when server/ee/teamidentity changed (tools/ci/reuse.py ONLY)
+      - ci: {name: console-shard-1, job: console, shard: "1", shards: "4"} # what each holds: bun_module in tools/ci/job.sh
+      - ci: {name: console-shard-2, job: console, shard: "2", shards: "4"}
+      - ci: {name: console-shard-3, job: console, shard: "3", shards: "4"}
+      - ci: {name: console-shard-4, job: console, shard: "4", shards: "4"}
       - ci: {name: admin, job: admin}
       - ci: {name: core-web, job: core-web} # the core image with console and admin: owner signs up, every page opens
       - ci: {name: smoke, job: smoke, size: medium}
       - ci: {name: policy, job: policy, size: medium}
-      - ci: {name: e2e-shard-1, job: e2e, shard: "1", shards: "5"} # tools/ci-shard-circle.py E2E_SHARDS: balanced by the cells' measured seconds
+      - ci: {name: e2e-shard-1, job: e2e, shard: "1", shards: "5"} # tools/ci/shards.py E2E_SHARDS: balanced by the cells' measured seconds
       - ci: {name: e2e-shard-2, job: e2e, shard: "2", shards: "5"}
       - ci: {name: e2e-shard-3, job: e2e, shard: "3", shards: "5"}
       - ci: {name: e2e-shard-4, job: e2e, shard: "4", shards: "5"}
@@ -201,6 +200,7 @@ workflows:
       - ci: {name: e2e-team-services, job: e2e, run: "^TestE2ETeamServices$"} # one service for one team member, and nothing else of the machine
       - ci: {name: e2e-private-udp, job: e2e, run: "^TestE2EPrivateUDP$"} # private UDP between two machines, direct and relayed
       - ci: {name: e2e-scoped-token, job: e2e, run: "^TestE2EScopedToken$"} # a pb signed in with a scoped token
+      - ci: {name: e2e-console-tunnel, job: e2e, run: "^TestE2EConsoleTunnel$"} # tunnels the console asks a machine for, personal and team
       - ci: {name: e2e-edge-moves, job: e2e, run: "^TestE2EEdgeMoves$"} # a workspace's own edge whose IP address changes
       - ci: {name: e2e-shared-node, job: e2e, run: "^TestE2ETwoAccountsOneNode$"} # two accounts on one own node: domains, certificates, web, TCP and UDP
       - ci: {name: e2e-core-edition, job: e2e, run: "^TestE2ECoreEdition$"} # the server without server/ee: machines, terminals, tunnels, a team of two, and no plan
@@ -208,15 +208,23 @@ workflows:
       - ci: {name: e2e-update-idle-streams, job: e2e, run: "^TestE2EUpdateIdleStreams$"} # the same with idle streams, while another computer uses the machine
       - ci: {name: e2e-update-access, job: e2e, run: "^TestE2EUpdateAccess$"} # between two updates: new streams, access taken away on the old worker, workers killed
       - ci: {name: e2e-relay-restart, job: e2e, run: "^TestE2ERelayRestart$"} # an idle terminal and pb ssh through a relay deploy, direct and relayed
-      - ci: {name: e2e-multi, job: e2e-multi} # tools/e2e/run.sh: install one-liner in containers, 3 server instances
+      - ci: {name: e2e-bad-network, job: e2e, run: "^TestE2EBadNetwork$"} # typing into open terminals, direct and relayed, through loss, gaps, a new address, kills and a flood
+      - ci: {name: e2e-app-core, job: e2e, run: "^TestE2EAppCore$"} # the phone app's own core against the real server and a real computer
+      - ci: {name: e2e-device-tunnel, job: e2e, run: "^TestE2EDeviceTunnel$"} # a device without pb behind one machine, all names under a domain
+      - ci: {name: e2e-browser-terminal, job: e2e, run: "^TestE2EBrowserTerminal$"} # the console's WASM in Chrome on a real computer's terminal, through a lost connection
+      - ci: {name: e2e-member-removed, job: e2e, run: "^TestE2EMemberRemoved$"} # everything a removed member holds open on the team's computer ends
+      - ci: {name: e2e-member-removed-outage, job: e2e, run: "^TestE2EMemberRemovedAfterAnOutage$"} # the same in containers, relayed, after the server was away
+      - ci: {name: e2e-link-timing, job: e2e, run: "^TestE2ELinkTiming$"} # links serve, stop and come back after a restart, ten times each
+      - ci: {name: e2e-team-env, job: e2e, run: "^TestE2ETeamEnvReachesAMember$"} # a team's variables reach a member's computer, and stop after the removal
+      - ci: {name: e2e-multi, job: e2e-multi} # server/ee/e2e/multi/run.sh: install one-liner in containers, 3 server instances
       - ci:
           name: skip-audit
           job: skip-audit
           size: medium
           events: true
-          requires: [shared, cli-lint, cli-extras, cli-shard-1, cli-shard-2, cli-shard-3, cli-shard-4, cli-shard-5, relay, edge, helper, server-lint, server-shard-1, server-shard-2, server-shard-3, server-shard-4]
+          requires: [shared, cli-lint, cli-extras, cli-shard-1, cli-shard-2, cli-shard-3, cli-shard-4, cli-shard-5, relay, edge, helper-shard-1, helper-shard-2, helper-shard-3, helper-shard-4, helper-shard-5, server-lint, server-shard-1, server-shard-2, server-shard-3, server-shard-4]
       - gate:
-          requires: [shared, cli-lint, cli-extras, cli-shard-1, cli-shard-2, cli-shard-3, cli-shard-4, cli-shard-5, relay, edge, helper, server-lint, server-shard-1, server-shard-2, server-shard-3, server-shard-4, console, admin, core-web, smoke, policy, e2e-shard-1, e2e-shard-2, e2e-shard-3, e2e-shard-4, e2e-shard-5, e2e-services, e2e-team-services, e2e-private-udp, e2e-scoped-token, e2e-edge-moves, e2e-shared-node, e2e-core-edition, e2e-update-streams, e2e-update-idle-streams, e2e-update-access, e2e-relay-restart, e2e-multi, skip-audit]
+          requires: [shared, cli-lint, cli-extras, cli-shard-1, cli-shard-2, cli-shard-3, cli-shard-4, cli-shard-5, relay, edge, helper-shard-1, helper-shard-2, helper-shard-3, helper-shard-4, helper-shard-5, server-lint, server-shard-1, server-shard-2, server-shard-3, server-shard-4, scim, console-shard-1, console-shard-2, console-shard-3, console-shard-4, admin, core-web, smoke, policy, e2e-shard-1, e2e-shard-2, e2e-shard-3, e2e-shard-4, e2e-shard-5, e2e-services, e2e-team-services, e2e-private-udp, e2e-scoped-token, e2e-console-tunnel, e2e-edge-moves, e2e-shared-node, e2e-core-edition, e2e-update-streams, e2e-update-idle-streams, e2e-update-access, e2e-relay-restart, e2e-bad-network, e2e-app-core, e2e-device-tunnel, e2e-browser-terminal, e2e-member-removed, e2e-member-removed-outage, e2e-link-timing, e2e-team-env, e2e-multi, skip-audit]
   skip:
     when:
       and:
@@ -232,7 +240,7 @@ workflows:
         equal: ["", << pipeline.parameters.module >>]
     jobs:
       - ci:
-          name: narrow-<< pipeline.parameters.module >> # never a full job's name: its status must not stand for the full job (tools/ci_reuse.py records green groups)
+          name: narrow-<< pipeline.parameters.module >> # never a full job's name: its status must not stand for the full job (tools/ci/reuse.py records green groups)
           job: << pipeline.parameters.module >>
           run: << pipeline.parameters.run >>
           count: << pipeline.parameters.count >>

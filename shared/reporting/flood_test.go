@@ -190,7 +190,7 @@ func TestStuckDeviceSendsAtMostTheHourlyCapInAnyHour(t *testing.T) {
 	}
 }
 
-// One call site gets Tailscale's burst and refill, and the count of what was held back with the next event.
+// One call site gets a burst and a refill, and the count of what was held back with the next event.
 func TestLogCallSiteGetsABurstThenOneInTenMinutesWithTheCountHeldBack(t *testing.T) {
 	now := time.Unix(1_000_000, 0)
 	g := testGuard("", &now)

@@ -36,8 +36,7 @@ func (s *Server) SetKeys(keys map[string]ed25519.PublicKey) error {
 	return nil
 }
 
-// SetKeyRefresher installs the out-of-band refresh run when a grant names a key id this relay does not
-// trust (cloudflared token/jwks.go refetches once on a verify failure, at most once a minute).
+// SetKeyRefresher installs the out-of-band refresh run when a grant names a key id this relay does not trust.
 func (s *Server) SetKeyRefresher(refresh func() error) { s.refresher.Store(&refresh) }
 
 const keyRefreshInterval = time.Minute

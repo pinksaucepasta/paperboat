@@ -8,7 +8,6 @@ import (
 	"log"
 	"os"
 	"os/exec"
-	"path/filepath"
 	"strings"
 	"sync"
 	"time"
@@ -21,9 +20,9 @@ import (
 // trayIconBytes is the StatusNotifierItem pixmap: 24 px, the size panels draw it at without scaling (2 px a step).
 func trayIconBytes(icon tray.Icon, ink color.NRGBA) []byte { return tray.PanelPNG(icon, 24, ink) }
 
-// panelIsDark reports whether the panel the icon sits on is dark. StatusNotifierItem carries no hint and hosts do
-// not recolour pixmaps (NetBird client/ui/tray_theme_linux.go), so it is read from the desktop: GNOME Shell's top bar
-// is dark in every style; elsewhere the desktop portal's colour scheme, then Xfce's GTK theme name.
+// panelIsDark reports whether the panel the icon sits on is dark. StatusNotifierItem carries no hint and hosts do not
+// recolour pixmaps, so it is read from the desktop: GNOME Shell's top bar is dark in every style; elsewhere the desktop
+// portal's colour scheme, then Xfce's GTK theme name.
 func panelIsDark() bool {
 	desktop := strings.ToUpper(os.Getenv("XDG_CURRENT_DESKTOP"))
 	if strings.Contains(desktop, "GNOME") || strings.Contains(desktop, "UNITY") {
@@ -118,12 +117,8 @@ func (d *notifier) setup(click func(string)) {
 		return
 	}
 	d.conn, d.actions = conn, map[uint32]string{}
-	//paperboat:allow-source-policy raw-user-path owner=menubar reason=per-account-notification-icon-cache
-	if dir, err := os.UserCacheDir(); err == nil {
-		path := filepath.Join(dir, "Paperboat", "paperboat.png")
-		if os.MkdirAll(filepath.Dir(path), 0o700) == nil && os.WriteFile(path, tray.AppIconPNG(128), 0o600) == nil {
-			d.icon = path
-		}
+	if path, err := appFile("paperboat.png"); err == nil && os.WriteFile(path, tray.AppIconPNG(128), 0o600) == nil {
+		d.icon = path
 	}
 	_ = conn.AddMatchSignal(dbus.WithMatchInterface("org.freedesktop.Notifications"), dbus.WithMatchMember("ActionInvoked"))
 	_ = conn.AddMatchSignal(dbus.WithMatchInterface("org.freedesktop.Notifications"), dbus.WithMatchMember("NotificationClosed"))

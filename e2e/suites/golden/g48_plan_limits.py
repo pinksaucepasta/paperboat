@@ -1,7 +1,7 @@
 """G-48: the Free plan's limits and the size and rate bounds hold. Each refusal names its limit and leaves nothing behind;
 the sign-in endpoint answers 429 with Retry-After.
 
-PL-10 wraps tools/device-smoke/free_plan.py on this cell's own Free account and paired machine (e2e/fixtures/smokerun.py).
+PL-10 wraps checks/free_plan.py on this cell's own Free account and paired machine (e2e/fixtures/smokerun.py).
 PL-11, PL-13, PL-14 and PL-18 are probed with pb on that machine. Every refusal asserts a non-zero exit, that the refused
 thing was not created, and that no raw Go error reached the output. PL-17 runs last: its burst blocks sign-in from this
 host's network for about a minute."""
@@ -46,12 +46,12 @@ def synced(machine, root, name):
         asserts=['free_plan.py: the paired machine is online with terminal and exec on the Free plan, with no plan gate event',
                  'a public TCP tunnel on the Free plan is refused with the Pro wording, and no tunnel is created',
                  'an ENV name of 129 bytes and an ENV value over 256 KiB are refused and neither is listed; a small ENV value still sets',
-                 'a 4.9 MiB config file syncs to the machine; a 5 MiB + 1 byte file does not',
+                 'a 24.9 MiB config file syncs to the machine; a 25 MiB + 1 byte file does not',
                  'a temporary tunnel with --ttl 25h is refused naming the 24 h maximum and makes no temporary tunnel; a 2 minute temporary tunnel closes on time and its URL stops serving',
                  'a burst of sign-in requests from this network gets 429 rate_limited with a Retry-After of at least 1 s'],
         timeout=2400, needs=['account', 'devices:1'],
         breaks={'machine-offline': 'the machine is taken offline before the Free plan check',
-                'small-file-not-pushed': 'the 4.9 MiB file is never pushed, so the sync has nothing to deliver',
+                'small-file-not-pushed': 'the 24.9 MiB file is never pushed, so the sync has nothing to deliver',
                 'burst-skipped': 'the sign-in burst is never sent'})
 def run(t):
     account = t.account()
@@ -97,21 +97,21 @@ def run(t):
         t.check(S.NAME_129 not in listing and 'G48_BIG' not in listing, 'a refused ENV name or value is listed')
 
     root = f'{machine.workdir}/g48-config'
-    with t.setup('a config repository with a 4.9 MiB file and a 5 MiB + 1 byte file'):
+    with t.setup('a config repository with a 24.9 MiB file and a 25 MiB + 1 byte file'):
         machine.sh(S.repo_script(root, ok=not t.broken('small-file-not-pushed')), timeout=900).ok()
         connected = common.pb_json(t, machine, 'config', 'repository', 'connect', f'{root}/repo.git', '--name',
                                    t.unique('g48cfg'), '--json', timeout=120)
         out = f'{root}/out'
         path = machine.pb('config', 'sync', 'path', timeout=60).stdout.strip()
         machine.sh(f'mkdir -p "$(dirname {shlex.quote(path)})" {shlex.quote(out)}', timeout=60).ok()
-        machine.sh(f'cat > {shlex.quote(path)}', input=S.machine_file(connected['repository']['id'], out).encode(), timeout=60).ok()
+        machine.sh(f'cat > {shlex.quote(path)}', input=S.machine_file(connected['repository']['display_name'], out).encode(), timeout=60).ok()
         t.cleanup(lambda: machine.sh(f'rm -f {shlex.quote(path)}', timeout=60), 'the config sync file')
         common.config_sync_apply(t, machine)  # the worker starts only on `apply`; a written file alone syncs nothing
 
-    with t.step('a 4.9 MiB config file syncs; a 5 MiB + 1 byte file does not', independent=True):
-        t.wait_until(lambda: synced(machine, root, 'ok.bin'), SYNC_BOUND, '4.9 MiB file to sync to the machine', interval=10)
+    with t.step('a 24.9 MiB config file syncs; a 25 MiB + 1 byte file does not', independent=True):
+        t.wait_until(lambda: synced(machine, root, 'ok.bin'), SYNC_BOUND, '24.9 MiB file to sync to the machine', interval=10)
         t.check(machine.sh(f'test -e {shlex.quote(out)}/big.bin', timeout=60).code != 0,
-                'the 5 MiB + 1 byte file arrived on the machine')
+                'the 25 MiB + 1 byte file arrived on the machine')
 
     with t.step('--ttl above 24h is refused and makes no temporary', independent=True):
         t.equal(len(temporaries(t, machine)), 0, 'temporary tunnels before the refusal')

@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Shared with other apps: the Inbox and what is written into Downloads/Paperboat by path (open / share). -->
+<paths>
+    <files-path name="inbox" path="Inbox/" />
+    <external-path name="downloads" path="Download/Paperboat/" />
+</paths>

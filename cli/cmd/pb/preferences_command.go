@@ -1,7 +1,6 @@
 package main
 
 import (
-	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -25,7 +24,7 @@ func customizationCommand() *cobra.Command {
 	root := &cobra.Command{Use: "customize", Short: "Import, check or reset local shortcuts, command defaults and appearance", Args: commandArgs(cobra.NoArgs), RunE: func(c *cobra.Command, _ []string) error { return c.Help() }}
 	root.Long = `Local shortcuts, command defaults, themes, accent colors, keybindings,
 list density, home order and visibility, favorite actions, columns and tunnel panels.
-Edit them with pb config. In the editor, changes stay in a draft until Save changes; leaving a changed draft offers discard.
+Edit them with pb config. In the editor, changes stay in a draft until Save changes; leaving a changed draft asks whether to save it.
 Preferences are stored alongside the selected CLI config in a .preferences.json file.
 They are local only and are not synchronized to the account.
 
@@ -197,12 +196,6 @@ func preferencePick(c *cobra.Command, title string, values []string, current str
 	choice, err := chooseHomeAction(c, title, items)
 	return choice.ID, err
 }
-func preferenceDirty(a, b preferences.Document) bool {
-	x, _ := json.Marshal(a)
-	y, _ := json.Marshal(b)
-	return !bytes.Equal(x, y)
-}
-
 func sortedPreferenceNames[T any](values map[string]T) []string {
 	names := make([]string, 0, len(values))
 	for name := range values {
@@ -292,11 +285,18 @@ func editPreferenceOrder(c *cobra.Command, title string, all []string, labels ma
 	}
 }
 
+func accentDescription(tui preferences.TUI) string {
+	if tui.Theme == "mono" {
+		return orNone(tui.Accent) + " · not used with the mono theme"
+	}
+	return orNone(tui.Accent)
+}
+
 func editPreferenceAppearance(c *cobra.Command, doc *preferences.Document) error {
 	baseCtx := c.Context()
 	for {
 		c.SetContext(preferences.WithContext(baseCtx, *doc))
-		item, err := chooseHomeAction(c, "Appearance", []selector.Item{{ID: "theme", Title: "Theme", Description: doc.TUI.Theme}, {ID: "accent", Title: "Accent color", Description: orNone(doc.TUI.Accent)}, {ID: "density", Title: "List density", Description: doc.TUI.Density}, {ID: "mouse", Title: "Mouse", Description: doc.TUI.Mouse + " · click selects, double-click opens"}, {ID: "done", Title: "Done", Action: true}})
+		item, err := chooseHomeActionIn(c, "Appearance", "How pb's own screens look. A change shows here at once; other pb commands follow after Save.", []selector.Item{{ID: "theme", Title: "Theme", Description: doc.TUI.Theme}, {ID: "accent", Title: "Accent color", Description: accentDescription(doc.TUI)}, {ID: "density", Title: "List density", Description: doc.TUI.Density}, {ID: "mouse", Title: "Mouse", Description: doc.TUI.Mouse + " · click selects, double-click opens"}, {ID: "done", Title: "Done", Action: true}})
 		if err != nil {
 			return err
 		}
@@ -375,11 +375,11 @@ func editPreferenceKeys(c *cobra.Command, doc *preferences.Document) error {
 	}
 }
 
-var preferenceColumnCatalog = map[string][]string{"machines": preferences.ColumnIDs("machines"), "sessions": preferences.ColumnIDs("sessions"), "tunnels": preferences.ColumnIDs("tunnels")}
+var preferenceColumnCatalog = map[string][]string{"machines": preferences.ColumnIDs("machines"), "sessions": preferences.ColumnIDs("sessions")}
 
 func editPreferenceFields(c *cobra.Command, doc *preferences.Document) error {
 	for {
-		choice, err := chooseHomeAction(c, "Columns & panels", []selector.Item{{ID: "machines", Title: "Machine details"}, {ID: "sessions", Title: "Session details"}, {ID: "tunnels", Title: "Tunnel list details"}, {ID: "panels", Title: "Live tunnel panels", Description: "URL, status, errors, and controls always remain visible"}, {ID: "done", Title: "Done", Action: true}})
+		choice, err := chooseHomeActionIn(c, "Columns & panels", "The lists pb shows and the screen of a running tunnel.", []selector.Item{{ID: "machines", Title: "Machine details"}, {ID: "sessions", Title: "Session details"}, {ID: "panels", Title: "Live tunnel panels", Description: "URL, status, errors, and controls always remain visible"}, {ID: "done", Title: "Done", Action: true}})
 		if err != nil {
 			return err
 		}

@@ -247,8 +247,8 @@ func TestInstallWithoutRecordLeavesServiceManagerAlone(t *testing.T) {
 	}
 }
 
-// P-07: an uninstall leaves no empty ENV directory (/etc/paperboat on Linux and macOS, ~/.config/paperboat for a
-// plain user, %ProgramData%\Paperboat on Windows), and keeps one that still holds anything.
+// An uninstall leaves no empty ENV directory (/etc/paperboat on Linux and macOS, ~/.config/paperboat for a plain user,
+// %ProgramData%\Paperboat on Windows), and keeps one that still holds anything.
 func TestPruneDirRemovesOnlyAnEmptyDataDir(t *testing.T) {
 	for _, goos := range []string{"linux", "darwin", "windows"} {
 		e := testEnv(t, goos, nil)

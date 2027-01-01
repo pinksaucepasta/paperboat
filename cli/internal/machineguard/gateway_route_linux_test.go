@@ -15,8 +15,8 @@ import (
 	"time"
 )
 
-// F23-01: one gateway listener shared by two OS users hands each connection to the daemon of the uid that opened
-// it, never to the other; a uid without a route gets the refusal page on port 80 and reaches no daemon.
+// One gateway listener shared by two OS users hands each connection to the daemon of the uid that opened it, never to
+// the other; a uid without a route gets the refusal page on port 80 and reaches no daemon.
 func TestGatewayRoutesEachConnectionToItsUsersDaemon(t *testing.T) {
 	listener, err := net.Listen("tcp4", "127.0.0.1:0")
 	if err != nil {
@@ -119,9 +119,8 @@ func TestGatewayRoutesEachConnectionToItsUsersDaemon(t *testing.T) {
 	}
 }
 
-// F23-01 on a device: as root with PB_TWO_USER_UIDS=<a>,<b> (the a test VM two-user container), each OS user's own
-// process connects to one shared gateway listener on 127.100.0.1 and the kernel-attributed handoff must reach
-// only that user's daemon end, 20 rounds each.
+// On a device: as root with PB_TWO_USER_UIDS=<a>,<b>, each OS user's own process connects to one shared gateway
+// listener on 127.100.0.1 and the kernel-attributed handoff must reach only that user's daemon end, 20 rounds each.
 func TestGatewayRoutesTwoOSUsersOnDevice(t *testing.T) {
 	uids := strings.Split(os.Getenv("PB_TWO_USER_UIDS"), ",")
 	if os.Geteuid() != 0 || len(uids) != 2 {

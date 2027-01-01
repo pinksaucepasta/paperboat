@@ -24,7 +24,7 @@ const (
 // PhoneID, the delivery RequestID the asked machine keeps for that phone.
 type SealedList struct {
 	RequestID      string `json:"request_id"`
-	PhoneID        string `json:"phone_id,omitempty"`
+	PhoneID        string `json:"app_id,omitempty"`
 	ManifestDigest string `json:"manifest_digest,omitempty"`
 	SealedManifest []byte `json:"sealed_manifest,omitempty"`
 	SealedKey      []byte `json:"sealed_key,omitempty"`

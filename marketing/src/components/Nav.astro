@@ -1,9 +1,7 @@
 ---
 import Lockup from "../../../brand/src/components/Lockup.astro"
 import Icon from "./Icon.astro"
-import { posts } from "../blog"
-import { boatPath } from "../site"
-import { consoleUrl, githubPath, sourceUrl } from "../site"
+import { consoleUrl, githubPath, linkTarget, sourceUrl } from "../site"
 import { features, featureGroups, useCases } from "../features"
 import { topLinks } from "../nav"
 const here = Astro.url.pathname
@@ -13,12 +11,8 @@ const group = (title: string): Group => ({
   title,
   items: features.filter((item) => item.group === title).map((item) => ({ ...item, href: `/features/${item.slug}/` })),
 })
-const [work, online, setup] = featureGroups.map(group)
-setup.items.push({ href: "/apps/", name: "Apps", line: "Menu bar, web console and Android" })
+const menuColumns = featureGroups.map(group)
 const cases = useCases.map((item) => ({ ...item, href: `/use-cases/${item.slug}/` }))
-// The short "Put things online" column goes last, with the newest blog post under it.
-const [latest] = await posts()
-const menuColumns = [work, setup, online]
 ---
 
 <header class="nav" data-nav>
@@ -35,7 +29,12 @@ const menuColumns = [work, setup, online]
         Features
         <Icon name="caret-down" size={12} class="caret" />
       </button>
-      {topLinks.map((link) => <a class="nav-link wide-only" href={link.href} aria-current={current(link.href)}>
+      {topLinks.map((link) => <a
+        class="nav-link wide-only"
+        href={link.href}
+        {...linkTarget(link.href)}
+        aria-current={current(link.href)}
+      >
         {link.label}
       </a>)}
     </nav>
@@ -64,7 +63,7 @@ const menuColumns = [work, setup, online]
 
   <div class="menu" id="nav-menu" hidden>
     <div class="menu-inner">
-      {menuColumns.map((group, index) => <div class="menu-group">
+      {menuColumns.map((group) => <div class="menu-group">
         <p class="menu-title d-mono">{group.title}</p>
         <ul>
           {group.items.map((item) => <li>
@@ -74,20 +73,10 @@ const menuColumns = [work, setup, online]
             </a>
           </li>)}
         </ul>
-        {index === menuColumns.length - 1 && <a class="spot" href={`/blog/${latest.id}/`}>
-          <span class="spot-art" aria-hidden="true">
-            <svg viewBox="0 0 600 360"><path fill-rule="evenodd" fill="currentColor" d={boatPath} /></svg>
-          </span>
-          <span class="spot-text">
-            <span class="spot-tag d-mono">From the blog</span>
-            <span class="menu-name">{latest.data.title}</span>
-            <span class="menu-line">{latest.data.description}</span>
-          </span>
-        </a>}
       </div>)}
       <ul class="menu-top">
         {topLinks.map((link) => <li>
-          <a class="menu-item" href={link.href}>
+          <a class="menu-item" href={link.href} {...linkTarget(link.href)}>
             <span class="menu-name">{link.label}</span>
           </a>
         </li>)}
@@ -115,7 +104,7 @@ const menuColumns = [work, setup, online]
 </header>
 
 <script is:inline define:vars={{ consoleUrl }}>
-  // Ask the console (same site, so its session cookie goes along) whether the visitor is signed in; tailscale.com's self/external design.
+  // Ask the console (same site, so its session cookie goes along) whether the visitor is signed in.
   fetch(new URL("/api/self/external", consoleUrl), { credentials: "include", signal: AbortSignal.timeout(3000) })
     .then((response) => (response.ok ? response.json() : null))
     .then((body) => {
@@ -234,7 +223,7 @@ const menuColumns = [work, setup, online]
       0 1px 2px rgb(20 20 20 / 0.06);
   }
 
-  @media (max-width: 420px), (min-width: 960px) and (max-width: 1039px) {
+  @media (max-width: 640px), (min-width: 960px) and (max-width: 1039px) {
     .gh span {
       display: none;
     }
@@ -342,10 +331,6 @@ const menuColumns = [work, setup, online]
     color: var(--fog);
   }
 
-  .spot {
-    display: none;
-  }
-
   .menu-foot {
     order: 1;
     display: grid;
@@ -406,7 +391,7 @@ const menuColumns = [work, setup, online]
 
     .menu {
       inset: calc(var(--header) - 6px) auto auto 50%;
-      width: min(1080px, calc(100% - 48px));
+      width: min(1240px, calc(100% - 48px));
       max-height: calc(100dvh - var(--header) - 16px);
       transform: translateX(-50%);
       border: 0.5px solid var(--rule);
@@ -427,52 +412,16 @@ const menuColumns = [work, setup, online]
     .menu-inner {
       grid-template-columns: repeat(3, minmax(0, 1fr));
       gap: 0 var(--s6);
-      padding: 28px 28px 0;
+      padding: 26px 28px 0;
+    }
+
+    .menu-item {
+      padding-block: 9px;
     }
 
     .menu-line {
       display: block;
-    }
-
-    .spot {
-      display: block;
-      margin-top: var(--s4);
-      border: 0.5px solid var(--rule);
-      border-radius: 12px;
-      overflow: hidden;
-      background: var(--surface);
-      transition: border-color 0.12s;
-    }
-
-    .spot:hover {
-      border-color: color-mix(in srgb, var(--ink) 25%, transparent);
-    }
-
-    /* The app icon: the white boat on the logo's blue gradient. */
-    .spot-art {
-      display: grid;
-      place-items: center;
-      height: 112px;
-      background: linear-gradient(to bottom, #4275f8, #1d52eb 55%, #0f3dd8);
-      color: #fff;
-    }
-
-    .spot-art svg {
-      width: 64px;
-      filter: drop-shadow(0 2px 4px rgb(0 0 40 / 0.25));
-    }
-
-    .spot-text {
-      display: grid;
-      gap: 2px;
-      padding: 14px 16px 16px;
-    }
-
-    .spot-tag {
-      font-size: var(--text-tiny);
-      letter-spacing: 0.08em;
-      text-transform: uppercase;
-      color: var(--cobalt);
+      text-wrap: balance;
     }
 
     .menu-foot {
@@ -480,8 +429,8 @@ const menuColumns = [work, setup, online]
       grid-template-columns: repeat(3, minmax(0, 1fr));
       align-items: start;
       gap: 0 var(--s6);
-      margin: var(--s5) -28px 0;
-      padding: 16px 28px 18px;
+      margin: var(--s4) -28px 0;
+      padding: 8px 28px 12px;
       border-top: 0.5px solid var(--rule);
       background: var(--surface);
     }
@@ -496,6 +445,27 @@ const menuColumns = [work, setup, online]
 
     .cases .menu-item:hover {
       background: var(--paper);
+    }
+  }
+
+  /* A low window: the whole menu still shows without scrolling. */
+  @media (min-width: 960px) and (max-height: 800px) {
+    .menu-inner {
+      padding-top: 20px;
+    }
+
+    .menu-item {
+      gap: 1px;
+      padding-block: 5px;
+    }
+
+    .menu-line {
+      line-height: 1.35;
+    }
+
+    .menu-foot {
+      margin-top: var(--s3);
+      padding-block: 4px 10px;
     }
   }
 </style>

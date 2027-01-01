@@ -184,7 +184,7 @@ class WindowsPairConfirmsTheAccount(unittest.TestCase):
         return device, calls
 
     def test_an_account_question_is_answered_once(self):
-        account = 'user_8f1939da-8875-405d-a218-20148ae0766d'
+        account = 'user_10000000-0000-4000-8000-000000000043'
         asked = base.Result(1, '{"ok":false,"error":{"message":"cause: pb pair asks an administrator to confirm the account '
                                f'managed SSH trusts; outside a terminal pass --yes --account {account}"}}', '')
         paired = base.Result(0, '{"ok":true,"data":{"machine_id":"machine_ef9133cd-0542-42ce-9f89-9ef95e6d7846"}}', '')

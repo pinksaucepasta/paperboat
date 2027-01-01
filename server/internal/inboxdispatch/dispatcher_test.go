@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -103,6 +104,28 @@ func TestSizeLearnsOnlyTheSize(t *testing.T) {
 	}
 }
 
+type countingTransport struct {
+	next  http.RoundTripper
+	calls atomic.Int32
+}
+
+func (c *countingTransport) RoundTrip(r *http.Request) (*http.Response, error) {
+	c.calls.Add(1)
+	return c.next.RoundTrip(r)
+}
+
+// The server's client wraps its transport, which dials the edge that serves the machine: every request goes through it.
+func TestRequestsUseTheClientsOwnTransport(t *testing.T) {
+	dispatcher, _ := dispatcherFor(t, &fakeMachine{handler: func(w http.ResponseWriter, _ *http.Request, _ mint.CredentialClaims) {
+		w.Header().Set("Content-Length", "11")
+	}})
+	transport := &countingTransport{next: dispatcher.client.Transport}
+	dispatcher.client.Transport = transport
+	if _, err := dispatcher.Size(t.Context(), request()); err != nil || transport.calls.Load() != 1 {
+		t.Fatalf("err=%v, requests through the client's transport = %d, want 1", err, transport.calls.Load())
+	}
+}
+
 func TestHoldNamesTheAppAndDeliveryAndMapsAnswers(t *testing.T) {
 	answer, body := http.StatusOK, `{"size":11}`
 	machine := &fakeMachine{handler: func(w http.ResponseWriter, r *http.Request, claims mint.CredentialClaims) {
@@ -119,6 +142,7 @@ func TestHoldNamesTheAppAndDeliveryAndMapsAnswers(t *testing.T) {
 		t.Fatalf("size=%d err=%v", size, err)
 	}
 	for status, want := range map[int]error{
+		http.StatusAccepted:              ErrCopying,
 		http.StatusNotFound:              ErrFileNotFound,
 		http.StatusConflict:              ErrCapabilityDisabled,
 		http.StatusRequestEntityTooLarge: ErrFileTooLarge,

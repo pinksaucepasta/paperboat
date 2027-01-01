@@ -7,7 +7,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/resolver"
 )
 
-// F3-15: after a full redial the same pb connect keeps its unanswered input: same queue, same attachment.
+// After a full redial the same pb connect keeps its unanswered input: same queue, same attachment.
 func TestInputOwnerKeepsQueueAndAttachmentAcrossRedial(t *testing.T) {
 	owners := &inputOwners{entries: make(map[inputOwnerKey]inputOwnerEntry)}
 	now := time.Now()

@@ -27,7 +27,7 @@ def rolled_back(failed_step):
                    'version was restored and nothing was changed.'}})
 
 
-# The failed_step words the live runs recorded per variant (2026-11-30 rollback runs, Linux).
+# The failed_step words the live runs recorded per variant (Linux).
 ROLLED_BACK_BY_VARIANT = {
     'host-exits': rolled_back('the new version did not become ready; exit status 1'),
     'host-exits-late': rolled_back("the new version did not become ready; the new version's hostd did not keep running"),
@@ -151,7 +151,7 @@ class Cache(unittest.TestCase):
         ran, sent = [], []
 
         class Builder:
-            alias = 'linuxpool-1'
+            alias = 'linux-1'
 
             def run(self, command, timeout=60, input=None):
                 ran.append(command)
@@ -177,7 +177,7 @@ class Cache(unittest.TestCase):
 
     def test_a_failed_ssh_after_the_build_names_its_exit_and_stderr(self):
         class Builder:
-            alias = 'linuxpool-1'
+            alias = 'linux-1'
 
             def run(self, command, timeout=60, input=None):
                 failed = command.startswith('basename')
@@ -188,7 +188,7 @@ class Cache(unittest.TestCase):
         done = mock.Mock(returncode=0, stdout=COMMIT, stderr='')
         with mock.patch.object(build, 'DSN_FILE', dsn), mock.patch.object(build, 'git'), \
                 mock.patch.object(build.subprocess, 'run', return_value=done), \
-                self.assertRaisesRegex(V.SetupError, r'no build directory on linuxpool-1 \(exit 255\).*Connection refused'):
+                self.assertRaisesRegex(V.SetupError, r'no build directory on linux-1 \(exit 255\).*Connection refused'):
             build.build_on(Builder(), COMMIT, 'https://api.example.test', '')
 
     def test_only_a_run_with_a_row_that_needs_it_builds_the_candidate(self):
@@ -198,7 +198,6 @@ class Cache(unittest.TestCase):
             asked, seen, given = [], [], []
             with mock.patch.object(build, 'ensure', return_value=Path('/nonexistent/manifest.json')), \
                     mock.patch.object(build, 'ensure_broken', lambda m, name: asked.append(name) or f'/none/{name}'), \
-                    mock.patch('e2e.fixtures.poolwatch.Starter', lambda *a: contextlib.nullcontext()), \
                     mock.patch.object(cli.runner, 'run', lambda run_dir, *a, broken_env=None, **_: (run_dir / 'report.md')
                                       .write_text('') or seen.append(os.environ.get('E2E_BUILD_BROKEN')) or
                                       given.append(broken_env and broken_env()) or []), \

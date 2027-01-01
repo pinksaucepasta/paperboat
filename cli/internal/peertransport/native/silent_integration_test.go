@@ -167,7 +167,7 @@ func drainEcho(t *testing.T, stream net.Conn, value string) {
 	}
 }
 
-// A machine whose worker was killed with kill -9 kept every new command on the dead connection for 27 s.
+// A machine whose worker was killed with kill -9 must not keep new commands on the dead connection.
 func TestNativeOpenOnASilentAssociationMovesToANewOne(t *testing.T) {
 	ctx, machine, _, open := startSilentMachine(t)
 	running, err := open(ctx)

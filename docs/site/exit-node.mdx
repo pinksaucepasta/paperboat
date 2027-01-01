@@ -1,0 +1,85 @@
+---
+title: "Exit node"
+description: "Browse the internet through one of your own machines."
+---
+
+An **exit node** is one of your machines that others use to reach the internet. Websites then see that machine's address, not yours.
+
+## 1. Offer a machine
+
+```sh
+pb exit offer home-server
+```
+
+Or in the console: **Services**, **New service**, **Exit node**, **Offer as exit node**. Only someone who manages the machine can offer it, and it must be online to be used.
+
+## 2. Allow who may use it
+
+You may always use your own machine. Anyone else needs an `exit_node` rule in the [policy file](/policy-file). In the console, the exit node's panel has **Allow others**, which writes the rule for you. A company sign-in (SSO) that has run out also blocks it until you sign in again.
+
+## 3. Use it
+
+<Tabs>
+  <Tab title="Computer">
+    ```sh
+    pb exit use home-server
+    pb exit status
+    pb exit off
+    ```
+
+    The menu bar app has an **Exit Node** menu, and `pb` has an **Exit node** screen.
+  </Tab>
+  <Tab title="Phone">
+    Turn on the VPN in the app, tap **Exit node** and choose the machine. **None** turns it off.
+  </Tab>
+</Tabs>
+
+Your choice stays until you turn it off or sign out.
+
+## What goes through it
+
+**On a computer** it is the system proxy: browsers and other programs that follow it go through the exit node, over TCP only. Programs that ignore the proxy, and everything over UDP (voice and video calls in the browser, games, other programs' DNS lookups), go out directly; so do Chrome's and Edge's own Secure DNS lookups. Browsers load HTTP/3 sites over HTTP/2 meanwhile.
+
+**On a phone** it is a VPN: TCP and UDP of all apps to public addresses go through the exit node, and names are looked up there (unless Android's **Private DNS** is set to a host name). Your local network stays direct. Ping does not work through it.
+
+## Check your address
+
+Open any "what is my IP address" website before and after `pb exit use`. The browser should now show the exit node's address.
+
+A program that follows no proxy keeps showing your own. To send one through, point it at the SOCKS5 address that `pb exit use` prints:
+
+```sh
+curl -x socks5h://127.0.0.1:<port> <address-check-site>
+```
+
+Local networks, private addresses, names ending in `.local`, `.lan`, `.internal` or `.home.arpa`, your private names, and the Paperboat server and console always stay direct. Paperboat does not change your computer's DNS or VPN settings.
+
+## If the exit node goes away
+
+If it is offline, withdrawn, or you may no longer use it, **your browsing is blocked, not sent directly**. Bring the machine back, or run `pb exit off`.
+
+If only Paperboat's server is unreachable, the exit node keeps working. Open connections end an hour after the server last answered; a refusal from the server ends them at once.
+
+If Paperboat itself is stopped on your computer, the proxy setting is put back and you use your own network. The same goes for a `pb daemon restart`, until the setting is back: a few seconds, or about 15 under a browser policy (see Linux below).
+
+## Per system
+
+| System | How it works | Limits |
+|---|---|---|
+| macOS | Sets an automatic proxy on each active network service. | A service with another proxy set is left alone. |
+| Windows | Sets the signed-in user's automatic proxy. | A manual proxy or proxy policy is left alone. |
+| Linux | Sets the GNOME and KDE proxy settings. On other desktops and window managers, Chrome, Chromium, Edge, Brave and Vivaldi get a browser policy. | Another proxy is left alone. Under a browser policy an open browser follows within about 15 seconds, and its menu says it is managed while the exit node is on. The policy is for the whole computer: browsers of its other users go out directly meanwhile, also past a proxy they set themselves. Without a desktop, use the SOCKS5 address. |
+
+When you turn it on or off, Paperboat ends connections that programs still have open directly, so an open browser switches at once. If `pb exit status` says some may remain, close and reopen the program.
+
+## Stop offering
+
+```sh
+pb exit stop home-server
+```
+
+Anyone browsing through it has no internet until they turn the exit node off.
+
+## Network logs
+
+An exit session is one line in the network log. It never names the websites.

@@ -13,10 +13,10 @@ import (
 	"tailscale.com/types/logger"
 )
 
-// A failed dial used to remove the peer from the dialing engine (InvalidateAuthorizedPeer): discovery, the learned path
-// and the WireGuard session were rebuilt for every retry, and on a loaded Mac none of the retries converged within 15 s
-// (P-15). RestartUnansweredHandshake keeps the peer and an established session, and drops only a handshake the peer has
-// not answered, so the next flow starts a new one at once instead of after wireguard-go's 5 s RekeyTimeout.
+// A failed dial must not remove the peer from the dialing engine: discovery, the learned path and the WireGuard
+// session would be rebuilt for every retry, and on a loaded machine none of the retries converges.
+// RestartUnansweredHandshake keeps the peer and an established session, and drops only a handshake the peer has
+// not answered, so the next flow starts a new one at once instead of after WireGuard's 5 s RekeyTimeout.
 func TestFailedDialKeepsThePeerAndRestartsOnlyAnUnansweredHandshake(t *testing.T) {
 	envknob.Setenv("TS_DEBUG_ALWAYS_USE_DERP", "true")
 	t.Cleanup(func() { envknob.Setenv("TS_DEBUG_ALWAYS_USE_DERP", "") })
@@ -60,9 +60,9 @@ func TestFailedDialKeepsThePeerAndRestartsOnlyAnUnansweredHandshake(t *testing.T
 		t.Fatal(err)
 	}
 	waitState(device.PeerSessionHandshake)
-	// The host's handshake worker looks the peer up some milliseconds after the packet arrives. Lifting the refusal
-	// or restarting the client before it did let the host answer a handshake the client had dropped, and the
-	// client's next initiation then fell inside wireguard-go's 20 ms flood limit: 5 s until the next one (macOS CI).
+	// The host's handshake worker looks the peer up some milliseconds after the packet arrives. Lifting the
+	// refusal or restarting the client before it did would let the host answer a handshake the client had dropped,
+	// and the client's next initiation would fall inside WireGuard's 20 ms flood limit: 5 s until the next one.
 	for deadline := time.Now().Add(5 * time.Second); !trace.seen("host wg: [v2] Received invalid initiation message"); time.Sleep(10 * time.Millisecond) {
 		if time.Now().After(deadline) {
 			t.Fatal("the host never refused the client's initiation")

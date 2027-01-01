@@ -67,8 +67,8 @@ func relayConnectsWhileAllDown(t *testing.T, peers int, window time.Duration) in
 		select {
 		case <-closed:
 		case <-time.After(10 * time.Second):
-			// wireguard-go's BindClose waited on a receive blocked in a blockForeverConn that a rebind had replaced
-			// without closing (magicsock bindSocket under TS_DEBUG_ALWAYS_USE_DERP; fixed in the tailscale fork).
+			// A receive blocked in a blockForeverConn that a rebind replaced without closing would block
+			// WireGuard's BindClose (with TS_DEBUG_ALWAYS_USE_DERP).
 			t.Error("the engine did not close within 10 s after its relays went away")
 		}
 	})
@@ -102,8 +102,8 @@ func TestRelayConnectsStayBoundedWithEveryRelayDown(t *testing.T) {
 	single := relayConnectsWhileAllDown(t, 1, window)
 	many := relayConnectsWhileAllDown(t, 24, window)
 	t.Logf("relay connects in %v with every relay down: 1 peer %d, 24 peers %d", window, single, many)
-	// Without the shared limit, 24 peers made 4.5 times one peer's connects (278 vs 62 in 7 s). With it, the connects
-	// are magicsock's own home reconnects plus about one per region per hold, whatever the number of peers.
+	// The limit is shared: without it many peers make several times one peer's connects. With it, the connects are
+	// the engine's own home reconnects plus about one per region per hold, whatever the number of peers.
 	if limit := 2 * single; many > limit {
 		t.Fatalf("24 peers made %d relay connects, 1 peer %d: want at most %d", many, single, limit)
 	}
@@ -146,25 +146,25 @@ func TestOnlyTheAnswerToOurHandshakeRecordsItsRegion(t *testing.T) {
 		}
 	}
 	answer := func(region tailcfg.DERPRegionID, pkt []byte) {
-		nonce, start, ok := meowedNonce(pkt)
+		answer, ok := parseMeowed(pkt)
 		if !ok {
 			t.Fatal("fixture: not an answer")
 		}
-		s.meowed(peer, region, nonce, start)
+		s.meowed(peer, region, answer)
 	}
 	if got := s.lb.peerDERPRegion(peer); got != one.RegionID {
 		t.Fatalf("fixture: peer starts on %d, want %d", got, one.RegionID)
 	}
 	w := outstanding(7)
-	answer(two.RegionID, EncodeMeowed([meowNonceLen]byte{6}, testStart)) // late answer to an earlier handshake
+	answer(two.RegionID, meowed{nonce: [meowNonceLen]byte{6}, start: testStart}.encode()) // late answer to an earlier handshake
 	if answered(w) || s.lb.peerDERPRegion(peer) != one.RegionID {
 		t.Fatal("an answer to another handshake was taken")
 	}
-	answer(two.RegionID, EncodeMeowed(w.nonce, testStart))
+	answer(two.RegionID, meowed{nonce: w.nonce, start: testStart}.encode())
 	if !answered(w) || s.lb.peerDERPRegion(peer) != two.RegionID {
 		t.Fatalf("the answer to our handshake: answered %v, region %d", answered(w), s.lb.peerDERPRegion(peer))
 	}
-	answer(one.RegionID, EncodeMeowed(w.nonce, testStart)) // the same answer again, from the peer's other relay
+	answer(one.RegionID, meowed{nonce: w.nonce, start: testStart}.encode()) // the same answer again, from the peer's other relay
 	if s.lb.peerDERPRegion(peer) != two.RegionID {
 		t.Fatal("a second answer to an answered handshake moved the peer")
 	}
@@ -176,19 +176,30 @@ func TestOnlyTheAnswerToOurHandshakeRecordsItsRegion(t *testing.T) {
 	other := [meowNonceLen]byte{42}
 	w.probe = [meowNonceLen]byte{11}
 	s.peerReady[peer] = w
-	answer(one.RegionID, EncodeMeowed(w.nonce, other))
-	answer(one.RegionID, EncodeMeowed([meowNonceLen]byte{10}, other))
+	answer(one.RegionID, meowed{nonce: w.nonce, start: other}.encode())
+	answer(one.RegionID, meowed{nonce: [meowNonceLen]byte{10}, start: other}.encode())
 	if got := s.peerStarts[peer]; got != testStart {
 		t.Fatalf("a stale answer recorded start %v", got)
 	}
-	answer(one.RegionID, EncodeMeowed(w.probe, other))
+	answer(one.RegionID, meowed{nonce: w.probe, start: other}.encode())
 	if got := s.peerStarts[peer]; got != other || w.probe != ([meowNonceLen]byte{}) {
 		t.Fatalf("the probe's answer: start %v, probe %v", got, w.probe)
 	}
+	// A question was on its way when a stream to the noted process opened. Only the answer about that process moves it.
+	openFlow(t, s, peer)
+	w.probe = [meowNonceLen]byte{12}
+	answer(one.RegionID, meowed{nonce: w.probe, start: testStart}.encode())
+	if got := s.peerStarts[peer]; got != other || w.probe == ([meowNonceLen]byte{}) {
+		t.Fatalf("an answer to a question from before the stream: start %v, probe %v", got, w.probe)
+	}
+	answer(one.RegionID, meowed{nonce: w.probe, start: testStart, keep: other}.encode())
+	if got := s.peerStarts[peer]; got != testStart {
+		t.Fatalf("the answer that the stream's process is dead: start %v", got)
+	}
 }
 
-// Review of b6eb2018c, P1: an answer to our handshake racing a contact change (a peer that moved relay) deadlocked the
-// engine. meowed held peerReadyMu while setPeerRelayRegion took policyMu; SetPeerContacts and InvalidateAuthorizedPeer
+// An answer to our handshake racing a contact change (a peer that moved relay) must not deadlock: meowed must not
+// hold peerReadyMu while setPeerRelayRegion takes policyMu, because SetPeerContacts and InvalidateAuthorizedPeer
 // hold policyMu while they take peerReadyMu. The test forces that interleaving: it holds policyMu, lets the answer
 // arrive, then invalidates the peer under policyMu, which must not wait on the answer.
 func TestHandshakeAnswerRacingAContactChangeDoesNotDeadlock(t *testing.T) {
@@ -214,7 +225,7 @@ func TestHandshakeAnswerRacingAContactChangeDoesNotDeadlock(t *testing.T) {
 
 	s.lb.policyMu.Lock() // a contact change is under way
 	answered := make(chan struct{})
-	go func() { s.meowed(peer, two.RegionID, w.nonce, testStart); close(answered) }()
+	go func() { s.meowed(peer, two.RegionID, meowed{nonce: w.nonce, start: testStart}); close(answered) }()
 	time.Sleep(100 * time.Millisecond) // the answer is now waiting for policyMu inside setPeerRelayRegion
 	invalidated := make(chan struct{})
 	go func() { s.invalidateAuthorizedPeerLocked(peer); close(invalidated) }()
@@ -231,8 +242,8 @@ func TestHandshakeAnswerRacingAContactChangeDoesNotDeadlock(t *testing.T) {
 	case <-time.After(3 * time.Second):
 		t.Fatal("the handshake answer did not finish after the contact change")
 	}
-	// The dial waiting on w is released: awaitMeow puts this claimed waiter back, later answers skip it, and its dial
-	// re-checks admission itself (review of 51ab486d14).
+	// The dial waiting on w is released: awaitMeow puts this claimed waiter back, later answers skip it, and its
+	// dial re-checks admission itself.
 	select {
 	case <-w.ready:
 	default:
@@ -240,8 +251,8 @@ func TestHandshakeAnswerRacingAContactChangeDoesNotDeadlock(t *testing.T) {
 	}
 }
 
-// Review of b6eb2018c, P4: a failed nonce source was ignored and the handshake went out with a zero nonce. It now
-// fails the handshake before anything is sent, and leaves no waiter behind.
+// A failed nonce source fails the handshake before anything is sent, never sends a zero nonce, and leaves no
+// waiter behind.
 func TestHandshakeFailsWhenTheNonceSourceFails(t *testing.T) {
 	regions := integration.RunDERPAndSTUN(t, logger.Discard, "127.0.0.1")
 	peer := key.NewNode().Public()
@@ -268,9 +279,9 @@ func TestHandshakeFailsWhenTheNonceSourceFails(t *testing.T) {
 	}
 }
 
-// A client that restarts with the same keys keeps its (derived) disco key, so magicsock kept trusting its dead direct
-// address and our handshake response went there alone (TestTailcatQUIC round 1). Only a changed start id drops the
-// path, and the client stays admitted.
+// A client that restarts with the same keys keeps its (derived) disco key, so its dead direct address stays
+// trusted and our handshake response would go there alone. Only a changed start id drops the path, and the client
+// stays admitted.
 func TestRestartedClientsPathIsForgottenOnItsPing(t *testing.T) {
 	regions := integration.RunDERPAndSTUN(t, logger.Discard, "127.0.0.1")
 	peer := key.NewNode().Public()
@@ -288,13 +299,13 @@ func TestRestartedClientsPathIsForgottenOnItsPing(t *testing.T) {
 		t.Fatal("fixture: peer not admitted")
 	}
 	first, second := [meowNonceLen]byte{1}, [meowNonceLen]byte{2}
-	if restarted, _ := s.recordPeerStart(peer, first); restarted {
+	if restarted := s.recordPeerStart(peer, first); restarted {
 		t.Fatal("the first start id reported a restart")
 	}
-	if restarted, _ := s.recordPeerStart(peer, first); restarted {
+	if restarted := s.recordPeerStart(peer, first); restarted {
 		t.Fatal("a repeated start id reported a restart")
 	}
-	if restarted, _ := s.recordPeerStart(peer, second); !restarted {
+	if restarted := s.recordPeerStart(peer, second); !restarted {
 		t.Fatal("a changed start id did not report a restart")
 	}
 	s.lb.forgetPeerPath(peer)

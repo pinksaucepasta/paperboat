@@ -1,7 +1,7 @@
 import type { Product } from "../compare-data"
 import { cells } from "./shared"
 
-// Every claim below was read on these pages on 2026-12-02. "No" means the page describes no such feature.
+// Every claim below was read on these pages. "No" means the page describes no such feature.
 const sources = {
   ssh: "https://man.openbsd.org/ssh",
   config: "https://man.openbsd.org/ssh_config",
@@ -35,7 +35,7 @@ const c = cells(sources, {
   ssh_vscode: ["Yes, through your ssh config file", "vscode"],
   files_send: ["Yes, scp, sftp or rsync", "scp"],
   files_inbox: ["No", "scp"],
-  files_large: ["Yes; rsync --partial keeps unfinished files", "rsync"],
+  files_large: ["Yes, rsync --partial keeps what arrived", "rsync"],
   env_secrets: ["With sops; you wire up delivery", "sops"],
   env_where: ["Wherever your scripts decrypt them", "sops"],
   config_sync: ["A dotfiles repo and your own scripts"],
@@ -68,7 +68,7 @@ const c = cells(sources, {
   updates: ["You patch each host yourself"],
   automation: ["Yes, ssh in scripts, with exit codes", "ssh"],
   mcp: ["No", "openssh"],
-  platforms: ["Unix-like OSes; an optional feature on Windows", "windows"],
+  platforms: ["Unix-like systems; optional on Windows", "windows"],
   pricing_model: ["Free software; you pay for servers", "openssh"],
   free_tier: ["Free and open source", "openssh"],
 })
@@ -82,40 +82,40 @@ export const diy: Product = {
   verdict:
     "A DIY stack is plain ssh through a jump host, tmux or mosh for sessions, scp and rsync for files, sops for secrets and frp for tunnels, each part chosen and run by you. Paperboat covers the same jobs in one install, and your ssh tools keep working with it.",
   pickThem: [
-    "You want full control of every part, with no vendor in the path.",
+    "You want to choose, change and patch every part yourself.",
     "Your stack already works and someone enjoys maintaining it.",
     "You need little more than ssh, and your hosts already accept it.",
-    "You prefer to pick each tool, such as mosh for roaming or sops for secrets.",
+    "You want mosh, which echoes your typing locally on slow links.",
   ],
   pickUs: [
     "You want sessions, files, secrets and tunnels without wiring tools together.",
     "You would rather not patch a jump host or place keys on every machine.",
     "You want recordings, roles and an audit log without building them.",
-    "You work on Linux, macOS and Windows and want the same commands on each.",
+    "You want it on your own servers too, installed and updated by one tool.",
   ],
   glance: [
     {
-      label: "Keeps running when you disconnect",
+      label: "Runs on when you disconnect",
       them: c.terminal_persistent,
-      us: "Yes, sessions keep running on the machine",
+      us: "Yes, on the machine",
     },
-    { label: "Shows the output you missed", them: c.terminal_replay, us: "Yes, replays what you missed on reconnect" },
+    { label: "Shows the output you missed", them: c.terminal_replay, us: "Yes, when you reconnect" },
     {
       label: "Record and replay sessions",
       them: c.terminal_record,
       us: "Yes, on every plan, encrypted on the machine",
     },
     { label: "Keys handled for you", them: c.ssh_keys, us: "Yes, keys and host trust handled" },
-    { label: "End-to-end encrypted variables", them: c.env_secrets, us: "Yes, end-to-end encrypted" },
+    { label: "End-to-end encrypted ENV", them: c.env_secrets, us: "Yes, end-to-end encrypted" },
     { label: "Public link in one command", them: c.tunnel_quick, us: "Yes, pb 3000" },
     { label: "Permanent addresses", them: c.tunnel_permanent, us: "Yes, names that stay" },
     {
-      label: "Set up any number of machines in one command",
+      label: "Set up a machine in one line",
       them: c.setup_one_line,
-      us: "Yes, recipes: access, secrets, config, tunnels",
+      us: "Yes, with a recipe",
     },
     { label: "Audit log", them: c.audit_log, us: "On every plan, kept 30 days to a year" },
-    { label: "How you pay", them: c.pricing_model, us: "By bandwidth through our servers; Team per seat" },
+    { label: "How you pay", them: c.pricing_model, us: "By bandwidth; Team per seat" },
   ],
   gains: [
     {
@@ -136,7 +136,7 @@ export const diy: Product = {
     },
     {
       title: "Tunnels without a server to run",
-      body: "Names that stay, on your own domain on every plan. You add two CNAMEs and certificates are issued for you.",
+      body: "Names that stay, on your own domain on every plan. You add the records Paperboat shows and certificates are issued for you.",
     },
     {
       title: "Team controls already built",
@@ -145,8 +145,8 @@ export const diy: Product = {
   ],
   theyWin: [
     {
-      title: "Full control, no vendor",
-      body: "OpenSSH is free software under a BSD-style license, and the tools around it, like frp and upterm, are open source too. Every part runs on servers you choose.",
+      title: "Every part is open source",
+      body: "OpenSSH is free software under a BSD-style license, and the tools around it, like frp and upterm, are open source too. Paperboat is public under AGPL-3.0, except its company sign-in and billing folder.",
       source: sources.openssh,
     },
     {
@@ -200,7 +200,7 @@ export const diy: Product = {
     },
     {
       q: "Can I still self-host?",
-      a: "In part. You can run your own region, which carries your tunnels and relayed traffic, on every plan. There is no installer for the server and console yet.",
+      a: "Yes. One tool, pbh, installs and updates all of Paperboat on your own server, free with no plan limits. Or run only a relay and edge beside our cloud.",
     },
     {
       q: "Can I keep using my dotfiles repository?",

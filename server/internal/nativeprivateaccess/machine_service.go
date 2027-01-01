@@ -24,12 +24,10 @@ import (
 )
 
 // resolveMachineService authorizes one machine service. READ COMMITTED plus a row lock on the CLI session, not
-// SERIALIZABLE: a reconnect storm of grants collided with the machine heartbeats on predicate locks (40001 and
-// 53200 after the retries, 503 native_private_unavailable; same cause as metering.RecordRuntimeObservation,
-// 263462f6e). Authority is re-checked at every use (machine_service_session_allowed compares the source
-// generation and team fence), so a grant that read authority just before a revocation is refused at use.
-// Deadlocks are still replayed.
-func (r *SQLResolver) resolveMachineService(ctx context.Context, in Request) (Target, error) {
+// SERIALIZABLE: a reconnect storm of grants collides with machine heartbeats on predicate locks (40001, 53200).
+// Authority is re-checked at every use (machine_service_session_allowed), so a grant that read it just before a
+// revocation is refused then. Deadlocks are still replayed.
+func (r *SQLResolver) resolveMachineService(ctx context.Context, in Request, refused *refusal) (Target, error) {
 	release, err := r.sessions.enter(ctx, in.UserID+"\x00"+in.CLIClientSessionID)
 	if err != nil {
 		return Target{}, err
@@ -38,13 +36,14 @@ func (r *SQLResolver) resolveMachineService(ctx context.Context, in Request) (Ta
 	var out Target
 	inserted := false // kept over a replay: what follows the commit is then still done
 	err = db.RetrySerializable(ctx, func() (e error) {
-		out, e = r.resolveMachineServiceAttempt(ctx, in, &inserted)
+		*refused = refusal{}
+		out, e = r.resolveMachineServiceAttempt(ctx, in, &inserted, refused)
 		return e
 	})
 	return out, err
 }
 
-func (r *SQLResolver) resolveMachineServiceAttempt(ctx context.Context, in Request, inserted *bool) (target Target, returnErr error) {
+func (r *SQLResolver) resolveMachineServiceAttempt(ctx context.Context, in Request, inserted *bool, refused *refusal) (target Target, returnErr error) {
 	protocol, port, e := wire.ParseRoute(in.RouteID)
 	if e != nil || in.Protocol != protocol {
 		return Target{}, ErrInvalid
@@ -69,12 +68,14 @@ func (r *SQLResolver) resolveMachineServiceAttempt(ctx context.Context, in Reque
 	}
 	if e := auth.AuthorizeAPITokenSession(ctx, tx, in.UserID, in.CLIClientSessionID, in.ResourceID, "private_access", port); e != nil {
 		if e == auth.ErrOutsideTokenScope {
+			refused.reason = refusalReason(e)
 			return Target{}, ErrDenied
 		}
 		return Target{}, e
 	}
 	if e := auth.AuthorizeRecipeSession(ctx, tx, in.UserID, in.CLIClientSessionID, in.ResourceID, "private_access", port); e != nil {
 		if e == auth.ErrOutsideReach {
+			refused.reason = refusalReason(e)
 			return Target{}, ErrDenied
 		}
 		return Target{}, e
@@ -83,15 +84,22 @@ func (r *SQLResolver) resolveMachineServiceAttempt(ctx context.Context, in Reque
 	if e != nil {
 		if pureNativeRejection(e, machineservices.ErrDenied) {
 			if off, offErr := machineservices.TeamPrivateAccessOffTx(ctx, tx, in.UserID, in.ResourceID); offErr == nil && off {
+				refused.reason = refusalReason(machineservices.ErrTeamPrivateAccessOff)
 				return Target{}, machineservices.ErrTeamPrivateAccessOff
 			}
-			return Target{}, machineservices.SSODueTx(ctx, tx, in.UserID, in.ResourceID, "", port, ErrDenied)
+			e = machineservices.SSODueTx(ctx, tx, in.UserID, in.ResourceID, "", "", port, "", ErrDenied)
+			if e == ErrDenied {
+				e = machineservices.PortBlockedTx(ctx, tx, in.UserID, in.ResourceID, port, ErrDenied)
+			}
+			refused.reason = refusalReason(e)
+			return Target{}, e
 		}
 		return Target{}, e
 	}
 	if _, token := auth.SDKSessionFromContext(ctx); token {
 		scope, _ := workspace.FromContext(ctx)
 		if authority.TeamID != scope.TeamID {
+			refused.reason = "outside_token_scope"
 			return Target{}, ErrDenied
 		}
 	}
@@ -102,7 +110,7 @@ func (r *SQLResolver) resolveMachineServiceAttempt(ctx context.Context, in Reque
 	var snapshotExpiry time.Time
 	e = tx.QueryRowContext(ctx, `SELECT m.environment_id,s.installation_generation,s.boot_id,s.generation,CASE WHEN $5='udp' THEN s.udp_services ELSE s.services END,s.expires_at FROM paperboat.user_machines m JOIN paperboat.machine_service_snapshots s ON s.machine_id=m.id AND s.installation_generation=m.installation_generation JOIN paperboat.control_environments env ON env.id=m.environment_id AND env.owner_user_id=m.user_id AND env.desired_state='active' AND env.revoked_at IS NULL WHERE m.id=$1 AND m.online AND m.state='online' AND s.expires_at>$2 AND EXISTS(SELECT 1 FROM paperboat.cli_client_sessions c WHERE c.id=$3 AND c.user_id=$4 AND c.state='active' AND c.revoked_at IS NULL) `, in.ResourceID, now, in.CLIClientSessionID, in.UserID, protocol).Scan(&out.EnvironmentID, &out.InstallationGeneration, &out.BootID, &out.AnnouncementGeneration, &services, &snapshotExpiry)
 	if e != nil {
-		return Target{}, mapResolveError(e)
+		return Target{}, announcementError(ctx, tx, in, now, e)
 	}
 	var ports []wire.Port
 	if e = json.Unmarshal(services, &ports); e != nil {
@@ -207,10 +215,13 @@ type Current struct {
 	Denied []string `json:"denied,omitempty"`
 }
 
-// PublishedService is a LAN service's kind ("host" or "subnet") and target (IP, DNS name or CIDR).
+// PublishedService is a LAN service's kind ("host" or "subnet"), target (IP, DNS name or CIDR) and network ("" while
+// unknown). ID is the host or subnet service, for an app the one it stands on.
 type PublishedService struct {
-	Kind   string `json:"kind"`
-	Target string `json:"target"`
+	ID      string `json:"id"`
+	Kind    string `json:"kind"`
+	Target  string `json:"target"`
+	Network string `json:"network"`
 }
 
 // MachineServiceCurrent never creates access sessions or probes a target. The

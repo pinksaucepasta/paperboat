@@ -52,6 +52,23 @@ func (s *Store) SaveRegistration(value Registration) error {
 	return atomicfile.Write(path, encoded, atomicfile.CurrentOwnerOptions(0o600))
 }
 
+// RegisteredServer is the server the enrollment in stateRoot names, "" when there is none. Unlike Open it writes nothing.
+func RegisteredServer(stateRoot string) (string, error) {
+	file, err := os.Open(filepath.Join(stateRoot, "machine-registration.json"))
+	if errors.Is(err, os.ErrNotExist) {
+		return "", nil
+	}
+	if err != nil {
+		return "", err
+	}
+	defer file.Close()
+	var value Registration
+	if err := json.NewDecoder(io.LimitReader(file, 8192)).Decode(&value); err != nil {
+		return "", err
+	}
+	return value.ServerURL, nil
+}
+
 func (s *Store) Registration() (Registration, error) {
 	path := filepath.Join(s.config.StateRoot, "machine-registration.json")
 	info, err := os.Lstat(path)

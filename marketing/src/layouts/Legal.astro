@@ -4,7 +4,9 @@
  * (`<section id>` with an `h2`, written by the page). Pages stay out of search while a company fact is missing.
  */
 import Page from "./Page.astro"
-import Head from "../components/Head.astro"
+import "../styles/front.css"
+import Top from "../components/front/Top.astro"
+import Reading from "../components/front/Reading.astro"
 import { legalDraft, legalPage, legalPages } from "../legal-data"
 import { breadcrumbSchema } from "../schema"
 
@@ -30,17 +32,14 @@ const date = new Date(`${page.updated}T00:00:00Z`).toLocaleDateString("en-GB", {
   noindex={legalDraft}
   schema={[breadcrumbSchema(Astro.site, [[page.title, `/legal/${slug}/`]])]}
 >
-  <Head title={page.title}>
-    <slot name="intro" />
-    <p class="small updated">Last updated <time datetime={page.updated}>{date}</time></p>
-  </Head>
+  <div class="front">
+    <Top title={page.title}>
+      <slot name="intro" />
+      <p class="updated">Last updated <time datetime={page.updated}>{date}</time></p>
+    </Top>
 
-  <div class="wrap layout">
-    <nav class="toc" aria-label="On this page">
-      <ol>
-        {sections.map(([id, label]) => <li><a href={`#${id}`}>{label}</a></li>)}
-      </ol>
-      <p class="others">
+    <Reading sections={sections}>
+      <p slot="aside" class="others">
         Other policies:
         {legalPages
           .filter((other) => other.slug !== slug)
@@ -48,133 +47,60 @@ const date = new Date(`${page.updated}T00:00:00Z`).toLocaleDateString("en-GB", {
             <>{i > 0 && ", "}<a href={`/legal/${other.slug}/`}>{other.short}</a></>
           ))}
       </p>
-    </nav>
-    <div class="body legal">
       <slot />
-    </div>
+    </Reading>
   </div>
 </Page>
 
 <style>
   .updated {
-    color: var(--fog);
-  }
-
-  .layout {
-    display: grid;
-    gap: var(--s7);
-    padding-bottom: var(--section);
-  }
-
-  .toc ol {
-    display: grid;
-    padding-block: var(--s3);
-    border-block: 0.5px solid var(--rule);
     font-size: var(--text-ui);
-  }
-
-  .toc a {
-    color: var(--fog);
-  }
-
-  .toc li a {
-    display: flex;
-    align-items: center;
-    min-height: 36px;
-  }
-
-  .toc a:hover {
-    color: var(--ink);
   }
 
   .others {
     margin-top: var(--s4);
     font-size: var(--text-small);
-    color: var(--fog);
   }
 
   .others a {
     text-decoration: underline;
-    text-decoration-color: var(--rule);
+    text-underline-offset: 3px;
   }
 
-  .body {
-    display: grid;
-    gap: var(--s7);
-    min-width: 0;
-    max-width: 46rem;
-  }
-
-  .legal :global(section) {
-    display: grid;
-    gap: var(--s4);
-    scroll-margin-top: calc(var(--header) + var(--s5));
-  }
-
-  .legal :global(h2) {
-    font-size: var(--text-h3);
-    font-weight: 500;
-    color: var(--ink);
-  }
-
-  .legal :global(h3) {
-    font-size: var(--text-body);
-    font-weight: 500;
-    color: var(--ink);
-  }
-
-  .legal :global(.prose) {
-    max-width: none;
-  }
-
-  .legal :global(ol) {
+  .front :global(.prose ol) {
     display: grid;
     gap: var(--s2);
     padding-left: 1.4em;
     list-style: decimal;
   }
 
-  .legal :global(table) {
+  .front :global(table) {
     min-width: 560px;
+  }
+
+  .front :global(.stacked tbody th) {
+    width: 20%;
   }
 
   /* A stacked table fits the phone. */
   @media (max-width: 639px) {
-    .legal :global(table.stack) {
+    .front :global(table.stacked) {
       min-width: 0;
     }
   }
 
-  .legal :global(blockquote) {
+  .front :global(blockquote) {
     display: grid;
     gap: var(--s2);
     padding: var(--s3) var(--s4);
-    border-left: 2px solid var(--rule);
+    border-left: 2px solid var(--line);
     color: var(--ink);
   }
 
-  .legal :global(mark.todo) {
+  .front :global(mark.todo) {
     padding: 0 0.25em;
     border-radius: 3px;
     background: #fff3b0;
     color: var(--ink);
-  }
-
-  @media (min-width: 1000px) {
-    .layout {
-      grid-template-columns: 220px minmax(0, 1fr);
-      gap: var(--s8);
-      align-items: start;
-    }
-
-    .toc {
-      position: sticky;
-      top: calc(var(--header) + var(--s5));
-    }
-
-    .toc ol {
-      border: 0;
-      padding: 0;
-    }
   }
 </style>

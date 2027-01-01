@@ -19,9 +19,8 @@ func (controlDownRoutes) DesiredRouteSnapshot(context.Context, string, string) (
 	return control.RouteSnapshot{}, errors.New("control down")
 }
 
-// A replacement edge process is not warm until its first route snapshot is applied: until then it knows none of the
-// durable tunnel carriers and refuses a known machine's carrier as unknown_machine (gate 11-12: 10 refusals over 20 s).
-// A failed first fetch leaves Admitted open; a fetched snapshot closes it.
+// A replacement edge is not warm until its first route snapshot is applied: until then it would refuse
+// known machines' carriers as unknown_machine. A failed first fetch leaves Admitted open.
 func TestRouteWorkerIsAdmittedOnlyAfterItsFirstSnapshotIsApplied(t *testing.T) {
 	worker := &RouteWorker{Registry: route.NewRegistry(), Source: controlDownRoutes{}, NodeID: "edge_1", ProcessEpoch: "edge_epoch_1"}
 	if err := worker.reconcile(context.Background()); err == nil {

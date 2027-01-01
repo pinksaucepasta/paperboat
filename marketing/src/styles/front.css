@@ -1,0 +1,435 @@
+/* The front page: one white sheet ruled by thin lines. Everything stands in a cell of it, and cells touch. */
+.front {
+  --line: var(--rule);
+  --edge: color-mix(in srgb, var(--ink) 20%, transparent);
+  --night: var(--ink);
+  --pad: 20px;
+  --frame: 1296px;
+  background: var(--paper);
+  color: var(--fog);
+}
+
+/* The sections that carry dark pictures are dark themselves: the brand's Ink and Paper the other way round. */
+.front > .dark {
+  --ink: var(--paper);
+  --text: color-mix(in srgb, var(--paper) 82%, transparent);
+  --line: color-mix(in srgb, var(--paper) 14%, transparent);
+  --edge: color-mix(in srgb, var(--paper) 28%, transparent);
+  background: var(--night);
+  color: color-mix(in srgb, var(--paper) 64%, transparent);
+}
+
+@media (min-width: 760px) {
+  .front {
+    --pad: 36px;
+  }
+}
+
+@media (min-width: 1100px) {
+  .front {
+    --pad: 52px;
+  }
+}
+
+/* The sheet's two long lines; each part closes with a line through the whole window. */
+.front > section {
+  border-bottom: 1px solid var(--line);
+}
+
+.sheet {
+  width: min(var(--frame), 100% - 24px);
+  margin-inline: auto;
+  border-inline: 1px solid var(--line);
+}
+
+.front :is(h1, h2, h3) {
+  font-family: var(--font-brand);
+  font-weight: 600;
+  color: var(--ink);
+  text-wrap: balance;
+}
+
+.front h2 {
+  max-width: 15em;
+  font-size: calc(var(--text-h2) * 0.885);
+  line-height: 1.1;
+  letter-spacing: -0.028em;
+}
+
+.front h3 {
+  font-size: var(--text-card);
+  line-height: 1.3;
+  letter-spacing: -0.012em;
+}
+
+.front .lead {
+  max-width: 36em;
+  font-size: var(--text-card);
+  line-height: 1.5;
+  text-wrap: pretty;
+}
+
+.line-button {
+  display: inline-flex;
+  align-items: center;
+  min-height: 42px;
+  padding-inline: 17px;
+  border: 1px solid var(--edge);
+  border-radius: 7px;
+  font-size: var(--text-ui);
+  font-weight: 500;
+  color: var(--ink);
+  white-space: nowrap;
+}
+
+.line-button:hover {
+  border-color: var(--ink);
+}
+
+/* A section's head: what it gives you, and at the right where it is explained. */
+.part-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 24px 40px;
+  padding: clamp(48px, 5vw, 76px) var(--pad) clamp(28px, 3vw, 40px);
+}
+
+.part-head .lead {
+  margin-top: 14px;
+}
+
+/* The top of an inner page. */
+.page-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 26px 40px;
+  padding: clamp(44px, 5vw, 76px) var(--pad) clamp(30px, 3.2vw, 44px);
+}
+
+.front .page-head h1 {
+  max-width: 14em;
+  font-size: min(calc(var(--text-h1) * 0.9), 9.4vw);
+  line-height: 1.05;
+  letter-spacing: -0.034em;
+}
+
+.page-head .lead {
+  margin-top: 16px;
+}
+
+.page-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.page-actions .button {
+  min-height: 42px;
+}
+
+/* A small thing stands beside the title. */
+.beside {
+  display: grid;
+  grid-template-columns: minmax(0, 5fr) minmax(0, 6fr);
+}
+
+.beside .page-head {
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+}
+
+.beside > .scene.whole {
+  min-height: 460px;
+  border-top: 0;
+  border-left: 1px solid var(--line);
+}
+
+.beside > :nth-child(n + 3) {
+  grid-column: 1 / -1;
+}
+
+/* Three results beside the product, all in cells of one row. */
+.part-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
+  border-top: 1px solid var(--line);
+}
+
+.part-body.flip {
+  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
+}
+
+.part-body.flip > .scene {
+  order: -1;
+}
+
+.results {
+  display: grid;
+  grid-auto-rows: 1fr;
+}
+
+.results > * {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  padding: 24px var(--pad);
+}
+
+.results > * + * {
+  border-top: 1px solid var(--line);
+}
+
+.results p {
+  margin-top: 7px;
+  line-height: 1.5;
+  text-wrap: pretty;
+}
+
+/* A colour field, square, filling its cell. A piece of the console stands in it. */
+.scene {
+  position: relative;
+  display: grid;
+  align-items: center;
+  justify-items: center;
+  overflow: hidden;
+  padding: clamp(16px, 3.4vw, 44px);
+}
+
+/* The whole console. */
+.scene.whole {
+  padding: clamp(16px, 2.4vw, 32px);
+  border-top: 1px solid var(--line);
+}
+
+.window {
+  width: 100%;
+  max-width: 1600px;
+  border-radius: 10px;
+  overflow: hidden;
+  box-shadow:
+    0 0 0 1px rgb(10 20 40 / 0.16),
+    0 24px 60px rgb(10 20 40 / 0.32);
+}
+
+.window img {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.dialog {
+  width: min(448px, 100%);
+}
+
+/* Cells that touch; a cell that is a link says so with its heading. */
+.cells {
+  display: grid;
+  border-top: 1px solid var(--line);
+}
+
+/* Right under the page's title, whose line is there already. */
+.cells.flush {
+  border-top: 0;
+}
+
+.two {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.three {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.four {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+.cells > * {
+  padding: 30px var(--pad) 34px;
+}
+
+.four > * {
+  padding-inline: clamp(18px, 2.1vw, 30px);
+}
+
+.four > :first-child {
+  padding-left: var(--pad);
+}
+
+.cells > * + * {
+  border-left: 1px solid var(--line);
+}
+
+/* A second row of cells. */
+.two > :nth-child(n + 3),
+.three > :nth-child(n + 4),
+.four > :nth-child(n + 5) {
+  border-top: 1px solid var(--line);
+}
+
+/* An odd one out takes the whole row. */
+.two > :last-child:nth-child(2n + 1) {
+  grid-column: 1 / -1;
+}
+
+.two > :nth-child(odd),
+.three > :nth-child(3n + 1),
+.four > :nth-child(4n + 1) {
+  border-left: 0;
+}
+
+.four > :nth-child(4n + 1) {
+  padding-left: var(--pad);
+}
+
+.small-screen {
+  display: none;
+}
+
+.cells p {
+  margin-top: 7px;
+  line-height: 1.5;
+  text-wrap: pretty;
+}
+
+/* A link or a command inside a fact. */
+:is(.cells, .results, .part-head) p a {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.front > .dark :not(pre) > code {
+  background: var(--line);
+}
+
+.front p code,
+.ledger code {
+  font-family: var(--font-mono);
+  font-size: 0.86em;
+  color: var(--ink);
+}
+
+.front h3 a,
+a.cell h3 {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.front h3 a::after,
+a.cell h3::after {
+  content: "";
+  width: 7px;
+  height: 7px;
+  border: solid currentColor;
+  border-width: 1.5px 1.5px 0 0;
+  rotate: 45deg;
+  opacity: 0.55;
+}
+
+.front h3 a:hover,
+a.cell:hover h3 {
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+
+@media (max-width: 760px) {
+  /* A phone has no room for a whole console page: a piece of it, at a size that can be read. */
+  .whole:not(.wide) {
+    display: none;
+  }
+
+  .small-screen {
+    display: grid;
+  }
+
+  .cells {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .cells > *,
+  .four > :first-child {
+    padding: 24px var(--pad);
+  }
+
+  .cells > * + * {
+    border-top: 1px solid var(--line);
+    border-left: 0;
+  }
+}
+
+@media (max-width: 960px) {
+  .beside {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .beside > .scene.whole {
+    min-height: 0;
+    border-top: 1px solid var(--line);
+    border-left: 0;
+  }
+
+  .part-body,
+  .part-body.flip {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .scene,
+  .part-body.flip > .scene {
+    order: -1;
+    border-bottom: 1px solid var(--line);
+  }
+
+  /* The top of a page says what it is about before it shows it. */
+  .beside > .scene.whole {
+    order: 0;
+    border-bottom: 0;
+  }
+
+  .results > * {
+    padding-block: 22px;
+  }
+}
+
+@media (min-width: 761px) and (max-width: 1100px) {
+  .four {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .four > :nth-child(odd) {
+    padding-left: var(--pad);
+    border-left: 0;
+  }
+
+  .four > :nth-child(n + 3) {
+    border-top: 1px solid var(--line);
+  }
+}
+
+/* Where a claim about something else comes from. */
+.front .source {
+  margin-left: 2px;
+  font-size: var(--text-small);
+  color: inherit;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+/* A link to a section stops below the header. */
+.front [id] {
+  scroll-margin-top: calc(var(--header) + var(--s5));
+}
+
+/* A finger needs more room than the words take; the layout stays as it is. */
+@media (pointer: coarse) {
+  :is(.front h3, .ledger th, .page-actions, .part-head) a:not(.line-button, .button),
+  :is(header, footer) .lockup {
+    padding-block: 11px;
+    margin-block: -11px;
+  }
+}

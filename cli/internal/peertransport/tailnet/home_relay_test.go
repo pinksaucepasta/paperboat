@@ -1,13 +1,14 @@
 package tailnet
 
 import (
+	"errors"
 	"testing"
 	"time"
 
 	"tailscale.com/tailcfg"
 )
 
-// G-32: the EU machine's own probes say eu 57 ms, us 169 ms. Its home is eu whatever relay a peer pair uses.
+// The EU machine's own probes say eu 57 ms, us 169 ms. Its home is eu whatever relay a peer pair uses.
 func TestHomeRelayIsThisMachinesLowestLatencyRelay(t *testing.T) {
 	a := &Authority{}
 	eu, us := RegionalNode{NodeID: "relay_eu", Region: "eu"}, RegionalNode{NodeID: "relay_us", Region: "us"}
@@ -96,5 +97,84 @@ func TestNetworkChangeWakesTheRelayProbe(t *testing.T) {
 	case <-a.RelayProbeWake():
 	default:
 		t.Fatal("a network change did not wake the relay probe")
+	}
+}
+
+// A relay that carries only the connections to a team's machines is never the home, however near it is: other peers cannot reach it.
+func TestAPartialRelayIsNeverHome(t *testing.T) {
+	a := &Authority{}
+	a.relay.nodes = map[tailcfg.DERPRegionID]RegionalNode{1: {NodeID: "team", Partial: true}, 2: {NodeID: "all"}}
+	a.SetRelayLatencies(time.Now(), []string{"team", "all"}, map[string]time.Duration{"team": time.Millisecond, "all": 90 * time.Millisecond})
+	if got := a.relay.probes.preferred; got != "all" {
+		t.Fatalf("home relay %q", got)
+	}
+	nodes := []RegionalNode{{NodeID: "team", Partial: true}, {NodeID: "all"}}
+	listener := &Authority{}
+	listener.relay.home = regionalID("team")
+	if got := listener.homeFor(nodes, ""); got != "all" {
+		t.Fatalf("home relay %q of a listener whose home became partial", got)
+	}
+	for _, fallback := range []string{"", "team", "all"} { // before the first probes
+		if got := (&Authority{}).homeFor(nodes, fallback); got != "all" {
+			t.Fatalf("home relay %q with the fallback %q", got, fallback)
+		}
+	}
+}
+
+// The listener's home is where peers find the machine: one fast round, an unanswered round or a second move
+// within the spacing leave it; a relay clearly nearer for several rounds takes it.
+func TestListenerHomeMovesOnlyAfterSeveralRoundsAndNotTwiceAtOnce(t *testing.T) {
+	a := &Authority{}
+	eu, us := RegionalNode{NodeID: "relay_eu", Region: "eu"}, RegionalNode{NodeID: "relay_us", Region: "us"}
+	a.relay.nodes = map[tailcfg.DERPRegionID]RegionalNode{regionalID(eu.NodeID): eu, regionalID(us.NodeID): us}
+	now := time.Now()
+	probed := []string{"relay_eu", "relay_us"}
+	var refused error // what connecting to the new home says
+	round := func(minute int, euMillis, usMillis int) string {
+		rtts := map[string]time.Duration{}
+		if euMillis > 0 {
+			rtts["relay_eu"] = time.Duration(euMillis) * time.Millisecond
+		}
+		if usMillis > 0 {
+			rtts["relay_us"] = time.Duration(usMillis) * time.Millisecond
+		}
+		a.steerHome(now.Add(time.Duration(minute)*time.Minute), probed, rtts, func(node string) error {
+			if home := a.HomeRelay().NodeID; home == node {
+				t.Errorf("peers hear of %s before this machine is connected there", node)
+			}
+			return refused
+		})
+		return a.HomeRelay().NodeID
+	}
+	for _, step := range []struct {
+		minute, eu, us int
+		want           string
+	}{
+		{0, 60, 50, "relay_us"},  // no home yet: the nearest
+		{1, 10, 50, "relay_us"},  // one round
+		{2, 10, 50, "relay_us"},  // two
+		{3, 0, 0, "relay_us"},    // nothing answered: counts for nothing
+		{4, 10, 50, "relay_us"},  // one again
+		{5, 10, 50, "relay_us"},  // two
+		{6, 10, 50, "relay_eu"},  // three: moved
+		{7, 60, 10, "relay_eu"},  // back again, but
+		{8, 60, 10, "relay_eu"},  // not within
+		{9, 60, 10, "relay_eu"},  // the spacing
+		{11, 60, 10, "relay_us"}, // and then it may
+		{12, 55, 50, "relay_us"}, // about equally near: stays
+	} {
+		if got := round(step.minute, step.eu, step.us); got != step.want {
+			t.Fatalf("minute %d (eu %d ms, us %d ms): home %q, want %q", step.minute, step.eu, step.us, got, step.want)
+		}
+	}
+	refused = errors.New("no answer")
+	for minute := 20; minute < 24; minute++ {
+		if got := round(minute, 10, 50); got != "relay_us" {
+			t.Fatalf("minute %d: the home moved to a relay this machine cannot connect to", minute)
+		}
+	}
+	refused = nil
+	if got := round(24, 10, 50); got != "relay_eu" {
+		t.Fatalf("home %q once the nearer relay answers", got)
 	}
 }

@@ -19,7 +19,7 @@ func pagingTestMachines(from, limit int) []map[string]any {
 	return items
 }
 
-// PQ-04: pb machine list reads one bounded page by the server's keyset cursor and shows the server's total; the
+// pb machine list reads one bounded page by the server's keyset cursor and shows the server's total; the
 // tag filter runs on the server.
 func TestMachineListShowsOnePageAndTheServersTotal(t *testing.T) {
 	requested, tag := 0, ""
@@ -62,7 +62,7 @@ func TestMachineListShowsOnePageAndTheServersTotal(t *testing.T) {
 	}
 }
 
-// PQ-04: the lists the server pages by offset read one bounded page and print the server's total instead of
+// The lists the server pages by offset read one bounded page and print the server's total instead of
 // reading every page.
 func TestOffsetListsShowOnePageAndTheServersTotal(t *testing.T) {
 	type list struct {
@@ -72,10 +72,10 @@ func TestOffsetListsShowOnePageAndTheServersTotal(t *testing.T) {
 		noun, row   string
 	}
 	lists := []list{
-		{[]string{"session", "shared"}, "/v1/terminal-sessions", "sessions", func(i int) map[string]any {
+		{[]string{"session", "shared"}, "/v1/terminal-sessions", "items", func(i int) map[string]any {
 			return map[string]any{"id": fmt.Sprintf("session_%03d", i), "name": fmt.Sprintf("s%03d", i)}
 		}, "sessions", "session_"},
-		{[]string{"inbox", "requests"}, "/v1/team-inbox/requests", "requests", func(i int) map[string]any {
+		{[]string{"inbox", "requests"}, "/v1/team-inbox/requests", "items", func(i int) map[string]any {
 			return map[string]any{"request_id": fmt.Sprintf("request_%03d", i), "status": "pending"}
 		}, "requests", "request_"},
 		{[]string{"team", "invitations"}, "/v1/team-invitations", "items", func(i int) map[string]any {

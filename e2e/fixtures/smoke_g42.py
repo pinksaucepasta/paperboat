@@ -1,5 +1,5 @@
-"""G-42 (accounts): tools/device-smoke fresh_account.mjs and plus_alias_signup.mjs, and the console page checks of
-console_pages.py (console/scripts check-layout.mjs, check-answers-readable.mjs, check-requests-menu.mjs), run unchanged on
+"""G-42 (accounts): checks/fresh_account.mjs and plus_alias_signup.mjs, and the console page checks
+(console/tools check-layout.mjs, check-answers-readable.mjs, check-requests-menu.mjs), run unchanged on
 the cell's browser runner (fixtures/browser.py). Each script is node, run in the runner's drivers directory; that
 directory's node_modules links the pinned Playwright, so the scripts' own `import "playwright-core"` resolves.
 
@@ -17,10 +17,10 @@ import tarfile
 from e2e.core import config, verdict as V
 from e2e.fixtures import browser, bundlecache
 
-ACCOUNT_SCRIPTS = ('fresh_account.mjs', 'plus_alias_signup.mjs')  # tools/device-smoke
-PAGE_CHECKS = ('check-layout.mjs', 'check-answers-readable.mjs', 'check-requests-menu.mjs')  # console/scripts
+ACCOUNT_SCRIPTS = ('fresh_account.mjs', 'plus_alias_signup.mjs')  # checks/
+PAGE_CHECKS = ('check-layout.mjs', 'check-answers-readable.mjs', 'check-requests-menu.mjs')  # console/tools
 STEP = re.compile(r'^(PASS|FAIL|SKIP) {2}(.*)$')
-ALLOWED_SKIPS = ('offline machine state',)  # as console_rows.py: every other skipped step is a failure
+ALLOWED_SKIPS = ('offline machine state',)  # every other skipped step is a failure
 # the Chromium that Playwright installed for this runner (the scripts take its path; the bundled default is not always found)
 CHROME = ('export CHROME="$(find "$HOME/.cache/ms-playwright" -path \'*chrome-linux*\' -name chrome -type f 2>/dev/null | sort | tail -1)"; '
           'test -n "$CHROME" || { echo "no Chromium under ms-playwright" >&2; exit 4; }; export PW_CHROMIUM="$CHROME"; ')
@@ -29,8 +29,8 @@ CHROME = ('export CHROME="$(find "$HOME/.cache/ms-playwright" -path \'*chrome-li
 def stage(host):
     """Copy the two account scripts and the page checks into the runner's drivers directory (fresh_account.mjs imports
     console_signup.mjs, which the browser runner already stages there)."""
-    files = [(name, config.DEVICE_SMOKE / name) for name in ACCOUNT_SCRIPTS] \
-        + [(name, config.REPO / 'console' / 'scripts' / name) for name in PAGE_CHECKS]
+    files = [(name, config.CHECKS / name) for name in ACCOUNT_SCRIPTS] \
+        + [(name, config.REPO / 'console' / 'tools' / name) for name in PAGE_CHECKS]
 
     def make():
         packed = io.BytesIO()

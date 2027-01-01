@@ -10,8 +10,8 @@ import (
 	"syscall"
 )
 
-// DocumentsDir is where PowerShell 7 keeps profiles on Linux and macOS is
-// elsewhere; this only serves tests and the hook line's Windows layout.
+// DocumentsDir returns ~/Documents off Windows; it is only a stand-in for tests, PowerShell profiles live
+// elsewhere there.
 func DocumentsDir(home string) string { return filepath.Join(home, "Documents") }
 
 // rcOwner is the owner an edited startup file keeps. Only a file owned by

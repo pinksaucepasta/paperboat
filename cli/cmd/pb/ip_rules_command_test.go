@@ -14,7 +14,7 @@ import (
 	"github.com/spf13/cobra"
 )
 
-// Edge abuse plan 3.5: a list given by flags replaces only that list, the other is kept; a bad entry is
+// A list given by flags replaces only that list, the other is kept; a bad entry is
 // refused before any request; --clear sends two empty lists.
 func TestTunnelIPRulesCommandReplacesOnlyTheGivenList(t *testing.T) {
 	var puts []api.IPRules

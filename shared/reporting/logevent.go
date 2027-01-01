@@ -135,7 +135,7 @@ func (r *Reporter) CaptureLog(entry LogEvent) {
 	if status := entry.Projection.HTTPStatus; status >= 400 && status <= 599 {
 		tags["http_status"] = strconv.Itoa(status)
 	}
-	if file, function := safeSourceFile(entry.SourceFile), safeSourceFunction(entry.SourceFunction); file != "" && function != "" && entry.SourceLine > 0 {
+	if file, function := SafeSourceFile(entry.SourceFile), safeSourceFunction(entry.SourceFunction); file != "" && function != "" && entry.SourceLine > 0 {
 		tags["source_file"], tags["source_function"], tags["source_line"] = file, function, line
 	}
 	if suppressed > 0 {

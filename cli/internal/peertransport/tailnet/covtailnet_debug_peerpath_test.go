@@ -6,11 +6,10 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/peertransport/mesh"
 )
 
-// DebugPeerPath must never hand out magicsock state for a peer the authority
-// does not currently admit: no usable authority and a foreign endpoint get the
-// gate text naming the refusal, an admitted peer with no running engine gets
-// the no-engine gate, and only an admitted peer with an engine reaches the
-// engine's own (here never-started, so "no engine") answer.
+// DebugPeerPath must never hand out engine state for a peer the authority does not currently admit: no usable
+// authority and a foreign endpoint get the gate text naming the refusal, an admitted peer with no running engine
+// gets the no-engine gate, and only an admitted peer with an engine reaches the engine's own (here never-started,
+// so "no engine") answer.
 func TestCovTailnetDebugPeerPathAdmissionGate(t *testing.T) {
 	a, cfg, priv, _ := networkTestAuthority(t)
 	if got := a.DebugPeerPath("machine_test"); got != "no engine for machine_test: peer network authority is invalid" {

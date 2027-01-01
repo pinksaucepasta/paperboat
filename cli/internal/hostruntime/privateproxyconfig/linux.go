@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"os"
 	"path"
+	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -18,12 +20,10 @@ const envCommand = "/usr/bin/env"
 const systemctl = "/usr/bin/systemctl"
 const gnomeProxySchema = "org.gnome.system.proxy"
 
-// LinuxAdapter sets the GNOME proxy setting (org.gnome.system.proxy, which GNOME-family desktops, Chrome and
-// Firefox read) of the login user's desktop session. hostd's worker runs with a fresh environment, so the
-// session bus is found the way systemd places it ($XDG_RUNTIME_DIR/bus, else /run/user/<uid>/bus) when the
-// environment does not name it, and the desktop is the one the user's systemd manager was told about at login
-// (XDG_CURRENT_DESKTOP, which desktop sessions export to it). No bus, no desktop or no writable GNOME proxy
-// setting means no desktop to configure yet.
+// LinuxAdapter sets the GNOME proxy setting (org.gnome.system.proxy) of the login user's desktop session, which
+// Firefox reads on every desktop and Chrome on most. In a KDE session it also sets KDE's (kioslaverc), which Chrome reads
+// there. On every other desktop (Xfce, LXQt, a window manager) Chrome reads no setting, and NeedsPolicy says so. The worker runs with a fresh environment, so the session bus is found where systemd places it, and the
+// session from the user manager's environment. No bus or session means there is no desktop to configure yet.
 type LinuxAdapter struct {
 	runner CommandRunner
 	getenv func(string) string
@@ -33,9 +33,15 @@ type LinuxAdapter struct {
 func NewLinuxAdapter(runner CommandRunner, getenv func(string) string) *LinuxAdapter {
 	return &LinuxAdapter{runner: runner, getenv: getenv, isBus: isSocket}
 }
-func (a *LinuxAdapter) Name() string { return "linux-gnome-gsettings" }
+func (a *LinuxAdapter) Name() string { return "linux-desktop" }
 
-type linuxState struct{ Mode, URL string }
+// linuxState is the GNOME setting (Mode is "" where the system has none) and, in a KDE session, KDE's.
+type linuxState struct {
+	Mode, URL string
+	KDE       *kdeState `json:",omitempty"`
+	// Policy: Chrome reads neither. EnvProxy: it reads a proxy the session names in its environment instead.
+	Policy, EnvProxy bool `json:",omitempty"`
+}
 
 func isSocket(path string) bool {
 	info, err := os.Stat(path)
@@ -60,76 +66,148 @@ func (a *LinuxAdapter) sessionBus() (string, string) {
 	return "", dir
 }
 
-// desktop is the user's desktop session: XDG_CURRENT_DESKTOP from the environment, else from the user's systemd
-// manager. A lingering user without a desktop has a bus but no desktop there.
-func (a *LinuxAdapter) desktop(ctx context.Context, bus, dir string) (string, error) {
-	if desktop := a.getenv("XDG_CURRENT_DESKTOP"); desktop != "" {
-		return desktop, nil
+// session is the environment of the user's graphical session: this process's own, else the user's systemd manager's. It is
+// nil for a user without one (a lingering user has a bus but no desktop there).
+func (a *LinuxAdapter) session(ctx context.Context, bus, dir string) (map[string]string, error) {
+	env := map[string]string{}
+	if a.getenv("XDG_CURRENT_DESKTOP") != "" {
+		for _, key := range append([]string{"XDG_CURRENT_DESKTOP", "KDE_SESSION_VERSION"}, proxyVariables...) {
+			env[key] = a.getenv(key)
+		}
+		return env, nil
 	}
 	out, err := a.runner.Run(ctx, envCommand, "DBUS_SESSION_BUS_ADDRESS="+bus, "XDG_RUNTIME_DIR="+dir, systemctl, "--user", "show-environment")
 	if ctxErr := proxyContextError(ctx); ctxErr != nil {
-		return "", ctxErr
+		return nil, ctxErr
 	}
 	if err != nil {
-		return "", nil
+		return nil, nil
 	}
 	for _, line := range strings.Split(string(out), "\n") {
-		if value, ok := strings.CutPrefix(line, "XDG_CURRENT_DESKTOP="); ok {
-			return strings.TrimSpace(value), nil
+		if key, value, ok := strings.Cut(line, "="); ok {
+			env[key] = strings.TrimSpace(value)
 		}
 	}
-	return "", nil
+	if env["XDG_CURRENT_DESKTOP"] == "" && env["DISPLAY"] == "" && env["WAYLAND_DISPLAY"] == "" {
+		return nil, nil
+	}
+	return env, nil
 }
+
+// proxyVariables are what Chrome reads where there is no desktop setting.
+var proxyVariables = []string{"auto_proxy", "all_proxy", "http_proxy", "https_proxy", "AUTO_PROXY", "ALL_PROXY", "HTTP_PROXY", "HTTPS_PROXY"}
+
+// gnomeDesktops are those where Chrome reads the GNOME setting.
+var gnomeDesktops = []string{"GNOME", "Unity", "X-Cinnamon", "Deepin", "Pantheon", "UKUI", "MATE"}
 
 // gsettings runs gsettings on the session bus.
 func (a *LinuxAdapter) gsettings(ctx context.Context, bus string, args ...string) ([]byte, error) {
 	return a.runner.Run(ctx, envCommand, append([]string{"DBUS_SESSION_BUS_ADDRESS=" + bus, gsettings}, args...)...)
 }
 
-// supported finds the session bus and checks the GNOME proxy setting is there and writable on it. A new setting also
-// needs a desktop session; undoing one does not (uninstall over ssh after the user logged out of the desktop).
-func (a *LinuxAdapter) supported(ctx context.Context, needDesktop bool) (string, error) {
-	bus, dir := a.sessionBus()
+// bus is the session bus every call runs on.
+func (a *LinuxAdapter) bus() (bus, dir string, err error) {
+	bus, dir = a.sessionBus()
 	if bus == "" || strings.ContainsAny(bus+dir, "\x00\n") {
-		return "", fmt.Errorf("%w: no desktop session bus for this user", ErrUnsupported)
+		return "", "", fmt.Errorf("%w: no desktop session bus for this user", ErrUnsupported)
 	}
-	if needDesktop {
-		desktop, err := a.desktop(ctx, bus, dir)
-		if err != nil {
-			return "", err
-		}
-		if desktop == "" {
-			return "", fmt.Errorf("%w: this user has no desktop session", ErrUnsupported)
-		}
-	}
-	writable, err := a.gsettings(ctx, bus, "writable", gnomeProxySchema, "mode")
-	if ctxErr := proxyContextError(ctx); ctxErr != nil {
-		return "", ctxErr // a timeout or stop is not "no desktop"
-	}
-	if err != nil || strings.TrimSpace(string(writable)) != "true" {
-		return "", fmt.Errorf("%w: the desktop session has no writable GNOME proxy setting", ErrUnsupported)
-	}
-	return bus, nil
-}
-func (a *LinuxAdapter) Snapshot(ctx context.Context) (resultValue json.RawMessage, resultErr error) {
-	defer protectProxyResult(&resultErr)
-	return a.read(ctx, true)
+	return bus, dir, nil
 }
 
-func (a *LinuxAdapter) read(ctx context.Context, needDesktop bool) (json.RawMessage, error) {
-	bus, err := a.supported(ctx, needDesktop)
+// NeedsPolicy reports whether only a browser policy gives this user's Chrome the PAC, now that the settings are made. known is
+// false without a graphical session.
+func (a *LinuxAdapter) NeedsPolicy(ctx context.Context) (needed, known bool, err error) {
+	raw, err := a.Snapshot(ctx)
+	if UnsupportedOnly(err) {
+		return false, false, nil
+	}
+	var s linuxState
+	if err == nil {
+		err = json.Unmarshal(raw, &s)
+	}
+	if err != nil {
+		return false, false, err
+	}
+	other, err := a.Other(raw)
+	// KDE unset: the user logged in to KDE after the settings were made elsewhere.
+	return !other && (s.Policy || s.KDE != nil && s.KDE.Type == kdeNone), true, err
+}
+
+// Snapshot needs a graphical session.
+func (a *LinuxAdapter) Snapshot(ctx context.Context) (resultValue json.RawMessage, resultErr error) {
+	defer protectProxyResult(&resultErr)
+	bus, dir, err := a.bus()
 	if err != nil {
 		return nil, err
 	}
-	mode, err := a.gsettings(ctx, bus, "get", gnomeProxySchema, "mode")
+	session, err := a.session(ctx, bus, dir)
 	if err != nil {
 		return nil, err
 	}
-	url, err := a.gsettings(ctx, bus, "get", gnomeProxySchema, "autoconfig-url")
+	if session == nil {
+		return nil, fmt.Errorf("%w: this user has no desktop session", ErrUnsupported)
+	}
+	var has linuxState
+	writable, err := a.gsettings(ctx, bus, "writable", gnomeProxySchema, "mode")
+	if ctxErr := proxyContextError(ctx); ctxErr != nil {
+		return nil, ctxErr // a timeout or stop is not "no desktop"
+	}
+	if err == nil && strings.TrimSpace(string(writable)) == "true" {
+		has.Mode = "'none'"
+	}
+	desktop := strings.Split(session["XDG_CURRENT_DESKTOP"], ":")
+	if slices.Contains(desktop, "KDE") {
+		if has.KDE, err = a.findKDE(ctx, bus, session["KDE_SESSION_VERSION"]); err != nil {
+			return nil, err
+		}
+	}
+	gnome := has.Mode != "" && slices.ContainsFunc(gnomeDesktops, func(name string) bool { return slices.Contains(desktop, name) })
+	has.Policy = has.KDE == nil && !gnome
+	has.EnvProxy = has.Policy && slices.ContainsFunc(proxyVariables, func(key string) bool { return session[key] != "" })
+	state, err := a.read(ctx, has)
 	if err != nil {
 		return nil, err
 	}
-	return json.Marshal(linuxState{Mode: strings.TrimSpace(string(mode)), URL: strings.TrimSpace(string(url))})
+	return json.Marshal(state)
+}
+
+// read reads the settings that has names. Undoing needs no desktop session, only the bus (uninstall over ssh after the
+// user logged out of the desktop).
+func (a *LinuxAdapter) read(ctx context.Context, has linuxState) (linuxState, error) {
+	bus, _, err := a.bus()
+	if err != nil {
+		return linuxState{}, err
+	}
+	s := linuxState{Policy: has.Policy, EnvProxy: has.EnvProxy}
+	if has.Mode != "" {
+		mode, err := a.gsettings(ctx, bus, "get", gnomeProxySchema, "mode")
+		if err != nil {
+			return linuxState{}, err
+		}
+		url, err := a.gsettings(ctx, bus, "get", gnomeProxySchema, "autoconfig-url")
+		if err != nil {
+			return linuxState{}, err
+		}
+		s.Mode, s.URL = strings.TrimSpace(string(mode)), strings.TrimSpace(string(url))
+	}
+	if has.KDE != nil {
+		if s.KDE, err = a.readKDE(ctx, bus, has.KDE.Version); err != nil {
+			return linuxState{}, err
+		}
+	}
+	return s, nil
+}
+
+// current is the prior snapshot and what its settings are now.
+func (a *LinuxAdapter) current(ctx context.Context, raw json.RawMessage) (now, prior linuxState, err error) {
+	if err := json.Unmarshal(raw, &prior); err != nil {
+		return now, prior, err
+	}
+	if prior.Mode == "" && prior.KDE == nil && !prior.Policy || (prior.Mode == "") != (prior.URL == "") {
+		return now, prior, errors.New("invalid desktop proxy snapshot")
+	}
+	now, err = a.read(ctx, prior)
+	return now, prior, err
 }
 
 // Other reports a manual proxy, or an automatic one that is not Paperboat's (with no URL it is WPAD).
@@ -138,83 +216,96 @@ func (a *LinuxAdapter) Other(raw json.RawMessage) (bool, error) {
 	if err := json.Unmarshal(raw, &s); err != nil {
 		return false, err
 	}
-	return s.Mode == "'manual'" || s.Mode == "'auto'" && !httptransport.IsOwnPAC(strings.Trim(s.URL, `'"`)), nil
+	return s.Mode == "'manual'" || s.Mode == "'auto'" && !httptransport.IsOwnPAC(strings.Trim(s.URL, `'"`)) ||
+		s.KDE != nil && s.KDE.other() || s.EnvProxy, nil
 }
 
-func (a *LinuxAdapter) Install(ctx context.Context, _ json.RawMessage, pac string) (resultErr error) {
-	defer protectProxyResult(&resultErr)
-	bus, err := a.supported(ctx, true)
-	if err != nil {
-		return err
-	}
-	if _, err := a.gsettings(ctx, bus, "set", gnomeProxySchema, "autoconfig-url", strconv.Quote(pac)); err != nil {
-		return err
-	}
-	_, err = a.gsettings(ctx, bus, "set", gnomeProxySchema, "mode", "'auto'")
-	return err
-}
-func (a *LinuxAdapter) Owns(ctx context.Context, _ json.RawMessage, pac string) (resultValue bool, resultErr error) {
-	defer protectProxyResult(&resultErr)
-	raw, err := a.read(ctx, false)
-	if err != nil {
-		return false, err
-	}
+// UsesOwnPAC reports that a browser of this user is pointed at Paperboat by a desktop setting.
+func (a *LinuxAdapter) UsesOwnPAC(raw json.RawMessage) (bool, error) {
 	var s linuxState
-	if err := json.Unmarshal(raw, &s); err != nil {
-		return false, err
-	}
-	return s.Mode == "'auto'" && (s.URL == strconv.Quote(pac) || s.URL == "'"+pac+"'"), nil
+	err := json.Unmarshal(raw, &s)
+	return s.Mode == "'auto'" && httptransport.IsOwnPAC(strings.Trim(s.URL, `'"`)) || s.KDE != nil && s.KDE.Type == kdePAC && httptransport.IsOwnPAC(s.KDE.Script), err
 }
 
-func (a *LinuxAdapter) Matches(ctx context.Context, want json.RawMessage) (resultValue bool, resultErr error) {
+func (a *LinuxAdapter) Install(ctx context.Context, raw json.RawMessage, pac string) (resultErr error) {
 	defer protectProxyResult(&resultErr)
-	got, err := a.read(ctx, false)
+	var prior linuxState
+	if err := json.Unmarshal(raw, &prior); err != nil {
+		return err
+	}
+	want := linuxState{}
+	if prior.Mode != "" {
+		want.Mode, want.URL = "'auto'", strconv.Quote(pac)
+	}
+	if prior.KDE != nil {
+		want.KDE = &kdeState{Version: prior.KDE.Version, Type: kdePAC, Script: pac}
+	}
+	return a.write(ctx, want)
+}
+
+// write sets the address before the mode, so no browser meets the mode with an old address.
+func (a *LinuxAdapter) write(ctx context.Context, s linuxState) error {
+	bus, _, err := a.bus()
+	if err != nil {
+		return err
+	}
+	if s.Mode != "" {
+		if _, err := a.gsettings(ctx, bus, "set", gnomeProxySchema, "autoconfig-url", s.URL); err != nil {
+			return err
+		}
+		if _, err := a.gsettings(ctx, bus, "set", gnomeProxySchema, "mode", s.Mode); err != nil {
+			return err
+		}
+	}
+	if s.KDE != nil {
+		return a.writeKDE(ctx, bus, *s.KDE)
+	}
+	return nil
+}
+
+func gnomeURLIs(value, pac string) bool {
+	return pac != "" && (value == strconv.Quote(pac) || value == "'"+pac+"'")
+}
+
+func (a *LinuxAdapter) Owns(ctx context.Context, prior json.RawMessage, pac string) (bool, error) {
+	return a.OwnsTransition(ctx, prior, pac, pac)
+}
+
+func (a *LinuxAdapter) OwnsTransition(ctx context.Context, prior json.RawMessage, oldURL, newURL string) (resultValue bool, resultErr error) {
+	defer protectProxyResult(&resultErr)
+	now, _, err := a.current(ctx, prior)
 	if err != nil {
 		return false, err
 	}
-	return string(got) == string(want), nil
+	gnome := now.Mode == "" || now.Mode == "'auto'" && (gnomeURLIs(now.URL, oldURL) || gnomeURLIs(now.URL, newURL))
+	kde := now.KDE == nil || now.KDE.Type == kdePAC && (now.KDE.Script == oldURL || now.KDE.Script == newURL)
+	return gnome && kde, nil
 }
+
+func (a *LinuxAdapter) OwnsRestoration(ctx context.Context, raw json.RawMessage, pacURL, previousPACURL string) (resultValue bool, resultErr error) {
+	defer protectProxyResult(&resultErr)
+	now, prior, err := a.current(ctx, raw)
+	if err != nil {
+		return false, err
+	}
+	gnome := (now.Mode == prior.Mode || now.Mode == "'auto'") &&
+		(now.URL == prior.URL || gnomeURLIs(now.URL, pacURL) || gnomeURLIs(now.URL, previousPACURL))
+	kde := now.KDE == nil || (now.KDE.Type == prior.KDE.Type || now.KDE.Type == kdePAC) &&
+		(now.KDE.Script == prior.KDE.Script || now.KDE.Script == pacURL || now.KDE.Script == previousPACURL)
+	return gnome && kde, nil
+}
+
+func (a *LinuxAdapter) Matches(ctx context.Context, raw json.RawMessage) (resultValue bool, resultErr error) {
+	defer protectProxyResult(&resultErr)
+	now, prior, err := a.current(ctx, raw)
+	return err == nil && reflect.DeepEqual(now, prior), err
+}
+
 func (a *LinuxAdapter) Restore(ctx context.Context, raw json.RawMessage) (resultErr error) {
 	defer protectProxyResult(&resultErr)
-	var s linuxState
-	if err := json.Unmarshal(raw, &s); err != nil {
-		return err
-	}
-	if s.Mode == "" || s.URL == "" {
-		return fmt.Errorf("invalid GNOME proxy snapshot")
-	}
-	bus, err := a.supported(ctx, false)
+	_, prior, err := a.current(ctx, raw)
 	if err != nil {
 		return err
 	}
-	if _, err := a.gsettings(ctx, bus, "set", gnomeProxySchema, "autoconfig-url", s.URL); err != nil {
-		return err
-	}
-	_, err = a.gsettings(ctx, bus, "set", gnomeProxySchema, "mode", s.Mode)
-	return err
-}
-
-func (a *LinuxAdapter) OwnsTransition(ctx context.Context, _ json.RawMessage, oldURL, newURL string) (resultValue bool, resultErr error) {
-	defer protectProxyResult(&resultErr)
-	owned, err := a.Owns(ctx, nil, oldURL)
-	if err != nil || owned {
-		return owned, err
-	}
-	return a.Owns(ctx, nil, newURL)
-}
-
-func (a *LinuxAdapter) OwnsRestoration(ctx context.Context, prior json.RawMessage, pacURL, previousPACURL string) (resultValue bool, resultErr error) {
-	defer protectProxyResult(&resultErr)
-	raw, err := a.read(ctx, false)
-	if err != nil {
-		return false, err
-	}
-	var current, want linuxState
-	if err := errors.Join(json.Unmarshal(raw, &current), json.Unmarshal(prior, &want)); err != nil {
-		return false, err
-	}
-	ownedURL := func(pac string) bool {
-		return pac != "" && (current.URL == strconv.Quote(pac) || current.URL == "'"+pac+"'")
-	}
-	return (current.Mode == want.Mode || current.Mode == "'auto'") && (current.URL == want.URL || ownedURL(pacURL) || ownedURL(previousPACURL)), nil
+	return a.write(ctx, prior)
 }

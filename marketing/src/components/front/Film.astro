@@ -1,0 +1,227 @@
+---
+/**
+ * One terminal open on a computer and on a phone: two films of the real console, taken together. They play while they are in
+ * view; their last pictures stand there before, and for who wants no motion. A small screen gets the phone alone.
+ */
+import { getImage } from "astro:assets"
+import computer from "../../assets/front/session-computer.mp4"
+import computerEnd from "../../assets/front/session-computer.png"
+import phone from "../../assets/front/session-phone.mp4"
+import phoneEnd from "../../assets/front/session-phone.png"
+import Icon from "../Icon.astro"
+
+interface Props {
+  label: string
+}
+const { label } = Astro.props
+const poster = (src: ImageMetadata, width: number) => getImage({ src, width, format: "webp", quality: 86 })
+const [wide, narrow] = await Promise.all([poster(computerEnd, 1920), poster(phoneEnd, 804)])
+---
+
+<div class="films" data-film role="group" aria-label={label}>
+  <video
+    class="computer"
+    src={computer}
+    poster={wide.src}
+    width="1920"
+    height="1520"
+    muted
+    playsinline
+    preload="none"
+  ></video>
+  <div class="phone">
+    <div class="screen">
+      <svg class="status" viewBox="0 0 402 62" aria-hidden="true">
+        <rect x="139" y="14" width="124" height="36" rx="18"></rect>
+        <text data-clock x="71" y="38.5" font-size="17" font-weight="600" text-anchor="middle" fill="#fff">9:41</text>
+        <g fill="#fff">
+          <path d="M305 34h3v5h-3zM310 31h3v8h-3zM315 28h3v11h-3zM320 25h3v14h-3z"></path>
+          <path d="M337 39l-3-3.4a4.5 4.5 0 0 1 6 0z"></path>
+          <rect x="355" y="27.5" width="19" height="9" rx="2.5"></rect>
+          <path d="M378 30v4a2.3 2.3 0 0 0 0-4z" opacity="0.5"></path>
+        </g>
+        <g fill="none" stroke="#fff" stroke-width="2.2">
+          <path d="M328.5 30.8a12 12 0 0 1 17 0M331.6 34a7.6 7.6 0 0 1 10.8 0"></path>
+          <rect x="353" y="25.5" width="23" height="13" rx="4" stroke-width="1" opacity="0.45"></rect>
+        </g>
+      </svg>
+      <video src={phone} poster={narrow.src} width="804" height="1556" muted playsinline preload="none"></video>
+    </div>
+  </div>
+  <button type="button" aria-label="Play the film">
+    <Icon name="play" /><Icon name="pause" /><Icon name="arrow-counter-clockwise" />
+  </button>
+</div>
+
+<script>
+  for (const root of document.querySelectorAll<HTMLElement>("[data-film]")) {
+    const button = root.querySelector("button")!
+    // The phone's clock is the visitor's own, without AM or PM, as a phone shows it.
+    const clock = () => {
+      const parts = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" }).formatToParts()
+      const kept = parts.filter(({ type }) => type !== "dayPeriod").map(({ value }) => value)
+      root.querySelector("[data-clock]")!.textContent = kept.join("").trim()
+    }
+    clock()
+    setInterval(clock, 5000)
+    const [computer, phone] = root.querySelectorAll("video")
+    let wanted = !matchMedia("(prefers-reduced-motion: reduce)").matches
+    const show = () => {
+      root.dataset.film = phone.ended ? "ended" : phone.paused ? "" : "playing"
+      button.ariaLabel = phone.ended ? "Play the film again" : phone.paused ? "Play the film" : "Pause the film"
+    }
+    // The phone is always there and leads; the computer follows where the screen has room for it.
+    const follow = () => {
+      if (!computer.checkVisibility()) return computer.pause()
+      if (Math.abs(computer.currentTime - phone.currentTime) > 0.15) computer.currentTime = phone.currentTime
+      if (phone.paused) return computer.pause()
+      if (computer.paused) void computer.play().catch(() => {})
+    }
+    // A browser that saves power may refuse to start by itself: the button still does.
+    const play = () => void phone.play().catch(show)
+    for (const event of ["play", "pause", "ended"]) phone.addEventListener(event, show)
+    for (const event of ["playing", "pause", "ended", "timeupdate"]) phone.addEventListener(event, follow)
+    button.addEventListener("click", () => {
+      wanted = phone.paused
+      wanted ? play() : phone.pause()
+    })
+    new IntersectionObserver(
+      ([entry]) => {
+        if (!entry.isIntersecting) phone.pause()
+        else if (wanted && !phone.ended) play()
+      },
+      { threshold: 0.4 },
+    ).observe(root)
+  }
+</script>
+
+<style>
+  /* The phone stands in front of the computer's lower right corner, a little lower than it. */
+  .films {
+    position: relative;
+    width: min(100%, 1050px);
+    padding-bottom: 20px;
+  }
+
+  video {
+    display: block;
+    width: 100%;
+    height: auto;
+  }
+
+  .computer {
+    width: 82%;
+    border-radius: 10px;
+    box-shadow:
+      0 0 0 1px rgb(10 20 40 / 0.16),
+      0 24px 60px rgb(10 20 40 / 0.32);
+  }
+
+  /* An iPhone 18 Pro: every length is a part of its width of 422 points with the frame. */
+  .phone {
+    position: absolute;
+    right: 0;
+    bottom: 0;
+    container-type: inline-size;
+    width: 26%;
+    filter: drop-shadow(0 20px 36px rgb(0 0 0 / 0.5));
+  }
+
+  .screen {
+    position: relative;
+    overflow: hidden;
+    border: 2.37cqw solid #0b0b0c;
+    border-radius: 15.5cqw;
+    outline: 0.5cqw solid #77736d;
+    outline-offset: -0.2cqw;
+    background: #121212;
+  }
+
+  .screen video {
+    margin-bottom: 8.06cqw;
+  }
+
+  .status {
+    display: block;
+    width: 100%;
+  }
+
+  .screen::after {
+    content: "";
+    position: absolute;
+    bottom: 1.9cqw;
+    left: 50%;
+    width: 33cqw;
+    height: 1.2cqw;
+    translate: -50%;
+    border-radius: 99px;
+    background: var(--paper);
+  }
+
+  button {
+    position: absolute;
+    top: 0;
+    right: 0;
+    display: grid;
+    place-items: center;
+    width: 36px;
+    height: 36px;
+    border: 1px solid rgb(255 255 255 / 0.16);
+    border-radius: 8px;
+    background: var(--ink);
+    color: var(--paper);
+    cursor: pointer;
+  }
+
+  button:hover {
+    background: color-mix(in srgb, var(--ink) 86%, var(--paper));
+  }
+
+  button:focus-visible {
+    outline: 2px solid var(--hull);
+    outline-offset: 2px;
+  }
+
+  /* While it plays, the button is there for who points at the film or reaches it with the keyboard. */
+  @media (hover: hover) {
+    button {
+      transition: opacity 0.2s;
+    }
+
+    [data-film="playing"]:not(:hover, :focus-within) button {
+      opacity: 0;
+    }
+  }
+
+  button > :global(svg) {
+    grid-area: 1 / 1;
+    visibility: hidden;
+  }
+
+  [data-film=""] button > :global(:nth-child(1)),
+  [data-film="playing"] button > :global(:nth-child(2)),
+  [data-film="ended"] button > :global(:nth-child(3)) {
+    visibility: visible;
+  }
+
+  @media (max-width: 760px) {
+    .films {
+      width: min(100%, 330px);
+      padding-bottom: 0;
+    }
+
+    .computer {
+      display: none;
+    }
+
+    .phone {
+      position: static;
+      width: 100%;
+    }
+
+    button {
+      position: static;
+      margin: 16px auto 0;
+    }
+  }
+</style>

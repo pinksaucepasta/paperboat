@@ -70,13 +70,11 @@ func PrepareWindowsStateDirs(install statedir.Install) error {
 	return nil
 }
 
-// repairWindowsUserTree gives the login user (sid) every entry under user\ that another account owns: SYSTEM or an
-// elevated administrator writing there leaves entries the login user's host child and sessions owner cannot use
-// (the catalog requires runtime\ to be the login user's). Such an entry gets owner sid and sid's protected full-control
-// DACL. The walk is by handle, never following a reparse point; it leaves alone what the login user already owns, a
-// file with a second hard link (its other name may be outside the tree) and shared credential lock directories
-// (their exact DACL is checked by every account that waits on them). Backup and restore privileges let it open a
-// SYSTEM-only entry and set an owner other than the caller; both paperboatd and the elevated installer hold them.
+// repairWindowsUserTree gives the login user every entry under user\ that another account owns, which
+// their host child and sessions owner could not use otherwise. The walk is by handle and never follows
+// a reparse point; it leaves alone what the user owns, files with a second hard link (the other name
+// may be outside the tree) and shared credential lock directories. Backup and restore privileges open
+// SYSTEM-only entries; paperboatd and the elevated installer hold them.
 func repairWindowsUserTree(sid string) error {
 	return windowssecurity.WithBackupRestorePrivileges(func() error {
 		root, err := openWindowsDirectoryNoFollow(statedir.UserDir(), windowsRepairAccess|windows.FILE_LIST_DIRECTORY)
@@ -298,16 +296,11 @@ func setWindowsHandleDACL(handle windows.Handle, sddl string) error {
 	return windows.SetKernelObjectSecurity(handle, windows.DACL_SECURITY_INFORMATION|windows.PROTECTED_DACL_SECURITY_INFORMATION, descriptor)
 }
 
-// ParkWindowsUserDir (set-user only; paperboatd stopped both children) moves the old login user's user\ to
-// root\parked\user with one rename through a handle opened on user\ itself: a reparse point there is refused,
-// nothing inside is opened or changed, and the new login user gets a fresh user\ (PrepareDirs, __userdir ensure).
-// Only the latest parked tree is kept: the one before is deleted by handle, never through a reparse point
-// (removeOwnedTree). Windows has no RunDir()\user to park: its sockets are named pipes, checked by server process.
-// A handle the old account still holds keeps pointing into the parked tree, never into the new one; while one is
-// open on a file inside, NTFS refuses the rename and set-user fails with the old account still recorded. Windows
-// grants every account "bypass traverse checking", so the old account can still open its own parked files by their
-// full path until the next set-user deletes them; the new account has no access to them (only the old account's
-// ACEs).
+// ParkWindowsUserDir (set-user only) moves the old login user's user\ to root\parked\user with one
+// rename through a handle on user\ itself: a reparse point is refused, and the new user gets a fresh
+// user\. Only the latest parked tree is kept. An open file inside makes NTFS refuse the rename, so
+// set-user fails with the old account still recorded. "Bypass traverse checking" lets the old account
+// open its own parked files by full path until the next set-user; the new account has no access.
 func ParkWindowsUserDir() error {
 	user := statedir.UserDir()
 	handle, err := windows.CreateFile(windows.StringToUTF16Ptr(user), windows.DELETE|windows.FILE_READ_ATTRIBUTES|windows.SYNCHRONIZE,

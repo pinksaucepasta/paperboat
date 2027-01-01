@@ -1,0 +1,73 @@
+---
+title: "Security and privacy"
+description: "What is end-to-end encrypted, what is not, and what the server knows."
+---
+
+**End-to-end encrypted** means only the two ends hold the keys. A relay, an edge or Paperboat's server in between cannot read the content.
+
+## By feature
+
+| Feature | End-to-end? | Who can read the content |
+|---|---|---|
+| Terminal from `pb` or the phone | Yes | Your machines. |
+| Terminal in the browser | Yes, between browser and machine, through an edge | Your browser and the machine. You also trust the web page the console sends to your browser. |
+| `pb exec` | Yes | Your machines. |
+| SSH, scp, sftp, rsync | Yes | Your machines. |
+| Sending files, including files waiting for an offline machine | Yes | Sender and receiver. |
+| Private names and ports, `pb access` | Yes | The two machines. |
+| ENV values | Yes | People and machines you give them to. |
+| Recordings | Yes | People with the recording key. A **shared** recording's key is in its link, so anyone who may open the link can read it. |
+| **Web tunnels**, also private and team ones | **No** | The edge decrypts the visitor's HTTPS, reads the request, and sends it on to your machine encrypted. A `tls` route is passed on without being decrypted. |
+| **TCP and UDP tunnels** | **No** | The edge passes the bytes on. It can read whatever your app does not encrypt itself. |
+| **Config sync** | **No** | Anyone who can read the Git repository. Paperboat adds no encryption to the files. |
+
+A relay only forwards encrypted packets. It sees addresses, times and sizes. The same is true of your own relay.
+
+## Keys
+
+- Each machine makes its own keys. They stay on it, in files only the owner can read.
+- Your sign-in is kept in the system's credential store (Windows, Linux) or in a file only you can read (macOS, and Linux without a store).
+- Unlocked ENV keys are kept in the system's credential store. Without one, they stay in memory until you lock, sign out or restart.
+- The server never receives private keys or your ENV password.
+
+## What the server knows
+
+Paperboat's server (or yours, if you self-host) can read:
+
+- your email and name;
+- machines: name, system, version, folder, addresses, public keys, online state;
+- connections: who, to where, when, by which path, how much and for what, with the SSH login name and the private port;
+- names of terminals, tunnels, domains, access keys and ENV variables, and who may receive variables;
+- published ports, hosts and subnets, and network scan results for up to 24 hours;
+- for sends: number of files, total size and state (with your own storage, also each file's size and a fingerprint of each encrypted part);
+- for recordings: machine, people, system user, times, size and exit code;
+- for config sync: the repository, revisions, and the paths and sizes of skipped or conflicting files;
+- the audit log, with IP address and program.
+
+It never receives: private keys, ENV values or passwords, terminal content, a terminal's title, folder or program, readable commands of `pb exec`, SSH traffic, file names or contents, or recordings.
+
+## What you trust the server with
+
+The server decides who is who. Someone who took control of it could sign access to your machines and open a session as you, or hand out a wrong key for a new connection. They could not decrypt stored ENV values or recordings, and could not push a fake update: updates are signed with a separate key.
+
+## If a machine is lost
+
+```sh
+pb machine revoke <machine>
+pb env rotate
+pb env team rotate <team>     # if it had team variables
+```
+
+Then change any secrets the machine held. Changing keys does not take back what was already copied.
+
+## Reports sent automatically
+
+Official builds report errors: what failed, where in the code, the version and system, and your IP address. No error text, commands, machine or web addresses, file names or terminal text. Reports are kept up to 90 days.
+
+Turn them off:
+
+```sh
+pb config set telemetry off
+```
+
+In the phone app, turn off **Send error reports**. On a self-hosted server, reports go to your server.

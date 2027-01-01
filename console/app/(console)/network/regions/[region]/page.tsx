@@ -1,14 +1,14 @@
 import type { Metadata } from "next"
-import { Suspense } from "react"
 import { RegionPage } from "@/components/network/region-page"
+import { Part } from "@/components/part"
 
 export const metadata: Metadata = { title: "Region" }
 
 export default function Page({ params }: PageProps<"/network/regions/[region]">) {
   return (
-    <Suspense fallback={<RegionPage />}>
+    <Part fallback={<RegionPage />}>
       <Region params={params} />
-    </Suspense>
+    </Part>
   )
 }
 

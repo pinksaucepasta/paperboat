@@ -1,462 +1,105 @@
 ---
-import { Image } from "astro:assets"
 import Feature from "../../layouts/Feature.astro"
-import Row from "../../components/Row.astro"
-import terminals from "../../assets/console/terminals.png"
+import Film from "../../components/front/Film.astro"
+import Shot from "../../components/front/Shot.astro"
+import Part from "../../components/front/Part.astro"
+import Cells from "../../components/front/Cells.astro"
+import Piece from "../../components/front/Piece.astro"
+import Split from "../../components/front/Split.astro"
+import Facts from "../../components/front/Facts.astro"
+import { plans } from "../../site"
 
+const basics = [
+  ["Close the laptop", "The shell runs on the machine, not in your window. Open it again and you see what you missed."],
+  ["Change screens", "Computer, browser or phone: it's the same terminal. What you type in one shows in all of them."],
+  [
+    "Lose the network",
+    "Paperboat reconnects by itself. If that takes too long, open the terminal again; it never stopped.",
+  ],
+  ["Paste a screenshot", "It is copied to the machine and its path typed for you, ready for Claude Code."],
+] as const
+const sharing = [
+  ["Send a link and a code", "Your guest needs no account. You choose whether they watch or type."],
+  ["Or name people", "Add email addresses or a whole domain. They sign in before they get in."],
+  ["End it when you're done", "Stop sharing or remove one person, and they are out within seconds."],
+] as const
+const beside = [
+  ["A way in", "An open port and a key", "UDP ports open on the server", "No port, no key"],
+  ["After a dropped connection", "You connect and attach again", "It carries on", "It carries on"],
+  ["Output you missed", "In the scrollback", "Only what is on the screen", "Shown when you come back"],
+  ["From a browser or a phone", "No", "No", "Yes"],
+  ["Share it with someone", "With a login there", "No", "With a link, or by email"],
+]
+const facts = [
+  ["Shells", "Your login shell. On Windows PowerShell or <code>cmd.exe</code>."],
+  ["When you return", "Up to 64 KiB of the latest output, then live."],
+  [
+    "How many",
+    `No limit. In the browser ${plans[0].browserTerminals} (Free), ${plans[1].browserTerminals} (Pro), ${plans[2].browserTerminals} (Team).`,
+  ],
+  ["Watching", "Up to 50 people in one terminal."],
+  ["Encryption", "End to end, from your screen to the machine."],
+]
 const faq = [
   {
-    q: "How is this different from tmux over SSH?",
-    a: "tmux keeps a shell alive, but you still need a way in: an open port, keys, and a reconnect by hand after every drop. Paperboat keeps the shell alive, reconnects on its own and needs no open port. You can still run tmux inside it.",
+    q: "Can I still use tmux?",
+    a: "Yes. Run it inside a Paperboat terminal as you would in any other. You no longer need it to keep a shell alive.",
   },
   {
-    q: "How is this different from mosh?",
-    a: "mosh handles roaming, but needs UDP ports open on the server. Paperboat needs nothing opened, shows the output you missed when you return, and the same shell can be opened from a second machine or shared.",
+    q: "How long does a terminal run?",
+    a: "Until you close it or the machine restarts. Updates of Paperboat don't end it.",
   },
   {
-    q: "How much output is shown when I come back?",
-    a: "The most recent output, up to 64 KiB, then it's live again. For long logs, write to a file or run tmux inside the session.",
+    q: "Can Paperboat read what I type?",
+    a: 'No. It is encrypted between your screen and the machine, also in the web console. <a href="/security/">What we can and can\'t see</a>.',
   },
   {
-    q: "Which shell does it run?",
-    a: "Your own login shell on that machine: bash, zsh, fish or PowerShell, with your normal dotfiles. Full-screen programs such as vim, htop and less work, with colours and resizing.",
+    q: "What does someone I share with see?",
+    a: "The terminal live, and up to 64 KiB of recent output, secrets on the screen included. If they may type, their commands run as you.",
   },
-  {
-    q: "How many terminals can I open?",
-    a: "From the pb command, as many as you like, on every plan. In the web console, 10 at once on Free, 100 on Pro and no limit on Team.",
-  },
-  {
-    q: "Can Paperboat read my terminal?",
-    a: 'No. Terminal traffic is encrypted between your two machines, and from your browser when you use the console. See <a href="/security/">security</a>.',
-  },
-]
-
-const uses = [
-  {
-    title: "Jobs that run all night",
-    text: "Start a training run, a build or a migration, close the laptop and go home. It's still running in the morning.",
-  },
-  {
-    title: "Bad connections",
-    text: "A train, hotel Wi-Fi, your phone's hotspot. When the network comes back, so does your shell.",
-  },
-  {
-    title: "Desk to sofa",
-    text: "Start on the desktop, carry on from the laptop or a browser tab. It's the same shell, mid-command.",
-  },
-  {
-    title: "Fixing it together",
-    text: "Share a live shell with a teammate. They watch, then type with you, and you take it back when you're done.",
-  },
-]
-
-const commands: [string, string][] = [
-  ["pb connect studio --name logs", "Open a new shell on studio, named logs"],
-  ["pb session list studio", "See every session and what it's running"],
-  ["pb connect studio --session logs", "Go back to the session named logs"],
-  ["pb session share S12 --team acme --all", "Let your team watch a session"],
-  ["pb session unshare S12", "Stop sharing it"],
 ]
 ---
 
 <Feature
   slug="terminal"
-  title="Terminals that keep running | Paperboat"
-  description="Terminals that keep running when your laptop sleeps or the network drops, and show you what you missed."
+  title="Persistent remote terminals | Paperboat"
+  description="Close the laptop, lose Wi-Fi, come back tomorrow: your shell is still running, on every machine and every screen."
   headline="Terminals that keep running"
+  lead="Open a shell on any of your machines. Close the laptop, switch networks, come back tomorrow: it's still running."
+  docs="/terminals"
+  scene="fuji"
+  facts={facts}
   faq={faq}
-  related={["recordings", "ssh", "console"]}
-  compare={["diy", "tailscale"]}
-  uses={uses}
-  commands={commands}
+  related={["recordings", "ssh", "files"]}
+  compare="diy"
 >
-  <p slot="lede">
-    Open a shell on any of your machines. Close the laptop, switch networks, come back tomorrow: it's still running.
-  </p>
+  <Film
+    slot="visual"
+    label="One terminal of the machine homelab, open in the browser of a computer, beside a dev server and a backup, and on a phone at the same time. Claude Code works in it, and the phone shows every step."
+  />
+  <Cells slot="first" items={basics} />
 
-  <div slot="visual" class="stage hv">
-    <div class="dark hv-term">
-      <div class="bar d-mono">ana@studio · train.sh</div>
-      <pre class="d-mono">ana@studio:~$ ./train.sh
-epoch  1/40   loss 2.31
-epoch  2/40   loss 1.97
-<span class="dim">· · ·  you were away  · · ·</span>
-epoch 30/40   loss 0.45
-epoch 31/40   loss 0.42<span class="caret"></span></pre>
+  <Part
+    id="list-title"
+    title="See what runs, and who is waiting for you"
+    lead="One list for all your machines. Claude Code, Codex and other programs that say so show whether they work, need an answer or are done."
+    dark
+  >
+    <div class="scene whole wide g-sage">
+      <Shot
+        name="terminals"
+        alt="Open terminals in the console: Claude Code on homelab needs an answer, Codex on macbook-pro is working, the one on vps-frankfurt is done"
+      />
     </div>
-    <div class="hv-side">
-      <div class="d-float back-card">
-        <span class="pulse" aria-hidden="true"></span>
-        <div>
-          <b>Back on studio</b>
-          <p>Away 14 h 32 m. What you missed is above, and it's live again.</p>
-        </div>
-      </div>
-      <div class="d-float open-on">
-        <p class="d-mono">Open on</p>
-        <ul>
-          <li><i class="on"></i>MacBook <span>typing</span></li>
-          <li><i class="on"></i>Desktop <span>watching</span></li>
-          <li><i></i>Browser <span>closed</span></li>
-        </ul>
-      </div>
-    </div>
-  </div>
+  </Part>
 
-  <Row
-    id="away-title"
-    title="Close the laptop. It keeps going."
-    points={[
-      "The shell runs on the machine, not on your laptop",
-      "What you missed is shown when you return",
-      "Reconnects by itself after sleep or a network change",
-    ]}
-  >
-    <p>Your laptop is only a window into the shell. Shut the window and the work carries on where it runs.</p>
-    <Fragment slot="stage">
-      <div class="solo">
-        <ol class="day d-float">
-          <li><span class="d-mono t">18:04</span><b>You close the laptop</b><em>train.sh at epoch 2</em></li>
-          <li class="mid">
-            <span class="d-mono t">23:40</span><b>The Wi-Fi at home drops</b><em>nothing on studio notices</em>
-          </li>
-          <li class="mid"><span class="d-mono t">03:15</span><b>Still training</b><em>epoch 22, on studio</em></li>
-          <li>
-            <span class="d-mono t">09:12</span><b>You open the laptop</b><em class="good">epoch 31, live again</em>
-          </li>
-        </ol>
-      </div>
-    </Fragment>
-  </Row>
+  <Part id="share-title" title="Let a colleague in">
+    <Split items={sharing} scene="dunes">
+      <Piece name="share" label="Sharing a terminal: a link and a code for guests, or the people you name" />
+    </Split>
+  </Part>
 
-  <Row
-    id="screens-title"
-    title="One shell, on every screen"
-    flip
-    points={[
-      "From any of your computers, or a browser tab",
-      "Type in one and it shows in all of them",
-      "Your own shell: bash, zsh, fish or PowerShell",
-    ]}
-  >
-    <p>Start a deploy on the desktop and watch it finish from the laptop. Nothing to hand over: it's the same shell.</p>
-    <Fragment slot="stage">
-      <div class="screens">
-        <div class="screen d-float">
-          <div class="bar light d-mono">MacBook</div>
-          <pre class="d-mono">$ make deploy
-<span class="ok">✓</span> built api
-pushing…<span class="caret dark-caret"></span></pre>
-        </div>
-        <div class="screen d-float">
-          <div class="bar light d-mono">Desktop</div>
-          <pre class="d-mono">$ make deploy
-<span class="ok">✓</span> built api
-pushing…<span class="caret dark-caret"></span></pre>
-        </div>
-        <div class="screen d-float">
-          <div class="browser"><i></i><i></i><i></i><span class="url">console · studio</span></div>
-          <pre class="d-mono">$ make deploy
-<span class="ok">✓</span> built api
-pushing…<span class="caret dark-caret"></span></pre>
-        </div>
-      </div>
-    </Fragment>
-  </Row>
-
-  <Row
-    id="sessions-title"
-    title="A session for each job"
-    points={[
-      "Name them: build, logs, db",
-      "Each keeps its own history and running program",
-      "See them all in the console, on every machine",
-    ]}
-  >
-    <p>Keep a build in one shell and the logs in another, on as many machines as you like. Switch whenever you want.</p>
-    <Fragment slot="stage">
-      <figure class="solo shot">
-        <Image
-          src={terminals}
-          alt="The console's Terminals page: four open terminals on studio, gpu-box and staging, one in use."
-          widths={[1136, 2272]}
-          sizes="(min-width: 900px) 680px, 100vw"
-          format="png"
-        />
-      </figure>
-    </Fragment>
-  </Row>
-
-  <Row
-    id="together-title"
-    title="Two people, one shell"
-    flip
-    points={[
-      "They watch first, then type if you let them",
-      "Remove them and they're out at once",
-      "Record it and play it back later",
-    ]}
-  >
-    <p>
-      Something is broken and you want a second pair of eyes. Share the shell you're in instead of pasting screenshots
-      into chat.
-    </p>
-    <Fragment slot="stage">
-      <div class="back dark pair-term">
-        <div class="bar d-mono pair-bar">
-          <span>raj@prod-2 · shared</span><span class="faces"><i class="a">r</i><i class="b">m</i></span>
-        </div>
-        <pre class="d-mono">raj@prod-2:~$ df -h /var
-/dev/sda1  50G  50G  0  100%
-raj@prod-2:~$ du -sh /var/log/*
-<span class="dim">41G  /var/log/api</span></pre>
-      </div>
-      <div class="front d-float toast">
-        <i class="b">m</i>
-        <div>
-          <b>maya joined</b>
-          <p>Watching. You can let her type.</p>
-        </div>
-      </div>
-    </Fragment>
-  </Row>
+  <Part id="beside-title" title="Instead of tmux over SSH, or mosh">
+    <Facts heads={["", "tmux over SSH", "mosh", "Paperboat"]} rows={beside} label="tmux, mosh and Paperboat" />
+  </Part>
 </Feature>
-
-<style>
-  .hv {
-    display: grid;
-    gap: 20px;
-    align-items: center;
-    padding: 28px;
-    min-height: 0;
-  }
-
-  @media (min-width: 860px) {
-    .hv {
-      grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
-    }
-  }
-
-  .hv-term pre {
-    font-size: var(--text-small);
-  }
-
-  .caret {
-    display: inline-block;
-    width: 8px;
-    height: 1.1em;
-    margin-left: 4px;
-    vertical-align: -3px;
-    background: #d9dbe0;
-    animation: blink 1.1s steps(1) infinite;
-  }
-
-  .dark-caret {
-    background: var(--ink);
-  }
-
-  @keyframes blink {
-    50% {
-      opacity: 0;
-    }
-  }
-
-  @media (prefers-reduced-motion: reduce) {
-    .caret {
-      animation: none;
-    }
-  }
-
-  .hv-side {
-    display: grid;
-    gap: 14px;
-  }
-
-  .back-card {
-    display: flex;
-    gap: 12px;
-    padding: 16px;
-    font-size: var(--text-small);
-  }
-
-  .back-card p,
-  .toast p {
-    margin-top: 2px;
-    color: var(--fog);
-  }
-
-  .pulse {
-    flex: none;
-    width: 10px;
-    height: 10px;
-    margin-top: 6px;
-    border-radius: 50%;
-    background: #1f8a4c;
-    box-shadow: 0 0 0 4px #dcf2e4;
-  }
-
-  .open-on {
-    padding: 14px 16px;
-    font-size: var(--text-small);
-  }
-
-  .open-on > p {
-    font-size: var(--text-tiny);
-    color: #8a8d94;
-  }
-
-  .open-on li {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    padding: 6px 0;
-  }
-
-  .open-on li i {
-    width: 7px;
-    height: 7px;
-    border-radius: 50%;
-    background: #d4d4d0;
-  }
-
-  .open-on li i.on {
-    background: #1f8a4c;
-  }
-
-  .open-on li span {
-    margin-left: auto;
-    font-size: var(--text-tiny);
-    color: #8a8d94;
-  }
-
-  .day {
-    padding: 8px 20px;
-  }
-
-  .day li {
-    display: grid;
-    grid-template-columns: 52px 1fr;
-    gap: 2px 14px;
-    padding: 12px 0;
-    border-bottom: 0.5px solid var(--rule);
-    font-size: var(--text-small);
-  }
-
-  .day li:last-child {
-    border: 0;
-  }
-
-  .day .t {
-    grid-row: span 2;
-    font-size: var(--text-tiny);
-    color: #8a8d94;
-    padding-top: 2px;
-  }
-
-  .day em {
-    font-style: normal;
-    font-size: var(--text-tiny);
-    color: var(--fog);
-  }
-
-  .day .mid b {
-    font-weight: 400;
-    color: var(--fog);
-  }
-
-  .screens {
-    position: absolute;
-    inset: 28px;
-    display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: 12px;
-    align-items: center;
-  }
-
-  .screen pre {
-    padding: 12px;
-    color: var(--ink);
-  }
-
-  .screen:nth-child(2) {
-    transform: translateY(-18px);
-  }
-
-  .screen .url {
-    margin-left: 2px;
-  }
-
-  @media (max-width: 620px) {
-    .screens {
-      position: static;
-      grid-template-columns: 1fr;
-    }
-
-    .screen:nth-child(2) {
-      transform: none;
-    }
-  }
-
-  .solo.shot {
-    inset: 24px;
-    border-radius: 9px;
-    overflow: hidden;
-    box-shadow:
-      0 0 0 0.5px rgb(20 20 20 / 0.08),
-      0 24px 48px -32px rgb(20 20 20 / 0.18);
-  }
-
-  .shot :global(img) {
-    display: block;
-    width: 100%;
-    height: 100%;
-    object-fit: cover;
-    object-position: left top;
-  }
-
-  .pair-bar {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-  }
-
-  .faces {
-    display: flex;
-  }
-
-  .faces i,
-  .toast > i {
-    display: grid;
-    place-items: center;
-    width: 20px;
-    height: 20px;
-    margin-left: -4px;
-    border-radius: 50%;
-    font-style: normal;
-    font-size: var(--text-tiny);
-    color: #fff;
-  }
-
-  .a {
-    background: #1d52eb;
-  }
-
-  .b {
-    background: #b45309;
-  }
-
-  .front.toast {
-    display: flex;
-    gap: 12px;
-    align-items: flex-start;
-    width: 46%;
-    padding: 14px 16px;
-  }
-
-  .toast > i {
-    flex: none;
-    width: 26px;
-    height: 26px;
-    margin: 0;
-  }
-</style>

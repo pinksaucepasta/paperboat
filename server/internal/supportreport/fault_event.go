@@ -10,7 +10,7 @@ func NewFaultEvent(fault Fault, stack *sentry.Stacktrace) *sentry.Event {
 		Level:       sentry.LevelError,
 		Tags:        faultTags(fault),
 		Contexts:    map[string]sentry.Context{"fault": faultContext(fault)},
-		Exception:   []sentry.Exception{{Type: fault.ErrorType, Value: fault.Cause, Stacktrace: stack}},
+		Exception:   []sentry.Exception{{Type: fault.Code, Value: fault.Cause, Stacktrace: stack}},
 		Fingerprint: []string{"{{ default }}", fault.Component, fault.Operation, fault.Stage, fault.Code, fault.Cause},
 	})
 }

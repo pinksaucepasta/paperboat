@@ -20,7 +20,7 @@ import (
 // is about 2.5 KiB, so 3 KiB each never refuses a full batch of nativeflow.MaxFlows for its size.
 const maxNativeFlowBody = nativeflow.MaxFlows * 3 << 10
 
-// resourceUsageNativeFlows accepts a machine's network flow batch (L11 B4) under its machine proof. Flows have their
+// resourceUsageNativeFlows accepts a machine's network flow batch under its machine proof. Flows have their
 // own request and transaction, so a flow bug never blocks the usage reports billing depends on.
 // limiter bounds uploads per verified machine (config MachineUsageUpload*), before the flows are decoded or stored.
 func resourceUsageNativeFlows(identities machineRequestVerifier, flows *flowlog.Service, limiter *ratelimit.Limiter) http.HandlerFunc {

@@ -9,10 +9,8 @@ import { ShellDelay } from "@/components/shell-delay"
 import { ShellScope } from "@/lib/use-shell-state"
 
 /**
- * Renders `children` with the visitor's session (user, workspaces, billing) and the page's own first
- * `reads` already in the query cache, so the HTML arrives filled in, and pages that read search
- * params render on the server instead of only after hydration. The static shell shows `children`
- * meanwhile, hidden for its first 300 ms.
+ * Renders `children` with the session and the page's first `reads` already in the query cache, so the HTML arrives
+ * filled in. A read that takes longer follows in the same response; the static shell shows meanwhile (ShellDelay).
  */
 export function WithSession({ reads, children }: { reads?: PageReads; children: React.ReactNode }) {
   return (
@@ -32,14 +30,14 @@ export function WithSession({ reads, children }: { reads?: PageReads; children: 
 
 /** `WithSession` without its shell, for a page whose children must not run before their data (a terminal connects). */
 export async function Session({ reads, children }: { reads?: PageReads; children: React.ReactNode }) {
-  const { state, workspace, viewer, ended } = await prefetchSession(reads)
+  const { state, late, workspace, viewer, ended } = await prefetchSession(reads)
   // An expired cookie still passes the proxy; send it to sign-in now, not after the page loads.
   if (ended) {
     const path = safeReturnPath((await headers()).get("x-pb-path"))
     redirect(path && path !== "/" ? `/auth/sign-in?return_to=${encodeURIComponent(path)}` : "/auth/sign-in")
   }
   return (
-    <ServerData state={state} workspace={workspace} viewer={viewer}>
+    <ServerData state={state} late={late} workspace={workspace} viewer={viewer}>
       {children}
     </ServerData>
   )

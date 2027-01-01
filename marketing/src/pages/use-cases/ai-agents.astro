@@ -1,690 +1,103 @@
 ---
-import Icon from "../../components/Icon.astro"
-import UseCase from "../../layouts/UseCase.astro"
-import Row from "../../components/Row.astro"
-import { installerBase, tunnelDomain } from "../../site"
+import Feature from "../../layouts/Feature.astro"
+import Shot from "../../components/front/Shot.astro"
+import Part from "../../components/front/Part.astro"
+import Cells from "../../components/front/Cells.astro"
+import Facts from "../../components/front/Facts.astro"
+import Listing from "../../components/front/Listing.astro"
+import Split from "../../components/front/Split.astro"
+import { schemaUrl } from "../../site"
 
+const file = `{
+  "tags": ["agents"],
+  "max_machines": 500,
+  "remove_after_offline": "30m",
+  "env": { "vaults": ["agent-env"] },
+  "tunnels": [{ "target": "3000", "ttl": "2h" }],
+}`
+const basics = [
+  ["Leave it working", "The agent's terminal keeps running when you close the laptop."],
+  ["Answer from anywhere", "When it needs a yes, give it from your phone or any browser."],
+  ["Several at once", "One list shows who works, who waits for you and who is done."],
+  ["See what it built", "Its dev server gets a link that you open on your phone."],
+] as const
+const boxes = [
+  ["Ready when it starts", "Its secrets, settings and tunnel are there before the agent's first command."],
+  ["In any container", "No network adapter, no extra rights. Docker, a sandbox service or a CI runner will do."],
+  ["Gone afterwards", "Half an hour after it stops, the machine is removed from your account."],
+] as const
+const limits = [
+  ["Your laptop", "Closed to it. A new machine reaches none of your others."],
+  ["Your secrets", "Only the vault its recipe names."],
+  ["Your machines", "Only those you tag for it, and only for what you allow."],
+  ["The internet", "What the machine itself may open. Paperboat is no firewall."],
+  ["Time", "A token ends after 90 days, or sooner if you say so."],
+  ["Afterwards", "The log keeps what it did, and what was refused."],
+]
 const faq = [
   {
-    q: "How many sandboxes can one recipe start?",
-    a: "As many as your plan's machines allow, hundreds on a paid plan. Cap a recipe with <code>max_machines</code> if you want a lower ceiling.",
+    q: "Which agents does it work with?",
+    a: "Any that runs in a terminal. Claude Code, Codex and others also tell Paperboat whether they work, wait or are done, and you see it in the list.",
   },
   {
-    q: "What can an agent's token do?",
-    a: "Only what you put in it: which machines, which actions, for how long. Ask <code>pb policy explain</code> before you hand it over.",
+    q: "Can the agent on my laptop use my other machines?",
+    a: 'Yes, after <code>pb mcp install claude-code</code>. See <a href="/features/mcp/">MCP for AI agents</a>.',
   },
   {
-    q: "Does the agent see my secrets?",
-    a: "It never needs a value in its prompt, its arguments or a file. <code>pb env run -- cmd</code> puts the values in that one command's environment.",
+    q: "How many sandboxes can I run?",
+    a: "As many as your plan has machines: 100 on Free, 1,000 on Pro. Set a lower number in the recipe if you like.",
   },
   {
-    q: "How do I see what an agent did?",
-    a: "The audit log records each action with the token that did it, the machine, and whether it was allowed. Record its terminal to see every step.",
+    q: "Does the agent see my API keys?",
+    a: "A program it starts can use them, like any program of yours. They are never in the prompt, the image or the command line.",
   },
   {
-    q: "Can the agent on my own computer use my machines?",
-    a: 'Yes. <code>pb mcp install claude-code</code> connects it, and Cursor, Codex and others work the same way. See <a href="/features/mcp/">MCP for AI agents</a>.',
+    q: "How do I stop it?",
+    a: "Close its terminal, or remove the machine. To stop all of them at once, revoke the recipe: every machine that used it is removed.",
   },
-  {
-    q: "How does an agent learn the commands?",
-    a: "<code>pb COMMAND --help --json</code> describes any command in a form a program can read, and most commands take <code>--json</code>.",
-  },
-]
-
-// The hero's fleet: a few starting, the rest online.
-const fleet = Array.from({ length: 40 }, (_, i) => ({
-  name: `agent-${String(i + 1).padStart(3, "0")}`,
-  starting: [7, 19, 33, 38].includes(i),
-}))
-const env = ["OPENAI_API_KEY", "GITHUB_TOKEN", "DATABASE_URL", "SENTRY_DSN"]
-const log = [
-  ["10:02", "agent-031", "exec · build-01", "allowed"],
-  ["10:02", "agent-031", "tunnel · 3000", "allowed"],
-  ["10:03", "agent-031", "exec · db-prod", "denied"],
-  ["10:03", "ana", "revoke · agent-031", "done"],
 ]
 ---
 
-<UseCase
+<Feature
+  kind="use-cases"
   slug="ai-agents"
-  name="AI agents"
   title="Sandboxes for AI coding agents | Paperboat"
   description="One recipe starts hundreds of preconfigured sandboxes for your agents, with scoped tokens, secrets at run time and tunnels."
-  headline="Ready-made sandboxes for your agents"
-  tint="#dfe7ff"
-  closing="Give your agents somewhere to work"
+  headline="Somewhere for your agents to work"
+  lead="Run Claude Code or Codex on a machine that stays on, answer it from your phone, and decide what it can reach."
+  docs="/ai-agents"
+  scene="dunes"
   faq={faq}
-  related={["recipes", "env", "mcp", "tunnels"]}
+  related={["terminal", "recipes", "mcp", "env"]}
 >
-  <p slot="lede">
-    One recipe can start hundreds of preconfigured sandboxes, all with the ENV, config and tunnels you chose.
-  </p>
+  <Shot
+    slot="visual"
+    name="terminals-dark"
+    alt="Open terminals in the console: Claude Code on homelab needs an answer, Codex on macbook-pro is working, the one on vps-frankfurt is done"
+  />
+  <Cells slot="first" items={basics} />
 
-  <div slot="visual" class="fleet">
-    <div class="fleet-term dark">
-      <div class="bar d-mono">sandbox template</div>
-      <pre><span class="dim"># the same command in every sandbox</span>
-$ curl -fsSL {installerBase} \
-    | PB_RECIPE=$TOKEN sh
-<span class="ok">✓</span> Paired as agent-040
-<span class="ok">✓</span> Secrets loaded from agent-env
-<span class="ok">✓</span> Config applied
-<span class="ok">✓</span> Tunnel live for 2 hours</pre>
+  <Part id="boxes-title" title="A fresh machine for each task" link={["Recipes", "/features/recipes/"]}>
+    <Split items={boxes} scene="fuji">
+      <Listing name="agents.jsonc" code={file} />
+    </Split>
+  </Part>
+
+  <Part
+    id="token-title"
+    title="Give it less than you have"
+    lead="A token says which machines, which actions and until when. What you don't tick, it can't do."
+    dark
+  >
+    <div class="scene whole wide g-tide">
+      <Shot
+        name="tokens"
+        alt="Creating an API token in the console: the token ci-runner works for 90 days, may run commands and nothing else"
+      />
     </div>
-    <div class="fleet-grid">
-      <div class="fleet-head">
-        <b>Recipe agents</b>
-        <span class="d-mono"><i class="dot on"></i>36 online <i class="dot wait"></i>4 starting</span>
-      </div>
-      <ul class="tiles">
-        {fleet.map((m) => <li class:list={{ starting: m.starting }}>
-          <i class="dot" />
-          <span class="d-mono">{m.name}</span>
-        </li>)}
-      </ul>
-      <div class="fleet-foot d-mono">Same ENV, config and tunnel on every one</div>
-    </div>
-  </div>
+  </Part>
 
-  <section class="wrap uc-block" aria-labelledby="how-title">
-    <div class="d-head">
-      <h2 class="d-title" id="how-title">From one recipe to a fleet.</h2>
-      <p>
-        Write the setup once. Every sandbox that starts with it joins your account the same way, and leaves when it goes
-        away.
-      </p>
-    </div>
-
-    <div class="rows">
-      <Row
-        id="recipe-title"
-        title="One command, any number of sandboxes"
-        points={[
-          "Paired, tagged and named on first boot",
-          "ENV, config and tunnels from the recipe",
-          "Cap a recipe with <code>max_machines</code>",
-        ]}
-      >
-        <p>
-          Put the command in a sandbox template, a CI job or a Dockerfile. Start one machine or hundreds; each is set up
-          exactly the same.
-        </p>
-        <Fragment slot="stage">
-          <div class="back d-float recipe">
-            <div class="bar d-mono light">agents.jsonc</div>
-            <pre class="policy">{"{"}
-  <span class="key">"tags"</span>: ["agents"],
-  <span class="key">"env"</span>: {"{"} <span class="key">"vaults"</span>: ["agent-env"] {"}"},
-  <span class="key">"tunnel"</span>: [{"{"} <span class="key">"port"</span>: 3000, <span class="key">"ttl"</span>: "2h" {"}"}],
-  <span class="key">"max_machines"</span>: 500,
-  <span class="key">"remove_after_offline"</span>: "30m"
-{"}"}</pre>
-          </div>
-          <div class="front d-float">
-            <div class="fhead"><b>Recipe · agents</b><span>active</span></div>
-            <ul class="kv">
-              <li><span>Machines</span><code>128 of 500</code></li>
-              <li><span>Tags</span><code>agents</code></li>
-              <li><span>Secrets</span><code>agent-env</code></li>
-              <li><span>Offline machines</span><code>removed after 30m</code></li>
-            </ul>
-          </div>
-        </Fragment>
-      </Row>
-
-      <Row
-        id="sandbox-title"
-        title="Runs inside any sandbox"
-        flip
-        points={[
-          "No network adapter, no <code>/dev/net/tun</code>",
-          "No <code>--privileged</code>, no <code>--cap-add</code>",
-          "Docker, sandbox platforms and CI runners",
-        ]}
-      >
-        <p>
-          Paperboat's network runs inside <code>pb</code>, not in the kernel. Put the recipe's install command in your
-          Dockerfile or the container's start command, and the container needs nothing else.
-        </p>
-        <Fragment slot="stage">
-          <div class="solo">
-            <div class="d-float">
-              <div class="fhead"><b>agent-041</b><span>a plain container</span></div>
-              <ul class="kv">
-                <li><span>Network adapter</span><code>none added</code></li>
-                <li><span>/dev/net/tun</span><code>not needed</code></li>
-                <li><span>Extra capabilities</span><code>none</code></li>
-                <li><span>Reachable from your laptop</span><code>yes</code></li>
-              </ul>
-            </div>
-          </div>
-        </Fragment>
-      </Row>
-
-      <Row
-        id="secrets-title"
-        title="Secrets at run time, never in the image"
-        points={[
-          "Encrypted on your machine, ciphertext on our servers",
-          "Each command gets the values only while it runs",
-          "Nothing to paste into a prompt",
-        ]}
-      >
-        <p>
-          Keep API keys in a vault. Sandboxes receive them encrypted to their own key when they start, and a command
-          sees them only while it runs.
-        </p>
-        <Fragment slot="stage">
-          <div class="back d-float">
-            <div class="fhead"><b>ENV · agent-env</b><span>4 values</span></div>
-            <ul class="vault">
-              {env.map((name) => <li>
-                <code>{name}</code>
-                <span class="sealed d-mono">
-                  <svg
-                    width="10"
-                    height="10"
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="currentColor"
-                    stroke-width="2.4"
-                    aria-hidden="true"
-                  >
-                    <rect x="5" y="11" width="14" height="10" rx="2" />
-                    <path d="M8 11V7a4 4 0 0 1 8 0v4" />
-                  </svg>
-                  encrypted
-                </span>
-              </li>)}
-            </ul>
-          </div>
-          <div class="front dark">
-            <div class="bar d-mono">agent-031</div>
-            <pre>$ pb env run -- npm test
-<span class="dim"># values exist only in this process</span>
-<span class="ok">✓</span> 214 tests passed</pre>
-          </div>
-        </Fragment>
-      </Row>
-
-      <Row
-        id="token-title"
-        title="A token that does one job"
-        flip
-        points={[
-          "Only the machines you tag",
-          "Only the actions you name",
-          "Expires on its own, after 90 days by default",
-        ]}
-      >
-        <p>
-          Give an agent a token for the machines and actions it needs, for a week. It loses access the moment you revoke
-          it or its creator leaves.
-        </p>
-        <Fragment slot="stage">
-          <div class="back dark">
-            <div class="bar d-mono">laptop</div>
-            <pre>$ pb api-token create agent --expires 7d \
-    --scope-file agent-scope.json
-<span class="ok">✓</span> Token agent created
-<span class="dim"># shown once, stored only as a hash</span></pre>
-          </div>
-          <div class="front d-float">
-            <div class="fhead"><b>API token · agent</b><span>scoped</span></div>
-            <ul class="kv">
-              <li><span>Machines</span><code>tag:agents</code></li>
-              <li><span>Actions</span><code>exec, tunnel_manage</code></li>
-              <li><span>Your laptop</span><code class="no">no access</code></li>
-              <li><span>Expires</span><code class="warn">in 7 days</code></li>
-            </ul>
-          </div>
-        </Fragment>
-      </Row>
-
-      <Row
-        id="exec-title"
-        title="Commands a program can't get wrong"
-        points={[
-          "Arguments arrive exactly as written",
-          "The real exit code, every time",
-          "<code>--json</code> for events a program can read",
-        ]}
-      >
-        <p>
-          No shell quoting to guess and no output to scrape. An agent runs a command on any sandbox and gets back what
-          actually happened.
-        </p>
-        <Fragment slot="stage">
-          <div class="solo">
-            <div class="dark exec">
-              <div class="bar d-mono">agent-031 <Icon name="arrow-right" class="link-arrow" /> build-01</div>
-              <pre>$ pb exec build-01 -- make test
-ok   128 tests passed
-$ echo $?
-0
-$ pb exec build-01 -- make lint
-lint: 2 problems
-$ echo $?
-<span class="bad">2</span></pre>
-            </div>
-          </div>
-        </Fragment>
-      </Row>
-
-      <Row
-        id="built-title"
-        title="See what it built"
-        flip
-        points={[
-          "A link for the dev server, from any device",
-          "Every request kept for you to inspect",
-          "Gone when the sandbox goes",
-        ]}
-      >
-        <p>The agent puts its dev server on a link, and you open it from your phone while it keeps working.</p>
-        <Fragment slot="stage">
-          <div class="back d-float">
-            <div class="browser">
-              <i></i><i></i><i></i>
-              <span class="url d-mono">
-                <svg
-                  width="10"
-                  height="10"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  stroke-width="2.4"
-                  aria-hidden="true"
-                >
-                  <rect x="5" y="11" width="14" height="10" rx="2" />
-                  <path d="M8 11V7a4 4 0 0 1 8 0v4" />
-                </svg>
-                quiet-river-4821.{tunnelDomain}
-              </span>
-            </div>
-            <div class="app">
-              <div class="app-nav"><b>Checkout</b><span></span><span></span></div>
-              <div class="app-hero"><span></span><span></span><em>Pay now</em></div>
-            </div>
-          </div>
-          <div class="front d-float">
-            <div class="fhead"><b>Requests</b><span>agent-031 · 3000</span></div>
-            <ul class="log d-mono">
-              <li>
-                <span class="good">200</span><span class="what">GET /checkout</span><span class="time">41 ms</span>
-              </li>
-              <li>
-                <span class="good">200</span><span class="what">POST /api/cart</span><span class="time">88 ms</span>
-              </li>
-              <li>
-                <span class="bad">500</span><span class="what">POST /api/pay</span><span class="time">12 ms</span>
-              </li>
-            </ul>
-          </div>
-        </Fragment>
-      </Row>
-
-      <Row
-        id="watch-title"
-        title="Watch it, or cut it off"
-        points={[
-          "Every action in the audit log, with the token that did it",
-          "Record its terminal and replay every step",
-          "Revoke a sandbox and it is disconnected",
-        ]}
-      >
-        <p>
-          See what each agent did and whether it was allowed. If something looks wrong, revoke the machine and its
-          access ends.
-        </p>
-        <Fragment slot="stage">
-          <div class="solo">
-            <div class="d-float">
-              <div class="fhead"><b>Activity</b><span>token agent</span></div>
-              <ul class="log d-mono">
-                {log.map(([time, who, what, verdict]) => <li>
-                  <span class="time">{time}</span>
-                  <span class="who wide">{who}</span>
-                  <span class="what">{what}</span>
-                  <span class={verdict === "denied" ? "bad" : "good"}>{verdict}</span>
-                </li>)}
-              </ul>
-            </div>
-          </div>
-        </Fragment>
-      </Row>
-    </div>
-  </section>
-
-  <section class="wrap uc-block" aria-labelledby="reach-title">
-    <div class="d-head">
-      <h2 class="d-title" id="reach-title">What an agent can reach.</h2>
-      <p>Nothing by default. Everything it gets, you named, and you can take it back.</p>
-    </div>
-    <div class="reach">
-      <div class="reach-col">
-        <h3>It can</h3>
-        <ul>
-          <li>Use the machines tagged for it</li>
-          <li>Run the actions its token names</li>
-          <li>Read the ENV values the recipe gives it, inside one command</li>
-          <li>Open tunnels of what it built</li>
-        </ul>
-      </div>
-      <div class="reach-col reach-no">
-        <h3>It can't</h3>
-        <ul>
-          <li>Touch your laptop or any machine you didn't tag</li>
-          <li>Read your other vaults or your personal keys</li>
-          <li>Keep working after its token expires or you revoke it</li>
-          <li>Hide what it did from the audit log</li>
-        </ul>
-      </div>
-    </div>
-    <a class="d-link sec-link" href="/security/"
-      >How Paperboat keeps machines and secrets safe <Icon name="arrow-right" class="link-arrow"
-    /></a>
-  </section>
-</UseCase>
-
-<style>
-  /* Hero: the recipe's line on the left, the fleet it starts on the right. */
-  .fleet {
-    display: grid;
-    gap: var(--s2);
-  }
-
-  @media (min-width: 900px) {
-    .fleet {
-      grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
-    }
-  }
-
-  .fleet-term {
-    border-radius: 10px;
-    background: #0e0f11;
-    color: #d9dbe0;
-    overflow: hidden;
-  }
-
-  .fleet-term .bar {
-    padding: 10px 14px;
-    border-bottom: 0.5px solid #222428;
-    font-size: var(--text-tiny);
-    color: #8a8d94;
-  }
-
-  .fleet-term pre {
-    padding: 18px 18px 22px;
-    font-size: var(--text-small);
-    line-height: 1.9;
-    overflow: hidden;
-  }
-
-  .fleet-term .dim {
-    color: #7d8088;
-  }
-
-  .fleet-term .ok {
-    color: #6fd49a;
-  }
-
-  .fleet-grid {
-    display: flex;
-    flex-direction: column;
-    border: 0.5px solid var(--rule);
-    border-radius: 10px;
-    background: var(--paper);
-    overflow: hidden;
-  }
-
-  .fleet-head,
-  .fleet-foot {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    gap: var(--s3);
-    padding: 12px 16px;
-    font-size: var(--text-small);
-  }
-
-  .fleet-head {
-    border-bottom: 0.5px solid var(--rule);
-  }
-
-  .fleet-head span {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    font-size: var(--text-tiny);
-    color: var(--fog);
-  }
-
-  .fleet-foot {
-    margin-top: auto;
-    border-top: 0.5px solid var(--rule);
-    font-size: var(--text-tiny);
-    color: var(--fog);
-  }
-
-  .tiles {
-    display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(104px, 1fr));
-    gap: 6px;
-    padding: 12px;
-  }
-
-  .tiles li {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    padding: 7px 8px;
-    border: 0.5px solid #efefec;
-    border-radius: 6px;
-    background: #fcfcfb;
-    font-size: var(--text-tiny);
-    color: #3d4047;
-  }
-
-  .dot {
-    flex: none;
-    width: 6px;
-    height: 6px;
-    border-radius: 50%;
-    background: #22a06b;
-  }
-
-  .starting .dot,
-  .dot.wait {
-    background: #e0a526;
-    animation: pulse 1.4s ease-in-out infinite;
-  }
-
-  .dot.on {
-    margin-left: 6px;
-  }
-
-  @keyframes pulse {
-    50% {
-      opacity: 0.3;
-    }
-  }
-
-  @media (prefers-reduced-motion: reduce) {
-    .starting .dot,
-    .dot.wait {
-      animation: none;
-    }
-  }
-
-  @media (max-width: 620px) {
-    .tiles li:nth-child(n + 13) {
-      display: none;
-    }
-  }
-
-  .rows {
-    display: grid;
-    gap: clamp(64px, 8vw, 112px);
-    margin-top: clamp(48px, 6vw, 72px);
-  }
-
-  .back.recipe {
-    width: 72%;
-  }
-
-  @media (max-width: 620px) {
-    .back.recipe {
-      width: auto;
-    }
-  }
-
-  .vault {
-    padding: 4px 16px 10px;
-    font-size: var(--text-tiny);
-  }
-
-  .vault li {
-    display: flex;
-    justify-content: space-between;
-    padding: 8px 0;
-    border-bottom: 0.5px solid var(--surface);
-  }
-
-  .vault li:last-child {
-    border: 0;
-  }
-
-  .sealed {
-    display: flex;
-    align-items: center;
-    gap: 5px;
-    color: #1f8a4c;
-  }
-
-  .no {
-    color: #b42318 !important;
-  }
-
-  .exec pre {
-    font-size: var(--text-small);
-  }
-
-  .exec .bad {
-    color: #ff8a80;
-  }
-
-  .who.wide {
-    width: 72px;
-  }
-
-  .app {
-    padding: 14px;
-  }
-
-  .app-nav {
-    display: flex;
-    gap: 8px;
-    align-items: center;
-    font-size: var(--text-small);
-  }
-
-  .app-nav span {
-    width: 40px;
-    height: 6px;
-    border-radius: 3px;
-    background: var(--surface-strong);
-  }
-
-  .app-nav b {
-    margin-right: auto;
-  }
-
-  .app-hero {
-    display: grid;
-    gap: 8px;
-    margin-top: 16px;
-    padding: 16px;
-    border-radius: 8px;
-    background: var(--surface);
-  }
-
-  .app-hero span {
-    height: 8px;
-    border-radius: 4px;
-    background: var(--surface-strong);
-  }
-
-  .app-hero span + span {
-    width: 60%;
-  }
-
-  .app-hero em {
-    justify-self: start;
-    margin-top: 6px;
-    padding: 6px 12px;
-    border-radius: 6px;
-    background: var(--cobalt);
-    font-style: normal;
-    font-size: var(--text-tiny);
-    color: #fff;
-  }
-
-  .reach {
-    display: grid;
-    gap: 0.5px;
-    margin-top: var(--s6);
-    border: 0.5px solid var(--rule);
-    border-radius: var(--radius-lg);
-    background: var(--rule);
-    overflow: hidden;
-  }
-
-  @media (min-width: 760px) {
-    .reach {
-      grid-template-columns: 1fr 1fr;
-    }
-  }
-
-  .reach-col {
-    padding: var(--s6);
-    background: var(--paper);
-  }
-
-  .reach-no {
-    background: var(--ground);
-  }
-
-  .reach h3 {
-    font-family: var(--font-display);
-    font-weight: 600;
-    font-size: var(--text-card);
-    letter-spacing: -0.02em;
-  }
-
-  .reach ul {
-    display: grid;
-    gap: var(--s3);
-    margin-top: var(--s4);
-    color: var(--fog);
-    line-height: 1.5;
-  }
-
-  .reach li {
-    padding-left: 22px;
-    background: no-repeat left 0.45em / 12px 12px;
-  }
-
-  .reach-col:not(.reach-no) li {
-    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%231d52eb' stroke-width='3'%3E%3Cpath d='M5 12.5l4.5 4.5L19 7.5'/%3E%3C/svg%3E");
-  }
-
-  .reach-no li {
-    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%239a9ca3' stroke-width='3'%3E%3Cpath d='M6 6l12 12M18 6L6 18'/%3E%3C/svg%3E");
-  }
-
-  .sec-link {
-    display: inline-block;
-    margin-top: var(--s5);
-  }
-</style>
+  <Part id="limits-title" title="What an agent can reach" link={["The schema for its rules", schemaUrl("policy")]}>
+    <Facts rows={limits} label="What an agent on its own machine can reach" />
+  </Part>
+</Feature>

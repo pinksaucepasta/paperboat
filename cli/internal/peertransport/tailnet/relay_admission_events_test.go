@@ -7,7 +7,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/diagnostics"
 )
 
-// The recorder drops an event the validator rejects; the G-45 net_blip check depends on both being kept.
+// The recorder drops an event the validator rejects; diagnostics depend on both being kept.
 func TestRelayAdmissionEventsAreRecorded(t *testing.T) {
 	for _, c := range []struct{ code, severity string }{{RelayAdmissionDeniedCode, "warning"}, {RelayAdmissionRestoredCode, "info"}} {
 		if _, err := diagnostics.NewEvent(time.Now(), "peer_transport", c.code, c.severity, relayAdmissionFields(c.code, 7)); err != nil {

@@ -1,0 +1,92 @@
+---
+import Feature from "../../layouts/Feature.astro"
+import Part from "../../components/front/Part.astro"
+import Cells from "../../components/front/Cells.astro"
+import Facts from "../../components/front/Facts.astro"
+import MenuBarPicture from "../../components/MenuBarPicture.astro"
+
+const uses = [
+  ["Café and hotel Wi-Fi", "Websites and the network's owner see your machine at home, not your laptop."],
+  ["Sites that know your office", "Open what only answers to the office address, from anywhere."],
+  ["See it from there", "Look at your own site the way a visitor in that country does."],
+] as const
+const through = [
+  ["Browsers and proxy-aware apps", "Through the exit node", "Through the exit node"],
+  ["Other programs", "Direct, or through SOCKS5", "Through the exit node"],
+  ["Calls and games over UDP", "Direct", "Through the exit node"],
+  ["Local and private addresses", "Direct", "Direct"],
+]
+const facts = [
+  ["Turn it on", "In the menu bar or phone app, or <code>pb exit use homelab</code>."],
+  ["Turn it off", "The same way, or <code>pb exit off</code>. It stays on until then."],
+  ["Who can use yours", "You. Others need a rule; the console writes it for you."],
+  ["If it goes offline", "Browsing stops. It never goes out another way unnoticed."],
+  ["Nothing to set up", "On macOS, Windows, Linux and Android. Your browser follows by itself."],
+]
+const faq = [
+  {
+    q: "Is this the same as a VPN provider?",
+    a: "No. Your traffic leaves from a machine that is yours, at home, at work or in a data centre you chose.",
+  },
+  {
+    q: "Why not every program on a computer?",
+    a: "Because Paperboat adds no network adapter. It uses the system's proxy setting, which browsers follow. On Android it is a VPN, so every app goes through.",
+  },
+  {
+    q: "Does it work on every Linux desktop?",
+    a: "Yes. Chrome, Edge, Brave and Firefox follow by themselves on GNOME, KDE, Xfce and window managers such as Sway and i3. On a server without a screen, point a program at the SOCKS5 address that <code>pb exit use</code> prints.",
+  },
+  {
+    q: "Are the sites I visit logged?",
+    a: "No. A session is one line in the network log, and it never names a website.",
+  },
+  {
+    q: "Does it change my DNS or VPN settings?",
+    a: "No. Only the proxy setting changes, and it is put back when you turn the exit node off.",
+  },
+]
+---
+
+<Feature
+  slug="exit-node"
+  title="Browse through your own machine | Paperboat"
+  description="Make one of your machines an exit node and browse the internet through it, from your computer or Android phone."
+  headline="Go online from your own machine"
+  lead="Browse through the machine at home or at work. Websites see its address, not the network you happen to be on."
+  docs="/exit-node"
+  scene="dunes"
+  beside
+  facts={facts}
+  faq={faq}
+  related={["services", "private-access", "teams"]}
+  compare="tailscale"
+>
+  <div slot="visual" class="mac"><MenuBarPicture exitNode="homelab" /></div>
+  <Cells slot="first" items={uses} />
+
+  <Part
+    id="through-title"
+    title="What goes through it"
+    lead="A phone sends everything. A computer sends what follows the system's proxy setting."
+    dark
+  >
+    <Facts heads={["", "On a computer", "On Android"]} rows={through} label="What goes through an exit node" />
+  </Part>
+</Feature>
+
+<style>
+  .mac {
+    position: absolute;
+    inset: 0;
+  }
+
+  @media (max-width: 960px) {
+    .mac {
+      position: relative;
+      inset: auto;
+      height: 400px;
+      margin: calc(-1 * clamp(16px, 2.4vw, 32px));
+      width: calc(100% + 2 * clamp(16px, 2.4vw, 32px));
+    }
+  }
+</style>

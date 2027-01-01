@@ -24,6 +24,17 @@
       ],
       "type": "string"
     },
+    "onConflict": {
+      "description": "What happens when a file differs on the machine and in the repository: ask changes neither side until a person chooses, repository_wins writes the repository's version and keeps the machine's as a copy, while later changes still wait for approval unless automatic_updates is true.",
+      "enum": [
+        "ask",
+        "repository_wins"
+      ],
+      "examples": [
+        "repository_wins"
+      ],
+      "type": "string"
+    },
     "repositoryTarget": {
       "additionalProperties": false,
       "description": "A registered config sync repository.",
@@ -36,26 +47,26 @@
           "maxLength": 1024,
           "type": "string"
         },
-        "repository_id": {
-          "description": "The registered config sync repository to use, by id or name (pb config repository list).",
+        "repository": {
+          "description": "The name of a connected config sync repository (pb config repository list).",
           "examples": [
             "dotfiles"
           ],
-          "maxLength": 1024,
+          "maxLength": 253,
           "minLength": 1,
           "type": "string"
         },
         "url": {
-          "description": "The repository's Git URL, normally left out because the registered repository's own URL is used.",
+          "description": "Where this machine reaches that repository when it is not the connected address, like a mounted folder; it never chooses another repository, and a GitHub repository has none.",
           "examples": [
-            "https://git.example.test/me/dotfiles.git"
+            "/mnt/shared/dotfiles.git"
           ],
           "maxLength": 4096,
           "type": "string"
         }
       },
       "required": [
-        "repository_id"
+        "repository"
       ],
       "type": "object"
     },
@@ -76,7 +87,6 @@
             "minLength": 1,
             "type": "string"
           },
-          "maxItems": 64,
           "type": "array"
         },
         "include": {
@@ -92,7 +102,6 @@
             "minLength": 1,
             "type": "string"
           },
-          "maxItems": 64,
           "type": "array"
         },
         "kind": {
@@ -139,20 +148,20 @@
           ],
           "type": "boolean"
         },
-        "enabled": {
-          "default": true,
-          "description": "Whether config sync runs on this machine.",
-          "examples": [
-            false
-          ],
-          "type": "boolean"
-        },
         "mode": {
           "$ref": "#/$defs/mode",
           "default": "bidirectional",
           "description": "Which way files move: pull_only, push_only or bidirectional.",
           "examples": [
             "pull_only"
+          ]
+        },
+        "on_conflict": {
+          "$ref": "#/$defs/onConflict",
+          "default": "ask",
+          "description": "What happens when a file differs on the machine and in the repository, also at the first sync: ask changes neither side until a person chooses, repository_wins writes the repository's version and keeps the machine's as a copy (pb config status says where); later changes still wait for approval unless automatic_updates is true.",
+          "examples": [
+            "repository_wins"
           ]
         },
         "paths": {
@@ -178,7 +187,7 @@
           "description": "The repository this machine pulls from.",
           "examples": [
             {
-              "repository_id": "dotfiles"
+              "repository": "dotfiles"
             }
           ]
         },
@@ -188,19 +197,9 @@
           "examples": [
             {
               "branch": "laptop",
-              "repository_id": "dotfiles"
+              "repository": "dotfiles"
             }
           ]
-        },
-        "version": {
-          "default": 1,
-          "description": "The file format version; only 1 exists.",
-          "examples": [
-            1
-          ],
-          "maximum": 1,
-          "minimum": 1,
-          "type": "integer"
         }
       },
       "type": "object"
@@ -211,7 +210,6 @@
   "description": "Which files and directories config sync keeps in a Git repository, where they live on each machine and which way they move, in the shared .paperboat/config-sync.jsonc or a machine's own config-sync.jsonc (which wins), with // comments and trailing commas allowed (HuJSON) and an empty file valid.",
   "examples": [
     {
-      "version": 1,
       "mode": "pull_only",
       "paths": {
         "shell/zshrc": {
@@ -244,14 +242,6 @@
       ],
       "type": "boolean"
     },
-    "enabled": {
-      "default": true,
-      "description": "Whether config sync runs on this machine.",
-      "examples": [
-        false
-      ],
-      "type": "boolean"
-    },
     "machine": {
       "additionalProperties": {
         "$ref": "#/$defs/section"
@@ -275,6 +265,14 @@
       "description": "Which way files move: pull_only, push_only or bidirectional.",
       "examples": [
         "pull_only"
+      ]
+    },
+    "on_conflict": {
+      "$ref": "#/$defs/onConflict",
+      "default": "ask",
+      "description": "What happens when a file differs on the machine and in the repository, also at the first sync: ask changes neither side until a person chooses, repository_wins writes the repository's version and keeps the machine's as a copy (pb config status says where); later changes still wait for approval unless automatic_updates is true.",
+      "examples": [
+        "repository_wins"
       ]
     },
     "os": {
@@ -321,7 +319,7 @@
       "description": "The repository this machine pulls from.",
       "examples": [
         {
-          "repository_id": "dotfiles"
+          "repository": "dotfiles"
         }
       ]
     },
@@ -331,19 +329,9 @@
       "examples": [
         {
           "branch": "laptop",
-          "repository_id": "dotfiles"
+          "repository": "dotfiles"
         }
       ]
-    },
-    "version": {
-      "default": 1,
-      "description": "The file format version; only 1 exists.",
-      "examples": [
-        1
-      ],
-      "maximum": 1,
-      "minimum": 1,
-      "type": "integer"
     }
   },
   "title": "Paperboat config sync file",

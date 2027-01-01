@@ -3,15 +3,16 @@
 import { PlusIcon } from "@phosphor-icons/react"
 import { useMutation, useQueryClient } from "@tanstack/react-query"
 import { useState } from "react"
-import { useApiQuery } from "@/lib/api"
+import { meQuery, useApiQuery } from "@/lib/api"
 import { grantPermissions, memberNames, setResourceGrant, teamQuery, type Team } from "@/lib/teams"
-import { NativeSelect } from "@/components/native-select"
+import { MemberPicker } from "@/components/member-picker"
 import { ConfirmAction } from "@/components/list-toolbar"
 import { ErrorMessage } from "@/components/error-reference"
 import { Button } from "@/components/button"
+import { DangerButton } from "@/components/danger-button"
 import { Checkbox } from "@/components/ui/checkbox"
 import { Dialog, DialogContent, DialogFooter, DialogTitle } from "@/components/dialog"
-import { Field, FieldLabel } from "@/components/ui/field"
+import { Field, FieldTitle } from "@/components/ui/field"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Label } from "@/components/label"
 
@@ -22,10 +23,11 @@ import { Label } from "@/components/label"
 export function ResourceAccess({ id, team }: { id: string; team: string }) {
   const queryClient = useQueryClient()
   const data = useApiQuery(teamQuery(team)).data
+  const me = useApiQuery(meQuery).data
   const [adding, setAdding] = useState(false)
   const [revoking, setRevoking] = useState<string | null>(null)
   if (!data) return <Skeleton className="my-3 h-12 w-full" />
-  const names = memberNames(data)
+  const names = memberNames(data, me?.id)
   const name = (account: string) => names.get(account) ?? account
   const label = (permission: string) =>
     grantPermissions.tunnel.find((entry) => entry.id === permission)?.label ?? permission
@@ -42,9 +44,7 @@ export function ResourceAccess({ id, team }: { id: string; team: string }) {
             <span className="truncate">{name(account)}</span>
             <span className="truncate text-muted-foreground">{permissions.map(label).join(", ")}</span>
           </div>
-          <Button variant="outline" onClick={() => setRevoking(account)}>
-            Revoke
-          </Button>
+          <DangerButton onClick={() => setRevoking(account)}>Revoke</DangerButton>
         </div>
       ))}
       <div className="flex items-center justify-between gap-4 py-3 text-sm text-muted-foreground">
@@ -113,21 +113,15 @@ function GiveAccess({
           }}
         >
           <Field className="gap-1.5">
-            <FieldLabel htmlFor="resource-access-member">Member</FieldLabel>
-            <NativeSelect
-              id="resource-access-member"
-              value={account}
-              onChange={(event) => setAccount(event.target.value)}
-            >
-              <option value="">Choose a member</option>
-              {team.members
-                .filter((member) => member.active)
-                .map((member) => (
-                  <option key={member.account_id} value={member.account_id}>
-                    {names.get(member.account_id)}
-                  </option>
-                ))}
-            </NativeSelect>
+            <FieldTitle>Member</FieldTitle>
+            <MemberPicker
+              team={team.team_id}
+              value={names.get(account) ?? account}
+              placeholder="Choose a member"
+              name={(member) => names.get(member.account_id) ?? member.account_id}
+              chosen={(member) => member.account_id === account}
+              onPick={(member) => setAccount(member.account_id)}
+            />
           </Field>
           <ul className="flex flex-col gap-2.5">
             {grantPermissions.tunnel.map((entry) => (

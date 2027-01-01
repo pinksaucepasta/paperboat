@@ -32,7 +32,7 @@ import (
 
 func TestNativeSessionOverAuthenticatedDERPQUIC(t *testing.T) {
 	t.Setenv("IN_TS_TEST", "true")
-	// magicsock registers this knob at init, so os env set by t.Setenv is never read.
+	// the engine registers this knob at init, so os env set by t.Setenv is never read.
 	envknob.SetenvForTest(t, "TS_DEBUG_ALWAYS_USE_DERP", "true")
 	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
 	defer cancel()
@@ -88,7 +88,7 @@ func TestNativeSessionOverAuthenticatedDERPQUIC(t *testing.T) {
 	})
 
 	port := relaySocket.LocalAddr().(*net.UDPAddr).Port
-	node := tailnet.RegionalNode{NodeID: nodeID, NodeGeneration: 1, ProcessEpoch: processEpoch, Region: "test", FailureDomain: "test-a", Roles: []string{"relay"}, Transports: []string{"derp_quic"}, EndpointHost: "127.0.0.1", EndpointQUICPort: uint16(port), State: "ready", ObservedAt: now.Unix(), ExpiresAt: now.Add(time.Minute).Unix(), CapacityUsed: 1, CapacityObservedAt: now.Unix()}
+	node := tailnet.RegionalNode{NodeID: nodeID, NodeGeneration: 1, ProcessEpoch: processEpoch, Region: "test", FailureDomain: "test-a", Roles: []string{"relay"}, Transports: []string{"derp_quic"}, EndpointHost: "127.0.0.1", EndpointQUICPort: uint16(port), State: "ready", ObservedAt: now.Unix(), ExpiresAt: now.Add(time.Minute).Unix(), CapacityObservedAt: now.Unix()}
 	applyRelayAuthority(t, clientAuthority, signerPrivate, clientConfig, clientTLS, node)
 	_ = applyConfiguredRelay(t, clientAuthority, clientTLS, relayRoots, node)
 	applyRelayAuthority(t, serverAuthority, signerPrivate, serverConfig, serverTLS, node)
@@ -149,6 +149,9 @@ func TestNativeSessionOverAuthenticatedDERPQUIC(t *testing.T) {
 	}
 	if path, err := clientAuthority.PeerPath("machine_relay"); err != nil || path != "regional_relay" {
 		t.Fatalf("forced DERP peer path=%q err=%v", path, err)
+	}
+	if served, none := native.PathFromContext(native.ContextWithPeer(ctx, session)), native.PathFromContext(ctx); served != "regional_relay" || none != "" {
+		t.Fatalf("path of the served session=%q, without one=%q", served, none)
 	}
 	target, _ := json.Marshal(nativeprivate.Binding{Schema: nativeprivate.SchemaV1, ResourceKind: "tunnel", ResourceID: "tun_relay", ResourceGeneration: 1, RouteID: "route_relay", RouteGeneration: 1, TargetGeneration: 1, OwnerEndpointID: "machine_relay", Protocol: "tcp", TargetScheme: "tcp", TargetAddress: "127.0.0.1:22", ExpiresAt: now.Add(time.Minute)})
 	privateHeader, _ := streamauth.NewNativePrivate("operation_private_relay", "private_tcp", "stream_private_relay", "credential_private_tcp", now.Add(time.Minute), 1<<20, target)

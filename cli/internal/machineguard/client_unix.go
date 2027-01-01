@@ -249,6 +249,17 @@ func (c *Client) SetLeasePAC(ctx context.Context, body string) error {
 	}
 	return err
 }
+
+// SwitchReader ends what this user's program at the client end of a connection has open straight to the internet (EndDirect).
+// With self the program is hostd, which hands the PAC on to the guard: those that read it there are switched.
+func (c *Client) SwitchReader(ctx context.Context, client, server netip.AddrPort, keep []netip.Prefix, self bool) error {
+	_, file, err := c.exchange(ctx, request{Operation: "switch", Reader: []netip.AddrPort{client, server}, Keep: keep, Self: self})
+	if file != nil {
+		file.Close()
+	}
+	return err
+}
+
 func (c *Client) ReplaceNames(ctx context.Context, names map[string]netip.Addr) error {
 	values := make(map[string]string, len(names))
 	for name, ip := range names {

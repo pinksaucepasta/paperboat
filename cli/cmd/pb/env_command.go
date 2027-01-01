@@ -201,7 +201,7 @@ const environmentPlacesGuide = "A variable is set for one of these:\n" +
 	"  one machine          pb env set <name> --machine <machine>\n" +
 	"  everyone in a team   pb env set <name> --team\n" +
 	environmentPrecedence + " pb env list --machine <machine> shows which one a machine uses.\n\n" +
-	"Values are encrypted on this computer; Paperboat stores only the encrypted form. A vault (pb env vault) is a separate set of " +
+	"Values are encrypted on this computer; Paperboat stores only the encrypted form, and no command prints a value. A vault (pb env vault) is a separate set of " +
 	"variables for machines made from a recipe."
 
 func environmentVariablesCobraCommand() *cobra.Command {
@@ -324,6 +324,7 @@ func environmentVariablesCobraCommand() *cobra.Command {
 	addEnvironmentNamesCommand(root)
 	addVaultScopeCommands(root)
 	addPasswordVaultCommands(root)
+	root.AddCommand(envDeliverCommand())
 	addNamedVaultCommands(root)
 	addEnvironmentHookCommand(root)
 	addEnvironmentRunCommands(root)
@@ -532,6 +533,10 @@ func safeEnvironmentVariableCommandError(ctx context.Context, err error) error {
 		return envCommandError(err, "An earlier change is unfinished; run `pb env resume`, then try again")
 	case onlyEnvironmentFailureLeaves(err, func(leaf error) bool { return errors.Is(leaf, environmentmanager.ErrVaultTeamGrantRequired) }):
 		return envCommandError(err, "You don't have this team's current key; ask an owner or admin for it, then run `pb env grants sync`")
+	case onlyEnvironmentFailureLeaves(err, func(leaf error) bool { return leaf == environmentmanager.ErrVaultMemberMayNotRead }):
+		return envCommandError(err, "This member may not read the team's variables yet, so they did not get the key. Allow it first: a rule with env_read on env:team in the access policy (pb policy), or in the console under Environment, Settings. Then run this again.")
+	case onlyEnvironmentFailureLeaves(err, func(leaf error) bool { return leaf == environmentmanager.ErrVaultNotTeamMember }):
+		return envCommandError(err, "That account is not a member of this team. Use the account ID that `pb team get <team>` shows.")
 	case onlyEnvironmentFailureLeaves(err, func(leaf error) bool { return leaf == config.ErrSecretNotFound }):
 		// The account's vault record is absent here: ENV was never set up or unlocked on this computer. Offline that
 		// cannot be told from an account that uses ENV: unlocking needs Paperboat.
@@ -574,7 +579,7 @@ func safeEnvironmentVariableCommandError(ctx context.Context, err error) error {
 		case "record_capacity_exceeded":
 			return envCommandError(err, "No room: all your machines, one machine or a team each hold up to 256 KiB of names and values. Nothing was changed; remove a variable or shorten a value, then try again.")
 		case "forbidden":
-			return envCommandError(err, "You do not have write access to these variables; nothing was changed. Ask a team admin for it, then try again.")
+			return envCommandError(err, "You do not have access to these variables, or only to read them; nothing was changed. Ask a team admin for it, then try again.")
 		case "operation_conflict":
 			return envCommandError(err, "An earlier change is unfinished; run `pb env resume`, then try again")
 		}

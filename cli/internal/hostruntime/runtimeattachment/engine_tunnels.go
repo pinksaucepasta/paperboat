@@ -9,6 +9,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/shared/backoff"
 	"github.com/pinksaucepasta/paperboat/shared/safego"
 	"io"
+	"log/slog"
 	"net/http"
 	"reflect"
 	"slices"
@@ -34,49 +35,50 @@ const engineTunnelPoll = machineevents.DefaultFallbackInterval
 const engineTunnelRetry = time.Minute
 
 // TunnelEndpointsServed reports whether every edge of the latest attachment serves this agent's
-// tunnels as endpoint routes, and a channel closed when that changes.
+// tunnels as endpoint routes, and a channel closed when that, or which edges the tunnels are on, changes.
 func (s *Service) TunnelEndpointsServed() (bool, <-chan struct{}) {
 	s.hubsMu.Lock()
 	defer s.hubsMu.Unlock()
 	return s.tunnelsServed, s.tunnelsChanged
 }
 
-// FetchEngineTunnels returns the active configuration of each of this machine's tunnels that the
-// server serves on the endpoint engine (PLAN 3a step 4).
-func (s *Service) FetchEngineTunnels(ctx context.Context) (out []runtimewire.EngineTunnel, returnErr error) {
+// FetchEngineTunnels returns the active configuration of each of this machine's tunnels served on the
+// endpoint engine, and which of the captured routes are gone.
+func (s *Service) FetchEngineTunnels(ctx context.Context, captured []string) (out []runtimewire.EngineTunnel, gone []string, returnErr error) {
 	op, err := randomID("operation")
 	if err != nil {
-		return nil, controlFailure(err)
+		return nil, nil, controlFailure(err)
 	}
-	res, err := s.post(ctx, runtimewire.HostTunnelsPath, op, runtimewire.TunnelsRequest{OperationID: op})
+	res, err := s.post(ctx, runtimewire.HostTunnelsPath, op, runtimewire.TunnelsRequest{OperationID: op, Captured: captured})
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	defer func() {
 		if closeErr := res.Body.Close(); closeErr != nil && returnErr == nil {
-			out, returnErr = nil, controlFailure(closeErr)
+			out, gone, returnErr = nil, nil, controlFailure(closeErr)
 		}
 	}()
 	if res.StatusCode != http.StatusOK {
 		_, _ = io.Copy(io.Discard, io.LimitReader(res.Body, 4096))
-		return nil, controlFailure(errorreport.HTTPStatusFailure(res))
+		return nil, nil, controlFailure(errorreport.HTTPStatusFailure(res))
 	}
 	var envelope struct {
 		Data struct {
-			Tunnels []runtimewire.EngineTunnel `json:"tunnels"`
+			Tunnels    []runtimewire.EngineTunnel `json:"tunnels"`
+			GoneRoutes []string                   `json:"gone_routes"`
 		} `json:"data"`
 	}
 	raw, err := io.ReadAll(io.LimitReader(res.Body, connectorprotocol.MaximumSnapshotBytes+1))
 	if err != nil || len(raw) > connectorprotocol.MaximumSnapshotBytes {
-		return nil, controlFailure(errors.Join(tunnellease.ErrMachineAttachmentSessionInvalid, err))
+		return nil, nil, controlFailure(errors.Join(tunnellease.ErrMachineAttachmentSessionInvalid, err))
 	}
 	if err := json.Unmarshal(raw, &envelope); err != nil {
-		return nil, controlFailure(errors.Join(tunnellease.ErrMachineAttachmentSessionInvalid, err))
+		return nil, nil, controlFailure(errors.Join(tunnellease.ErrMachineAttachmentSessionInvalid, err))
 	}
 	if envelope.Data.Tunnels == nil {
-		return nil, controlFailure(tunnellease.ErrMachineAttachmentSessionInvalid)
+		return nil, nil, controlFailure(tunnellease.ErrMachineAttachmentSessionInvalid)
 	}
-	return envelope.Data.Tunnels, nil
+	return envelope.Data.Tunnels, envelope.Data.GoneRoutes, nil
 }
 
 // ReportOriginHealth tells the server whether one engine tunnel's route origins are reachable.
@@ -87,7 +89,7 @@ func (s *Service) ReportOriginHealth(ctx context.Context, report tunnelmanager.O
 	}
 	request := runtimewire.OriginHealthRequest{}
 	for _, route := range report.Routes {
-		request.Routes = append(request.Routes, runtimewire.OriginHealthRoute{TunnelID: report.TunnelID, RouteID: route.RouteID, State: route.State, Code: route.Code})
+		request.Routes = append(request.Routes, runtimewire.OriginHealthRoute{TunnelID: report.TunnelID, RouteID: route.RouteID, State: route.State, Code: route.Code, CertificatePin: route.CertificatePin})
 	}
 	res, err := s.post(ctx, runtimewire.HostTunnelOriginHealthPath, op, request)
 	if err != nil {
@@ -101,10 +103,9 @@ func (s *Service) ReportOriginHealth(ctx context.Context, report tunnelmanager.O
 	return nil
 }
 
-// EngineTunnels serves this machine's tunnels that ride on its runtime carriers (PLAN 3a step 4):
-// each active route is registered on every carrier hub and forwarded to its origin, as the
-// tunnel's own connector did. Served tells the tunnel manager, which reconciles every few seconds,
-// which tunnels no longer run a connector.
+// EngineTunnels serves this machine's tunnels that ride on its runtime carriers: each active route is
+// registered on every carrier hub and forwarded to its origin. Served tells the tunnel manager which
+// tunnels no longer run a connector.
 type EngineTunnels struct {
 	Service   *Service
 	Forwarder tunnelmanager.OriginStreamForwarder
@@ -145,6 +146,10 @@ type engineTunnel struct {
 	hash       string
 	restricted bool
 	routes     []hoststate.TunnelConfigRoute
+	// closed are the ids of routes that are not served now: their published service is gone, or closed to the owner.
+	closed []string
+	// edges are the nodes the tunnel may be served on (EngineTunnel.EdgeNodeIDs).
+	edges []string
 	// publicHost is the tunnel's stable hostname, the SNI its origin probe presents for routes without one.
 	publicHost string
 	// capture is the inspector identity of each route (its generation), so a captured request can be replayed.
@@ -202,8 +207,7 @@ func (e *EngineTunnels) Start(ctx context.Context) error {
 	if e.done != nil {
 		return errors.New("engine tunnels already started")
 	}
-	// Without an origin transport every route would be refused at serve time and no tunnel served
-	// (dev-099c1c94, 2026-10-26: step 5 dropped the wiring); fail at startup instead.
+	// Without an origin transport every route would be refused at serve time; fail at startup instead.
 	if e.Prober == nil || e.Keeper == nil {
 		return errors.New("engine tunnels need an origin prober and a keeper of temporary tunnels")
 	}
@@ -331,11 +335,9 @@ func (e *EngineTunnels) labelFailures() {
 	}
 }
 
-// engineFetch decides when a round fetches the engine tunnel set: first, after a tunnels event or
-// the poll, after the served flag changed since the last good fetch, and after a failed one. The flag
-// is compared, not taken from its wake: when it changed together with the hubs (a worker taking over
-// at an update), the select took the hub wake, the served wake was lost, and the new worker served
-// none of its tunnels until the 5-minute poll (prod 2026-11-17: durable tunnels 502 for minutes).
+// engineFetch decides when a round fetches the engine tunnel set: first, after a tunnels event or the
+// poll, after the served flag changed, and after a failed fetch. The flag is compared, not taken from
+// its wake: the select may take the hub wake when both change at once, losing the served wake.
 type engineFetch struct {
 	fetched, asked, served bool
 }
@@ -350,11 +352,22 @@ func (e *EngineTunnels) refresh(ctx context.Context, served bool) bool {
 	undecodable := false
 	if served {
 		fetchCtx, cancel := context.WithTimeout(ctx, attachmentCheckTimeout)
-		list, err := e.Service.FetchEngineTunnels(fetchCtx)
+		var captured []string
+		if e.Forwarder.Inspector != nil {
+			captured = e.Forwarder.Inspector.Captured()
+		}
+		list, gone, err := e.Service.FetchEngineTunnels(fetchCtx, captured)
 		cancel()
 		if err != nil {
 			e.fail(ctx, "control_request", err)
 			return false
+		}
+		for _, route := range gone {
+			if slices.Contains(captured, route) {
+				if err := e.Forwarder.Inspector.Forget(route); err != nil {
+					slog.Warn("inspector policy file was not rewritten for a deleted tunnel", "route", route, "error", err)
+				}
+			}
 		}
 		for _, item := range list {
 			tunnel, err := decodeEngineTunnel(item)
@@ -400,6 +413,9 @@ func (e *EngineTunnels) hold(ctx context.Context) {
 		}
 		if tunnel.lazy = lazy; lazy != nil && !e.appChecked(ctx, id, tunnel.routes[0]) {
 			continue
+		}
+		if len(tunnel.closed) > 0 { // only now: its lease is held on, for when the service is back
+			tunnel.routes = slices.DeleteFunc(slices.Clone(tunnel.routes), func(route hoststate.TunnelConfigRoute) bool { return slices.Contains(tunnel.closed, route.ID) })
 		}
 		e.tunnels[id] = tunnel
 	}
@@ -464,7 +480,7 @@ func decodeEngineTunnel(item runtimewire.EngineTunnel) (engineTunnel, error) {
 	if err != nil {
 		return engineTunnel{}, err
 	}
-	tunnel := engineTunnel{generation: item.ConfigGeneration, hash: item.ConfigContentHash, restricted: parsed.AccessMode != "public", publicHost: strings.TrimPrefix(parsed.StableEndpoint, "https://"), capture: map[string]tunnelmanager.CaptureIdentity{}, lease: item.Lease}
+	tunnel := engineTunnel{generation: item.ConfigGeneration, hash: item.ConfigContentHash + strings.Join(item.ClosedRoutes, "\x00"), closed: item.ClosedRoutes, edges: item.EdgeNodeIDs, restricted: parsed.AccessMode != "public", publicHost: strings.TrimPrefix(parsed.StableEndpoint, "https://"), capture: map[string]tunnelmanager.CaptureIdentity{}, lease: item.Lease}
 	// Replay re-checks a fresh server decision each time; this expiry only bounds the local binding. It is fixed, so
 	// that decoding the same configuration again, or one whose end time changed, gives an equal identity.
 	expires := time.Date(9999, 1, 1, 0, 0, 0, 0, time.UTC)
@@ -482,15 +498,20 @@ func decodeEngineTunnel(item runtimewire.EngineTunnel) (engineTunnel, error) {
 	return tunnel, nil
 }
 
-// reconcile serves every active route of every engine tunnel on every live hub, and stops what is
+// reconcile serves every active route of every engine tunnel on the live hubs of the tunnel's edges, and stops what is
 // no longer wanted. A route whose own configuration changed is restarted.
+// An edge the tunnel moves away from stays one of its edges until that edge's drain ends.
 func (e *EngineTunnels) reconcile(ctx context.Context, hubs []*tunnellease.DataCarrierLeaseHub) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	wanted := map[engineRouteKey]struct{}{}
 	for _, hub := range hubs {
+		node, _ := hub.Edge()
 		for tunnelID, tunnel := range e.tunnels {
 			for _, route := range tunnel.routes {
+				if !slices.Contains(tunnel.edges, node) {
+					continue
+				}
 				key := engineRouteKey{hub: hub, route: route.ID}
 				wanted[key] = struct{}{}
 				if current := e.routes[key]; current != nil {
@@ -532,6 +553,9 @@ func (e *EngineTunnels) ProbeOrigin(ctx context.Context, route hoststate.TunnelC
 	if route.Protocol == "udp" {
 		return e.udp.Check(route.ID)
 	}
+	if !tunnelmanager.RouteTargetAllowed(route) {
+		return errors.Join(tunnelmanager.ErrOriginUnavailable, tunnelmanager.ErrOriginBlocked)
+	}
 	return e.Prober.ProbeOrigin(ctx, route)
 }
 
@@ -543,9 +567,9 @@ func (e *EngineTunnels) serve(ctx context.Context, hub *tunnellease.DataCarrierL
 	if err != nil {
 		return nil, err
 	}
-	// The edge confirms an engine route with a connector_ready stream before it serves it; a
-	// viewer's stream on a team or private route carries the edge's browser decision, re-checked
-	// with the server before the origin is reached (PLAN 3a 4.4).
+	// The edge confirms an engine route with a connector_ready stream before serving it; a viewer's stream
+	// on a team or private route carries the edge's browser decision, re-checked with the server before
+	// the origin is reached.
 	forwarder := e.Forwarder
 	forwarder.EngineRoutes = true
 	forwarder.UDP = &e.udp
@@ -609,7 +633,9 @@ func (e *EngineTunnels) reconcileOrigins(ctx context.Context) {
 				probed[index].MatchHostname = tunnel.publicHost
 			}
 		}
-		stop := tunnelmanager.StartOriginHealth(ctx, tunnelID, probed, e, e.Service, cmp.Or(e.originInterval, originhealth.DefaultProbeInterval), tunnel.lease != nil)
+		// A published service is told at once too: the console waits to ask about its certificate.
+		checkNow := tunnel.lease != nil || slices.ContainsFunc(probed, func(route hoststate.TunnelConfigRoute) bool { return route.ServiceID != "" })
+		stop := tunnelmanager.StartOriginHealth(ctx, tunnelID, probed, e, e.Service, cmp.Or(e.originInterval, originhealth.DefaultProbeInterval), checkNow)
 		e.origins[tunnelID] = engineOrigins{generation: tunnel.generation, hash: tunnel.hash, stop: stop}
 	}
 	for tunnelID, current := range e.origins {

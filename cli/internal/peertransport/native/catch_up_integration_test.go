@@ -18,8 +18,8 @@ import (
 	"tailscale.com/tstest/integration"
 )
 
-// A host whose held rules still admit the peer applies a missed revocation before it admits a stream on them: the
-// revoked machine of e2e-multi 2026-12-22 had lost its event stream with the killed server and ran the exec.
+// A host whose held rules still admit the peer applies a missed revocation before it admits a stream on them: a
+// machine that lost its event stream must not let a revoked peer run commands.
 func TestHostCatchesUpBeforeAdmittingAStreamFromItsHeldRules(t *testing.T) {
 	testleak.Check(t)
 	t.Setenv("IN_TS_TEST", "true")

@@ -46,7 +46,7 @@ func TestMeasureNamesWhyItCannot(t *testing.T) {
 	}
 }
 
-// X-27: a machine whose clock was 10 minutes fast and is then set back must not keep judging by the old
+// A machine whose clock was 10 minutes fast and is then set back must not keep judging by the old
 // offset until some unrelated response: the step makes it ask the server for its time at once.
 func TestAClockSetBackMakesItAskTheServerAgain(t *testing.T) {
 	var calls atomic.Int32

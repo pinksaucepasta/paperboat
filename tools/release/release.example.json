@@ -1,0 +1,31 @@
+{
+  "require_main": true,
+  "server_host": "root@<server host>",
+  "directory": "/opt/paperboat",
+  "api_host": "<PAPERBOAT_API_HOST>",
+  "database_host": "root@<database host>",
+  "pgbackrest": "sudo -n -u postgres pgbackrest --stanza=paperboat",
+  "sql": "<a command that runs read-only psql on the production database, SQL on stdin, -At (check-edges.sh's SQL)>",
+  "console": "<a command that puts the console of {commit} on its host>",
+  "upgrade_steps": "5,25,50",
+  "upgrade_hold_seconds": 600,
+  "region_seconds": 600,
+  "interval": 60,
+  "checks": "python3 tools/release/direct_checks.py ~/.config/paperboat-release/release.json",
+  "direct_checks": {
+    "net_urls": ["https://<a site outside Paperboat>/", "https://<another one>/"],
+    "checks": [
+      {"unit": "api", "kind": "http", "url": "https://<PAPERBOAT_API_HOST>/readyz"},
+      {"unit": "console", "kind": "http", "url": "https://<console host>/"}
+    ],
+    "edge_check_url": "https://<a link name nobody has published>/",
+    "edge_status": 404,
+    "edge_expect": "Page not found"
+  },
+  "status": {"url": "https://<status page host>", "key_file": "~/.config/paperboat-status/host-deploy.key"},
+  "regions": [
+    {"name": "india", "host": "root@<india node>"},
+    {"name": "eu", "host": "root@<eu node>"},
+    {"name": "us", "host": "root@<us node>"}
+  ]
+}

@@ -19,13 +19,11 @@ import (
 	"tailscale.com/wgengine/filter"
 )
 
-// A carrier that restarts keeps its keys and its UDP port, so nothing tells a peer that the WireGuard session it holds
-// is gone: the peer's next flow went out on dead keys and wireguard-go only re-handshakes 15 s later. QUIC gave up at
-// its 1 s handshake idle timeout and a retry got through (a test VM q1-a -> q1-b, 9 of 10 execs right after the target's
-// carrier restarted took 1001 ms + retry; asking for a handshake on each new flow still lost 1 s in 3 of 28, since
-// wireguard-go allows one initiation per 5 s). The restarted peer's meowed carries a new start id and the client drops
-// its dead session at once (Tailscale's per-start disco key), so every first flow right after a restart gets through
-// well within QUIC's 1 s handshake timeout, also when the last handshake was under 5 s ago.
+// A carrier that restarts keeps its keys and its UDP port, so nothing tells a peer that the WireGuard session it
+// holds is gone: the peer's next flow would go out on dead keys, WireGuard re-handshakes only 15 s later and
+// allows one initiation per 5 s, while QUIC gives up at its 1 s handshake idle timeout. The restarted peer's
+// meowed carries a new start id and the client drops its dead session at once, so every first flow right after a
+// restart gets through well within QUIC's timeout, also when the last handshake was under 5 s ago.
 func TestNewFlowToARestartedPeerWithUnchangedContactsIsReachedQuickly(t *testing.T) {
 	envknob.Setenv("TS_DEBUG_ALWAYS_USE_DERP", "true")
 	t.Cleanup(func() { envknob.Setenv("TS_DEBUG_ALWAYS_USE_DERP", "") })
@@ -71,8 +69,7 @@ func TestNewFlowToARestartedPeerWithUnchangedContactsIsReachedQuickly(t *testing
 		}
 	}
 	// The other way round: the host never dialed the client, so it knows the client's start id only from the
-	// client's pings. When the client restarts, the host's first flow to it gets through as quickly (a test VM q2-b's
-	// first exec to a restarted q2-a lost 1 s while q2-b had only ever been dialed).
+	// client's pings. When the client restarts, the host's first flow to it gets through as quickly.
 	host = start(hostKey, hostAddr, clientKey.Public(), clientAddr)
 	contacts(host, client)
 	echoWithin(t, trace, client, host, 10*time.Second)
@@ -112,8 +109,8 @@ func echoWithin(t *testing.T, trace *failureTrace, from, to *Server, limit time.
 }
 
 // A handshake whose first relay send fails (the region's connect is held or in its backoff) sends again after the
-// connect backoff, not a whole second later: on a test VM a fresh dialer's first send failed, the answer with the
-// restarted peer's start id came 1 s later, and the exec lost QUIC's 1 s handshake.
+// connect backoff, not a whole second later, or the answer with the restarted peer's start id comes after QUIC's 1
+// s handshake timeout.
 func TestHandshakeWhoseFirstSendFailedIsAnsweredWithinOneBackoffStep(t *testing.T) {
 	envknob.Setenv("TS_DEBUG_ALWAYS_USE_DERP", "true")
 	t.Cleanup(func() { envknob.Setenv("TS_DEBUG_ALWAYS_USE_DERP", "") })
@@ -242,11 +239,9 @@ func (tr *failureTrace) logf(label string) logger.Logf {
 	}
 }
 
-// A new flow to an answered peer asks whether it restarted and waits, bounded, for the answer. That ask went out
-// once and the flow went ahead at once as if it were answered, so one lost ping or answer left the flow on a
-// restarted peer's dead session (TestNewFlowToARestartedPeerWithUnchangedContactsIsReachedQuickly failed twice on
-// macOS CI, the next handshake 1.1 s after the reset). With the first two answers lost, the restart is still noticed
-// before the dial returns.
+// A new flow to an answered peer asks whether it restarted and waits, bounded, for the answer. Asking once would
+// let one lost ping or answer leave the flow on a restarted peer's dead session. With the first two answers lost,
+// the restart is still noticed before the dial returns.
 func TestRestartProbeWhoseAnswersAreLostIsAskedAgain(t *testing.T) {
 	envknob.Setenv("TS_DEBUG_ALWAYS_USE_DERP", "true")
 	t.Cleanup(func() { envknob.Setenv("TS_DEBUG_ALWAYS_USE_DERP", "") })
@@ -323,9 +318,8 @@ func backgroundHandshakeRunning() bool {
 }
 
 // A restarted peer's new signed endpoints reach this engine just after the peer's first handshake. Dropping the
-// WireGuard session for them lost that handshake, and the peer may start another only after wireguard-go's 5 s
-// RekeyTimeout: golden G-47 2026-12-17, the target reset 135 ms after a restarted source's initiation and the source's
-// exec missed its 5 s. New endpoints update the peer in place; the fresh session carries the next flow at once.
+// WireGuard session for them would lose that handshake, and the peer may start another only after WireGuard's 5 s
+// RekeyTimeout. New endpoints update the peer in place; the fresh session carries the next flow at once.
 func TestNewEndpointsKeepAFreshSession(t *testing.T) {
 	envknob.Setenv("TS_DEBUG_ALWAYS_USE_DERP", "true")
 	t.Cleanup(func() { envknob.Setenv("TS_DEBUG_ALWAYS_USE_DERP", "") })
@@ -357,10 +351,9 @@ func TestNewEndpointsKeepAFreshSession(t *testing.T) {
 	echoWithin(t, trace, client, host, 2*time.Second)
 }
 
-// Golden G-47 windows #2 (2026-12-17): a netmap refresh invalidated the peer while the exec's handshake was still
-// unanswered. That deleted the handshake's waiter and the admitted peer, every later answer was ignored, and the dial
-// waited 7.6 s for nothing until the exec was killed. A handshake invalidated while unanswered keeps asking, its answer
-// completes it, and the dial re-admits the peer it needs.
+// A netmap refresh can invalidate the peer while a dial's handshake is still unanswered. Deleting the handshake's
+// waiter and the admitted peer would ignore every later answer and leave the dial waiting for nothing. A handshake
+// invalidated while unanswered keeps asking, its answer completes it, and the dial re-admits the peer it needs.
 func TestHandshakeInvalidatedWhileUnansweredStillCompletes(t *testing.T) {
 	envknob.Setenv("TS_DEBUG_ALWAYS_USE_DERP", "true")
 	t.Cleanup(func() { envknob.Setenv("TS_DEBUG_ALWAYS_USE_DERP", "") })

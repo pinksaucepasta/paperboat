@@ -11,8 +11,8 @@ import (
 	"tailscale.com/types/key"
 )
 
-// PR-01: an account that exhausts its byte budget loses its own carriers (ErrOverload) and nothing else: another
-// account on the same relay keeps forwarding both ways, and a flood from the busy account does not delay its round trips.
+// An account that exhausts its byte budget loses its own carriers (ErrOverload) and nothing else: another account
+// on the same relay keeps forwarding both ways, and a flood from the busy account does not delay its round trips.
 func TestBusyAccountDoesNotSlowANeighbor(t *testing.T) {
 	f := newFixture(t)
 	s, address, _ := f.start("127.0.0.1:0")

@@ -18,6 +18,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/adminclient"
 	"github.com/pinksaucepasta/paperboat/cli/internal/daemoncmd"
+	"github.com/pinksaucepasta/paperboat/shared/dnscap"
 	typedhealth "github.com/pinksaucepasta/paperboat/shared/health"
 	"github.com/pinksaucepasta/paperboat/shared/serverclock"
 
@@ -98,10 +99,8 @@ func machineNoPath(machine localapi.MachineStatus) (localapi.HealthItem, bool) {
 }
 
 // doctorPeerPathsCheck reports, with no machine selected, the path to every machine in use: a machine this
-// computer failed to reach is a failure while Paperboat lists it online (a test Mac 2026-11-05: pb doctor said
-// healthy while pb status said Path none and every connection failed). One it lists offline is only named: it is
-// asleep or shut down, and this computer is not at fault (smoke 11-26: a sleeping test Mac made a healthy computer
-// unhealthy). A removed machine is not reported.
+// computer failed to reach is a failure while Paperboat lists it online. One it lists offline is only named: it is
+// asleep or shut down, and this computer is not at fault. A removed machine is not reported.
 func doctorPeerPathsCheck(machines []localapi.MachineStatus, now time.Time) doctorpkg.Check {
 	check := doctorpkg.Check{Category: "transport", Code: "peer_paths", Status: doctorpkg.StatusPass}
 	var unreachable, offline, paths []string
@@ -153,8 +152,7 @@ func doctorPeerPathsCheck(machines []localapi.MachineStatus, now time.Time) doct
 
 // peersNotReached reports, from the daemon's passive record only (no probing), that this computer tried to connect to
 // online machines inside the window and reached none of them, with one machine it failed to reach. An idle computer
-// that has not tried is not stale. Prior art: Tailscale's health warnings report a lost connection from the last
-// handshake, not from a probe (health/warnings.go).
+// that has not tried is not stale.
 func peersNotReached(machines []localapi.MachineStatus, now time.Time) (string, bool) {
 	window := time.Duration(config.PeerReachWindowMinutes) * time.Minute
 	example := ""
@@ -202,6 +200,7 @@ func doctorCommandV1() *cobra.Command {
 				command.SetContext(supportref.WithContext(command.Context(), supportref.New()))
 			}
 			writeMachineServicesNotice(command.ErrOrStderr())
+			writeOlderServerNotice(command)
 			repair, _ := command.Flags().GetBool("repair")
 			if repair && len(args) != 0 {
 				return localArgumentError("doctor --repair does not accept a machine")
@@ -252,8 +251,7 @@ func doctorCommandV1() *cobra.Command {
 			// A repair that could not start the service reports why it failed; on Windows the report says the same.
 			case serviceDown && (!repair || localDaemonStopped(err)):
 				// Every machine check reads the local service: its absence is the report, beside what can still be checked
-				// without it (Windows test machine 2026-11-10: doctor on a machine whose services an interrupted update had
-				// stopped said only "could not finish").
+				// without it.
 				observeLocalDoctorFailure(command.Context(), err)
 				probes = doctorStoppedProbes(command, down)
 			case err != nil:
@@ -361,7 +359,7 @@ func doctorProbes(command *cobra.Command, snapshot localapi.Snapshot, machine *l
 		{Code: "authentication", Run: func(ctx context.Context) doctorpkg.Check { return probeDoctorAuthentication(ctx, command) }},
 		{Code: "daemon", Run: func(context.Context) doctorpkg.Check { return doctorDaemonCheck(snapshot) }},
 		{Code: "local_state", Run: func(ctx context.Context) doctorpkg.Check { return probeDoctorLocalState(ctx) }},
-		// The update is this computer's: plain `pb doctor` showed no update check after a rollback (canary-b 2026-11-26).
+		// The update is this computer's, so plain `pb doctor` checks it too.
 		{Code: "update_activation", Run: doctorUpdateActivationCheck},
 		{Code: "clock", Run: func(ctx context.Context) doctorpkg.Check { return probeDoctorClock(ctx, command) }},
 		{Code: "machine_guard_version", Run: func(ctx context.Context) doctorpkg.Check { return probeDoctorGuardVersion(ctx) }},
@@ -370,7 +368,6 @@ func doctorProbes(command *cobra.Command, snapshot localapi.Snapshot, machine *l
 			status, _ := installDependenciesOf(ctx).guardStatus(ctx) // without an answer no domain is set up
 			return doctorDomainsCheck(ctx, status, lookupLocalName)
 		}},
-		{Code: "exit_node", Run: probeDoctorLAN},
 		{Code: "udp_ipv4", Run: func(ctx context.Context) doctorpkg.Check {
 			return probeDoctorUDP(ctx, "udp4", "0.0.0.0:0", "udp_ipv4", "IPv4")
 		}},
@@ -380,6 +377,7 @@ func doctorProbes(command *cobra.Command, snapshot localapi.Snapshot, machine *l
 	}
 	probes = append(probes, doctorServiceStartProbes(hostDependenciesOf(command.Context()).goos)...)
 	probes = append(probes, doctorDaemonHealthProbes(snapshot.Health)...)
+	probes = append(probes, doctorDependenciesOf(command.Context()).network(command, snapshot)...)
 	probes = append(probes, doctorDependenciesOf(command.Context()).hostd()...)
 	probes = append(probes, doctorDependenciesOf(command.Context()).sshSources()...)
 	probes = append(probes, doctorpkg.Probe{Code: "managed_ssh_port", Run: doctorSSHPortCheck}, doctorpkg.Probe{Code: "managed_ssh_include", Run: doctorSSHIncludeCheck})
@@ -453,7 +451,7 @@ func doctorCommandIn(recovery string) string {
 
 // doctorDaemonHealthProbes turns every daemon health item at warning or error (a failing or retrying daemon
 // step, an outage, the network) into a check naming it, its cause and the user's action; a healthy daemon adds
-// none. Prior art: tailscale status prints every health warning (cmd/tailscale/cli/status.go).
+// none.
 func doctorDaemonHealthProbes(items []localapi.HealthItem) []doctorpkg.Probe {
 	var probes []doctorpkg.Probe
 	for _, item := range items {
@@ -820,8 +818,8 @@ func doctorUpdateHealthCheck(value string) doctorpkg.Check {
 	return check
 }
 
-// doctorUpdateActivationCheck reports an update paperboatd is still confirming (canary update 11-26: doctor said
-// nothing while transfers and status looked stuck) and the last one it rolled back, from its update state.
+// doctorUpdateActivationCheck reports an update paperboatd is still confirming and the last one it rolled back,
+// from its update state.
 func doctorUpdateActivationCheck(ctx context.Context) doctorpkg.Check {
 	check := doctorpkg.Check{Category: "update", Code: "update_activation", Status: doctorpkg.StatusUnavailable, Summary: "The Paperboat service could not be asked about updates."}
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
@@ -916,7 +914,7 @@ func doctorDomainsCheck(ctx context.Context, status machineguard.RuntimeStatus, 
 }
 
 // doctorLocalNamesCheck: the names of local browser access (<machine>.<domain>) are a public wildcard that answers the
-// loopback gateway, so they fail offline and behind DNS-rebinding filters that drop private answers (F21-50). The check
+// loopback gateway, so they fail offline and behind DNS-rebinding filters that drop private answers. The check
 // resolves one such name and says what to do when it does not come back as the gateway.
 func doctorLocalNamesCheck(ctx context.Context, domain string, lookup func(context.Context, string) ([]string, error)) doctorpkg.Check {
 	check := doctorpkg.Check{Category: "local", Code: "local_names"}
@@ -925,7 +923,7 @@ func doctorLocalNamesCheck(ctx context.Context, domain string, lookup func(conte
 		check.Summary = "Local browser names are not set up on this computer."
 		return check
 	}
-	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, 8*time.Second) // a dead first DNS server alone costs 3 to 5 s
 	defer cancel()
 	name := "dns-check." + domain
 	addresses, err := lookup(ctx, name)
@@ -945,6 +943,9 @@ func doctorLocalNamesCheck(ctx context.Context, domain string, lookup func(conte
 		return check
 	}
 	check.Summary = "Local browser names under " + domain + " do not resolve here (no internet DNS?): " + err.Error() + "."
+	if dead := dnscap.SilentServers(); len(dead) > 0 {
+		check.Summary = silentDNSServers(dead) + " Local browser names under " + domain + " do not resolve here."
+	}
 	check.Recovery = "Check this computer's internet DNS, or use the machine's address from `pb resolve <machine>`. Machine access with pb does not use these names."
 	check.Fix = "pb resolve <machine>"
 	return check
@@ -1116,7 +1117,7 @@ func collectLocalDoctor(ctx context.Context) (report localDoctorReport) {
 }
 
 // configSyncState is config sync's state. It runs inside the host child (and ends it when it fails), so it is
-// active only while a ready host child serves an enrolled machine (not just a running one: win-diff-3 F5), invalid
+// active only while a ready host child serves an enrolled machine (not just a running one), invalid
 // while the host child keeps failing, inactive while paperboatd is stopped or the host child is not there.
 func configSyncState(ctx context.Context, enrolled bool) string {
 	installed, err := serviceInstalled()

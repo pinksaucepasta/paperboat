@@ -16,8 +16,8 @@ import (
 	"github.com/pinksaucepasta/paperboat/shared/serverclock"
 )
 
-// F21-02: peers stamp and judge QUIC leaves on the server clock. A leaf stamped on the server clock (NotBefore
-// backdated a minute) is accepted whichever way this machine's clock is off; one outside it is refused by name.
+// Peers stamp and judge QUIC leaves on the server clock. A leaf stamped on the server clock (NotBefore backdated a
+// minute) is accepted whichever way this machine's clock is off; one outside it is refused by name.
 func TestBoundTLSJudgesPeerLeavesOnTheServerClock(t *testing.T) {
 	t.Cleanup(func() { serverclock.Observe(time.Now().UTC().Format(http.TimeFormat), time.Now(), time.Now()) })
 	public, private, err := ed25519.GenerateKey(rand.Reader)

@@ -1,7 +1,9 @@
 "use client"
 
+import { PlusIcon } from "@phosphor-icons/react"
 import { WorkspacePicker } from "@/components/workspace-picker"
 import { useMutation, useQueries, useQueryClient } from "@tanstack/react-query"
+import Link from "next/link"
 import { useRouter } from "next/navigation"
 import { useState } from "react"
 import { toast } from "sonner"
@@ -18,7 +20,7 @@ import {
 import { changeTeamMachine, moveMachine, teamMachinesQuery } from "@/lib/teams"
 import { ConfirmAction } from "@/components/list-toolbar"
 import { LoadError } from "@/components/load-error"
-import { NativeSelect } from "@/components/native-select"
+import { SimpleSelect } from "@/components/select"
 import { Button } from "@/components/button"
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/dialog"
 import { Field, FieldLabel } from "@/components/ui/field"
@@ -33,7 +35,7 @@ import { useShellState } from "@/lib/use-shell-state"
  * machine: what members can do is chosen on the team's page, which the confirmation leads to.
  */
 
-type Target = Pick<Machine, "id" | "alias" | "shared">
+type Target = Pick<Machine, "id" | "alias" | "in_team">
 
 /** A member of a team that approves new machines asks; owners and admins add directly. */
 const needsApproval = (team: Workspace) =>
@@ -100,7 +102,7 @@ function ShareFooter({
         </p>
       )}
       <DialogFooter>
-        <Button type="button" variant="secondary" size="lg" onClick={onCancel}>
+        <Button type="button" variant="outline" size="lg" onClick={onCancel}>
           Cancel
         </Button>
         <Button type="submit" size="lg" disabled={disabled || busy}>
@@ -134,7 +136,7 @@ export function ShareMachineDialog({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="gap-4 sm:max-w-md">
         <DialogHeader>
-          <DialogTitle className="pr-8 wrap-anywhere">Share {machine.alias}</DialogTitle>
+          <DialogTitle>Share {machine.alias}</DialogTitle>
         </DialogHeader>
         <PickTeam machine={machine} onDone={() => onOpenChange(false)} />
       </DialogContent>
@@ -144,7 +146,6 @@ export function ShareMachineDialog({
 
 function PickTeam({ machine, onDone }: { machine: Target; onDone: () => void }) {
   const queryClient = useQueryClient()
-  const router = useRouter()
   const share = useShareMachine(onDone)
   const workspaces = useApiQuery(workspacesQuery)
   const teams = (workspaces.data ?? []).filter((workspace) => workspace.kind === "team")
@@ -176,13 +177,8 @@ function PickTeam({ machine, onDone }: { machine: Target; onDone: () => void }) 
       <>
         <p className="text-sm text-muted-foreground">Sharing a machine needs a team.</p>
         <DialogFooter>
-          <Button
-            size="lg"
-            onClick={() => {
-              onDone()
-              router.push("/team?create=1")
-            }}
-          >
+          <Button size="lg" nativeButton={false} render={<Link href="/team?create=1" onClick={onDone} />}>
+            <PlusIcon data-icon="inline-start" />
             Create a team
           </Button>
         </DialogFooter>
@@ -196,7 +192,7 @@ function PickTeam({ machine, onDone }: { machine: Target; onDone: () => void }) 
     const waiting = !shared && (read.data?.waiting.includes(machine.id) ?? false)
     // Why the team can't be picked, after its name in the list.
     const refused = needsSso(team)
-      ? "sign in with its SSO first"
+      ? "needs company sign-in"
       : read.data?.suspended
         ? "suspended"
         : read.isError
@@ -208,8 +204,8 @@ function PickTeam({ machine, onDone }: { machine: Target; onDone: () => void }) 
   const offered = stands.filter((entry) => !entry.shared && !entry.waiting)
   const open = offered.filter((entry) => !entry.refused)
   // The machine itself says whether a team has it, so the dialog opens in the shape it will have.
-  const sharedRows = loading ? machine.shared : already.length > 0
-  const canPick = loading ? !machine.shared || teams.length > 1 : offered.length > 0
+  const sharedRows = loading ? machine.in_team : already.length > 0
+  const canPick = loading ? !machine.in_team || teams.length > 1 : offered.length > 0
   const team = (open.find((entry) => entry.team.id === chosen) ?? (open.length === 1 ? open[0] : undefined))?.team
 
   return (
@@ -294,7 +290,7 @@ function PickTeam({ machine, onDone }: { machine: Target; onDone: () => void }) 
         open={Boolean(stopping)}
         onOpenChange={(open) => !open && setStopping(undefined)}
         title={`Stop sharing with ${stopping?.name}?`}
-        description={`Its members can no longer use ${machine.alias}, and what they were allowed to do is forgotten.`}
+        description={`Its members can no longer use ${machine.alias}, what they were allowed to do is forgotten, and the services published on it in this team are removed.`}
         action="Stop sharing"
         pending="Stopping…"
         mutation={{
@@ -356,26 +352,21 @@ export function PickMachine({ team, onDone }: { team: Workspace; onDone: () => v
         {loading ? (
           <Skeleton className="h-8 w-full" />
         ) : (
-          <NativeSelect
+          <SimpleSelect
             id="share-machine-machine"
-            value={machine?.id ?? ""}
+            name="machine"
+            value={machine?.id ?? null}
+            placeholder="Choose a machine"
             disabled={share.isPending}
-            onChange={(event) => {
-              setChosen(event.target.value)
+            onValueChange={(next) => {
+              setChosen(next)
               share.reset()
             }}
-          >
-            {!machine && (
-              <option value="" disabled>
-                Choose a machine
-              </option>
-            )}
-            {yours?.map((entry) => (
-              <option key={entry.id} value={entry.id}>
-                {entry.online ? entry.alias : `${entry.alias} (offline)`}
-              </option>
-            ))}
-          </NativeSelect>
+            options={(yours ?? []).map((entry) => ({
+              value: entry.id,
+              label: entry.online ? entry.alias : `${entry.alias} (offline)`,
+            }))}
+          />
         )}
         {move ? (
           <p className="text-xs text-muted-foreground">

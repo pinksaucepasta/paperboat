@@ -13,8 +13,8 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/pty"
 )
 
-// A browser screen restored after a flood (a resize, a soft-wrapped 400 KB line, the cursor mid-row) holds exactly the
-// host's cells across the whole scrollback, and later output lands on the same rows (F3-13 stale-cell report).
+// A browser screen restored after a flood holds exactly the host's cells across the scrollback, and
+// later output lands on the same rows.
 func TestBrowserScreenRestoresExactly(t *testing.T) {
 	for _, cut := range []int{0, 1, 3, 7} {
 		host := xterm.New(xterm.WithCols(80), xterm.WithRows(24), xterm.WithScrollback(browserScreenScrollbackLines))
@@ -45,10 +45,9 @@ func TestBrowserScreenRestoresExactly(t *testing.T) {
 	}
 }
 
-// What ConPTY printed on Windows Server 2025 while a phone's keyboard opened and closed (testdata/conpty, also replayed
-// by the app and the console): every line is on the host's screen or in its scrollback once, for the next attach.
-// shortcut: a narrower screen can leave a line twice (xterm wraps the long prompt by pushing the first row, which ConPTY
-// then repaints), upgrade when xterm-go wraps into the blank rows below.
+// What ConPTY printed while a phone's keyboard opened and closed (testdata/conpty): every line is on
+// the host's screen or scrollback once. A narrower screen can leave a line twice, because xterm wraps a
+// long prompt by pushing the first row, which ConPTY then repaints.
 func TestWindowsScreenKeepsEveryLineWhenItShrinksAndGrows(t *testing.T) {
 	for name, count := range map[string]int{"powershell-many": 60, "powershell-mid": 18, "powershell-slide": 60, "cmd-rotate": 60} {
 		recording, err := os.ReadFile("testdata/conpty/" + name + ".txt")

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"sync"
 	"time"
 
@@ -74,7 +75,7 @@ type Engine struct {
 	lastPush       time.Time
 	dirtySince     time.Time
 	status         Status
-	// unreachableUntil holds timed passes after the server said the repository is gone (P-09).
+	// unreachableUntil holds timed passes after the server said the repository is gone.
 	unreachableUntil time.Time
 	unreachableHold  time.Duration
 }
@@ -399,7 +400,7 @@ func (e *Engine) syncNow(ctx context.Context) error {
 	e.mu.Lock()
 	now = e.clock().UTC()
 	e.status.UpdatedAt = now
-	e.status.Skipped = diagnostics.Skipped
+	e.status.Skipped = boundPathSummaries(slices.Clone(diagnostics.Skipped), e.descriptor.Policy.SummaryLimit)
 	e.status.Conflicts = diagnostics.Conflicts
 	e.status.ManifestHealth = diagnostics.ManifestHealth
 	e.status.ManifestRevision = diagnostics.ManifestRevision
@@ -449,7 +450,7 @@ func (e *Engine) syncNow(ctx context.Context) error {
 	case err == nil && result.Landed:
 		e.remoteRevision = result.RemoteRevision
 		e.status.State = "healthy"
-		if len(diagnostics.Skipped) > 0 {
+		if slices.ContainsFunc(diagnostics.Skipped, leftOut) {
 			e.status.State = "warning"
 		}
 		e.status.RemoteRevision = result.RemoteRevision
@@ -509,6 +510,10 @@ func (e *Engine) syncNow(ctx context.Context) error {
 		e.status.State = "error"
 		e.status.ErrorCode = "repository_credentials_required"
 		e.status.RecoveryActions = []string{"configure_repository_credentials"}
+	case errors.Is(err, ErrTooManyFiles):
+		e.status.State = "error"
+		e.status.ErrorCode = "too_many_files"
+		e.status.RecoveryActions = []string{"fix_path_rules"}
 	case errors.Is(err, ErrPathRuleInvalid):
 		e.status.State = "error"
 		e.status.ErrorCode = "config_path_invalid"
@@ -570,6 +575,7 @@ func retryableSyncError(err error) bool {
 		!errors.Is(err, ErrManifestUnsafePath) &&
 		!errors.Is(err, ErrBaselineInvalid) &&
 		!errors.Is(err, ErrPathRuleInvalid) &&
+		!errors.Is(err, ErrTooManyFiles) &&
 		(!errors.Is(err, ErrRepositoryCredentials) || errors.Is(err, ErrRepositoryUnavailable)) &&
 		!errors.Is(err, ErrConfigurationChanged) &&
 		!errors.Is(err, ErrSourceConfigInvalid)

@@ -13,12 +13,9 @@ const (
 	inboundWedgeMaxWindow = 30 * time.Minute
 )
 
-// InboundWatchdog says when a listener's inbound handshakes are wedged:
-// inboundWedgeFailures handshake timeouts span the window, with no accept and
-// no gap of a full window between them. Prior art: tailscale
-// wgengine/watchdog.go and magicsock Rebind+ReSTUN after socket errors. Each
-// trip without a later accept doubles the window (capped), so a peer that can
-// never finish a handshake cannot turn rebuilds into a loop.
+// InboundWatchdog says when a listener's inbound handshakes are wedged: inboundWedgeFailures handshake timeouts
+// span the window, with no accept and no gap of a full window between them. Each trip without a later accept
+// doubles the window (capped), so a peer that can never finish a handshake cannot turn rebuilds into a loop.
 type InboundWatchdog struct {
 	mu       sync.Mutex
 	Now      func() time.Time // nil: time.Now

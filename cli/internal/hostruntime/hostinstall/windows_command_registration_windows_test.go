@@ -38,8 +38,8 @@ func fakeMachineIntegration(t *testing.T) *machineFakes {
 	return fakes
 }
 
-// L1/L2: an install puts the installed pb.exe's folder on the machine PATH and allows pb.exe through Windows Firewall
-// (the one-service rewrite dropped both: pb was not found in a new shell and inbound connections were blocked).
+// An install puts the installed pb.exe's folder on the machine PATH and allows pb.exe through Windows Firewall
+// (without them pb is not found in a new shell and inbound connections are blocked).
 func TestWindowsInstallPutsPbOnThePathAndAllowsItThroughTheFirewall(t *testing.T) {
 	_, fakes := sandboxInstall(t)
 	binary := WindowsBinaryPath()
@@ -96,7 +96,8 @@ func TestWindowsInstallNamesAFirewallFailure(t *testing.T) {
 	}
 }
 
-// D3: Uninstall waits until SCM no longer lists the services it deleted, and never reports success while one remains.
+// Uninstall waits until SCM no longer lists the services it deleted, and never reports success while
+// one remains.
 func TestWaitWindowsServicesGone(t *testing.T) {
 	polls := 0
 	present := func() []string {
@@ -115,7 +116,7 @@ func TestWaitWindowsServicesGone(t *testing.T) {
 	}
 }
 
-// D1: the elevated bridge that waits for the uninstall may itself run the installed pb.exe: never selected.
+// The elevated bridge that waits for the uninstall may itself run the installed pb.exe: never selected.
 func TestInstalledImageCandidatesNeverSelectAnAncestor(t *testing.T) {
 	processes := []windowsProcess{
 		{id: 10, parent: 9, exe: "pb.exe"}, // self

@@ -9,12 +9,10 @@ import (
 	"time"
 )
 
-// e2eHostdFaultMode is stamped with -ldflags "-X .../hostruntimecmd.e2eHostdFaultMode=exit|degraded|late" in builds
-// tagged pbe2efault, which only the end-to-end update rollback checks make. It acts at the start of `pb daemon __host`,
-// before the work socket listens, so the host child never writes "ready" to paperboatd: "exit" dies at once,
-// "degraded" stays alive without ever being ready (it ends when paperboatd closes the supervisor pipe), "late" dies
-// after a few seconds. The updater then rolls back (ConfirmOrRollback after its ready limit, or EarlyStart at the
-// second start).
+// e2eHostdFaultMode is set with -ldflags -X in builds tagged pbe2efault, used only by the update
+// rollback checks. It acts at the start of `pb daemon __host`, so the child never writes "ready":
+// "exit" dies at once, "degraded" stays alive never ready, "late" dies after a few seconds. The
+// updater then rolls back.
 var e2eHostdFaultMode string
 
 const e2eLateAfter = 6 * time.Second

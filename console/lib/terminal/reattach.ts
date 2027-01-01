@@ -30,6 +30,11 @@ export function applyAttachedScreen(
 
 export type TerminalSize = { columns: number; rows: number }
 
+/** Whether no other window is attached that could hold the size: viewers and agents never do (window_size.go). */
+export const onlyWindow = (participants: { attachment_id: string; role: string }[] | undefined) =>
+  participants !== undefined &&
+  participants.filter((one) => one.role !== "viewer" && !one.attachment_id.startsWith("agent_")).length <= 1
+
 export const sameSize = (a: TerminalSize | null, b: TerminalSize | null) =>
   a?.columns === b?.columns && a?.rows === b?.rows
 

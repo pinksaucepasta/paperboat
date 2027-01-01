@@ -1,0 +1,154 @@
+---
+title: "Config sync"
+description: "Keep settings files the same on your machines, through a Git repository."
+---
+
+Config sync copies files you choose, such as shell and editor settings, between your machines through a Git repository.
+
+<Warning>
+Files are stored as plain text in the repository. Anyone who can open it can read them, old versions included. Put secrets in [ENV](/env), not here.
+</Warning>
+
+## 1. Connect a repository
+
+In the console open **Config sync** and connect a GitHub repository, or from a terminal any Git repository:
+
+```sh
+pb config repository connect https://git.example.com/you/dotfiles.git --name dotfiles
+pb config repository list
+```
+
+The address can be SSH, HTTPS, HTTP or a folder on this computer. It is connected with its branch `main`; for another one add `--branch <name>`. That branch has to exist and needs at least one commit. SSH and private HTTPS repositories need a credentials file (`--credentials-file`), saved only on this machine.
+
+A folder on this computer must be a bare repository. This makes one from a repository you have:
+
+```sh
+git clone --bare ~/dotfiles ~/dotfiles.git
+pb config repository connect ~/dotfiles.git --name dotfiles
+```
+
+## 2. Choose the files
+
+Nothing is synced until you name it. Create the file for this machine:
+
+```sh
+pb config sync init
+pb config sync path     # where it is
+```
+
+Edit it. It is JSON that allows comments:
+
+```jsonc
+{
+  "pull": { "repository": "dotfiles" },
+  "paths": {
+    "shell/zshrc": { "local_path": "~/.zshrc", "kind": "file" },
+    "editor": {
+      "local_path": "~/.config/editor",
+      "kind": "directory",
+      "include": ["*.json"]
+    }
+  }
+}
+```
+
+## 3. Check and start
+
+```sh
+pb config sync validate
+pb config sync apply
+pb config status
+```
+
+`apply` shows what will happen and asks before it starts. Scripts use `--yes`.
+
+## Keys of the file
+
+| Key | Values | Default |
+|---|---|---|
+| `pull` | `{ "repository", "url", "branch" }`. `repository` is the connected name. | |
+| `push` | Same. | The pull repository. |
+| `mode` | `pull_only`, `push_only`, `bidirectional` | `bidirectional` |
+| `automatic_updates` | `true` applies repository changes without asking. | `false` |
+| `on_conflict` | `ask`, `repository_wins` | `ask` |
+| `paths` | Repository path to `{ "local_path", "kind", "include", "exclude" }`. `kind` is `file` or `directory`; `include` and `exclude` only for directories. `local_path` is absolute or starts with `~` or `%APPDATA%`. | |
+| `os` | `linux`, `darwin` (macOS), `windows`: settings for that system. Shared file only. | |
+| `machine` | Settings by machine name. Shared file only. | |
+| `$schema` | Ignored. | |
+
+There are two files. The **shared file**, `.paperboat/config-sync.jsonc` in the repository, applies to all machines and can have `os` and `machine` sections. This machine's own file wins over it. Print the JSON Schema with `pb config sync schema`.
+
+Some files are never synced, among them `.ssh`, `.gnupg`, `.aws`, `.kube`, `.env`, `.netrc`, credentials files, databases, logs and shell history.
+
+Limits: 25 MiB per file, and 100 MiB and 20,000 files in all. `pb config status` names a file that is left out because of its size. A config sync file holds at most 1,000 paths and 256 KiB. There is no limit on `include` and `exclude` patterns.
+
+## How settings combine
+
+The most specific wins: this machine's own file, then the shared file's `machine.<name>` entry, then its `os` entry, then the shared defaults. A value you do not set is inherited. An empty `include` or `exclude` list clears the inherited one.
+
+- Renaming a machine stops its `machine.<name>` entry from matching. Sync pauses until you run `pb config sync apply` again.
+- A change of settings pauses sync until you approve it with `apply`. Automatic updates apply later file changes only, never new paths.
+- Removing a path stops managing it; your local file stays.
+- In `include` and `exclude`, `*`, `?`, `[]` and `**` work. Empty `include` means all files.
+- `local_path` may use `~`, `$XDG_CONFIG_HOME`, `%APPDATA%`, `%LOCALAPPDATA%` and `%USERPROFILE%`. A missing variable is an error.
+
+## Repository credentials
+
+```sh
+pb config repository credentials set dotfiles --file profile.json
+pb config repository credentials remove dotfiles
+```
+
+The file must be readable only by you (`--file -` reads it from input). It is a token profile such as `{"transport":"https","auth":"token","username":"you","password":"<token>"}`, or an SSH profile with `ssh_key_file` and `known_hosts_file` (full paths) or `"ssh_agent": true`. Certificates and host keys are checked; plain HTTP with credentials needs `"allow_insecure_http": true`. Never put a password in the repository address.
+
+For a GitHub repository of a team, use a token with read-only **Contents** access to that repository only.
+
+## What sync will not do
+
+- It never force-pushes by itself, and an unavailable repository is never treated as deleted files.
+- It needs no Git installed. Edits that do not overlap are merged; overlapping ones stay conflicts, and other files carry on.
+- With `repository_wins`, the replaced version of each file stays on the machine; `pb config status` says where.
+
+## Changes and conflicts
+
+By default, changes coming from the repository wait for you:
+
+```sh
+pb config approve my-server
+```
+
+One approval covers everything up to the commit it names. What this machine publishes itself needs none; a later change in the repository does.
+
+If a file changed on both sides, nothing is overwritten:
+
+```sh
+pb config conflict list my-server
+pb config conflict show my-server shell/zshrc
+pb config conflict resolve my-server shell/zshrc --keep machine      # or: repository
+```
+
+`repository_wins` takes the repository's version and keeps your copy.
+
+To overwrite in one direction: `pb config force pull my-server` or `pb config force push my-server`.
+
+## Stop
+
+```sh
+pb config unassign my-server
+```
+
+The repository and your files stay.
+
+## In the console
+
+**Config sync** shows every machine, its repository, direction, status and last sync. A machine's page has **Start syncing**, **Approve**, **Pull**, **Push**, **Stop syncing**, and shows **Conflicts**, **Waiting for approval**, **Skipped** and **Replaced**.
+
+## In a team
+
+Owners and admins connect **Team repositories**. Machines can only read them. The [policy file](/policy-file#config_sync) says which machines use which repository. A member accepts on their own machine before it starts (`pb config sync apply`), or declines (`pb config unassign`). Team-owned machines start at once with `"start": "automatic"`.
+
+Your own choice of repository comes before the team's rule, unless the rule says `"allow_other_repository": false`.
+
+```sh
+pb config repository connect <address> --name team-dotfiles --workspace <team>
+```

@@ -1,9 +1,6 @@
-// Package certrenewal decides when a public certificate is renewed and starts the order that replaces it. It is the
-// one rule every component follows: the CA's suggested window (ARI, RFC 9773) when it offers one, otherwise a third of
-// the lifetime left (half below ten days), which is Let's Encrypt's advice for lifetimes that keep getting shorter.
-//
-// Prior art: ~/ref/certmagic certificates.go currentlyInRenewalWindow and maintain.go updateARI; ARI and "replaces"
-// come from acmez, the ACME library certmagic and Caddy use (golang.org/x/crypto/acme has neither).
+// Package certrenewal decides when a public certificate is renewed and starts the order that replaces it:
+// the CA's suggested window (ARI, RFC 9773) when it offers one, otherwise a third of the lifetime left
+// (half below ten days).
 package certrenewal
 
 import (
@@ -64,7 +61,7 @@ func inWindow(leaf *x509.Certificate, start, end time.Time) time.Time {
 }
 
 // RetryDelay is the wait after the attempt-th failed order in a row: 1, 4 and 16 minutes, then an hour. That is four
-// orders in the first hour, under Let's Encrypt's five failed validations per name and hour.
+// orders in the first hour, under Let’s Encrypt's five failed validations per name and hour.
 func RetryDelay(attempt int) time.Duration {
 	delay := time.Minute
 	for i := 1; i < attempt && delay < time.Hour; i++ {
@@ -148,7 +145,7 @@ func (s *Schedule) Plan(ctx context.Context, leaf *x509.Certificate, now time.Ti
 }
 
 // AuthorizeOrder starts an order. One that replaces a certificate says so (ARI "replaces"), which exempts it from the
-// CA's rate limits; a CA that refuses the replacement gets a plain order, like certmagic (acmeissuer.go doIssue).
+// CA's rate limits; a CA that refuses the replacement gets a plain order.
 func AuthorizeOrder(ctx context.Context, client *acme.Client, ids []acme.AuthzID, replaces *x509.Certificate, profile string) (*acme.Order, error) {
 	if replaces != nil {
 		if order, err := replacementOrder(ctx, client, ids, replaces, profile); err == nil {

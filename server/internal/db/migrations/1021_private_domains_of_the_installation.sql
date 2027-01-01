@@ -9,7 +9,6 @@ ALTER TABLE paperboat.workspace_domains
         OR owner_team_id IS NULL AND purpose = 'private' AND challenge_reference = 'installation') NOT VALID,
     ADD CONSTRAINT workspace_domains_default_owner CHECK (NOT is_default OR account_id IS NULL) NOT VALID;
 
--- shortcut: the installation's reaches every account in one statement; publish in batches when an installation has 100,000 of them
 -- +goose StatementBegin
 CREATE OR REPLACE FUNCTION paperboat.publish_private_domain() RETURNS trigger LANGUAGE plpgsql AS $$
 DECLARE

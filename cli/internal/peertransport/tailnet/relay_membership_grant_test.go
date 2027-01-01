@@ -14,17 +14,16 @@ import (
 	"tailscale.com/types/key"
 )
 
-// Membership grants (PLAN 3b "Relay pair authorization by membership") name no peers. The client accepts one
-// only if each membership is a scope its own signed configuration gives it (same resource and direction), and
-// the account mesh membership makes the account's configured peers relay-control
-// peers, as the relay decides.
+// Membership grants name no peers. The client accepts one only if each membership is a scope its own signed
+// configuration gives it (same resource and direction), and the account mesh membership makes the account's
+// configured peers relay-control peers, as the relay decides.
 func TestRelayMembershipGrantsMustMatchTheConfiguration(t *testing.T) {
 	a, cfg, signer, _ := networkTestAuthority(t)
 	if err := a.Apply(t.Context(), networkToken(t, signer, cfg)); err != nil {
 		t.Fatal(err)
 	}
 	now := time.Now().Unix()
-	node := RegionalNode{NodeID: "relay_members", NodeGeneration: 1, ProcessEpoch: "epoch_members", Region: "test", FailureDomain: "test", Roles: []string{"relay"}, Transports: []string{"derp_quic"}, EndpointHost: "relay.example.test", EndpointQUICPort: 443, State: "ready", ObservedAt: now, ExpiresAt: now + 60, CapacityUsed: 1, CapacityObservedAt: now}
+	node := RegionalNode{NodeID: "relay_members", NodeGeneration: 1, ProcessEpoch: "epoch_members", Region: "test", FailureDomain: "test", Roles: []string{"relay"}, Transports: []string{"derp_quic"}, EndpointHost: "relay.example.test", EndpointQUICPort: 443, State: "ready", ObservedAt: now, ExpiresAt: now + 60, CapacityObservedAt: now}
 	candidates := RegionalCandidates{Schema: "paperboat.regional-candidates.v1", Issuer: cfg.Issuer, Audience: "paperboat-regional-candidates", AccountID: cfg.Self.AccountID, EndpointID: cfg.Self.EndpointID, AuthorizationGeneration: cfg.Generation, Generation: 1, IssuedAt: now, ExpiresAt: now + 60, Nodes: []RegionalNode{node}}
 	if err := a.ApplyRegionalCandidates(t.Context(), regionalToken(t, signer, candidates)); err != nil {
 		t.Fatal(err)
@@ -55,9 +54,9 @@ func TestRelayMembershipGrantsMustMatchTheConfiguration(t *testing.T) {
 	}
 }
 
-// F21-01: a configured scope without expiry (expires_at 0) appears in a relay grant with the grant's own expiry,
-// because relays and the mint refuse scopes without one. That grant is accepted; a membership without expiry or for
-// a resource the configuration does not give is not.
+// A configured scope without expiry (expires_at 0) appears in a relay grant with the grant's own expiry, because
+// relays and the mint refuse scopes without one. That grant is accepted; a membership without expiry or for a
+// resource the configuration does not give is not.
 func TestRelayGrantMembershipWithoutExpiryTakesTheGrantExpiry(t *testing.T) {
 	a, cfg, signer, _ := networkTestAuthority(t)
 	cfg.Self.Role, cfg.Self.MachineID, cfg.Self.MachineGeneration = "machine", cfg.Self.EndpointID, 1
@@ -71,7 +70,7 @@ func TestRelayGrantMembershipWithoutExpiryTakesTheGrantExpiry(t *testing.T) {
 		t.Fatal(err)
 	}
 	now := time.Now().Unix()
-	node := RegionalNode{NodeID: "relay_untilrev", NodeGeneration: 1, ProcessEpoch: "epoch_untilrev", Region: "test", FailureDomain: "test", Roles: []string{"relay"}, Transports: []string{"derp_quic"}, EndpointHost: "relay.example.test", EndpointQUICPort: 443, State: "ready", ObservedAt: now, ExpiresAt: now + 60, CapacityUsed: 1, CapacityObservedAt: now}
+	node := RegionalNode{NodeID: "relay_untilrev", NodeGeneration: 1, ProcessEpoch: "epoch_untilrev", Region: "test", FailureDomain: "test", Roles: []string{"relay"}, Transports: []string{"derp_quic"}, EndpointHost: "relay.example.test", EndpointQUICPort: 443, State: "ready", ObservedAt: now, ExpiresAt: now + 60, CapacityObservedAt: now}
 	candidates := RegionalCandidates{Schema: "paperboat.regional-candidates.v1", Issuer: cfg.Issuer, Audience: "paperboat-regional-candidates", AccountID: cfg.Self.AccountID, EndpointID: cfg.Self.EndpointID, AuthorizationGeneration: cfg.Generation, Generation: 1, IssuedAt: now, ExpiresAt: now + 60, Nodes: []RegionalNode{node}}
 	if err := a.ApplyRegionalCandidates(t.Context(), regionalToken(t, signer, candidates)); err != nil {
 		t.Fatal(err)
@@ -116,7 +115,7 @@ func TestRelayGrantAccountNetworkMembershipFollowsTheConfiguredMesh(t *testing.T
 		t.Fatal(err)
 	}
 	now := time.Now().Unix()
-	node := RegionalNode{NodeID: "relay_account", NodeGeneration: 1, ProcessEpoch: "epoch_account", Region: "test", FailureDomain: "test", Roles: []string{"relay"}, Transports: []string{"derp_quic"}, EndpointHost: "relay.example.test", EndpointQUICPort: 443, State: "ready", ObservedAt: now, ExpiresAt: now + 60, CapacityUsed: 1, CapacityObservedAt: now}
+	node := RegionalNode{NodeID: "relay_account", NodeGeneration: 1, ProcessEpoch: "epoch_account", Region: "test", FailureDomain: "test", Roles: []string{"relay"}, Transports: []string{"derp_quic"}, EndpointHost: "relay.example.test", EndpointQUICPort: 443, State: "ready", ObservedAt: now, ExpiresAt: now + 60, CapacityObservedAt: now}
 	candidates := RegionalCandidates{Schema: "paperboat.regional-candidates.v1", Issuer: cfg.Issuer, Audience: "paperboat-regional-candidates", AccountID: cfg.Self.AccountID, EndpointID: cfg.Self.EndpointID, AuthorizationGeneration: cfg.Generation, Generation: 1, IssuedAt: now, ExpiresAt: now + 60, Nodes: []RegionalNode{node}}
 	if err := a.ApplyRegionalCandidates(t.Context(), regionalToken(t, signer, candidates)); err != nil {
 		t.Fatal(err)
@@ -150,8 +149,8 @@ func TestRelayGrantAccountNetworkMembershipFollowsTheConfiguredMesh(t *testing.T
 }
 
 // A peer relay binds a peer to its disco key when the peer asks to be relayed through this endpoint (regional
-// recovery). A membership grant names no peers, so the key comes from the peer's signed configuration: looked up in
-// the grant's peer list it was never found and every peer-relay promotion was refused.
+// recovery). A membership grant names no peers, so the key comes from the peer's signed configuration, not from
+// the grant's peer list.
 func TestPeerRelayDiscoComesFromTheConfigurationUnderAMembershipGrant(t *testing.T) {
 	a, cfg, signer, _ := networkTestAuthority(t)
 	cfg.Self.Role, cfg.Self.MachineID, cfg.Self.MachineGeneration = "machine", cfg.Self.EndpointID, 1
@@ -162,7 +161,7 @@ func TestPeerRelayDiscoComesFromTheConfigurationUnderAMembershipGrant(t *testing
 		t.Fatal(err)
 	}
 	now := time.Now().Unix()
-	node := RegionalNode{NodeID: "relay_disco", NodeGeneration: 1, ProcessEpoch: "epoch_disco", Region: "test", FailureDomain: "test", Roles: []string{"relay"}, Transports: []string{"derp_quic"}, EndpointHost: "relay.example.test", EndpointQUICPort: 443, State: "ready", ObservedAt: now, ExpiresAt: now + 60, CapacityUsed: 1, CapacityObservedAt: now}
+	node := RegionalNode{NodeID: "relay_disco", NodeGeneration: 1, ProcessEpoch: "epoch_disco", Region: "test", FailureDomain: "test", Roles: []string{"relay"}, Transports: []string{"derp_quic"}, EndpointHost: "relay.example.test", EndpointQUICPort: 443, State: "ready", ObservedAt: now, ExpiresAt: now + 60, CapacityObservedAt: now}
 	candidates := RegionalCandidates{Schema: "paperboat.regional-candidates.v1", Issuer: cfg.Issuer, Audience: "paperboat-regional-candidates", AccountID: cfg.Self.AccountID, EndpointID: cfg.Self.EndpointID, AuthorizationGeneration: cfg.Generation, Generation: 1, IssuedAt: now, ExpiresAt: now + 60, Nodes: []RegionalNode{node}}
 	if err := a.ApplyRegionalCandidates(t.Context(), regionalToken(t, signer, candidates)); err != nil {
 		t.Fatal(err)

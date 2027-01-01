@@ -28,14 +28,13 @@ func (r relayAnswer) PeerNetworkConfiguration(context.Context, api.PeerNetworkCo
 	return r.result, nil
 }
 
-// Behind NAT a daemon restarted while Paperboat was unreachable restored its peers but no relay, so it reached no peer
-// until Paperboat answered (a Windows test VM runner -> Linux test machine container, carrier_dial timed out, 2026-11-16). The relay list and
-// grants of the last answer are now restored with the configuration; a later answer that withdraws them (or a newer
-// configuration generation) leaves nothing to restore.
+// A daemon restarted behind NAT while Paperboat is unreachable needs a relay as well as its peers to reach anyone.
+// The relay list and grants of the last answer are restored with the configuration; a later answer that withdraws
+// them (or a newer configuration generation) leaves nothing to restore.
 func TestRestartWithoutPaperboatRestoresTheLastRelays(t *testing.T) {
 	a, cfg, signer, _ := networkTestAuthority(t)
 	now := time.Now().Unix()
-	node := RegionalNode{NodeID: "relay_a", NodeGeneration: 1, ProcessEpoch: "epoch_relay_a", Region: "test", FailureDomain: "test", Roles: []string{"relay"}, Transports: []string{"derp_quic"}, EndpointHost: "relay.example.test", EndpointQUICPort: 443, State: "ready", ObservedAt: now, ExpiresAt: now + 3600, CapacityUsed: 1, CapacityObservedAt: now}
+	node := RegionalNode{NodeID: "relay_a", NodeGeneration: 1, ProcessEpoch: "epoch_relay_a", Region: "test", FailureDomain: "test", Roles: []string{"relay"}, Transports: []string{"derp_quic"}, EndpointHost: "relay.example.test", EndpointQUICPort: 443, State: "ready", ObservedAt: now, ExpiresAt: now + 3600, CapacityObservedAt: now}
 	candidates := RegionalCandidates{Schema: "paperboat.regional-candidates.v1", Issuer: cfg.Issuer, Audience: "paperboat-regional-candidates", AccountID: cfg.Self.AccountID, EndpointID: cfg.Self.EndpointID, AuthorizationGeneration: cfg.Generation, Generation: cfg.Generation, IssuedAt: now, ExpiresAt: now + 3600, Nodes: []RegionalNode{node}}
 	g := peernetwork.RelayGrant{Version: 1, Issuer: cfg.Issuer, Audience: "paperboat-relay", IssuedAt: now, ExpiresAt: now + 3600, Generation: cfg.Generation, AccountID: cfg.Self.AccountID, EndpointID: cfg.Self.EndpointID, WireGuardPublicKey: cfg.Self.WireGuardPublicKey, CertificateFingerprint: cfg.Self.QUICCertificateFingerprint, QUICPublicKey: cfg.Self.QUICPublicKey, NodeID: node.NodeID, NodeGeneration: node.NodeGeneration, ProcessEpoch: node.ProcessEpoch}
 	g.Memberships = grantMemberships(cfg.Peers[0].Scopes[0])
@@ -60,8 +59,8 @@ func TestRestartWithoutPaperboatRestoresTheLastRelays(t *testing.T) {
 			t.Fatal("restore:", err)
 		}
 		nodes, _ := next.RegionalNodes(time.Now())
-		// The engine starts on the restored relays before the signing keys are fetched: a CLI restarted from its cache
-		// otherwise dialed without a relay and lost its first handshake (P-15 staging, cold pb ssh 5.5 s -> 8-9 s).
+		// The engine starts on the restored relays before the signing keys are fetched: a CLI restarted from its
+		// cache otherwise dials without a relay and loses its first handshake.
 		regions, err := next.ConfigureRegionalRelays(relayTestTLS(t))
 		if err != nil {
 			t.Fatal(err)
@@ -103,8 +102,56 @@ func TestRestartWithoutPaperboatRestoresTheLastRelays(t *testing.T) {
 	}
 }
 
-// A re-enrolled machine kept its earlier enrollment's pair beside the new one, and a reader of
-// peer-network-relays-v1-*.json matched both. A shared store (the CLI's profile directory) keeps every endpoint's pair.
+// During an update the machine's next pb took the first relay of the list as its home, whose order goes by load, and computers
+// followed it there, away from the relay with the open streams of the pb before. It starts on that one's home and stays there
+// while the relay is listed.
+func TestTheNextProcessKeepsTheHomeRelay(t *testing.T) {
+	a, cfg, signer, _ := networkTestAuthority(t)
+	now := time.Now().Unix()
+	candidates := RegionalCandidates{Schema: "paperboat.regional-candidates.v1", Issuer: cfg.Issuer, Audience: "paperboat-regional-candidates", AccountID: cfg.Self.AccountID, EndpointID: cfg.Self.EndpointID, AuthorizationGeneration: cfg.Generation, Generation: cfg.Generation, IssuedAt: now, ExpiresAt: now + 3600}
+	var grants []string
+	for _, id := range []string{"relay_a", "relay_b"} {
+		node := RegionalNode{NodeID: id, NodeGeneration: 1, ProcessEpoch: "epoch_" + id, Region: "test", FailureDomain: id, Roles: []string{"relay"}, Transports: []string{"derp_quic"}, EndpointHost: id[len(id)-1:] + ".example.test", EndpointQUICPort: 443, State: "ready", ObservedAt: now, ExpiresAt: now + 3600, CapacityObservedAt: now}
+		candidates.Nodes = append(candidates.Nodes, node)
+		g := peernetwork.RelayGrant{Version: 1, Issuer: cfg.Issuer, Audience: "paperboat-relay", IssuedAt: now, ExpiresAt: now + 3600, Generation: cfg.Generation, AccountID: cfg.Self.AccountID, EndpointID: cfg.Self.EndpointID, WireGuardPublicKey: cfg.Self.WireGuardPublicKey, CertificateFingerprint: cfg.Self.QUICCertificateFingerprint, QUICPublicKey: cfg.Self.QUICPublicKey, NodeID: id, NodeGeneration: 1, ProcessEpoch: node.ProcessEpoch}
+		g.Memberships = grantMemberships(cfg.Peers[0].Scopes[0])
+		header, _ := json.Marshal(map[string]string{"alg": "EdDSA", "typ": "paperboat-relay-grant+jwt", "kid": "network_test"})
+		body, _ := json.Marshal(g)
+		signed := base64.RawURLEncoding.EncodeToString(header) + "." + base64.RawURLEncoding.EncodeToString(body)
+		grants = append(grants, signed+"."+base64.RawURLEncoding.EncodeToString(ed25519.Sign(signer, []byte(signed))))
+	}
+	if err := a.Refresh(t.Context(), relayAnswer{api.PeerNetworkConfigurationResult{Configuration: networkToken(t, signer, cfg), CandidateSet: regionalToken(t, signer, candidates), RelayGrants: grants}}); err != nil {
+		t.Fatal(err)
+	}
+	a.saveHome("relay_b") // as reported with a renewal
+	defer a.Close()
+
+	next, err := NewAuthority(AuthorityOptions{Store: a.options.Store, Issuer: a.options.Issuer, Self: a.options.Self, Keys: unreachableKeys{}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer next.Close()
+	if err := next.Restore(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	regions, err := next.ConfigureRegionalRelays(relayTestTLS(t))
+	if err != nil || len(regions) != 2 {
+		t.Fatalf("%d relays: %v", len(regions), err)
+	}
+	if regions[0].RegionID != regionalID("relay_b") || next.relay.node.NodeID != "relay_b" {
+		t.Fatalf("the next process starts on %s", next.relay.node.NodeID)
+	}
+	if got := next.homeFor(candidates.Nodes, ""); got != "relay_b" {
+		t.Fatalf("a later list moved the home to %q", got)
+	}
+	if got := next.homeFor(candidates.Nodes[:1], ""); got != "" && got != "relay_a" {
+		t.Fatalf("home %q is not listed", got)
+	}
+}
+
+// A re-enrolled machine must not keep its earlier enrollment's pair beside the new one, where a reader of
+// peer-network-relays-v1-*.json would match both. A shared store (the CLI's profile directory) keeps every
+// endpoint's pair.
 func TestRefreshRemovesSupersededPeerNetworkFilesFromASingleEndpointStore(t *testing.T) {
 	for _, single := range []bool{true, false} {
 		a, cfg, signer, _ := networkTestAuthority(t)

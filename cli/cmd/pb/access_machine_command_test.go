@@ -270,7 +270,7 @@ func TestMachineServiceWaitReturnsOncetheDaemonPublishesTheExactPort(t *testing.
 }
 
 // A team grant made a moment ago: the server lists the target but the daemon's inventory has not refreshed yet, so
-// its first answer is NotFound. pb access waits for the daemon instead of failing (X-19 L>W).
+// its first answer is NotFound. pb access waits for the daemon instead of failing.
 func TestMachineServiceWaitWaitsForAMachineTheDaemonHasNotListedYet(t *testing.T) {
 	locator := &fakeMachineLocator{answers: []func() (*daemonpb.MachineAddress, error){
 		func() (*daemonpb.MachineAddress, error) {
@@ -371,8 +371,7 @@ func TestTeamMemberIsToldWhyASharedMachinePortIsNotOffered(t *testing.T) {
 	}
 }
 
-// Round 29, test-r1: a port with no service ended "while reading the machine from the local Paperboat
-// service: DeadlineExceeded" when the daemon call hit the same deadline; it is the wait for the port.
+// A port with no service must end as the wait for the port, even when the daemon call hits the same deadline.
 func TestMachineServiceWaitNamesTheWaitWhenTheDaemonCallTimesOut(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 1500*time.Millisecond)
 	defer cancel()
@@ -383,5 +382,39 @@ func TestMachineServiceWaitNamesTheWaitWhenTheDaemonCallTimesOut(t *testing.T) {
 	var step *accessMachineStepError
 	if !errors.As(err, &step) || !strings.Contains(step.step, "waiting for the machine to offer port 4321") {
 		t.Fatalf("err=%v, want the wait for the port named", err)
+	}
+}
+
+type fakeGrants struct {
+	code  string
+	asked int
+}
+
+func (f *fakeGrants) IssueNativePrivateGrant(context.Context, api.NativePrivateGrantRequest) (api.NativePrivateGrant, error) {
+	f.asked++
+	return api.NativePrivateGrant{}, &api.APIError{Status: 403, Code: f.code}
+}
+
+// A port that an access rule closes ends the command at once with who can change it; every other refusal waits as before.
+func TestAccessSaysAtOnceThatARuleBlocksThePort(t *testing.T) {
+	for _, test := range []struct {
+		code, want string
+		offered    []int32
+		asked      int
+	}{
+		{"port_blocked_by_owner", "An access rule blocks port 5432 on this machine; the machine's owner can change that.", nil, 1},
+		{"port_blocked_by_team", "An access rule blocks port 5432 on this machine; a team admin can change that.", nil, 1},
+		{"forbidden", "", nil, 1},
+		{"port_blocked_by_team", "", []int32{5432}, 0}, // offered already: nothing to ask
+	} {
+		grants := &fakeGrants{code: test.code}
+		locator := &fakeMachineLocator{answers: []func() (*daemonpb.MachineAddress, error){machineAnswer(test.offered...)}}
+		got := ""
+		if err := accessPortBlocked(t.Context(), locator, grants, "machine_target", 5432); err != nil {
+			got = err.Error()
+		}
+		if got != test.want || grants.asked != test.asked || locator.calls != 1 {
+			t.Errorf("%s: %q after %d questions and %d looks, want %q", test.code, got, grants.asked, locator.calls, test.want)
+		}
 	}
 }

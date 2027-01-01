@@ -1,0 +1,223 @@
+---
+title: "Self-hosting"
+description: "Run Paperboat, or only its relays and edges, on your own servers with pbh."
+---
+
+`pbh` installs and manages Paperboat on a Linux server. You can run:
+
+- **only a node** (relay and tunnel edge) for your Paperboat account, or
+- **the whole of Paperboat** under your own domain.
+
+A server you run has no plan limits.
+
+## What you need
+
+- Linux on amd64 or arm64: Ubuntu 22.04, 24.04 or 26.04, or Debian 12 or 13.
+- `sudo`, systemd and Docker (the installer adds Docker if it is missing).
+- A public IP address. A node on a private address (a home LAN, a container) is refused.
+- For the whole of Paperboat: a domain (or a part of one) at a DNS provider Paperboat supports, such as Cloudflare, with an API token that may edit the zone (Cloudflare: **Zone / DNS / Edit** and **Zone / Zone / Read**). Paperboat makes every DNS record itself.
+
+### Size of the server
+
+For the whole of Paperboat on one machine:
+
+| | Minimum | Recommended |
+|---|---|---|
+| CPU | 1 vCPU | 2 vCPU |
+| Memory | 2 GB | 4 GB |
+| Disk | 20 GB | 40 GB |
+| Files and errors | Your own S3 storage, no error tracker | Paperboat's own file storage and error tracker |
+
+You can also use your own PostgreSQL 17 or newer.
+
+### Open these ports
+
+For a machine that runs everything:
+
+| Port | Use |
+|---|---|
+| TCP 80, 443 | Web, certificates |
+| UDP 443 | HTTP/3 |
+| TCP 7272, 7274, 7277 | Connections, relay, adding machines |
+| UDP 7273, 7274, 7275 | Connections, relay |
+| TCP and UDP 10000–59999 | Public TCP and UDP tunnels |
+| ICMP | Recommended |
+
+## Install the whole of Paperboat
+
+Run the self-host installer. Get its address from the Paperboat website.
+
+```sh
+curl -fsSL <self-host-install-address> | sh
+```
+
+It installs `pbh` and starts `pbh setup`, which asks: **New installation**, **Restore from a backup**, or **Join my existing installation**. Run it again to continue an unfinished setup. Later, `pbh` alone opens its home screen.
+
+### Without questions
+
+Write `/etc/paperboat/paperboat.env` (owner `root`, mode `0600`), then:
+
+```sh
+pbh apply --check     # check, change nothing
+pbh apply             # make the machine match the file
+pbh admin link        # link for the first administrator
+```
+
+The file holds `KEY=value` lines; secrets can be given as `NAME_FILE=/path`. Key settings:
+
+| Setting | Meaning |
+|---|---|
+| `PAPERBOAT_DOMAIN` | Your domain. It cannot be changed later. The API is at `api.<domain>`. |
+| `PAPERBOAT_OPERATOR_EMAIL` | First administrator; also used for certificates. |
+| `PAPERBOAT_DNS_PROVIDER`, `PAPERBOAT_DNS_API_TOKEN_FILE` | DNS provider and token. |
+| `PAPERBOAT_PARTS` | What this machine runs: `database`, `storage`, `tracker`, `server`, `console`, `admin`, `node`, `watcher`. |
+| `PAPERBOAT_LOCAL_ACCESS_BASE_DOMAIN` | Domain for private machine names (default `ppr.boats`). |
+| `PAPERBOAT_REGION_NAME`, `PAPERBOAT_REGION_ID`, `PAPERBOAT_NODE_ID` | First region and node. IDs cannot change later. |
+
+For a private network without public certificates, use `pbh apply --tls internal`, and trust the printed CA on every client.
+
+## What setup asks
+
+What runs on this machine, your domain, a region name and node ID, your DNS provider and token (checked at once), the first administrator's email, and where backups go. `Esc` goes back one question. At the end it shows a one-time admin link, the addresses, the ports to open and the backup recovery key.
+
+Region and node IDs become addresses such as `mumbai-1.<domain>` and cannot change.
+
+### The settings file
+
+`/etc/paperboat/paperboat.env`: one `NAME=value` per line, comments on their own line starting with `#`. A full example for one machine:
+
+```sh
+PAPERBOAT_PARTS=server,console,admin,storage,database,node,tracker,watcher
+PAPERBOAT_DOMAIN=<your-domain>
+PAPERBOAT_OPERATOR_EMAIL=<your-email>
+PAPERBOAT_DNS_PROVIDER=cloudflare
+PAPERBOAT_DNS_API_TOKEN_FILE=/etc/paperboat/dns-token
+PAPERBOAT_REGION_NAME=<name>
+PAPERBOAT_REGION_ID=<id>
+PAPERBOAT_NODE_ID=<id>-1
+PAPERBOAT_BACKUP_TO_TYPE=none
+```
+
+- `pbh` refuses names it does not know, so typos stop early, and names it sets itself.
+- Secrets given as a file are copied where only `pbh` reads them; they never appear in a command line.
+- `PAPERBOAT_ADDRESS` replaces the public address found automatically.
+- `PAPERBOAT_HTTP_PROXY`, `PAPERBOAT_HTTPS_PROXY` and `PAPERBOAT_NO_PROXY` set an internet proxy.
+- `PAPERBOAT_RELEASE_CHANNEL=next` lets `pbh update` take early releases.
+
+Change the file, then run `pbh apply`.
+
+`pbh apply` ends with `0` on success and `4` when Paperboat runs but a later step failed: fix it and run it again.
+
+## After installing
+
+- **Sign in** at `app.<domain>` (console) and `admin.<domain>` (admin panel). Passwords have at least 12 characters, and administrators add a second factor.
+- **Who may join:** at first only invited people. Approve others under **Users**, or set **Approval** to **Automatic** under **Settings**, **Sign-in**.
+- **Mail:** set a mail server under **Settings**, **Server**. Without one, Paperboat shows invitation and reset links for you to copy.
+- **Links:** support email, privacy policy and status page, also under **Settings**, **Server**.
+- **Your own sign-in provider**, S3 storage, GitHub App and PostHog are set in the admin panel.
+- **Phone app:** on its sign-in screen choose **Use a different server** and enter `https://api.<domain>`.
+- **Computers:** the command from your console moves a computer from another server to yours.
+
+## Errors and logs
+
+The `tracker` part is an error tracker at `errors.<domain>`, used by the admin panel's **Errors** page. It is limited to 512 MB of memory and 5 GB of database, keeps errors 30 days and log lines 7, and its lines hold no addresses, names or paths. Leave the part out to run none, or set `PAPERBOAT_SENTRY_DSN` to use your own.
+
+## Other websites on the same machine
+
+Put a Caddy file in `/etc/paperboat/sites/<name>.caddy` and run `pbh apply`:
+
+```text
+shop.example.com {
+    reverse_proxy 127.0.0.1:8000
+}
+```
+
+Point the name at the machine yourself. Only HTTPS on port 443, whole names that Paperboat does not use. `pbh uninstall` leaves these files.
+
+## First administrator
+
+```sh
+pbh admin link
+```
+
+The link works once, for an hour. Use it also if you are locked out (`--reset-second-factor`).
+
+## Add a node
+
+In the admin panel (your own Paperboat) open **Regions**, your region, **Add node**. On a Paperboat account, open **Network** in the console, your region, **Add node**. Run the command it shows on the new server. The join token is valid for one hour.
+
+A node can run a relay, a tunnel edge or both; choose it where you copied the command. Running `pbh install` again on a machine that has a node upgrades it and keeps its data.
+
+## Put other parts on other machines
+
+In the admin panel open **Servers**, **Add server**, tick what it runs and run the command on that machine. Ports 80 and 443 must be open there (not needed for the watcher).
+
+To move a part off the main machine, add the new one first, then remove the part from `PAPERBOAT_PARTS` and run `pbh apply`. For file storage and the error tracker, remove the part first. The old storage files can no longer be opened after that, so move them or use your own S3 storage (admin panel, **Settings**, **Server**).
+
+For a database of your own, take `database` out of `PAPERBOAT_PARTS` and set `PAPERBOAT_DATABASE_DSN` (PostgreSQL 17 or newer).
+
+## Update
+
+```sh
+pbh update
+pbh update --to <version>
+pbh update --abort
+```
+
+The server is updated without downtime: the new server starts beside the old one and takes 5%, 25%, 50% and 100% of requests, two minutes each. Any failed check, or `pbh update --abort`, sends all requests back to the old server.
+
+Before it starts, the new version checks your settings file against the database. It prints a restore point (UTC) you can return to with `pbh restore --to`. Going back to an older version is refused if the database has already changed beyond it, unless you pass `--schema-skew-ok`. `--hold` and `--steps` change the pace, `--force` skips the steps. Machines with a node are updated one after the other; terminals keep running. Daily automatic updates are off; turn them on in the admin panel under **Settings**, **Updates**.
+
+## Day to day
+
+```sh
+pbh status
+pbh doctor
+pbh logs --follow server
+pbh restart
+pbh maintenance on --text "Back soon"
+pbh maintenance off
+```
+
+## Backups
+
+If `pbh` runs your database, set where backups go in `PAPERBOAT_BACKUP_TO_TYPE` (`s3`, `azure`, `gcs`, `sftp`, `disk` or `none`), with the matching `PAPERBOAT_BACKUP_TO_*` settings.
+
+<Warning>
+The first time, `pbh` shows a **recovery key** once. Store it somewhere else. Nobody can restore without it.
+</Warning>
+
+Backups run daily at 01:00 and are kept 14 days (change this in the admin panel). They contain the **database only**. Copy your file storage, with recordings, yourself. A database you brought yourself, you back up yourself.
+
+### Restore
+
+On a new machine: switch the old one off, run the installer, choose **Restore from a backup**, and give the place and the recovery key.
+
+Without questions:
+
+```sh
+pbh restore --from restore.env --recovery-key-file key.txt
+```
+
+To go back in time on a running server:
+
+```sh
+pbh restore --to '2027-01-01 12:00'
+```
+
+A second backup place is set with `PAPERBOAT_BACKUP_ALSO_TO_*`. A restore installs the version that made the backup, checks it, and asks you to copy the old machine's files.
+
+## Remove
+
+```sh
+pbh uninstall                 # stops and removes; keeps identity and settings
+pbh uninstall --remove-data   # deletes them too, for good
+```
+
+A database you brought yourself is never touched. To remove only the node, take `node` out of `PAPERBOAT_PARTS`, run `pbh apply`, and remove the node in the console or admin panel.
+
+## Reports to Paperboat
+
+`pbh` reports its own errors without host names, addresses, paths or settings. Turn it off with `PAPERBOAT_TELEMETRY=off` in the file, or `--no-telemetry` on `pbh setup`.
+
+All commands: [pbh reference](/reference/pbh).

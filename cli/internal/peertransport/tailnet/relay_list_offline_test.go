@@ -7,8 +7,8 @@ import (
 	"github.com/pinksaucepasta/paperboat/shared/peernetwork"
 )
 
-// F21-49: while renewals fail, the last signed relay list is still dialed after its expiry, so relays come back the
-// moment the network does, but only with a relay grant that has not expired (the relay enforces the grant), and only
+// While renewals fail, the last signed relay list is still dialed after its expiry, so relays come back the moment
+// the network does, but only with a relay grant that has not expired (the relay enforces the grant), and only
 // until a renewal answers.
 func TestExpiredRelayListIsDialedOnlyInsideTheGrantWhileRenewalsFail(t *testing.T) {
 	a, configuration, signer, _ := networkTestAuthority(t)
@@ -20,7 +20,7 @@ func TestExpiredRelayListIsDialedOnlyInsideTheGrantWhileRenewalsFail(t *testing.
 	node := RegionalNode{
 		NodeID: "relay_test", NodeGeneration: 1, ProcessEpoch: "epoch_test", Region: "test", FailureDomain: "domain_test",
 		Roles: []string{"relay"}, Transports: []string{"derp_quic"}, EndpointHost: "127.0.0.1", EndpointQUICPort: 443,
-		State: "ready", ObservedAt: signed, ExpiresAt: signed + 60, CapacityUsed: 1, CapacityObservedAt: signed,
+		State: "ready", ObservedAt: signed, ExpiresAt: signed + 60, CapacityObservedAt: signed,
 	}
 	r := &regionalRecovery{authority: a}
 	relays := func(failing bool, grantExpires int64) int {

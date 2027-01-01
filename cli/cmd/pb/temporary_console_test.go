@@ -188,7 +188,7 @@ func TestTemporaryConsoleControlsAndErrors(t *testing.T) {
 	privateCause := errors.New("connector unavailable private-token=do-not-display")
 	next, cmd := model.Update(temporaryConsoleResult{action: "tunnel", err: privateCause})
 	updated := next.(temporaryConsoleModel)
-	if cmd != nil || updated.stopped || !strings.Contains(updated.status, "Paperboat could not finish the command.") || strings.Contains(updated.View().Content, privateCause.Error()) {
+	if cmd != nil || updated.stopped || !strings.Contains(updated.status, "The command did not finish.") || strings.Contains(updated.View().Content, privateCause.Error()) {
 		t.Fatal("failure terminated live temporary tunnel")
 	}
 	if len(faults) != 1 || faults[0].Component != "paperboat-cli" || faults[0].Operation != "tunnel" || faults[0].Stage != "command" || faults[0].Code != "command_failed" {

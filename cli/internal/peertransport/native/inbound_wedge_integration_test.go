@@ -17,10 +17,9 @@ import (
 	"tailscale.com/tstest/integration"
 )
 
-// A listener whose inbound handshakes never finish (canary-b 2026-11-21: every
-// accept died at the 10 s handshake deadline while outbound stayed healthy)
-// trips the watchdog from its real accept_failed events, and a rebuilt
-// listener in the same process accepts the same peer again.
+// A listener whose inbound handshakes never finish (every accept dies at the 10 s handshake deadline while
+// outbound stays healthy) trips the watchdog from its real accept_failed events, and a rebuilt listener in the
+// same process accepts the same peer again.
 func TestWedgedInboundListenerRecoversAfterWatchdogRebuild(t *testing.T) {
 	if testing.Short() {
 		t.Skip("waits for real 10 s handshake deadlines")

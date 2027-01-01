@@ -1,0 +1,67 @@
+---
+/** A recipe in the console: its file, and the machines that used it. */
+const file = `{
+  // GitHub Actions runners. They go away when a job is over.
+  "tags": ["ci"],
+  "max_machines": 50,
+  "remove_after_offline": "30m",
+  "env": { "vaults": ["ci-env"] },
+  "config": { "repository": "dotfiles" },
+  "reach": [
+    { "dst": ["tag:staging"], "allow": ["exec", "files"] },
+  ],
+}`
+const machines = ["runner-4c81", "runner-9a07"]
+---
+
+<div
+  class="ui"
+  role="img"
+  aria-label="The recipe ci-runner in the console: a short file with tags, secrets, config and access, and the two machines that used it"
+>
+  <div class="pad">
+    <p class="strong title">File</p>
+    <pre>{file}</pre>
+    <p class="strong title">Machines · 2 of 50</p>
+    <div class="machines">
+      {machines.map((name) => <div>
+        <p class="name"><span class="strong">{name}</span><i class="dot on"></i></p>
+        <p class="muted">Applied revision 4</p>
+      </div>)}
+    </div>
+  </div>
+</div>
+
+<style>
+  .title {
+    color: var(--ui-ink);
+  }
+
+  .pad pre {
+    overflow: hidden;
+    margin: 17px 0 37px;
+    padding: 16px;
+    border-radius: 10px;
+    background: var(--ui-field);
+    font-family: var(--font-mono);
+    font-size: var(--text-small);
+    line-height: 22px;
+    color: var(--ui-ink);
+  }
+
+  .machines {
+    margin-top: 17px;
+    border-top: 1px solid var(--ui-line);
+  }
+
+  .machines > div {
+    padding-block: 8px;
+    border-bottom: 1px solid var(--ui-line);
+  }
+
+  .name {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+</style>

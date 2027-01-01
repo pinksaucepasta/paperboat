@@ -75,7 +75,7 @@ func (c *Client) GetPasswordVault(ctx context.Context) (PasswordVaultHead, error
 	var state struct {
 		Vault *PasswordVaultHead `json:"vault"`
 	}
-	if err := c.passwordVaultRequest(ctx, http.MethodGet, nil, &state); err != nil {
+	if err := c.passwordVaultRequest(ctx, http.MethodGet, "", nil, &state); err != nil {
 		return PasswordVaultHead{}, err
 	}
 	if state.Vault == nil {
@@ -84,22 +84,33 @@ func (c *Client) GetPasswordVault(ctx context.Context) (PasswordVaultHead, error
 	return checkedPasswordVault(*state.Vault)
 }
 
-func (c *Client) PutPasswordVault(ctx context.Context, raw []byte) (PasswordVaultHead, error) {
+// VaultPasskeyKeys returns the passkeys that open the account's vault in the console: their signed public keys.
+func (c *Client) VaultPasskeyKeys(ctx context.Context) ([]environmente2ee.VaultPasskey, error) {
+	var state struct {
+		Passkeys []environmente2ee.VaultPasskey `json:"passkeys"`
+	}
+	err := c.passwordVaultRequest(ctx, http.MethodGet, "/passkey-keys", nil, &state)
+	return state.Passkeys, err
+}
+
+// PutPasswordVault commits the vault's next version; passkeys are wrapped for the password it sets, when it sets one.
+func (c *Client) PutPasswordVault(ctx context.Context, raw []byte, passkeys []environmente2ee.VaultPasskeyWrap) (PasswordVaultHead, error) {
 	if len(raw) == 0 || len(raw) > environmente2ee.MaximumVaultBytes {
 		return PasswordVaultHead{}, errors.New("invalid ENV vault envelope size")
 	}
 	var state PasswordVaultHead
-	if err := c.passwordVaultRequest(ctx, http.MethodPut, struct {
-		Envelope string `json:"envelope"`
-	}{base64.RawURLEncoding.EncodeToString(raw)}, &state); err != nil {
+	if err := c.passwordVaultRequest(ctx, http.MethodPut, "", struct {
+		Envelope string                             `json:"envelope"`
+		Passkeys []environmente2ee.VaultPasskeyWrap `json:"passkeys,omitempty"`
+	}{base64.RawURLEncoding.EncodeToString(raw), passkeys}, &state); err != nil {
 		return PasswordVaultHead{}, err
 	}
 	return checkedPasswordVault(state)
 }
 
-func (c *Client) passwordVaultRequest(ctx context.Context, method string, body, state any) error {
+func (c *Client) passwordVaultRequest(ctx context.Context, method, path string, body, state any) error {
 	var headers http.Header
-	if err := c.doRequestMeta(ctx, method, "/v1/environment-vault", body, state, environmentNoStoreRequestHeaders(nil), true, &headers); err != nil {
+	if err := c.doRequestMeta(ctx, method, "/v1/environment-vault"+path, body, state, environmentNoStoreRequestHeaders(nil), true, &headers); err != nil {
 		return err
 	}
 	return validateEnvironmentNoStore(headers)

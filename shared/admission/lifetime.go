@@ -32,11 +32,9 @@ type Lease struct {
 	cancel context.CancelCauseFunc
 }
 
-// Admit checks the credential deadline before accepting work, and subscribes to
-// revocation before returning. A zero deadline is for already verified admission
-// boundaries whose verifier owns the expiry check. Deadlines are server-issued, so
-// they are judged on the server clock, like Tailscale judges peer key expiry on
-// control's time (~/ref/tailscale/ipn/ipnlocal/expiry.go flagExpiredPeers).
+// Admit checks the credential deadline before accepting work, and subscribes to revocation before
+// returning. A zero deadline is for boundaries whose verifier owns the expiry check. Deadlines are
+// server-issued, so they are judged on the server clock.
 func Admit(parent context.Context, expiresAt time.Time, revoked <-chan struct{}) (*Lease, error) {
 	if err := parent.Err(); err != nil {
 		return nil, err
@@ -150,14 +148,10 @@ const (
 	MaxPollRetryAfter = 5 * time.Minute
 )
 
-// Poll adapts authoritative state without notifications. Only ErrRevoked ends
-// admitted work; transient lookup errors retain it. Each lookup is bounded,
-// cancellation interrupts it, and stop waits for the worker to exit. Check must
-// honor its context and use Revoke rather than Close from inside the worker.
-// After the first transient failure the next lookup still follows on the next
-// tick; further consecutive failures back off with jitter (see pollFailureDelay),
-// so a fleet does not retry an unavailable control plane every second. An error
-// wrapping ErrRevocationPending is an answer, not an outage: it resets the backoff.
+// Poll adapts authoritative state without notifications. Only ErrRevoked ends admitted work; transient
+// errors retain it. Each lookup is bounded and cancellable, and stop waits for the worker. Check must honor
+// its context and use Revoke, not Close. Consecutive transient failures back off with jitter
+// (pollFailureDelay); ErrRevocationPending is an answer, not an outage, and resets the backoff.
 func (l *Lease) Poll(check func(context.Context) error) func() { return l.PollNotified(nil, check) }
 
 // PollNotified is Poll that also looks when told that access changed: at once, and at most once between two ticks, so

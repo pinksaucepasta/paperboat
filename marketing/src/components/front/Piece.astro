@@ -1,0 +1,71 @@
+---
+/** A piece of the console as code (src/assets/pieces): exact at its own width, smaller as a whole where there is less room. */
+import "../../styles/console-ui.css"
+import { consoleUrl, localDomain, tunnelDomain } from "../../site"
+
+interface Props {
+  name: string
+  /** What it shows, for people who can't see it. */
+  label: string
+  class?: string
+}
+const { name, label, class: className } = Astro.props
+const all = import.meta.glob<string>("../../assets/pieces/*.html", { query: "?raw", import: "default", eager: true })
+const ours: Record<string, string> = {
+  console: consoleUrl.replace(/\/$/, ""),
+  local: localDomain,
+  tunnel: tunnelDomain,
+}
+const find = (file: string) => all[`../../assets/pieces/${file}.html`]?.replace(/\{\{(\w+)\}\}/g, (_, key) => ours[key])
+const wide = find(name)
+if (!wide) throw new Error(`Piece: there is no src/assets/pieces/${name}.html`)
+const width = Number(wide.match(/--w:([\d.]+)/)?.[1])
+const phone = find(`${name}-phone`)
+---
+
+<div
+  class:list={["piece ui", { dialog: width < 560 }, className]}
+  style={`max-width: ${width}px`}
+  role="img"
+  aria-label={label}
+>
+  <div class:list={[`${name}-piece`, "in", { wide: phone }]} set:html={wide} />
+  {phone && <div class:list={[`${name}-phone-piece`, "in", "phone"]} set:html={phone} />}
+</div>
+
+<style>
+  .piece {
+    margin-inline: auto;
+    overflow: hidden;
+  }
+
+  .in {
+    --u: min(1px, 100cqw / var(--w));
+    background: var(--b);
+  }
+
+  .phone {
+    display: none;
+  }
+
+  /* A dialog is small by itself: it turns into the phone's only on a phone. */
+  @container (max-width: 400px) {
+    .wide {
+      display: none;
+    }
+
+    .phone {
+      display: block;
+    }
+  }
+
+  @container (max-width: 560px) {
+    .piece:not(.dialog) .wide {
+      display: none;
+    }
+
+    .piece:not(.dialog) .phone {
+      display: block;
+    }
+  }
+</style>

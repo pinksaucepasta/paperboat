@@ -1,0 +1,360 @@
+---
+/** The console's player with a real recorded session: play, move, change the speed, skip the pauses. */
+import recording from "../../assets/front/recording.json"
+import Icon from "../Icon.astro"
+import { clock, screenAt, type Recording } from "./recording"
+
+const { rows, columns, frames } = recording as Recording
+const total = clock(Math.ceil(frames[frames.length - 1][0]))
+/** The moment that stands there until somebody plays it: the change that broke the shop. */
+const poster = 30
+const speeds = [1, 2, 4, 8]
+---
+
+<section class="ui night" aria-label="A recorded terminal session" data-recording>
+  <div class="pad">
+    <p class="title">The shop answers 502</p>
+    <p class="muted">prod-web-1 · 2 hours ago · {Math.ceil(frames[frames.length - 1][0])}s</p>
+    <div class="picture">
+      <pre
+        data-screen
+        tabindex="0"
+        aria-label="What the terminal shows"
+        style={`--columns: ${columns}`}
+      >{screenAt(frames, rows, poster).map((row) => <span set:html={row} />)}</pre>
+      <button type="button" class="start" data-start>
+        <span><Icon name="play" size={24} /></span>
+        <span class="visually-hidden">Play the recording</span>
+      </button>
+    </div>
+    <div class="controls">
+      <button type="button" class="play" aria-label="Play" data-toggle>
+        <Icon name="play" /><Icon name="pause" />
+      </button>
+      <input
+        type="range"
+        min="0"
+        max={frames[frames.length - 1][0]}
+        step="0.1"
+        value="0"
+        aria-label="Position"
+        data-position
+      />
+      <span class="muted time" data-time>0:00 / {total}</span>
+      <fieldset>
+        <legend class="visually-hidden">Speed</legend>
+        {speeds.map((speed) => <label>
+          <input type="radio" name="speed" value={speed} checked={speed === 1} />
+          <span>{speed}×</span>
+        </label>)}
+      </fieldset>
+      <label class="pauses"><input type="checkbox" role="switch" checked data-pauses />Skip pauses</label>
+    </div>
+  </div>
+</section>
+
+<script>
+  import { clock, nextMoment, type Frame } from "./recording"
+
+  const root = document.querySelector<HTMLElement>("[data-recording]")
+  if (root) {
+    const find = <T extends HTMLElement>(name: string) => root.querySelector<T>(name)!
+    const rows = find("[data-screen]").children
+    const position = find<HTMLInputElement>("[data-position]")
+    const toggle = find("[data-toggle]")
+    const pauses = find<HTMLInputElement>("[data-pauses]")
+    const speeds = [...root.querySelectorAll<HTMLInputElement>("[name=speed]")]
+    const end = Number(position.max)
+    let frames: Frame[] = []
+    let next = 0
+    let time = 0
+    let playing = 0
+
+    const draw = (to: number) => {
+      if (to < time || !next) {
+        next = 0
+        for (const row of rows) row.innerHTML = ""
+      }
+      time = to
+      for (; next < frames.length && frames[next][0] <= time; next++)
+        for (const [row, html] of frames[next][1]) rows[row].innerHTML = html
+      position.value = String(time)
+      position.style.setProperty("--played", `${(time / end) * 100}%`)
+      const words = [clock(time >= end ? Math.ceil(end) : time), clock(Math.ceil(end))]
+      find("[data-time]").textContent = words.join(" / ")
+      position.setAttribute("aria-valuetext", words.join(" of "))
+    }
+    const load = async () => {
+      if (!frames.length) frames = (await import("../../assets/front/recording.json")).default.frames as Frame[]
+      root.dataset.started = ""
+    }
+    const stop = () => {
+      cancelAnimationFrame(playing)
+      playing = 0
+      delete root.dataset.playing
+      toggle.ariaLabel = "Play"
+    }
+    const play = async () => {
+      await load()
+      if (playing) return
+      root.dataset.playing = ""
+      toggle.ariaLabel = "Pause"
+      if (time >= end) draw(0)
+      let last = performance.now()
+      playing = requestAnimationFrame(function tick(now) {
+        const speed = Number(speeds.find((one) => one.checked)?.value ?? 1)
+        // A tab in the background gets no frames; it goes on where it was.
+        const on = time + (Math.min(250, Math.max(0, now - last)) / 1000) * speed
+        last = now
+        draw(Math.min(end, pauses.checked ? nextMoment(frames, next, on) : on))
+        if (time >= end) return stop()
+        playing = requestAnimationFrame(tick)
+      })
+    }
+    const seek = async (to: number) => {
+      await load()
+      draw(Math.min(end, Math.max(0, to)))
+    }
+
+    find("[data-start]").addEventListener("click", () => {
+      toggle.focus({ preventScroll: true }) // the button that had the focus goes away
+      void play()
+    })
+    toggle.addEventListener("click", () => (playing ? stop() : void play()))
+    position.addEventListener("input", () => void seek(Number(position.value)))
+    root.addEventListener("keydown", (event) => {
+      const on = event.target as HTMLElement
+      if (event.ctrlKey || event.metaKey || event.altKey) return
+      if (event.key === " " && !event.repeat && (on === position || on.matches("pre"))) playing ? stop() : void play()
+      else if (/^Arrow(Left|Right)$/.test(event.key) && !on.matches("[type=radio]"))
+        void seek(time + (event.key === "ArrowLeft" ? -5 : 5))
+      else return
+      event.preventDefault()
+    })
+  }
+</script>
+
+<style>
+  section > .pad > .title {
+    display: block;
+    padding-block: 4px 8px;
+    font-size: var(--text-body);
+    font-weight: 500;
+    line-height: 24px;
+    color: var(--ui-ink);
+  }
+
+  .picture {
+    position: relative;
+    container-type: inline-size;
+    margin-block: 16px 24px;
+  }
+
+  .picture pre {
+    overflow: auto hidden;
+    margin: 0;
+    padding: 8px 12px 4px;
+    border-radius: 8px;
+    background: none;
+    font-family: var(--font-mono);
+    font-size: clamp(9px, calc((100cqw - 24px) / (var(--columns) * 0.61)), var(--text-code));
+    line-height: 1.22;
+    color: var(--ui-ink);
+    scrollbar-width: none;
+  }
+
+  .picture pre > span {
+    display: block;
+    height: 1.22em;
+  }
+
+  .picture :global(b) {
+    font-weight: 400;
+  }
+
+  .picture :global(.bold) {
+    font-weight: 700;
+  }
+
+  .picture :global(.c1) {
+    color: #f75d5c;
+  }
+
+  .picture :global(.c2) {
+    color: #22c373;
+  }
+
+  .picture :global(.c3) {
+    color: #f7ac4d;
+  }
+
+  .picture :global(.c4) {
+    color: #4275f8;
+  }
+
+  .picture :global(.c6) {
+    color: #04bbc3;
+  }
+
+  .picture :global(.cur) {
+    outline: 1px solid #4275f8;
+    outline-offset: -1px;
+  }
+
+  /* Before the first play: the picture stays readable, and the whole of it is the button. */
+  .start {
+    position: absolute;
+    inset: 0;
+    display: grid;
+    place-items: center;
+    width: 100%;
+    border-radius: 8px;
+    cursor: pointer;
+  }
+
+  .start > :first-child {
+    display: grid;
+    place-items: center;
+    width: 68px;
+    height: 68px;
+    border-radius: 50%;
+    background: var(--cobalt);
+    color: var(--paper);
+    box-shadow: 0 8px 30px rgb(0 0 0 / 0.5);
+  }
+
+  .start:hover > :first-child {
+    background: var(--paper);
+    color: var(--cobalt);
+  }
+
+  [data-started] .start {
+    display: none;
+  }
+
+  .controls {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 12px;
+    white-space: nowrap;
+  }
+
+  .play {
+    display: grid;
+    place-items: center;
+    width: 32px;
+    height: 32px;
+    border: 1px solid var(--ui-edge);
+    border-radius: 8px;
+    background: var(--ui-input);
+    color: var(--ui-ink);
+    cursor: pointer;
+  }
+
+  .play:hover,
+  fieldset label:hover {
+    background: rgb(245 245 245 / 0.1);
+  }
+
+  .play > :global(:last-child),
+  [data-playing] .play > :global(:first-child) {
+    display: none;
+  }
+
+  [data-playing] .play > :global(:last-child) {
+    display: block;
+  }
+
+  [type="range"] {
+    flex: 1 1 120px;
+    min-width: 0;
+    height: 6px;
+    margin: 0;
+    border-radius: 9px;
+    appearance: none;
+    background: linear-gradient(90deg, var(--ui-blue) var(--played, 0%), #262626 var(--played, 0%));
+    cursor: pointer;
+  }
+
+  [type="range"]::-webkit-slider-thumb {
+    width: 14px;
+    height: 14px;
+    border-radius: 50%;
+    appearance: none;
+    background: var(--ui-blue);
+  }
+
+  [type="range"]::-moz-range-thumb {
+    width: 14px;
+    height: 14px;
+    border: 0;
+    border-radius: 50%;
+    background: var(--ui-blue);
+  }
+
+  .time {
+    font-variant-numeric: tabular-nums;
+  }
+
+  fieldset {
+    display: flex;
+    margin: 0;
+    padding: 0;
+    border: 1px solid var(--ui-edge);
+    border-radius: 8px;
+    font-size: var(--text-small);
+    font-weight: 500;
+  }
+
+  fieldset label {
+    position: relative;
+    width: 32px;
+    line-height: 30px;
+    text-align: center;
+    cursor: pointer;
+  }
+
+  fieldset label:has(:checked) {
+    background: rgb(245 245 245 / 0.1);
+  }
+
+  fieldset label + label {
+    border-left: 1px solid var(--ui-edge);
+  }
+
+  fieldset input {
+    position: absolute;
+    inset: 0;
+    margin: 0;
+    opacity: 0;
+    cursor: pointer;
+  }
+
+  .pauses {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    cursor: pointer;
+  }
+
+  .pauses input {
+    width: 28px;
+    height: 16.6px;
+    margin: 0;
+    border-radius: 99px;
+    appearance: none;
+    background: radial-gradient(circle at 8px 50%, #fcfcfc 7px, #3a3a3a 7.5px);
+    cursor: pointer;
+  }
+
+  .pauses input:checked {
+    background: radial-gradient(circle at 20px 50%, #fcfcfc 7px, var(--ui-blue) 7.5px);
+  }
+
+  section :is(button, [type="range"], .pauses input, pre):focus-visible,
+  fieldset label:has(:focus-visible) {
+    outline: 2px solid var(--hull);
+    outline-offset: 2px;
+  }
+</style>

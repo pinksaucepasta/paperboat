@@ -81,12 +81,14 @@ func (s *Service) RecordVaultLayerObservations(ctx context.Context, account, mac
 			if err != nil {
 				return err
 			}
-			// Current recipient membership and entitlement are rechecked for shared
-			// layers, including when the ciphertext survives a membership revocation.
-			if c.OwnerKind == "team" || c.WorkspaceID != "personal" {
-				if err := requireVaultWorkspaceMemberTx(ctx, tx, account, c.WorkspaceID); err != nil {
-					return err
-				}
+			// Who may have the layer is asked again, also when the ciphertext survives a membership revocation.
+			if c.OwnerKind == "team" {
+				err = requireVaultTeamMachineTx(ctx, tx, account, machine, c.WorkspaceID)
+			} else if c.WorkspaceID != "personal" {
+				err = requireVaultWorkspaceMemberTx(ctx, tx, account, c.WorkspaceID)
+			}
+			if err != nil {
+				return err
 			}
 			if c.OwnerKind == "personal" && c.OwnerID != account {
 				return ErrKeyAuthorizationRequired

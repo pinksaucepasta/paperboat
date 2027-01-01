@@ -1,5 +1,6 @@
 "use client"
 
+import { useCount } from "@/lib/last-count"
 import { useMutation, useQueryClient } from "@tanstack/react-query"
 import Link from "next/link"
 import { useState } from "react"
@@ -14,18 +15,27 @@ import { S3Fields } from "@/components/s3-fields"
 import { Row, Section, SettingRow } from "@/components/section"
 import { LoadError } from "@/components/load-error"
 import { Button } from "@/components/button"
+import { DangerButton } from "@/components/danger-button"
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/dialog"
-import { Skeleton } from "@/components/ui/skeleton"
 import { Switch } from "@/components/switch"
 import { ErrorMessage } from "@/components/error-reference"
 import { useShellState } from "@/lib/use-shell-state"
+import { TextSkeleton } from "@/components/skeletons"
 
 /**
  * Team → Storage: the team's own S3-compatible bucket, for terminal recordings and files that wait for an offline machine.
  * Owners and admins change it. The access key is stored encrypted and never shown; saving checks the bucket and names the step that fails.
  */
-export function TeamStorage({ team, admin }: { team: string; admin: boolean }) {
-  return <Bucket team={team} admin={admin} title="Bucket" />
+export function TeamStorage({
+  team,
+  admin,
+  canManageBilling,
+}: {
+  team: string
+  admin: boolean
+  canManageBilling: boolean
+}) {
+  return <Bucket team={team} admin={admin} canManageBilling={canManageBilling} title="Bucket" />
 }
 
 /** Account → Storage: the same for your personal workspace, on a server that offers it. */
@@ -33,20 +43,36 @@ export function PersonalStorage() {
   return <Bucket admin title="Storage" />
 }
 
-function Bucket({ team, admin, title }: { team?: string; admin: boolean; title: string }) {
+function Bucket({
+  team,
+  admin,
+  canManageBilling = true,
+  title,
+}: {
+  team?: string
+  admin: boolean
+  canManageBilling?: boolean
+  title: string
+}) {
   const bucket = useApiQuery(bucketQuery(team))
   // On such a server files go to the server's storage until a bucket is connected.
   const serverStorage = useFeature("server_storage")
   const [editing, setEditing] = useShellState("team/team-storage.tsx:editing", false)
   const [removing, setRemoving] = useState(false)
   const queryClient = useQueryClient()
+  // Whether one was connected the last time: its four rows, or the one line.
+  const has = useCount("bucket", bucket.data === undefined ? undefined : Number(bucket.data !== null)) === 1
   if (bucket.error instanceof ApiError && bucket.error.code === "team_plan_required")
     return (
       <p className="rounded-lg bg-surface px-4 py-3 text-sm text-muted-foreground" data-storage-upgrade>
-        The team bucket is part of the Teams plan.{" "}
-        <Link href="/billing" className="text-foreground underline underline-offset-4">
-          Upgrade
-        </Link>
+        The team bucket is part of the Team plan.{" "}
+        {canManageBilling ? (
+          <Link href="/billing" className="text-foreground underline underline-offset-4">
+            Upgrade in Billing to turn it on.
+          </Link>
+        ) : (
+          "Ask the owner or a billing admin to upgrade in Billing."
+        )}
       </p>
     )
   if (bucket.isError) return <LoadError what="the bucket" error={bucket.error} retry={() => bucket.refetch()} />
@@ -54,28 +80,33 @@ function Bucket({ team, admin, title }: { team?: string; admin: boolean; title: 
     <div className="flex flex-col gap-10" data-team-storage>
       <Section
         title={title}
+        info={{
+          title: "What it holds",
+          body: "Recordings, and files for machines that are offline (up to 30 days).",
+        }}
         action={
-          admin && bucket.data !== undefined ? (
-            <span className="flex gap-2">
-              {bucket.data && (
-                <Button variant="ghost" className="text-destructive" onClick={() => setRemoving(true)}>
-                  Disconnect bucket
-                </Button>
-              )}
-              <Button variant={bucket.data ? "outline" : "default"} onClick={() => setEditing(true)}>
-                {bucket.data ? "Edit" : "Connect"}
+          admin && (
+            <span className="flex gap-2" inert={bucket.data === undefined}>
+              {has && <DangerButton onClick={() => setRemoving(true)}>Disconnect bucket</DangerButton>}
+              <Button variant="outline" onClick={() => setEditing(true)}>
+                {has ? "Edit" : "Connect"}
               </Button>
             </span>
-          ) : undefined
+          )
         }
       >
-        <p className="border-b border-divider py-3 text-sm text-muted-foreground" data-storage-holds>
-          For recordings, and files for machines that are offline (up to 30 days).
-        </p>
         {bucket.data === undefined ? (
-          <Row label="Bucket">
-            <Skeleton className="my-0.5 h-4 w-40" />
-          </Row>
+          has ? (
+            ["Bucket", "Endpoint", "Access key ID", "Checked"].map((label) => (
+              <Row key={label} label={label}>
+                <TextSkeleton className="w-40" />
+              </Row>
+            ))
+          ) : (
+            <div className="border-b border-divider py-3">
+              <TextSkeleton className="w-40" />
+            </div>
+          )
         ) : bucket.data === null ? (
           <p className="border-b border-divider py-3 text-sm text-muted-foreground" data-storage-empty>
             No bucket connected.{serverStorage && " Files go to the server’s storage."}
@@ -195,8 +226,11 @@ function BucketDialog({ team, bucket, onClose }: { team?: string; bucket?: TeamB
             </p>
           )}
           <DialogFooter>
+            <Button type="button" size="lg" variant="outline" disabled={save.isPending} onClick={onClose}>
+              Cancel
+            </Button>
             <Button type="submit" size="lg" disabled={save.isPending}>
-              {save.isPending ? "Checking…" : bucket ? "Save" : "Connect"}
+              {save.isPending ? (bucket ? "Saving…" : "Connecting…") : bucket ? "Save" : "Connect"}
             </Button>
           </DialogFooter>
         </form>

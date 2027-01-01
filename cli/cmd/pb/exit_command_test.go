@@ -19,6 +19,7 @@ import (
 	doctorpkg "github.com/pinksaucepasta/paperboat/cli/internal/doctor"
 	"github.com/pinksaucepasta/paperboat/cli/internal/exitnode"
 	"github.com/pinksaucepasta/paperboat/cli/internal/localapi"
+	"github.com/spf13/cobra"
 )
 
 // exitFake is the server as pb exit sees it: one machine, its presence, and whether the viewer snapshot
@@ -50,7 +51,11 @@ func newExitFake(t *testing.T) (*exitFake, string) {
 		case r.Method == http.MethodGet && r.URL.Path == "/v1/machine-services":
 			items := []map[string]any{}
 			if fake.listed && fake.online { // as the server: only online machines are listed
-				items = append(items, map[string]any{"machine_id": "mch_exit1", "alias": "exit-box", "services": []any{}, "port_names": []any{}, "top_level_names": []any{}, "exit_node": fake.exitNode})
+				where := []string{}
+				if fake.exitNode {
+					where = append(where, "personal")
+				}
+				items = append(items, map[string]any{"machine_id": "mch_exit1", "alias": "exit-box", "services": []any{}, "port_names": []any{}, "top_level_names": []any{}, "exit_node": fake.exitNode, "exit_workspaces": where})
 			}
 			writeAPIData(t, w, map[string]any{"items": items})
 		default:
@@ -118,6 +123,15 @@ func TestExitUseRefusesAMachineTheSnapshotDoesNotOffer(t *testing.T) {
 	}
 }
 
+func TestAnExitNodeIsUsedInTheWorkspaceThatOffersIt(t *testing.T) {
+	items := []api.MachineServicesMachine{{MachineID: "m", ExitNode: true, ExitWorkspaces: []string{"personal", "team-a"}}}
+	for workspace, want := range map[string]bool{"personal": true, "team-a": true, "team-b": false} {
+		if got, err := exitNodeAllowed(items, nil, "m", workspace); err != nil || got != want {
+			t.Errorf("in %q: %v %v, want %v", workspace, got, err, want)
+		}
+	}
+}
+
 func TestExitUseStatusOffKeepTheHonestScope(t *testing.T) {
 	fake, serverURL := newExitFake(t)
 	fake.set(true, true, true)
@@ -149,7 +163,7 @@ func TestExitUseStatusOffKeepTheHonestScope(t *testing.T) {
 
 	// A company proxy, no desktop or a stopped local proxy: the status never claims web browsing goes through.
 	fake.set(true, true, true)
-	for browser, want := range map[string]string{"other_proxy": "another proxy setting", "no_desktop": "no desktop session", "not_set": "pb daemon restart"} {
+	for browser, want := range map[string]string{"other_proxy": "another proxy setting", "no_desktop": "no graphical session", "not_set": "pb daemon restart"} {
 		code, stdout, _ = runExitCLIWith(t, browser, "", serverURL, state, "exit", "status")
 		if code != 0 || !strings.Contains(stdout, "does not go through exit-box") || !strings.Contains(stdout, want) || strings.Contains(stdout, "SOCKS5") {
 			t.Fatalf("%s: code=%d stdout=%q", browser, code, stdout)
@@ -190,6 +204,43 @@ func TestDoctorExitNodeLine(t *testing.T) {
 	}
 }
 
+// Two checks of one name end pb doctor without a report.
+func TestDoctorListsTheExitNodeOnce(t *testing.T) {
+	state := t.TempDir()
+	if err := exitnode.Save(exitnode.Path(state), exitnode.Selection{MachineID: "mch_1", Alias: "exit-box", Workspace: "ws_1", SelectedAt: time.Now().UTC()}); err != nil {
+		t.Fatal(err)
+	}
+	command := &cobra.Command{}
+	command.SetContext(withHostDependencies(t.Context(), func(d *hostDependencies) {
+		d.daemonPaths = func() (localapi.Paths, error) { return localapi.Paths{StateRoot: state}, nil }
+	}))
+	seen := map[string]int{}
+	for _, probe := range doctorProbes(command, localapi.Snapshot{DaemonState: "ready"}, nil) {
+		if seen[probe.Code]++; seen[probe.Code] > 1 {
+			t.Errorf("two checks are named %q", probe.Code)
+		}
+	}
+	if seen["exit_node"] != 1 {
+		t.Errorf("the exit node is listed %d times", seen["exit_node"])
+	}
+}
+
+// The service sets the system proxy a moment after the choice: pb exit use waits for it.
+func TestExitUseWaitsForTheSystemProxy(t *testing.T) {
+	asked := 0
+	awaitBrowsers(withHostDependencies(t.Context(), func(d *hostDependencies) {
+		d.localProxy = func(context.Context) (string, string) {
+			if asked++; asked < 3 {
+				return "not_set", ""
+			}
+			return "paperboat", ""
+		}
+	}))
+	if asked != 3 {
+		t.Fatalf("asked %d times", asked)
+	}
+}
+
 func TestStatusSaysWhenTheExitNodeIsOffline(t *testing.T) {
 	state := t.TempDir()
 	ctx := withHostDependencies(t.Context(), func(d *hostDependencies) {
@@ -202,12 +253,12 @@ func TestStatusSaysWhenTheExitNodeIsOffline(t *testing.T) {
 		return out.String()
 	}
 	node := func(online bool) *localapi.AccountStatus {
-		return &localapi.AccountStatus{ExitNodes: []localapi.ExitNode{{ID: "mch_exit1", Name: "exit-box", Online: online}}}
+		return &localapi.AccountStatus{ExitNodes: []localapi.ExitNode{{ID: "mch_exit1", Name: "exit-box", Online: online, Workspaces: []string{"personal"}}}}
 	}
 	if got := line(node(false)); got != "" {
 		t.Fatalf("no exit node selected: %q", got)
 	}
-	if err := exitnode.Save(exitnode.Path(state), exitnode.Selection{MachineID: "mch_exit1", Alias: "exit-box", SelectedAt: time.Now().UTC()}); err != nil {
+	if err := exitnode.Save(exitnode.Path(state), exitnode.Selection{MachineID: "mch_exit1", Alias: "exit-box", Workspace: "personal", SelectedAt: time.Now().UTC()}); err != nil {
 		t.Fatal(err)
 	}
 	for _, c := range []struct {
@@ -217,5 +268,75 @@ func TestStatusSaysWhenTheExitNodeIsOffline(t *testing.T) {
 		if got := line(c.account); !strings.HasPrefix(got, c.want) || (got == "") != (c.want == "") {
 			t.Errorf("%q, want %q", got, c.want)
 		}
+	}
+}
+
+func TestExitStatusAsksInTheChoicesWorkspace(t *testing.T) {
+	var mu sync.Mutex
+	var reply func(http.ResponseWriter)
+	var saw []string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		defer mu.Unlock()
+		switch {
+		case r.Method == http.MethodGet && r.URL.Path == "/v1/machine-services":
+			writeAPIData(t, w, map[string]any{"items": []any{}})
+		case r.Method == http.MethodGet && r.URL.Path == "/v1/machines/mch_exit1":
+			saw = append(saw, r.URL.Query().Get("workspace"))
+			reply(w)
+		default:
+			t.Errorf("unexpected request %s %s", r.Method, r.URL.Path)
+			http.NotFound(w, r)
+		}
+	}))
+	t.Cleanup(server.Close)
+
+	state := t.TempDir()
+	if err := exitnode.Save(exitnode.Path(state), exitnode.Selection{MachineID: "mch_exit1", Alias: "exit-box", Workspace: "team-a", SelectedAt: time.Now().UTC()}); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name  string
+		reply func(http.ResponseWriter)
+		want  exitnode.State
+	}{
+		{"offline in the choice workspace", func(w http.ResponseWriter) {
+			writeAPIData(t, w, api.UserMachine{ID: "mch_exit1", Alias: "exit-box", Online: false, State: "active"})
+		}, exitnode.Offline},
+		{"workspace no longer available", func(w http.ResponseWriter) {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusForbidden)
+			_, _ = w.Write([]byte(`{"error":{"code":"workspace_unavailable","message":"This workspace is unavailable to the current account."}}`))
+		}, exitnode.NotAllowed},
+		{"the team's sign-in is due", func(w http.ResponseWriter) {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusForbidden)
+			_, _ = w.Write([]byte(`{"error":{"code":"team_sso_required","message":"This team requires single sign-on.","details":{"team_id":"team-a"}}}`))
+		}, exitnode.SignInDue},
+		{"machine missing in the choice workspace", func(w http.ResponseWriter) {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusNotFound)
+			_, _ = w.Write([]byte(`{"error":{"code":"user_machine_not_found","message":"Machine was not found."}}`))
+		}, exitnode.NotAllowed},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			mu.Lock()
+			reply, saw = tc.reply, nil
+			mu.Unlock()
+			code, stdout, stderr := runExitCLI(t, server.URL, state, "--workspace", "personal", "exit", "status", "--json")
+			var status exitnode.Status
+			if code != 0 || json.Unmarshal([]byte(stdout), &status) != nil || status.State != tc.want || status.MachineID != "mch_exit1" {
+				t.Fatalf("code=%d stdout=%q stderr=%q, want state %s", code, stdout, stderr, tc.want)
+			}
+			if says := strings.Contains(status.Line, "`pb switch team-a`"); says != (tc.want == exitnode.SignInDue) {
+				t.Errorf("the status names the sign-in command: %v, in %q", says, status.Line)
+			}
+			mu.Lock()
+			got := append([]string(nil), saw...)
+			mu.Unlock()
+			if len(got) != 1 || got[0] != "team-a" {
+				t.Fatalf("machine lookup workspaces %v, want [team-a]", got)
+			}
+		})
 	}
 }

@@ -66,15 +66,15 @@ func TestSessionIdentificationListHumanAndJSON(t *testing.T) {
 	}
 }
 
-// X-25: without a machine, `pb session list` lists the account's sessions on every machine (the server catalog), so
-// every computer of the account shows the same list; it once showed only the machine this client last connected to.
+// Without a machine, `pb session list` lists the account's sessions on every machine (the server catalog), so every
+// computer of the account shows the same list.
 func TestSessionListWithoutAMachineListsEveryMachine(t *testing.T) {
 	dir := t.TempDir()
 	configPath := filepath.Join(dir, "config.json")
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/v1/terminal-sessions":
-			writeAPIData(t, w, map[string]any{"sessions": []map[string]any{
+			writeAPIData(t, w, map[string]any{"items": []map[string]any{
 				{"id": "terminal_a", "name": "zoë build", "state": "running", "target": map[string]any{"kind": "user_machine", "id": "machine_m", "name": "studio-mac"}},
 				{"id": "terminal_b", "name": "logs", "state": "unavailable", "target": map[string]any{"kind": "user_machine", "id": "machine_w", "name": "studio-win"}},
 			}, "pagination": map[string]any{"limit": echoedLimit(r), "offset": 0, "total": 2, "next_offset": nil}})

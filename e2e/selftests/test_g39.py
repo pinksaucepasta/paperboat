@@ -1,6 +1,6 @@
-"""G-39 (machines and teams, by wrapping tools/device-smoke): how a smoke script's result becomes a golden verdict, which
+"""G-39 (machines and teams, by wrapping checks/): how a smoke script's result becomes a golden verdict, which
 settings and environment each script is given, the claim order, and the SSO/Require-SSO sequence that replaces the Windows-only
-sso_windows.py. The smoke scripts' own logic is theirs to test (tools/device-smoke/test_*.py): nothing of it is repeated."""
+sso_windows.py. The smoke scripts' own logic is theirs to test (e2e/checks/test_*.py): nothing of it is repeated."""
 import contextlib
 import json
 import os
@@ -272,36 +272,34 @@ class Wiring(unittest.TestCase):
             with self.assertRaises(V.SetupError):
                 S.stage(t, Shell())
 
-    def test_the_fixture_settings_are_the_smokes_own_names(self):
-        asked = {}
-
-        def setting(env, smoke=None, default=None):
-            asked[env] = smoke
-            return '~/x'
-        with mock.patch.object(config, 'setting', side_effect=setting):
+    def test_the_fixtures_read_one_environment_setting_each(self):
+        asked = []
+        with mock.patch.object(config, 'setting', side_effect=lambda env, default=None: asked.append(env) or '~/x'):
             S.smoke_team(), S.operator_state(), S.member_state(), S.s3_image(), S.sso_team()
-        self.assertEqual(asked, {'E2E_SMOKE_TEAM': 'PAPERBOAT_SMOKE_TEAM', 'E2E_SMOKE_OPERATOR_STATE': 'SMOKE_OPERATOR_STATE',
-                                 'E2E_SSO_TEAM': 'SMOKE_SSO_TEAM',
-                                 'E2E_SMOKE_MEMBER_STATE': 'SMOKE_MEMBER_STATE',
-                                 'E2E_S3_IMAGE': 'SMOKE_F19_S3_IMAGE'})
+        self.assertEqual(asked, ['E2E_SMOKE_TEAM', 'E2E_SMOKE_OPERATOR_STATE', 'E2E_SMOKE_MEMBER_STATE', 'E2E_S3_IMAGE',
+                                 'E2E_SSO_TEAM'])
 
     def test_the_s3_keys_are_read_by_path_from_the_controllers_home(self):
         names = [path.name for path in S.s3_keys()]
         self.assertEqual(names, ['.f19-s3ak', '.f19-s3sk'])
 
-    def test_without_the_stripe_sandbox_settings_the_row_is_setup_fail_and_names_both(self):
-        with mock.patch.object(config, 'setting', side_effect=V.SetupError('not configured')):
+    def test_without_the_stripe_sandbox_settings_the_row_is_setup_fail_and_names_them(self):
+        with mock.patch.dict('os.environ', {}, clear=True):
             with self.assertRaises(V.SetupError) as error:
                 S.require_stripe_sandbox()
-        self.assertIn('SMOKE_STRIPE_SANDBOX_HOST', str(error.exception))
-        self.assertIn('SMOKE_STRIPE_SANDBOX_KEY_FILE', str(error.exception))
+        for name in ('E2E_STRIPE_SANDBOX_HOST', 'E2E_STRIPE_SANDBOX_KEY_FILE', 'SMOKE_FIXTURE_HOST', 'SMOKE_DATABASE_HOST'):
+            self.assertIn(name, str(error.exception))
 
-    def test_with_them_billing_gets_them_as_the_smoke_names_and_the_key_stays_a_path(self):
-        values = {'SMOKE_STRIPE_SANDBOX_HOST': 'root@sandbox.example.test', 'SMOKE_STRIPE_SANDBOX_KEY_FILE': '/keys/stripe'}
-        fixture = {name: 'x' for name in S.FIXTURE_SETTINGS}
-        with mock.patch.object(config, 'setting', side_effect=lambda env, smoke=None, default=None: {**values, **fixture}[smoke]):
+    def test_with_them_billing_gets_them_under_the_checks_names_and_the_key_stays_a_path(self):
+        environment = {'E2E_STRIPE_SANDBOX_HOST': 'root@sandbox.example.test', 'E2E_STRIPE_SANDBOX_KEY_FILE': '/keys/stripe',
+                       'SMOKE_FIXTURE_HOST': 'x', 'SMOKE_DATABASE_HOST': 'db', 'E2E_CONSOLE_ORIGIN': 'https://console.example.test',
+                       'E2E_API_URL': 'https://api.example.test'}
+        with mock.patch.dict('os.environ', environment, clear=True):
             S.require_stripe_sandbox()
-            self.assertEqual(S.stripe_env(), values)
+            self.assertEqual(S.stripe_env(), {'SMOKE_STRIPE_SANDBOX_HOST': 'root@sandbox.example.test',
+                                              'SMOKE_STRIPE_SANDBOX_KEY_FILE': '/keys/stripe',
+                                              'SMOKE_CONSOLE_ORIGIN': 'https://console.example.test',
+                                              'SMOKE_OPERATOR_API': 'https://api.example.test'})
 
     def test_the_registration_is_read_from_the_platforms_runtime_root(self):
         seen = []
@@ -326,16 +324,6 @@ class Wiring(unittest.TestCase):
         self.assertEqual({'machine_id': 'old'}, S.latest_registration(t, device, [{'machine_id': 'old'}]))
         with self.assertRaises(RuntimeError):
             S.latest_registration(t, device, [])
-
-    def test_a_missing_fixture_setting_is_setup_fail_naming_it_not_a_keyerror(self):
-        values = {'SMOKE_STRIPE_SANDBOX_HOST': 'h', 'SMOKE_STRIPE_SANDBOX_KEY_FILE': 'k', 'SMOKE_CONSOLE_ORIGIN': 'o',
-                  'SMOKE_PW_CHROMIUM': 'c', 'SMOKE_FIXTURE_HOST': ''}
-        with mock.patch.object(config, 'setting', side_effect=lambda env, smoke=None, default=None: values.get(smoke, default)):
-            with self.assertRaises(V.SetupError) as error:
-                S.require_stripe_sandbox()
-        self.assertIn('SMOKE_FIXTURE_HOST', str(error.exception))
-        self.assertIn('SMOKE_FIXTURE_PB', str(error.exception))
-        self.assertNotIn('SMOKE_CONSOLE_ORIGIN', str(error.exception))
 
     def test_missing_s3_key_files_are_setup_fail_naming_the_files(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -384,11 +372,11 @@ class Wiring(unittest.TestCase):
         argv = called.call_args.args[0]
         self.assertEqual([Path(argv[1]).name, argv[2]], ['fixture_checks.py', 'billing-topup'])
         self.assertEqual(called.call_args.kwargs['env']['SMOKE_X'], 'y')
-        self.assertEqual(called.call_args.kwargs['cwd'], config.DEVICE_SMOKE)
+        self.assertEqual(called.call_args.kwargs['cwd'], config.CHECKS)
         self.assertEqual(result.receipt('billing-topup')['status'], 'FAIL')
 
     def test_every_billing_check_exists_in_billing_checks_py(self):
-        text = (config.DEVICE_SMOKE / 'billing_checks.py').read_text()
+        text = (config.CHECKS / 'billing_checks.py').read_text()
         names = {name for chain in g39.BILLING for name in chain}
         self.assertEqual(len(names), 6)
         for name in names:
@@ -397,7 +385,7 @@ class Wiring(unittest.TestCase):
     def test_every_wrapped_script_is_in_the_smoke_directory_and_the_staged_set(self):
         for script in ('machine_lifecycle.py', 'reset_lifecycle.py', 'team_commands.py', 'team_lifecycle.py', 'team_business.py',
                        'teammate_login.py', 'fixture_checks.py'):
-            self.assertTrue((config.DEVICE_SMOKE / script).is_file(), script)
+            self.assertTrue((config.CHECKS / script).is_file(), script)
             self.assertFalse(script.startswith('test_'))
 
 
@@ -654,12 +642,6 @@ class TwoAccounts(unittest.TestCase):
     def test_the_member_machine_is_reached_by_plain_ssh(self):
         self.assertEqual(H.member_prefix(Shell()), 'ssh -o BatchMode=yes box.example.test')
 
-    def test_the_shell_script_runs_under_bash_on_the_controller(self):
-        with mock.patch.object(S.subprocess, 'run', return_value=SimpleNamespace(returncode=0, stdout='', stderr='')) as called:
-            S.controller(Ticket(), 'boxpool.sh', 'reap')
-        self.assertEqual(called.call_args.args[0][0], 'bash')
-        self.assertTrue((config.DEVICE_SMOKE / 'boxpool.sh').is_file())
-        self.assertTrue((config.DEVICE_SMOKE / 'team_two_account.py').is_file())
 
 
 class MacFake:

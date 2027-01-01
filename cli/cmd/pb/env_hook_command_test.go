@@ -236,7 +236,7 @@ func TestEnvHookRequestOutcomes(t *testing.T) {
 		values     int
 	}{
 		{"values", `{"data":{"values":["A=1","B=2"]}}`, 200, false, "", 2},
-		{"locked or pending", `{"error":{"code":"environment_pending"}}`, 503, false, "pending", 0},
+		{"locked or pending", `{"error":{"code":"environment_pending"}}`, 503, false, "pb env unlock", 0},
 		{"undeliverable", `{"error":{"code":"environment_undeliverable"}}`, 503, false, "failed", 0},
 		{"other account", `{"error":{"code":"account_mismatch"}}`, 403, true, "", 0},
 		{"names setting off", `{"error":{"code":"names_listing_disabled"}}`, 403, false, "", 0},

@@ -1,0 +1,83 @@
+---
+title: "AI agents"
+description: "Let an AI agent use your machines through pb."
+---
+
+There are two ways, and you can use both:
+
+- **MCP**: `pb mcp` gives your agent tools for your machines.
+- **Skill**: a short guide that teaches an agent to use the `pb` command.
+
+The agent works with your `pb` sign-in. It can do what you can do with `pb` and nothing more.
+
+## Connect an agent
+
+```sh
+pb mcp install claude-code
+```
+
+Supported names: `claude-code`, `claude-desktop`, `codex`, `cursor`, `vscode`, `copilot-cli`, `antigravity`, `gemini-cli`, `devin-desktop`, `zed`, `opencode`, `kilo`, `cline`, `kiro`, `junie`, `goose`, `amp`, `warp`, `droid`, `grok`, `qwen-code`, `kimi-code`, `auggie`, `lm-studio`, `visual-studio` (Windows).
+
+This adds one entry named `paperboat` to the agent's settings and leaves the rest alone. Preview it with `--dry-run`. Remove it:
+
+```sh
+pb mcp uninstall claude-code
+```
+
+## Limit what it can do
+
+| Option | Effect |
+|---|---|
+| `--read-only` | Only tools that change nothing. |
+| `--toolsets machines,files` | Only these areas. |
+| `--tools 'tunnel_*'` | Only these tools. |
+| `--tool-search` | Show a few tools and let the agent search for the rest. |
+
+```sh
+pb mcp install claude-code --read-only
+```
+
+Which calls ask you first is set in your agent. `pb` tells it which tools only read and which can delete or change things.
+
+## What the tools do
+
+| Area | Tools |
+|---|---|
+| Overview | `overview` |
+| Machines | `machine_list`, `machine_get`, `machine_update`, `machine_revoke`, `session_list`, `session_close`, `diagnose` |
+| Commands and terminals | `exec`, `exec_continue`, `session_read`, `session_type`, `session_open` |
+| Files | `file_read`, `file_write`, `file_edit`, `file_send` |
+| Tunnels | `tunnel_list`, `tunnel_get`, `tunnel_create`, `tunnel_update`, `tunnel_delete`, `tunnel_share`, `access_get`, `access_set`, `access_key_delete` |
+| Network | `service_list`, `service_publish`, `service_unpublish`, `service_wake`, `lan_discover`, `exit_node_use` |
+| Variables | `env_names` (names only) |
+| Team and account | `team_get`, `team_invite`, `policy_get`, `policy_explain`, `activity`, `recipe_list` |
+
+Every tool call appears in the audit log. Values that look like secrets are shown as `[REDACTED]` when the agent reads files or terminals.
+
+## Agents that do not run on your computer
+
+```sh
+pb mcp install <agent> --hosted
+```
+
+The agent connects to Paperboat's server instead of your computer. It signs in on its own, and you approve it in the console (**Access**, **AI agents**). These agents **cannot run commands or read files**. Not available for `claude-desktop` and `auggie`.
+
+## Local HTTP
+
+```sh
+pb mcp --http 127.0.0.1:7340
+```
+
+Only this computer can reach it, and every request needs the token printed at start (or set in `PB_MCP_TOKEN`).
+
+## Agent skill
+
+`pb` writes a skill named `paperboat` into `~/.agents/skills` and into the skills folder of agents it finds (such as Claude Code, Antigravity and Kiro), when you sign in and on `pb install`. A folder you changed is left as it is.
+
+```sh
+pb config set agent-skill off
+```
+
+## See also
+
+[ENV](/env) explains `pb env names`, which lets agents learn which variables exist without seeing values.

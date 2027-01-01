@@ -1,5 +1,7 @@
 ---
+import "../styles/front.css"
 import Page from "../layouts/Page.astro"
+import Top from "../components/front/Top.astro"
 import { supportEmail, apiBaseUrl } from "../site"
 import { breadcrumbSchema } from "../schema"
 
@@ -18,17 +20,21 @@ const reasons = [
   description="Report phishing, malware, spam or illegal content on a Paperboat link. No account needed."
   schema={[breadcrumbSchema(Astro.site, [["Report abuse", "/report-abuse/"]])]}
 >
-  <div class="d-page">
-    <section class="top">
-      <div class="wrap intro">
-        <h1>Report abuse</h1>
-        <p>
-          Paperboat serves public tunnel links. If one is used for phishing, malware, spam or anything illegal, tell us.
-          No account needed.
-        </p>
-      </div>
-      <div class="wrap">
-        <form id="report" class="card d-float" data-api={apiBaseUrl} novalidate>
+  <div class="front">
+    <Top title="Report abuse">
+      <p>
+        Tell us when a public Paperboat link is used for phishing, malware, spam or anything illegal. You don't need an
+        account.
+      </p>
+    </Top>
+    <section aria-label="Your report">
+      <div class="sheet split">
+        <div class="note">
+          <p>We look at every report. We keep it for 180 days and don't store your network address.</p>
+          <p>You can also write to <a href={`mailto:${supportEmail}`}>{supportEmail}</a>.</p>
+          <noscript><p>The form needs JavaScript. Please email the report instead.</p></noscript>
+        </div>
+        <form id="report" class="form" data-api={apiBaseUrl} novalidate>
           <label class="field">
             <span class="label">Link</span>
             <input name="url" type="url" required maxlength="2048" placeholder="https://" autocomplete="off" />
@@ -53,11 +59,6 @@ const reasons = [
             <button class="button button-primary" type="submit">Send report</button>
           </div>
         </form>
-        <aside class="note">
-          <p>We keep a report for 180 days and don't store your network address.</p>
-          {supportEmail && <p>Prefer email? Write to <a href={`mailto:${supportEmail}`}>{supportEmail}</a>.</p>}
-          <noscript><p>The form needs JavaScript. Please email the report instead.</p></noscript>
-        </aside>
       </div>
     </section>
   </div>
@@ -125,44 +126,35 @@ const reasons = [
 </script>
 
 <style>
-  .top {
-    padding: clamp(56px, 7vw, 96px) 0 clamp(72px, 9vw, 120px);
-    background:
-      radial-gradient(70% 55% at 50% 0%, #fde5e1, transparent 70%),
-      linear-gradient(to bottom, color-mix(in srgb, #fde5e1 35%, var(--ground)), var(--ground) 520px);
-  }
-
-  .intro {
+  .split {
     display: grid;
-    justify-items: center;
-    text-align: center;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
   }
 
-  h1 {
-    font-family: var(--font-display);
-    font-weight: 500;
-    font-size: var(--text-h1);
-    line-height: 1.04;
-    letter-spacing: -0.04em;
-    color: var(--ink);
-  }
-
-  .intro p {
-    max-width: 34em;
-    margin-top: 22px;
-    font-size: var(--text-lede);
+  .note {
+    display: grid;
+    gap: 1em;
+    align-content: start;
+    padding: clamp(32px, 4vw, 52px) var(--pad);
     line-height: 1.55;
-    color: #3d4047;
-    text-wrap: balance;
   }
 
-  .card {
+  .note a {
+    color: var(--ink);
+    text-decoration: underline;
+    text-underline-offset: 3px;
+    overflow-wrap: anywhere;
+  }
+
+  .form {
     display: grid;
-    gap: var(--s5);
-    max-width: 640px;
-    margin: clamp(40px, 5vw, 56px) auto 0;
-    padding: clamp(20px, 4vw, 32px);
-    border-radius: 14px;
+    gap: 26px;
+    padding: clamp(32px, 4vw, 52px) var(--pad);
+    border-left: 1px solid var(--line);
+  }
+
+  .form > * {
+    max-width: 680px;
   }
 
   .field {
@@ -192,9 +184,9 @@ const reasons = [
   textarea {
     width: 100%;
     padding: 11px 14px;
-    border: 0.5px solid var(--rule);
+    border: 1px solid var(--edge);
     border-radius: 9px;
-    background: var(--ground);
+    background: var(--paper);
     font: inherit;
     font-size: var(--text-body);
     color: var(--ink);
@@ -231,9 +223,9 @@ const reasons = [
     align-items: center;
     gap: 10px;
     padding: 10px 14px;
-    border: 0.5px solid var(--rule);
+    border: 1px solid var(--edge);
     border-radius: 9px;
-    background: var(--ground);
+    background: var(--paper);
     font-size: var(--text-ui);
     color: var(--text);
     cursor: pointer;
@@ -274,20 +266,15 @@ const reasons = [
     cursor: default;
   }
 
-  .note {
-    display: grid;
-    gap: 4px;
-    max-width: 640px;
-    margin: var(--s4) auto 0;
-    text-align: center;
-    font-size: var(--text-small);
-    color: var(--fog);
-  }
+  @media (max-width: 960px) {
+    .split {
+      grid-template-columns: minmax(0, 1fr);
+    }
 
-  .note a {
-    color: var(--ink);
-    text-decoration: underline;
-    text-decoration-color: var(--rule);
-    text-underline-offset: 3px;
+    .form {
+      order: -1;
+      border-bottom: 1px solid var(--line);
+      border-left: 0;
+    }
   }
 </style>

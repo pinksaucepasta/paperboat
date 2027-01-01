@@ -13,9 +13,8 @@ import (
 	"time"
 )
 
-// pbh runs for months beside a server that is deployed weekly: a field the server adds to any answer pbh reads must
-// change nothing (AGENTS.md: clients ignore unknown fields). Each answer below carries one at the top level, inside
-// data, and inside the nested object, for every server call pbh makes.
+// pbh runs for months beside a server deployed weekly: a field the server adds to any answer pbh reads, at
+// the top level, inside data or nested, must change nothing.
 func TestPbhIgnoresFieldsANewerServerAddsToEveryAnswer(t *testing.T) {
 	newer := map[string]any{"field_from_a_newer_server": map[string]any{"x": 1}}
 	with := func(object map[string]any) map[string]any {

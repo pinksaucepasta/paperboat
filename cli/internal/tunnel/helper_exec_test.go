@@ -336,8 +336,8 @@ func TestHelperExecDetachUnblocksAStdinWriteOnAFullWindow(t *testing.T) {
 	}
 }
 
-// An exec open that fails before its start request is sent started nothing; the daemon reports it as such
-// instead of as start-uncertain (canary B->A 2026-11-11: 90 s of same-operation retries for a peer with no path).
+// An exec open that fails before its start request is sent started nothing; the daemon reports it as such instead of as
+// start-uncertain.
 func TestExecOpenFailingBeforeTheRequestIsNotStarted(t *testing.T) {
 	_, err := (&PeerTerminalTunnel{}).DialExec(t.Context(), resolver.ConnectInfo{}, ExecRequest{OperationID: "operation_1", Argv: []string{"true"}})
 	var notStarted *ExecNotStartedError

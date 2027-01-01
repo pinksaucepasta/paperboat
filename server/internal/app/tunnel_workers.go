@@ -47,6 +47,7 @@ func certificateTelemetry(producer *telemetry.Producer) func(context.Context, tu
 type tunnelExpiryReconciler interface {
 	ReconcileExpired(context.Context, tunnelv1.ExpiryReconcileRequest) ([]tunnelv1.MutationResult, error)
 	SettleAddressMoves(context.Context, tunnelv1.ExpiryReconcileRequest) error
+	FollowServices(ctx context.Context, actorID string) error
 }
 
 func tunnelLeaseReconciliationWorker(service tunnelLeaseReconciler, interval time.Duration, producers ...*telemetry.Producer) workers.Worker {
@@ -95,6 +96,10 @@ func tunnelExpiryReconciliationWorker(service tunnelExpiryReconciler, interval t
 		}); err != nil {
 			return fmt.Errorf("settle tunnel address moves: %w", err)
 		}
+		// And the tunnels of a device that got another address go on at the new one.
+		if err := service.FollowServices(ctx, "paperboat-server.tunnel-service-follower"); err != nil {
+			return fmt.Errorf("follow the services of tunnels: %w", err)
+		}
 		return nil
 	})
 }
@@ -123,6 +128,9 @@ func periodicTunnelWorker(interval time.Duration, run func(context.Context) erro
 	}
 	return pausedWorker(interval, interval, run)
 }
+
+// teamConfigSyncInterval is how soon a change of a team's policy reaches the machines whose config sync it starts or stops.
+const teamConfigSyncInterval = 15 * time.Second
 
 // listenerWorker runs LISTEN sessions of at most session back to back. Pausing between them (periodicTunnelWorker
 // waited 25 s after every 24 s session) left the listener detached about half the time: a NOTIFY in that half woke no

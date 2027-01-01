@@ -10,8 +10,8 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/localapi"
 )
 
-// E2E G-52: pb login right after a container starts asked for a refresh while the machine guard was still
-// starting. A local-access-only failure leaves the snapshot degraded and does not fail the refresh.
+// pb login right after a container starts asks for a refresh while the machine guard is still starting. A
+// local-access-only failure leaves the snapshot degraded and does not fail the refresh.
 func TestInventoryRefreshSucceedsWhenOnlyLocalAccessFails(t *testing.T) {
 	for _, step := range []string{"guard_connect", "guard_status", "machine_names", "browser_certificate"} {
 		t.Run(step, func(t *testing.T) {

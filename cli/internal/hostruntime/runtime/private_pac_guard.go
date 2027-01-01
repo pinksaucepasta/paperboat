@@ -7,7 +7,9 @@ import (
 	"io"
 	"math/rand/v2"
 	"net/http"
+	"net/http/httptrace"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -19,8 +21,8 @@ const guardPACRefresh = 10 * time.Second
 // It names the repair; the host reports it as the tunnel_recovery component's reason and pb doctor shows it.
 var ErrMachineGuardUnavailable = errors.New("private temporary tunnels need the machine guard, which is not reachable; it runs inside the Paperboat service; restart it with: pb daemon restart")
 
-// guardPAC hands this user's private-tunnel PAC to the root machine guard (macOS), which serves it from the one
-// system auto-proxy URL. hostd never changes a system proxy setting itself.
+// guardPAC hands this user's private-tunnel PAC to the root machine guard (macOS, Linux without a desktop setting), which serves it from
+// one URL for all users. hostd never changes a system proxy setting itself.
 type guardPAC struct {
 	// set registers body with the guard (empty withdraws); after an error the next call reconnects.
 	set      func(ctx context.Context, body string) error
@@ -120,6 +122,9 @@ func (g guardPAC) Release(context.Context) error {
 	return g.leave()
 }
 
+// ownPACRead is hostd's end of the connection it last read its own PAC on (switchToExit).
+var ownPACRead atomic.Value
+
 // fetchLoopbackPAC reads the PAC hostd's own proxy serves; the URL is hostd's loopback listener.
 func fetchLoopbackPAC(ctx context.Context, url string) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
@@ -128,6 +133,9 @@ func fetchLoopbackPAC(ctx context.Context, url string) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	request = request.WithContext(httptrace.WithClientTrace(ctx, &httptrace.ClientTrace{GotConn: func(info httptrace.GotConnInfo) {
+		ownPACRead.Store(info.Conn.LocalAddr().String())
+	}}))
 	//paperboat:allow-source-policy default-http owner=private-tunnel reason=bounded-loopback-fetch-context-timeout
 	response, err := http.DefaultClient.Do(request)
 	if err != nil {

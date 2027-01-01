@@ -13,6 +13,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 	"github.com/pinksaucepasta/paperboat/cli/internal/config"
+	"github.com/pinksaucepasta/paperboat/cli/internal/environmente2ee"
 	"github.com/pinksaucepasta/paperboat/cli/internal/environmentmanager"
 	"github.com/pinksaucepasta/paperboat/cli/internal/errorreport"
 	"github.com/pinksaucepasta/paperboat/cli/internal/filetransfer"
@@ -25,7 +26,7 @@ import (
 
 const cliJSONSchemaVersion = "1.0"
 
-const teamSubscriptionRecovery = "Ask a team owner or admin to manage team billing, or retry with --workspace personal."
+const teamSubscriptionRecovery = "Ask the owner or a billing admin to manage team billing, or retry with --workspace personal."
 
 type cliJSONError struct {
 	Code             string `json:"code"`
@@ -102,15 +103,18 @@ func writeCLIJSON(writer io.Writer, data any) error {
 }
 
 func writeCLIJSONError(writer io.Writer, err error) error {
-	return writeCLIJSONErrorWithReference(writer, err, "", "")
+	return writeCLIJSONErrorWithReference(writer, err, "", "", nil)
 }
 
-func writeCLIJSONErrorWithReference(writer io.Writer, err error, reference, cause string) error {
+func writeCLIJSONErrorWithReference(writer io.Writer, err error, reference, cause string, withMore func(message string) string) error {
 	value := classifyCLIJSONError(err)
 	if value.SupportReference == "" && supportref.Valid(reference) {
 		value.SupportReference = reference
 	}
 	value.Cause = boundedCLIJSONMessage(cause)
+	if withMore != nil {
+		value.Message = withMore(value.Message)
+	}
 	encoder := json.NewEncoder(writer)
 	encoder.SetEscapeHTML(false)
 	return encoder.Encode(cliJSONEnvelope{SchemaVersion: cliJSONSchemaVersion, OK: false, Error: &value})
@@ -185,7 +189,7 @@ func classifyCLIJSONFailure(err error, failure commandFailure) cliJSONError {
 			result.Recovery = "Run `pb env unlock` if this account already uses ENV, or `pb env init` to set it up."
 		}
 		if onlyEnvironmentFailureLeaves(typed.cause, func(leaf error) bool {
-			return leaf == environmentmanager.ErrVaultLocked || leaf == environmentmanager.ErrVaultPending || leaf == environmentmanager.ErrVaultChanged || leaf == environmentmanager.ErrVaultTeamGrantRequired || leaf == environmentmanager.ErrVariableNotConfigured
+			return leaf == environmente2ee.ErrVaultUnlock || leaf == environmentmanager.ErrVaultLocked || leaf == environmentmanager.ErrVaultPending || leaf == environmentmanager.ErrVaultChanged || leaf == environmentmanager.ErrVaultTeamGrantRequired || leaf == environmentmanager.ErrVaultNotTeamMember || leaf == environmentmanager.ErrVaultMemberMayNotRead || leaf == environmentmanager.ErrVariableNotConfigured
 		}) {
 			result.StateChanged = false
 		}
@@ -245,6 +249,9 @@ func classifyCLIJSONFailure(err error, failure commandFailure) cliJSONError {
 			// The target was refused before anything was sent or started.
 			result.StateChanged = false
 		}
+		if typed.Code == api.TeamSSORequiredCode || typed.Code == api.ConfirmEmailFirstCode {
+			result.StateChanged, result.Recovery = false, typed.Error()
+		}
 		if typed.Status == 403 && typed.Code == "team_subscription_required" {
 			result.StateChanged = false
 			result.Recovery = teamSubscriptionRecovery
@@ -260,7 +267,7 @@ func classifyCLIJSONFailure(err error, failure commandFailure) cliJSONError {
 	case destinationGoneError:
 		// The server says the destination no longer exists for this account; waiting would never help.
 		result.Code, result.Category, result.StateChanged, result.Retryable = "destination_removed", "conflict", false, false
-		result.Recovery = "Check `pb machine list`; send to a machine that is still on the account."
+		result.Recovery = "Check `pb ls`; send to a machine that is still on the account."
 	case destinationStorageFullError:
 		// Nothing was delivered; the partial upload is discarded by the receiver.
 		result.Code, result.Category, result.StateChanged, result.Retryable = "destination_storage_full", "conflict", false, false
@@ -290,7 +297,7 @@ func classifyCLIJSONFailure(err error, failure commandFailure) cliJSONError {
 		}
 		if typed.Code == api.TeamSSORequiredCode {
 			result.Code, result.Category, result.StateChanged, result.Retryable = api.TeamSSORequiredCode, "authorization_or_entitlement", false, false
-			result.Recovery = "Run `pb login` and sign in through your company's identity provider, then retry."
+			result.Recovery = typed.Message
 		}
 		if typed.Code == localapi.RecipeReachCode {
 			result.Code, result.Category, result.StateChanged, result.Retryable = localapi.RecipeReachCode, "authorization_or_entitlement", false, false
@@ -487,7 +494,7 @@ func classifyUpdateJSONFailure(err error, result *cliJSONError) {
 }
 
 // cliJSONMessageMax bounds error.message (cli output contract): long enough for every authored refusal, the
-// plan-limit texts with their links among them (R7: 240 cut "shows its 1...").
+// plan-limit texts with their links among them.
 const cliJSONMessageMax = 1000
 
 func boundedCLIJSONMessage(value string) string {
@@ -503,7 +510,7 @@ func boundedCLIJSONMessage(value string) string {
 // refusal, or another field, is not echoed.
 func planLimitJSONDetails(e *api.APIError) map[string]any {
 	switch e.Code {
-	case "machine_limit_reached", "tunnel_limit_reached", "browser_terminal_limit_reached", "raw_tunnels_limit_reached":
+	case "machine_limit_reached", "tunnel_limit_reached", "browser_terminal_limit_reached", "raw_tunnels_limit_reached", "tunnel_names_limit_reached":
 	default:
 		return nil
 	}

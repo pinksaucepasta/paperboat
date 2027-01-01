@@ -5,7 +5,6 @@ import (
 	"crypto/rand"
 	"encoding/base64"
 	"errors"
-	"flag"
 	"fmt"
 	"io"
 	"math/big"
@@ -24,6 +23,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/relay/selfhost"
 	"github.com/pinksaucepasta/paperboat/shared/edgeports"
 	"github.com/pinksaucepasta/paperboat/shared/installation"
+	"github.com/spf13/cobra"
 )
 
 // doctorDeps are the host and control-plane calls the checks make; tests replace them.
@@ -45,31 +45,46 @@ func (d doctorDeps) open(name string) string {
 	return name + " is reachable from the control plane"
 }
 
-func doctor(ctx context.Context, args []string, out io.Writer) error {
-	fs := flag.NewFlagSet("doctor", flag.ContinueOnError)
-	dir := fs.String("state-dir", defaultState, "installation state directory")
-	if done, err := parseFlags(fs, args, out); done {
-		return err
+func doctorCommandC() *cobra.Command {
+	command := &cobra.Command{
+		Use:   "doctor",
+		Short: "Check that the parts here run and that tunnel ports are reachable",
+		Long: `Check that each part on this machine runs (` + partWords + `), and on a machine
+with a tunnel edge or relay that it can serve public tunnel ports: the outgoing port range, the host firewall for
+the ports this node listens on (carrier, relay, claim, TCP and UDP 443) and the public port range, per-address connection limits, and a reachability test of a
+test port from the control plane. Each failed check names the fix. Installations without a tunnel
+need no host setup and report so. Fails when nothing is installed in --state-dir.`,
+		Example: "  pbh doctor",
+		Args:    noArgsUsage("unexpected doctor arguments"),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			dir, _ := cmd.Flags().GetString("state-dir")
+			return doctor(cmd.Context(), dir, cmd.OutOrStdout())
+		},
 	}
-	if fs.NArg() != 0 {
-		return usage("unexpected doctor arguments")
+	command.Flags().String("state-dir", defaultState, "installation state directory")
+	return command
+}
+
+func doctor(ctx context.Context, dir string, out io.Writer) error {
+	if dir == "" {
+		dir = defaultState
 	}
-	if os.Geteuid() != 0 && *dir == defaultState {
-		return elevated(ctx, append([]string{"doctor"}, args...), out)
+	if os.Geteuid() != 0 && dir == defaultState {
+		return elevatedHere(ctx, out)
 	}
-	server, node, db := containers.ServerInstalled(*dir), nodeInstalled(*dir), databaseIsOurs()
-	pages := containers.PagesInstalled(*dir)
-	m, _ := containers.LoadMachine(*dir) // none before this machine joined
+	server, node, db := containers.ServerInstalled(dir), nodeInstalled(dir), databaseIsOurs()
+	pages := containers.PagesInstalled(dir)
+	m, _ := containers.LoadMachine(dir) // none before this machine joined
 	watcher := slices.Contains(m.Parts, installation.Watcher)
 	if !server && !node && !db && !pages && !watcher {
-		return commandError("nothing of Paperboat is installed in " + *dir + "; run pbh to set this machine up, or paste the install command from the console")
+		return commandError("nothing of Paperboat is installed in " + dir + "; run pbh to set this machine up, or paste the install command from the console")
 	}
-	found, err := componentContainers(*dir, "")
+	found, err := componentContainers(dir, "")
 	if err != nil && (server || db || pages) {
 		return err // a node alone with both turned off has no part to check
 	}
-	problems := checkParts(ctx, *dir, found, execCommander, database.Running, out)
-	if watcher && report.CannotTell(*dir) {
+	problems := checkParts(ctx, dir, found, execCommander, database.Running, out)
+	if watcher && report.CannotTell(dir) {
 		problems++
 		fmt.Fprintln(out, "FIX  "+report.NoMail)
 	}
@@ -77,41 +92,57 @@ func doctor(ctx context.Context, args []string, out io.Writer) error {
 		if problems == 0 {
 			return nil
 		}
-		return commandError(fmt.Sprintf("%d problem(s) found; fix them and rerun pbh doctor", problems))
+		return problemsFound(problems)
 	}
-	if c, err := containers.LoadServerConfig(*dir); server && err == nil {
-		problems += checkNames(ctx, c.Hosts(), pbhSetting(installation.Address), lookupHost, out)
+	if c, err := containers.LoadServerConfig(dir); server && err == nil {
+		problems += checkNames(ctx, c.Hosts(), pbhSetting(installation.Address), pbhSetting(installation.DNSProvider) != "", lookupHost, out)
 	}
 	if !node {
 		fmt.Fprintln(out, "This machine runs no relay or edge; public tunnel ports need no host setup.")
 		return broken()
 	}
-	c, err := selfhost.ReadConfig(*dir)
+	c, err := selfhost.ReadConfig(dir)
 	if err != nil {
-		return withMessage("read the node's installation in "+*dir+" failed", err)
+		return withMessage("could not read the node's installation in "+dir+"; check that folder and run pbh doctor again", err)
 	}
-	running, err := selfhost.ComponentDirectories(*dir)
+	running, err := selfhost.ComponentDirectories(dir)
 	if err != nil {
 		return err
 	}
 	c.Components = slices.DeleteFunc(c.Components, func(component selfhost.Component) bool { // turned off in the console
-		return !slices.Contains(running, filepath.Join(*dir, component.Capability))
+		return !slices.Contains(running, filepath.Join(dir, component.Capability))
 	})
 	if err := runDoctor(ctx, c, doctorDeps{
 		run:   execCommander,
-		paths: defaultHostPaths(*dir),
+		paths: defaultHostPaths(dir),
 		probe: func(ctx context.Context, transport string, port int, nonce string) (containers.PortProbe, error) {
-			return containers.ProbePort(ctx, *dir, transport, port, nonce)
+			return containers.ProbePort(ctx, dir, transport, port, nonce)
 		},
 		listen: listenTestPort,
 		ingress: func(ctx context.Context, host string) (containers.IngressState, error) {
-			return containers.CheckIngress(ctx, *dir, host)
+			return containers.CheckIngress(ctx, dir, host)
 		},
 		ownServer: server,
 	}, out); err != nil {
 		return err
 	}
 	return broken()
+}
+
+func problemsFound(problems int) error {
+	if problems == 1 {
+		return commandError("1 problem found; fix it and run pbh doctor again")
+	}
+	return commandError(fmt.Sprintf("%d problems found; fix them and run pbh doctor again", problems))
+}
+
+// partRuns says whether a part of this machine runs; container is "" for the database.
+func partRuns(ctx context.Context, name, container string, run commander, databaseRunning func(context.Context) bool) bool {
+	if name == databasePart {
+		return databaseRunning(ctx)
+	}
+	state, err := run(ctx, "docker", "inspect", "-f", "{{.State.Running}}", container)
+	return err == nil && strings.TrimSpace(state) == "true"
 }
 
 // checkParts says for each part on this machine whether it runs, and returns how many problems it found.
@@ -121,14 +152,7 @@ func checkParts(ctx context.Context, dir string, found map[string]string, run co
 		if !here {
 			continue
 		}
-		up := false
-		if name == databasePart {
-			up = databaseRunning(ctx)
-		} else {
-			state, err := run(ctx, "docker", "inspect", "-f", "{{.State.Running}}", container)
-			up = err == nil && strings.TrimSpace(state) == "true"
-		}
-		if up {
+		if partRuns(ctx, name, container, run, databaseRunning) {
 			fmt.Fprintf(out, "ok   the %s is running\n", name)
 			continue
 		}
@@ -137,7 +161,11 @@ func checkParts(ctx context.Context, dir string, found map[string]string, run co
 	}
 	if status, err := containers.ReadServerStatus(dir); err == nil && (status.State == "failed" || status.State == "migrate_failed") {
 		problems++
-		fmt.Fprintf(out, "FIX  the server says %s: %s; run pbh logs server\n", status.State, status.Detail)
+		what := "the server failed"
+		if status.State == "migrate_failed" {
+			what = "the server's database update failed"
+		}
+		fmt.Fprintf(out, "FIX  %s: %s; run pbh logs server\n", what, status.Detail)
 	}
 	return problems
 }
@@ -145,8 +173,8 @@ func checkParts(ctx context.Context, dir string, found map[string]string, run co
 var lookupHost = net.DefaultResolver.LookupHost // tests replace it
 
 // checkNames says for each name of this machine whether its DNS record is there and leads here, and returns how many do not. address is
-// empty or a name when this machine's own is not known.
-func checkNames(ctx context.Context, hosts []string, address string, lookup func(context.Context, string) ([]string, error), out io.Writer) (problems int) {
+// empty or a name when this machine's own is not known; automatic is whether Paperboat makes the records at a DNS company.
+func checkNames(ctx context.Context, hosts []string, address string, automatic bool, lookup func(context.Context, string) ([]string, error), out io.Writer) (problems int) {
 	own, ownErr := netip.ParseAddr(address)
 	for _, host := range hosts {
 		found, err := lookup(ctx, host)
@@ -156,18 +184,35 @@ func checkNames(ctx context.Context, hosts []string, address string, lookup func
 		})
 		if missing := (*net.DNSError)(nil); errors.As(err, &missing) && missing.IsNotFound || err == nil && len(found) == 0 {
 			problems++
-			fmt.Fprintf(out, "FIX  %s has no DNS record. Paperboat makes it itself: pbh logs server says what your DNS company answers\n", host)
+			if automatic {
+				fmt.Fprintf(out, "FIX  %s has no DNS record. Paperboat makes it itself: pbh logs server says what your DNS company answers\n", host)
+			} else {
+				fmt.Fprintf(out, "FIX  %s has no DNS record. Add one at your DNS company that points at this machine's public address\n", host)
+			}
 		} else if err != nil {
 			problems++
 			fmt.Fprintf(out, "FIX  %s could not be looked up: %v\n", host, err)
 		} else if ownErr == nil && !here {
 			problems++
-			fmt.Fprintf(out, "FIX  %s leads to %s, not to this machine (%s). Paperboat never changes a record it did not make: delete that one at your DNS company\n", host, strings.Join(found, ", "), own)
+			elsewhere := "Change that record at your DNS company"
+			if automatic {
+				elsewhere = "Paperboat never changes a record it did not make: delete that one at your DNS company"
+			}
+			fmt.Fprintf(out, "FIX  %s leads to %s, not to this machine (%s). %s\n", host, strings.Join(found, ", "), own, elsewhere)
 		} else {
 			fmt.Fprintf(out, "ok   %s leads to %s\n", host, strings.Join(found, ", "))
 		}
 	}
 	return problems
+}
+
+// fix is what to do on a machine with a node alone, or with the server beside it, where pbh install is refused and pbh apply
+// leaves the host's network as it is.
+func (d doctorDeps) fix(node, server string) string {
+	if d.ownServer {
+		return server
+	}
+	return node
 }
 
 // runDoctor checks what an edge with public ports needs from its host and names the first thing missing.
@@ -191,16 +236,16 @@ func runDoctor(ctx context.Context, c selfhost.Config, d doctorDeps, out io.Writ
 		return nil
 	}
 	current, err := currentOutgoing(d.paths.proc)
-	report(err == nil && current == outgoingRange, "outgoing port range is "+outgoingRange+", clear of the public range", fmt.Sprintf("outgoing port range is %q; run pbh install to move it to %s (public tunnel ports %d-%d would collide with outgoing connections)", current, outgoingRange, edgeports.PublicTCPMin, edgeports.PublicTCPMax))
+	report(err == nil && current == outgoingRange, "outgoing port range is "+outgoingRange+", clear of the public range", fmt.Sprintf("outgoing port range is %q, so public tunnel ports %d-%d would collide with outgoing connections; %s", current, edgeports.PublicTCPMin, edgeports.PublicTCPMax, d.fix("run pbh install to move it to "+outgoingRange, "run sudo sysctl -w net.ipv4.ip_local_port_range=\""+outgoingRange+"\" and remove what overrides it in /etc/sysctl.conf or /etc/sysctl.d")))
 	rules := hostFirewallRules(c)
 	kinds := detectFirewalls(ctx, d.run)
 	if len(kinds) == 0 {
 		report(true, "host firewall (none active) lets "+rulesText(rules)+" in", "")
 	}
 	for _, kind := range kinds {
-		report(firewallRulePresent(ctx, d.run, kind, rules), "host firewall ("+kind+") lets "+rulesText(rules)+" in", "the "+kind+" host firewall does not allow "+rulesText(rules)+"; run pbh install as root to add the rule")
+		report(firewallRulePresent(ctx, d.run, kind, rules), "host firewall ("+kind+") lets "+rulesText(rules)+" in", "the "+kind+" host firewall does not allow "+rulesText(rules)+"; "+d.fix("run pbh install to add the rule", "add the rule by hand"))
 	}
-	report(edgeGuardPresent(ctx, d.run), "per-address connection limits are on (nftables table "+edgeGuardTable+")", "per-address connection limits are off; install nftables and run pbh install as root")
+	report(edgeGuardPresent(ctx, d.run), "per-address connection limits are on (nftables table "+edgeGuardTable+")", "per-address connection limits are off; install nftables and "+d.fix("run pbh install", "run pbh restart"))
 	nonce := probeNonce()
 	port, stop, err := d.listen(nonce)
 	if err != nil {
@@ -214,7 +259,7 @@ func runDoctor(ctx context.Context, c selfhost.Config, d doctorDeps, out io.Writ
 			report(false, "", "the control plane could not check "+name+" ("+shown(err)+"); check the node is claimed and the service runs, then rerun pbh doctor")
 			continue
 		}
-		report(result.Reachable, d.open(name), reachabilityAdvice(name, result.Detail, rules))
+		report(result.Reachable, d.open(name), reachabilityAdvice(name, result.Detail, rules, d.fix("run pbh install to open "+rulesText(rules)+" (or add the rule by hand)", "add "+rulesText(rules)+" by hand")))
 	}
 	listeners(ctx, c, d, true, out, report)
 	state, err := d.ingress(ctx, c.EndpointHost)
@@ -227,7 +272,7 @@ func runDoctor(ctx context.Context, c selfhost.Config, d doctorDeps, out io.Writ
 		fmt.Fprintln(out, cloudFirewall(c))
 	}
 	if problems > 0 {
-		return commandError(fmt.Sprintf("%d problem(s) found; fix them and rerun pbh doctor", problems))
+		return problemsFound(problems)
 	}
 	return nil
 }
@@ -295,30 +340,38 @@ func nodePortAdvice(name, transport string, port int, capability, detail string)
 	case "timeout":
 		return prefix + "timed out, usually a cloud firewall drop; allow inbound " + rule + " from anywhere (security group, security list or VPC firewall)"
 	case "refused":
-		return prefix + "connection refused, so the host answered but nothing listens there; run pbh status and check the " + capability + " service"
+		return prefix + "connection refused; nothing listens on that port. Run pbh logs " + partOf(capability) + " to see why"
 	case "unreachable":
 		return prefix + "rejected by the network (unreachable), usually the host firewall or routing; see the host firewall check above, or allow inbound " + rule + " by hand"
 	case "not_public":
-		return prefix + "the registered endpoint host does not resolve to a public address; fix --endpoint-host"
+		return prefix + "the registered endpoint host does not resolve to a public address; point its DNS record at this machine's public IP address"
 	default:
 		return prefix + "check result '" + detail + "'; verify the endpoint host and firewalls"
 	}
 }
 
+// partOf is the part of this machine that runs a capability: the edge is stored as "tunnel".
+func partOf(capability string) string {
+	if capability == "tunnel" {
+		return "edge"
+	}
+	return capability
+}
+
 // reachabilityAdvice turns what the control plane saw into the rule that is missing.
-func reachabilityAdvice(name, detail string, rules []firewallRule) string {
+func reachabilityAdvice(name, detail string, rules []firewallRule, openHost string) string {
 	prefix := name + " is not reachable from the control plane: "
 	switch detail {
 	case "timeout":
 		return prefix + "timed out, usually a cloud firewall drop; add " + cloudRule(rules) + " (security group, security list or VPC firewall)"
 	case "unreachable":
-		return prefix + "rejected by the network (unreachable), usually this host's firewall or routing; run pbh install as root to open " + rulesText(rules) + " (or add the rule by hand)"
+		return prefix + "rejected by the network (unreachable), usually this host's firewall or routing; " + openHost
 	case "refused":
 		return prefix + "the host answered but nothing listened; another firewall layer or a port forward is in the way"
 	case "nonce_mismatch":
 		return prefix + "something else answered on that port; check for a proxy or NAT in front of this host"
 	case "not_public":
-		return prefix + "the registered endpoint host does not resolve to a public address; fix --endpoint-host"
+		return prefix + "the registered endpoint host does not resolve to a public address; point its DNS record at this machine's public IP address"
 	default:
 		return prefix + "check result '" + detail + "'; verify the endpoint host and firewalls"
 	}

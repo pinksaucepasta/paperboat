@@ -32,16 +32,21 @@ class ServiceImageContractTest(unittest.TestCase):
         # A server built without it does not start in production; the release checks it before anything is built.
         self.assertEqual(arguments["PAPERBOAT_DEFAULT_RELEASE_BASE_URL"], "${{ needs.release-authority.outputs.release_base_url }}")
         self.assertEqual(arguments["PAPERBOAT_DEFAULT_LOCAL_ACCESS_DOMAIN"], "${{ needs.release-authority.outputs.local_access_domain }}")
+        self.assertEqual(arguments["PAPERBOAT_DEFAULT_SSH_ENDINGS"], "${{ needs.release-authority.outputs.ssh_endings }}")
         authority = workflow["jobs"]["release-authority"]
+        self.assertEqual(authority["outputs"]["ssh_endings"], "${{ steps.endpoints.outputs.ssh_endings }}")
         self.assertEqual(authority["outputs"]["local_access_domain"], "${{ steps.endpoints.outputs.local_access_domain }}")
         self.assertEqual(authority["outputs"]["release_base_url"], "${{ steps.endpoints.outputs.release_base_url }}")
         endpoints = next(step["run"] for step in authority["steps"] if step.get("id") == "endpoints")
         script = endpoints.split("<<'PY' >> \"$GITHUB_OUTPUT\"\n", 1)[1].rsplit("PY", 1)[0]
         values = {"SERVER_URL": "https://api.example.test", "RELEASE_URL": "https://get.example.test/tuf", "RELEASE_HOST": "host.example.test",
-                  "LOCAL_ACCESS_DOMAIN": "local.example.test"}
+                  "LOCAL_ACCESS_DOMAIN": "local.example.test", "SSH_ENDINGS": "box.example.test,exampleboat"}
         check = lambda env: subprocess.run([sys.executable, "-c", script], env=env, capture_output=True, text=True)
         self.assertIn("release_base_url=https://get.example.test\n", check(values).stdout)
         self.assertIn("local_access_domain=local.example.test\n", check(values).stdout)
+        self.assertIn("ssh_endings=box.example.test,exampleboat\n", check(values).stdout)
+        for refused in ("", "box.example.test exampleboat", "box.example.test,"):
+            self.assertIn("PAPERBOAT_DEFAULT_SSH_ENDINGS is required", check({**values, "SSH_ENDINGS": refused}).stderr)
         for refused in ("", "https://local.example.test", "local"):
             self.assertIn("PAPERBOAT_DEFAULT_LOCAL_ACCESS_DOMAIN is required", check({**values, "LOCAL_ACCESS_DOMAIN": refused}).stderr)
         self.assertIn("PAPERBOAT_DEFAULT_RELEASE_URL is required", check({**values, "RELEASE_URL": ""}).stderr)
@@ -63,7 +68,7 @@ class ServiceImageContractTest(unittest.TestCase):
         jobs = release["jobs"]
         images, public, selfhost = jobs["service-containers"], jobs["service-containers-public"], jobs["selfhost-release"]
         gate, publication = jobs["fleet-deployed"], jobs["release-publication"]
-        # tag -> images -> (oracle: deploy/release.py) -> publish run: the images wait for nothing but the source check.
+        # tag -> images -> (tools/release/release.py) -> publish run: the images wait for nothing but the source check.
         self.assertEqual(images["needs"], "release-authority")
         self.assertIn("github.event_name == 'push'", images["if"])
         self.assertEqual(images["permissions"]["packages"], "write")
@@ -100,14 +105,14 @@ class ServiceImageContractTest(unittest.TestCase):
         self.assertEqual(selfhost["permissions"]["packages"], "read")
         self.assertTrue(any(step.get("uses", "").startswith("docker/login-action@") for step in selfhost["steps"]))
         self.assertIn("visibility", public["steps"][0]["run"])
-        # Only the release path starts them: the manual runs (action console-build, quick-update, final-recheck) skip release-authority.
+        # Only the release path starts them: the manual run console-build skips release-authority.
         authority = release["jobs"]["release-authority"]["if"]
         self.assertIn("github.event_name == 'push'", authority)
         self.assertIn("inputs.action == 'release'", authority)
         self.assertEqual(release[True]["workflow_dispatch"]["inputs"]["action"]["default"], "release")
-        for name in ("console-build", "quick-update-plan", "final-recheck-plan"):
-            self.assertIn("inputs.action ==", release["jobs"][name]["if"])
-            self.assertNotIn("release-authority", str(release["jobs"][name].get("needs", "")))
+        console = release["jobs"]["console-build"]
+        self.assertIn("inputs.action ==", console["if"])
+        self.assertNotIn("release-authority", str(console.get("needs", "")))
 
     def test_the_signed_package_names_the_digests_the_tag_run_pushed(self):
         jobs = yaml.safe_load((ROOT / ".github/workflows/release.yml").read_text())["jobs"]

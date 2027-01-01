@@ -11,11 +11,9 @@ import (
 	"tailscale.com/net/netmon"
 )
 
-// Android refuses net.Interfaces to apps (netlink RTM_GETLINK is denied from API 30), so without help netmon sees no
-// network interface and the peer transport publishes no endpoint. An app lists its interfaces itself
-// (java.net.NetworkInterface) and hands them over here, as tailscale-android does (libtailscale/tailscale.go:43
-// RegisterInterfaceGetter, libtailscale/net.go:45 getInterfaces, android/.../App.kt:390 getInterfacesAsJson). The
-// parser follows libtailscale/ifaceparse/ifaceparse.go.
+// Android refuses net.Interfaces to apps (netlink RTM_GETLINK is denied from API 30), so without help netmon sees
+// no network interface and the peer transport publishes no endpoint. An app lists its interfaces itself
+// (java.net.NetworkInterface) and hands them over here.
 
 // maxInterfaceList bounds the app's list; a phone has a few dozen interfaces at most.
 const maxInterfaceList = 1 << 20

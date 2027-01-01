@@ -14,7 +14,7 @@ type Browser string
 const (
 	BrowserPaperboat Browser = "paperboat"   // Paperboat's PAC is set
 	BrowserOther     Browser = "other_proxy" // another proxy or PAC is in use, and stays
-	BrowserNoDesktop Browser = "no_desktop"  // no desktop setting Paperboat knows (Linux without a GNOME-family session)
+	BrowserNoDesktop Browser = "no_desktop"  // no graphical session (Linux)
 	BrowserUnset     Browser = "not_set"
 )
 

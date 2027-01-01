@@ -35,21 +35,21 @@ const sources = {
 export const cloudflare: Product = {
   slug: "cloudflare-tunnel",
   label: "Cloudflare Tunnel",
-  tagline: "Your own domain with two CNAME records. Your DNS stays where it is.",
+  tagline: "Tunnels with sign-in on your own domain, and your DNS stays where it is.",
   description: "Paperboat vs Cloudflare Tunnel: tunnels on any DNS provider, plus terminals, SSH, files and secrets.",
   verdict:
     "Cloudflare Tunnel and Cloudflare One publish services and private networks through Cloudflare's network, with policies, logs and filtering for organizations. Paperboat gives developers terminals, SSH, files, secrets and tunnels on their own machines; the two run side by side.",
   pickThem: [
     "You want Cloudflare's CDN, WAF and DDoS protection in front of a public site.",
-    "Your domain already uses Cloudflare DNS.",
-    "You need a company-wide Zero Trust setup: identity policies, device checks and web filtering.",
-    "You need a client for iOS as well as Android.",
+    "You need device posture checks and web filtering for a whole company.",
+    "You need a client for iOS.",
+    "You want SSH, VNC and RDP desktops in a browser under one login.",
   ],
   pickUs: [
-    "Your DNS is at another provider and you want a tunnel on your own domain with two CNAME records.",
+    "You want a tunnel on your own domain while your DNS stays at its provider.",
     "You want terminals that keep running and replay what you missed, with SSH, files and secrets in the same tool.",
-    "You want end-to-end encrypted connections between your machines, direct when possible.",
-    "You want to run the tunnel server yourself.",
+    "You want end-to-end encrypted private access between your machines, direct when possible.",
+    "You want to run it all on your own servers, free.",
   ],
   glance: [
     {
@@ -65,15 +65,15 @@ export const cloudflare: Product = {
     {
       label: "Keep your DNS where it is",
       them: {
-        text: "The domain must be on Cloudflare; a CNAME setup is Business or Enterprise",
+        text: "Domain on Cloudflare; CNAME from Business",
         source: sources.partialSetup,
       },
-      us: "Two CNAMEs at any DNS provider, certificates issued for you.",
+      us: "Yes, with any DNS provider",
     },
     {
       label: "Protocols",
       them: { text: "HTTP, HTTPS, TCP, SSH, RDP and SMB", source: sources.routing },
-      us: "HTTP/1–3, WebSocket, gRPC, TLS passthrough, TCP and UDP.",
+      us: "HTTP/1–3, WebSocket, gRPC, TLS, TCP, UDP",
     },
     {
       label: "From a browser",
@@ -81,9 +81,9 @@ export const cloudflare: Product = {
       us: "Yes, in the web console.",
     },
     {
-      label: "Keeps running when you disconnect",
+      label: "Runs on when you disconnect",
       them: { text: "No", source: sources.sshBrowser },
-      us: "Yes, sessions keep running on the machine.",
+      us: "Yes, on the machine",
     },
     {
       label: "Keys handled for you",
@@ -91,25 +91,25 @@ export const cloudflare: Product = {
       us: "Yes, keys and host trust handled.",
     },
     {
-      label: "Machines reach each other",
+      label: "Between your machines",
       them: { text: "Through Cloudflare Mesh", source: sources.mesh },
       us: "Yes, encrypted end to end.",
     },
     {
       label: "Run it yourself",
-      them: { text: "The open-source cloudflared connector only", source: sources.downloads },
-      us: "Your own region: tunnels and relay.",
+      them: { text: "Only the open-source connector", source: sources.downloads },
+      us: "All of it, free, or only your own region",
     },
     {
       label: "How you pay",
-      them: { text: "Free to 50 users, then $7 per user a month", source: sources.pricing },
-      us: "By bandwidth through our servers; Team per seat.",
+      them: { text: "Free to 50 users, then $7 a user a month", source: sources.pricing },
+      us: "By bandwidth; Team per seat",
     },
   ],
   gains: [
     {
       title: "Tunnels on any DNS provider",
-      body: "Add two CNAME records wherever your DNS is hosted. Paperboat checks them and issues the certificate.",
+      body: "Add the records Paperboat shows wherever your DNS is hosted. Paperboat checks them and issues the certificate.",
     },
     {
       title: "Terminals that keep running",
@@ -121,11 +121,11 @@ export const cloudflare: Product = {
     },
     {
       title: "Tunnels you can inspect",
-      body: "pb 3000 shares a port as a public link, or one for just you or your team. Inspect and replay the requests.",
+      body: "pb 3000 shares a port as a link for just you, listed people, your team or, from Pro, anyone. Read the request logs and replay requests.",
     },
     {
-      title: "A region of your own",
-      body: "Run the tunnel server on your own machine, on every plan, so visitors reach a server you control.",
+      title: "Your own servers",
+      body: "Self-host all of Paperboat, free, or only a relay and edge beside our cloud, so visitors reach a server you control.",
     },
   ],
   theyWin: [
@@ -135,13 +135,13 @@ export const cloudflare: Product = {
       source: sources.tunnel,
     },
     {
-      title: "A full Zero Trust suite",
-      body: "Cloudflare One adds identity and device policies, SAML and OIDC sign-in with SCIM, web filtering and logs. The Free plan covers up to 50 users.",
+      title: "Company-wide Zero Trust",
+      body: "Cloudflare One adds device posture policies and web filtering beside SAML and OIDC sign-in with SCIM. The Free plan covers up to 50 users.",
       source: sources.pricing,
     },
     {
       title: "Clients for phones",
-      body: "The Cloudflare One Client runs on iOS, Android and ChromeOS as well as Linux, macOS and Windows. Paperboat has an early Android app and no iOS app yet.",
+      body: "The Cloudflare One Client runs on iOS, Android and ChromeOS as well as Linux, macOS and Windows. Paperboat has an Android app and no iOS app.",
       source: sources.infraApps,
     },
     {
@@ -157,7 +157,7 @@ export const cloudflare: Product = {
     terminal_replay: ["No", "sshBrowser"],
     terminal_browser: ["Yes, browser-rendered SSH, VNC and RDP", "sshBrowser"],
     terminal_share: ["No", "sshBrowser"],
-    terminal_record: ["Yes, SSH command logs, encrypted with your key", "sshLogs"],
+    terminal_record: ["SSH command logs, encrypted with your key", "sshLogs"],
     terminal_paste: ["No", "sshBrowser"],
     exec: ["Yes, through SSH", "sshLogs"],
     ssh_keys: ["Yes, short-lived certificates", "sshInfra"],
@@ -165,7 +165,7 @@ export const cloudflare: Product = {
     ssh_vscode: ["Not documented", "sshInfra"],
     files_send: ["Yes, scp, sftp and rsync over SSH", "sshInfra"],
     files_inbox: ["No", "tunnel"],
-    files_large: ["Yes, on private routes; public routes limit video", "routing"],
+    files_large: ["Yes; only public routes limit video", "routing"],
     env_secrets: ["No", "tunnel"],
     env_where: ["n/a"],
     config_sync: ["No", "tunnel"],
@@ -175,7 +175,7 @@ export const cloudflare: Product = {
     tunnel_permanent: ["Yes, named tunnels and hostnames", "start"],
     tunnel_domains: ["Yes, on domains added to Cloudflare", "start"],
     tunnel_protocols: ["HTTP, HTTPS, TCP, SSH, RDP, SMB", "routing"],
-    tunnel_dns: ["Domain on Cloudflare; CNAME setup needs Business", "partialSetup"],
+    tunnel_dns: ["Domain on Cloudflare; CNAME from Business", "partialSetup"],
     private_network: ["Yes, through Cloudflare Mesh", "mesh"],
     private_names: ["Private hostnames through routes", "mesh"],
     network_subnet: ["Yes, address ranges behind a tunnel", "cidr"],
@@ -184,16 +184,16 @@ export const cloudflare: Product = {
     containers: ["Yes for cloudflared, as a non-root user", "dockerUpdate"],
     setup_one_line: ["One install command per server", "start"],
     encryption_native: ["Encrypted to Cloudflare's network", "client"],
-    encryption_public: ["Passes through Cloudflare, with WAF and CDN", "tunnel"],
+    encryption_public: ["Passes through Cloudflare, WAF and CDN", "tunnel"],
     teams: ["Yes, user seats in Cloudflare One", "seats"],
     sso: ["Yes, SAML and OIDC; SCIM 2.0", "scim"],
     audit_log: ["Yes; Access logs kept 24 hours on Free", "logs"],
-    audit_stream: ["Yes, Logpush; most datasets need a paid plan", "logpush"],
-    record_archive: ["SSH logs: download, or Logpush on Enterprise", "sshLogs"],
+    audit_stream: ["Yes, Logpush; most datasets on paid plans", "logpush"],
+    record_archive: ["SSH logs: download, Logpush on Enterprise", "sshLogs"],
     machine_approval: ["Yes, device enrollment rules", "sshInfra"],
     access_rules: ["Yes, Allow and Block policies", "policies"],
     api_tokens: ["Yes, Cloudflare API tokens", "token"],
-    selfhost: ["The open-source cloudflared connector only", "downloads"],
+    selfhost: ["Only the open-source connector", "downloads"],
     outage: ["Traffic runs through Cloudflare's network", "tunnel"],
     updates: ["n/a"],
     automation: ["Yes, REST API and API tokens", "start"],
@@ -215,7 +215,7 @@ export const cloudflare: Product = {
     { text: "Install Paperboat on each machine that runs cloudflared and sign in." },
     { text: "Create a Paperboat tunnel route for each published application, pointing at the same local port." },
     {
-      text: "Add your domain to the route, then point its CNAME records at the targets Paperboat shows. DNS can stay at Cloudflare.",
+      text: "Add your domain to the route, then create the DNS records Paperboat shows. DNS can stay at Cloudflare.",
       code: "pb tunnel route add api --name web --to http://localhost:3000\npb tunnel domain add api api.example.com --route web",
     },
     { text: "Use your Paperboat SSH host names in place of the cloudflared line in your SSH config." },
@@ -224,15 +224,15 @@ export const cloudflare: Product = {
   faq: [
     {
       q: "Do I have to move my domain off Cloudflare?",
-      a: "No. Paperboat needs two CNAME records at whichever DNS provider you use, Cloudflare included.",
+      a: "No. Add the records Paperboat shows at whichever DNS provider you use, Cloudflare included.",
     },
     {
       q: "Can Paperboat replace Cloudflare Access?",
-      a: "For your own machines, yes: a policy file with groups, tags and deny rules decides who reaches which machine and port. It doesn't include Cloudflare's web filtering.",
+      a: "For your own machines and apps, yes: a policy file with groups, tags and deny rules decides who reaches which machine and port, and tunnels ask for sign-in. It doesn't include web filtering.",
     },
     {
       q: "Is a Quick Tunnel the same as pb 3000?",
-      a: "Both give a link in one command. A Quick Tunnel is a random trycloudflare.com address with no uptime guarantee; pb 3000 gives a link you can open to everyone, yourself or your team, and make permanent.",
+      a: "Both give a link in one command. A Quick Tunnel is a random trycloudflare.com address with no uptime guarantee; pb 3000 gives a link for yourself, listed people, your team or, from Pro, everyone, which you can make permanent.",
     },
     {
       q: "Is traffic end-to-end encrypted?",

@@ -25,8 +25,8 @@ func walkSigned(t reflect.Type, seen map[reflect.Type]bool, visit func(reflect.T
 	}
 }
 
-// The release guard: a field added to a signed type without a minimum capability version would reach every released
-// client, which strictly decodes the document and rejects it whole (incident 2026-11-19, home_relay).
+// A field added to a signed type without a minimum capability version would reach every released client,
+// which strictly decodes the document and rejects it whole.
 func TestEverySignedFieldHasAMinimumCapabilityVersion(t *testing.T) {
 	fields := map[string]bool{}
 	walkSigned(reflect.TypeOf(Configuration{}), map[reflect.Type]bool{}, func(st reflect.Type) {

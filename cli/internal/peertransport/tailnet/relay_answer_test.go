@@ -11,8 +11,8 @@ import (
 	"tailscale.com/net/stun"
 )
 
-// F21-49: a network that returns without a link change is noticed from the first relay STUN answer, within about one
-// probe interval, and the API is not asked for it.
+// A network that returns without a link change is noticed from the first relay STUN answer, within about one probe
+// interval, and the API is not asked for it.
 func TestRelayAnswerIsNoticedSoonAfterTheNetworkReturns(t *testing.T) {
 	relay, err := net.ListenUDP("udp", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1)})
 	if err != nil {

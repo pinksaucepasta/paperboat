@@ -151,3 +151,43 @@ func TestCertificateForTheBareDomainNeedsOnlyTheOwnedGateway(t *testing.T) {
 		t.Fatal("the bare-domain certificate outlived the gateway")
 	}
 }
+
+// An app on another device is served under its short name, its device's and its full name, and under no other.
+func TestCertificatesOfAnAppOnAnotherDevice(t *testing.T) {
+	g, owner := certificateGuard(t)
+	names := []string{"blog.local.example.test", "blog.nas.local.example.test", "blog.nas.laptop.local.example.test"}
+	for _, name := range names {
+		g.aliases[owner][name] = splitdns.BrowserGatewayHostname
+	}
+	for _, name := range names {
+		bundle, err := g.certificate(t.Context(), owner, "owner", name)
+		if err != nil {
+			t.Errorf("%s: %v", name, err)
+			continue
+		}
+		block, _ := pem.Decode(bundle.CertificatePEM)
+		if leaf, err := x509.ParseCertificate(block.Bytes); err != nil || leaf.VerifyHostname(name) != nil {
+			t.Errorf("the certificate for %s does not cover it (%v)", name, err)
+		}
+	}
+	for _, name := range []string{"other.nas.laptop.local.example.test", "x.blog.nas.laptop.local.example.test"} {
+		if _, err := g.certificate(t.Context(), owner, "owner", name); err == nil {
+			t.Errorf("a certificate for %s, which nothing serves", name)
+		}
+	}
+}
+
+// What the coordinator registers for an offline machine (443.<machine>, *.<machine> and a short name) is enough for its certificate, and for no
+// other name's.
+func TestCertificateOfAnOfflineMachine(t *testing.T) {
+	g, owner := certificateGuard(t)
+	g.reserved.Names = map[string]string{}
+	if err := g.replaceAliases(t.Context(), owner, "owner", map[string]string{"443.attic.local.example.test": splitdns.BrowserGatewayHostname, "*.attic.local.example.test": "443.attic.local.example.test", "wiki.local.example.test": splitdns.BrowserGatewayHostname}); err != nil {
+		t.Fatal(err)
+	}
+	for host, want := range map[string]bool{"attic.local.example.test": true, "443.nas.attic.local.example.test": true, "wiki.local.example.test": true, "laptop.local.example.test": false} {
+		if _, err := g.certificate(t.Context(), owner, "owner", host); (err == nil) != want {
+			t.Errorf("%s: %v", host, err)
+		}
+	}
+}

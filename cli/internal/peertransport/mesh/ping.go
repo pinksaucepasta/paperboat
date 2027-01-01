@@ -13,8 +13,8 @@ import (
 	"tailscale.com/types/key"
 )
 
-// Ping measures one round trip to peer inside its WireGuard session, over the path its data uses: the peer's engine
-// answers, so a held connection cannot (tailscale ping --tsmp, ~/ref/tailscale wgengine/userspace.go sendTSMPPing).
+// Ping measures one round trip to peer inside its WireGuard session, over the path its data uses: the peer's
+// engine answers, so a held connection cannot.
 func (s *Server) Ping(ctx context.Context, peer key.NodePublic) (time.Duration, error) {
 	s.lb.mu.Lock()
 	addr, ok := s.lb.allowedPeers[peer]

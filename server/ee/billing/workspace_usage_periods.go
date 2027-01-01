@@ -164,9 +164,9 @@ FROM billing_workspace_usage_periods WHERE workspace_id=$1 AND period_start<=$2 
 	}
 	out.seatBytes = sql.NullInt64{Int64: policy.seatBytes(), Valid: true}
 	out.included = sql.NullInt64{Int64: policy.seatBytes() * policy.seats, Valid: true}
-	// G-23: the console GET right after Checkout and the Stripe webhook both open the first window. A plain INSERT
-	// lost that race with 23505 (503 billing_unavailable). ON CONFLICT DO NOTHING makes the loser converge: a
-	// conflicting row this snapshot cannot see aborts with 40001, which InTx retries and the retry then reads the row;
+	// The console GET right after Checkout and the Stripe webhook both open the first window. A plain INSERT
+	// would lose that race with 23505. ON CONFLICT DO NOTHING makes the loser converge: a conflicting row this
+	// snapshot cannot see aborts with 40001, which InTx retries and the retry then reads the row;
 	// a visible one is read back here. Only the creator sends the reset notice.
 	tag, err := tx.Exec(ctx, `INSERT INTO billing_workspace_usage_periods(workspace_id,period_start,period_end,included_bytes,paid,budget_start,seat_bytes) VALUES($1,$2,$3,$4,$5,$6,$7) ON CONFLICT DO NOTHING`, id, out.start, out.end, out.included, out.paid, out.budget, out.seatBytes)
 	if err != nil {

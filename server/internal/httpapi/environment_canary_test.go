@@ -16,7 +16,7 @@ import (
 
 // This checks HTTP opacity, not the vault cryptographic protocol.
 func TestEnvironmentPasswordVaultHTTPPlaintextCanary(t *testing.T) {
-	canary := []byte("task235-private-recovery-canary")
+	canary := []byte("private-recovery-canary")
 	key := make([]byte, 32)
 	if _, err := rand.Read(key); err != nil {
 		t.Fatal(err)

@@ -1,0 +1,157 @@
+---
+/** What holds, name by name: limits, systems, plans. With `heads` it compares two or more things. */
+interface Props {
+  rows: readonly (readonly string[])[]
+  heads?: readonly string[]
+  /** What the table is about, for people who can't see its section. */
+  label: string
+  mono?: boolean
+}
+const { rows, heads, label, mono = false } = Astro.props
+---
+
+<div
+  class:list={["ledger", { mono, compared: heads, pair: heads?.length === 3 }]}
+  style={`--n: ${(rows[0]?.length ?? 2) - 1}`}
+>
+  <table aria-label={label}>
+    {heads && <thead>
+      <tr>
+        {heads.map((head, i) =>
+          i === 0 && !head ? <td></td> : <th scope="col" class:list={{ ours: head === "Paperboat" }}>{head}</th>,
+        )}
+      </tr>
+    </thead>}
+    <tbody>
+      {rows.map(([name, ...cells]) => <tr>
+        <th scope="row" set:html={name} />
+        {cells.map((cell, i) => <td class:list={{ ours: heads?.[i + 1] === "Paperboat" }} data-head={heads?.[i + 1]}>
+          <span set:html={cell} />
+        </td>)}
+      </tr>)}
+    </tbody>
+  </table>
+</div>
+
+<style>
+  .ledger {
+    border-top: 1px solid var(--line);
+  }
+
+  table {
+    width: 100%;
+    table-layout: fixed;
+    border-collapse: collapse;
+    line-height: 1.5;
+  }
+
+  tr + tr > *,
+  tbody tr:first-child > * {
+    border-top: 1px solid var(--line);
+  }
+
+  .ledger:not(.compared) tbody tr:first-child > * {
+    border-top: 0;
+  }
+
+  :is(th, td) {
+    padding: 15px var(--pad) 15px 0;
+    text-align: left;
+    vertical-align: top;
+    overflow-wrap: anywhere;
+  }
+
+  :is(th, td):first-child {
+    padding-left: var(--pad);
+  }
+
+  /* Two things compared: their answers get the room. */
+  .pair tr > :first-child {
+    width: 25%;
+    padding-right: 16px;
+  }
+
+  thead th {
+    font-size: var(--text-small);
+    color: inherit;
+  }
+
+  tbody th {
+    font-weight: 500;
+    color: var(--ink);
+  }
+
+  .ledger:not(.compared) th {
+    width: 30%;
+  }
+
+  /* Our own column stands out. */
+  .compared .ours {
+    background: color-mix(in srgb, var(--cobalt) 7%, transparent);
+    color: var(--ink);
+    font-weight: 500;
+  }
+
+  .compared thead .ours {
+    color: var(--cobalt);
+  }
+
+  .compared :is(th, td) {
+    padding-left: var(--pad);
+  }
+
+  .mono th {
+    font-family: var(--font-mono);
+    font-size: var(--text-ui);
+    font-weight: 400;
+  }
+
+  .ledger :global(a) {
+    color: var(--ink);
+    text-decoration: underline;
+    text-underline-offset: 3px;
+  }
+
+  @media (max-width: 760px) {
+    thead {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+    }
+
+    :is(table, tbody, tr, th, td) {
+      display: block;
+    }
+
+    .ledger tr > * {
+      width: auto !important;
+      padding: 0 var(--pad);
+      border: 0 !important;
+    }
+
+    .ledger tr {
+      padding-block: 14px;
+    }
+
+    .ledger tr + tr {
+      border-top: 1px solid var(--line);
+    }
+
+    .compared td {
+      display: grid;
+      grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+      gap: 16px;
+      margin-top: 6px;
+    }
+
+    .compared .ours {
+      padding-block: 6px;
+    }
+
+    .compared td::before {
+      content: attr(data-head);
+    }
+  }
+</style>

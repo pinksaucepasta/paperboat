@@ -5,6 +5,8 @@ package statedir
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -381,6 +383,21 @@ func TestRootFilesInUserMode(t *testing.T) {
 		if _, err := ReadRootFile(outside, 1); err == nil {
 			t.Errorf("ReadRootFile accepted %q", outside)
 		}
+	}
+}
+
+// Error reporting tells a record it may not read from a broken one.
+func TestReadInstallAsNonRootIsPermissionDenied(t *testing.T) {
+	userModeLayout(t)
+	if err := os.MkdirAll(RootDir(), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(RootDir(), 0); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(RootDir(), 0o700) })
+	if _, err := ReadInstall(); !errors.Is(err, fs.ErrPermission) {
+		t.Fatalf("ReadInstall = %v", err)
 	}
 }
 

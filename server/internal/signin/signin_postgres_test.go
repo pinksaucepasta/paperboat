@@ -2,7 +2,9 @@ package signin
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"fmt"
 	"net/url"
 	"os"
 	"strings"
@@ -11,16 +13,22 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/pinksaucepasta/paperboat/server/internal/accountdeletion"
 	"github.com/pinksaucepasta/paperboat/server/internal/audit"
 	"github.com/pinksaucepasta/paperboat/server/internal/auth"
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
 	"github.com/pinksaucepasta/paperboat/server/internal/credentials"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
+	"github.com/pinksaucepasta/paperboat/server/internal/oidclogin"
+	"github.com/pinksaucepasta/paperboat/server/internal/oidclogin/oidclogintest"
 	"github.com/pinksaucepasta/paperboat/server/internal/operatorauth"
+	"github.com/pinksaucepasta/paperboat/server/internal/passkeys"
 	"github.com/pinksaucepasta/paperboat/server/internal/planlimits"
 	"github.com/pinksaucepasta/paperboat/server/internal/signinlinks"
 	"github.com/pinksaucepasta/paperboat/server/internal/signinrules"
 	"github.com/pinksaucepasta/paperboat/server/internal/teams"
+	"github.com/pinksaucepasta/paperboat/server/internal/transactionalmail/mailtest"
+	"github.com/pinksaucepasta/paperboat/server/internal/usermachines"
 )
 
 const (
@@ -28,6 +36,7 @@ const (
 	testPassword = "a long enough test password"
 	console      = "https://console.example.test"
 	panel        = "https://admin.example.test"
+	api          = "https://api.example.test"
 )
 
 func testService(t *testing.T) (*Service, context.Context) {
@@ -58,11 +67,19 @@ func testService(t *testing.T) (*Service, context.Context) {
 	authService.UseOwnAccounts()
 	devices := auth.NewDeviceService(store, audit.NewWriter(store), config.Default().CLIAuth, keys)
 	devices.UseOwnAccounts()
+	devices.ConfigureAuthorizationEncryptionKey(testKey)
 	teamService := teams.NewService(store)
 	teamService.UseLinks()
 	s := &Service{Store: store, Auth: authService, Devices: devices, Operators: &operatorauth.Service{Store: store, SecretKey: testKey, OwnAccounts: true},
-		Teams: teamService, Key: testKey, ConsoleOrigin: console, AdminOrigin: panel, HTTP: ProviderClient()}
-	s.Operators.Changed = s.OperatorChangedTx
+		Accounts: accountdeletion.New(store, usermachines.New(store, audit.NewWriter(store), usermachines.Policy{}, nil), config.Default().Mail),
+		Teams:    teamService, Key: testKey, ConsoleOrigin: console, AdminOrigin: panel, PublicBaseURL: api, OIDC: &oidclogin.Client{HTTP: ProviderClient(), Key: testKey}}
+	s.Operators.Changed, s.Operators.Notice = s.OperatorChangedTx, s.AdminPanelNoticeTx
+	if s.Passkeys, err = passkeys.Console(console); err != nil {
+		t.Fatal(err)
+	}
+	if s.Operators.Passkeys, err = passkeys.Admin(panel); err != nil {
+		t.Fatal(err)
+	}
 	t.Cleanup(func() {
 		_, _ = store.Pool().Exec(context.Background(), `DELETE FROM paperboat.installation_settings WHERE name='sign_in'`)
 	})
@@ -117,7 +134,7 @@ func token(t *testing.T, link string) string {
 // enroll turns the second factor on and returns a clock-free way to make its codes.
 func (s *Service) enroll(t *testing.T, ctx context.Context, p Person) (secret string, recovery []string, out Outcome) {
 	t.Helper()
-	setup, err := s.SetupFactor(ctx, p)
+	setup, err := s.SetupFactor(ctx, p, Proof{Password: testPassword})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -130,9 +147,9 @@ func (s *Service) enroll(t *testing.T, ctx context.Context, p Person) (secret st
 	return setup.Secret, recovery, out
 }
 
-func TestAWrongPasswordAnUnknownAddressAndALockedAccountGetOneAnswer(t *testing.T) {
+func TestAWrongPasswordAnUnknownAddressAndALockedNetworkGetOneAnswer(t *testing.T) {
 	s, ctx := testService(t)
-	_, email := s.account(t, ctx)
+	id, email := s.account(t, ctx)
 	if _, err := s.PasswordSignIn(ctx, address("nobody"), testPassword); err != ErrWrongCredentials {
 		t.Fatalf("unknown address: %v", err)
 	}
@@ -142,9 +159,17 @@ func TestAWrongPasswordAnUnknownAddressAndALockedAccountGetOneAnswer(t *testing.
 		}
 	}
 	if _, err := s.PasswordSignIn(ctx, email, testPassword); err != ErrWrongCredentials {
-		t.Fatalf("a locked account must answer like a wrong password: %v", err)
+		t.Fatalf("a locked network must get the answer to a wrong password: %v", err)
 	}
-	if _, err := s.Store.Pool().Exec(ctx, `UPDATE paperboat.user_credentials SET locked_until=now()-interval '1 second' WHERE user_id=(SELECT id FROM paperboat.users WHERE primary_email=$1)`, email); err != nil {
+	// Whoever knows only the address keeps nobody out: the owner signs in from another network, and that frees no other one.
+	elsewhere := audit.WithClient(ctx, audit.Client{IP: "198.51.100.9"})
+	if out, err := s.PasswordSignIn(elsewhere, email, testPassword); err != nil || out.State != StateSignedIn {
+		t.Fatalf("the owner on another network: %+v %v", out, err)
+	}
+	if _, err := s.PasswordSignIn(ctx, email, testPassword); err != ErrWrongCredentials {
+		t.Fatalf("the stranger's network after the owner signed in: %v", err)
+	}
+	if _, err := s.Store.Pool().Exec(ctx, `UPDATE paperboat.auth_rate_limits SET window_start=now()-interval '1 second' WHERE bucket_key LIKE 'wrong-password:user_credentials:'||$1||':from:%'`, id); err != nil {
 		t.Fatal(err)
 	}
 	out, err := s.PasswordSignIn(ctx, strings.ToUpper(email), testPassword)
@@ -158,6 +183,93 @@ func TestAWrongPasswordAnUnknownAddressAndALockedAccountGetOneAnswer(t *testing.
 	}
 	if client != "Firefox on Linux" || from != "203.0.113.7" || days < 29.9 || days > 30.1 {
 		t.Fatalf("session: %q %q %v days", client, from, days)
+	}
+}
+
+// A hundred wrong passwords in an hour, from however many networks, lock the account itself.
+func TestGuessesFromManyNetworksLockTheAccount(t *testing.T) {
+	s, ctx := testService(t)
+	id, email := s.account(t, ctx)
+	from := func(n int) context.Context {
+		return audit.WithClient(ctx, audit.Client{IP: fmt.Sprintf("2001:db8:0:%x::1", n)})
+	}
+	if _, err := s.PasswordSignIn(from(1), email, "not the password"); err != ErrWrongCredentials {
+		t.Fatal(err)
+	}
+	if _, err := s.Store.Pool().Exec(ctx, `UPDATE paperboat.auth_rate_limits SET request_count=98 WHERE bucket_key='wrong-password:user_credentials:'||$1||':all'`, id); err != nil {
+		t.Fatal(err)
+	}
+	for n, last := range []bool{false, true} {
+		if _, err := s.PasswordSignIn(from(10+n), email, "not the password"); err != ErrWrongCredentials {
+			t.Fatal(err)
+		}
+		out, err := s.PasswordSignIn(from(20+n), email, testPassword)
+		if last && err != ErrWrongCredentials || !last && (err != nil || out.State != StateSignedIn) {
+			t.Fatalf("after %d wrong passwords: %+v %v", 99+n, out, err)
+		}
+	}
+	// A new password through a link ends that lock.
+	reset, err := s.ResetLink(ctx, "operator_test", "admin", id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = s.UseLink(ctx, LinkUse{Token: token(t, reset.URL), Password: testPassword}); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := s.PasswordSignIn(from(10), email, testPassword); err != nil || out.State != StateSignedIn {
+		t.Fatalf("after a new password: %+v %v", out, err)
+	}
+	// A signed-in person's wrong password counts for the account, wherever they are.
+	other, email := s.account(t, ctx)
+	for n := range credentials.MaxFailures {
+		if err := s.ChangePassword(from(30+n), other, "", Proof{Password: "not the password"}, testPassword+" 2"); err != ErrWrongCredentials {
+			t.Fatal(err)
+		}
+	}
+	if _, err := s.PasswordSignIn(from(40), email, testPassword); err != ErrWrongCredentials {
+		t.Fatalf("after five wrong present passwords: %v", err)
+	}
+}
+
+// A mailed link proves the address, so wrong passwords count no more. Wrong codes do: a mailbox alone must not go on guessing them.
+func TestAMailedNewPasswordEndsTheLockOfPasswordsAndNotOfCodes(t *testing.T) {
+	s, ctx := testService(t)
+	elsewhere := audit.WithClient(ctx, audit.Client{IP: "198.51.100.9"})
+	id, email := s.account(t, ctx)
+	if _, err := s.Store.Pool().Exec(ctx, `UPDATE paperboat.users SET email_verified=true WHERE id=$1`, id); err != nil {
+		t.Fatal(err)
+	}
+	secret, _, _ := s.enroll(t, ctx, Person{UserID: id})
+	for range credentials.MaxFailures {
+		_, _ = s.PasswordSignIn(ctx, email, "not the password")
+	}
+	waits, err := s.PasswordSignIn(elsewhere, email, testPassword)
+	if err != nil || waits.State != stepFactor {
+		t.Fatalf("%+v %v", waits, err)
+	}
+	for range credentials.MaxFailures {
+		_, _ = s.VerifyFactor(elsewhere, waits.Session.Token, waits.Session.CSRFToken, "000000")
+	}
+	var link string
+	if err = s.Store.InTx(ctx, func(ctx context.Context, tx *db.Tx) (err error) {
+		link, err = signinlinks.CreateTx(ctx, tx, signinlinks.Link{Kind: signinlinks.Reset, Email: email, UserID: id, Mailed: true, CreatedBy: "forgot", ExpiresAt: time.Now().Add(time.Minute)})
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	out, err := s.UseLink(ctx, LinkUse{Token: link, Password: testPassword})
+	if err != nil || out.State != stepFactor {
+		t.Fatalf("%+v %v", out, err)
+	}
+	code, _ := credentials.TOTPCode(secret, time.Now())
+	if _, err = s.VerifyFactor(ctx, out.Session.Token, out.Session.CSRFToken, code); !errors.Is(err, credentials.ErrLocked) {
+		t.Fatalf("the lock of the wrong codes: %v", err)
+	}
+	if _, err = s.Store.Pool().Exec(ctx, `UPDATE paperboat.user_credentials SET locked_until=now()-interval '1 second' WHERE user_id=$1`, id); err != nil {
+		t.Fatal(err)
+	}
+	if out, err = s.PasswordSignIn(ctx, email, testPassword); err != nil || out.State != stepFactor {
+		t.Fatalf("the network of the wrong passwords: %+v %v", out, err)
 	}
 }
 
@@ -286,7 +398,7 @@ func TestRegistrationFollowsTheRules(t *testing.T) {
 		t.Fatalf("a domain needs a proven address, and without mail nothing proves it: %v", err)
 	}
 	s.set(t, func(r *signinrules.Rules) {
-		r.Registrations, r.RegistrationList = signinrules.RegistrationsList, []string{"203.0.113.0/24"}
+		r.Registrations, r.RegistrationList, r.AutomaticApproval = signinrules.RegistrationsList, []string{"203.0.113.0/24"}, true
 	})
 	email := address("office")
 	out, _, err := s.SignUp(ctx, email, "New", testPassword)
@@ -311,8 +423,10 @@ func TestSignUpWithMailSaysTheSameForAnAddressThatHasAnAccount(t *testing.T) {
 	s, ctx := testService(t)
 	_, taken := s.account(t, ctx)
 	s.Mail = config.Default().Mail
-	s.Mail.SMTPHost, s.Mail.From = "smtp.example.test", "Paperboat <noreply@example.test>"
-	s.set(t, func(r *signinrules.Rules) { r.Registrations = signinrules.RegistrationsEveryone })
+	t.Cleanup(mailtest.On(t, s.Store))
+	s.set(t, func(r *signinrules.Rules) {
+		r.Registrations, r.AutomaticApproval = signinrules.RegistrationsEveryone, true
+	})
 	fresh := address("fresh")
 	for _, email := range []string{taken, fresh} {
 		out, browser, err := s.SignUp(ctx, email, "New", testPassword)
@@ -388,11 +502,11 @@ func TestAFirstPasswordNeedsTheSecondFactor(t *testing.T) {
 	if _, err := s.Store.Pool().Exec(ctx, `UPDATE paperboat.user_credentials SET password_hash=NULL WHERE user_id=$1`, id); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.ChangePassword(ctx, id, "", "", "", testPassword); err != ErrWrongCode {
+	if err := s.ChangePassword(ctx, id, "", Proof{}, testPassword); err != ErrWrongCode {
 		t.Fatalf("without a code: %v", err)
 	}
 	code, _ := credentials.TOTPCode(secret, time.Now())
-	if err := s.ChangePassword(ctx, id, "", "", code, testPassword); err != nil {
+	if err := s.ChangePassword(ctx, id, "", Proof{Code: code}, testPassword); err != nil {
 		t.Fatal(err)
 	}
 	if out, err := s.PasswordSignIn(ctx, email, testPassword); err != nil || out.State != stepFactor {
@@ -432,15 +546,15 @@ func TestAPasswordChangeNeedsTheAuthenticator(t *testing.T) {
 	s.agent(t, ctx, id)
 	const next = "another long test password"
 	for _, code := range []string{"", recovery[0]} {
-		if err := s.ChangePassword(ctx, id, "", testPassword, code, next); err != ErrWrongCode {
+		if err := s.ChangePassword(ctx, id, "", Proof{Password: testPassword, Code: code}, next); err != ErrWrongCode {
 			t.Fatalf("with %q: %v", code, err)
 		}
 	}
 	code, _ := credentials.TOTPCode(secret, time.Now())
-	if err := s.ChangePassword(ctx, id, "", "not the password", code, next); err != ErrWrongCredentials {
+	if err := s.ChangePassword(ctx, id, "", Proof{Password: "not the password", Code: code}, next); err != ErrWrongCredentials {
 		t.Fatalf("wrong password: %v", err)
 	}
-	if err := s.ChangePassword(ctx, id, "", testPassword, code, next); err != nil {
+	if err := s.ChangePassword(ctx, id, "", Proof{Password: testPassword, Code: code}, next); err != nil {
 		t.Fatalf("a wrong password leaves the code unspent: %v", err)
 	}
 	if n := s.count(t, `SELECT count(*) FROM paperboat.user_totp WHERE user_id=$1 AND next_secret_cipher IS NOT NULL`, id); n != 0 {
@@ -485,7 +599,7 @@ func (s *Service) count(t *testing.T, query string, args ...any) (n int) {
 // the person, and nothing of the other's opens it any more.
 func TestTheFirstConfirmedAddressEndsEverythingFromBefore(t *testing.T) {
 	s, ctx := testService(t)
-	f := newIssuer(t)
+	f := oidclogintest.New(t)
 	p := s.provider(t, ctx, f, false, true)
 	id, email := s.account(t, ctx)
 	s.enroll(t, ctx, Person{UserID: id})
@@ -524,6 +638,30 @@ func TestTheFirstConfirmedAddressEndsEverythingFromBefore(t *testing.T) {
  +(SELECT count(*) FROM paperboat.cli_client_sessions WHERE user_id=$1 AND state='active')+(SELECT count(*) FROM paperboat.user_machine_access_sessions WHERE user_id=$1 AND state='active')
  +(SELECT count(*) FROM paperboat.peer_endpoint_certificates WHERE user_id=$1 AND revoked_at IS NULL)`, id); n != 0 {
 		t.Fatalf("%d ways in from before are left", n)
+	}
+}
+
+// An admin whose address was never confirmed keeps the authenticator: a mail to the address alone does not open the admin panel.
+func TestAMailedLinkKeepsAnAdminsAuthenticator(t *testing.T) {
+	s, ctx := testService(t)
+	id, email := s.account(t, ctx)
+	s.enroll(t, ctx, Person{UserID: id})
+	s.grant(t, ctx, id)
+	var link string
+	if err := s.Store.InTx(ctx, func(ctx context.Context, tx *db.Tx) (err error) {
+		link, err = signinlinks.CreateTx(ctx, tx, signinlinks.Link{Kind: signinlinks.Reset, Email: email, UserID: id, Mailed: true, CreatedBy: "forgot", ExpiresAt: time.Now().Add(time.Minute)})
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := s.UseLink(ctx, LinkUse{Token: link, Password: "another long test password"}); err != nil || out.State != stepFactor {
+		t.Fatalf("the authenticator is not asked for: %+v %v", out, err)
+	}
+	if n := s.count(t, `SELECT count(*) FROM paperboat.user_totp WHERE user_id=$1`, id); n != 1 {
+		t.Fatalf("%d authenticators, want the admin's own", n)
+	}
+	if n := s.count(t, `SELECT count(*) FROM paperboat.users WHERE id=$1 AND email_verified`, id); n != 1 {
+		t.Fatal("the link did not confirm the address")
 	}
 }
 
@@ -572,7 +710,7 @@ func TestAForgottenPasswordFindsEveryFormOfTheAddress(t *testing.T) {
 		t.Fatal(err)
 	}
 	s.Mail = config.Default().Mail
-	s.Mail.SMTPHost, s.Mail.From = "smtp.example.test", "Paperboat <noreply@example.test>"
+	t.Cleanup(mailtest.On(t, s.Store))
 	if err := s.Forgot(ctx, email); err != nil {
 		t.Fatal(err)
 	}
@@ -583,7 +721,7 @@ func TestAForgottenPasswordFindsEveryFormOfTheAddress(t *testing.T) {
 
 func TestSigningOutElsewhereEndsOpenLinksAndTrips(t *testing.T) {
 	s, ctx := testService(t)
-	f := newIssuer(t)
+	f := oidclogintest.New(t)
 	p := s.provider(t, ctx, f, false, true)
 	id, _ := s.account(t, ctx)
 	link, err := s.ResetLink(ctx, "operator_test", "admin", id)
@@ -593,6 +731,30 @@ func TestSigningOutElsewhereEndsOpenLinksAndTrips(t *testing.T) {
 	state, browser := s.trip(t, ctx, f, p.ID, PurposeConnect, id)
 	if err = s.EndOtherSignIns(ctx, id, ""); err != nil {
 		t.Fatal(err)
+	}
+	rows, err := s.Store.Pool().Query(ctx, `SELECT actor_type,coalesce(actor_user_id,''),result,resource_type,coalesce(metadata->>'count','')
+ FROM paperboat.audit_events WHERE event_type='user.signed_out_elsewhere' AND resource_id=$1`, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	signedOutCount := 0
+	for rows.Next() {
+		var actorType, actorID, result, resourceType, rawCount string
+		if err = rows.Scan(&actorType, &actorID, &result, &resourceType, &rawCount); err != nil {
+			t.Fatal(err)
+		}
+		var n int64
+		if err = json.Unmarshal([]byte(rawCount), &n); err != nil {
+			t.Fatal(err)
+		}
+		if actorType != "user" || actorID != id || result != "success" || resourceType != "user" || n != 1 {
+			t.Fatalf("user.signed_out_elsewhere = actor_type=%q actor_user_id=%q result=%q resource_type=%q count=%d", actorType, actorID, result, resourceType, n)
+		}
+		signedOutCount++
+	}
+	if rows.Err() != nil || signedOutCount != 1 {
+		t.Fatalf("user.signed_out_elsewhere count = %d, want 1 (%v)", signedOutCount, rows.Err())
 	}
 	if _, err = s.InspectLink(ctx, token(t, link.URL), ""); !errors.Is(err, signinlinks.ErrInvalid) {
 		t.Fatalf("an open link: %v", err)
@@ -620,5 +782,112 @@ func TestSignUpDoesNotUseUpTheMailsForAForgottenPassword(t *testing.T) {
 	}
 	if may("sign-up") || !may("forgot") {
 		t.Fatal("each form has its own count")
+	}
+}
+
+func TestAStrangerDoesNotUseUpTheMailsOfAnAddress(t *testing.T) {
+	s, ctx := testService(t)
+	email := address("mails-network")
+	// asks sends the form n times from one network and answers how many mails it got.
+	asks := func(ip string, n int) (mails int) {
+		t.Helper()
+		from := audit.WithClient(ctx, audit.Client{IP: ip})
+		for range n {
+			if err := s.Store.InTx(from, func(ctx context.Context, tx *db.Tx) error {
+				may, err := mayMailTx(ctx, tx, "forgot", email)
+				if may {
+					mails++
+				}
+				return err
+			}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return mails
+	}
+	if got := asks("198.51.100.9", 3*mailsPerHourInAll); got != mailsPerHour {
+		t.Fatalf("one network got %d mails, want %d", got, mailsPerHour)
+	}
+	if asks("203.0.113.7", 1) != 1 {
+		t.Fatal("a stranger's network used up the owner's mails")
+	}
+	got := mailsPerHour + 1
+	for n := range mailsPerHourInAll {
+		got += asks(fmt.Sprintf("192.0.2.%d", n+1), 2)
+	}
+	if got != mailsPerHourInAll {
+		t.Fatalf("all networks together got %d mails, want %d", got, mailsPerHourInAll)
+	}
+}
+
+// whileMailIsRemoved runs act while another transaction takes the mail server away, and ends that one once act waits for it.
+func (s *Service) whileMailIsRemoved(t *testing.T, ctx context.Context, act func() error) {
+	t.Helper()
+	t.Cleanup(mailtest.On(t, s.Store))
+	tx, err := s.Store.Pool().Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback(context.Background()) }()
+	if _, err = tx.Exec(ctx, `DELETE FROM paperboat.installation_settings WHERE name='mail_server'`); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan error, 1)
+	go func() { done <- act() }()
+	for deadline := time.Now().Add(20 * time.Second); s.count(t, `SELECT count(*) FROM pg_stat_activity WHERE datname=current_database() AND wait_event_type='Lock'`) == 0; {
+		if time.Now().After(deadline) {
+			t.Fatal("nothing waited for the removal")
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	if err = tx.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err = <-done; err != nil {
+		t.Fatal(err)
+	}
+}
+
+// An invitation or a sign-up that meets the removal of the mail server ends as without mail: no mail stays behind, and nobody
+// waits for one.
+func TestTheMailServerIsRemovedDuringAnInvitationAndASignUp(t *testing.T) {
+	s, ctx := testService(t)
+	s.Mail = config.Default().Mail
+	s.set(t, func(r *signinrules.Rules) {
+		r.Registrations, r.AutomaticApproval = signinrules.RegistrationsEveryone, true
+	})
+	invited, fresh := address("invited"), address("fresh")
+	s.whileMailIsRemoved(t, ctx, func() error {
+		out, err := s.Invite(ctx, "operator_test", invited, "", "")
+		if err == nil && (out.Mailed || out.URL == "") {
+			err = fmt.Errorf("invitation: %+v", out)
+		}
+		return err
+	})
+	s.whileMailIsRemoved(t, ctx, func() error {
+		out, _, err := s.SignUp(ctx, fresh, "New", testPassword)
+		if err == nil && out.State != StateSignedIn {
+			err = fmt.Errorf("sign-up: %+v", out)
+		}
+		return err
+	})
+	if n := s.count(t, `SELECT count(*) FROM paperboat.transactional_mail_outbox WHERE payload::text LIKE '%'||$1||'%' OR payload::text LIKE '%'||$2||'%'`, invited, fresh); n != 0 {
+		t.Fatalf("%d mails stayed behind", n)
+	}
+}
+
+func TestOnlyAdminsMakeTeamsAtFirst(t *testing.T) {
+	s, ctx := testService(t)
+	admin, _ := s.admin(t, ctx)
+	person, _ := s.account(t, ctx)
+	s.set(t, func(*signinrules.Rules) {})
+	for id, want := range map[string]bool{admin: true, person: false} {
+		if may, err := s.MayCreateTeam(ctx, id); err != nil || may != want {
+			t.Fatalf("%s: %v %v", id, may, err)
+		}
+	}
+	s.set(t, func(r *signinrules.Rules) { r.TeamCreation = signinrules.TeamsByEveryone })
+	if may, err := s.MayCreateTeam(ctx, person); err != nil || !may {
+		t.Fatalf("everyone: %v %v", may, err)
 	}
 }

@@ -16,7 +16,7 @@ import (
 
 // A relay grant outlives the configuration's refresh hint and the relay's one-minute lease (it is withdrawn by the
 // relay's fence, not by running out), so an endpoint that lost Paperboat for much longer than a minute can still
-// open a NEW relay carrier through the relay it already holds a grant for (F5-08 M: a NAT'd peer needs the relay).
+// open a NEW relay carrier through the relay it already holds a grant for (a NAT'd peer needs the relay).
 func TestRelayGrantAndRelaySelectionSurviveALongControlOutage(t *testing.T) {
 	t.Cleanup(func() { serverclock.Observe(time.Now().UTC().Format(http.TimeFormat), time.Now(), time.Now()) })
 	a, cfg, signer, _ := networkTestAuthority(t)
@@ -26,7 +26,7 @@ func TestRelayGrantAndRelaySelectionSurviveALongControlOutage(t *testing.T) {
 	if err := a.Apply(t.Context(), networkToken(t, signer, cfg)); err != nil {
 		t.Fatal(err)
 	}
-	node := RegionalNode{NodeID: "relay_a", NodeGeneration: 1, ProcessEpoch: "epoch_relay_a", Region: "test", FailureDomain: "test", Roles: []string{"relay"}, Transports: []string{"derp_quic"}, EndpointHost: "relay.example.test", EndpointQUICPort: 443, State: "ready", ObservedAt: now, ExpiresAt: now + 60, CapacityUsed: 1, CapacityObservedAt: now}
+	node := RegionalNode{NodeID: "relay_a", NodeGeneration: 1, ProcessEpoch: "epoch_relay_a", Region: "test", FailureDomain: "test", Roles: []string{"relay"}, Transports: []string{"derp_quic"}, EndpointHost: "relay.example.test", EndpointQUICPort: 443, State: "ready", ObservedAt: now, ExpiresAt: now + 60, CapacityObservedAt: now}
 	candidates := RegionalCandidates{Schema: "paperboat.regional-candidates.v1", Issuer: cfg.Issuer, Audience: "paperboat-regional-candidates", AccountID: cfg.Self.AccountID, EndpointID: cfg.Self.EndpointID, AuthorizationGeneration: cfg.Generation, Generation: 1, IssuedAt: now, ExpiresAt: long, Nodes: []RegionalNode{node}}
 	if err := a.ApplyRegionalCandidates(t.Context(), regionalToken(t, signer, candidates)); err != nil {
 		t.Fatalf("a candidate set as long as its grants refused: %v", err)
