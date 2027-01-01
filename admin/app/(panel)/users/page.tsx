@@ -143,7 +143,7 @@ export default function UsersPage() {
                   <Name
                     title={a.email}
                     mark={
-                      <span className="truncate text-xs text-muted-foreground trim-cap">
+                      <span title={a.team_name} className="truncate text-xs text-muted-foreground trim-cap">
                         {a.team_name ? `Invited to ${a.team_name}` : "Invited"}
                       </span>
                     }
@@ -200,7 +200,7 @@ export default function UsersPage() {
             },
             {
               header: "Joined",
-              className: "hidden w-32 lg:table-cell xl:w-[13%]",
+              className: "hidden w-40 lg:table-cell xl:w-[16%]",
               cell: (a) =>
                 isInvitation(a) ? (
                   <>
