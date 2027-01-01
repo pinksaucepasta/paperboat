@@ -376,7 +376,7 @@ async function route(request: Request, env: Env, ctx: Ctx): Promise<Response> {
   return fail(404, "not found")
 }
 
-/** The whole API: one entry for the Pages Function (functions/api/[[path]].ts) and the local dev Worker. */
+/** The whole API: one entry for the Worker (worker.ts) and for the browser checks. */
 export async function handle(request: Request, env: Env, ctx: Ctx): Promise<Response> {
   armReporting(env)
   if (Number(request.headers.get("content-length")) > WEBHOOK_MAX) return fail(413, "too large") // before reading it; each route has its own smaller limit

@@ -29,12 +29,12 @@ let other: (url: string) => Promise<Response>
 
 before(async () => {
   const p = await getPlatformProxy<{ DB: D1Database }>({
-    configPath: new URL("../dev/wrangler.jsonc", import.meta.url).pathname,
+    configPath: new URL("../wrangler.local.jsonc", import.meta.url).pathname,
     persist: { path: mkdtempSync(join(tmpdir(), "status-report-")) },
   })
   db = p.env.DB
   dispose = p.dispose
-  for (const stmt of readFileSync(new URL("../schema.sql", import.meta.url), "utf8")
+  for (const stmt of readFileSync(new URL("../lib/schema.sql", import.meta.url), "utf8")
     .replace(/^--.*$/gm, "")
     .split(";")
     .map((s) => s.trim())

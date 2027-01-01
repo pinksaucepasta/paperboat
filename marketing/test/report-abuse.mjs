@@ -1,5 +1,5 @@
 // Browser check of the abuse report form: builds the site against a test API, serves it, and drives /report-abuse/.
-//   CHROME=<Chromium> [PW_MODULE=<playwright-core index.mjs>] node tools/report-abuse.mjs      (from marketing/, after `bun install`)
+//   CHROME=<Chromium> [PW_MODULE=<playwright-core index.mjs>] node test/report-abuse.mjs      (from marketing/, after `bun install`)
 // The test API answers GET /v1/client-configuration (with the support email) and POST /v1/abuse-reports: a link containing
 // "limited" gets 429 with Retry-After, "broken" gets 503, "invalid" gets 400 naming the field, anything else 202 with an id.
 // Nothing real is contacted, nothing is written to a real server.

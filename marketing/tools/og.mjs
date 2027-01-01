@@ -1,17 +1,18 @@
 // Share images (1200 x 630), drawn on every build: one per page in the sitemap, into dist/og/<name>.png, from the
-// built page's h1 and label. Satori lays the image out, resvg turns it into a PNG. Base.astro links each page's.
+// built page's h1 and label; and llms.txt from the same pages. Satori lays an image out, resvg turns it into a PNG.
+// Base.astro links each page's image. The integration is the default export, at the end (astro.config.ts).
 import { readFileSync, mkdirSync, writeFileSync } from "node:fs"
 import satori from "satori"
 import { Resvg } from "@resvg/resvg-js"
+import { boatPath } from "../../brand/src/brand.ts"
 
-const font = (pkg, file) => readFileSync(new URL(`./node_modules/@fontsource/${pkg}/files/${file}`, import.meta.url))
+// Fonts, and the names of the sections, by the first part of a page's path.
+const font = (pkg, file) => readFileSync(new URL(`../node_modules/@fontsource/${pkg}/files/${file}`, import.meta.url))
 const fonts = [
   { name: "Figtree", data: font("figtree", "figtree-latin-500-normal.woff"), weight: 500 },
   { name: "Figtree", data: font("figtree", "figtree-latin-600-normal.woff"), weight: 600 },
   { name: "Geist", data: font("geist", "geist-latin-400-normal.woff"), weight: 400 },
 ]
-const boatPath =
-  "M270 0 H330 V60 H390 V120 H450 V180 H150 V120 H210 V60 H270 Z M0 180 H120 V240 H480 V180 H600 V240 H540 V300 H480 V360 H120 V300 H60 V240 H0 Z"
 const sections = {
   features: "Features",
   "use-cases": "Use cases",
@@ -21,6 +22,8 @@ const sections = {
   docs: "Docs",
   blog: "Blog",
 }
+
+// The text of a piece of built HTML.
 const unescape = (html) =>
   html
     .replace(/<[^>]+>/g, "")
@@ -30,6 +33,7 @@ const unescape = (html) =>
     .replace(/&#39;|&apos;/g, "'")
     .replace(/&quot;/g, '"')
 
+// Satori takes a tree of elements: h(type, style, ...children).
 const h = (type, style, ...children) => ({
   type,
   props: { style, children: children.length > 1 ? children : children[0] },
@@ -92,6 +96,7 @@ const home = (headline) =>
     h("div", { fontSize: 24, color: "rgba(255,255,255,0.82)" }, headline),
   )
 
+// Every other page: the lockup, the label and headline at the bottom, the tag line and the domain under a rule.
 const inner = (label, headline, site) =>
   h(
     "div",
@@ -169,7 +174,9 @@ export default function og() {
       "astro:build:done": async ({ dir, logger }) => {
         const dist = dir.pathname
         const sitemap = readFileSync(`${dist}sitemap.xml`, "utf8")
-        const site = sitemap.match(/<loc>https?:\/\/([^/]+)/)[1]
+        // The site's own address, from the first entry: the origin for llms.txt, the host for the images.
+        const [, origin, site] = sitemap.match(/<loc>(https?:\/\/([^/<]+))/)
+        // Every page in the sitemap gets an image and a line in llms.txt.
         const paths = [...sitemap.matchAll(/<loc>https?:\/\/[^/]+([^<]*)<\/loc>/g)].map((match) => match[1])
         mkdirSync(`${dist}og`, { recursive: true })
         const index = []
@@ -196,7 +203,7 @@ export default function og() {
           const description = unescape(html.match(/<meta name="description" content="([^"]*)"/)?.[1] ?? "")
           index.push({ path, title, description })
         }
-        writeFileSync(`${dist}llms.txt`, llms(index, sitemap.match(/<loc>(https?:\/\/[^/]+)/)[1]))
+        writeFileSync(`${dist}llms.txt`, llms(index, origin))
         logger.info(`${paths.length} share images`)
       },
     },

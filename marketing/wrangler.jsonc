@@ -1,7 +1,12 @@
-// The marketing site on Cloudflare Workers: static files only, built by `npm run build` into dist/.
+// The website on Cloudflare Workers: static files only, built into dist/ by `bun run build`.
+// Deployed by Workers Builds from git: root directory marketing, build `bun install --frozen-lockfile && bun run build`,
+// deploy `npx wrangler deploy`.
 {
+  // The live Worker's name.
   "name": "paperboat",
-  "compatibility_date": "2026-11-01",
+  // The newest date the locked wrangler runs locally. Before raising it, read what it turns on:
+  // developers.cloudflare.com/workers/configuration/compatibility-flags
+  "compatibility_date": "2026-12-30",
   "assets": {
     "directory": "./dist",
     "not_found_handling": "404-page",

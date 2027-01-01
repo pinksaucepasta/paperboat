@@ -1,4 +1,2 @@
 .wrangler/
 .dev.vars
-dist/
-.astro/

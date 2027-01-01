@@ -471,18 +471,19 @@ status_tests() { # the status Worker's own tests and type check (status/lib/deci
   [ -n "${CIRCLECI:-}" ] || return 0 # the browser step: the machine image has none
   step "status: the problems page in a browser"
   install_chromium
-  in_dir status node dev/check-problems.mjs /tmp/ci-output/shots
+  in_dir status node test/check-problems.mjs /tmp/ci-output/shots
   step "status: build"; in_dir status bun run build
-  step "status: the page in a browser"; in_dir status timeout 600 node dev/check-page.mjs /tmp/ci-output/shots/status-page
+  step "status: the page in a browser"; in_dir status timeout 600 node test/check-page.mjs /tmp/ci-output/shots/status-page
 }
 
 marketing_tests() { # after status_tests, whose bun and `bun install` it uses
   step "marketing: formatted and type-checked"
   in_dir marketing bun run format:check
+  in_dir marketing bun run check:brand # the committed logo downloads are what the script draws
   PAPERBOAT_SITE_URL=https://www.example.test in_dir marketing bun run check # the config refuses to load without an address
   [ -n "${CIRCLECI:-}" ] || return 0 # the build reads marketing/.env, which may be someone's own elsewhere
   step "marketing: build, and check:site with this commit's pb"
-  node marketing/tools/stub-server.mjs & local stub=$!
+  node marketing/test/stub-server.mjs & local stub=$!
   printf '%s\n' PAPERBOAT_API_URL=http://127.0.0.1:18080 PAPERBOAT_SITE_URL=https://www.example.test \
     PAPERBOAT_SOURCE_URL=http://127.0.0.1:18080/paperboat PAPERBOAT_DOCS_URL=https://docs.example.test \
     PAPERBOAT_SUPPORT_EMAIL=support@example.test >marketing/.env

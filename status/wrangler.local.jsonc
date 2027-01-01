@@ -1,0 +1,8 @@
+// Local demo and the tests (wrangler dev --local): the whole API and the cron in one process, production catalog.
+{
+  "name": "paperboat-status-dev",
+  "main": "lib/worker.ts",
+  // The same date as wrangler.jsonc.
+  "compatibility_date": "2026-12-30",
+  "d1_databases": [{ "binding": "DB", "database_name": "paperboat-status-dev", "database_id": "local" }],
+}

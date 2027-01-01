@@ -5,7 +5,9 @@ import { readFileSync } from "node:fs"
 import { catalog } from "../lib/store.ts"
 import { DEVICE, parseDevices, withNodes } from "../lib/nodes.ts"
 
-const example = JSON.parse(readFileSync(new URL("../../tools/release/status.example.json", import.meta.url), "utf8")) as {
+const example = JSON.parse(
+  readFileSync(new URL("../../tools/release/status.example.json", import.meta.url), "utf8"),
+) as {
   vantage: string
   checks: { unit: string }[]
   steps: Record<string, string>

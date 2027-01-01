@@ -46,15 +46,20 @@ with the patches in `native/libghostty-vt/patches/` applied first:
 ## Test it
 
 ```sh
+tools/build-core.sh                            # once: the Go core and assets/licenses/go.txt, which the tests load
 flutter test                                   # widget and unit tests in test/
 flutter analyze
 dart format .
 cd ../cli && go test -race ./appcore/          # the Go core
 ```
 
-CI also runs the Kotlin tests in `android/app/src/test/`, `tools/test-terminal-resize.sh` (recorded Windows terminal
-output replayed through the library) and `integration_test/screens_test.dart`, which drives every screen on an
-emulator with a fake core and uploads screenshots.
+CI also runs the Kotlin tests in `android/app/src/test/` and `tools/test-terminal-resize.sh` (recorded Windows terminal
+output replayed through the library). `integration_test/screens_test.dart` drives every screen on an emulator with a
+fake core and writes screenshots to `screenshots/`; it is run by hand:
+
+```sh
+flutter drive --driver=test_driver/integration_test.dart --target=integration_test/screens_test.dart
+```
 
 ## Settings
 
@@ -70,6 +75,9 @@ Values are built in, from repository variables in CI and never from code:
 The Go core also takes `PAPERBOAT_DEFAULT_LOCAL_ACCESS_DOMAIN`, the local access domain of self-hosted servers; a
 release build fails without it. 32-bit ARM devices and iOS are not supported.
 
+Dependencies are pinned to exact versions in `pubspec.yaml`; `pubspec.lock` is not committed. The Gradle wrapper
+(`android/gradlew`) is written by the Flutter build, so a fresh checkout has none until an APK is built.
+
 ## Layout
 
 | Path | What |
@@ -79,11 +87,18 @@ release build fails without it. 32-bit ARM devices and iOS are not supported.
 | `lib/ui/` | screens |
 | `lib/theme/`, `lib/widgets/` | look and shared widgets |
 | `android/app/src/main/kotlin/` | VPN, Keystore, notifications and the terminal view |
-| `native/` | the terminal library's headers, patches and C++ tests |
-| `test/`, `integration_test/` | tests, with the fake core |
-| `tools/` | build scripts: Go core with gomobile, the terminal library, signing, version code |
+| `android/app/src/main/cpp/` | the app's own C++, between the terminal view and the library |
+| `native/libghostty-vt/` | the terminal library's headers, revision and patches |
+| `native/test/` | C++ tests of `android/app/src/main/cpp/` |
+| `assets/` | fonts, icons and licence texts the app ships |
+| `test/`, `integration_test/`, `test_driver/` | tests, with the fake core |
+| `tools/` | build scripts (Go core, terminal library, signing, version code, Maven mirror for CI) and the terminal tests |
 
 ## Licence
 
 MIT, see [LICENSE](../LICENSE). Ghostty's headers keep their own
 [licence](native/libghostty-vt/LICENSE); other notices are in [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md).
+
+Two licence texts are kept twice, so change both together: `assets/licenses/ghostty.txt` copies
+`native/libghostty-vt/LICENSE`, and `assets/fonts/OFL-JetBrainsMono.txt` copies
+`android/app/src/main/assets/fonts/OFL.txt`.

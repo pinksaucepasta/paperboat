@@ -1,5 +1,7 @@
-// Local demo data for the page: 90 days of uptime, incidents in three months, upcoming maintenance, and fresh passing reports.
-// usage: node --import ./test/sockets.ts dev/seed.mjs [degraded-unit] > seed.sql   (then wrangler d1 execute --local --file seed.sql; GET /cdn-cgi/handler/scheduled)
+// Local demo data for the page: 90 days of uptime, incidents in three months, upcoming maintenance and fresh passing
+// reports, printed as SQL. From status/:
+//   node --import ./test/sockets.ts tools/demo-seed.mjs [degraded | open | fresh] > seed.sql
+//   npx wrangler d1 execute paperboat-status-dev --config wrangler.local.jsonc --local --file seed.sql
 import base from "../config/components.ts"
 import { withNodes } from "../lib/nodes.ts"
 // the demo's managed nodes, as the server's inventory would list them

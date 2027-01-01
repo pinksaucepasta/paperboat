@@ -1,4 +1,4 @@
-// The status page's components: which units each has and which vantage points report them. Plain TypeScript so every bundler reads it.
+// The staging catalog for the drill: the shape of components.ts, which wrangler.staging.jsonc's alias replaces with this.
 export default {
   vantages: ["vantage-a", "vantage-b"],
   components: [
