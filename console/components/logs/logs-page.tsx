@@ -94,7 +94,7 @@ export function LogsPage({ machine: tabMachine }: { machine?: Machine }) {
     () => new Map([...(teamData ? memberNamesOf(teamData) : []), ...(me ? [[me.id, "You"] as const] : [])]),
     [teamData, me],
   )
-  // Owners, admins and auditors of a team read its streams and all of its logs (teams-business.md).
+  // Owners, admins and auditors of a team read its streams and all of its logs.
   const auditor =
     useCount("auditor", workspace && Number(team && ["owner", "admin", "auditor"].includes(workspace.role ?? ""))) === 1
   // The server gives everyone else what they did and what happened on their own machines.

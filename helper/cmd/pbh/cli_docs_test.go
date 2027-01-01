@@ -10,17 +10,17 @@ import (
 	"github.com/pinksaucepasta/paperboat/shared/clidocs"
 )
 
-var updateCLIReference = flag.Bool("update-cli-docs", false, "regenerate the checked-in CLI reference and man pages")
+var updateCLIReference = flag.Bool("update-cli-docs", false, "regenerate the checked-in man pages")
 
-// The pbh reference is generated from the same command tree `pbh --help`
+// The pbh man pages are generated from the same command tree `pbh --help`
 // prints, exactly like pb's (cli's TestCLIReference).
 func TestCLIReference(t *testing.T) {
 	root := newRootCommand(nil)
-	files, err := clidocs.Generate(root, "Run `go test -update-cli-docs` after updating command help.")
+	files, err := clidocs.Generate(root)
 	if err != nil {
 		t.Error(err)
 	}
-	t.Logf("documented %d public commands in both formats", len(files)/2)
+	t.Logf("documented %d public commands", len(files))
 	base := filepath.Join("..", "..", "docs")
 	for name, data := range files {
 		path := filepath.Join(base, filepath.FromSlash(name))
@@ -35,7 +35,7 @@ func TestCLIReference(t *testing.T) {
 			t.Errorf("%s is missing or stale; run go test -update-cli-docs", name)
 		}
 	}
-	for _, pattern := range []string{"cli/*.md", "man/man1/*.1"} {
+	for _, pattern := range []string{"man/man1/*.1"} {
 		paths, err := filepath.Glob(filepath.Join(base, filepath.FromSlash(pattern)))
 		if err != nil {
 			t.Fatal(err)

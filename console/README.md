@@ -1,62 +1,79 @@
-# paperboat-console
+# console
 
-The Paperboat web console: Next.js 16 (App Router, Cache Components), Bun, shadcn/ui on Base UI,
-TanStack Query, nuqs.
+The Paperboat web console: machines, terminals, files, tunnels, ENV, teams and billing in the browser. It is a
+Next.js app (App Router) with shadcn/ui on Base UI, TanStack Query and nuqs.
 
-The theme, primitives, app frame, lists and dialogs are shared with the admin panel: they live in `../packages/ui`, and
-`@/x` finds a file here first, then there. Put a part there as soon as both apps need it; a file may not exist in both.
-Add shadcn components from `packages/ui`.
+## How it works
 
-```bash
-bun install        # the whole workspace, from any folder of it
-bun run dev        # or: bun run build && bun run start
-bun run lint       # ESLint (Next rules)
-bun run format     # Prettier, with Tailwind class ordering; format:check to verify
-bun run api:types  # regenerate lib/api-schema.d.ts from ../server/docs/openapi.json
+The browser calls only the console. Terminals and files are end-to-end encrypted between the browser and the
+machine; the server introduces the two and never sees the contents.
+
+```
+browser ── console /api/v1/* ── control plane /v1/*       (data)
+browser ── relay or direct connection ── your machine     (terminals, files)
 ```
 
-API types come from the server's OpenAPI document (`lib/api-schema.d.ts`, checked in, never
-edited by hand); `lib/api.ts` reads response types from it with `Data<"/v1/…">`. Regenerate after
-server contract changes.
+- **Sign-in.** The control plane owns the session. `app/auth/` takes the browser through the sign-in provider, and
+  `proxy.ts` sends visitors without a session to it.
+- **Data.** `/api/v1/*` is a same-origin relay: it checks the origin on writes and adds the CSRF token server-side.
+  The control plane authorizes every call.
+- **Encrypted parts.** The terminal connection and the ENV vault are pb's own Go code, compiled to WebAssembly from
+  `../cli/cmd/` and run in web workers. Terminals render with `@wterm/dom` on the Ghostty VT core; `patches/` holds
+  our changes to it.
+- **Shared parts.** Theme, app frame, lists and dialogs come from [`../packages/ui`](../packages/ui/README.md).
 
-`.env.local`:
+[DESIGN.md](DESIGN.md) holds the UI rules and what the console can and cannot learn from the server. Read it before
+changing a screen.
 
-| Name | Purpose |
-| --- | --- |
-| `PAPERBOAT_SERVER_URL` | Control plane origin |
-| `WORKOS_CLIENT_ID` | WorkOS AuthKit client |
-| `WORKOS_REDIRECT_URI` | `https://<console origin>/auth/callback`; also pins the console origin |
+## Run it
 
-## How it fits together
+`make dev` at the repository root runs the console together with the control plane. To run the console alone:
 
-- **Auth** — the control plane owns the WorkOS session. `/auth/sign-in` gets a signed state from
-  `/v1/auth/workos/state` and redirects to AuthKit; `/auth/callback` exchanges the code at
-  `/v1/auth/workos/callback`, which sets the session cookies; `/auth/sign-out` revokes it.
-  `proxy.ts` sends visitors without a session cookie to sign-in.
-- **Data** — browser code calls `/api/v1/*`, a same-origin relay to the control plane's `/v1/*`.
-  The relay enforces the console origin on writes and attaches the CSRF token server-side; the
-  control plane authenticates and authorizes every call.
-- **Machine scope** — machine-scoped sections keep the selected machine in `?machine=<id>`, so links
-  from a machine page (`/tunnels?machine=…`) and the header picker share one source of truth.
+```sh
+bun install                 # once, installs the whole workspace
+cd console
+bun run dev                 # builds the WebAssembly parts first; needs Go
+```
 
-## Browser terminal
+Put the settings below in `console/.env.local`. `bun run build` and `bun run start` serve the production build.
 
-Terminals render with `@wterm/dom` on `@wterm/ghostty`, pinned to the same exact version;
-`patches/` keeps `@wterm/dom`'s cells on whole device pixels and starts its search at the newest match. `public/terminal/` is the runtime, copied as
-built and excluded from lint and formatting:
+## Test it
 
-- `ghostty-vt-0.6.1.wasm` — Ghostty's VT core, identical to the package's `wasm/ghostty-vt.wasm`.
-  Its versioned URL is cached for a year (`next.config.ts`), so updating the package means
-  copying the new file under a new name.
-- `browserterminal.wasm`, `wasm_exec.js`, `browser-terminal-worker.js`, `output-flow.js` — the
-  end-to-end encrypted connection, built from `paperboat-oss/cli/cmd/browserterminal-wasm`.
+```sh
+bun run test         # unit tests in lib/
+bun run check        # API types, types, lint, WebAssembly, tests and build
+bun run format       # Prettier; format:check to verify
+bun run api:types    # regenerate lib/api-schema.d.ts from ../server/docs/openapi.json
+bun run api:responses
+```
 
-Themes are CSS variables (`lib/terminal/themes.ts`); each viewer's choice is kept in their browser.
+The API types and `lib/api-responses.generated.json` are generated: run the last two after a server contract change,
+never edit them. The browser checks are `tools/check-*`, run against the development console with stubbed answers;
+each says at its top how to run it.
 
-## Icons
+## Settings
 
-Phosphor (`@phosphor-icons/react`) is the system set: navigation, controls, status and anything
-shown next to other icons. Use `weight="regular"` by default and `weight="fill"` for selected
-state. Modules that server components import use `@phosphor-icons/react/dist/ssr`.
-Hugeicons or Heroicons may be added for one-off decorative art (empty states, illustrations)
-where no other icon sits beside it for comparison; add the package when first used.
+| Name | Meaning |
+|---|---|
+| `PAPERBOAT_SERVER_URL` | The control plane. |
+| `WORKOS_CLIENT_ID`, `WORKOS_REDIRECT_URI` | The sign-in client; the redirect address also fixes the console's origin. |
+
+The full list, with the optional docs link and error reporting, is [`.env.example`](.env.example).
+
+## Layout
+
+| Path | What |
+|---|---|
+| `app/(console)/` | the pages |
+| `app/(terminal)/` | the full-window terminal |
+| `app/api/`, `app/auth/` | the relay to the control plane, and sign-in |
+| `components/` | screens and dialogs, grouped by section |
+| `lib/` | API client and logic, tests beside it |
+| `lib/terminal/`, `lib/envvault/` | the encrypted terminal connection and the ENV vault |
+| `public/terminal/` | the terminal runtime, served as built |
+| `patches/` | changes to third-party packages |
+| `tools/` | WebAssembly builds and browser checks |
+
+## Licence
+
+AGPL-3.0, see [LICENSE](LICENSE).

@@ -1,4 +1,4 @@
-# Recipes: file, token and API (PLAN F26)
+# Recipes: file, token and API
 
 `shared/recipe` is the one owner of the recipe file (schema, validation, did-you-mean, canonical
 JSON) and the token format, for the CLI, the server and, through the server's errors, the

@@ -25,7 +25,7 @@ case "$address_url" in *[!A-Za-z0-9:/._-]*) echo 'Address endpoint contains unsu
 case "$docs_url" in *[!A-Za-z0-9:/._-]*|"") echo 'Documentation address contains unsupported characters.' >&2; exit 2;; https://*) ;; *) echo 'Documentation address must use HTTPS.' >&2; exit 2;; esac
 case "$release_url" in https://*/tuf) ;; *) echo 'Release feed must be https://HOST/tuf.' >&2; exit 2;; esac
 case "$release_url" in *[!A-Za-z0-9:/._-]*) echo 'Release feed contains unsupported characters.' >&2; exit 2;; esac
-# Where pbh reports its own errors (docs/self-hosting.md, Error tracker). Only a release has it; empty is no reports.
+# Where pbh reports its own errors. Only a release has it; empty is no reports.
 sentry_dsn=${SENTRY_DSN:-}
 case "$sentry_dsn" in *[!A-Za-z0-9:/@.-]*) echo 'SENTRY_DSN contains unsupported characters.' >&2; exit 2;; esac
 [ -z "$sentry_dsn" ] || printf '%s\n' "$sentry_dsn" | LC_ALL=C grep -Eq '^https://[A-Za-z0-9]+@[A-Za-z0-9.-]+(:[0-9]+)?/[0-9]+$' || {

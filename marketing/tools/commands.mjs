@@ -1,5 +1,5 @@
 // Every pb and pbh command the site shows is checked against the real CLI (pb's own `--json` definition; pbh's generated
-// reference, helper/docs/cli): command and flags exist, required flags and positional arguments are there. A command
+// reference, helper/docs/man): command and flags exist, required flags and positional arguments are there. A command
 // inside a sentence is checked for name and flags only.
 import { spawnSync } from "node:child_process"
 import { readFileSync, readdirSync } from "node:fs"
@@ -90,16 +90,12 @@ export function checkCommands(pages, fail, { pb, repo }) {
   const help = (path) =>
     helps.get(path) ?? helps.set(path, ask([...path.split(" ").slice(1), "--help", "--json"])).get(path)
 
-  // pbh: its generated reference has one page per command (pbh_admin_link.md) with every flag under Options.
+  // pbh: one man page per command (pbh-admin-link.1) with every flag under OPTIONS.
+  const man = join(repo, "helper/docs/man/man1")
   const helperPages = new Map(
-    readdirSync(join(repo, "helper/docs/cli"))
-      .filter((name) => /^pbh.*\.md$/.test(name))
-      .map((name) => [
-        name.slice(0, -3).replaceAll("_", " "),
-        readFileSync(join(repo, "helper/docs/cli", name), "utf8"),
-      ]),
+    readdirSync(man).map((name) => [name.slice(0, -2), readFileSync(join(man, name), "utf8")]),
   )
-  const flagsOf = (page) => [...page.matchAll(/^ +(?:-\w, )?--([a-z-]+)/gm)].map((match) => match[1])
+  const flagsOf = (page) => [...page.matchAll(/\\fB--([a-z-]+)\\fP/g)].map((match) => match[1])
 
   let count = 0
   for (const [page, html] of pages)
@@ -114,7 +110,7 @@ export function checkCommands(pages, fail, { pb, repo }) {
 
       if (argv[0] === "pbh") {
         const words = own.filter((item) => !item.startsWith("-"))
-        const name = [2, 1].map((n) => ["pbh", ...words.slice(0, n)].join(" ")).find((n) => helperPages.has(n))
+        const name = [2, 1].map((n) => ["pbh", ...words.slice(0, n)].join("-")).find((n) => helperPages.has(n))
         if (!name || (name === "pbh" && words.length)) wrong(`pbh has no "${own[0]}" command`)
         const flags = new Set([...flagsOf(helperPages.get(name ?? "pbh")), ...flagsOf(helperPages.get("pbh"))])
         for (const word of own.filter((item) => item.startsWith("--")))

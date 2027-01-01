@@ -66,7 +66,7 @@ func TestMatrixServesEveryRole(t *testing.T) {
 }
 
 func TestRoleMatrixDocumented(t *testing.T) {
-	raw, err := os.ReadFile("../../docs/teams-business.md")
+	raw, err := os.ReadFile("../../docs/roles-and-events.md")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -89,6 +89,6 @@ func TestRoleMatrixDocumented(t *testing.T) {
 		b.WriteString("\n")
 	}
 	if got := doc[start+len("<!-- roles-matrix:start -->\n") : end]; got != b.String() {
-		t.Fatalf("docs/teams-business.md roles matrix differs from the code; want:\n%s", b.String())
+		t.Fatalf("docs/roles-and-events.md roles matrix differs from the code; want:\n%s", b.String())
 	}
 }

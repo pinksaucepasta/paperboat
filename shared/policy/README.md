@@ -6,7 +6,7 @@ JSON file (`.jsonc`); comments (`//`, `/* */`) and trailing commas are allowed (
 same test fails when it is stale), served at `GET /v1/schemas/policy` and printed by `pb policy schema`, both with an `$id`
 that names the release, and published by every release as `policy.schema.json` (the Latest release's copy is at
 `<repository>/releases/latest/download/policy.schema.json`). Give it to an agent that writes the file, or add `"$schema"`
-to the file. Design: PLAN.md F18.
+to the file.
 
 ```jsonc
 {

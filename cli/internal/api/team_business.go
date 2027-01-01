@@ -12,7 +12,7 @@ import (
 
 // Team business features: the audit log and team SSO / directory sync.
 
-// ActivityEvent is one audit log event (server/docs/teams-business.md).
+// ActivityEvent is one audit log event.
 type ActivityEvent struct {
 	ID         string    `json:"id"`
 	OccurredAt time.Time `json:"occurred_at"`

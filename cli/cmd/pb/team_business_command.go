@@ -16,7 +16,7 @@ import (
 )
 
 // Team business features: the audit log (`pb team activity`), SSO (`pb team sso`) and
-// directory sync (`pb team scim`). Reference: server/docs/teams-business.md.
+// directory sync (`pb team scim`).
 
 func teamActivityCommand() *cobra.Command {
 	c := &cobra.Command{Use: "activity <team>", Short: "Search the team audit log (owners, admins, auditors)", Long: "Search the team audit log, newest first. Owners, admins and auditors can read it. Filter by actor (account ID, email or API token), action or action prefix, target, result (success or denied) and time range, or search text. Each event shows when, who, what, the result and the target. Use --json for the documented event shape and the next page cursor.", Args: commandArgs(cobra.ExactArgs(1)), RunE: func(c *cobra.Command, args []string) error {

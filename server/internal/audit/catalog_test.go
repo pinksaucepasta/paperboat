@@ -9,16 +9,16 @@ import (
 	"testing"
 )
 
-// PLAN F19-15: server/docs/teams-business.md names exactly the events a customer's log can hold.
+// server/docs/roles-and-events.md names exactly the events a customer's log can hold.
 func TestEventCatalogDocumented(t *testing.T) {
-	doc, err := os.ReadFile(filepath.Join("..", "..", "docs", "teams-business.md"))
+	doc, err := os.ReadFile(filepath.Join("..", "..", "docs", "roles-and-events.md"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	_, section, _ := strings.Cut(string(doc), "<!-- event-catalog:start -->")
 	section, _, found := strings.Cut(section, "<!-- event-catalog:end -->")
 	if !found {
-		t.Fatal("teams-business.md has no event-catalog section")
+		t.Fatal("roles-and-events.md has no event-catalog section")
 	}
 	documented := regexp.MustCompile("`([a-z_]+\\.[a-z_]+)`").FindAllStringSubmatch(section, -1)
 	names := map[string]bool{}
