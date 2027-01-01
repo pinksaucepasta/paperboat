@@ -9,6 +9,7 @@ import Film from "../components/front/Film.astro"
 import Player from "../components/front/Player.astro"
 import Recipe from "../components/front/Recipe.astro"
 import Shot from "../components/front/Shot.astro"
+import Install from "../components/Install.astro"
 import NightEnd from "../components/NightEnd.astro"
 import { softwareSchema } from "../schema"
 import { consoleUrl, githubPath, linkTarget, plans, sourceUrl, topUp } from "../site"
@@ -271,28 +272,23 @@ const questions = [
   preloadImage="/hero-sky.webp"
 >
   <div class="front">
-    <section>
-      <div class="sheet open">
-        <div class="promise">
-          <a class="announce" href="/blog/recipes/"><span class="announce-tag">New</span
-            ><span
-              >Recipes: set up <span class="announce-long">a hundred </span
-              >machines<span class="announce-tail"> in one command</span></span
-            ><Icon name="arrow-right" size={16} />
-          </a>
-          <h1>Use every machine like it's right in front of you</h1>
-          <p class="lead">
-            Run terminals, open your apps, share files, create tunnels, and sync secrets and config across all your
-            computers.
-          </p>
-          <div class="go">
-            <a class="button button-primary" href={consoleUrl}>Get started for free</a>
-            <a class="host" href="/features/self-hosting/">Host it yourself <Icon name="caret-right" size={14} /></a>
-          </div>
-          <p class="price-line">Free for personal use. Open source.</p>
-        </div>
-        <div class="painting" role="img" aria-label="A paper boat on still water under a wide blue sky"></div>
-      </div>
+    <section class="hero">
+      <a class="announce" href="/blog/recipes/"><span class="announce-tag">New</span
+        ><span
+          >Recipes: set up <span class="announce-long">a hundred </span
+          >machines<span class="announce-tail"> in one command</span></span
+        ><Icon name="arrow-right" size={16} />
+      </a>
+      <h1>Use every machine like it's right in front of you</h1>
+      <p class="lead">
+        Run terminals, open your apps, share files, create tunnels, and sync secrets and config across all your
+        computers.
+      </p>
+      <div id="install" class="glass"><Install tone="light" /></div>
+      <p class="free">
+        Free for personal use. Open source.
+        <a href="/features/self-hosting/">Host it yourself <Icon name="caret-right" size={14} /></a>
+      </p>
     </section>
 
     <section id="features" class="dark" aria-labelledby="network-title">
@@ -549,29 +545,31 @@ const questions = [
 </Page>
 
 <style>
-  .open {
-    display: grid;
-    grid-template-columns: minmax(0, 1.06fr) minmax(0, 1fr);
+  /* The sky over the whole window. A light haze lies behind the words, which are dark, and its left side is deep blue. */
+  .hero {
+    position: relative;
+    isolation: isolate;
+    padding: clamp(60px, 6.4vw, 96px) var(--gutter) clamp(88px, 8.4vw, 136px);
+    text-align: center;
+    color: var(--ink);
+    background:
+      radial-gradient(ellipse 620px 400px at 50% 38%, rgb(255 255 255 / 0.62), rgb(255 255 255 / 0.3) 55%, transparent),
+      url("/hero-sky.webp") center 74% / cover no-repeat #4f9be6;
   }
 
-  .promise {
-    display: flex;
-    flex-direction: column;
-    justify-content: center;
-    padding: clamp(52px, 7vw, 104px) var(--pad);
-  }
-
-  /* The announcement above the title. */
+  /* The announcement above the title: glass, like the install box. */
   .announce {
     display: inline-flex;
     align-items: center;
-    align-self: flex-start;
     gap: 10px;
     max-width: 100%;
     margin-bottom: 26px;
     padding: 5px 14px 5px 5px;
-    border: 1px solid var(--edge);
+    border: 0.5px solid rgb(255 255 255 / 0.75);
     border-radius: 999px;
+    background: rgb(255 255 255 / 0.5);
+    backdrop-filter: blur(16px) saturate(1.3);
+    box-shadow: 0 8px 24px rgb(0 30 80 / 0.12);
     font-size: var(--text-ui);
     font-weight: 500;
     color: var(--ink);
@@ -579,7 +577,7 @@ const questions = [
   }
 
   .announce:hover {
-    border-color: var(--ink);
+    background: rgb(255 255 255 / 0.75);
   }
 
   .announce-tag {
@@ -590,7 +588,12 @@ const questions = [
     color: #fff;
   }
 
+  /* On a phone the long line doesn't fit, so the words "a hundred" go. */
   @media (max-width: 520px) {
+    .announce {
+      font-size: var(--text-small);
+    }
+
     .announce-long {
       display: none;
     }
@@ -602,52 +605,91 @@ const questions = [
     }
   }
 
+  /* Shrinks with a phone, so that it stays on two lines. */
   h1 {
-    font-size: var(--text-h1);
+    max-width: 15em;
+    margin-inline: auto;
+    font-size: min(var(--text-h1), 8.4vw);
     line-height: 1.04;
     letter-spacing: -0.034em;
   }
 
-  .promise .lead {
-    margin-top: 22px;
+  .hero .lead {
+    max-width: 36em;
+    margin: 20px auto 0;
     font-size: var(--text-lede);
+    color: #1f2733;
+    text-wrap: balance;
   }
 
-  .go {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 14px 26px;
-    margin-top: 34px;
+  .glass {
+    width: 392px;
+    max-width: 100%;
+    margin: 34px auto 0;
+    border: 0.5px solid rgb(255 255 255 / 0.75);
+    border-radius: 9px;
+    background: rgb(255 255 255 / 0.74);
+    backdrop-filter: blur(16px) saturate(1.3);
+    box-shadow: 0 18px 50px rgb(0 30 80 / 0.24);
+    text-align: left;
   }
 
-  .go .button {
-    min-height: 48px;
-    padding-inline: 22px;
-    font-size: var(--text-body);
+  .glass :global(.install) {
+    gap: 0;
+    width: 100%;
   }
 
-  .host {
+  .free {
+    display: inline-block;
+    margin-top: 18px;
+    padding: 5px 14px;
+    border-radius: 99px;
+    background: rgb(255 255 255 / 0.74);
+    backdrop-filter: blur(16px) saturate(1.3);
+    font-size: var(--text-ui);
+    line-height: 1.5;
+    color: #1f2733;
+  }
+
+  .free a {
     display: inline-flex;
     align-items: center;
-    gap: 6px;
-    min-height: 44px;
+    gap: 3px;
+    margin-left: 4px;
     font-weight: 500;
     color: var(--ink);
   }
 
-  .host:hover {
+  .free a:hover {
     color: var(--cobalt);
   }
 
-  .price-line {
-    margin-top: 20px;
-    font-size: var(--text-ui);
+  @media (max-width: 520px) {
+    .free {
+      padding-inline: 10px;
+      font-size: var(--text-tiny);
+      white-space: nowrap;
+    }
   }
 
-  .painting {
-    min-height: clamp(300px, 46vw, 620px);
-    background: url("/hero-sky.webp") 79% 60% / cover no-repeat #4f9be6;
+  /* A narrow window cuts the picture's sides, and the boat with them: the boat's own part of it lies under the words. */
+  @media (max-width: 900px) {
+    .hero {
+      padding-bottom: 42vw;
+      background:
+        linear-gradient(rgb(255 255 255 / 0.6), rgb(255 255 255 / 0.5) 55%, transparent 74%),
+        url("/hero-sky.webp") left top / auto 200% no-repeat #4f9be6;
+    }
+
+    .hero::after {
+      content: "";
+      position: absolute;
+      inset: auto 0 0;
+      z-index: -1;
+      height: 75.5vw;
+      background: url("/hero-boat.webp") left -9.8vw bottom -7vw / 110vw auto no-repeat;
+      mask-image: linear-gradient(transparent, #000 30%);
+    }
   }
 
   /* Two kinds of the same thing, side by side. */
@@ -860,7 +902,6 @@ const questions = [
   }
 
   @media (max-width: 960px) {
-    .open,
     .ask,
     .halves,
     .agents {
