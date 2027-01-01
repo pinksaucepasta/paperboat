@@ -1,0 +1,133 @@
+---
+title: "Terminals"
+description: "Terminals that keep running, that you can share and record."
+---
+
+A terminal runs on the remote machine. If your network drops or you close your window, the programs in it keep running.
+
+## Open and return
+
+```sh
+pb my-server              # return to your terminal, or open one
+pb my-server new          # open another one
+pb new                    # a new terminal on this computer, in this folder
+pb my-server --name logs  # a new terminal with a name
+pb my-server --session logs
+```
+
+## Leave without stopping
+
+Type these at the start of a line:
+
+| Keys | What happens |
+|---|---|
+| `Enter` `~` `.` | Disconnect. The terminal keeps running. |
+| `Enter` `~` `r` | Reconnect now. |
+| `~` `~` | Send one `~`. |
+
+## When the network drops
+
+`pb` reconnects by itself and shows the output you missed. You see `Reconnecting: <reason>` and then `Reconnected`.
+
+## List, rename and close
+
+```sh
+pb session list my-server
+pb session attach my-server logs
+pb session rename my-server logs api-logs
+pb session close my-server api-logs    # stops the programs in it
+pb session delete my-server api-logs   # removes a closed terminal and its history
+```
+
+Closing a terminal deletes its recent output.
+
+## Paste a file
+
+Paste or drop a file into a terminal and `pb` copies it to the remote machine.
+
+## Status bar
+
+```sh
+pb my-server --status-bar off
+```
+
+Values are `auto`, `on` and `off`. It shows the connection, uploads and recording. `--status-bar-theme` takes `terminal`, `dark`, `light` or `mono`.
+
+## In the browser
+
+In the web console open **Terminals**, click **New terminal** and choose a machine. A machine is greyed out when it is offline or cannot host terminals. Terminals opened from `pb` and in the browser are the same kind of terminal.
+
+The number of browser terminals open at once depends on your [plan](/plans).
+
+## Share a terminal
+
+<Warning>
+People who join see the terminal live, and some recent output, including any secrets on screen. If they may type, they run commands as you.
+</Warning>
+
+### With a link, from the console
+
+1. Open the terminal and click **Share**.
+2. Either:
+   - Copy the **Link** and **Code** (or **Copy invite**). Choose **Can watch** or **Can type** under **Guests**, and how long new people can join: **1 hour**, **8 hours** (the default) or **24 hours**. Guests need no account.
+   - Or add email addresses or domains. Then only those people can join, after signing in.
+3. Click **Stop sharing** to end it.
+
+In a team, you can also switch on **Everyone in your team can join**. Your [policy](/policy-file) decides whether sharing is allowed.
+
+### With a teammate, from `pb`
+
+```sh
+pb session share <session-id> --team <team-id> --all
+pb session share <session-id> --team <team-id> --member <account-id> --role interactive
+pb session participants <session-id>
+pb session remove <session-id> <account-id>
+pb session unshare <session-id>
+```
+
+The role is `viewer` unless you give `--role interactive`. The other person runs:
+
+```sh
+pb session shared          # terminals shared with you
+pb session join <session-id>
+```
+
+A viewer leaves with `Ctrl+C`. Someone who can type leaves with `Enter` `~` `.`.
+
+## Record a terminal
+
+Recordings are end-to-end encrypted. They need your ENV password, so set that up once with [`pb env init`](/env).
+
+Your team's [policy](/policy-file) decides who may record and who may replay. To replay, someone needs a rule that allows **Replay recordings** (console, **Access**). Recording team machines needs the Teams plan.
+
+```sh
+pb my-server --record                      # record from the start
+pb exec my-server --record -- ./deploy.sh  # record one command's output
+pb recordings start                        # record the terminal you are in
+pb recordings stop
+```
+
+In the browser, the terminal's owner clicks **Start recording** and **Stop recording**. A `REC` mark shows while recording, also to everyone who shares the terminal.
+
+### Play and export
+
+```sh
+pb recordings list
+pb recordings play <id> --speed 2
+pb recordings export <id> -o session.cast
+```
+
+`export` writes an asciicast file. In the console, open **Terminals**, then **Recordings**.
+
+A machine keeps a recording for 30 days and holds at most 2 GB of recordings, oldest deleted first. If your team has storage connected, a copy is kept there for 60 days.
+
+### Share a recording
+
+```sh
+pb recordings share <id> --public
+pb recordings share <id> --team
+pb recordings share <id> --allow ann@example.com --ttl 48h
+pb recordings share stop <id>
+```
+
+The link works for 7 days unless you set `--ttl` (from `5m` to `8760h`; `0` means until you stop it). Viewers see everything in the recording.

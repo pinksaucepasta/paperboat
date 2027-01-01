@@ -1,0 +1,110 @@
+---
+title: "Machines"
+description: "Add computers, servers and containers, and manage them."
+---
+
+A machine is any computer with `pb` on it that is on your account or your team.
+
+## Add a computer you sit at
+
+Run the [install command](/quick-start) on it and approve the sign-in in your browser. The machine gets the computer's name. To choose another name:
+
+```sh
+pb login --name build-box
+```
+
+## Add a server
+
+Use a one-time command, so the server needs no browser.
+
+<Tabs>
+  <Tab title="From a terminal">
+    ```sh
+    pb machine add --name build-box
+    ```
+
+    It prints a Linux and macOS command and a Windows command. It then waits until the machine joins. `Ctrl+C` stops waiting; the command keeps working until the time it shows.
+  </Tab>
+  <Tab title="From the console">
+    1. Open **Machines** and click **Add machine**.
+    2. Choose **macOS and Linux** or **Windows**.
+    3. Give it a **Name** if you like.
+    4. Copy the command and run it on the server.
+
+    Closing the dialog before the machine joins cancels the command.
+  </Tab>
+</Tabs>
+
+The token in the command works once and expires after 10 minutes. If it expired, make a new command.
+
+If your team approves new machines, an owner or admin has to accept it before you can use it.
+
+## Add a Docker container
+
+Install `pb` in the image and make the service the container's main command:
+
+```sh
+pb daemon --foreground
+```
+
+Give the container a token from `pb machine add` on its first start:
+
+| Variable | Meaning |
+|---|---|
+| `PAPERBOAT_ENROLLMENT_CREDENTIAL` | The one-time token. Needed only on the first start. |
+| `PAPERBOAT_CONTROL_URL` | The server address. Set it if you run your own server. |
+
+Keep the state on a volume, or every new container is a new machine. The state is in `$XDG_STATE_HOME/paperboat`, by default `~/.local/state/paperboat`. The Dockerfile in the source repository (`cli/deploy/container/Dockerfile`) keeps it in `/state`:
+
+```sh
+docker build -f cli/deploy/container/Dockerfile --build-arg PAPERBOAT_VERSION=<version> -t paperboat .
+docker run -d -v pb-state:/state -v pb-work:/workspace \
+  -e PAPERBOAT_ENROLLMENT_CREDENTIAL=<token> paperboat
+```
+
+No ready-made image is published; build your own.
+
+Good to know:
+
+- `pb` installs an SSH server in the container if there is none, so that `pb ssh` works. Set `PAPERBOAT_SSHD=off` to skip it.
+- If the container runs as a user id with no account in `/etc/passwd`, `pb ssh`, `scp`, `sftp` and `rsync` do not work there. `pb connect`, `pb exec` and `pb send` do.
+- `pb update` does not update a container. Build a new image and restart.
+
+## List, rename and remove
+
+```sh
+pb ls
+pb ls --wide
+pb machine rename build-box ci-box
+pb machine revoke ci-box
+```
+
+`--wide` also shows IDs and what you may do on each machine. `revoke` disconnects the machine for good and asks first. If the machine was lost or stolen, also run `pb env rotate` (see [ENV](/env)).
+
+In the console, the same actions are on **Machines**.
+
+Names are made lower case, spaces and special characters become dashes (`Zoë's Mac` becomes `zoes-mac`). A name can be used once per workspace.
+
+## Keep a machine awake
+
+```sh
+pb machine availability my-server --mode keep-awake
+pb machine availability my-server --mode allow-sleep
+```
+
+A sleeping machine cannot be reached, unless something on your network can wake it: see `pb wake` in the [command reference](/reference/pb).
+
+## Remove Paperboat from a computer
+
+```sh
+pb uninstall
+```
+
+This removes the service, the program, your sign-in and the settings. Files you received stay. The machine stays listed in your account until you run `pb machine revoke`.
+
+## Go offline for a while
+
+```sh
+pb daemon stop
+pb daemon start
+```

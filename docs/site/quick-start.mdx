@@ -1,0 +1,85 @@
+---
+title: "Quick start"
+description: "Install pb, sign in and open your first terminal."
+---
+
+You need two machines: the one you sit at and one you want to reach.
+
+## 1. Install and sign in
+
+Copy the install command from the Paperboat website or from the web console (**Machines**, then **Add machine**). It looks like this, with the real install address in place of `<install-address>`:
+
+<Tabs>
+  <Tab title="Linux">
+    ```sh
+    curl -fsSL <install-address> | sh
+    ```
+  </Tab>
+  <Tab title="macOS">
+    ```sh
+    curl -fsSL <install-address> | sh
+    ```
+  </Tab>
+  <Tab title="Windows">
+    In PowerShell:
+
+    ```powershell
+    irm <install-address> | iex
+    ```
+  </Tab>
+</Tabs>
+
+The installer:
+
+1. Downloads `pb` and checks its signature. If the check fails, nothing is installed.
+2. Installs the background service. It asks for administrator rights when it needs them (`sudo` or `doas` on Linux and macOS, a Windows prompt on Windows).
+3. Runs `pb login`.
+
+`pb login` prints a link and a code, and opens your browser. Check that the page shows the same code, sign in (or create your account) and approve the computer.
+
+No browser on that machine? Open the link on your phone or another computer. Nothing has to be pasted back.
+
+You see:
+
+```text
+Signed in as you@example.com.
+Added my-laptop to Personal.
+```
+
+## 2. Add the second machine
+
+Run the same install command on the second machine and sign in to the same account.
+
+For a server, there is a shorter way that needs no browser on it. On your first machine, run:
+
+```sh
+pb machine add
+```
+
+It prints one command for Linux and macOS and one for Windows. Run the matching one on the server within 10 minutes. The command contains a one-time token, so treat it like a password.
+
+## 3. Open a terminal
+
+```sh
+pb ls
+```
+
+This lists your machines. Open a terminal on one:
+
+```sh
+pb my-server
+```
+
+You are now in a shell on `my-server`. To leave it running and come back later, press `Enter`, then `~`, then `.`. Run `pb my-server` again to return.
+
+<Tip>
+Type `pb` with nothing after it for a home screen with your machines, terminals, links and files.
+</Tip>
+
+## If something does not work
+
+```sh
+pb doctor
+```
+
+It checks the installation, the sign-in and the network. See [Troubleshooting](/troubleshooting).
