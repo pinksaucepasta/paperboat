@@ -75,6 +75,10 @@ const schema = [
       </ul>
     </section>
 
+    {Astro.slots.has("before-how") && <div class="wrap f-block">
+      <slot name="before-how" />
+    </div>}
+
     <section class="wrap f-block" aria-labelledby="how-title">
       <div class="d-head">
         <h2 class="d-title" id="how-title">{how}</h2>
