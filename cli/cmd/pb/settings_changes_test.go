@@ -180,7 +180,7 @@ func TestSettingsStatusBarIsPartOfTheDraft(t *testing.T) {
 	s, draft := newSettingsScript(t)
 	s.menus = []string{"status-bar", "save", ""}
 	s.picks = []string{"mode", "off", "title", ""}
-	load := func() config.Config {
+	load := func() *config.Config {
 		cfg, err := config.Load(draft.configPath)
 		if err != nil {
 			t.Fatal(err)
