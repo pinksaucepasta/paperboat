@@ -932,7 +932,7 @@ func (u *Updater) ConfirmOrRollback(ctx context.Context, ready func(context.Cont
 	}
 	if pending.Starts >= rollbackStarts {
 		// EarlyStart was not called (or its rollback failed): do it now.
-		return u.rollback(ctx, binary, *pending, fmt.Sprintf("version %s stopped before it was healthy", pending.To), true)
+		return u.rollback(ctx, binary, *pending, fmt.Sprintf("version %s stopped before it was healthy", pending.To), "stopped_early", true)
 	}
 	// Offline by choice: no host child will start, so there is nothing to wait for (the admin socket serves).
 	if _, err := os.Lstat(statedir.OfflineFile()); err == nil {
@@ -944,9 +944,11 @@ func (u *Updater) ConfirmOrRollback(ctx context.Context, ready func(context.Cont
 	}
 	reason := "the host process did not become ready within " + u.deps.ReadyLimit.String()
 	signedOut := false
+	stage := "never_ready"
 	if u.waitReady(ctx, ready) {
+		stage = "not_healthy"
 		if !u.waitStable(ctx, ready) {
-			reason = "the host process stopped within " + u.deps.StabilityWindow.String() + " of becoming ready"
+			stage, reason = "not_stable", "the host process stopped within "+u.deps.StabilityWindow.String()+" of becoming ready"
 		} else if reason, signedOut = u.settle(ctx, *pending); reason == "" {
 			return u.confirm(*pending, "update confirmed")
 		}
@@ -966,7 +968,7 @@ func (u *Updater) ConfirmOrRollback(ctx context.Context, ready func(context.Cont
 		}
 	}
 	// A lost sign-in alone still rolls back, but never marks the release bad: an account change would block it for good.
-	return u.rollback(ctx, binary, *pending, reason, !signedOut)
+	return u.rollback(ctx, binary, *pending, reason, stage, !signedOut)
 }
 
 func (u *Updater) confirm(pending Pending, message string) error {
@@ -1002,7 +1004,7 @@ func (u *Updater) EarlyStart(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	return u.rollback(ctx, binary, *pending, fmt.Sprintf("version %s stopped before it was healthy", pending.To), true)
+	return u.rollback(ctx, binary, *pending, fmt.Sprintf("version %s stopped before it was healthy", pending.To), "stopped_early", true)
 }
 
 // checkExistingStateDir proves root/update is the service's own before anything in it is read; a missing one has
@@ -1089,16 +1091,16 @@ func (u *Updater) waitStable(ctx context.Context, ready func(context.Context) bo
 //
 // It never waits for the install lock: a pb install holding it waits for this very start to report
 // ready. While held, pb install or uninstall supersedes the update; pending.json stays.
-func (u *Updater) rollback(ctx context.Context, binary string, pending Pending, reason string, bad bool) error {
+func (u *Updater) rollback(ctx context.Context, binary string, pending Pending, reason, stage string, bad bool) error {
 	release, err := installlock.Try()
 	if err != nil {
-		u.deps.Log.Warn("update failed; the previous version is restored at the next start", "to", pending.To, "reason", reason, "error", err)
+		u.deps.Log.Warn("update failed; the previous version is restored at the next start", "to", pending.To, "reason", reason, "stage", stage, "error", err)
 		return err
 	}
 	defer func() { _ = release() }() // a failed close still drops the lock with the descriptor
 
 	output := failedVersionOutput(ctx) // read before this rollback's own log lines join it
-	u.deps.Log.Warn("update failed; restoring the previous version", "from", pending.From, "to", pending.To, "reason", reason)
+	u.deps.Log.Warn("update failed; restoring the previous version", "from", pending.From, "to", pending.To, "reason", reason, "stage", stage, "error", ErrRolledBack)
 	if bad && pending.Source != sourceSupplied {
 		if err := markBad(pending.To); err != nil {
 			u.deps.Log.Warn("failed version not recorded", "version", pending.To, "error", err)

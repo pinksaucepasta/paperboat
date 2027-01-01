@@ -33,6 +33,24 @@ func (r *Reporter) LogSink(component, reference string) reporting.LogSink {
 
 func (s logSink) LogReporting() bool { return s.reporter.Enabled() }
 
+// AdmitLine spends nothing: which lines are sent is known only once read.
+func (s logSink) AdmitLine() bool { return s.reporter.Enabled() && s.reporter.logs }
+
+// CaptureLine sends a warning that names its cause, without the error's words, within the logs budget. Errors are
+// already sent as events.
+func (s logSink) CaptureLine(line reporting.Line) {
+	r := s.reporter
+	if line.Level != "warn" || line.Fields["cause"] == "" || !r.beginSubmit(false) {
+		return
+	}
+	defer r.fence.End()
+	if !r.admitSignal(0) {
+		return
+	}
+	delete(line.Fields, "error")
+	line.Emit(r.context(context.Background()))
+}
+
 func (s logSink) CaptureLog(entry reporting.LogEvent) {
 	r := s.reporter
 	if !r.beginSubmit(false) {

@@ -487,8 +487,11 @@ func cleanAttributes(in map[string]attribute.Value, metric bool) map[string]attr
 	return out
 }
 func sanitizeLog(l *sentry.Log) *sentry.Log {
-	if l == nil || l.Body != "paperboat.operation" {
+	if l == nil {
 		return nil
+	}
+	if l.Body != "paperboat.operation" {
+		return reporting.CleanLog(l, nil)
 	}
 	return &sentry.Log{Timestamp: l.Timestamp, TraceID: l.TraceID, SpanID: l.SpanID, Level: l.Level, Severity: l.Severity, Body: l.Body, Attributes: cleanAttributes(l.Attributes, false)}
 }

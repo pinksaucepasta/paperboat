@@ -11,7 +11,6 @@ import (
 	"runtime"
 	"slices"
 	"strconv"
-	"strings"
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/causetext"
@@ -25,7 +24,6 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/windows/elevation"
 	"github.com/pinksaucepasta/paperboat/shared/diagnosticlog"
 	"github.com/pinksaucepasta/paperboat/shared/logging"
-	"github.com/pinksaucepasta/paperboat/shared/reporting"
 	"github.com/pinksaucepasta/paperboat/shared/supportref"
 	"github.com/spf13/cobra"
 )
@@ -250,18 +248,7 @@ func (h processDiagnosticHandler) Handle(ctx context.Context, record slog.Record
 		severity = "warning"
 	}
 	fields := map[string]string{"component": h.component, "operation": "log"}
-	if record.PC != 0 {
-		frame, _ := runtime.CallersFrames([]uintptr{record.PC}).Next()
-		if file := reporting.SafeSourceFile(frame.File); file != "" {
-			fields["source_file"] = file
-		}
-		if function := sourceIdentifier(frame.Function, 128); function != "" {
-			fields["source_function"] = function
-		}
-		if frame.Line > 0 {
-			fields["source_line"] = strconv.Itoa(frame.Line)
-		}
-	}
+	diagnostics.SourceFields(record, fields)
 	reference := supportref.FromContext(ctx)
 	if reference == "" {
 		reference = h.reference
@@ -276,29 +263,11 @@ func (h processDiagnosticHandler) Handle(ctx context.Context, record slog.Record
 	if retainHTTPEnd(record, fields) {
 		return h.recorder.RecordWithSupportReference("local_http", "http_end", severity, reference, fields)
 	}
-	// Record.Message and Attrs may contain upstream URLs, credentials, payloads,
-	// or arbitrary LogValuers. Never resolve, format, retain or export them.
-	return h.recorder.RecordWithSupportReference("logging", "unclassified_log", severity, reference, fields)
+	return diagnostics.LogHandler{Recorder: h.recorder, Component: h.component, Reference: h.reference}.Handle(ctx, record)
 }
 
 func (h processDiagnosticHandler) WithAttrs([]slog.Attr) slog.Handler { return h }
 func (h processDiagnosticHandler) WithGroup(string) slog.Handler      { return h }
-
-func sourceIdentifier(value string, maximum int) string {
-	if index := strings.LastIndexByte(value, '/'); index >= 0 {
-		value = value[index+1:]
-	}
-	value = strings.Map(func(r rune) rune {
-		if r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || strings.ContainsRune("_.-", r) {
-			return r
-		}
-		return -1
-	}, value)
-	if len(value) > maximum {
-		value = value[:maximum]
-	}
-	return value
-}
 
 // diagnosticStorageWarning names the directory that could not hold this process's diagnostics, and why.
 func diagnosticStorageWarning(directory string, err error, reference string) string {

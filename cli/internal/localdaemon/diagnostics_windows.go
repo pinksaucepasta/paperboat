@@ -62,6 +62,7 @@ func (s *diagnosticService) CreateBugreport(ctx context.Context) (diagnostics.Bu
 	}
 	drops := procdiag.GatherDrops(ctx, s.peer)
 	return diagnostics.CreateBundle(ctx, diagnostics.BundleConfig{
+		MenuLog:   diagnostics.MenuLogPath(),
 		Drops:     &drops,
 		Profiles:  procdiag.GatherProfiles(ctx, s.peer),
 		Directory: filepath.Join(s.stateRoot, "bugreports"),

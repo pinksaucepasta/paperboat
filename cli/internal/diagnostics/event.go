@@ -104,7 +104,7 @@ func (e Event) Validate() error {
 			continue
 		}
 		// An error's own words, and only in the form that has everything else replaced already.
-		if key == "error_message" {
+		if key == "error_message" || key == "message" {
 			if value == "" || redact.ErrorText(value) != value {
 				return ErrInvalid
 			}

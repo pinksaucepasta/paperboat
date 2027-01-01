@@ -101,6 +101,7 @@ class PaperboatVpnService : VpnService() {
                 .setConfigureIntent(VpnNotification.openApp(this))
                 .establish()
         } catch (e: Exception) {
+            runCatching { core.platformFailure("vpn.start", e.javaClass.simpleName) }
             null
         }
         if (tun == null) {

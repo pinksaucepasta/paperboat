@@ -49,7 +49,7 @@ func recordSetupFailure(directory string, fault errorreport.Fault, now time.Time
 
 // setupOperations are the commands whose failure is recorded (capturesSetupFailure) and whose success clears the
 // record (main): one list, so a recorded failure can never outlive every later success of its command.
-var setupOperations = []string{"login", "pair", "setup", "install", "update"}
+var setupOperations = []string{"login", "pair", "setup", "install", "update", "uninstall"}
 
 func setupOperation(operation string) bool { return slices.Contains(setupOperations, operation) }
 

@@ -5,15 +5,19 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"io"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+
 	"github.com/google/uuid"
 	"github.com/pinksaucepasta/paperboat/cli/internal/anonymize"
 	"github.com/pinksaucepasta/paperboat/cli/internal/buildinfo"
 	"github.com/pinksaucepasta/paperboat/cli/internal/errorreport"
 	"github.com/pinksaucepasta/paperboat/cli/internal/procdiag"
+	"github.com/pinksaucepasta/paperboat/shared/redact"
 	"github.com/pinksaucepasta/paperboat/shared/supportref"
-	"path/filepath"
-	"strings"
-	"time"
 )
 
 const (
@@ -26,6 +30,8 @@ const (
 )
 
 type BundleConfig struct {
+	// MenuLog is the menu bar app's log; "" leaves it out.
+	MenuLog   string
 	Directory string
 	OwnerSID  string
 	OwnerUID  int
@@ -231,6 +237,9 @@ func CreateBundle(ctx context.Context, config BundleConfig) (Bundle, error) {
 	described := bundleManifest{PersistentFlushSucceeded: config.Recorder.disk != nil && flushErr == nil, PersistentEventsAvailable: config.Recorder.disk != nil && readErr == nil, PersistenceError: persistenceError, Schema: BundleSchemaV1, Correlation: correlation, CreatedAt: createdAt, Categories: categories, PersistenceAvailable: stats.PersistenceAvailable, FailedRecords: stats.FailedRecords, DroppedRecords: stats.DroppedRecords, DroppedBytes: stats.DroppedBytes, ReportingDrops: config.Drops}
 	build := func(profiles []procdiag.Collected) ([]byte, error) {
 		extra, listed := profileEntries(profiles)
+		if menu := menuLogTail(config.MenuLog); menu != nil {
+			extra = append(extra, archiveEntry{name: "menu.log.txt", data: menu})
+		}
 		described.Profiles = listed
 		manifest, err := json.Marshal(described)
 		if err != nil {
@@ -300,4 +309,48 @@ func newCorrelation() (string, error) {
 		return "", err
 	}
 	return "support_" + id.String(), nil
+}
+
+const maximumMenuLog = 16 << 10
+
+// menuLogTail is the last lines of the menu bar app's log, each reduced to the programs' own words after its time.
+func menuLogTail(path string) []byte {
+	if path == "" {
+		return nil
+	}
+	info, err := os.Lstat(path)
+	if err != nil || !info.Mode().IsRegular() {
+		return nil
+	}
+	file, err := os.Open(path)
+	if err != nil {
+		return nil
+	}
+	defer file.Close()
+	data, err := io.ReadAll(io.NewSectionReader(file, max(0, info.Size()-maximumMenuLog), maximumMenuLog))
+	if err != nil {
+		return nil
+	}
+	var result bytes.Buffer
+	for _, line := range strings.Split(string(data), "\n") {
+		at := ""
+		if len(line) > 20 {
+			if _, err := time.Parse("2006/01/02 15:04:05 ", line[:20]); err == nil {
+				at, line = line[:20], line[20:]
+			}
+		}
+		if text := redact.ErrorText(line); text != "" {
+			result.WriteString(at + text + "\n")
+		}
+	}
+	return result.Bytes()
+}
+
+// MenuLogPath is where the menu bar app of this account keeps its log.
+func MenuLogPath() string {
+	directory, err := os.UserCacheDir()
+	if err != nil {
+		return ""
+	}
+	return filepath.Join(directory, "Paperboat", "menu.log")
 }

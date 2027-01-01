@@ -40,6 +40,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntimecmd"
 	"github.com/pinksaucepasta/paperboat/cli/internal/localapi"
+	"github.com/pinksaucepasta/paperboat/cli/internal/managedssh"
 	"github.com/pinksaucepasta/paperboat/cli/internal/resolver"
 	"github.com/pinksaucepasta/paperboat/cli/internal/windows/elevation"
 	"github.com/pinksaucepasta/paperboat/shared/dnscap"
@@ -366,6 +367,12 @@ func runWithInput(ctx context.Context, args []string, stdin io.Reader, stdout, s
 		return 2
 	}
 	if failure.kind == commandNativeExit {
+		// ssh's own failure, not the exit status of what ran over it.
+		var exited managedssh.NativeExitError
+		var launch managedssh.NativeLaunchError
+		if errors.As(err, &launch) || errors.As(err, &exited) && exited.Code == 255 {
+			reporter.ObserveFailure(ctx, processComponent(args), operation, "ssh_exit", "managed_ssh_failed", err)
+		}
 		if exit, ok := failure.owner.(interface{ ExitCode() int }); ok {
 			if _, ok := failure.owner.(jsonFailureExitCodeError); ok && jsonOutput {
 				_ = writeCLIJSONError(stdout, err)

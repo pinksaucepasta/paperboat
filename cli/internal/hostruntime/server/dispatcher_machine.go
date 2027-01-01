@@ -101,7 +101,7 @@ func inboxFailure(stage string, err error) operation.Outcome {
 	case errors.Is(err, errInboxRange):
 		return failure("invalid_request")
 	}
-	log.Printf("inbox %s failed: %v", stage, err)
+	observeInbox("inbox_"+stage, err)
 	return failure(machinechannel.ErrorInboxUnavailable)
 }
 

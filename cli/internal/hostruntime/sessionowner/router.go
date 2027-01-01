@@ -365,7 +365,7 @@ func (r *Router) heldIDs(ctx context.Context, generation string) []string {
 	defer cancel()
 	metadata, err := r.archive(ctx, generation, true)
 	if err != nil {
-		diagnosticlog.TryWarn("the sessions of an owner that does not answer are unknown", "error", err.Error())
+		diagnosticlog.TryWarn("the sessions of an owner that does not answer are unknown", "error", err)
 	}
 	return metadata.HeldIDs
 }

@@ -105,7 +105,7 @@ func (c *Controller) archive(ctx context.Context) {
 		case err != nil:
 			state.failures++
 			state.next = c.config.Now().Add(backoff.Retry(state.failures, retryBase, retryMax))
-			diagnosticlog.TryInfo("recording segments could not be copied to the bucket; retrying", "failures", fmt.Sprint(state.failures))
+			diagnosticlog.TryInfo("recording segments could not be copied to the bucket; retrying", "failures", fmt.Sprint(state.failures), "error", err)
 		default:
 			state.failures, state.next = 0, time.Time{}
 		}
@@ -189,7 +189,7 @@ func (c *Controller) setArchived(id string, n int) {
 	defer c.ledger.mu.Unlock()
 	c.ledger.Archived[id] = n
 	if err := c.ledger.save(); err != nil {
-		diagnosticlog.TryWarn("the recording ledger could not be saved; segments may be uploaded again")
+		diagnosticlog.TryWarn("the recording ledger could not be saved; segments may be uploaded again", "error", err)
 	}
 }
 

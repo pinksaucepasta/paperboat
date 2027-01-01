@@ -134,7 +134,7 @@ component_start component_shutdown component_rollback route_transition exec sftp
 ping relay auth inbox session sessions machine pair setup uninstall install send share transfer wait bugreport
 resolve tag approve service edge route origin dns certificate access login logout project workspace connect
 terminal ssh scp serve tunnel env vault config sync update doctor status version help daemon control_request
-runtime_lifecycle diagnostic whois command`)
+runtime_lifecycle diagnostic whois mcp command`)
 
 var stages = set(`uninstall_prepare uninstall_lock uninstall_recover uninstall_sessions uninstall_activator uninstall_services
 uninstall_power uninstall_journal uninstall_files uninstall_lock_close native_uninstall account_sweep machine_guard
@@ -144,7 +144,8 @@ local_gateway grant_issue peer_authority peer_connect stream_open target_connect
 component_start component_shutdown component_rollback command process diagnostic_storage delivery listener_bind
 listener_accept update_check update_download update_install relay_targets relay_probe relay_report pin_cleanup
 gateway_certificate gateway_handshake gateway_route gateway_upstream gateway_reset gateway_serve service_discovery
-logging`)
+logging inbox_list inbox_size inbox_delete inbox_hold inbox_read inbox_send tunnel_create config_plan
+ssh_exit recording_start recording_stop recording_archive recording_report mcp_tool terminal_resize`)
 
 var codes = set(`local_access_guard_connect_failed local_access_native_listener_failed local_access_browser_http_listener_failed
 local_access_browser_https_listener_failed local_access_browser_aliases_failed
