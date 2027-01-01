@@ -81,7 +81,8 @@ type guardServer struct {
 	certificateGate chan struct{}
 	certificates    map[controlConn]map[string]cachedCertificate
 	private         privateDomains
-	leasePAC        map[controlConn]string
+	leasePAC        []registeredPAC    // oldest first
+	pacChanged      chan struct{}      // holds one: what a user is served changed (announceLeasePAC); macOS only
 	sshSources      map[int]*sshSource // managed SSH connections by their source port on 127.0.0.1 (macOS)
 	// policyPending marks leases acquired since the last installed policy: an acquire only binds, and the
 	// daemon's one "apply" per reconcile installs the policy of all of them in one transaction (one WFP Apply
@@ -754,7 +755,7 @@ func (g *guardServer) withdraw(ctx context.Context, conn controlConn) {
 	delete(g.names, conn)
 	delete(g.aliases, conn)
 	delete(g.certificates, conn)
-	delete(g.leasePAC, conn)
+	g.dropLeasePAC(conn)
 	// If nft updates fail, retained kernel rules still demand the root-marked
 	// listener; shutting down the shared listening socket disables every SCM_RIGHTS copy.
 	// Existing unmarked replacement sockets still fail the retained SYN mark rule.

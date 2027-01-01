@@ -59,12 +59,25 @@ func (g *guardServer) startLeasePAC(ctx context.Context) func() {
 		err = manager.Recover(ctx)
 	}
 	if err == nil {
-		err = manager.Install(ctx, LeasePACURL())
+		err = manager.Install(ctx, newLeasePACURL())
 	}
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "private temporary tunnel system proxy not set: %v\n", err)
+		return func() { _ = server.Close() }
 	}
-	return func() { _ = server.Close() }
+	g.pacChanged = make(chan struct{}, 1) // no daemon is connected yet
+	announceCtx, cancel := context.WithCancel(ctx)
+	announced := make(chan struct{})
+	go func() {
+		defer safego.Report()
+		defer close(announced)
+		g.announceLeasePAC(announceCtx, leasePACSettle, func(ctx context.Context) error { return manager.Refresh(ctx, newLeasePACURL()) })
+	}()
+	return func() {
+		cancel()
+		<-announced // the next guard, or an uninstall, reads the journal
+		_ = server.Close()
+	}
 }
 
 type leaseConnKey struct{}
