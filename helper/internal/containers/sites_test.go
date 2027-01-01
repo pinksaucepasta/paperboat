@@ -16,7 +16,7 @@ func fakeCaddy(t *testing.T) {
 	previous, folder := runCaddy, SitesFolder
 	t.Cleanup(func() { runCaddy, SitesFolder = previous, folder })
 	SitesFolder = t.TempDir()
-	runCaddy = func(_ context.Context, _ ServerConfig, _, config string) ([]byte, error) {
+	runCaddy = func(_ context.Context, _ string, _ ServerConfig, _, config string) ([]byte, error) {
 		if strings.Contains(config, "broken") {
 			return nil, errors.New("line 1: unrecognized directive: broken")
 		}
@@ -120,7 +120,7 @@ func TestABrokenWebsiteIsLeftOutWhenTheProxyStarts(t *testing.T) {
 	if err := SaveSites(dir, []Site{site}); err != nil {
 		t.Fatal(err)
 	}
-	runCaddy = func(context.Context, ServerConfig, string, string) ([]byte, error) { return nil, errNotChecked }
+	runCaddy = func(context.Context, string, ServerConfig, string, string) ([]byte, error) { return nil, errNotChecked }
 	if sites := usableSites(t.Context(), dir, c, io.Discard); len(sites) != 1 {
 		t.Errorf("Docker did not answer and the website is gone: %+v", sites)
 	}

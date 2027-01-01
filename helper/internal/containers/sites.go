@@ -77,7 +77,7 @@ func ReadSites(ctx context.Context, dir string, c ServerConfig, own ...string) (
 	var sites []Site
 	var refused []error
 	for _, path := range SiteFiles() {
-		site, err := readSite(ctx, path, c, own)
+		site, err := readSite(ctx, dir, path, c, own)
 		if err == nil {
 			err = checkSites(ctx, dir, c, append(slices.Clone(sites), site))
 		}
@@ -90,7 +90,7 @@ func ReadSites(ctx context.Context, dir string, c ServerConfig, own ...string) (
 	return sites, errors.Join(refused...)
 }
 
-func readSite(ctx context.Context, path string, c ServerConfig, own []string) (Site, error) {
+func readSite(ctx context.Context, dir, path string, c ServerConfig, own []string) (Site, error) {
 	site := Site{File: filepath.Base(path)}
 	info, err := os.Stat(path)
 	if err != nil {
@@ -104,7 +104,7 @@ func readSite(ctx context.Context, path string, c ServerConfig, own []string) (S
 		return site, err
 	}
 	site.Text = strings.TrimRight(string(data), "\n") + "\n"
-	adapted, err := runCaddy(ctx, c, "adapt", site.Text)
+	adapted, err := runCaddy(ctx, dir, c, "adapt", site.Text)
 	if err != nil {
 		return site, err
 	}
@@ -154,7 +154,7 @@ func checkSites(ctx context.Context, dir string, c ServerConfig, sites []Site) e
 	var adapted []byte
 	for _, command := range []string{"validate", "adapt"} {
 		var err error
-		if adapted, err = runCaddy(ctx, c, command, config); errors.Is(err, errNotChecked) {
+		if adapted, err = runCaddy(ctx, dir, c, command, config); errors.Is(err, errNotChecked) {
 			return err
 		} else if err != nil { // its line numbers are those of the whole configuration
 			return errors.New("it does not go together with the rest of the proxy's configuration: " + configLine.ReplaceAllString(err.Error(), ""))
@@ -251,28 +251,52 @@ func caddyServers(adapted []byte) (map[string]caddyServer, error) {
 var errNotChecked = errors.New("it could not be checked")
 
 // runCaddy has the proxy's image adapt or validate config, with the mounts and limits the proxy has and no network. Tests replace it.
-var runCaddy = func(ctx context.Context, c ServerConfig, command, config string) ([]byte, error) {
+var runCaddy = func(ctx context.Context, dir string, c ServerConfig, command, config string) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
-	args := []string{"run", "--rm", "-i", "--network", "none", "--cap-drop", "ALL", "--security-opt", "no-new-privileges", "--read-only"}
+	// A file, not stdin: Docker can lose the end of a piped stdin, and caddy then waits for it until the deadline.
+	// In the installation's folder: the service's own /tmp is private, Docker does not see it.
+	folder, err := "", os.MkdirAll(dir, 0o700)
+	if err == nil {
+		folder, err = os.MkdirTemp(dir, "check-")
+	}
+	if err != nil {
+		return nil, fmt.Errorf("%w: %w", errNotChecked, err)
+	}
+	defer os.RemoveAll(folder)
+	file := filepath.Join(folder, "Caddyfile")
+	// The container's root has no right to pass by file permissions; the folder keeps other users out.
+	if err := errors.Join(os.WriteFile(file, []byte(config), 0o400), os.Chmod(file, 0o444)); err != nil {
+		return nil, fmt.Errorf("%w: %w", errNotChecked, err)
+	}
+	name := "paperboat-" + filepath.Base(folder)
+	args := []string{"run", "--rm", "--name", name, "--network", "none", "--cap-drop", "ALL", "--security-opt", "no-new-privileges", "--read-only",
+		"--mount", mountBind(file, checkedConfig, true)}
 	for _, folder := range []string{"/config", "/data", "/tmp"} {
 		args = append(args, "--tmpfs", folder+":rw,nosuid,nodev,size=16m")
 	}
-	args = append(append(args, sitesMount()...), c.Images.Proxy, "caddy", command, "--config", "/dev/stdin", "--adapter", "caddyfile")
+	args = append(append(args, sitesMount()...), c.Images.Proxy, "caddy", command, "--config", checkedConfig, "--adapter", "caddyfile")
 	cmd := exec.CommandContext(ctx, "docker", args...)
 	var out bytes.Buffer
 	said := &lineTail{}
-	cmd.Stdin, cmd.Stdout, cmd.Stderr = strings.NewReader(config), &out, said
+	cmd.Stdout, cmd.Stderr = &out, said
 	cmd.WaitDelay = 2 * time.Second
 	if err := cmd.Run(); err != nil {
+		if ctx.Err() != nil { // killing the client leaves its container running
+			cleanup, done := context.WithTimeout(context.Background(), commandTimeout)
+			defer done()
+			_, _ = docker(cleanup, "rm", "--force", name)
+		}
 		line := strings.TrimPrefix(strings.TrimPrefix(said.lastLine(), "Error: "), "adapting config using caddyfile: ")
 		if exit := (*exec.ExitError)(nil); ctx.Err() != nil || line == "" || !errors.As(err, &exit) || exit.ExitCode() >= 125 {
-			return nil, fmt.Errorf("%w: %w (%s)", errNotChecked, err, line)
+			return nil, fmt.Errorf("%w: caddy %s: %w (%s)", errNotChecked, command, err, line)
 		}
-		return nil, errors.New(strings.ReplaceAll(line, "/dev/stdin:", "line "))
+		return nil, errors.New(strings.ReplaceAll(line, checkedConfig+":", "line "))
 	}
 	return out.Bytes(), nil
 }
+
+const checkedConfig = "/etc/paperboat/check.Caddyfile"
 
 // sitesMount lets the owner's files name others beside them, such as a certificate.
 func sitesMount() []string {

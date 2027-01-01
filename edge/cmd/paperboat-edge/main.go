@@ -250,10 +250,12 @@ func runContext(processCtx context.Context, args []string, reporters ...*reporti
 	}
 	defer stopOffer()
 	var runtimeErr error
+	replaced := false
 	drainWindow := drainWindowFor(cfg.ShutdownTimeout)
 	select {
 	case <-root.Done():
 	case <-released:
+		replaced = true
 		// The replacement accepts and reports from now on; this process only drains.
 		service.Handover.SetSilent(true)
 		if service.Handover.ReleaseMesh != nil {
@@ -266,7 +268,12 @@ func runContext(processCtx context.Context, args []string, reporters ...*reporti
 	case runtimeErr = <-service.Done():
 		stop()
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), cfg.ShutdownTimeout)
+	bound := cfg.ShutdownTimeout
+	if !replaced {
+		bound = stopBound(bound, os.Getenv(edgeports.LocalHTTPSEnv) != "")
+		drainWindow = drainWindowFor(bound)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), bound)
 	defer cancel()
 	service.Handover.Drain(ctx, time.Now().Add(drainWindow))
 	shutdownErr := service.Shutdown(ctx)
@@ -282,6 +289,15 @@ func runContext(processCtx context.Context, args []string, reporters ...*reporti
 // drainWindowFor is how long a stopping edge keeps serving open streams: half its shutdown bound, the rest
 // is for Shutdown itself.
 func drainWindowFor(shutdown time.Duration) time.Duration { return shutdown / 2 }
+
+// stopBound is the shutdown bound of an edge that stops with no replacement. One in front of a server on its machine is
+// the only way to that server and takes nothing new from now on, so connections still open get seconds, not a minute.
+func stopBound(shutdown time.Duration, besideServer bool) time.Duration {
+	if besideServer {
+		return min(shutdown, 10*time.Second)
+	}
+	return shutdown
+}
 
 // terminalMoveGrace is how long a drain of the given window gives each host to move its carrier to the replacement (and
 // so end its browser terminals as "moved" by itself) before the terminals still open are moved: half the window, at

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net"
 	"net/netip"
 	"strings"
@@ -144,6 +145,7 @@ func (l *LocalHTTPS) drain(ctx context.Context, listenerDone <-chan struct{}) {
 		}
 		select {
 		case <-ctx.Done():
+			slog.Warn("local_https_drain_deadline", "reason", "drain_deadline", "open_connections", open)
 			return
 		case <-ticker.C:
 		}

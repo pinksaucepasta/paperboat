@@ -701,6 +701,8 @@ for round in 1 2 3; do asks "with a silent tracker, round $round,"; sleep 20; do
 grew "with a silent tracker"
 restarts
 echo "measured: a restart took $usual_time s, with a silent tracker $took s"
+sudo journalctl --no-pager -t paperboat-edge | grep _drain_deadline | tail -n 6 | cut -c1-300 || true # what a stop cut
+[ "$usual_time" -lt 30 ] && [ "$took" -lt 30 ] || fail "a restart takes longer than 30 s"
 [ "$took" -lt $((usual_time + 20)) ] || fail "a silent tracker holds the restart up"
 }
 
