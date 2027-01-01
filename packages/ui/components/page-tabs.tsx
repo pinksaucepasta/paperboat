@@ -1,6 +1,6 @@
 "use client"
 
-import { useLastCount } from "@/lib/last-count"
+import { fillKey, useLastCount } from "@/lib/last-count"
 import Link from "next/link"
 import { useLayoutEffect, useRef } from "react"
 import { formatCount } from "@/lib/format"
@@ -37,6 +37,17 @@ function showOpen(bar: Element) {
   const row = bar.getBoundingClientRect()
   if (open && (open.left < row.left || open.right > row.right))
     bar.scrollLeft += (open.left + open.right - row.left - row.right) / 2
+}
+
+/**
+ * Gives the counts still loading the width of the last time, which only the browser knows (`useLastCount`). Inline too.
+ * What the admin panel keeps is in its HTML already.
+ */
+function fitCounts(bar: Element, fill: typeof fillKey, format: typeof formatCount) {
+  bar.querySelectorAll<HTMLElement>("[data-last-count]").forEach((place) => {
+    const last = localStorage.getItem("pb-rows:" + fill(place.dataset.lastCount!))
+    if (last !== null) place.textContent = format(Number(last))
+  })
 }
 
 /**
@@ -138,6 +149,7 @@ export function PageTabs<Id extends string>({
           suppressHydrationWarning
           dangerouslySetInnerHTML={{
             __html:
+              `try{(${fitCounts})(document.currentScript.parentNode,${fillKey},${formatCount})}catch(e){}` +
               `try{(function(show,bar){show(bar);document.fonts.ready.then(function(){show(bar)})})` +
               `(${showOpen},document.currentScript.parentNode.querySelector("nav,[role=tablist]"))}catch(e){}`,
           }}
@@ -149,11 +161,14 @@ export function PageTabs<Id extends string>({
 
 /** How much is behind a tab; while that loads, a place as wide as the number was the last time. */
 function TabCount({ name, count }: { name: string; count: number | null | undefined }) {
-  const last = useLastCount(`{path}:tab-${name}`, count ?? undefined)
+  const key = `{path}:tab-${name}`
+  const last = useLastCount(key, count ?? undefined)
   if (typeof count === "number") return <span className="text-muted-foreground tabular-nums">{formatCount(count)}</span>
   return (
     <span aria-hidden className="relative tabular-nums">
-      <span className="invisible">{formatCount(last ?? 0)}</span>
+      <span className="invisible" data-last-count={key} suppressHydrationWarning>
+        {formatCount(last ?? 0)}
+      </span>
       {count === undefined && <Skeleton className="absolute inset-x-0 inset-y-[0.3em]" />}
     </span>
   )
