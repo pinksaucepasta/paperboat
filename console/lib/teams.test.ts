@@ -16,6 +16,7 @@ test("members are their names; the e-mail stands in for a missing name and tells
     "d@example.test",
     "e",
   ])
+  expect(memberNames({ members } as unknown as Team, "d").get("d")).toBe("You")
 })
 
 test("an access box is ticked for all, mixed for some and fixed by the policy; only what was touched is sent", () => {

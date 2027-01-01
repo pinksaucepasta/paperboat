@@ -388,7 +388,7 @@ func forgetProviderTx(ctx context.Context, tx *db.Tx, id string) error {
 	return nil
 }
 
-// Handover is a link that was mailed, or that the admin sends by hand.
+// Handover is a link for the admin to send by hand; Mailed says that a mail carries it already.
 type Handover struct {
 	URL       string    `json:"url,omitempty"`
 	Mailed    bool      `json:"mailed"`
@@ -443,11 +443,9 @@ func (s *Service) Invite(ctx context.Context, admin, email, team, role string) (
 		if err != nil {
 			return err
 		}
-		address := signinlinks.URL(s.ConsoleOrigin, token)
+		out.URL = signinlinks.URL(s.ConsoleOrigin, token)
 		if out.Mailed {
-			err = s.mailTx(ctx, tx, canonicalInput(email), serverInvitationMail(address, out.ExpiresAt))
-		} else {
-			out.URL = address
+			err = s.mailTx(ctx, tx, canonicalInput(email), serverInvitationMail(out.URL, out.ExpiresAt))
 		}
 		if err != nil {
 			return err

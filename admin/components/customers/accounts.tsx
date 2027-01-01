@@ -17,10 +17,12 @@ type Link = { url?: string; mailed: boolean; expires_at: string }
 const none = "none"
 const isEmail = (text: string) => /^[^@\s]+@[^@\s]+$/.test(text)
 
-/** A link nobody mailed is shown once, to copy; a mailed one only says so. */
+/** A link is shown once, to copy. An invitation's is shown when it was mailed too. */
 const linkSecrets = (label: string) => (link: Link) => (link.url ? [{ label, value: link.url }] : [])
+const inviteSecrets = (to: string) => (link: Link) =>
+  linkSecrets(link.mailed ? `Sent to ${to}, you can also copy the link` : `Mail is off, send it to ${to}`)(link)
 const mailed = (link: Link) => {
-  if (!link.url) toast.success("Sent to their email")
+  if (link.mailed) toast.success("Sent to their email")
 }
 
 export function InvitePerson(control: DialogControl) {
@@ -42,7 +44,7 @@ export function InvitePerson(control: DialogControl) {
           ...(team !== none && { team_id: team, role: "member" }),
         })
       }
-      secrets={linkSecrets(`Mail is off, send it to ${to}`)}
+      secrets={inviteSecrets(to)}
       onDone={mailed}
     >
       <TextField label="Email" type="email" autoComplete="off" value={email} onChange={setEmail} />
@@ -80,7 +82,7 @@ export const invitationActions = (i: Schemas["OperatorInvitation"]): RowAction[]
             team_id: i.team_id,
           })
         }
-        secrets={linkSecrets(`Mail is off, send it to ${i.email}`)}
+        secrets={inviteSecrets(i.email)}
         onDone={mailed}
       />
     ),

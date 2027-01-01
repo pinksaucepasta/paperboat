@@ -27,8 +27,9 @@ func (e *RetryAfterError) Error() string {
 // enqueueInvitation queues the invitation's mail. explicit is a resend the inviter asked for; a new
 // invitation skips the mail when the same address got one for this team within the dedup window.
 //
-// On a server with its own accounts the invitation is a one-time link; url is that link when no mail carries it.
-func (s *Service) enqueueInvitation(ctx context.Context, tx *db.Tx, id string, explicit bool) (url string, err error) {
+// On a server with its own accounts the invitation is a one-time link; url is that link when no mail carries it. The link
+// a mail carries goes to mailed, which only the server's admin asks for.
+func (s *Service) enqueueInvitation(ctx context.Context, tx *db.Tx, id string, explicit bool, mailed ...*string) (url string, err error) {
 	mailOn, err := transactionalmail.OnTx(ctx, tx)
 	if err != nil {
 		return "", err
@@ -104,6 +105,9 @@ func (s *Service) enqueueInvitation(ctx context.Context, tx *db.Tx, id string, e
 	message := invitationMessage(s.mail, address, name, button, url, expires, directory)
 	if err = transactionalmail.EnqueueTx(ctx, tx, mailID, &id, message); err != nil {
 		return "", err
+	}
+	for _, link := range mailed {
+		*link = url
 	}
 	_, err = tx.Exec(ctx, `UPDATE team_invitations SET latest_mail_id=$2,mail_requested_at=now() WHERE invitation_id=$1`, id, mailID)
 	return "", err
@@ -208,7 +212,7 @@ func invitationMessage(policy config.TransactionalMail, address, team, button, u
 // refreshes that invitation's expiry and re-sends its email, like GitHub and Slack.
 // Its role stays (cancel and invite again to change it); like ResendInvitation, the
 // inviter must be allowed to grant it. It already holds its seat. Mail follows ResendCooldown.
-func (s *Service) reinviteTx(ctx context.Context, tx *db.Tx, account, inviterRole, id string, r InviteRequest) (Invitation, error) {
+func (s *Service) reinviteTx(ctx context.Context, tx *db.Tx, account, inviterRole, id string, r InviteRequest, mailed ...*string) (Invitation, error) {
 	out := Invitation{InvitationID: id, Resent: true}
 	var send bool
 	err := tx.QueryRow(ctx, `SELECT team_id,role,coalesce(recipient_account,''),coalesce(recipient_email,''),
@@ -228,7 +232,7 @@ func (s *Service) reinviteTx(ctx context.Context, tx *db.Tx, account, inviterRol
 		return out, err
 	}
 	if send || !mailOn {
-		if out.URL, err = s.enqueueInvitation(ctx, tx, id, true); err != nil {
+		if out.URL, err = s.enqueueInvitation(ctx, tx, id, true, mailed...); err != nil {
 			return out, err
 		}
 	}
