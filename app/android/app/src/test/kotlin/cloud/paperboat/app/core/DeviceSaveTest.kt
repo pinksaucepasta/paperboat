@@ -21,12 +21,11 @@ class DeviceSaveTest {
     private val context = RuntimeEnvironment.getApplication()
 
     @Before
-    fun newStorage() = useNewStorage()
+    fun newStorage() { useNewStorage() }
 
     private fun received(name: String, text: String) = File(context.filesDir, "Inbox").apply { mkdirs() }.resolve(name).apply { writeText(text) }
 
     @Test
-    @Config(sdk = [28])
     fun aReceivedFileIsCopiedToDownloadsAndATakenNameGetsANumber() {
         val save = DeviceSave(context)
         val first = save.save(received("notes.txt", "one"))
@@ -39,7 +38,6 @@ class DeviceSaveTest {
     }
 
     @Test
-    @Config(sdk = [28])
     fun aFileThatLeftTheInboxSaysSoAndLeavesNothingBehind() {
         val gone = received("gone.txt", "x").apply { delete() }
         val error = assertThrows(SaveError::class.java) { DeviceSave(context).save(gone) }

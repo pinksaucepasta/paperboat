@@ -53,7 +53,7 @@ internal class SavedFiles(private val context: Context, private val save: Device
         val saved = inboxes().flatMap { inbox ->
             waiting(inbox).mapNotNull { file ->
                 // The folder or the permission is missing: the other files would fail the same way.
-                if (failed?.fix == FIX_FOLDER || failed?.fix == FIX_STORAGE) return@mapNotNull null
+                if (failed?.fix == FIX_FOLDER) return@mapNotNull null
                 try {
                     keep(inbox, file)
                 } catch (e: SaveError) {
@@ -247,7 +247,6 @@ internal class SavedFiles(private val context: Context, private val save: Device
 
     companion object {
         const val FIX_FOLDER = "folder"
-        const val FIX_STORAGE = "storage"
         const val FIX_RETRY = "retry"
         /** A saved folder's id: the core's ids are names and relative paths in the Inbox, none of which starts with a slash. */
         const val FOLDER_ID = "/saved/"
