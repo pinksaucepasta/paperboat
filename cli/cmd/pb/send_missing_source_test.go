@@ -21,6 +21,13 @@ func TestSendNamesAMissingSource(t *testing.T) {
 	if !errors.Is(got, os.ErrNotExist) {
 		t.Fatalf("the original error is lost: %v", got)
 	}
+	// A name the system refuses (Windows, several paths joined by commas) is named with the system's reason.
+	joined := missing + "," + missing
+	refused := &os.PathError{Op: "CreateFile", Path: joined, Err: errors.New("The filename syntax is incorrect.")}
+	got = missingSendSource(refused, []string{joined})
+	if !errors.Is(got, errUsage) || !strings.Contains(got.Error(), joined+" could not be opened: The filename syntax is incorrect. Put spaces, not commas,") {
+		t.Fatalf("refused name error = %v", got)
+	}
 	internal := &os.PathError{Op: "open", Path: "/state/inbox.json", Err: os.ErrNotExist}
 	if got := missingSendSource(internal, []string{missing}); got != error(internal) {
 		t.Fatalf("a path the user did not give was rewritten: %v", got)

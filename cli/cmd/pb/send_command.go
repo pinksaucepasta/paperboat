@@ -621,7 +621,7 @@ func declaredTransferLimits(policy filetransfer.Limits, declared api.TransferDec
 	return policy
 }
 
-// missingSendSource names a source the user gave that does not exist or is neither a regular file nor a folder (a link); other preparation errors pass through.
+// missingSendSource names a source the user gave that cannot be opened or is neither a regular file nor a folder; other preparation errors pass through.
 // Only a path from the command line is echoed, never one Paperboat opened itself.
 func missingSendSource(err error, sources []string) error {
 	var notRegular *filetransfer.NotRegularError
@@ -639,9 +639,16 @@ func missingSendSource(err error, sources []string) error {
 		return usageError{err: err, publicMessage: message, refusal: true}
 	}
 	var pathErr *os.PathError
-	if errors.As(err, &pathErr) && errors.Is(err, os.ErrNotExist) && slices.Contains(sources, pathErr.Path) {
-		message := fmt.Sprintf("%s does not exist. Check the path, then retry `pb send`.", pathErr.Path)
-		return usageError{err: err, publicMessage: message, refusal: true}
+	if errors.As(err, &pathErr) && slices.Contains(sources, pathErr.Path) {
+		message := pathErr.Path + " does not exist."
+		if !errors.Is(err, os.ErrNotExist) {
+			message = fmt.Sprintf("%s could not be opened: %s.", pathErr.Path, strings.TrimSuffix(pathErr.Err.Error(), "."))
+		}
+		// PowerShell hands `send a,b` to a program as one name.
+		if strings.Contains(pathErr.Path, ",") {
+			message += " Put spaces, not commas, between several files."
+		}
+		return usageError{err: err, publicMessage: message + " Check the path, then retry `pb send`.", refusal: true}
 	}
 	return err
 }
