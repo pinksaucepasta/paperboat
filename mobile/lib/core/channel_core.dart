@@ -582,7 +582,6 @@ class ChannelCore implements Core {
     String destinationId, {
     String sendId = '',
     String holderId = '',
-    bool phone = false,
   }) async => InboxSends.fromJson(
     await _call('machines.inboxSend', {
       'machineId': machineId,
@@ -590,7 +589,6 @@ class ChannelCore implements Core {
       'destinationId': destinationId,
       if (sendId.isNotEmpty) 'sendId': sendId,
       if (holderId.isNotEmpty) 'holderId': holderId,
-      if (phone) 'phone': true,
     }),
   );
 

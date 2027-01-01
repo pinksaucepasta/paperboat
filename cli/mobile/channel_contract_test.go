@@ -21,12 +21,6 @@ const (
 	kotlinDir       = "../../mobile/android/app/src/main/kotlin/cloud/paperboat/app"
 )
 
-// Arguments the app sends and the core does not read, each with why that is right.
-var unreadArguments = map[string]string{
-	// The machine that sends finds out by itself that the destination is a phone (machineInboxSend).
-	"machines.inboxSend phone": "the sending machine discovers a phone destination",
-}
-
 func TestEveryAppCallHasAReceiver(t *testing.T) {
 	dart := dartCalls(t)
 	if len(dart) < 80 {
@@ -41,7 +35,7 @@ func TestEveryAppCallHasAReceiver(t *testing.T) {
 			t.Errorf("Dart calls %q: no Kotlin branch and no core method", method)
 		}
 		for key := range keys {
-			if inCore && !read[key] && !local[key] && unreadArguments[method+" "+key] == "" {
+			if inCore && !read[key] && !local[key] {
 				t.Errorf("Dart sends %q to %q, which nothing reads", key, method)
 			}
 		}

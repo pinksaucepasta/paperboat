@@ -321,7 +321,6 @@ Future<void> _sendOn(
       String name, {
       String? waits,
       String holderId = '',
-      bool phone = false,
     }) async {
       try {
         final failed = await model.sendOn(
@@ -329,7 +328,6 @@ Future<void> _sendOn(
           files,
           id,
           holderId: holderId,
-          phone: phone,
         );
         if (failed.isEmpty) {
           waits == null ? sent.add(name) : kept.add(waits);
@@ -364,7 +362,6 @@ Future<void> _sendOn(
           waits: p.online
               ? null
               : 'Waiting on $alias. Open Paperboat on ${p.name} to receive; $alias must be online then.',
-          phone: true,
         ),
     ]);
     showMessageOn(

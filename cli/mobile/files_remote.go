@@ -623,7 +623,7 @@ func (c *Core) deleteOne(s *session, machine *machineInboxStream, machineID stri
 // first call starts them and answers sendId; asked again with it, it says how far those of fileIds are. A send the machine
 // did not answer for is "unknown": asking again tells whether it ever started. holderId is the machine that keeps the
 // files while the destination is offline (files.keepers); every ask names it, since the machine compares it. destinationId
-// may be a phone of the account (the app's phone: true): the machine's pb send finds that out itself.
+// may be a phone of the account: the machine's pb send finds that out itself.
 func (c *Core) machineInboxSend(a arguments) (any, error) {
 	machineID, destination, sendID := a.str("machineId"), a.str("destinationId"), a.str("sendId")
 	ids, ok := a.inboxFileIDs(connectorprotocol.MaxSharedFiles)

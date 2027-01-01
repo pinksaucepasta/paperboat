@@ -240,15 +240,14 @@ abstract class Core {
   );
 
   /// Has the machine send files and folders to [destinationId] itself; with [sendId], says how far they are.
-  /// [holderId] is the machine that keeps them for an offline computer, [phone] says [destinationId] is another phone
-  /// of the account; both on every ask.
+  /// [holderId] is the machine that keeps them for an offline computer, on every ask. [destinationId] may be another
+  /// phone of the account.
   Future<InboxSends> machineInboxSend(
     String machineId,
     List<String> fileIds,
     String destinationId, {
     String sendId = '',
     String holderId = '',
-    bool phone = false,
   });
 
   Future<ShareRules> shareRules();

@@ -455,13 +455,12 @@ class FilesModel extends ChangeNotifier {
 
   /// Has [machineId] send its files and folders to [destinationId], and waits for the end of it (the machine goes on
   /// when the app does not). Answers why some did not arrive, by file id: pb send's error code, `not_signed_in`, or
-  /// `lost` when the machine stopped answering. [holderId] and [phone] as in [Core.machineInboxSend].
+  /// `lost` when the machine stopped answering. [holderId] as in [Core.machineInboxSend].
   Future<Map<String, String>> sendOn(
     String machineId,
     List<RemoteFile> files,
     String destinationId, {
     String holderId = '',
-    bool phone = false,
   }) async {
     final open = {for (final f in files) f.id};
     final failed = <String, String>{};
@@ -470,7 +469,6 @@ class FilesModel extends ChangeNotifier {
       open.toList(),
       destinationId,
       holderId: holderId,
-      phone: phone,
     );
     final sendId = answer.sendId;
     for (var silent = 0, wait = 1; ;) {
@@ -497,7 +495,6 @@ class FilesModel extends ChangeNotifier {
           destinationId,
           sendId: sendId,
           holderId: holderId,
-          phone: phone,
         );
       } catch (_) {
         answer = InboxSends(sendId, const []); // no answer: asked again
