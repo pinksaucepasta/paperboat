@@ -3,6 +3,7 @@ import Icon from "../components/Icon.astro"
 import Page from "../layouts/Page.astro"
 import Install from "../components/Install.astro"
 import Plans from "../components/Plans.astro"
+import TrustFacts from "../components/TrustFacts.astro"
 import UseCases from "../components/UseCases.astro"
 import Bento from "../components/Bento.astro"
 import Encrypted from "../components/Encrypted.astro"
@@ -39,8 +40,8 @@ const versus = ["tailscale", "ngrok", "cloudflare-tunnel", "teleport", "netbird"
         /></a>
         <h1 class="hero-title">Use every machine like it's right in front of you</h1>
         <p class="hero-lede">
-          Paperboat connects your computers so you can run terminals, share files, create tunnels, and sync secrets and
-          config across them.
+          Run terminals, open your apps, share files, create tunnels, and sync secrets and config across all your
+          computers.
         </p>
         <div id="install" class="glass">
           <Install tone="light" />
@@ -82,6 +83,7 @@ const versus = ["tailscale", "ngrok", "cloudflare-tunnel", "teleport", "netbird"
         </div>
       </div>
       <Plans />
+      <TrustFacts />
     </section>
 
     <section id="compare" class="wrap block versus-block" aria-labelledby="versus-title">

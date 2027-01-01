@@ -2,11 +2,12 @@
 import Icon from "./Icon.astro"
 import { githubPath, sourceUrl } from "../site"
 /**
- * "Encrypted end to end": two machines joined by a direct line, a relay as the fallback, and three facts. Traffic
+ * "Encrypted end to end": two machines joined by a direct line, a relay as the fallback, and four facts. Traffic
  * flows along the direct line; on a loop the direct path drops and the relay lights up and carries it, then direct
  * comes back. Each path is a grey dashed line with a moving blue copy on top whose opacity follows the phase.
  */
 const facts = [
+  ["Zero-trust access", "Being on the network gives nobody anything. What no rule allows is denied."],
   ["Direct first", "Peer to peer whenever the network allows."],
   ["Relay as fallback", "When it doesn't, traffic is relayed. Still sealed."],
   ["Nothing to open", "No port forwarding, no public IP, no VPN."],
@@ -426,7 +427,7 @@ const lock =
 
   .facts {
     display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-template-columns: repeat(4, minmax(0, 1fr));
     gap: 0.5px;
     background: var(--rule);
   }
@@ -453,8 +454,14 @@ const lock =
     }
   }
 
-  /* Three facts: one row or one column, never 2+1 with an empty cell. */
+  /* Four facts: four, two or one to a row, never with an empty cell. */
   @media (max-width: 900px) {
+    .facts {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+  }
+
+  @media (max-width: 560px) {
     .facts {
       grid-template-columns: minmax(0, 1fr);
     }
