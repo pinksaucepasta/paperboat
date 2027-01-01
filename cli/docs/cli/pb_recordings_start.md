@@ -8,7 +8,7 @@ Start recording the terminal session that a pb connect on this computer is attac
 Everyone attached sees a REC mark while it records. The session ID is optional; name it when
 you are attached to more than one session.
 
-You record your own machines on every plan; a team's machines need the Teams plan, and the team
+You record your own machines on every plan; a team's machines need the Team plan, and the team
 may let only its admins start. The first recording sets up its encryption key, and asks for a
 environment password if you have none. A refusal says why and what to do.
 

@@ -624,29 +624,25 @@ func reviewConfigConflictsInteractive(command *cobra.Command, client *api.Client
 		if err != nil {
 			return err
 		}
-		action, err := chooseHomeAction(command, selected.Title, []selector.Item{{ID: "compare", Title: "Compare versions", Description: "Read this machine and repository content without changing files"}, {ID: "machine", Title: "Keep this machine's version", Action: true}, {ID: "repository", Title: "Use repository version", Action: true}})
+		action, err := chooseHomeAction(command, selected.Title, []selector.Item{{ID: "machine", Title: "Keep this machine's version", Action: true}, {ID: "repository", Title: "Use repository version", Action: true}})
 		if err != nil {
 			if errors.Is(err, selector.ErrCanceled) && !only {
 				continue
 			}
 			return err
 		}
-		args := []string{"config", "conflict", "compare", machineID, selected.ID}
-		if action.ID != "compare" {
-			question := "Keep this machine's version? At the next sync it replaces the repository's version."
-			if action.ID == "repository" {
-				question = "Use the repository's version? At the next sync it replaces the file on this machine."
-			}
-			approved, err := prompt.Confirm(prompt.ConfirmOptions{Context: command.Context(), Title: "Resolve " + selected.ID, Description: question, Stdin: os.Stdin, Output: command.ErrOrStderr()})
-			if err != nil {
-				return err
-			}
-			if !approved {
-				continue
-			}
-			args = []string{"config", "conflict", "resolve", machineID, selected.ID, "--keep", action.ID}
+		question := "Keep this machine's version? At the next sync it replaces the repository's version."
+		if action.ID == "repository" {
+			question = "Use the repository's version? At the next sync it replaces the file on this machine."
 		}
-		if err := runHomeResult(command, args); err != nil {
+		approved, err := prompt.Confirm(prompt.ConfirmOptions{Context: command.Context(), Title: "Resolve " + selected.ID, Description: question, Stdin: os.Stdin, Output: command.ErrOrStderr()})
+		if err != nil {
+			return err
+		}
+		if !approved {
+			continue
+		}
+		if err := runHomeResult(command, []string{"config", "conflict", "resolve", machineID, selected.ID, "--keep", action.ID}); err != nil {
 			if showErr := showHomeFailure(command, err); showErr != nil {
 				return showErr
 			}

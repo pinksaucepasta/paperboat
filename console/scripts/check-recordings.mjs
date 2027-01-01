@@ -110,7 +110,7 @@ try {
   // 3. The list shows the key only when it needs a person: the "…" menu replaces it, and a key nobody holds is reset.
   const key = await get(`teams/${encodeURIComponent(team)}/recording-key`)
   await page.goto(`${origin}/terminals?view=recordings`, { waitUntil: "networkidle", timeout: 120000 })
-  if (key.status === 409) skip("recording key actions", "the team has no Teams plan")
+  if (key.status === 409) skip("recording key actions", "the team has no Team plan")
   else {
     const state = key.body.data
     const held = state.viewers.some((viewer) => viewer.has_grant)

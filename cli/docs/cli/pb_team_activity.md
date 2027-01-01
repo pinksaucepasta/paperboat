@@ -6,7 +6,7 @@ Search the team audit log (owners, admins, auditors)
 
 Search the team audit log, newest first. Owners, admins and auditors can read it. Filter by actor (account ID, email or API token), action or action prefix, target, result (success or denied) and time range, or search text. Each event shows when, who, what, the result and the target. Use --json for the documented event shape and the next page cursor.
 
-Events are kept for a year on the Team plan, and as long as its admin sets on a self-hosted server; export them with pb team activity export.
+Events are kept for 30 days on the Free plan, 90 days on Pro and a year on Team, and as long as its admin sets on a self-hosted server; export them with pb team activity export.
 
 Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
 
