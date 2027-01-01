@@ -374,32 +374,19 @@ func (r *SQLRepository) decoratePublicEndpoints(ctx context.Context, tunnels []d
 		ids[i] = t.ID
 		index[t.ID] = i
 	}
-	// What waits for a machine that is away says so; a state of its region or domain below goes before it.
-	var waiting []string
-	for _, t := range tunnels {
-		if t.DesiredState == DesiredActive && t.SummaryCode == "pending" {
-			waiting = append(waiting, t.ID)
-		}
-	}
-	if len(waiting) > 0 {
-		rows, err := r.db.Pool().Query(ctx, `SELECT t.id FROM paperboat.tunnels t JOIN paperboat.user_machines m ON m.id=t.created_by_host_id WHERE t.id=ANY($1::text[]) AND NOT m.online`, waiting)
-		if err != nil {
-			return err
-		}
-		away, err := pgx.CollectRows(rows, pgx.RowTo[string])
-		if err != nil {
-			return err
-		}
-		for _, id := range away {
-			tunnels[index[id]].SummaryCode = connectorOffline
-		}
-	}
 	details, err := tunnelstore.PublicEndpoints(ctx, r.db.Pool(), ids)
 	if err != nil {
 		return err
 	}
 	for id, row := range details {
 		i := index[id]
+		// What waits for a machine that is away says so; a state of its region or domain below goes before it.
+		if row.MachineAway && tunnels[i].DesiredState == DesiredActive && tunnels[i].SummaryCode == "pending" {
+			tunnels[i].SummaryCode = connectorOffline
+		}
+		if !row.Changed() {
+			continue
+		}
 		if row.Port != 0 {
 			if (row.RegionID == "" && row.SelfHosted || row.RegionID != "" && !row.RegionOnline) && tunnels[i].DesiredState == DesiredActive {
 				tunnels[i].SummaryCode = "region_down"
