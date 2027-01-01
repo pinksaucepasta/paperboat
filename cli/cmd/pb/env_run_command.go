@@ -163,13 +163,13 @@ func envAccessEnded(err error) bool {
 // is the server's own about the recipe, the copy goes where the daemon would remove it (its own scope, not root's
 // machine-wide copy read by a plain user), as the daemon's `pb env hook --install --system` does on the same answer.
 func accessEndedForRun(env systemenv.Env, err error) error {
-	kind := "the recipe was revoked or this machine was removed"
+	reason := "access ended (the recipe was revoked or this machine was removed)"
 	recipeEnded := sessionauth.RecipeAccessEnded(err)
 	var ended *envinject.AccessEndedError
 	if !recipeEnded && errors.As(err, &ended) && ended != nil {
-		kind = ended.Kind
+		reason = ended.Error()
 	}
-	message := "Paperboat ENV not loaded: access ended (" + kind + ")"
+	message := "Paperboat ENV not loaded: " + reason
 	if recipeEnded && env.UserHome == "" {
 		if removeErr := declineRecipeEnv(env); removeErr != nil {
 			return envCommandError(errors.Join(err, removeErr), message+"; "+removeErr.Error()+"; the command did not run.")

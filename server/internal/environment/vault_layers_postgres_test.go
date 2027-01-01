@@ -440,6 +440,27 @@ SELECT p.id,coalesce((SELECT max(rule)+1 FROM workspace_policy_rules WHERE polic
 	if _, err := hostContext(member, memberHost, member, team); !errors.Is(err, ErrKeyAuthorizationRequired) {
 		t.Fatalf("team launch on a machine never shared into it: %v", err)
 	}
+	// A member who may read the team's ENV has it in commands on their own machine too, which needs no rule on the machine.
+	grant(team, memberHost, member, "env_read")
+	exec(`UPDATE workspace_policy_rules SET target_kind='env',target_id=$1 WHERE action='env_read' AND subject_id=$2`, team, member)
+	if out, err := hostContext(member, memberHost, member, team); err != nil || len(out.Layers) != 3 || out.Layers[0].Source.OwnerKind != "team" {
+		t.Fatalf("a reader of the team's ENV on their own machine: %+v %v", out, err)
+	}
+	if _, err := service.ListVaultHostRecords(ctx, member, memberHost, member, team, sharedCoordinate, VaultRecordsQuery{Limit: 20}); err != nil {
+		t.Fatalf("the values for it: %v", err)
+	}
+	if _, err := hostContext(member, memberHost, noVault, team); !errors.Is(err, ErrKeyAuthorizationRequired) {
+		t.Fatalf("somebody else on that machine: %v", err)
+	}
+	exec(`UPDATE teams SET approve_new_machines=true WHERE team_id=$1`, team)
+	if _, err := hostContext(member, memberHost, member, team); !errors.Is(err, ErrKeyAuthorizationRequired) {
+		t.Fatalf("a machine the team has not approved: %v", err)
+	}
+	exec(`UPDATE teams SET approve_new_machines=false WHERE team_id=$1`, team)
+	exec(`DELETE FROM workspace_policy_rules WHERE action='env_read' AND subject_id=$1`, member)
+	if _, err := hostContext(member, memberHost, member, team); !errors.Is(err, ErrKeyAuthorizationRequired) {
+		t.Fatalf("once the rule is gone: %v", err)
+	}
 	exec(`INSERT INTO team_resource_bindings(team_id,resource_kind,resource_id,owner_account) VALUES($1,'machine',$2,$3)`, team, memberHost, member)
 	grant(team, memberHost, member, "exec")
 	if out, err := hostContext(member, memberHost, member, team); err != nil || out.WorkspaceID != team || len(out.Layers) != 3 || out.Layers[0].Source.OwnerKind != "team" {

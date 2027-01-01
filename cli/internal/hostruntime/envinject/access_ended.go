@@ -16,7 +16,14 @@ const (
 // AccessEndedError is Paperboat's final refusal to deliver ENV, as the runtime reports it to pb.
 type AccessEndedError struct{ Kind string }
 
-func (e *AccessEndedError) Error() string { return "access ended (" + e.Kind + ")" }
+func (e *AccessEndedError) Error() string {
+	text := "access ended (" + e.Kind + ")"
+	if e.Kind == AccessNoAccess {
+		text += ": you may not use this workspace's variables on this computer. A team's variables load on your own computer " +
+			"with the team's key and `env_read`, and on a team's computer where the policy lets you run commands; ask a team admin"
+	}
+	return text
+}
 
 // KnownAccessEndedKind reports whether kind is one the runtime sends.
 func KnownAccessEndedKind(kind string) bool {

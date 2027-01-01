@@ -313,8 +313,8 @@ func machineWorkspaceTx(ctx context.Context, tx *db.Tx, machineOwner, machine st
 }
 
 // VaultHostLayerContext is layerContext for a launch the host asks about. A team workspace is the one the client
-// selected (`pb --workspace`) on a launch admitted from the host's standing rule, so it is checked here: the actor needs an
-// active exec or terminal grant on this machine in that team (the grant also fixes which team may own the machine).
+// selected (`pb --workspace`) on a launch admitted from the host's standing rule, so it is checked here
+// (requireLaunchGrant).
 // "personal" and empty keep their meaning in layerContext.
 func (s *Service) VaultHostLayerContext(ctx context.Context, machineOwner, machine, actor, workspace string) (VaultLayerContext, error) {
 	if workspace == "" || workspace == "personal" || !validIdentifier(actor) || !validIdentifier(workspace) {
@@ -326,11 +326,14 @@ func (s *Service) VaultHostLayerContext(ctx context.Context, machineOwner, machi
 	return s.layerContext(ctx, machineOwner, machine, actor, workspace)
 }
 
-// requireLaunchGrant says actor may run commands on machine in the team workspace.
+// requireLaunchGrant says actor's commands on machine may have the team's ENV: they may run commands there in the team
+// workspace, or the machine is their own and they may read the team's ENV. Whether the team takes the machine is
+// requireVaultTeamMachineTx's.
 func (s *Service) requireLaunchGrant(ctx context.Context, machine, actor, workspace string) error {
 	var granted bool
 	err := s.db.InReadCommittedTx(ctx, func(ctx context.Context, tx *db.Tx) error {
-		return tx.QueryRow(ctx, `SELECT team_machine_capability_allowed($1,$2,$3,'exec') OR team_machine_capability_allowed($1,$2,$3,'terminal')`, actor, workspace, machine).Scan(&granted)
+		return tx.QueryRow(ctx, `SELECT team_machine_capability_allowed($1,$2,$3,'exec') OR team_machine_capability_allowed($1,$2,$3,'terminal')
+ OR (team_env_permission($1,$2)<>'' AND EXISTS(SELECT 1 FROM user_machines WHERE id=$3 AND user_id=$1 AND owner_team_id IS NULL))`, actor, workspace, machine).Scan(&granted)
 	})
 	if err == nil && !granted {
 		err = ErrKeyAuthorizationRequired
