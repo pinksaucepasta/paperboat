@@ -12,6 +12,11 @@ import { cn } from "@/lib/utils"
 
 type LateRead = { key: readonly unknown[]; value: Promise<unknown> }
 
+// The server's HTML waits unseen until the browser has drawn all of it, but 2 s at most: on a slow link the scripts
+// take longer, and a page that shows beats an empty one.
+const waitHidden = "animate-[shell-reveal_0s_linear_2s_both]"
+const skeletonWaitsHidden = "has-data-[slot=skeleton]:animate-[shell-reveal_0s_linear_2s_both]"
+
 /** Makes the server's answer the query's fetch under way; without one the browser asks itself, as for any other read. */
 export function follow(client: QueryClient, { key, value }: LateRead) {
   const query = client.getQueryCache().build(client, { queryKey: key, queryHash: hashKey(key) })
@@ -76,7 +81,7 @@ export function ServerData({
             <div
               ref={page}
               data-page-parts
-              className={cn("contents", !drawn && (late.length ? "invisible" : "has-data-[slot=skeleton]:invisible"))}
+              className={cn("contents", !drawn && (late.length ? waitHidden : skeletonWaitsHidden))}
             >
               {children}
             </div>
