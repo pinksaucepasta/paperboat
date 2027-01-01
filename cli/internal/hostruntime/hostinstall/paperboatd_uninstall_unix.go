@@ -75,16 +75,18 @@ func (h unixHost) uninstall(ctx context.Context) error {
 	if unitExisted {
 		_ = h.stopUnit(ctx) // already stopped or failed is fine
 	}
+	var stopErr error // counts only if the sweep below fails: it ends the same processes
 	if recordErr == nil && h.stopSessions != nil {
-		if err := h.stopSessions(ctx, record); err != nil {
-			result = errors.Join(result, fmt.Errorf("stopping the terminal owners: %w", err))
-		}
+		stopErr = h.stopSessions(ctx, record)
 	}
 	if h.platform != "darwin" && h.managedUnit {
 		_ = h.run(ctx, "systemctl", "kill", "--kill-whom=all", "--signal=SIGKILL", service.PaperboatdSystemdUnit)
 	}
 	if err := h.stopProcesses(ctx, loginUID); err != nil {
 		result = errors.Join(result, err)
+		if stopErr != nil {
+			result = errors.Join(result, fmt.Errorf("stopping the terminal owners: %w", stopErr))
+		}
 	}
 
 	// The login user's home, while the binary is still here to run the cleanup as that user.
@@ -367,10 +369,13 @@ func (h unixHost) stopProcesses(ctx context.Context, loginUID int) error {
 			return err
 		}
 	}
+	var failed []error
 	for _, pid := range targets {
-		_ = h.signal(pid, syscall.SIGKILL)
+		if err := h.signal(pid, syscall.SIGKILL); err != nil && !errors.Is(err, syscall.ESRCH) {
+			failed = append(failed, fmt.Errorf("ending the Paperboat process %d failed; restart this computer to end it: %w", pid, err))
+		}
 	}
-	return nil
+	return errors.Join(failed...)
 }
 
 // installedProcesses lists the pids whose executable is binary and whose owner is root or loginUID, without this
@@ -393,6 +398,63 @@ func installedProcesses(ctx context.Context, binary string, loginUID int) ([]int
 	return pids, nil
 }
 
+// SessionsProcesses lists uid's `daemon __sessions` processes of the pb at binary, also one whose binary an update or
+// install has replaced since.
+func SessionsProcesses(ctx context.Context, binary string, uid int) ([]int, error) {
+	all, err := processExecutables(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("listing processes to end the terminals: %w", err)
+	}
+	var pids []int
+	for pid, process := range all {
+		if pid != os.Getpid() && pid > 1 && process.uid == uid && strings.TrimSuffix(process.exe, " (deleted)") == binary && runsSessions(ctx, pid, binary) {
+			pids = append(pids, pid)
+		}
+	}
+	return pids, nil
+}
+
+// runsSessions: pid's arguments are exactly `daemon __sessions`. A process that ended meanwhile is not one.
+func runsSessions(ctx context.Context, pid int, binary string) bool {
+	if runtime.GOOS == "linux" {
+		data, err := os.ReadFile(filepath.Join(procRoot, strconv.Itoa(pid), "cmdline"))
+		arguments := strings.Split(strings.TrimSuffix(string(data), "\x00"), "\x00")
+		return err == nil && len(arguments) == 3 && arguments[1] == "daemon" && arguments[2] == "__sessions"
+	}
+	output, err := exec.CommandContext(ctx, "/bin/ps", "-wwo", "args=", "-p", strconv.Itoa(pid)).Output()
+	return err == nil && strings.TrimSpace(string(output)) == binary+" daemon __sessions"
+}
+
+// procRoot is /proc; tests replace it.
+var procRoot = "/proc"
+
+// namespaces identifies the pid and mount namespace of a procRoot entry. Where this process cannot read its own link
+// of a kind, what the kernel shows without it tells them apart: the depth of the NSpid line, and the mount table.
+func namespaces(entry string) string {
+	kind := func(link, file string, read func([]byte) string) string {
+		if _, err := os.Readlink(filepath.Join(procRoot, "self", "ns", link)); err == nil {
+			target, _ := os.Readlink(filepath.Join(procRoot, entry, "ns", link))
+			return target
+		}
+		data, err := os.ReadFile(filepath.Join(procRoot, entry, file))
+		if err != nil {
+			return "unreadable " + entry
+		}
+		return read(data)
+	}
+	return kind("pid", "status", pidDepth) + "\n" + kind("mnt", "mountinfo", func(data []byte) string { return string(data) })
+}
+
+// pidDepth counts the pid namespaces a process is in, from its status file.
+func pidDepth(status []byte) string {
+	for _, line := range strings.Split(string(status), "\n") {
+		if ids, found := strings.CutPrefix(line, "NSpid:"); found {
+			return strconv.Itoa(len(strings.Fields(ids)))
+		}
+	}
+	return ""
+}
+
 type runningProcess struct {
 	exe string
 	uid int
@@ -401,18 +463,20 @@ type runningProcess struct {
 func processExecutables(ctx context.Context) (map[int]runningProcess, error) {
 	result := map[int]runningProcess{}
 	if runtime.GOOS == "linux" {
-		entries, err := os.ReadDir("/proc")
+		entries, err := os.ReadDir(procRoot)
 		if err != nil {
 			return nil, err
 		}
+		// A container's processes show here with the same uid and path; only this process's namespaces are ours.
+		own := namespaces("self")
 		for _, entry := range entries {
 			pid, err := strconv.Atoi(entry.Name())
 			if err != nil {
 				continue
 			}
-			exe, err := os.Readlink(filepath.Join("/proc", entry.Name(), "exe"))
-			info, statErr := os.Stat(filepath.Join("/proc", entry.Name()))
-			if err != nil || statErr != nil {
+			exe, err := os.Readlink(filepath.Join(procRoot, entry.Name(), "exe"))
+			info, statErr := os.Stat(filepath.Join(procRoot, entry.Name()))
+			if err != nil || statErr != nil || namespaces(entry.Name()) != own {
 				continue
 			}
 			if stat, ok := info.Sys().(*syscall.Stat_t); ok {

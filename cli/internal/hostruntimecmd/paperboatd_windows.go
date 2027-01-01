@@ -305,8 +305,15 @@ func (p *windowsPlatform) RepairManagedSSH(ctx context.Context, install statedir
 }
 
 func (p *windowsPlatform) StopSessions(ctx context.Context, install statedir.Install) error {
-	_, err := p.runAsUser(ctx, install, []string{"daemon", "__sessions", "--stop"}, nil, 0, "sessions-stop")
-	return err
+	if err := requireSID(install); err != nil {
+		return err
+	}
+	// The login user's stop may be refused (a UAC-filtered token, a process started with the full one), so the
+	// service ends what is left and its answer is the result.
+	if _, err := userDirChild(p, ctx, install, []string{"daemon", "__sessions", "--stop"}, nil, 0, "sessions-stop"); err != nil {
+		fmt.Fprintln(p.log, "paperboatd: the login user could not end every sessions process:", err)
+	}
+	return stopSessionsOf(ctx, p.executable, install.SID)
 }
 
 var windowsUserDirOps = map[string]bool{"ensure": true, "wipe": true, "machine-proof": true}

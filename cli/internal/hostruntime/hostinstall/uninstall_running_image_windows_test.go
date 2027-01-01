@@ -11,6 +11,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unsafe"
 
 	"golang.org/x/sys/windows"
 )
@@ -218,4 +219,105 @@ func TestInstalledProcessWithAnotherImageIsNotEnded(t *testing.T) {
 		t.Fatal(err)
 	}
 	waitImageExited(t, exited)
+}
+
+// pb install and an update move a running pb.exe aside; the sessions process started from it keeps running from the
+// new name and must still be ended by an uninstall.
+func TestUninstallEndsAPBThatWasMovedAside(t *testing.T) {
+	bin := filepath.Join(longPathTempDir(t), "bin")
+	for _, aside := range []string{".pb.exe.pb-install-previous", "pb.old-2026.12.28.1.exe"} {
+		image := filepath.Join(bin, "pb.exe")
+		exited, _ := startRunningImage(t, image)
+		if err := os.Rename(image, filepath.Join(bin, aside)); err != nil {
+			t.Fatal(err)
+		}
+		if err := terminateInstalledProcesses(image); err != nil {
+			t.Fatal(err)
+		}
+		waitImageExited(t, exited)
+	}
+}
+
+// A process the sweep is not allowed to end is reported with its ID and what to do, never passed over.
+func TestUninstallNamesAProcessItCannotEnd(t *testing.T) {
+	image := filepath.Join(longPathTempDir(t), "bin", "pb.exe")
+	exited, _ := startRunningImage(t, image)
+	denyAccess(t, image, "D:P(D;;0x0001;;;WD)(A;;0x101000;;;WD)")
+	err := terminateInstalledProcesses(image)
+	if err == nil || !strings.Contains(err.Error(), "restart this computer") || !strings.Contains(err.Error(), "pb.exe process ") {
+		t.Fatalf("terminateInstalledProcesses = %v, want the process named and what to do", err)
+	}
+	select {
+	case <-exited:
+		t.Fatal("fixture: the process was ended although ending it is denied")
+	default:
+	}
+}
+
+// onlyDebugOpens is the DACL of a process nobody may query or end, as another account's is to an administrator.
+const onlyDebugOpens = "D:P(D;;0x1401;;;WD)(A;;0x100000;;;WD)"
+
+// A process the sweep cannot even query is not called Paperboat's and does not fail the uninstall.
+func TestUninstallLeavesAProcessItCannotCheck(t *testing.T) {
+	image := filepath.Join(longPathTempDir(t), "bin", "pb.exe")
+	exited, _ := startRunningImage(t, image)
+	denyAccess(t, image, onlyDebugOpens)
+	if err := terminateInstalledProcesses(image); err != nil {
+		t.Fatalf("terminateInstalledProcesses = %v, want nil for a process that may be another program's", err)
+	}
+	select {
+	case <-exited:
+		t.Fatal("fixture: the process was ended although it cannot be opened")
+	default:
+	}
+}
+
+// An elevated administrator ends the install's process of another signed-in account: SeDebugPrivilege opens it.
+func TestUninstallEndsAProcessOnlyDebugPrivilegeOpens(t *testing.T) {
+	requireElevatedForOwnedTree(t)
+	image := filepath.Join(longPathTempDir(t), "bin", "pb.exe")
+	exited, _ := startRunningImage(t, image)
+	denyAccess(t, image, onlyDebugOpens)
+	if err := terminateInstalledProcesses(image); err != nil {
+		t.Fatal(err)
+	}
+	waitImageExited(t, exited)
+}
+
+// denyAccess gives the process running image the DACL sddl.
+func denyAccess(t *testing.T, image, sddl string) {
+	t.Helper()
+	descriptor, err := windows.SecurityDescriptorFromString(sddl)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dacl, _, err := descriptor.DACL()
+	if err != nil {
+		t.Fatal(err)
+	}
+	snapshot, err := windows.CreateToolhelp32Snapshot(windows.TH32CS_SNAPPROCESS, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer windows.CloseHandle(snapshot)
+	entry := windows.ProcessEntry32{Size: uint32(unsafe.Sizeof(windows.ProcessEntry32{}))}
+	denied := 0
+	for err = windows.Process32First(snapshot, &entry); err == nil; err = windows.Process32Next(snapshot, &entry) {
+		query, openErr := windows.OpenProcess(windows.PROCESS_QUERY_LIMITED_INFORMATION|windows.WRITE_DAC, false, entry.ProcessID)
+		if openErr != nil {
+			continue
+		}
+		buffer := make([]uint16, windows.MAX_LONG_PATH)
+		size := uint32(len(buffer))
+		if windows.QueryFullProcessImageName(query, 0, &buffer[0], &size) == nil && strings.EqualFold(windows.UTF16ToString(buffer[:size]), image) {
+			if err := windows.SetSecurityInfo(query, windows.SE_KERNEL_OBJECT, windows.DACL_SECURITY_INFORMATION|windows.PROTECTED_DACL_SECURITY_INFORMATION, nil, nil, dacl, nil); err != nil {
+				t.Fatal(err)
+			}
+			denied++
+		}
+		_ = windows.CloseHandle(query)
+	}
+	if denied != 1 {
+		t.Fatalf("fixture: %d processes run %s, want 1", denied, image)
+	}
 }
