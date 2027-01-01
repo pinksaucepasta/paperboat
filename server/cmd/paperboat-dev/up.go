@@ -471,7 +471,7 @@ func (s *stack) info(a accounts) (string, error) {
 	section("Addresses", addresses...)
 	section("Accounts (email, password)", append(people, "The admin also needs a code: make dev-code")...)
 	if !s.local() {
-		section("Join a computer ("+runtime.GOOS+", "+runtime.GOARCH+")", "Copy "+pb+" to it, then:", "./pb install && pb login")
+		section("Join a computer ("+runtime.GOOS+", "+runtime.GOARCH+")", "Run the command of Add machine in the console, or copy "+pb+" to it, then:", "./pb install && pb login")
 		section("Join a phone", "On the app's sign-in page choose the server "+s.api())
 	}
 	section("Join a container of this computer",

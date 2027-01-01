@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"net/http"
+	"net/http/httptest"
 	"net/netip"
 	"os"
 	"os/exec"
@@ -320,6 +322,36 @@ func TestOneVersionWord(t *testing.T) {
 			if p.module != "helper" && p.file != "paperboat-dev-node" && !strings.Contains(p.flags, "ersion="+devVersion) {
 				t.Errorf("%s is built without the version %s", p.file, devVersion)
 			}
+		}
+	}
+}
+
+// The install command of the console, pb and recipes works without a release: curl and PowerShell get a script that names this
+// server, the script gets pb for its platform, and everything else goes on to the server.
+func TestInstallCommand(t *testing.T) {
+	pb := filepath.Join(t.TempDir(), "pb")
+	if err := os.WriteFile(pb, []byte("a program"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	asked := ""
+	i := &installer{address: "https://api.example.test", binary: func(goos, goarch string) (string, error) { asked = goos + "/" + goarch; return pb, nil }}
+	get := func(path, agent string) (string, bool) {
+		r, w := httptest.NewRequest(http.MethodGet, path, nil), httptest.NewRecorder()
+		r.Header.Set("User-Agent", agent)
+		served := i.serve(w, r)
+		return w.Body.String(), served
+	}
+	for agent, want := range map[string]string{"curl/8.5.0": "server='https://api.example.test'", "Mozilla/5.0 (Windows NT 10.0) WindowsPowerShell/5.1": "$server = 'https://api.example.test'"} {
+		if got, _ := get("/", agent); !strings.Contains(got, want) || strings.Contains(got, "{{") {
+			t.Errorf("%s got %q", agent, got)
+		}
+	}
+	if got, _ := get("/pb-linux-arm64", "curl/8.5.0"); got != "a program" || asked != "linux/arm64" {
+		t.Errorf("pb is %q for %s", got, asked)
+	}
+	for _, path := range []string{"/", "/v1/machines", "/pb-plan9-amd64", "/pb-linux-amd64/../x"} {
+		if _, served := get(path, "Mozilla/5.0"); served {
+			t.Errorf("%s does not reach the server", path)
 		}
 	}
 }
