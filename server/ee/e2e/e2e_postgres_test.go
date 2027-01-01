@@ -80,6 +80,12 @@ func TestE2EServe(t *testing.T) {
 	if acme := os.Getenv("PAPERBOAT_E2E_ACME_URL"); acme != "" {
 		e2eEdgeConfig(t, &cfg, acme)
 	}
+	// TestE2EAppCore's job starts a Garage (tools/ci-job.sh start_garage): where problem reports are uploaded.
+	if at := os.Getenv("PAPERBOAT_TEST_GARAGE_ADDRESS"); at != "" {
+		cfg.Diagnostics.ObjectEndpoint, cfg.Diagnostics.ObjectInternalAddress = "http://"+at, at
+		cfg.Diagnostics.ObjectRegion, cfg.Diagnostics.ObjectBucket, cfg.Diagnostics.ForcePathStyle = "garage", os.Getenv("PAPERBOAT_TEST_GARAGE_BUCKET"), true
+		cfg.Secrets.DiagnosticsAccessKey, cfg.Secrets.DiagnosticsSecretKey = os.Getenv("PAPERBOAT_TEST_GARAGE_ACCESS_KEY"), os.Getenv("PAPERBOAT_TEST_GARAGE_SECRET_KEY")
+	}
 	migrations, err := db.Open(cfg.Database)
 	if err != nil {
 		t.Fatal(err)
