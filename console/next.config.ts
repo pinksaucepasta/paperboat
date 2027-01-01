@@ -1,25 +1,9 @@
-import { execSync } from "node:child_process"
 import { createHash } from "node:crypto"
 import { readdirSync, readFileSync } from "node:fs"
 import { join } from "node:path"
 import type { NextConfig } from "next"
 import { withSentryConfig } from "@sentry/nextjs/config"
-
-// The console is reached through its public origin (WORKOS_REDIRECT_URI), also in development.
-const publicHost = process.env.WORKOS_REDIRECT_URI ? new URL(process.env.WORKOS_REDIRECT_URI).hostname : undefined
-
-// Error reports name the build by its commit (SENTRY_RELEASE overrides it); a build outside a checkout has none.
-const release =
-  process.env.SENTRY_RELEASE ||
-  (() => {
-    try {
-      return execSync("git rev-parse HEAD", { stdio: ["ignore", "pipe", "ignore"] })
-        .toString()
-        .trim()
-    } catch {
-      return undefined
-    }
-  })()
+import { errorReports, release, securityHeaders, sharedConfig } from "../packages/ui/next.shared"
 
 /** What a worker and the WebAssembly beside it are asked for with: their contents, so browsers may keep them until a build changes them. */
 const versionOf = (assets: string) => {
@@ -31,7 +15,7 @@ const versionOf = (assets: string) => {
 const workers = { terminal: versionOf("terminal"), "environment-vault": versionOf("environment-vault") }
 const forGood = [{ key: "Cache-Control", value: "public, max-age=31536000, immutable" }]
 
-// The admin panel's policy (admin/next.config.ts) with what the console needs besides.
+// The admin panel's policy (admin/proxy.ts) with what the console needs besides.
 const csp = [
   "default-src 'self'",
   // Next injects inline bootstrap scripts and styles; the terminal and the ENV vault run WebAssembly.
@@ -54,19 +38,21 @@ const csp = [
   "form-action 'self' https:",
 ].join("; ")
 
+const shared = sharedConfig({
+  appDir: import.meta.dirname,
+  publicUrl: process.env.WORKOS_REDIRECT_URI,
+  sourceMaps: process.env.PB_CONSOLE_SOURCE_MAPS === "1",
+})
+
 const nextConfig: NextConfig = {
+  ...shared,
   env: {
     NEXT_PUBLIC_SENTRY_RELEASE: release ?? "",
     NEXT_PUBLIC_TERMINAL_VERSION: workers.terminal,
     NEXT_PUBLIC_VAULT_VERSION: workers["environment-vault"],
   },
-  // A host with two slots builds into the one the live server is not running from.
-  distDir: process.env.NEXT_DIST_DIR || ".next",
-  // Only for a build whose browser maps tools/release/console-sourcemaps.sh uploads and deletes.
-  ...(process.env.PB_CONSOLE_SOURCE_MAPS === "1" && { productionBrowserSourceMaps: true }),
   turbopack: {
-    // The workspace: packages/ui and the root node_modules are outside this folder.
-    root: join(import.meta.dirname, ".."),
+    ...shared.turbopack,
     resolveAlias: Object.fromEntries(
       ["shiki/langs", "shiki/wasm", "@pierre/theming/themes", "@pierre/highlights/themes/loader"].map((name) => [
         name,
@@ -76,13 +62,8 @@ const nextConfig: NextConfig = {
     // Icon files without the three weights the console never draws.
     rules: { "**/@phosphor-icons/react/dist/defs/*.es.js": { loaders: ["./tools/phosphor-weights-loader.cjs"] } },
   },
-  // No page optimises images, and the images are built without sharp (console/Dockerfile).
-  images: { unoptimized: true },
   cacheComponents: true,
   partialPrefetching: true,
-  allowedDevOrigins: publicHost ? [publicHost] : [],
-  // The Funnel serves the dev server for review; the badge covers real UI. Errors still overlay.
-  devIndicators: false,
   // The tunnel edge sends signed-out browsers to <console>/.paperboat/access/login.
   async rewrites() {
     return [{ source: "/.paperboat/access/login", destination: "/access-login" }]
@@ -104,11 +85,8 @@ const nextConfig: NextConfig = {
         source: "/:path*",
         headers: [
           { key: "Content-Security-Policy", value: csp },
-          { key: "X-Content-Type-Options", value: "nosniff" },
           // Never the path or query; the origin stays, because the edge's sign-in callback checks it.
-          { key: "Referrer-Policy", value: "strict-origin" },
-          { key: "X-Frame-Options", value: "DENY" },
-          ...(release ? [{ key: "X-Paperboat-Build", value: release }] : []),
+          ...securityHeaders("strict-origin"),
         ],
       },
       // A shared recording's address holds its key behind the "#": nothing of the address goes to anyone.
@@ -127,24 +105,14 @@ const nextConfig: NextConfig = {
     ]
   },
   experimental: {
+    ...shared.experimental,
     // The shared parts are many small files, and the default merging put the same ones into several chunks (up to 54 kB
     // more a page). With these the browser fetches only the parts of a merged chunk it does not have yet.
     // Experimental in Next: remove this line if chunks fail to load.
     turbopackChunking: { generateComponentChunks: true, minComponentChunkSize: 5000, minChunkSize: 25000 },
-    // Set by `next upgrade --agent=security` (16.4.0 → 16.4.2, security advisory).
+    // Set by `next upgrade --agent=security`.
     agentUpgrade: "security",
-    // The persisted dev cache served stale CSS and kept re-emitting the client entry,
-    // which made every open tab reload in a loop. Dev starts are fast enough without it.
-    turbopackFileSystemCacheForDev: false,
-    // The server and edge bundles' maps, uploaded to GlitchTip and deleted by tools/release/console-sourcemaps.sh (same switch as the browser maps).
-    ...(process.env.PB_CONSOLE_SOURCE_MAPS === "1" && { serverSourceMaps: true }),
   },
 }
 
-// Browser source maps are uploaded to GlitchTip by tools/release/console-sourcemaps.sh, never by the build.
-export default withSentryConfig(nextConfig, {
-  release: { name: release },
-  sourcemaps: { disable: true },
-  telemetry: false,
-  silent: true,
-})
+export default withSentryConfig(nextConfig, errorReports)

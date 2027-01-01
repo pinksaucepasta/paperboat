@@ -4,5 +4,6 @@ node_modules
 lib/api-responses.generated.json
 # Notes and docs are wrapped by hand.
 *.md
-# The browser terminal runtime, copied as built (README: Browser terminal).
+# The terminal and ENV vault runtimes, served as built.
 public/terminal
+public/environment-vault

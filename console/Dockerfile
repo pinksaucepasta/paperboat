@@ -63,6 +63,7 @@ WORKDIR /app
 # The workspace's layout: console/node_modules links into the root's.
 COPY --from=deps /src ./
 COPY --from=build /src/console/next.config.ts console/
+COPY --from=build /src/packages/ui/next.shared.ts packages/ui/
 COPY --from=build /src/console/public console/public
 COPY --from=build --chown=bun:bun /src/console/.next console/.next
 COPY --from=build /sourcemaps sourcemaps

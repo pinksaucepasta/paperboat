@@ -57,6 +57,7 @@ WORKDIR /app
 # The workspace's layout: admin/node_modules links into the root's.
 COPY --from=deps /src ./
 COPY --from=build /src/admin/next.config.ts admin/
+COPY --from=build /src/packages/ui/next.shared.ts packages/ui/
 COPY --from=build /src/admin/public admin/public
 COPY --from=build --chown=bun:bun /src/admin/.next admin/.next
 COPY --from=build /sourcemaps sourcemaps
