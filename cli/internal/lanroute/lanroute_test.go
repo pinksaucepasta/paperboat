@@ -124,6 +124,24 @@ func TestResolveSaysOfflineAndBlocked(t *testing.T) {
 	}
 }
 
+func TestOfflineNames(t *testing.T) {
+	r := testRouter()
+	r.SetRefused(map[string]string{"attic.example.test": "Attic"}, map[string]string{"cam.example.test": "Attic"}, nil)
+	r.SetOfflinePorts(map[string]string{"wiki.example.test": "Attic"})
+	for name, offline := range map[string]bool{"attic.example.test": true, "8000.attic.example.test": true, "cam.example.test": true, "wiki.example.test": true, "nas.home.example.test": false, "other.example.test": false} {
+		if got := r.Offline(name); (got != nil) != offline {
+			t.Errorf("%s: %v", name, got)
+		}
+	}
+	machines, short := r.OfflineNames()
+	if !slices.Equal(machines, []string{"attic.example.test"}) || !slices.Equal(short, []string{"cam.example.test", "wiki.example.test"}) {
+		t.Errorf("offline names = %v, %v", machines, short)
+	}
+	if slices.Contains(r.Short(), "wiki") {
+		t.Error("a published app is listed as a host")
+	}
+}
+
 func TestResolveFallsThroughToExitOnlyWhereTheRuleSays(t *testing.T) {
 	r := testRouter()
 	if _, err := r.Resolve("example.org", 443); !errors.Is(err, ErrNotRouted) {

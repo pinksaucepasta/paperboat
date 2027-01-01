@@ -83,6 +83,8 @@ type Coordinator struct {
 	// sharedNames names the local names more than one machine of one workspace carries, which answer for neither,
 	// with those machines, or "" (guarded by mu). Only a rename or a pb switch changes it.
 	sharedNames string
+	// offlineAliases are the registered names that only say a machine is offline.
+	offlineAliases map[string]bool
 	// namesRefused is set while the guard refused some machine names of the last reconciliation (guarded by mu).
 	namesRefused bool
 	// browserPortsPending is set while a per-port browser listener of the last reconciliation could not be

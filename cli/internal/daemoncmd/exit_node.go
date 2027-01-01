@@ -22,13 +22,15 @@ func feedLANRoutes(stateRoot string, lan *lanroute.Router) (observe func([]api.U
 		diagnosticlog.TryInfo("exit node state changed", "state", string(status.State), "machine_id", status.MachineID)
 	})
 	lan.SetExit(rule)
-	listed := lanroute.Listed{}
+	listed, listedPorts := lanroute.Listed{}, lanroute.Listed{}
 	return func(machines []api.UserMachine, services []api.MachineServicesMachine, names daemonrpc.MachineNames, domain string) bool {
 		changed := rule.Observe(machines, services, domain)
 		before := lan.Short()
 		selected := lanroute.InWorkspace(services, names.Workspace) // only its services have names; the others keep their addresses
 		lan.SetServices(lanroute.FromSnapshot(services, names.Owner, lanroute.Names(selected, names.Owner, names.Shared), domain))
 		offline, away := lanroute.Offline(listed, machines, selected, hostShortNames, names.Owner, names.Shared, names.Workspace, domain)
+		_, offlinePorts := lanroute.Offline(listedPorts, machines, selected, portShortNames, names.Owner, names.Shared, names.Workspace, domain)
+		lan.SetOfflinePorts(offlinePorts)
 		blocked := map[string]bool{}
 		for _, machine := range selected {
 			if alias := strings.ToLower(machine.Alias); domain != "" && names.Owner[alias] == machine.MachineID {
@@ -42,6 +44,17 @@ func feedLANRoutes(stateRoot string, lan *lanroute.Router) (observe func([]api.U
 		changed = changed || !slices.Equal(before, lan.Short()) // the SSH configuration names them
 		return changed
 	}, rule.Nodes
+}
+
+// portShortNames are the names of a machine's published apps that stand alone.
+func portShortNames(machine api.MachineServicesMachine) []string {
+	var short []string
+	for _, port := range machine.TopLevelNames {
+		if wire.ValidPortName(port.Name) {
+			short = append(short, port.Name)
+		}
+	}
+	return short
 }
 
 // hostShortNames are the names of a machine's hosts that stand alone.
