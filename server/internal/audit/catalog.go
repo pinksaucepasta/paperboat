@@ -394,6 +394,7 @@ func init() {
 			"log_days.changed":                 "changed how long logs are kept",
 			"sign_in.admin_link_created":       "made a sign-in link for an admin on the server",
 			"user.invited":                     "invited to the server",
+			"user.invitation_revoked":          "revoked an invitation to the server",
 			"user.reset_link_created":          "made a link for a new password of",
 			"user.address_confirmed":           "confirmed the email address of",
 			"user.approved":                    "approved the account of",

@@ -76,6 +76,10 @@ func (s *Service) InviteByServerTx(ctx context.Context, tx *db.Tx, admin, team, 
 		return out, err
 	}
 	if pending != "" {
+		// The admin has invited them now too, and asked for the mail: no cooldown.
+		if _, err = tx.Exec(ctx, `UPDATE team_invitations SET created_by=$2,mail_requested_at=NULL WHERE invitation_id=$1`, pending, admin); err != nil {
+			return out, err
+		}
 		return s.reinviteTx(ctx, tx, admin, "owner", pending, InviteRequest{OperationID: "admin:" + uuid.NewString()})
 	}
 	if err = reserveInvitationSeatTx(ctx, tx, team); err != nil {
@@ -93,4 +97,20 @@ func (s *Service) InviteByServerTx(ctx context.Context, tx *db.Tx, admin, team, 
 		return out, err
 	}
 	return out, AuditTx(ctx, tx, admin, team, "invitation.sent", "admin:"+out.InvitationID, map[string]any{"recipient_account": ""})
+}
+
+// CancelByServerTx takes an open invitation into a team back, for an admin of the server; ErrExpired when it is not open any
+// more. The caller holds LockTeam.
+func CancelByServerTx(ctx context.Context, tx *db.Tx, admin, team, invitation string) error {
+	tag, err := tx.Exec(ctx, `UPDATE team_invitations SET cancelled_at=now() WHERE team_id=$1 AND invitation_id=$2 AND accepted_at IS NULL AND cancelled_at IS NULL AND expires_at>now()`, team, invitation)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() != 1 {
+		return ErrExpired
+	}
+	if err = advance(ctx, tx, team); err != nil {
+		return err
+	}
+	return AuditTx(ctx, tx, admin, team, "invitation.cancelled", "admin:"+uuid.NewString(), nil)
 }

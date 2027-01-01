@@ -50,6 +50,18 @@ type Link struct {
 	ResetsFactor       bool // Admin
 }
 
+// OpenInvitations are the invitations by the server's admins that somebody can still accept: to the server only (team_id is
+// empty, and nobody was let in with the address yet) or into a team. An id names a link by the hash that is stored, which
+// does not lead back to the link.
+const OpenInvitations = `(SELECT 'link_'||encode(l.token_hash,'hex') AS id,l.email,'' AS team_id,'' AS team_name,l.created_at AS sent_at,l.expires_at
+ FROM sign_in_links l WHERE l.kind='` + Invitation + `' AND l.invitation_id IS NULL AND l.expires_at>now()
+ AND NOT EXISTS(SELECT 1 FROM users u WHERE u.canonical_email=paperboat.canonical_email_address(l.email) AND u.status<>'waiting')
+ AND NOT EXISTS(SELECT 1 FROM users u WHERE paperboat.canonical_email_address(u.primary_email)=paperboat.canonical_email_address(l.email) AND u.status<>'waiting')
+ UNION ALL SELECT i.invitation_id,coalesce(i.recipient_email,u.primary_email,''),t.team_id,coalesce(t.display_name,t.team_id),coalesce(i.mail_requested_at,i.created_at),i.expires_at
+ FROM team_invitations i JOIN teams t ON t.team_id=i.team_id AND t.deleted_at IS NULL LEFT JOIN users u ON u.id=i.recipient_account
+ WHERE i.accepted_at IS NULL AND i.cancelled_at IS NULL AND i.expires_at>now() AND i.directory_user_id IS NULL
+ AND i.created_by IN (SELECT user_id FROM operator_accounts WHERE user_id IS NOT NULL))`
+
 // URL is the address of a link on the console or the admin panel.
 func URL(origin, token string) string { return strings.TrimRight(origin, "/") + "/link#token=" + token }
 

@@ -9,6 +9,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/jackc/pgx/v5"
+
 	"github.com/pinksaucepasta/paperboat/server/internal/audit"
 	"github.com/pinksaucepasta/paperboat/server/internal/auth"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
@@ -405,9 +407,8 @@ func (s *Service) Invite(ctx context.Context, admin, email, team, role string) (
 			if err := teams.LockTeam(ctx, tx, team); err != nil {
 				return err
 			}
-			// The inviter of a team is a person; the admin is one, under their account's id.
-			var inviter string
-			if err := tx.QueryRow(ctx, `SELECT user_id FROM operator_accounts WHERE id=$1 AND user_id IS NOT NULL`, admin).Scan(&inviter); err != nil {
+			inviter, err := personTx(ctx, tx, admin)
+			if err != nil {
 				return err
 			}
 			invitation, err := s.Teams.InviteByServerTx(ctx, tx, inviter, team, email, role)
@@ -454,6 +455,51 @@ func (s *Service) Invite(ctx context.Context, admin, email, team, role string) (
 		return adminEventTx(ctx, tx, admin, "user.invited", "sign_in", "sign-in")
 	})
 	return out, err
+}
+
+// personTx is the account of an admin: the inviter of a team is a person.
+func personTx(ctx context.Context, tx *db.Tx, admin string) (userID string, err error) {
+	err = tx.QueryRow(ctx, `SELECT user_id FROM operator_accounts WHERE id=$1 AND user_id IS NOT NULL`, admin).Scan(&userID)
+	return userID, err
+}
+
+// RevokeInvitation takes back one of signinlinks.OpenInvitations: its link opens nothing from now on. ErrInvitationClosed when
+// it was accepted, revoked or expired meanwhile.
+func (s *Service) RevokeInvitation(ctx context.Context, admin, id string) error {
+	return s.Teams.InMembershipTx(ctx, func(ctx context.Context, tx *db.Tx) error {
+		var team string
+		err := tx.QueryRow(ctx, `SELECT team_id FROM `+signinlinks.OpenInvitations+` o WHERE id=$1`, id).Scan(&team)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ErrInvitationClosed
+		}
+		if err != nil {
+			return err
+		}
+		if team == "" {
+			tag, err := tx.Exec(ctx, `DELETE FROM sign_in_links WHERE kind=$1 AND invitation_id IS NULL AND 'link_'||encode(token_hash,'hex')=$2`, signinlinks.Invitation, id)
+			if err != nil {
+				return err
+			}
+			if tag.RowsAffected() != 1 {
+				return ErrInvitationClosed // accepted a moment ago
+			}
+			return adminEventTx(ctx, tx, admin, "user.invitation_revoked", "sign_in", "sign-in")
+		}
+		if err = teams.LockTeam(ctx, tx, team); err != nil {
+			return err
+		}
+		person, err := personTx(ctx, tx, admin)
+		if err != nil {
+			return err
+		}
+		if err = teams.CancelByServerTx(ctx, tx, person, team, id); errors.Is(err, teams.ErrExpired) {
+			return ErrInvitationClosed
+		}
+		if err != nil {
+			return err
+		}
+		return adminEventTx(ctx, tx, admin, "user.invitation_revoked", "team", team)
+	})
 }
 
 // ResetLink makes a link for a new password. Only an admin makes one for somebody who has a role in the admin panel: whoever

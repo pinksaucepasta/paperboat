@@ -10,6 +10,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
+	"github.com/pinksaucepasta/paperboat/server/internal/signinlinks"
 	"github.com/pinksaucepasta/paperboat/server/internal/signinrules"
 )
 
@@ -107,6 +108,34 @@ func readAccounts(ctx context.Context, tx *db.Tx, target, after string, limit in
 	p, err = newest(ctx, tx, rows, paging.List{Name: "admin-accounts"}, "u.created_at", "u.id", accountColumns+` FROM p JOIN users u ON u.id=p.id`+accountJoins, after, limit,
 		(*Account).fields)
 	return p, err
+}
+
+// Invitation is somebody an admin invited to a server with its own accounts who has not accepted yet.
+type Invitation struct {
+	ID    string `json:"id"`
+	Email string `json:"email"`
+	// TeamID and TeamName are empty for an invitation to the server only.
+	TeamID    string    `json:"team_id,omitempty"`
+	TeamName  string    `json:"team_name,omitempty"`
+	SentAt    time.Time `json:"sent_at"`
+	ExpiresAt time.Time `json:"expires_at"`
+}
+
+type InvitationPage = paging.Page[Invitation]
+
+// readInvitations filters: q (email contains).
+func readInvitations(ctx context.Context, tx *db.Tx, target, after string, limit int) (p InvitationPage, err error) {
+	f, err := parseFilter(target, "q")
+	if err != nil {
+		return p, ErrInvalid
+	}
+	rows := rowSet{from: signinlinks.OpenInvitations + ` o WHERE true`}
+	rows.search(f["q"], "o.email")
+	return newest(ctx, tx, rows, paging.List{Name: "admin-invitations"}, "o.sent_at", "o.id",
+		`o.email,o.team_id,o.team_name,o.sent_at,o.expires_at FROM p JOIN `+signinlinks.OpenInvitations+` o ON o.id=p.id`, after, limit,
+		func(v *Invitation) []any {
+			return []any{&v.ID, &v.Email, &v.TeamID, &v.TeamName, &v.SentAt, &v.ExpiresAt}
+		})
 }
 
 func readAccount(ctx context.Context, tx *db.Tx, id string) (AccountRecord, error) {

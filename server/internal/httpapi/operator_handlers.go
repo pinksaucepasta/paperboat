@@ -102,6 +102,8 @@ var operatorPolicies = map[string]operatorPolicy{
 	"GET /v1/admin/settings/logs":                                     {"admin", "", "log-days", "", false},
 	"PUT /v1/admin/settings/logs":                                     {"admin", "", "log-days", "log_days.changed", false},
 	"POST /v1/admin/users/invitations":                                {"admin", "", "users", "user.invited", false},
+	"GET /v1/admin/users/invitations":                                 {"admin", "", "users", "", false},
+	"DELETE /v1/admin/users/invitations/{invitation_id}":              {"admin", "invitation_id", "", "user.invitation_revoked", false},
 	"POST /v1/admin/users/{user_id}/reset-link":                       {"support", "user_id", "", "user.reset_link_created", false},
 	"POST /v1/admin/users/{user_id}/confirm-email":                    {"admin", "user_id", "", "user.address_confirmed", false},
 	"POST /v1/admin/users/{user_id}/approve":                          {"admin", "user_id", "", "user.approved", false},
@@ -558,6 +560,7 @@ func operatorRead(service *operator.Service, kind, param string) http.Handler {
 var operatorListFilters = map[string][]string{
 	"search":             {"q"},
 	"accounts":           {"q", "state", "plan"},
+	"invitations":        {"q"},
 	"teams":              {"q", "state"},
 	"machines":           {"q", "account", "team", "state", "platform", "version", "update"},
 	"tunnels":            {"account", "team", "machine"},
