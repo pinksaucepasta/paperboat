@@ -51,7 +51,7 @@ None. The code takes its values from the caller.
 | `nodemesh/`, `edgelimits/`, `relaylimits/` | what relays and edges agree on |
 | `reporting/`, `redact/` | error reports and what is removed from them |
 | `testdata/` | shared fixtures and vectors |
-| `docs/contracts/` | written contracts between the modules |
+| `docs/contracts/` | the health report every part publishes |
 
 ## Licence
 

@@ -57,14 +57,11 @@ claiming that its outcome is known.
 ## Dashboard and CLI access
 
 Incoming services are governed by the access policy (`/v1/workspaces/{ws}/policy`; a deny rule turns a service off on a machine);
-Incoming services are governed by `/v1/machines/{machine_id}/capabilities`;
 every machine can still initiate authorized outgoing access. Enrollment installs one
 runtime with incoming terminal/exec, managed SSH, file receiving and tunnel
 capabilities enabled by default.
 
-CLI sign-in uses the device authorization and rotating client-session contract in
-[CLI authorization](contracts/cli-authorization.md). Machine reads require
-`machines:read`; native connection descriptors and readiness require `machines:connect`.
+Machine reads require `machines:read`; native connection descriptors and readiness require `machines:connect`.
 `GET /v1/machines` lists the account's signed-in app machines alongside its computers in the personal
 workspace; an app machine carries `app`, and a route that needs a terminal, command, port or
 tunnel answers 409 `machine_is_an_app` for one.
@@ -75,12 +72,10 @@ Browser cookies are not CLI credentials. Dashboard logout revokes its browser se
 CLI logout uses `/v1/auth/token/revoke`. Account suspension and client revocation fence
 current access and propagate revocation to affected runtime sessions.
 
-GitHub linking is optional configuration-repository authorization. Current repository
-operations and machine settings (HuJSON) are defined in [configuration sync](contracts/config-sync.md).
+GitHub linking is optional configuration-repository authorization.
 Personal and team subscriptions use the workspace billing API described below.
 The registered operations and request/response schemas are maintained in
-[OpenAPI](openapi.json), with [HTTP contracts](contracts/http-api.md) describing resource
-ownership, readiness, authorization and recovery.
+[OpenAPI](openapi.json).
 
 ## Tunnel Browser Viewer Policies
 
@@ -509,10 +504,6 @@ signed `POST /v1/runtime-machine-services/authorize` at least every 10 seconds. 
 renewal lasts at most 30 seconds and, for a LAN service, names the published kind and target the
 machine checks before it dials, and `denied`, the targets a deny rule closes to this caller by every route; current caller/session/source revocation or a changed
 boot/announcement stops renewal. Native bytes remain end-to-end encrypted.
-Browser `pPORT-environmentlabel` hostnames use the tunnel domain and
-existing lazy activation only after exact authorization. Browser TLS terminates at
-the edge. HTTP is the default target scheme; an explicit lazy policy selects another
-supported scheme. Machine-service listing includes the stable environment label.
 Team IDs used as hostname labels contain lowercase letters, digits and interior
 hyphens only, up to 63 characters; opaque account/resource IDs retain their own rules.
 
@@ -521,9 +512,7 @@ hyphens only, up to 63 characters; opaque account/resource IDs retain their own 
 User-facing failures use one `support_reference` (`support_` plus a canonical lowercase UUIDv4).
 Clients carry it in `Support-Reference` on PB control requests and reuse it through retries;
 the server returns it in the response header and error envelope. Request IDs and Sentry
-event IDs remain internal mappings. The audited staff lookup and account-safe status APIs,
-privacy policy, reporting configuration and retention are documented in
-[support references](runbooks/support-references.md).
+event IDs remain internal mappings.
 
 # Resource bandwidth history
 

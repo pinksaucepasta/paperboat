@@ -71,7 +71,7 @@ address and version from `-ldflags` (`DEFAULT_SERVER_URL` and `VERSION` in the [
 | `tools/` | installers, release builders and checks |
 | `deploy/` | running a machine in a container |
 | `docs/` | the man pages and the threat model |
-| `upstream/` | [code taken from other projects](upstream/README.md) |
+| `upstream/` | [code taken from other projects](upstream/NOTICE.md) |
 
 ## Licence
 
