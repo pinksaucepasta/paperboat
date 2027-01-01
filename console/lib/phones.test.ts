@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test"
 import { machineSearchQuery, machinesQuery, type Machine } from "@/lib/api"
 import { isPhone, phoneSendWords, phonesInterval, phoneSystem, waitingFiles, type PhoneMachine } from "@/lib/phones"
+import { presenceInterval } from "@/lib/presence"
 
 const computer = { id: "machine_1", alias: "nas", platform: "linux" } as Machine
 const phone = {
@@ -42,10 +43,10 @@ describe("phones in the machine list", () => {
   })
 
   test("the phones are read every 3 s while a send waits, so its row goes by itself", () => {
-    const read = (items: Machine[]) =>
-      phonesInterval({ queryKey: ["machines", "personal"], state: { data: { items } } })
-    expect(read([phone])).toBe(3_000)
-    expect(read([computer])).toBeGreaterThan(3_000)
+    const query = (items: Machine[]) => ({ queryKey: ["machines", "personal"], state: { data: { items } } })
+    expect(phonesInterval(query([phone]))).toBe(3_000)
+    // Without one the page's usual pace, which other things on the page (and in other tests) change.
+    expect(phonesInterval(query([computer]))).toBe(presenceInterval(query([computer])))
   })
 
   test("a send says it is on its way, then that it waits for the phone or the machine that keeps it", () => {
