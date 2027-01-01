@@ -1014,10 +1014,14 @@ func UninstallReportingRestart(ctx context.Context) error {
 // UninstallBeforeHelper is Uninstall for the installed pb.exe itself: what it holds open is only renamed aside, for the
 // cleanup helper to remove once it ended (UninstallReportingRestart), or RemoveSetAsideAtRestart when none starts.
 func UninstallBeforeHelper(ctx context.Context) error {
-	return uninstall(ctx, func(root string) (bool, error) {
+	err := uninstall(ctx, func(root string) (bool, error) {
 		_, err := removeOwnedTreeInUse(root)
 		return false, err
 	}, func() (bool, error) { return false, nil })
+	if err != ErrRemovalAtRestart { // that one alone: another program holds state open, as in Uninstall
+		return err
+	}
+	return nil
 }
 
 // RemoveSetAsideAtRestart leaves what UninstallBeforeHelper renamed aside to the next restart.
@@ -1065,7 +1069,7 @@ func removeSetAsideIn(parent string, attempts int) (atRestart bool, _ error) {
 	}
 }
 
-func uninstall(ctx context.Context, removeTree func(root string) (atRestart bool, _ error), removeAside func() (atRestart bool, _ error)) error {
+func uninstall(ctx context.Context, removeProgram func(root string) (atRestart bool, _ error), removeAside func() (atRestart bool, _ error)) error {
 	if allowed, err := checkAdministrator(); err != nil {
 		return err
 	} else if !allowed {
@@ -1100,13 +1104,13 @@ func uninstall(ctx context.Context, removeTree func(root string) (atRestart bool
 	result = errors.Join(result, waitWindowsServicesGone(ctx, func() []string {
 		return registeredWindowsServices(manager, WindowsServiceName, config.ServiceName)
 	}, windowsServicesGoneTimeout, 250*time.Millisecond))
-	stateAtRestart, err := removeTree(statedir.Base())
+	stateAtRestart, err := removeOwnedTreeAtRestart(statedir.Base())
 	result = errors.Join(result, err)
 	if sshdErr != nil {
 		// A PaperboatSshd still registered runs this pb.exe: keep the binary rather than leave a broken service.
 		return errors.Join(result, errors.New("pb.exe was kept because PaperboatSshd could not be removed"))
 	}
-	binaryAtRestart, err := removeTree(filepath.Dir(filepath.Dir(installedBinaryPath())))
+	binaryAtRestart, err := removeProgram(filepath.Dir(filepath.Dir(installedBinaryPath())))
 	result = errors.Join(result, err)
 	asideAtRestart, err := removeAside()
 	result = errors.Join(result, err)
