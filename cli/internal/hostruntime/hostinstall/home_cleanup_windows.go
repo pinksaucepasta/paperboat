@@ -157,7 +157,7 @@ func runUnelevated(ctx context.Context, executable string, args ...string) ([]by
 	return output, nil
 }
 
-// StartUnelevated starts executable with the exact command line, without a window, under unelevatedToken, and does not wait for
+// StartUnelevated starts executable with the exact command line, in this process's own (hidden) console, under unelevatedToken, and does not wait for
 // it. It runs in the system directory, so it holds no folder of ours.
 func StartUnelevated(executable, commandLine string) error {
 	token, err := unelevatedToken()
@@ -167,7 +167,8 @@ func StartUnelevated(executable, commandLine string) error {
 	defer token.Close()
 	command := exec.Command(executable)
 	command.Dir = filepath.Dir(executable)
-	command.SysProcAttr = &syscall.SysProcAttr{Token: syscall.Token(token), CmdLine: commandLine, HideWindow: true, CreationFlags: windows.CREATE_NO_WINDOW}
+	// hidden: it shares this process's console; with a new one (CREATE_NO_WINDOW) this token fails to start (0xC0000142).
+	command.SysProcAttr = &syscall.SysProcAttr{Token: syscall.Token(token), CmdLine: commandLine, HideWindow: true}
 	if err := command.Start(); err != nil {
 		return err
 	}
