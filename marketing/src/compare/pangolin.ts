@@ -99,7 +99,7 @@ export const pangolin: Product = {
     },
     {
       label: "Pricing",
-      them: { text: "Cloud: free for 5 users, then $4 or $9 a user", source: sources.pricing },
+      them: { text: "Cloud: 5 users free; $4 or $9 a user a month", source: sources.pricing },
       us: "Free $0; Pro $8; Team $15 per seat",
     },
   ],
