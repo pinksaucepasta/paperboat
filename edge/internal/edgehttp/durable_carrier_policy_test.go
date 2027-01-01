@@ -84,7 +84,7 @@ func testGatewayDispatchesDurableRoute(t *testing.T, host string) {
 	})
 	var legacyCalls int
 	legacy := http.HandlerFunc(func(http.ResponseWriter, *http.Request) { legacyCalls++ })
-	config := Config{TunnelBaseDomain: "tunnels.example.test", RuntimeBaseDomain: "runtime.example.test", MaxHeaderBytes: 4096, MaxBodyBytes: 4096, Routes: routes}
+	config := Config{TunnelBaseDomain: "tunnels.example.test", RuntimeBaseDomain: "runtime.example.test", MaxHeaderBytes: 4096, Routes: routes}
 	policy, err := NewGatewayWithTransports(config, "127.0.0.1:1", canonical)
 	if err != nil {
 		t.Fatal(err)
@@ -168,7 +168,7 @@ func TestConfiguredRoutesRejectUnownedManagedHostBeforeLegacyFallback(t *testing
 		t.Fatal(err)
 	}
 	var nextCalls int
-	policy, err := New(Config{TunnelBaseDomain: "tunnels.example.test", RuntimeBaseDomain: "runtime.example.test", MaxHeaderBytes: 4096, MaxBodyBytes: 4096, Routes: routes}, http.HandlerFunc(func(http.ResponseWriter, *http.Request) { nextCalls++ }))
+	policy, err := New(Config{TunnelBaseDomain: "tunnels.example.test", RuntimeBaseDomain: "runtime.example.test", MaxHeaderBytes: 4096, Routes: routes}, http.HandlerFunc(func(http.ResponseWriter, *http.Request) { nextCalls++ }))
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -177,7 +177,7 @@ func startDrainEdge(t *testing.T, ctx context.Context, dir string, tickets drain
 	}
 	policy, err := edgehttp.New(edgehttp.Config{
 		TunnelBaseDomain: "tunnels.example.test", RuntimeBaseDomain: "runtime.example.test",
-		MaxHeaderBytes: 8192, MaxBodyBytes: 8192, Routes: edgehttp.NewRuntimeRouteMatcher(routes),
+		MaxHeaderBytes: 8192, Routes: edgehttp.NewRuntimeRouteMatcher(routes),
 		RuntimeCarrierTransport: transport, BrowserTerminalHub: hub, BrowserTerminal: tickets, Throttles: throttles,
 		OnFailure: func(_ context.Context, err error) { t.Logf("edge reported: %v", err) },
 	}, http.NotFoundHandler())

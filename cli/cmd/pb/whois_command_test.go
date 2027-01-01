@@ -48,6 +48,7 @@ func TestWhoisCommand(t *testing.T) {
 		{args: []string{"127.0.0.1:52144", "--json"}, want: `{"user_id":"usr_1","email":"ada@example.test","name":"Ada"}` + "\n"},
 		{args: []string{"127.0.0.1:9", "--udp"}, want: "Token:   \"nightly\"\n"},
 		{args: []string{"127.0.0.1:9"}, failed: "no open Paperboat connection"},
+		{args: []string{"127.100.128.2:18096"}, failed: "pb service ls"},
 		{args: []string{"localhost"}, failed: "address and port"},
 	} {
 		command, output := whoisCommand(), &bytes.Buffer{}
@@ -58,8 +59,8 @@ func TestWhoisCommand(t *testing.T) {
 		command.SilenceUsage, command.SilenceErrors = true, true
 		err := command.Execute()
 		if test.failed != "" {
-			if err == nil || !strings.Contains(err.Error(), test.failed) {
-				t.Errorf("%v: error = %v", test.args, err)
+			if err == nil || !strings.Contains(userFacingError(err), test.failed) {
+				t.Errorf("%v: shown %q", test.args, userFacingError(err))
 			}
 		} else if err != nil || output.String() != test.want {
 			t.Errorf("%v: %q, %v", test.args, output, err)

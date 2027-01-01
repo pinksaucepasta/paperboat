@@ -77,7 +77,7 @@ func TestHeldBrowserTerminalCrossesAWorkerHandover(t *testing.T) {
 			admissions := 0
 			policy, err := New(Config{
 				TunnelBaseDomain: "tunnels.example.test", RuntimeBaseDomain: "runtime.example.test",
-				MaxHeaderBytes: 4096, MaxBodyBytes: 4096, Routes: NewRuntimeRouteMatcher(registry),
+				MaxHeaderBytes: 4096, Routes: NewRuntimeRouteMatcher(registry),
 				RuntimeCarrierTransport: browserTerminalTestRoundTripper{target: hostURL}, BrowserTerminalHub: hub,
 				BrowserTerminal: browserTerminalAdmissionFunc(func(context.Context, string, string, string) (control.BrowserTerminalAdmission, error) {
 					admissions++
@@ -302,7 +302,7 @@ func handOverEndsBrowserTerminalsMoved(t *testing.T, mode string) {
 	admissions := 0
 	policy, err := New(Config{
 		TunnelBaseDomain: "tunnels.example.test", RuntimeBaseDomain: "runtime.example.test",
-		MaxHeaderBytes: 4096, MaxBodyBytes: 4096, Routes: NewRuntimeRouteMatcher(registry),
+		MaxHeaderBytes: 4096, Routes: NewRuntimeRouteMatcher(registry),
 		RuntimeCarrierTransport: browserTerminalTestRoundTripper{target: hostURL}, BrowserTerminalHub: hub,
 		BrowserTerminal: browserTerminalAdmissionFunc(func(context.Context, string, string, string) (control.BrowserTerminalAdmission, error) {
 			admissions++

@@ -41,3 +41,14 @@ func TestInspectBodyWithoutEnableIsAUsageError(t *testing.T) {
 		t.Fatalf("message = %q", result.Message)
 	}
 }
+
+func TestInspectorPolicyKeepsWhatReplayNeedsWithBodies(t *testing.T) {
+	for _, test := range []struct {
+		options tunnelInspectOptions
+		raw     bool
+	}{{tunnelInspectOptions{enable: true}, false}, {tunnelInspectOptions{enable: true, withBody: true}, true}, {tunnelInspectOptions{enable: true, withRaw: true}, true}} {
+		if got := inspectorPolicy("tun_1", "route_1", test.options); got["capture_raw"] != test.raw || got["capture_request_body"] != test.options.withBody {
+			t.Errorf("%+v: %v", test.options, got)
+		}
+	}
+}

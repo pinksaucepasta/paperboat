@@ -370,10 +370,14 @@ func typedCommandOwnerMessage(owner error, failure commandFailure) string {
 			if owner.Stage == tunnelViewerAllowStage {
 				return fmt.Sprintf("Tunnel %s was created private, but saving its --allow list failed. Run the same command again to retry, or choose \"People I choose\" on the tunnel's page in the console.", tunnelID)
 			}
-			if recovery := safeTunnelCreateRecoveryCommand(tunnelID, owner.RecoveryCommand); recovery != "" {
-				return fmt.Sprintf("Tunnel %s was created, but a later step failed; it was preserved. Recover with `%s`.", tunnelID, recovery)
+			reason := ""
+			if refused := (*api.APIError)(nil); errors.As(owner.Cause, &refused) {
+				reason = " " + typedCommandOwnerMessage(refused, failure)
 			}
-			return fmt.Sprintf("Tunnel %s was created, but a later step failed; it was preserved. Inspect it with `pb tunnel status %s` before retrying.", tunnelID, tunnelID)
+			if recovery := safeTunnelCreateRecoveryCommand(tunnelID, owner.RecoveryCommand); recovery != "" {
+				return fmt.Sprintf("Tunnel %s was created, but a later step failed; it was preserved.%s Recover with `%s`.", tunnelID, reason, recovery)
+			}
+			return fmt.Sprintf("Tunnel %s was created, but a later step failed; it was preserved.%s Inspect it with `pb tunnel status %s` before retrying.", tunnelID, reason, tunnelID)
 		}
 		return "The tunnel was created, but a later step failed; the tunnel was preserved. Inspect it with `pb tunnel status` using the tunnel ID shown in the command output before retrying."
 	case *TunnelOperationOutcomeError:

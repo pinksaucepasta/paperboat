@@ -488,7 +488,11 @@ func (g *guardServer) runtimeStatus(uid string) *RuntimeStatus {
 	defer g.mu.Unlock()
 	renewal := g.ca != nil && !g.ca.ExpiresAt().After(time.Now().Add(localCARenewalWindow))
 	domain, err := localBrowserDomain(g.cfg.StateDir)
-	return &RuntimeStatus{BrowserDomain: domain, PrivateDomains: private, RootRenewalRequired: renewal, TrustReady: g.trustReady && err == nil, Version: buildinfo.Version, Revision: Revision, LoopbackCIDR: g.cfg.LoopbackCIDR, Ready: true, Protection: g.protectionProblem, ActiveLeases: len(g.leases), Features: guardFeatures(), GatewayRefusals: gatewayRefusalSnapshot(), Refused: lastRefusedCaller(), StillDirect: mayBeDirect(uid), CABundle: userModeCABundle()}
+	var root []byte
+	if g.ca != nil {
+		root = g.ca.CertPEM()
+	}
+	return &RuntimeStatus{RootCA: root, BrowserDomain: domain, PrivateDomains: private, RootRenewalRequired: renewal, TrustReady: g.trustReady && err == nil, Version: buildinfo.Version, Revision: Revision, LoopbackCIDR: g.cfg.LoopbackCIDR, Ready: true, Protection: g.protectionProblem, ActiveLeases: len(g.leases), Features: guardFeatures(), GatewayRefusals: gatewayRefusalSnapshot(), Refused: lastRefusedCaller(), StillDirect: mayBeDirect(uid), CABundle: userModeCABundle()}
 }
 
 // validName admits exactly one machine label beneath the owner's local access

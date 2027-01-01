@@ -323,8 +323,8 @@ func tunnelInspectCommand() *cobra.Command {
 	command.Flags().String("shell", "", "write the --curl command for bash (also zsh), powershell or cmd (default: this system's)")
 	command.Flags().Bool("enable", false, "enable capture for this resource")
 	command.Flags().Bool("disable", false, "disable capture for this resource")
-	command.Flags().Bool("body", false, "capture request/response bodies with --enable")
-	command.Flags().Bool("raw", false, "retain exact raw requests for replay with --enable")
+	command.Flags().Bool("body", false, "capture request/response bodies, and exact requests for replay, with --enable")
+	command.Flags().Bool("raw", false, "keep exact requests for replay, without showing bodies, with --enable")
 	command.Flags().Bool("purge", false, "purge retained captures for this resource")
 	tunnelJSONFlag(command)
 	return command
@@ -452,10 +452,7 @@ func runInspectorView(command *cobra.Command, clients *inspectorClients, target 
 			}
 			return false, tunnelOutput(command, map[string]string{"resource_id": display, "purged": "true"}, "Purged inspector captures for "+display)
 		case options.enable || options.disable:
-			payload, status, err := clients.daemon.do(ctx, grant, http.MethodPut, "/v1/inspector/policy", map[string]any{
-				"resource_kind": tunnelv1.Kind, "resource_id": target.resource, "route_id": target.route, "enabled": options.enable,
-				"capture_request_body": options.withBody, "capture_response_body": options.withBody, "capture_raw": options.withRaw,
-			}, nil)
+			payload, status, err := clients.daemon.do(ctx, grant, http.MethodPut, "/v1/inspector/policy", inspectorPolicy(target.resource, target.route, options), nil)
 			if err != nil {
 				return false, err
 			}
@@ -714,4 +711,12 @@ func writeTunnelReplayResult(command *cobra.Command, result inspectorReplayResul
 
 func issueInspectorCredential(ctx context.Context, client *api.Client, kind, resource, route, action string) (api.InspectorCredential, error) {
 	return client.IssueInspectorCredential(ctx, kind, resource, route, action)
+}
+
+// inspectorPolicy is the capture a tunnel is set to. As in the console, a request whose bodies are kept can be replayed.
+func inspectorPolicy(resource, route string, options tunnelInspectOptions) map[string]any {
+	return map[string]any{
+		"resource_kind": tunnelv1.Kind, "resource_id": resource, "route_id": route, "enabled": options.enable,
+		"capture_request_body": options.withBody, "capture_response_body": options.withBody, "capture_raw": options.withRaw || options.withBody,
+	}
 }

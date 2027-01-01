@@ -173,7 +173,7 @@ func TestCrossRepositoryRestrictedBrowserHTTP2(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	gateway, err := NewGatewayWithTransports(Config{BrowserAccess: &BrowserAccess{Authority: browser}, TunnelBaseDomain: "tunnels.example.test", RuntimeBaseDomain: "runtime.example.test", MaxHeaderBytes: 4096, MaxBodyBytes: 4096, Routes: routes, RequestID: func() string { return "browser-request" }}, "127.0.0.1:1", transport)
+	gateway, err := NewGatewayWithTransports(Config{BrowserAccess: &BrowserAccess{Authority: browser}, TunnelBaseDomain: "tunnels.example.test", RuntimeBaseDomain: "runtime.example.test", MaxHeaderBytes: 4096, Routes: routes, RequestID: func() string { return "browser-request" }}, "127.0.0.1:1", transport)
 	if err != nil {
 		t.Fatal(err)
 	}

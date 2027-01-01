@@ -371,9 +371,10 @@ func (c *Coordinator) replaceGuardedRoutesLocked(ctx context.Context, peers []*d
 	if conflictedPorts > 0 {
 		diagnosticlog.TryInfo("protected machine ports remain blocked by local listener conflicts", "count", conflictedPorts, "first_port", firstConflictedPort)
 	}
+	offline := c.offlineAliasesLocked(&aliasSet)
 	c.browserPortsPending = false // set again below by every per-port listener that cannot start
 	c.browserGatewayBusy, c.browserHTTPBusy, c.browserGatewayOwner = false, false, ""
-	if len(browserRoutes) > 0 {
+	if len(browserRoutes) > 0 || offline {
 		web, err := c.prepareBrowserGatewayLocked(ctx, nameClient, browserRoutes, aliases)
 		switch {
 		case errors.Is(err, machineguard.ErrPortInUse), errors.Is(err, machineguard.ErrListenerRefused):
@@ -417,7 +418,7 @@ func (c *Coordinator) replaceGuardedRoutesLocked(ctx context.Context, peers []*d
 		c.resetNameGenerationLocked(ctx)
 		return coordinatorOperationFailure("native_listener", err)
 	}
-	if err := nameClient.ReplaceAliases(ctx, aliases); errors.Is(err, machineguard.ErrNamesRefused) {
+	if err := c.replaceAliases(ctx, nameClient, aliases); errors.Is(err, machineguard.ErrNamesRefused) {
 		aliasesRefused = true
 	} else if err != nil {
 		c.resetNameGenerationLocked(ctx)

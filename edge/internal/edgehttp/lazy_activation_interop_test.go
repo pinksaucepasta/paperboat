@@ -343,7 +343,7 @@ func TestCrossRepositoryLazyActivation(t *testing.T) {
 		}
 		return routes.ApplyGeneration(activationCtx, 1, []route.RouteRule{rule}, func(context.Context, []route.RouteRule) error { return nil }, 0)
 	}
-	gateway, err := NewGatewayWithTransports(Config{BrowserAccess: &BrowserAccess{Authority: authority, LazyAuthority: authority}, TunnelBaseDomain: "tunnels.example.test", RuntimeBaseDomain: "runtime.example.test", MaxHeaderBytes: 4096, MaxBodyBytes: 4096, Routes: routes, RequestID: func() string { return "request_lazy" }}, "127.0.0.1:1", transport)
+	gateway, err := NewGatewayWithTransports(Config{BrowserAccess: &BrowserAccess{Authority: authority, LazyAuthority: authority}, TunnelBaseDomain: "tunnels.example.test", RuntimeBaseDomain: "runtime.example.test", MaxHeaderBytes: 4096, Routes: routes, RequestID: func() string { return "request_lazy" }}, "127.0.0.1:1", transport)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -12,6 +12,7 @@ import (
 	"encoding/json"
 	"encoding/pem"
 	"errors"
+	"fmt"
 	"io"
 	"math/big"
 	"net"
@@ -272,6 +273,39 @@ func TestOriginHTTPTransportReusesConnectionsAndGenerationCloseFencesPolicy(t *t
 		t.Fatalf("replacement generation dials=%d, want separate policy pool", dialer.count.Load())
 	}
 }
+
+// An upload of any size and no declared length reaches the app, over HTTP/1 and h2c.
+func TestOriginHTTPTransportStreamsALargeUpload(t *testing.T) {
+	const size = 128 << 20
+	server := httptest.NewUnstartedServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		n, err := io.Copy(io.Discard, request.Body)
+		_, _ = fmt.Fprint(writer, n, err)
+	}))
+	server.Config.Protocols = new(http.Protocols)
+	server.Config.Protocols.SetHTTP1(true)
+	server.Config.Protocols.SetUnencryptedHTTP2(true)
+	server.Start()
+	defer server.Close()
+	for _, scheme := range []string{"http", "h2c"} {
+		route := hoststate.TunnelConfigRoute{ID: "route_" + scheme, Protocol: "http", OriginScheme: scheme, OriginAddress: server.Listener.Addr().String(), PreserveHost: true, TLSVerification: "not_applicable", ConnectTimeoutMs: 1000, IdleTimeoutMs: 5000, DesiredState: "active"}
+		transport := (&OriginHTTPTransport{}).newGeneration()
+		request, _ := http.NewRequest(http.MethodPost, "http://public.example.test/", io.LimitReader(endless{}, size))
+		response, err := transport.RoundTrip(t.Context(), route, request)
+		if err != nil {
+			t.Fatalf("%s: %v", scheme, err)
+		}
+		body, _ := io.ReadAll(response.Body)
+		_ = response.Body.Close()
+		transport.CloseIdleConnections()
+		if want := fmt.Sprint(size, nil); string(body) != want {
+			t.Errorf("%s: the app got %q, want %q", scheme, body, want)
+		}
+	}
+}
+
+type endless struct{}
+
+func (endless) Read(p []byte) (int, error) { return len(p), nil }
 
 func TestOriginHTTPTransportUsesRealH2C(t *testing.T) {
 	server := httptest.NewUnstartedServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {

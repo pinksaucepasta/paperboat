@@ -201,7 +201,7 @@ func engineRouteThroughRealEdge(t *testing.T, routesFirst, runtimeLate bool) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	gateway, err := edgehttp.NewGatewayWithTransports(edgehttp.Config{TunnelBaseDomain: "tunnels.example.test", RuntimeBaseDomain: "runtime.example.test", MaxHeaderBytes: 4096, MaxBodyBytes: 4096, Routes: canonical}, "127.0.0.1:1", carriers)
+	gateway, err := edgehttp.NewGatewayWithTransports(edgehttp.Config{TunnelBaseDomain: "tunnels.example.test", RuntimeBaseDomain: "runtime.example.test", MaxHeaderBytes: 4096, Routes: canonical}, "127.0.0.1:1", carriers)
 	if err != nil {
 		t.Fatal(err)
 	}

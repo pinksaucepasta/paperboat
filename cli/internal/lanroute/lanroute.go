@@ -6,9 +6,11 @@
 package lanroute
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"net"
 	"net/netip"
 	"slices"
@@ -193,6 +195,7 @@ type Router struct {
 	exit    ExitRule
 	offline map[string]string // <machine>.<domain> of a machine that is not online, to its name
 	away    map[string]string // <name>.<domain> of a host whose machine is offline, to the machine's name
+	ports   map[string]string // <name>.<domain> of a published app whose machine is offline, to the machine's name
 	blocked map[string]bool   // names an access rule closes to this user
 	moved   map[string]string
 	short   []string      // hosts named <name>.<domain>, sorted (Service.Short)
@@ -289,6 +292,37 @@ func (r *Router) SetRefused(offline, away map[string]string, blocked map[string]
 	r.mu.Unlock()
 }
 
+// SetOfflinePorts is SetRefused's away for published apps: no host answers at these names, so Short leaves them out.
+func (r *Router) SetOfflinePorts(ports map[string]string) {
+	r.mu.Lock()
+	r.ports = ports
+	r.mu.Unlock()
+}
+
+// OfflineNames are the machines that are offline, as <machine>.<domain>, and the short names of what they published.
+func (r *Router) OfflineNames() (machines, short []string) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	short = slices.AppendSeq(slices.Collect(maps.Keys(r.away)), maps.Keys(r.ports))
+	slices.Sort(short)
+	return slices.Sorted(maps.Keys(r.offline)), slices.Compact(short)
+}
+
+// Offline is why name is an offline machine's or one of the names under it; else nil.
+func (r *Router) Offline(name string) *Refusal {
+	r.mu.RLock()
+	alias := r.offline[name]
+	r.mu.RUnlock()
+	if alias != "" {
+		return offlineRefusal(alias)
+	}
+	_, err := r.Resolve(name, 0)
+	if refusal := (*Refusal)(nil); errors.As(err, &refusal) && errors.Is(refusal.Err, ErrOffline) {
+		return refusal
+	}
+	return nil
+}
+
 // SetExit selects the exit rule; nil turns the exit node off.
 func (r *Router) SetExit(rule ExitRule) {
 	r.mu.Lock()
@@ -363,7 +397,7 @@ func (r *Router) resolve(host string, port uint16) (Target, string, error) {
 				return Target{}, "", offlineRefusal(alias)
 			}
 		}
-		if alias, ok := r.away[name]; ok {
+		if alias := cmp.Or(r.away[name], r.ports[name]); alias != "" {
 			return Target{}, "", offlineRefusal(alias)
 		}
 	} else {

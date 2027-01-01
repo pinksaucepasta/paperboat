@@ -21,7 +21,7 @@ func TestLoadDeploymentStrictProfile(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if deployment.CarrierTCPListenAddress != "0.0.0.0:7272" || deployment.CarrierQUICListenAddress != "0.0.0.0:7273" || deployment.TunnelBaseDomain != "tunnels.example.test" || deployment.RuntimeBaseDomain != "runtime.example.test" || deployment.MaxBodyBytes != 100<<20 || deployment.MaxHeaderBytes != 32<<10 {
+	if deployment.CarrierTCPListenAddress != "0.0.0.0:7272" || deployment.CarrierQUICListenAddress != "0.0.0.0:7273" || deployment.TunnelBaseDomain != "tunnels.example.test" || deployment.RuntimeBaseDomain != "runtime.example.test" || deployment.MaxHeaderBytes != 32<<10 {
 		t.Fatalf("deployment = %+v", deployment)
 	}
 }
@@ -47,7 +47,6 @@ func TestLoadDeploymentRejectsUnsafeProfiles(t *testing.T) {
 		func(value string) string {
 			return strings.Replace(value, `"tunnel_base_domain":"tunnels.example.test"`, `"tunnel_base_domain":"example.test"`, 1)
 		},
-		func(value string) string { return strings.TrimSuffix(value, "}") + `,"max_body_bytes":0}` },
 		func(value string) string { return strings.TrimSuffix(value, "}") + `,"max_header_bytes":1023}` },
 		func(value string) string { return strings.TrimSuffix(value, "}") + `,"max_header_bytes":131073}` },
 	} {
@@ -58,13 +57,13 @@ func TestLoadDeploymentRejectsUnsafeProfiles(t *testing.T) {
 }
 
 func TestLoadDeploymentAcceptsCustomGatewayLimits(t *testing.T) {
-	value := strings.TrimSuffix(validDeploymentJSON(), "}") + `,"max_body_bytes":5368709120,"max_header_bytes":16384}`
+	value := strings.TrimSuffix(validDeploymentJSON(), "}") + `,"max_header_bytes":16384}`
 	deployment, err := LoadDeployment(writeDeployment(t, value))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if deployment.MaxBodyBytes != 5<<30 || deployment.MaxHeaderBytes != 16<<10 {
-		t.Fatalf("gateway limits = body %d header %d", deployment.MaxBodyBytes, deployment.MaxHeaderBytes)
+	if deployment.MaxHeaderBytes != 16<<10 {
+		t.Fatalf("gateway header limit = %d", deployment.MaxHeaderBytes)
 	}
 }
 
