@@ -51,6 +51,10 @@ pb session close homelab sess-1234 --yes
 
 To give the person a terminal, tell them to run `pb connect homelab`.
 
+`pb recordings list --json` shows recorded terminals. They play after `pb env unlock`, which the person does.
+
+A laptop may fall asleep during a long job. If they agree: `pb machine availability homelab --mode keep-awake`.
+
 ## Copying files
 
 | Need | Use |

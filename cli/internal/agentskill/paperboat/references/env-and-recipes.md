@@ -1,4 +1,4 @@
-# ENV and recipes
+# ENV, recipes and config sync
 
 ## ENV: names, never values
 
@@ -35,3 +35,18 @@ pb recipe list --json
 3. They save it as the secret `PB_RECIPE` where the machine starts. There `pb pair` joins with no question.
 
 The same goes for `pb machine add` and `pb api-token create`: both print a secret, so the person runs them.
+
+## Config sync: the same settings files on every machine
+
+It copies the files the person names, such as `~/.zshrc`, between machines through their Git repository. The files are plain
+text there, so never add one that holds a secret.
+
+```sh
+pb config repository list
+pb config sync path
+pb config sync validate
+pb config status
+```
+
+Without a file yet, `pb config sync init` makes one at that path; edit `pull` and `paths` in it. `pb config sync apply` shows
+what will change on this computer. Let the person run it, or pass `--yes` after they agreed.
