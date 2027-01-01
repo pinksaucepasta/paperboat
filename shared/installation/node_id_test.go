@@ -32,7 +32,7 @@ func TestNodeIDAndRegionValidation(t *testing.T) {
 	if got, err := FullNodeID("mumbai", "1"); err != nil || got != "mumbai-1" {
 		t.Fatalf("FullNodeID = %q, %v", got, err)
 	}
-	for _, bad := range []string{"", "-1", "1-", "Anvit", "mumbai", "mumbai-1", strings.Repeat("a", 34)} {
+	for _, bad := range []string{"", "-1", "1-", "Boxy", "mumbai", "mumbai-1", strings.Repeat("a", 34)} {
 		if _, err := FullNodeID("mumbai", bad); err == nil {
 			t.Errorf("FullNodeID(mumbai, %q) succeeded", bad)
 		}
