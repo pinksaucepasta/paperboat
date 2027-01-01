@@ -143,4 +143,53 @@ const more = [
   .no {
     color: var(--fog);
   }
+
+  /* A phone shows all three plans: the feature, and below it an answer under each plan's name. */
+  @media (max-width: 640px) {
+    .frame {
+      overflow: visible;
+    }
+
+    .table {
+      display: block;
+      min-width: 0;
+    }
+
+    .table :is(thead, tbody) {
+      display: block;
+    }
+
+    .table thead {
+      position: sticky;
+      top: var(--header);
+      z-index: 1;
+      background: var(--paper);
+      border-bottom: 1px solid var(--line);
+    }
+
+    .table tr {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 4px 12px;
+      padding: 12px var(--pad);
+    }
+
+    .table :is(th, td),
+    .table :is(th, td):first-child {
+      width: auto;
+      padding: 0;
+    }
+
+    .table tbody th {
+      grid-column: 1 / -1;
+    }
+
+    .table thead th:first-child {
+      display: none;
+    }
+
+    .table .group th {
+      padding-top: 24px;
+    }
+  }
 </style>

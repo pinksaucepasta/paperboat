@@ -303,7 +303,7 @@
   text-underline-offset: 3px;
 }
 
-.front > .dark code {
+.front > .dark :not(pre) > code {
   background: var(--line);
 }
 
@@ -423,4 +423,13 @@ a.cell:hover h3 {
 /* A link to a section stops below the header. */
 .front [id] {
   scroll-margin-top: calc(var(--header) + var(--s5));
+}
+
+/* A finger needs more room than the words take; the layout stays as it is. */
+@media (pointer: coarse) {
+  :is(.front h3, .ledger th, .page-actions, .part-head) a:not(.line-button, .button),
+  footer .lockup {
+    padding-block: 11px;
+    margin-block: -11px;
+  }
 }
