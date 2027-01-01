@@ -1,29 +1,53 @@
 ---
-/** A film of the real console. It plays while it is in view; its last picture stands there before, and for who wants no motion. */
+/**
+ * One terminal open on a computer and on a phone: two films of the real console, taken together. They play while they are in
+ * view; their last pictures stand there before, and for who wants no motion. A small screen gets the phone alone.
+ */
 import { getImage } from "astro:assets"
-import film from "../../assets/front/claude-auto.mp4"
-import last from "../../assets/front/claude-auto.png"
+import computer from "../../assets/front/claude-computer.mp4"
+import computerEnd from "../../assets/front/claude-computer.png"
+import phone from "../../assets/front/claude-phone.mp4"
+import phoneEnd from "../../assets/front/claude-phone.png"
 import Icon from "../Icon.astro"
 
 interface Props {
   label: string
 }
 const { label } = Astro.props
-const poster = await getImage({ src: last, width: 2160, format: "webp", quality: 86 })
+const poster = (src: ImageMetadata, width: number) => getImage({ src, width, format: "webp", quality: 86 })
+const [wide, narrow] = await Promise.all([poster(computerEnd, 1920), poster(phoneEnd, 804)])
 ---
 
-<div class="window film" data-film>
+<div class="films" data-film role="group" aria-label={label}>
   <video
-    src={film}
-    poster={poster.src}
-    width="2160"
-    height="1214"
+    class="computer"
+    src={computer}
+    poster={wide.src}
+    width="1920"
+    height="1520"
     muted
     playsinline
     preload="none"
-    role="img"
-    aria-label={label}
   ></video>
+  <div class="phone">
+    <div class="screen">
+      <svg class="status" viewBox="0 0 402 62" aria-hidden="true">
+        <rect x="139" y="14" width="124" height="36" rx="18"></rect>
+        <text x="71" y="38.5" font-size="17" font-weight="600" text-anchor="middle" fill="#fff">10:35</text>
+        <g fill="#fff">
+          <path d="M305 34h3v5h-3zM310 31h3v8h-3zM315 28h3v11h-3zM320 25h3v14h-3z"></path>
+          <path d="M337 39l-3-3.4a4.5 4.5 0 0 1 6 0z"></path>
+          <rect x="355" y="27.5" width="19" height="9" rx="2.5"></rect>
+          <path d="M378 30v4a2.3 2.3 0 0 0 0-4z" opacity="0.5"></path>
+        </g>
+        <g fill="none" stroke="#fff" stroke-width="2.2">
+          <path d="M328.5 30.8a12 12 0 0 1 17 0M331.6 34a7.6 7.6 0 0 1 10.8 0"></path>
+          <rect x="353" y="25.5" width="23" height="13" rx="4" stroke-width="1" opacity="0.45"></rect>
+        </g>
+      </svg>
+      <video src={phone} poster={narrow.src} width="804" height="1556" muted playsinline preload="none"></video>
+    </div>
+  </div>
   <button type="button" aria-label="Play the film">
     <Icon name="play" /><Icon name="pause" /><Icon name="arrow-counter-clockwise" />
   </button>
@@ -31,34 +55,44 @@ const poster = await getImage({ src: last, width: 2160, format: "webp", quality:
 
 <script>
   for (const root of document.querySelectorAll<HTMLElement>("[data-film]")) {
-    const video = root.querySelector("video")!
     const button = root.querySelector("button")!
+    const [computer, phone] = root.querySelectorAll("video")
     let wanted = !matchMedia("(prefers-reduced-motion: reduce)").matches
     const show = () => {
-      root.dataset.film = video.ended ? "ended" : video.paused ? "" : "playing"
-      button.ariaLabel = video.ended ? "Play the film again" : video.paused ? "Play the film" : "Pause the film"
+      root.dataset.film = phone.ended ? "ended" : phone.paused ? "" : "playing"
+      button.ariaLabel = phone.ended ? "Play the film again" : phone.paused ? "Play the film" : "Pause the film"
+    }
+    // The phone is always there and leads; the computer follows where the screen has room for it.
+    const follow = () => {
+      if (!computer.checkVisibility()) return computer.pause()
+      if (Math.abs(computer.currentTime - phone.currentTime) > 0.15) computer.currentTime = phone.currentTime
+      if (phone.paused) return computer.pause()
+      if (computer.paused) void computer.play().catch(() => {})
     }
     // A browser that saves power may refuse to start by itself: the button still does.
-    const play = () => void video.play().catch(show)
-    for (const event of ["play", "pause", "ended"]) video.addEventListener(event, show)
+    const play = () => void phone.play().catch(show)
+    for (const event of ["play", "pause", "ended"]) phone.addEventListener(event, show)
+    for (const event of ["playing", "pause", "ended", "timeupdate"]) phone.addEventListener(event, follow)
     button.addEventListener("click", () => {
-      wanted = video.paused
-      wanted ? play() : video.pause()
+      wanted = phone.paused
+      wanted ? play() : phone.pause()
     })
-    // A phone cuts off most of the window, so its frame is what has to be in view.
     new IntersectionObserver(
       ([entry]) => {
-        if (!entry.isIntersecting) video.pause()
-        else if (wanted && !video.ended) play()
+        if (!entry.isIntersecting) phone.pause()
+        else if (wanted && !phone.ended) play()
       },
-      { threshold: 0.5 },
-    ).observe(root.parentElement!)
+      { threshold: 0.4 },
+    ).observe(root)
   }
 </script>
 
 <style>
-  .film {
+  /* The phone stands in front of the computer's lower right corner, a little lower than it. */
+  .films {
     position: relative;
+    width: min(100%, 1050px);
+    padding-bottom: 20px;
   }
 
   video {
@@ -67,10 +101,60 @@ const poster = await getImage({ src: last, width: 2160, format: "webp", quality:
     height: auto;
   }
 
+  .computer {
+    width: 82%;
+    border-radius: 10px;
+    box-shadow:
+      0 0 0 1px rgb(10 20 40 / 0.16),
+      0 24px 60px rgb(10 20 40 / 0.32);
+  }
+
+  /* An iPhone 18 Pro: every length is a part of its width of 422 points with the frame. */
+  .phone {
+    position: absolute;
+    right: 0;
+    bottom: 0;
+    container-type: inline-size;
+    width: 26%;
+    filter: drop-shadow(0 20px 36px rgb(0 0 0 / 0.5));
+  }
+
+  .screen {
+    position: relative;
+    overflow: hidden;
+    border: 2.37cqw solid #0b0b0c;
+    border-radius: 15.5cqw;
+    outline: 0.5cqw solid #77736d;
+    outline-offset: -0.2cqw;
+    background: #121212;
+    color: #fff;
+  }
+
+  .screen video {
+    margin-bottom: 8.06cqw;
+  }
+
+  .status {
+    display: block;
+    width: 100%;
+  }
+
+  .screen::after {
+    content: "";
+    position: absolute;
+    bottom: 1.9cqw;
+    left: 50%;
+    width: 33cqw;
+    height: 1.2cqw;
+    translate: -50%;
+    border-radius: 99px;
+    background: #fff;
+  }
+
   button {
     position: absolute;
-    right: 12px;
-    bottom: 12px;
+    top: 0;
+    right: 0;
     display: grid;
     place-items: center;
     width: 36px;
@@ -102,16 +186,24 @@ const poster = await getImage({ src: last, width: 2160, format: "webp", quality:
     visibility: visible;
   }
 
-  /* The right part of the terminal is cut off here: the button stays in the part that shows. */
   @media (max-width: 760px) {
-    .film {
+    .films {
+      width: min(100%, 330px);
+      padding-bottom: 0;
+    }
+
+    .computer {
+      display: none;
+    }
+
+    .phone {
       position: static;
+      width: 100%;
     }
 
     button {
-      top: 24px;
-      right: 24px;
-      bottom: auto;
+      position: static;
+      margin: 16px auto 0;
     }
   }
 </style>

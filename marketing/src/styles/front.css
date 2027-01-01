@@ -164,10 +164,6 @@
     0 24px 60px rgb(10 20 40 / 0.32);
 }
 
-.wide .window {
-  max-width: 1080px;
-}
-
 .window img {
   display: block;
   width: 100%;
@@ -250,16 +246,6 @@ a.cell:hover h3 {
 
   .small-screen {
     display: grid;
-  }
-
-  /* A terminal from its top left, at a size that can be read. */
-  .wide {
-    justify-items: start;
-  }
-
-  .wide .window {
-    width: 820px;
-    max-width: none;
   }
 
   .cells {
