@@ -51,7 +51,7 @@ For `https` to `localhost` or an address, the public host name is sent as the TL
 On `http` routes only:
 
 ```sh
-pb tunnel route update web <route> --request-header 'set X-Env: prod' --rewrite-path '/old -> /new'
+pb tunnel route update web <route> --request-header 'set:X-Env=prod' --rewrite-path '/old -> /new'
 pb tunnel route update web <route> --redirect '/docs -> 301:/help'
 ```
 

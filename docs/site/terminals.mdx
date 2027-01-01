@@ -8,8 +8,9 @@ A terminal runs on the remote machine. If your network drops or you close your w
 ## Open and return
 
 ```sh
-pb my-server              # return to your terminal, or open one
-pb my-server new          # open another one
+pb my-server              # open a new terminal
+pb session list my-server # list the ones already running
+pb session attach my-server <name>   # return to one
 pb new                    # a new terminal on this computer, in this folder
 pb my-server --name logs  # a new terminal with a name
 pb my-server --session logs
