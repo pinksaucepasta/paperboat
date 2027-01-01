@@ -1,4 +1,5 @@
-// The logo files the brand page offers for download (public/brand/), drawn from the brand guidelines (02 to 04, 07):
+// The logo files the brand page offers for download (public/brand/) and the documentation's logo, drawn from the brand
+// guidelines (02 to 04, 07):
 // the mark on its 10 x 6 grid, the lockup (wordmark at the mark's height, gap 4 cells, 2 cells of clear space) and the
 // app icon. From marketing/:
 //   bun run brand          write the files, after a brand change
@@ -81,11 +82,26 @@ write("paperboat-lockup-color", await lockup(colors.cobalt, colors.ink, 600), 12
 write("paperboat-lockup-ink", await lockup(colors.ink, colors.ink, 600), 1200)
 write("paperboat-lockup-white", await lockup(colors.white, colors.white, 500), 1200)
 
+// The documentation's header logo: the lockup without clear space, down to the foot of the p. The docs show it as a picture, which cannot load a
+// font, so the wordmark is drawn as a path here as well.
+for (const [theme, markFill, wordColor] of [
+  ["light", colors.cobalt, colors.ink],
+  ["dark", colors.white, colors.white],
+]) {
+  const full = await lockup(markFill, wordColor, 600)
+  const [width] = full.match(/(?<=width=")[\d.]+/)
+  const svg = full.replace(
+    /width="[\d.]+" height="200" viewBox="[^"]+"/,
+    `width="${width - 80}" height="136" viewBox="40 32 ${width - 80} 136"`,
+  )
+  put(`../../../docs/site/logo/${theme}.svg`, svg)
+}
+
 // The app icon: 1024 canvas, 824 tile (Apple grid), radius 22.5 %, brand gradient, boat 600 x 360 in white to hull.
 const icon = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">${gradient("t").replace("</defs>", "")}<linearGradient id="b" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${colors.white}"/><stop offset="1" stop-color="${colors.hull}"/></linearGradient></defs><rect x="100" y="100" width="824" height="824" rx="185.4" fill="url(#t)"/><path transform="translate(212 332)" fill="url(#b)" fill-rule="evenodd" d="${boatPath}"/></svg>`
 write("paperboat-app-icon", icon, 1024)
 if (stale.length) {
-  console.error(`public/brand/ is out of date (${stale.join(", ")}): run \`bun run brand\` and commit the files`)
+  console.error(`the logo files are out of date (${stale.join(", ")}): run \`bun run brand\` and commit the files`)
   process.exit(1)
 }
-console.log(check ? "public/brand/ is current" : "brand assets written to public/brand/")
+console.log(check ? "the logo files are current" : "logo files written")
