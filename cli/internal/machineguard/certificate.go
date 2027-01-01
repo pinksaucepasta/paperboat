@@ -383,6 +383,32 @@ func (g *guardServer) pruneCertificates(conn controlConn, owner string) {
 	}
 }
 
+// trustRecheckTimeout stays below the 2 s a client waits for the guard's status.
+const trustRecheckTimeout = time.Second
+
+// recheckTrust asks macOS again about a root that was not trusted at the guard's start: it may have been approved
+// since in Keychain Access, with `security` or by a device profile. It only checks (trustRoot without promptTrust).
+func (g *guardServer) recheckTrust(ctx context.Context) {
+	if !g.trustMu.TryLock() { // the start or a pb trust is at it, maybe waiting for a person
+		return
+	}
+	defer g.trustMu.Unlock()
+	g.mu.Lock()
+	ca, ready := g.ca, g.trustReady
+	g.mu.Unlock()
+	if ca == nil || ready {
+		return
+	}
+	ctx, cancel := context.WithTimeout(ctx, trustRecheckTimeout)
+	defer cancel()
+	if trustRoot(ctx, g.cfg, ca.CertPEM()) != nil {
+		return // still pending, as the status says
+	}
+	g.mu.Lock()
+	g.trustReady = true
+	g.mu.Unlock()
+}
+
 // ErrNotInProcess answers Trust in a process that does not run the machine guard: trust is set up by paperboatd.
 var ErrNotInProcess = errors.New("the machine guard runs in the Paperboat service; ask it to set up browser HTTPS trust (pb trust)")
 
