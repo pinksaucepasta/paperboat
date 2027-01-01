@@ -28,7 +28,7 @@ var (
 	ErrRuntimeRouteRegistryConflict      = errors.New("data-carrier tunnel route conflicts with an existing route")
 	ErrRuntimeRouteRegistryStale         = errors.New("stale data-carrier tunnel route registration")
 	ErrRuntimeRouteRegistryUnavailable   = errors.New("data-carrier tunnel carrier unavailable")
-	ErrRuntimeRouteTransport             = errors.New("data-carrier tunnel transport failed")
+	ErrRuntimeRouteTransport             = datacarrier.PeerLabel("data-carrier tunnel transport failed")
 	ErrRuntimeRouteResponseHeaderTimeout = errors.New("data-carrier tunnel response headers timed out")
 )
 
@@ -41,7 +41,7 @@ const (
 	runtimeRouteMaxResponseHeader = 64 << 10
 )
 
-var errRuntimeRouteReplaced = errors.New("tunnel carrier route replaced before response headers")
+var errRuntimeRouteReplaced = datacarrier.PeerLabel("tunnel carrier route replaced before response headers")
 
 // RuntimeRoute describes one ready machine runtime route bound to
 // one authenticated edge carrier. Identity is copied from Server when the
