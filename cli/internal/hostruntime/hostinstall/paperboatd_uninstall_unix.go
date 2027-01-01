@@ -393,6 +393,33 @@ func installedProcesses(ctx context.Context, binary string, loginUID int) ([]int
 	return pids, nil
 }
 
+// SessionsProcesses lists uid's `daemon __sessions` processes of the pb at binary, also one whose binary an update or
+// install has replaced since.
+func SessionsProcesses(ctx context.Context, binary string, uid int) ([]int, error) {
+	all, err := processExecutables(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("listing processes to end the terminals: %w", err)
+	}
+	var pids []int
+	for pid, process := range all {
+		if pid != os.Getpid() && pid > 1 && process.uid == uid && strings.TrimSuffix(process.exe, " (deleted)") == binary && runsSessions(ctx, pid, binary) {
+			pids = append(pids, pid)
+		}
+	}
+	return pids, nil
+}
+
+// runsSessions: pid's arguments are exactly `daemon __sessions`. A process that ended meanwhile is not one.
+func runsSessions(ctx context.Context, pid int, binary string) bool {
+	if runtime.GOOS == "linux" {
+		data, err := os.ReadFile(filepath.Join("/proc", strconv.Itoa(pid), "cmdline"))
+		arguments := strings.Split(strings.TrimSuffix(string(data), "\x00"), "\x00")
+		return err == nil && len(arguments) == 3 && arguments[1] == "daemon" && arguments[2] == "__sessions"
+	}
+	output, err := exec.CommandContext(ctx, "/bin/ps", "-wwo", "args=", "-p", strconv.Itoa(pid)).Output()
+	return err == nil && strings.TrimSpace(string(output)) == binary+" daemon __sessions"
+}
+
 type runningProcess struct {
 	exe string
 	uid int

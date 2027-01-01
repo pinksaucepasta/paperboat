@@ -1129,7 +1129,16 @@ func stopInstalledPrograms(stopPaperboat, removeSSHD, terminate func() error) (s
 	return sshdErr, errors.Join(err, terminate())
 }
 
-// terminateInstalledProcesses ends every process whose image is the installed pb.exe, except this one and its ancestors.
+// IsInstalledImage reports whether image is a pb of the install at installed: pb.exe itself, or one an update or an
+// install moved aside while it ran (pb.old-<version>.exe, .pb.exe.pb-install-previous, pb.exe.delete-<time>). Only
+// SYSTEM and Administrators write that folder.
+func IsInstalledImage(image, installed string) bool {
+	image = filepath.Clean(image)
+	name := strings.ToLower(strings.TrimPrefix(filepath.Base(image), "."))
+	return strings.EqualFold(filepath.Dir(image), filepath.Dir(installed)) && strings.HasPrefix(name, "pb.")
+}
+
+// terminateInstalledProcesses ends every process whose image is a pb of the install (IsInstalledImage), except this one and its ancestors.
 func terminateInstalledProcesses(executable string) error {
 	snapshot, err := windows.CreateToolhelp32Snapshot(windows.TH32CS_SNAPPROCESS, 0)
 	if err != nil {
@@ -1150,7 +1159,7 @@ func terminateInstalledProcesses(executable string) error {
 		}
 		buffer := make([]uint16, windows.MAX_LONG_PATH)
 		size := uint32(len(buffer))
-		if windows.QueryFullProcessImageName(handle, 0, &buffer[0], &size) == nil && strings.EqualFold(filepath.Clean(windows.UTF16ToString(buffer[:size])), filepath.Clean(executable)) {
+		if windows.QueryFullProcessImageName(handle, 0, &buffer[0], &size) == nil && IsInstalledImage(windows.UTF16ToString(buffer[:size]), executable) {
 			if err := windows.TerminateProcess(handle, 1); err == nil {
 				_, _ = windows.WaitForSingleObject(handle, 10_000)
 			} else {

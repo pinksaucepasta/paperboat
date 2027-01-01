@@ -513,7 +513,8 @@ func (d *paperboatd) Reset(ctx context.Context) error {
 	err := d.hold(ctx, func() error {
 		record := d.current()
 		if err := d.platform.StopSessions(ctx, record); err != nil {
-			fmt.Fprintln(d.stderr, "paperboatd: stopping the sessions child:", err)
+			// Wiping under a live sessions process would remove the files that name it.
+			return fmt.Errorf("ending the open terminals failed: %w", err)
 		}
 		if d.platform.Root() {
 			if err := d.removeRecipe(ctx); err != nil {
@@ -649,10 +650,13 @@ func (d *paperboatd) SetUser(ctx context.Context, args adminapi.SetUserArgs) err
 		// It would park this account's own state and sign the computer out for nothing.
 		return paperboatdRefusal(name + " is already this computer's login user")
 	}
-	return d.hold(ctx, func() error {
+	var stopped error
+	err = d.hold(ctx, func() error {
 		previous := d.current()
-		if err := d.platform.StopSessions(ctx, previous); err != nil {
-			fmt.Fprintln(d.stderr, "paperboatd: stopping the sessions child:", err)
+		// A failure does not block the change (the old account may be gone); it is reported after it.
+		stopped = d.platform.StopSessions(ctx, previous)
+		if stopped != nil {
+			stopped = fmt.Errorf("ending %s's open terminals failed: %w", previous.LoginUser, stopped)
 		}
 		// The trusted account goes first: a crash after it leaves the new user with none, never the old user's.
 		if err := d.forgetOwner(ctx); err != nil {
@@ -684,6 +688,7 @@ func (d *paperboatd) SetUser(ctx context.Context, args adminapi.SetUserArgs) err
 		}
 		return errors.Join(changed, d.platform.StartSessions(ctx, record))
 	})
+	return errors.Join(err, stopped)
 }
 
 // sameLoginUser: Windows records have UID -1 on both sides, so they are the same account only by SID; Unix by UID.

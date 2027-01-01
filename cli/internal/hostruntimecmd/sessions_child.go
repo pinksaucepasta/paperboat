@@ -100,17 +100,19 @@ func retireSession(ctx context.Context, generation string) error {
 }
 
 // StopSessionsChildren is pb daemon __sessions --stop: it ends every session owner of the login user (uninstall,
-// set-user, reset). It runs as the login user, so it can only signal that account's own processes.
+// set-user, reset). It runs as the login user, so it can only signal that account's own processes. The pid files name the
+// owners; a scan then ends those whose files are gone (a wiped user/ folder).
 func StopSessionsChildren(ctx context.Context) error {
 	pids, err := sessionowner.RunningSessionsPIDs()
-	if err != nil {
-		return err
-	}
-	var errs []error
+	errs := []error{err}
 	for _, pid := range pids {
 		errs = append(errs, stopSessionsProcess(ctx, pid))
 	}
-	return errors.Join(errs...)
+	executable, err := os.Executable()
+	if err == nil {
+		err = stopUnlistedSessions(ctx, executable)
+	}
+	return errors.Join(append(errs, err)...)
 }
 
 func sessionsDescriptor() (sessionowner.Descriptor, error) {

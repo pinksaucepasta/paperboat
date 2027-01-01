@@ -75,21 +75,22 @@ func (h *fakeHost) Stop(context.Context) error {
 }
 
 type fakePlatform struct {
-	mu           sync.Mutex
-	root         bool
-	crash        bool  // every host child exits at once
-	parkErr      error // ParkUserDir's answer
-	repairSSHErr error // RepairManagedSSH's answer
-	hostStopErr  error // every host child's Stop answer
-	ensureErr    error // RunUserDir("ensure")'s answer
-	startErr     error // StartHost's answer while set
-	keepAwakeErr error // KeepAwake's answer
-	sessionsErr  error // StartSessions' answer
-	keepAwakes   []bool
-	calls        []string
-	hosts        []*fakeHost
-	starts       []time.Time
-	enrollments  [][]byte
+	mu              sync.Mutex
+	root            bool
+	crash           bool  // every host child exits at once
+	parkErr         error // ParkUserDir's answer
+	repairSSHErr    error // RepairManagedSSH's answer
+	hostStopErr     error // every host child's Stop answer
+	ensureErr       error // RunUserDir("ensure")'s answer
+	startErr        error // StartHost's answer while set
+	keepAwakeErr    error // KeepAwake's answer
+	sessionsErr     error // StartSessions' answer
+	stopSessionsErr error // StopSessions' answer
+	keepAwakes      []bool
+	calls           []string
+	hosts           []*fakeHost
+	starts          []time.Time
+	enrollments     [][]byte
 }
 
 func (p *fakePlatform) record(call string) {
@@ -119,7 +120,7 @@ func (p *fakePlatform) RepairManagedSSH(context.Context, statedir.Install) error
 }
 func (p *fakePlatform) StopSessions(context.Context, statedir.Install) error {
 	p.record("stop-sessions")
-	return nil
+	return p.stopSessionsErr
 }
 func (p *fakePlatform) RunUserDir(_ context.Context, _ statedir.Install, op string, _ []byte) ([]byte, error) {
 	p.record("userdir " + op)
@@ -374,6 +375,7 @@ func TestPaperboatdResetKeepsStateWhenItFailsBeforeTheWipe(t *testing.T) {
 		kept     bool
 	}{
 		{name: "host child does not stop", platform: &fakePlatform{root: true, hostStopErr: errors.New("still running")}, kept: true},
+		{name: "a terminals process does not end", platform: &fakePlatform{root: true, stopSessionsErr: errors.New("access denied")}, kept: true},
 		{name: "recipe ENV removal fails", platform: &fakePlatform{root: true}, recipe: errors.New("locked"), kept: true},
 		{name: "re-creating user/ fails after the wipe", platform: &fakePlatform{root: true, ensureErr: errors.New("disk full")}},
 	} {
