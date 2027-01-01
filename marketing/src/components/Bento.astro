@@ -133,9 +133,11 @@ epoch 32/40  <span class="ok">━━━━━━━━━━━━━━━━�
       <a class="d-link" href="/features/services/">Services <Icon name="arrow-right" class="link-arrow" /></a>
     </div>
     <div class="art g-sage addr-art">
-      {[`nas.${localDomain}`, `jellyfin.homelab.${localDomain}`, `home.homelab.${localDomain}`].map((host) => (
-        <div class="glass d-mono">{host}</div>
-      ))}
+      {[`nas.${localDomain}`, `jellyfin.homelab.${localDomain}`, `home.homelab.${localDomain}`].map((host) => <div
+        class="glass d-mono"
+      >
+        {host}
+      </div>)}
     </div>
   </article>
 

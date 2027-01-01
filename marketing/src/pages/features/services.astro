@@ -29,7 +29,10 @@ const faq = [
 const uses = [
   { title: "Home lab apps", text: "Jellyfin and Grafana by a short name, from anywhere, without opening your router." },
   { title: "The office network", text: "The NAS and the printer page at work, through one machine that stays there." },
-  { title: "Devices that run nothing", text: "A router page, a camera or a switch, reached through a machine next to it." },
+  {
+    title: "Devices that run nothing",
+    text: "A router page, a camera or a switch, reached through a machine next to it.",
+  },
   { title: "One port everywhere", text: "Give the same port a name on all your machines." },
 ]
 
@@ -54,8 +57,8 @@ const commands: [string, string][] = [
   commands={commands}
 >
   <p slot="lede">
-    Publish what runs on a machine, or what that machine can see, and open it by name from your computers and phone. It is
-    never put on the public internet.
+    Publish what runs on a machine, or what that machine can see, and open it by name from your computers and phone. It
+    is never put on the public internet.
   </p>
 
   <div slot="visual" class="stage">

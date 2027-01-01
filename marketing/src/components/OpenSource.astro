@@ -71,7 +71,9 @@ const points: [string, string, string?][] = [
       {points.map(([title, line, href]) => <li>
         <b>{title}</b>
         <p>{line}</p>
-        {href && <a class="d-link more" href={href}>How self-hosted differs <Icon name="arrow-right" class="link-arrow" /></a>}
+        {href && <a class="d-link more" href={href}
+          >How self-hosted differs <Icon name="arrow-right" class="link-arrow"
+        /></a>}
       </li>)}
     </ul>
     <div class="oss-actions">
