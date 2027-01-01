@@ -9,17 +9,18 @@ import (
 )
 
 func TestForwardingDuringMaintenanceIsNoFailure(t *testing.T) {
-	reporter, events, err := reporting.NewRecordingReporter("paperboat-edge", nil)
+	observed := 0
+	reporter, _, err := reporting.NewRecordingReporter("paperboat-edge", func(reporting.Fault) { observed++ })
 	if err != nil {
 		t.Fatal(err)
 	}
 	failed := forwardFailure(reporter)
 	failed("forward_lookup", control.ErrMaintenance)
-	if got := len(events()); got != 0 {
-		t.Fatalf("maintenance: %d events", got)
+	if observed != 0 {
+		t.Fatalf("maintenance: %d failures", observed)
 	}
 	failed("forward_lookup", errors.New("holder lookup broke"))
-	if got := len(events()); got != 1 {
-		t.Fatalf("a real failure: %d events", got)
+	if observed != 1 {
+		t.Fatalf("a real failure: %d failures", observed)
 	}
 }
