@@ -188,9 +188,9 @@ func UseCommand(args []string) {
 }
 
 // reportServer finds the server this process works with: the first of the command's, a container's environment's, the
-// enrollment's, the install record's and the one a sign-in or pairing saved. server is it when it is not ours. ours is whether nothing
-// says that a server which is not ours is used here. where is the source ReportingChoice gives, "" when it is certainly
-// our server.
+// enrollment's, the install record's and the one a sign-in or pairing saved. server is it when it is not ours. ours is
+// whether nothing says that a server which is not ours is used here. where is the source ReportingChoice gives, "" when
+// it is certainly our server.
 func reportServer() (server, where string, ours bool) {
 	flags := command.Load()
 	cfg, err := config.Load(flags.config)
@@ -200,7 +200,8 @@ func reportServer() (server, where string, ours bool) {
 	// The install record is root's alone: the local daemon, hostd, the worker and pb run as the login user and go by
 	// the other sources.
 	install, err := readInstall()
-	if err != nil && !errors.Is(err, statedir.ErrNotInstalled) && !errors.Is(err, fs.ErrPermission) {
+	unreadable := errors.Is(err, fs.ErrPermission)
+	if err != nil && !errors.Is(err, statedir.ErrNotInstalled) && !unreadable {
 		return "", "unknown_server", false
 	}
 	registered, err := readRegistered()
@@ -228,7 +229,7 @@ func reportServer() (server, where string, ours bool) {
 		}
 		where = ""
 	}
-	return "", where, true
+	return "", where, where == "" || !unreadable
 }
 
 // ConfigPath is the --config this process was started with, or "".

@@ -527,3 +527,16 @@ func TestServiceProcessesReportWithoutTheInstallRecord(t *testing.T) {
 		}
 	}
 }
+
+// Installed but not signed in, as the login user: the record nobody here can read may name another server, so nothing
+// goes to us, also when the person turned reports on.
+func TestAnUnreadableInstallRecordAloneSendsNothingToUs(t *testing.T) {
+	choiceEnv(t)
+	if err := os.WriteFile(os.Getenv("PAPERBOAT_CONFIG"), []byte(`{"diagnostics":{"telemetry":"on"}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	readInstall = func() (statedir.Install, error) { return statedir.Install{}, fs.ErrPermission }
+	if on, source, to := reportingChoice(buildinfo.DefaultSentryDSN); on || source != "unknown_server" || to != "" {
+		t.Fatalf("%t %s to %q", on, source, to)
+	}
+}
