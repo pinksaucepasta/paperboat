@@ -347,7 +347,7 @@ func phoneAndMachine(t *testing.T) (core *Core, platform *screenPlatform, cut fu
 				Auth: api.AuthMaterial{Method: "bearer", Token: hostToken, ExpiresAt: expires, Scopes: []string{"terminal:operate"}, AccessSessionID: hostAccess}}}
 	})
 
-	peer, err := tunnel.NewPeerTerminalTunnel(tunnel.PeerTerminalConfig{Issuer: issuer, Store: core.store, Auth: core.session.source, TLS: &tls.Config{MinVersion: tls.VersionTLS13, RootCAs: relayRoots}, HTTPClient: core.http})
+	peer, err := tunnel.NewPeerTerminalTunnel(tunnel.PeerTerminalConfig{Issuer: issuer, Store: core.store, Auth: core.session.source, TLS: &tls.Config{MinVersion: tls.VersionTLS13, RootCAs: relayRoots}, HTTPClient: core.http, Background: core.background.Load})
 	must(err)
 	core.session.tunnel = peer
 	register, cancel := context.WithTimeout(context.Background(), 20*time.Second)

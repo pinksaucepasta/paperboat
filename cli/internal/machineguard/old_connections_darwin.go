@@ -92,6 +92,7 @@ func endConnections(_ programRun, open []openConnection) error {
 			}
 			left[connection.socketTuple] = !connection.udp
 		}
+		//paperboat:allow-source-policy sleep owner=machineguard reason=bounded-reset-retry-pacing
 		time.Sleep(resetPause)
 		open = nil
 		err := eachPCB(true, func(p pcb) {

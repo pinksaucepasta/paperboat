@@ -79,7 +79,9 @@ test("the worker takes every method the page calls", async () => {
   const worker = await Bun.file(new URL("../../public/terminal/browser-terminal-worker.js", import.meta.url)).text()
   const called = new Set([...page.matchAll(/\bcall\(\s*"(\w+)"/g)].map((match) => match[1]))
   const listed = /\[([^\]]*)\]\.includes\(data\.method\)/.exec(worker)?.[1] ?? ""
-  const taken = [...listed.matchAll(/"(\w+)"/g), ...worker.matchAll(/data\.method === "(\w+)"/g)].map((match) => match[1])
+  const taken = [...listed.matchAll(/"(\w+)"/g), ...worker.matchAll(/data\.method === "(\w+)"/g)].map(
+    (match) => match[1],
+  )
   expect(called.size).toBeGreaterThan(15)
   expect([...called].filter((method) => !taken.includes(method))).toEqual([])
 })
