@@ -336,8 +336,9 @@ main.col {
 }
 .card-title-row {
   display: flex;
+  flex-wrap: wrap;
   align-items: baseline;
-  gap: 8px;
+  column-gap: 8px;
   min-width: 0;
 }
 .card-range {
