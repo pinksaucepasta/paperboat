@@ -432,6 +432,7 @@ console_checks_b() {
   ORIGIN=http://127.0.0.1:3171 SHOTS=/tmp/ci-output/shots/invite-seats in_dir console timeout 600 node scripts/check-invite-seats.mjs
   ORIGIN=http://127.0.0.1:3171 SHOTS=/tmp/ci-output/shots/narrow in_dir console timeout 900 node scripts/check-narrow.mjs
   ORIGIN=http://127.0.0.1:3171 OUT=/tmp/ci-output/shots/dots in_dir console timeout 900 node scripts/check-status-dots.mjs
+  ORIGIN=http://127.0.0.1:3171 in_dir console timeout 600 node scripts/check-machine-header.mjs
 }
 
 visual_job() { # RUN=<before>..<after>: console and admin of two commits photographed against the same stubs (tools/web-visual-diff.mjs)
