@@ -34,7 +34,10 @@ export type CloseOutcome = {
 
 export const terminalCloseCodes: Readonly<Record<CloseCode, CloseOutcome>> = {
   no_access: { phase: "denied", message: "You do not have access to this terminal. Ask its owner." },
-  access_ended: { phase: "denied", message: "This terminal is no longer shared with you. Ask its owner." },
+  access_ended: {
+    phase: "denied",
+    message: "This terminal has closed or is no longer shared with you. Ask its owner.",
+  },
   // Revoked only says the access policy changed: a fresh ticket says whether this person is still allowed
   // (the owner always is), so the page asks instead of showing "removed".
   revoked: { phase: "reconnect", message: "", silent: true },

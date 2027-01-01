@@ -66,7 +66,7 @@ describe("terminal close codes", () => {
     expect(ticketCloseCode(refusal(404, "terminal_code_unavailable"), true)).toBe("access_ended")
     expect(terminalCloseCodes.access_ended).toEqual({
       phase: "denied",
-      message: "This terminal is no longer shared with you. Ask its owner.",
+      message: "This terminal has closed or is no longer shared with you. Ask its owner.",
     })
     expect(ticketCloseCode(refusal(409, "terminal_session_closed"), true)).toBe("ended")
     expect(ticketCloseCode(refusal(403, "forbidden"))).toBe("no_access")
