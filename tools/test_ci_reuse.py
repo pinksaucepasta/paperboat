@@ -44,8 +44,8 @@ class Keys(unittest.TestCase):
         commit(self.dir.name, {path: "2"})
         return {g for g in ALL if ci_reuse.key(g, "HEAD") != ci_reuse.key(g, self.base)}
 
-    CLI_READERS = {"cli", "core-web", "edge", "console", "policy", "smoke", "e2e", "e2e-multi", "skip-audit", "platform-cli", "s4u", "macos-root", "package", "mobile"}
-    CLI_TESTERS = {"cli", "policy", "skip-audit", "platform-cli", "s4u", "macos-root", "mobile"}
+    CLI_READERS = {"cli", "core-web", "edge", "console", "policy", "smoke", "e2e", "e2e-multi", "skip-audit", "platform-cli", "s4u", "macos-root", "package"}
+    CLI_TESTERS = {"cli", "policy", "skip-audit", "platform-cli", "s4u", "macos-root"}
 
     def test_a_cli_change_reruns_what_reads_cli_and_nothing_else(self):
         for path in ("cli/file.txt", "cli/cmd/pb/new.go", "cli/cmd/pb/testdata/a_test.golden"):
@@ -76,24 +76,7 @@ class Keys(unittest.TestCase):
                 self.assertEqual(self.changed(path), readers)
                 sh("git", "reset", "-q", "--hard", self.base, cwd=self.dir.name)
 
-    def test_mobile_reads_mobile_cli_console_and_shared_and_not_the_server(self):
-        # console: the workflow's device icon check runs the console against a stub
-        for path, reruns in (("mobile/file.txt", True), ("cli/file.txt", True), ("shared/file.txt", True), ("cli/cmd/pb/a_test.go", True),
-                             ("console/file.txt", True), ("server/file.txt", False), ("server/a_test.go", False)):
-            with self.subTest(path=path):
-                self.assertEqual("mobile" in self.changed(path), reruns)
-                sh("git", "reset", "-q", "--hard", self.base, cwd=self.dir.name)
 
-    def test_a_workflow_that_ran_a_group_itself_records_it_once(self):
-        pushed, mark_key = [], ci_reuse.key("mobile")
-
-        def run(*args):
-            pushed.append(args) if args[0] == "push" else None
-            return f"{'a' * 40}\t{pushed[0][2].split(':')[1]}\n" if pushed and args[0] == "ls-remote" else ""
-        self.assertTrue(ci_reuse.mark("mobile", "HEAD", mark_key, run))
-        self.assertEqual(pushed[0][2], f"HEAD:refs/ci-green/mobile/{mark_key}")
-        self.assertFalse(ci_reuse.mark("mobile", "HEAD", mark_key, run))
-        self.assertEqual(len(pushed), 1)
 
     def test_a_shared_change_reruns_every_group_that_imports_it(self):
         self.assertEqual(self.changed("shared/file.txt"), ALL - {"admin"})  # admin reads no Go module
@@ -114,7 +97,7 @@ class Keys(unittest.TestCase):
 
     def test_the_server_documents_are_an_input_of_cli_console_and_admin(self):
         self.assertEqual(self.changed("server/docs/openapi.json"),
-                         {"server", "cli", "console", "admin", "core-web", "policy", "smoke", "e2e", "e2e-multi", "skip-audit", "edge", "platform-cli", "s4u", "macos-root", "package", "mobile"})
+                         {"server", "cli", "console", "admin", "core-web", "policy", "smoke", "e2e", "e2e-multi", "skip-audit", "edge", "platform-cli", "s4u", "macos-root", "package"})
 
     def test_every_path_a_module_reads_outside_its_dependencies_reruns_that_module(self):
         """Dropping an EXTRA entry (a path another area's tests or builds read) must fail here."""
@@ -129,7 +112,7 @@ class Keys(unittest.TestCase):
     def test_the_shared_web_package_and_the_workspace_files_rerun_both_apps_and_no_go_group(self):
         for path in ("packages/file.txt", "packages/ui/components/x.tsx", "package.json", "bun.lock", "turbo.json"):
             with self.subTest(path=path):
-                self.assertEqual(self.changed(path), {"console", "admin", "core-web", "mobile", "policy"})  # mobile: its device icon check runs the console
+                self.assertEqual(self.changed(path), {"console", "admin", "core-web", "policy"})
                 sh("git", "reset", "-q", "--hard", self.base, cwd=self.dir.name)
 
     def test_smoke_reads_cli_shared_and_the_checklist(self):
@@ -145,7 +128,7 @@ class Keys(unittest.TestCase):
 
     def test_only_policy_and_smoke_read_the_trackers_and_only_policy_marketing(self):
         for path, readers in (("CHECKLIST.md", {"policy", "smoke"}), ("WHITEBOARD.md", {"policy", "smoke"}), ("marketing/file.txt", {"policy"}),
-                              ("mobile/file.txt", {"policy", "mobile"})):
+                              ("mobile/file.txt", {"policy"})):
             with self.subTest(path=path):
                 self.assertEqual(self.changed(path), readers)
                 sh("git", "reset", "-q", "--hard", self.base, cwd=self.dir.name)
@@ -194,7 +177,7 @@ def go_tree(repo):
 class PackageKeys(unittest.TestCase):
     """Binary-only groups are keyed by the Go source their builds compile; `go list` runs on a real tiny workspace."""
     CLI_TESTERS = {"cli", "policy", "skip-audit", "platform-cli", "s4u", "macos-root"}
-    BINARY_ONLY = {"e2e", "e2e-multi", "smoke", "package", "edge", "console", "mobile"}
+    BINARY_ONLY = {"e2e", "e2e-multi", "smoke", "package", "edge", "console"}
 
     def setUp(self):
         self.dir = tempfile.TemporaryDirectory()
@@ -215,23 +198,23 @@ class PackageKeys(unittest.TestCase):
     def test_the_listing_works_here(self):
         self.assertIsNotNone(ci_reuse.compiled("package", self.base), "go list failed on the fixture")
 
-    def test_a_change_in_cli_mobile_only_reruns_mobile_and_the_cli_tests(self):
+    def test_a_change_in_cli_mobile_only_reruns_the_cli_tests(self):
         for path in ("cli/mobile/main.go", "cli/mobile/new.go"):  # edited and added, non-test
-            self.assertEqual(self.changed(path, "package main\n\nfunc main() { _ = 1 }\n"), self.CLI_TESTERS | {"mobile"}, path)
+            self.assertEqual(self.changed(path, "package main\n\nfunc main() { _ = 1 }\n"), self.CLI_TESTERS, path)
             sh("git", "reset", "-q", "--hard", self.base, cwd=self.dir.name)
 
     def test_cli_test_only_changes_rerun_the_groups_that_run_those_tests(self):
         self.assertEqual(self.changed("cli/cmd/pb/a_test.go", "package main\n\nvar x = 1\n"), self.CLI_TESTERS)
         sh("git", "reset", "-q", "--hard", self.base, cwd=self.dir.name)
-        self.assertEqual(self.changed("cli/mobile/a_test.go", "package main\n\nvar x = 1\n"), self.CLI_TESTERS | {"mobile"})  # the Go core's tests are the mobile group's
+        self.assertEqual(self.changed("cli/mobile/a_test.go", "package main\n\nvar x = 1\n"), self.CLI_TESTERS)
 
     def test_a_package_pb_imports_reruns_the_groups_that_build_pb(self):
         changed = self.changed("cli/internal/core/core.go", "package core\n\nvar Text = \"x\"\n")
-        self.assertEqual(changed, self.CLI_TESTERS | {"e2e", "e2e-multi", "package"})  # not smoke (no build), console, edge or mobile (they do not build pb)
+        self.assertEqual(changed, self.CLI_TESTERS | {"e2e", "e2e-multi", "package"})  # not smoke (no build), console or edge (they do not build pb)
 
     def test_a_package_that_two_builds_import_reruns_both(self):
         changed = self.changed("shared/lib/lib.go", "package lib\n\nvar X = 1\n")
-        self.assertTrue({"e2e", "e2e-multi", "package", "console", "edge", "mobile"} <= changed, changed)
+        self.assertTrue({"e2e", "e2e-multi", "package", "console", "edge"} <= changed, changed)
 
     def test_an_embed_file_of_a_pb_package_reruns_what_builds_pb(self):
         self.assertTrue({"e2e", "e2e-multi", "package"} <= self.changed("cli/internal/core/embed.txt"))
@@ -263,9 +246,9 @@ class PackageKeys(unittest.TestCase):
         self.addCleanup(ci_reuse.compiled.cache_clear)
         self.addCleanup(setattr, ci_reuse, "go_list", real)
         self.assertEqual(self.changed("cli/internal/unused/unused.go", "package unused\n\nvar X = 1\n"),  # like before: everything that reads cli
-                         {"cli", "core-web", "edge", "console", "policy", "e2e", "e2e-multi", "skip-audit", "platform-cli", "s4u", "macos-root", "package", "mobile"})  # not smoke: it lists no build
+                         {"cli", "core-web", "edge", "console", "policy", "e2e", "e2e-multi", "skip-audit", "platform-cli", "s4u", "macos-root", "package"})  # not smoke: it lists no build
         sh("git", "reset", "-q", "--hard", self.base, cwd=self.dir.name)
-        self.assertEqual(self.changed("cli/mobile/a_test.go", "package main\n\nvar x = 1\n"), self.CLI_TESTERS | {"mobile"})  # tests: the groups that run them (mobile reads cli's)
+        self.assertEqual(self.changed("cli/mobile/a_test.go", "package main\n\nvar x = 1\n"), self.CLI_TESTERS)  # tests: the groups that run them
 
 
 class Table(unittest.TestCase):
@@ -350,18 +333,6 @@ class Table(unittest.TestCase):
         self.assertTrue(narrow.startswith("narrow-"), narrow)
 
 
-    def test_the_mobile_workflow_plans_runs_and_records_the_group_it_is(self):
-        import yaml
-        text = (ROOT / ".github/workflows/mobile.yml").read_text()
-        jobs = yaml.safe_load(text)["jobs"]
-        self.assertEqual([jobs[j]["name"] for j in ("flutter", "apk", "go", "pages", "console")], ci_reuse.GROUPS["mobile"][1])
-        for name in ("flutter", "apk", "go", "pages", "console"):  # a failed `changes` runs the job: it only ever skips on a clear reuse
-            self.assertEqual(jobs[name]["needs"], "changes")
-            self.assertIn("needs.changes.outputs.run != 'false'", jobs[name]["if"])
-        self.assertTrue(f'ci_reuse.py hit "{ci_reuse.GROUPS["mobile"][1][1]}"' in text, "the plan step asks about a job of the group")
-        self.assertEqual(jobs["record"]["permissions"], {"contents": "write"})
-        self.assertEqual(set(jobs["record"]["needs"]), {"changes", "flutter", "apk", "go", "pages", "console"})
-        self.assertTrue("ci_reuse.py mark mobile" in text, "the record job marks the group")
 
 
 KEYS = {group: f"{n:064x}" for n, group in enumerate(ci_reuse.GROUPS)}
@@ -444,9 +415,6 @@ class Handover(unittest.TestCase):
         self.assertEqual(github["changes"]["outputs"]["keys"], "${{ steps.reuse.outputs.keys }}")
         record = next(s for s in github["ci"]["steps"] if "ci_reuse.py record" in s.get("run", ""))
         self.assertEqual(record["env"]["REUSE_KEYS"], "${{ needs.changes.outputs.keys }}")
-        mobile = yaml.safe_load((ROOT / ".github/workflows/mobile.yml").read_text())["jobs"]
-        self.assertEqual(mobile["changes"]["outputs"]["keys"], "${{ steps.reuse.outputs.keys }}")
-        self.assertEqual(mobile["record"]["steps"][-1]["env"]["REUSE_KEYS"], "${{ needs.changes.outputs.keys }}")
 
 
 class Loud(unittest.TestCase):
@@ -469,9 +437,6 @@ class Loud(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn("::warning::ci reuse: record: no reuse keys", out)
 
-    def test_a_mark_without_its_key_fails_and_warns(self):
-        code, out, _ = self.run_main(["mark", "mobile", "--sha", "HEAD"], f"cli={KEYS['cli']}")
-        self.assertEqual((code, "::warning::ci reuse: mark: no key for mobile" in out), (1, True))
 
     def test_the_log_says_which_job_kept_a_group_from_being_recorded(self):
         circle = {"statuses": [{"context": f"ci/circleci: {j}", "state": "success"} for j in ci_reuse.GROUPS["cli"][1] if j != "cli-shard-3"]}
@@ -506,8 +471,6 @@ class Loud(unittest.TestCase):
         reuse = next(step for step in jobs["changes"]["steps"] if step.get("id") == "reuse")
         for narrowed in ("inputs.packages != ''", "inputs.run != ''", "inputs.count != '1'", "inputs.norace", "!inputs.shared"):
             self.assertIn(narrowed, reuse["env"]["NO_KEYS"])  # the same cases, so no keys are made for a run nobody records
-        mobile = yaml.safe_load((ROOT / ".github/workflows/mobile.yml").read_text())["jobs"]["record"]["if"]
-        self.assertIn("github.event_name == 'workflow_dispatch'", mobile)
 
 
 class Record(unittest.TestCase):

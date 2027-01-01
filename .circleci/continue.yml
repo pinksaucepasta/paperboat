@@ -168,7 +168,7 @@ workflows:
     when:
       and:
         - equal: ["", << pipeline.parameters.module >>]
-        - matches: {pattern: "^(main|batch/.*|ci/.*)$", value: << pipeline.git.branch >>}
+        - matches: {pattern: "^(main|batch/.*|ci/.*|gh-readonly-queue/.*)$", value: << pipeline.git.branch >>}
         - not: << pipeline.parameters.skip_code >>
     jobs:
       - ci: {name: shared, job: shared}

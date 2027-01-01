@@ -11,17 +11,18 @@ SCRIPT = Path(__file__).with_name('push.sh').resolve()
 FAKE_GH = '''#!/bin/sh
 case "$1 $2" in
 'repo view') echo test/repo ;;
-'api repos/test/repo/branches/main/protection') echo "$PROTECTED" ;;
+'api repos/test/repo/rules/branches/main') echo "$PROTECTED" ;;
+'api repos/test/repo') echo "${ADMIN:-false}" ;;
 'api graphql') n=$(cat "$COUNTER" 2>/dev/null || echo 0); echo $((n + 1)) > "$COUNTER"
   # the first answer (right after submission) is armed; with LOST set every later one says the PR left the queue
   if [ -n "$LOST" ] && [ "$n" -gt 0 ]; then echo false; else echo true; fi ;;
 'pr list') [ -z "$PR_HEAD" ] || echo 'https://example.test/pull/50' ;;
 'pr create') echo "https://example.test/pull/${LANE_NUMBER:-1}" ;;
-'pr merge') case "$*" in *--delete-branch*) echo 'merge queue refuses --delete-branch' >&2; exit 1 ;; esac ;;
+'pr merge') case "$*" in *--admin*) : > "$ADMIN_MERGED" ;; *--delete-branch*) echo 'merge queue refuses --delete-branch' >&2; exit 1 ;; esac ;;
 'pr view') case "$*" in
   *headRefName*) echo "$PR_HEAD" ;;
   *statusCheckRollup*) echo "{\\"statusCheckRollup\\":[{\\"name\\":\\"Targeted Go checks\\",\\"conclusion\\":\\"$CHECK\\"},{\\"name\\":\\"End-to-end\\",\\"conclusion\\":\\"FAILURE\\"}]}" ;;
-  *) if [ -n "$FLAG" ]; then [ -e "$FLAG" ] && echo MERGED || echo OPEN; else echo "$PR_STATE"; fi ;; esac ;;
+  *) if [ -n "$ADMIN" ]; then [ -e "$ADMIN_MERGED" ] && echo MERGED || echo OPEN; elif [ -n "$FLAG" ]; then [ -e "$FLAG" ] && echo MERGED || echo OPEN; else echo "$PR_STATE"; fi ;; esac ;;
 *) exit 9 ;;
 esac
 '''
@@ -42,9 +43,9 @@ class Repo:
         self.worktree = root / 'worktree'
         for key, value in (('user.email', 'test@example.test'), ('user.name', 'Test')):
             git('git', 'config', key, value, cwd=self.worktree, env=self.env)
-        (self.worktree / 'tools').mkdir()
-        (self.worktree / 'tools' / 'branch-protection.json').write_text(
-            json.dumps({'required_status_checks': {'checks': [{'context': 'Targeted Go checks'}]}}))
+        (self.worktree / '.github' / 'rulesets').mkdir(parents=True)
+        (self.worktree / '.github' / 'rulesets' / 'main.json').write_text(json.dumps({'rules': [
+            {'type': 'required_status_checks', 'parameters': {'required_status_checks': [{'context': 'Targeted Go checks'}]}}]}))
         git('git', 'add', '.', cwd=self.worktree, env=self.env)
         git('git', 'commit', '-m', 'base', cwd=self.worktree, env=self.env)
         self.original = git('git', 'rev-parse', 'HEAD', cwd=self.worktree, env=self.env)
@@ -82,6 +83,21 @@ class PushTests(unittest.TestCase):
         done, refs = self.run_case()
         self.assertEqual(done.returncode, 0, done.stderr)
         self.assertIn('refs/heads/submit/', refs)
+
+    def test_an_admin_merges_their_own_pr_only_after_the_required_checks(self):
+        for check, merged in (('SUCCESS', True), ('', False)):
+            with self.subTest(check=check), tempfile.TemporaryDirectory() as tmp:
+                repo = Repo(Path(tmp))
+                repo.commit(repo.worktree, 'fix')
+                flag = Path(tmp) / 'admin-merged'
+                env = dict(repo.env, ADMIN='true', ADMIN_MERGED=str(flag), CHECK=check, COUNTER=str(Path(tmp) / 'counter'))
+                proc = subprocess.Popen(['sh', str(SCRIPT)], cwd=repo.worktree, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                try:
+                    proc.wait(timeout=5 if merged else 2)
+                except subprocess.TimeoutExpired:
+                    proc.kill()
+                    proc.wait()
+                self.assertEqual(flag.exists(), merged)
 
     def test_followup_keeps_published_history_when_main_advances(self):
         with tempfile.TemporaryDirectory() as tmp:

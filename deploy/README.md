@@ -649,40 +649,19 @@ cannot.
 ## Pull-request submission gate (R-01)
 
 `tools/push.sh` requires an administrator-enforced protected target, creates an immutable
-`submit/<base>/<head>` branch, opens its PR, enables rebase auto-merge, and waits up to
+`submit/<base>/<head>` branch, opens its PR, arms the merge queue (an admin's own PR: merges it once the required checks are green), and waits up to
 one hour. Exit zero means merged (or no unsubmitted commits); a closed PR or timeout fails.
 The shared submission lock preserves worktree ordering and the migration-number check without
 force pushes. Fetch the landed tooling before submitting from an older worktree checkout.
 `PB_PUSH_BASE` selects a protected throwaway target for testing the same submission path.
 
-The one required check is `CI` (`tools/branch-protection.json`): the `CI` job of `.github/workflows/test.yml`, which is green only when every
-CircleCI Linux job (`.circleci/config.yml`: every Go module, the PostgreSQL suites, console, admin, smoke unit tests, policy checks, the end-to-end
-core and the skip audit; its `gate` job) and the macOS and Windows jobs passed on the same commit. Both services call the same steps,
-`tools/ci-job.sh`. They run on every push to main, to a `batch/**` lane branch and to a `ci/**` branch (`tools/ci-test.sh` pushes one for a worktree's commit). Before this
-PR and merge-queue path is switched on (at launch, on the new repository) both need `pull_request` and `merge_group` triggers: today a pull request
-would wait forever for `CI`. A red run of test.yml (so also of CircleCI) or nightly.yml on main, and a failed tuf-refresh.yml run, open a
+The required checks are `CI` and `CLA` (`.github/rulesets/main.json`). On a pull request `CI` is the fast set of
+`.github/workflows/pr.yml`; in the merge queue and on main it is `.github/workflows/test.yml`: every CircleCI Linux job
+(`.circleci/config.yml`) and the macOS and Windows jobs, through the same steps, `tools/ci-job.sh`. Rules for contributors and the
+owner: [CONTRIBUTING.md](../CONTRIBUTING.md). A red run of test.yml or nightly.yml on main, and a failed tuf-refresh.yml run, open a
 `main is red: <workflow>` issue whose link `tools/probe/alerts_relay.py` sends to the alert watcher.
 PostgreSQL and race checks run on CircleCI, never on build-host. `PB_PUSH_BASE` selects a
 protected throwaway target for testing the same submission path.
-
-Prior art: GitHub's [auto-merge requirements](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/configuring-pull-request-merges/managing-auto-merge-for-pull-requests-in-your-repository)
-and [protected branches](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-protected-branches/about-protected-branches):
-required checks, administrator enforcement, and linear history. Strict up-to-date checks
-are disabled: serialized submissions and the merge queue validate integration without
-forcing every worktree to rebase and restart CI after each unrelated merge.
-The script refuses an unprotected target because auto-merge there could merge before CI.
-The public organization repository supports GitHub's [merge queue](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/configuring-pull-request-merges/managing-a-merge-queue).
-`branch-protection.sh --apply` installs its rebase queue with no bypass actors, five parallel builds and one PR per merge.
-The API requires minimum-group fields: one entry and zero wait make collection inactive.
-Required workflows run on both `pull_request` and `merge_group` (the heavy jobs skip on pull requests);
-full health jobs run on main. Queue checks have a 60-minute response timeout (hosted runners took up to 5 minutes to pick a job up on 2026-11-11, and a 5-minute timeout ejected the first PR from the queue); each job keeps its own short timeout. Bootstrap order: land tooling, broadcast
-the switch to every worktree, then apply the rules. Never enable protection ahead of the tooling.
-
-Canary state has one serialized writer transaction shared by the access and account units.
-Each probe clears only its own failing steps. Account results live in `account-history.jsonl` and `account_last`,
-preserving one-minute access history and the access timestamp. Prior art:
-Tailscale `ipn/store/stores.go` serializes read/modify/write with a lock and writes through
-`atomicfile/atomicfile.go`; the two Python processes use a bounded `flock` for the same ownership.
 
 ## Failures by reason (automatic, from every machine)
 

@@ -489,7 +489,6 @@ policy_job() {
   check python3 -m unittest discover -s tools -p test_pr_checks.py
   check python3 -m unittest discover -s tools -p test_push.py
   check python3 -m unittest discover -s tools -p test_ci_gate.py
-  check python3 -m unittest discover -s tools -p test_ci_second_account.py
   check python3 -m unittest discover -s tools -p test_ci_changes.py
   check python3 -m unittest discover -s tools -p test_ci_reuse.py # the job groups' inputs against go.mod, the paths the modules read and continue.yml's jobs
   check python3 -m unittest discover -s tools -p test_ci_shards.py # the e2e cell weights against the Go test's matrix

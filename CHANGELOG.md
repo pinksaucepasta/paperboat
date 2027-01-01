@@ -1,10 +1,10 @@
 # Changelog
 
-Release notes for Paperboat, newest first. Releases are tagged `YYYY.MM.DD.X`; the client, server,
+Release notes for Paperboat, newest first; the top section becomes the notes of the next release. Releases are tagged `YYYY.MM.DD.X`; the client, server,
 relay and edge are released together. This file starts at the launch release; earlier builds were
 pre-release and are not listed.
 
-## Launch release (version to be filled in at release)
+## Launch release
 
 First public release.
 

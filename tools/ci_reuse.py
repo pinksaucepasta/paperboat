@@ -12,9 +12,7 @@ that was green: the one place CircleCI jobs and GitHub jobs both read with `git 
   tools/ci_reuse.py hit JOB                          # CircleCI job (keys in $REUSE_KEYS): exit 0 = its group has a green donor (halt), 1 = run it
   tools/ci_reuse.py github --repo R --sha S [--dispatch --no-keys --shared true|false]   # test.yml: which GitHub job groups run (key=value lines)
   tools/ci_reuse.py record --repo R --sha S --run-id ID   # after the CI gate (keys in $REUSE_KEYS): record every group that is fully green on S
-  tools/ci_reuse.py mark GROUP --sha S               # a workflow that ran a whole group itself (mobile.yml, key in $REUSE_KEYS) records it green on S
-The keys (a go list per build, so Go) are computed once per commit by the job that plans the run (CircleCI `setup`, `changes` of test.yml and
-mobile.yml) and handed to the jobs; a job without them (missing or malformed) runs, and a record without them records nothing.
+The keys (a go list per build, so Go) are computed once per commit by the job that plans the run (CircleCI `setup`, `changes` of test.yml) and handed to the jobs; a job without them (missing or malformed) runs, and a record without them records nothing.
 A group that only builds binaries from a module is keyed by the Go source its builds compile (PACKAGE_KEYS: `go list -deps`), not by the module;
 when the listing fails the group is keyed by module. A group's key leaves out the `*_test.go` files of the modules it does not run tests of (TESTS below): a test-only change reruns the groups
 that run those tests, not the ones that only build or read the module's other files.
@@ -25,7 +23,6 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import ci_gate  # noqa: E402  (the CircleCI statuses of a commit)
-import ci_second_account  # noqa: E402  (the jobs of a run GitHub had no machine for)
 
 REF = "refs/ci-green"
 VERSION = "1"  # bump to drop every recorded result (a change of how a key is made)
@@ -51,8 +48,7 @@ TESTS = {"shared": ("shared",), "cli": ("cli",), "relay": ("relay",), "helper": 
          "e2e": ("server", "relay/selfhost"),  # TestE2ECore (server/ee/e2e) builds relay's selfhost test binary
          "e2e-multi": ("server",),  # tools/e2e/run.sh builds server/ee/e2e's test binary
          "policy": AREAS,  # check_domains.py scans every tracked file, test_ci_shards.py reads a server test
-         "skip-audit": GO, "platform-shared": ("shared",), "platform-cli": ("cli",), "s4u": ("cli",), "macos-root": ("cli",),
-         "mobile": ("cli",)}  # cli/mobile and cli/internal/splitdns tests
+         "skip-audit": GO, "platform-shared": ("shared",), "platform-cli": ("cli",), "s4u": ("cli",), "macos-root": ("cli",)}
 
 OSES = ("macos-26", "windows-latest", "windows-11-arm")
 PACKAGES = {"linux-amd64": "ubuntu-24.04", "linux-arm64": "ubuntu-24.04-arm", "windows-amd64": "windows-2025",
@@ -96,9 +92,6 @@ PACKAGE_KEYS = {
     # tools/test-web-images.sh: the console image builds its WASM, the core image the server
     "core-web": ((Build("cli", ("./cmd/browserterminal-wasm", "./cmd/environmentvault-wasm"), WASM),
                   Build("server", ("./cmd/paperboat-server",), AMD64)), (), None),
-    # mobile.yml: the Go core's vet and tests (go: ./mobile; pages: ./internal/splitdns) and gomobile bind (mobile/tool/build-core.sh)
-    "mobile": ((Build("cli", ("./mobile", "./internal/splitdns"), AMD64, test=True, cgo="1"),
-                Build("cli", ("./mobile",), (("android", "arm64"), ("android", "amd64")), cgo="1")), (), GO),
 }
 
 # Data files whose only readers are one package's go:embed (and tools/error-words.py, which writes them): file -> that package's directory.
@@ -136,8 +129,6 @@ GROUPS = {
     "s4u": (("cli",), ["Windows logged-out S4U"]),
     "macos-root": (("cli",), ["cli root on macOS"]),
     "package": (("cli",), [f"package {target}" for target in PACKAGES]),
-    # .github/workflows/mobile.yml (its own workflow on the feat/mobile-app branches: it records its group itself, `mark`); cli/mobile links shared/redact
-    "mobile": (("mobile", "cli", "console"), ["Flutter analyze and test", "Android APK", "Go core (cli/mobile) vet and tests", "Gateway pages fit a phone (tests and screenshots)", "Console device icons (browser check and screenshots)"]),
 }
 JOB_GROUP = {job: group for group, (_, jobs) in GROUPS.items() for job in jobs}
 
@@ -331,7 +322,7 @@ def github_plan(keys, dispatch=False, shared=True, find=donor):
     return {"platform": json.dumps({"include": [{"os": os, "module": m} for m in modules for os in OSES]}),
             "package": json.dumps({"include": packages}), "run_platform": str(bool(modules)).lower(),
             "run_s4u": str("s4u" in runs).lower(), "run_macos_root": str("macos-root" in runs).lower(),
-            "run_package": str(bool(packages)).lower(), "second": "[]", "run_second": "false",
+            "run_package": str(bool(packages)).lower(),
             "reused": ",".join(reused), "keys": encode(keys)}
 
 
@@ -340,12 +331,11 @@ def green_groups(states):
     return [g for g, (_, jobs) in GROUPS.items() if all(states.get(j) == "success" for j in jobs)]
 
 
-def record(repo, sha, run_id, keys, fetch=ci_gate.gh, run=git, second_jobs=(), run_attempt=None, inputs=None):
+def record(repo, sha, run_id, keys, fetch=ci_gate.gh, run=git):
     """Record the groups that are fully green on `sha` under the keys the jobs looked up (a group without a key is not recorded)."""
     states = {name.removeprefix(ci_gate.PREFIX + ": "): v for name, v in ci_gate.circle_jobs(repo, sha, fetch).items()}
-    jobs = ci_second_account.run_jobs(repo, run_id, fetch)
+    jobs = [j for page in ci_gate.pages(fetch(f"repos/{repo}/actions/runs/{run_id}/jobs?per_page=100")) for j in page.get("jobs", [])]
     states.update({j["name"]: j.get("conclusion") for j in jobs})
-    states.update(ci_second_account.passed(repo, sha, jobs, fetch, planned=second_jobs, run_id=run_id, run_attempt=run_attempt, inputs=inputs))
     recorded, failed = [], []
     for group in green_groups(states):
         if group not in keys or donor(group, keys[group], run):
@@ -362,14 +352,6 @@ def record(repo, sha, run_id, keys, fetch=ci_gate.gh, run=git, second_jobs=(), r
     return recorded, failed
 
 
-def mark(group, sha, key, run=git):
-    """Record `group` as green on `sha`, for a workflow that ran every job of the group itself (the CI job of test.yml sees only its own)."""
-    if donor(group, key, run):
-        return False
-    run("push", "origin", f"{sha}:{REF}/{group}/{key}")
-    return True
-
-
 def main(argv=None):
     parser = argparse.ArgumentParser()
     modes = parser.add_subparsers(dest="mode", required=True)
@@ -382,10 +364,8 @@ def main(argv=None):
     modes.choices["github"].add_argument("--no-keys", action="store_true")  # a narrowed run is no verdict: no key, no Go
     modes.choices["github"].add_argument("--shared", default="true")
     modes.choices["record"].add_argument("--run-id", required=True)
-    for name in ("plan", "mark"):
-        modes.add_parser(name).add_argument("--sha", required=True)
+    modes.add_parser("plan").add_argument("--sha", required=True)
     modes.choices["plan"].add_argument("groups", nargs="*")  # no choices: the old Python of CircleCI's setup image (3.8) refuses an empty list then
-    modes.choices["mark"].add_argument("group", choices=sorted(GROUPS))
     args = parser.parse_args(argv)
     keys = decode(os.environ.get("REUSE_KEYS"))  # handed over by the job that planned the run
     try:
@@ -401,28 +381,17 @@ def main(argv=None):
         if args.mode == "github":
             keys = {} if args.no_keys else plan_keys(args.sha)  # a dispatched run reuses nothing but a full one is recorded
             plan = github_plan(keys, args.dispatch, args.shared == "true")
-            if os.environ.get("SKIP") != "true" and os.environ.get("GH_TOKEN"):
-                inputs = json.loads(os.environ.get("INPUTS_JSON") or "{}") or None
-                plan = ci_second_account.split_plan(plan, args.repo, args.sha, inputs=inputs)
             print("\n".join(f"{k}={v}" for k, v in plan.items()))
             print(f"ci reuse: reused groups: {plan['reused'] or 'none'}", file=sys.stderr)
             return 0
-        if args.mode == "mark":
-            if args.group not in keys:
-                raise ValueError(f"no key for {args.group} in REUSE_KEYS")
-            print(f"ci reuse: {args.group} " + ("recorded" if mark(args.group, args.sha, keys[args.group]) else "already recorded"), file=sys.stderr)
-            return 0
         if not keys:
             raise ValueError("no reuse keys were handed over (`changes` made none): nothing is recorded")
-        second_jobs = json.loads(os.environ.get("SECOND_JOBS") or "[]")
-        run_attempt = int(os.environ.get("RUN_ATTEMPT") or 0) or None
-        inputs = json.loads(os.environ.get("INPUTS_JSON") or "{}") or None
-        recorded, failed = record(args.repo, args.sha, args.run_id, keys, second_jobs=second_jobs, run_attempt=run_attempt, inputs=inputs)
+        recorded, failed = record(args.repo, args.sha, args.run_id, keys)
         print(f"ci reuse: recorded {recorded or 'nothing new'}")
         return 1 if failed else 0
     except (OSError, ValueError, subprocess.SubprocessError) as error:  # a plan that cannot be made runs everything; a record that fails records nothing
         print(f"ci reuse: {error}", file=sys.stderr)
-        if args.mode in ("record", "mark"):
+        if args.mode == "record":
             print(f"::warning::ci reuse: {args.mode}: {error}")  # shown on the run page: a skipped recording costs the next commit its reuse
         if args.mode == "github":
             print("\n".join(f"{k}={v}" for k, v in github_plan({}, args.dispatch, args.shared == "true").items()))

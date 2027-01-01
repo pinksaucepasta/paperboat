@@ -14,6 +14,7 @@ on:
     branches: [main, 'batch/**', 'ci/**']
     # Tracker and doc-only pushes start no CI.
     paths-ignore: ['CHECKLIST.md', 'PLAN.md', 'WHITEBOARD.md', 'docs/**/*.md', '**/README.md']
+  merge_group: # the whole set before a pull request lands
   workflow_dispatch:
     inputs:
       packages:
@@ -60,7 +61,7 @@ concurrency:
 jobs:
   changes:
     name: changed paths
-    runs-on: ubuntu-24.04
+    runs-on: ${{ vars.RUNNER_LINUX || 'ubuntu-24.04' }}
     timeout-minutes: 10
     permissions:
       contents: read
@@ -74,8 +75,6 @@ jobs:
       run_s4u: ${{ steps.reuse.outputs.run_s4u }}
       run_macos_root: ${{ steps.reuse.outputs.run_macos_root }}
       run_package: ${{ steps.reuse.outputs.run_package }}
-      second: ${{ steps.reuse.outputs.second }}
-      run_second: ${{ steps.reuse.outputs.run_second }}
       reused: ${{ steps.reuse.outputs.reused }}
       keys: ${{ steps.reuse.outputs.keys }}
     steps:
@@ -110,8 +109,6 @@ jobs:
     needs: changes
     # `changes` failing runs nothing here and fails `CI` (the plan is missing); only a clear "skip" or a reused result skips.
     if: ${{ !cancelled() && needs.changes.outputs.skip != 'true' && needs.changes.outputs.run_platform == 'true' }}
-    # Tracker and doc-only pushes start no CI.
-    # account; the `CI` job starts it there and reads its result (tools/ci_second_account.py).
     runs-on: ${{ matrix.os }}
     timeout-minutes: 90
     strategy:
@@ -278,37 +275,15 @@ jobs:
           TARGET: ${{ matrix.target }}
         run: ./cli/tools/package-smoke.ps1 -Arch ($env:TARGET.Split('-')[1]) -Version $env:RELEASE_VERSION -ServerUrl $env:DEFAULT_SERVER_URL
 
-  # macOS jobs that `changes` assigned to the second GitHub account up front (by live in_progress + queued load, limit 5 per account).
-  # Runs alongside the primary account's jobs so both accounts execute Macs from the start; a failed job is never retried on the other account.
-  second:
-    name: macOS on second account
-    needs: changes
-    if: ${{ !cancelled() && needs.changes.outputs.skip != 'true' && needs.changes.outputs.run_second == 'true' }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 120
-    permissions:
-      contents: read
-      actions: read
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-      - name: run assigned macOS jobs on the second account
-        env:
-          GH_TOKEN: ${{ github.token }}
-          SECOND_ACCOUNT_KEY: ${{ secrets.SECOND_ACCOUNT_KEY }}
-          SHA: ${{ github.sha }}
-          SECOND_JOBS: ${{ needs.changes.outputs.second }}
-          INPUTS_JSON: ${{ toJSON(inputs) }}
-        run: python3 tools/ci_second_account.py --repo "$GITHUB_REPOSITORY" --sha "$SHA" --run-id "$GITHUB_RUN_ID" --run-attempt "$GITHUB_RUN_ATTEMPT" --jobs "$SECOND_JOBS" --inputs "$INPUTS_JSON"
-
   # The one check for a commit: the jobs above and every CircleCI job. A narrowed dispatch is not a commit's
   # verdict, so only pushes and whole-suite dispatches (no packages, no -run, count 1, race detector, shared)
   # wait. Reuse is recorded here, so a whole-suite dispatch of a ci/ commit leaves its green groups for later commits.
   ci:
     name: CI
-    needs: [changes, platform, s4u, macos-root, package, second]
-    if: ${{ always() && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.packages == '' && inputs.run == '' && inputs.count == '1' && !inputs.norace && inputs.shared)) }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 270 # the second account's jobs (120), then CircleCI's (140)
+    needs: [changes, platform, s4u, macos-root, package]
+    if: ${{ always() && (github.event_name == 'push' || github.event_name == 'merge_group' || (github.event_name == 'workflow_dispatch' && inputs.packages == '' && inputs.run == '' && inputs.count == '1' && !inputs.norace && inputs.shared)) }}
+    runs-on: ${{ vars.RUNNER_LINUX || 'ubuntu-24.04' }}
+    timeout-minutes: 150 # CircleCI's jobs (140)
     permissions:
       contents: write # the refs of the green groups (tools/ci_reuse.py record); nothing else is written
       statuses: read
@@ -317,31 +292,18 @@ jobs:
       actions: read
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-      # The macOS and Windows jobs GitHub had no machine for, on the second account, for this commit. Prints `<job id>=success`.
-      - name: jobs without a machine, on the second account
-        id: second
-        continue-on-error: true # the next step decides: such a job then stays cancelled
-        env:
-          GH_TOKEN: ${{ github.token }}
-          SECOND_ACCOUNT_KEY: ${{ secrets.SECOND_ACCOUNT_KEY }}
-          SHA: ${{ github.sha }}
-        run: |
-          set -o pipefail
-          python3 tools/ci_second_account.py --repo "$GITHUB_REPOSITORY" --sha "$SHA" --run-id "$GITHUB_RUN_ID" | tee -a "$GITHUB_OUTPUT"
       - name: wait for the CircleCI jobs of this commit
         env:
           GH_TOKEN: ${{ github.token }}
           CHANGES: ${{ needs.changes.result }}
-          PLATFORM: ${{ steps.second.outputs.platform || needs.platform.result }}
-          S4U: ${{ steps.second.outputs.s4u || needs.s4u.result }}
-          MACOS_ROOT: ${{ steps.second.outputs.macos-root || needs.macos-root.result }}
-          PACKAGE: ${{ steps.second.outputs.package || needs.package.result }}
-          SECOND: ${{ needs.second.result }}
+          PLATFORM: ${{ needs.platform.result }}
+          S4U: ${{ needs.s4u.result }}
+          MACOS_ROOT: ${{ needs.macos-root.result }}
+          PACKAGE: ${{ needs.package.result }}
           RUN_PLATFORM: ${{ needs.changes.outputs.run_platform }}
           RUN_S4U: ${{ needs.changes.outputs.run_s4u }}
           RUN_MACOS_ROOT: ${{ needs.changes.outputs.run_macos_root }}
           RUN_PACKAGE: ${{ needs.changes.outputs.run_package }}
-          RUN_SECOND: ${{ needs.changes.outputs.run_second }}
           REUSED: ${{ needs.changes.outputs.reused }}
           SHA: ${{ github.sha }}
           SKIP: ${{ needs.changes.outputs.skip }}
@@ -364,7 +326,6 @@ jobs:
             expect "Windows logged-out S4U" "$S4U" "$RUN_S4U"
             expect "cli root on macOS" "$MACOS_ROOT" "$RUN_MACOS_ROOT"
             expect "release packages" "$PACKAGE" "$RUN_PACKAGE"
-            expect "macOS on second account" "$SECOND" "$RUN_SECOND"
           fi
           # CircleCI jobs can sit queued 30+ min before the first status appears, so wait up to an hour for the pipeline to start
           python3 tools/ci_gate.py --repo "$GITHUB_REPOSITORY" --sha "$SHA" --timeout 8400 --start-wait 3600 "${inherit[@]}"
@@ -376,9 +337,6 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           SHA: ${{ github.sha }}
           REUSE_KEYS: ${{ needs.changes.outputs.keys }} # the keys the jobs looked up, made once by `changes`; none = nothing is recorded
-          SECOND_JOBS: ${{ needs.changes.outputs.second }}
-          RUN_ATTEMPT: ${{ github.run_attempt }}
-          INPUTS_JSON: ${{ toJSON(inputs) }}
         run: python3 tools/ci_reuse.py record --repo "$GITHUB_REPOSITORY" --sha "$SHA" --run-id "$GITHUB_RUN_ID"
       # Every test that failed and passed on retry (macOS, Windows and the CircleCI jobs) gets an issue on main, and the alert relay
       # sends it. Never fails the gate: it only reports.
@@ -402,9 +360,8 @@ jobs:
       - s4u
       - macos-root
       - package
-      - second
       - ci
-    runs-on: ubuntu-24.04
+    runs-on: ${{ vars.RUNNER_LINUX || 'ubuntu-24.04' }}
     timeout-minutes: 5
     permissions:
       issues: write

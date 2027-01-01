@@ -5,9 +5,11 @@ set -eu
 base=${PB_PUSH_BASE:-main}
 repo=$(gh repo view --json nameWithOwner --jq .nameWithOwner)
 # Fail closed during rollout too: auto-merge on an unprotected branch can merge immediately.
-gh api "repos/$repo/branches/$base/protection" --jq '
-  .enforce_admins.enabled and (.required_pull_request_reviews != null) and
-  (.required_status_checks.checks | length > 0) and .required_linear_history.enabled' | grep -qx true || { echo "push: $base must require PRs and CI for admins first" >&2; exit 1; }
+gh api "repos/$repo/rules/branches/$base" --jq '[.[].type] | contains(["pull_request", "required_status_checks"])' |
+  grep -qx true || { echo "push: $base must require PRs and CI first (.github/rulesets/main.json)" >&2; exit 1; }
+# The ruleset asks for a code owner's approval, which nobody can give their own pull request: an admin (the owner) merges
+# it themselves once the required checks are green.
+admin=$(gh api "repos/$repo" --jq .permissions.admin)
 common=$(git rev-parse --path-format=absolute --git-common-dir)
 exec 9>"$common/pb-push.lock"
 echo 'push: waiting for the PR queue…' >&2
@@ -49,15 +51,17 @@ fi
 printf 'push: PR %s\n' "$url"
 # With a merge queue the method is the queue's: gh prints a notice (and may exit non-zero), so judge by the result.
 number=${url##*/}
-gh pr merge "$url" --repo "$repo" --auto --match-head-commit "$head" || true
-armed=$(gh api graphql -f query='query($o:String!,$n:String!,$p:Int!){repository(owner:$o,name:$n){pullRequest(number:$p){state isInMergeQueue autoMergeRequest{enabledAt}}}}' \
-  -F o="${repo%%/*}" -F n="${repo#*/}" -F p="$number" --jq '.data.repository.pullRequest | .state == "MERGED" or .isInMergeQueue or .autoMergeRequest != null')
-[ "$armed" = true ] || { echo "push: auto-merge is not enabled on $url; run: gh pr merge $number --auto" >&2; exit 1; }
+if [ "$admin" != true ]; then
+  gh pr merge "$url" --repo "$repo" --auto --match-head-commit "$head" || true
+  armed=$(gh api graphql -f query='query($o:String!,$n:String!,$p:Int!){repository(owner:$o,name:$n){pullRequest(number:$p){state isInMergeQueue autoMergeRequest{enabledAt}}}}' \
+    -F o="${repo%%/*}" -F n="${repo#*/}" -F p="$number" --jq '.data.repository.pullRequest | .state == "MERGED" or .isInMergeQueue or .autoMergeRequest != null')
+  [ "$armed" = true ] || { echo "push: auto-merge is not enabled on $url; run: gh pr merge $number --auto" >&2; exit 1; }
+fi
 # The queue rebuilds every entry on the current main, so the next worktree need not wait for this merge: release the lock
 # now. Duplicate migration numbers between parallel PRs are caught by the policy job on the queue's merge commit.
 exec 9>&-
 # A timeout leaves the PR intact for inspection, and never reports a pending PR as success.
-required=$(jq -c '[.required_status_checks.checks[].context]' "$(git rev-parse --show-toplevel)/tools/branch-protection.json")
+required=$(jq -c '[.rules[] | select(.type == "required_status_checks") | .parameters.required_status_checks[].context]' "$(git rev-parse --show-toplevel)/.github/rulesets/main.json")
 end=$(( $(date +%s) + 3600 )) lost=0
 while [ "$(date +%s)" -lt "$end" ]; do
   state=$(gh pr view "$url" --repo "$repo" --json state --jq .state)
@@ -70,7 +74,7 @@ while [ "$(date +%s)" -lt "$end" ]; do
     CLOSED) echo "push: PR closed without merging: $url" >&2; exit 1 ;;
   esac
   # Neither queued nor armed any more while still open: the queue ejected the PR (a failed merge-group check).
-  if [ "$state" = OPEN ]; then
+  if [ "$state" = OPEN ] && [ "$admin" != true ]; then
     armed=$(gh api graphql -f query='query($o:String!,$n:String!,$p:Int!){repository(owner:$o,name:$n){pullRequest(number:$p){isInMergeQueue autoMergeRequest{enabledAt}}}}' \
       -F o="${repo%%/*}" -F n="${repo#*/}" -F p="$number" --jq '.data.repository.pullRequest | .isInMergeQueue or .autoMergeRequest != null' || echo true)
     if [ "$armed" = true ]; then lost=0; else lost=$((lost + 1)); fi
@@ -83,6 +87,12 @@ while [ "$(date +%s)" -lt "$end" ]; do
   if [ "$failed" = true ]; then
     echo "push: CI failed for $url; fix the failing check before resubmitting" >&2
     exit 1
+  fi
+  if [ "$state" = OPEN ] && [ "$admin" = true ]; then
+    passed=$(gh pr view "$url" --repo "$repo" --json statusCheckRollup | jq --argjson required "$required" '
+      [.statusCheckRollup[] | {name, result: (.conclusion // .state)}] as $all |
+      all($required[]; . as $r | [$all[] | select(.name == $r).result] | length > 0 and all(. == "SUCCESS" or . == "SKIPPED"))')
+    [ "$passed" != true ] || { gh pr merge "$url" --repo "$repo" --admin --rebase --match-head-commit "$head"; continue; }
   fi
   sleep "${PB_PUSH_POLL:-60}"
 done

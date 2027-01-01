@@ -58,7 +58,7 @@ jobs:
     name: Validate trusted source and read-only origin access
     # The manual run console-build skips this job and everything that needs it.
     if: ${{ github.event_name == 'push' || inputs.action == 'release' }}
-    runs-on: ubuntu-24.04-arm
+    runs-on: ${{ vars.RUNNER_LINUX_ARM || 'ubuntu-24.04-arm' }}
     timeout-minutes: 8
     environment: paperboat-tuf-published
     permissions:
@@ -127,7 +127,7 @@ jobs:
                       'Service images server', 'Service images server-ee', 'Service images relay', 'Service images edge', 'Service images console', 'Service images admin',
                       'Public service images pull without credentials',
                       "Require the commit's CI to be green (already run, not re-run)",
-                      'Release rehearsal (tools/circle-test.sh release)', 'Skew check (tools/circle-test.sh skew)',
+                      'Release rehearsal (tools/ci-job.sh release)', 'Skew check (tools/ci-job.sh skew)',
                       'Create the draft release from the qualified products'}
           jobs = [job for page in json.loads((root/'qualification-jobs.json').read_text()) for job in page['jobs']]
           qualified = {job['name'] for job in jobs if job.get('status') == 'completed' and job.get('conclusion') == 'success'}
@@ -232,7 +232,7 @@ jobs:
   # `deploy/release.py <version>` runs it end to end (deploy/README.md "Release deploy"):
   # 1. It waits for main's CI to be green, then tags and pushes the tag. The tag run, in parallel: the five platform builds and the Android APK (candidates kept for
   #    30 days), the server/relay/edge images (ghcr), the commit's CI verdict (ci-gate: read, not re-run), the release
-  #    rehearsal and the skew check (both on CircleCI, recorded as commit statuses, not repeated when already green), and
+  #    rehearsal and the skew check (recorded as commit statuses, not repeated when already green), and
   #    only when all of those are green draft-release: the DRAFT release with the qualified bytes and signed SHA256SUMS.
   #    The run ends there; nothing is public.
   # 2. release.py deploys (backup -> migrations -> server -> regions ->
@@ -252,7 +252,7 @@ jobs:
     name: Require the commit's CI to be green (already run, not re-run)
     if: ${{ github.event_name == 'push' }}
     needs: release-authority
-    runs-on: ubuntu-24.04
+    runs-on: ${{ vars.RUNNER_LINUX || 'ubuntu-24.04' }}
     timeout-minutes: 60
     permissions:
       contents: read
@@ -289,15 +289,14 @@ jobs:
           [ "$state" = success ] || { echo "::error::The CI check of $SOURCE_SHA is still $state after 45 min."; exit 1; }
           python3 tools/ci_gate.py --repo "$GITHUB_REPOSITORY" --sha "$SOURCE_SHA" --start-wait 120 --timeout 600
 
-  # tools/circle-test.sh release (the whole deploy/release.py flow on one throwaway machine, CircleCI). Recorded on the
+  # tools/ci-job.sh release (the whole deploy/release.py flow on one throwaway machine). Recorded on the
   # commit as the status paperboat/release-rehearsal; a commit that already has it green is not rehearsed again.
   rehearsal:
-    name: Release rehearsal (tools/circle-test.sh release)
+    name: Release rehearsal (tools/ci-job.sh release)
     if: ${{ github.event_name == 'push' }}
     needs: release-authority
-    runs-on: ubuntu-24.04
+    runs-on: ${{ vars.RUNNER_LINUX || 'ubuntu-24.04' }}
     timeout-minutes: 120
-    environment: production
     permissions:
       contents: write
       statuses: write
@@ -325,26 +324,9 @@ jobs:
           state=$(gh api "repos/$GITHUB_REPOSITORY/commits/$SOURCE_SHA/status" --jq '[.statuses[] | select(.context == "paperboat/release-rehearsal")][0].state // "missing"')
           echo "paperboat/release-rehearsal on $SOURCE_SHA: $state"
           printf 'state=%s\n' "$state" >> "$GITHUB_OUTPUT"
-      - name: Run the rehearsal on CircleCI
+      - name: Run the rehearsal
         if: ${{ steps.prior.outputs.state != 'off' && steps.prior.outputs.state != 'success' }}
-        env:
-          CIRCLECI_TOKEN: ${{ secrets.CIRCLECI_TOKEN }}
-          CIRCLECI_PROJECT: ${{ secrets.CIRCLECI_PROJECT }}
-          CIRCLECI_DEFINITION: ${{ secrets.CIRCLECI_DEFINITION }}
-          GIT_AUTHOR_NAME: paperboat-release
-          GIT_AUTHOR_EMAIL: release@users.noreply.github.com
-          GIT_COMMITTER_NAME: paperboat-release
-          GIT_COMMITTER_EMAIL: release@users.noreply.github.com
-        shell: bash
-        run: |
-          set -euo pipefail
-          for v in CIRCLECI_TOKEN CIRCLECI_PROJECT CIRCLECI_DEFINITION; do test -n "${!v}" || { echo "::error::secret $v is required (environment production)"; exit 1; }; done
-          conf="$RUNNER_TEMP/circle"; install -d -m 0700 "$conf" "$HOME/.config/circleci"
-          printf '%s\n' "$CIRCLECI_PROJECT" > "$conf/circlepool.project"
-          printf '%s\n' "$CIRCLECI_DEFINITION" > "$conf/circlepool.definition"
-          printf '%s\n' "$CIRCLECI_TOKEN" > "$HOME/.config/circleci/token"
-          chmod 0600 "$conf"/* "$HOME/.config/circleci/token"
-          CIRCLEPOOL_CONFIG_DIR="$conf" tools/circle-test.sh release
+        run: tools/ci-job.sh release
       - name: Record the rehearsal on the commit
         if: ${{ steps.prior.outputs.state != 'off' && steps.prior.outputs.state != 'success' }}
         env:
@@ -353,19 +335,18 @@ jobs:
         shell: bash
         run: |
           gh api "repos/$GITHUB_REPOSITORY/statuses/$SOURCE_SHA" -f state=success -f context=paperboat/release-rehearsal \
-            -f description="tools/circle-test.sh release passed" -f target_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+            -f description="tools/ci-job.sh release passed" -f target_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
 
   # The skew check: the previous release's pb/edge/relay/pbh against this commit's server, then the previous server on this
-  # commit's migrated schema (tools/ci-job.sh skew -> tools/device-smoke/skew_run.sh on a CircleCI machine with Docker and
+  # commit's migrated schema (tools/ci-job.sh skew -> tools/device-smoke/skew_run.sh on a machine with Docker and
   # PostgreSQL; it touches none of our hosts). Recorded as the commit status paperboat/skew-check, which release-publication
   # requires; a commit that already has it green is not checked again. PAPERBOAT_SKEW_GATE=off skips it (pre-launch).
   skew:
-    name: Skew check (tools/circle-test.sh skew)
+    name: Skew check (tools/ci-job.sh skew)
     if: ${{ github.event_name == 'push' }}
     needs: release-authority
-    runs-on: ubuntu-24.04
+    runs-on: ${{ vars.RUNNER_LINUX || 'ubuntu-24.04' }}
     timeout-minutes: 150
-    environment: production
     permissions:
       contents: write
       statuses: write
@@ -376,7 +357,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ needs.release-authority.outputs.source_sha }}
-          fetch-depth: 1
+          fetch-depth: 0 # the release before this one is built from its tag
       - name: Skew gate and an existing result
         id: prior
         env:
@@ -399,27 +380,12 @@ jobs:
           state=$(gh api "repos/$GITHUB_REPOSITORY/commits/$SOURCE_SHA/status" --jq '[.statuses[] | select(.context == "paperboat/skew-check")][0].state // "missing"')
           echo "paperboat/skew-check on $SOURCE_SHA: $state"
           echo "state=$state" >> "$GITHUB_OUTPUT"
-      - name: Run the skew check on CircleCI
+      - name: Run the skew check
         if: ${{ steps.prior.outputs.state != 'off' && steps.prior.outputs.state != 'success' }}
         env:
-          CIRCLECI_TOKEN: ${{ secrets.CIRCLECI_TOKEN }}
-          CIRCLECI_PROJECT: ${{ secrets.CIRCLECI_PROJECT }}
-          CIRCLECI_DEFINITION: ${{ secrets.CIRCLECI_DEFINITION }}
-          GIT_AUTHOR_NAME: paperboat-release
-          GIT_AUTHOR_EMAIL: release@users.noreply.github.com
-          GIT_COMMITTER_NAME: paperboat-release
-          GIT_COMMITTER_EMAIL: release@users.noreply.github.com
-        shell: bash
-        run: |
-          set -euo pipefail
-          for v in CIRCLECI_TOKEN CIRCLECI_PROJECT CIRCLECI_DEFINITION; do test -n "${!v}" || { echo "::error::secret $v is required (environment production)"; exit 1; }; done
-          conf="$RUNNER_TEMP/circle"; install -d -m 0700 "$conf" "$HOME/.config/circleci"
-          printf '%s\n' "$CIRCLECI_PROJECT" > "$conf/circlepool.project"
-          printf '%s\n' "$CIRCLECI_DEFINITION" > "$conf/circlepool.definition"
-          printf '%s\n' "$CIRCLECI_TOKEN" > "$HOME/.config/circleci/token"
-          chmod 0600 "$conf"/* "$HOME/.config/circleci/token"
           # -run names the release being tagged: the previous release is the newest other release tag.
-          CIRCLEPOOL_CONFIG_DIR="$conf" tools/circle-test.sh skew -run "$RELEASE_VERSION"
+          RUN: ${{ env.RELEASE_VERSION }}
+        run: tools/ci-job.sh skew
       - name: Record the skew check on the commit
         if: ${{ steps.prior.outputs.state != 'off' && steps.prior.outputs.state != 'success' }}
         env:
@@ -448,7 +414,7 @@ jobs:
     name: Require the whole fleet to run this release's commit
     needs: release-authority
     if: ${{ !cancelled() && needs.release-authority.result == 'success' && github.event_name == 'workflow_dispatch' && inputs.channel != 'next' }}
-    runs-on: ubuntu-24.04-arm
+    runs-on: ${{ vars.RUNNER_LINUX_ARM || 'ubuntu-24.04-arm' }}
     timeout-minutes: 45
     permissions:
       contents: read
@@ -468,7 +434,7 @@ jobs:
     if: github.event_name == 'push'
     name: Build Linux amd64 executable
     needs: release-authority
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.RUNNER_LINUX || 'ubuntu-24.04' }}
     timeout-minutes: 20
     environment: paperboat-tuf-published
     permissions:
@@ -502,7 +468,7 @@ jobs:
     if: github.event_name == 'push'
     name: Build Linux arm64 executable
     needs: release-authority
-    runs-on: ubuntu-24.04-arm
+    runs-on: ${{ vars.RUNNER_LINUX_ARM || 'ubuntu-24.04-arm' }}
     timeout-minutes: 20
     environment: paperboat-tuf-published
     permissions:
@@ -716,7 +682,7 @@ jobs:
     if: github.event_name == 'push'
     name: Build the Android APK
     needs: release-authority
-    runs-on: ubuntu-24.04
+    runs-on: ${{ vars.RUNNER_LINUX || 'ubuntu-24.04' }}
     timeout-minutes: 60
     permissions:
       contents: read
@@ -747,7 +713,7 @@ jobs:
     if: github.event_name == 'push'
     name: Sign the Android APK with the release key
     needs: android-apk
-    runs-on: ubuntu-24.04
+    runs-on: ${{ vars.RUNNER_LINUX || 'ubuntu-24.04' }}
     timeout-minutes: 10
     environment: paperboat-tuf-published
     permissions:
@@ -777,6 +743,17 @@ jobs:
           compression-level: 0
           retention-days: 30
 
+  # A maintainer approves the release here (the environment `release` has required reviewers), once everything before it is green.
+  approve:
+    if: ${{ github.event_name == 'push' }}
+    name: Approve the release
+    needs: [release-authority, linux-amd64, linux-arm64, windows-amd64, windows-arm64, darwin-arm64, android-sign, service-containers, service-containers-public, ci-gate, rehearsal, skew]
+    runs-on: ${{ vars.RUNNER_LINUX || 'ubuntu-24.04' }}
+    timeout-minutes: 5
+    environment: release
+    steps:
+      - run: echo approved
+
   # The tag run's last job: the DRAFT release, only when everything before it is green (builds, images, CI verdict,
   # rehearsal, skew check). The qualified bytes, the signed SHA256SUMS and the file schemas are uploaded and verified;
   # nothing is public. deploy/release.py makes it public after the deploy, and the publish run (release-publication)
@@ -785,8 +762,8 @@ jobs:
   draft-release:
     if: ${{ github.event_name == 'push' }}
     name: Create the draft release from the qualified products
-    needs: [release-authority, linux-amd64, linux-arm64, windows-amd64, windows-arm64, darwin-arm64, android-sign, service-containers, service-containers-public, ci-gate, rehearsal, skew]
-    runs-on: ubuntu-24.04-arm
+    needs: [release-authority, linux-amd64, linux-arm64, windows-amd64, windows-arm64, darwin-arm64, android-sign, service-containers, service-containers-public, ci-gate, rehearsal, skew, approve]
+    runs-on: ${{ vars.RUNNER_LINUX_ARM || 'ubuntu-24.04-arm' }}
     timeout-minutes: 40
     environment: paperboat-tuf-published
     permissions:
@@ -866,7 +843,7 @@ jobs:
           remote_commit=$(git ls-remote origin "refs/tags/$RELEASE_VERSION" "refs/tags/$RELEASE_VERSION^{}" | awk '$2 ~ /\^\{\}$/ { peeled=$1 } $2 !~ /\^\{\}$/ { commit=$1 } END { print peeled ? peeled : commit }')
           test "$remote_commit" = "$RELEASE_SOURCE_SHA" || { echo 'Release tag changed during qualification.' >&2; exit 1; }
           if ! gh release view "$RELEASE_VERSION" --repo "$PAPERBOAT_GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            gh release create "$RELEASE_VERSION" --repo "$PAPERBOAT_GITHUB_REPOSITORY" --verify-tag --title "Paperboat $RELEASE_VERSION" --notes "Paperboat $RELEASE_VERSION; source $RELEASE_SOURCE_SHA" --draft --latest=false
+            gh release create "$RELEASE_VERSION" --repo "$PAPERBOAT_GITHUB_REPOSITORY" --verify-tag --title "Paperboat $RELEASE_VERSION" --notes "$(awk '/^## /{n++} n==1' ../CHANGELOG.md)" --draft --latest=false
           fi
       - name: Sign SHA256SUMS with the release key
         env:
@@ -993,7 +970,7 @@ jobs:
     if: ${{ always() && github.event_name == 'workflow_dispatch' && needs.release-authority.result == 'success' && (needs.fleet-deployed.result == 'success' || inputs.channel == 'next' && needs.fleet-deployed.result == 'skipped') }}
     name: Publish five qualified products and signed TUF metadata
     needs: [release-authority, fleet-deployed, linux-amd64, linux-arm64, windows-amd64, windows-arm64, darwin-arm64]
-    runs-on: ubuntu-24.04-arm
+    runs-on: ${{ vars.RUNNER_LINUX_ARM || 'ubuntu-24.04-arm' }}
     timeout-minutes: 80
     environment: paperboat-tuf-published
     permissions:
@@ -1159,7 +1136,7 @@ jobs:
           remote_commit=$(git ls-remote origin "refs/tags/$RELEASE_VERSION" "refs/tags/$RELEASE_VERSION^{}" | awk '$2 ~ /\^\{\}$/ { peeled=$1 } $2 !~ /\^\{\}$/ { commit=$1 } END { print peeled ? peeled : commit }')
           test "$remote_commit" = "$RELEASE_SOURCE_SHA" || { echo 'Release tag changed during qualification.' >&2; exit 1; }
           if ! gh release view "$RELEASE_VERSION" --repo "$PAPERBOAT_GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            gh release create "$RELEASE_VERSION" --repo "$PAPERBOAT_GITHUB_REPOSITORY" --verify-tag --title "Paperboat $RELEASE_VERSION" --notes "Paperboat $RELEASE_VERSION; source $RELEASE_SOURCE_SHA" --draft --latest=false
+            gh release create "$RELEASE_VERSION" --repo "$PAPERBOAT_GITHUB_REPOSITORY" --verify-tag --title "Paperboat $RELEASE_VERSION" --notes "$(awk '/^## /{n++} n==1' ../CHANGELOG.md)" --draft --latest=false
           fi
       - name: Tag the Go modules on the same commit
         env:
@@ -1571,7 +1548,7 @@ jobs:
     defaults:
       run:
         working-directory: .
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.RUNNER_LINUX || 'ubuntu-24.04' }}
     timeout-minutes: 45
     strategy:
       fail-fast: false
@@ -1675,7 +1652,7 @@ jobs:
     defaults:
       run:
         working-directory: .
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.RUNNER_LINUX || 'ubuntu-24.04' }}
     timeout-minutes: 5
     env:
       RELEASE_TAG: ${{ inputs.release_tag || github.ref_name }}
@@ -1703,7 +1680,7 @@ jobs:
       run:
         working-directory: .
     name: Build, sign and publish the self-host packages
-    runs-on: ubuntu-24.04-arm
+    runs-on: ${{ vars.RUNNER_LINUX_ARM || 'ubuntu-24.04-arm' }}
     timeout-minutes: 20
     environment: paperboat-tuf-published
     permissions:
@@ -1971,7 +1948,7 @@ jobs:
     defaults:
       run:
         working-directory: .
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.RUNNER_LINUX || 'ubuntu-24.04' }}
     timeout-minutes: 30
     steps:
       - name: Check inputs
