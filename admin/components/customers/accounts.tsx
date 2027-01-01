@@ -1,13 +1,13 @@
 "use client"
 
-import { CheckIcon, XIcon } from "@phosphor-icons/react"
+import { CheckIcon, LinkIcon, XIcon } from "@phosphor-icons/react"
 import { useAllPages } from "@/lib/paging"
 import { useState } from "react"
 import { toast } from "sonner"
 import { ActionDialog } from "@/components/action-dialog"
 import { ChoiceField, TextField } from "@/components/fields"
 import { teamName } from "@/components/links"
-import type { DialogControl, RowAction } from "@/components/row-menu"
+import { copyAction, type DialogControl, type RowAction } from "@/components/row-menu"
 import { operatorAction, useApiQuery, type ActionHeaders, type Data, type Schemas } from "@/lib/api"
 
 // Only on a server with its own accounts: inviting a person, a link for a forgotten password, and a team made for someone.
@@ -58,6 +58,52 @@ export function InvitePerson(control: DialogControl) {
     </ActionDialog>
   )
 }
+
+/** What an admin does with somebody they invited who has not accepted yet. */
+export const invitationActions = (i: Schemas["OperatorInvitation"]): RowAction[] => [
+  copyAction("email", i.email),
+  {
+    key: "link",
+    label: "New link",
+    icon: LinkIcon,
+    dialog: (c) => (
+      <ActionDialog<Link>
+        {...c}
+        title={`New link for ${i.email}`}
+        description="The link works once. The old one stops working."
+        target="users"
+        submitLabel="Make the link"
+        pendingLabel="Making the link…"
+        run={(h) =>
+          operatorAction("POST", "/v1/admin/users/invitations", h, {
+            email: i.email,
+            team_id: i.team_id,
+          })
+        }
+        secrets={linkSecrets(`Mail is off, send it to ${i.email}`)}
+        onDone={mailed}
+      />
+    ),
+  },
+  {
+    key: "revoke",
+    label: "Revoke",
+    icon: XIcon,
+    destructive: true,
+    dialog: (c) => (
+      <ActionDialog
+        {...c}
+        title={`Revoke the invitation for ${i.email}?`}
+        description="The link stops working. You can invite them again."
+        target={i.id}
+        destructive
+        submitLabel="Revoke"
+        pendingLabel="Revoking…"
+        run={(h) => operatorAction("DELETE", `/v1/admin/users/invitations/${encodeURIComponent(i.id)}`, h)}
+      />
+    ),
+  },
+]
 
 export function ResetLink({ id, name, ...control }: { id: string; name: string } & DialogControl) {
   return (

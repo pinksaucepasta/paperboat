@@ -57,6 +57,7 @@ var signInRefusals = map[signin.Error]signInRefusal{
 	signin.ErrPasskeyLimit:        {409, passkeyLimitMessage},
 	signin.ErrPasskeyKnown:        {409, passkeyKnownMessage},
 	signin.ErrNotWaiting:          {409, "This person does not wait for approval any more."},
+	signin.ErrInvitationClosed:    {409, "This invitation is not open any more: it was accepted or revoked, or it has expired."},
 	signin.ErrLocksYouOut:         {409, "This rule would lock you out. Add the address you are on first."},
 	signin.ErrLastAdminSignIn:     {409, "No admin could sign in any more. Sign in as an admin through another provider first, or keep passwords on."},
 	signin.ErrConnectFirst:        {403, "You could not sign in any more. Connect a sign-in provider to your own account first, under Account in the console."},
@@ -662,6 +663,15 @@ func registerOwnAccountAdmin(mux *http.ServeMux, opts Options) {
 		}
 		writeJSON(w, http.StatusCreated, SuccessResponse{Data: out})
 		return nil
+	})
+	if opts.Operator != nil {
+		mux.Handle("GET /v1/admin/users/invitations", operatorRoute(opts, operatorRead(opts.Operator, "invitations", "")))
+	}
+	admin("DELETE /v1/admin/users/invitations/{invitation_id}", func(w http.ResponseWriter, r *http.Request, p principal) error {
+		if err := s.RevokeInvitation(r.Context(), p.User.ID, r.PathValue("invitation_id")); err != nil {
+			return err
+		}
+		return done(w)
 	})
 	admin("POST /v1/admin/users/{user_id}/reset-link", func(w http.ResponseWriter, r *http.Request, p principal) error {
 		out, err := s.ResetLink(r.Context(), p.User.ID, string(p.User.Role), r.PathValue("user_id"))

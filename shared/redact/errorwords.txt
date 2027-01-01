@@ -3673,6 +3673,7 @@ inventory
 inventory_refresh
 inventory_unavailable
 invitation
+invitation_closed
 invitation_conflict
 invitation_domain_not_verified
 invitation_id

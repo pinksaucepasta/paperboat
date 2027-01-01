@@ -1527,6 +1527,85 @@ try {
       }
     },
   )
+  await step("open invitations stand before the users: found, a new link, and revoked", async () => {
+    const world = fixture.world("admin-selfhost")
+    const before = world.invitations
+    const size = p.viewportSize()
+    const [server, team] = before
+    const act = async (email, entry) => {
+      await row(email).getByRole("button", { name: "Actions" }).click()
+      await p.getByRole("menuitem", { name: entry, exact: true }).click()
+      await dialog().waitFor()
+    }
+    try {
+      await p.setViewportSize({ width: 1280, height: 800 })
+      await open("/users")
+      await row(team.email).getByText(`Invited to ${team.team_name}`, { exact: true }).waitFor()
+      const first = await main().locator("tbody tr").allTextContents()
+      expect(
+        first.length === 2 + world.users.length &&
+          first[0].includes(server.email) &&
+          /Ends in 7 days/.test(first[0]) &&
+          /Sent 2 hours ago/.test(first[0]) &&
+          first[1].includes(team.email),
+        JSON.stringify(first),
+      )
+      // The address stands in the row once, at every width.
+      const once = async (label) => {
+        const text = await row(team.email).innerText()
+        expect(text.split(team.email).length === 2 && text.split("Invited").length === 2 && text.includes(label), text)
+      }
+      await once(`Invited to ${team.team_name}`)
+      await shot("users-invited")
+      await p.setViewportSize({ width: 360, height: 800 })
+      await once("Invited")
+      await shot("users-invited-360")
+      await p.setViewportSize({ width: 1280, height: 800 })
+      await open(`/users?q=${team.email.slice(0, 8)}`)
+      expect((await rows()) === 1, `the search finds ${await rows()}`)
+      await open("/users?state=active")
+      expect((await row(server.email).count()) === 0, "an invitation among the active users")
+      await open("/users?state=invited")
+      expect((await rows()) === 2, `${await rows()} are invited`)
+      await act(team.email, "New link")
+      await dialog().getByText("The old one stops working.").waitFor()
+      await shot("users-invited-new-link")
+      await dialog().getByRole("button", { name: "Make the link", exact: true }).click()
+      await dialog().locator("[data-secret]").waitFor()
+      const again = fixture.writes.at(-1)
+      expect(
+        again.path === "/v1/admin/users/invitations" &&
+          again.body.email === team.email &&
+          again.body.team_id === team.team_id,
+        JSON.stringify(again),
+      )
+      // A new link for an invitation to the server gives it another ID; the dialog stays until the link is copied.
+      await open("/users?state=invited")
+      await act(server.email, "New link")
+      const listed = p.waitForResponse(
+        (r) => r.request().method() === "GET" && r.url().includes("/v1/admin/users/invitations"),
+      )
+      await dialog().getByRole("button", { name: "Make the link", exact: true }).click()
+      await (await listed).finished()
+      await p.waitForTimeout(500)
+      expect(await dialog().locator("[data-secret]").isVisible(), "the new link went away before it was copied")
+      await open("/users?state=invited")
+      await act(server.email, "Revoke")
+      await shot("users-invited-revoke")
+      const [revoked] = await confirm("Revoke")
+      expect(
+        revoked.method === "DELETE" &&
+          revoked.path === `/v1/admin/users/invitations/${server.id}_new` &&
+          revoked.target === `${server.id}_new`,
+        JSON.stringify(revoked),
+      )
+      await gone()
+      await p.waitForFunction(() => document.querySelectorAll("main main tbody tr").length === 1)
+    } finally {
+      world.invitations = before
+      await p.setViewportSize(size)
+    }
+  })
   await step("overview lists each machine with its problem title, and clicking opens those problems", async () => {
     const list = selfhostReads["/v1/admin/main-servers"]
     const before = structuredClone(list)

@@ -57,6 +57,7 @@ const (
 	ErrPasskeyLimit     Error = "passkey_limit"
 	ErrPasskeyKnown     Error = "passkey_known"
 	ErrNotWaiting       Error = "not_waiting"
+	ErrInvitationClosed Error = "invitation_closed"
 
 	ErrLocksYouOut         Error = "would_lock_you_out"
 	ErrLastAdminSignIn     Error = "last_admin_sign_in"

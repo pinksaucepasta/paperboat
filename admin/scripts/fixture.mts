@@ -461,6 +461,7 @@ function worldOf(size: "many" | "one" | "none") {
   return {
     size,
     users: some(120, user),
+    invitations: [] as S["OperatorInvitation"][],
     teams: some(34, team),
     machines: some(120, machine),
     tunnels: some(6, tunnel),
@@ -843,6 +844,17 @@ function ownServer(w: World): World {
     announcements,
     machines,
     users,
+    invitations: [
+      { id: "link_fixture", email: "nadia.haddad@example.test", sent_at: ago(2 * hour), expires_at: ago(-7 * day) },
+      {
+        id: "invitation_fixture",
+        email: "tom.berg@example.test",
+        team_id: teams[0].id,
+        team_name: teams[0].name || teams[0].id,
+        sent_at: ago(3 * day),
+        expires_at: ago(-4 * day),
+      },
+    ],
     teams,
     regions,
     nodes,
@@ -1042,6 +1054,14 @@ function read(w: World, url: URL, session: string): unknown {
   const p = url.pathname.replace("/v1/admin/", "")
   const [area, id, sub] = p.split("/").map(decodeURIComponent)
   switch (area) {
+    case "users":
+      return id === "invitations" && !sub
+        ? paged(
+            w.invitations.filter((i) => matches(q("q"), i.email)),
+            url,
+            (i) => i.id,
+          )
+        : missing
     case "accounts": {
       if (!id)
         return paged(
@@ -2077,6 +2097,15 @@ function write(w: World, { method, path, body, reason }: Write): unknown {
     )
     return { waiting: waits.length - 1, before: body.before ?? "2026-12-31T10:00:00.123456Z" }
   }
+  if (area === "users" && id === "invitations" && method === "DELETE") {
+    w.invitations = w.invitations.filter((i) => i.id !== action)
+    return {}
+  }
+  // The ID of an invitation to the server only names its link, so a new link changes it.
+  if (area === "users" && id === "invitations")
+    w.invitations = w.invitations.map((i) =>
+      i.email === body.email && !i.team_id && !body.team_id ? { ...i, id: `${i.id}_new` } : i,
+    )
   if (area === "users" && id === "invitations")
     return { url: `https://app.boat.example.test/link#token=${"k4Qd92mfXq7ph3ta".repeat(2)}` }
   if (area === "client-update-policy") return body

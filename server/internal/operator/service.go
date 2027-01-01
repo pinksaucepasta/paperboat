@@ -86,6 +86,7 @@ var kinds = map[string]rule{
 	"account":            {[]auth.Role{support, billing}, false},
 	"account_sessions":   {nil, false},
 	"account_ips":        {nil, false},
+	"invitations":        {nil, true},
 	"teams":              {[]auth.Role{support, billing}, true},
 	"team":               {[]auth.Role{support, billing}, false},
 	"team_members":       {[]auth.Role{support, billing}, false},
@@ -200,6 +201,8 @@ func (s *Service) readTx(ctx context.Context, tx *db.Tx, role auth.Role, kind, t
 		return readAccountSessions(ctx, tx, target, after, limit)
 	case "account_ips":
 		return readAccountIPs(ctx, tx, target)
+	case "invitations":
+		return readInvitations(ctx, tx, target, after, limit)
 	case "teams":
 		return readTeams(ctx, tx, target, after, limit)
 	case "team":

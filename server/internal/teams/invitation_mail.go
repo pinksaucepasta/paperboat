@@ -68,6 +68,9 @@ func (s *Service) enqueueInvitation(ctx context.Context, tx *db.Tx, id string, e
 	url = strings.TrimRight(s.mail.ConsoleOrigin, "/") + "/team"
 	button := "Sign in to view your team invitation"
 	if s.links {
+		if _, err = tx.Exec(ctx, `DELETE FROM sign_in_links WHERE invitation_id=$1`, id); err != nil {
+			return "", err
+		}
 		// Somebody whose account has this confirmed address finds the invitation in the console; it also lets in who still waits for
 		// an admin (signin.letInvitedInTx). Anybody else gets a link, which
 		// makes the account or, with its password, opens the one there is.

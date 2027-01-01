@@ -10791,7 +10791,11 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        /**
+         * Invitations by the admins that are still open, newest first
+         * @description Only on a server with its own accounts.
+         */
+        get: operations["get_v1_admin_users_invitations"];
         put?: never;
         /**
          * Invite a person to the server
@@ -10799,6 +10803,26 @@ export interface paths {
          */
         post: operations["post_v1_admin_users_invitations"];
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/users/invitations/{invitation_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Revoke an open invitation: its link opens nothing any more
+         * @description Error codes: invitation_closed.
+         */
+        delete: operations["delete_v1_admin_users_invitations_invitation_id"];
         options?: never;
         head?: never;
         patch?: never;
@@ -16138,6 +16162,17 @@ export interface components {
             /** @description They can open the admin panel, so they cannot be banned. */
             operator: boolean;
         };
+        OperatorInvitation: {
+            id: string;
+            email: string;
+            /** @description TeamID and TeamName are empty for an invitation to the server only. */
+            team_id?: string;
+            team_name?: string;
+            /** Format: date-time */
+            sent_at: string;
+            /** Format: date-time */
+            expires_at: string;
+        };
         OperatorTeamMember: {
             id: string;
             name: string;
@@ -16284,6 +16319,12 @@ export interface components {
             total: number;
             total_capped?: boolean;
             items: components["schemas"]["OperatorAccount"][];
+            next_cursor?: string;
+        };
+        OperatorInvitationPage: {
+            total: number;
+            total_capped?: boolean;
+            items: components["schemas"]["OperatorInvitation"][];
             next_cursor?: string;
         };
         OperatorTeamPage: {
@@ -46685,6 +46726,68 @@ export interface operations {
             503: components["responses"]["Error"];
         };
     };
+    get_v1_admin_users_invitations: {
+        parameters: {
+            query?: {
+                limit?: number;
+                cursor?: string;
+                q?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Cache-Control: no-store. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["OperatorInvitationPage"];
+                    };
+                };
+            };
+            /** @description Invalid target, body, pagination or confirmation */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Browser authentication required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Operator session or capability required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Evidence, provider or audit unavailable; outcome may require checking target state */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     post_v1_admin_users_invitations: {
         parameters: {
             query?: never;
@@ -46725,6 +46828,36 @@ export interface operations {
                         };
                     };
                 };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            429: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    delete_v1_admin_users_invitations_invitation_id: {
+        parameters: {
+            query?: never;
+            header: {
+                "Operator-Target": string;
+                "Operator-Reason": string;
+            };
+            path: {
+                invitation_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Done. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             400: components["responses"]["Error"];
             401: components["responses"]["Error"];

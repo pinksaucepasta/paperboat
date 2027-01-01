@@ -47,6 +47,7 @@ func operatorTestRequest(method, pattern string, role auth.Role, at time.Time) *
 	r.SetPathValue("mail_id", "op_test")
 	r.SetPathValue("account_id", "usr_target")
 	r.SetPathValue("serverID", "op_test")
+	r.SetPathValue("invitation_id", "op_test")
 	r.Header.Set("Operator-Target", "op_test")
 	r.Header.Set("Operator-Reason", "ticket_123")
 	r.Header.Set("Idempotency-Key", "retry_123")
@@ -84,6 +85,10 @@ func TestOperatorCapability(t *testing.T) {
 		{"billing_no_installation", "GET", "GET /v1/admin/selfhost/servers/{serverID}", auth.RoleBilling, now, 403},
 		{"support_reads_a_customers_servers", "GET", "GET /v1/admin/accounts/{account_id}/servers", auth.RoleSupport, now, 200},
 		{"operations_no_customers_servers", "GET", "GET /v1/admin/accounts/{account_id}/servers", auth.RoleOperations, now, 403},
+		{"admin_lists_invitations", "GET", "GET /v1/admin/users/invitations", auth.RoleAdmin, now, 200},
+		{"support_lists_no_invitations", "GET", "GET /v1/admin/users/invitations", auth.RoleSupport, now, 403},
+		{"admin_revokes_an_invitation", "DELETE", "DELETE /v1/admin/users/invitations/{invitation_id}", auth.RoleAdmin, now, 200},
+		{"support_revokes_no_invitation", "DELETE", "DELETE /v1/admin/users/invitations/{invitation_id}", auth.RoleSupport, now, 403},
 		{"user_no_installation", "GET", "GET /v1/admin/selfhost/servers/{serverID}", auth.Role("user"), now, 403},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
