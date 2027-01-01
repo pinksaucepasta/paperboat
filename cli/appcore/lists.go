@@ -218,6 +218,9 @@ func tunnelRow(t api.Tunnel, ended bool, me string) map[string]any {
 	}
 	if t.Lease != nil {
 		name, status, port = "", leaseStatus(t.Lease.State), false
+		if t.SummaryCode == "connector_offline" {
+			status = t.SummaryCode
+		}
 	}
 	access, maker := whoOpens(t.AccessMode, t.EffectiveAccess, t.AllowedViewers, t.OpenToAccessRules, port), t.AccountID
 	if t.OwnerTeamID != "" {

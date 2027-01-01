@@ -14231,10 +14231,10 @@ export interface components {
             /** @description When it ends by itself, if its owner set a time. A temporary tunnel also ends with its lease. */
             expires_at?: string | null;
             /**
-             * @description How the tunnel is going. connecting, origin_unavailable, owner_disconnected and stopped are said of temporary tunnels only.
+             * @description How the tunnel is going. connector_offline: its machine is away. connecting, origin_unavailable, owner_disconnected and stopped are said of temporary tunnels only.
              * @enum {string}
              */
-            summary_code: "address_pending" | "connecting" | "custom_domain_required" | "deleted" | "expired" | "origin_unavailable" | "origin_unreachable" | "owner_disconnected" | "paused" | "pending" | "ready" | "region_down" | "route_unavailable" | "service_unavailable" | "stopped";
+            summary_code: "address_pending" | "connecting" | "connector_offline" | "custom_domain_required" | "deleted" | "expired" | "origin_unavailable" | "origin_unreachable" | "owner_disconnected" | "paused" | "pending" | "ready" | "region_down" | "route_unavailable" | "service_unavailable" | "stopped";
             /** Format: date-time */
             created_at: string;
             /** Format: date-time */

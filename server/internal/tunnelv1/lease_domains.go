@@ -149,7 +149,10 @@ func (l leaseFacts) describe(view *TunnelView, domains []DomainView) {
 	case view.SummaryCode == "ready" && l.Served:
 		lease.State = "ready"
 	}
-	view.Lease, view.SummaryCode = lease, lease.State
+	view.Lease = lease
+	if lease.State != "connecting" || view.SummaryCode != connectorOffline {
+		view.SummaryCode = lease.State
+	}
 	if view.Target != nil {
 		view.Target.HostHeader = l.HostHeader
 	}

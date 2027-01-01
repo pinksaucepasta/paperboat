@@ -159,7 +159,7 @@ export function tunnelPoll(ms: number, untilReady = false) {
  */
 export function connectingPoll(tunnel: Tunnel | undefined): number | false {
   if (!tunnel) return 1_000
-  if (["pending", "route_unavailable", "connecting"].includes(tunnel.summary_code)) return 1_000
+  if (["pending", "connector_offline", "route_unavailable", "connecting"].includes(tunnel.summary_code)) return 1_000
   if (["origin_unreachable", "origin_unavailable"].includes(tunnel.summary_code)) return 3_000
   if (isTunnelEnded(tunnel) || tunnel.summary_code === "custom_domain_required") return false
   return 10_000
