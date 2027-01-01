@@ -31,6 +31,7 @@ export function sharedConfig({ appDir, publicUrl, sourceMaps }: Options) {
     distDir: process.env.NEXT_DIST_DIR || ".next",
     // The workspace: packages/ui and the root node_modules are outside the app's folder.
     turbopack: { root: join(appDir, "..") },
+    poweredByHeader: false,
     // No page optimises images, and the images are built without sharp (deploy/Dockerfile).
     images: { unoptimized: true },
     allowedDevOrigins: publicUrl ? [new URL(publicUrl).hostname] : [],

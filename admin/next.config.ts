@@ -9,7 +9,6 @@ const nextConfig: NextConfig = {
     sourceMaps: process.env.PB_ADMIN_SOURCE_MAPS === "1",
   }),
   env: { NEXT_PUBLIC_SENTRY_RELEASE: release ?? "" },
-  poweredByHeader: false,
   async headers() {
     return [
       {

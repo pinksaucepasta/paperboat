@@ -18,6 +18,7 @@ const open = [
   "/icon.svg",
   "/runtime-config.js",
   "/third-party-notices.txt",
+  "/third-party-notices-go.txt",
 ]
 
 const hasSession = (request: NextRequest) => sessionCookieNames.some((name) => request.cookies.has(name))

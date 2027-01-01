@@ -27,6 +27,7 @@ test("what signed-out visitors need is open", () => {
     "/icon.svg",
     "/runtime-config.js",
     "/third-party-notices.txt",
+    "/third-party-notices-go.txt",
   ])
     expect([path, passedOn(ask(path))]).toEqual([path, true])
 })

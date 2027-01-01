@@ -4,7 +4,7 @@ What is not obvious from the code: what the server answers, what it never sees, 
 
 ## Answers of the server
 
-- `lib/api-schema.d.ts` (types) and `lib/api-responses.generated.json` (the shape of each answer) are generated from
+- `packages/ui/lib/api-schema.d.ts` (types) and `lib/api-responses.generated.json` (the shape of each answer) are generated from
   `server/docs/openapi.json` with `bun run api:types` and `bun run api:responses`. `bun run api:check` fails when one is stale.
 - `api()` and the other readers call `checked()` (`lib/api-validate.ts`). Unknown fields are ignored; a wrong type or a missing
   required field fails as `invalid_response` with the operation and the field. Enums and limits are not checked. A new required
