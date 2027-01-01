@@ -166,12 +166,12 @@ func (c *Core) currentSession() (*session, error) {
 
 func (c *Core) openSession(profile config.Profile) (*session, error) {
 	source := (&auth.Source{Store: c.store, Issuer: c.issuer}).WithContext(c.lifetime)
-	peer, err := tunnel.NewPeerTerminalTunnel(tunnel.PeerTerminalConfig{Issuer: c.issuer, Store: c.store, Auth: source, TLS: c.tls.Clone(), HTTPClient: c.http})
+	peer, err := tunnel.NewPeerTerminalTunnel(tunnel.PeerTerminalConfig{Issuer: c.issuer, Store: c.store, Auth: source, TLS: c.tls.Clone(), HTTPClient: c.http, Background: c.background.Load})
 	if err != nil {
 		return nil, failure("internal", "Paperboat could not start its network on this phone. Restart the app.", err)
 	}
 	s := &session{profile: profile, source: source, tunnel: peer, issuer: c.issuer, workspace: c.savedWorkspace(profile.Account.ID), scope: c.scopes.Add(1)}
-	s.private, err = tunnellease.NewNativePrivateTCPAccess(tunnellease.NativePrivateTCPAccessConfig{Grants: grantIssuer{c, s}, DialSession: peer.DialPrivateSession, DialPackets: peer.DialPrivatePackets})
+	s.private, err = tunnellease.NewNativePrivateTCPAccess(tunnellease.NativePrivateTCPAccessConfig{Grants: grantIssuer{c, s}, DialSession: peer.DialPrivateSession, DialKnown: peer.DialPrivateKnown, DialPackets: peer.DialPrivatePackets})
 	if err != nil {
 		_ = peer.Close()
 		return nil, failure("internal", "Paperboat could not start private access on this phone. Restart the app.", err)

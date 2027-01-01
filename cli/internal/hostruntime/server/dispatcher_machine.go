@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
-	"log"
 	"maps"
 	"os"
 	"path/filepath"
@@ -18,6 +17,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/inbox"
 	"github.com/pinksaucepasta/paperboat/cli/internal/sharedfolder"
 	"github.com/pinksaucepasta/paperboat/cli/internal/transfername"
+	"github.com/pinksaucepasta/paperboat/shared/diagnosticlog"
 	"github.com/pinksaucepasta/paperboat/shared/machinechannel"
 	"github.com/pinksaucepasta/paperboat/shared/terminaldetails"
 )
@@ -101,7 +101,7 @@ func inboxFailure(stage string, err error) operation.Outcome {
 	case errors.Is(err, errInboxRange):
 		return failure("invalid_request")
 	}
-	log.Printf("inbox %s failed: %v", stage, err)
+	observeInbox("inbox_"+stage, err)
 	return failure(machinechannel.ErrorInboxUnavailable)
 }
 
@@ -162,7 +162,7 @@ func (a *inboxArchives) archive(root, id, name, etag string) (*sharedfolder.Arch
 	}
 	if a.sums != "" {
 		if err := a.keepSums(archive); err != nil {
-			log.Printf("crcs of an inbox folder are not kept: %v", err)
+			diagnosticlog.TryWarn("crcs of an inbox folder are not kept", "error", err)
 		}
 	}
 	a.keep(key, &inboxArchive{id: id, root: root, Archive: archive})

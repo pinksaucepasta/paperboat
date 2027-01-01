@@ -31,28 +31,9 @@ func (s *Service) mailTx(ctx context.Context, tx *db.Tx, to string, m mail) erro
 // NoticeTx tells a person that how they sign in changed, or that a machine was added: by mail, or in the console when there is no mail server or the
 // address is not confirmed.
 func (s *Service) NoticeTx(ctx context.Context, tx *db.Tx, userID, what string, more ...string) error {
-	var email string
-	var confirmed bool
-	if err := tx.QueryRow(ctx, `SELECT primary_email,email_verified FROM users WHERE id=$1`, userID).Scan(&email, &confirmed); err != nil {
+	mailed, err := s.mailNoticeTx(ctx, tx, userID, what, more)
+	if err != nil || mailed {
 		return err
-	}
-	ip := audit.ClientFrom(ctx).IP
-	mailOn, err := transactionalmail.OnTx(ctx, tx)
-	if err != nil {
-		return err
-	}
-	if mailOn && confirmed {
-		when := "This happened on " + transactionalmail.Time(time.Now())
-		if ip != "" {
-			when += " from " + ip
-		}
-		when = strings.Join(append([]string{when + "."}, more...), " ")
-		otherwise := "If this was not you, set a new password and sign out everywhere else, or ask the admin of your server."
-		if s.OutsideProvider {
-			otherwise = "If this was not you, sign out everywhere else and contact support."
-		}
-		return s.mailTx(ctx, tx, email, mail{what, transactionalmail.Content{Heading: what, Paragraphs: []string{when, otherwise},
-			Button: &transactionalmail.Button{Label: "Open Paperboat", URL: s.ConsoleOrigin}, Why: "You got this because something changed on your Paperboat account."}})
 	}
 	// The bell shows the time itself and has room for little: the address comes last, and a long text never stops the change.
 	otherwise := "Not you? Set a new password and sign out everywhere else, or ask your admin."
@@ -60,12 +41,43 @@ func (s *Service) NoticeTx(ctx context.Context, tx *db.Tx, userID, what string, 
 		otherwise = "Not you? Sign out everywhere else and contact support."
 	}
 	says := append(slices.Clone(more), otherwise)
-	if ip != "" {
+	if ip := audit.ClientFrom(ctx).IP; ip != "" {
 		says = append(says, "From "+ip+".")
 	}
 	_, err = tx.Exec(ctx, `INSERT INTO announcements(id,kind,title,body,severity,audience_kind,audience_value,starts_at,created_by,idempotency_key) VALUES($1,'notice',$2,$3,'warning','user',$4,now(),'system',$1)`,
 		"announcement_"+uuid.NewString(), what, announcements.Clip(strings.Join(says, " "), announcements.MaxBody), userID)
 	return err
+}
+
+// AdminPanelNoticeTx mails an admin that how they sign in to the admin panel changed. Never a notice in the console: the
+// panel has its own bell.
+func (s *Service) AdminPanelNoticeTx(ctx context.Context, tx *db.Tx, userID, what string, more ...string) error {
+	_, err := s.mailNoticeTx(ctx, tx, userID, what, more)
+	return err
+}
+
+// mailNoticeTx reports whether the notice could be mailed: there is a mail server and the address is confirmed.
+func (s *Service) mailNoticeTx(ctx context.Context, tx *db.Tx, userID, what string, more []string) (bool, error) {
+	var email string
+	var confirmed bool
+	if err := tx.QueryRow(ctx, `SELECT primary_email,email_verified FROM users WHERE id=$1`, userID).Scan(&email, &confirmed); err != nil {
+		return false, err
+	}
+	mailOn, err := transactionalmail.OnTx(ctx, tx)
+	if err != nil || !mailOn || !confirmed {
+		return false, err
+	}
+	when := "This happened on " + transactionalmail.Time(time.Now())
+	if ip := audit.ClientFrom(ctx).IP; ip != "" {
+		when += " from " + ip
+	}
+	when = strings.Join(append([]string{when + "."}, more...), " ")
+	otherwise := "If this was not you, set a new password and sign out everywhere else, or ask the admin of your server."
+	if s.OutsideProvider {
+		otherwise = "If this was not you, sign out everywhere else and contact support."
+	}
+	return true, s.mailTx(ctx, tx, email, mail{what, transactionalmail.Content{Heading: what, Paragraphs: []string{when, otherwise},
+		Button: &transactionalmail.Button{Label: "Open Paperboat", URL: s.ConsoleOrigin}, Why: "You got this because something changed on your Paperboat account."}})
 }
 
 func accountExistsMail(console string) mail {

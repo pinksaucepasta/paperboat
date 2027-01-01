@@ -35,6 +35,7 @@ type terminal struct {
 	ctx    context.Context
 	cancel context.CancelFunc
 	kick   chan struct{} // reconnect now (network back, app foregrounded, user tapped)
+	moved  atomic.Bool   // the kick is for a changed network
 	wrote  chan struct{} // wakes the writer: input or a new size waits to go out
 
 	stateMu     sync.Mutex // orders a link's "attached" with a drop's "reconnecting"
@@ -242,6 +243,7 @@ func (c *Core) TerminalReconnectAll() {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	for _, t := range c.terminals {
+		t.moved.Store(true)
 		t.reconnectNow()
 	}
 }
@@ -377,6 +379,7 @@ func (t *terminal) run(s *session) {
 				case <-t.ctx.Done():
 					return
 				case <-t.kick:
+					t.moved.Store(false)
 					t.state("reconnecting", "")
 					continue
 				}
@@ -490,7 +493,7 @@ func (t *terminal) supervisedBy(raw tunnel.Conn, reattach func(context.Context) 
 				t.redialing, t.redialAgain = false, false
 				t.redialMu.Unlock()
 				if again {
-					go conn.Redial() // the network moved while this link was being dialed, maybe on the old one
+					go conn.Redial("network_changed") // the network moved while this link was being dialed, maybe on the old one
 				}
 			}
 		}
@@ -508,6 +511,7 @@ func (t *terminal) wait(delay time.Duration) bool {
 	case <-t.ctx.Done():
 		return false
 	case <-t.kick:
+		t.moved.Store(false)
 		return true
 	case <-timer.C:
 		return true
@@ -532,7 +536,11 @@ func (t *terminal) pump(conn *tunnel.ReconnectingConn) (ended bool, code int) {
 				// While it is dialing there is no link to close; it redials again once that dial is done. Held across
 				// Redial, the lock keeps the supervisor from starting a dial unseen in between.
 				t.redialMu.Lock()
-				if t.redialing || !conn.Redial() {
+				why := "asked"
+				if t.moved.Swap(false) {
+					why = "network_changed"
+				}
+				if t.redialing || !conn.Redial(why) {
 					t.redialAgain = true
 				}
 				t.redialMu.Unlock()

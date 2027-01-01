@@ -1,8 +1,7 @@
-//go:build darwin || linux
-
 package tunnel
 
 import (
+	"runtime"
 	"strconv"
 	"strings"
 	"testing"
@@ -13,13 +12,16 @@ import (
 // The host serves a terminal on after every frame a client can send; one it did not list ended the connection.
 // A new opcode fails here until it has its frame.
 func TestHostKeepsTheTerminalAfterEveryClientFrame(t *testing.T) {
-	const kept = "printf 'PB_%s\\n' KEPT\n"
+	kept, filler := "printf 'PB_%s\\n' KEPT\n", ":\n"
+	if runtime.GOOS == "windows" {
+		kept, filler = "echo PB_^KEPT\r", "rem\r"
+	}
 	frames := map[byte]func(link *helperTerminalConn) ([]byte, error){
 		protocol.TerminalInputOpcode: func(link *helperTerminalConn) ([]byte, error) {
 			return protocol.EncodeTerminalInput(protocol.TerminalInputFrame{StreamID: link.streamID, Sequence: 1, Data: []byte(kept)}, nil)
 		},
 		protocol.TerminalInputZstdOpcode: func(link *helperTerminalConn) ([]byte, error) {
-			lines := strings.Repeat(":\n", 600) + kept // long enough to be compressed
+			lines := strings.Repeat(filler, 600) + kept // long enough to be compressed
 			return protocol.EncodeTerminalInputAdaptive(protocol.TerminalInputFrame{StreamID: link.streamID, Sequence: 1, Data: []byte(lines)}, nil)
 		},
 		protocol.TerminalACKOpcode: func(link *helperTerminalConn) ([]byte, error) {

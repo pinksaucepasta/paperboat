@@ -287,6 +287,43 @@ func (e *e2eCore) exitNode(check func(string, func() error), user, exit string) 
 		}
 		return nil
 	})
+	check("exit node: in use, it goes on while the server is away", func() error {
+		// One connection stays open all along and asks for the page only at the end.
+		const kept = 150
+		open := make(chan error, 1)
+		go func() {
+			out, err := e.run((kept+30)*time.Second, "docker", "exec", "-u", "pbt", e.ctr(user), "bash", "-c",
+				fmt.Sprintf("(sleep %d; printf 'GET / HTTP/1.0\\r\\n\\r\\n'; sleep 5) | timeout %d curl -sSN --proxy socks5h://%s telnet://%s:80", kept, kept+15, status.SOCKS5, internetSite))
+			if !strings.Contains(out, "web on e2e-print") {
+				open <- fmt.Errorf("the connection that was open did not last: %q %v", out, err)
+			}
+			close(open)
+		}()
+		var failed []string
+		for _, outage := range []time.Duration{15 * time.Second, 75 * time.Second} { // the second lasts until machines count as offline
+			if err := e.stopServer(); err != nil {
+				return err
+			}
+			for begin, back := time.Now(), false; time.Since(begin) < outage+30*time.Second; time.Sleep(3 * time.Second) {
+				if !back && time.Since(begin) >= outage {
+					if err := e.startServer(false); err != nil {
+						return err
+					}
+					back = true
+				}
+				start := time.Now()
+				if out, err := curl(internetSite); err != nil {
+					failed = append(failed, fmt.Sprintf("%s after a stop of %s: %v %s", start.Sub(begin).Round(time.Second), outage, err, strings.TrimSpace(out)))
+				} else if took := time.Since(start); took > 2*time.Second {
+					e.t.Logf("%s after a stop of %s: took %s", start.Sub(begin).Round(time.Second), outage, took)
+				}
+			}
+		}
+		if len(failed) > 0 {
+			return fmt.Errorf("%d connections failed: %s", len(failed), strings.Join(failed, "; "))
+		}
+		return <-open
+	})
 	check("exit node: nothing gets through once it is not offered", func() error {
 		if _, err := e.pb(user, "exit", "stop", exit); err != nil {
 			return err

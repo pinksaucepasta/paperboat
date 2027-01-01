@@ -23,6 +23,7 @@ const (
 	tcpTableHeaderLen              = 8        // dwNumEntries, padded to the rows' alignment
 	tcpRowOwnerModuleLen           = 160      // MIB_TCPROW_OWNER_MODULE
 	tcp6RowOwnerModuleLen          = 192      // MIB_TCP6ROW_OWNER_MODULE
+	tcpStateSynSent                = 3        // MIB_TCP_STATE_SYN_SENT
 	tcpStateEstablished            = 5        // MIB_TCP_STATE_ESTAB
 	tcpStateCloseWait              = 8        // MIB_TCP_STATE_CLOSE_WAIT; 6 and 7 are FIN_WAIT1 and FIN_WAIT2
 	maxTCPTableLen                 = 64 << 20 // about 400,000 connections
@@ -34,7 +35,8 @@ var getExtendedTCPTable = windows.NewLazySystemDLL("iphlpapi.dll").NewProc("GetE
 // when it did (FILETIME ticks).
 type tcpOwner struct {
 	socketOwner
-	bound int64
+	bound   int64
+	opening bool // SYN_SENT
 }
 
 // connectionOwnerSID is the SID of the OS user that owns the client end of an accepted loopback TCP connection.
@@ -95,27 +97,37 @@ func lookupTCPOwners(tuple socketTuple) ([]tcpOwner, error) {
 }
 
 func readTCPTable(family uint32) ([]byte, error) {
+	return readOwnerTable(getExtendedTCPTable, family, tcpTableOwnerModuleConnections)
+}
+
+// readOwnerTable reads a table of GetExtendedTcpTable or GetExtendedUdpTable.
+func readOwnerTable(read *windows.LazyProc, family, class uint32) ([]byte, error) {
 	size := uint32(64 << 10)
 	for range 4 {
 		table := make([]byte, size)
-		result, _, _ := getExtendedTCPTable.Call(uintptr(unsafe.Pointer(&table[0])), uintptr(unsafe.Pointer(&size)), 0, uintptr(family), tcpTableOwnerModuleConnections, 0)
+		result, _, _ := read.Call(uintptr(unsafe.Pointer(&table[0])), uintptr(unsafe.Pointer(&size)), 0, uintptr(family), uintptr(class), 0)
 		switch windows.Errno(result) {
 		case windows.ERROR_SUCCESS:
 			return table, nil
 		case windows.ERROR_INSUFFICIENT_BUFFER:
 			if size > maxTCPTableLen {
-				return nil, fmt.Errorf("the TCP connection table needs %d bytes", size)
+				return nil, fmt.Errorf("the connection table needs %d bytes", size)
 			}
 			size += size / 4 // connections opened before the next call still fit
 		default:
-			return nil, fmt.Errorf("read the TCP connection table: %w", windows.Errno(result))
+			return nil, fmt.Errorf("read the connection table: %w", windows.Errno(result))
 		}
 	}
-	return nil, errors.New("the TCP connection table kept growing")
+	return nil, errors.New("the connection table kept growing")
 }
 
 // matchTCPOwners returns the rows of a MIB_TCPTABLE_OWNER_MODULE whose connecting socket is tuple.
 func matchTCPOwners(table []byte, tuple socketTuple) ([]tcpOwner, error) {
+	return tcpOwners(table, tuple.Source.Addr().Is6(), func(row tcpOwner) bool { return row.Tuple == tuple })
+}
+
+// tcpOwners is the rows of a MIB_TCPTABLE_OWNER_MODULE, or of the IPv6 one, that wanted takes.
+func tcpOwners(table []byte, v6 bool, wanted func(tcpOwner) bool) ([]tcpOwner, error) {
 	if len(table) < tcpTableHeaderLen {
 		return nil, errors.New("short TCP connection table")
 	}
@@ -124,7 +136,7 @@ func matchTCPOwners(table []byte, tuple socketTuple) ([]tcpOwner, error) {
 	// Row layouts (tcpmib.h), little-endian words, addresses and ports in network byte order. IPv4: state, local
 	// address, local port, remote address, remote port, pid, bind time. IPv6: local address, scope, port, remote
 	// address, scope, port, state, pid, bind time.
-	length, v6 := tcpRowOwnerModuleLen, tuple.Source.Addr().Is6()
+	length := tcpRowOwnerModuleLen
 	if v6 {
 		length = tcp6RowOwnerModuleLen
 	}
@@ -145,13 +157,13 @@ func matchTCPOwners(table []byte, tuple socketTuple) ([]tcpOwner, error) {
 			remote = netip.AddrPortFrom(netip.AddrFrom4([4]byte(rows[12:16])), binary.BigEndian.Uint16(rows[16:18]))
 			state, pid, bound = binary.LittleEndian.Uint32(rows), binary.LittleEndian.Uint32(rows[20:]), int64(binary.LittleEndian.Uint64(rows[24:]))
 		}
-		if local != tuple.Source || remote != tuple.Destination {
-			continue
-		}
-		owners = append(owners, tcpOwner{bound: bound, socketOwner: socketOwner{
-			Tuple: tuple, UID: pid,
+		row := tcpOwner{bound: bound, opening: state == tcpStateSynSent, socketOwner: socketOwner{
+			Tuple: socketTuple{Source: local, Destination: remote}, UID: pid,
 			Established: state == tcpStateEstablished, Live: state >= tcpStateEstablished && state <= tcpStateCloseWait,
-		}})
+		}}
+		if wanted(row) {
+			owners = append(owners, row)
+		}
 	}
 	return owners, nil
 }

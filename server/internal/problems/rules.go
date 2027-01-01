@@ -200,6 +200,7 @@ type Finding struct {
 	Level                      Level
 	After                      time.Duration
 	Since                      time.Time // zero: now
+	Renews                     bool      // a later Since replaces the kept one: something was added to the problem
 }
 
 // clip shortens s to at most limit characters: names and causes come from machines, and the panel's fields are bounded.
@@ -549,12 +550,16 @@ func Advance(open []Problem, found []Finding, w World) Step {
 				next.Since = f.Since
 			}
 		}
+		// The database keeps microseconds.
+		if since := f.Since.Truncate(time.Microsecond); f.Renews && since.After(next.Since) {
+			next.Since = since
+		}
 		next.Key, next.Source, next.Title, next.Detail, next.Level = f.Key, f.Source, f.Title, f.Detail, f.Level
 		next.Shown = p.Shown || w.Now.Sub(next.Since) >= f.After
 		switch {
 		case !known:
 			step.Insert = append(step.Insert, next)
-		case p.Title != next.Title || p.Detail != next.Detail || p.Level != next.Level || p.Shown != next.Shown:
+		case p.Title != next.Title || p.Detail != next.Detail || p.Level != next.Level || p.Shown != next.Shown || !p.Since.Equal(next.Since):
 			step.Update = append(step.Update, next)
 		}
 	}

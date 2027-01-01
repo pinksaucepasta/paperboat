@@ -59,6 +59,7 @@ type Reporter struct {
 	mu                       sync.Mutex
 	explicit                 reporting.MinuteCounter // under mu
 	logs, metrics            bool
+	sentLines                map[string]time.Time // repeatedLine, under mu
 	rate                     float64
 	limits                   [3]signalLimit // under mu
 	fence                    reporting.Fence

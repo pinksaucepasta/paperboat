@@ -42,6 +42,8 @@ type PeerTerminalConfig struct {
 	// HearsChanges reports whether this daemon currently hears the server's changes (its machine events); a dial while
 	// it does not asks Paperboat first (tailnet.Authority.CatchUp). Nil: no event stream to judge by.
 	HearsChanges func() bool
+	// Background reports whether the app is off the screen, for the record of a lost link; nil in pb.
+	Background func() bool
 }
 
 // PeerTerminalTunnel owns native client authority and sessions for the daemon.
@@ -196,9 +198,13 @@ func (t *PeerTerminalTunnel) InvalidateMachine(machineID string) {
 }
 
 func (t *PeerTerminalTunnel) Dial(ctx context.Context, info resolver.ConnectInfo) (Conn, error) {
-	return t.dial(ctx, info, "terminal", peerApplication{helper: func(attachCtx context.Context, message helperMessageConnection, target *resolver.TerminalTarget) (Conn, error) {
+	conn, err := t.dial(ctx, info, "terminal", peerApplication{helper: func(attachCtx context.Context, message helperMessageConnection, target *resolver.TerminalTarget) (Conn, error) {
 		return newInitializedHelperTerminalConn(attachCtx, message, target, t.outputQueueChunks())
 	}})
+	if link, ok := conn.(*cursorTerminal); ok {
+		go link.reportLoss(info.MachineID, func() string { return t.NativeTransport().PathTo(info.MachineID) }, t.config.Background)
+	}
+	return conn, err
 }
 
 func (t *PeerTerminalTunnel) dial(ctx context.Context, info resolver.ConnectInfo, consumer string, application peerApplication) (Conn, error) {

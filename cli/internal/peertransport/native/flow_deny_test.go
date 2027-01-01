@@ -3,6 +3,7 @@ package native
 import (
 	"context"
 	"encoding/base64"
+	"encoding/json"
 	"errors"
 	"io"
 	"net"
@@ -10,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/pinksaucepasta/paperboat/cli/internal/nativeprivate"
 	"github.com/pinksaucepasta/paperboat/cli/internal/peertransport/streamauth"
 	"github.com/pinksaucepasta/paperboat/cli/internal/peertransport/tailnet"
 )
@@ -131,5 +133,44 @@ func TestCredentialWorkspace(t *testing.T) {
 		if got := credentialWorkspace(bad); got != "" {
 			t.Errorf("workspace of %q = %q", bad, got)
 		}
+	}
+}
+
+// Without a credential, a stream asks for one more destination of an exit node in use: only for the login and account the
+// session proved, only through this machine, and never for a port or service of it.
+func TestOfflineExitNamesTheProvenPeer(t *testing.T) {
+	exit := func(change func(*nativeprivate.Binding)) []byte {
+		binding, err := nativeprivate.Decode([]byte(flowTestBinding), time.Time{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		binding.ResourceKind, binding.RouteID, binding.TargetAddress, binding.ExpiresAt = nativeprivate.KindExit, "tcp:443", "example.com:443", time.Now().Add(time.Minute)
+		change(&binding)
+		raw, _ := json.Marshal(binding)
+		return raw
+	}
+	self := tailnet.NetworkBinding{MachineID: "machine_1"}
+	session := &Session{owner: &Owner{}, peerID: "cli_1", binding: tailnet.NetworkBinding{AccountID: "user_1", EndpointID: "cli_1"}}
+	for name, tc := range map[string]struct {
+		target []byte
+		want   string
+	}{
+		"its own exit access": {exit(func(*nativeprivate.Binding) {}), ""},
+		"another login":       {exit(func(b *nativeprivate.Binding) { b.CLIClientSessionID = "cli_2" }), DenyScope},
+		"another account":     {exit(func(b *nativeprivate.Binding) { b.UserID = "user_2" }), DenyScope},
+		"another machine":     {exit(func(b *nativeprivate.Binding) { b.ResourceID, b.OwnerEndpointID = "machine_2", "machine_2" }), DenyScope},
+		"a port of it":        {[]byte(flowTestBinding), DenyScope},
+		"a late one":          {exit(func(b *nativeprivate.Binding) { b.ExpiresAt = time.Now().Add(-time.Minute) }), DenyHeaderInvalid},
+	} {
+		header, err := streamauth.NewOfflineExit("operation_1", "stream_1", time.Now().Add(time.Minute), 1<<20, tc.target)
+		if err != nil {
+			t.Fatal(name, err)
+		}
+		host, client := net.Pipe()
+		conn, reason, err := session.acceptOfflineExit(host, header, self)
+		if reason != tc.want || (err == nil) != (tc.want == "") || (conn != nil) != (tc.want == "") {
+			t.Errorf("%s: reason %q, error %v, want %q", name, reason, err, tc.want)
+		}
+		_, _ = host.Close(), client.Close()
 	}
 }

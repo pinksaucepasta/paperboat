@@ -25,6 +25,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/installsource"
 	"github.com/pinksaucepasta/paperboat/cli/internal/localapi"
 	"github.com/pinksaucepasta/paperboat/cli/internal/localdaemon"
+	"github.com/pinksaucepasta/paperboat/cli/internal/ownedpaths"
 	"github.com/pinksaucepasta/paperboat/cli/internal/shorttemp"
 	"github.com/pinksaucepasta/paperboat/cli/internal/windows/elevation"
 	"github.com/pinksaucepasta/paperboat/shared/supportref"
@@ -541,7 +542,7 @@ func TestRemovePathPreservingIsCaseInsensitiveOnWindows(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(root, "Config.json"), []byte("remove"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := removePathPreserving(strings.ToUpper(root), []string{strings.ToLower(inboxPath)}); err != nil {
+	if err := ownedpaths.Remove(strings.ToUpper(root), []string{strings.ToLower(inboxPath)}); err != nil {
 		t.Fatal(err)
 	}
 	if content, err := os.ReadFile(sentinel); err != nil || string(content) != "keep" {
@@ -553,7 +554,7 @@ func TestRemovePathPreservingIsCaseInsensitiveOnWindows(t *testing.T) {
 }
 
 func TestFilesystemRootRejectsWindowsDriveAndUNCShare(t *testing.T) {
-	if !filesystemRoot(`C:\`) || !filesystemRoot(`\\server\share\`) || filesystemRoot(`C:\Paperboat`) {
+	if !ownedpaths.FilesystemRoot(`C:\`) || !ownedpaths.FilesystemRoot(`\\server\share\`) || ownedpaths.FilesystemRoot(`C:\Paperboat`) {
 		t.Fatal("Windows filesystem-root detection accepted a destructive cleanup target")
 	}
 }

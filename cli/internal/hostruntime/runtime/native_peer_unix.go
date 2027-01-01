@@ -736,7 +736,23 @@ func (s *productionNativePeerService) Quiesce(ctx context.Context) error {
 	return generation.apps.Quiesce(ctx)
 }
 
-func (s *productionNativePeerService) serveStream(ctx context.Context, header streamauth.Header, stream net.Conn) error {
+// reportLostPeerTerminal records a terminal stream that the network or the other device ended, which the worker behind
+// this carrier sees only as a closed connection. The worker records what the host itself refused.
+func reportLostPeerTerminal(ctx context.Context, terminal string, started time.Time, err error) {
+	if native.StreamGivenUp(err) {
+		return
+	}
+	switch reason := errorreport.LinkEndReason(err); reason {
+	case "no_reply", "other_process", "reset", "refused":
+		errorreport.Current().CaptureLinkLoss(ctx, terminal, errorreport.LinkLoss{Reason: reason, Path: native.PathFromContext(ctx), Up: time.Since(started), Silent: -1}, err)
+	}
+}
+
+func (s *productionNativePeerService) serveStream(ctx context.Context, header streamauth.Header, stream net.Conn) (serveErr error) {
+	if s.config.dispatch != nil && header.Consumer == "terminal" {
+		started := time.Now()
+		defer func() { reportLostPeerTerminal(ctx, header.OperationID, started, serveErr) }()
+	}
 	if s.config.dispatch != nil && header.Consumer != "ssh" {
 		var remote net.Conn
 		var err error

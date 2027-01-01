@@ -325,7 +325,7 @@ func TestReconnectingConnRedialReplacesTheConnection(t *testing.T) {
 		reconnects.Add(1)
 		return second, nil
 	})
-	c.Redial()
+	c.Redial("asked")
 	got, err := io.ReadAll(c)
 	if err != nil {
 		t.Fatal(err)
@@ -830,7 +830,7 @@ func TestReconnectingConnClosesAProbeThatStoredDuringTheSupervisorsRedial(t *tes
 		return second, nil
 	})
 	defer c.Close()
-	c.Redial() // the supervisor leaves the first link and redials
+	c.Redial("asked") // the supervisor leaves the first link and redials
 	<-dialing
 	c.probed.Store(&probedLink{stalled: first, conn: stale}) // the probe stores its link in that window
 	close(release)

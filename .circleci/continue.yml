@@ -123,7 +123,7 @@ jobs:
           command: |
             set -o pipefail
             mkdir -p /tmp/ci-output /tmp/ci-results
-            tools/ci/job.sh << parameters.job >> 2>&1 | tee /tmp/ci-output/ci-job.log
+            tools/ci/job.sh << parameters.job >> 2>&1 | tee /tmp/ci-output/job.log
       # Only what this run (and the 2 h before it) used is saved: Go refreshes an entry's mtime on use when it is over 1 h old, so the
       # entries nobody read in this run are older than the restore time. Without this every run only adds objects (12 -> 24 GiB filled the disk).
       - run:
@@ -218,6 +218,8 @@ workflows:
       - ci: {name: e2e-update-access, job: e2e, run: "^TestE2EUpdateAccess$"} # between two updates: new streams, access taken away on the old worker, workers killed
       - ci: {name: e2e-relay-restart, job: e2e, run: "^TestE2ERelayRestart$"} # an idle terminal and pb ssh through a relay deploy, direct and relayed
       - ci: {name: e2e-bad-network, job: e2e, run: "^TestE2EBadNetwork$"} # typing into open terminals, direct and relayed, through loss, gaps, a new address, kills and a flood
+      - ci: {name: e2e-app-core, job: e2e, run: "^TestE2EAppCore$"} # the phone app's own core against the real server and a real computer
+      - ci: {name: e2e-device-tunnel, job: e2e, run: "^TestE2EDeviceTunnel$"} # a device without pb behind one machine, all names under a domain
       - ci: {name: e2e-multi, job: e2e-multi} # server/ee/e2e/multi/run.sh: install one-liner in containers, 3 server instances
       - ci:
           name: skip-audit
@@ -226,7 +228,7 @@ workflows:
           events: true
           requires: [shared, cli-lint, cli-extras, cli-shard-1, cli-shard-2, cli-shard-3, cli-shard-4, cli-shard-5, relay, edge, helper-shard-1, helper-shard-2, helper-shard-3, helper-shard-4, helper-shard-5, server-lint, server-shard-1, server-shard-2, server-shard-3, server-shard-4]
       - gate:
-          requires: [shared, cli-lint, cli-extras, cli-shard-1, cli-shard-2, cli-shard-3, cli-shard-4, cli-shard-5, relay, edge, helper-shard-1, helper-shard-2, helper-shard-3, helper-shard-4, helper-shard-5, server-lint, server-shard-1, server-shard-2, server-shard-3, server-shard-4, scim, console-shard-1, console-shard-2, console-shard-3, console-shard-4, admin, core-web, smoke, policy, e2e-shard-1, e2e-shard-2, e2e-shard-3, e2e-shard-4, e2e-shard-5, e2e-services, e2e-team-services, e2e-private-udp, e2e-scoped-token, e2e-console-tunnel, e2e-edge-moves, e2e-shared-node, e2e-core-edition, e2e-update-streams, e2e-update-idle-streams, e2e-update-access, e2e-relay-restart, e2e-bad-network, e2e-multi, skip-audit]
+          requires: [shared, cli-lint, cli-extras, cli-shard-1, cli-shard-2, cli-shard-3, cli-shard-4, cli-shard-5, relay, edge, helper-shard-1, helper-shard-2, helper-shard-3, helper-shard-4, helper-shard-5, server-lint, server-shard-1, server-shard-2, server-shard-3, server-shard-4, scim, console-shard-1, console-shard-2, console-shard-3, console-shard-4, admin, core-web, smoke, policy, e2e-shard-1, e2e-shard-2, e2e-shard-3, e2e-shard-4, e2e-shard-5, e2e-services, e2e-team-services, e2e-private-udp, e2e-scoped-token, e2e-console-tunnel, e2e-edge-moves, e2e-shared-node, e2e-core-edition, e2e-update-streams, e2e-update-idle-streams, e2e-update-access, e2e-relay-restart, e2e-bad-network, e2e-app-core, e2e-device-tunnel, e2e-multi, skip-audit]
   skip:
     when:
       and:

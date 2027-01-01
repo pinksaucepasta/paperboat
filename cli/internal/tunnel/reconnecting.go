@@ -684,9 +684,10 @@ func (c *ReconnectingConn) CloseWrite() error {
 func (c *ReconnectingConn) Wait() (int, error) { r := <-c.done; return r.code, r.err }
 
 // Redial replaces the current connection with a fresh one from the reconnect function, as after a
-// lost transport, for example when the terminal's authorization changed. Output resumes at the cursor.
+// lost transport, for example when the terminal's authorization changed. Output resumes at the cursor;
+// why is for the record of the old link.
 // It reports false when there was no link to close: one is being dialed already, or the terminal is done.
-func (c *ReconnectingConn) Redial() bool {
+func (c *ReconnectingConn) Redial(why string) bool {
 	c.mu.Lock()
 	conn := c.current
 	if conn != nil {
@@ -695,6 +696,9 @@ func (c *ReconnectingConn) Redial() bool {
 	c.mu.Unlock()
 	if conn == nil {
 		return false
+	}
+	if link, ok := conn.(*cursorTerminal); ok {
+		link.redialed.Store(&why)
 	}
 	_ = conn.Close()
 	return true

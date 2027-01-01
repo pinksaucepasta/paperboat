@@ -114,7 +114,7 @@ func refuseCaller(to net.Addr, uid uint32, cause error) {
 	}
 	callerRefusals.Unlock()
 	if log {
-		slog.Warn("local access refused: "+text, "reason", reason, "error", cause)
+		slog.Warn("local access refused", "reason", reason, "error", cause)
 	}
 }
 

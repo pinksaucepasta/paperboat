@@ -11,6 +11,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/tunnellease"
 	"github.com/pinksaucepasta/paperboat/cli/internal/lanroute"
 	"github.com/pinksaucepasta/paperboat/cli/internal/udplink"
@@ -139,7 +140,8 @@ func (v *vpnStack) newUDPTarget(owner string, port int, open udplink.Open) *udpT
 	target := &udpTarget{clients: map[netip.AddrPort]*udpClient{}, free: free}
 	target.link = udplink.New(v.ctx, func(ctx context.Context, handler udpflow.Handler) (udplink.Packets, error) {
 		packets, err := open(ctx, handler)
-		if owner != "" && (errors.Is(err, tunnellease.ErrPrivateTCPAccessForbidden) || errors.Is(err, lanroute.ErrNoAccess) || errors.Is(err, lanroute.ErrNotPublished)) {
+		var refused *api.APIError
+		if owner != "" && (errors.As(err, &refused) && refused.Code == "machine_offline" || errors.Is(err, tunnellease.ErrPrivateTCPAccessForbidden) || errors.Is(err, lanroute.ErrNoAccess) || errors.Is(err, lanroute.ErrNotPublished)) {
 			v.guard.refuse(owner, udpGuardPort(port))
 		}
 		return packets, err

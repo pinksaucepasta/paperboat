@@ -34,7 +34,7 @@ func (s *layerEnvironmentService) restoreAnswers(ctx context.Context) {
 		}
 		answers, err := envinject.ReadAnswers(context.WithoutCancel(ctx), s.answersFile(), keys)
 		if err != nil {
-			slog.Warn("the ENV answers kept from before the restart cannot be used", "error", err.Error())
+			slog.Warn("the ENV answers kept from before the restart cannot be used", "error", err)
 			return
 		}
 		s.lookupMu.Lock()
@@ -104,7 +104,7 @@ func (s *layerEnvironmentService) saveAnswers() {
 	}
 	if len(answers) == 0 {
 		if err := os.Remove(s.answersFile()); err != nil && !errors.Is(err, os.ErrNotExist) {
-			slog.Warn("the ENV answers kept for a restart could not be removed", "error", err.Error())
+			slog.Warn("the ENV answers kept for a restart could not be removed", "error", err)
 			return
 		}
 		s.savedLayers = raw
@@ -115,7 +115,7 @@ func (s *layerEnvironmentService) saveAnswers() {
 		err = envinject.WriteAnswers(context.Background(), s.answersFile(), keys, answers)
 	}
 	if err != nil {
-		slog.Warn("the ENV answers could not be kept for a restart", "error", err.Error())
+		slog.Warn("the ENV answers could not be kept for a restart", "error", err)
 		_ = os.Remove(s.answersFile()) // an older answer must not come back
 		s.savedLayers = nil
 		return

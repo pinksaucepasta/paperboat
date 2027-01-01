@@ -264,7 +264,6 @@ func TestStatusBarConfigCommandsPersistValidatePreviewAndReset(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "config.json")
 	for _, args := range [][]string{
 		{"--config", path, "config", "status-bar", "set", "theme", "dark"},
-		{"--config", path, "config", "status-bar", "set", "privacy", "true"},
 		{"--config", path, "config", "status-bar", "set", "center", "none"},
 		{"--config", path, "config", "status-bar", "set", "right", "activity,connection"},
 	} {
@@ -276,7 +275,7 @@ func TestStatusBarConfigCommandsPersistValidatePreviewAndReset(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cfg.StatusBar.Theme != "dark" || !cfg.StatusBar.Privacy || strings.Join(cfg.StatusBar.Right, ",") != "activity,connection" {
+	if cfg.StatusBar.Theme != "dark" || strings.Join(cfg.StatusBar.Right, ",") != "activity,connection" {
 		t.Fatalf("persisted status bar = %+v", cfg.StatusBar)
 	}
 	var preview bytes.Buffer
@@ -294,8 +293,33 @@ func TestStatusBarConfigCommandsPersistValidatePreviewAndReset(t *testing.T) {
 		t.Fatalf("reset exited %d", code)
 	}
 	cfg, err = config.Load(path)
-	if err != nil || cfg.StatusBar.Theme != config.DefaultStatusBarTheme || cfg.StatusBar.Privacy {
+	if err != nil || cfg.StatusBar.Theme != config.DefaultStatusBarTheme {
 		t.Fatalf("reset status bar = %+v err=%v", cfg.StatusBar, err)
+	}
+}
+
+func TestWrongStatusBarValueDoesNotStopPBAndResetRepairsIt(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.json")
+	if err := os.WriteFile(path, []byte(`{"status_bar":{"left":["unknown"]}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	pb := func(args ...string) (int, string) {
+		var output bytes.Buffer
+		code := run(context.Background(), append([]string{"--config", path, "config", "status-bar"}, args...), &output, &output)
+		return code, output.String()
+	}
+	if code, output := pb("show"); code != 0 {
+		t.Fatalf("show exited %d: %q", code, output)
+	}
+	if code, output := pb("set", "theme", "dark"); code != 2 || !strings.Contains(output, "pb config status-bar reset") {
+		t.Fatalf("set exited %d: %q", code, output)
+	}
+	if code, output := pb("reset"); code != 0 {
+		t.Fatalf("reset exited %d: %q", code, output)
+	}
+	cfg, err := config.Load(path)
+	if err != nil || cfg.StatusBarProblem() != nil {
+		t.Fatalf("not repaired: %v %v", cfg.StatusBarProblem(), err)
 	}
 }
 

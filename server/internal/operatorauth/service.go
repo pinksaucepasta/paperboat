@@ -67,7 +67,7 @@ type Service struct {
 	// Changed runs when an operator who is an account changes how they sign in: it ends the account's other sign-ins and
 	// tells the person. Set with OwnAccounts.
 	Changed func(ctx context.Context, tx *db.Tx, userID string) error
-	// Notice tells an operator who is an account what changed about their sign-in (signin.Service.NoticeTx). Set with OwnAccounts.
+	// Notice mails an operator who is an account what changed about their sign-in (signin.Service.AdminPanelNoticeTx). Set with OwnAccounts.
 	Notice func(ctx context.Context, tx *db.Tx, userID, what string, more ...string) error
 	// Passkeys are the admin panel's; nil where none can belong to its address.
 	Passkeys *passkeys.App

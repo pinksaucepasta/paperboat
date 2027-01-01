@@ -322,8 +322,11 @@ func watchStreamSetup(ctx context.Context, connection net.Conn) func() {
 type peerStreamConn struct {
 	net.Conn
 	reader io.ReadCloser
+	// exitNode is the exit node the stream goes through, or "".
+	exitNode string
 }
 
+func (c *peerStreamConn) ExitNode() string               { return c.exitNode }
 func (c *peerStreamConn) Read(value []byte) (int, error) { return c.reader.Read(value) }
 func (c *peerStreamConn) Close() error                   { return errors.Join(c.Conn.Close(), c.reader.Close()) }
 func (c *peerStreamConn) CloseWrite() error {

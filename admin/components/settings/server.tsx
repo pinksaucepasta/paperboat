@@ -12,6 +12,8 @@ import { useFeature } from "@/lib/api"
 /** The server's settings: what changes here at once, each its own block, then what was set during setup. */
 export function Server() {
   const own = useFeature("own_accounts")
+  // Only pbh writes the settings file that "Set during setup" reads.
+  const pbh = useFeature("pbh")
   return (
     <>
       <MailServer />
@@ -20,7 +22,7 @@ export function Server() {
       <FileStorage />
       <Backups />
       {own && <LogDays />}
-      {own && <SetupSettings />}
+      {own && pbh && <SetupSettings />}
     </>
   )
 }

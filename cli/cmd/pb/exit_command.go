@@ -231,7 +231,11 @@ func onThisComputer(ctx context.Context, status exitnode.Status) exitnode.Status
 	}
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
-	return status.OnThisComputer(hostDependenciesOf(ctx).localProxy(ctx))
+	status = status.OnThisComputer(hostDependenciesOf(ctx).localProxy(ctx))
+	if guard, err := installDependenciesOf(ctx).guardStatus(ctx); err == nil && guard.StillDirect && status.State == exitnode.Active {
+		status.Line += " Some connections that were open before may still go directly: close and reopen the program to end them."
+	}
+	return status
 }
 
 // readLocalProxy reads the system proxy setting of this OS user and the address of their local proxy.

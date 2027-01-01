@@ -304,7 +304,7 @@ func joinSharedTerminal(c *cobra.Command, args []string) error {
 		go watchSharedRole(c.Context(), sharedRoleInterval, func(ctx context.Context) (bool, error) {
 			state, err := client.TerminalSharing(ctx, id)
 			return state.Role == "viewer", err
-		}, viewOnly.Load, func() { conn.Redial() })
+		}, viewOnly.Load, func() { conn.Redial("asked") })
 	}
 	return runSharedTerminal(c, d, conn, viewOnly.Load)
 }
@@ -315,7 +315,7 @@ func runSharedTerminal(c *cobra.Command, d *deps, conn *tunnel.ReconnectingConn,
 	opts = append(opts, session.WithReadOnlyWhile(viewOnly))
 	// sharedInputSink offers only Write and Close of the escapes, which have no paste handling behind them here.
 	code, err := runEscapableSession(c.Context(), conn, func() { _ = conn.Close() }, func(detach func()) io.WriteCloser {
-		return sharedInputSink{&escapeInput{out: conn, reconnect: func() { conn.Redial() }, disconnect: detach, lineStart: true}}
+		return sharedInputSink{&escapeInput{out: conn, reconnect: func() { conn.Redial("asked") }, disconnect: detach, lineStart: true}}
 	}, opts...)
 	if err != nil {
 		return joinedTerminalEnd(err)

@@ -1,10 +1,10 @@
 import { reportFailure } from "./report.ts"
 import { readSnapshot } from "./store.ts"
-import type { Incident, Maintenance, PublicComponent, Snapshot } from "./types.ts"
+import type { Incident, Maintenance, PublicComponent, Snapshot, UptimeDay } from "./types.ts"
 
 // Atlassian Statuspage's public v2 API (https://developer.statuspage.io/), read-only, so the tools that already read
 // githubstatus.com or cloudflarestatus.com read this page unchanged. test/statuspage.test.ts holds the shape against a recorded githubstatus response.
-// Mapping: our components are Statuspage components, our incidents are incidents, our maintenance windows are scheduled maintenances.
+// Mapping: our components are Statuspage components (one with regions is a group of them), our incidents are incidents, our maintenance windows are scheduled maintenances.
 
 const LIMIT = 50 // Statuspage lists the latest 50 incidents and maintenances
 const CORS = { "access-control-allow-origin": "*", "access-control-allow-methods": "GET, HEAD, OPTIONS" }
@@ -35,27 +35,44 @@ export function indicator(states: string[], incidentOpen: boolean): keyof typeof
 export function bodies(snap: Snapshot, origin: string, now: number) {
   const page = { id: "paperboat", name: "Paperboat", url: origin, time_zone: "Etc/UTC", updated_at: iso(snap.at) }
   const comps = snap.public.components.flatMap((c) => (c.state === "new" ? [] : [{ ...c, state: c.state }])) // a component still collecting data is not published yet
-  const components = comps.map((c, i) => ({
+  const entry = (
+    c: { id: string; name: string; state: keyof typeof STATUS },
+    at: { days: UptimeDay[]; since: number },
+    position: number,
+    description: string | null,
+    group_id: string | null,
+    group: boolean,
+  ) => ({
     id: c.id,
     name: c.name,
     status: STATUS[c.state],
-    created_at: iso(c.days.length ? Date.parse(c.days[0].day) : c.since),
-    updated_at: iso(c.since),
-    position: i + 1,
-    description: c.note,
+    created_at: iso(at.days.length ? Date.parse(at.days[0].day) : at.since),
+    updated_at: iso(at.since),
+    position,
+    description,
     showcase: true,
     start_date: null,
-    group_id: null,
+    group_id,
     page_id: page.id,
-    group: false,
+    group,
     only_show_if_degraded: false,
-  }))
-  const byId = new Map(components.map((c) => [c.id, c]))
+  })
+  // A component with regions is a group, as Statuspage has it: the group, then its regions with group_id, numbered within it.
+  const byId = new Map<string, ReturnType<typeof entry>>()
+  const components = comps.flatMap((c, i) => {
+    const regions = c.units.flatMap((u) =>
+      u.days && u.state !== "new" ? [{ ...u, state: u.state, days: u.days }] : [],
+    )
+    const own = entry(c, c, i + 1, c.note, null, regions.length > 0)
+    byId.set(c.id, own)
+    const children = regions.map((r, n) => entry(r, { days: r.days, since: r.since! }, n + 1, null, c.id, false))
+    return [children.length ? { ...own, components: children.map((r) => r.id) } : own, ...children]
+  })
   const mine = (ids: string[]) => ids.flatMap((id) => byId.get(id) ?? [])
 
   const incident = (i: Incident) => {
     const affected = mine(i.components)
-    const status = (c: (typeof components)[number]) => (i.resolved === null ? c.status : "operational")
+    const status = (c: ReturnType<typeof entry>) => (i.resolved === null ? c.status : "operational")
     const monitoring = i.updates.filter((u) => u.status === "monitoring").map((u) => u.ts)
     return {
       id: i.id,

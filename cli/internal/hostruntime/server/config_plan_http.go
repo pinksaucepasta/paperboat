@@ -4,11 +4,11 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"log"
 	"net/http"
 	"strings"
 	"time"
 
+	"github.com/pinksaucepasta/paperboat/cli/internal/errorreport"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/auth"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/configsync"
 	wire "github.com/pinksaucepasta/paperboat/shared/configsync"
@@ -45,7 +45,7 @@ func NewConfigPlanHandler(authorizer AuthorizerFactory, machineID string, plan C
 		case errors.As(err, &refused):
 			status, answer = http.StatusUnprocessableEntity, map[string]any{"error": map[string]any{"status": http.StatusConflict, "code": "config_sync_refused", "message": refused.Message}}
 		case err != nil:
-			log.Printf("config plan failed: %v", err)
+			errorreport.Current().ObserveFailure(ctx, "paperboat-daemon", "config", "config_plan", "config_sync_failed", err)
 			status, answer = http.StatusBadGateway, map[string]any{"error": map[string]any{"code": "config_plan_failed", "message": "The machine could not work out its config sync."}}
 		}
 		writer.Header().Set("Content-Type", "application/json")

@@ -117,7 +117,7 @@ The console is quiet, fast and obvious. These rules come from product review; fo
 - `../tools/ci/web-loading.mjs` opens every page, tab and dialog of the console and the admin panel with slow answers and
   fails when a frame on the way is laid out differently from the loaded page, when something jumps, or when a page the
   browser already knows shows a placeholder. CI runs it with the console and admin jobs;
-  `tools/circle-test.sh console -run loading` runs it alone.
+  `RUN=loading tools/ci/job.sh console` runs it alone.
 - `tools/check-skeletons.mjs` covers the static shell without JavaScript, and reads that are refused.
 
 ## Aligning things with text

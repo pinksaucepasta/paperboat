@@ -55,6 +55,16 @@ export function parseQuiet(body: unknown): Set<string> {
   return new Set((Array.isArray(list) ? list : []).filter((n): n is string => short(n, 128)).slice(0, MAX_NODES))
 }
 
+/** The region's name as people read it. A region made by installing a node is named by its id ("europe", "us-west-1") until somebody renames it in the admin panel. */
+export function regionName(id: string, name: string): string {
+  if (name !== id) return name
+  return id
+    .split(/[-_]+/)
+    .filter(Boolean)
+    .map((w) => (w.length <= 2 ? w.toUpperCase() : w[0].toUpperCase() + w.slice(1)))
+    .join(" ")
+}
+
 /** Fetch the managed node inventory once a minute; a failed fetch keeps the last list (the probes and the page go on with it). `stored`: the list as the database has it, so an unchanged one is not written again. `quiet`: the nodes the server has not heard from. */
 export async function refreshNodes(
   env: Env,
@@ -185,14 +195,17 @@ export function withNodes(base: Catalog, nodes: StatusNode[], devices: string[] 
       const mine = each(spec.vantage).flatMap((v) =>
         nodes
           .filter((n) => n.role === spec.role)
-          .map((n): UnitSpec => ({
-            id: nodeUnitId(n, v),
-            name: `${n.region_name} · ${n.name || n.id}`,
-            vantage: v,
-            slowMs: spec.slowMs,
-            host: { region: n.region, region_name: n.region_name },
-            ...(spec.vantage === DEVICE ? { device: v } : {}),
-          })),
+          .map((n): UnitSpec => {
+            const region_name = regionName(n.region, n.region_name)
+            return {
+              id: nodeUnitId(n, v),
+              name: `${region_name} · ${n.name || n.id}`,
+              vantage: v,
+              slowMs: spec.slowMs,
+              host: { region: n.region, region_name },
+              ...(spec.vantage === DEVICE ? { device: v } : {}),
+            }
+          }),
       )
       return { ...c, units: [...fixed, ...mine] }
     }),

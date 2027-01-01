@@ -100,7 +100,7 @@ func (s *runtimeObservationSender) authorizeNativePrivate(ctx context.Context, b
 	defer cancel()
 	token, err := s.tokens.Token(callCtx)
 	if err != nil {
-		return nativePrivateAuthority{}, err
+		return nativePrivateAuthority{}, refusal(err)
 	}
 	operation, err := s.operationID()
 	if err != nil {
@@ -119,7 +119,7 @@ func (s *runtimeObservationSender) authorizeNativePrivate(ctx context.Context, b
 	req.Header.Set("Content-Type", "application/json")
 	resp, err := s.client.Do(req)
 	if err != nil {
-		return nativePrivateAuthority{}, err
+		return nativePrivateAuthority{}, refusal(err)
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode == http.StatusForbidden || resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusNotFound {
@@ -136,6 +136,15 @@ func (s *runtimeObservationSender) authorizeNativePrivate(ctx context.Context, b
 		return nativePrivateAuthority{}, errMachineServiceAuthorityInvalid
 	}
 	return result.Data, nil
+}
+
+// refusal is ErrRevoked for a request held back because the server just refused this machine's sign-in: that is its answer, not
+// an outage.
+func refusal(err error) error {
+	if errors.Is(err, api.ErrUnauthenticated) {
+		return errors.Join(admission.ErrRevoked, err)
+	}
+	return err
 }
 
 // machineServiceAnnounced reports whether the announced set holds the loopback target address

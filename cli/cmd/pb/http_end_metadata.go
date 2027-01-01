@@ -1,6 +1,7 @@
 package main
 
 import (
+	"github.com/pinksaucepasta/paperboat/cli/internal/diagnostics"
 	"log/slog"
 	"runtime"
 	"strings"
@@ -21,7 +22,7 @@ func retainHTTPEnd(record slog.Record, fields map[string]string) bool {
 	names := map[string]string{"server": "stage", "status": "http_status", "code": "reason", "duration_ms": "duration_ms", "suppressed": "dropped"}
 	record.Attrs(func(attr slog.Attr) bool {
 		if name := names[attr.Key]; name != "" {
-			if value := attr.Value.String(); value != "" && sourceIdentifier(value, 128) == value {
+			if value := attr.Value.String(); value != "" && diagnostics.SourceIdentifier(value, 128) == value {
 				fields[name] = value
 			}
 		}

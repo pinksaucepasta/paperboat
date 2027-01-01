@@ -34,7 +34,7 @@ func registerOperatorMFA(mux *http.ServeMux, opts Options) {
 			}
 			out, full, err := run(r, operatorCookie(r), r.Header.Get("X-CSRF-Token"), code)
 			if err != nil {
-				writeOperatorMFAError(w, r, err)
+				writeOperatorMFAError(w, r, err, opts.Features)
 				return
 			}
 			if full.Token != "" { // the pending session became this one
@@ -86,7 +86,7 @@ func registerOperatorMFA(mux *http.ServeMux, opts Options) {
 			return
 		}
 		if err := service.Rename(r.Context(), operatorCookie(r), r.Header.Get("X-CSRF-Token"), body.Name); err != nil {
-			writeOperatorMFAError(w, r, err)
+			writeOperatorMFAError(w, r, err, opts.Features)
 			return
 		}
 		w.WriteHeader(http.StatusNoContent)
@@ -106,7 +106,7 @@ func registerOperatorMFA(mux *http.ServeMux, opts Options) {
 			return
 		}
 		if err := service.ChangePassword(r.Context(), operatorCookie(r), r.Header.Get("X-CSRF-Token"), body.Password, body.NewPassword, body.Code); err != nil {
-			writeOperatorMFAError(w, r, err)
+			writeOperatorMFAError(w, r, err, opts.Features)
 			return
 		}
 		w.WriteHeader(http.StatusNoContent)
@@ -124,8 +124,8 @@ func operatorSecretBody(w http.ResponseWriter, r *http.Request, limit int64, int
 const operatorNameMessage = "Enter a name of 1 to 80 characters."
 const operatorLockedMessage = "Too many wrong codes or passwords. Wait 15 minutes, then try again."
 
-func writeOperatorMFAError(w http.ResponseWriter, r *http.Request, err error) {
-	if writeOperatorRuleError(w, r, err) {
+func writeOperatorMFAError(w http.ResponseWriter, r *http.Request, err error, features []string) {
+	if writeOperatorRuleError(w, r, err, features) {
 		return
 	}
 	switch {

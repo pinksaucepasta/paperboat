@@ -849,11 +849,14 @@ func New(opts Options) (*App, error) {
 			_ = store.Close()
 			return nil, fmt.Errorf("passkeys of the console: %w", err)
 		}
-		operatorAuthService.Changed, operatorAuthService.Notice = signIn.OperatorChangedTx, signIn.NoticeTx
+		operatorAuthService.Changed, operatorAuthService.Notice = signIn.OperatorChangedTx, signIn.AdminPanelNoticeTx
 		operatorActions.UseOwnAccounts(signIn.OperatorChangedTx)
 		teamService.UseLinks()
 		apiTokens.UseOwnAccounts()
 		parts.Features = append(parts.Features, serverfeature.OwnAccounts, serverfeature.ClientReports)
+	}
+	if opts.Config.Environment == config.EnvironmentProduction { // what pbh sets
+		parts.Features = append(parts.Features, serverfeature.Pbh)
 	}
 	restart := make(chan struct{})
 	var ownKeys *breakglass.OwnKeys

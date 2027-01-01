@@ -8,7 +8,7 @@ export default {
   components: [
     {
       id: "api",
-      name: "Sign-in & API",
+      name: "API and sign-in",
       note: "New connections and sign-in. Connected machines keep working.",
       units: [
         { id: "api_health", name: "Service ready", vantage: "cloudflare", slowMs: 3000 },
@@ -17,15 +17,23 @@ export default {
     },
     {
       id: "relays",
-      name: "Machines connect",
-      note: "Machines reach each other directly, or through a relay in their region when they can't.",
+      name: "Relays",
+      note: "Connect machines that cannot reach each other directly.",
+      impact: {
+        major: "Connections through {region} may fail. Direct connections still work.",
+        degraded: "Some connections through {region} may be slow or fail. Direct connections still work.",
+      },
       units: [],
       nodes: { role: "relay", vantage: "cloudflare", slowMs: 3000 },
     },
     {
       id: "edges",
       name: "Tunnels",
-      note: "Public tunnels, served by an edge in each region.",
+      note: "Public web, TCP and UDP tunnels.",
+      impact: {
+        major: "Tunnels served from {region} may not be reachable.",
+        degraded: "Some tunnels served from {region} may be slow or unreachable.",
+      },
       units: [],
       nodes: { role: "edge", vantage: "cloudflare", slowMs: 5000 },
     },

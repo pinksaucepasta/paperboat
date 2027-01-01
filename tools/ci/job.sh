@@ -299,6 +299,14 @@ cli_extras() {
       grep -q -- "--- PASS: TestReal$t" /tmp/realservers.log || { echo "the real $t server test did not pass"; failed=1; }
     done
   fi
+  if wants OpenBrowser; then
+    step "an open Chrome through pb exit use and off (real desktop setting, as root in a session of its own)"
+    check curl -fsSLo /tmp/chrome.deb https://dl.google.com/linux/direct/google-chrome-stable_current_amd64.deb
+    check apt_install /tmp/chrome.deb dbus dconf-gsettings-backend gsettings-desktop-schemas libglib2.0-bin
+    check run_go open-browser --verbose -count=1 -timeout 5m -run '^TestOpenBrowserThroughExitUseAndOff$' -exec \
+      "sudo env HOME=/root CI=true GITHUB_ACTIONS=true XDG_CURRENT_DESKTOP=GNOME dbus-run-session --" ./internal/privatetunnelproxy
+    grep -q '"Action":"pass".*"Test":"TestOpenBrowserThroughExitUseAndOff"' "$events/open-browser.jsonl" || { echo "the open browser test skipped or did not run"; failed=1; }
+  fi
   [ -z "$RUN" ] || return 0
   # Make room first: the container installs pull images and cross-compile cmd/pb twice, on a disk the -race builds, the root run's
   # second build cache and the restored Go cache already filled.
@@ -465,6 +473,7 @@ status_tests() { # the status Worker's own tests and type check (status/lib/deci
   install_chromium
   in_dir status node dev/check-problems.mjs /tmp/ci-output/shots
   step "status: build"; in_dir status bun run build
+  step "status: the page in a browser"; in_dir status timeout 600 node dev/check-page.mjs /tmp/ci-output/shots/status-page
 }
 
 marketing_tests() { # after status_tests, whose bun and `bun install` it uses
@@ -512,6 +521,7 @@ e2e_job() { # e2e (TestE2ECore, with the PR-06 throughput run when THROUGHPUT is
   install_go
   start_postgres pg 5432 e2e_test || failed=1
   export PAPERBOAT_TEST_DATABASE_DSN='postgres://postgres:postgres@localhost:5432/e2e_test?sslmode=disable'
+  [[ $RUN != *TestE2EAppCore* ]] || start_garage || failed=1 # where its problem report is uploaded
   if [ "$job" = e2e-multi ]; then
     apt_install postgresql-client # server/ee/e2e/multi/run.sh's revoke check and failure diagnostics run psql on this machine; the image has none (psql: command not found failed the stage)
     E2E_STAGES='pair exec installpair multi' check server/ee/e2e/multi/run.sh; return

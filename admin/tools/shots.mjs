@@ -234,7 +234,7 @@ export const pages = [
       "selfhost-bell",
       "/overview",
       async (p) => {
-        await p.getByRole("button", { name: /^Problems/ }).click()
+        await p.getByRole("button", { name: /^Notices/ }).click()
         await p.getByText("Version 2027.01.06 is available").waitFor()
       },
     ],

@@ -14,16 +14,20 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"math/big"
 	"net"
 	"net/http"
 	"path/filepath"
+	"slices"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 	"github.com/pinksaucepasta/paperboat/cli/internal/config"
+	"github.com/pinksaucepasta/paperboat/cli/internal/errorreport"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/health"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/nativesession"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/operation"
@@ -112,7 +116,7 @@ func terminalHost(t *testing.T) *hostserver.NativeAssociationManager {
 	must(err)
 	shell, err := filepath.EvalSymlinks("/bin/sh")
 	must(err)
-	launcher, err := process.NewShellLauncher(shell, []string{"HOME=" + root, "PATH=/usr/bin:/bin", "TERM=xterm-256color", "PS1=host-ready "}, sessions)
+	launcher, err := process.NewShellLauncher(shell, []string{"HOME=" + root, "PATH=/usr/bin:/bin", "TERM=xterm-256color"}, sessions)
 	must(err)
 	dispatcher, err := hostserver.NewDispatcher(hostserver.DispatcherConfig{Sessions: sessions, SessionLauncher: launcher, Health: health.New("host", []string{"terminal.v1", "health.v1"}, nil), WorkspaceRoot: root, Random: rand.Reader})
 	must(err)
@@ -139,9 +143,8 @@ func terminalHost(t *testing.T) *hostserver.NativeAssociationManager {
 }
 
 // phoneAndMachine is a signed-in core, a machine with a real shell and the relay between them. Only the server is a
-// fixture: it signs what a server signs.
-func phoneAndMachine(t *testing.T) (*Core, *screenPlatform) {
-	t.Helper()
+// fixture: it signs what a server signs. cut ends the terminal's link from the machine's side.
+func phoneAndMachine(t *testing.T) (core *Core, platform *screenPlatform, cut func()) {
 	t.Setenv("IN_TS_TEST", "true")
 	must := func(err error) {
 		t.Helper()
@@ -159,9 +162,11 @@ func phoneAndMachine(t *testing.T) (*Core, *screenPlatform) {
 	encode := base64.RawURLEncoding.EncodeToString
 
 	var routes sync.Map // path: func(*http.Request) any
-	core, base := apiCore(t, func(w http.ResponseWriter, r *http.Request) {
+	var base *apiPlatform
+	core, base = apiCore(t, func(w http.ResponseWriter, r *http.Request) {
 		answer, ok := routes.Load(r.URL.Path)
 		if !ok {
+			t.Logf("the server has no %s %s", r.Method, r.URL.Path)
 			refuse(w, http.StatusNotFound, "not_found")
 			return
 		}
@@ -171,7 +176,7 @@ func phoneAndMachine(t *testing.T) (*Core, *screenPlatform) {
 		}
 		_ = json.NewEncoder(w).Encode(value)
 	})
-	platform := &screenPlatform{apiPlatform: base}
+	platform = &screenPlatform{apiPlatform: base}
 	core.platform = platform
 	route := func(path string, answer func(*http.Request) any) { routes.Store(path, answer) }
 
@@ -261,11 +266,8 @@ func phoneAndMachine(t *testing.T) (*Core, *screenPlatform) {
 	machineBinding.KeyGeneration++
 	machineBinding.DiscoPublicKey, err = machineAuthority.DiscoveryPublicKey()
 	must(err)
-	regions, err := machineAuthority.ConfigureRegionalRelays(&tls.Config{MinVersion: tls.VersionTLS13, RootCAs: relayRoots, Certificates: []tls.Certificate{machineLeaf}})
-	must(err)
-	owner, err := native.NewOwner(native.Config{Authority: machineAuthority, TLS: &tls.Config{MinVersion: tls.VersionTLS13, InsecureSkipVerify: true, NextProtos: []string{peerquic.ALPN}, Certificates: []tls.Certificate{machineLeaf}}}) //nolint:gosec // the peer's identity is checked by its account certificate
-	must(err)
 	associations := terminalHost(t)
+	var attached atomic.Pointer[net.Conn]
 	streams, err := nativesession.New(nativesession.Config{
 		Authorize: func(_ context.Context, header streamauth.Header) (string, error) {
 			if header.Consumer != "terminal" || header.Credential != hostToken {
@@ -273,16 +275,32 @@ func phoneAndMachine(t *testing.T) (*Core, *screenPlatform) {
 			}
 			return hostAccess, nil
 		},
-		ServeStream:   func(_ context.Context, _ streamauth.Header, stream net.Conn) error { return associations.Serve(stream) },
+		ServeStream: func(_ context.Context, _ streamauth.Header, stream net.Conn) error {
+			attached.Store(&stream)
+			return associations.Serve(stream)
+		},
 		ServeTransfer: func(_ context.Context, stream net.Conn) error { return stream.Close() },
 	})
 	must(err)
-	_, err = machineAuthority.Listen(regions[0])
-	must(err)
-	listenCtx, stopListening := context.WithCancel(context.Background())
-	listenDone := make(chan struct{})
-	go func() { defer close(listenDone); _ = owner.Listen(listenCtx, regions[0], streams.Serve) }()
-	t.Cleanup(func() { stopListening(); _ = owner.Close(); <-listenDone; streams.Wait() })
+	// It listens once its document names a peer.
+	listen := sync.OnceValue(func() error {
+		regions, err := machineAuthority.ConfigureRegionalRelays(&tls.Config{MinVersion: tls.VersionTLS13, RootCAs: relayRoots, Certificates: []tls.Certificate{machineLeaf}})
+		if err != nil {
+			return err
+		}
+		owner, err := native.NewOwner(native.Config{Authority: machineAuthority, TLS: &tls.Config{MinVersion: tls.VersionTLS13, InsecureSkipVerify: true, NextProtos: []string{peerquic.ALPN}, Certificates: []tls.Certificate{machineLeaf}}}) //nolint:gosec // the peer's identity is checked by its account certificate
+		if err != nil {
+			return err
+		}
+		if _, err := machineAuthority.Listen(regions[0]); err != nil {
+			return errors.Join(err, owner.Close())
+		}
+		ctx, stop := context.WithCancel(context.Background())
+		done := make(chan struct{})
+		go func() { defer close(done); _ = owner.Listen(ctx, regions[0], streams.Serve) }()
+		t.Cleanup(func() { stop(); _ = owner.Close(); <-done; streams.Wait() })
+		return nil
+	})
 
 	// The phone's registration completes both sides' documents.
 	var mu sync.Mutex
@@ -304,6 +322,9 @@ func phoneAndMachine(t *testing.T) (*Core, *screenPlatform) {
 		if err := machineAuthority.ApplyRelayGrants(context.Background(), machine.RelayGrants); err != nil {
 			t.Errorf("machine relay grants: %v", err)
 		}
+		if err := listen(); err != nil {
+			t.Errorf("machine listener: %v", err)
+		}
 		return api.PeerNetworkRegistrationResult{KeyGeneration: phone.KeyGeneration, VirtualAddress: phone.VirtualAddress}
 	})
 	route("/v1/peer-network/config", func(*http.Request) any {
@@ -319,29 +340,57 @@ func phoneAndMachine(t *testing.T) (*Core, *screenPlatform) {
 		return api.TerminalSession{ID: hostTerminal, Name: "one", State: "running"}
 	})
 	route("/v1/machines/"+hostMachine+"/connection-descriptor", func(*http.Request) any {
-		return api.ConnectionDescriptor{Schema: api.ConnectionSchemaV1, Issuer: issuer, MachineGeneration: 1, Connectable: true, ExpiresAt: time.Now().Add(time.Minute),
+		expires := time.Now().Add(time.Minute)
+		return api.ConnectionDescriptor{Schema: api.ConnectionSchemaV1, Issuer: issuer, MachineGeneration: 1, Connectable: true, ExpiresAt: expires,
 			Environment: api.Environment{ID: "env_1", Kind: terminalprotocol.EnvironmentMachine, ResourceID: hostMachine, Alias: "host", State: "online", Root: "/"},
 			Terminal: &api.Terminal{Protocol: terminalprotocol.TerminalSubprotocol, SessionID: hostTerminal,
-				Auth: api.AuthMaterial{Method: "bearer", Token: hostToken, ExpiresAt: time.Now().Add(time.Minute), Scopes: []string{"terminal:operate"}, AccessSessionID: hostAccess}}}
+				Auth: api.AuthMaterial{Method: "bearer", Token: hostToken, ExpiresAt: expires, Scopes: []string{"terminal:operate"}, AccessSessionID: hostAccess}}}
 	})
 
-	peer, err := tunnel.NewPeerTerminalTunnel(tunnel.PeerTerminalConfig{Issuer: issuer, Store: core.store, Auth: core.session.source, TLS: &tls.Config{MinVersion: tls.VersionTLS13, RootCAs: relayRoots}, HTTPClient: core.http})
+	peer, err := tunnel.NewPeerTerminalTunnel(tunnel.PeerTerminalConfig{Issuer: issuer, Store: core.store, Auth: core.session.source, TLS: &tls.Config{MinVersion: tls.VersionTLS13, RootCAs: relayRoots}, HTTPClient: core.http, Background: core.background.Load})
 	must(err)
 	core.session.tunnel = peer
-	t.Cleanup(core.Close) // before the machine and the relay go
-	return core, platform
+	register, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	must(peer.RegisterNetwork(register))
+	return core, platform, func() { _ = (*attached.Load()).Close() }
 }
 
 // A terminal opened on the phone stays attached once the phone said that it is on screen, which it does on every link,
-// and takes its keys and its size.
+// and takes its keys and its size, also on the link that the app makes by itself after a loss.
 func TestPhoneTerminalStaysAttachedOnceOnScreen(t *testing.T) {
-	core, platform := phoneAndMachine(t)
+	core, platform, cut := phoneAndMachine(t)
+	losses := make(chan errorreport.Fault, 16)
+	defer errorreport.InstallFaultObserver(func(_ context.Context, f errorreport.Fault) {
+		if f.Code == "terminal_session_failed" && slices.Contains(f.ErrorChain, "foreground") {
+			losses <- f
+		}
+	})()
+	recorded := func(reasons ...string) {
+		t.Helper()
+		select {
+		case loss := <-losses:
+			if !slices.Contains(reasons, loss.ErrorType) || slices.Contains(loss.ErrorChain, "path_unknown") {
+				t.Fatalf("recorded %s %v, want %v with its path", loss.ErrorType, loss.ErrorChain, reasons)
+			}
+		case <-time.After(10 * time.Second):
+			t.Fatalf("no record of the lost link, want %v", reasons)
+		}
+	}
+	defer core.Close() // before the machine and the relay go
 	handle := call(t, core, "terminal.open", `{"machineId":"`+hostMachine+`"}`)["handle"].(string)
 	if err := core.TerminalVisible(handle, true); err != nil {
 		t.Fatal(err)
 	}
-	waitEvent(t, &platform.eventPlatform, func(event map[string]any) bool { return event["state"] == "attached" })
-	platform.waitShows(t, "host-ready")
+	attached := func() {
+		t.Helper()
+		waitEvent(t, &platform.eventPlatform, func(event map[string]any) bool {
+			t.Logf("the app is told %v", event)
+			return event["state"] == "attached"
+		})
+	}
+	attached()
+	platform.waitShows(t, " ") // the shell's prompt
 	drops := 0
 	for quiet := time.After(4 * time.Second); ; {
 		select {
@@ -357,12 +406,32 @@ func TestPhoneTerminalStaysAttachedOnceOnScreen(t *testing.T) {
 	if drops > 0 {
 		t.Fatalf("the terminal dropped %d times in 4 seconds", drops)
 	}
-	if err := core.TerminalResize(handle, 91, 33); err != nil {
-		t.Fatal(err)
+	takes := func(columns int, size string) {
+		t.Helper()
+		if err := core.TerminalResize(handle, columns, 33); err != nil {
+			t.Fatal(err)
+		}
+		time.Sleep(300 * time.Millisecond) // keys and size are not ordered with each other
+		if err := core.TerminalWrite(handle, []byte("stty size\n")); err != nil {
+			t.Fatal(err)
+		}
+		platform.waitShows(t, size)
 	}
-	if err := core.TerminalWrite(handle, []byte("printf 'typed-%s\\n' $((40+2)); sleep 1; stty size\n")); err != nil {
-		t.Fatal(err)
+	takes(143, "33 143")
+	// The app reattaches by itself: the new link takes them too.
+	reattaches := func() {
+		t.Helper()
+		waitEvent(t, &platform.eventPlatform, func(event map[string]any) bool { return event["state"] == "reconnecting" })
+		attached()
 	}
-	platform.waitShows(t, "typed-42")
-	platform.waitShows(t, "33 91")
+	cut()
+	reattaches()
+	recorded("ended_by_peer", "goodbye")
+	takes(167, "33 167")
+	core.TerminalReconnectAll()
+	reattaches()
+	recorded("network_changed")
+	call(t, core, "terminal.reconnect", `{"handle":"`+handle+`"}`)
+	reattaches()
+	recorded("asked")
 }

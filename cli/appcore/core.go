@@ -512,11 +512,13 @@ func (c *Core) report(area string, err error) (reference string, sent bool) {
 		switch u.code {
 		case "cancelled", "access_denied", api.WaitingForApprovalCode, maintenance.Code, "expired", "signed_out", "forbidden", "not_found", "refused", "busy", "reconnecting", "closed", "invalid_request",
 			"machine_offline", "machine_update_required", "file_too_large", "conflict", "update_required", companySignInCode:
+			c.keepForBugreport(area, u.code, err)
 			return "", false
 		}
 		userCode = u.code
 	}
 	if !reporting() { // the server has its own reference in its log; one of the phone's would find nothing
+		c.keepForBugreport(area, userCode, err)
 		return supportref.FromError(err), false
 	}
 	c.mu.Lock()
@@ -553,6 +555,26 @@ func (c *Core) report(area string, err error) (reference string, sent bool) {
 	c.failing[area] = failureStreak{code: userCode, reference: fault.SupportReference}
 	c.mu.Unlock()
 	return fault.SupportReference, true
+}
+
+// keepForBugreport notes a shown failure that is not sent, so that a problem report the person makes has it. It stays on
+// the phone until then.
+func (c *Core) keepForBugreport(area, code string, err error) {
+	recorder := c.diagnosticsRecorder()
+	if recorder == nil || code == "cancelled" {
+		return
+	}
+	fault := errorreport.ProjectFault(c.lifetime, "paperboat-mobile", "session", "command", "command_failed", err)
+	fields := map[string]string{"component": "paperboat-mobile", "operation": "shown", "stage": area, "cause": fault.Cause, "error_type": fault.ErrorType, "source_function": "Core.report"}
+	if code != "" {
+		fields["code"] = code
+	}
+	_ = recorder.RecordWithSupportReference("app", "shown_failure", "warning", supportref.FromError(err), fields)
+}
+
+// NoteFailure keeps an ordinary refusal the app saw for a problem report, without sending it: code is a fixed word.
+func (c *Core) NoteFailure(area, code string) {
+	c.keepForBugreport(area, code, errors.New(code))
 }
 
 // observe acts on what a failed call says about the whole app: the server no longer accepts this app version (said

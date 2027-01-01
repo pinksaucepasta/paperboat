@@ -122,7 +122,7 @@ func TestReportsGoToThePersonsOwnServerAndNeverToOurs(t *testing.T) {
 		report.Code != "transport_failed" || report.Cause != "system_error" || report.Release != "paperboat:2026.12.26.0" {
 		t.Fatalf("report %s, %v", reports[0], err)
 	}
-	if strings.Contains(reports[0], "ada") || strings.Contains(reports[0], "secret") {
+	if strings.Contains(reports[0], "/home/") || strings.Contains(reports[0], "secret") {
 		t.Fatalf("the report holds the error's text: %s", reports[0])
 	}
 	use(personsServer, "on")

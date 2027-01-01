@@ -14,6 +14,7 @@ import (
 	installed "github.com/pinksaucepasta/paperboat/server/internal/installation"
 	"github.com/pinksaucepasta/paperboat/shared/dnsrecords/companies"
 	"github.com/pinksaucepasta/paperboat/shared/installation"
+	"github.com/pinksaucepasta/paperboat/shared/serverfeature"
 )
 
 // registerInstallationMachines adds the routes of the machines that run this installation: those for pbh, which signs what it sends,
@@ -62,6 +63,10 @@ func registerInstallationMachines(mux *http.ServeMux, opts Options) {
 		}
 		p, _ := principalFromContext(r.Context())
 		code, expires, err := machines.CreateCode(r.Context(), p.User.ID, in.Parts)
+		if errors.Is(err, installed.ErrRunsElsewhere) && !slices.Contains(opts.Features, serverfeature.Pbh) {
+			writeError(w, r, http.StatusConflict, "part_runs_elsewhere", "Another machine already runs this part.")
+			return
+		}
 		if err != nil {
 			installationError(w, r, err)
 			return

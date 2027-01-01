@@ -58,6 +58,8 @@ func nativePrivateGrant(service *nativeprivateaccess.Service) http.HandlerFunc {
 		case err == nativeprivateaccess.ErrServiceNotAnnounced:
 			w.Header().Set("Retry-After", "2")
 			writeError(w, r, http.StatusConflict, "service_not_announced", "The machine has not announced this port yet. It is retried automatically; check that the service is listening.")
+		case err == nativeprivateaccess.ErrMachineOffline:
+			writeError(w, r, http.StatusConflict, "machine_offline", "The machine is offline. Start it, then try again.")
 		case err == nativeprivateaccess.ErrServiceNotPublished:
 			writeError(w, r, http.StatusConflict, "service_not_published", "That service is not published on this machine. List services with pb service ls.")
 		case err == nativeprivateaccess.ErrPortNotAllowed:

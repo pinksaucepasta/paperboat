@@ -24,6 +24,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/inbox"
 	"github.com/pinksaucepasta/paperboat/cli/internal/managedssh"
 	"github.com/pinksaucepasta/paperboat/cli/internal/shorttemp"
+	"github.com/pinksaucepasta/paperboat/cli/internal/userpaths"
 )
 
 // useUserHome makes home the account's own, its Downloads included.
@@ -58,6 +59,40 @@ func TestCleanUserHomeRemovesTheHookAndAnEmptyInbox(t *testing.T) {
 	}
 	if _, err := os.Lstat(inbox.DefaultBelow(home)); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("empty Inbox kept: %v", err)
+	}
+}
+
+// A root `pb uninstall` never opens a home, so the login user's own cleanup takes pb's files out of the account's
+// configuration and cache folders and keeps the person's beside them.
+func TestCleanUserHomeRemovesPaperboatsFilesFromTheAccountsFolders(t *testing.T) {
+	home := shorttemp.Dir(t)
+	useUserHome(t, home)
+	t.Setenv("XDG_CACHE_HOME", "")
+	previous := cleanupBrowserTrust
+	t.Cleanup(func() { cleanupBrowserTrust = previous })
+	cleanupBrowserTrust = func(context.Context) error { return nil }
+	folders := userpaths.Folders()
+	if len(folders) != 2 {
+		t.Fatalf("folders = %v", folders)
+	}
+	for _, name := range []string{"menu.json", "replaces-machine.json", "console.password"} {
+		for _, folder := range folders {
+			if err := os.MkdirAll(folder, 0o700); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(folder, name), nil, 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	if err := CleanUserHome(); err != nil {
+		t.Fatal(err)
+	}
+	for _, folder := range folders {
+		entries, err := os.ReadDir(folder)
+		if err != nil || len(entries) != 1 || entries[0].Name() != "console.password" {
+			t.Errorf("%s holds %v (%v), want only the person's file", folder, entries, err)
+		}
 	}
 }
 

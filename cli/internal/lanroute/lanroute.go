@@ -34,6 +34,9 @@ const (
 var (
 	// ErrNotRouted: the name is no published service or host this user may reach, and no exit node takes it.
 	ErrNotRouted = errors.New("this name is not a published service you can reach")
+	// ErrExitOff is ErrNotRouted for a host that an exit node would take, while the user has none selected: a browser that
+	// still has the PAC from before may go direct.
+	ErrExitOff = fmt.Errorf("%w: no exit node is selected", ErrNotRouted)
 	// ErrNotPublished: the service was unpublished since this computer last read the list.
 	ErrNotPublished = errors.New("this service is no longer published")
 	// ErrNoAccess: the server refused the grant: no access rule allows this user this port.
@@ -124,6 +127,9 @@ type Target struct {
 	ServiceID string
 	Address   string
 	Workspace string // whose offer of the exit node is used
+	// Offline: the server lists the exit node as offline. While it was in use just before, it is still tried: the list is
+	// behind after an outage of the server.
+	Offline bool
 }
 
 // ExitRule is the selected exit node's routing rule (owned by the exit-node code, plugged in with SetExit).
@@ -133,16 +139,24 @@ type Target struct {
 type ExitRule interface {
 	Selected() (machine, workspace string)
 	Routes(host string) bool
+	// Off reports that the user has no exit node selected and host is one it would take; false when that is not known.
+	Off(host string) bool
 	PAC() string
 	Unusable() error
+	// Direct are hosts that stay direct and whose open connections a switch to the exit node leaves alone.
+	Direct() []string
 }
 
 // Routes is what the PAC needs: the exit rule's statements ("" while no exit node is selected). Moved is for pb: the
 // address of each published host (service ID, or HostID) that this computer serves at another one than the server
 // gave it, because someone else on this computer, or another team, holds that one.
 type Routes struct {
-	Exit  string            `json:"exit,omitempty"`
-	Moved map[string]string `json:"moved,omitempty"`
+	Exit string `json:"exit,omitempty"`
+	// ExitNode names the selected exit node ("" for none): another one can have the same statements.
+	ExitNode string `json:"exit_node,omitempty"`
+	// ExitDirect is ExitRule.Direct while an exit node is selected.
+	ExitDirect []string          `json:"exit_direct,omitempty"`
+	Moved      map[string]string `json:"moved,omitempty"`
 	// Short are the hosts that are reached as <name>.<domain>, without a machine's name.
 	Short []string `json:"short,omitempty"`
 }
@@ -303,6 +317,9 @@ func (r *Router) LANRoutes(context.Context) (Routes, error) {
 	routes := Routes{Moved: r.moved, Short: r.shortNames()}
 	if r.exit != nil {
 		routes.Exit = r.exit.PAC()
+		if machine, workspace := r.exit.Selected(); routes.Exit != "" {
+			routes.ExitNode, routes.ExitDirect = exitNodeID(machine, workspace), r.exit.Direct()
+		}
 	}
 	return routes, nil
 }
@@ -356,7 +373,11 @@ func (r *Router) resolve(host string, port uint16) (Target, string, error) {
 		machine, workspace := r.exit.Selected()
 		return Target{Kind: KindExit, MachineID: machine, Workspace: workspace, Address: net.JoinHostPort(host, strconv.Itoa(int(port)))}, "the exit node", nil
 	}
-	return Target{}, "", notRouted(host)
+	refusal := notRouted(host)
+	if port != 0 && r.exit != nil && r.exit.Off(host) {
+		refusal.Err = ErrExitOff
+	}
+	return Target{}, "", refusal
 }
 
 func (s Service) target(host string, port uint16) Target {
@@ -375,6 +396,25 @@ func notRouted(host string) *Refusal {
 	return &Refusal{Err: ErrNotRouted, Message: host + " is not a published service or subnet host you can reach. `pb service ls` lists what you can."}
 }
 
+func exitNodeID(machine, workspace string) string { return workspace + "/" + machine }
+
+// exitStream is a stream through an exit node. ExitNode says which (Routes.ExitNode), so that its streams can be ended
+// when another one is selected.
+type exitStream struct {
+	net.Conn
+	node string
+}
+
+func (s exitStream) ExitNode() string { return s.node }
+
+// CloseWrite keeps half-close working through the wrapper.
+func (s exitStream) CloseWrite() error {
+	if half, ok := s.Conn.(interface{ CloseWrite() error }); ok {
+		return half.CloseWrite()
+	}
+	return s.Conn.Close()
+}
+
 // OpenLAN resolves host:port and opens one authorized stream to it. Every refusal is a Refusal naming the port and host.
 func (r *Router) OpenLAN(ctx context.Context, host string, port uint16) (net.Conn, error) {
 	target, machine, err := r.target(&host, port)
@@ -382,10 +422,14 @@ func (r *Router) OpenLAN(ctx context.Context, host string, port uint16) (net.Con
 		return nil, err
 	}
 	name := host
-	return r.open(ctx, target, machine, host, port, func() (Target, error) {
+	conn, err := r.open(ctx, target, machine, host, port, func() (Target, error) {
 		target, _, err := r.target(&name, port)
 		return target, err
 	})
+	if err == nil && target.Kind == KindExit {
+		conn = exitStream{conn, exitNodeID(target.MachineID, target.Workspace)}
+	}
+	return conn, err
 }
 
 // target resolves host:port, writing host as messages show it, and refuses an exit node that cannot be used now.
@@ -403,7 +447,8 @@ func (r *Router) target(host *string, port uint16) (Target, string, error) {
 		exit := r.exit
 		r.mu.RUnlock()
 		if exit != nil {
-			if err := exit.Unusable(); err != nil {
+			err := exit.Unusable()
+			if target.Offline = err == ErrOffline; err != nil && !target.Offline {
 				return Target{}, "", exitRefusal(err, err)
 			}
 		}
@@ -414,6 +459,9 @@ func (r *Router) target(host *string, port uint16) (Target, string, error) {
 // OpenLANPackets is OpenLAN for a UDP port.
 func (r *Router) OpenLANPackets(ctx context.Context, host string, port uint16, handler udpflow.Handler) (udplink.Packets, error) {
 	target, machine, err := r.target(&host, port)
+	if err == nil && target.Offline {
+		err = exitRefusal(ErrOffline, ErrOffline)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -530,6 +578,9 @@ func (r *Router) retargeted(ctx context.Context, old Target, again func() (Targe
 func explain(err error, target Target, machine, host string, port uint16) error {
 	if due := SignInDue(err); due != nil {
 		return due
+	}
+	if target.Kind == KindExit && target.Offline && errors.Is(err, ErrOffline) {
+		return exitRefusal(ErrOffline, err)
 	}
 	where := "port " + strconv.Itoa(int(port)) + " of " + host
 	for _, known := range []struct {

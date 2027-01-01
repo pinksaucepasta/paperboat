@@ -23,13 +23,11 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/adminclient"
 	"github.com/pinksaucepasta/paperboat/cli/internal/config"
-	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/bootstrap"
 	helperconfig "github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/config"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/hostinstall"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntimecmd"
 	"github.com/pinksaucepasta/paperboat/cli/internal/inbox"
-	"github.com/pinksaucepasta/paperboat/cli/internal/localapi"
 	"github.com/pinksaucepasta/paperboat/cli/internal/managedssh"
 	"github.com/pinksaucepasta/paperboat/cli/internal/ownedpaths"
 	"github.com/pinksaucepasta/paperboat/cli/internal/userpaths"
@@ -383,7 +381,7 @@ func purgeUserPaperboatState(command *cobra.Command, preserved []string) error {
 		fmt.Fprintln(command.ErrOrStderr(), "The desktop keyring is locked, so any saved Paperboat sign-in stays there, though `pb` can no longer use it. Unlock the keyring and run `pb uninstall` again to remove it.")
 	}
 	for _, path := range paths {
-		if err := removePathPreserving(path, preserved); err != nil {
+		if err := ownedpaths.Remove(path, preserved); err != nil {
 			if leftover, ok := lockedBridgeLeftover(err); ok {
 				fmt.Fprintf(command.ErrOrStderr(), "Paperboat left the empty directory %s in place: another process holds it open. Delete it once that process ends.\n", leftover)
 				continue
@@ -392,20 +390,7 @@ func purgeUserPaperboatState(command *cobra.Command, preserved []string) error {
 		}
 	}
 	result = errors.Join(result, removeSessionOwnerRuntime(os.Geteuid(), os.Getenv, os.TempDir()))
-	if home, err := os.UserHomeDir(); err == nil && runtime.GOOS == "darwin" {
-		pruneEmptyParent(filepath.Join(home, "Library", "Application Support", "Paperboat"))
-	}
 	return result
-}
-
-// pruneEmptyParent removes dir only when it is an empty directory (macOS keeps state in
-// ~/Library/Application Support/Paperboat/state; removing state must not leave the empty parent).
-// os.Remove refuses a non-empty directory, so nothing Paperboat did not empty is touched.
-func pruneEmptyParent(dir string) {
-	if info, err := os.Lstat(dir); err != nil || !info.IsDir() {
-		return
-	}
-	_ = os.Remove(dir)
 }
 
 func userPaperboatRemovalPaths(command *cobra.Command) ([]string, error) {
@@ -424,42 +409,13 @@ func userPaperboatRemovalPaths(command *cobra.Command) ([]string, error) {
 		}
 		paths = append(paths, filepath.Dir(path))
 	}
-	if dir, err := config.DefaultCredentialDir(); err == nil {
-		paths = append(paths, filepath.Dir(dir))
-	}
-	if path, err := userpaths.Cache("paperboat"); err == nil {
-		paths = append(paths, path)
-	}
-	if path, err := userpaths.Config("paperboat"); err == nil {
-		paths = append(paths, path)
-	}
-	// The pairing note is in the platform's own directory: %APPDATA% on Windows, and Library on macOS even with XDG_CONFIG_HOME set.
-	if path, err := bootstrap.ReplacementPath(); err == nil {
-		if _, err := os.Lstat(path); err == nil {
-			paths = append(paths, filepath.Dir(path))
-		}
-	}
-	if path, err := userpaths.State("paperboat"); err == nil {
-		paths = append(paths, path)
-	}
-	if path, err := userpaths.Data("paperboat"); err == nil {
-		paths = append(paths, path)
-	}
+	paths = append(paths, userpaths.Folders()...)
 	if root, err := helperconfig.DefaultStateRoot(os.Getenv); err == nil {
 		paths = append(paths, root)
 	}
-	// Everything the writers keep below statedir (config, credentials, runtime state, the local API's diagnostics,
-	// logs) is in statedir.UserDir(); its owned names are ownedpaths' userState. Only when it exists: resolving what
-	// to delete must not create anything.
+	// Only when it exists: resolving what to delete must not create anything.
 	if _, err := os.Lstat(statedir.UserDir()); err == nil {
 		paths = append(paths, statedir.UserDir())
-	}
-	// Linux keeps the daemon's sockets and managed-SSH known_hosts under $XDG_RUNTIME_DIR/paperboat.
-	// Only roots that exist: resolving what to delete must not create anything.
-	for _, path := range localapi.RemovalCandidates(os.Geteuid()) {
-		if _, err := os.Lstat(path); err == nil {
-			paths = append(paths, path)
-		}
 	}
 	if root, err := command.Flags().GetString("state-root"); err == nil && root != "" {
 		if info, statErr := os.Stat(root); statErr == nil && !info.IsDir() {
@@ -469,7 +425,7 @@ func userPaperboatRemovalPaths(command *cobra.Command) ([]string, error) {
 	}
 	validPaths := paths[:0]
 	for _, path := range paths {
-		if !filepath.IsAbs(path) || filesystemRoot(path) {
+		if !filepath.IsAbs(path) || ownedpaths.FilesystemRoot(path) {
 			result = errors.Join(result, errors.New("refusing unsafe Paperboat removal path"))
 			continue
 		}
@@ -490,7 +446,7 @@ func loginUserInboxes(ctx context.Context) []string {
 	defer cancel()
 	if executable, err := os.Executable(); err == nil {
 		output, err := loginUserOutput(ctx, executable, "inbox", "path")
-		if path := strings.TrimSpace(string(output)); err == nil && filepath.IsAbs(path) && filepath.Clean(path) == path && !filesystemRoot(path) {
+		if path := strings.TrimSpace(string(output)); err == nil && filepath.IsAbs(path) && filepath.Clean(path) == path && !ownedpaths.FilesystemRoot(path) {
 			return []string{path}
 		}
 	}
@@ -501,7 +457,7 @@ func loginUserInboxes(ctx context.Context) []string {
 var loginUserOutput = hostinstall.LoginUserOutput
 
 func inboxesOf(record statedir.Install) []string {
-	if !filepath.IsAbs(record.Home) || filesystemRoot(record.Home) {
+	if !filepath.IsAbs(record.Home) || ownedpaths.FilesystemRoot(record.Home) {
 		return nil
 	}
 	return []string{inbox.DefaultBelow(filepath.Clean(record.Home))}
@@ -539,7 +495,7 @@ func uninstallInboxPaths(command *cobra.Command) ([]string, error) {
 		var registration struct {
 			InboxPath string `json:"inbox_path"`
 		}
-		if err := json.Unmarshal(encoded, &registration); err != nil || !filepath.IsAbs(registration.InboxPath) || filepath.Clean(registration.InboxPath) != registration.InboxPath || filesystemRoot(registration.InboxPath) {
+		if err := json.Unmarshal(encoded, &registration); err != nil || !filepath.IsAbs(registration.InboxPath) || filepath.Clean(registration.InboxPath) != registration.InboxPath || ownedpaths.FilesystemRoot(registration.InboxPath) {
 			return nil, commandPreparationFailure{step: prepareInboxPreservation, cause: err}
 		}
 		paths[registration.InboxPath] = struct{}{}
@@ -552,154 +508,25 @@ func uninstallInboxPaths(command *cobra.Command) ([]string, error) {
 	return result, nil
 }
 
-// removePathPreserving removes what Paperboat owns (ownedpaths) of one removal root, the root itself when nothing
-// else is left in it, and never a preserved Inbox or anything behind a link.
-func removePathPreserving(root string, preserved []string) error {
-	root = filepath.Clean(root)
-	if !filepath.IsAbs(root) || filesystemRoot(root) {
-		return errors.New("refusing unsafe Paperboat removal path")
-	}
-	if linkedDirectory(root) {
-		for _, keep := range preserved {
-			if pathWithinOrEqual(root, filepath.Clean(keep)) {
-				return errors.New("refusing to traverse an unsafe Paperboat cleanup path containing the Inbox")
-			}
-		}
-		return nil // the user linked the directory somewhere else; foreignUserPaths reports it
-	}
-	_, err := removeOwned(root, preserved, ownedpaths.ForRoot(root))
-	return err
-}
-
-func linkedDirectory(path string) bool {
-	info, err := os.Lstat(path)
-	if err != nil {
-		return false
-	}
-	linked, err := unsafeCleanupPathTraversal(path, info)
-	if err != nil || !linked {
-		return false
-	}
-	target, err := os.Stat(path)
-	return err == nil && target.IsDir()
-}
-
-// removeOwned removes the entry at path, which Paperboat owns; of a directory only the entries in owned (nil: all).
-// kept reports that something was left on purpose.
-func removeOwned(path string, preserved []string, owned ownedpaths.Tree) (kept bool, result error) {
-	containsInbox := false
-	for _, keep := range preserved {
-		keep = filepath.Clean(keep)
-		if pathWithinOrEqual(keep, path) {
-			// The Inbox or inside it. Preserve the complete Inbox tree, including user-created content unknown to us.
-			return true, nil
-		}
-		containsInbox = containsInbox || pathWithinOrEqual(path, keep)
-	}
-	info, err := os.Lstat(path)
-	if errors.Is(err, os.ErrNotExist) {
-		return false, nil
-	}
-	if err != nil {
-		return false, err
-	}
-	linked, err := unsafeCleanupPathTraversal(path, info)
-	if errors.Is(err, os.ErrNotExist) {
-		return false, nil
-	}
-	if err != nil {
-		return false, err
-	}
-	if linked || !info.IsDir() || owned == nil && !containsInbox {
-		if containsInbox {
-			return false, errors.New("refusing to traverse an unsafe Paperboat cleanup path containing the Inbox")
-		}
-		return false, os.RemoveAll(path) // a link is removed as an entry
-	}
-	entries, err := os.ReadDir(path)
-	if errors.Is(err, os.ErrNotExist) {
-		return false, nil
-	}
-	if err != nil {
-		return false, err
-	}
-	kept = containsInbox
-	for _, entry := range entries {
-		child, ok := owned.Child(entry.Name())
-		if !ok {
-			kept = true
-			continue
-		}
-		childKept, err := removeOwned(filepath.Join(path, entry.Name()), preserved, child)
-		kept = kept || childKept
-		result = errors.Join(result, err)
-	}
-	if kept || result != nil {
-		return kept, result
-	}
-	if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
-		return false, err
-	}
-	return false, nil
-}
-
-// foreignUserPaths lists what uninstall and reset leave in the removal roots because Paperboat did not create it.
-func foreignUserPaths(roots, preserved []string) []string {
-	found := map[string]bool{}
-	var walk func(path string, owned ownedpaths.Tree)
-	walk = func(path string, owned ownedpaths.Tree) {
-		entries, err := os.ReadDir(path)
-		if err != nil || owned == nil {
-			return // gone, not a directory, or owned whole
-		}
-		for _, entry := range entries {
-			path := filepath.Join(path, entry.Name())
-			if insidePreserved(path, preserved) {
-				continue
-			}
-			child, ok := owned.Child(entry.Name())
-			if !ok {
-				// A custom profile or state directory in here is a removal root of its own.
-				if !slices.ContainsFunc(roots, func(root string) bool { return pathWithinOrEqual(path, root) }) {
-					found[path] = true
-				}
-			} else if info, err := os.Lstat(path); err == nil && info.IsDir() {
-				if linked, err := unsafeCleanupPathTraversal(path, info); err == nil && !linked {
-					walk(path, child)
-				}
-			}
-		}
-	}
-	for _, root := range roots {
-		if linkedDirectory(root) {
-			found[root] = true
-		} else if !insidePreserved(root, preserved) {
-			walk(root, ownedpaths.ForRoot(root))
-		}
-	}
-	// Two roots can be one directory in two spellings (macOS, Windows).
-	result := make([]string, 0, len(found))
-	for path := range found {
-		result = append(result, path)
-	}
-	sort.Strings(result)
-	unique := result[:0]
-	for _, path := range result {
-		if !slices.ContainsFunc(unique, func(seen string) bool { return pathWithinOrEqual(seen, path) && pathWithinOrEqual(path, seen) }) {
-			unique = append(unique, path)
-		}
-	}
-	return unique
-}
-
-func insidePreserved(path string, preserved []string) bool {
-	return slices.ContainsFunc(preserved, func(keep string) bool { return pathWithinOrEqual(filepath.Clean(keep), path) })
-}
-
-// foreignPathsOf is foreignUserPaths of this command's removal roots.
+// foreignPathsOf is ownedpaths.Foreign of this command's removal roots. Root asks the login user's own process: the
+// folders are in that account's home.
 func foreignPathsOf(command *cobra.Command, preserved []string) []string {
+	if runtime.GOOS != "windows" && os.Geteuid() == 0 {
+		var found []string
+		if _, err := readInstall(); err != nil {
+			return nil
+		}
+		if executable, err := os.Executable(); err == nil {
+			ctx, cancel := context.WithTimeout(command.Context(), 10*time.Second)
+			defer cancel()
+			if output, err := loginUserOutput(ctx, executable, "daemon", "__userdir", "left-in-place"); err == nil {
+				_ = json.Unmarshal(output, &found) // only names what stays; the removal does not depend on it
+			}
+		}
+		return found
+	}
 	roots, _ := userPaperboatRemovalPaths(command)
-	return foreignUserPaths(platformUserRemovalRoots(roots), preserved)
+	return ownedpaths.Foreign(platformUserRemovalRoots(roots), preserved)
 }
 
 // stillPresent keeps the paths that exist now: foreign paths are found before the removal steps, and root's removal of
@@ -719,21 +546,6 @@ func printForeignPaths(output io.Writer, paths []string) {
 	for _, path := range paths {
 		fmt.Fprintln(output, "  "+path)
 	}
-}
-
-func pathWithinOrEqual(root, candidate string) bool {
-	// macOS and Windows volumes are case-insensitive by default: the note lives under "paperboat" and the daemon's
-	// state under "Paperboat", one directory, so a case-sensitive match removed the preserved diagnostics.
-	if runtime.GOOS == "darwin" || runtime.GOOS == "windows" {
-		root, candidate = strings.ToLower(root), strings.ToLower(candidate)
-	}
-	relative, err := filepath.Rel(root, candidate)
-	return err == nil && (relative == "." || relative != ".." && !strings.HasPrefix(relative, ".."+string(os.PathSeparator)))
-}
-
-func filesystemRoot(path string) bool {
-	path = filepath.Clean(path)
-	return path == filepath.VolumeName(path)+string(os.PathSeparator)
 }
 
 // uninstallJSONResult is the success result of `pb uninstall --json`.

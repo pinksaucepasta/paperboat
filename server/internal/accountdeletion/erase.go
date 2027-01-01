@@ -121,6 +121,8 @@ var eraseSteps = []struct{ name, query string }{
 	{"favorites", `DELETE FROM user_favorites WHERE user_id=$1`},
 	{"announcement receipts", `DELETE FROM announcement_receipts WHERE user_id=$1`},
 	{"announcements for the account", `DELETE FROM announcements WHERE audience_kind='user' AND audience_value=$1`},
+	{"notices of the admin panel", `DELETE FROM announcements WHERE audience_kind='admin' AND audience_value IN (SELECT id FROM operator_accounts WHERE user_id=$1)`},
+	{"what was read in the admin panel", `DELETE FROM operator_bell_reads WHERE operator_id IN (SELECT id FROM operator_accounts WHERE user_id=$1)`},
 	{"transfer destination defaults", `DELETE FROM user_transfer_destination_defaults WHERE user_id=$1`},
 	{"personal bucket", `DELETE FROM personal_buckets WHERE account_id=$1`},
 	{"access keys", `DELETE FROM access_keys WHERE created_by=$1`},

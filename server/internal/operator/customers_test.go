@@ -75,6 +75,8 @@ func TestCustomerRecordsAndSearchOnPostgres(t *testing.T) {
  ($1,$2,$1,'linux','amd64','/w','online','occupied','box',true,'9999-12-31','2098.1.1.1',NULL),($1||'b',$2,$1||'b','darwin','arm64','/w','offline','occupied','mac',false,now()-interval '3 days','2098.1.1.1',NULL),
  ($1||'c',$2,$1||'c','linux','amd64','/w','revoked','released','old',false,now(),'2098.1.1.1',now())`, box, ann)
 		exec(`UPDATE user_machines SET revoked_at=now() WHERE id=$1||'c'`, box)
+		// A machine Ann enrolled for the team is the team's: it is on the team's page, not on hers.
+		exec(`INSERT INTO user_machines(id,user_id,owner_team_id,environment_id,platform,architecture,workspace_root,state,seat_state,alias,last_seen_at,reporter_version) VALUES($1||'t',$2,$3,$1||'t','linux','amd64','/w','offline','occupied','shared',now()-interval '4 days','2098.1.1.1')`, box, ann, team)
 		exec(`INSERT INTO tunnels(id,account_id,name,stable_endpoint_id,stable_endpoint,created_by_host_id,created_by_actor_id) VALUES($1,$2,'shop',$3,'https://'||$4::text,$5,$2)`, tunnel, ann, testutil.EndpointID(x), host, box)
 		exec(`INSERT INTO endpoints(id,kind,account_id,agent_machine_id,access_mode,lifetime,tunnel_id) VALUES($1,'tunnel',$2,$3,'public','persistent',$1)`, tunnel, ann, box)
 		exec(`INSERT INTO endpoint_routes(id,endpoint_id,hostname,protocol) VALUES($1||'r',$1,$2,'http')`, tunnel, host)
@@ -127,6 +129,9 @@ func TestCustomerRecordsAndSearchOnPostgres(t *testing.T) {
 		machines := read("support", "machines", "account="+ann, "", 5).(MachinePage)
 		if machines.Count() != 2 || machines.Items[0].Alias != "box" || !machines.Items[0].Ready || time.Since(*machines.Items[0].LastSeenAt) > time.Hour || machines.Items[1].Ready || machines.Items[0].Owner.Email == "" {
 			t.Fatalf("machines, online first, the removed one hidden: %+v", machines)
+		}
+		if got := read("support", "machines", "team="+team, "", 5).(MachinePage); got.Count() != 1 || got.Items[0].Alias != "shared" {
+			t.Fatalf("the team's machines: %+v", got)
 		}
 		for state, want := range map[string]string{"online": "box", "offline": "mac", "removed": "old"} {
 			if got := read("support", "machines", "account="+ann+"&state="+state, "", 5).(MachinePage); got.Count() != 1 || got.Items[0].Alias != want {

@@ -440,7 +440,7 @@ export interface paths {
         put?: never;
         /**
          * Issue an exact native machine-service credential
-         * @description CLI-only. Authorizes an exact machine_service machine ID plus tcp:<port> or udp:<port> independently of terminal sessions. Machine services use a capability-only access session and bind installation, boot, authorization-source and announcement generations. The five-minute credential expiry limits admission; admitted streams require renewable runtime authority at most 30 seconds long. Native traffic remains end-to-end encrypted. A 409 service_not_announced means the machine has not announced the port yet; retry after the Retry-After seconds. A 403 port_blocked_by_owner or port_blocked_by_team means that an access rule of the machine's owner or of the team blocks this port; only a caller who may use private access on the machine otherwise gets it.
+         * @description CLI-only. Authorizes an exact machine_service machine ID plus tcp:<port> or udp:<port> independently of terminal sessions. Machine services use a capability-only access session and bind installation, boot, authorization-source and announcement generations. The five-minute credential expiry limits admission; admitted streams require renewable runtime authority at most 30 seconds long. Native traffic remains end-to-end encrypted. A 409 service_not_announced means the machine has not announced the port yet; retry after the Retry-After seconds. A 409 machine_offline means the access is allowed and the machine is not connected now; a 401 or 403 is final. A 403 port_blocked_by_owner or port_blocked_by_team means that an access rule of the machine's owner or of the team blocks this port; only a caller who may use private access on the machine otherwise gets it.
          */
         post: operations["post_v1_native_private_access_grants"];
         delete?: never;
@@ -11179,6 +11179,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/admin/bell": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The operator's own notices of the admin panel and what they marked as read */
+        get: operations["get_v1_admin_bell"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/bell/read": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Keep what the operator has read in the admin panel's bell */
+        put: operations["put_v1_admin_bell_read"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/admin/problems": {
         parameters: {
             query?: never;
@@ -18565,7 +18599,7 @@ export interface components {
             role: "admin" | "support" | "billing" | "operations";
             mfa: components["schemas"]["OperatorMfaState"];
             /** @description The optional things this server has, the same list as in GET /v1/client-configuration. The panel leaves out the parts for the others. */
-            features: ("analytics" | "audit_streams" | "billing" | "client_reports" | "error_tracker" | "github" | "github_token" | "mail" | "own_accounts" | "personal_bucket" | "releases" | "server_nodes" | "server_storage" | "status_page" | "team_scim" | "team_sso")[];
+            features: ("analytics" | "audit_streams" | "billing" | "client_reports" | "error_tracker" | "github" | "github_token" | "mail" | "own_accounts" | "pbh" | "personal_bucket" | "releases" | "server_nodes" | "server_storage" | "status_page" | "team_scim" | "team_sso")[];
         };
         OperatorStatus: {
             /** Format: date-time */
@@ -20086,6 +20120,8 @@ export interface components {
         };
         InstallationProblem: {
             problem_id: string;
+            /** @description The same when the problem comes back. */
+            key: string;
             title: string;
             detail: string;
             /** @description A page of the admin panel. */
@@ -20353,10 +20389,10 @@ export interface components {
             /** @description Days backups are kept. */
             keep_days: number;
             /**
-             * @description off: the settings file names no place for backups. unknown: the database machine has not reported yet. elsewhere: pbh does not run the database, so it does not back it up. none: pbh did not install this server, so nothing here backs it up.
+             * @description off: the settings file names no place for backups. unknown: the database machine has not reported yet. elsewhere: pbh does not run the database, so it does not back it up.
              * @enum {string}
              */
-            state: "on" | "off" | "unknown" | "elsewhere" | "none";
+            state: "on" | "off" | "unknown" | "elsewhere";
         };
         Analytics: {
             /** @description Where the events of the server and the console go, an https address without a path; empty: nowhere. */
@@ -20603,6 +20639,25 @@ export interface components {
             people?: number;
             /** @description The e-mails of the first two. */
             names?: string[];
+        };
+        AdminBellMark: {
+            key: string;
+            /** Format: date-time */
+            since: string;
+            /** @enum {string} */
+            level: "now" | "today" | "later";
+        };
+        AdminBell: {
+            notices: {
+                id: string;
+                title: string;
+                body: string;
+                link_url?: string;
+                /** Format: date-time */
+                sent_at: string;
+                read: boolean;
+            }[];
+            read: components["schemas"]["AdminBellMark"][];
         };
     };
     responses: {
@@ -47662,6 +47717,72 @@ export interface operations {
                         data: components["schemas"]["MainServers"];
                     };
                 };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            429: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    get_v1_admin_bell: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Result in a data envelope. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["AdminBell"];
+                    };
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            429: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    put_v1_admin_bell_read: {
+        parameters: {
+            query?: never;
+            header: {
+                "Operator-Target": string;
+                "Operator-Reason"?: string;
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    marks: components["schemas"]["AdminBellMark"][];
+                    /** @description marks is every entry of the bell that is read; older marks are removed. */
+                    complete: boolean;
+                };
+            };
+        };
+        responses: {
+            /** @description Kept. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             400: components["responses"]["Error"];
             401: components["responses"]["Error"];

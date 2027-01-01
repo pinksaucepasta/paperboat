@@ -24,7 +24,6 @@ const (
 	FullscreenHide = "hide"
 	ThemeTerminal  = "terminal"
 	ThemeLight     = "light"
-	ThemeMono      = "mono"
 	minimumWidth   = 20
 )
 
@@ -51,7 +50,6 @@ type Options struct {
 	Mode           string
 	Fullscreen     string
 	Theme          string
-	Privacy        bool
 	TerminalTitle  bool
 	Colors         Colors
 	NoticeDuration time.Duration
@@ -83,15 +81,12 @@ type Bar struct {
 	scrollRows      int
 	scrollDirty     bool
 	noticeDuration  time.Duration
-	project         string
-	session         string
+	computer        string
+	terminal        string
 	connection      string
 	transport       string
 	localVersion    string
 	remoteVersion   string
-	credits         string
-	storage         string
-	configSync      string
 	recording       bool // the team records this session: REC is always shown
 	layout          Layout
 	notice          string
@@ -118,7 +113,6 @@ type Bar struct {
 	viewportChanged func(cols, rows uint16)
 	fullscreen      string
 	theme           string
-	privacy         bool
 	colors          Colors
 	noColor         bool
 	terminalTitle   bool
@@ -220,7 +214,6 @@ func New(options Options) *Bar {
 		viewportChanged: options.ViewportChanged,
 		fullscreen:      normalized(options.Fullscreen, FullscreenHide),
 		theme:           normalized(options.Theme, ThemeTerminal),
-		privacy:         options.Privacy,
 		colors:          options.Colors,
 		noColor:         os.Getenv("NO_COLOR") != "",
 		terminalTitle:   options.TerminalTitle,
@@ -368,13 +361,13 @@ func normalized(value, fallback string) string {
 
 func normalizeLayout(layout Layout) Layout {
 	if layout.Left == nil {
-		layout.Left = []string{"project", "session"}
+		layout.Left = []string{"computer", "terminal"}
 	}
 	if layout.Center == nil {
 		layout.Center = []string{"activity"}
 	}
 	if layout.Right == nil {
-		layout.Right = []string{"credits", "connection"}
+		layout.Right = []string{"connection"}
 	}
 	return Layout{Left: normalizeWidgets(layout.Left), Center: normalizeWidgets(layout.Center), Right: normalizeWidgets(layout.Right)}
 }

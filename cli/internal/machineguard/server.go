@@ -14,6 +14,7 @@ import (
 	"net/netip"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"sort"
 	"strconv"
@@ -81,8 +82,11 @@ type guardServer struct {
 	certificateGate chan struct{}
 	certificates    map[controlConn]map[string]cachedCertificate
 	private         privateDomains
-	leasePAC        map[controlConn]string
-	sshSources      map[int]*sshSource // managed SSH connections by their source port on 127.0.0.1 (macOS)
+	leasePAC        []registeredPAC        // oldest first
+	pacChanged      chan struct{}          // holds one: what a user is served changed (announceLeasePAC); macOS only
+	switches        map[string]armedSwitch // by uid; macOS only
+	systemProxy     bool                   // the guard's proxy serves (SystemPAC); macOS only
+	sshSources      map[int]*sshSource     // managed SSH connections by their source port on 127.0.0.1 (macOS)
 	// policyPending marks leases acquired since the last installed policy: an acquire only binds, and the
 	// daemon's one "apply" per reconcile installs the policy of all of them in one transaction (one WFP Apply
 	// for N peers, not N). Until then the new addresses stay denied (fail closed). One flag for the whole guard:
@@ -481,7 +485,7 @@ func (g *guardServer) runtimeStatus(uid string) *RuntimeStatus {
 	defer g.mu.Unlock()
 	renewal := g.ca != nil && !g.ca.ExpiresAt().After(time.Now().Add(localCARenewalWindow))
 	domain, err := localBrowserDomain(g.cfg.StateDir)
-	return &RuntimeStatus{BrowserDomain: domain, PrivateDomains: private, RootRenewalRequired: renewal, TrustReady: g.trustReady && err == nil, Version: buildinfo.Version, Revision: Revision, LoopbackCIDR: g.cfg.LoopbackCIDR, Ready: true, Protection: g.protectionProblem, ActiveLeases: len(g.leases), Features: guardFeatures(), GatewayRefusals: gatewayRefusalSnapshot(), Refused: lastRefusedCaller(), CABundle: userModeCABundle()}
+	return &RuntimeStatus{BrowserDomain: domain, PrivateDomains: private, RootRenewalRequired: renewal, TrustReady: g.trustReady && err == nil, Version: buildinfo.Version, Revision: Revision, LoopbackCIDR: g.cfg.LoopbackCIDR, Ready: true, Protection: g.protectionProblem, ActiveLeases: len(g.leases), Features: guardFeatures(), GatewayRefusals: gatewayRefusalSnapshot(), Refused: lastRefusedCaller(), StillDirect: mayBeDirect(uid), CABundle: userModeCABundle()}
 }
 
 // validName admits exactly one machine label beneath the owner's local access
@@ -651,6 +655,14 @@ func (g *guardServer) handle(ctx context.Context, conn controlConn, uid string, 
 		return nil, g.releaseSSHSources(ctx, func(port int, source *sshSource) bool { return port == in.Port && source.owner == conn })
 	case "tunnel_pac":
 		return nil, g.setLeasePAC(conn, in.PAC)
+	case "switch":
+		if runtime.GOOS == "darwin" { // the request's reader is hostd: the programs read the PAC here
+			return nil, g.armSwitch(uid, in.Keep)
+		}
+		if len(in.Reader) != 2 || usermode.Enabled() {
+			return nil, errors.New("invalid exit node switch")
+		}
+		return nil, EndDirect(uid, in.Reader[0], in.Reader[1], in.Keep)
 	case "names":
 		if len(in.Names) > MaxRoutedMachines+2*MaxRoutedServices { // a service can have a short name too
 			return nil, errors.New("too many machine names")
@@ -754,7 +766,7 @@ func (g *guardServer) withdraw(ctx context.Context, conn controlConn) {
 	delete(g.names, conn)
 	delete(g.aliases, conn)
 	delete(g.certificates, conn)
-	delete(g.leasePAC, conn)
+	g.dropLeasePAC(conn)
 	// If nft updates fail, retained kernel rules still demand the root-marked
 	// listener; shutting down the shared listening socket disables every SCM_RIGHTS copy.
 	// Existing unmarked replacement sockets still fail the retained SYN mark rule.

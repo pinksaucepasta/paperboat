@@ -25,6 +25,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/hostinstall"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/service"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
+	"github.com/pinksaucepasta/paperboat/cli/internal/ownedpaths"
 	"github.com/pinksaucepasta/paperboat/cli/internal/windows/elevation"
 	"github.com/pinksaucepasta/paperboat/cli/internal/windowsopenssh"
 	"github.com/pinksaucepasta/paperboat/cli/internal/windowssecurity"
@@ -172,7 +173,7 @@ var platformUninstallPreflight = elevation.DetachedLaunchRefused
 // platformUserRemovalRoots leaves out what is in statedir.Base(): the system runtime step removes all of it. The helper
 // removes only what is in the owner's profile and refuses any other path.
 func platformUserRemovalRoots(paths []string) []string {
-	return slices.DeleteFunc(paths, func(path string) bool { return pathWithinOrEqual(statedir.Base(), path) })
+	return slices.DeleteFunc(paths, func(path string) bool { return ownedpaths.Within(statedir.Base(), path) })
 }
 
 // keptOpenSSHRecord is where pairing records that it installed Microsoft OpenSSH; a variable so tests can point it
@@ -187,17 +188,6 @@ func platformKeptOpenSSH() (string, bool) {
 }
 
 func platformRequiresConfirmedDaemonStop() bool { return true }
-
-func unsafeCleanupPathTraversal(path string, info os.FileInfo) (bool, error) {
-	if info.Mode()&os.ModeSymlink != 0 {
-		return true, nil
-	}
-	attributes, err := windows.GetFileAttributes(windows.StringToUTF16Ptr(path))
-	if err != nil {
-		return false, err
-	}
-	return attributes&windows.FILE_ATTRIBUTE_REPARSE_POINT != 0, nil
-}
 
 // platformUninstallHelper is the cleanup helper's own copy of this pb.exe, made before any uninstall step: the system
 // runtime step removes C:\Program Files\Paperboat, the folder the installed pb.exe (the usual pb uninstall) runs from.
@@ -724,7 +714,7 @@ func readWindowsUninstallPlan(ctx context.Context, planPath string) (windowsUnin
 		return windowsUninstallPlan{}, errors.New("Windows uninstall user ownership could not be proven")
 	}
 	for _, path := range plan.UserStatePaths {
-		if !filepath.IsAbs(path) || filepath.Clean(path) != path || filesystemRoot(path) {
+		if !filepath.IsAbs(path) || filepath.Clean(path) != path || ownedpaths.FilesystemRoot(path) {
 			return windowsUninstallPlan{}, errors.New("invalid Windows uninstall user state path")
 		}
 		if _, err := os.Lstat(path); errors.Is(err, os.ErrNotExist) {
@@ -1022,7 +1012,7 @@ func installedWindowsParentPID() uint32 {
 	}
 	path := windows.UTF16ToString(buffer[:size])
 	layout, err := service.DefaultLayout("windows")
-	if err != nil || !pathWithinOrEqual(layout.InstallRoot, path) {
+	if err != nil || !ownedpaths.Within(layout.InstallRoot, path) {
 		return 0
 	}
 	return processID

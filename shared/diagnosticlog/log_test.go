@@ -85,7 +85,7 @@ func (unsafeLogValue) LogValue() slog.Value { panic("arbitrary LogValuer must no
 func TestQueueRetainsOnlyBoundedPrimitiveAttributes(t *testing.T) {
 	args := []any{"error", errors.New("PRIVATE"), "payload", map[string]string{"PRIVATE": "PRIVATE"}, "valuer", unsafeLogValue{}, "machine_id", "machine_01234567-89ab-4def-8123-456789abcdef", "count", uint64(3), "oversized", strings.Repeat("x", 4096)}
 	safe := boundedArgs(args)
-	if len(safe) != 3 {
+	if len(safe) != 4 {
 		t.Fatalf("primitive attrs=%d", len(safe))
 	}
 	for _, raw := range safe {

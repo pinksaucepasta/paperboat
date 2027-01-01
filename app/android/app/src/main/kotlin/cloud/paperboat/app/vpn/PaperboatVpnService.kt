@@ -100,7 +100,10 @@ class PaperboatVpnService : VpnService() {
                 .apply { if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) setMetered(false) }
                 .setConfigureIntent(VpnNotification.openApp(this))
                 .establish()
+                // null without an exception: the phone's owner has not allowed the VPN, or took it back.
+                .also { if (it == null) runCatching { core.noteFailure("vpn", "vpn_not_allowed") } }
         } catch (e: Exception) {
+            runCatching { core.platformFailure("vpn.start", e.javaClass.simpleName) }
             null
         }
         if (tun == null) {

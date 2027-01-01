@@ -25,6 +25,9 @@ const (
 const (
 	ItemDrops   = "drops"
 	ItemVersion = "version"
+	// ItemFailures is the newest warnings and errors the process recorded, as diagnostic events. Only paperboatd is asked,
+	// on its admin socket, so a peer cannot ask for it.
+	ItemFailures = "failures"
 )
 
 const maximumVersionBytes = 128
@@ -119,6 +122,9 @@ func Local(item string) (Answer, error) {
 	if item == ItemDrops {
 		drops := LocalDrops()
 		return Answer{Drops: &drops}, nil
+	}
+	if item == ItemFailures {
+		return localFailures()
 	}
 	profile, err := Collect(item)
 	if err != nil {

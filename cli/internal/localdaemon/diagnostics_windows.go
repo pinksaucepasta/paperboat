@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/diagnostics"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/adminapi"
 	"github.com/pinksaucepasta/paperboat/cli/internal/localapi"
 	"github.com/pinksaucepasta/paperboat/cli/internal/procdiag"
 	"github.com/pinksaucepasta/paperboat/shared/supportref"
@@ -62,14 +63,16 @@ func (s *diagnosticService) CreateBugreport(ctx context.Context) (diagnostics.Bu
 	}
 	drops := procdiag.GatherDrops(ctx, s.peer)
 	return diagnostics.CreateBundle(ctx, diagnostics.BundleConfig{
-		Drops:     &drops,
-		Profiles:  procdiag.GatherProfiles(ctx, s.peer),
-		Directory: filepath.Join(s.stateRoot, "bugreports"),
-		OwnerSID:  s.ownerSID,
-		OwnerUID:  -1,
-		Recorder:  s.recorder,
-		Status:    status,
-		Clock:     s.clock,
+		MenuLog:         diagnostics.MenuLogPath(),
+		ServiceFailures: procdiag.GatherFailures(ctx, adminapi.Failures),
+		Drops:           &drops,
+		Profiles:        procdiag.GatherProfiles(ctx, s.peer),
+		Directory:       filepath.Join(s.stateRoot, "bugreports"),
+		OwnerSID:        s.ownerSID,
+		OwnerUID:        -1,
+		Recorder:        s.recorder,
+		Status:          status,
+		Clock:           s.clock,
 		// Event values and doctor reasons name peers too.
 		RenamePeers: peerAliasRenamer(snapshot.Machines),
 	})
