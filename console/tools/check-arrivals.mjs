@@ -122,8 +122,12 @@ await step("a diff whose file is gone reloads the page, keeps the unsaved policy
   await file.pressSequentially("// unsaved")
   await page.getByLabel("Unsaved changes").waitFor()
   await page.getByRole("tab", { name: "History" }).click()
-  let refused = 0
-  await page.route(/code-view/, (route) => (refused++ ? route.continue() : route.abort()))
+  // After a deploy every file the page does not have yet is gone, until it is loaded again. A build's names say nothing.
+  let gone = true
+  await page.route("**/*", (route) => {
+    if (route.request().isNavigationRequest()) gone = false
+    return gone && route.request().url().includes("/_next/static/") ? route.fulfill({ status: 404 }) : route.continue()
+  })
   const reloaded = page.waitForEvent("load")
   await page.getByRole("button", { name: "Diff" }).first().click()
   await reloaded
