@@ -26,8 +26,8 @@ func TestSystemManualDirectoryRejectsUnsafeAncestor(t *testing.T) {
 	}
 	// The root install step goes through the same check: no manual is written there either.
 	manuals := filepath.Join(root, "share", "man")
-	if err := installSystemManuals(manuals); err == nil {
-		t.Fatal("the root install step wrote manuals below an unsafe ancestor")
+	if err := installSystemManuals(manuals); !errors.Is(err, errUnsafeManualDirectory) {
+		t.Fatalf("the root install step below an unsafe ancestor: err=%v, want errUnsafeManualDirectory", err)
 	}
 	if _, err := os.Lstat(filepath.Join(root, "share")); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("the root install step created a directory below an unsafe ancestor: %v", err)
