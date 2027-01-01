@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"io/fs"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -36,6 +37,9 @@ func choiceEnv(t *testing.T) func(value string) {
 	oldInstall := readInstall
 	readInstall = func() (statedir.Install, error) { return statedir.Install{}, statedir.ErrNotInstalled }
 	t.Cleanup(func() { readInstall = oldInstall })
+	oldRegistered := readRegistered
+	readRegistered = func() (string, error) { return "", nil }
+	t.Cleanup(func() { readRegistered = oldRegistered })
 	set := func(value string) {
 		t.Helper()
 		cfg, err := config.Load("")
@@ -479,5 +483,47 @@ func TestNothingIsSentToUsUnlessTheServerIsCertainlyOurs(t *testing.T) {
 	}
 	if reporter.ApplyChoice(); reporter.Enabled() {
 		t.Fatal("a config that cannot be read left the reporter on")
+	}
+}
+
+// The local daemon and hostd (one process) and the worker run as the login user: the root-only install record does not
+// silence them, and the enrollment still keeps another server's computer from reporting to us.
+func TestServiceProcessesReportWithoutTheInstallRecord(t *testing.T) {
+	set := choiceEnv(t)
+	set("")
+	t.Cleanup(func() { UseCommand(nil) })
+	const ours, other = "https://api.example.test", "https://api.boat.example.test"
+	readInstall = func() (statedir.Install, error) {
+		return statedir.Install{}, &os.PathError{Op: "open", Path: "install.json", Err: fs.ErrPermission}
+	}
+	for process, args := range map[string][]string{
+		"daemon and hostd": {"daemon", "__host"},
+		"worker":           {"daemon", "__host", "worker", "--socket", "s"},
+		"pb":               {"status"},
+	} {
+		for _, c := range []struct {
+			saved, enrolled, source, to string
+			on                          bool
+		}{
+			{ours, ours, "default", "", true},
+			{ours, "", "default", "", true},
+			{other, other, "other_server", other, true},
+			{ours, other, "other_server", other, true},
+			{other, ours, "other_server", "", false},
+		} {
+			cfg, err := config.Load("")
+			if err != nil {
+				t.Fatal(err)
+			}
+			cfg.SetServer(c.saved)
+			if err := cfg.Save(); err != nil {
+				t.Fatal(err)
+			}
+			readRegistered = func() (string, error) { return c.enrolled, nil }
+			UseCommand(args)
+			if on, source, to := reportingChoice(buildinfo.DefaultSentryDSN); on != c.on || source != c.source || to != c.to {
+				t.Errorf("%s, saved %s, enrolled %q: %t %s to %q", process, c.saved, c.enrolled, on, source, to)
+			}
+		}
 	}
 }

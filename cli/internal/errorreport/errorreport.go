@@ -6,6 +6,7 @@ package errorreport
 import (
 	"context"
 	"errors"
+	"io/fs"
 	"math"
 	"net/http"
 	"net/url"
@@ -23,6 +24,7 @@ import (
 	"github.com/getsentry/sentry-go"
 	"github.com/pinksaucepasta/paperboat/cli/internal/buildinfo"
 	"github.com/pinksaucepasta/paperboat/cli/internal/config"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/identity"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
 	"github.com/pinksaucepasta/paperboat/shared/httptransport"
 	"github.com/pinksaucepasta/paperboat/shared/supportref"
@@ -155,8 +157,11 @@ type commandFlags struct{ server, config string }
 
 func init() { command.Store(&commandFlags{}) }
 
-// readInstall is replaced by tests.
-var readInstall = statedir.ReadInstall
+// readInstall and readRegistered are replaced by tests.
+var (
+	readInstall    = statedir.ReadInstall
+	readRegistered = func() (string, error) { return identity.RegisteredServer(statedir.RuntimeDir()) }
+)
 
 // UseCommand takes the server and the config file this process was started with. Call it before FromEnvironment, and
 // ApplyChoice after a later call.
@@ -183,7 +188,7 @@ func UseCommand(args []string) {
 }
 
 // reportServer finds the server this process works with: the first of the command's, a container's environment's, the
-// install record's and the one a sign-in or pairing saved. server is it when it is not ours. ours is whether nothing
+// enrollment's, the install record's and the one a sign-in or pairing saved. server is it when it is not ours. ours is whether nothing
 // says that a server which is not ours is used here. where is the source ReportingChoice gives, "" when it is certainly
 // our server.
 func reportServer() (server, where string, ours bool) {
@@ -192,11 +197,17 @@ func reportServer() (server, where string, ours bool) {
 	if err != nil {
 		return "", "unknown_server", false
 	}
+	// The install record is root's alone: the local daemon, hostd, the worker and pb run as the login user and go by
+	// the other sources.
 	install, err := readInstall()
-	if err != nil && !errors.Is(err, statedir.ErrNotInstalled) {
+	if err != nil && !errors.Is(err, statedir.ErrNotInstalled) && !errors.Is(err, fs.ErrPermission) {
 		return "", "unknown_server", false
 	}
-	named := []string{flags.server, os.Getenv("PAPERBOAT_CONTROL_URL"), install.ControlURL}
+	registered, err := readRegistered()
+	if err != nil {
+		return "", "unknown_server", false
+	}
+	named := []string{flags.server, os.Getenv("PAPERBOAT_CONTROL_URL"), registered, install.ControlURL}
 	if cfg.ServerSaved() {
 		named = append(named, cfg.ServerURL)
 	}
