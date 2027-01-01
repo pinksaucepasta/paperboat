@@ -2,22 +2,22 @@
 # Uploads a console build's source maps to GlitchTip under its release (GlitchTip takes sentry-cli's debug-id upload: the
 # browser scripts in <dist>/static and the server and edge bundles in <dist>/server), then removes every source map from
 # what the console host will receive (<dist>/static, <dist>/server and public).
-# Usage: tools/release/console-sourcemaps.sh <build dir> <dist dir name> <release>
+# Usage: tools/release/web-sourcemaps.sh <build dir> <dist dir name> <release>
 # Environment: PB_SOURCEMAP_PROJECT (default console), PAPERBOAT_SENTRY_DSN (the app's DSN: its host is the GlitchTip to upload to; PB_GLITCHTIP_URL
 # overrides it), PB_GLITCHTIP_TOKEN_FILE (default ~/.config/glitchtip/token), SENTRY_CLI (another sentry-cli, for tests).
 # PB_SOURCEMAP_KEEP=<dir>: upload nothing, give the build its debug ids and put its scripts and maps into <dir>, to be uploaded later with
-#   console-sourcemaps.sh <dir> . <release> (the image builds, console/Dockerfile and admin/Dockerfile). Here a failure is one.
+#   web-sourcemaps.sh <dir> . <release> (the image builds, console/Dockerfile and admin/Dockerfile). Here a failure is one.
 # A skipped or failed upload warns and exits 0. Only a map that cannot be removed fails, so none is ever published.
 set -eu
-[ $# = 3 ] || { echo "usage: console-sourcemaps.sh <build dir> <dist dir name> <release>" >&2; exit 2; }
+[ $# = 3 ] || { echo "usage: web-sourcemaps.sh <build dir> <dist dir name> <release>" >&2; exit 2; }
 build=$1 dist=$2 release=$3
 static=$build/$dist/static server=$build/$dist/server
-[ -d "$static" ] || { echo "console-sourcemaps: $static is not a console build" >&2; exit 1; }
+[ -d "$static" ] || { echo "web-sourcemaps: $static is not a Next build" >&2; exit 1; }
 version=3.8.2
 project=${PB_SOURCEMAP_PROJECT:-console} # the GlitchTip project of the app: console, or admin
 
 warn() {
-  echo "console-sourcemaps: WARNING: $*; the deploy continues and stack traces of $release stay minified" >&2
+  echo "web-sourcemaps: WARNING: $*; the deploy continues and stack traces of $release stay minified" >&2
 }
 
 # The image builds run in bun's image, which has no curl. What came is checked against the digest either way.
@@ -65,9 +65,9 @@ inject() {
 }
 
 keep() {
-  has_maps || { echo "console-sourcemaps: the build has no source maps" >&2; return 1; }
-  cli=$(sentry_cli) || { echo "console-sourcemaps: sentry-cli $version could not be installed" >&2; return 1; }
-  inject || { echo "console-sourcemaps: sentry-cli could not inject debug ids" >&2; return 1; }
+  has_maps || { echo "web-sourcemaps: the build has no source maps" >&2; return 1; }
+  cli=$(sentry_cli) || { echo "web-sourcemaps: sentry-cli $version could not be installed" >&2; return 1; }
+  inject || { echo "web-sourcemaps: sentry-cli could not inject debug ids" >&2; return 1; }
   mkdir -p "$1" && cp -a "$static" "$server" "$1/"
 }
 
@@ -94,7 +94,7 @@ upload() {
   [ ! -d "$server" ] || SENTRY_DISABLE_UPDATE_CHECK=1 SENTRY_URL=$url SENTRY_ORG=paperboat SENTRY_PROJECT=$project SENTRY_AUTH_TOKEN=$token \
     timeout 600 "$cli" sourcemaps upload --release "$release" "$server" ||
     { warn "the server source map upload failed"; return 0; }
-  echo "console-sourcemaps: uploaded the source maps of $release"
+  echo "web-sourcemaps: uploaded the source maps of $release"
 }
 
 if [ -n "${PB_SOURCEMAP_KEEP:-}" ]; then keep "$PB_SOURCEMAP_KEEP"; else upload; fi
@@ -106,4 +106,4 @@ served=$static
 find $served -name '*.map' -delete
 # shellcheck disable=SC2086
 left=$(find $served -name '*.map')
-[ -z "$left" ] || { echo "console-sourcemaps: source maps are still in the build, not deploying:" >&2; echo "$left" >&2; exit 1; }
+[ -z "$left" ] || { echo "web-sourcemaps: source maps are still in the build, not deploying:" >&2; echo "$left" >&2; exit 1; }

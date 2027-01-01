@@ -81,7 +81,7 @@ sends the results to the [status page](../../status/README.md).
 | `release-rehearsal.sh`, `fresh-host.sh` | the rehearsal and its throwaway node |
 | `skew.sh`, `api_compat.py` | the previous release against the new one |
 | `check_fleet_deployed.py` | every public version endpoint reports the new commit |
-| `release-version.sh`, `console-sourcemaps.sh` | the version format, the web apps' source maps |
+| `release-version.sh`, `web-sourcemaps.sh` | the version format, the web apps' source maps |
 
 ## Licence
 

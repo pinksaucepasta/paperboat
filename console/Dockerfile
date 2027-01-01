@@ -40,7 +40,7 @@ COPY packages packages
 COPY console console
 COPY server/docs/openapi.json server/docs/
 COPY --from=wasm /src/console/public console/public
-COPY tools/release/console-sourcemaps.sh tools/release/
+COPY tools/release/web-sourcemaps.sh tools/release/
 WORKDIR /src/console
 # The licence texts of what the pages ship.
 RUN bun ../packages/ui/tools/notices.mjs ../packages/ui/licenses/*
@@ -48,7 +48,7 @@ RUN bun ../packages/ui/tools/notices.mjs ../packages/ui/licenses/*
 RUN printf '%s\n' "${PAPERBOAT_COMMIT}" | grep -Eq '^[0-9a-f]{40}$' \
   && PB_CONSOLE_SOURCE_MAPS=1 SENTRY_RELEASE="${PAPERBOAT_COMMIT}" NEXT_TELEMETRY_DISABLED=1 bun node_modules/next/dist/bin/next build \
   && rm -rf .next/cache && mkdir .next/cache \
-  && PB_SOURCEMAP_KEEP=/sourcemaps sh ../tools/release/console-sourcemaps.sh . .next "${PAPERBOAT_COMMIT}" \
+  && PB_SOURCEMAP_KEEP=/sourcemaps sh ../tools/release/web-sourcemaps.sh . .next "${PAPERBOAT_COMMIT}" \
   && find .next -name '*.map' -delete \
   && find /sourcemaps -type f ! -name '*.js' ! -name '*.js.map' -delete
 
