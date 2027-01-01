@@ -2,7 +2,6 @@ package cloud.paperboat.app
 
 import android.content.Intent
 import android.net.Uri
-import android.os.Build
 import android.os.Bundle
 import cloud.paperboat.app.core.CoreHolder
 import cloud.paperboat.app.core.CorePlugin
@@ -92,11 +91,7 @@ class MainActivity : FlutterActivity() {
         if (uris.isNotEmpty()) core?.onShared(uris)
     }
 
-    @Suppress("DEPRECATION")
-    private fun stream(intent: Intent): Uri? =
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) intent.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java) else intent.getParcelableExtra(Intent.EXTRA_STREAM)
+    private fun stream(intent: Intent): Uri? = intent.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java)
 
-    @Suppress("DEPRECATION")
-    private fun streams(intent: Intent): List<Uri> =
-        (if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) intent.getParcelableArrayListExtra(Intent.EXTRA_STREAM, Uri::class.java) else intent.getParcelableArrayListExtra(Intent.EXTRA_STREAM)).orEmpty()
+    private fun streams(intent: Intent): List<Uri> = intent.getParcelableArrayListExtra(Intent.EXTRA_STREAM, Uri::class.java).orEmpty()
 }

@@ -414,9 +414,7 @@ class CorePlugin(private val activity: Activity, engine: FlutterEngine) : Method
     private fun startVpn(result: MethodChannel.Result) = askNotifications { consentAndStart(result) }
 
     private fun askNotifications(then: () -> Unit) {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-            activity.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
-        ) {
+        if (activity.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
             ask(Manifest.permission.POST_NOTIFICATIONS, REQUEST_NOTIFICATIONS, then)
         } else then()
     }
@@ -494,20 +492,15 @@ class CorePlugin(private val activity: Activity, engine: FlutterEngine) : Method
     private fun saveCertificate(): Map<String, Any?> {
         val pem = core().caCertificatePEM().toByteArray(Charsets.US_ASCII)
         val name = "Paperboat-local-CA.crt"
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            val resolver = activity.contentResolver
-            val values = ContentValues().apply {
-                put(MediaStore.Downloads.DISPLAY_NAME, name)
-                put(MediaStore.Downloads.MIME_TYPE, "application/x-x509-ca-cert")
-                put(MediaStore.Downloads.IS_PENDING, 1)
-            }
-            val uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values) ?: throw IllegalStateException(ERROR_SAVE)
-            resolver.openOutputStream(uri)?.use { it.write(pem) } ?: throw IllegalStateException(ERROR_SAVE)
-            resolver.update(uri, ContentValues().apply { put(MediaStore.Downloads.IS_PENDING, 0) }, null, null)
-        } else {
-            @Suppress("DEPRECATION")
-            File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), name).writeBytes(pem)
+        val resolver = activity.contentResolver
+        val values = ContentValues().apply {
+            put(MediaStore.Downloads.DISPLAY_NAME, name)
+            put(MediaStore.Downloads.MIME_TYPE, "application/x-x509-ca-cert")
+            put(MediaStore.Downloads.IS_PENDING, 1)
         }
+        val uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values) ?: throw IllegalStateException(ERROR_SAVE)
+        resolver.openOutputStream(uri)?.use { it.write(pem) } ?: throw IllegalStateException(ERROR_SAVE)
+        resolver.update(uri, ContentValues().apply { put(MediaStore.Downloads.IS_PENDING, 0) }, null, null)
         return mapOf("fileName" to name)
     }
 
@@ -524,8 +517,7 @@ class CorePlugin(private val activity: Activity, engine: FlutterEngine) : Method
 
     private fun appInfo(): Map<String, Any?> {
         val info = activity.packageManager.getPackageInfo(activity.packageName, 0)
-        @Suppress("DEPRECATION")
-        val build = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) info.longVersionCode else info.versionCode.toLong()
+        val build = info.longVersionCode
         val server = runCatching { JSONObject(core().call("core.state", "{}")).optString("serverUrl") }.getOrDefault("")
         return mapOf("version" to info.versionName, "build" to build, "serverUrl" to server, "deviceName" to "${Build.MANUFACTURER} ${Build.MODEL}")
     }

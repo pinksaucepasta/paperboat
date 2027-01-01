@@ -1,7 +1,6 @@
 package cloud.paperboat.app.core
 
 import android.app.Activity
-import android.os.Build
 import android.view.WindowManager
 
 /**
@@ -20,13 +19,13 @@ class ScreenGuard(private val activity: Activity) {
             else -> return false
         }
         val recents = "recents" in levels.values
-        val secure = "secure" in levels.values || (recents && Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU)
+        val secure = "secure" in levels.values
         if (secure) {
             activity.window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         } else {
             activity.window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
         }
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) activity.setRecentsScreenshotEnabled(!recents)
+        activity.setRecentsScreenshotEnabled(!recents)
         return true
     }
 }

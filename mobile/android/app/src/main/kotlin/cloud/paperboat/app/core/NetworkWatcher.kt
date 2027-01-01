@@ -6,7 +6,6 @@ import android.net.LinkProperties
 import android.net.Network
 import android.net.NetworkCapabilities
 import android.net.NetworkRequest
-import android.os.Build
 import java.net.Inet6Address
 import java.util.concurrent.Executors
 
@@ -94,8 +93,8 @@ object NetworkWatcher {
             .distinct()
             .joinToString(",")
         if (dns.isNotEmpty()) lastDns = dns // a network going away keeps the last good servers instead of none
-        // Set only in Private DNS "hostname" (strict) mode, where the VPN's DNS is never asked (API 28+).
-        val privateDns = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) properties?.privateDnsServerName.orEmpty() else ""
+        // Set only in Private DNS "hostname" (strict) mode, where the VPN's DNS is never asked.
+        val privateDns = properties?.privateDnsServerName.orEmpty()
         val iface = properties?.interfaceName.orEmpty()
         val handle = network?.networkHandle ?: 0L
         // The addresses are part of the state: a new address on the same network still moves the engine's sockets.

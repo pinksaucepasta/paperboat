@@ -30,17 +30,8 @@ class ScreenGuardTest {
 
     @Test
     @Config(sdk = [34])
-    fun recentsLeavesScreenshotsAloneOnAndroid13() {
+    fun recentsLeavesScreenshotsAlone() {
         guard.set("terminal", "recents")
-        assertFalse(secure)
-    }
-
-    @Test
-    @Config(sdk = [32])
-    fun recentsIsSecureBeforeAndroid13() {
-        guard.set("terminal", "recents")
-        assertTrue(secure)
-        guard.set("terminal", "off")
         assertFalse(secure)
     }
 

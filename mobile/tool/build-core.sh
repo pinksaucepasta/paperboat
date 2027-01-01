@@ -32,7 +32,7 @@ trap 'mv go.mod.build-core go.mod; mv go.sum.build-core go.sum' EXIT
 go get "golang.org/x/mobile@${GOMOBILE_VERSION}"
 gomobile bind \
   -target android/arm64,android/amd64 \
-  -androidapi 26 \
+  -androidapi 33 \
   -javapkg cloud.paperboat.core \
   -ldflags "-checklinkname=0 ${STAMP} -extldflags=-Wl,-z,max-page-size=16384" \
   -o "${OUT}" \

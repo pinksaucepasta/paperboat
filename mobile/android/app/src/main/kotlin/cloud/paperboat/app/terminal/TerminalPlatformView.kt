@@ -5,7 +5,6 @@ import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
 import android.content.pm.PackageManager
-import android.os.Build
 import android.view.View
 import io.flutter.plugin.common.BinaryMessenger
 import io.flutter.plugin.common.MethodCall
@@ -133,9 +132,8 @@ internal class TerminalPlatformView(
     }
   }
 
-  /** Android 13+ asks before a bell notification can show; the answer is read when a bell rings, so none is kept. */
+  /** Android asks before a bell notification can show; the answer is read when a bell rings, so none is kept. */
   private fun requestNotifications() {
-    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
     var owner = terminalView.context
     while (owner is ContextWrapper && owner !is Activity) owner = owner.baseContext
     val activity = owner as? Activity ?: return
