@@ -6,10 +6,10 @@ import (
 	"time"
 )
 
-func (b *Bar) SetIdentity(project, session string) {
+func (b *Bar) SetIdentity(computer, terminal string) {
 	b.mu.Lock()
-	b.project = safeLabel(project)
-	b.session = safeLabel(session)
+	b.computer = safeLabel(computer)
+	b.terminal = safeLabel(terminal)
 	b.updateTitleLocked()
 	b.drawLocked()
 	b.mu.Unlock()
@@ -31,12 +31,12 @@ func (b *Bar) updateTitleLocked() {
 		_, _ = fmt.Fprint(b.serializedOut, "\x1b[22;0t")
 		b.titlePushed = true
 	}
-	project, session, _ := b.identityLocked()
+	computer, terminal, _ := b.identityLocked()
 	mark := ""
 	if b.recording {
 		mark = "● REC · "
 	}
-	_, _ = fmt.Fprintf(b.serializedOut, "\x1b]0;%sPaperboat - %s / %s\x07", mark, project, session)
+	_, _ = fmt.Fprintf(b.serializedOut, "\x1b]0;%sPaperboat - %s / %s\x07", mark, computer, terminal)
 }
 
 func (b *Bar) restoreTitleLocked() {

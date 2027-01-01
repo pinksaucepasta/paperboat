@@ -132,7 +132,7 @@ func TestLoadAppliesDialRetryDefaultWhenOmitted(t *testing.T) {
 	if cfg.StatusBar.Mode != DefaultStatusBarMode || cfg.StatusBar.Fullscreen != DefaultStatusBarFullscreen || cfg.StatusBar.Theme != DefaultStatusBarTheme || cfg.StatusBar.NoticeSeconds != DefaultStatusBarNoticeSeconds {
 		t.Fatalf("status bar defaults = %+v", cfg.StatusBar)
 	}
-	if got, want := strings.Join(cfg.StatusBar.Left, ","), "project,session"; got != want {
+	if got, want := strings.Join(cfg.StatusBar.Left, ","), "computer,terminal"; got != want {
 		t.Fatalf("status bar left = %q, want %q", got, want)
 	}
 	if got, want := strings.Join(cfg.StatusBar.Center, ","), "activity"; got != want {
@@ -172,7 +172,7 @@ func TestLoadValidatesStatusBarWidgetsAndPreservesEmptyRegions(t *testing.T) {
 	}
 	for _, raw := range []string{
 		`{"status_bar":{"left":["unknown"]}}`,
-		`{"status_bar":{"left":["project"],"right":["project"]}}`,
+		`{"status_bar":{"left":["computer"],"right":["computer"]}}`,
 	} {
 		if err := os.WriteFile(path, []byte(raw), 0o600); err != nil {
 			t.Fatal(err)

@@ -10,8 +10,8 @@ import (
 )
 
 func (b *Bar) textLocked() string {
-	project, session, connection := b.identityLocked()
-	identity := " " + project + " / " + session + " / " + connection
+	computer, terminal, connection := b.identityLocked()
+	identity := " " + computer + " / " + terminal + " / " + connection
 	if failure := b.currentFailureLocked(); failure != "" {
 		return identity + " / " + failure + " "
 	}
@@ -21,23 +21,23 @@ func (b *Bar) textLocked() string {
 	return identity + " "
 }
 
-func (b *Bar) identityLocked() (project, session, connection string) {
-	project, session, connection = b.project, b.session, b.connection
-	if project == "" {
-		project = "project"
+func (b *Bar) identityLocked() (computer, terminal, connection string) {
+	computer, terminal, connection = b.computer, b.terminal, b.connection
+	if computer == "" {
+		computer = "computer"
 	}
-	if session == "" {
-		session = "default"
+	if terminal == "" {
+		terminal = "default"
 	}
 	if connection == "" {
 		connection = "connecting"
 	}
-	return project, session, connection
+	return computer, terminal, connection
 }
 
 func (b *Bar) layoutLocked(width int) string {
 	layout := Layout{Left: append([]string(nil), b.layout.Left...), Center: append([]string(nil), b.layout.Center...), Right: append([]string(nil), b.layout.Right...)}
-	for _, disposable := range []string{"config_sync", "session", "project"} {
+	for _, disposable := range []string{"config_sync", "terminal", "computer"} {
 		left, center, right := b.layoutRegionsLocked(layout)
 		if ansi.StringWidth(left)+ansi.StringWidth(center)+ansi.StringWidth(right)+4 <= width {
 			break
@@ -113,12 +113,12 @@ func (b *Bar) regionLocked(widgets []string) string {
 }
 
 func (b *Bar) widgetLocked(widget string) string {
-	project, session, connection := b.identityLocked()
+	computer, terminal, connection := b.identityLocked()
 	switch widget {
-	case "project":
-		return b.semanticLocked(project, "accent")
-	case "session":
-		return session
+	case "computer":
+		return b.semanticLocked(computer, "accent")
+	case "terminal":
+		return terminal
 	case "connection":
 		semantic := "accent"
 		if connection == "failed" || connection == "disconnected" {

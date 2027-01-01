@@ -94,7 +94,7 @@ type StatusBarConfig struct {
 	// NoticeSeconds controls how long non-error event notices remain visible.
 	NoticeSeconds int `json:"notice_seconds,omitempty"`
 	// Left, Center, and Right select ordered widgets for each status-bar region.
-	// Supported widgets: project, session, connection, activity, and
+	// Supported widgets: computer, terminal, connection, activity, and
 	// config_sync. An explicit empty list hides that region.
 	Left   []string `json:"left"`
 	Center []string `json:"center"`
@@ -208,7 +208,7 @@ const (
 )
 
 var (
-	DefaultStatusBarLeft   = []string{"project", "session"}
+	DefaultStatusBarLeft   = []string{"computer", "terminal"}
 	DefaultStatusBarCenter = []string{"activity"}
 	DefaultStatusBarRight  = []string{"connection"}
 )
@@ -439,7 +439,7 @@ func (c *Config) Validate() error {
 		for _, widget := range widgets {
 			widget = strings.ToLower(strings.TrimSpace(widget))
 			switch widget {
-			case "project", "session", "connection", "activity", "config_sync":
+			case "computer", "terminal", "connection", "activity", "config_sync":
 			default:
 				return fmt.Errorf("status_bar.%s has unsupported widget %q", region, widget)
 			}

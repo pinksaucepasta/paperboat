@@ -82,8 +82,8 @@ type Bar struct {
 	scrollRows      int
 	scrollDirty     bool
 	noticeDuration  time.Duration
-	project         string
-	session         string
+	computer        string
+	terminal        string
 	connection      string
 	transport       string
 	localVersion    string
@@ -363,7 +363,7 @@ func normalized(value, fallback string) string {
 
 func normalizeLayout(layout Layout) Layout {
 	if layout.Left == nil {
-		layout.Left = []string{"project", "session"}
+		layout.Left = []string{"computer", "terminal"}
 	}
 	if layout.Center == nil {
 		layout.Center = []string{"activity"}

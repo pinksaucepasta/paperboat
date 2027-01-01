@@ -128,7 +128,7 @@ func TestSettingsChangeList(t *testing.T) {
 	bar := config.DefaultStatusBarConfig()
 	changed := bar
 	changed.Mode, changed.Fullscreen, changed.Theme, changed.TerminalTitle, changed.NoticeSeconds = "off", "show", "dark", true, bar.NoticeSeconds+1
-	changed.Left, changed.Center, changed.Right = []string{}, []string{"session"}, []string{}
+	changed.Left, changed.Center, changed.Right = []string{}, []string{"terminal"}, []string{}
 	changed.Colors = config.StatusBarColors{Foreground: "red", Background: "red", Accent: "red", Warning: "red", Error: "red"}
 	lines := statusBarChanges(bar, changed)
 	if len(lines) != 13 || lines[0] != "Status bar mode: off (was auto)" || lines[3] != "Terminal title: on (was off)" {

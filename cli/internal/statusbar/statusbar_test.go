@@ -119,7 +119,7 @@ func TestLayoutAnchorsIdentityActivityAndConnection(t *testing.T) {
 
 func TestTransportIndicatorIsAlwaysLast(t *testing.T) {
 	bar, _ := newTestBar(t, ModeAuto, "xterm-256color", 80, 24, true, time.Second)
-	bar.layout = Layout{Left: []string{"project"}, Center: []string{}, Right: []string{"connection"}}
+	bar.layout = Layout{Left: []string{"computer"}, Center: []string{}, Right: []string{"connection"}}
 	bar.SetIdentity("demo", "default")
 	bar.SetConnection("connected")
 
@@ -147,7 +147,7 @@ func TestTransportIndicatorIsAlwaysLast(t *testing.T) {
 
 func TestDebugVersionIsSessionScopedAndPrecedesTransport(t *testing.T) {
 	bar, _ := newTestBar(t, ModeAuto, "xterm-256color", 96, 24, true, time.Second)
-	bar.layout = Layout{Left: []string{"project"}, Center: []string{}, Right: []string{"connection"}}
+	bar.layout = Layout{Left: []string{"computer"}, Center: []string{}, Right: []string{"connection"}}
 	bar.SetIdentity("win-target", "shell-1")
 	bar.SetConnection("connected")
 	if line := bar.Render(96); strings.Contains(line, "pb ") {
@@ -164,7 +164,7 @@ func TestDebugVersionIsSessionScopedAndPrecedesTransport(t *testing.T) {
 func TestLayoutUsesConfiguredRegionsAndAccountWidgets(t *testing.T) {
 	bar, _ := newTestBar(t, ModeAuto, "xterm-256color", 96, 24, true, time.Second)
 	bar.layout = Layout{
-		Left:   []string{"session", "project"},
+		Left:   []string{"terminal", "computer"},
 		Center: []string{"activity"},
 		Right:  []string{"config_sync", "connection"},
 	}
@@ -191,7 +191,7 @@ func TestLayoutUsesConfiguredRegionsAndAccountWidgets(t *testing.T) {
 
 func TestResponsiveLayoutKeepsConnectionAndDropsSyncFirst(t *testing.T) {
 	bar, _ := newTestBar(t, ModeAuto, "xterm-256color", 30, 24, true, time.Second)
-	bar.layout = Layout{Left: []string{"project", "session"}, Center: []string{"activity"}, Right: []string{"config_sync", "connection"}}
+	bar.layout = Layout{Left: []string{"computer", "terminal"}, Center: []string{"activity"}, Right: []string{"config_sync", "connection"}}
 	bar.SetIdentity("long-project", "default")
 	bar.SetConfigSync("healthy")
 	bar.SetConnection("reconnecting")
