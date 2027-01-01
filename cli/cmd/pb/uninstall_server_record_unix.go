@@ -37,17 +37,17 @@ var removeServerRecordAs = func(c *command.Context, account statedir.Install) st
 	}
 	ctx, cancel := context.WithTimeout(c.Context, 2*uninstallServerRecordTimeout)
 	defer cancel()
-	output, err := serverRecordCommand(ctx, c, executable, account).Output()
+	output, err := loginUserStep(ctx, c, executable, account, serverRecordCommandName).Output()
 	if err != nil {
 		return serverRecordKept(fmt.Sprintf("it failed (%v)", err))
 	}
 	return strings.TrimSpace(string(output))
 }
 
-// serverRecordCommand carries the selected configuration and server, and of root's environment only what reaching
+// loginUserStep is a hidden `pb uninstall` step as the login user. It carries the selected configuration and server, and of root's environment only what reaching
 // the server needs; the login user's session bus, when it runs, holds a desktop keyring sign-in.
-func serverRecordCommand(ctx context.Context, c *command.Context, executable string, account statedir.Install) *exec.Cmd {
-	arguments := []string{"uninstall", serverRecordCommandName}
+func loginUserStep(ctx context.Context, c *command.Context, executable string, account statedir.Install, step string) *exec.Cmd {
+	arguments := []string{"uninstall", step}
 	for _, name := range []string{"config", "server"} {
 		value := c.String(name)
 		if name == "config" && value != "" {

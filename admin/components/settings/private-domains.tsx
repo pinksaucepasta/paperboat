@@ -7,7 +7,7 @@ import { domainsRefresh, type Domain } from "@/lib/domains"
 
 const path = "/v1/admin/private-domains"
 const of = (id: string, action = "") => `${path}/${encodeURIComponent(id)}${action}`
-const noZone = () => undefined
+const noZone = () => null
 
 /** The domains every workspace's machine names work under: the server's own and those added here. */
 export function PrivateDomains() {

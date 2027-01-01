@@ -35,8 +35,8 @@ AREAS = GO + WEB + ("app", "docs")  # the directories only some groups read
 WEB_ROOT = ("package.json", "bun.lock", "turbo.json")  # the workspace's own files: read by the groups that read one of WEB
 # What a module reads besides its go.mod dependencies (derived below): an area (the drain machine is built from cli, the server tests run
 # a built pbh, the console builds its WASM from cli) or one path of another area (the OpenAPI document, the helper's installer script).
-EXTRA = {"cli": ("server/docs", "helper/deploy", "docs/site", "app/lib/core/channel_core.dart", "app/android/app/src/main/kotlin"), "edge": ("cli",), "server": ("helper",), "console": ("cli", "server/docs", "packages",
-         "app/android/app/src/main/assets/fonts/JetBrainsMono-Regular.ttf"),
+EXTRA = {"shared": ("docs/site/reference",), "cli": ("server/docs", "server/internal/mint/mint.go", "helper/deploy", "docs/site", "app/lib/core/channel_core.dart", "app/android/app/src/main/kotlin"), "edge": ("cli",), "server": ("helper", "cli/internal/api", "edge/internal/control"),
+         "console": ("cli", "server/docs", "packages", "app/android/app/src/main/assets/fonts/JetBrainsMono-Regular.ttf"),
          "admin": ("packages", "server/docs", "server/internal/httpapi/operator_handlers.go", "server/internal/operatoractions", "console/tools/text-centering.mjs",
                    "console/tools/passkeys-stub.mjs")}
 # The areas (or one path inside an area) whose *_test.go files a group reads: it runs their `go test` (or builds a test binary, or scans them).
@@ -46,7 +46,7 @@ TESTS = {"shared": ("shared",), "cli": ("cli",), "relay": ("relay",), "helper": 
          "e2e": ("server", "relay/selfhost"),  # TestE2ECore (server/ee/e2e) builds relay's selfhost test binary
          "e2e-multi": ("server",),  # server/ee/e2e/multi/run.sh builds server/ee/e2e's test binary
          "policy": AREAS,  # check_domains.py scans every tracked file, test_ci_shards.py reads a server test
-         "skip-audit": GO, "platform-shared": ("shared",), "platform-cli": ("cli",), "s4u": ("cli",), "macos-root": ("cli",)}
+         "app": ("cli/appcore",), "skip-audit": GO, "platform-shared": ("shared",), "platform-cli": ("cli",), "s4u": ("cli",), "macos-root": ("cli",)}
 
 OSES = ("macos-26", "windows-latest", "windows-11-arm")
 PACKAGES = {"linux-amd64": "ubuntu-24.04", "linux-arm64": "ubuntu-24.04-arm", "windows-amd64": "windows-2025",
@@ -127,6 +127,7 @@ GROUPS = {
     "s4u": (("cli",), ["Windows logged-out S4U"]),
     "macos-root": (("cli",), ["cli root on macOS"]),
     "package": (("cli",), [f"package {target}" for target in PACKAGES]),
+    "app": (("app", "cli"), ["Android app"]),
 }
 JOB_GROUP = {job: group for group, (_, jobs) in GROUPS.items() for job in jobs}
 
@@ -312,7 +313,7 @@ def github_plan(keys, dispatch=False, shared=True, find=donor):
     A dispatched run (a narrowed one, by hand) reuses nothing and has no package jobs; shared=false is a cli package shard."""
     def run(group):  # a group without a key (the plan could not make it) runs
         return dispatch or group not in keys or not find(group, keys[group])
-    wanted = {"platform-shared": shared, "platform-cli": True, "s4u": shared, "macos-root": shared, "package": not dispatch}
+    wanted = {"platform-shared": shared, "platform-cli": True, "s4u": shared, "macos-root": shared, "package": not dispatch, "app": shared}
     runs = {g for g, want in wanted.items() if want and run(g)}
     reused = [g for g in wanted if wanted[g] and g not in runs]
     modules = [m for m, g in (("shared", "platform-shared"), ("cli", "platform-cli")) if g in runs]
@@ -320,7 +321,7 @@ def github_plan(keys, dispatch=False, shared=True, find=donor):
     return {"platform": json.dumps({"include": [{"os": os, "module": m} for m in modules for os in OSES]}),
             "package": json.dumps({"include": packages}), "run_platform": str(bool(modules)).lower(),
             "run_s4u": str("s4u" in runs).lower(), "run_macos_root": str("macos-root" in runs).lower(),
-            "run_package": str(bool(packages)).lower(),
+            "run_package": str(bool(packages)).lower(), "run_app": str("app" in runs).lower(),
             "reused": ",".join(reused), "keys": encode(keys)}
 
 

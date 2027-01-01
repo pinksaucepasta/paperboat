@@ -75,6 +75,7 @@ jobs:
       run_s4u: ${{ steps.reuse.outputs.run_s4u }}
       run_macos_root: ${{ steps.reuse.outputs.run_macos_root }}
       run_package: ${{ steps.reuse.outputs.run_package }}
+      run_app: ${{ steps.reuse.outputs.run_app }}
       reused: ${{ steps.reuse.outputs.reused }}
       keys: ${{ steps.reuse.outputs.keys }}
     steps:
@@ -275,12 +276,56 @@ jobs:
           TARGET: ${{ matrix.target }}
         run: ./cli/tools/package-smoke.ps1 -Arch ($env:TARGET.Split('-')[1]) -Version $env:RELEASE_VERSION -ServerUrl $env:DEFAULT_SERVER_URL
 
+  # The Android app: its APK, Dart and Kotlin tests, the terminal library's tests and its Go core (cli/appcore). Linux on GitHub, since
+  # CircleCI has no Android toolchain. Every step runs even after one failed.
+  app:
+    name: Android app
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.skip != 'true' && needs.changes.outputs.run_app == 'true' }}
+    runs-on: ${{ vars.RUNNER_LINUX || 'ubuntu-24.04' }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/android-apk
+        with:
+          server-url: https://api.example.test # nothing is published
+      - name: Terminal library tests
+        if: ${{ !cancelled() }}
+        run: app/tools/test-terminal-resize.sh
+      - name: Format, analyze and unit tests
+        if: ${{ !cancelled() }}
+        working-directory: app
+        run: |
+          status=0
+          dart format --output=none --set-exit-if-changed lib test integration_test test_driver || status=1
+          flutter analyze || status=1
+          flutter test -x render || status=1
+          exit "$status"
+      - name: Kotlin tests
+        if: ${{ !cancelled() }}
+        working-directory: app/android # gradlew is written by the APK build. Retried: Maven Central answers 429 on shared runners.
+        run: |
+          for attempt in 1 2 3; do
+            ./gradlew :app:testDebugUnitTest --no-daemon && exit 0
+            sleep 60
+          done
+          exit 1
+      - name: Go core vet and tests
+        if: ${{ !cancelled() }}
+        working-directory: cli
+        run: |
+          status=0
+          GOOS=android GOARCH=arm64 CGO_ENABLED=0 go vet ./appcore/ || status=1
+          go vet ./appcore/ || status=1
+          go test -race -count=1 ./appcore/ || status=1
+          exit "$status"
+
   # The one check for a commit: the jobs above and every CircleCI job. A narrowed dispatch is not a commit's
   # verdict, so only pushes and whole-suite dispatches (no packages, no -run, count 1, race detector, shared)
   # wait. Reuse is recorded here, so a whole-suite dispatch of a ci/ commit leaves its green groups for later commits.
   ci:
     name: CI
-    needs: [changes, platform, s4u, macos-root, package]
+    needs: [changes, platform, s4u, macos-root, package, app]
     if: ${{ always() && (github.event_name == 'push' || github.event_name == 'merge_group' || (github.event_name == 'workflow_dispatch' && inputs.packages == '' && inputs.run == '' && inputs.count == '1' && !inputs.norace && inputs.shared)) }}
     runs-on: ${{ vars.RUNNER_LINUX || 'ubuntu-24.04' }}
     timeout-minutes: 150 # CircleCI's jobs (140)
@@ -300,10 +345,12 @@ jobs:
           S4U: ${{ needs.s4u.result }}
           MACOS_ROOT: ${{ needs.macos-root.result }}
           PACKAGE: ${{ needs.package.result }}
+          APP: ${{ needs.app.result }}
           RUN_PLATFORM: ${{ needs.changes.outputs.run_platform }}
           RUN_S4U: ${{ needs.changes.outputs.run_s4u }}
           RUN_MACOS_ROOT: ${{ needs.changes.outputs.run_macos_root }}
           RUN_PACKAGE: ${{ needs.changes.outputs.run_package }}
+          RUN_APP: ${{ needs.changes.outputs.run_app }}
           REUSED: ${{ needs.changes.outputs.reused }}
           SHA: ${{ github.sha }}
           SKIP: ${{ needs.changes.outputs.skip }}
@@ -326,6 +373,7 @@ jobs:
             expect "Windows logged-out S4U" "$S4U" "$RUN_S4U"
             expect "cli root on macOS" "$MACOS_ROOT" "$RUN_MACOS_ROOT"
             expect "release packages" "$PACKAGE" "$RUN_PACKAGE"
+            expect "Android app" "$APP" "$RUN_APP"
           fi
           # CircleCI jobs can sit queued 30+ min before the first status appears, so wait up to an hour for the pipeline to start
           python3 tools/ci/gate.py --repo "$GITHUB_REPOSITORY" --sha "$SHA" --timeout 8400 --start-wait 3600 "${inherit[@]}"
@@ -360,6 +408,7 @@ jobs:
       - s4u
       - macos-root
       - package
+      - app
       - ci
     runs-on: ${{ vars.RUNNER_LINUX || 'ubuntu-24.04' }}
     timeout-minutes: 5

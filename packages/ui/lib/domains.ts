@@ -39,8 +39,8 @@ export type Domains = {
   /** What a domain can be added for, the usual one first. */
   purposes: Domain["purpose"][]
   list: { data?: Domain[]; error: Error | null; isPending: boolean; isError: boolean; refetch: () => unknown }
-  /** The zone at the DNS provider that holds a name, where the app can look it up. */
-  useZone: (name: string) => string | undefined
+  /** The zone at the DNS provider that holds a name: undefined while the app looks it up, null when it is not known. */
+  useZone: (name: string) => string | null | undefined
   add: (hostname: string, purpose: Domain["purpose"]) => Promise<Domain>
   check: (id: string) => Promise<unknown>
   remove: (id: string) => Promise<unknown>
@@ -103,7 +103,7 @@ export function domainStatus(domain: Domain): { tone: Tone; label: string } {
 }
 
 /** A record's name as a DNS provider asks for it: relative to the zone, "@" for the zone itself; whole without a zone. */
-export function recordName(name: string, zone?: string): string {
+export function recordName(name: string, zone?: string | null): string {
   if (name === zone) return "@"
   return zone && name.endsWith(`.${zone}`) ? name.slice(0, -zone.length - 1) : name
 }

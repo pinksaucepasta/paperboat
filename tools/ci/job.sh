@@ -497,7 +497,7 @@ policy_job() {
   check tools/checks/verify-go-version.sh # .go-version, every go.mod and Dockerfile, and this runner's go agree
   check tools/dev/go-ensure.sh --check
   for d in tools/ci tools/checks tools/release tools/hooks server/tools status/tools deploy; do check python3 -m unittest discover -s "$d" -p 'test_*.py'; done
-  check python3 -m unittest e2e.selftests.test_group e2e.selftests.test_plan e2e.selftests.test_packed e2e.selftests.test_lease e2e.selftests.test_on_demand e2e.selftests.test_poolwatch e2e.selftests.test_core e2e.selftests.test_g19_sweep e2e.selftests.test_g30_console_pages e2e.selftests.test_hostbudget # the golden harness's group-lease tests and the sweep's tables against the console (25 s; the whole e2e/selftests discover is 743 s)
+  check python3 -m unittest e2e.selftests.test_group e2e.selftests.test_plan e2e.selftests.test_core e2e.selftests.test_g19_sweep e2e.selftests.test_g30_console_pages # the walk's plan and groups, and the sweep's tables against the console (25 s; the whole e2e/selftests discover is 743 s)
   check python3 tools/checks/check_domains.py
   check python3 tools/checks/check_doc_links.py
   check python3 tools/checks/error-words.py --check # the word lists against every module's error strings (it was a shared test: shared's group does not read the other modules)

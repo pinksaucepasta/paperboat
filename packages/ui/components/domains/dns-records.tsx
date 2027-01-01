@@ -4,6 +4,7 @@ import { Fragment } from "react"
 import { CaretRightIcon, CheckCircleIcon, CircleNotchIcon, WarningCircleIcon, WarningIcon } from "@phosphor-icons/react"
 import { CommandBlock } from "@/components/command-block"
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible"
+import { Skeleton } from "@/components/ui/skeleton"
 import { recordName, type Domain, type DomainRecord, type Domains } from "@/lib/domains"
 import { cn } from "@/lib/utils"
 
@@ -97,7 +98,12 @@ function NameAndValue({ record, useZone }: { record: DomainRecord } & Pick<Domai
     <>
       <dt className="text-muted-foreground">Name</dt>
       <dd className="min-w-0">
-        <CommandBlock command={recordName(record.name, zone)} label="Copy name" />
+        {zone === undefined ? (
+          // The height of the line that takes its place: a name that gets shorter could be copied as it was.
+          <Skeleton className="h-[calc(1.625*0.75rem+1.5rem)] rounded-lg" />
+        ) : (
+          <CommandBlock command={recordName(record.name, zone)} label="Copy name" />
+        )}
       </dd>
       <dt className="text-muted-foreground">Value</dt>
       <dd className="min-w-0">

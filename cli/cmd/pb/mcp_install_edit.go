@@ -19,14 +19,7 @@ import (
 // entry as written. Only the entry's own bytes change. The result is read again and must equal the old content with just
 // that entry changed; anything else is refused.
 func (a mcpAgent) edit(old []byte, name string, entry map[string]any) (next []byte, action, shown string, err error) {
-	read, write := mcpReadJSON, a.writeJSON
-	keys := a.keys
-	switch a.format {
-	case mcpTOML:
-		read, write, keys = mcpReadTOML, mcpWriteTOML, []string{"mcp_servers"}
-	case mcpYAML:
-		read, write = mcpReadYAML, a.writeYAML
-	}
+	read, write, keys := a.file()
 	before, err := read(old)
 	if err != nil {
 		return nil, "", "", err
@@ -66,6 +59,32 @@ func (a mcpAgent) edit(old []byte, name string, entry map[string]any) (next []by
 		return nil, "", "", errors.New("its layout is one pb cannot edit without changing other settings; add the entry by hand")
 	}
 	return next, action, shown, nil
+}
+
+// file is how this agent's file is read and written, and where its servers are.
+func (a mcpAgent) file() (read func([]byte) (map[string]any, error), write func([]byte, string, map[string]any) ([]byte, string, error), keys []string) {
+	switch a.format {
+	case mcpTOML:
+		return mcpReadTOML, mcpWriteTOML, []string{"mcp_servers"}
+	case mcpYAML:
+		return mcpReadYAML, a.writeYAML, a.keys
+	}
+	return mcpReadJSON, a.writeJSON, a.keys
+}
+
+func (a mcpAgent) servers(data []byte) (map[string]any, error) {
+	read, _, keys := a.file()
+	root, err := read(data)
+	if err != nil {
+		return nil, err
+	}
+	return mcpObject(root, keys)
+}
+
+// mcpSameEntry reports whether an entry read from a file is what pb would write.
+func mcpSameEntry(existing any, entry map[string]any) bool {
+	want, err := mcpPlain(entry)
+	return err == nil && want != nil && reflect.DeepEqual(existing, any(want))
 }
 
 // mcpPlain is entry as a JSON reader sees it.

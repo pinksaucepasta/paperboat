@@ -552,9 +552,20 @@ func mcpReplaceFile(path string, old, next []byte) error {
 // mcpIsPaperboat reports whether an existing entry of the wanted name is one pb wrote: only such an entry is replaced
 // or removed.
 func mcpIsPaperboat(entry any) bool {
+	words, address := mcpParts(entry)
+	if len(words) > 1 {
+		program := strings.ToLower(filepath.Base(strings.ReplaceAll(words[0], `\`, "/")))
+		return strings.HasPrefix(program, "pb") && slices.Contains(words[1:], "mcp")
+	}
+	path, _, _ := strings.Cut(address, "?")
+	return strings.HasSuffix(path, "/v1/mcp")
+}
+
+// mcpParts is the command line an entry starts, or the address it connects to, in whichever shape its agent has.
+func mcpParts(entry any) (words []string, address string) {
 	raw, err := json.Marshal(entry)
 	if err != nil {
-		return false
+		return nil, ""
 	}
 	var fields struct {
 		Command any      `json:"command"`
@@ -566,9 +577,9 @@ func mcpIsPaperboat(entry any) bool {
 		URI     string   `json:"uri"`
 	}
 	if json.Unmarshal(raw, &fields) != nil {
-		return false
+		return nil, ""
 	}
-	words := fields.Args
+	words = fields.Args
 	if fields.Cmd != "" {
 		fields.Command = fields.Cmd
 	}
@@ -580,16 +591,12 @@ func mcpIsPaperboat(entry any) bool {
 			words = append(words, fmt.Sprint(word))
 		}
 	}
-	if len(words) > 1 {
-		program := strings.ToLower(filepath.Base(strings.ReplaceAll(words[0], `\`, "/")))
-		return strings.HasPrefix(program, "pb") && slices.Contains(words[1:], "mcp")
-	}
 	for _, address := range []string{fields.URL, fields.HTTPURL, fields.Server, fields.URI} {
-		if path, _, _ := strings.Cut(address, "?"); strings.HasSuffix(path, "/v1/mcp") {
-			return true
+		if address != "" {
+			return words, address
 		}
 	}
-	return false
+	return words, ""
 }
 
 var errMCPForeign = errors.New("it already has another server with this name; choose one with --name, or remove that one first")
