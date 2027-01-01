@@ -16,7 +16,7 @@ machine A ── QUIC or WebSocket ── relay ── relay mesh ── relay �
 - **Carriers.** DERP over QUIC, with DERP over WebSocket (TCP) where UDP does not get through. The listeners are
   private transport, not public web ingress.
 - **Authority.** A peer shows a signed grant that is bound to its TLS certificate and expires
-  (`derpquic/authority.go`). The relay reports to the server every few seconds and learns what was revoked. Without
+  ([`../shared/derpquic/authority.go`](../shared/derpquic/authority.go)). The relay reports to the server every few seconds and learns what was revoked. Without
   the server its lease runs out and it closes its connections.
 - **Mesh.** Peers connected to different Paperboat relays are joined by links between the relays. The relay that
   delivers a packet checks the sender's grant itself, and a packet is never forwarded twice. Self-hosted relays have
@@ -41,30 +41,32 @@ From `relay/`:
 
 ```sh
 go test ./...
-go test -race ./derpquic
+go run ./tools/metric-schema -write docs/metrics.json    # rewrite the metric list after a metric changes
 ```
 
-The carrier tests use real TLS, QUIC and WebSocket peers, including a path through an HTTP proxy, expiry,
-revocation, restart and fallback.
+The carriers are in `shared/`: `go test -race ./derpquic` there uses real TLS, QUIC and WebSocket peers, including a
+path through an HTTP proxy, expiry, revocation, restart and fallback. `tools/ci/job.sh relay` at the repository root
+is CI's whole check.
 
 ## Settings
 
-The command takes flags only: `paperboat-relay -help` lists them (`cmd/paperboat-relay/main.go`). On a node, `pbh`
-writes them.
+The command takes flags only, there is no settings file: `paperboat-relay -help` lists them
+(`cmd/paperboat-relay/main.go`). On a node, `pbh` writes them.
+
+The `--health-address` listener (loopback) serves `/readyz` and `/metrics`; [`docs/metrics.json`](docs/metrics.json)
+lists the numbers the relay sends with its error reports.
 
 ## Layout
 
 | Path | What |
 |---|---|
 | `cmd/paperboat-relay/` | the relay command |
-| `cmd/paperboat-dev-node/` | the node of `make dev`: one edge and one relay |
-| `derpquic/` | carriers, authority and the mesh |
-| `nodelifecycle/` | registration, health and drain with the server |
-| `nodetls/` | the pinned certificate a relay is known by |
-| `selfhost/` | runs a node's relay and edge on your own machine |
-| `reportcause/` | error report causes |
-| `tools/` | load generator for capacity runs |
+| `internal/reportcause/` | error report causes |
+| `docs/` | the metric list |
+| `tools/` | the metric list generator |
 | `deploy/` | the container image |
+
+The protocol both ends speak is in `shared/`: `derpquic/`, `nodetls/` and `nodelifecycle/`.
 
 ## Licence
 

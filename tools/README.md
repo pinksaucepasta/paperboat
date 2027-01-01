@@ -9,9 +9,9 @@ Each script says at its top what it does and how to run it; its test is beside i
 | `ci/changes.py`, `ci/reuse.py`, `ci/shards.py`, `ci/gate.py` | which jobs run, which reuse an earlier result, how they are split, and whether all passed | CI |
 | `ci/testwrapper.py`, `ci/gotest-json.py`, `ci/flaky_issues.py`, `ci/skip-audit.py` | `go test` with one retry, an issue for each flaky test, and a failure when a test ran nowhere | CI |
 | `ci/web-*`, `ci/core-web-pages.mjs` | the console and admin panel in a browser: every page, loading states, pictures of two commits | CI |
-| `ci/pg-test-exec.sh` | a fresh database for each Go test package | CI, `make test` |
+| `ci/pg-test-exec.sh` | a fresh database for each Go test package | CI, `make test` (root) |
 | `ci/nightly.sh`, `ci/windows-test.sh` | fuzzing and network faults; the Go tests on Windows | GitHub Actions |
-| `checks/` | source policy, static analysis, licences, vulnerabilities, documentation links, hardcoded domains | CI, the packages' Makefiles |
+| `checks/` | source policy, static analysis, licences, vulnerabilities, documentation links, hardcoded domains | CI |
 | [`release/`](release/README.md) | the release: version, rehearsal, the deploy to our servers step by step, publishing | `release.yml`, by hand |
 | `browser-files/run.sh` | times file transfers and key echoes between a browser and a machine, through an edge | by hand, on a throwaway Linux machine |
 | `dev/go-ensure.sh` | the Go release in `.go-version`, downloaded once if it is missing | everything that runs Go |

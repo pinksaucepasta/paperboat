@@ -26,9 +26,10 @@ People install `pb` with the installer or a command from the console; the user g
 (`docs/site/`). From `cli/`:
 
 ```sh
-make build          # bin/pb
+go build -ldflags "-X github.com/pinksaucepasta/paperboat/cli/internal/buildinfo.DefaultServerURL=<server address>" -o bin/pb ./cmd/pb
 bin/pb --help
-make install        # install bin/pb and the man pages under PREFIX, by default /usr/local
+sudo install -m 0755 bin/pb /usr/local/bin/pb
+sudo install -m 0644 docs/man/man1/pb*.1 /usr/local/share/man/man1/
 ```
 
 The release workflow builds one `pb` per platform and architecture and signs it with TUF metadata and
@@ -38,19 +39,22 @@ The release workflow builds one `pb` per platform and architecture and signs it 
 A machine can also be a container (`deploy/self-hosted/compose.yaml`). Build its image from the repository root:
 
 ```sh
-docker build -f cli/deploy/container/Dockerfile --build-arg PAPERBOAT_VERSION=<release> -t paperboat .
+docker build -f cli/deploy/container/Dockerfile --build-arg PAPERBOAT_VERSION=<release> \
+  --build-arg PAPERBOAT_COMMIT="$(git rev-parse HEAD)" -t paperboat .
 ```
+
+From `cli/`, `tools/verify-container-image.sh` and `tools/verify-container-compose.sh` check the image and compose files.
 
 ## Test it
 
 From `cli/`, with `ripgrep` installed:
 
 ```sh
-make test       # all tests
-make race       # with the race detector
-make check      # dependencies, source rules, metrics, formatting, generated code, vet, tests and build
-make cli-docs   # rewrite the man pages after changing help text
-make generate   # regenerate database code
+go test -count=1 -timeout 12m ./...                        # all tests
+go test -race -p 1 -count=1 -timeout 12m ./...             # with the race detector
+go test ./cmd/pb -run TestCLIReference -args -update-cli-docs   # rewrite the man pages after changing help text
+go run github.com/sqlc-dev/sqlc/cmd/sqlc@v1.30.0 generate && go generate ./...   # regenerate database code
+go run ./tools/metric-schema -write docs/metrics.json     # rewrite the metric list after a metric changes
 ```
 
 Windows tests need a normal user's logon session, so they run in CI, not over SSH.
@@ -58,7 +62,7 @@ Windows tests need a normal user's logon session, so they run in CI, not over SS
 ## Settings
 
 `pb config` shows and changes settings, and the console's address comes from the server. A build takes the server's
-address and version from `-ldflags` (`DEFAULT_SERVER_URL` and `VERSION` in the [Makefile](Makefile)).
+address and version from `-ldflags` (`tools/build-release-asset.sh` sets all of them for a release).
 
 ## Layout
 
@@ -72,7 +76,7 @@ address and version from `-ldflags` (`DEFAULT_SERVER_URL` and `VERSION` in the [
 | `appcore/` | the Android app's Go core |
 | `tools/` | installers, release builders and checks |
 | `deploy/` | running a machine in a container |
-| `docs/` | the man pages and the threat model |
+| `docs/` | the man pages, the metric list and the threat model |
 | `upstream/` | [code taken from other projects](upstream/NOTICE.md) |
 
 ## Licence

@@ -57,7 +57,7 @@ Give the container a token from `pb machine add` on its first start:
 Keep the state on a volume, or every new container is a new machine. The state is in `$XDG_STATE_HOME/paperboat`, by default `~/.local/state/paperboat`. The Dockerfile in the source repository (`cli/deploy/container/Dockerfile`) keeps it in `/state`:
 
 ```sh
-docker build -f cli/deploy/container/Dockerfile --build-arg PAPERBOAT_VERSION=<version> -t paperboat .
+docker build -f cli/deploy/container/Dockerfile --build-arg PAPERBOAT_VERSION=<version> --build-arg PAPERBOAT_COMMIT="$(git rev-parse HEAD)" -t paperboat .
 docker run -d -v pb-state:/state -v pb-work:/workspace \
   -e PAPERBOAT_ENROLLMENT_CREDENTIAL=<token> paperboat
 ```

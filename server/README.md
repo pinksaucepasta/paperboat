@@ -29,9 +29,9 @@ relay, edge, machines   ──────────>    │
 against your own PostgreSQL, put the settings in `server/.env.local`:
 
 ```sh
-make migrate                                    # apply migrations
-make run CONFIG=config/local.example.json       # the full server; needs WorkOS test credentials
-make build                                      # compile every package
+set -a; . ./.env.local; set +a
+go run ./ee/cmd/paperboat-server migrate                                      # apply migrations
+go run ./ee/cmd/paperboat-server serve -config config/local.example.json     # the full server; needs WorkOS test credentials
 ```
 
 In production the server runs under [`pbh`](../helper/README.md), which upgrades it beside the serving one.
@@ -41,20 +41,25 @@ In production the server runs under [`pbh`](../helper/README.md), which upgrades
 From `server/`, with `ripgrep` installed:
 
 ```sh
-make test       # unit tests; PostgreSQL tests are skipped without a database
-make check      # source rules, metrics, formatting, generated code, vet, tests and build
-make generate   # regenerate database code after changing queries or migrations
+go test ./...                                            # unit tests; PostgreSQL tests are skipped without a database
+tools/generate.sh                                        # regenerate database code after changing queries or migrations
+go run ./tools/metric-schema -write docs/metrics.json    # rewrite the metric list after a metric changes
+tools/run-control-storm.sh                               # control plane load test, needs Docker
 ```
+
+CI's whole check (source rules, generated code, static analysis, builds, sizes, vulnerabilities, licences) is
+`tools/ci/job.sh server` at the repository root.
 
 PostgreSQL tests need a disposable PostgreSQL 17 database named `lane_test`, on a server where the role may create
 databases. Never point this at a database you care about: tests erase data.
 
 ```sh
-PAPERBOAT_TEST_DATABASE_DSN='postgres://localhost:5432/lane_test?sslmode=disable' make test
+PAPERBOAT_TEST_DATABASE_DSN='postgres://localhost:5432/lane_test?sslmode=disable' \
+  go test -exec "$PWD/../tools/ci/pg-test-exec.sh" ./...
 ```
 
-The tests erase whole schemas, so `make test` gives every package its own database (`../tools/ci/pg-test-exec.sh`). Use
-it, with `go test -exec`, when you run `go test` yourself.
+The tests erase whole schemas, so `pg-test-exec.sh` gives every package its own database. Always pass it with
+`go test -exec`.
 
 ## Settings
 
@@ -75,7 +80,8 @@ also be files, named `<NAME>_FILE`. [`deploy/.env.example`](deploy/.env.example)
 | `internal/limits/` | product limits per plan |
 | `config/` | example configuration |
 | `deploy/` | the container image and example settings |
-| `docs/` | API description, team roles and audit events |
+| `docs/` | API description, metric list, team roles and audit events |
+| `tools/` | code generation and checks |
 
 ## Licence
 
