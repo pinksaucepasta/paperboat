@@ -30,21 +30,12 @@ const (
 	Off       = "off"       // the settings file names no place
 	Unknown   = "unknown"   // the machine has not reported yet
 	Elsewhere = "elsewhere" // pbh does not run the database
-	None      = "none"      // no pbh installed this server (make dev, make start): nothing here makes backups
 )
 
 // Plan is what the admin panel shows.
 type Plan struct {
 	installation.BackupPlan
 	State string `json:"state"`
-}
-
-// WithoutPbh is the plan of a server that pbh did not install: there is nobody to name a place to.
-func (p Plan) WithoutPbh() Plan {
-	if p.State == Off || p.State == Unknown {
-		p.State = None
-	}
-	return p
 }
 
 // Input is what an admin sets.

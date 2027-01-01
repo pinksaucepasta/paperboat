@@ -80,7 +80,7 @@ export function OpenProblems() {
       <StuckWork />
       {watchedCount > 0 && (
         <Panel title="What is watched">
-          <div ref={watchedRows} className="grid border-t border-divider sm:grid-cols-2 sm:gap-x-10">
+          <div ref={watchedRows} className="grid grid-cols-1 border-t border-divider sm:grid-cols-2 sm:gap-x-10">
             {!data &&
               Array.from({ length: watchedCount }, (_, n) => <LoadingRow key={n} as="div" height={watchedHeight(n)} />)}
             {data?.watched.map((w) => (

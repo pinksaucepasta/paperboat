@@ -18565,7 +18565,7 @@ export interface components {
             role: "admin" | "support" | "billing" | "operations";
             mfa: components["schemas"]["OperatorMfaState"];
             /** @description The optional things this server has, the same list as in GET /v1/client-configuration. The panel leaves out the parts for the others. */
-            features: ("analytics" | "audit_streams" | "billing" | "client_reports" | "error_tracker" | "github" | "github_token" | "mail" | "own_accounts" | "personal_bucket" | "releases" | "server_nodes" | "server_storage" | "status_page" | "team_scim" | "team_sso")[];
+            features: ("analytics" | "audit_streams" | "billing" | "client_reports" | "error_tracker" | "github" | "github_token" | "mail" | "own_accounts" | "pbh" | "personal_bucket" | "releases" | "server_nodes" | "server_storage" | "status_page" | "team_scim" | "team_sso")[];
         };
         OperatorStatus: {
             /** Format: date-time */
@@ -20353,10 +20353,10 @@ export interface components {
             /** @description Days backups are kept. */
             keep_days: number;
             /**
-             * @description off: the settings file names no place for backups. unknown: the database machine has not reported yet. elsewhere: pbh does not run the database, so it does not back it up. none: pbh did not install this server, so nothing here backs it up.
+             * @description off: the settings file names no place for backups. unknown: the database machine has not reported yet. elsewhere: pbh does not run the database, so it does not back it up.
              * @enum {string}
              */
-            state: "on" | "off" | "unknown" | "elsewhere" | "none";
+            state: "on" | "off" | "unknown" | "elsewhere";
         };
         Analytics: {
             /** @description Where the events of the server and the console go, an https address without a path; empty: nowhere. */

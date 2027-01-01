@@ -128,7 +128,7 @@ func registerOperatorPasskeys(mux *http.ServeMux, opts Options) {
 				return
 			}
 			if err := run(w, r, operatorCookie(r), r.Header.Get("X-CSRF-Token")); err != nil {
-				writeOperatorMFAError(w, r, err)
+				writeOperatorMFAError(w, r, err, opts.Features)
 			}
 		})
 	}

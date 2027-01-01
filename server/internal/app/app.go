@@ -855,6 +855,9 @@ func New(opts Options) (*App, error) {
 		apiTokens.UseOwnAccounts()
 		parts.Features = append(parts.Features, serverfeature.OwnAccounts, serverfeature.ClientReports)
 	}
+	if opts.Config.Environment == config.EnvironmentProduction { // what pbh sets
+		parts.Features = append(parts.Features, serverfeature.Pbh)
+	}
 	restart := make(chan struct{})
 	var ownKeys *breakglass.OwnKeys
 	if opts.Config.ReplaceableKeys() {

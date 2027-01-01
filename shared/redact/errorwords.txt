@@ -1955,6 +1955,8 @@ detection
 determine
 dev
 dev-code
+dev-info
+dev-logs
 dev-reset
 development
 device
@@ -4040,6 +4042,7 @@ local_gateway
 local_gateway_failed
 local_http
 local_https
+local_https_drain_deadline
 local_io
 local_key_id
 local_lease
@@ -5017,6 +5020,7 @@ opaque_native_connection
 open
 open_abuse_reports
 open_at_login
+open_connections
 open_ports
 open_problems
 open_ssh

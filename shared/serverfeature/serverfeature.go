@@ -27,6 +27,10 @@ const (
 	Analytics    = "analytics"     // the admin panel's Analytics page reads PostHog, which also has the website's visits
 )
 
+// Pbh is a server that pbh installed: its settings file, its backups and its other machines are changed with pbh. A server
+// without it was started by hand (make dev, make start).
+const Pbh = "pbh"
+
 // OwnAccounts is a server with its own accounts: passwords, sign-in rules and providers. The hosted service never has it.
 const OwnAccounts = "own_accounts"
 
