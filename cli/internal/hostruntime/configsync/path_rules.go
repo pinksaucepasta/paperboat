@@ -24,7 +24,7 @@ type PathRule = configsync.PathRule
 
 var ErrPathRuleInvalid = errors.New("invalid config path rule")
 
-// ErrTooManyFiles: the paths hold more files than the policy takes. Leaving some out would read as deleting them.
+// ErrTooManyFiles means that the paths hold more files than the policy takes. Leaving some out would read as deleting them.
 var ErrTooManyFiles = errors.New("too many files for config sync")
 
 type PathRuleError struct{ RuleID, Code string }
