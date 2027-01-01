@@ -1,5 +1,5 @@
 name: Build the Android APK
-description: Installs the pinned toolchain and builds the native libraries, the Go core and the universal APK, signed with the debug key. Used by mobile.yml (branch builds) and release.yml (which signs the result with the release key in a job of its own).
+description: Installs the pinned toolchain and builds the native libraries, the Go core and the universal APK, signed with the debug key. Used by app.yml (branch builds) and release.yml (which signs the result with the release key in a job of its own).
 
 inputs:
   server-url: {description: 'the control plane address built into the app', required: true}
@@ -26,33 +26,33 @@ runs:
     - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
       with:
         path: ~/.gradle/caches
-        key: gradle-${{ hashFiles('mobile/android/**/*.gradle.kts', 'mobile/android/gradle/wrapper/gradle-wrapper.properties') }}
+        key: gradle-${{ hashFiles('app/android/**/*.gradle.kts', 'app/android/gradle/wrapper/gradle-wrapper.properties') }}
     - id: ghostty-cache
       uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
       with:
         path: |
-          mobile/android/app/src/main/jniLibs
-          mobile/native/libghostty-vt/host
-        key: libghostty-vt-${{ hashFiles('mobile/tool/build-libghostty-android.sh', 'mobile/tool/libghostty-android-patches/*', 'mobile/native/libghostty-vt/VERSION') }}
+          app/android/app/src/main/jniLibs
+          app/native/libghostty-vt/host
+        key: libghostty-vt-${{ hashFiles('app/tools/build-libghostty-android.sh', 'app/native/libghostty-vt/patches/*', 'app/native/libghostty-vt/VERSION') }}
     - name: Terminal library
       if: steps.ghostty-cache.outputs.cache-hit != 'true'
       shell: bash
-      run: mobile/tool/build-libghostty-android.sh
+      run: app/tools/build-libghostty-android.sh
     - name: Go core
       shell: bash
       env:
         PAPERBOAT_RELEASE: ${{ inputs.release }}
         PAPERBOAT_DEFAULT_LOCAL_ACCESS_DOMAIN: ${{ inputs.local-access-domain }}
-      run: mobile/tool/build-core.sh
+      run: app/tools/build-core.sh
     - name: Packages, and Gradle at the Maven Central mirror
       shell: bash
-      working-directory: mobile
+      working-directory: app
       run: |
         flutter pub get
-        mkdir -p ~/.gradle/init.d && cp tool/maven-mirror.init.gradle ~/.gradle/init.d/
+        mkdir -p ~/.gradle/init.d && cp tools/maven-mirror.init.gradle ~/.gradle/init.d/
     - name: Universal APK
       shell: bash
-      working-directory: mobile
+      working-directory: app
       env:
         SERVER_URL: ${{ inputs.server-url }}
         DSN: ${{ inputs.dsn }}

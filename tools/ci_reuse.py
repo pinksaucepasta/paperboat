@@ -12,9 +12,9 @@ that was green: the one place CircleCI jobs and GitHub jobs both read with `git 
   tools/ci_reuse.py hit JOB                          # CircleCI job (keys in $REUSE_KEYS): exit 0 = its group has a green donor (halt), 1 = run it
   tools/ci_reuse.py github --repo R --sha S [--dispatch --no-keys --shared true|false]   # test.yml: which GitHub job groups run (key=value lines)
   tools/ci_reuse.py record --repo R --sha S --run-id ID   # after the CI gate (keys in $REUSE_KEYS): record every group that is fully green on S
-  tools/ci_reuse.py mark GROUP --sha S               # a workflow that ran a whole group itself (mobile.yml, key in $REUSE_KEYS) records it green on S
+  tools/ci_reuse.py mark GROUP --sha S               # a workflow that ran a whole group itself (app.yml, key in $REUSE_KEYS) records it green on S
 The keys (a go list per build, so Go) are computed once per commit by the job that plans the run (CircleCI `setup`, `changes` of test.yml and
-mobile.yml) and handed to the jobs; a job without them (missing or malformed) runs, and a record without them records nothing.
+app.yml) and handed to the jobs; a job without them (missing or malformed) runs, and a record without them records nothing.
 A group that only builds binaries from a module is keyed by the Go source its builds compile (PACKAGE_KEYS: `go list -deps`), not by the module;
 when the listing fails the group is keyed by module. A group's key leaves out the `*_test.go` files of the modules it does not run tests of (TESTS below): a test-only change reruns the groups
 that run those tests, not the ones that only build or read the module's other files.
@@ -36,12 +36,12 @@ TRACKER_READERS = ("policy", "smoke")  # smoke: test_browser_links.py asserts a 
 WEEKLY = ("server", "policy")
 GO = ("shared", "relay", "cli", "edge", "helper", "server")
 WEB = ("console", "admin", "packages", "marketing", "brand", "status")  # the Bun workspace of the root package.json
-AREAS = GO + WEB + ("mobile",)  # the directories only some groups read
+AREAS = GO + WEB + ("app",)  # the directories only some groups read
 WEB_ROOT = ("package.json", "bun.lock", "turbo.json")  # the workspace's own files: read by the groups that read one of WEB
 # What a module reads besides its go.mod dependencies (derived below): an area (the drain machine is built from cli, the server tests run
 # a built pbh, the console builds its WASM from cli) or one path of another area (the OpenAPI document, the helper's installer script).
 EXTRA = {"cli": ("server/docs", "helper/deploy"), "edge": ("cli",), "server": ("helper",), "console": ("cli", "server/docs", "packages",
-         "mobile/android/app/src/main/assets/fonts/JetBrainsMono-Regular.ttf"),
+         "app/android/app/src/main/assets/fonts/JetBrainsMono-Regular.ttf"),
          "admin": ("packages", "server/docs", "server/internal/httpapi/operator_handlers.go", "server/internal/operatoractions", "console/scripts/text-centering.mjs",
                    "console/scripts/passkeys-stub.mjs")}
 # The areas (or one path inside an area) whose *_test.go files a group reads: it runs their `go test` (or builds a test binary, or scans them).
@@ -52,7 +52,7 @@ TESTS = {"shared": ("shared",), "cli": ("cli",), "relay": ("relay",), "helper": 
          "e2e-multi": ("server",),  # tools/e2e/run.sh builds server/ee/e2e's test binary
          "policy": AREAS,  # check_domains.py scans every tracked file, test_ci_shards.py reads a server test
          "skip-audit": GO, "platform-shared": ("shared",), "platform-cli": ("cli",), "s4u": ("cli",), "macos-root": ("cli",),
-         "mobile": ("cli",)}  # cli/mobile and cli/internal/splitdns tests
+         "app": ("cli",)}  # cli/appcore and cli/internal/splitdns tests
 
 OSES = ("macos-26", "windows-latest", "windows-11-arm")
 PACKAGES = {"linux-amd64": "ubuntu-24.04", "linux-arm64": "ubuntu-24.04-arm", "windows-amd64": "windows-2025",
@@ -96,9 +96,9 @@ PACKAGE_KEYS = {
     # tools/test-web-images.sh: the console image builds its WASM, the core image the server
     "core-web": ((Build("cli", ("./cmd/browserterminal-wasm", "./cmd/environmentvault-wasm"), WASM),
                   Build("server", ("./cmd/paperboat-server",), AMD64)), (), None),
-    # mobile.yml: the Go core's vet and tests (go: ./mobile; pages: ./internal/splitdns) and gomobile bind (mobile/tool/build-core.sh)
-    "mobile": ((Build("cli", ("./mobile", "./internal/splitdns"), AMD64, test=True, cgo="1"),
-                Build("cli", ("./mobile",), (("android", "arm64"), ("android", "amd64")), cgo="1")), (), GO),
+    # app.yml: the Go core's vet and tests (go: ./appcore; pages: ./internal/splitdns) and gomobile bind (app/tools/build-core.sh)
+    "app": ((Build("cli", ("./appcore", "./internal/splitdns"), AMD64, test=True, cgo="1"),
+                Build("cli", ("./appcore",), (("android", "arm64"), ("android", "amd64")), cgo="1")), (), GO),
 }
 
 # Data files whose only readers are one package's go:embed (and tools/error-words.py, which writes them): file -> that package's directory.
@@ -136,8 +136,8 @@ GROUPS = {
     "s4u": (("cli",), ["Windows logged-out S4U"]),
     "macos-root": (("cli",), ["cli root on macOS"]),
     "package": (("cli",), [f"package {target}" for target in PACKAGES]),
-    # .github/workflows/mobile.yml (its own workflow on the feat/mobile-app branches: it records its group itself, `mark`); cli/mobile links shared/redact
-    "mobile": (("mobile", "cli", "console"), ["Flutter analyze and test", "Android APK", "Go core (cli/mobile) vet and tests", "Gateway pages fit a phone (tests and screenshots)", "Console device icons (browser check and screenshots)"]),
+    # .github/workflows/app.yml (its own workflow on the feat/mobile-app branches: it records its group itself, `mark`); cli/appcore links shared/redact
+    "app": (("app", "cli", "console"), ["Flutter analyze and test", "Android APK", "Go core (cli/appcore) vet and tests", "Gateway pages fit a phone (tests and screenshots)", "Console device icons (browser check and screenshots)"]),
 }
 JOB_GROUP = {job: group for group, (_, jobs) in GROUPS.items() for job in jobs}
 

@@ -7,6 +7,7 @@ database/sql
 encoding/json
 errors
 fmt
+github.com/pinksaucepasta/paperboat/cli/appcore
 github.com/pinksaucepasta/paperboat/cli/cmd/browserterminal-wasm
 github.com/pinksaucepasta/paperboat/cli/cmd/environmentvault-wasm
 github.com/pinksaucepasta/paperboat/cli/cmd/pb
@@ -196,7 +197,6 @@ github.com/pinksaucepasta/paperboat/cli/internal/windowssecurity
 github.com/pinksaucepasta/paperboat/cli/internal/winpipe
 github.com/pinksaucepasta/paperboat/cli/internal/workspacepref
 github.com/pinksaucepasta/paperboat/cli/internal/zipfolder
-github.com/pinksaucepasta/paperboat/cli/mobile
 github.com/pinksaucepasta/paperboat/cli/tools/http3-probe
 github.com/pinksaucepasta/paperboat/cli/tools/metric-schema
 github.com/pinksaucepasta/paperboat/cli/tools/mkwinres

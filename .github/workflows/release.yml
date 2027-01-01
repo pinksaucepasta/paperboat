@@ -711,7 +711,7 @@ jobs:
           retention-days: 30
 
   # The Android app. The build runs with no signing secret: Gradle and the packages it runs never see the release key. The
-  # next job only signs the finished APK and proves the certificate (mobile/android/release-cert.sha256) and the version.
+  # next job only signs the finished APK and proves the certificate (app/android/release-cert.sha256) and the version.
   android-apk:
     if: github.event_name == 'push'
     name: Build the Android APK
@@ -738,7 +738,7 @@ jobs:
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: paperboat-android-debug-key
-          path: mobile/build/app/outputs/flutter-apk/app-release.apk
+          path: app/build/app/outputs/flutter-apk/app-release.apk
           if-no-files-found: error
           compression-level: 0
           retention-days: 30
@@ -768,7 +768,7 @@ jobs:
         env:
           PAPERBOAT_ANDROID_KEYSTORE: ${{ secrets.PAPERBOAT_ANDROID_KEYSTORE }}
           PAPERBOAT_ANDROID_KEYSTORE_PASSWORD: ${{ secrets.PAPERBOAT_ANDROID_KEYSTORE_PASSWORD }}
-        run: mobile/tool/sign-apk.sh "$RUNNER_TEMP/debug-key/app-release.apk" "$RUNNER_TEMP/app-release.apk" "$RELEASE_VERSION"
+        run: app/tools/sign-apk.sh "$RUNNER_TEMP/debug-key/app-release.apk" "$RUNNER_TEMP/app-release.apk" "$RELEASE_VERSION"
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: paperboat-candidate-android

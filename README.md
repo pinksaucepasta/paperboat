@@ -39,7 +39,7 @@ Release notes are in [CHANGELOG.md](CHANGELOG.md).
 | `console/` | web console (Next.js) |
 | `admin/` | admin panel of whoever runs the server (Next.js) |
 | `packages/ui/` | what console and admin share |
-| `mobile/` | Android app (Flutter) |
+| `app/` | Android app (Flutter) |
 | `marketing/` | website (Astro) |
 | `status/` | status page (Cloudflare Worker) |
 | `deploy/`, `tools/`, `e2e/` | releases, CI and end-to-end tests |

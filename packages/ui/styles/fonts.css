@@ -133,7 +133,7 @@
 }
 
 /* Arrows, the prompt sign and the like, which the package above leaves out: cut from the full font the app ships, with
-   pyftsubset mobile/android/app/src/main/assets/fonts/JetBrainsMono-<weight>.ttf --unicodes=<the range below> --layout-features=''. */
+   pyftsubset app/android/app/src/main/assets/fonts/JetBrainsMono-<weight>.ttf --unicodes=<the range below> --layout-features=''. */
 @font-face {
   font-family: "JetBrains Mono Symbols";
   font-weight: 400;

@@ -10,7 +10,7 @@ type NamedMachine struct{ ID, Alias string }
 
 // MachineNames is which machine each lower-cased name means. Owner holds the names that mean one machine;
 // Shared the names more than one machine carries, with their machine IDs: those answer for neither, so a name
-// never leads to the wrong machine (the phone app's inventory does the same, cli/mobile/machines.go).
+// never leads to the wrong machine (the phone app's inventory does the same, cli/appcore/machines.go).
 type MachineNames struct {
 	Owner  map[string]string
 	Shared map[string][]string

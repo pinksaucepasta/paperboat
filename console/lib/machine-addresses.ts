@@ -17,7 +17,7 @@ export const phoneTitle = `App IP. ${addressTips.phone}`
 
 /**
  * Where the app with the VPN on reaches a 127.100.x.y address, a ":port" kept; nothing for any other address
- * (deviceAddress and serviceAddress in cli/mobile).
+ * (deviceAddress and serviceAddress in cli/appcore).
  */
 export function phoneAddress(computer: string | undefined): string | undefined {
   const match = /^127\.100\.(\d{1,3})\.(\d{1,3})(:\d+)?$/.exec(computer ?? "")

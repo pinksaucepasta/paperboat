@@ -79,7 +79,7 @@ const latest = await fetch(`${sourceUrl}/releases/latest`, {
 const releaseTag = latest.headers.get("location")?.match(/\/releases\/tag\/([^/?#]+)$/)?.[1]
 if (!releaseTag) throw new Error(`${sourceUrl}/releases/latest names no release (HTTP ${latest.status})`)
 
-/** The Android app: mobile.yml builds app-release.apk, and the release carries it under that name. Undefined while the Latest release has none. */
+/** The Android app: app.yml builds app-release.apk, and the release carries it under that name. Undefined while the Latest release has none. */
 const apkUrl = `${sourceUrl}/releases/download/${releaseTag}/app-release.apk`
 const apk = await fetch(apkUrl, { method: "HEAD", redirect: "manual", signal: AbortSignal.timeout(10_000) })
 if (apk.status !== 302 && apk.status !== 404) throw new Error(`${apkUrl} failed with HTTP ${apk.status}`)
