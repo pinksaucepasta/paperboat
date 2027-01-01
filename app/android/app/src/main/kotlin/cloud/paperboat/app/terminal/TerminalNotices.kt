@@ -8,7 +8,6 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
-import android.os.Build
 import android.os.Bundle
 import androidx.core.app.NotificationCompat
 import cloud.paperboat.app.R
@@ -36,8 +35,7 @@ internal object TerminalNotices {
     // Kept over a restart of the app: one that was swiped away stays away.
     val told = prefs.getStringSet(TOLD, emptySet()).orEmpty()
     prefs.edit().putStringSet(TOLD, now.map(::key).toSet()).apply()
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-      context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+    if (context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
     ) {
       return
     }

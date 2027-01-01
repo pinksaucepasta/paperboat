@@ -65,7 +65,7 @@ class PaperboatVpnService : VpnService() {
         }
         // Started by the UI, or by Android for always-on VPN ("android.net.VpnService" action): either way, foreground now.
         VpnStatus.phase = "starting"
-        VpnStatus.lockdown = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && runCatching { isLockdownEnabled }.getOrDefault(false)
+        VpnStatus.lockdown = runCatching { isLockdownEnabled }.getOrDefault(false)
         holding = false // the VPN's own foreground takes over a sign-in hold
         goForeground()
         worker.execute { bringUp() }
@@ -97,7 +97,7 @@ class PaperboatVpnService : VpnService() {
                 .addDnsServer(GATEWAY)
                 .addDisallowedApplication(packageName)
                 .setBlocking(false)
-                .apply { if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) setMetered(false) }
+                .setMetered(false)
                 .setConfigureIntent(VpnNotification.openApp(this))
                 .establish()
                 // null without an exception: the phone's owner has not allowed the VPN, or took it back.
