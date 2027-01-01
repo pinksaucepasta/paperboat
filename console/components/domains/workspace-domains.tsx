@@ -3,7 +3,7 @@
 import { useQueryClient } from "@tanstack/react-query"
 import Link from "next/link"
 import { useEffect } from "react"
-import { DomainList, inUse, plural } from "@/components/domains/domain-list"
+import { DomainList, inUse, plural } from "@/components/dns/domain-list"
 import { PanelSection } from "@/components/panel-section"
 import { Time } from "@/components/time"
 import { managesWorkspace, useApiQuery, useWorkspace } from "@/lib/api"

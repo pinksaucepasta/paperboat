@@ -2,7 +2,7 @@
  * Geist and JetBrains Mono with their own height above and below the baseline replaced. A browser rounds both to whole pixels and
  * centres the line, not the letters: with the fonts' own values capitals and digits sat up to 0.8 px high in a button or a field,
  * and mono higher than sans. With these the capitals are in the middle at every size in use, in both fonts, and both fonts
- * share one line (scripts/check-text-centering.mjs). app/layout.tsx loads the Latin files, with the same values; these are the
+ * share one line (console/tools/check-text-centering.mjs). app/layout.tsx loads the Latin files, with the same values; these are the
  * other scripts, fetched when a page shows one, and what stands in until a font is there.
  */
 :root {

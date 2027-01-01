@@ -5,7 +5,7 @@
 // usage: PW_MODULE=<playwright-core index.mjs> PW_CHROMIUM=<chromium path> node tools/check-admin.mjs
 // With APP_URL it drives a panel that runs already (its server and status service at FIXTURE_PORT).
 import { spawn } from "node:child_process"
-import { limit, measure } from "../../console/tools/text-centering.mjs"
+import { limit, measure } from "../../packages/ui/tools/text-centering.mjs"
 import { selfhostReads } from "./selfhost-fixture.mjs"
 import { emergencyRun, portRules, reference, selfhostServer, startFixture } from "./fixture.mts"
 

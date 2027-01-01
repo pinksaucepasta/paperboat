@@ -1,7 +1,7 @@
 // Text sits in the middle of its box on every page, dialog and menu, in both fonts; more than half a pixel off fails.
 //   Run: ORIGIN=http://127.0.0.1:3171 PW_CHROMIUM=<chromium> [PW_MODULE=<playwright-core index.mjs>] [OUT=<json file>] [ONLY=<regex>] [SCREENS=desktop,desktop2x,phone] node tools/check-text-centering.mjs
 import { writeFileSync } from "node:fs"
-import { controls, limit, measure } from "./text-centering.mjs"
+import { controls, limit, measure } from "../../packages/ui/tools/text-centering.mjs"
 const { chromium } = await import(process.env.PW_MODULE ?? "playwright-core")
 const origin = process.env.ORIGIN ?? "http://127.0.0.1:3171"
 
