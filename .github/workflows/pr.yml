@@ -81,6 +81,11 @@ jobs:
       - name: Format, lint, types, unit tests and build
         env:
           PROJECT: ${{ matrix.project }}
+          # The website's build reads its addresses (marketing/.env.example); a pull request's build points at none of ours.
+          PAPERBOAT_API_URL: https://api.example.test
+          PAPERBOAT_SITE_URL: https://www.example.test
+          PAPERBOAT_SOURCE_URL: https://github.com/${{ github.repository }}
+          PAPERBOAT_DOCS_URL: https://docs.example.test
         run: |
           bun run check --continue=always --filter="./$PROJECT"
           case $PROJECT in console | admin) (cd "$PROJECT" && bun run format:check) && (cd packages/ui && bun run format:check) ;; esac
