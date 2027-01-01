@@ -7,6 +7,7 @@ import { useRouter } from "next/navigation"
 import { useEffect, useState } from "react"
 import { ApiError, type Me } from "@/lib/api"
 import { browserSessionQuery, guestApi, terminalRefreshMs, type BrowserSession } from "@/lib/terminal/queries"
+import { terminalCloseCodes } from "@/lib/terminal/close-codes"
 import { Email } from "@/components/email"
 import { Frame, TerminalRoom, TopBar } from "@/components/terminal/terminal-page"
 import { Button } from "@/components/button"
@@ -14,6 +15,17 @@ import { Field, FieldDescription, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/input"
 import { ErrorMessage } from "@/components/error-reference"
 import { TextButton } from "@/components/text-button"
+
+/** This tab was in the terminal as a guest. The server tells nobody whether a terminal exists, so only the tab knows. */
+const joined = (id: string) => `pb-terminal-joined:${id}`
+
+function wasJoined(id: string) {
+  try {
+    return sessionStorage.getItem(joined(id)) !== null
+  } catch {
+    return false
+  }
+}
 
 /**
  * `/terminal/{id}`, the link a terminal is shared by. People with access through their account
@@ -32,6 +44,15 @@ export function TerminalJoin({ id, withCode }: { id: string; withCode: boolean }
   useEffect(() => {
     if (account) router.replace(`/terminals/${encodeURIComponent(id)}`)
   }, [account, id, router])
+  const guest = access.data?.access_method === "code"
+  useEffect(() => {
+    if (!guest) return
+    try {
+      sessionStorage.setItem(joined(id), "")
+    } catch {
+      // Blocked storage: a reload after the end shows the join page.
+    }
+  }, [guest, id])
 
   // Who is signed in, if anyone; a 401 here is just "nobody", not a reason to send them to sign in.
   const me = useQuery({
@@ -40,7 +61,7 @@ export function TerminalJoin({ id, withCode }: { id: string; withCode: boolean }
     retry: false,
     enabled: access.isError,
   })
-  const [askCode, setAskCode] = useState(withCode)
+  const [askCode, setAskCode] = useState<boolean>()
 
   if (access.data?.access_method === "code") return <TerminalRoom session={access.data.session} guest />
   if (access.isPending || account || me.isPending) {
@@ -55,9 +76,12 @@ export function TerminalJoin({ id, withCode }: { id: string; withCode: boolean }
   }
   const signedIn = me.data
   const ssoDue = access.error instanceof ApiError && access.error.code === "team_sso_required"
+  const ended = !ssoDue && access.error instanceof ApiError && access.error.status === 404 && wasJoined(id)
   const signInAt = ssoDue ? companyHref(id, teamToSignIn(access.error)) : signInHref(id)
-  if (!askCode)
-    return <NoAccess signInAt={signInAt} signedIn={signedIn} ssoDue={ssoDue} onCode={() => setAskCode(true)} />
+  if (!(askCode ?? (withCode && !ended)))
+    return (
+      <NoAccess signInAt={signInAt} signedIn={signedIn} ssoDue={ssoDue} ended={ended} onCode={() => setAskCode(true)} />
+    )
   return <JoinForm id={id} signInAt={signInAt} signedIn={signedIn} ssoDue={ssoDue} />
 }
 
@@ -72,11 +96,14 @@ function NoAccess({
   signInAt,
   signedIn,
   ssoDue,
+  ended,
   onCode,
 }: {
   signInAt: string
   signedIn?: Me
   ssoDue: boolean
+  /** This tab was in it as a guest and is not any more. */
+  ended: boolean
   onCode: () => void
 }) {
   return (
@@ -86,10 +113,18 @@ function NoAccess({
         <div className="flex w-full max-w-sm flex-col gap-5">
           <div className="flex flex-col gap-1.5">
             <h1 className="text-xl font-semibold">
-              {ssoDue ? "Company sign-in" : signedIn ? "You don’t have access" : "Sign in to open this terminal"}
+              {ended
+                ? "Terminal unavailable"
+                : ssoDue
+                  ? "Company sign-in"
+                  : signedIn
+                    ? "You don’t have access"
+                    : "Sign in to open this terminal"}
             </h1>
             <p className="text-sm text-muted-foreground">
-              {ssoDue ? (
+              {ended ? (
+                terminalCloseCodes.access_ended.message
+              ) : ssoDue ? (
                 "The team this terminal is shared with needs your company sign-in."
               ) : signedIn ? (
                 <>
