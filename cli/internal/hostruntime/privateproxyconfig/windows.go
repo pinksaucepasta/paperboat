@@ -85,6 +85,14 @@ func (a *WindowsAdapter) Other(raw json.RawMessage) (bool, error) {
 	}
 	return s.Other || s.Exists && len(s.Data) > 0 && !httptransport.IsOwnPAC(string(s.Data)), nil
 }
+
+// UsesOwnPAC reports that this user's setting is a PAC of Paperboat's.
+func (a *WindowsAdapter) UsesOwnPAC(raw json.RawMessage) (bool, error) {
+	var s windowsState
+	err := json.Unmarshal(raw, &s)
+	return s.Exists && httptransport.IsOwnPAC(string(s.Data)), err
+}
+
 func (a *WindowsAdapter) Install(ctx context.Context, _ json.RawMessage, pac string) (resultErr error) {
 	defer protectProxyResult(&resultErr)
 	if err := a.check(ctx); err != nil {

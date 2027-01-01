@@ -56,15 +56,25 @@ func newPlatformPrivatePAC(stateRoot string) (privatetunnelproxy.PACConfigurator
 }
 
 // Recover leaves the guard alone: it refuses what a hostd that is away routed, instead of letting browsers go direct.
-func (p *linuxPAC) Recover(ctx context.Context) error { return p.desktop.Recover(ctx) }
+// Its PAC goes once the user changed the setting themselves.
+func (p *linuxPAC) Recover(ctx context.Context) error {
+	err := p.desktop.Recover(ctx)
+	p.theirs(ctx, err)
+	return err
+}
+
+// theirs withdraws after err said that the setting is the user's own: it is the browsers' too.
+func (p *linuxPAC) theirs(ctx context.Context, err error) {
+	if errors.Is(err, privateproxyconfig.ErrOtherProxy) || errors.Is(err, privateproxyconfig.ErrConflict) {
+		p.mu.Lock()
+		defer p.mu.Unlock()
+		p.note(ctx, p.withdraw(ctx))
+	}
+}
 
 func (p *linuxPAC) Install(ctx context.Context, url string) error {
 	if err := p.desktop.Install(ctx, url); err != nil {
-		if errors.Is(err, privateproxyconfig.ErrOtherProxy) || errors.Is(err, privateproxyconfig.ErrConflict) {
-			p.mu.Lock()
-			defer p.mu.Unlock()
-			p.note(ctx, p.withdraw(ctx)) // the user's own proxy is the browsers' too
-		}
+		p.theirs(ctx, err)
 		return err
 	}
 	p.follow(ctx, url)
@@ -127,6 +137,7 @@ func (p *linuxPAC) settle(ctx context.Context) error {
 	if p.given == p.url {
 		return nil
 	}
+	p.known = false // also when the answer is lost
 	err = p.guard.Install(ctx, p.url)
 	if err == nil {
 		p.given, p.known = p.url, true

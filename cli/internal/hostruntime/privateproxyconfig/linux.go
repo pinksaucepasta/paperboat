@@ -220,6 +220,13 @@ func (a *LinuxAdapter) Other(raw json.RawMessage) (bool, error) {
 		s.KDE != nil && s.KDE.other() || s.EnvProxy, nil
 }
 
+// UsesOwnPAC reports that a browser of this user is pointed at Paperboat by a desktop setting.
+func (a *LinuxAdapter) UsesOwnPAC(raw json.RawMessage) (bool, error) {
+	var s linuxState
+	err := json.Unmarshal(raw, &s)
+	return s.Mode == "'auto'" && httptransport.IsOwnPAC(strings.Trim(s.URL, `'"`)) || s.KDE != nil && s.KDE.Type == kdePAC && httptransport.IsOwnPAC(s.KDE.Script), err
+}
+
 func (a *LinuxAdapter) Install(ctx context.Context, raw json.RawMessage, pac string) (resultErr error) {
 	defer protectProxyResult(&resultErr)
 	var prior linuxState

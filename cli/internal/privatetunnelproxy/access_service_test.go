@@ -474,8 +474,8 @@ func TestAccessServiceInitialInstallRetryRequiresSuccessfulRecovery(t *testing.T
 		t.Fatal(err)
 	}
 	defer service.Shutdown(context.Background())
-	// Freeze recovery before making discovery valid so a failed installation
-	// cannot overwrite any settings while ownership remains unresolved.
+	// Freeze recovery before making discovery valid: no installation may
+	// overwrite any settings while ownership remains unresolved.
 	configurator.mu.Lock()
 	configurator.recoverErr = errors.New("ownership conflict")
 	configurator.mu.Unlock()
@@ -490,8 +490,8 @@ func TestAccessServiceInitialInstallRetryRequiresSuccessfulRecovery(t *testing.T
 			installs++
 		}
 	}
-	if installs != 1 {
-		t.Fatalf("retried mutation before recovery: %v", calls)
+	if installs != 0 {
+		t.Fatalf("mutation before recovery: %v", calls)
 	}
 	if _, ok := service.PACURL(); ok {
 		t.Fatal("failed install appeared published")

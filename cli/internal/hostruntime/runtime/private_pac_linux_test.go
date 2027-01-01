@@ -92,13 +92,15 @@ func TestLinuxGuardFollowsALoginToAnotherDesktop(t *testing.T) {
 	if err := p.Install(t.Context(), "1"); err != nil {
 		t.Fatal(err)
 	}
-	select {
-	case url := <-guard.told:
-		if url != "1" {
-			t.Fatal(url)
+	for _, want := range []string{"", "1"} { // on GNOME what an earlier hostd left goes
+		select {
+		case url := <-guard.told:
+			if url != want {
+				t.Fatalf("%q, want %q", url, want)
+			}
+		case <-time.After(10 * time.Second):
+			t.Fatal("the browsers of the new desktop stayed direct")
 		}
-	case <-time.After(10 * time.Second):
-		t.Fatal("the browsers of the new desktop stayed direct")
 	}
 	if err := p.Release(t.Context()); err != nil {
 		t.Fatal(err)
@@ -131,6 +133,19 @@ func TestLinuxPACOfAnEarlierHostdIsWithdrawn(t *testing.T) {
 		t.Fatalf("%v, guard %q", err, guard.url)
 	}
 }
+
+// The user changed the desktop's setting, and hostd crashed: the kept PAC does not outlive the next start.
+func TestLinuxRecoverAfterTheUsersChangeWithdraws(t *testing.T) {
+	guard := &pacStub{url: "kept"}
+	p := &linuxPAC{desktop: &conflictedDesktop{}, guard: guard}
+	if err := p.Recover(t.Context()); !nothingToSet(err) || guard.url != "" {
+		t.Fatalf("%v, guard %q", err, guard.url)
+	}
+}
+
+type conflictedDesktop struct{ pacStub }
+
+func (*conflictedDesktop) Recover(context.Context) error { return privateproxyconfig.ErrConflict }
 
 // The desktop's setting and the proxy do not wait for the guard, which gets the PAC once it is there.
 func TestLinuxWorksWhileTheGuardIsAway(t *testing.T) {

@@ -189,3 +189,24 @@ func TestLinuxNeedsPolicyFollowsTheDesktop(t *testing.T) {
 		}
 	}
 }
+
+// A setting the user changed meanwhile is theirs: it stays when the exit node goes off, and the next use starts from it.
+func TestLinuxGivesUpASettingTheUserChanged(t *testing.T) {
+	d := &fakeDesktop{session: "XDG_CURRENT_DESKTOP=GNOME", gsettings: true, mode: "'none'", url: "''"}
+	journal := filepath.Join(t.TempDir(), "j")
+	for name, undo := range map[string]func(*Manager) error{
+		"off":     func(m *Manager) error { return m.Remove(t.Context()) },
+		"restart": func(m *Manager) error { return m.Recover(t.Context()) },
+	} {
+		if err := d.manager(t, journal).Install(t.Context(), ownPAC); err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		d.mode = "'none'" // in the desktop's settings; the address stays there
+		if err := undo(d.manager(t, journal)); err != nil || d.mode != "'none'" {
+			t.Fatalf("%s: %v %+v", name, err, d)
+		}
+	}
+	if err := d.manager(t, journal).Install(t.Context(), ownPAC); err != nil || d.mode != "'auto'" {
+		t.Fatalf("used again: %v %+v", err, d)
+	}
+}
