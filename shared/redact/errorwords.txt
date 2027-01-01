@@ -274,6 +274,7 @@ all-members
 all_machines
 all_members
 all_paths
+all_proxy
 all_services
 all_time
 allocate
@@ -605,6 +606,7 @@ authorizer
 auto
 auto-proxy
 auto_https
+auto_proxy
 automatic
 automatic_approval
 automatic_discovery_enabled
@@ -2970,7 +2972,6 @@ gives
 giving
 glob
 global
-gnome
 go
 go-w
 goaway
@@ -5240,6 +5241,7 @@ ownership_mode
 owns
 ownstorage
 pac
+pac_script
 pac_url
 pack
 package
