@@ -295,7 +295,38 @@ const questions = [
       </div>
     </section>
 
-    <section id="features" aria-labelledby="terminal-title">
+    <section id="features" class="dark" aria-labelledby="network-title">
+      <div class="sheet">
+        <div class="part-head">
+          <div>
+            <h2 id="network-title">Reach a whole network through one machine</h2>
+            <p class="lead">
+              Put Paperboat on one computer there. The NAS, the printer, the camera or a whole range like 10.20.0.0/24
+              gets names you can open from your own computers and phone. Nothing to install on those devices, nothing to
+              open on the router.
+            </p>
+          </div>
+          <a class="line-button" href="/features/services/">How it works</a>
+        </div>
+        <div class="scene whole g-sage">
+          <Shot
+            name="services"
+            alt="The services of a workspace: apps on single machines, a NAS, a printer, and an office network with 23 devices, each with its private name"
+          />
+        </div>
+        <div class="scene small-screen g-sage">
+          <List {...lists.services} />
+        </div>
+        <div class="cells four">
+          {network.map(([t, p, slug]) => <div>
+            <h3><a href={`/features/${slug}/`}>{t}</a></h3>
+            <p>{p}</p>
+          </div>)}
+        </div>
+      </div>
+    </section>
+
+    <section aria-labelledby="terminal-title">
       <div class="sheet">
         <div class="part-head">
           <div>
@@ -328,37 +359,6 @@ const questions = [
           <div class="scene g-harbor">
             <Player />
           </div>
-        </div>
-      </div>
-    </section>
-
-    <section class="dark" aria-labelledby="network-title">
-      <div class="sheet">
-        <div class="part-head">
-          <div>
-            <h2 id="network-title">Reach a whole network through one machine</h2>
-            <p class="lead">
-              Put Paperboat on one computer there. The NAS, the printer, the camera or a whole range like 10.20.0.0/24
-              gets names you can open from your own computers and phone. Nothing to install on those devices, nothing to
-              open on the router.
-            </p>
-          </div>
-          <a class="line-button" href="/features/services/">How it works</a>
-        </div>
-        <div class="scene whole g-sage">
-          <Shot
-            name="services"
-            alt="The services of a workspace: apps on single machines, a NAS, a printer, and an office network with 23 devices, each with its private name"
-          />
-        </div>
-        <div class="scene small-screen g-sage">
-          <List {...lists.services} />
-        </div>
-        <div class="cells four">
-          {network.map(([t, p, slug]) => <div>
-            <h3><a href={`/features/${slug}/`}>{t}</a></h3>
-            <p>{p}</p>
-          </div>)}
         </div>
       </div>
     </section>
