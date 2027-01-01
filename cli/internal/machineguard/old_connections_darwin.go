@@ -75,12 +75,7 @@ func connectionsOf(run programRun) ([]openConnection, error) {
 		}
 	}
 	flows, err := openFlows()
-	for _, f := range flows {
-		if f.udp && f.pid == run.pid {
-			open = append(open, openConnection{socketTuple: f.socketTuple, udp: true, inProgram: true})
-		}
-	}
-	return open, err
+	return withFlows(open, flows, run.pid), err // without the flows, the kernel's own connections are still ended
 }
 
 // endConnections ends each connection: those inside the program at their far end, the others by a reset, again at the byte

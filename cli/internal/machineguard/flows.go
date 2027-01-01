@@ -4,6 +4,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"net/netip"
+	"slices"
 )
 
 // flow is a connection that macOS runs inside the program itself (Apple's networking in Safari and others): the kernel's list
@@ -52,4 +53,16 @@ func readFlows(buf []byte) ([]flow, error) {
 		})
 	}
 	return flows, nil
+}
+
+// withFlows is open, the kernel's list, with pid's UDP flows; one that is in both is a flow.
+func withFlows(open []openConnection, flows []flow, pid uint32) []openConnection {
+	for _, f := range flows {
+		if !f.udp || f.pid != pid {
+			continue
+		}
+		open = slices.DeleteFunc(open, func(c openConnection) bool { return c.udp && c.socketTuple == f.socketTuple })
+		open = append(open, openConnection{socketTuple: f.socketTuple, udp: true, inProgram: true})
+	}
+	return open
 }

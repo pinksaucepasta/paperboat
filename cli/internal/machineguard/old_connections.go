@@ -83,11 +83,17 @@ func endDirectSoon(uid string, run programRun, keep []netip.Prefix) {
 		delete(switching.runs, run)
 		switching.Unlock()
 		open, err := connectionsOf(run)
-		if err == nil {
-			err = endConnections(run, slices.DeleteFunc(open, func(c openConnection) bool { return !c.direct(keep) }))
-		}
-		noteStillDirect(uid, err)
+		noteStillDirect(uid, endListed(open, err, keep, func(open []openConnection) error { return endConnections(run, open) }))
 	})
+}
+
+// endListed ends what of open the exit node would carry, also when failed says that open is not all of it. Without a list
+// nothing is ended: the program may be gone, and its pid another's.
+func endListed(open []openConnection, failed error, keep []netip.Prefix, end func([]openConnection) error) error {
+	if failed != nil && len(open) == 0 {
+		return failed
+	}
+	return errors.Join(failed, end(slices.DeleteFunc(open, func(c openConnection) bool { return !c.direct(keep) })))
 }
 
 // stillDirect is when a switch of each user's programs last failed (RuntimeStatus.StillDirect).

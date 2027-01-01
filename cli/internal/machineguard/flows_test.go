@@ -2,6 +2,7 @@ package machineguard
 
 import (
 	"encoding/binary"
+	"errors"
 	"net/netip"
 	"reflect"
 	"testing"
@@ -39,5 +40,31 @@ func TestReadFlows(t *testing.T) {
 	}
 	if _, err := readFlows(buf[:300]); err == nil {
 		t.Fatal("a record of another size is read")
+	}
+}
+
+// A list that is not complete still ends what it has, and the failure is kept; a connection in both lists is there once.
+func TestEndListed(t *testing.T) {
+	tuple := func(from, to string) socketTuple {
+		return socketTuple{Source: netip.MustParseAddrPort(from), Destination: netip.MustParseAddrPort(to)}
+	}
+	tcp := openConnection{socketTuple: tuple("192.168.1.2:50001", "8.8.8.8:443"), seq: 1}
+	local := openConnection{socketTuple: tuple("192.168.1.2:50002", "192.168.1.3:443"), seq: 1}
+	http3 := openConnection{socketTuple: tuple("192.168.1.2:50003", "8.8.8.8:443"), udp: true}
+	flows := []flow{{socketTuple: http3.socketTuple, udp: true, pid: 7}, {socketTuple: http3.socketTuple, udp: true, pid: 8}, {socketTuple: tcp.socketTuple, pid: 7}}
+	inProgram := http3
+	inProgram.inProgram = true
+	if got := withFlows([]openConnection{tcp, http3}, flows, 7); !reflect.DeepEqual(got, []openConnection{tcp, inProgram}) {
+		t.Fatalf("%+v", got)
+	}
+
+	var ended []openConnection
+	end := func(open []openConnection) error { ended = append(ended, open...); return nil }
+	if err := endListed(withFlows([]openConnection{tcp, local}, nil, 7), errFlowLayout, nil, end); !errors.Is(err, errFlowLayout) || !reflect.DeepEqual(ended, []openConnection{tcp}) {
+		t.Fatalf("ended %+v, %v", ended, err)
+	}
+	gone := func([]openConnection) error { t.Fatal("ends connections of a program that is gone"); return nil }
+	if err := endListed(nil, errAttributionNotFound, nil, gone); !errors.Is(err, errAttributionNotFound) {
+		t.Fatal(err)
 	}
 }
