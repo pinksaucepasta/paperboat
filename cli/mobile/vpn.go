@@ -587,7 +587,7 @@ func (g *flowGuard) dial(ctx context.Context, dial func(context.Context, string,
 	defer cancel()
 	remote, err := dial(ctx, machineID, port)
 	var refused *api.APIError
-	if errors.Is(err, tunnellease.ErrPrivateTCPAccessForbidden) || errors.Is(err, lanroute.ErrNoAccess) || errors.Is(err, lanroute.ErrNotPublished) || errors.As(err, &refused) && refused.Code == "service_not_announced" {
+	if errors.Is(err, tunnellease.ErrPrivateTCPAccessForbidden) || errors.Is(err, lanroute.ErrNoAccess) || errors.Is(err, lanroute.ErrNotPublished) || errors.As(err, &refused) && (refused.Code == "service_not_announced" || refused.Code == "machine_offline") {
 		g.refuse(machineID, port)
 	}
 	return remote, err

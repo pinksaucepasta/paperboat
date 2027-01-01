@@ -99,26 +99,23 @@ func withGeneration(result ProxySnapshot) ProxySnapshot {
 	return result
 }
 
-// Paperboat's own machine guard serves one PAC on loopback for private temporary tunnels (cli/internal/machineguard
-// LeasePACPort and leasePACPath, kept equal by TestLeasePACMatchesTheGuard); it must never make pb refuse its
-// own traffic. Any other PAC, loopback or not, is the user's: a company's local proxy agent
+// LeasePACPort is where Paperboat's own machine guard serves its PAC on loopback (cli/internal/machineguard, kept equal by
+// TestLeasePACIsKnownAsOurs); it must never make pb refuse its own traffic. Any other PAC, loopback or not, is the user's: a company's local proxy agent
 // may serve its PAC from this computer.
-const (
-	LeasePACPort = 17391
-	LeasePACPath = "/proxy.pac"
-)
+const LeasePACPort = 17391
 
-// hostdPACPath is the revisioned PAC path of a user's own proxy (Linux, Windows): "/proxy-" and a SHA-256, on any port.
+// hostdPACPath is the revisioned PAC path of a user's own proxy (Linux, Windows) and of the guard (macOS): "/proxy-" and
+// 64 hex digits, on any port.
 var hostdPACPath = lazyre.New(`^/proxy-[0-9a-f]{64}\.pac$`)
 
-// IsOwnPAC reports the guard's exact PAC URL or a user's own proxy's. Userinfo, a query or a fragment make it someone
+// IsOwnPAC reports the guard's PAC URL or a user's own proxy's. Userinfo, a query or a fragment make it someone
 // else's PAC, even on the guard's port. privateproxyconfig uses it to leave every other enabled PAC in place.
 func IsOwnPAC(raw string) bool {
 	u, err := url.Parse(raw)
 	if err != nil || u.Hostname() != "127.0.0.1" || *u != (url.URL{Scheme: "http", Host: u.Host, Path: u.Path}) {
 		return false
 	}
-	return u.Port() == strconv.Itoa(LeasePACPort) && u.Path == LeasePACPath || u.Port() != "" && hostdPACPath.MatchString(u.Path)
+	return u.Port() != "" && hostdPACPath.MatchString(u.Path)
 }
 
 func normalizeNativeExceptions(value string) string {

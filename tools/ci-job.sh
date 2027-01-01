@@ -301,6 +301,14 @@ cli_extras() {
       grep -q -- "--- PASS: TestReal$t" /tmp/realservers.log || { echo "the real $t server test did not pass"; failed=1; }
     done
   fi
+  if wants OpenBrowser; then
+    step "an open Chrome through pb exit use and off (real desktop setting, as root in a session of its own)"
+    check curl -fsSLo /tmp/chrome.deb https://dl.google.com/linux/direct/google-chrome-stable_current_amd64.deb
+    check apt_install /tmp/chrome.deb dbus dconf-gsettings-backend gsettings-desktop-schemas libglib2.0-bin
+    check run_go open-browser --verbose -count=1 -timeout 5m -run '^TestOpenBrowserThroughExitUseAndOff$' -exec \
+      "sudo env HOME=/root CI=true GITHUB_ACTIONS=true XDG_CURRENT_DESKTOP=GNOME dbus-run-session --" ./internal/privatetunnelproxy
+    grep -q '"Action":"pass".*"Test":"TestOpenBrowserThroughExitUseAndOff"' "$events/open-browser.jsonl" || { echo "the open browser test skipped or did not run"; failed=1; }
+  fi
   [ -z "$RUN" ] || return 0
   # Make room first: the container installs pull images and cross-compile cmd/pb twice, on a disk the -race builds, the root run's
   # second build cache and the restored Go cache already filled.

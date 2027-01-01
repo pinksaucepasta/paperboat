@@ -3,6 +3,7 @@ package server
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
 	"log/slog"
@@ -17,6 +18,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/shared/diagnosticlog"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/hostdproto"
+	"github.com/pinksaucepasta/paperboat/cli/internal/nativeprivate"
 	"github.com/pinksaucepasta/paperboat/cli/internal/peertransport/native"
 	"github.com/pinksaucepasta/paperboat/cli/internal/peertransport/streamauth"
 )
@@ -353,13 +355,13 @@ func TestNativeDispatchResumeStreamCarriesTheCarrierProvenPeer(t *testing.T) {
 	}
 }
 
-// The replay ticket's deadline bounds admission only: an admitted replay keeps streaming after it,
-// while a config comparison still ends at its header deadline.
+// The deadline of a replay's ticket and of a private stream's grant bounds admission only: once admitted they keep
+// streaming after it, while a config comparison still ends at its header deadline.
 func TestNativeDispatchReplayOutlivesItsTicketDeadline(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	ended := make(chan string, 2)
-	handler, err := NewNativeDispatchHandler(NativeDispatchConfig{Token: strings.Repeat("a", 43), MaximumConcurrent: 2, HandshakeTimeout: time.Second,
+	ended := make(chan string, 4)
+	handler, err := NewNativeDispatchHandler(NativeDispatchConfig{Token: strings.Repeat("a", 43), MaximumConcurrent: 4, HandshakeTimeout: time.Second,
 		Fence: func(context.Context) (func(), <-chan struct{}, error) { return func() {}, nil, nil }, Authorize: func(context.Context, streamauth.Header) (string, error) { return "access", nil },
 		ServeStream: func(ctx context.Context, header streamauth.Header, _ net.Conn) error {
 			select {
@@ -378,8 +380,12 @@ func TestNativeDispatchReplayOutlivesItsTicketDeadline(t *testing.T) {
 	defer worker.Close()
 	client, _ := newTestNativeDispatchClient(NativeDispatchClientConfig{Address: strings.TrimPrefix(worker.URL, "http://"), Token: strings.Repeat("a", 43), DialTimeout: time.Second})
 	deadline := time.Now().Add(2 * time.Second)
-	for _, consumer := range []string{"recording", "config_compare"} {
+	for _, consumer := range []string{"recording", "config_compare", "private_tcp", "private_udp"} {
 		header, _ := streamauth.New("operation-"+consumer, consumer, "stream-"+consumer, "allowed", deadline, 1<<20)
+		if protocol, private := strings.CutPrefix(consumer, "private_"); private {
+			target, _ := json.Marshal(fencedBinding(nativeprivate.Binding{Schema: nativeprivate.SchemaV1, ResourceKind: "machine_service", ResourceID: "machine_1", ResourceGeneration: 1, RouteID: protocol + ":5432", RouteGeneration: 1, TargetGeneration: 1, OwnerEndpointID: "machine_1", Protocol: protocol, TargetScheme: protocol, TargetAddress: "127.0.0.1:5432", ExpiresAt: deadline}))
+			header, _ = streamauth.NewNativePrivate("operation-"+consumer, consumer, "stream-"+consumer, "allowed", deadline, 1<<20, target)
+		}
 		conn, err := client.Open(ctx, header)
 		if err != nil {
 			t.Fatal(err)

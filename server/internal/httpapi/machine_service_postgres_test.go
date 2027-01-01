@@ -141,7 +141,7 @@ func TestMachineServiceSignedRuntimePostgres(t *testing.T) {
 	}
 	// An observation outage is not an authoritative access withdrawal.
 	exec(`UPDATE machine_service_snapshots SET expires_at=now()-interval '1 second' WHERE machine_id=$1`, machine)
-	if _, err := resolver.ResolveNativePrivate(ctx, nativeprivateaccess.Request{AccountID: owner, UserID: owner, CLIClientSessionID: owner, OperationID: "stale-fresh-test", ResourceKind: "machine_service", ResourceID: machine, RouteID: "tcp:5432", Protocol: "tcp"}); !errors.Is(err, nativeprivateaccess.ErrDenied) {
+	if _, err := resolver.ResolveNativePrivate(ctx, nativeprivateaccess.Request{AccountID: owner, UserID: owner, CLIClientSessionID: owner, OperationID: "stale-fresh-test", ResourceKind: "machine_service", ResourceID: machine, RouteID: "tcp:5432", Protocol: "tcp"}); !errors.Is(err, nativeprivateaccess.ErrMachineOffline) {
 		t.Fatalf("new admission accepted stale service announcement: %v", err)
 	}
 	w = request("/v1/runtime-machine-services/authorize", body)

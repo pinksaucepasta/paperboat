@@ -47,6 +47,9 @@ func TestSelectedExitRefusesInsteadOfGoingDirect(t *testing.T) {
 	rule := NewRule(path, func() ([]netip.Prefix, bool) { return networks, readable }, func(s Status) { reported = append(reported, s.State) })
 	dialed := 0
 	router := lanroute.NewRouter(func(_ context.Context, target lanroute.Target) (net.Conn, error) {
+		if target.Offline { // not in use just before
+			return nil, lanroute.ErrOffline
+		}
 		dialed++
 		if target.Kind != lanroute.KindExit || target.MachineID != "mch_exit1" || target.Workspace != "personal" || target.Address != "example.com:443" {
 			t.Errorf("target %+v", target)
@@ -70,6 +73,9 @@ func TestSelectedExitRefusesInsteadOfGoingDirect(t *testing.T) {
 		if !errors.Is(err, want) || (want == nil) != (dialed == before+1) {
 			t.Fatalf("%s: err=%v want %v, dialed %d", step, err, want, dialed-before)
 		}
+		if errors.Is(err, lanroute.ErrExitOff) {
+			t.Fatalf("%s: a selected exit node counts as off", step)
+		}
 		if want != nil && !strings.Contains(err.Error(), "pb exit off") {
 			t.Fatalf("%s: %q does not say how to go direct again", step, err)
 		}
@@ -79,15 +85,21 @@ func TestSelectedExitRefusesInsteadOfGoingDirect(t *testing.T) {
 			}
 		}
 	}
-	direct := func(step string) {
+	direct := func(step string, off bool) {
 		t.Helper()
+		if _, err := router.Resolve("example.com", 443); errors.Is(err, lanroute.ErrExitOff) != off {
+			t.Fatalf("%s: the proxy may connect directly for a browser with the old PAC: %v, want %v", step, err, off)
+		}
+		if _, err := router.Resolve("192.168.1.10", 443); errors.Is(err, lanroute.ErrExitOff) {
+			t.Fatalf("%s: the proxy would dial the local network", step)
+		}
 		routes, _ := router.LANRoutes(t.Context())
 		if _, err := router.Resolve("example.com", 443); !errors.Is(err, lanroute.ErrNotRouted) || routes.Exit != "" || selectedMachine(rule) != "" {
 			t.Fatalf("%s: still routed: %v exit=%q", step, err, routes.Exit)
 		}
 	}
 
-	direct("nothing selected")
+	direct("nothing selected", true)
 	if err := Save(path, Selection{MachineID: "mch_exit1", Alias: "exit-box", Workspace: "personal", SelectedAt: time.Now(), Direct: []string{"console.example.org"}}); err != nil {
 		t.Fatal(err)
 	}
@@ -122,11 +134,11 @@ func TestSelectedExitRefusesInsteadOfGoingDirect(t *testing.T) {
 	if _, err := Clear(path); err != nil {
 		t.Fatal(err)
 	}
-	direct("pb exit off")
+	direct("pb exit off", true)
 	if err := os.WriteFile(path, []byte("{broken"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	direct("corrupt selection")
+	direct("unreadable after off: the PAC stays direct, the proxy refuses", false)
 
 	if want := []State{Active, Offline, Active, NotAllowed, Active, Off}; !slices.Equal(reported, want) {
 		t.Fatalf("reported %v, want %v", reported, want)

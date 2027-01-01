@@ -163,6 +163,7 @@ func TestNativePrivateGrantNotYetAnnouncedPortIsRetryable(t *testing.T) {
 		retryAfter  string
 	}{
 		"not announced yet": {nativeprivateaccess.ErrServiceNotAnnounced, http.StatusConflict, "service_not_announced", "2"},
+		"offline":           {nativeprivateaccess.ErrMachineOffline, http.StatusConflict, "machine_offline", ""},
 		"policy denial":     {nativeprivateaccess.ErrDenied, http.StatusForbidden, "forbidden", ""},
 	} {
 		t.Run(name, func(t *testing.T) {

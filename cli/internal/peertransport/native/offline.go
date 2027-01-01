@@ -6,9 +6,12 @@ import (
 	"net"
 	"time"
 
+	"github.com/pinksaucepasta/paperboat/cli/internal/nativeprivate"
 	"github.com/pinksaucepasta/paperboat/cli/internal/peertransport/streamauth"
 	"github.com/pinksaucepasta/paperboat/cli/internal/peertransport/tailnet"
 	"github.com/pinksaucepasta/paperboat/shared/maintenance"
+	"github.com/pinksaucepasta/paperboat/shared/peerconsumer"
+	"github.com/pinksaucepasta/paperboat/shared/serverclock"
 )
 
 // OfflineAdmission is one request to start a session without Paperboat (F21-11): the peer is the
@@ -71,6 +74,9 @@ func (s *Session) acceptOffline(ctx context.Context, connection net.Conn, header
 			return nil, DenyUnavailable, errors.Join(ErrOfflineRefused, err)
 		}
 	}
+	if header.Consumer == peerconsumer.PrivateTCP {
+		return s.acceptOfflineExit(connection, header, self)
+	}
 	allowed := s.owner.authority.Allows(s.peerID, self.MachineID, capability, "accept")
 	if !allowed && s.owner.refreshAuthority != nil {
 		// A CLI endpoint that signed in after this host's last signed document is not in it yet (SSH to a team machine
@@ -98,6 +104,20 @@ func (s *Session) acceptOffline(ctx context.Context, connection net.Conn, header
 		return nil, DenyScope, err
 	}
 	return &OfflineConn{Conn: s.MeterIncoming(scoped, header, self.MachineID, false), peer: s.binding, header: header}, "", nil
+}
+
+// acceptOfflineExit takes a stream to one more destination of an exit node in use. Here the binding only has to name the
+// peer this session proved, and this machine; whether that access still stands is the private validator's to say, before
+// anything is dialed and for as long as the stream runs. Every other private target needs Paperboat.
+func (s *Session) acceptOfflineExit(connection net.Conn, header streamauth.Header, self tailnet.NetworkBinding) (net.Conn, string, error) {
+	binding, err := nativeprivate.Decode([]byte(header.Target), serverclock.Now().UTC())
+	if err != nil {
+		return nil, DenyHeaderInvalid, errors.Join(tailnet.ErrAdmission, err)
+	}
+	if binding.ResourceKind != nativeprivate.KindExit || binding.OwnerEndpointID != self.MachineID || binding.UserID != s.binding.AccountID || binding.CLIClientSessionID != s.binding.EndpointID {
+		return nil, DenyScope, tailnet.ErrAdmission
+	}
+	return &OfflineConn{Conn: s.MeterIncoming(newLimitedConn(connection, header.MaximumBytes), header, binding.AccessSessionID, false), peer: s.binding, header: header}, "", nil
 }
 
 // OpenOffline asks the host to start a session from its own signed scopes. The client holds no

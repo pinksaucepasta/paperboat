@@ -5,6 +5,7 @@ package machineguard
 import (
 	"context"
 	"errors"
+	"net/netip"
 	"time"
 )
 
@@ -123,6 +124,10 @@ type request struct {
 	// PAC is the private-tunnel PAC this daemon's browser gets from the guard's PAC endpoint ("tunnel_pac");
 	// empty withdraws it.
 	PAC string `json:"pac,omitempty"`
+	// Reader is the program's and the proxy's end of a connection a program of this user reads the PAC on, after an exit
+	// node was turned on ("switch"); Keep are the networks that stay direct (EndDirect).
+	Reader []netip.AddrPort `json:"reader,omitempty"`
+	Keep   []netip.Prefix   `json:"keep,omitempty"`
 }
 type response struct {
 	TCPListeners []TCPListener      `json:"tcp_listeners,omitempty"`
@@ -161,6 +166,9 @@ type RuntimeStatus struct {
 	// Refused is the last program the guard kept from this user's private addresses within refusedShownFor, in words
 	// (user mode, where the guard checks every caller itself).
 	Refused string `json:"refused,omitempty"`
+	// StillDirect: an exit node was turned on a moment ago, and a connection one of this user's programs had open may still go
+	// straight to the internet.
+	StillDirect bool `json:"still_direct,omitempty"`
 	// Features names the protocol additions this guard understands; a client sends a request field only when
 	// its guard lists the feature, since an older guard decodes requests strictly.
 	Features []string `json:"features,omitempty"`

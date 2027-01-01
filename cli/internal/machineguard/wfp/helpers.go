@@ -88,7 +88,10 @@ func getCurrentProcessAppID() (*wtFwpByteBlob, error) {
 	if err != nil {
 		return nil, wrapErr(err)
 	}
+	return appIDOf(currentFile)
+}
 
+func appIDOf(currentFile string) (*wtFwpByteBlob, error) {
 	curFilePtr, err := windows.UTF16PtrFromString(currentFile)
 	if err != nil {
 		return nil, wrapErr(err)

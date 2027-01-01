@@ -101,6 +101,25 @@ func (r *SQLResolver) recordRefusal(ctx context.Context, in Request, refused ref
 	r.Flows.Later(ctx, "http_network", func(ctx context.Context) error { return r.Flows.RecordDenied(ctx, entry) })
 }
 
+// announcementError is why a machine's current announcement could not be read for a caller whose access is allowed:
+// ErrMachineOffline while the machine is only not connected, ErrDenied when it or the caller's sign-in is gone.
+func announcementError(ctx context.Context, tx *sql.Tx, in Request, now time.Time, err error) error {
+	if !pureNativeRejection(err, sql.ErrNoRows) {
+		return mapResolveError(err)
+	}
+	var offline bool
+	if e := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM paperboat.cli_client_sessions c WHERE c.id=$1 AND c.user_id=$2 AND c.state='active' AND c.revoked_at IS NULL)
+	 AND EXISTS(SELECT 1 FROM paperboat.user_machines m JOIN paperboat.control_environments env ON env.id=m.environment_id AND env.owner_user_id=m.user_id AND env.desired_state='active' AND env.revoked_at IS NULL
+	  WHERE m.id=$3 AND m.state IN ('online','offline','disconnected') AND NOT (m.online AND m.state='online' AND EXISTS(SELECT 1 FROM paperboat.machine_service_snapshots s WHERE s.machine_id=m.id AND s.installation_generation=m.installation_generation AND s.expires_at>$4)))`,
+		in.CLIClientSessionID, in.UserID, in.ResourceID, now).Scan(&offline); e != nil {
+		return mapResolveError(e)
+	}
+	if offline {
+		return ErrMachineOffline
+	}
+	return ErrDenied
+}
+
 func mapResolveError(err error) error {
 	if err == nil {
 		return nil

@@ -16,6 +16,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/controlbackoff"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/server"
 	"github.com/pinksaucepasta/paperboat/cli/internal/nativeprivate"
 	"github.com/pinksaucepasta/paperboat/shared/admission"
@@ -298,6 +299,23 @@ func TestAuthorizeNativePrivateReturnsTheService(t *testing.T) {
 	authority, err := s.authorizeNativePrivate(context.Background(), lanDialBinding(nativeprivate.KindLANService, "192.168.1.20:22"))
 	if err != nil || authority.Service == nil || authority.Service.Kind != "host" || authority.Service.Target != "192.168.1.20" {
 		t.Fatalf("authority=%+v err=%v", authority, err)
+	}
+}
+
+// A request held back after the server refused this machine's sign-in is a refusal, not an outage.
+func TestAuthorizeNativePrivateHeldBackIsRefused(t *testing.T) {
+	asked := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { asked++; w.WriteHeader(http.StatusUnauthorized) }))
+	defer srv.Close()
+	client := &http.Client{Transport: &controlbackoff.Transport{Base: http.DefaultTransport}}
+	s := &runtimeObservationSender{endpoint: srv.URL + "/v1/runtime-observations", machineID: "machine_a", environmentID: "env_a", tokens: livenessObservationTokenSource{}, proofs: livenessObservationProofSource{}, operationID: func() (string, error) { return "operation_a", nil }, client: client}
+	for range 2 {
+		if _, err := s.authorizeNativePrivate(t.Context(), lanDialBinding(nativeprivate.KindExit, "192.0.2.20:443")); !errors.Is(err, admission.ErrRevoked) {
+			t.Fatalf("after %d requests: %v", asked, err)
+		}
+	}
+	if asked != 1 {
+		t.Fatalf("%d requests: the second was not held back", asked)
 	}
 }
 

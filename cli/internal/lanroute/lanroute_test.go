@@ -24,8 +24,10 @@ func (testExit) Routes(host string) bool {
 	addr, err := netip.ParseAddr(host)
 	return err != nil || !addr.IsPrivate()
 }
-func (testExit) PAC() string     { return "  return proxy;\n" }
-func (testExit) Unusable() error { return nil }
+func (testExit) PAC() string      { return "  return proxy;\n" }
+func (testExit) Unusable() error  { return nil }
+func (testExit) Direct() []string { return nil }
+func (testExit) Off(string) bool  { return false }
 
 func testRouter() *Router {
 	r := NewRouter(nil)
@@ -134,6 +136,23 @@ func TestResolveFallsThroughToExitOnlyWhereTheRuleSays(t *testing.T) {
 	}
 	if _, err := r.Resolve("172.16.0.1", 80); !errors.Is(err, ErrNotRouted) {
 		t.Fatalf("the exit rule refuses private addresses: %v", err)
+	}
+	if routes, _ := r.LANRoutes(t.Context()); routes.ExitNode != "team-a/machine_exit" {
+		t.Fatalf("exit node %q", routes.ExitNode)
+	}
+	r.dial = func(context.Context, Target) (net.Conn, error) { conn, _ := net.Pipe(); return conn, nil }
+	for host, want := range map[string]string{"example.org": "team-a/machine_exit", "nas.home.example.test": ""} {
+		conn, err := r.OpenLAN(t.Context(), host, 443)
+		if err != nil {
+			t.Fatal(err)
+		}
+		node := ""
+		if through, ok := conn.(interface{ ExitNode() string }); ok {
+			node = through.ExitNode()
+		}
+		if _ = conn.Close(); node != want {
+			t.Fatalf("a stream to %s names exit node %q", host, node)
+		}
 	}
 	// A published service still wins over the exit node.
 	if got, _ := r.Resolve("nas.home.example.test", 80); got.Kind != KindLANService {
