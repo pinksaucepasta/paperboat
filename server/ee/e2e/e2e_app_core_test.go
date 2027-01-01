@@ -217,7 +217,7 @@ func TestE2EAppCore(t *testing.T) {
 		if err := phone.await("transfer", "done"); err != nil {
 			return err
 		}
-		received, err := phone.rows("inbox.list", "items", nil)
+		received, err := phone.rows("inbox.list", "files", nil)
 		if err != nil || len(received) != 1 {
 			return fmt.Errorf("inbox.list: %v %v", received, err)
 		}
@@ -331,7 +331,7 @@ func (p *e2ePhone) rows(method, field string, args map[string]any) ([]map[string
 		return nil, err
 	}
 	list, ok := out[field].([]any)
-	if !ok && out[field] != nil {
+	if _, present := out[field]; !present || !ok && out[field] != nil {
 		return nil, fmt.Errorf("%s: %q is not a list: %v", method, field, out)
 	}
 	rows := make([]map[string]any, 0, len(list))
