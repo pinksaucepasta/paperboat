@@ -352,7 +352,7 @@ func garageFront(t *testing.T, base, address string) string {
 		t.Fatal(err)
 	}
 	// The request's Host stays: the links are signed for it.
-	front := &http.Server{ReadHeaderTimeout: 10 * time.Second, Handler: &httputil.ReverseProxy{Director: func(r *http.Request) { r.URL.Scheme, r.URL.Host = "http", address }}}
+	front := &http.Server{ReadHeaderTimeout: 10 * time.Second, Handler: &httputil.ReverseProxy{Rewrite: func(r *httputil.ProxyRequest) { r.Out.URL.Scheme, r.Out.URL.Host = "http", address }}}
 	go func() { _ = front.Serve(listener) }()
 	t.Cleanup(func() { _ = front.Close() })
 	return "https://" + net.JoinHostPort(at.Hostname(), strconv.Itoa(listener.Addr().(*net.TCPAddr).Port))
