@@ -16,7 +16,6 @@ const data = {
   version: "1",
   cli_verification_url: "https://c.test/cli/authorize",
   machines_url: "https://c.test/machines",
-  support_email: "support@example.test",
   privacy_url: "https://m.test/legal/privacy/",
 }
 createServer(({ url }, response) => {

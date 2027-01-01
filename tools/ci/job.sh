@@ -484,7 +484,8 @@ marketing_tests() { # after status_tests, whose bun and `bun install` it uses
   step "marketing: build, and check:site with this commit's pb"
   node marketing/tools/stub-server.mjs & local stub=$!
   printf '%s\n' PAPERBOAT_API_URL=http://127.0.0.1:18080 PAPERBOAT_SITE_URL=https://www.example.test \
-    PAPERBOAT_SOURCE_URL=http://127.0.0.1:18080/paperboat PAPERBOAT_DOCS_URL=https://docs.example.test >marketing/.env
+    PAPERBOAT_SOURCE_URL=http://127.0.0.1:18080/paperboat PAPERBOAT_DOCS_URL=https://docs.example.test \
+    PAPERBOAT_SUPPORT_EMAIL=support@example.test >marketing/.env
   in_dir cli go build -o /tmp/site-pb ./cmd/pb
   in_dir marketing bun run check:status; in_dir marketing bun run build; PB_BIN=/tmp/site-pb in_dir marketing bun run check:site
   kill "$stub"

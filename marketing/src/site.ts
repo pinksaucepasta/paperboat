@@ -15,12 +15,12 @@ const config = (await response.json()).data as {
   local_access_base_domain: string
   ssh_endings: string[]
   tunnel_base_domain: string
-  support_email?: string
 }
 
 export const apiBaseUrl = apiUrl
-/** The one address people write to; undefined when the server publishes none. */
-export const supportEmail = config.support_email
+/** The one address people write to (PAPERBOAT_SUPPORT_EMAIL): the legal pages and Report abuse. */
+export const supportEmail: string = import.meta.env.PAPERBOAT_SUPPORT_EMAIL
+if (!supportEmail) throw new Error("PAPERBOAT_SUPPORT_EMAIL is required (see marketing/.env.example)")
 export const consoleUrl = config.console_url
 /** The status page's address (PAPERBOAT_STATUS_URL, else status.<site domain> for an https site), when this deployment has one. */
 export const statusUrl: string | undefined = resolveStatusUrl(

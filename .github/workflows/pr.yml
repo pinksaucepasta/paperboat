@@ -86,6 +86,7 @@ jobs:
           PAPERBOAT_SITE_URL: https://www.example.test
           PAPERBOAT_SOURCE_URL: https://github.com/${{ github.repository }}
           PAPERBOAT_DOCS_URL: https://docs.example.test
+          PAPERBOAT_SUPPORT_EMAIL: support@example.test
         run: |
           bun run check --continue=always --filter="./$PROJECT"
           case $PROJECT in console | admin) (cd "$PROJECT" && bun run format:check) && (cd packages/ui && bun run format:check) ;; esac

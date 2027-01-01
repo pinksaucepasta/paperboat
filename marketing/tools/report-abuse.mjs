@@ -33,7 +33,6 @@ const api = createServer(async (req, res) => {
         local_access_base_domain: "local.example.test",
         ssh_endings: ["ssh.example.test", "local.example.test"],
         tunnel_base_domain: "t.test",
-        support_email: mailbox,
       },
     })
   if (req.url === "/v1/abuse-reports" && req.method === "POST") {
@@ -65,7 +64,7 @@ const out = mkdtempSync(join(cache, "report-abuse-"))
 // Async: the build reads the client configuration from the test API above, which this process serves.
 const build = await new Promise((resolve) => {
   const child = spawn("bunx", ["astro", "build", "--outDir", out], {
-    env: { ...process.env, PAPERBOAT_API_URL: siteUrl, PAPERBOAT_SITE_URL: siteUrl },
+    env: { ...process.env, PAPERBOAT_API_URL: siteUrl, PAPERBOAT_SITE_URL: siteUrl, PAPERBOAT_SUPPORT_EMAIL: mailbox },
   })
   let log = ""
   child.stdout.on("data", (d) => (log += d))
