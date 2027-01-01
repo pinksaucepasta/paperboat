@@ -1,5 +1,6 @@
 "use client"
 
+import { KeptPlaceholders } from "@/components/kept"
 import { TextSkeleton } from "@/components/skeletons"
 import { phoneAddress } from "@/lib/machine-addresses"
 import { CaretDownIcon, HardDrivesIcon } from "@phosphor-icons/react"
@@ -202,6 +203,9 @@ function UpdateHealth({ machine }: { machine: Machine }) {
   )
 }
 
+/** How many regions of each kind the machine had (useLastCount). */
+const [edgesKey, relaysKey] = ["edges:{machine}", "relays:{machine}"]
+
 /** What the machine measured to the edges and relays it can use; empty until it has reported. */
 type Relay = { id: string; name: string; self_hosted?: boolean; connected?: boolean; latency_ms?: number }
 
@@ -242,9 +246,8 @@ function Network() {
     .filter((item) => item.role === "relay")
     .map(({ region, rtt_ms, ...item }) => ({ ...item, id: region, latency_ms: rtt_ms }))
   // As many placeholders as this machine had regions the last time, so what is below stays where it is.
-  const lastTiles = useLastCount("edges:{machine}", isPending || isError ? undefined : shown.length) ?? 2
-  const lastRelays = useLastCount("relays:{machine}", measured && relays.length) ?? 1
-  const tilesLoading = Array.from({ length: lastTiles }, (_, index) => <EdgeTileSkeleton key={index} />)
+  useLastCount(edgesKey, isPending || isError ? undefined : shown.length)
+  useLastCount(relaysKey, measured && relays.length)
 
   return (
     <Section title="Network">
@@ -257,30 +260,32 @@ function Network() {
               {used.length > 1 && "The machine stays connected to both."}
             </InfoTip>
           </h3>
-          {(isPending ? lastTiles : shown.length) === 0 && (
+          {isPending ? (
+            <KeptPlaceholders
+              name={edgesKey}
+              first={2}
+              none={<TextSkeleton className="w-36" />}
+              className="grid gap-3 sm:grid-cols-2"
+            >
+              <EdgeTileSkeleton />
+            </KeptPlaceholders>
+          ) : shown.length === 0 ? (
             <div className="text-sm text-muted-foreground">
-              {isPending ? (
-                <TextSkeleton className="w-36" />
-              ) : isError ? (
-                "Couldn’t load regions"
-              ) : (
-                "No regions available"
-              )}
+              {isError ? "Couldn’t load regions" : "No regions available"}
+            </div>
+          ) : (
+            <div className="grid gap-3 sm:grid-cols-2">
+              {shown.map((tile) => (
+                <EdgeTile
+                  key={`${edgeLatency.get(tile.id)?.self_hosted ? "own" : "managed"}:${tile.id}`}
+                  name={tile.name}
+                  status={tile.status}
+                  latency={edgeLatency.get(tile.id)?.rtt_ms}
+                  selfHosted={edgeLatency.get(tile.id)?.self_hosted}
+                />
+              ))}
             </div>
           )}
-          <div className="grid gap-3 empty:hidden sm:grid-cols-2">
-            {isPending
-              ? tilesLoading
-              : shown.map((tile) => (
-                  <EdgeTile
-                    key={`${edgeLatency.get(tile.id)?.self_hosted ? "own" : "managed"}:${tile.id}`}
-                    name={tile.name}
-                    status={tile.status}
-                    latency={edgeLatency.get(tile.id)?.rtt_ms}
-                    selfHosted={edgeLatency.get(tile.id)?.self_hosted}
-                  />
-                ))}
-          </div>
         </div>
         <div className="flex flex-col gap-2">
           <h3 className="flex items-center gap-1.5 text-xs text-muted-foreground">
@@ -289,10 +294,15 @@ function Network() {
           </h3>
           {relays.length > 0 ? (
             <RelayList relays={relays} />
-          ) : measuring && lastRelays === 0 ? (
-            <TextSkeleton className="w-64" />
           ) : measuring ? (
-            <RelayListSkeleton rows={lastRelays} />
+            <KeptPlaceholders
+              name={relaysKey}
+              first={1}
+              none={<TextSkeleton className="w-64" />}
+              className="grid gap-x-8 sm:grid-cols-2 lg:grid-cols-3"
+            >
+              <RelaySkeleton />
+            </KeptPlaceholders>
           ) : silentSince ? (
             <p className="text-sm text-muted-foreground">
               No answer from the relays to {machine.alias} since <Time iso={silentSince} />. Check its network and
@@ -407,19 +417,15 @@ export function RelayList({ relays }: { relays: Relay[] }) {
   )
 }
 
-/** Rows of the relay list (same markup, so the same height). */
-function RelayListSkeleton({ rows }: { rows: number }) {
+/** A row of the relay list (same markup, so the same height). */
+function RelaySkeleton() {
   return (
-    <div className="grid gap-x-8 sm:grid-cols-2 lg:grid-cols-3">
-      {Array.from({ length: rows }, (_, index) => (
-        <div key={index} className="flex flex-col gap-2 py-3">
-          <div className="flex items-baseline justify-between text-sm">
-            <TextSkeleton className="w-20" />
-            <TextSkeleton line="font-mono text-code" className="w-12" />
-          </div>
-          <div className="h-0.5 rounded-full bg-foreground/8" />
-        </div>
-      ))}
+    <div className="flex flex-col gap-2 py-3">
+      <div className="flex items-baseline justify-between text-sm">
+        <TextSkeleton className="w-20" />
+        <TextSkeleton line="font-mono text-code" className="w-12" />
+      </div>
+      <div className="h-0.5 rounded-full bg-foreground/8" />
     </div>
   )
 }

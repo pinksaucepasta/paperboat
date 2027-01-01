@@ -1,9 +1,11 @@
 "use client"
 
-import { useEffect, useRef } from "react"
+import { Fragment, useEffect, useRef } from "react"
+import { withCount } from "@/components/shell-scripts"
 import { TextSkeleton } from "@/components/skeletons"
 import { Skeleton } from "@/components/ui/skeleton"
 import { useKeepCount, useLastCount, useLastCounts } from "@/lib/last-count"
+import { useHydrated } from "@/lib/use-hydrated"
 import { cn } from "@/lib/utils"
 
 /* What a page can't know the size of before its data comes keeps the size it had there the last time, never what it said. */
@@ -147,5 +149,61 @@ export function KeptPart({
         </div>
       ))}
     </div>
+  )
+}
+
+/**
+ * The placeholders of a list that is no table: as many `children` in a box (`className`) as it had the last time (`name`:
+ * its useLastCount key), `first` before that, and `none` where it had none. HTML made on the server can't know that. React
+ * goes on with that HTML, so nothing in it may come or go: it has twelve and `none`, and the script after them only hides.
+ */
+export function KeptPlaceholders({
+  name,
+  first,
+  none,
+  className,
+  children,
+}: {
+  name: string
+  first: number
+  none: React.ReactNode
+  className?: string
+  children: React.ReactNode
+}) {
+  const count = useLastCount(name, undefined) ?? first
+  if (useHydrated())
+    return count === 0 ? (
+      none
+    ) : (
+      <div className={className}>
+        {Array.from({ length: Math.min(count, 50) }, (_, index) => (
+          <Fragment key={index}>{children}</Fragment>
+        ))}
+      </div>
+    )
+  return (
+    <>
+      <div className="contents" hidden suppressHydrationWarning>
+        {none}
+      </div>
+      <div className={className} suppressHydrationWarning>
+        {Array.from({ length: 12 }, (_, index) => (
+          <div key={index} className="contents" hidden={index >= first} suppressHydrationWarning>
+            {children}
+          </div>
+        ))}
+      </div>
+      <script
+        // A function's source differs between the server's build and the browser's.
+        suppressHydrationWarning
+        dangerouslySetInnerHTML={{
+          __html: withCount(
+            name,
+            `if(n!==null){var b=s.previousElementSibling;b.hidden=!+n;b.previousElementSibling.hidden=+n>0;` +
+              `[].forEach.call(b.children,function(e,i){e.hidden=i>=+n})}`,
+          ),
+        }}
+      />
+    </>
   )
 }
