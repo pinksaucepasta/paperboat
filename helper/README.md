@@ -58,7 +58,7 @@ From `helper/`:
 go vet ./...
 go test ./...
 go test ./cmd/pbh -run TestCLIReference -update-cli-docs   # rewrite the man pages and the site's pbh page after changing help text
-sh deploy/test-install-args.sh                             # the installer's arguments, every tool stubbed
+bash deploy/test-install-args.sh                           # the installer's arguments, every tool stubbed
 ```
 
 `deploy/test-one-machine.sh` and `deploy/test-two-machines.sh` install for real: run them only on throwaway machines,

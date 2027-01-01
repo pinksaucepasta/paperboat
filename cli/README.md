@@ -78,7 +78,7 @@ sh tools/run-fuzz-targets.sh                    # every fuzz target, FUZZ_TIME e
 LDFLAGS= sh tools/verify-binary-sizes.sh        # release binaries against tools/binary-size-baseline.tsv
 ```
 
-## Generated files
+### Generated files
 
 From `cli/`:
 
