@@ -845,6 +845,34 @@ func TestRecordingKeepsTheBarInFullscreenApplications(t *testing.T) {
 	}
 }
 
+// A link that stops answering is shown inside a full-screen application too, and the remote is not resized over it: that
+// would wait for a link, with the bar locked.
+func TestReconnectingIsShownInFullscreenApplications(t *testing.T) {
+	bar, reader := newTestBar(t, ModeAuto, "xterm-256color", 80, 24, true, time.Second)
+	_, _ = bar.Write([]byte("\x1b[?1049h"))
+	bar.SetViewportChanged(func(cols, rows uint16) { t.Errorf("resized the remote to %dx%d on a dead link", cols, rows) })
+	bar.SetConnection("reconnecting")
+	bar.LoadingPersistent("Reconnecting: no reply from laptop")
+	if _, rows := bar.RemoteSize(); rows != 23 || bar.suspended {
+		t.Fatalf("rows = %d suspended=%t, want the bar's row back", rows, bar.suspended)
+	}
+	_ = reader.SetReadDeadline(time.Now().Add(5 * time.Second))
+	var shown []byte
+	for buffer := make([]byte, 4096); !strings.Contains(string(shown), "no reply from laptop"); {
+		n, err := reader.Read(buffer)
+		if err != nil {
+			t.Fatalf("the notice was not painted: %v in %q", err, shown)
+		}
+		shown = append(shown, buffer[:n]...)
+	}
+	bar.SetViewportChanged(nil)
+	_, _ = bar.Write([]byte("\x1b[?1049l"))
+	_, _ = bar.Write([]byte("\x1b[?1049h"))
+	if _, rows := bar.RemoteSize(); rows != 24 || !bar.suspended {
+		t.Fatalf("the next application: rows = %d suspended=%t, want the whole screen", rows, bar.suspended)
+	}
+}
+
 // After the window grew, the next draw erases the bar row of the old height before painting the bar on the new last
 // row.
 func TestTallerWindowErasesTheOldBarRow(t *testing.T) {

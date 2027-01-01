@@ -410,6 +410,9 @@ func (g *guardServer) serveConnection(ctx context.Context, conn controlConn) {
 			listeners, err = g.listTCP(opCtx, uid)
 		} else if in.Operation == "status" {
 			g.refreshPrivateDomains(ctx, uid)
+			if runtime.GOOS == "darwin" {
+				g.recheckTrust(opCtx)
+			}
 			status = g.runtimeStatus(uid)
 		} else if in.Operation == "private_domains" {
 			err = g.setPrivateDomains(ctx, uid, in.Domains)

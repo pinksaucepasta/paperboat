@@ -819,6 +819,8 @@ func actionConnectTargetInDirectory(cobraCommand *cobra.Command, c *command.Cont
 			bar.SetConnection("reconnecting")
 			bar.LoadingPersistent(notice)
 		case tunnel.ReconnectResumed:
+			cols, rows := remoteSize()
+			_ = conn.Resize(rows, cols) // a full-screen application may have lost its last row to the bar
 			bar.SetConnection("connected")
 			bar.Notice(notice)
 		case tunnel.ReconnectRecovered:

@@ -9,9 +9,12 @@ import (
 	"io"
 	"net"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/pinksaucepasta/paperboat/cli/internal/resolver"
 )
 
 type localPeerRemote struct {
@@ -773,6 +776,46 @@ func TestStalledLinkIsShownAndKeepsInput(t *testing.T) {
 	report(false)
 	if event := next(); event != ReconnectResumed {
 		t.Fatalf("event=%q, want resumed", event)
+	}
+}
+
+// The whole way of a silent host to the person at the terminal: the daemon misses its heartbeats, tells pb over the local
+// link, and pb says Reconnecting; the next heartbeat says Reconnected.
+func TestSilentHostIsShownInThePbTerminal(t *testing.T) {
+	previous := helperStallAfter
+	helperStallAfter = 200 * time.Millisecond
+	defer func() { helperStallAfter = previous }()
+	host := &silentThenMessageConnection{heard: make(chan struct{})}
+	helper := newHelperTerminalConn(host, &resolver.TerminalTarget{SessionID: "ses_silent"}, 1)
+	go helper.readLoop()
+	defer helper.finish(0, nil)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	client, daemon := net.Pipe()
+	go func() {
+		_ = ServeLocalPeerTerminalConn(ctx, daemon, newCursorTerminal(ctx, helper, &atomic.Int64{}, func(int) {}), &LocalPeerCursorBridge{})
+	}()
+	local, err := NewLocalPeerConn(client, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	events := make(chan ReconnectEvent, 8)
+	conn := NewObservedReconnectingConn(ctx, local, 1, time.Minute, func(context.Context) (Conn, error) {
+		return nil, errors.New("the network is still cut")
+	}, nil, nil, TelemetryContext{}, WithReconnectObserver(func(event ReconnectEvent) { events <- event }))
+	defer conn.Close()
+	for _, want := range []ReconnectEvent{ReconnectStalled, ReconnectResumed} {
+		select {
+		case event := <-events:
+			if event != want {
+				t.Fatalf("event=%q, want %q", event, want)
+			}
+		case <-time.After(10 * time.Second):
+			t.Fatalf("no %q shown", want)
+		}
+		if want == ReconnectStalled {
+			host.heard <- struct{}{}
+		}
 	}
 }
 

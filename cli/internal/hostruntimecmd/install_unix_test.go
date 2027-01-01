@@ -5,6 +5,7 @@ package hostruntimecmd
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"runtime"
@@ -20,7 +21,7 @@ import (
 // failure after a successful install is reported on stderr but swallowed (the service is already
 // installed); the step runs under umask 022.
 func TestInstallServiceAsRootPropagatesInstallErrorAndSwallowsManualsError(t *testing.T) {
-	for _, scenario := range []string{"install-error", "manuals-error-swallowed", "success"} {
+	for _, scenario := range []string{"install-error", "manuals-error-swallowed", "manuals-directory-unsafe", "success"} {
 		t.Run(scenario, func(t *testing.T) {
 			rec := &installRecorder{}
 			installErr := errors.New("covhostcmd: install step failed")
@@ -30,6 +31,8 @@ func TestInstallServiceAsRootPropagatesInstallErrorAndSwallowsManualsError(t *te
 				rec.installErr = installErr
 			case "manuals-error-swallowed":
 				rec.manualsErr = manualsErr
+			case "manuals-directory-unsafe":
+				rec.manualsErr = fmt.Errorf("%w: /usr/local/share", errUnsafeManualDirectory)
 			}
 			swapInstallSeams(t, rec)
 			previousUmask := syscall.Umask(0o077)
@@ -63,7 +66,7 @@ func TestInstallServiceAsRootPropagatesInstallErrorAndSwallowsManualsError(t *te
 				if !strings.Contains(stderr, "manuals could not be installed") || !strings.Contains(stderr, manualsErr.Error()) {
 					t.Fatalf("swallowed manuals error not reported on stderr: %q", stderr)
 				}
-			case "success":
+			case "manuals-directory-unsafe", "success":
 				if err != nil {
 					t.Fatalf("successful install refused: %v", err)
 				}

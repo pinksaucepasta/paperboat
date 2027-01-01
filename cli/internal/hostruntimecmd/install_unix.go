@@ -119,7 +119,8 @@ func installServiceAsRoot(ctx context.Context, request hostinstall.ServiceReques
 	if err := installHostService(ctx, request, nil); err != nil {
 		return err
 	}
-	if err := installSystemManuals(hostinstall.ManualDirectory); err != nil {
+	// Homebrew leaves /usr/local/share writable by others on many Macs: nothing the user has to act on.
+	if err := installSystemManuals(hostinstall.ManualDirectory); err != nil && !errors.Is(err, errUnsafeManualDirectory) {
 		fmt.Fprintln(os.Stderr, "Paperboat is installed, but its manuals could not be installed:", err)
 	}
 	return nil

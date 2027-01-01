@@ -119,7 +119,7 @@ Your administrator can require a minimum version. You are warned ahead; after th
 | Service | `paperboatd` (systemd) | `paperboatd` (LaunchDaemon) | `Paperboat` service |
 | Data | `/var/lib/paperboat` | `/Library/Application Support/Paperboat` | `C:\ProgramData\Paperboat` |
 
-The account that installs is the one terminals and files run as. There is one install per computer. Linux and macOS also get manual pages (`man pb`, `man pb-tunnel-create`).
+The account that installs is the one terminals and files run as. There is one install per computer. Linux and macOS also get manual pages (`man pb`, `man pb-tunnel-create`), except where accounts other than root can change `/usr/local/share`, as Homebrew leaves it on some Macs; `pb help` works everywhere.
 
 `./pb install` installs the program you are running without downloading anything. A build from source gets no official updates.
 

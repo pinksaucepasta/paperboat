@@ -46,9 +46,16 @@ func (b *Bar) restoreTitleLocked() {
 	}
 }
 
+// SetConnection shows the state of the link. A link that stopped answering takes the bar's row back from a full-screen
+// application, or a person typing into one would see nothing at all. The bar then stays until the application ends, as
+// REC does. The remote size is the caller's to send once the link answers: now it could only wait for one.
 func (b *Bar) SetConnection(state string) {
 	b.mu.Lock()
 	b.connection = safeLabel(state)
+	if state == "reconnecting" && b.suspended {
+		b.suspended = false
+		b.scrollDirty = true
+	}
 	b.drawLocked()
 	b.mu.Unlock()
 }

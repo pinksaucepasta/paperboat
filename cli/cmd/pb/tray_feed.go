@@ -261,7 +261,7 @@ func (f *trayFeed) observeSnapshot(snapshot localapi.Snapshot) {
 // showAccount puts the daemon's account in the menu: its workspaces with the active one (this account's `pb switch`)
 // checked, that workspace's machines under their names there, and its Inbox, telling the user when files arrive.
 func (f *trayFeed) showAccount() {
-	arrived := 0
+	arrived, ownID := 0, ownMachineID()
 	f.update(func(s *tray.State) {
 		// f.mu is held: the account, the active workspace and the Inbox seen are read and written as one, so an older
 		// view never replaces a newer one.
@@ -284,7 +284,7 @@ func (f *trayFeed) showAccount() {
 			}
 			f.inboxSeen = current.Inbox
 		}
-		s.ThisMachine = thisTrayMachine(s.Snapshot)
+		s.ThisMachine = thisTrayMachine(ownID, s.Snapshot.Machines, current)
 	})
 	if arrived > 0 {
 		files := "1 request waits"
@@ -433,14 +433,20 @@ func sameLoginUser(loginUser string) bool {
 	return base(current.Username) == base(loginUser)
 }
 
-// thisTrayMachine is this computer's machine name: its entry in the snapshot, else the host name.
-func thisTrayMachine(snapshot localapi.Snapshot) string {
-	host, _ := os.Hostname()
-	for _, machine := range snapshot.Machines {
-		if strings.EqualFold(machine.Alias, host) || strings.EqualFold(strings.SplitN(host, ".", 2)[0], machine.Alias) {
-			return machine.Alias
+// thisTrayMachine is this computer's machine name, found by its machine ID because a rename leaves the host name as it
+// was: its name in the active workspace, else in the snapshot, else the host name.
+func thisTrayMachine(ownID string, machines []localapi.MachineStatus, workspace *localapi.WorkspaceStatus) string {
+	if ownID != "" {
+		if workspace != nil && workspace.Machines[ownID] != "" {
+			return workspace.Machines[ownID]
+		}
+		for _, machine := range machines {
+			if machine.ID == ownID {
+				return machine.Alias
+			}
 		}
 	}
+	host, _ := os.Hostname()
 	return strings.SplitN(host, ".", 2)[0]
 }
 
