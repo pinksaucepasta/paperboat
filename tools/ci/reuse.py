@@ -37,7 +37,7 @@ WEB_ROOT = ("package.json", "bun.lock", "turbo.json")  # the workspace's own fil
 # a built pbh, the console builds its WASM from cli) or one path of another area (the OpenAPI document, the helper's installer script).
 EXTRA = {"shared": ("docs/site/reference",), "cli": ("server/docs", "server/internal/mint/mint.go", "helper/deploy", "docs/site", "app/lib/core/channel_core.dart", "app/android/app/src/main/kotlin"), "edge": ("cli",), "server": ("helper", "cli/internal/api", "edge/internal/control"),
          "console": ("cli", "server/docs", "packages", "app/android/app/src/main/assets/fonts/JetBrainsMono-Regular.ttf"),
-         "admin": ("packages", "server/docs", "server/internal/httpapi/operator_handlers.go", "server/internal/operatoractions", "console/tools/text-centering.mjs",
+         "admin": ("packages", "server/docs", "server/internal/httpapi/operator_handlers.go", "server/internal/operatoractions",
                    "console/tools/passkeys-stub.mjs")}
 # The areas (or one path inside an area) whose *_test.go files a group reads: it runs their `go test` (or builds a test binary, or scans them).
 # A group not named here reads no test file; a module's tests are no input of a group that only builds or reads the module.

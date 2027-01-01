@@ -16,7 +16,7 @@ args=(--build-arg PAPERBOAT_VERSION=2026.01.01.1 --build-arg PAPERBOAT_COMMIT="$
 # The three builds are most of the job's time: at once.
 docker build -q -t web-test-core "${args[@]}" --build-arg PAPERBOAT_EDITION=core -f "$repo/server/deploy/Dockerfile" "$repo" >/dev/null & builds=($!)
 for app in console admin; do
-  docker build -q -t "web-test-$app" "${args[@]}" -f "$repo/$app/Dockerfile" "$repo" >/dev/null & builds+=($!)
+  docker build -q -t "web-test-$app" "${args[@]}" -f "$repo/$app/deploy/Dockerfile" "$repo" >/dev/null & builds+=($!)
 done
 for build in "${builds[@]}"; do wait "$build" || fail "an image does not build"; done
 grep -qw PAPERBOAT_DOMAIN <<<"$(docker run --rm web-test-core /usr/local/bin/paperboat-server settings)" || fail "the core server does not name its settings"

@@ -1,4 +1,5 @@
 import "server-only"
+import { readCookie, serverOrigin } from "@/lib/control-plane"
 import { withDeadline } from "@/lib/deadline"
 import { maintenanceFrom } from "@/lib/maintenance"
 
@@ -8,18 +9,8 @@ const csrfCookieNames = ["__Host-pb-csrf", "pb-dev-csrf"] as const
 
 const requestTimeoutMs = 10_000
 
-function serverOrigin(): string {
-  const configured = process.env.PAPERBOAT_SERVER_URL
-  if (!configured) throw new Error("PAPERBOAT_SERVER_URL is required")
-  const url = new URL(configured)
-  if (url.protocol !== "http:" && url.protocol !== "https:") {
-    throw new Error("PAPERBOAT_SERVER_URL must use http or https")
-  }
-  return url.origin
-}
-
 export function controlPlaneUrl(pathAndQuery: string): URL {
-  return new URL(pathAndQuery, `${serverOrigin()}/`)
+  return new URL(pathAndQuery, `${serverOrigin("PAPERBOAT_SERVER_URL")}/`)
 }
 
 /**
@@ -68,13 +59,6 @@ export function maintenancePage(returnTo?: string): Response {
 
 export function relayCookies(from: Response, to: Response): void {
   for (const cookie of from.headers.getSetCookie()) to.headers.append("set-cookie", cookie)
-}
-
-export function readCookie(header: string | null, name: string): string | undefined {
-  for (const part of (header ?? "").split(";")) {
-    const index = part.indexOf("=")
-    if (index > 0 && part.slice(0, index).trim() === name) return part.slice(index + 1).trim()
-  }
 }
 
 export function readCsrfCookie(header: string | null): string | undefined {

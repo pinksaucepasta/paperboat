@@ -1,4 +1,5 @@
 import "server-only"
+import { serverOrigin } from "@/lib/control-plane"
 import { withDeadline } from "@/lib/deadline"
 
 /** The operator session cookie is issued by the control plane; the panel only relays it. */
@@ -8,16 +9,6 @@ export const csrfCookie = "pb-admin-csrf"
 
 const requestTimeoutMs = 10_000
 
-function serverOrigin(): string {
-  const configured = process.env.ADMIN_PAPERBOAT_SERVER_URL
-  if (!configured) throw new Error("ADMIN_PAPERBOAT_SERVER_URL is required")
-  const url = new URL(configured)
-  if (url.protocol !== "http:" && url.protocol !== "https:") {
-    throw new Error("ADMIN_PAPERBOAT_SERVER_URL must use http or https")
-  }
-  return url.origin
-}
-
 /** The panel's own browser-facing origin; it must also be the control plane's PAPERBOAT_ADMIN_ORIGIN. */
 export function adminOrigin(): string {
   const configured = process.env.ADMIN_ORIGIN
@@ -26,7 +17,7 @@ export function adminOrigin(): string {
 }
 
 export function controlPlaneFetch(pathAndQuery: string, init: RequestInit = {}): Promise<Response> {
-  return fetch(new URL(pathAndQuery, `${serverOrigin()}/`), {
+  return fetch(new URL(pathAndQuery, `${serverOrigin("ADMIN_PAPERBOAT_SERVER_URL")}/`), {
     ...init,
     cache: "no-store",
     redirect: "manual",
@@ -36,13 +27,6 @@ export function controlPlaneFetch(pathAndQuery: string, init: RequestInit = {}):
 
 export function isSameOrigin(request: Request): boolean {
   return request.headers.get("origin") === adminOrigin()
-}
-
-export function readCookie(header: string | null, name: string): string | undefined {
-  for (const part of (header ?? "").split(";")) {
-    const index = part.indexOf("=")
-    if (index > 0 && part.slice(0, index).trim() === name) return part.slice(index + 1).trim()
-  }
 }
 
 /** The CSRF cookie's attributes: HttpOnly, Strict, scoped to the operator session's lifetime. */

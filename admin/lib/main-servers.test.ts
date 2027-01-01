@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test"
-import type { components } from "./api-schema"
+import type { components } from "@/lib/api-schema"
 import { fullestDisk, machineProblemState, serviceMachines, type ServicePart } from "./main-servers"
 
 type Machine = components["schemas"]["MainServer"]

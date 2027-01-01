@@ -1,7 +1,8 @@
 {
   "name": "paperboat-web",
   "private": true,
-  "license": "SEE LICENSE IN LICENSE",
+  "description": "The Bun workspace of Paperboat's web apps and sites.",
+  "license": "MIT",
   "packageManager": "bun@1.4.5",
   "workspaces": [
     "admin",

@@ -1,7 +1,7 @@
 "use client"
 
 import Link from "next/link"
-import { DnsHealth } from "@/components/domains/dns-records"
+import { DnsHealth } from "@/components/dns/dns-records"
 import { useApiQuery, useWorkspace } from "@/lib/api"
 import { isUnder } from "@/lib/domains"
 import { workspaceDomainsQuery } from "@/lib/workspace-domains"

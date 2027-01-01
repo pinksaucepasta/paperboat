@@ -1,7 +1,7 @@
 "use client"
 
 import { useQueryClient } from "@tanstack/react-query"
-import { DomainList } from "@/components/domains/domain-list"
+import { DomainList } from "@/components/dns/domain-list"
 import { act, useApiQuery, useCan, type Data, type Schemas } from "@/lib/api"
 import { domainsRefresh, type Domain } from "@/lib/domains"
 

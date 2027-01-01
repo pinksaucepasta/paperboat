@@ -6,7 +6,7 @@ import { selfhostFeatures, selfhostReads } from "./selfhost-fixture.mjs"
 import { createHash } from "node:crypto"
 import { readFileSync } from "node:fs"
 import http from "node:http"
-import type { components } from "../lib/api-schema"
+import type { components } from "../../packages/ui/lib/api-schema"
 
 type S = components["schemas"]
 type Role = S["OperatorMe"]["role"]

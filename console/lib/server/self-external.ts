@@ -1,5 +1,6 @@
 import "server-only"
-import { controlPlaneFetch, readCookie, relayCookies, sessionCookieNames } from "@/lib/server/control-plane"
+import { readCookie } from "@/lib/control-plane"
+import { controlPlaneFetch, relayCookies, sessionCookieNames } from "@/lib/server/control-plane"
 
 /**
  * Tells the marketing site whether its visitor is signed in. Only the site's exact origin gets an answer, and it is one

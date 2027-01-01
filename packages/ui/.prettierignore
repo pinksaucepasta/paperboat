@@ -1,3 +1,5 @@
 node_modules
+# Generated from paperboat-server's OpenAPI document by `bun run api:types` in either app.
+lib/api-schema.d.ts
 # shadcn/ui components stay as the registry ships them.
 components/ui

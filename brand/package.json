@@ -1,6 +1,7 @@
 {
   "name": "@paperboat/brand",
   "private": true,
+  "license": "MIT",
   "version": "0.0.0",
   "description": "Paperboat brand: tokens, fonts, base styles, the mark and lockup, favicons. Imported by the marketing site and the status page.",
   "dependencies": {

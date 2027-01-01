@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""tools/release/console-sourcemaps.sh with a stand-in sentry-cli.
+"""tools/release/web-sourcemaps.sh with a stand-in sentry-cli.
 
 PB_CONSOLE_BUILD=<console dir> PB_CONSOLE_DIST=<dist name> also checks a real production build made with
 PB_CONSOLE_SOURCE_MAPS=1 (on a copy; the build is not changed).
@@ -11,7 +11,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-SCRIPT = Path(__file__).resolve().parent / "console-sourcemaps.sh"
+SCRIPT = Path(__file__).resolve().parent / "web-sourcemaps.sh"
 RELEASE = "0123456789abcdef0123456789abcdef01234567"
 DSN = "https://publickey@errors.example.test/2"
 TOKEN = "test-token-value"

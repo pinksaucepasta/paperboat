@@ -1,6 +1,8 @@
 {
   "name": "paperboat-marketing",
   "private": true,
+  "description": "The Paperboat marketing site and docs.",
+  "license": "MIT",
   "type": "module",
   "packageManager": "bun@1.4.5",
   "scripts": {

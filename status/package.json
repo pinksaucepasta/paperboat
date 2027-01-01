@@ -1,6 +1,8 @@
 {
   "name": "paperboat-status",
   "private": true,
+  "description": "The Paperboat status page.",
+  "license": "MIT",
   "type": "module",
   "packageManager": "bun@1.4.5",
   "scripts": {

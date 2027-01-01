@@ -1,4 +1,4 @@
-// Where text stands in its box; for check-text-centering.mjs and the admin panel's check-admin.mjs.
+// Where text stands in its box; for the browser checks of both apps.
 export const limit = 0.52 // half a pixel, and the rounding of the capitals' height
 
 /** In the page: every box with one line of text, and how far the middle of its capitals is from the middle of the box (above: negative). */

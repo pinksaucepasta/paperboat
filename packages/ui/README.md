@@ -46,15 +46,18 @@ lists what it needs.
 
 ## Layout
 
-| Path                   | What                                                                                  |
-| ---------------------- | ------------------------------------------------------------------------------------- |
-| `components/`          | app frame, lists, dialogs, sign-in and other shared screens                           |
-| `components/ui/`       | shadcn components, as generated                                                       |
-| `components/domains/`  | the domain pages                                                                      |
-| `components/selfhost/` | screens for self-hosted servers                                                       |
-| `hooks/`               | shared React hooks                                                                    |
-| `lib/`                 | request handling, formatting, error reporting and runtime settings, tests beside them |
-| `styles/`              | the theme: global styles, tokens and fonts                                            |
+| Path                                                        | What                                                                                                  |
+| ----------------------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
+| `components/`                                               | app frame, lists, dialogs, sign-in and other shared screens                                           |
+| `components/ui/`                                            | shadcn components, as generated                                                                       |
+| `components/dns/`                                           | the domain list and DNS records                                                                       |
+| `components/selfhost/`                                      | screens for self-hosted servers                                                                       |
+| `hooks/`                                                    | shared React hooks                                                                                    |
+| `lib/`                                                      | request handling, formatting, error reporting, runtime settings and the API schema, tests beside them |
+| `styles/`                                                   | the theme: global styles, tokens and fonts                                                            |
+| `tools/`                                                    | the licence notices of a build, and the text measuring of the browser checks                          |
+| `licenses/`                                                 | licence texts the notices add                                                                         |
+| `next.shared.ts`, `tsconfig.base.json`, `eslint.config.mjs` | the Next, TypeScript and lint settings of both apps                                                   |
 
 ## Licence
 
