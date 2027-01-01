@@ -66,3 +66,21 @@ func TestNodeLogEventIsNamedByItsSource(t *testing.T) {
 		t.Fatalf("event %+v", out)
 	}
 }
+
+// Two Go errors that failed at the same place for the same reason are two issues.
+func TestTheErrorTypeIsPartOfTheGroup(t *testing.T) {
+	for component, operation := range map[string]string{"paperboat-server": "service_lifecycle", "paperboat-edge": "service_lifecycle"} {
+		groups := map[string]bool{}
+		for _, errorType := range []string{"errorString", "joinError"} {
+			out := sanitize(&sentry.Event{Tags: map[string]string{"support_reference": NewReference(), "component": component, "operation": operation, "stage": "startup",
+				"code": "service_failed", "cause": "internal", "error_type": errorType, "outcome": "failed", "severity": "error"}})
+			if out == nil {
+				t.Fatalf("%s: no event", component)
+			}
+			groups[strings.Join(out.Fingerprint, "/")] = true
+		}
+		if len(groups) != 2 {
+			t.Fatalf("%s groups: %v", component, groups)
+		}
+	}
+}

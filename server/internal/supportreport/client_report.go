@@ -126,7 +126,7 @@ func clientEvent(e *sentry.Event) *sentry.Event {
 		clean["error_chain"] = strings.Join(chain, ",")
 	}
 	out := &sentry.Event{EventID: e.EventID, Timestamp: e.Timestamp, Level: sentry.LevelError, Platform: "go", Sdk: reporting.SDK(), Release: e.Release, Environment: e.Environment, Tags: clean,
-		Fingerprint: []string{"{{ default }}", r.Component, r.Stage, r.Code, r.Cause, r.SourceFile, r.SourceFunction},
+		Fingerprint: []string{"{{ default }}", r.Component, r.Stage, r.Code, r.Cause, r.ErrorType, r.SourceFile, r.SourceFunction},
 		Exception:   []sentry.Exception{{Type: r.Code, Value: r.Cause}}}
 	if r.Code == logCode { // a logged failure is named by where it was logged, as the server's own are
 		reporting.FinishLogEvent(out, e)
