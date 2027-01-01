@@ -1,23 +1,26 @@
 ---
 import Lockup from "../../../brand/src/components/Lockup.astro"
 import Icon from "./Icon.astro"
-import { posts } from "../blog"
-import { boatPath } from "../site"
 import { consoleUrl, githubPath, linkTarget, sourceUrl } from "../site"
 import { features, featureGroups, useCases } from "../features"
 import { topLinks } from "../nav"
 const here = Astro.url.pathname
 const current = (href: string) => (here.startsWith(href) ? "page" : undefined)
-type Group = { title: string; items: { href: string; name: string; line: string }[] }
-const group = (title: string): Group => ({
+const group = (title: string) => ({
   title,
-  items: features.filter((item) => item.group === title).map((item) => ({ ...item, href: `/features/${item.slug}/` })),
+  items: features
+    .filter((item) => item.group === title)
+    .map((item) => ({ href: `/features/${item.slug}/`, name: item.name, icon: item.icon })),
 })
-const menuColumns = featureGroups.map(group)
-const apps = { href: "/apps/", name: "Apps", line: "Menu bar, web console and Android" }
-const more = [apps, ...group("More").items]
-const cases = useCases.map((item) => ({ ...item, href: `/use-cases/${item.slug}/` }))
-const [latest] = await posts()
+const more = group("More")
+const columns = [
+  ...featureGroups.map(group),
+  { ...more, items: [{ href: "/apps/", name: "Apps", icon: "device-mobile" }, ...more.items] },
+  {
+    title: "Use cases",
+    items: useCases.map((item) => ({ href: `/use-cases/${item.slug}/`, name: item.name, icon: undefined })),
+  },
+]
 ---
 
 <header class="nav" data-nav>
@@ -68,62 +71,27 @@ const [latest] = await posts()
 
   <div class="menu" id="nav-menu" hidden>
     <div class="menu-inner">
-      {menuColumns.map((group) => <div class="menu-group">
-        <p class="menu-title d-mono">{group.title}</p>
+      {columns.map((column) => <div class:list={["menu-group", { cases: column.title === "Use cases" }]}>
+        <p class="menu-title">{column.title}</p>
         <ul>
-          {group.items.map((item) => <li>
-            <a class="menu-item" href={item.href}>
-              <span class="menu-name">{item.name}</span>
-              <span class="menu-line">{item.line}</span>
+          {column.items.map((item) => <li>
+            <a class="menu-item" href={item.href} aria-current={current(item.href)}>
+              {item.icon && <Icon name={item.icon} size={17} />}
+              {item.name}
             </a>
           </li>)}
         </ul>
       </div>)}
-      <div class="menu-more">
-        <a class="spot" href={`/blog/${latest.id}/`}>
-          <span class="spot-art" aria-hidden="true">
-            <svg viewBox="0 0 600 360"><path fill-rule="evenodd" fill="currentColor" d={boatPath} /></svg>
-          </span>
-          <span class="spot-text">
-            <span class="spot-tag d-mono">From the blog</span>
-            <span class="menu-name">{latest.data.title}</span>
-          </span>
-        </a>
-        <ul class="more-links">
-          {more.map((item) => <li>
-            <a class="menu-item" href={item.href}>
-              <span class="menu-name">{item.name}</span>
-              <span class="menu-line">{item.line}</span>
-            </a>
-          </li>)}
-        </ul>
-      </div>
-      <ul class="menu-top">
-        {topLinks.map((link) => <li>
-          <a class="menu-item" href={link.href} {...linkTarget(link.href)}>
-            <span class="menu-name">{link.label}</span>
-          </a>
-        </li>)}
-        <li>
-          <a class="menu-item signed-out" href={consoleUrl}><span class="menu-name">Get started</span></a>
-          <a class="menu-item signed-in" href={consoleUrl}><span class="menu-name">Console</span></a>
-        </li>
-      </ul>
-      <div class="menu-foot">
-        <div class="foot-head">
-          <p class="menu-title d-mono">Use cases</p>
-          <a class="all" href="/features/">All features <Icon name="arrow-right" size={14} /></a>
-        </div>
-        <ul class="cases">
-          {cases.map((item) => <li>
-            <a class="menu-item" href={item.href}>
-              <span class="menu-name">{item.name}</span>
-              <span class="menu-line">{item.line}</span>
-            </a>
+      <div class="menu-group menu-top">
+        <p class="menu-title">Paperboat</p>
+        <ul>
+          {topLinks.map((link) => <li>
+            <a class="menu-item" href={link.href} {...linkTarget(link.href)}>{link.label}</a>
           </li>)}
         </ul>
       </div>
     </div>
+    <a class="all" href="/features/">All features <Icon name="arrow-right" size={14} /></a>
   </div>
 </header>
 
@@ -305,103 +273,81 @@ const [latest] = await posts()
 
   .menu-inner {
     display: grid;
-    gap: var(--s5);
-    padding: var(--s5) var(--gutter, 20px) 0;
+    gap: 10px;
+    padding: 14px var(--gutter, 20px) var(--s2);
   }
 
   .menu-title {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    margin-bottom: var(--s2);
-    font-size: var(--text-tiny);
-    letter-spacing: 0.08em;
-    text-transform: uppercase;
-    color: #8a8d94;
-  }
-
-  .menu-title::after {
-    content: "";
-    flex: 1;
-    height: 0.5px;
-    background: var(--rule);
-  }
-
-  .menu-item {
-    display: grid;
-    gap: 2px;
-    padding: 10px var(--s3);
-    margin-inline: calc(var(--s3) * -1);
-    border-radius: 10px;
-    min-height: 44px;
-    align-content: center;
-    transition: background 0.12s;
-  }
-
-  .menu-item:hover {
-    background: var(--surface);
-  }
-
-  .menu-name {
-    font-size: var(--text-ui);
-    font-weight: 500;
-    color: var(--ink);
-  }
-
-  .menu-line {
-    display: none;
+    margin-bottom: 2px;
     font-size: var(--text-small);
-    line-height: 1.45;
     color: var(--fog);
   }
 
-  .spot {
-    display: none;
-  }
-
-  .more-links {
+  /* Phones: entries side by side, so the whole menu fits without scrolling. */
+  .menu-group ul {
     display: grid;
-    align-content: start;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    column-gap: var(--s4);
   }
 
-  .menu-foot {
-    order: 1;
-    display: grid;
-    gap: var(--s2);
+  .menu-top ul {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 
-  .menu-top {
-    order: 2;
-    padding-bottom: var(--s5);
+  @media (min-width: 480px) and (max-width: 959px) {
+    .menu-group ul {
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
   }
 
-  .foot-head {
+  @media (min-width: 480px) and (max-width: 639px) {
+    .menu-item :global(svg) {
+      display: none;
+    }
+  }
+
+  /* The footer has them too. */
+  @media (max-width: 479px) {
+    .cases {
+      display: none;
+    }
+  }
+
+  .menu-item {
     display: flex;
     align-items: center;
-    gap: var(--s4);
-  }
-
-  .foot-head .menu-title {
-    flex: 1;
-    margin: 0;
-  }
-
-  .all {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    min-height: 44px;
+    gap: 10px;
+    min-height: 36px;
+    padding-inline: 10px;
+    margin-inline: -10px;
+    border-radius: 8px;
     font-size: var(--text-ui);
     font-weight: 500;
     color: var(--ink);
+    transition: background 0.12s;
   }
 
-  .all :global(svg) {
-    transition: transform 0.15s ease;
+  .menu-item :global(svg) {
+    flex: none;
+    color: var(--cobalt);
   }
 
-  .all:hover :global(svg) {
-    transform: translateX(3px);
+  .menu-item:hover,
+  .menu-item[aria-current] {
+    background: var(--surface);
+  }
+
+  .all {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-height: 48px;
+    padding-inline: var(--gutter, 20px);
+    border-top: 0.5px solid var(--rule);
+    background: var(--surface);
+    font-size: var(--text-ui);
+    font-weight: 500;
+    color: var(--ink);
   }
 
   @media (min-width: 960px) {
@@ -443,97 +389,21 @@ const [latest] = await posts()
     }
 
     .menu-inner {
-      grid-template-columns: repeat(3, minmax(0, 1fr));
-      gap: 0 var(--s6);
-      padding: 28px 28px 0;
+      grid-template-columns: repeat(3, 1.15fr) 1fr 0.8fr;
+      gap: var(--s5);
+      padding: 24px 28px 18px;
     }
 
-    .menu-line {
-      display: block;
+    .menu-group ul {
+      grid-template-columns: minmax(0, 1fr);
     }
 
-    .menu-more {
-      grid-column: 1 / -1;
-      display: grid;
-      grid-template-columns: repeat(3, minmax(0, 1fr));
-      align-items: center;
-      gap: 0 var(--s6);
-      margin-top: var(--s4);
-      padding-top: var(--s4);
-      border-top: 0.5px solid var(--rule);
+    .menu-title {
+      margin-bottom: 6px;
     }
 
-    .more-links {
-      grid-column: span 2;
-      grid-template-columns: repeat(3, minmax(0, 1fr));
-      gap: 0 var(--s6);
-    }
-
-    .spot {
-      display: flex;
-      align-items: center;
-      border: 0.5px solid var(--rule);
-      border-radius: 12px;
-      overflow: hidden;
-      background: var(--surface);
-      transition: border-color 0.12s;
-    }
-
-    .spot:hover {
-      border-color: color-mix(in srgb, var(--ink) 25%, transparent);
-    }
-
-    /* The app icon: the white boat on the logo's blue gradient. */
-    .spot-art {
-      display: grid;
-      flex: none;
-      align-self: stretch;
-      place-items: center;
-      width: 72px;
-      min-height: 64px;
-      background: linear-gradient(to bottom, #4275f8, #1d52eb 55%, #0f3dd8);
-      color: #fff;
-    }
-
-    .spot-art svg {
-      width: 40px;
-      filter: drop-shadow(0 2px 4px rgb(0 0 40 / 0.25));
-    }
-
-    .spot-text {
-      display: grid;
-      gap: 2px;
-      padding: 10px 14px;
-    }
-
-    .spot-tag {
-      font-size: var(--text-tiny);
-      letter-spacing: 0.08em;
-      text-transform: uppercase;
-      color: var(--cobalt);
-    }
-
-    .menu-foot {
-      grid-column: 1 / -1;
-      grid-template-columns: repeat(3, minmax(0, 1fr));
-      align-items: start;
-      gap: 0 var(--s6);
-      margin: var(--s5) -28px 0;
-      padding: 16px 28px 18px;
-      border-top: 0.5px solid var(--rule);
-      background: var(--surface);
-    }
-
-    .foot-head {
-      grid-column: 1 / -1;
-    }
-
-    .cases {
-      display: contents;
-    }
-
-    .cases .menu-item:hover {
-      background: var(--paper);
+    .all {
+      padding-inline: 28px;
     }
   }
 </style>

@@ -1,303 +1,111 @@
 ---
 /**
- * What sets Paperboat apart: no network adapter. The network settings of one laptop before and after, which are the
- * same on purpose, then three contrasts. "Others" is their default setup; the full table is on the private access page.
+ * What sets Paperboat apart on a computer: no network adapter. "Others" is their default setup; the full table is on the
+ * private access page.
  */
-import { Image } from "astro:assets"
 import Icon from "./Icon.astro"
-import boat from "../assets/boat.png"
 
-const networks = [
-  ["wifi-high", "Wi-Fi", "Office"],
-  ["shield-check", "Company VPN", "On"],
-]
-const contrasts = [
-  ["Network adapter", "Adds one", "None"],
-  ["Routes and DNS", "Changed", "Untouched"],
-  ["Your company VPN", "Can clash", "Keeps running"],
+const rows = [
+  ["Network adapter", "None", "Adds one"],
+  ["Routes and DNS", "Unchanged", "Changed"],
+  ["Your company VPN", "Keeps running", "Can clash"],
 ]
 ---
 
-<div class="spot-band">
-  <div class="wrap">
-    <h2 class="title" id="adapter-title">Spot the difference.</h2>
-    <div class="windows">
-      {["Before Paperboat", "After Paperboat"].map((when) => <figure>
-        <figcaption>{when}</figcaption>
-        <div class="window">
-          <div class="bar" aria-hidden="true"><i></i><i></i><i></i><span>Network</span></div>
-          <ul>
-            {networks.map(([icon, name, state]) => <li>
-              <span class="icon"><Icon name={icon} size={20} /></span>
-              <span class="name">{name}<small>{state === "On" ? "Connected" : state}</small></span>
-              <span class="dot" aria-hidden="true"></span>
-            </li>)}
-          </ul>
-        </div>
-      </figure>)}
-      <div class="boat" aria-hidden="true">
-        <Image src={boat} width={270} alt="" />
-        <Image class="reflection" src={boat} width={270} alt="" />
-      </div>
-    </div>
-
-    <p class="line">No VPN adapter. Your network stays as it is, and your company VPN keeps running.</p>
-
-    <div class="contrasts">
-      <table>
-        <thead>
-          <tr>
-            <th scope="col"><span class="visually-hidden">What changes</span></th>
-            <th scope="col">Paperboat</th>
-            <th scope="col">Tailscale, NetBird</th>
-          </tr>
-        </thead>
-        <tbody>
-          {contrasts.map(([what, others, ours]) => <tr>
-            <th scope="row">{what}</th>
-            <td class="ours">{ours}</td>
-            <td>{others}</td>
-          </tr>)}
-        </tbody>
-      </table>
-      <p>
-        The others as they install by default. This is about computers; the phone app uses Android's VPN switch.
-        <a class="d-link" href="/features/private-access/#compare"
-          >The full comparison <Icon name="arrow-right" class="link-arrow"
-        /></a>
-      </p>
-    </div>
-  </div>
+<div class="d-head">
+  <h2 class="d-title" id="adapter-title">No network adapter.<br />Your VPN keeps running.</h2>
+  <p>
+    Paperboat runs as a program, not as a part of your system's network. Install it next to what you already use.
+    <a class="d-link" href="/features/private-access/#compare"
+      >Full comparison <Icon name="arrow-right" class="link-arrow"
+    /></a>
+  </p>
 </div>
 
+<table>
+  <thead>
+    <tr>
+      <th scope="col">On your computer</th>
+      <th scope="col">Paperboat</th>
+      <th scope="col">Tailscale, NetBird <span>by default</span></th>
+    </tr>
+  </thead>
+  <tbody>
+    {rows.map(([what, ours, others]) => <tr>
+      <th scope="row">{what}</th>
+      <td class="ours"><Icon name="check" size={16} />{ours}</td>
+      <td>{others}</td>
+    </tr>)}
+  </tbody>
+</table>
+
 <style>
-  .spot-band {
-    padding-block: clamp(64px, 9vw, 112px);
-    background: var(--sky);
-    text-align: center;
-  }
-
-  .title {
-    font-family: var(--font-display);
-    font-weight: 500;
-    font-size: var(--text-h1);
-    line-height: 1.04;
-    letter-spacing: -0.04em;
-    color: var(--ink);
-    text-wrap: balance;
-  }
-
-  /* The boat rests on the water between the two windows. */
-  .windows {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) 168px minmax(0, 1fr);
-    gap: var(--s4);
-    align-items: end;
-    max-width: 1060px;
-    margin: clamp(32px, 5vw, 56px) auto 0;
-  }
-
-  figure:first-of-type {
-    grid-area: 1 / 1;
-  }
-
-  figure:last-of-type {
-    grid-area: 1 / 3;
-  }
-
-  .boat {
-    grid-area: 1 / 2;
-    padding-bottom: var(--s2);
-    background: repeating-linear-gradient(transparent 0 7px, rgb(30 80 160 / 0.14) 7px 9px) bottom / 100% 36px no-repeat;
-    mask-image: linear-gradient(90deg, transparent, #000 18%, #000 82%, transparent);
-  }
-
-  .boat :global(img) {
-    display: block;
-    width: 86%;
-    height: auto;
-    margin-inline: auto;
-    image-rendering: pixelated;
-  }
-
-  .boat :global(.reflection) {
-    transform: scaleY(-1);
-    opacity: 0.22;
-    mask-image: linear-gradient(transparent 35%, #000);
-  }
-
-  figcaption {
-    margin-bottom: var(--s3);
-    font-weight: 600;
-    color: var(--ink);
-  }
-
-  .window {
-    border: 0.5px solid var(--rule);
-    border-radius: 12px;
-    background: var(--paper);
-    box-shadow: 0 18px 40px -20px rgb(10 40 100 / 0.3);
-    text-align: left;
-  }
-
-  .bar {
-    display: flex;
+  .d-head .d-link {
+    display: inline-flex;
     align-items: center;
     gap: 6px;
-    padding: 11px 14px;
-    border-bottom: 0.5px solid var(--rule);
-  }
-
-  .bar i {
-    width: 10px;
-    height: 10px;
-    border-radius: 50%;
-    background: #d6d8dd;
-  }
-
-  .bar span {
-    margin-left: var(--s3);
-    font-size: var(--text-small);
-    color: var(--fog);
-  }
-
-  .window li {
-    display: flex;
-    align-items: center;
-    gap: var(--s3);
-    padding: 24px 20px;
-    font-size: var(--text-lede);
-  }
-
-  .window li + li {
-    border-top: 0.5px solid var(--rule);
-  }
-
-  .icon {
-    display: grid;
-    place-items: center;
-    width: 44px;
-    height: 44px;
-    flex: none;
-    border-radius: 9px;
-    background: var(--cobalt);
-    color: #fff;
-  }
-
-  .name {
-    display: grid;
-    min-width: 0;
-    font-weight: 500;
-    color: var(--ink);
-  }
-
-  .name small {
-    font-size: var(--text-small);
-    font-weight: 400;
-    color: var(--fog);
-  }
-
-  .dot {
-    width: 10px;
-    height: 10px;
-    margin-left: auto;
-    flex: none;
-    border-radius: 50%;
-    background: #22a35a;
-  }
-
-  .line {
-    max-width: 30em;
-    margin: clamp(32px, 5vw, 48px) auto 0;
-    font-size: var(--text-lede);
-    line-height: 1.5;
-    color: var(--ink);
-    text-wrap: balance;
-  }
-
-  .contrasts {
-    max-width: 620px;
-    margin: var(--s6) auto 0;
-    font-size: var(--text-small);
   }
 
   table {
     width: 100%;
+    margin-top: var(--s6);
     table-layout: fixed;
-    border-collapse: collapse;
+    border: 0.5px solid var(--rule);
+    border-radius: var(--radius-lg);
+    border-collapse: separate;
+    border-spacing: 0;
+    background: var(--paper);
+    overflow: hidden;
     text-align: left;
   }
 
   th,
   td {
-    padding: 10px 6px;
-    border-bottom: 0.5px solid rgb(10 40 100 / 0.16);
-    vertical-align: top;
+    padding: 15px var(--s5);
+    font-weight: 400;
+    color: var(--fog);
+  }
+
+  tr > :nth-child(2) {
+    background: #f5f8ff;
   }
 
   thead th {
-    font-weight: 500;
-    color: var(--fog);
+    font-size: var(--text-small);
   }
 
-  tbody th {
-    font-weight: 500;
-    color: var(--ink);
-  }
-
-  td {
-    color: var(--fog);
-  }
-
-  td.ours {
+  thead th:nth-child(2) {
     font-weight: 600;
     color: var(--cobalt);
   }
 
-  .contrasts p {
-    margin-top: var(--s4);
-    color: var(--fog);
+  tbody :is(th, td) {
+    border-top: 0.5px solid var(--rule);
   }
 
-  .contrasts .d-link {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    margin-left: 4px;
+  tbody th,
+  .ours {
+    font-weight: 500;
+    color: var(--ink);
   }
 
-  @media (max-width: 620px) {
-    .windows {
-      grid-template-columns: repeat(2, minmax(0, 1fr));
-      gap: var(--s3);
-    }
+  .ours :global(svg) {
+    display: inline-block;
+    margin-right: 8px;
+    vertical-align: -0.15em;
+    color: var(--cobalt);
+  }
 
-    figure:last-of-type {
-      grid-area: 1 / 2;
-    }
-
-    .boat {
-      grid-area: 2 / 1 / auto / -1;
-      width: 170px;
-      margin-inline: auto;
-    }
-
-    .window li {
-      flex-wrap: wrap;
-      gap: var(--s2);
-      padding: 14px 12px;
-      font-size: var(--text-body);
-    }
-
-    .bar i {
-      width: 8px;
-      height: 8px;
-    }
-
-    .name {
-      flex-basis: 100%;
-      order: 3;
+  @media (max-width: 719px) {
+    th,
+    td {
+      padding: 12px 10px;
       font-size: var(--text-small);
+      vertical-align: top;
+    }
+
+    .ours :global(svg) {
+      display: none;
     }
   }
 </style>

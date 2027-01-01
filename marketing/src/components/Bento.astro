@@ -28,6 +28,11 @@ const services = [
   ["desktop", "nas", "192.168.1.20 via homelab"],
   ["app-window", "jellyfin", "Port 8096 via homelab"],
 ]
+const exits = [
+  ["None", "This network's own address"],
+  ["homelab", "Websites see 198.51.100.7"],
+  ["studio", "Websites see 203.0.113.24"],
+]
 const inbox = [
   ["file-pdf", "report.pdf", "1.5 MB · 5 minutes ago"],
   ["file-archive", "backup.tar.gz", "80 MB · 3 hours ago"],
@@ -160,22 +165,12 @@ rolling out  <span class="ok">━━━━━━━━━━━━</span><span c
       </div>
     </div>
     <div class="art g-kelp column-art">
-      {[
-        ["Café Wi-Fi", "203.0.113.24"],
-        ["Your home", "198.51.100.7"],
-      ].map(([where, address], i) => (
-        <>
-          {i === 1 && <p class="through"><Icon name="signpost" size={16} /> Exit node: homelab</p>}
-          <div class="browser site">
-            <div class="url"><i></i><code>What websites see</code></div>
-            <p>
-              <small>Your address</small>
-              <b class="d-mono">{address}</b>
-              <span>{where}</span>
-            </p>
-          </div>
-        </>
-      ))}
+      <Window title="Exit node">
+        {exits.map(([name, where]) => <li class:list={{ picked: name === "homelab" }}>
+          <span class="w-name">{name}<small>{where}</small></span>
+          {name === "homelab" && <Icon name="check" size={18} />}
+        </li>)}
+      </Window>
     </div>
   </article>
 
@@ -322,8 +317,7 @@ rolling out  <span class="ok">━━━━━━━━━━━━</span><span c
   }
 
   .glass {
-    background: rgb(255 255 255 / 0.88);
-    backdrop-filter: blur(10px);
+    background: rgb(255 255 255 / 0.92);
     border-radius: 7px;
     box-shadow: 0 8px 22px rgb(0 30 80 / 0.16);
   }
@@ -408,23 +402,11 @@ rolling out  <span class="ok">━━━━━━━━━━━━</span><span c
     color: var(--cobalt);
   }
 
-  .site p {
-    display: grid;
-    padding: 12px 14px 14px;
+  .picked {
+    background: #f5f8ff;
   }
 
-  .site small {
-    font-size: var(--text-small);
-    color: var(--fog);
-  }
-
-  .site b {
-    font-size: var(--text-h3);
-    color: var(--ink);
-  }
-
-  .site span {
-    font-weight: 500;
+  .picked :global(svg) {
     color: var(--cobalt);
   }
 
@@ -493,20 +475,6 @@ rolling out  <span class="ok">━━━━━━━━━━━━</span><span c
 
   .screen li {
     padding: 8px 0;
-  }
-
-  .through {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    gap: 8px;
-    align-self: center;
-    padding: 7px 14px;
-    border-radius: 999px;
-    background: rgb(14 15 17 / 0.92);
-    color: #fff;
-    font-size: var(--text-small);
-    font-weight: 500;
   }
 
   @media (max-width: 900px) {
