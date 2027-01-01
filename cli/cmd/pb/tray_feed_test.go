@@ -1801,18 +1801,29 @@ func TestSameLoginUser(t *testing.T) {
 	}
 }
 
-func TestThisTrayMachineIsTheSnapshotsEntryForThisHost(t *testing.T) {
+func TestThisTrayMachineFollowsARename(t *testing.T) {
 	host, err := os.Hostname()
 	if err != nil || host == "" {
 		t.Skip("no host name")
 	}
 	short := strings.SplitN(host, ".", 2)[0]
-	snapshot := localapi.Snapshot{Machines: []localapi.MachineStatus{{Alias: "Other"}, {Alias: strings.ToUpper(short)}}}
-	if got := thisTrayMachine(snapshot); got != strings.ToUpper(short) {
-		t.Fatalf("got %q, want the snapshot's own spelling %q", got, strings.ToUpper(short))
-	}
-	if got := thisTrayMachine(localapi.Snapshot{}); got != short {
-		t.Fatalf("without a snapshot entry got %q, want the short host name %q", got, short)
+	// Another machine carries this host name: only the ID tells which one this is.
+	machines := []localapi.MachineStatus{{ID: "other", Alias: short}, {ID: "own", Alias: "renamed"}}
+	workspace := &localapi.WorkspaceStatus{Machines: map[string]string{"own": "team-name"}}
+	for _, tc := range []struct {
+		ownID     string
+		workspace *localapi.WorkspaceStatus
+		want      string
+	}{
+		{"own", workspace, "team-name"},
+		{"own", &localapi.WorkspaceStatus{}, "renamed"},
+		{"own", nil, "renamed"},
+		{"gone", workspace, short},
+		{"", workspace, short},
+	} {
+		if got := thisTrayMachine(tc.ownID, machines, tc.workspace); got != tc.want {
+			t.Errorf("thisTrayMachine(%q, %+v) = %q, want %q", tc.ownID, tc.workspace, got, tc.want)
+		}
 	}
 }
 
