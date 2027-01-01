@@ -55,6 +55,7 @@ export const footerColumns: { title: string; links: NavLink[] }[] = [
   {
     title: "Resources",
     links: [
+      { href: "/features/self-hosting/", label: "Self-hosting" },
       { href: sourceUrl, label: "Source code" },
       { href: "/report-abuse/", label: "Report abuse" },
     ],
