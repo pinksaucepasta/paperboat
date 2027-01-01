@@ -310,12 +310,11 @@ func (s *stack) startPages(ctx context.Context) error {
 		host, number, _ := strings.Cut(address, ":")
 		values = append(values, visitorKey, "NEXT_TELEMETRY_DISABLED=1")
 		s.start(ctx, name, syscall.SIGTERM, func() *exec.Cmd {
-			mode := "dev"
+			// With --bun as in the build: an installed Node.js can be older than Next.js allows.
+			cmd := exec.Command("bun", "--bun", "run", "dev", "--hostname", host, "--port", number)
 			if s.built {
-				mode = "start"
+				cmd = exec.Command("bun", "node_modules/next/dist/bin/next", "start", "--hostname", host, "--port", number)
 			}
-			// With bun itself: an installed Node.js can be older than Next.js allows.
-			cmd := exec.Command("bun", "node_modules/next/dist/bin/next", mode, "--hostname", host, "--port", number)
 			cmd.Dir, cmd.Env = filepath.Join(s.root, name), environment(values...)
 			return cmd
 		})
