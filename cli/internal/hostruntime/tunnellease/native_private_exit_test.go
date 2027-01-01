@@ -3,6 +3,7 @@ package tunnellease
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"net"
 	"net/http"
@@ -132,15 +133,33 @@ func TestTheServersRefusalEndsAnExitInUse(t *testing.T) {
 	if err := dial("new.example.com:443", false); err != nil {
 		t.Fatalf("the server has it offline: %v", err)
 	}
-	for _, status := range []int{http.StatusForbidden, http.StatusUnauthorized} {
+	away := errors.New("connection refused")
+	for _, answer := range []*api.APIError{{Status: http.StatusForbidden, Code: "denied_by_rule"}, {Status: http.StatusTooManyRequests, Code: "rate_limited"}} {
+		serverErr = nil
+		dial, _, opened := useExit(t, func(context.Context) error { return serverErr })
+		if err := dial("example.com:443", false); err != nil {
+			t.Fatal(err)
+		}
 		tries := len(*opened)
-		serverErr = &api.APIError{Status: status, Code: "forbidden"}
+		serverErr = answer
+		if err := dial("one.example.com:443", false); err == nil || len(*opened) != tries {
+			t.Fatalf("%s: the exit node was tried after the server's no: %v", answer.Code, err)
+		}
+		serverErr = away
+		if err := dial("other.example.com:443", false); err != nil {
+			t.Fatalf("%s for one destination ended the access: %v", answer.Code, err)
+		}
+	}
+	for status, refusal := range map[string]error{"403": &api.APIError{Status: http.StatusForbidden, Code: "forbidden"},
+		"401": &api.APIError{Status: http.StatusUnauthorized, Code: "unauthenticated"}, "held back after a 401": fmt.Errorf("held back: %w", api.ErrUnauthenticated)} {
+		tries := len(*opened)
+		serverErr = refusal
 		if err := dial("gone.example.com:443", false); err == nil || len(*opened) != tries {
-			t.Fatalf("%d: the exit node was tried after the server's no: %v", status, err)
+			t.Fatalf("%s: the exit node was tried after the server's no: %v", status, err)
 		}
 		serverErr = errors.New("connection refused")
 		if err := dial("gone.example.com:443", false); err == nil || len(*opened) != tries {
-			t.Fatalf("%d: the access outlived the server's no: %v", status, err)
+			t.Fatalf("%s: the access outlived the server's no: %v", status, err)
 		}
 		serverErr = nil
 		if err := dial("example.com:443", false); err != nil {

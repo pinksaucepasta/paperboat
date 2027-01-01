@@ -72,10 +72,16 @@ func (a *NativePrivateTCPAccess) dialExit(ctx context.Context, target lanroute.T
 		return nil, err
 	}
 	var answer *api.APIError
-	if answered := errors.As(err, &answer) && answer.Status < http.StatusInternalServerError; answered && answer.Code != "machine_offline" {
+	answered := errors.As(err, &answer) && answer.Status < http.StatusInternalServerError
+	// A request held back after a 401 has no answer of its own. denied_by_rule is about one destination, not about the access.
+	if errors.Is(err, api.ErrUnauthenticated) || answered && answer.Status == http.StatusForbidden && answer.Code != "denied_by_rule" {
 		a.forgetExit(key, last)
 		return nil, err
-	} else if !answered {
+	}
+	if answered && answer.Code != "machine_offline" {
+		return nil, err
+	}
+	if !answered {
 		a.exits.mu.Lock()
 		a.exits.silent = time.Now().Add(exitServerSilence)
 		a.exits.mu.Unlock()

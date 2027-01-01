@@ -12,6 +12,7 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+	"unsafe"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/server"
 	"github.com/pinksaucepasta/paperboat/cli/internal/nativeprivate"
@@ -326,10 +327,26 @@ func TestOpenStreamsEndAnHourAfterTheLastAnswer(t *testing.T) {
 		if err := poll(t.Context(), away); !errors.Is(err, admission.ErrRevoked) {
 			t.Fatalf("%s: goes on after the limit: %v", kind, err)
 		}
+		if err := poll(t.Context(), nil); err != nil {
+			t.Fatal(err)
+		}
+		clear(grants.until)
+		for access, at := range grants.confirmed {
+			grants.confirmed[access] = asleepSince(at, outageLimit)
+		}
+		if err := poll(t.Context(), away); !errors.Is(err, admission.ErrRevoked) {
+			t.Fatalf("%s: a sleeping computer stretched the limit: %v", kind, err)
+		}
 		hang, cancel := context.WithTimeout(t.Context(), 20*time.Millisecond)
 		if err := poll(hang, context.DeadlineExceeded); !errors.Is(err, admission.ErrRevoked) {
 			t.Fatalf("%s: goes on after the limit while the server hangs: %v", kind, err)
 		}
 		cancel()
 	}
+}
+
+// asleepSince is at on a computer that slept for a time since then: the wall clock went on, the monotonic clock stood still.
+func asleepSince(at time.Time, slept time.Duration) time.Time {
+	(*struct{ wall uint64 })(unsafe.Pointer(&at)).wall -= uint64(slept/time.Second) << 30 // time.Time's layout with a monotonic reading
+	return at
 }

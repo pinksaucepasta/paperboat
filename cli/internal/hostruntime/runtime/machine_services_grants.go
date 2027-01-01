@@ -57,7 +57,13 @@ func accessOf(binding nativeprivate.Binding) (_ nativeprivate.Binding, exit bool
 // outlived reports whether the server last confirmed access longer than outageLimit ago. Called under g.mu.
 func (g *machineServiceGrants) outlived(access nativeprivate.Binding) bool {
 	at, known := g.confirmed[access]
-	return known && serverclock.Until(at.Add(outageLimit)) <= 0
+	return known && passed(at.Add(outageLimit))
+}
+
+// passed reports whether at is over, by the monotonic clock or by the wall clock: the first stands still while a computer sleeps.
+func passed(at time.Time) bool {
+	now := serverclock.Now()
+	return !now.Before(at) || !now.Round(0).Before(at.Round(0))
 }
 
 // confirm notes the server's yes at a time. Entries nothing can still be open under go: a stream looks at least every
@@ -68,10 +74,12 @@ func (g *machineServiceGrants) confirm(access nativeprivate.Binding, at time.Tim
 	}
 	if len(g.confirmed) >= machineServiceGrantLimit {
 		maps.DeleteFunc(g.confirmed, func(_ nativeprivate.Binding, at time.Time) bool {
-			return serverclock.Until(at.Add(outageLimit+2*admission.MaxPollRetryAfter)) <= 0
+			return passed(at.Add(outageLimit + 2*admission.MaxPollRetryAfter))
 		})
 	}
-	g.confirmed[access] = at
+	if at.After(g.confirmed[access]) {
+		g.confirmed[access] = at
+	}
 }
 
 type machineServiceLookup struct {
@@ -99,7 +107,7 @@ func (g *machineServiceGrants) check(ctx context.Context, binding nativeprivate.
 		g.mu.Unlock()
 		return known, nil
 	}
-	if access, exit := accessOf(key); exit && serverclock.Until(g.silent) > 0 && serverclock.Until(g.exits[access].ExpiresAt) > 0 {
+	if access, exit := accessOf(key); exit && serverclock.Until(g.silent) > 0 && !passed(g.exits[access].ExpiresAt) {
 		defer g.mu.Unlock()
 		return g.exits[access], nil
 	}
@@ -147,16 +155,16 @@ func (g *machineServiceGrants) finish(key nativeprivate.Binding, lookup *machine
 			delete(g.exits, access)
 		} else if g.outlived(access) {
 			lookup.err = admission.ErrRevoked
-		} else if known := g.exits[access]; exit && serverclock.Until(known.ExpiresAt) > 0 {
+		} else if known := g.exits[access]; exit && !passed(known.ExpiresAt) {
 			lookup.authority, lookup.err = known, nil
 			g.silent = serverclock.Now().Add(machineServiceGrantFreshness)
 		}
 		return
 	}
+	g.confirm(access, started)
 	if epoch != g.epoch {
 		return // asked before a machine event: never kept, and a newer grant stays
 	}
-	g.confirm(access, started)
 	if exit {
 		g.silent = time.Time{}
 		g.keepExit(access, nativePrivateAuthority{ExpiresAt: started.Add(outageLimit), Denied: authority.Denied})
@@ -185,7 +193,7 @@ func (g *machineServiceGrants) finish(key nativeprivate.Binding, lookup *machine
 func (g *machineServiceGrants) keepExit(access nativeprivate.Binding, authority nativePrivateAuthority) {
 	if _, known := g.exits[access]; !known && len(g.exits) >= machineServiceGrantLimit {
 		for other, answer := range g.exits {
-			if serverclock.Until(answer.ExpiresAt) <= 0 {
+			if passed(answer.ExpiresAt) {
 				delete(g.exits, other)
 			}
 		}
