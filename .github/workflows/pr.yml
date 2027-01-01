@@ -59,7 +59,7 @@ jobs:
           gobin=$(tools/dev/go-ensure.sh)
           export PATH=$gobin:$PATH GOTOOLCHAIN=local
           cd "$MODULE"
-          go build ./... && go test ./...
+          go build ./... && go test -timeout 30m ./... # edge has one test of about 11 minutes
 
   web:
     name: ${{ matrix.project }}
