@@ -16,6 +16,13 @@ const setup = [
   ["It does the rest", "DNS records, certificates, the database and the services. Docker too, if it is missing."],
   ["You get a link", "It opens the admin panel once. Before that you see which ports to open."],
 ] as const
+const size = [
+  ["Processor", "1 vCPU", "2 vCPU"],
+  ["Memory", "2 GB", "4 GB"],
+  ["Disk", "20 GB", "40 GB"],
+  ["File storage", "Your own S3 storage", "Built in"],
+  ["Error tracker", "Off", "On"],
+]
 const node = [
   ["On every plan", "Traffic through your own server has no limit and costs nothing."],
   ["Tunnels, relay or both", "You choose for each account what goes through it."],
@@ -45,17 +52,12 @@ const care = [
   ["When something is wrong", "<code>pbh doctor</code> checks the machine and says what to do."],
 ] as const
 const facts = [
-  ["System", "Ubuntu 22.04, 24.04, 26.04, or Debian 12, 13."],
-  ["Processor", "amd64 or arm64."],
+  ["System", "Ubuntu 22.04, 24.04, 26.04, or Debian 12, 13, on amd64 or arm64."],
   ["Address", "A public IP address."],
   ["Domain", "For all of Paperboat, at a provider such as Cloudflare."],
   ["Licence", "MIT and AGPL-3.0, without the <code>server/ee</code> folder."],
 ]
 const faq = [
-  {
-    q: "Which ports must be open?",
-    a: "For one machine that runs everything: TCP 80, 443, 7272, 7274 and 7277, and UDP 443 and 7273 to 7275. For public TCP and UDP tunnels also 10000 to 59999.",
-  },
   {
     q: "Can I use my own database and storage?",
     a: "Yes: PostgreSQL 17 or newer, and S3 storage. You then back them up yourself.",
@@ -90,6 +92,15 @@ const faq = [
 >
   <Listing slot="visual" name="On your server" code={install} />
   <Cells slot="first" items={setup} />
+
+  <Part
+    id="size-title"
+    title="What your server needs"
+    lead="For all of Paperboat on one Linux server, with its relay and tunnels."
+    link={["Ports to open", `${docsUrl}/self-hosting#open-these-ports`]}
+  >
+    <Facts heads={["", "Minimum", "Recommended"]} rows={size} label="What a server needs to run all of Paperboat" />
+  </Part>
 
   <Part
     id="node-title"
