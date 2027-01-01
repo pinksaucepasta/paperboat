@@ -1,6 +1,6 @@
 ---
 /**
- * A feature's page: the title beside what it does, the feature itself in a colour field, then the page's own sections.
+ * A page about a feature or a use case: the title beside what it does, the feature itself in a colour field, then the page's own sections.
  * Every page ends with what holds (limits, systems, plans), questions, and where to go next.
  */
 import "../styles/front.css"
@@ -11,10 +11,12 @@ import Cells from "../components/front/Cells.astro"
 import Facts from "../components/front/Facts.astro"
 import NightEnd from "../components/NightEnd.astro"
 import { compares } from "../compare-data"
-import { feature } from "../features"
+import { feature, useCases } from "../features"
 import { breadcrumbSchema, faqSchema, type Question } from "../schema"
 import { consoleUrl, docsUrl, linkTarget } from "../site"
 interface Props {
+  /** Which part of the site it belongs to. */
+  kind?: "features" | "use-cases"
   slug: string
   /** The title tag. */
   title: string
@@ -34,6 +36,7 @@ interface Props {
   compare?: string
 }
 const {
+  kind = "features",
   slug,
   title,
   description,
@@ -47,7 +50,7 @@ const {
   related,
   compare,
 } = Astro.props
-const item = feature(slug)
+const name = kind === "features" ? feature(slug).name : useCases.find((each) => each.slug === slug)!.name
 const versus = compares.find((each) => each.slug === compare)
 const next = [
   ...related.map(feature).map((each) => [each.name, each.line, `/features/${each.slug}/`] as const),
@@ -55,8 +58,8 @@ const next = [
 ]
 const schema = [
   breadcrumbSchema(Astro.site, [
-    ["Features", "/features/"],
-    [item.name, `/features/${slug}/`],
+    kind === "features" ? ["Features", "/features/"] : ["Use cases", "/use-cases/"],
+    [name, `/${kind}/${slug}/`],
   ]),
   faqSchema(faq),
 ]
@@ -87,7 +90,7 @@ const docsPage = new URL(docs, docsUrl).href
     {facts && <section aria-labelledby="facts-title">
       <div class="sheet known">
         <h2 id="facts-title">Good to know</h2>
-        <Facts rows={facts} label={`${item.name}: limits and systems`} />
+        <Facts rows={facts} label={`${name}: limits and systems`} />
       </div>
     </section>}
 
