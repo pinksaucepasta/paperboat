@@ -277,8 +277,8 @@ func (s *Service) Setup(ctx context.Context, userID string, in SetupInput) (User
 		if err := attachRecipeMachineTx(ctx, tx, userID, row.ID, in.CLIClientSessionID); err != nil {
 			return err
 		}
-		if _, recipe := auth.RecipeFromContext(ctx); s.Notice != nil && !recipe && !in.SignedInWithToken {
-			if err := s.Notice(ctx, tx, userID, "A new machine was added to your account", "Its name is "+row.Alias+". If you do not know it, remove it under Machines first."); err != nil {
+		if _, recipe := auth.RecipeFromContext(ctx); !recipe && !in.SignedInWithToken {
+			if err := s.tellNewMachineTx(ctx, tx, userID, row.Alias); err != nil {
 				return err
 			}
 		}

@@ -313,6 +313,11 @@ func (s *Service) approve(ctx context.Context, by auth.Origin, userID, userCode 
 					return err
 				}
 			}
+			if strings.HasPrefix(pairing.IdempotencyKey.String, DeviceEnrollmentKey("")) {
+				if err := s.tellNewMachineTx(ctx, tx, userID, row.Alias); err != nil {
+					return err
+				}
+			}
 			out, pairingID = mapMachine(row), pairing.ID
 			return s.audit.WriteTx(ctx, tx, audit.Event{ActorUserID: userID, ActorType: audit.ActorUser, EventType: "machine.added", ResourceType: "user_machine", ResourceID: row.ID, IdempotencyKey: "machine.added:" + pairing.ID, Metadata: map[string]any{"environment_id": row.EnvironmentID, "generation": enrollment.Generation}})
 		}
