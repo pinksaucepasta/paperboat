@@ -52,8 +52,7 @@ type chaosVectorCorpus struct {
 }
 
 func TestTunnelV1ContractChaos(t *testing.T) {
-	root := findContractRoot(t)
-	families := loadFamilies(t, root)
+	families := loadFamilies(t)
 	corpus := loadChaosVectors(t)
 	assertVectorCoverage(t, corpus)
 	assertCanonicalFixtures(t, families)
@@ -106,27 +105,24 @@ func TestTunnelV1ContractChaos(t *testing.T) {
 	}
 }
 
-func findContractRoot(t *testing.T) string {
+func loadFamilies(t *testing.T) map[string]familyFixture {
 	t.Helper()
-	return "../../../shared/testdata/contracts/tunnel-v1"
-}
-
-func loadFamilies(t *testing.T, root string) map[string]familyFixture {
-	t.Helper()
+	// private access is read by the server alone, resources by other modules too
+	const own, shared = "../contracttest/testdata/tunnel-v1/", "../../../shared/testdata/contracts/tunnel-v1/"
 	definitions := map[string]familyDefinition{
 		"resources": {
-			schemaPath:  "schemas/resources.schema.json",
-			fixturePath: "fixtures/resources.ndjson",
+			schemaPath:  shared + "schemas/resources.schema.json",
+			fixturePath: shared + "fixtures/resources.ndjson",
 		},
 		"private_access": {
-			schemaPath:  "schemas/private_access.schema.json",
-			fixturePath: "fixtures/private_access.ndjson",
+			schemaPath:  own + "schemas/private_access.schema.json",
+			fixturePath: own + "fixtures/private_access.ndjson",
 		},
 	}
 
 	families := make(map[string]familyFixture, len(definitions))
 	for name, definition := range definitions {
-		schemaBytes, err := os.ReadFile(filepath.Join(root, definition.schemaPath))
+		schemaBytes, err := os.ReadFile(definition.schemaPath)
 		if err != nil {
 			t.Fatalf("read %s schema: %v", name, err)
 		}
@@ -134,7 +130,7 @@ func loadFamilies(t *testing.T, root string) map[string]familyFixture {
 		if err != nil {
 			t.Fatalf("compile %s schema: %v", name, err)
 		}
-		fixtures := readValidFixtures(t, filepath.Join(root, definition.fixturePath), name)
+		fixtures := readValidFixtures(t, definition.fixturePath, name)
 		families[name] = familyFixture{validator: validator, fixtures: fixtures}
 	}
 	return families
