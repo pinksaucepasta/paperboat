@@ -67,7 +67,8 @@ WASM = (("js", "wasm"),)
 PACKAGE_KEYS = {
     # server/ee/e2e/e2e_core_test.go:417, e2e_update_from_test.go:65 and e2e_update_p3_test.go:169,218 build cli's pb and tools,
     # e2e_core_edge_test.go:57-59 the edge and relay binaries and relay's selfhost test binary; the test run itself is server/ee/e2e
-    "e2e": ((Build("cli", ("./cmd/pb", "./tools/tuf-repository", "./tools/release-plan"), LINUX, E2E_TAGS),
+    # e2e_browser_terminal_test.go builds the browser's WASM
+    "e2e": ((Build("cli", ("./cmd/browserterminal-wasm",), WASM), Build("cli", ("./cmd/pb", "./tools/tuf-repository", "./tools/release-plan"), LINUX, E2E_TAGS),
              Build("edge", ("./cmd/paperboat-edge",), AMD64), Build("relay", ("./cmd/paperboat-relay",), AMD64),
              Build("relay", ("./selfhost",), AMD64, test=True, cgo="1"), Build("server", ("./ee/e2e",), AMD64, ("", "coreedition"), test=True, cgo="1")), (), None),
     # server/ee/e2e/multi/run.sh:51 builds pb, :54 the server's test binary
@@ -119,7 +120,8 @@ GROUPS = {
     "core-web": (("server", "shared", "console", "admin"), ["core-web"]),
     "smoke": (("cli", "shared"), ["smoke"]),  # test_ssh_mac_rows.py reads cli/cmd/pb/ssh_command.go, test_winhost.py shared/policy/schema.json
     "policy": (AREAS, ["policy"]),  # reads the whole repository: domains, doc links, migration numbers
-    "e2e": (("cli", "server", "edge", "relay", "helper", "shared"), [*shards("e2e", 5), "e2e-services", "e2e-team-services", "e2e-private-udp", "e2e-scoped-token", "e2e-console-tunnel", "e2e-edge-moves", "e2e-shared-node", "e2e-core-edition", "e2e-app-core", "e2e-update-streams", "e2e-update-idle-streams", "e2e-update-access", "e2e-relay-restart", "e2e-bad-network", "e2e-device-tunnel"]),
+    "e2e": (("cli", "server", "edge", "relay", "helper", "shared", "console/public/terminal"), [*shards("e2e", 5), "e2e-services", "e2e-team-services", "e2e-private-udp", "e2e-scoped-token", "e2e-console-tunnel", "e2e-edge-moves", "e2e-shared-node", "e2e-core-edition", "e2e-app-core", "e2e-update-streams", "e2e-update-idle-streams", "e2e-update-access", "e2e-relay-restart", "e2e-bad-network", "e2e-device-tunnel",
+            "e2e-browser-terminal", "e2e-member-removed", "e2e-member-removed-outage", "e2e-link-timing"]),
     "e2e-multi": (("cli", "server", "edge", "relay", "helper", "shared"), ["e2e-multi"]),
     "skip-audit": (GO, ["skip-audit"]),
     "platform-shared": (("shared",), [f"shared on {os}" for os in OSES]),

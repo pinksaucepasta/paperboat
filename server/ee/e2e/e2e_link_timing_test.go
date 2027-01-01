@@ -7,8 +7,8 @@ import (
 )
 
 // TestE2ELinkTiming measures how long links take to serve, stop and survive a restart (server/ee/e2e/testdata/link_timing.py, which
-// says what each number is) and logs the numbers; it fails only when a link never serves, stops or comes back. By hand:
-// RUN='^TestE2ELinkTiming$' tools/ci/job.sh e2e, several at once for more runs, on the two commits to compare.
+// says what each number is) and logs the numbers; it fails only when a link never serves, stops or comes back. To compare two commits:
+// RUN='^TestE2ELinkTiming$' tools/ci/job.sh e2e, several at once for more runs on each.
 func TestE2ELinkTiming(t *testing.T) {
 	e := startE2E(t, []string{"e2e-a"})
 	machine := e.machines[0]
