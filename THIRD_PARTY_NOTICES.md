@@ -18,7 +18,7 @@ Every download carries the full licence texts of everything in it, written by it
 |---|---|---|---|---|---|
 | Tailscale: relay protocol and peer connections | `shared/derpquic/`, `cli/internal/peertransport/mesh/`; see [cli/upstream/NOTICE.md](cli/upstream/NOTICE.md) | `pb`, relay, Android app | BSD-3-Clause | [text](cli/upstream/licenses/tailscale-LICENSE.txt) | <https://github.com/tailscale/tailscale> |
 | Tailscale for Android: which network the phone uses | `app/android/…/core/NetworkWatcher.kt` | Android app | BSD-3-Clause | [text](cli/upstream/licenses/tailscale-LICENSE.txt) | <https://github.com/tailscale/tailscale-android> |
-| WireGuard for Windows: firewall calls | `cli/internal/machineguard/wfp/` | `pb` | MIT | in each file | <https://git.zx2c4.com/wireguard-windows> |
+| WireGuard for Windows: firewall calls | `cli/internal/machineguard/wfp/` | `pb` | MIT | [text](cli/upstream/licenses/wireguard-wfp-LICENSE.txt) | <https://git.zx2c4.com/wireguard-windows> |
 | NetBird: removing personal data from a bug report | `cli/internal/anonymize/` | `pb` | BSD-3-Clause | [text](cli/internal/anonymize/LICENSE) | <https://github.com/netbirdio/netbird> |
 | T3 Code: kinds of computers | `cli/internal/devicedetect/` | `pb` | MIT | [text](cli/upstream/licenses/t3code-LICENSE.txt) | <https://github.com/pingdotgg/t3code> |
 | T3 Code: terminal view for Android | `app/android/…/terminal/`, `app/android/…/cpp/`, `app/native/libghostty-vt/patches/` | Android app | MIT | [text](app/assets/licenses/t3code.txt) | <https://github.com/pingdotgg/t3code> |
