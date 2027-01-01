@@ -1,0 +1,402 @@
+---
+/** Five jobs in a row of cells; the chosen one shows what you get and the console page it happens on. No script: radios. */
+import Icon from "../Icon.astro"
+import Console from "./Console.astro"
+import { localDomain, plans, tunnelDomain } from "../../site"
+
+const on = "on" as const
+const service = (name: string, sub: string, port: string) => [
+  { text: name, sub },
+  { text: `${name}.${localDomain}`, mono: true },
+  { text: port, mono: true },
+]
+const jobs = [
+  {
+    tab: "Remote access",
+    title: "Reach any machine from anywhere",
+    text: "Your laptop, the server at home and the build machines, in one list.",
+    button: ["See remote access", "/features/terminal/"],
+    facts: [
+      "Terminals that run on when you disconnect",
+      "ssh, scp, rsync and VS Code by machine name",
+      "No open ports and no public address",
+      "Files sent to any machine, also while it's offline",
+    ],
+    art: "g-fuji",
+  },
+  {
+    tab: "Private apps",
+    title: "Open private apps by name",
+    text: "Dashboards, databases and the NAS, for you and the people you allow.",
+    button: ["See private access", "/features/private-access/"],
+    facts: [
+      "A name with HTTPS for every port",
+      "Devices that can't install anything, too",
+      "Whole networks through one machine on them",
+      "Works behind CGNAT",
+    ],
+    art: "g-tide",
+  },
+  {
+    tab: "Public links",
+    title: "Put an app online with a link",
+    text: "Show a customer your work, or host a service on your own domain.",
+    button: ["See tunnels", "/features/tunnels/"],
+    facts: [
+      "Online in seconds, for an hour or for good",
+      "Your domain stays with its provider",
+      "Sign-in for the people you choose",
+      `Open to anyone on ${plans[1].name} and ${plans[2].name}`,
+    ],
+    art: "g-ridge",
+  },
+  {
+    tab: "New machines",
+    title: "Set up a hundred machines like one",
+    text: "Write down once what a machine needs. One command does the rest.",
+    button: ["See recipes", "/features/recipes/"],
+    facts: [
+      "Servers, CI runners and sandboxes",
+      "Secrets we can't read, in place at the start",
+      "Dotfiles from your own Git repository",
+      "Old machines removed for you, if you want",
+    ],
+    art: "g-dunes",
+  },
+  {
+    tab: "AI agents",
+    title: "Let an agent work within your limits",
+    text: "It gets your rights or fewer, and you see what it did.",
+    button: ["See MCP", "/features/mcp/"],
+    facts: [
+      "Claude Code, Codex, Cursor and others",
+      "Read only, or only the tools you pick",
+      "The list shows which agent waits for you",
+      "Every call in the activity log",
+    ],
+    art: "g-kelp",
+  },
+]
+---
+
+<div class="jobs">
+  {jobs.map((job, i) => (
+    <input class="pick" type="radio" name="front-job" id={`front-job-${i}`} checked={i === 0} aria-label={job.tab} />
+  ))}
+  <div class="tabs">{jobs.map((job, i) => <label for={`front-job-${i}`}>{job.tab}</label>)}</div>
+  {jobs.map((job, i) => <div class="job">
+    <div class="words">
+      <div class="top">
+        <h2>{job.title}</h2>
+        <p class="lead">{job.text}</p>
+        <a class="line-button" href={job.button[1]}>{job.button[0]}</a>
+      </div>
+      <ul>
+        {job.facts.map((fact) => <li>{fact}</li>)}
+      </ul>
+    </div>
+    <div class:list={["scene", job.art]}>
+      {i === 0 && <Console
+        page="Machines"
+        action="Add machine"
+        label="The machine list in the web console, with the Paperboat menu of a computer in front of it."
+        columns={["Machine", "Address", "Running"]}
+        widths="190px 210px 1fr"
+        rows={[
+          [
+            { text: "macbook", icon: "laptop", lamp: on },
+            { text: `macbook.${localDomain}`, mono: true },
+            "0 term · 0 tun",
+          ],
+          [
+            { text: "homelab", icon: "desktop", lamp: on },
+            { text: `homelab.${localDomain}`, mono: true },
+            "2 term · 1 tun",
+          ],
+          [
+            { text: "build-01", icon: "desktop", lamp: on },
+            { text: `build-01.${localDomain}`, mono: true },
+            "1 term · 2 tun",
+          ],
+          [
+            { text: "db-01", icon: "desktop", lamp: on },
+            { text: `db-01.${localDomain}`, mono: true },
+            "1 term · 0 tun",
+          ],
+          [
+            { text: "office-pc", icon: "desktop", lamp: on },
+            { text: `office-pc.${localDomain}`, mono: true },
+            "0 term · 0 tun",
+          ],
+          [
+            { text: "old-thinkpad", icon: "laptop", lamp: "off" },
+            { text: `old-thinkpad.${localDomain}`, mono: true },
+            "0 term · 0 tun",
+          ],
+          [
+            { text: "render-box", icon: "desktop", lamp: on },
+            { text: `render-box.${localDomain}`, mono: true },
+            "3 term · 0 tun",
+          ],
+        ]}
+      >
+        <div class="near menu">
+          <p><b>homelab</b><br /><span class="soft">Connected</span></p>
+          <p class="do">Open Terminal</p>
+          <p>Copy SSH Command</p>
+          <p>Show in Console</p>
+        </div>
+      </Console>}
+      {i === 1 && <Console
+        page="Machines"
+        title="Services"
+        action="New service"
+        label="Private services with their names: Grafana, Jellyfin, a NAS, a printer and an office network."
+        columns={["Service", "Address", "Ports"]}
+        widths="230px 230px 1fr"
+        rows={[
+          service("grafana", "Port 3000 via homelab", "3000"),
+          service("jellyfin", "Port 8096 via homelab", "8096"),
+          service("postgres", "Port 5432 via db-01", "5432"),
+          service("nas", "192.168.1.20 via homelab", "Any"),
+          service("printer", "192.168.1.30 via homelab", "631"),
+          service("office", "10.20.0.0/24 via office-pc", "Any"),
+        ]}
+      >
+        <div class="near">
+          <p class="address"><Icon name="lock-simple" weight="fill" size={13} />https://grafana.{localDomain}</p>
+        </div>
+      </Console>}
+      {i === 2 && <Console
+        page="Tunnels"
+        action="New tunnel"
+        label="Tunnels with their public addresses. In front, the choice of who can open one: two chosen people."
+        columns={["Tunnel", "Address", "Machine"]}
+        widths="170px 260px 1fr"
+        rows={[
+          [{ text: "shop", lamp: on }, { text: "shop.example.com", mono: true }, "build-01"],
+          [{ text: "status", lamp: on }, { text: "status.example.com", mono: true }, "homelab"],
+          [{ text: "photos", lamp: on }, { text: `photos.${tunnelDomain}`, mono: true }, "homelab"],
+          [{ text: "demo", lamp: on }, { text: `demo.${tunnelDomain}`, mono: true }, "macbook"],
+          [{ text: "docs", lamp: on, tag: "Team" }, { text: "docs.example.com", mono: true }, "build-01"],
+        ]}
+      >
+        <div class="near choice">
+          <p><b>Who can open it</b></p>
+          <p><i></i>Only me</p>
+          <p class="on"><i></i>People I choose<small class="soft">ann@example.com, li@example.com</small></p>
+          <p><i></i>My team</p>
+          <p><i></i>Anyone with the link</p>
+        </div>
+      </Console>}
+      {i === 3 && <Console
+        page="Machines"
+        title="From recipes"
+        label="Build machines that joined with a recipe, and the recipe file with its tag, secrets and config repository."
+        columns={["Machine", "Recipe", "Joined"]}
+        widths="190px 160px 1fr"
+        rows={["ci-100", "ci-99", "ci-98", "ci-97", "ci-96", "ci-95", "ci-94"].map((name) => [
+          { text: name, icon: "desktop", lamp: on },
+          "ci",
+          "just now",
+        ])}
+      >
+        <div class="near">
+          <p><b>ci.jsonc</b></p>
+          <pre>{`{
+  "tags": ["ci"],
+  "max_machines": 100,
+  "remove_after_offline": "30m",
+  "env": { "vaults": ["ci-env"] },
+  "config": { "repository":
+    "dotfiles" }
+}`}</pre>
+        </div>
+      </Console>}
+      {i === 4 && <Console
+        page="Terminals"
+        action="New terminal"
+        label="Terminals in which AI agents work. One needs an answer and asks whether it may run the tests."
+        columns={["Terminal", "Machine", "Running"]}
+        widths="290px 120px 1fr"
+        rows={[
+          [{ text: "Fix the sign-in test", lamp: "wait", tag: "Needs you" }, "homelab", "claude"],
+          [{ text: "Upgrade packages", lamp: on, tag: "Working" }, "build-01", "codex"],
+          [{ text: "Write release notes", lamp: on, tag: "Working" }, "macbook", "claude"],
+          [{ text: "Clean up old images", lamp: "off", tag: "Done" }, "build-01", "codex"],
+          [{ text: "nightly backup", lamp: on }, "homelab", "restic"],
+        ]}
+      >
+        <div class="near">
+          <p><b>Fix the sign-in test</b><br /><span class="soft">homelab</span></p>
+          <p>The fix is ready. Allow running the tests?</p>
+          <p class="soft">Waiting for 2 minutes</p>
+        </div>
+      </Console>}
+    </div>
+  </div>)}
+</div>
+
+<style>
+  .jobs {
+    position: relative;
+  }
+
+  .pick {
+    position: absolute;
+    opacity: 0;
+    pointer-events: none;
+  }
+
+  .tabs {
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+  }
+
+  .tabs label {
+    display: grid;
+    place-items: center;
+    min-height: 62px;
+    padding-inline: 10px;
+    border-bottom: 1px solid var(--line);
+    font-weight: 500;
+    color: #4b4f57;
+    white-space: nowrap;
+    cursor: pointer;
+  }
+
+  .tabs label + label {
+    border-left: 1px solid var(--line);
+  }
+
+  .tabs label:hover {
+    color: #10131a;
+  }
+
+  .job {
+    display: none;
+    grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
+  }
+
+  .pick:nth-of-type(1):checked ~ .job:nth-of-type(2),
+  .pick:nth-of-type(2):checked ~ .job:nth-of-type(3),
+  .pick:nth-of-type(3):checked ~ .job:nth-of-type(4),
+  .pick:nth-of-type(4):checked ~ .job:nth-of-type(5),
+  .pick:nth-of-type(5):checked ~ .job:nth-of-type(6) {
+    display: grid;
+  }
+
+  .pick:nth-of-type(1):checked ~ .tabs label:nth-child(1),
+  .pick:nth-of-type(2):checked ~ .tabs label:nth-child(2),
+  .pick:nth-of-type(3):checked ~ .tabs label:nth-child(3),
+  .pick:nth-of-type(4):checked ~ .tabs label:nth-child(4),
+  .pick:nth-of-type(5):checked ~ .tabs label:nth-child(5) {
+    background: #f1f5ff;
+    box-shadow: inset 0 -2px var(--cobalt);
+    color: #10131a;
+  }
+
+  .pick:nth-of-type(1):focus-visible ~ .tabs label:nth-child(1),
+  .pick:nth-of-type(2):focus-visible ~ .tabs label:nth-child(2),
+  .pick:nth-of-type(3):focus-visible ~ .tabs label:nth-child(3),
+  .pick:nth-of-type(4):focus-visible ~ .tabs label:nth-child(4),
+  .pick:nth-of-type(5):focus-visible ~ .tabs label:nth-child(5) {
+    outline: 2px solid var(--cobalt);
+    outline-offset: -4px;
+  }
+
+  .words {
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+  }
+
+  .top {
+    padding: clamp(32px, 4.4vw, 60px) var(--pad);
+  }
+
+  .top .lead {
+    margin: 14px 0 24px;
+  }
+
+  li {
+    padding: 17px var(--pad);
+    border-top: 1px solid var(--line);
+    color: #10131a;
+    line-height: 1.4;
+  }
+
+  .menu {
+    width: 216px;
+  }
+
+  .menu p + p {
+    padding-block: 8px;
+  }
+
+  .menu .do {
+    background: var(--cobalt);
+    color: #fff;
+  }
+
+  .address {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    font-size: 14.5px;
+  }
+
+  .choice p:not(:first-child) {
+    display: grid;
+    grid-template-columns: 16px minmax(0, 1fr);
+    gap: 2px 11px;
+    align-items: center;
+    padding-block: 9px;
+    border: 0;
+  }
+
+  .choice i {
+    width: 16px;
+    height: 16px;
+    border: 1.5px solid #b9bcc3;
+    border-radius: 50%;
+  }
+
+  .choice .on i {
+    border: 5px solid var(--cobalt);
+  }
+
+  .choice small {
+    grid-column: 2;
+    font-size: 13px;
+  }
+
+  pre {
+    font-size: 12.5px;
+    line-height: 1.7;
+  }
+
+  @media (max-width: 960px) {
+    .job {
+      grid-template-columns: minmax(0, 1fr);
+    }
+
+    .job .scene {
+      order: 0;
+      border: 0;
+      border-top: 1px solid var(--line);
+    }
+
+    .tabs {
+      display: flex;
+      overflow-x: auto;
+      scrollbar-width: none;
+    }
+
+    .tabs label {
+      flex: 1 0 auto;
+      min-height: 56px;
+      padding-inline: 18px;
+    }
+  }
+</style>

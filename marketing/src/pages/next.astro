@@ -1,0 +1,681 @@
+---
+import "../styles/front.css"
+import Page from "../layouts/Page.astro"
+import Icon from "../components/Icon.astro"
+import Console from "../components/front/Console.astro"
+import Jobs from "../components/front/Jobs.astro"
+import { softwareSchema } from "../schema"
+import {
+  consoleUrl,
+  githubPath,
+  installCommand,
+  linkTarget,
+  plans,
+  sourceUrl,
+  topUp,
+  windowsInstallCommand,
+} from "../site"
+
+const description =
+  "Reach your computers and servers from anywhere: terminals, private apps, public links, files and secrets. Free for personal use."
+const [free, pro, team] = plans
+const on = "on" as const
+
+const access = [
+  [
+    "Joiners are ready on day one",
+    "People sign in with their work account. Their group decides which machines they reach.",
+  ],
+  ["Leavers are out at once", "Remove someone in your directory, and their access and open sessions end."],
+  ["A stolen login stays contained", "It reaches what that one person may reach, not the rest of your network."],
+]
+const audit = [
+  ["Answer an auditor in minutes", "Search by person, action or machine. Every entry says whether it was allowed."],
+  ["Send the log where you need it", "To your own server or S3 bucket as it happens, or as a file."],
+  ["Play a session back", "Record terminals on the machines that matter. Only people with the key can watch."],
+]
+const beside = [
+  ["Runs next to your VPN", "No network adapter, and your routes and DNS stay as they are."],
+  ["Starts with two machines", "One command on each, then sign in. Add the rest when it suits you."],
+  ["Lets you retire the old ways in", "The jump box, the forwarded port and the SSH key everybody shares."],
+]
+const works = [
+  ["Runs on", ["Linux", "macOS on Apple silicon", "Windows 11 and Server", "Docker", "Android"]],
+  ["Sign in with", ["Okta", "Microsoft Entra ID", "Google Workspace", "Any OpenID Connect", "SAML, as an add-on"]],
+  ["Your tools", ["ssh, scp and rsync", "VS Code Remote-SSH", "Git", "Caddy, Traefik, nginx", "Any browser"]],
+  ["AI agents", ["Claude Code", "Codex", "Cursor", "Gemini CLI", "Others with MCP"]],
+  ["Logs go to", ["Your HTTPS address", "Amazon S3", "S3-compatible storage", "CSV and JSON files"]],
+] as const
+const trust = [
+  {
+    icon: "eye-slash",
+    title: "What we can't read",
+    items: [
+      "Terminals, commands and SSH",
+      "Files and their names",
+      "Traffic to private apps",
+      "The values of your secrets",
+    ],
+  },
+  {
+    icon: "eye",
+    title: "What we can see",
+    items: [
+      "Your name, email and machine names",
+      "Who connected to what, and when",
+      "The names of secrets and tunnels",
+      "Requests to public web links",
+    ],
+  },
+  {
+    icon: "hard-drives",
+    title: "What you can run yourself",
+    items: [
+      "All of it, free, on your own servers",
+      "No plan limits, teams included",
+      "Or only the relays, with our cloud",
+    ],
+  },
+]
+const prices = [
+  {
+    plan: free,
+    per: "forever",
+    who: "For your own machines.",
+    lines: [`${free.machines} machines`, "Terminals, SSH, files and private apps", "Links for people you name"],
+    link: ["Get started for free", consoleUrl],
+  },
+  {
+    plan: pro,
+    per: "a month",
+    who: "For links open to anyone, and more traffic.",
+    lines: [
+      `${pro.machines} machines`,
+      `${pro.bandwidth} a month through our servers`,
+      `${topUp.size} more for ${topUp.price}`,
+    ],
+    link: ["Choose Pro", `${consoleUrl}/billing`],
+  },
+  {
+    plan: team,
+    per: "a person a month",
+    who: "For companies.",
+    lines: [
+      "Access by person and group",
+      "Company sign-in and directory sync",
+      "Activity kept for a year, with export",
+    ],
+    link: ["Create a team", `${consoleUrl}/team?create=1`],
+  },
+]
+const commands = [
+  ["macOS and Linux", installCommand],
+  ["Windows", windowsInstallCommand],
+]
+const questions = [
+  [
+    "How is this different from Tailscale?",
+    "Tailscale joins your devices into one network. Paperboat is for the work you do on them: terminals that keep running, public links, files, secrets and recordings. Tailscale has an iPhone app, and its exit nodes carry every app on a computer; ours serve the browser and programs that use the system proxy. The two run side by side. <a href='/compare/tailscale/'>Read the full comparison</a>, or <a href='/compare/'>see the others</a>.",
+  ],
+  [
+    "Does it work with our identity provider?",
+    "Yes. On Team, people sign in through any OpenID Connect provider, such as Okta, Entra ID or Google Workspace, and directory sync adds and removes them. SAML is a paid add-on.",
+  ],
+  [
+    "Can we run all of it ourselves?",
+    "Yes, for free and without plan limits. You need a Linux server with a public address and a domain. <a href='/features/self-hosting/'>See what it takes</a>.",
+  ],
+  [
+    "What happens if your servers are down?",
+    "Open sessions and direct traffic continue. Machines that already trust each other keep working with the access they last verified.",
+  ],
+]
+---
+
+<Page
+  title="Paperboat | Use every machine like it's right in front of you"
+  description={description}
+  schema={[softwareSchema(Astro.site, description)]}
+  preloadImage="/hero-sky.webp"
+>
+  <div class="front">
+    <section>
+      <div class="sheet open">
+        <div class="promise">
+          <h1>Use every machine like it's right in front of you</h1>
+          <p class="lead">
+            Run terminals, open your apps, share files, create tunnels, and sync secrets and config across all your
+            computers.
+          </p>
+          <div class="go">
+            <a class="button button-primary" href={consoleUrl}>Get started for free</a>
+            <a class="host" href="/features/self-hosting/">Host it yourself <Icon name="caret-right" size={14} /></a>
+          </div>
+          <p class="price-line">Free for personal use. {team.price} a person a month for teams.</p>
+        </div>
+        <div class="painting" role="img" aria-label="A paper boat on still water under a wide blue sky"></div>
+      </div>
+    </section>
+
+    <section id="features" aria-label="What you can do">
+      <div class="sheet"><Jobs /></div>
+    </section>
+
+    <section id="teams" aria-labelledby="access-title">
+      <div class="sheet">
+        <div class="part-head">
+          <div>
+            <h2 id="access-title">Give people the machines they need, and nothing else</h2>
+            <p class="lead">Joining your team opens nothing by itself. What no rule allows is denied.</p>
+          </div>
+          <a class="line-button" href="/use-cases/teams/">Paperboat for teams</a>
+        </div>
+        <div class="part-body">
+          <ul class="results">
+            {access.map(([t, p]) => <li>
+              <h3>{t}</h3>
+              <p>{p}</p>
+            </li>)}
+          </ul>
+          <div class="scene g-harbor">
+            <Console
+              page="Access"
+              workspace="Acme"
+              title="Who can do what"
+              label="Four groups and what each may do on production, staging and the database. In front, directory sync has removed Sam Ortiz, whose open sessions ended."
+              columns={["Group", "Production", "Staging", "Database"]}
+              widths="160px 130px 150px 1fr"
+              rows={[
+                ["Platform", ["Everything", "Everything", "Everything"]],
+                ["Developers", ["", "Terminal, files", "Port 5432"]],
+                ["Support", ["", "Private apps", ""]],
+                ["Contractors", ["", "Terminal", ""]],
+                ["CI", ["", "Commands", ""]],
+              ].map(([name, cells]) => [
+                name as string,
+                ...(cells as string[]).map((text) =>
+                  text ? { text, tone: "good" as const } : { text: "No access", tone: "quiet" as const },
+                ),
+              ])}
+            >
+              <div class="near">
+                <p><b>Directory sync</b></p>
+                <p><b>Maya Lind added</b><br /><span class="soft">Developers</span></p>
+                <p><b>Sam Ortiz removed</b><br /><span class="soft">Access and open sessions ended</span></p>
+              </div>
+            </Console>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section aria-labelledby="audit-title">
+      <div class="sheet">
+        <div class="part-head">
+          <div>
+            <h2 id="audit-title">Know who did what, and when</h2>
+            <p class="lead">Every action lands in a log that nobody can edit. Teams keep it for a year.</p>
+          </div>
+          <a class="line-button" href="/features/recordings/">See recordings</a>
+        </div>
+        <div class="part-body flip">
+          <ul class="results">
+            {audit.map(([t, p]) => <li>
+              <h3>{t}</h3>
+              <p>{p}</p>
+            </li>)}
+          </ul>
+          <div class="scene g-sage">
+            <Console
+              page="Logs"
+              workspace="Acme"
+              title="Activity"
+              label="The activity log of a team. One command was denied; its details say who, where from and why."
+              columns={["Time", "Actor", "Event"]}
+              widths="110px 180px 1fr"
+              rows={[
+                [{ text: "2 min ago", tone: "quiet" }, "Maya Lind", "Opened a terminal on staging-02"],
+                [
+                  { text: "6 min ago", tone: "quiet" },
+                  "Jon Park",
+                  { text: "Ran a command on db-01", tone: "bad", tag: "Denied" },
+                ],
+                [{ text: "14 min ago", tone: "quiet" }, "Ana Kovač", "Changed the access policy"],
+                [{ text: "31 min ago", tone: "quiet" }, "Ana (API token)", "Ran a command on build-01"],
+                [{ text: "1 hour ago", tone: "quiet" }, "Li Wen", "Started a recording on prod-01"],
+                [{ text: "2 hours ago", tone: "quiet" }, "Paperboat", "Removed Sam Ortiz from Acme"],
+              ]}
+            >
+              <div class="near">
+                <p><b>Ran a command</b></p>
+                <p class="pairs"><span>Actor</span><span>Jon Park</span></p>
+                <p class="pairs"><span>Machine</span><span>db-01</span></p>
+                <p class="pairs"><span>Address</span><span>203.0.113.24</span></p>
+                <p class="pairs"><span>Result</span><span>Denied. Blocked by the access policy</span></p>
+              </div>
+            </Console>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section aria-labelledby="vpn-title">
+      <div class="sheet">
+        <div class="part-head"><h2 id="vpn-title">Roll it out without touching the VPN you have</h2></div>
+        <div class="cells three">
+          {beside.map(([t, p]) => <div>
+            <h3>{t}</h3>
+            <p>{p}</p>
+          </div>)}
+        </div>
+      </div>
+    </section>
+
+    <section aria-labelledby="works-title">
+      <div class="sheet">
+        <div class="part-head"><h2 id="works-title">Works with what you already run</h2></div>
+        <div class="cells five">
+          {works.map(([title, names]) => <div>
+            <h3>{title}</h3>
+            <ul>
+              {names.map((name) => <li>{name}</li>)}
+            </ul>
+          </div>)}
+        </div>
+      </div>
+    </section>
+
+    <section id="security" aria-labelledby="trust-title">
+      <div class="sheet">
+        <div class="part-head">
+          <div>
+            <h2 id="trust-title">Security you can check yourself</h2>
+            <p class="lead">
+              Machines connect directly when the network allows it. When it doesn't, our relay passes on data it can't
+              open. The code is public.
+            </p>
+          </div>
+          <a class="line-button" href={sourceUrl} {...linkTarget(sourceUrl)}>
+            <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
+              <path fill="currentColor" d={githubPath}></path>
+            </svg>
+            Read the code
+          </a>
+        </div>
+        <div class="cells three">
+          {trust.map(({ icon, title, items }) => <div>
+            <Icon name={icon} size={28} />
+            <h3>{title}</h3>
+            <ul>
+              {items.map((item) => <li>{item}</li>)}
+            </ul>
+          </div>)}
+        </div>
+      </div>
+    </section>
+
+    <section id="pricing" aria-labelledby="price-title">
+      <div class="sheet">
+        <div class="part-head">
+          <div>
+            <h2 id="price-title">Free at home, priced per person at work</h2>
+            <p class="lead">Traffic that goes straight between your machines is never counted.</p>
+          </div>
+          <a class="line-button" href="/pricing/">Compare the plans</a>
+        </div>
+        <div class="cells three prices">
+          {prices.map(({ plan, per, who, lines, link }) => <div>
+            <h3>{plan.name}</h3>
+            <p>{who}</p>
+            <p class="amount"><b>{plan.price}</b> {per}</p>
+            <a class:list={["button", plan === free ? "button-primary" : "line-button"]} href={link[1]}>{link[0]}</a>
+            <ul>
+              {lines.map((line) => <li>{line}</li>)}
+            </ul>
+          </div>)}
+        </div>
+      </div>
+    </section>
+
+    <section aria-labelledby="ask-title">
+      <div class="sheet ask">
+        <h2 id="ask-title">Questions people ask first</h2>
+        <div>
+          {questions.map(([q, a], i) => <details open={i === 0}>
+            <summary>{q}<Icon name="plus" size={18} /></summary>
+            <p set:html={a} />
+          </details>)}
+        </div>
+      </div>
+    </section>
+
+    <section id="install" aria-labelledby="last-title">
+      <div class="sheet last">
+        <div>
+          <h2 id="last-title">Start with two machines</h2>
+          <p class="lead">Run this on the one you have here, and on the one you want to reach.</p>
+        </div>
+        <ul>
+          {commands.map(([system, command]) => <li>
+            <span>{system}</span><code>{command}</code>
+            <button type="button" data-copy={command} aria-label={`Copy the command for ${system}`}>
+              <Icon name="copy" size={19} class="idle" /><Icon name="check" size={19} class="done" />
+              <span class="visually-hidden" role="status" data-copy-status></span>
+            </button>
+          </li>)}
+        </ul>
+      </div>
+    </section>
+  </div>
+</Page>
+
+<style>
+  .open {
+    display: grid;
+    grid-template-columns: minmax(0, 1.06fr) minmax(0, 1fr);
+  }
+
+  .promise {
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    padding: clamp(52px, 7vw, 104px) var(--pad);
+  }
+
+  h1 {
+    font-size: clamp(2.5rem, 1.4rem + 3.3vw, 4rem);
+    line-height: 1.04;
+    letter-spacing: -0.034em;
+  }
+
+  .promise .lead {
+    margin-top: 22px;
+    font-size: clamp(1.125rem, 1rem + 0.4vw, 1.3125rem);
+  }
+
+  .go {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 14px 26px;
+    margin-top: 34px;
+  }
+
+  .go .button {
+    min-height: 48px;
+    padding-inline: 22px;
+    font-size: 1rem;
+  }
+
+  .host {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-height: 44px;
+    font-weight: 500;
+    color: #10131a;
+  }
+
+  .host:hover {
+    color: var(--cobalt);
+  }
+
+  .price-line {
+    margin-top: 20px;
+    font-size: var(--text-ui);
+  }
+
+  .painting {
+    min-height: clamp(300px, 46vw, 620px);
+    background: url("/hero-sky.webp") 79% 60% / cover no-repeat #4f9be6;
+  }
+
+  .cells {
+    display: grid;
+    border-top: 1px solid var(--line);
+  }
+
+  .three {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .five {
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+  }
+
+  .cells > div {
+    padding: 34px var(--pad) 40px;
+  }
+
+  .five > div {
+    padding-inline: clamp(16px, 2vw, 28px);
+  }
+
+  .five > :first-child {
+    padding-left: var(--pad);
+  }
+
+  .cells > div + div {
+    border-left: 1px solid var(--line);
+  }
+
+  .cells p {
+    margin-top: 7px;
+    line-height: 1.5;
+    text-wrap: pretty;
+  }
+
+  .cells > div > :global(svg) {
+    margin-bottom: 22px;
+    color: var(--cobalt);
+  }
+
+  .cells ul {
+    display: grid;
+    gap: 9px;
+    margin-top: 14px;
+    line-height: 1.4;
+  }
+
+  .prices > div {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+  }
+
+  .prices .amount {
+    margin-block: 26px 20px;
+  }
+
+  .amount b {
+    margin-right: 4px;
+    font-family: var(--font-brand);
+    font-size: 2.75rem;
+    font-weight: 600;
+    line-height: 1;
+    letter-spacing: -0.035em;
+    color: #10131a;
+  }
+
+  .prices .button {
+    min-height: 42px;
+    background: none;
+  }
+
+  .prices .button-primary {
+    background: var(--cobalt);
+  }
+
+  .prices ul {
+    margin-top: 26px;
+    color: #2b2e35;
+  }
+
+  .part-head .line-button {
+    gap: 9px;
+  }
+
+  .ask {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
+  }
+
+  .ask h2 {
+    padding: clamp(40px, 5vw, 64px) var(--pad);
+  }
+
+  .ask > div {
+    border-left: 1px solid var(--line);
+  }
+
+  details + details {
+    border-top: 1px solid var(--line);
+  }
+
+  summary {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    padding: 23px var(--pad);
+    font-size: 1.125rem;
+    font-weight: 500;
+    line-height: 1.35;
+    color: #10131a;
+    list-style: none;
+    cursor: pointer;
+  }
+
+  summary::-webkit-details-marker {
+    display: none;
+  }
+
+  summary :global(svg) {
+    flex: none;
+  }
+
+  details[open] summary :global(svg) {
+    rotate: 45deg;
+  }
+
+  details p {
+    max-width: 68ch;
+    padding: 0 var(--pad) 26px;
+  }
+
+  details p :global(a) {
+    color: var(--cobalt);
+    text-decoration: underline;
+    text-underline-offset: 3px;
+  }
+
+  /* A flat blue cell closes the sheet; the command is the next step, so it stands here. */
+  .last {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    align-items: center;
+    border: 0;
+    background: var(--cobalt);
+    color: #fff;
+  }
+
+  .last > * {
+    padding: clamp(48px, 7vw, 96px) var(--pad);
+  }
+
+  .last h2 {
+    color: #fff;
+  }
+
+  .last .lead {
+    margin-top: 14px;
+  }
+
+  .last li {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 44px;
+    align-items: center;
+    padding-block: 14px;
+    border-top: 1px solid rgb(255 255 255 / 0.35);
+  }
+
+  .last li:last-child {
+    border-bottom: 1px solid rgb(255 255 255 / 0.35);
+  }
+
+  .last li > span {
+    grid-column: 1 / -1;
+    font-size: var(--text-ui);
+  }
+
+  .last code {
+    padding: 0;
+    background: none;
+    font-size: clamp(0.875rem, 1.35vw, 1.125rem);
+    white-space: normal;
+    overflow-wrap: anywhere;
+    color: #fff;
+  }
+
+  .last button {
+    display: grid;
+    place-items: center;
+    width: 44px;
+    height: 44px;
+    border-radius: 7px;
+  }
+
+  .last button:hover {
+    background: rgb(255 255 255 / 0.16);
+  }
+
+  .last button:focus-visible {
+    outline-color: #fff;
+  }
+
+  .last :global(.done),
+  .last [data-copied] :global(.idle) {
+    display: none;
+  }
+
+  .last [data-copied] :global(.done) {
+    display: block;
+  }
+
+  @media (max-width: 960px) {
+    .open,
+    .ask,
+    .last,
+    .three {
+      grid-template-columns: minmax(0, 1fr);
+    }
+
+    .three > div + div {
+      border-left: 0;
+      border-top: 1px solid var(--line);
+    }
+
+    .ask > div {
+      border-left: 0;
+      border-top: 1px solid var(--line);
+    }
+
+    .last > ul {
+      padding-top: 0;
+    }
+
+    /* Five lists in two columns: lines only between rows. */
+    .five {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      padding-block: 10px;
+    }
+
+    .five > div {
+      padding: 22px var(--pad);
+    }
+
+    .five > div + div {
+      border-left: 0;
+    }
+  }
+</style>

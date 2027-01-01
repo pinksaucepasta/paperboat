@@ -1,0 +1,190 @@
+/* The front page: one white sheet ruled by thin lines. Everything stands in a cell of it, and cells touch. */
+.front {
+  --line: #dcdee2;
+  --pad: 20px;
+  --frame: 1296px;
+  background: #fff;
+  color: #4b4f57;
+}
+
+@media (min-width: 760px) {
+  .front {
+    --pad: 36px;
+  }
+}
+
+@media (min-width: 1100px) {
+  .front {
+    --pad: 52px;
+  }
+}
+
+/* The sheet's two long lines; each part closes with a line through the whole window. */
+.front > section {
+  border-bottom: 1px solid var(--line);
+}
+
+.sheet {
+  width: min(var(--frame), 100% - 24px);
+  margin-inline: auto;
+  border-inline: 1px solid var(--line);
+}
+
+.front :is(h1, h2, h3) {
+  font-family: var(--font-brand);
+  font-weight: 600;
+  color: #10131a;
+  text-wrap: balance;
+}
+
+.front h2 {
+  max-width: 15em;
+  font-size: clamp(1.875rem, 1.35rem + 1.9vw, 2.875rem);
+  line-height: 1.1;
+  letter-spacing: -0.028em;
+}
+
+.front h3 {
+  font-size: 1.1875rem;
+  line-height: 1.3;
+  letter-spacing: -0.012em;
+}
+
+.front .lead {
+  max-width: 36em;
+  font-size: 1.125rem;
+  line-height: 1.5;
+  text-wrap: pretty;
+}
+
+.line-button {
+  display: inline-flex;
+  align-items: center;
+  min-height: 42px;
+  padding-inline: 17px;
+  border: 1px solid #cfd2d8;
+  border-radius: 7px;
+  font-size: var(--text-ui);
+  font-weight: 500;
+  color: #10131a;
+  white-space: nowrap;
+}
+
+.line-button:hover {
+  border-color: #10131a;
+}
+
+/* A section's head: what it gives you, and at the right where it is explained. */
+.part-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 24px 40px;
+  padding: clamp(56px, 7.5vw, 104px) var(--pad) clamp(28px, 3.5vw, 44px);
+}
+
+.part-head .lead {
+  margin-top: 14px;
+}
+
+/* Three results beside the product, all in cells of one row. */
+.part-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
+  border-top: 1px solid var(--line);
+}
+
+.part-body.flip {
+  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
+}
+
+.part-body.flip > .scene {
+  order: -1;
+}
+
+.results {
+  display: grid;
+  grid-auto-rows: 1fr;
+}
+
+.results > li {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  padding: 24px var(--pad);
+}
+
+.results > li + li {
+  border-top: 1px solid var(--line);
+}
+
+.results p {
+  margin-top: 7px;
+  line-height: 1.5;
+  text-wrap: pretty;
+}
+
+/* A colour field, square, filling its cell; the product stands in it. */
+.scene {
+  position: relative;
+  min-height: 620px;
+  overflow: hidden;
+}
+
+/* A small window in front of the console. */
+.near {
+  position: absolute;
+  right: clamp(16px, 3vw, 40px);
+  bottom: clamp(16px, 3vw, 40px);
+  width: 312px;
+  max-width: calc(100% - 32px);
+  border-radius: 10px;
+  background: #fff;
+  box-shadow:
+    0 0 0 1px rgb(10 20 40 / 0.16),
+    0 20px 50px rgb(10 20 40 / 0.36);
+  font-size: 13.5px;
+  line-height: 1.4;
+  color: #141414;
+  overflow: hidden;
+}
+
+.near > * {
+  padding: 11px 16px;
+}
+
+.near > * + * {
+  border-top: 1px solid #ededef;
+}
+
+.near .pairs {
+  display: grid;
+  grid-template-columns: 92px minmax(0, 1fr);
+}
+
+.near :is(.soft, .pairs > :first-child) {
+  color: #61646b;
+}
+
+.near b {
+  font-weight: 500;
+}
+
+@media (max-width: 960px) {
+  .part-body,
+  .part-body.flip {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .scene,
+  .part-body.flip > .scene {
+    order: -1;
+    min-height: 500px;
+    border-bottom: 1px solid var(--line);
+  }
+
+  .results > li {
+    padding-block: 22px;
+  }
+}
