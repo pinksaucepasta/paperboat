@@ -61,8 +61,8 @@ func SystemPAC(bodies []string) string {
 	return functions.String() + "function FindProxyForURL(url, host) {\n" + calls.String() + "  return 'DIRECT';\n}\n"
 }
 
-// systemPAC is SystemPAC of every user's PAC, also of one whose daemon is away (keptPAC). Called under g.mu.
-func (g *guardServer) systemPAC() string {
+// pacUsers is the users with a PAC, also one whose daemon is away (keptPAC). Called under g.mu.
+func (g *guardServer) pacUsers() map[string]bool {
 	users := map[string]bool{}
 	for _, r := range g.leasePAC {
 		users[g.connections[r.conn]] = true
@@ -73,8 +73,13 @@ func (g *guardServer) systemPAC() string {
 			users[strings.TrimPrefix(path, g.keptPAC(""))] = true
 		}
 	}
+	return users
+}
+
+// systemPAC is SystemPAC of every user's PAC. Called under g.mu.
+func (g *guardServer) systemPAC() string {
 	var bodies []string
-	for uid := range users {
+	for uid := range g.pacUsers() {
 		bodies = append(bodies, g.userPAC(uid))
 	}
 	slices.Sort(bodies) // the same users, the same PAC

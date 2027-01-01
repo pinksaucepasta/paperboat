@@ -82,11 +82,11 @@ type guardServer struct {
 	certificateGate chan struct{}
 	certificates    map[controlConn]map[string]cachedCertificate
 	private         privateDomains
-	leasePAC        []registeredPAC        // oldest first
-	pacChanged      chan struct{}          // holds one: what a user is served changed (announceLeasePAC); macOS only
-	switches        map[string]armedSwitch // by uid; macOS only
-	systemProxy     bool                   // the guard's proxy serves (SystemPAC); macOS only
-	sshSources      map[int]*sshSource     // managed SSH connections by their source port on 127.0.0.1 (macOS)
+	leasePAC        []registeredPAC           // oldest first
+	pacChanged      chan struct{}             // holds one: what a user is served changed (announceLeasePAC); macOS only
+	switches        map[string]armedSwitch    // by uid; macOS only
+	systemProxy     func(uid, address string) // set while the guard's proxy serves (SystemPAC): ends uid's connections to another proxy than address ("" is directly); macOS only
+	sshSources      map[int]*sshSource        // managed SSH connections by their source port on 127.0.0.1 (macOS)
 	// policyPending marks leases acquired since the last installed policy: an acquire only binds, and the
 	// daemon's one "apply" per reconcile installs the policy of all of them in one transaction (one WFP Apply
 	// for N peers, not N). Until then the new addresses stay denied (fail closed). One flag for the whole guard:

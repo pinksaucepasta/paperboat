@@ -5,18 +5,17 @@ package machineguard
 import (
 	"context"
 	"errors"
-	"fmt"
 	"io"
 	"maps"
 	"net"
 	"net/http"
 	"net/http/httputil"
+	"net/netip"
 	"os"
-	"os/user"
-	"runtime"
+	"slices"
 	"strconv"
-	"strings"
 	"sync"
+	"syscall"
 	"time"
 
 	"golang.org/x/sys/unix"
@@ -37,6 +36,7 @@ type systemProxy struct {
 	done     chan struct{}
 	mu       sync.Mutex
 	open     map[uint32]int
+	proxied  map[*ownedConn]string // the daemon's proxy each one goes to, "" for directly
 }
 
 // startSystemProxy serves the proxy, and from then on its PAC.
@@ -45,12 +45,9 @@ func (g *guardServer) startSystemProxy() (func(), error) {
 	if err != nil {
 		return nil, err
 	}
-	p := &systemProxy{guard: g, listener: listener, direct: make(chan net.Conn), done: make(chan struct{}), open: map[uint32]int{}}
+	p := &systemProxy{guard: g, listener: listener, direct: make(chan net.Conn), done: make(chan struct{}), open: map[uint32]int{}, proxied: map[*ownedConn]string{}}
 	server := &http.Server{
-		Handler: http.HandlerFunc(serveDirect),
-		ConnContext: func(ctx context.Context, c net.Conn) context.Context {
-			return context.WithValue(ctx, leaseConnKey{}, c.(*ownedConn).uid)
-		},
+		Handler:           http.HandlerFunc(serveDirect),
 		ReadHeaderTimeout: 10 * time.Second,
 		IdleTimeout:       90 * time.Second,
 	}
@@ -60,15 +57,15 @@ func (g *guardServer) startSystemProxy() (func(), error) {
 	}()
 	go p.accept()
 	g.mu.Lock()
-	g.systemProxy = true
+	g.systemProxy = p.endFormer
 	g.mu.Unlock()
 	return func() { _ = listener.Close(); _ = server.Close() }, nil
 }
 
-// ownedConn is a connection of uid's program.
+// ownedConn counts for its user (admit) until it is closed.
 type ownedConn struct {
 	*net.TCPConn
-	uid  uint32
+	uid  string
 	once sync.Once
 	gone func()
 }
@@ -109,10 +106,18 @@ func (p *systemProxy) route(accepted *net.TCPConn) {
 		_ = accepted.Close()
 		return
 	}
-	conn := &ownedConn{TCPConn: accepted, uid: uid, gone: func() { p.leave(uid) }}
 	owner := strconv.FormatUint(uint64(uid), 10)
+	conn := &ownedConn{TCPConn: accepted, uid: owner}
+	conn.gone = func() { p.leave(uid, conn) }
 	address, known := p.guard.proxyOf(owner)
+	p.mu.Lock()
+	p.proxied[conn] = address
+	p.mu.Unlock()
+	now, still := p.guard.proxyOf(owner)
 	switch {
+	case now != address || still != known: // changed before endFormer knew conn
+		_ = conn.Close()
+		return
 	case !known:
 		select {
 		case p.direct <- conn:
@@ -126,13 +131,28 @@ func (p *systemProxy) route(accepted *net.TCPConn) {
 	}
 	p.guard.switchProxied(owner, tuple)
 	ctx, cancel := context.WithTimeout(context.Background(), systemDialTimeout)
-	remote, err := dialAs(ctx, uid, address)
+	remote, err := (&net.Dialer{}).DialContext(ctx, "tcp", address)
 	cancel()
 	if err != nil {
 		_ = conn.Close()
 		return
 	}
 	copyBothWays(conn, conn, remote)
+}
+
+// endFormer ends uid's connections to another proxy than address ("" is directly): a program would go on sending requests over them.
+func (p *systemProxy) endFormer(uid, address string) {
+	p.mu.Lock()
+	var former []*ownedConn
+	for conn, to := range p.proxied {
+		if conn.uid == uid && to != address {
+			former = append(former, conn)
+		}
+	}
+	p.mu.Unlock()
+	for _, conn := range former {
+		_ = conn.Close()
+	}
 }
 
 func (p *systemProxy) admit(uid uint32) bool {
@@ -145,9 +165,10 @@ func (p *systemProxy) admit(uid uint32) bool {
 	return true
 }
 
-func (p *systemProxy) leave(uid uint32) {
+func (p *systemProxy) leave(uid uint32, conn *ownedConn) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	delete(p.proxied, conn)
 	if p.open[uid]--; p.open[uid] == 0 {
 		delete(p.open, uid)
 	}
@@ -165,21 +186,20 @@ func (p *systemProxy) Accept() (net.Conn, error) {
 func (p *systemProxy) Close() error   { return p.listener.Close() }
 func (p *systemProxy) Addr() net.Addr { return p.listener.Addr() }
 
-// serveDirect connects a program of a user without a PAC as it would connect itself.
+// serveDirect connects a program of a user without a PAC where it would connect itself.
 func serveDirect(w http.ResponseWriter, r *http.Request) {
-	uid := r.Context().Value(leaseConnKey{}).(uint32)
 	if r.Method != http.MethodConnect {
 		if r.URL.Scheme != "http" || r.URL.Host == "" {
 			http.Error(w, "a proxy request is needed", http.StatusBadRequest)
 			return
 		}
-		transport := &http.Transport{DisableKeepAlives: true, DialContext: func(ctx context.Context, _, address string) (net.Conn, error) { return dialAs(ctx, uid, address) }}
+		transport := &http.Transport{DisableKeepAlives: true, DialContext: dialDirect}
 		(&httputil.ReverseProxy{Rewrite: func(*httputil.ProxyRequest) {}, Transport: transport, FlushInterval: -1}).ServeHTTP(w, r)
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), systemDialTimeout)
 	defer cancel()
-	remote, err := dialAs(ctx, uid, r.Host)
+	remote, err := dialDirect(ctx, "tcp", r.Host)
 	if err != nil {
 		http.Error(w, "the address does not answer", http.StatusBadGateway)
 		return
@@ -218,61 +238,28 @@ func copyBothWays(local net.Conn, from io.Reader, remote net.Conn) {
 	_ = remote.Close()
 }
 
-// dialAs connects to address with a socket that is uid's, so that the far end on this computer and the firewall see that user.
-func dialAs(ctx context.Context, uid uint32, address string) (net.Conn, error) {
-	host, port, err := net.SplitHostPort(address)
-	if err != nil {
-		return nil, err
-	}
-	account, err := user.LookupId(strconv.FormatUint(uint64(uid), 10))
-	if err != nil {
-		return nil, err
-	}
-	gid, err := strconv.ParseUint(account.Gid, 10, 32)
-	if err != nil {
-		return nil, err
-	}
-	found, err := net.DefaultResolver.LookupNetIP(ctx, "ip", host)
-	if err != nil {
-		return nil, err
-	}
-	err = errors.New("no address")
-	for _, ip := range found {
-		var conn net.Conn
-		if conn, err = dialOneAs(ctx, uid, uint32(gid), net.JoinHostPort(ip.Unmap().String(), port)); err == nil {
-			return conn, nil
+// dialDirect connects for a user without a PAC. The far end sees root: this computer's own services, which may trust that,
+// are refused.
+func dialDirect(ctx context.Context, _, address string) (net.Conn, error) {
+	dialer := net.Dialer{Timeout: systemDialTimeout, Control: func(_, address string, _ syscall.RawConn) error {
+		to, err := netip.ParseAddrPort(address)
+		if err != nil || ofThisComputer(to.Addr().Unmap()) {
+			return errors.Join(errOfThisComputer, err)
 		}
-	}
-	return nil, err
+		return nil
+	}}
+	return dialer.DialContext(ctx, "tcp", address)
 }
 
-// dialOneAs makes the socket on a thread that has taken uid's identity (settid, as macOS's own file servers do).
-func dialOneAs(ctx context.Context, uid, gid uint32, address string) (net.Conn, error) {
-	const none = ^uint32(100) // KAUTH_UID_NONE, KAUTH_GID_NONE: back to the process's own
-	runtime.LockOSThread()
-	if uid != 0 {
-		if err := setThreadIdentity(uid, gid); err != nil {
-			runtime.UnlockOSThread()
-			return nil, err
-		}
-	}
-	conn, err := (&net.Dialer{Timeout: 5 * time.Second}).DialContext(ctx, "tcp", address) // one address: on this thread
-	if uid != 0 {
-		if back := setThreadIdentity(none, none); back != nil {
-			fmt.Fprintf(os.Stderr, "a thread kept a user's identity and is given up: %v\n", back)
-			return conn, err // still locked: it ends with this goroutine
-		}
-	}
-	runtime.UnlockOSThread()
-	return conn, err
-}
+var errOfThisComputer = errors.New("the address is this computer's own")
 
-func setThreadIdentity(uid, gid uint32) error {
-	//lint:ignore SA1019 x/sys has no wrapper for settid; only the SYS_ constants are deprecated
-	if _, _, errno := unix.Syscall(unix.SYS_SETTID, uintptr(uid), uintptr(gid), 0); errno != 0 {
-		return errno
-	}
-	return nil
+// ofThisComputer is replaced in a test.
+var ofThisComputer = func(ip netip.Addr) bool {
+	own, err := net.InterfaceAddrs()
+	return err != nil || ip.IsLoopback() || ip.IsUnspecified() || slices.ContainsFunc(own, func(a net.Addr) bool {
+		prefix, err := netip.ParsePrefix(a.String())
+		return err != nil || prefix.Addr().WithZone("") == ip.WithZone("")
+	})
 }
 
 // switchProxied switches uid's program at the client end of tuple: it connects through the guard's proxy and never read the PAC.
@@ -332,7 +319,7 @@ func (g *guardServer) proxyOf(uid string) (address string, known bool) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	if body := g.registeredPAC(uid); body != "" {
-		return strings.TrimPrefix(proxyAddress.FindString(body), "PROXY "), true
+		return proxyAddressOf(body), true
 	}
 	if g.cfg.StateDir == "" {
 		return "", false

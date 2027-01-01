@@ -8,6 +8,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/http/httptest"
 	"net/netip"
 	"net/url"
 	"os"
@@ -16,6 +17,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/coder/websocket"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/lanroute"
 )
@@ -323,6 +326,67 @@ func TestAbsoluteURIRequestsGoThroughALANStream(t *testing.T) {
 		t.Fatalf("unrouted absolute GET: status=%d", response.StatusCode)
 	}
 }
+
+// Safari asks an HTTP proxy for the WebSocket of a plain page with ws://, not with CONNECT.
+func TestAWebSocketAskedForWithItsSchemeGoesThrough(t *testing.T) {
+	site := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		conn, err := websocket.Accept(w, r, nil)
+		if err != nil {
+			return
+		}
+		defer conn.CloseNow()
+		if kind, message, err := conn.Read(r.Context()); err == nil {
+			_ = conn.Write(r.Context(), kind, append([]byte(r.Host+" "), message...))
+		}
+	}))
+	defer site.Close()
+	lan := &lanTestSource{serve: func(conn net.Conn) {
+		remote, err := net.Dial("tcp", site.Listener.Addr().String())
+		if err != nil {
+			return
+		}
+		go func() { _, _ = io.Copy(remote, conn); _ = remote.Close() }()
+		_, _ = io.Copy(conn, remote)
+	}}
+	proxy := startLANProxy(t, lan)
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	// The client writes its request as Safari does: to the proxy, with the whole address.
+	client := &http.Client{Transport: roundTripper(func(r *http.Request) (*http.Response, error) {
+		conn, err := net.Dial("tcp", proxy.ProxyAddress)
+		if err != nil {
+			return nil, err
+		}
+		r.URL.Scheme = "ws"
+		if err := r.WriteProxy(conn); err != nil {
+			return nil, err
+		}
+		buffered := bufio.NewReader(conn)
+		response, err := http.ReadResponse(buffered, r)
+		if err == nil {
+			response.Body = struct {
+				io.Reader
+				io.WriteCloser
+			}{buffered, conn}
+		}
+		return response, err
+	})}
+	socket, _, err := websocket.Dial(ctx, "ws://nas.home.example.test:8080/socket", &websocket.DialOptions{HTTPClient: client})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer socket.CloseNow()
+	if err := socket.Write(ctx, websocket.MessageText, []byte("hello")); err != nil {
+		t.Fatal(err)
+	}
+	if _, got, err := socket.Read(ctx); err != nil || string(got) != "nas.home.example.test:8080 hello" {
+		t.Fatalf("%q, %v", got, err)
+	}
+}
+
+type roundTripper func(*http.Request) (*http.Response, error)
+
+func (f roundTripper) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
 
 func TestAbsoluteURIForALeaseHostIsRefused(t *testing.T) {
 	lan := &lanTestSource{}

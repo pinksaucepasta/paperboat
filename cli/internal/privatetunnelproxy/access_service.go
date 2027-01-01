@@ -71,7 +71,7 @@ func (e *ConfiguratorError) Unwrap() error { return e.Err }
 
 // Start owns the listener and discovery retries. A discovery outage leaves
 // system settings untouched; PACURL reports ready only after a valid snapshot
-// has been published and installed. Platform installation failures are errors.
+// has been published and installed, which it is only while it sends something to the proxy. Platform installation failures are errors.
 func (s *AccessService) Start(ctx context.Context) error {
 	if s == nil || ctx == nil {
 		return ErrAccessProxyInvalid
@@ -116,7 +116,7 @@ func (s *AccessService) Start(ctx context.Context) error {
 			return errors.Join(err, ctx.Err(), context.Cause(ctx), proxy.Close())
 		}
 		observePrivateAccessAttempt(runContext, err)
-	} else if recoverFirst {
+	} else if recoverFirst || proxy.idle() {
 		pacURL = ""
 	} else if err := s.config.Configurator.Install(ctx, pacURL); err != nil {
 		if !noDesktop(err) {
@@ -241,7 +241,18 @@ func (s *AccessService) monitor(ctx context.Context, proxy *AccessProxy, done ch
 		if next == "" {
 			next, err = proxy.publishPAC(attempt, current)
 		}
-		if err == nil && next != current {
+		switch {
+		case err != nil:
+		case proxy.idle(): // the user's own setting is back; an open browser sees that at once, like any change of it
+			if current != "" || recoverInstall {
+				if err = s.config.Configurator.Remove(attempt); err == nil {
+					s.mu.Lock()
+					s.pacURL = ""
+					s.mu.Unlock()
+					pending, recoverInstall = "", false
+				}
+			}
+		case next != current:
 			pending = next
 			if current == "" {
 				if recoverInstall {

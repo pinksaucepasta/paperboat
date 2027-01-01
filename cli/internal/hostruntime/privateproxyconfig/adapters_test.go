@@ -212,6 +212,14 @@ func (r *macMutationRunner) Run(_ context.Context, _ string, args ...string) ([]
 		}
 		r.written[args[1]] = true
 	}
+	if args[0] == "-l" { // osascript with clearMacPAC
+		for i := range r.services {
+			if r.services[i].Name == args[4] {
+				r.services[i].URL = ""
+			}
+		}
+		return nil, nil
+	}
 	for i := range r.services {
 		s := &r.services[i]
 		if s.Name != args[1] {
@@ -424,7 +432,6 @@ func TestManagerMacLeavesCompanyPACInPlace(t *testing.T) {
 	if err := m.Remove(ctx); err != nil {
 		t.Fatal(err)
 	}
-	// macOS keeps the last URL of a disabled auto-proxy; Matches ignores it.
 	restored := []macService{company, {Name: "Ethernet", URL: "http://old.example/p.pac", Enabled: false}, {Name: "USB", URL: pac, Enabled: true}}
 	if !reflect.DeepEqual(r.services, restored) || r.written["Wi-Fi"] {
 		t.Fatalf("restore: services=%+v written=%v", r.services, r.written)
@@ -499,7 +506,7 @@ func TestManagerMacInstallsFromTheJournaledSnapshot(t *testing.T) {
 	if err := m.Remove(ctx); err != nil {
 		t.Fatal(err)
 	}
-	restored := []macService{turnedOff, noURL, {Name: "Ethernet", URL: pac, Enabled: false}}
+	restored := []macService{turnedOff, noURL, {Name: "Ethernet"}} // its PAC address is gone too
 	if !reflect.DeepEqual(r.services, restored) || r.written["Wi-Fi"] || r.written["Thunderbolt"] {
 		t.Fatalf("restore: services=%+v written=%v", r.services, r.written)
 	}

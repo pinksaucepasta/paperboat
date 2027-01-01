@@ -4,11 +4,11 @@ package machineguard
 
 import (
 	"context"
-	"errors"
 	"fmt"
-	"net"
+	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
 	"os"
 	"os/exec"
 	"strconv"
@@ -25,13 +25,13 @@ const openBrowserIP = "203.0.113.7"
 // The real system setting and a browser that has been open for a while: its page goes through the exit node soon after that
 // is turned on, through another one once that is chosen, and directly after it is turned off; so does a new tab.
 func TestOpenBrowserFollowsTheExitNode(t *testing.T) {
-	t.Run("Chrome", func(t *testing.T) { followsTheExitNode(t, (*browsertest.Site).OpenChrome, nil) })
+	t.Run("Chrome", func(t *testing.T) { followsTheExitNode(t, browsertest.NewSite, (*browsertest.Site).OpenChrome, nil) })
 	t.Run("Safari", func(t *testing.T) {
-		followsTheExitNode(t, (*browsertest.Site).OpenSafari, (*browsertest.Site).NewSafariTab)
+		followsTheExitNode(t, browsertest.NewPlainSite, (*browsertest.Site).OpenSafari, (*browsertest.Site).NewSafariTab)
 	})
 }
 
-func followsTheExitNode(t *testing.T, open, newTab func(*browsertest.Site, testing.TB)) {
+func followsTheExitNode(t *testing.T, newSite func(testing.TB, string) *browsertest.Site, open func(*browsertest.Site, testing.TB), newTab func(*browsertest.Site, testing.TB, string)) {
 	uid, _ := strconv.Atoi(os.Getenv("SUDO_UID"))
 	if os.Getenv("GITHUB_ACTIONS") != "true" || os.Geteuid() != 0 || uid == 0 {
 		t.Skip("setting the proxy needs root on a CI machine")
@@ -40,7 +40,10 @@ func followsTheExitNode(t *testing.T, open, newTab func(*browsertest.Site, testi
 		t.Fatalf("%v: %s", err, out)
 	}
 	t.Cleanup(func() { _ = exec.Command("/sbin/ifconfig", "lo0", "-alias", openBrowserIP).Run() })
-	site := browsertest.NewSite(t, openBrowserIP)
+	site := newSite(t, openBrowserIP)
+	real := ofThisComputer // the site is; Safari may use the guard's proxy a while longer after the exit node is off
+	ofThisComputer = func(netip.Addr) bool { return false }
+	t.Cleanup(func() { ofThisComputer = real })
 	on, other := exitPAC(site.Proxy(t, browsertest.Exit)), exitPAC(site.Proxy(t, browsertest.OtherExit))
 
 	state := t.TempDir()
@@ -69,7 +72,6 @@ func followsTheExitNode(t *testing.T, open, newTab func(*browsertest.Site, testi
 			t.Fatal(err)
 		}
 	}
-	register(directPAC)
 	open(site, t)
 	if _, err := site.WaitNext(browsertest.Tick, browsertest.Direct, 3, 2*time.Minute); err != nil {
 		t.Fatal(err)
@@ -78,7 +80,7 @@ func followsTheExitNode(t *testing.T, open, newTab func(*browsertest.Site, testi
 	for _, step := range []struct{ name, body, way, left string }{
 		{"on", on, browsertest.Exit, browsertest.Direct},
 		{"another", other, browsertest.OtherExit, browsertest.Exit},
-		{"off", directPAC, browsertest.Direct, browsertest.OtherExit},
+		{"off", "", browsertest.Direct, browsertest.OtherExit},
 		{"on again", on, browsertest.Exit, browsertest.Direct},
 	} {
 		downloads, sockets := site.Started(browsertest.Download, step.way), site.Started(browsertest.Socket, step.way)
@@ -95,11 +97,20 @@ func followsTheExitNode(t *testing.T, open, newTab func(*browsertest.Site, testi
 			t.Fatalf("exit node %s: %d requests still went the %s way", step.name, late, step.left)
 		}
 		if newTab != nil {
-			tabs := site.Started(browsertest.Tab, step.way)
-			newTab(site, t)
-			if _, err := site.WaitNext(browsertest.Tab, step.way, tabs, 15*time.Second); err != nil {
-				t.Fatalf("exit node %s: a new tab: %v", step.name, err)
+			hosts := []string{"", "203.0.113.201"} // the site's name, and an address that is nowhere but behind the exit node
+			if step.way == browsertest.Direct {
+				hosts = hosts[:1]
 			}
+			for _, host := range hosts {
+				tabs := site.Started(browsertest.Tab, step.way)
+				newTab(site, t, host)
+				if _, err := site.WaitNext(browsertest.Tab, step.way, tabs, 15*time.Second); err != nil {
+					t.Fatalf("exit node %s: a new tab, %s: %v", step.name, host, err)
+				}
+			}
+		}
+		if err := leaseProxyLeftover(state); (err != nil) != (step.body != "") {
+			t.Fatalf("exit node %s: the system setting from before: %v", step.name, err)
 		}
 		if step.name != "on" {
 			continue // from here on they run through the exit node, whose streams hostd ends; there is none here
@@ -119,23 +130,28 @@ func exitPAC(proxy string) string {
 		"  var proxy = \"PROXY " + proxy + "\";\n  return proxy;\n  return 'DIRECT';\n}\n"
 }
 
-// The guard's proxy gives a program's connection to the proxy of its user, as that user; a user without a PAC goes directly,
-// also as itself, and one whose daemon is away nowhere.
+// The guard's proxy gives a program's connection to the proxy of its user; a user without a PAC goes directly, but not to this
+// computer's own services, and one whose daemon is away nowhere.
 func TestSystemProxyKeepsUsersApart(t *testing.T) {
 	uid := os.Getenv("SUDO_UID")
 	if os.Getenv("GITHUB_ACTIONS") != "true" || os.Geteuid() != 0 || uid == "" {
-		t.Skip("takes the identity of users: root on a CI machine")
+		t.Skip("connects as two users: root on a CI machine")
 	}
-	site := func(name string) string { // answers with its name and the user who connects
-		server := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			tuple, err := clientTuple(r.Context().Value(leaseConnKey{}).(net.Conn))
-			owner, ownerErr := attributeOwner(tuple, platformLookupOwners)
-			fmt.Fprintf(w, "%s %d %v", name, owner, errors.Join(err, ownerErr))
+	site := func(name string) string {
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.Method != http.MethodConnect {
+				_, _ = io.WriteString(w, name)
+				return
+			}
+			conn, buffered, err := http.NewResponseController(w).Hijack()
+			if err != nil {
+				return
+			}
+			defer conn.Close()
+			_, _ = io.WriteString(conn, "HTTP/1.1 200 OK\r\n\r\n")
+			_, _ = http.ReadRequest(buffered.Reader)
+			_, _ = fmt.Fprintf(conn, "HTTP/1.1 200 OK\r\nContent-Length: %d\r\nConnection: close\r\n\r\n%s", len(name), name)
 		}))
-		server.Config.ConnContext = func(ctx context.Context, c net.Conn) context.Context {
-			return context.WithValue(ctx, leaseConnKey{}, c)
-		}
-		server.Start()
 		t.Cleanup(server.Close)
 		return server.Listener.Addr().String()
 	}
@@ -148,8 +164,8 @@ func TestSystemProxyKeepsUsersApart(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(stop)
-	get := func(user string) string {
-		out, _ := exec.Command("/usr/bin/sudo", "-n", "-u", "#"+user, "/usr/bin/curl", "-s", "-m", "10", "--noproxy", "", "-x", "http://"+systemProxyAddress, "http://"+direct+"/").Output()
+	get := func(user, way string) string {
+		out, _ := exec.Command("/usr/bin/sudo", "-n", "-u", "#"+user, "/usr/bin/curl", way, "-m", "10", "--noproxy", "", "-x", "http://"+systemProxyAddress, "http://"+direct+"/").Output()
 		return string(out)
 	}
 	set := func(body string) {
@@ -161,17 +177,23 @@ func TestSystemProxyKeepsUsersApart(t *testing.T) {
 	}
 	check := func(when, user, want string) {
 		t.Helper()
-		if got := get(user); got != want {
-			t.Fatalf("%s, user %s: %q, want %q", when, user, got, want)
+		for _, way := range []string{"-sf", "-sfp"} { // a plain request, and CONNECT
+			if got := get(user, way); got != want {
+				t.Fatalf("%s, user %s, curl %s: %q, want %q", when, user, way, got, want)
+			}
 		}
 	}
-	check("nobody has a PAC", uid, "direct "+uid+" <nil>")
+	check("a service of this computer", uid, "")
+	real := ofThisComputer
+	ofThisComputer = func(netip.Addr) bool { return false }
+	t.Cleanup(func() { ofThisComputer = real })
+	check("nobody has a PAC", uid, "direct")
 	if got := g.leasePACFor(0); got != directPAC {
 		t.Fatalf("the system's PAC while nobody has one: %s", got)
 	}
 	set(exitPAC(proxy))
-	check("one user has", uid, "proxy "+uid+" <nil>")
-	check("one user has", "0", "direct 0 <nil>")
+	check("one user has", uid, "proxy")
+	check("one user has", "0", "direct")
 	if got := g.leasePACFor(0); !strings.Contains(got, "PROXY "+systemProxyAddress) || strings.Contains(got, proxy) {
 		t.Fatalf("the system's PAC: %s", got)
 	}
@@ -179,5 +201,5 @@ func TestSystemProxyKeepsUsersApart(t *testing.T) {
 	g.dropLeasePAC(conn)
 	g.mu.Unlock()
 	check("its daemon is away", uid, "")
-	check("its daemon is away", "0", "direct 0 <nil>")
+	check("its daemon is away", "0", "direct")
 }
