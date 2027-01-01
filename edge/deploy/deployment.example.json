@@ -18,6 +18,5 @@
   "runtime_base_domain": "runtime.example.test",
   "control_interval": 5000000000,
   "control_timeout": 5000000000,
-  "max_body_bytes": 104857600,
   "max_header_bytes": 32768
 }

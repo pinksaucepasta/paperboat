@@ -139,7 +139,7 @@ func TestSharedTLSHoldEndsWhenTheClientLeaves(t *testing.T) {
 func TestHTTPRouteHoldIsBounded(t *testing.T) {
 	routes := route.NewRegistry()
 	policy, err := New(Config{TunnelBaseDomain: "tunnels.example.test", RuntimeBaseDomain: "runtime.example.test",
-		MaxHeaderBytes: 4096, MaxBodyBytes: 4096, Routes: routes, RouteGrace: func() time.Duration { return 2 * time.Second }}, http.NotFoundHandler())
+		MaxHeaderBytes: 4096, Routes: routes, RouteGrace: func() time.Duration { return 2 * time.Second }}, http.NotFoundHandler())
 	if err != nil {
 		t.Fatal(err)
 	}

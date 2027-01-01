@@ -49,15 +49,16 @@ type Config struct {
 	BrowserTerminalHub *BrowserTerminalHub
 	// Throttles holds the browser terminals' per-workspace cap and the allowance's bucket for their file transfers (the registry's; nil
 	// paces nothing). RuntimeUsage counts the file transfers (nil counts nothing).
-	Throttles                *Throttles
-	RuntimeUsage             IngressUsage
-	InspectorAccess          *InspectorEdgeAccess
-	TunnelBaseDomain         string
-	RuntimeCarrierTransport  http.RoundTripper
-	RuntimeBaseDomain        string
-	TrustedProxies           []*net.IPNet
-	MaxHeaderBytes           int64
-	MaxBodyBytes             int64
+	Throttles               *Throttles
+	RuntimeUsage            IngressUsage
+	InspectorAccess         *InspectorEdgeAccess
+	TunnelBaseDomain        string
+	RuntimeCarrierTransport http.RoundTripper
+	RuntimeBaseDomain       string
+	TrustedProxies          []*net.IPNet
+	MaxHeaderBytes          int64
+	// MaxRequestBytes is the largest request body the server lets through this edge (DataCarrierRouteRegistry.MaxRequestBytes); 0 is no limit.
+	MaxRequestBytes          func() int64
 	BodyIdleTimeout          time.Duration // cut an upload after this long without body bytes; zero never
 	Routes                   RouteMatcher
 	PrivateAccessConnections *PrivateAccessConnectionRegistry
@@ -129,7 +130,7 @@ const (
 )
 
 func New(config Config, next http.Handler) (*Policy, error) {
-	if next == nil || (!config.SelfHosted || config.BrowserAccess != nil) && (config.TunnelBaseDomain == "" || config.RuntimeBaseDomain == "") || config.MaxHeaderBytes < 1024 || config.MaxBodyBytes < 1 {
+	if next == nil || (!config.SelfHosted || config.BrowserAccess != nil) && (config.TunnelBaseDomain == "" || config.RuntimeBaseDomain == "") || config.MaxHeaderBytes < 1024 {
 		return nil, http.ErrNotSupported
 	}
 	if config.BrowserAccess != nil && config.BrowserAccess.NavigationGated == nil && config.NavigationGated != nil {
@@ -370,8 +371,7 @@ func configureProxyDiagnostics(proxy *httputil.ReverseProxy, observe func(contex
 		var tooLarge *http.MaxBytesError
 		if errors.As(err, &tooLarge) {
 			// A chunked or unknown-length body ran past the cap mid-stream: the same answer as a declared one.
-			writer.Header().Set("X-Paperboat-Error", "request_body_too_large")
-			writeErrorPage(writer, http.StatusRequestEntityTooLarge, "")
+			writeRequestTooLarge(writer, request, tooLarge.Limit)
 			return
 		}
 		if errors.Is(err, ErrRuntimeRouteResponseHeaderTimeout) {
@@ -680,9 +680,12 @@ func (p *Policy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		writeIPRestricted(w, r)
 		return
 	}
-	if r.ContentLength > p.config.MaxBodyBytes {
-		w.Header().Set("X-Paperboat-Error", "request_body_too_large")
-		writeErrorPage(w, http.StatusRequestEntityTooLarge, "")
+	maxRequest := int64(0)
+	if p.config.MaxRequestBytes != nil {
+		maxRequest = p.config.MaxRequestBytes()
+	}
+	if maxRequest > 0 && r.ContentLength > maxRequest {
+		writeRequestTooLarge(w, r, maxRequest)
 		return
 	}
 	clientIP := p.clientIP(r)
@@ -836,7 +839,9 @@ func (p *Policy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		// request.Body never matched and the idle fallback (cutIdle) was dead code.
 		r = r.WithContext(context.WithValue(r.Context(), idleBodyKey{}, idle))
 	}
-	r.Body = http.MaxBytesReader(w, r.Body, p.config.MaxBodyBytes)
+	if maxRequest > 0 && r.Body != nil {
+		r.Body = http.MaxBytesReader(w, r.Body, maxRequest)
+	}
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	if isAppRouteKind(expectedKind) { // the app's response gets its headers per route (appResponseHeaders)
 		r = r.WithContext(context.WithValue(r.Context(), appRouteKey{}, appRoute{gated: matched.Rule.AccessMode != "public" || navigationGated, temporary: matched.Rule.Temporary}))

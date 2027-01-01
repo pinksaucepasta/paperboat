@@ -31125,7 +31125,7 @@
         ],
         "responses": {
           "200": {
-            "description": "Heartbeat recorded. The answer carries the byte pacing the edge applies (T11).",
+            "description": "Heartbeat recorded. The answer carries the byte limits the edge applies (T11).",
             "content": {
               "application/json": {
                 "schema": {
@@ -31140,7 +31140,8 @@
                       "additionalProperties": false,
                       "required": [
                         "publication",
-                        "account"
+                        "account",
+                        "max_request_bytes"
                       ],
                       "properties": {
                         "publication": {
@@ -31176,6 +31177,11 @@
                               "type": "integer"
                             }
                           }
+                        },
+                        "max_request_bytes": {
+                          "type": "integer",
+                          "format": "int64",
+                          "description": "The largest body of one request; 0 is no limit."
                         }
                       }
                     }

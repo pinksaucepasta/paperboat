@@ -1,5 +1,5 @@
-// Package edgelimits is the edge's byte pacing on public ingress: how fast one publication and one account
-// may move bytes on one edge process. It shapes and never refuses: popularity is not abuse, so requests and
+// Package edgelimits is the edge's byte limits on public ingress: how fast one publication and one account
+// may move bytes on one edge process, and how large one request body may be. Pacing shapes and never refuses: popularity is not abuse, so requests and
 // connections are not counted here (floods are stopped per client IP, and the plan's bandwidth allowance is
 // the user-facing limit). The server sends the one set to every edge in its heartbeat answer.
 package edgelimits
@@ -24,6 +24,8 @@ type Limit struct {
 type IngressLimits struct {
 	Publication Limit `json:"publication"`
 	Account     Limit `json:"account"`
+	// MaxRequestBytes is the largest body of one request; 0 is no limit.
+	MaxRequestBytes int64 `json:"max_request_bytes"`
 }
 
 // Default is the set used until the server sends one, and the server's own default. One publication's byte
@@ -32,6 +34,8 @@ func Default() IngressLimits {
 	return IngressLimits{
 		Publication: Limit{BytesPerSecond: 24 << 20, ByteBurst: 1 << 20},
 		Account:     Limit{BytesPerSecond: 32 << 20, ByteBurst: 1 << 20},
+
+		MaxRequestBytes: 2_000_000_000,
 	}
 }
 
@@ -46,6 +50,9 @@ func (l Limit) validate() error {
 // publication's. The zero byte limits (both) mean no pacing: a customer-owned edge is sent the zero set, since
 // every cap is Paperboat's limit on hosted traffic and the edge enforces only what it is told.
 func (l IngressLimits) Validate() error {
+	if l.MaxRequestBytes < 0 {
+		return ErrInvalid
+	}
 	if l.Publication == (Limit{}) && l.Account == (Limit{}) {
 		return nil
 	}

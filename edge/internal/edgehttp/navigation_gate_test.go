@@ -78,7 +78,7 @@ func TestFreeNavigationGateOnAPublicTunnelRoute(t *testing.T) {
 		lastAssertion = request.Header.Get("Paperboat-Visitor-Assertion")
 		return &http.Response{StatusCode: http.StatusOK, Header: http.Header{}, Body: io.NopCloser(strings.NewReader("ok")), Request: request}, nil
 	})
-	policy, err := NewGatewayWithTransports(Config{TunnelBaseDomain: "tunnels.example.test", RuntimeBaseDomain: "runtime.example.test", MaxHeaderBytes: 8192, MaxBodyBytes: 4096, Routes: routes,
+	policy, err := NewGatewayWithTransports(Config{TunnelBaseDomain: "tunnels.example.test", RuntimeBaseDomain: "runtime.example.test", MaxHeaderBytes: 8192, Routes: routes,
 		BrowserAccess:   &BrowserAccess{Authority: authority},
 		NavigationGated: func(h string) bool { return h == host }},
 		"127.0.0.1:1", canonical)
@@ -172,7 +172,7 @@ func TestEndedSessionSignsInAgainOnAGatedRoute(t *testing.T) {
 		calls++
 		return &http.Response{StatusCode: http.StatusOK, Header: http.Header{}, Body: io.NopCloser(strings.NewReader("ok")), Request: request}, nil
 	})
-	policy, err := NewGatewayWithTransports(Config{TunnelBaseDomain: "tunnels.example.test", RuntimeBaseDomain: "runtime.example.test", MaxHeaderBytes: 8192, MaxBodyBytes: 4096, Routes: routes,
+	policy, err := NewGatewayWithTransports(Config{TunnelBaseDomain: "tunnels.example.test", RuntimeBaseDomain: "runtime.example.test", MaxHeaderBytes: 8192, Routes: routes,
 		BrowserAccess:   &BrowserAccess{Authority: authority},
 		NavigationGated: func(h string) bool { return h == host }},
 		"127.0.0.1:1", canonical)

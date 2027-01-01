@@ -191,6 +191,8 @@ Something wrong? `pb tunnel doctor web` and `pb tunnel logs web --follow`. The [
 
 `pb edge list` and `pb relay list` show what your workspace uses. A workspace's tunnels run either on Paperboat's edges or on yours, never a mix; stop active tunnels before you switch. On your own edges a web tunnel needs your own domain. A workspace can have up to 32 tunnel edges, 32 relays and 64 nodes.
 
+Through Paperboat's edges one upload can be at most 2 GB. Through your own edges, and on a self-hosted server, there is no limit.
+
 ## In the web console
 
 Open **Tunnels** and click **New tunnel**. Choose **Web app** or **TCP / UDP**, fill in **Port**, **Who can open it**, **Address** and **Keep it running**, then click **Create tunnel**.

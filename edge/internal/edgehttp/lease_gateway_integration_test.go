@@ -52,7 +52,6 @@ func TestGatewayRoutesTemporaryTunnelToCarrierTransport(t *testing.T) {
 		TunnelBaseDomain:  "tunnels.example.test",
 		RuntimeBaseDomain: "runtime.example.test",
 		MaxHeaderBytes:    4096,
-		MaxBodyBytes:      4096,
 		Routes:            routes,
 		RequestID:         func() string { return "tunnel-live-request" },
 	}, "127.0.0.1:1", transport)
@@ -123,7 +122,7 @@ func TestGatewayCarriesGRPCTEHeaderAndTrailersOverHTTP2(t *testing.T) {
 	}
 	gateway, err := NewGatewayWithTransports(Config{
 		TunnelBaseDomain: "tunnels.example.test", RuntimeBaseDomain: "runtime.example.test",
-		MaxHeaderBytes: 4096, MaxBodyBytes: 4096, Routes: routes,
+		MaxHeaderBytes: 4096, Routes: routes,
 		RequestID: func() string { return "grpc-request" },
 	}, "127.0.0.1:1", transport)
 	if err != nil {

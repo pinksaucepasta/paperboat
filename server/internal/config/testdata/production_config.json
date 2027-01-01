@@ -36,7 +36,8 @@
   "account": {
    "bytes_per_second": 33554432,
    "byte_burst": 1048576
-  }
+  },
+  "max_request_bytes": 2000000000
  },
  "local_access_base_domain": "local-example.test",
  "ssh_endings": [
