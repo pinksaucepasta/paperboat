@@ -23,8 +23,8 @@ interface Props {
   compare?: string[]
   /** What people do with it: three or four short scenes. */
   uses: { title: string; text: string }[]
-  /** The commands that matter, each with what it does. Every one is checked against the CLI. */
-  commands: [string, string][]
+  /** The commands that matter, each with what it does. Every one is checked against the CLI. Only where people do type them. */
+  commands?: [string, string][]
   /** The heading over the page's rows. */
   how?: string
 }
@@ -86,7 +86,7 @@ const schema = [
       <div class="rows"><slot /></div>
     </section>
 
-    <section class="wrap f-block" aria-labelledby="cli-title">
+    {commands && <section class="wrap f-block" aria-labelledby="cli-title">
       <div class="d-head">
         <h2 class="d-title" id="cli-title">From the command line.</h2>
         <p>The commands you'll reach for most:</p>
@@ -99,7 +99,7 @@ const schema = [
           <dd>{what}</dd>
         </div>)}
       </dl>
-    </section>
+    </section>}
 
     <div class="f-block">
       <Faq items={faq} display />

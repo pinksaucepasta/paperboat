@@ -40,14 +40,6 @@ const uses = [
     text: "Keep a tunnel open in one tab and its requests in another while you test.",
   },
 ]
-
-const commands: [string, string][] = [
-  ["pb machine add --name build-02", "Add a machine, like Add machine in the console"],
-  ["pb connect studio --session build", "Attach to a shell you opened in the console"],
-  ["pb 3000", "Start a tunnel the console shows"],
-  ["pb env set STRIPE_KEY", "Set a secret, as in the ENV page"],
-  ["pb team activity acme --since 1h", "Read the last hour of activity"],
-]
 ---
 
 <Feature
@@ -58,7 +50,6 @@ const commands: [string, string][] = [
   faq={faq}
   related={["terminal", "tunnels", "teams"]}
   uses={uses}
-  commands={commands}
 >
   <p slot="lede">Open a terminal, check a tunnel, approve a file or change who can reach what, from any browser.</p>
 

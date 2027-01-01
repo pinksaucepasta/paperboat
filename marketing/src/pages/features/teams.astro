@@ -59,18 +59,6 @@ const uses = [
   },
 ]
 
-const commands: [string, string][] = [
-  [
-    "pb policy explain --src user:maya@acme.com --dst machine:db --action exec",
-    "Ask why someone can or can't do something",
-  ],
-  ["pb policy explain --dst machine:db --action terminal", "See who can open a terminal on a machine"],
-  ["pb policy test", "Run the tests in your rules"],
-  ["pb team invite acme maya@acme.com --generation 7", "Invite someone to the team"],
-  ["pb team role acme maya auditor --generation 8", "Change their role"],
-  ["pb team activity acme --since 1h", "Read the last hour of the audit log"],
-]
-
 const permissions: [string, boolean][] = [
   ["Terminal", true],
   ["Commands", true],
@@ -90,7 +78,6 @@ const permissions: [string, boolean][] = [
   related={["recordings", "ssh", "private-access"]}
   compare={["teleport", "tailscale", "netbird"]}
   uses={uses}
-  commands={commands}
 >
   <p slot="lede">
     Zero-trust access: being on the network gives nothing, and what no rule allows is denied. Give each person a

@@ -3,10 +3,8 @@
  * Seven features on a three-column grid, each with its picture on a colour field: pb's own output, the console and the
  * phone app, all with sample data.
  */
-import { Image } from "astro:assets"
 import Icon from "./Icon.astro"
-import env from "../assets/cards/env.png"
-import phoneFiles from "../assets/apps/android-files.png"
+import Window from "./Window.astro"
 import { localDomain, tunnelDomain } from "../site"
 
 const addresses = [
@@ -19,9 +17,23 @@ const requests = [
   ["GET", "/", "200"],
   ["GET", "/api/session", "200"],
 ]
-const devices = [
-  ["printer", "Office printer", `printer.homelab.${localDomain}`],
-  ["hard-drives", "NAS", `nas.homelab.${localDomain}`],
+const variables = [
+  ["API_KEY", "homelab only"],
+  ["DATABASE_URL", "All your machines"],
+  ["SMTP_PASSWORD", "All your machines"],
+  ["STRIPE_SECRET_KEY", "All your machines"],
+]
+const services = [
+  ["desktop", "printer", "192.168.1.30 via homelab"],
+  ["desktop", "nas", "192.168.1.20 via homelab"],
+  ["app-window", "jellyfin", "Port 8096 via homelab"],
+]
+const inbox = [
+  ["file-pdf", "report.pdf", "1.5 MB · 5 minutes ago"],
+  ["file-archive", "backup.tar.gz", "80 MB · 3 hours ago"],
+  ["folder", "photos", "24 items · 4 hours ago"],
+  ["image", "IMG_2041.jpg", "3.2 MB · 6 hours ago"],
+  ["file-text", "notes.md", "4.2 KB · 7 hours ago"],
 ]
 ---
 
@@ -100,14 +112,22 @@ rolling out  <span class="ok">━━━━━━━━━━━━</span><span c
       <a class="d-link" href="/features/files/">Files <Icon name="arrow-right" class="link-arrow" /></a>
     </div>
     <div class="art g-sage files-art">
-      <div class="term send">
-        <div class="d-dots"><i></i><i></i><i></i><span class="d-mono">nas</span></div>
-        <pre><span class="dim">you@nas ~</span> pb send report.pdf pixel
-Sending to pixel (app)
-report.pdf: delivered to pixel</pre>
-      </div>
       <div class="phone">
-        <Image src={phoneFiles} width={270} densities={[1, 2]} alt="Files in the Android app, and one on its way to the NAS" />
+        <div class="screen">
+          <p class="app-title"><Icon name="list" size={18} /> Files</p>
+          <p class="app-label">Transfers</p>
+          <div class="sending">
+            <Icon name="file" size={18} />
+            <span>holiday.mp4<small>To nas · Sending · 65%</small><i></i></span>
+          </div>
+          <p class="app-label">Inbox</p>
+          <ul>
+            {inbox.map(([icon, name, detail]) => <li>
+              <Icon name={icon} size={18} />
+              <span>{name}<small>{detail}</small></span>
+            </li>)}
+          </ul>
+        </div>
       </div>
     </div>
   </article>
@@ -120,18 +140,14 @@ report.pdf: delivered to pixel</pre>
         <a class="d-link" href="/features/env/">ENV <Icon name="arrow-right" class="link-arrow" /></a>
       </div>
     </div>
-    <div class="art g-ridge overlap-art">
-      <Image
-        class="panel"
-        src={env}
-        width={380}
-        densities={[1, 2]}
-        alt="Variables in the console, their values hidden"
-      />
-      <div class="term over">
-        <pre><span class="prompt">$</span> pb env set STRIPE_SECRET_KEY
-Set STRIPE_SECRET_KEY for all your machines.</pre>
-      </div>
+    <div class="art g-ridge column-art">
+      <Window title="Variables" action="Add variable">
+        {variables.map(([name, scope]) => <li>
+          <span class="w-name d-mono">{name}<small>{scope}</small></span>
+          <span class="w-dim">••••••</span>
+          <span class="w-dim"><Icon name="dots-three-vertical" size={16} /></span>
+        </li>)}
+      </Window>
     </div>
   </article>
 
@@ -149,9 +165,7 @@ Set STRIPE_SECRET_KEY for all your machines.</pre>
         ["Your home", "198.51.100.7"],
       ].map(([where, address], i) => (
         <>
-          {i === 1 && <div class="term">
-            <pre><span class="prompt">$</span> pb exit use homelab</pre>
-          </div>}
+          {i === 1 && <p class="through"><Icon name="signpost" size={16} /> Exit node: homelab</p>}
           <div class="browser site">
             <div class="url"><i></i><code>What websites see</code></div>
             <p>
@@ -174,15 +188,14 @@ Set STRIPE_SECRET_KEY for all your machines.</pre>
       </div>
     </div>
     <div class="art g-dunes column-art">
-      <div class="term wraps">
-        <pre><span class="prompt">$</span> pb service publish homelab 80 \
-    --name printer --on 192.168.1.30
-Published port 80 of 192.168.1.30: printer.</pre>
-      </div>
-      {devices.map(([icon, what, address]) => <div class="glass device">
-        <Icon name={icon} size={22} />
-        <span>{what}<small class="d-mono">{address}</small></span>
-      </div>)}
+      <Window title="Services" action="New service">
+        {services.map(([icon, name, target]) => <li>
+          <Icon name={icon} size={18} />
+          <span class="w-name"
+            >{name}<small>{target}</small><small class="d-mono">{name}.homelab.{localDomain}</small></span
+          >
+        </li>)}
+      </Window>
     </div>
   </article>
 </div>
@@ -419,80 +432,81 @@ Published port 80 of 192.168.1.30: printer.</pre>
     min-height: 380px;
   }
 
-  .send {
-    position: absolute;
-    z-index: 1;
-    left: 32px;
-    bottom: 44px;
-    width: min(420px, 58%);
-  }
-
-  .send pre {
-    font-size: var(--text-small);
-  }
-
   /* A phone at its real proportions; what does not fit leaves at the bottom of the field. */
   .phone {
     position: absolute;
     top: 32px;
-    right: 36px;
-    width: 286px;
+    left: 50%;
+    translate: -50%;
+    width: 290px;
     padding: 9px;
     background: #101114;
     border-radius: 42px;
     box-shadow: 0 24px 60px rgb(0 10 30 / 0.45);
   }
 
-  .phone img {
-    display: block;
-    width: 100%;
-    height: auto;
+  .screen {
+    height: 520px;
+    padding: 18px 16px;
     border-radius: 34px;
+    background: var(--ground);
+    font-size: var(--text-small);
+    color: var(--ink);
   }
 
-  .overlap-art {
-    display: flex;
-    flex-direction: column;
-    justify-content: center;
-    padding: var(--s4);
-  }
-
-  .panel {
-    width: 100%;
-    height: auto;
-    border-radius: 9px;
-    box-shadow: 0 16px 40px rgb(0 10 30 / 0.35);
-  }
-
-  .over {
-    position: relative;
-    width: 96%;
-    margin: -16px 0 0 auto;
-  }
-
-  .over pre,
-  .wraps pre {
-    white-space: pre-wrap;
-  }
-
-  .device {
+  .app-title,
+  .sending,
+  .screen li {
     display: flex;
     align-items: center;
-    gap: 12px;
-    padding: 11px 14px;
-    font-weight: 500;
+    gap: 10px;
   }
 
-  .device span {
+  .app-title {
+    font-size: var(--text-body);
+    font-weight: 600;
+  }
+
+  .app-label {
+    margin: 16px 0 6px;
+    font-size: var(--text-tiny);
+    color: var(--fog);
+  }
+
+  .sending span,
+  .screen li span {
+    display: grid;
+    flex: 1;
     min-width: 0;
   }
 
-  .device small {
-    display: block;
+  .screen small {
     font-size: var(--text-tiny);
-    font-weight: 400;
     color: var(--fog);
-    overflow-wrap: anywhere;
+  }
+
+  .sending i {
+    height: 3px;
+    margin-top: 6px;
+    background: linear-gradient(90deg, var(--cobalt) 65%, var(--rule) 65%);
+  }
+
+  .screen li {
+    padding: 8px 0;
+  }
+
+  .through {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    align-self: center;
+    padding: 7px 14px;
+    border-radius: 999px;
+    background: rgb(14 15 17 / 0.92);
+    color: #fff;
+    font-size: var(--text-small);
+    font-weight: 500;
   }
 
   @media (max-width: 900px) {
@@ -531,27 +545,12 @@ Published port 80 of 192.168.1.30: printer.</pre>
       padding-inline: var(--s3);
     }
 
-    .docked pre,
-    .send pre {
+    .docked pre {
       font-size: var(--text-tiny);
     }
 
     .files-art {
       min-height: 460px;
-    }
-
-    .send {
-      left: 12px;
-      right: 12px;
-      bottom: 20px;
-      width: auto;
-    }
-
-    .phone {
-      right: 0;
-      left: 0;
-      width: 220px;
-      margin-inline: auto;
     }
   }
 </style>

@@ -72,7 +72,6 @@ if (placed.length !== features.length) throw new Error("features index: every fe
 const useCaseTints: Record<string, string> = { "ai-agents": "#dfe7ff", teams: "#e7e2ff", homelab: "#dff3e6" }
 const useCaseIcons: Record<string, string> = { "ai-agents": "robot", teams: "users-three", homelab: "house-line" }
 const termArt = [
-  '<span class="dim">you@laptop $</span> pb connect studio',
   '<span class="ok">reattached</span> npm run dev',
   'ready on :3000 <span class="dim">· still running</span>',
 ].join("\n")
@@ -258,8 +257,6 @@ const fleet = Array.from({ length: 32 }, (_, i) => [5, 17, 26].includes(i))
                     <span>maya <Icon name="arrow-right" class="link-arrow" /> db-1</span><em class="bad">denied</em>
                   </div>
                 </div>}
-
-                <code class="cmd d-mono"> <span class="dollar">$</span> {item.command} </code>
               </a>
             </li>
           })}
@@ -454,21 +451,7 @@ const fleet = Array.from({ length: 32 }, (_, i) => [5, 17, 26].includes(i))
     color: var(--fog);
   }
 
-  .cmd {
-    margin-top: auto;
-    padding: 9px 12px;
-    border-radius: 8px;
-    background: var(--surface);
-    font-size: var(--text-tiny);
-    color: #3d4047;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
 
-  .dollar {
-    color: #9a9ca3;
-  }
 
   /* The small pictures. */
   .art {

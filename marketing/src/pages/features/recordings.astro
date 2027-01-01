@@ -48,14 +48,6 @@ const uses = [
     text: "Send a link to one recording. It opens that one, and nothing else of yours.",
   },
 ]
-
-const commands: [string, string][] = [
-  ["pb recordings start", "Record the session you're in"],
-  ["pb recordings list", "See what's been recorded"],
-  ["pb recordings play rec_7k2 --speed 2", "Play one back at twice the speed"],
-  ["pb recordings share rec_7k2 --allow raj@acme.com", "Share one by link"],
-  ["pb recordings export rec_7k2 -o fix.cast", "Save it as an asciicast file"],
-]
 ---
 
 <Feature
@@ -67,7 +59,6 @@ const commands: [string, string][] = [
   related={["terminal", "teams", "console"]}
   compare={["teleport", "diy"]}
   uses={uses}
-  commands={commands}
 >
   <p slot="lede">
     Record a session while you work, then watch it again: in your terminal, in the browser, or at twice the speed.

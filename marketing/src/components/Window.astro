@@ -1,0 +1,116 @@
+---
+/**
+ * A piece of the console or the app, drawn: a heading, its button and its rows, with the same words as the real
+ * screen. Rows are `li` with `.w-name` (a title over a `small` line), then `.w-status`, `.w-dim` or `.w-btn`.
+ */
+import Icon from "./Icon.astro"
+
+interface Props {
+  title: string
+  /** The page's main button, e.g. "Add variable". */
+  action?: string
+  class?: string
+}
+const { title, action, class: className } = Astro.props
+---
+
+<div class:list={["window", className]}>
+  <div class="w-head">
+    <b>{title}</b>
+    {action && <span class="w-btn primary">
+      <Icon name="plus" size={14} />
+      {action}
+    </span>}
+  </div>
+  <ul>
+    <slot />
+  </ul>
+</div>
+
+<style>
+  .window {
+    width: 100%;
+    border-radius: 10px;
+    background: var(--paper);
+    box-shadow: 0 16px 40px rgb(0 10 30 / 0.28);
+    color: var(--ink);
+    text-align: left;
+    font-size: var(--text-small);
+    overflow: hidden;
+  }
+
+  .w-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--s2);
+    min-height: 48px;
+    padding: 8px 14px;
+    border-bottom: 0.5px solid var(--rule);
+  }
+
+  .window :global(li) {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 10px 14px;
+  }
+
+  .window :global(li + li) {
+    border-top: 0.5px solid var(--rule);
+  }
+
+  .window :global(.w-name) {
+    display: grid;
+    min-width: 0;
+    flex: 1;
+    font-weight: 500;
+    overflow-wrap: anywhere;
+  }
+
+  .window :global(.w-name small) {
+    font-weight: 400;
+    font-size: var(--text-tiny);
+    color: var(--fog);
+  }
+
+  .window :global(.w-dim) {
+    color: var(--fog);
+    white-space: nowrap;
+  }
+
+  .window :global(.w-status) {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    white-space: nowrap;
+    color: var(--fog);
+  }
+
+  .window :global(.w-status::before) {
+    content: "";
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: #22a35a;
+  }
+
+  .w-btn,
+  .window :global(.w-btn) {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 5px 10px;
+    border: 0.5px solid var(--rule);
+    border-radius: 7px;
+    font-size: var(--text-tiny);
+    font-weight: 500;
+    white-space: nowrap;
+  }
+
+  .w-btn.primary {
+    border-color: var(--cobalt);
+    background: var(--cobalt);
+    color: #fff;
+  }
+</style>

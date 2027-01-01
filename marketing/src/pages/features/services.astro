@@ -35,14 +35,6 @@ const uses = [
   },
   { title: "One port everywhere", text: "Give the same port a name on all your machines." },
 ]
-
-const commands: [string, string][] = [
-  ["pb service publish homelab 8096 --name jellyfin", "Give a port a name"],
-  ["pb service publish homelab 192.168.1.20 --name nas", "Reach a NAS on homelab's network"],
-  ["pb service publish homelab 192.168.1.0/24 --name home", "Reach every device on that network"],
-  ["pb service ls", "See your services"],
-  ["pb discover homelab", "See what a machine can see"],
-]
 ---
 
 <Feature
@@ -54,7 +46,6 @@ const commands: [string, string][] = [
   related={["private-access", "exit-node", "tunnels"]}
   compare={["tailscale", "netbird", "pangolin"]}
   uses={uses}
-  commands={commands}
 >
   <p slot="lede">
     Publish what runs on a machine, or what that machine can see, and open it by name from your computers and phone. It

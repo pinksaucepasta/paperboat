@@ -112,11 +112,6 @@ for (const [path, html] of pages) {
   if (/\.local\.pprbt\.dev|tunnels\.pprbt\.dev/.test(html)) fail(path, "removed domain")
 }
 
-// Every feature and use-case page shows a real command.
-for (const [path, html] of pages)
-  if (/^\/(features|use-cases)\/[^/]+\/$/.test(path) && !/class="[^"]*\b(sheet|term)\b/.test(html))
-    fail(path, "no command example")
-
 // Claims that must match the server's configuration and the plan table.
 const home = pages.get("/")
 const pricing = text(pages.get("/pricing/")).replace(/\s+/g, " ")

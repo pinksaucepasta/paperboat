@@ -44,15 +44,6 @@ const uses = [
     text: "A team sets a default repository. Each member chooses whether to follow it.",
   },
 ]
-
-const commands: [string, string][] = [
-  ["pb config repository connect https://github.com/ana/dotfiles.git", "Connect the repository your config lives in"],
-  ["pb config sync apply", "Review the changes for this machine, then apply them"],
-  ["pb config status", "See which machines are in sync"],
-  ["pb config conflict show laptop .zshrc", "See a file that changed in both places"],
-  ["pb config conflict resolve laptop .zshrc --keep repository", "Keep one side"],
-  ["pb config sync schema", "Print the sync file's schema, for you or an agent"],
-]
 ---
 
 <Feature
@@ -63,7 +54,6 @@ const commands: [string, string][] = [
   faq={faq}
   related={["env", "recipes", "terminal"]}
   uses={uses}
-  commands={commands}
 >
   <p slot="lede">
     Your shell, editor and tool settings, the same on every machine. They come from a Git repository you own, and by

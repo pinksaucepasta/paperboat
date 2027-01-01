@@ -31,14 +31,6 @@ const uses = [
   { title: "Test from somewhere else", text: "See your site the way a visitor near your server does." },
   { title: "On your phone", text: "Send every app on Android through a machine of yours." },
 ]
-
-const commands: [string, string][] = [
-  ["pb exit offer homelab", "Offer a machine as an exit node"],
-  ["pb exit use homelab", "Browse through it"],
-  ["pb exit status", "See what you are using"],
-  ["pb exit off", "Go back to your own network"],
-  ["pb exit stop homelab", "Stop offering the machine"],
-]
 ---
 
 <Feature
@@ -50,7 +42,6 @@ const commands: [string, string][] = [
   related={["private-access", "services", "teams"]}
   compare={["tailscale", "netbird"]}
   uses={uses}
-  commands={commands}
 >
   <p slot="lede">
     Websites see the address of your machine at home or at work, not the network you happen to be on. No network adapter
