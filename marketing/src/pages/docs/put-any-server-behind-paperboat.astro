@@ -105,11 +105,7 @@ SetEnvIf X-Forwarded-Proto https HTTPS=on
 Proxy100Continue Off`
 
 const frameworks = [
-  [
-    "Vite",
-    "Host allow-list",
-    'server.allowedHosts: [".example.com"], or run the tunnel with --host-header localhost.',
-  ],
+  ["Vite", "Host allow-list", 'server.allowedHosts: [".example.com"], or run the tunnel with --host-header localhost.'],
   [
     "Next.js",
     "Dev origins",
