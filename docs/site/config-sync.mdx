@@ -18,7 +18,14 @@ pb config repository connect https://git.example.com/you/dotfiles.git --name dot
 pb config repository list
 ```
 
-The address can be SSH, HTTPS, HTTP or a folder on this computer. The repository needs at least one commit. SSH and private HTTPS repositories need a credentials file (`--credentials-file`), saved only on this machine.
+The address can be SSH, HTTPS, HTTP or a folder on this computer. It is connected with its branch `main`; for another one add `--branch <name>`. That branch has to exist and needs at least one commit. SSH and private HTTPS repositories need a credentials file (`--credentials-file`), saved only on this machine.
+
+A folder on this computer must be a bare repository. This makes one from a repository you have:
+
+```sh
+git clone --bare ~/dotfiles ~/dotfiles.git
+pb config repository connect ~/dotfiles.git --name dotfiles
+```
 
 ## 2. Choose the files
 
@@ -109,6 +116,8 @@ By default, changes coming from the repository wait for you:
 ```sh
 pb config approve my-server
 ```
+
+One approval covers everything up to the commit it names. What this machine publishes itself needs none; a later change in the repository does.
 
 If a file changed on both sides, nothing is overwritten:
 

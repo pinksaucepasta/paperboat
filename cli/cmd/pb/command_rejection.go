@@ -82,9 +82,9 @@ func (e commandRejection) Error() string {
 	case commandRejectTemporaryDomainTimeout:
 		return "The customer domain did not become ready. Verify the displayed DNS records and certificate status, then retry."
 	case commandRejectConfigRepositoryEmpty:
-		return "The config repository has no commits. Push an initial commit to its sync branch, then retry; config sync does not create the first commit."
+		return "The config repository has no commits. Push an initial commit to its branch " + e.detail + ", then retry; config sync does not create the first commit."
 	case commandRejectConfigRepositoryBranch:
-		return "The config repository does not have the sync branch. Create that branch (or pick the repository's existing branch in the machine configuration), then retry."
+		return "The config repository has no branch " + e.detail + ", the one it is connected with. Create that branch, or connect the repository with the branch it has: `pb config repository connect <address> --branch <name>`. Then retry."
 	case commandRejectConfigRepositoryInvalid:
 		return "The config repository could not be read. Check that it exists and that its saved credentials still work; a local repository must be a bare Git repository at a path without symbolic links. Then retry."
 	case commandRejectConfigRepositoryUnavailable:

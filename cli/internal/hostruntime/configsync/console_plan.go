@@ -33,18 +33,18 @@ func PlanForConsole(ctx context.Context, sourcePath, home, readRoot, credentialR
 	limits := DefaultSourceConfigLimits()
 	machine, err := LoadSourceConfig(sourcePath, limits)
 	if err != nil {
-		return wire.Plan{}, planRefusal(err, "This machine's config-sync.jsonc")
+		return wire.Plan{}, planRefusal(err, request.Branch, "This machine's config-sync.jsonc")
 	}
 	shared, _, err := ReadSharedRepositoryConfig(ctx, readRoot, credentialRoot, RepositoryReadAccess{
 		RepositoryID: request.RepositoryID, CloneURL: request.CloneURL, Branch: request.Branch, Transport: request.Transport,
 		Capability: "repository_contents_read", ExpiresAt: serverclock.Now().Add(time.Minute), SharedConfig: request.SharedConfig,
 	}, limits)
 	if err != nil {
-		return wire.Plan{}, planRefusal(err, "The repository's "+SharedSourceConfigPath)
+		return wire.Plan{}, planRefusal(err, request.Branch, "The repository's "+SharedSourceConfigPath)
 	}
 	effective, err := MergeAssignedConfigs(shared, machine, request.MachineName, home, request.TeamPolicy, request.ReadOnly)
 	if err != nil {
-		return wire.Plan{}, planRefusal(err, "The config sync files together")
+		return wire.Plan{}, planRefusal(err, request.Branch, "The config sync files together")
 	}
 	var changed []byte
 	if request.Mode != "" && effective.Mode != request.Mode {
@@ -88,7 +88,7 @@ func PlanForConsole(ctx context.Context, sourcePath, home, readRoot, credentialR
 }
 
 // planRefusal says what the person fixes; any other failure stays the machine's.
-func planRefusal(err error, file string) error {
+func planRefusal(err error, branch, file string) error {
 	var rule *PathRuleError
 	if errors.As(err, &rule) {
 		return &PlanRefusal{rule.Error()}
@@ -99,7 +99,7 @@ func planRefusal(err error, file string) error {
 	}{
 		{ErrSourceConfigInvalid, file + " is not a valid config sync file. Run `pb config sync validate` on the machine to see why."},
 		{ErrRepositoryEmpty, "The repository has no commits yet, or its branch does not exist. Make a first commit on that branch, then start again."},
-		{ErrRepositoryBranchMissing, "The repository's branch does not exist. Create it, or connect the repository with another branch."},
+		{ErrRepositoryBranchMissing, "The repository has no branch " + branch + ". Create it, or connect the repository with the branch it has."},
 		{ErrRepositoryCredentials, "The machine has no working credentials for this repository. Add them there with `pb config repository credentials set`."},
 		{ErrRepositoryUnavailable, "The machine could not reach the repository. Check that the address works from there."},
 		{ErrRepositoryReadLimit, "The repository is larger than config sync reads. Use a small one that holds only your configuration."},

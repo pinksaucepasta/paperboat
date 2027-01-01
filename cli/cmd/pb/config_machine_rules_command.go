@@ -106,7 +106,7 @@ func checkConfigRepository(ctx context.Context, stateDir, endpoint, transport, b
 		if errors.Is(err, gittransport.ErrAuthenticationRequired) || errors.Is(err, gittransport.ErrAuthorizationFailed) || errors.Is(err, gittransport.ErrRepositoryNotFound) || profile == nil && errors.Is(err, configsync.ErrRepositoryCredentials) {
 			return configSyncRefusal("The repository was not found or refused these credentials. Check the URL, or pass --credentials-file <profile> (the JSON `pb config repository credentials set` reads) for a private repository.")
 		}
-		return configRepositoryReadFailure(err)
+		return configRepositoryReadFailure(err, branch)
 	}
 	return nil
 }

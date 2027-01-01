@@ -521,7 +521,7 @@ func TestConfigSyncProjectionExplainsEmptyRepositoryAndMissingBranch(t *testing.
 	missing := backend.grants["branch"]
 	missing.Branch = "trunk"
 	backend.grants["branch"] = missing
-	for repository, want := range map[string]string{"empty": "no commits", "branch": "does not have the sync branch"} {
+	for repository, want := range map[string]string{"empty": "initial commit to its branch main", "branch": "has no branch trunk"} {
 		_, err := buildConfigSyncProjection(context.Background(), backend, configsync.SourceConfig{}, repository, api.ConfigAssignment{}, configSyncMachineNames{}, shorttemp.Dir(t), "", shorttemp.Dir(t), false)
 		failure := classifyCommandFailure(err)
 		if err == nil || failure.kind != commandRejected || !strings.Contains(commandFailureMessage(err, failure), want) {

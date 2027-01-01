@@ -64,6 +64,13 @@ func (committingReconciler) Reconcile(_ context.Context, root string, remote Rem
 	return PreparedPublication{ExpectedRemoteRevision: remote.Revision, CommitID: hash.String(), HasChanges: true}, nil
 }
 
+type settledReconciler struct {
+	committingReconciler
+	revision string
+}
+
+func (r *settledReconciler) SettledRevision() string { return r.revision }
+
 func TestGitRepositoryFetchPublishAndObserve(t *testing.T) {
 	initRepositoryTransports()
 	t.Setenv("PATH", "")
@@ -143,8 +150,48 @@ func TestGitRepositoryFetchPublishAndObserve(t *testing.T) {
 		len(review) != 1 || review[0].Path != "dot_config" || review[0].Reason != "changed" {
 		t.Fatalf("incremental review = %q %#v, %v", revision, review, reviewErr)
 	}
+	// Approved is the commit before; the machine's own commit on top of it asks for nothing, the next person's change does.
+	settling, err := NewGitRepository(GitRepositoryConfig{Root: checkout, Access: repository.access, Reconciler: &settledReconciler{revision: updated.Revision}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := settling.Fetch(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if revision, review, err := settling.Review(context.Background(), remote.Revision); err != nil || revision != remote.Revision || len(review) != 0 {
+		t.Fatalf("its own commit is reviewed: %q %#v, %v", revision, review, err)
+	}
+	if revision, _, err := settling.Review(context.Background(), ""); err != nil || revision != updated.Revision {
+		t.Fatalf("without an approval nothing is settled: %q, %v", revision, err)
+	}
+	if err := seed.Fetch(&git.FetchOptions{RemoteName: "origin"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := worktree.Reset(&git.ResetOptions{Mode: git.HardReset, Commit: plumbing.NewHash(updated.Revision)}); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(seedPath, "theirs"), []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := worktree.Add("theirs"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := worktree.Commit("a person's change", &git.CommitOptions{Author: &object.Signature{Name: "Ada", Email: "ada@example.test", When: time.Unix(2, 0).UTC()}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := seed.Push(&git.PushOptions{RemoteName: "origin"}); err != nil {
+		t.Fatal(err)
+	}
+	changed, err := settling.Fetch(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if revision, review, err := settling.Review(context.Background(), remote.Revision); err != nil || revision != changed.Revision || len(review) != 1 || review[0].Path != "theirs" {
+		t.Fatalf("a person's change after it: %q %#v, %v", revision, review, err)
+	}
+
 	landed, head, err := repository.ObserveCommit(context.Background(), prepared.CommitID)
-	if err != nil || !landed || head != prepared.CommitID {
+	if err != nil || !landed || head != changed.Revision {
 		t.Fatalf("observe = %v %q, %v", landed, head, err)
 	}
 	if data, err := os.ReadFile(filepath.Join(checkout, ".git", "config")); err != nil || stringContains(string(data), "must-never-be-persisted") {
