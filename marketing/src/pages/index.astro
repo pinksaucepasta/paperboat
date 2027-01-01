@@ -12,7 +12,7 @@ import Shot from "../components/front/Shot.astro"
 import Install from "../components/Install.astro"
 import NightEnd from "../components/NightEnd.astro"
 import { softwareSchema } from "../schema"
-import { consoleUrl, githubPath, linkTarget, plans, sourceUrl, topUp } from "../site"
+import { consoleUrl, githubPath, linkTarget, localDomain, plans, sourceUrl, topUp, tunnelDomain } from "../site"
 
 const description =
   "Reach your computers and servers from anywhere: terminals, private apps, links, files and secrets. Free for personal use."
@@ -93,7 +93,7 @@ const lists = {
       ["vps-frankfurt", "cloud", 5],
     ].map(([name, icon, n]) => [
       { name: `${name}`, icon: `${icon}`, dot: "on" as const },
-      { mono: `${name}.ppr.boats`, sub: `127.100.1.${n}` },
+      { mono: `${name}.${localDomain}`, sub: `127.100.1.${n}` },
     ]),
   },
   tunnels: {
@@ -110,10 +110,10 @@ const lists = {
     narrow: "118px 1fr",
     rows: [
       ["photos", "photos.example.com", "People I choose"],
-      ["webhooks", "webhooks.pprbt.app", "Anyone with the link"],
+      ["webhooks", `webhooks.${tunnelDomain}`, "Anyone with the link"],
       ["portfolio", "ana.example.com", "Anyone with the link"],
-      ["hass", "hass.pprbt.app", "Only me"],
-      ["minecraft", "eu.pprbt.app:25565", "Anyone with the address"],
+      ["hass", `hass.${tunnelDomain}`, "Only me"],
+      ["minecraft", `eu.${tunnelDomain}:25565`, "Anyone with the address"],
     ].map(([name, mono, who]) => [{ name, dot: "on" as const }, { mono }, who]),
   },
   terminals: {
@@ -169,16 +169,16 @@ const lists = {
     rows: [
       [
         { name: "grafana", sub: "Port 3000 via homelab" },
-        { mono: "grafana.ppr.boats", sub: "127.100.1.1:3000" },
+        { mono: `grafana.${localDomain}`, sub: "127.100.1.1:3000" },
       ],
       [
         { name: "nas", sub: "192.168.1.20 via homelab" },
-        { mono: "nas.ppr.boats", sub: "127.100.128.4" },
+        { mono: `nas.${localDomain}`, sub: "127.100.128.4" },
       ],
       [{ name: "office", sub: "10.20.0.0/24 via office-pc" }, "23 devices"],
       [
         { name: "printer", sub: "192.168.1.42 via homelab" },
-        { mono: "printer.ppr.boats", sub: "127.100.128.9" },
+        { mono: `printer.${localDomain}`, sub: "127.100.128.9" },
       ],
     ],
   },
@@ -365,8 +365,8 @@ const questions = [
             <div class="half-text">
               <h3><a href="/features/private-access/">Private, by name</a></h3>
               <p>
-                Whatever runs on your machine opens at a name like homelab.ppr.boats:3000. Only you can open it, unless
-                you let others in.
+                Whatever runs on your machine opens at a name like homelab.{localDomain}:3000. Only you can open it,
+                unless you let others in.
               </p>
             </div>
             <div class="scene g-tide">
