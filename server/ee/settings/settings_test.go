@@ -3,11 +3,15 @@ package settings
 import (
 	"encoding/json"
 	"errors"
+	"os"
 	"reflect"
+	"regexp"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
+	"github.com/pinksaucepasta/paperboat/shared/installation"
 )
 
 func load(t *testing.T, file string, env, files map[string]string) (config.Config, error) {
@@ -150,6 +154,38 @@ func TestRegionalNamesAreReadCheckedAndHandedToANewServer(t *testing.T) {
 		err := s.Validate(cfg)
 		if refused := err != nil && strings.Contains(err.Error(), "regional_domain"); refused == ok {
 			t.Errorf("regional domain %q: %v", domain, err)
+		}
+	}
+}
+
+// The example settings file lists exactly what an owner may set: everything the server reads that pbh does not set
+// itself, and beside it only pbh's own names.
+func TestExampleSettingsFileNamesWhatIsRead(t *testing.T) {
+	internal := []string{
+		"PAPERBOAT_CERTIFICATES_CHALLENGE", // staging only
+		"PAPERBOAT_TEST_FIXTURES_TOKEN",    // tests only
+	}
+	names, err := config.Names(New())
+	if err != nil {
+		t.Fatal(err)
+	}
+	owners := slices.DeleteFunc(slices.Concat(names.Plain, names.Secrets), func(name string) bool {
+		return slices.Contains(internal, name) || slices.Contains(installation.SetByPbh, name)
+	})
+	example, err := os.ReadFile("../../deploy/.env.example")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var listed []string
+	for _, line := range regexp.MustCompile(`(?m)^(?:# )?(PAPERBOAT_[A-Z0-9_]+?)(?:_FILE)?=`).FindAllStringSubmatch(string(example), -1) {
+		listed = append(listed, line[1])
+		if !slices.Contains(owners, line[1]) && !installation.PbhReads(line[1]) {
+			t.Errorf(".env.example lists %s, which an owner cannot set", line[1])
+		}
+	}
+	for _, name := range owners {
+		if !slices.Contains(listed, name) {
+			t.Errorf(".env.example lacks %s", name)
 		}
 	}
 }
