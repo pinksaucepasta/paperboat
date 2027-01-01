@@ -247,3 +247,29 @@ func TestWatcherReprobesAtOnceOnLinkChange(t *testing.T) {
 		t.Fatal("no probe after a link change")
 	}
 }
+
+// A service that starts before it can list its relays does not wait a whole interval for the home relay.
+func TestWatcherRetriesSoonUntilARelayAnswered(t *testing.T) {
+	observed := make(chan struct{}, 1)
+	calls := 0
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	w := &Watcher{
+		Targets: func(context.Context) ([]Target, error) {
+			if calls++; calls == 1 {
+				return nil, errors.New("not ready")
+			}
+			return []Target{{"eu", "192.0.2.1:1"}}, nil
+		},
+		Dial:    func(context.Context, string) error { return nil },
+		Observe: func(context.Context, time.Time, bool, []string, []Measurement) { observed <- struct{}{} },
+		First:   time.Millisecond,
+		Every:   time.Hour,
+	}
+	go w.Run(ctx)
+	select {
+	case <-observed:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the failed first round was not retried")
+	}
+}
