@@ -168,8 +168,8 @@ class ImageFilesTest(unittest.TestCase):
             self.assertIn('ARG PAPERBOAT_COMMIT\n', build.split('\nFROM ')[1], service)  # declared in the build stage
             self.assertIn(variable + '=${PAPERBOAT_COMMIT} ', build, service)
             self.assertIn('org.opencontainers.image.revision="${PAPERBOAT_COMMIT}"', runtime, service)
-            for stage in (build, runtime):
-                self.assertIn("\"${PAPERBOAT_COMMIT}\" | grep -Eq '^[0-9a-f]{40}$'", stage, service)
+            self.assertIn('sh ../tools/release/check-image-args.sh', build, service)
+            self.assertIn("\"${PAPERBOAT_COMMIT}\" | grep -Eq '^[0-9a-f]{40}$'", runtime, service)
 
 
 if __name__ == '__main__':
