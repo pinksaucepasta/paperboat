@@ -142,32 +142,15 @@ func normalizeRevoked(base, rows map[string]map[string]any) map[string]map[strin
 	return rows
 }
 
-// The per-machine revoke with row triggers, as the Down sections of the migrations restore them.
+// The same revoke one machine at a time and with row triggers: what the set must write too.
 func oldRevoke(ctx context.Context, t *testing.T, tx *db.Tx, team, machine string, measure func(func())) {
 	t.Helper()
-	for _, file := range []string{"815_cli_session_statement_trigger", "814_peer_certificate_statement_trigger", "813_peer_identity_statement_triggers"} {
-		raw, err := os.ReadFile("../db/migrations/" + file + ".sql")
-		if err != nil {
-			t.Fatal(err)
-		}
-		_, down, _ := strings.Cut(string(raw), "-- +goose Down")
-		for strings.TrimSpace(down) != "" {
-			var block, rest string
-			if at := strings.Index(down, "-- +goose StatementBegin"); at >= 0 {
-				block = down[:at]
-				rest = down[at+len("-- +goose StatementBegin"):]
-				var function string
-				function, rest, _ = strings.Cut(rest, "-- +goose StatementEnd")
-				block += function
-			} else {
-				block = down
-			}
-			// The simple protocol runs several statements.
-			if _, err := tx.Exec(ctx, "DO $run$ BEGIN EXECUTE $sql$"+block+"$sql$; END $run$"); err != nil {
-				t.Fatalf("%s: %v", file, err)
-			}
-			down = rest
-		}
+	triggers, err := os.ReadFile("testdata/row_triggers.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tx.Exec(ctx, string(triggers)); err != nil { // without arguments the simple protocol runs several statements
+		t.Fatal(err)
 	}
 	measure(func() {
 		rows, err := tx.Query(ctx, `SELECT id,user_id FROM user_machines WHERE owner_team_id=$1 AND ($2='' OR id=$2) AND deleted_at IS NULL AND revoked_at IS NULL ORDER BY id FOR UPDATE`, team, machine)

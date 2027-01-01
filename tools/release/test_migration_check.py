@@ -48,6 +48,11 @@ class Problems(unittest.TestCase):
 
 
 class Check(unittest.TestCase):
+    def test_only_the_first_schema_is_exempt(self):
+        body = UP + "INSERT INTO t VALUES (1);"
+        self.assertEqual(mc.check([("00013_schema_x.sql", body)]), [])
+        self.assertEqual(len(mc.check([("00014_x.sql", body)])), 1)
+
     def test_post_deploy_marker_allows(self):
         self.assertEqual(mc.check([("600_drop.sql", mc.MARKER + "\n" + UP + "DROP TABLE t;")]), [])
 

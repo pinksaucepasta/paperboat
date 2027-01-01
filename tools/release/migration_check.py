@@ -16,6 +16,7 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parents[2]  # git runs in this checkout, whatever the caller's directory
 DIRECTORY = "server/internal/db/migrations"
 MARKER = "-- +paperboat post-deploy"
+FIRST_SCHEMA = 13  # 00001 to 00013 create the schema of an empty database: no server runs beside them
 TOKENS = re.compile(r"(?s)--[^\n]*|/\*.*?\*/|'(?:''|[^'])*'|\"(?:\"\"|[^\"])*\"|\$\w*\$|;|[^\s;'\"$/-]+|.")
 RULES = [
     (re.compile(r"^DROP\s+TABLE\b"), "drops a table"),
@@ -71,6 +72,8 @@ def check(files):
     """files: [(name, body)] of the new migrations; returns the refusals as text lines."""
     refused, post_seen = [], ""
     for name, body in sorted(files, key=lambda f: int(f[0].split("_", 1)[0])):
+        if int(name.split("_", 1)[0]) <= FIRST_SCHEMA:
+            continue
         if body.startswith(MARKER):
             post_seen = post_seen or name
             continue

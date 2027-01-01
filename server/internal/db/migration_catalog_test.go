@@ -1,14 +1,16 @@
 package db
 
 import (
+	"io/fs"
 	"path/filepath"
 	"strconv"
 	"strings"
 	"testing"
 )
 
+// Five digits, so a directory listing shows the order they run in.
 func TestEmbeddedMigrationVersionsAreUnique(t *testing.T) {
-	entries, err := migrationsFS.ReadDir(migrationsDir)
+	entries, err := fs.ReadDir(migrationsFS, migrationsDir)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -19,8 +21,8 @@ func TestEmbeddedMigrationVersionsAreUnique(t *testing.T) {
 			continue
 		}
 		prefix, _, ok := strings.Cut(entry.Name(), "_")
-		if !ok {
-			t.Fatalf("migration %q has no numeric version prefix", entry.Name())
+		if !ok || len(prefix) != 5 {
+			t.Fatalf("migration %q does not start with five digits and _", entry.Name())
 		}
 		version, err := strconv.ParseInt(prefix, 10, 64)
 		if err != nil {

@@ -17,7 +17,7 @@ import sys
 MIGRATIONS = 'server/internal/db/migrations/'
 CONTRACT = re.compile(r'\b(DROP\s+TABLE|DROP\s+COLUMN|RENAME\s+(COLUMN|TO)\b|ALTER\s+COLUMN\s+\S+\s+(SET\s+DATA\s+)?TYPE\b|SET\s+NOT\s+NULL)', re.I)
 INDEX = re.compile(r'\bCREATE\s+(?:UNIQUE\s+)?INDEX\b(?!\s+CONCURRENTLY)(?:[^;(]*?\bON\s+(?:ONLY\s+)?([\w.]+))?', re.I)
-TABLE = re.compile(r'\bCREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?([\w.]+)', re.I)
+TABLE = re.compile(r'\bCREATE\s+(?:UNLOGGED\s+)?TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?([\w.]+)', re.I)
 MARK = re.compile(r'^--\s*contract-after:\s*(\d+)\s*$', re.M)
 
 
