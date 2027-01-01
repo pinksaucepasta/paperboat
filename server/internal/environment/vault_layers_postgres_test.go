@@ -452,6 +452,11 @@ SELECT p.id,coalesce((SELECT max(rule)+1 FROM workspace_policy_rules WHERE polic
 	if _, err := hostContext(member, memberHost, noVault, team); !errors.Is(err, ErrKeyAuthorizationRequired) {
 		t.Fatalf("somebody else on that machine: %v", err)
 	}
+	exec(`UPDATE teams SET sso_required=true,sso_session_seconds=3600 WHERE team_id=$1`, team)
+	if _, err := hostContext(member, memberHost, member, team); !errors.Is(err, ErrKeyAuthorizationRequired) {
+		t.Fatalf("without the team's company sign-in: %v", err)
+	}
+	exec(`UPDATE teams SET sso_required=false WHERE team_id=$1`, team)
 	exec(`UPDATE teams SET approve_new_machines=true WHERE team_id=$1`, team)
 	if _, err := hostContext(member, memberHost, member, team); !errors.Is(err, ErrKeyAuthorizationRequired) {
 		t.Fatalf("a machine the team has not approved: %v", err)

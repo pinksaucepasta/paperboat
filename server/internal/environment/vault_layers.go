@@ -333,7 +333,7 @@ func (s *Service) requireLaunchGrant(ctx context.Context, machine, actor, worksp
 	var granted bool
 	err := s.db.InReadCommittedTx(ctx, func(ctx context.Context, tx *db.Tx) error {
 		return tx.QueryRow(ctx, `SELECT team_machine_capability_allowed($1,$2,$3,'exec') OR team_machine_capability_allowed($1,$2,$3,'terminal')
- OR (team_env_permission($1,$2)<>'' AND EXISTS(SELECT 1 FROM user_machines WHERE id=$3 AND user_id=$1 AND owner_team_id IS NULL))`, actor, workspace, machine).Scan(&granted)
+ OR (team_env_permission($1,$2)<>'' AND team_member_sso_ok($2,$1) AND EXISTS(SELECT 1 FROM user_machines WHERE id=$3 AND user_id=$1 AND owner_team_id IS NULL))`, actor, workspace, machine).Scan(&granted)
 	})
 	if err == nil && !granted {
 		err = ErrKeyAuthorizationRequired
