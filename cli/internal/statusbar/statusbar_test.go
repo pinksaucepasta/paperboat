@@ -194,7 +194,7 @@ func TestResponsiveLayoutKeepsConnectionOnANarrowScreen(t *testing.T) {
 	bar.SetIdentity("long-project", "default")
 	bar.SetConnection("reconnecting")
 	line := bar.Render(30)
-	if !strings.Contains(line, "reconnecting") || strings.Contains(line, "long-project") {
+	if !strings.Contains(line, "reconnecting") || strings.Contains(line, "default") {
 		t.Fatalf("responsive layout = %q", line)
 	}
 	if ansi.StringWidth(line) != 30 {
