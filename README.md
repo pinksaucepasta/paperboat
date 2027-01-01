@@ -4,7 +4,7 @@ Access to your own machines from anywhere: terminals that survive disconnects, r
 tunnels, and encrypted environment variables. Connections are end-to-end encrypted and peer-to-peer where the network
 allows. Paperboat runs in userspace, so it works alongside your VPN instead of replacing it.
 
-![The machines page of the web console](marketing/src/assets/console/machines.png)
+![The machines page of the web console](marketing/src/assets/front/machines.png)
 
 Paperboat is in beta, for Linux (amd64 and arm64), macOS (Apple Silicon) and Windows (amd64 and arm64), with an Android
 app for your phone.
