@@ -794,14 +794,15 @@ func actionConnectTargetInDirectory(cobraCommand *cobra.Command, c *command.Cont
 			cols, rows := remoteSize()
 			_ = forceTerminalRedraw(conn, rows, cols)
 		}
-		reason := "no reply from " + info.Machine + "; what you type is kept"
-		if rc, ok := conn.(*tunnel.ReconnectingConn); ok && (event == tunnel.ReconnectStarted || event == tunnel.ReconnectRecovered) {
+		var reason string
+		if rc, ok := conn.(*tunnel.ReconnectingConn); ok && event == tunnel.ReconnectRecovered {
 			reason = strings.Replace(rc.ReconnectReason(), "the machine", info.Machine, 1)
 		}
 		var notice string
+		reconnecting := reconnectingNotice(info.Machine)
 		switch event {
 		case tunnel.ReconnectStalled, tunnel.ReconnectStarted:
-			notice = "Reconnecting: " + reason + " · Enter ~ r to reconnect now"
+			notice = reconnecting[0]
 		case tunnel.ReconnectResumed:
 			notice = "Reconnected"
 		case tunnel.ReconnectRecovered:
@@ -818,7 +819,7 @@ func actionConnectTargetInDirectory(cobraCommand *cobra.Command, c *command.Cont
 		switch event {
 		case tunnel.ReconnectStalled, tunnel.ReconnectStarted:
 			bar.SetConnection("reconnecting")
-			bar.LoadingPersistent(notice)
+			bar.LoadingPersistent(notice, reconnecting[1:]...)
 		case tunnel.ReconnectResumed:
 			resize := conn.Resize
 			if bar.SetConnection("connected") { // the remote's size never changed: only a change makes it draw
@@ -993,6 +994,18 @@ func initializeTerminalDisplay(conn tunnel.Conn, target *resolver.TerminalTarget
 		return nil
 	}
 	return forceTerminalRedraw(conn, rows, cols)
+}
+
+// reconnectingNotice is what a person sees while the link is away, the longest first: a narrow window drops the less
+// important part first and the key last.
+func reconnectingNotice(machine string) []string {
+	const key = "Enter ~ r: now"
+	return []string{
+		"Reconnecting to " + machine + " · typing is kept · " + key,
+		"Reconnecting to " + machine + " · " + key,
+		"Reconnecting · " + key,
+		key,
+	}
 }
 
 func forceTerminalRedraw(conn tunnel.Conn, rows, cols uint16) error {

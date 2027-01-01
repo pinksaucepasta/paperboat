@@ -37,7 +37,11 @@ func (b *Bar) identityLocked() (computer, terminal, connection string) {
 
 func (b *Bar) layoutLocked(width int) string {
 	layout := Layout{Left: append([]string(nil), b.layout.Left...), Center: append([]string(nil), b.layout.Center...), Right: append([]string(nil), b.layout.Right...)}
-	for _, disposable := range []string{"terminal", "computer"} {
+	disposables := []string{"terminal", "computer"}
+	if len(b.shorter) > 0 && b.noticeActiveLocked() { // the notice says what the connection does
+		disposables = []string{"connection", "terminal", "computer"}
+	}
+	for _, disposable := range disposables {
 		left, center, right := b.layoutRegionsLocked(layout)
 		if ansi.StringWidth(left)+ansi.StringWidth(center)+ansi.StringWidth(right)+4 <= width {
 			break
@@ -47,6 +51,15 @@ func (b *Bar) layoutLocked(width int) string {
 		layout.Right = withoutWidget(layout.Right, disposable)
 	}
 	left, center, right := b.layoutRegionsLocked(layout)
+	notice := b.notice
+	for _, text := range b.shorter {
+		if ansi.StringWidth(left)+ansi.StringWidth(center)+ansi.StringWidth(right)+4 <= width {
+			break
+		}
+		b.notice = text
+		left, center, right = b.layoutRegionsLocked(layout)
+	}
+	b.notice = notice
 	left = ansi.Truncate(left, width, "")
 	right = ansi.Truncate(right, width, "")
 	center = ansi.Truncate(center, width, "")
