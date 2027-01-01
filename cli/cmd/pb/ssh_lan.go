@@ -13,6 +13,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/command"
 	"github.com/pinksaucepasta/paperboat/cli/internal/lanroute"
+	"github.com/pinksaucepasta/paperboat/cli/internal/localapi"
 	"github.com/pinksaucepasta/paperboat/cli/internal/localdaemon"
 	"github.com/pinksaucepasta/paperboat/cli/internal/managedssh"
 	"github.com/pinksaucepasta/paperboat/shared/sshnames"
@@ -63,6 +64,19 @@ func shortLANHost(ctx context.Context, name string, names func() sshnames.Ending
 		return "", false
 	}
 	return name + "." + names().Canonical(), true
+}
+
+// daemonLANRoutes reads the route table of the local daemon.
+func daemonLANRoutes(ctx context.Context) (lanroute.Routes, error) {
+	paths, err := localapi.CurrentPaths(max(os.Geteuid(), 0))
+	if err != nil {
+		return lanroute.Routes{}, err
+	}
+	client, err := localapi.NewClient(paths.SocketPath, 3*time.Second)
+	if err != nil {
+		return lanroute.Routes{}, err
+	}
+	return client.LANRoutes(ctx)
 }
 
 // lanSSHProxy opens the stream within the connection deadline, then copies.
