@@ -225,6 +225,7 @@ const id = `plans-${Math.random().toString(36).slice(2, 8)}`
   }
 
   .info button {
+    position: relative;
     display: grid;
     place-items: center;
     width: 15px;
@@ -234,6 +235,13 @@ const id = `plans-${Math.random().toString(36).slice(2, 8)}`
     font: italic 600 10px/1 var(--font-brand);
     color: inherit;
     cursor: help;
+  }
+
+  /* Small to see, easy to tap. */
+  .info button::after {
+    content: "";
+    position: absolute;
+    inset: -12px;
   }
 
   .tip {
