@@ -158,20 +158,37 @@ test("all green: summary, status and components match the recorded responses, ke
   timestamps(summary, "summary")
 })
 
-test("a component with regions is a Statuspage group: its regions follow it, named, with group_id", async () => {
-  await healthy()
-  const { components } = await json("/api/v2/components.json")
-  const group = components.find((c: any) => c.id === "relays") // eslint-disable-line
-  const children = components.filter((c: any) => c.group_id === "relays") // eslint-disable-line
-  assert.equal(group.group, true)
-  assert.ok(children.length > 0)
-  assert.deepEqual(
-    group.components,
-    children.map((c: { id: string }) => c.id),
-  )
-  assert.equal(components.indexOf(children[0]), components.indexOf(group) + 1)
+test("a component with regions is a Statuspage group: its regions follow it, named, with group_id", () => {
+  const since = Date.UTC(2026, 11, 1)
+  const region = (id: string, name: string, state: string) => ({ id, name, state, since, days: [], uptime: null })
+  const relays = {
+    id: "relays",
+    name: "Relays",
+    note: "n",
+    state: "degraded",
+    since,
+    days: [],
+    uptime: null,
+    units: [
+      { id: "check", name: "A check", state: "operational" }, // no days: never published
+      region("relays:region:europe", "Europe", "operational"),
+      region("relays:region:india", "India", "major"),
+      region("relays:region:ap", "AP", "new"),
+    ],
+  }
+  const snap = { at: since, public: { components: [relays], incidents: [], maintenance: [] } }
+  const out = bodies(snap as never, "https://status.example.test", since) as any // eslint-disable-line
+  const [group, ...children] = out["/api/v2/components.json"].components
   sameShape(group, recorded.grouped.group, "group")
   for (const c of children) sameShape(c, recorded.grouped.child, "child")
+  assert.deepEqual(group.components, ["relays:region:europe", "relays:region:india"])
+  assert.deepEqual(
+    children.map((c: any) => [c.id, c.name, c.status, c.group_id, c.position]), // eslint-disable-line
+    [
+      ["relays:region:europe", "Europe", "operational", "relays", 1],
+      ["relays:region:india", "India", "major_outage", "relays", 2],
+    ],
+  )
 })
 
 test("stale data is still a 200 with the last known state and the real updated_at, never a 503", async () => {
