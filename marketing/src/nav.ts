@@ -11,10 +11,9 @@ export const compareLinks: NavLink[] = compares.map((item) => ({ href: `/compare
 
 /** The header's plain links, after the Features menu. */
 export const topLinks: NavLink[] = [
-  { href: "/compare/", label: "Compare" },
   { href: "/pricing/", label: "Pricing" },
-  { href: "/features/self-hosting/", label: "Self-hosting" },
   { href: docsUrl, label: "Docs" },
+  { href: "/compare/", label: "Compare" },
   { href: "/blog/", label: "Blog" },
 ]
 
@@ -55,7 +54,10 @@ export const footerColumns: { title: string; links: NavLink[] }[] = [
   {
     title: "Resources",
     links: [
-      { href: "/features/self-hosting/", label: "Self-hosting" },
+      { href: new URL("/quick-start", docsUrl).href, label: "Quick start" },
+      { href: new URL("/self-hosting", docsUrl).href, label: "Self-hosting guide" },
+      { href: new URL("/reference/pb", docsUrl).href, label: "Commands" },
+      { href: new URL("/troubleshooting", docsUrl).href, label: "Troubleshooting" },
       { href: sourceUrl, label: "Source code" },
       { href: "/report-abuse/", label: "Report abuse" },
     ],

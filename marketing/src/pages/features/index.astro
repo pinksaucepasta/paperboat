@@ -32,11 +32,9 @@ const parts = {
     alt: "The members of a team in the console, with their roles",
   },
 } as const
-/** The console and self-hosting close the group they belong to, so every row of cells is full. */
-const closes: Record<string, string> = { "Work on your machines": "console", "Set up and share": "self-hosting" }
 const cells = (group: string) =>
   features
-    .filter((item) => item.group === group || item.slug === closes[group])
+    .filter((item) => item.group === group)
     .map((item) => [item.name, item.line, `/features/${item.slug}/`] as const)
 ---
 

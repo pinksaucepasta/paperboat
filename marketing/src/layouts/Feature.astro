@@ -34,6 +34,8 @@ interface Props {
   faq: Question[]
   related: string[]
   compare?: string
+  /** Where the blue button leads, for a page that does not start in the console. */
+  start?: readonly [label: string, href: string]
 }
 const {
   kind = "features",
@@ -49,6 +51,7 @@ const {
   faq,
   related,
   compare,
+  start = ["Get started for free", consoleUrl],
 } = Astro.props
 const name = kind === "features" ? feature(slug).name : useCases.find((each) => each.slug === slug)!.name
 const versus = compares.find((each) => each.slug === compare)
@@ -76,8 +79,10 @@ const docsPage = new URL(docs, docsUrl).href
             <p class="lead" set:html={lead} />
           </div>
           <div class="page-actions">
-            <a class="button button-primary" href={consoleUrl}>Get started for free</a>
-            <a class="line-button" href={docsPage} {...linkTarget(docsPage)}>Read the docs</a>
+            <a class="button button-primary" href={start[1]} {...linkTarget(start[1])}>{start[0]}</a>
+            {start[1] !== docsPage && <a class="line-button" href={docsPage} {...linkTarget(docsPage)}>
+              Read the docs
+            </a>}
           </div>
         </div>
         {scene && <div class:list={["scene whole wide", `g-${scene}`]}><slot name="visual" /></div>}
