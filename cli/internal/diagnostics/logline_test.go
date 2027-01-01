@@ -18,7 +18,7 @@ type hostileValuer struct{}
 
 func (hostileValuer) LogValue() slog.Value { panic("a LogValuer must not be resolved") }
 
-func TestALogLineKeepsWhatAndWhyAndNothingHostile(t *testing.T) {
+func TestALogLineKeepsWhatAndWhyAndNoPrivateValue(t *testing.T) {
 	events := diagnosticstest.Capture(t)
 	cause := &os.PathError{Op: "open", Path: "/home/hostile-user/secret-file", Err: syscall.ENOSPC}
 	diagnosticlog.TryWarn("the recording index could not be written", "error", cause,
