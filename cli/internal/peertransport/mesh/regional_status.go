@@ -49,9 +49,9 @@ func (s *Server) PeerUsagePath(peer key.NodePublic) UsagePath {
 	})
 }
 
-// usagePathTTL bounds how stale an accounting path may be. Metered connections ask for the path before
-// and after every read and write, and a fresh answer builds magicsock's status of every peer to read
-// one; a path switch is attributed at most this late.
+// usagePathTTL bounds how stale an accounting path may be. Metered connections ask for the path before and after
+// every read and write, and a fresh answer builds the status of every peer to read one; a path switch is
+// attributed at most this late.
 const usagePathTTL = time.Second
 
 // maxUsagePaths bounds the cache; stale entries are dropped once it holds more peers than this.
@@ -112,8 +112,8 @@ func (s *Server) PeerPath(peer key.NodePublic) string {
 	return "unknown"
 }
 
-// PeerPaths reports the current data path (direct or regional_relay) of each admitted, active
-// peer from one magicsock status, so a caller with many peers reads the status once. Idle peers are left out.
+// PeerPaths reports the current data path (direct or regional_relay) of each admitted, active peer from one status
+// snapshot, so a caller with many peers reads the status once. Idle peers are left out.
 func (s *Server) PeerPaths(peers []key.NodePublic) map[key.NodePublic]string {
 	paths := make(map[key.NodePublic]string, len(peers))
 	if s.lb == nil || len(peers) == 0 {
@@ -154,7 +154,7 @@ func (s *Server) RelayTransport(id tailcfg.DERPRegionID) string {
 	return s.lb.sys.MagicSock.Get().RelayTransport(id)
 }
 
-// ReSTUN re-learns this engine's endpoints (magicsock netcheck) and reports any change.
+// ReSTUN re-learns this engine's endpoints (a network check) and reports any change.
 func (s *Server) ReSTUN(why string) {
 	if s.lb != nil {
 		s.lb.sys.MagicSock.Get().ReSTUN(why)

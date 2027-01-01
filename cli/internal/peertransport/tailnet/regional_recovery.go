@@ -28,8 +28,8 @@ import (
 	"tailscale.com/types/key"
 )
 
-// Regional recovery is metadata coordination around magicsock, not a packet
-// scheduler. Existing magicsock preference and discovery own all data paths.
+// Regional recovery is metadata coordination around the path layer, not a packet scheduler. Existing preference
+// and discovery own all data paths.
 const regionalProbeTimeout = 5 * time.Second
 
 // regionalAcknowledgedRouteWait bounds how long a client waits for the peer to acknowledge a
@@ -208,7 +208,7 @@ func (a *Authority) PrepareRegional(ctx context.Context, peerID string) error {
 		if err := server.EnsureRelayPeer(peer, disco); err != nil {
 			return err
 		}
-		// A reply route, kept apart from the signed home (magicsock derpRoute vs derpAddr); it expires back to the home.
+		// A reply route, kept apart from the signed home; it expires back to the home.
 		return engine.SetPeerRelayRegion(peer, regionID)
 	}
 	if recorder := diagnostics.FromContext(ctx); recorder != nil {
@@ -223,8 +223,8 @@ func (a *Authority) PrepareRegional(ctx context.Context, peerID string) error {
 		a.recoveryWorkers.Add(1)
 		go func() { defer safego.Report(); defer a.recoveryWorkers.Done(); r.run(lifetime) }()
 		if peerID == "" {
-			// Establish listening reachability once, concurrently with receive.
-			// Magicsock owns reconnects afterwards; this is not an idle probe loop.
+			// Establish listening reachability once, concurrently with receive. The engine owns reconnects
+			// afterwards; this is not an idle probe loop.
 			a.recoveryWorkers.Add(1)
 			go func() { defer safego.Report(); defer a.recoveryWorkers.Done(); r.prepareListener(lifetime) }()
 			a.recoveryWorkers.Add(1)
@@ -237,11 +237,10 @@ func (a *Authority) PrepareRegional(ctx context.Context, peerID string) error {
 	}
 	ready := r.ready
 	r.mu.Unlock()
-	// Direct UDP discovery belongs to magicsock; relay rendezvous must not
-	// serialize it. A relay must still carry the traffic while no direct path is
-	// proven (magicsock sends via DERP until a disco pong): give the peer a
-	// reachable rendezvous in the background, since acknowledged recovery needs
-	// the peer to answer and its first relay may be one this machine cannot reach.
+	// Direct UDP discovery belongs to the engine; relay rendezvous must not serialize it. A relay must still carry
+	// the traffic while no direct path is proven (data goes via DERP until a disco pong): give the peer a
+	// reachable rendezvous in the background, since acknowledged recovery needs the peer to answer and its first
+	// relay may be one this machine cannot reach.
 	direct := peerID != "" && a.peerHasEndpointsLocked(peerID)
 	if direct && r.provisioning.CompareAndSwap(false, true) {
 		a.recoveryWorkers.Add(1)
@@ -357,7 +356,7 @@ func (r *regionalRecovery) prepareProvisional(ctx context.Context, peerID string
 	if err := server.EnsureRelayPeer(freshPeer, disco); err != nil {
 		return err
 	}
-	// A reply route, kept apart from the signed home (magicsock derpRoute vs derpAddr); it expires back to the home.
+	// A reply route, kept apart from the signed home; it expires back to the home.
 	return r.engine.SetPeerRelayRegion(freshPeer, regionalID(node.NodeID))
 }
 
@@ -391,12 +390,12 @@ func (a *Authority) RegionalStatus() RegionalStatus {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if r.peerID == "" && !listener {
-		// A dialing engine with no pair bound has no relay path to report: pb status warned "No relay is
-		// usable" on a machine whose dials all went direct (Linux test machine 2026-10-27). A listener reports its own.
+		// A dialing engine with no pair bound has no relay path to report, so it must not warn "No relay is
+		// usable" on a machine whose dials all go direct. A listener reports its own.
 		return RegionalStatus{Redundancy: RedundancyNone}
 	}
-	// An unusable state is reported once it has lasted regionalWarningDelay (Tailscale's TimeToVisible for
-	// its relay warnings, health/warnings.go): a probe round between relays is not a warning.
+	// An unusable state is reported once it has lasted regionalWarningDelay: a probe round between relays is not a
+	// warning.
 	if r.status.NodeID == "" && r.status.Reason != "" {
 		now := time.Now()
 		if r.unusableSince.IsZero() {
@@ -421,9 +420,8 @@ func (r *regionalRecovery) pair() string {
 }
 
 // regionalPairIdle is how long a bound pair is kept after its last dial once no association to it is live. A pair
-// that is never released keeps the probe loop sending to every relay every ~3 s forever (an idle machine that dialed
-// a peer once: ~5 UDP sends/s and 0.6% of a core, PR-03); Tailscale's endpoint.heartbeat stops after
-// sessionActiveTimeout (wgengine/magicsock/endpoint.go) and idle peers leave its active paths.
+// that is never released keeps the probe loop sending to every relay every ~3 s forever on an idle machine that
+// dialed a peer once.
 const regionalPairIdle = 2 * time.Minute
 
 // releaseIdlePair drops the bound pair when it was last used regionalPairIdle ago and no association to it is live
@@ -448,9 +446,8 @@ func (r *regionalRecovery) releaseIdlePair() {
 	r.mu.Unlock()
 }
 
-// BindRegionalPeer moves regional recovery to the pair just dialed successfully. It stayed on the first peer
-// ever prepared, so pb status on Linux test machine kept warning "No relay is usable" about a machine no longer in use while
-// the pairs that mattered were fine (2026-10-27).
+// BindRegionalPeer moves regional recovery to the pair just dialed successfully, so status reflects the pairs in
+// use, not the first peer ever prepared.
 func (a *Authority) BindRegionalPeer(peerID string) {
 	a.relay.mu.Lock()
 	r := a.relay.recovery
@@ -466,9 +463,9 @@ func (a *Authority) BindRegionalPeer(peerID string) {
 	r.mu.Unlock()
 }
 
-// relaysMoved makes a running listener with no pair publish and connect a relay set that gained a relay process: it
-// parks while idle and would keep advertising only the relays it reached at start (Tailscale re-STUNs and
-// reconnects on every DERP map change, wgengine/magicsock/derp.go setDERPMap). A bound pair's sweep already sees it.
+// relaysMoved makes a running listener with no pair publish and connect a relay set that gained a relay process:
+// it parks while idle and would keep advertising only the relays it reached at start. A bound pair's sweep already
+// sees it.
 func (r *regionalRecovery) relaysMoved() {
 	r.mu.Lock()
 	listener := r.engine != nil && r.peerID == ""
@@ -478,11 +475,10 @@ func (r *regionalRecovery) relaysMoved() {
 	}
 }
 
-// relayDown is whether a listener with relays to use holds no relay connection at all. Its home carrier ends when a
-// refused re-admission during an outage latches it (relay/derpquic refused): magicsock's reader stops with it and nothing
-// redials it, so a parked listener stayed unreachable inbound until a restart (a Windows runner, 2026-11-12: outbound
-// worked, inbound never again). Tailscale's runDerpReader redials the home region for as long as it runs
-// (wgengine/magicsock/derp.go). Local state only: no request is made.
+// relayDown is whether a listener with relays to use holds no relay connection at all. Its home carrier ends when
+// a refused re-admission during an outage latches it (relay/derpquic refused): the reader stops with it and
+// nothing redials it, so a parked listener would stay unreachable inbound until a restart. Local state only: no
+// request is made.
 func (r *regionalRecovery) relayDown() bool {
 	nodes, _, _, err := r.snapshot()
 	if err != nil || len(nodes) == 0 {
@@ -519,8 +515,8 @@ func (r *regionalRecovery) snapshot() ([]RegionalNode, map[key.NodePublic]Networ
 	a := r.authority
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	// Past the configuration's expiry the last verified one stays in force while Paperboat is unreachable (usableLocked,
-	// F21-01); the relays it names stay usable until the candidate set and their grants end.
+	// Past the configuration's expiry the last verified one stays in force while Paperboat is unreachable
+	// (usableLocked); the relays it names stay usable until the candidate set and their grants end.
 	if a.current == nil || a.closed {
 		return nil, nil, 0, ErrExpiredAuthority
 	}
@@ -572,9 +568,7 @@ func (r *regionalRecovery) snapshot() ([]RegionalNode, map[key.NodePublic]Networ
 // returns instead of after the renewal that brings a fresh list: the list only says where the relays are, and each
 // relay enforces the grant it is shown (valid up to relaylimits.MaxGrantLifetime), which snapshot still requires
 // unexpired against the present. A renewal that lands replaces the list and ends this; a new or changed list is
-// verified (signature, expiry) when it arrives, as before. Tailscale keeps using its last DERP map for as long as
-// control is unreachable (wgengine/magicsock/derp.go: derpMap is replaced only by SetDERPMap from a new netmap).
-// The caller holds a.mu.
+// verified (signature, expiry) when it arrives, as before. The caller holds a.mu.
 func (a *Authority) relayListJudgedAt(now time.Time) time.Time {
 	if a.regional != nil && a.regional.ExpiresAt <= now.Unix() && a.renewalFailing.Load() {
 		return time.Unix(a.regional.ExpiresAt-1, 0)
@@ -622,7 +616,7 @@ func (r *regionalRecovery) receive(ctx context.Context) {
 						return err
 					}
 				}
-				// A reply route, kept apart from the signed home (magicsock derpRoute vs derpAddr); it expires back to the home.
+				// A reply route, kept apart from the signed home; it expires back to the home.
 				return r.engine.SetPeerRelayRegion(in.peer, in.region)
 			}, r.engine.RelayTransport(in.region))
 			if len(reply) > 0 {
@@ -732,15 +726,13 @@ func (r *regionalRecovery) run(ctx context.Context) {
 			// A new grant ends the per-relay retry waits (a refusal is the usual cause); the fence still guards a
 			// grant of the same generation, and grants arrive once per refresh, so this cannot spin.
 			clear(retries)
-		case <-r.wake: // a new network: refused relays get a fresh try now, as Tailscale re-dials DERP on a link change
+		case <-r.wake: // a new network: refused relays get a fresh try now
 			fence.networkChanged()
 			clear(retries)
 			answered, usual = nil, answerTime{} // every carrier is cold on a new network
 			r.authority.NetworkChanged()
 		}
-		// Tailscale's endpoint.heartbeat stops after sessionActiveTimeout
-		// (wgengine/magicsock/endpoint.go). With no pair, park before probes
-		// and map publications. receive still answers inbound relay control.
+		// With no pair, park before probes and map publications. receive still answers inbound relay control.
 		r.releaseIdlePair()
 		if r.pair() == "" && !r.repair.Load() {
 			if !r.relayDown() {
@@ -759,10 +751,10 @@ func (r *regionalRecovery) run(ctx context.Context) {
 			r.mu.Lock()
 			r.status = RegionalStatus{Redundancy: RedundancyNone, Reason: "no_authorized_common_node"}
 			r.mu.Unlock()
-			// Stale health observations are the usual cause: renew once, then keep looking at the local
-			// state, which costs no request; the authority's own renewal schedule brings later
-			// configurations. Asking on every look made every engine fetch its configuration every second
-			// for as long as no relay was usable (a relay outage, or relays withheld).
+			// Stale health observations are the usual cause: renew once, then keep looking at the local state,
+			// which costs no request; the authority's own renewal schedule brings later configurations. Asking on
+			// every look would make every engine fetch its configuration every second for as long as no relay is
+			// usable (a relay outage, or relays withheld).
 			if !stale {
 				stale = true
 				r.authority.RequestRefresh()
@@ -863,13 +855,12 @@ func (r *regionalRecovery) run(ctx context.Context) {
 			failures[node] = stage
 			failureMu.Unlock()
 		}
-		// A sweep never waits for a selected relay that is silent: once the others had their time it is over, and the best of
-		// those that answered wins like any better relay, with the dwell before the pair moves again. With the connection to
-		// the selected relay broken that is when every other relay of the last sweep has answered, otherwise after the time
-		// the selected one usually takes. When the selected one did answer, the others get regionalAnswerMax: a relay that died
-		// kept the sweep open for its whole timeout, and nobody looked at the selected one meanwhile. Tailscale's netcheck ends
-		// its report the same way, once enough regions answered plus a time scaled to their latency (net/netcheck/netcheck.go
-		// addNodeLatency, GetReport).
+		// A sweep never waits for a selected relay that is silent: once the others had their time it is over, and
+		// the best of those that answered wins like any better relay, with the dwell before the pair moves again.
+		// With the connection to the selected relay broken that is when every other relay of the last sweep has
+		// answered, otherwise after the time the selected one usually takes. When the selected one did answer, the
+		// others get regionalAnswerMax: a dead relay must not keep the sweep open for its whole timeout while
+		// nobody looks at the selected one.
 		limit := usual.limit()
 		var selectedAnswered atomic.Bool
 		var others atomic.Int32 // relays of the last sweep, without the selected one, still to answer
@@ -879,8 +870,8 @@ func (r *regionalRecovery) run(ctx context.Context) {
 				others.Add(1)
 			}
 		}
-		// Two simultaneous preparations bound work while direct discovery continues
-		// independently in magicsock. There is no serial four-carrier dial chain.
+		// Two simultaneous preparations bound work while direct discovery continues independently. There is no
+		// serial four-carrier dial chain.
 		slots := make(chan struct{}, 2)
 		var workers sync.WaitGroup
 		for _, n := range shortlist {
@@ -1071,7 +1062,7 @@ func (r *regionalRecovery) run(ctx context.Context) {
 				}
 			}
 			if err == nil {
-				// A reply route, kept apart from the signed home (magicsock derpRoute vs derpAddr); it expires back to the home.
+				// A reply route, kept apart from the signed home; it expires back to the home.
 				err = r.engine.SetPeerRelayRegion(peer, regionalID(chosen.node.NodeID))
 			}
 			if err != nil {
@@ -1145,9 +1136,8 @@ func (r *regionalRecovery) foundRelay(node string) {
 }
 
 // deniedFence is what a sweep in which every prepared relay refused admission puts on the current grant: the
-// relays are not tried again until a newer grant, a network change, or a jittered backoff that doubles from
-// 0.5 s to a 5 s cap (Tailscale's DERP client re-dials after every failure the same way, wgengine/magicsock/derp.go
-// runDerpReader, and has no fence at all). It is cleared when a relay prepares again.
+// relays are not tried again until a newer grant, a network change, or a jittered backoff that doubles from 0.5 s
+// to a 5 s cap. It is cleared when a relay prepares again.
 type deniedFence struct {
 	generation uint64
 	failures   int
@@ -1253,9 +1243,9 @@ func (r *regionalRecovery) authorityGeneration(self NetworkBinding, peers map[ke
 	return r.semanticGeneration
 }
 
-// relayRegionsSelectedFirst lists the relay regions with the selected node's first: the engine
-// advertises its first region as home, and the nodes come sorted by region name, so the advertised
-// home was not the selected relay (peers then meowed to a relay this machine had not chosen).
+// relayRegionsSelectedFirst lists the relay regions with the selected node's first: the engine advertises its
+// first region as home, and the nodes come sorted by region name, so without this the advertised home would not be
+// the selected relay and peers would send to a relay this machine had not chosen.
 func relayRegionsSelectedFirst(nodes []RegionalNode, selected string) []*tailcfg.DERPRegion {
 	regions := make([]*tailcfg.DERPRegion, 0, len(nodes))
 	for _, n := range nodes {
@@ -1285,11 +1275,10 @@ func (a *Authority) peerRelayDisco(nodeID string, peer NetworkPeer) (key.DiscoPu
 	return disco, nil
 }
 
-// regionalUnscoredStatus is the status after a sweep that proved no replacement. Like Tailscale's sticky home
-// DERP, the selected relay stays reported while regionalSelection still holds it (heard within
-// regionalHeardWindow): one CPU-starved sweep that scores nothing must not report "no relay" for a carrier
-// that is still in use. Traffic is unaffected either way; only authority facts (expired, withdrawn or
-// refused) clear the selection.
+// regionalUnscoredStatus is the status after a sweep that proved no replacement. The selected relay stays reported
+// while regionalSelection still holds it (heard within regionalHeardWindow): one CPU-starved sweep that scores
+// nothing must not report "no relay" for a carrier that is still in use. Traffic is unaffected either way; only
+// authority facts (expired, withdrawn or refused) clear the selection.
 func regionalUnscoredStatus(prev RegionalStatus, selection *regionalSelection, now time.Time, reason string, failures map[string]string) RegionalStatus {
 	if held := selection.current(); held != "" && prev.NodeID == held && now.Sub(selection.lastSeen) < regionalHeardWindow {
 		prev.Reason, prev.ProbeFailures = reason, failures

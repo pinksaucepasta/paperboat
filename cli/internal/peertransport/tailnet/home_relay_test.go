@@ -7,7 +7,7 @@ import (
 	"tailscale.com/tailcfg"
 )
 
-// G-32: the EU machine's own probes say eu 57 ms, us 169 ms. Its home is eu whatever relay a peer pair uses.
+// The EU machine's own probes say eu 57 ms, us 169 ms. Its home is eu whatever relay a peer pair uses.
 func TestHomeRelayIsThisMachinesLowestLatencyRelay(t *testing.T) {
 	a := &Authority{}
 	eu, us := RegionalNode{NodeID: "relay_eu", Region: "eu"}, RegionalNode{NodeID: "relay_us", Region: "us"}

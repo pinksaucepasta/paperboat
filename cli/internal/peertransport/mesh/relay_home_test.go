@@ -18,10 +18,9 @@ import (
 	"tailscale.com/wgengine/filter"
 )
 
-// hop-89: a Windows machine restarted after an update and homed on the other relay of the account's pair. Linux test machine kept
-// sending its handshake to the relay it remembered, which the restarted machine was no longer on, so every exec
-// failed until something else moved Linux test machine. The peer's signed home now replaces the remembered region (one try), and
-// without one the answer to a probe on the other relays is recorded (a bounded fallback).
+// A peer that restarted homed on the other relay of the pair must be found: its signed home replaces the
+// remembered region (one try), and without one the answer to a probe on the other relays is recorded (a bounded
+// fallback).
 func TestPeerRestartedOnTheOtherRelayIsReached(t *testing.T) {
 	envknob.Setenv("TS_DEBUG_ALWAYS_USE_DERP", "true")
 	t.Cleanup(func() { envknob.Setenv("TS_DEBUG_ALWAYS_USE_DERP", "") })
@@ -116,9 +115,9 @@ func testPeerMovedRelay(t *testing.T, one, two *tailcfg.DERPRegion, signed bool,
 	}
 }
 
-// F21-161 (PLAN 3b gap 14): the home region a machine advertises to its peers is the first region of the
-// inventory it was given (the selected relay), not the lowest region id, and promoting the other relay
-// moves it. Real relay regions, a started engine, the self node the peers are told about.
+// The home region a machine advertises to its peers is the first region of the inventory it was given (the
+// selected relay), not the lowest region id, and promoting the other relay moves it. Real relay regions, a started
+// engine, the self node the peers are told about.
 func TestAdvertisedHomeIsTheSelectedRegionNotTheLowestID(t *testing.T) {
 	one := integration.RunDERPAndSTUN(t, logger.Discard, "127.0.0.1").Regions[1]
 	two := relayRegionCopy(integration.RunDERPAndSTUN(t, logger.Discard, "127.0.0.1").Regions[1], 2)
@@ -148,9 +147,9 @@ func TestAdvertisedHomeIsTheSelectedRegionNotTheLowestID(t *testing.T) {
 	}
 }
 
-// F21-29: the only STUN servers the engine can ask are the relays it was given. magicsock and netcheck probe the
-// DERP map's nodes (STUNPort), and the map the engine installs is exactly the relay inventory: no other region,
-// no extra node, and no other address in a node.
+// The only STUN servers the engine can ask are the relays it was given. The DERP map's nodes (STUNPort) are what
+// gets probed, and the map the engine installs is exactly the relay inventory: no other region, no extra node, and
+// no other address in a node.
 func TestTheDERPMapHoldsOnlyTheGivenRelays(t *testing.T) {
 	one := integration.RunDERPAndSTUN(t, logger.Discard, "127.0.0.1").Regions[1]
 	two := relayRegionCopy(integration.RunDERPAndSTUN(t, logger.Discard, "127.0.0.1").Regions[1], 2)
@@ -211,7 +210,7 @@ func peerHome(s *Server, peer key.NodePublic) tailcfg.DERPRegionID {
 	return s.lb.contacts[peer].Home
 }
 
-// nodeRegion is the HomeDERP of peer's netmap node, the region magicsock sends by.
+// nodeRegion is the HomeDERP of peer's netmap node, the region the engine sends by.
 func nodeRegion(s *Server, peer key.NodePublic) tailcfg.DERPRegionID {
 	s.lb.mu.Lock()
 	defer s.lb.mu.Unlock()
@@ -234,9 +233,9 @@ func awaitRegion(t *testing.T, s *Server, peer key.NodePublic, want tailcfg.DERP
 	}
 }
 
-// An answer or a ping that arrives on another relay is a reply route: the peer is reached there while it is fresh, and
-// its signed home is never rewritten (magicsock keeps derpRoute apart from derpAddr). A handshake answered on region two
-// while the peer's home is one does not move the home.
+// An answer or a ping that arrives on another relay is a reply route: the peer is reached there while it is fresh,
+// and its signed home is never rewritten. A handshake answered on region two while the peer's home is one does not
+// move the home.
 func TestAnsweredRegionIsAReplyRouteNotTheHome(t *testing.T) {
 	peer := key.NewNode().Public()
 	s, one, two, _ := startRoutesServer(t, time.Hour, peer)
@@ -283,7 +282,7 @@ func TestPingReplyNeverChangesTheStoredHome(t *testing.T) {
 	awaitRegion(t, s, peer, two.RegionID, time.Second)
 }
 
-// A reply route expires back to the signed home, in the netmap magicsock sends by as well as in the handshake.
+// A reply route expires back to the signed home, in the netmap the engine sends by as well as in the handshake.
 func TestReplyRouteExpiresBackToTheHome(t *testing.T) {
 	peer := key.NewNode().Public()
 	s, one, two, _ := startRoutesServer(t, 300*time.Millisecond, peer)
@@ -304,8 +303,8 @@ func TestReplyRouteExpiresBackToTheHome(t *testing.T) {
 	awaitRegion(t, s, peer, two.RegionID, time.Second)
 }
 
-// Without a signed home a route is the fallback however old (magicsock fallbackDERPRegionForPeer): the engine's own
-// home is only a guess, so expiry must not trade the peer's last working relay for it.
+// Without a signed home a route is the fallback however old: the engine's own home is only a guess, so expiry must
+// not trade the peer's last working relay for it.
 func TestReplyRouteWithoutASignedHomeOutlivesItsTTL(t *testing.T) {
 	peer := key.NewNode().Public()
 	s, _, _, three := startRoutesServer(t, 100*time.Millisecond, peer)

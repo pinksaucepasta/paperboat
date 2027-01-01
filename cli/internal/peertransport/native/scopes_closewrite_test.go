@@ -49,9 +49,8 @@ func TestScopeConnCloseWriteAfterTheClientLeftIsClosedAndRevokedStaysAnAdmission
 	})
 }
 
-// Read and Write follow CloseWrite: a lease that ended with the client's connection or was closed is a closed stream
-// (the finished session is not a refusal); a revocation stays the admission error. The to_sshd copier of a managed SSH
-// session read the lease's end as ErrAdmission and the macOS host audited the session as failed (F5-12).
+// Read and Write follow CloseWrite: a lease that ended with the client's connection or was closed is a closed
+// stream (the finished session is not a refusal); a revocation stays the admission error.
 func TestScopeConnReadAndWriteAfterTheLeaseEndedAreClosedUnlessRevoked(t *testing.T) {
 	for _, call := range []struct {
 		name string

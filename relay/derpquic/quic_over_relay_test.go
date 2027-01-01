@@ -252,9 +252,9 @@ func quicBulk(t *testing.T, ra, rb net.PacketConn, dial net.Addr, duration time.
 	return float64(received.Load()) * 8 / 1e6 / elapsed
 }
 
-// A QUIC transfer through the relay gets most of its account's speed. The account budget used to charge every datagram at least a full
-// fragment, so a 60-byte ACK cost as much as a data packet and a 1252-byte inner packet (two fragments) cost twice its size: a
-// transfer got 47% of a 10 Mbit/s account (4.7 Mbit/s), 52% of 100 and 26% of 1, which is the crawl users saw on relayed transfers.
+// A QUIC transfer through the relay gets most of its account's speed. The account budget must not charge every
+// datagram at least a full fragment: a 60-byte ACK would cost as much as a data packet and a 1252-byte inner
+// packet (two fragments) twice its size, so a transfer would crawl.
 func TestQUICBulkThroughRelayGetsMostOfTheAccountSpeed(t *testing.T) {
 	if testing.Short() {
 		t.Skip("takes about 20 s")
@@ -268,11 +268,9 @@ func TestQUICBulkThroughRelayGetsMostOfTheAccountSpeed(t *testing.T) {
 	}
 }
 
-// A QUIC transfer over a path with a 500 ms round trip still gets most of the account speed. quic-go's HyStart used to leave slow start
-// after 16 ms of delay jitter, at about 69 KB of congestion window, and then grew the window by one packet per round trip: 1.4 Mbit/s
-// whatever the plan (the fork's README.paperboat.md). The fork now runs BBR (7ec5d64d5), whose 20 s average on a 5 Mbit/s account was
-// 3.24-4.41 Mbit/s over 40 runs (mean 3.89, sd 0.28; 3.06-4.26 over 20 runs with -race): the old 70% bound (3.5) was set for HyStart's
-// 4.2 and failed 2 of 40 runs. 55% is 4 sd below the mean and still far above the 28% stall this test exists to catch.
+// A QUIC transfer over a path with a 500 ms round trip still gets most of the account speed, where a loss- or
+// delay-based slow start would leave the window tiny. The fork runs BBR (its README.paperboat.md); 55% is far
+// below the measured mean on a 5 Mbit/s account and far above the stall this test exists to catch.
 func TestQUICBulkOverALongPathGetsMostOfTheAccountSpeed(t *testing.T) {
 	if testing.Short() {
 		t.Skip("takes about 25 s")

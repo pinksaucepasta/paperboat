@@ -22,9 +22,9 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/peertransport/mesh"
 )
 
-// F21-11: with Paperboat unreachable, a host starts a session from the signed session scope it
-// holds for the peer (resource = the host itself), records the decision first, and refuses a
-// capability without a scope or when its audit gate refuses.
+// With Paperboat unreachable, a host starts a session from the signed session scope it holds for the peer
+// (resource = the host itself), records the decision first, and refuses a capability without a scope or when its
+// audit gate refuses.
 func TestOfflineSessionsStartFromTheHostsSignedScopes(t *testing.T) {
 	testleak.Check(t)
 	t.Setenv("IN_TS_TEST", "true")
@@ -111,7 +111,7 @@ func TestOfflineSessionsStartFromTheHostsSignedScopes(t *testing.T) {
 	if err := echo("terminal"); err != nil {
 		t.Fatalf("offline terminal with a signed scope: %v", err)
 	}
-	// F5-09: a refused SSH stream says why in a refusal line pb prints, not only a closed stream.
+	// A refused SSH stream says why in a refusal line pb prints, not only a closed stream.
 	header, err := streamauth.NewOffline("op_ssh", "ssh", "stream_ssh", time.Now().Add(time.Minute), 1<<20)
 	if err != nil {
 		t.Fatal(err)

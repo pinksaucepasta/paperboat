@@ -240,9 +240,8 @@ func (c *WSSClient) dial(ctx context.Context) (*websocket.Conn, *http.Response, 
 		proxy = http.ProxyFromEnvironment
 	}
 	parsed, parseErr := url.Parse(c.config.URL)
-	// Behind a proxy only 443 is asked for: a CONNECT to another port is what company proxies refuse or inspect (golden
-	// G-59), and the tunnel carries the same WebSocket on 443 through the proxy. Tailscale's DERP client CONNECTs only
-	// to :443 (~/ref/tailscale/derp/derphttp/derphttp_client.go dialNodeUsingProxy).
+	// Behind a proxy only 443 is asked for: a CONNECT to another port is what company proxies refuse or inspect,
+	// and the tunnel carries the same WebSocket on 443 through the proxy.
 	if c.config.secondWay() && parseErr == nil && parsed.Port() != "" && parsed.Port() != "443" {
 		// Asked as the https request the WebSocket dial makes: an environment proxy answers nil for a wss URL.
 		asked := *parsed

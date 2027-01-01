@@ -17,8 +17,7 @@ import (
 )
 
 // Control-stream frames of a relay-to-relay mesh link (nodemesh length-prefixed JSON, one frame at most
-// nodemesh.MaxFrame). Prior art: tailscale derp FramePeerPresent / FramePeerGone / FrameWatchConns
-// (derp/derp.go), here as JSON because they are not the hot path (forwarded packets are QUIC datagrams).
+// nodemesh.MaxFrame). JSON because they are not the hot path (forwarded packets are QUIC datagrams).
 const (
 	meshPresent     = "present"      // keys: route keys, each with its process (presenceName), now connected to the sender
 	meshGone        = "gone"         // keys: route keys no longer connected to the sender

@@ -22,13 +22,10 @@ import (
 	"tailscale.com/types/key"
 )
 
-// a test Mac 2026-11-05 (dev-9cda93a1c): one engine's relay carrier failed every send for 15 minutes while the
-// host engine on the same Mac used the same relay, and only a daemon restart cured it. A carrier that
-// redials while this machine's relay authority is momentarily not current (an idle daemon's health
-// observation is 15 s fresh and renewed about every 30 s; a black hole kills the relay connection) was
-// refused by our own credential callback, and derpquic keeps an admission refusal for the carrier's
-// lifetime. A local "not current yet" must be retried once authority is fresh, as Tailscale's DERP
-// client redials after every failure (wgengine/magicsock/derp.go runDerpReader).
+// A carrier that redials while this machine's relay authority is momentarily not current (an idle daemon's health
+// observation is 15 s fresh and renewed about every 30 s; a black hole kills the relay connection) is refused by
+// our own credential callback, and derpquic keeps an admission refusal for the carrier's lifetime. A local "not
+// current yet" must be retried once authority is fresh.
 func TestRelayCarrierRedialsAfterAStaleAuthorityRefusal(t *testing.T) {
 	f := newUnlistedRelayFixture(t)
 	f.list(t, true)
@@ -49,10 +46,9 @@ func TestRelayCarrierRedialsAfterAStaleAuthorityRefusal(t *testing.T) {
 	}
 }
 
-// magicsock builds a region's carrier lazily, on first use, and keeps it while the region's definition is
-// unchanged. A carrier built while its relay was momentarily missing from the current set took an empty
-// relay (no address, no pin) and stayed unusable after the relay was listed again. It uses the relay the
-// region was defined for.
+// A region's carrier is built lazily, on first use, and kept while the region's definition is unchanged. A carrier
+// built while its relay is momentarily missing from the current set must use the relay the region was defined for,
+// not an empty relay (no address, no pin) that stays unusable after the relay is listed again.
 func TestRelayCarrierBuiltWhileItsRelayIsUnlistedUsesTheRelay(t *testing.T) {
 	f := newUnlistedRelayFixture(t)
 	f.list(t, true)

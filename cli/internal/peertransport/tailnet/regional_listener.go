@@ -7,13 +7,12 @@ import (
 	"time"
 )
 
-// prepareListener establishes the initial rendezvous connections. A listener
-// cannot receive a dial on another authorized relay until it has connected there;
-// relying on the periodic recovery sweep for this made the first dial take 5 s.
-// Once connected, magicsock owns the carrier lifetime and reconnect backoff.
-// A listener that connected to no relay (restored before its relays were known, or every relay silent) has no
-// relay presence and no STUN endpoint, and nothing else would retry it: it becomes recovery demand, swept with
-// per-relay backoff until a relay connects (Tailscale keeps redialing its home DERP, wgengine/magicsock/derp.go).
+// prepareListener establishes the initial rendezvous connections. A listener cannot receive a dial on another
+// authorized relay until it has connected there; relying on the periodic recovery sweep for this would make the
+// first dial take 5 s. Once connected, the engine owns carrier lifetime and reconnect backoff. A listener that
+// connected to no relay (restored before its relays were known, or every relay silent) has no relay presence and
+// no STUN endpoint, and nothing else would retry it: it becomes recovery demand, swept with per-relay backoff
+// until a relay connects.
 func (r *regionalRecovery) prepareListener(lifetime context.Context) {
 	nodes, _, _, _ := r.snapshot()
 	if len(nodes) > regionalShortlist {
@@ -38,8 +37,8 @@ func (r *regionalRecovery) prepareListener(lifetime context.Context) {
 	}
 }
 
-// keptRelayInterval is how soon a listener connects to a relay it is asked to keep. magicsock closes the connection to any relay but the
-// home after a minute without a packet (wgengine/magicsock/derp.go, derpInactiveCleanupTime); the ping of keptRelayPing prevents that.
+// keptRelayInterval is how soon a listener connects to a relay it is asked to keep. The engine closes the
+// connection to any relay but the home after a minute without a packet; the ping of keptRelayPing prevents that.
 const (
 	keptRelayInterval = 10 * time.Second
 	keptRelayPing     = 30 * time.Second

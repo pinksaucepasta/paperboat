@@ -31,10 +31,9 @@ func (p paperboatAnswer) PeerTransportKeys(ctx context.Context) (api.PeerTranspo
 	return api.PeerTransportKeySet{}, p.wait(ctx)
 }
 
-// A daemon restarted while Paperboat is unreachable had no verified local identity in memory, so every new session
-// waited for the server until its 10 s budget ran out ("could not reach the target machine", Linux test machine containers
-// 2026-11-16). The identity last verified with Paperboat is now served from disk at once; a refusal the server
-// answers in the background confirmation drops it, and a later restart does not serve it again.
+// A daemon restarted while Paperboat is unreachable serves the identity last verified with Paperboat from disk at
+// once, so new sessions do not wait out their budget on the server. A refusal the server answers in the background
+// confirmation drops it, and a later restart does not serve it again.
 func TestRestartWhilePaperboatIsUnreachableResolvesTheLastVerifiedLocalIdentity(t *testing.T) {
 	root := shorttemp.Dir(t)
 	store := config.ProfileStore{Path: root, Secrets: config.FileSecretStore{Dir: filepath.Join(root, "secrets")}}

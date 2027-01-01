@@ -602,9 +602,8 @@ func runRealTerminalAndFileProtocols(ctx context.Context, t *testing.T, clientOw
 		t.Fatal(err)
 	}
 	fileClient := clienttransfer.NewClient("http://machine.slice/v1/file-transfers", clienttransfer.Auth{Token: "file-token", ExpiresAt: expires}, clienttransfer.Binding{SourceMachineID: "machine_slice", DestinationMachineID: "cli_slice", InitiatingUserID: "account_slice"}, &http.Client{Transport: transport})
-	// No client-wide Timeout: it capped every transfer at a fixed budget whatever ctx allowed, so the first
-	// transfer on a fresh session under CPU starvation failed with "Client.Timeout exceeded while awaiting headers"
-	// (CI 46123374865, 46094362421). Each transfer is bounded by its caller's ctx.
+	// No client-wide Timeout: it would cap every transfer at a fixed budget whatever ctx allowed, and fail the
+	// first transfer on a fresh session under CPU starvation. Each transfer is bounded by its caller's ctx.
 	manifest := clienttransfer.Manifest{TransferID: "transfer_slice", Size: int64(len(payload)), SHA256: hex.EncodeToString(digest[:])}
 	assertTransfer := func(ctx context.Context) error {
 		response, contentErr := fileClient.Content(ctx, manifest, 0)

@@ -19,32 +19,29 @@ import (
 	"tailscale.com/tailcfg"
 )
 
-// a test VM run8: after `pb update` the target's carrier closes the held session and restarts under the
-// same node key. The client's cached lease still holds the old WireGuard session, so the first QUIC
-// flight of the redial was lost and the handshake failed after 1 s before the retry took 6 ms.
+// After `pb update` the target's carrier closes the held session and restarts under the same node key. The
+// client's cached lease still holds the old WireGuard session, which must not cost the first QUIC flight of the
+// redial.
 func TestRedialAfterPeerClosedSessionDoesNotLoseFirstHandshake(t *testing.T) {
 	redialAfterPeerClose(t, false, false, false)
 }
 
-// The same restart while another flow still owns the cached client (the exec probe loop's dial in flight, or a session
-// not released yet): the client cannot be retired, and the redial must still hand the restarted peer a handshake, not
-// data on the old keys. a test VM update check: 7 handshake failures at 1 s each, then success at +12 s, when WireGuard's
-// own no-reply rekey fired.
+// The same restart while another flow still owns the cached client (the exec probe loop's dial in flight, or a
+// session not released yet): the client cannot be retired, and the redial must still hand the restarted peer a
+// handshake, not data on the old keys, which would fail until WireGuard's own no-reply rekey.
 func TestRedialAfterPeerCloseWhileAnotherFlowOwnsTheClient(t *testing.T) {
 	redialAfterPeerClose(t, true, false, false)
 }
 
 // The restart also killed a second session to the peer, but its close has not reached the client when the redial
-// starts (a test VM update check, 2 of 5 runs: the exec loop's session was still "live" for a few milliseconds, so the
-// reset was skipped and the held terminal waited 16 s for WireGuard's own rekey). The peer's clean close is the restart
-// signal; another session that looks alive does not cancel it.
+// starts. The peer's clean close is the restart signal; another session that looks alive does not cancel it.
 func TestRedialAfterPeerCloseWhileASecondSessionLooksAlive(t *testing.T) {
 	redialAfterPeerClose(t, false, true, false)
 }
 
-// A CircleCI runner: the local Close of the dead held session ran before the peer-close watcher read the close, and the
-// watcher skipped the mark because the session was closing, so the redial kept the stale idle client. The peer's clean
-// close came first and is the connection's cause; a later local Close must not hide it.
+// The local Close of the dead held session can run before the peer-close watcher reads the close. The peer's clean
+// close came first and is the connection's cause; a later local Close must not hide it, or the redial keeps the
+// stale idle client.
 func TestRedialAfterPeerCloseMarksWhenLocalCloseWinsTheWatcher(t *testing.T) {
 	redialAfterPeerClose(t, false, false, true)
 }
@@ -127,8 +124,8 @@ func redialAfterPeerClose(t *testing.T, anotherFlow, secondSession, localCloseFi
 	if err != nil {
 		t.Fatal(err)
 	}
-	// The WireGuard keys must be older than wireguard-go's RekeyTimeout so a lost-key send cannot hide
-	// behind its handshake rate limit, as in production where the keys are minutes old.
+	// The WireGuard keys must be older than WireGuard's RekeyTimeout so a lost-key send cannot hide behind its
+	// handshake rate limit, as in production where the keys are minutes old.
 	time.Sleep(5200 * time.Millisecond)
 
 	// Carrier stop: the old carrier closes the held session, then the replacement binds new sockets.

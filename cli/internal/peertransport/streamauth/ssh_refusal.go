@@ -6,8 +6,8 @@ import (
 	"time"
 )
 
-// SSHRefusalPrefix starts the one line a host writes in place of sshd's banner when it refuses an SSH stream,
-// so pb's ProxyCommand can say why (F5-09); sshd's banner starts with "SSH-", never with this.
+// SSHRefusalPrefix starts the one line a host writes in place of sshd's banner when it refuses an SSH stream, so
+// pb's ProxyCommand can say why; sshd's banner starts with "SSH-", never with this.
 const SSHRefusalPrefix = "PAPERBOAT-REFUSED "
 
 // SSHRefusalWriteBound bounds writing the refusal line: a client that never reads must not hold the host.

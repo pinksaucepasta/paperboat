@@ -9,10 +9,10 @@ import (
 	"tailscale.com/types/key"
 )
 
-// A team member's CLI and the shared host (another account) name each other with standing machine_access scopes the
-// server stamps with the grant expiry (F5-10). The relay pairs them on the reciprocal memberships, with no
-// machine_network scope; a different generation or capability pairs nothing, so a revoked share (generation bump) stops
-// pairing on the next grant.
+// A team member's CLI and the shared host (another account) name each other with standing machine_access scopes
+// the server stamps with the grant expiry. The relay pairs them on the reciprocal memberships, with no
+// machine_network scope; a different generation or capability pairs nothing, so a revoked share (generation bump)
+// stops pairing on the next grant.
 func TestTeamMachineAccessMembershipsPairAcrossAccounts(t *testing.T) {
 	now := time.Now()
 	later := now.Add(time.Minute).Unix()
@@ -37,8 +37,8 @@ func TestTeamMachineAccessMembershipsPairAcrossAccounts(t *testing.T) {
 	}
 }
 
-// The pair the server mints for a team member and the shared host (F5-10) forwards packets on a live relay: data both
-// ways and relay control (the pair is data-authorized, so control passes although the accounts differ); a host that
+// The pair the server mints for a team member and the shared host forwards packets on a live relay: data both ways
+// and relay control (the pair is data-authorized, so control passes although the accounts differ); a host that
 // accepts other capabilities than the member dials gets nothing.
 func TestTeamMemberAndSharedHostForwardThroughTheRelay(t *testing.T) {
 	f := newFixture(t)
@@ -81,9 +81,9 @@ func TestTeamMemberAndSharedHostForwardThroughTheRelay(t *testing.T) {
 	}
 }
 
-// A team's saved policy moves the generation of its members' rights, and the shared host has its new grant before the
-// member: the relay refuses the pair and tells the member, and only the member, that its grant is outdated. It did not, and
-// a member's open terminal hung until something else made the member's computer ask (16 to 21 s). Whose right is gone, or
+// A team's saved policy moves the generation of its members' rights, and the shared host has its new grant before
+// the member: the relay refuses the pair and tells the member, and only the member, that its grant is outdated, or
+// a member's open terminal would hang until something else made the member's computer ask. Whose right is gone, or
 // was never there, is told nothing.
 func TestTheRelayTellsWhoseGrantIsOutdated(t *testing.T) {
 	right := func(direction string, generation uint64) []Scope {

@@ -17,9 +17,9 @@ import (
 	"github.com/pinksaucepasta/paperboat/relay/derpquic"
 )
 
-// A grant the CLI refuses (here: a membership its configuration does not give) makes only that relay unusable: with every relay refused the
-// engine starts direct-only instead of failing the runtime and with it pairing ("relay
-// authorization rejected", a test VM 2026-10-26). An explicitly requested relay still reports it.
+// A grant the CLI refuses (here: a membership its configuration does not give) makes only that relay unusable:
+// with every relay refused the engine starts direct-only instead of failing the runtime and with it pairing. An
+// explicitly requested relay still reports it.
 func TestARefusedRelayGrantLeavesDirectAdmission(t *testing.T) {
 	a, cfg, signer, _ := networkTestAuthority(t)
 	now := time.Now().Unix()
@@ -74,8 +74,8 @@ func TestARefusedRelayGrantLeavesDirectAdmission(t *testing.T) {
 }
 
 // One grant that does not verify (another relay process, a wrong signature, an unlisted relay, a membership the
-// configuration does not give) drops only its own relay: the other relays' grants still apply. Each used to wipe
-// every relay's grant, leaving the machine direct-only until the next refresh (audit A P1-5).
+// configuration does not give) drops only its own relay: the other relays' grants still apply. It must not wipe
+// every relay's grant and leave the machine direct-only until the next refresh.
 func TestOneBadRelayGrantDropsOnlyItsRelay(t *testing.T) {
 	a, cfg, signer, _ := networkTestAuthority(t)
 	now := time.Now().Unix()

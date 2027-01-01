@@ -7,8 +7,8 @@ import (
 	"github.com/pinksaucepasta/paperboat/shared/safego"
 )
 
-// PathKind is which kind of path currently carries a peer's traffic, for file transfer modes (PLAN 3b
-// "File transfer modes"): Unlimited transfers may use only PathDirect and PathSelfHostedRelay.
+// PathKind is which kind of path currently carries a peer's traffic, for file transfer modes: Unlimited transfers
+// may use only PathDirect and PathSelfHostedRelay.
 type PathKind string
 
 const (

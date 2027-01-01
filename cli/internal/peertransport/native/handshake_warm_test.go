@@ -7,8 +7,7 @@ import (
 )
 
 // Setups to one peer take turns only until one dial has got through; then they run side by side. Taking turns
-// after that cost one QUIC round trip per exec: 32 concurrent execs over a 260 ms relay finished up to 8 s late
-// (F21-166). A dial that fails makes the peer cold again.
+// after that would cost one QUIC round trip per exec. A dial that fails makes the peer cold again.
 func TestHandshakeTurnsEndOnceADialGotThrough(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()

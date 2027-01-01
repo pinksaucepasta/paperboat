@@ -6,9 +6,9 @@ import (
 	"time"
 )
 
-// Review of d9c5c62db/66df74a4f: the window opened when the mark was consumed, but the handshake starts only after
-// PrepareRegional (up to 5 s), the carrier dial and lease waits, so on a cold relay it expired first; it was a hard
-// 3 s although the commit said "until one succeeds"; and marks and measurements never expired.
+// The window opens when the handshake starts, not when the mark is consumed: PrepareRegional (up to 5 s), the
+// carrier dial and lease waits come between, so on a cold relay it would expire first. It lasts until one
+// succeeds, and marks and measurements expire.
 func TestRestartTrackerWindowStartsAtTheFirstHandshakeAndLastsUntilOneSucceeds(t *testing.T) {
 	t0 := time.Unix(1000, 0)
 	var r restartTracker
@@ -66,9 +66,9 @@ func TestRestartTrackerMarksAndMeasurementsExpire(t *testing.T) {
 	}
 }
 
-// A peer on this machine with no measurement got the 300 ms floor forever: a timed-out handshake recorded nothing, so
-// on a loaded machine whose local handshake needs more, every dial failed at 300 ms. A timeout now counts as "took at
-// least the wait": the next dial waits three times longer, then the normal timeout; a success restores the fast path.
+// A peer on this machine with no measurement must not get the 300 ms floor forever, or on a loaded machine whose
+// local handshake needs more every dial fails. A timeout counts as "took at least the wait": the next dial waits
+// three times longer, then the normal timeout; a success restores the fast path.
 func TestRestartTrackerLocalPeerSlowerThanTheFloorReachesTheNormalTimeout(t *testing.T) {
 	t0 := time.Unix(1000, 0)
 	var r restartTracker
@@ -95,8 +95,8 @@ func TestRestartTrackerLocalPeerSlowerThanTheFloorReachesTheNormalTimeout(t *tes
 	}
 }
 
-// P-15: a local peer's 300 ms wait cut a 324 ms handshake right after a daemon restart, when the carrier dial had waited
-// for a relay round trip. A slow carrier dial lengthens the short wait; a fast one leaves it.
+// A local peer's 300 ms wait must not cut a slightly slower handshake right after a daemon restart, when the
+// carrier dial waited for a relay round trip. A slow carrier dial lengthens the short wait; a fast one leaves it.
 func TestShortHandshakeWaitIsNoShorterThanTheCarrierDialSays(t *testing.T) {
 	for _, c := range []struct{ wait, carrier, want time.Duration }{
 		{peerRestartHandshake, 5 * time.Millisecond, peerRestartHandshake},
@@ -127,9 +127,9 @@ func TestRestartTrackerMeasuredOnlyWithinTheMeasurementTTL(t *testing.T) {
 	}
 }
 
-// P-15: on a loaded Mac the host answered a dial's first flight 1.35 s late, so every 1 s attempt lost and the CLI's
-// 15 s bound ended the dial. A retry on a path with the normal wait waits retryHandshakeLimit, or less when the dial's
-// deadline is closer; the first attempt and a restart wait (non-zero) keep their short wait.
+// A loaded host can answer a dial's first flight later than 1 s, so 1 s attempts alone would all lose. A retry on
+// a path with the normal wait waits retryHandshakeLimit, or less when the dial's deadline is closer; the first
+// attempt and a restart wait (non-zero) keep their short wait.
 func TestRetryAfterAFailedAttemptWaitsLongerForTheHandshake(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
 	defer cancel()

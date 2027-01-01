@@ -28,10 +28,9 @@ func (r relayAnswer) PeerNetworkConfiguration(context.Context, api.PeerNetworkCo
 	return r.result, nil
 }
 
-// Behind NAT a daemon restarted while Paperboat was unreachable restored its peers but no relay, so it reached no peer
-// until Paperboat answered (a Windows test VM runner -> Linux test machine container, carrier_dial timed out, 2026-11-16). The relay list and
-// grants of the last answer are now restored with the configuration; a later answer that withdraws them (or a newer
-// configuration generation) leaves nothing to restore.
+// A daemon restarted behind NAT while Paperboat is unreachable needs a relay as well as its peers to reach anyone.
+// The relay list and grants of the last answer are restored with the configuration; a later answer that withdraws
+// them (or a newer configuration generation) leaves nothing to restore.
 func TestRestartWithoutPaperboatRestoresTheLastRelays(t *testing.T) {
 	a, cfg, signer, _ := networkTestAuthority(t)
 	now := time.Now().Unix()
@@ -60,8 +59,8 @@ func TestRestartWithoutPaperboatRestoresTheLastRelays(t *testing.T) {
 			t.Fatal("restore:", err)
 		}
 		nodes, _ := next.RegionalNodes(time.Now())
-		// The engine starts on the restored relays before the signing keys are fetched: a CLI restarted from its cache
-		// otherwise dialed without a relay and lost its first handshake (P-15 staging, cold pb ssh 5.5 s -> 8-9 s).
+		// The engine starts on the restored relays before the signing keys are fetched: a CLI restarted from its
+		// cache otherwise dials without a relay and loses its first handshake.
 		regions, err := next.ConfigureRegionalRelays(relayTestTLS(t))
 		if err != nil {
 			t.Fatal(err)
@@ -150,8 +149,9 @@ func TestTheNextProcessKeepsTheHomeRelay(t *testing.T) {
 	}
 }
 
-// A re-enrolled machine kept its earlier enrollment's pair beside the new one, and a reader of
-// peer-network-relays-v1-*.json matched both. A shared store (the CLI's profile directory) keeps every endpoint's pair.
+// A re-enrolled machine must not keep its earlier enrollment's pair beside the new one, where a reader of
+// peer-network-relays-v1-*.json would match both. A shared store (the CLI's profile directory) keeps every
+// endpoint's pair.
 func TestRefreshRemovesSupersededPeerNetworkFilesFromASingleEndpointStore(t *testing.T) {
 	for _, single := range []bool{true, false} {
 		a, cfg, signer, _ := networkTestAuthority(t)

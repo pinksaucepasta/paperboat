@@ -14,9 +14,8 @@ import (
 	"github.com/pinksaucepasta/paperboat/relay/derpquic"
 )
 
-// F9-02/F9-05 device finding: the provisional rendezvous used only the first
-// granted relay, so one relay answering "relay authorization rejected" failed
-// every native dial (a test VM self-access) while another granted relay was healthy.
+// The provisional rendezvous must not use only the first granted relay: one relay refusing authorization would
+// fail every native dial while another granted relay is healthy.
 func TestNativeDialTriesTheNextRegionalRelayWhenTheFirstRefusesAuthorization(t *testing.T) {
 	if testing.Short() {
 		t.Skip("real DERP/QUIC integration")

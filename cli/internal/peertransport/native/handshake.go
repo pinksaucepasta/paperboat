@@ -22,10 +22,10 @@ type peerHandshake struct {
 	warmed bool
 }
 
-// Pending QUIC handshakes must not keep each other's stale WireGuard lease alive. Serialize setup per peer until one
-// dial has got through (the lease is then up and later setups are independent); admitted sessions and other peers stay
-// free. A failed dial makes the peer cold again. Taking turns after the first success cost one round trip per exec:
-// 32 concurrent execs over a 260 ms relay finished up to 8 s late (F21-166).
+// Pending QUIC handshakes must not keep each other's stale WireGuard lease alive. Serialize setup per peer until
+// one dial has got through (the lease is then up and later setups are independent); admitted sessions and other
+// peers stay free. A failed dial makes the peer cold again. Taking turns after the first success would cost one
+// round trip per exec, seconds for many concurrent execs over a slow relay.
 func (o *Owner) dialAttempt(ctx context.Context, descriptor mesh.Addr, peerID string, class peerquic.Class, retry int) (*Session, error) {
 	end := diagnostics.ReconnectStep(ctx, "handshake_lease")
 	release, err := o.acquireHandshake(ctx, peerID)
@@ -98,12 +98,11 @@ func (o *Owner) acquireHandshake(ctx context.Context, peerID string) (func(), er
 	}
 }
 
-// A peer that closes a dialed session on purpose (its carrier is stopping for an update) takes its
-// WireGuard keys with it, so the next dial's first flight on the cached lease would go out on dead keys
-// and be lost until the 1 s handshake idle timeout retires the lease (a test VM run8: 1001 ms, then 6 ms).
-// Retire the idle lease up front instead, as that timeout would. The close cause alone decides: quic-go keeps the first
-// one (Conn.setCloseError's CompareAndSwap), so a local Close racing in after the peer's close cannot hide it, and a
-// local Close that came first leaves a local cause.
+// A peer that closes a dialed session on purpose (its carrier is stopping for an update) takes its WireGuard keys
+// with it, so the next dial's first flight on the cached lease would go out on dead keys and be lost until the 1 s
+// handshake idle timeout retires the lease. Retire the idle lease up front instead, as that timeout would. The
+// close cause alone decides: quic-go keeps the first one (Conn.setCloseError's CompareAndSwap), so a local Close
+// racing in after the peer's close cannot hide it, and a local Close that came first leaves a local cause.
 func (o *Owner) watchPeerClose(s *Session) {
 	defer safego.Report()
 	<-s.quic.Connection.Context().Done()
@@ -162,13 +161,10 @@ func (o *Owner) watchConfirmation(s *Session) {
 	_ = s.Close()
 }
 
-// peerRestartHandshake is the floor of the handshake timeout of dials to a peer that just closed cleanly: the restarted
-// peer may not be answering yet, and the dial that follows a lost first flight completes in milliseconds (a test VM: 1.0 s
-// lost, then 28 ms). The wait grows with the peer's own measured handshake (restartHandshake): a fixed 300 ms can never
-// complete on a relay or long-haul path.
-// Prior art for a fixed short reconnect cadence: EternalTerminal retries every second (~/ref/EternalTerminal/src/base/
-// ClientConnection.cpp:276); Tailscale's defaults (heartbeat 3 s, ping timeout 5 s, ~/ref/tailscale/wgengine/magicsock/
-// magicsock.go:4082-4110) are slower, which is why only a dial that knows the peer just restarted shortens its wait.
+// peerRestartHandshake is the floor of the handshake timeout of dials to a peer that just closed cleanly: the
+// restarted peer may not be answering yet, and the dial that follows a lost first flight completes in
+// milliseconds. The wait grows with the peer's own measured handshake (restartHandshake): a fixed 300 ms can never
+// complete on a relay or long-haul path. Only a dial that knows the peer just restarted shortens its wait.
 const peerRestartHandshake = 300 * time.Millisecond
 
 // restartHandshake is the handshake timeout for dials to a restarted peer whose last handshake took `took`: three times
@@ -182,12 +178,12 @@ func restartHandshake(took time.Duration) time.Duration {
 	return wait
 }
 
-// handshakeWait is the handshake timeout of a dial to peerID: the restart wait while its restart window is open, and
-// always for a peer on this machine, which answers in milliseconds. An updated daemon is a new process and holds no
-// restart mark for the peer whose carrier the same update replaced, so a local peer cannot depend on one. 0 is the
-// normal timeout. A local peer this process has no handshake measurement of (a daemon that just started) gets no less
-// than its carrier dial says (atLeastCarrier): the first dial to itself after a restart is answered through the relay,
-// its handshake took 324 ms, and the 300 ms floor cut it in 54 of 60 restarts (P-15). Every other dial keeps the wait.
+// handshakeWait is the handshake timeout of a dial to peerID: the restart wait while its restart window is open,
+// and always for a peer on this machine, which answers in milliseconds. An updated daemon is a new process and
+// holds no restart mark for the peer whose carrier the same update replaced, so a local peer cannot depend on one.
+// 0 is the normal timeout. A local peer this process has no handshake measurement of (a daemon that just started)
+// gets no less than its carrier dial says (atLeastCarrier): the first dial to itself after a restart is answered
+// through the relay and can take longer than the 300 ms floor. Every other dial keeps the wait.
 func (o *Owner) handshakeWait(peerID string, carrierTook time.Duration) time.Duration {
 	local := o.authority.PeerIsLocal(peerID)
 	now := time.Now()
@@ -222,12 +218,11 @@ func (o *Owner) freshClientAfterPeerClose(descriptor mesh.Addr, peerID string, c
 	if o.authority.RetireIdleClient(client) {
 		return o.authority.Client(descriptor, peerID)
 	}
-	// Other sessions to the peer still own the client (an exec loop's, not released yet), so it cannot be retired, but
-	// the peer restarted and took its WireGuard keys with it: data on the old keys is dropped until WireGuard's own 15 s
-	// no-reply rekey (a test VM update: 7 handshake failures at 1 s, then success at +12 s). Reset the peer's WireGuard
-	// state so the next flow handshakes at once; the client and its sessions stay. Another session that still looks
-	// alive does not mean the peer did not restart: the same restart closed it, and its close is a few milliseconds
-	// behind (a test VM: 2 of 5 updates paused 16 s when this was skipped).
+	// Other sessions to the peer still own the client (an exec loop's, not released yet), so it cannot be retired,
+	// but the peer restarted and took its WireGuard keys with it: data on the old keys is dropped until
+	// WireGuard's own 15 s no-reply rekey. Reset the peer's WireGuard state so the next flow handshakes at once;
+	// the client and its sessions stay. Another session that still looks alive does not mean the peer did not
+	// restart: the same restart closed it, and its close is a few milliseconds behind.
 	o.authority.ResetPeerPath(client)
 	return client, nil
 }

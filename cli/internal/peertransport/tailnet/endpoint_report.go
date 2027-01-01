@@ -11,16 +11,15 @@ import (
 	"tailscale.com/tailcfg"
 )
 
-// Endpoint reports tell the server this engine's own candidate addresses, so peers can reach it directly with
-// no relay (PLAN 3b "Direct paths without a relay"). A report rides on the configuration request from the first
-// one, then debounced and spaced so a flapping network does not become a stream of requests.
+// Endpoint reports tell the server this engine's own candidate addresses, so peers can reach it directly with no
+// relay. A report rides on the configuration request from the first one, then debounced and spaced so a flapping
+// network does not become a stream of requests.
 const (
 	endpointReportDebounce = 5 * time.Second
 	endpointReportSpacing  = 30 * time.Second
-	// endpointFirstReportHold bounds how long a new engine's first report waits for its first candidates. A carrier replaced
-	// by an update has found none yet when its first renewal goes out; an empty report then tells every peer the machine
-	// has no endpoint while the old generation's are still valid (Tailscale's magicsock sends no update before it has
-	// gathered endpoints, and debounces the first one).
+	// endpointFirstReportHold bounds how long a new engine's first report waits for its first candidates. A
+	// carrier replaced by an update has found none yet when its first renewal goes out; an empty report then would
+	// tell every peer the machine has no endpoint while the old generation's are still valid.
 	endpointFirstReportHold = 2 * time.Second
 )
 
@@ -96,14 +95,13 @@ func (a *Authority) holdFirstReportLocked() bool {
 	return true
 }
 
-// restunSpacing is magicsock's own periodic STUN interval (20-26 s, wgengine/magicsock/magicsock.go
-// updateEndpoints): waking a peer at every retry of a waiting transfer must not out-run it.
+// restunSpacing is the engine's own periodic STUN interval (20-26 s): waking a peer at every retry of a waiting
+// transfer must not out-run it.
 const restunSpacing = 20 * time.Second
 
-// ReSTUN re-learns this engine's own endpoints (magicsock netcheck, which also re-reports a change to the server
-// and makes its next peer pings carry the fresh address), at most once per restunSpacing. A machine whose UDP
-// came back after a block otherwise keeps the endpoints it learned while blocked (Tailscale: userspace.go
-// linkChange and magicsock.go maybeRebindOnError both ReSTUN when a path stops working).
+// ReSTUN re-learns this engine's own endpoints (a network check, which also re-reports a change to the server and
+// makes its next peer pings carry the fresh address), at most once per restunSpacing. A machine whose UDP came
+// back after a block otherwise keeps the endpoints it learned while blocked.
 func (a *Authority) ReSTUN(why string) {
 	a.mu.Lock()
 	engine := a.clientEngine
@@ -154,8 +152,8 @@ func (a *Authority) endpointsChanged() {
 }
 
 // homeRelayReport is the node id of the regional relay this machine's listening engine is homed on (the first of
-// its relay regions), or empty for a CLI or before a relay is set. Every renewal carries it, as a Tailscale node
-// reports its PreferredDERP in each map request (control/controlclient); its change asks for one (endpointsChanged).
+// its relay regions), or empty for a CLI or before a relay is set. Every renewal carries it; its change asks for
+// one (endpointsChanged).
 func (a *Authority) homeRelayReport() string {
 	a.mu.Lock()
 	var engine *mesh.Server
@@ -172,10 +170,10 @@ func (a *Authority) homeRelayReport() string {
 	return a.reportedHomeLocked(home)
 }
 
-// reportedHomeLocked names the relay of region home, keeping the last one reported while the engine has none (0: every
-// relay refused a replaced grant until the next one lands, seconds) and that relay is still authorized. Reporting
-// none made every such gap two mesh changes that woke every machine of the account; Tailscale keeps its
-// home through a gap it cannot replace it in (wgengine/magicsock/derp.go maybeSetNearestDERP). a.relay.mu held.
+// reportedHomeLocked names the relay of region home, keeping the last one reported while the engine has none (0:
+// every relay refused a replaced grant until the next one lands, seconds) and that relay is still authorized.
+// Reporting none would make every such gap two mesh changes that wake every machine of the account. a.relay.mu
+// held.
 func (a *Authority) reportedHomeLocked(home tailcfg.DERPRegionID) string {
 	if home == 0 {
 		home = a.relay.home

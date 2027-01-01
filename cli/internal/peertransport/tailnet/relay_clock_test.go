@@ -13,9 +13,9 @@ import (
 	"github.com/pinksaucepasta/paperboat/shared/serverclock"
 )
 
-// F21-02: the network configuration, regional candidates (60 s) and relay grants are server-signed. A machine
-// 10 min ahead read them as expired and 10 min behind as issued in the future, so it lost its peers and
-// every relay; judged on the server clock it keeps both.
+// The network configuration, regional candidates (60 s) and relay grants are server-signed. A machine 10 min ahead
+// would read them as expired and 10 min behind as issued in the future, losing its peers and every relay; judged
+// on the server clock it keeps both.
 func TestRelayGrantsAreJudgedOnTheServerClock(t *testing.T) {
 	t.Cleanup(func() { serverclock.Observe(time.Now().UTC().Format(http.TimeFormat), time.Now(), time.Now()) })
 	for name, localAhead := range map[string]time.Duration{"local 10 min ahead": 10 * time.Minute, "local 10 min behind": -10 * time.Minute} {

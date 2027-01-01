@@ -56,10 +56,9 @@ func lanAddress(t *testing.T) netip.Addr {
 	return netip.Addr{}
 }
 
-// F20-02/04: right after pairing, a daemon dialing the machine it runs on reached nothing for 20 s: its first
-// configuration carried no endpoints for the host (the server withheld peers' endpoints until a client had
-// reported its own) and the relay was not usable yet. With the host's endpoints in the client's first
-// configuration the dial goes direct with no relay at all; a withdrawn grant is still refused.
+// Right after pairing, a daemon dialing the machine it runs on must not wait for a relay. With the host's
+// endpoints in the client's first configuration the dial goes direct with no relay at all; a withdrawn grant is
+// still refused.
 func TestSameHostDialRightAfterPairingNeedsNoRelay(t *testing.T) {
 	if testing.Short() {
 		t.Skip("real native QUIC integration")
@@ -91,7 +90,7 @@ func TestSameHostDialRightAfterPairingNeedsNoRelay(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer serverOwner.Close()
-	// The relay is down: its region points at a closed port, so every DERP send fails as on soft-h-11052022.
+	// The relay is down: its region points at a closed port, so every DERP send fails.
 	closed, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)

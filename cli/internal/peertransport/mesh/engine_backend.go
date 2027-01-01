@@ -49,8 +49,8 @@ import (
 	"tailscale.com/wgengine/wgcfg"
 )
 
-// locoBackend owns the engine subsystems and admitted network map. It retains
-// Tailcat's assembly pattern without a Tailscale control client.
+// locoBackend owns the engine subsystems and admitted network map. It retains Tailcat's assembly pattern without a
+// control client.
 type locoBackend struct {
 	testOnlyPacketListener nettype.PacketListener
 	relayControlPeers      map[key.NodePublic]bool
@@ -90,12 +90,10 @@ type locoBackend struct {
 
 	mu      sync.Mutex
 	clients map[key.NodePublic]*tailcfg.Node // for the server
-	// replyRoutes is each admitted peer's reply route: the relay region it was last heard on or pinned to (setPeerRelayRegion),
-	// kept apart from its home, the signed region in contacts (peer_contacts.go). Tailscale keeps the two apart too: a peer's
-	// netmap HomeDERP is endpoint.derpAddr, a learned route is Conn.derpRoute, and neither replaces the other
-	// (wgengine/magicsock/derp.go, endpoint.go updateFromNode). A route is preferred while fresh (replyRouteTTL), then the
-	// peer is reached on its home again. A retired lease re-adds its peer and keeps the route, as magicsock keeps a derpRoute
-	// across WireGuard resets (a test Mac 2026-11-05).
+	// replyRoutes is each admitted peer's reply route: the relay region it was last heard on or pinned to
+	// (setPeerRelayRegion), kept apart from its home, the signed region in contacts (peer_contacts.go). Neither
+	// replaces the other. A route is preferred while fresh (replyRouteTTL), then the peer is reached on its home
+	// again. A retired lease re-adds its peer and keeps the route, so it survives WireGuard resets.
 	replyRoutes map[key.NodePublic]*replyRoute
 	// routeTTL overrides replyRouteTTL (tests).
 	routeTTL time.Duration
@@ -239,13 +237,13 @@ func (b *locoBackend) sessionState(peer key.NodePublic) device.PeerSessionState 
 	return b.sessionStates[peer]
 }
 
-// forgetPeerPath distrusts the direct path to a client that restarted with the same keys: the address it held is dead,
-// yet trusted for 6.5 s, and our handshake response would go to it alone. Untrusted, it also goes over DERP until a path
-// is confirmed. The disco key derives from the node key and does not change with a restart, so another key is installed
-// for a moment: that is how magicsock learns a peer restarted (endpoint.go updateFromNode -> changedActiveDiscoLocked).
-// The peer's endpoint must stay the same object: the WireGuard peer keeps the one it was created with
-// (wgcfg.NewPeerLookupFunc), so after a remove and re-add it answered through an endpoint that heard of no new address,
-// over the relay for good. Its session stays too: it may already be the restarted client's.
+// forgetPeerPath distrusts the direct path to a client that restarted with the same keys: the address it held is
+// dead, yet trusted for 6.5 s, and our handshake response would go to it alone. Untrusted, it also goes over DERP
+// until a path is confirmed. The disco key derives from the node key and does not change with a restart, so
+// another key is installed for a moment: that is how the path layer learns a peer restarted. The peer's endpoint
+// must stay the same object: the WireGuard peer keeps the one it was created with (wgcfg.NewPeerLookupFunc), so
+// after a remove and re-add it would answer through an endpoint that hears of no new address, over the relay for
+// good. Its session stays too: it may already be the restarted client's.
 func (b *locoBackend) forgetPeerPath(k key.NodePublic) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
@@ -314,12 +312,10 @@ func (b *locoBackend) peerForIP(ip netip.Addr) (_ wgengine.PeerForIP, ok bool) {
 	return zero, false
 }
 
-// onEngineStatus is the wgengine status callback. It watches for
-// changes to our magicsock UDP endpoints (learned via STUN and from
-// local interfaces) and advertises them to all current peers. Tailcat
-// has no control plane distributing endpoints, and magicsock never
-// attempts a direct path to a peer with no known endpoints, so these
-// advertisements are what make direct connections possible at all.
+// onEngineStatus is the wgengine status callback. It watches for changes to our UDP endpoints (learned via STUN
+// and from local interfaces) and advertises them to all current peers. No control plane distributes endpoints
+// here, and no direct path is attempted to a peer with no known endpoints, so these advertisements are what make
+// direct connections possible at all.
 func (b *locoBackend) onEngineStatus(st *wgengine.Status, err error) {
 	if err != nil || st == nil {
 		return
@@ -331,9 +327,8 @@ func (b *locoBackend) onEngineStatus(st *wgengine.Status, err error) {
 	slices.SortFunc(eps, func(a, b netip.AddrPort) int { return a.Compare(b) })
 	eps = slices.Compact(eps)
 	b.mu.Lock()
-	// Concurrent RequestStatus calls can deliver an older snapshot last; an
-	// empty one then erased the endpoints until magicsock's 20-26 s re-STUN.
-	// Drop it, as Tailscale does (ipn/ipnlocal/local.go setWgengineStatus).
+	// Concurrent RequestStatus calls can deliver an older snapshot last; an empty one would erase the endpoints
+	// until the next STUN round (20-26 s). Drop it.
 	if st.AsOf.Before(b.epsAsOf) {
 		b.mu.Unlock()
 		return
@@ -345,8 +340,7 @@ func (b *locoBackend) onEngineStatus(st *wgengine.Status, err error) {
 	}
 	b.mu.Unlock()
 	if changed {
-		// getStatus stamps AsOf after reading the endpoints, so a slow older read
-		// can still arrive last (measured: 0 endpoints applied after 4). Read once
+		// getStatus stamps AsOf after reading the endpoints, so a slow older read can still arrive last. Read once
 		// more per change; it starts after the stale apply, so it converges.
 		go func() {
 			if e, ok := b.sys.Engine.GetOK(); ok {
@@ -362,13 +356,10 @@ func (b *locoBackend) onEngineStatus(st *wgengine.Status, err error) {
 	}
 }
 
-// advertiseEndpoints sends our current UDP endpoints to every known
-// peer in a disco CallMeMaybe message over DERP, the same message the
-// control plane flow uses in regular Tailscale. The peer's magicsock
-// reacts by disco-pinging those endpoints, which both teaches it a
-// direct path to us and teaches us its address from the pings we
-// receive back. It's called whenever our endpoints change and when a
-// peer first completes the meow handshake, and is idempotent.
+// advertiseEndpoints sends our current UDP endpoints to every known peer in a disco CallMeMaybe message over DERP.
+// The peer reacts by disco-pinging those endpoints, which both teaches it a direct path to us and teaches us its
+// address from the pings we receive back. It is called whenever our endpoints change and when a peer first
+// completes the meow handshake, and is idempotent.
 func (b *locoBackend) advertiseEndpoints() { b.advertiseEndpointsTo(key.NodePublic{}) }
 
 // advertiseEndpointsTo sends our endpoints to one peer, or to every peer when only is zero. A peer
@@ -376,11 +367,8 @@ func (b *locoBackend) advertiseEndpoints() { b.advertiseEndpointsTo(key.NodePubl
 // each meow made bringing up N peers cost O(N²) sealed messages.
 func (b *locoBackend) advertiseEndpointsTo(only key.NodePublic) {
 	if runtime.GOOS == "js" {
-		// In browsers this does nothing: js/wasm has no UDP, so
-		// peers disco-pinging whatever endpoints magicsock reports
-		// could never reach us. Direct browser connections would
-		// need WebRTC; see
-		// https://github.com/tailscale/tailcat/issues/4.
+		// In browsers this does nothing: js/wasm has no UDP, so peers disco-pinging whatever endpoints are
+		// reported could never reach us.
 		return
 	}
 	b.mu.Lock()
@@ -398,10 +386,8 @@ func (b *locoBackend) advertiseEndpointsTo(only key.NodePublic) {
 	discoPriv := b.discoPrivate
 	mc := b.sys.MagicSock.Get()
 	for _, p := range targets {
-		// Frame and seal the message the same way magicsock's
-		// sendDiscoMessage does, so the peer's stock magicsock
-		// processes it natively. Use that peer's current rendezvous after
-		// regional promotion, as the meow handshake does.
+		// Frame and seal the message the same way the path layer sends disco messages, so the peer processes it
+		// natively. Use that peer's current rendezvous after regional promotion, as the meow handshake does.
 		pkt := make([]byte, 0, 512)
 		pkt = append(pkt, disco.Magic...)
 		pkt = b.discoPublic().AppendTo(pkt)
@@ -494,9 +480,9 @@ func (b *locoBackend) Start() error {
 	e.SetPeerByIPPacketFunc(b.peerByIP)
 	e.SetPeerForIPFunc(b.peerForIP)
 	e.SetStatusCallback(b.onEngineStatus)
-	// magicsock finds its endpoints as soon as it has a key, often before the callback above existed; that
-	// status was dropped and, with no later change, the backend never learned its endpoints (nothing to
-	// advertise or report; seen as "the engine found no local endpoint" in 2 of 10 runs). Ask once now.
+	// Endpoints are often found as soon as there is a key, before the callback above exists; that status is
+	// dropped and, with no later change, the backend would never learn its endpoints (nothing to advertise or
+	// report). So ask once now.
 	e.RequestStatus()
 
 	wgConf := &wgcfg.Config{
@@ -562,9 +548,9 @@ func (b *locoBackend) onMeow(src key.NodePublic, discoPub key.DiscoPublic) bool 
 	return true
 }
 
-// setFilter installs packet and discovery capabilities together. Engine.SetFilter
-// only updates the TUN packet filter; magicsock independently consumes RelayTarget
-// capabilities when selecting relay servers and must receive the same snapshot.
+// setFilter installs packet and discovery capabilities together. Engine.SetFilter only updates the TUN packet
+// filter; the path layer independently consumes RelayTarget capabilities when selecting relay servers and must
+// receive the same snapshot.
 func (b *locoBackend) setFilter(f *filter.Filter) {
 	b.sys.Engine.Get().SetFilter(f)
 	b.sys.MagicSock.Get().SetFilter(f)

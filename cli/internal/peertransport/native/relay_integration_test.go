@@ -32,7 +32,7 @@ import (
 
 func TestNativeSessionOverAuthenticatedDERPQUIC(t *testing.T) {
 	t.Setenv("IN_TS_TEST", "true")
-	// magicsock registers this knob at init, so os env set by t.Setenv is never read.
+	// the engine registers this knob at init, so os env set by t.Setenv is never read.
 	envknob.SetenvForTest(t, "TS_DEBUG_ALWAYS_USE_DERP", "true")
 	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
 	defer cancel()

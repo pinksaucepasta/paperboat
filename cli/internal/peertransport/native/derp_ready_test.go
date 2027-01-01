@@ -18,9 +18,9 @@ import (
 	"tailscale.com/types/nettype"
 )
 
-// runDERPAndSTUNWithServer is tailscale's integration.RunDERPAndSTUN (same server and map) that also returns the
-// DERP server, so a test can wait for an engine's DERP connection instead of sleeping and hoping it is up: a flight
-// sent before the peer is connected is dropped and waits for the one-second resend.
+// runDERPAndSTUNWithServer is integration.RunDERPAndSTUN (same server and map) that also returns the DERP server,
+// so a test can wait for an engine's DERP connection instead of sleeping and hoping it is up: a flight sent before
+// the peer is connected is dropped and waits for the one-second resend.
 func runDERPAndSTUNWithServer(t testing.TB, ip string) (*tailcfg.DERPMap, *derpserver.Server) {
 	t.Helper()
 	logf := func(string, ...any) {}

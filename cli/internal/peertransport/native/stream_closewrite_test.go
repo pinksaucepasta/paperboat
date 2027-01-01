@@ -31,8 +31,8 @@ func selfSignedTLS(t *testing.T) *tls.Config {
 	return &tls.Config{Certificates: []tls.Certificate{{Certificate: [][]byte{der}, PrivateKey: key}}, NextProtos: []string{"closewrite-test"}, InsecureSkipVerify: true}
 }
 
-// slowRunnerQUIC gives test setup room on a slow CI runner: quic-go's default 5 s HandshakeIdleTimeout failed the
-// handshake ("timeout: no recent network activity", #116) before closeSendSide ever ran. Test setup only.
+// slowRunnerQUIC gives test setup room on a slow CI runner, where quic-go's default 5 s HandshakeIdleTimeout can
+// fail the handshake before closeSendSide ever runs. Test setup only.
 var slowRunnerQUIC = &quic.Config{HandshakeIdleTimeout: 30 * time.Second}
 
 // The FIN towards a client that already stopped reading is moot: quic-go's Close fails with a plain error for a send

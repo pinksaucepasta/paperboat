@@ -15,8 +15,8 @@ import (
 // daemon probes about every minute (netlatency.Watcher); older numbers fall back to the per-pair selection.
 const HomeRelayMaxAge = 5 * time.Minute
 
-// homeProbes is this machine's own view of its relays, the analog of Tailscale's netcheck report: the latest connect
-// time to each relay that answered, and the preferred (home) relay chosen from it. Guarded by relayAuthority.mu.
+// homeProbes is this machine's own view of its relays: the latest connect time to each relay that answered, and
+// the preferred (home) relay chosen from it. Guarded by relayAuthority.mu.
 type homeProbes struct {
 	rtts      map[string]time.Duration
 	at        time.Time
@@ -28,8 +28,7 @@ type HomeRelay struct {
 	NodeID, Region string
 }
 
-// choosePreferredRelay picks this machine's home relay from its own latency probes, as Tailscale's netcheck picks the
-// preferred DERP (net/netcheck/netcheck.go addReportHistoryAndSetPreferredDERP): the lowest latency relay that
+// choosePreferredRelay picks this machine's home relay from its own latency probes: the lowest latency relay that
 // answered, except that the previous home is kept while it still answers and the best one is not at least a third
 // faster, so two relays of similar latency do not flap.
 func choosePreferredRelay(old string, rtts map[string]time.Duration, listed map[string]bool) (string, string) {

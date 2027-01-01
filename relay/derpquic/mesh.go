@@ -22,13 +22,12 @@ import (
 	"tailscale.com/types/key"
 )
 
-// The relay mesh: one QUIC connection per pair of Paperboat relays (the lower node id dials) on the relays' own UDP
-// port, ALPN nodemesh.RelayMeshALPN, authenticated by the SPKI pins the control plane lists in the lease. A control
-// stream carries which route keys each relay holds (Present / Gone / Snapshot) and the grants it is asked for
-// (NeedGrant / Grant); forwarded packets are QUIC datagrams. Prior art: tailscale's DERP mesh
-// (derp/derpserver/derpserver.go clientsMesh, AddPacketForwarder, addWatcher; derp/derphttp/mesh_client.go): local
-// delivery always wins, a packet that arrived from the mesh is delivered locally only (hop limit 1), and a broken
-// link clears everything that peer held and refloods on reconnect.
+// The relay mesh: one QUIC connection per pair of Paperboat relays (the lower node id dials) on the relays' own
+// UDP port, ALPN nodemesh.RelayMeshALPN, authenticated by the SPKI pins the control plane lists in the lease. A
+// control stream carries which route keys each relay holds (Present / Gone / Snapshot) and the grants it is asked
+// for (NeedGrant / Grant); forwarded packets are QUIC datagrams. Local delivery always wins, a packet that arrived
+// from the mesh is delivered locally only (hop limit 1), and a broken link clears everything that peer held and
+// refloods on reconnect.
 const (
 	meshDialTimeout  = 3 * time.Second
 	meshStreamWait   = 5 * time.Second
@@ -414,7 +413,7 @@ func (m *Mesh) run(l *meshLink) {
 }
 
 // register queues the snapshot of this relay's carriers and then lists the link, so a carrier that connects after
-// it is announced by a live Present behind the snapshot, never between (DERP addWatcher floods under the lock).
+// it is announced by a live Present behind the snapshot, never between.
 func (m *Mesh) register(l *meshLink) bool {
 	s := m.s
 	s.mu.Lock()
@@ -446,7 +445,7 @@ func (m *Mesh) register(l *meshLink) bool {
 	return true
 }
 
-// unregister is DERP's clear-on-break: what the peer held is gone with the link, and its reconnect refloods.
+// unregister clears on break: what the peer held is gone with the link, and its reconnect refloods.
 func (m *Mesh) unregister(l *meshLink) {
 	m.mu.Lock()
 	defer m.mu.Unlock()

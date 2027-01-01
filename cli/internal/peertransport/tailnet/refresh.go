@@ -125,13 +125,13 @@ func (a *Authority) RestoreOrRegister(ctx context.Context, client NetworkAPI) er
 // restored from this machine; a reachable control plane answers well within it.
 const registerBeforeRestore = 2 * time.Second
 
-// RegisterOrRestore resumes the configuration last verified on this machine. While that configuration is within its
-// signed lifetime it is used at once and Run renews it in the background: the first command after a restart dials
-// without a control-plane round trip (P-15 finding 1; Tailscale dials from its cached netmap). Past its lifetime, or
-// with none, Paperboat is asked first, so a peer revoked while this process was down is refused at once; only when
-// Paperboat cannot be reached (no answer within registerBeforeRestore, or a 5xx) is the expired configuration kept,
-// so a restart during an outage keeps its peers (F21-01). An answer refusing this endpoint (4xx), or a sign-in refused
-// before the request went out, is returned: refused authority is never kept. Run keeps refreshing either way.
+// RegisterOrRestore resumes the configuration last verified on this machine. While that configuration is within
+// its signed lifetime it is used at once and Run renews it in the background: the first command after a restart
+// dials without a control-plane round trip. Past its lifetime, or with none, Paperboat is asked first, so a peer
+// revoked while this process was down is refused at once; only when Paperboat cannot be reached (no answer within
+// registerBeforeRestore, or a 5xx) is the expired configuration kept, so a restart during an outage keeps its
+// peers. An answer refusing this endpoint (4xx), or a sign-in refused before the request went out, is returned:
+// refused authority is never kept. Run keeps refreshing either way.
 func (a *Authority) RegisterOrRestore(ctx context.Context, client NetworkAPI, rotate bool) error {
 	if ctx == nil || client == nil {
 		return ErrAuthority
@@ -172,9 +172,9 @@ func (a *Authority) restoredExpired() bool {
 	return a.current == nil || serverclock.Now().Unix() >= a.current.ExpiresAt
 }
 
-// Refresh renews the signed configuration now. A machine engine waits for a token of the process's renewal
-// budget first (bounded by ctx): per-operation refreshes for new grants bypassed it and ran a host at 15 a
-// minute under inspect load (Linux test machine 2026-10-27).
+// Refresh renews the signed configuration now. A machine engine waits for a token of the process's renewal budget
+// first (bounded by ctx): per-operation refreshes for new grants must not bypass it and run a host at many
+// requests a minute under load.
 func (a *Authority) Refresh(ctx context.Context, client NetworkAPI) error {
 	if err := a.awaitBudget(ctx, false); err != nil {
 		return err
@@ -192,13 +192,11 @@ func (a *Authority) awaitBudget(ctx context.Context, urgent bool) error {
 }
 
 // RefreshForAdmission renews before admitting a stream whose server-signed credential names a grant this host does
-// not hold yet (a grant just added). Like a server-announced change it never waits for the budget, only for a 429's
-// hold: it is one request per new grant, and waiting for a token let admission time out (F9-04, Linux test machine 2026-10-27).
-//
-// Like Tailscale's controlclient updateRoutine, a 429 waits the server's Retry-After and retries within ctx
-// instead of refusing the stream, and every admission whose stream arrived before a renewal started shares
-// that renewal: a burst of new operations is one request, not one each (a test VM feat9: per-stream renewals hit
-// the machine's 429, refused a stream and held every admission 12 s).
+// not hold yet (a grant just added). Like a server-announced change it never waits for the budget, only for a
+// 429's hold: it is one request per new grant, and waiting for a token would let admission time out.
+// A 429 waits the server's Retry-After and retries within ctx instead of refusing the stream, and every admission
+// whose stream arrived before a renewal started shares that renewal: a burst of new operations is one request, not
+// one each.
 func (a *Authority) RefreshForAdmission(ctx context.Context, client NetworkAPI) error {
 	since := time.Now()
 	for refused := 0; ; {
@@ -251,9 +249,9 @@ const catchUpTimeout = 2 * time.Second
 // CatchUp renews before a stream is dialed or admitted when the configuration held here may miss a revocation: the
 // server announced a change that is not applied yet (Run spaces and spreads those renewals over up to ~2.5 s), or
 // this machine hears no announcements (hearing false: its event stream broke and reconnects within seconds). A
-// refusal drops the configuration, so the caller's own checks then refuse the stream. Without an answer the held one
-// stays in force (offline until revoked, F21-01), and once a renewal failed nothing waits again while the event
-// stream is down too. Streams that wait together share one request.
+// refusal drops the configuration, so the caller's own checks then refuse the stream. Without an answer the held
+// one stays in force (offline until revoked), and once a renewal failed nothing waits again while the event stream
+// is down too. Streams that wait together share one request.
 func (a *Authority) CatchUp(ctx context.Context, client NetworkAPI, hearing bool) {
 	since := time.Now()
 	if hearing {
@@ -445,10 +443,9 @@ func (a *Authority) Run(ctx context.Context, client NetworkAPI) error {
 		timer.Reset(wait)
 		due = time.Now().Add(wait)
 	}
-	// An on-demand request or an applied configuration may bring the next refresh forward, never push it
-	// back: the wake from the configuration a refresh had just applied re-armed the regular cadence over a
-	// pending on-demand refresh (an announced withdrawal then waited for the next renewal), and earlier
-	// over the regional recovery renewal (every relay withdrawn about every 17 s).
+	// An on-demand request or an applied configuration may bring the next refresh forward, never push it back:
+	// re-arming the regular cadence would override a pending on-demand refresh (an announced withdrawal) or the
+	// regional recovery renewal, and relays would be withdrawn.
 	earlier := func(wait time.Duration) {
 		if time.Now().Add(wait).Before(due) {
 			reset(wait)
@@ -498,8 +495,8 @@ func (a *Authority) Run(ctx context.Context, client NetworkAPI) error {
 			// requests while one is pending coalesce into it. A storm then waits for tokens like any renewal.
 			// A failing server keeps its backoff until it announces a change.
 			if (failures == 0 || a.announced.Load() != nil) && !urgent {
-				// Every endpoint of an account hears one change at once; a random spread keeps their renewals
-				// (and the server's signing) from arriving as one burst, like NetBird's debounced peer updates.
+				// Every endpoint of an account hears one change at once; a random spread keeps their renewals (and
+				// the server's signing) from arriving as one burst.
 				wait := max(0, urgentRefreshSpacing-time.Since(lastUrgent)) + urgentSpread()
 				lastUrgent, urgent = time.Now().Add(wait), true
 				earlier(wait)
@@ -574,9 +571,9 @@ func (a *Authority) Run(ctx context.Context, client NetworkAPI) error {
 	}
 }
 
-// knowSigningKeys fetches the key set only when a token names a key the cache does not hold (a rotation, or
-// the cache's own lifetime ending). Every refresh fetched it before, about twice a minute per engine; the
-// set now changes on rotation only, and the server says how long a fetched one stays current (F21-18).
+// knowSigningKeys fetches the key set only when a token names a key the cache does not hold (a rotation, or the
+// cache's own lifetime ending). The set changes on rotation only, and the server says how long a fetched one stays
+// current, so fetching on every refresh is waste.
 func (a *Authority) knowSigningKeys(ctx context.Context, tokens []string) error {
 	refresher, ok := a.options.Keys.(interface{ Refresh(context.Context) error })
 	if !ok {
@@ -602,12 +599,11 @@ func (a *Authority) knowSigningKeys(ctx context.Context, tokens []string) error 
 	return nil
 }
 
-// regionalUnusableRetry and regionalUnusableRetryMaximum space renewals while the signed configuration
-// names no usable relay (a relay outage, or relays withheld): every engine renewing every ~9 s, or every
-// second before, for as long as that lasted is the whole fleet polling. No topic announces a relay coming
-// back, so the cap bounds how long a recovered relay waits to be used; direct paths do not wait for it. At a
-// minute an idle machine with no relay to use (staging has none) made ~11 renewals per 10 minutes, a fifth of
-// its request budget (PR-03).
+// regionalUnusableRetry and regionalUnusableRetryMaximum space renewals while the signed configuration names no
+// usable relay (a relay outage, or relays withheld): every engine renewing every few seconds for as long as that
+// lasts is the whole fleet polling. No topic announces a relay coming back, so the cap bounds how long a recovered
+// relay waits to be used; direct paths do not wait for it. A shorter cap spends a noticeable share of an idle
+// machine's request budget.
 const (
 	regionalUnusableRetry        = 8 * time.Second
 	regionalUnusableRetryMaximum = 5 * time.Minute
@@ -621,9 +617,9 @@ func (a *Authority) nextRefresh(err error, failures, unusable int) time.Duration
 	recovery := a.relay.recovery
 	a.relay.mu.Unlock()
 	// Signed health observations are judged as of signing and a set stays usable until it expires (eligible), so a
-	// bound pair with a working path renews on the idle cadence: relay health changes arrive as peer_network events.
-	// Only a lost path (repair) renews before the earliest observation ends, so its relays are not withdrawn.
-	// F21-18: the bound pair alone kept every engine with an open stream renewing every 4-12 s.
+	// bound pair with a working path renews on the idle cadence: relay health changes arrive as peer_network
+	// events. Only a lost path (repair) renews before the earliest observation ends, so its relays are not
+	// withdrawn. A bound pair alone must not keep an engine renewing every few seconds.
 	recovering := recovery != nil && recovery.repair.Load()
 	switch {
 	case recovering:
@@ -643,7 +639,7 @@ func (a *Authority) nextRefresh(err error, failures, unusable int) time.Duration
 		delay = min(delay, refreshRetryDelay(failures))
 		if a.expiresAt.Load() == 0 {
 			// No configuration yet: refreshDelay would clamp to 1 s, so a 429 or an outage before the first
-			// configuration retried every second forever (2 req/s per carrier install, prod 2026-10-27).
+			// configuration would retry every second forever.
 			return delay
 		}
 	}
@@ -689,8 +685,8 @@ func refreshRetryDelay(failures int) time.Duration {
 
 // unreachedAttempt bounds a renewal after one that reached no server (no connection: the network drops everything,
 // or nothing listens). Such an attempt waits for a lookup or connect sent into the outage, and the full 10 s bound
-// kept a returned network unused that long (F21-49). The retry schedule stays the failure backoff, so a server that is
-// down is not asked more often; a local network change ends the backoff (NetworkChanged).
+// would keep a returned network unused that long. The retry schedule stays the failure backoff, so a server that
+// is down is not asked more often; a local network change ends the backoff (NetworkChanged).
 const unreachedAttempt = 3 * time.Second
 
 // urgentRefreshSpacing spaces the renewals server-announced changes start (on top of the renewal budget). A revoked
@@ -711,11 +707,10 @@ var urgentSpread = urgentSpreadRandom
 // onDemandRefreshSpacing bounds how often RequestRefresh can make Run call the server.
 const onDemandRefreshSpacing = time.Second
 
-// idleRefreshDelay is the fallback renewal of a configuration nobody announced a change to, 15 to 25 minutes
-// by default (three quarters to five quarters of the engine's IdleRefresh).
-// The signed network stays in force until a newer one or a revocation replaces it (Tailscale's netmap has no
-// expiry), every change wakes a renewal through machine events, and an event stream that reconnects wakes one
-// too, so this only bounds how long a missed event can leave an endpoint stale.
+// idleRefreshDelay is the fallback renewal of a configuration nobody announced a change to, 15 to 25 minutes by
+// default (three quarters to five quarters of the engine's IdleRefresh). The signed network stays in force until a
+// newer one or a revocation replaces it, every change wakes a renewal through machine events, and an event stream
+// that reconnects wakes one too, so this only bounds how long a missed event can leave an endpoint stale.
 func (a *Authority) idleRefreshDelay() time.Duration {
 	base := cmp.Or(a.options.IdleRefresh, IdleRefresh)
 	var random [1]byte
@@ -725,11 +720,10 @@ func (a *Authority) idleRefreshDelay() time.Duration {
 	return base*3/4 + time.Duration(uint64(random[0])*uint64(base/2)/255)
 }
 
-// refreshDelay never extends signed validity and avoids a busy loop when the
-// issuer repeatedly returns a configuration at the end of its grant lifetime.
-// A renewal is due with half of the remaining life of the configuration and of the signed regional candidate
-// set left, as Teleport announces at two thirds of a TTL (lib/srv/heartbeatv2.go) and not in its last seconds:
-// a timer that fires late (a frozen host, coalesced timers) still lands inside the validity.
+// refreshDelay never extends signed validity and avoids a busy loop when the issuer repeatedly returns a
+// configuration at the end of its grant lifetime. A renewal is due with half of the remaining life of the
+// configuration and of the signed regional candidate set left, not in its last seconds: a timer that fires late (a
+// frozen host, coalesced timers) still lands inside the validity.
 func (a *Authority) refreshDelay(cadence time.Duration) time.Duration {
 	for _, expiry := range []int64{a.expiresAt.Load(), a.regionalExpiresAt()} {
 		// Past exp (Paperboat unreachable) the configuration stays in force; retry at the normal cadence

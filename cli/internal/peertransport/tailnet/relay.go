@@ -58,9 +58,9 @@ type relayAuthority struct {
 	controlPeers []key.NodePublic
 	nodes        map[tailcfg.DERPRegionID]RegionalNode
 	home         tailcfg.DERPRegionID // the last home relay reported (reportedHomeLocked), at first the one of the pb before (restoreRelays)
-	// listed is the last relay each region was listed with. magicsock builds a region's carrier lazily and keeps
-	// it while the region is unchanged, so a carrier built while its relay was momentarily missing from nodes
-	// took an empty relay (no address, no pin) for good (a test Mac 2026-11-05). Written by setRelayNodesLocked.
+	// listed is the last relay each region was listed with. A region's carrier is built lazily and kept while the
+	// region is unchanged, so a carrier built while its relay is momentarily missing from nodes would take an
+	// empty relay (no address, no pin) for good. Written by setRelayNodesLocked.
 	listed     map[tailcfg.DERPRegionID]RegionalNode
 	usagePeers map[key.NodePublic]*relayUsageObservation
 	// hostedData holds one channel per peer that is closed by the next WireGuard data crossing a
@@ -126,8 +126,8 @@ func (a *Authority) applyRelayGrants(ctx context.Context, tokens []string, resto
 			recovery.relaysMoved()
 		}
 		if recovery := a.relay.recovery; recovery != nil && resultErr == nil {
-			// Tailscale re-STUNs at once on a DERP map update; do not wait out the probe delay. A parked listener
-			// wakes too, once per refresh, and looks (locally) whether it still holds a relay connection.
+			// Do not wait out the probe delay after new grants. A parked listener wakes too, once per refresh, and
+			// looks (locally) whether it still holds a relay connection.
 			select {
 			case recovery.grantWake <- struct{}{}:
 			default:
@@ -149,8 +149,8 @@ func (a *Authority) applyRelayGrants(ctx context.Context, tokens []string, resto
 	if err != nil {
 		return err
 	}
-	// A grant that does not verify makes only its relay unusable, with every part of that relay's grant; the
-	// other relays still apply (Tailscale fails a DERP region, never the whole map: wgengine/magicsock/derp.go).
+	// A grant that does not verify makes only its relay unusable, with every part of that relay's grant; the other
+	// relays still apply: one region fails, never the whole map.
 	refused := map[string]bool{}
 	control := map[string][]key.NodePublic{}
 	for _, token := range tokens {
@@ -291,12 +291,11 @@ func (a *Authority) ConfigureRelay(nodeID string, config *tls.Config) (*tailcfg.
 }
 
 // RelayRegion is a regional relay as ConfigureRegionalRelays returns it and Listen takes it, so callers outside
-// peertransport need no Tailscale import.
+// peertransport need no relay-library import.
 type RelayRegion = tailcfg.DERPRegion
 
-// ConfigureRegionalRelays installs only verified relay candidates. The factory
-// resolves each magicsock region independently; it never recreates an endpoint
-// engine or selects native DERP/TCP. Call before opening the endpoint engine.
+// ConfigureRegionalRelays installs only verified relay candidates. The factory resolves each region independently;
+// it never recreates an endpoint engine or selects native DERP/TCP. Call before opening the endpoint engine.
 func (a *Authority) ConfigureRegionalRelays(config *tls.Config) ([]*RelayRegion, error) {
 	return a.configureRegionalRelays(config, "")
 }
@@ -477,8 +476,9 @@ func (a *Authority) verifyRelayGrantsLocked(node RegionalNode, cert *x509.Certif
 		_ = json.Unmarshal(header, &h)
 		pub, found, err := a.options.Keys.Lookup(context.Background(), h.KeyID)
 		if (err != nil || !found) && a.relay.restored {
-			// Checked against this configuration at restore; the relay verifies the signature. Refusing it here left a
-			// CLI restarted from its cache without relays, and its first dial lost its handshake (P-15 staging).
+			// Checked against this configuration at restore; the relay verifies the signature. Refusing it here
+			// would leave a CLI restarted from its cache without relays, and its first dial would lose its
+			// handshake.
 			continue
 		}
 		if err != nil || !found {
@@ -498,8 +498,8 @@ func (a *Authority) verifyRelayGrantsLocked(node RegionalNode, cert *x509.Certif
 func (a *Authority) relayCredential(node RegionalNode, renewing bool) func(context.Context) (string, error) {
 	return func(context.Context) (string, error) {
 		token, err := a.relayToken(node, renewing)
-		// On the node's own missing-grant backoff (apart from its refusals, which a delivered message resets): a relay
-		// withheld from every grant was otherwise asked for on every dial and every 1 s authority poll.
+		// On the node's own missing-grant backoff (apart from its refusals, which a delivered message resets): a
+		// relay withheld from every grant must not be asked for on every dial and every 1 s authority poll.
 		source := missingGrantSource + node.NodeID
 		switch {
 		case err == nil:
@@ -511,13 +511,12 @@ func (a *Authority) relayCredential(node RegionalNode, renewing bool) func(conte
 	}
 }
 
-// errRelayNotCurrent is a relay missing from this machine's current relay set, or a grant not yet issued for
-// its current process: a refresh that landed in a heartbeat gap, a relay marked draining or full, or a set that
-// expired before its refresh. derpquic latches every credential error except ErrExpired for the carrier's
-// lifetime and magicsock's reader stops on it, so this was a relay dead until a restart (a test Mac 2026-11-05,
-// F3-15 N13). As expired authority it is refetched and retried under magicsock's relay reconnect backoff, as
-// Tailscale's DERP client redials after every failure (wgengine/magicsock/derp.go runDerpReader). A relay
-// that is listed again under another identity stays refused: its region changes and gets a new carrier.
+// errRelayNotCurrent is a relay missing from this machine's current relay set, or a grant not yet issued for its
+// current process: a refresh that landed in a heartbeat gap, a relay marked draining or full, or a set that
+// expired before its refresh. derpquic latches every credential error except ErrExpired for the carrier's lifetime
+// and the reader stops on it, which would leave a relay dead until a restart. As expired authority it is refetched
+// and retried under the relay reconnect backoff. A relay that is listed again under another identity stays
+// refused: its region changes and gets a new carrier.
 var errRelayNotCurrent = fmt.Errorf("relay is not in this machine's current relay set; waiting for fresh relay authority: %w", derpquic.ErrExpired)
 
 // relayToken is node's current grant, refused when the relay moved or its grant does not match.
@@ -527,7 +526,7 @@ func (a *Authority) relayToken(node RegionalNode, renewing bool) (string, error)
 	grant, tokens := a.relay.grants[node.NodeID], a.relay.tokens
 	current, listed := a.relay.nodes[regionalID(node.NodeID)]
 	if node.NodeID == "" || listed && (current.NodeID != node.NodeID || current.NodeGeneration != node.NodeGeneration || current.ProcessEpoch != node.ProcessEpoch || current.TLSSPKISHA256 != node.TLSSPKISHA256) {
-		return "", ErrAuthority // the relay moved: its region is redefined and magicsock builds a new carrier
+		return "", ErrAuthority // the relay moved: its region is redefined and gets a new carrier
 	}
 	if !listed || grant.NodeGeneration != node.NodeGeneration || grant.ProcessEpoch != node.ProcessEpoch {
 		return "", errRelayNotCurrent

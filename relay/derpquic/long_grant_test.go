@@ -62,7 +62,7 @@ func TestAnyNumberOfFencesRetainAdmissionHighWaterMarks(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	const endpoints = 17000 // past the old 16,384 node limit
+	const endpoints = 17000 // past a 16,384 node limit
 	soon := time.Now().Add(time.Hour).Unix()
 	for i := range endpoints {
 		endpoint := fmt.Sprintf("endpoint-%d", i)

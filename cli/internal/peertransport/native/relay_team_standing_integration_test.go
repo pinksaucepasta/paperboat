@@ -21,10 +21,10 @@ import (
 	"tailscale.com/envknob"
 )
 
-// F5-10: a team member's CLI (account_member) and the shared machine (account_host) hold only standing machine_access
-// scopes for each other (no machine_network, no expiring session scope), and the relay is their only path. The relay
-// grants carry those scopes stamped with the grant expiry (peernetwork.RelayGrantKeepsStanding), so the relay pairs them
-// and a stream opens and echoes; with grants that omit the pair (the server before this change) the open fails.
+// A team member's CLI (account_member) and the shared machine (account_host) hold only standing machine_access
+// scopes for each other (no machine_network, no expiring session scope), and the relay is their only path. The
+// relay grants carry those scopes stamped with the grant expiry (peernetwork.RelayGrantKeepsStanding), so the
+// relay pairs them and a stream opens and echoes; with grants that omit the pair the open fails.
 func TestTeamMemberReachesTheSharedHostOverTheRelayWithStandingScopesOnly(t *testing.T) {
 	for _, paired := range []bool{true, false} {
 		name := map[bool]string{true: "relay grants carry the standing scopes", false: "relay grants omit them"}[paired]

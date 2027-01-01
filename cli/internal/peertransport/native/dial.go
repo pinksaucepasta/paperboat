@@ -27,8 +27,8 @@ func retryablePeerDial(err error) bool {
 }
 
 // failedPeerDial keeps the client, its peer and their learned path for the next attempt (Dial retries at once): a
-// failed attempt is usually a slow one, and rebuilding discovery and WireGuard for each retry never converged on a
-// loaded machine (P-15). Only an unanswered handshake is restarted. Revocation, a changed contact and a detected peer
+// failed attempt is usually a slow one, and rebuilding discovery and WireGuard for each retry never converges on a
+// loaded machine. Only an unanswered handshake is restarted. Revocation, a changed contact and a detected peer
 // restart (freshClientAfterPeerClose, mesh resetRestartedPeer) still tear down.
 func (o *Owner) failedPeerDial(ctx context.Context, peerID string, client *tailnet.UDPClient, err error) error {
 	failure := o.dialFailure(ctx, peerID, "peer_connect", "native_private_failed", err)
@@ -38,15 +38,14 @@ func (o *Owner) failedPeerDial(ctx context.Context, peerID string, client *tailn
 	return failure
 }
 
-// retryHandshake is the handshake timeout of a dial's retry-th attempt. The first attempt keeps its short wait (one
-// second, or the restart wait), so a first flight lost with a restarted peer's session or a flow the listener missed is
-// retried on a fresh flow at once. A retry on a path with the normal wait (0) waits longer, retryHandshakeLimit or the
-// time left until the dial's deadline: it reuses the session and path (failedPeerDial), so mostly only the peer's
-// answer is slow. A loaded Mac's host answered a first flight 1.35 s late and every 1 s attempt lost (P-15); meanwhile
-// WireGuard repeats an unanswered initiation every RekeyTimeout (5 s) and magicsock sends over DERP while no direct path
-// is trusted (~/ref/tailscale/wgengine/magicsock/endpoint.go:636 addrForSendLocked), so the wait lets the handshake
-// complete on either path. NetBird gives an SSH dial one 30 s bound (~/ref/netbird/client/ssh/client/client.go:301).
-// A restart wait (non-zero) stays short: that peer answers in milliseconds once it is up.
+// retryHandshake is the handshake timeout of a dial's retry-th attempt. The first attempt keeps its short wait
+// (one second, or the restart wait), so a first flight lost with a restarted peer's session or a flow the listener
+// missed is retried on a fresh flow at once. A retry on a path with the normal wait (0) waits longer,
+// retryHandshakeLimit or the time left until the dial's deadline: it reuses the session and path (failedPeerDial),
+// so mostly only the peer's answer is slow, which on a loaded host can exceed 1 s. Meanwhile WireGuard repeats an
+// unanswered initiation every RekeyTimeout (5 s) and sends over DERP while no direct path is trusted, so the wait
+// lets the handshake complete on either path. A restart wait (non-zero) stays short: that peer answers in
+// milliseconds once it is up.
 func retryHandshake(ctx context.Context, wait time.Duration, retry int) time.Duration {
 	if wait != 0 || retry == 0 {
 		return wait
@@ -58,9 +57,9 @@ func retryHandshake(ctx context.Context, wait time.Duration, retry int) time.Dur
 	return limit
 }
 
-// retryHandshakeLimit is wireguard-go's RekeyTimeout (5 s, device/constants.go) plus a second: a retry outlasts one
-// repeated WireGuard initiation, and a retry flow the listener missed too is still followed by another one inside a
-// 15-20 s dial bound instead of waiting out the deadline in silence (P-15 review).
+// retryHandshakeLimit is WireGuard's RekeyTimeout (5 s) plus a second: a retry outlasts one repeated initiation,
+// and a retry flow the listener missed too is still followed by another one inside a 15-20 s dial bound instead of
+// waiting out the deadline in silence.
 const retryHandshakeLimit = 6 * time.Second
 
 // Dial obtains a new QUIC association before any application request is sent.
@@ -107,10 +106,11 @@ type sharedKey struct {
 	class  peerquic.Class
 }
 
-// DialShared is Dial with one QUIC association per peer and class: every caller gets a handle on the same association and
-// opens its terminals and commands as streams on it, as Tailscale carries every connection to a peer over one tunnel. A
-// dial per terminal pinned one of the client's 64 UDP flows each (tailnet.MaxFlows) and stopped a client at ~40 terminals
-// (F21-164). The association closes when its last handle does, or with the peer; a closed one is dialed again.
+// DialShared is Dial with one QUIC association per peer and class: every caller gets a handle on the same
+// association and opens its terminals and commands as streams on it, so all connections to a peer share one
+// tunnel. A dial per terminal would pin one of the client's 64 UDP flows each (tailnet.MaxFlows) and stop a client
+// at ~40 terminals. The association closes when its last handle does, or with the peer; a closed one is dialed
+// again.
 func (o *Owner) DialShared(ctx context.Context, descriptor mesh.Addr, peerID string, class peerquic.Class) (*Session, error) {
 	key := sharedKey{peerID, class}
 	for {

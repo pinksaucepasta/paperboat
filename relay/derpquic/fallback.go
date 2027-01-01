@@ -15,8 +15,8 @@ import (
 	"tailscale.com/types/key"
 )
 
-// Carrier is the magicsock carrier boundary. FallbackCarrier keeps WSS as a
-// reachability fallback without enabling native DERP/TCP.
+// Carrier is the boundary the engine sends through. FallbackCarrier keeps WSS as a reachability fallback without
+// enabling native DERP/TCP.
 type Carrier interface {
 	Connect(context.Context) error
 	Close() error
@@ -357,10 +357,9 @@ func (c *FallbackCarrier) RecvDetail() (derp.ReceivedMessage, int, error) {
 		a, e := c.current()
 		if e != nil {
 			// No usable carrier (a latched refusal, or none after a failed reconnect): connect on the read, under
-			// magicsock's own backoff, as Tailscale's derphttp.Client.RecvDetail does. Connect clears a latch and each
-			// child keeps it only for the grant it answered (refused), so a fresh grant gets through; a closed carrier
-			// answers ErrClosed. Returning the bare error instead left a Mac whose reconnect failed once during a
-			// control-plane cut with no carrier and nothing that dialed again until a restart (F21-01/F21-11 M).
+			// the caller's backoff. Connect clears a latch and each child keeps it only for the grant it answered
+			// (refused), so a fresh grant gets through; a closed carrier answers ErrClosed. Returning the bare
+			// error instead would leave no carrier and nothing that dials again until a restart.
 			ctx, cancel := context.WithTimeout(c.ctx, connectTimeout)
 			err := c.Connect(ctx)
 			cancel()

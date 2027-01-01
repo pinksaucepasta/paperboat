@@ -11,11 +11,10 @@ import (
 	"tailscale.com/tailcfg"
 )
 
-// A relay region whose connect failed is not dialed again by any handshake for relayConnectBackoff, doubling with each
-// further failure up to relayConnectHold, like magicsock's per-region DERP reconnect backoff (up to 5 s,
-// wgengine/magicsock/derp.go runDerpReader); a success resets it. A relay that comes back is used again within one
-// step instead of after a fixed 5 s (review of b6eb2018c, P2). A region that answered a connect is used without
-// another for relayConnectHold.
+// A relay region whose connect failed is not dialed again by any handshake for relayConnectBackoff, doubling with
+// each further failure up to relayConnectHold; a success resets it. A relay that comes back is used again within
+// one step instead of after a fixed 5 s. A region that answered a connect is used without another for
+// relayConnectHold.
 const (
 	relayConnectBackoff = 250 * time.Millisecond
 	relayConnectHold    = 5 * time.Second

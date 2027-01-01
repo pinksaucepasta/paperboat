@@ -9,9 +9,8 @@ import (
 	"github.com/pinksaucepasta/paperboat/shared/relaylimits"
 )
 
-// Relays went unusable for ~2 s every ~20 s on Linux test machine: recovery renewed 9.2-9.8 s after the last
-// renewal, but the signed observations it got were already up to 5 s old and end 15 s after
-// they were made, so the next renewal often came after they had ended.
+// The signed observations a renewal gets can already be several seconds old and end 15 s after they were made, so
+// the next renewal must be due before they end, or relays go unusable between renewals.
 func TestRegionalRenewalFollowsTheEarliestObservation(t *testing.T) {
 	now := time.Unix(1_000_000, 0)
 	at := func(health, capacity int64) RegionalNode {
@@ -37,10 +36,9 @@ func TestRegionalRenewalFollowsTheEarliestObservation(t *testing.T) {
 	}
 }
 
-// On a test VM a machine in regional recovery withdrew every relay region, and with it every relay connection, about every 17 s:
-// the refresh scheduled the regional renewal before the relays' observations ended, but the configuration it
-// had just applied woke the loop again, and that wake re-armed the timer at the 24-36 s cadence. A renewal
-// must come before the observations end, whichever path armed the timer.
+// A renewal must come before the relays' observations end, whichever path armed the timer: the wake from the
+// configuration just applied must not re-arm it at the regular cadence, or the machine withdraws every relay
+// region, and with it every relay connection.
 func TestRegionalRecoveryRenewalSurvivesTheAppliedConfigurationWake(t *testing.T) {
 	a, c, signer, _ := networkTestAuthority(t)
 	now := time.Now()
@@ -97,8 +95,8 @@ func (k *countingRefreshKeys) Refresh(context.Context) error {
 	return nil
 }
 
-// F21-18: every configuration refresh fetched the key set (about twice a minute per engine). It is fetched
-// only when a token names a key the cache does not hold: a rotation, or the cached set's lifetime ending.
+// The key set is fetched only when a token names a key the cache does not hold (a rotation, or the cached set's
+// lifetime ending), not on every configuration refresh.
 func TestConfigurationRefreshFetchesKeysOnlyForAnUnknownKey(t *testing.T) {
 	a, c, signer, _ := networkTestAuthority(t)
 	current := a.options.Keys.(networkTestKeys)
@@ -125,9 +123,8 @@ func TestConfigurationRefreshFetchesKeysOnlyForAnUnknownKey(t *testing.T) {
 	}
 }
 
-// While renewals bring no usable relay, an engine in regional recovery renewed every ~9 s, and its
-// recovery loop asked for a renewal every second: during a relay outage the whole fleet polled. Renewals
-// now back off to about five minutes and return to the observation schedule once a relay is usable.
+// While renewals bring no usable relay, renewals back off to about five minutes and return to the observation
+// schedule once a relay is usable, so a relay outage does not make the whole fleet poll.
 func TestRenewalsBackOffWhileNoRelayIsUsable(t *testing.T) {
 	a, c, signer, _ := networkTestAuthority(t)
 	c = untilReplaced(c) // a configuration renews with half its life left, which would end the five-minute backoff early
@@ -150,10 +147,8 @@ func TestRenewalsBackOffWhileNoRelayIsUsable(t *testing.T) {
 	}
 }
 
-// F21-18: on staging two machines holding one open native stream and one private TCP session made 34 + 56 signed
-// configuration fetches per machine in 10 minutes (one per 4-12 s): a bound pair with a working path renewed before each
-// relay observation ended. A set stays usable until it expires, so only a lost path (repair) renews that fast; relay
-// health changes arrive as peer_network events.
+// A bound pair with a working path must not renew before each relay observation ends: a set stays usable until it
+// expires, so only a lost path (repair) renews that fast; relay health changes arrive as peer_network events.
 func TestBoundPairWithAWorkingPathRenewsOnTheIdleCadence(t *testing.T) {
 	a, c, signer, _ := networkTestAuthority(t)
 	now := time.Now()

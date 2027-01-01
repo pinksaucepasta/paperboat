@@ -7,7 +7,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/peertransport/tailnet"
 )
 
-// X-41: streams refused for scope ask for a fresh signed network, at most once per spacing.
+// Streams refused for scope ask for a fresh signed network, at most once per spacing.
 func TestScopeRefusalAsksForAFreshNetwork(t *testing.T) {
 	var asked int
 	owner := &Owner{requestRefresh: func() { asked++ }}

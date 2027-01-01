@@ -75,9 +75,8 @@ func testRestartedEndpointReset(t *testing.T, sameIdentity bool) {
 	case <-ctx.Done():
 		t.Fatal(ctx.Err())
 	}
-	// Lose the endpoint process, including its in-memory connection IDs. Its
-	// persisted TLS identity remains. Crash the socket first: graceful listener
-	// shutdown now sends an application close instead of simulating a crash.
+	// Lose the endpoint process, including its in-memory connection IDs. Its persisted TLS identity remains. Crash
+	// the socket first: a graceful listener shutdown sends an application close instead of simulating a crash.
 	_ = serverUDP.Close()
 	_ = listener.Close()
 	replacementUDP, err := net.ListenPacket("udp4", address)

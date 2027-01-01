@@ -46,10 +46,10 @@ type overloadedCarrier struct{ magicsock.DERPCarrier }
 
 func (overloadedCarrier) Connect(context.Context) error { return derpquic.ErrDraining }
 
-// A relay leaves the account's pool (Drain and move): the next relay list already excludes it (DrainDeadline
-// set) and, at close_at, it closes the account's carriers and refuses the redial with ErrDraining. magicsock
-// redials the home carrier, the failed Connect is a lost path, and the loop looks at the relay list at once
-// (not after its 30 s parked recheck) and prepares and publishes only the remaining relay.
+// A relay leaves the account's pool (Drain and move): the next relay list already excludes it (DrainDeadline set)
+// and, at close_at, it closes the account's carriers and refuses the redial with ErrDraining. The reader redials
+// the home carrier, the failed Connect is a lost path, and the loop looks at the relay list at once (not after its
+// 30 s parked recheck) and prepares and publishes only the remaining relay.
 func TestRelayClosingWithOverloadMovesTheListenerToAnotherRelayAtOnce(t *testing.T) {
 	a, configuration, signer, _ := networkTestAuthority(t)
 	if err := a.Apply(t.Context(), networkToken(t, signer, configuration)); err != nil {

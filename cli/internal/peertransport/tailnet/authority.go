@@ -51,7 +51,7 @@ var ErrStaleAuthority = errors.New("peer network authority is stale")
 var errBehindAuthority = fmt.Errorf("%w: another process stored a newer one", ErrStaleAuthority)
 
 // refused is ErrAuthority naming the check that tripped (never a secret: field names, key ids, generations), so a
-// log line or `pb doctor` says why every peer is refused (X-27: a bare "authority is invalid" hid a clock check).
+// log line or `pb doctor` says why every peer is refused; a bare "authority is invalid" hides a clock check.
 func refused(format string, args ...any) error {
 	return fmt.Errorf("%w: %s", ErrAuthority, fmt.Sprintf(format, args...))
 }
@@ -62,9 +62,9 @@ var ErrSelfMismatch = errors.New("configuration describes another identity than 
 
 var ErrExpiredAuthority = errors.New("peer network authority expired; reconnect to Paperboat")
 
-// ErrRelayGrantExpired is a relay grant past its expiry on the server clock (F21-02), e.g. after a long control
-// outage. It wraps derpquic.ErrExpired so the carrier retries (bounded by magicsock's relay reconnect backoff)
-// instead of latching a final refusal, and relayCredential asks for a fresh grant on demand.
+// ErrRelayGrantExpired is a relay grant past its expiry on the server clock, e.g. after a long control outage. It
+// wraps derpquic.ErrExpired so the carrier retries (bounded by the relay reconnect backoff) instead of latching a
+// final refusal, and relayCredential asks for a fresh grant on demand.
 var ErrRelayGrantExpired = fmt.Errorf("relay grant expired; waiting for a fresh grant from Paperboat: %w", derpquic.ErrExpired)
 
 // NetworkBinding is one of the shared signed configuration types, with NetworkScope, NetworkPeer and NetworkConfiguration
@@ -190,7 +190,7 @@ func (a *Authority) RequestRefresh() {
 }
 
 // NetworkChanged tells Run the local network changed (a link, route or address change): a failing renewal stops
-// backing off and runs at once, as Tailscale's control client and DERP redial do on a link change.
+// backing off and runs at once.
 func (a *Authority) NetworkChanged() {
 	select {
 	case a.networkMoved <- struct{}{}:
@@ -218,8 +218,8 @@ func (a *Authority) LinkChanged(replaced bool) {
 	}
 }
 
-// RelayProbeWake fires on every network or link change (NetworkChanged, from the engine's netmon callback): the home
-// relay is re-measured and re-picked at once, as Tailscale's link change re-runs netcheck.
+// RelayProbeWake fires on every network or link change (NetworkChanged, from the engine's netmon callback): the
+// home relay is re-measured and re-picked at once.
 func (a *Authority) RelayProbeWake() <-chan struct{} {
 	if a == nil {
 		return nil
@@ -270,9 +270,9 @@ var (
 	})
 )
 
-// publicKey parses and validates a peer's WireGuard public key. Validation is an X25519 scalar multiplication
-// and the recovery loop validates every peer on every pass (about a third of an idle carrier's CPU, profiled
-// 2026-11-11), so a validated key is remembered.
+// publicKey parses and validates a peer's WireGuard public key. Validation is an X25519 scalar multiplication and
+// the recovery loop validates every peer on every pass (a large share of an idle carrier's CPU), so a validated
+// key is remembered.
 func publicKey(value string) (key.NodePublic, error) {
 	publicKeys.Lock()
 	remembered, ok := publicKeys.valid[value]
@@ -316,9 +316,9 @@ func privateKey(raw []byte) (key.NodePrivate, error) {
 	return result, nil
 }
 
-// verify checks a signed configuration. restored is a configuration this authority verified before and
-// persisted: its body hash is checked against the persisted one by the caller instead of the signature (the
-// signing keys may be unreachable with Paperboat), and it is used past its exp (F21-01).
+// verify checks a signed configuration. restored is a configuration this authority verified before and persisted:
+// its body hash is checked against the persisted one by the caller instead of the signature (the signing keys may
+// be unreachable with Paperboat), and it is used past its exp.
 func (a *Authority) verify(ctx context.Context, token string, now time.Time, restored bool) (NetworkConfiguration, string, error) {
 	var cfg NetworkConfiguration
 	if len(token) > MaxConfigurationBytes {
@@ -555,9 +555,9 @@ var errRestoreReadOnly = errors.New("peer network state read only")
 var ErrNothingToRestore = errors.New("no verified peer network configuration to restore")
 
 // Restore installs the configuration this authority last verified and persisted, so a daemon restarted while
-// Paperboat is unreachable keeps its peers (F21-01, offline until revoked). It is the exact persisted document:
-// same body hash, generation, binding and key as the state it was installed with. A configuration already in
-// force is kept. The next successful refresh replaces it as usual.
+// Paperboat is unreachable keeps its peers (offline until revoked). It is the exact persisted document: same body
+// hash, generation, binding and key as the state it was installed with. A configuration already in force is kept.
+// The next successful refresh replaces it as usual.
 func (a *Authority) Restore(ctx context.Context) error {
 	token, err := a.options.Store.LoadPeerNetworkConfiguration(a.options.Issuer, a.options.Self.AccountID, a.options.Self.EndpointID, MaxConfigurationBytes)
 	if err != nil {
@@ -678,7 +678,7 @@ func (a *Authority) LastVerifiedAt() time.Time {
 }
 
 // usableLocked: past exp the last verified configuration stays in force while Paperboat is unreachable (offline
-// until revoked, F21-01): scopes end at their own expiry or by a newer configuration, never by the refresh hint.
+// until revoked): scopes end at their own expiry or by a newer configuration, never by the refresh hint.
 func (a *Authority) usableLocked() bool { return a.current != nil }
 
 // Allows is the network scope check; it does not replace operation-token checks.
@@ -713,12 +713,12 @@ func (a *Authority) Allows(peerID, resourceID, capability, direction string) boo
 	return false
 }
 
-// DialStanding is the scope a new terminal, exec, file transfer or inspector stream to machineID dials on when its own access session
-// is not in this document yet, mirroring the host's standing rule (native Session.standingResource): the machine's
-// standing machine_access rule for capability (a team host), else the personal mesh pair (the caller's own machine,
-// whose host admits its own account by its signed rules). Empty when neither is held. Like Tailscale's SSH, which
-// decides from the netmap it holds (ref/tailscale/ssh/tailssh/tailssh.go evalSSHPolicy), the stream then needs no
-// control-plane round trip; the host still verifies the operation credential and its own rules.
+// DialStanding is the scope a new terminal, exec, file transfer or inspector stream to machineID dials on when its
+// own access session is not in this document yet, mirroring the host's standing rule (native
+// Session.standingResource): the machine's standing machine_access rule for capability (a team host), else the
+// personal mesh pair (the caller's own machine, whose host admits its own account by its signed rules). Empty when
+// neither is held. The stream then needs no control-plane round trip; the host still verifies the operation
+// credential and its own rules.
 func (a *Authority) DialStanding(peerID, machineID, capability string) string {
 	if machineID == "" || !peernetwork.StandingStream(capability) {
 		return ""

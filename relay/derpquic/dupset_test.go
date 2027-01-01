@@ -248,9 +248,9 @@ func sender(c *Client, to *Process, gone chan Process) *Client {
 	return c
 }
 
-// Two updates in a row, three processes of one key: each packet reaches the process it names, whichever connected or sent last,
-// and one that names none the newest. The number says which is newest: an engine that an old process makes anew, or its new
-// connection, is not. Before, the relay learned from the packets it saw which process a peer belonged to.
+// Two updates in a row, three processes of one key: each packet reaches the process it names, whichever connected
+// or sent last, and one that names none the newest. The number says which is newest: an engine that an old process
+// makes anew, or its new connection, is not.
 func TestAPacketReachesTheProcessItNames(t *testing.T) {
 	f := newFixture(t)
 	s, address, _ := f.start("127.0.0.1:0")

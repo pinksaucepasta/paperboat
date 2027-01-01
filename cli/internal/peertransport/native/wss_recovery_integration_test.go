@@ -164,8 +164,8 @@ func TestNativeSessionRecoversQUICToWSSAndBack(t *testing.T) {
 		t.Fatal(err)
 	}
 	assertWSSRecoveryBytes(t, session, "over-quic")
-	// The relay's observation is only fresh for a few seconds: every wait renews it, or the client withdraws its only
-	// relay while the test waits and reports no transport at all (macOS, 2026-11-18: waitMixed had no renewal).
+	// The relay's observation is only fresh for a few seconds: every wait renews it, or the client withdraws its
+	// only relay while the test waits and reports no transport at all.
 	nextRefresh := time.Now().Add(5 * time.Second)
 	renew := func() {
 		if time.Now().Before(nextRefresh) {

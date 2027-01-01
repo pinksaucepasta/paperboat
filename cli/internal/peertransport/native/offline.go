@@ -14,8 +14,8 @@ import (
 	"github.com/pinksaucepasta/paperboat/shared/serverclock"
 )
 
-// OfflineAdmission is one request to start a session without Paperboat (F21-11): the peer is the
-// one the native session proved, Allowed is the host's signed scope decision for it.
+// OfflineAdmission is one request to start a session without Paperboat: the peer is the one the native session
+// proved, Allowed is the host's signed scope decision for it.
 type OfflineAdmission struct {
 	Peer       tailnet.NetworkBinding
 	Header     streamauth.Header

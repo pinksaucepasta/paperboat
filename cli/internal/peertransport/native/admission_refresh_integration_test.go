@@ -200,9 +200,8 @@ func TestNativeNewResourceRefreshAndRejectedStreamIsolation(t *testing.T) {
 	existing := open("existing", "grant_test", "grant_test")
 	defer existing.Close()
 	echo(existing)
-	// A signed path refresh must not discard keys of this admitted QUIC peer.
-	// Drop new WireGuard initiations, as the r12 underlay did after its refusal;
-	// application admission on the existing connection must still finish.
+	// A signed path refresh must not discard keys of this admitted QUIC peer. Drop new WireGuard initiations, as
+	// an underlay may after a refusal; application admission on the existing connection must still finish.
 	filter.blockHandshakes.Store(true)
 	echo(existing)
 	clientConfig.Generation++
@@ -234,11 +233,11 @@ func TestNativeNewResourceRefreshAndRejectedStreamIsolation(t *testing.T) {
 	if e != nil {
 		t.Fatal(e)
 	}
-	// Long enough for the first refusal to come back over DERP on a slow runner (Windows CI took >500 ms).
+	// Long enough for the first refusal to come back over DERP on a slow runner.
 	neverCtx, cancelNever := context.WithTimeout(ctx, 3*time.Second)
 	_, neverErr := session.OpenAuthorized(neverCtx, neverHeader, "grant_test", "terminal")
 	cancelNever()
-	// A host that keeps refusing until the deadline is named as such, not as a bare timeout (G-47).
+	// A host that keeps refusing until the deadline is named as such, not as a bare timeout.
 	if !errors.Is(neverErr, context.DeadlineExceeded) || !strings.Contains(fmt.Sprint(neverErr), "host refused") {
 		t.Fatalf("an admission the host kept refusing ended with %v", neverErr)
 	}
@@ -302,7 +301,7 @@ func TestNativeNewResourceRefreshAndRejectedStreamIsolation(t *testing.T) {
 			t.Fatalf("mode %d: refresh attempts=%d", mode, got)
 		}
 	}
-	// F21-164: the first refresh answers before the server's signed state holds the operation it just issued; the host
+	// The first refresh answers before the server's signed state holds the operation it just issued; the host
 	// reads its own write on the next refresh and admits instead of denying for good.
 	clientConfig.Generation++
 	laggedScope := clientConfig.Peers[0].Scopes[0]

@@ -11,14 +11,10 @@ import (
 	"tailscale.com/types/key"
 )
 
-// During an update a machine's old and new pb serve the same key side by side, each with WireGuard sessions the other cannot read.
-// So every packet names the process it is for: the relay gives it to that process's connection or drops it, and never guesses from
-// what it saw pass by. A relay that has seen nothing yet routes as well as one that has seen everything.
-//
-// Prior art: teleport keeps every connection of a node apart, a stream stays on its own and a new dial takes the newest
-// (lib/reversetunnel/local_cluster.go addConn, getRemoteConn); netbird's peers agree on the relay of each connection
-// (shared/relay/client/manager.go RelayInstanceAddress, OpenConn). Tailscale's DERP server gives a key's packets to the connection that
-// sent last (derp/derpserver/derpserver.go dupClientSet, multiForwarder): it never has two processes in use on one key.
+// During an update a machine's old and new pb serve the same key side by side, each with WireGuard sessions the
+// other cannot read. So every packet names the process it is for: the relay gives it to that process's connection
+// or drops it, and never guesses from what it saw pass by. A relay that has seen nothing yet routes as well as one
+// that has seen everything.
 
 // Process is the id of one start of an engine: the number of its process, higher in every later one of the machine, then random
 // bytes. A connection says it once, before its grant. It names a connection among those admitted for a key and is no right.
@@ -33,7 +29,7 @@ var (
 
 func (p Process) number() uint32 { return binary.BigEndian.Uint32(p[:]) }
 
-// dupSet is every connection of a route key that has more than one (Tailscale dupClientSet); nil in the common case.
+// dupSet is every connection of a route key that has more than one; nil in the common case.
 type dupSet struct {
 	members []*peerConn // registration order, oldest first
 }

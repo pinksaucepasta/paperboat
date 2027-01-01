@@ -15,11 +15,11 @@ import (
 	"tailscale.com/types/logger"
 )
 
-// P-15: right after a daemon restart, the first `pb ssh` to the machine itself lost its first QUIC handshake in 54 of
-// 60 restarts. The fresh dialer's relay connect took 650 ms, but the 500 ms hold on a new handshake ran from the
-// direct answer, so the dial was released before its handshake had left. The host could answer the first initiation
-// only through the relay, where the dialer was not connected yet: the answer was lost, and wireguard-go sends the
-// next initiation only 5 s later. The hold now runs from when the handshake left, so the first flow gets through.
+// The first handshake to a restarted daemon must survive a slow relay connect of the fresh dialer: if the hold on
+// a new handshake ran from the direct answer, the dial would be released before its handshake had left. The host
+// could answer the first initiation only through the relay, where the dialer is not connected yet: the answer is
+// lost, and WireGuard sends the next initiation only 5 s later. The hold runs from when the handshake left, so the
+// first flow gets through.
 func TestNewHandshakeOnASlowRelayConnectIsReleasedOnlyAfterItLeft(t *testing.T) {
 	region := integration.RunDERPAndSTUN(t, logger.Discard, "127.0.0.1").Regions[1]
 	slow := slowRelayRegion(t, region, 650*time.Millisecond)
@@ -40,7 +40,7 @@ func TestNewHandshakeOnASlowRelayConnectIsReleasedOnlyAfterItLeft(t *testing.T) 
 	if err := dialer.SetPeerContacts(map[key.NodePublic]PeerContact{hostKey.Public(): {Disco: host.lb.discoPublic(), Endpoints: loopbackEndpoints(t, host)}}); err != nil {
 		t.Fatal(err)
 	}
-	// Under QUIC's 1 s handshake timeout: a lost first initiation costs wireguard-go's 5 s retry.
+	// Under QUIC's 1 s handshake timeout: a lost first initiation costs WireGuard's 5 s retry.
 	echoWithin(t, trace, dialer, host, time.Second)
 }
 
