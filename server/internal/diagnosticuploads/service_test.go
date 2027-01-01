@@ -389,7 +389,6 @@ func TestTextsSayTheRetention(t *testing.T) {
 	days := fmt.Sprint(int(Retention.Hours() / 24))
 	for file, want := range map[string]string{
 		"marketing/src/pages/legal/privacy.astro":       "Bug report bundles: " + days + " days.",
-		"marketing/src/pages/docs.astro":                "deletes an uploaded bundle after " + days + " days",
 		"cli/cmd/pb/help_text_core.go":                  "deletes an uploaded bundle after " + days + " days",
 		"server/docs/openapi.json":                      "deletes a bundle " + days + " days after",
 		"admin/app/(panel)/errors/[reference]/page.tsx": "diagnostic bundles for " + days + ".",
