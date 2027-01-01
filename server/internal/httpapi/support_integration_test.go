@@ -200,7 +200,7 @@ func testSupportBundleDownload(t *testing.T, database *db.DB, reports *supportre
 	}
 	// The list has the finished upload only, and names what sent it.
 	list := "/v1/admin/bug-reports?account=" + owner
-	if r := call(list, operatorSessionCookie, operatorToken); r.Code != 200 || !strings.Contains(r.Body.String(), `"total":1,`) || !strings.Contains(r.Body.String(), finished) || !strings.Contains(r.Body.String(), `"app":false,"computer":"Test"`) || !strings.Contains(r.Body.String(), `"bytes":42`) {
+	if r := call(list, operatorSessionCookie, operatorToken); r.Code != 200 || !strings.Contains(r.Body.String(), `"total":1}`) || !strings.Contains(r.Body.String(), finished) || !strings.Contains(r.Body.String(), `"app":false,"computer":"Test"`) || !strings.Contains(r.Body.String(), `"bytes":42`) {
 		t.Fatalf("bug reports: %d %s", r.Code, r.Body.String())
 	}
 	if _, err := database.Pool().Exec(ctx, `UPDATE cli_client_sessions SET device_type='app' WHERE id=$1`, cli); err != nil {
