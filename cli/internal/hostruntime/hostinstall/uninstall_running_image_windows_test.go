@@ -219,3 +219,20 @@ func TestInstalledProcessWithAnotherImageIsNotEnded(t *testing.T) {
 	}
 	waitImageExited(t, exited)
 }
+
+// pb install and an update move a running pb.exe aside; the sessions process started from it keeps running from the
+// new name and must still be ended by an uninstall.
+func TestUninstallEndsAPBThatWasMovedAside(t *testing.T) {
+	bin := filepath.Join(longPathTempDir(t), "bin")
+	for _, aside := range []string{".pb.exe.pb-install-previous", "pb.old-2026.12.28.1.exe"} {
+		image := filepath.Join(bin, "pb.exe")
+		exited, _ := startRunningImage(t, image)
+		if err := os.Rename(image, filepath.Join(bin, aside)); err != nil {
+			t.Fatal(err)
+		}
+		if err := terminateInstalledProcesses(image); err != nil {
+			t.Fatal(err)
+		}
+		waitImageExited(t, exited)
+	}
+}
