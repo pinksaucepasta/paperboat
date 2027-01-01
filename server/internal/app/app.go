@@ -781,9 +781,6 @@ func New(opts Options) (*App, error) {
 	if opts.Config.Billing.Limits.NoPlans {
 		teamBuckets.WithoutPlans(fileStorage)
 		fileStorageSetting.Origins = opts.Config.HTTP.AllowedOrigins // browsers read recordings straight from the bucket
-		corsContext, cancelCORS := context.WithTimeout(context.Background(), opts.Config.HTTP.RequestTimeout)
-		fileStorageSetting.AllowBrowsers(corsContext)
-		cancelCORS()
 	}
 	recordingService.SetBuckets(teamBuckets)
 	teamInboxService.SetBuckets(teamBuckets)
@@ -1196,6 +1193,19 @@ func New(opts Options) (*App, error) {
 		supportService.Operation(ctx, "worker_team_entitlements", outcome, "", -1)
 		return ctx.Err()
 	}), progress))
+	if len(fileStorageSetting.Origins) > 0 {
+		refused := false
+		serverWorkers = append(serverWorkers, observedWorker(supportService, "worker_file_storage", periodicTunnelWorker(time.Minute, func(ctx context.Context) error {
+			corsContext, cancel := context.WithTimeout(ctx, opts.Config.HTTP.RequestTimeout)
+			defer cancel()
+			err := fileStorageSetting.AllowBrowsers(corsContext)
+			if err != nil && !refused && ctx.Err() == nil { // once: a key that may not change the rules stays that way
+				opts.Logger.Warn(filestorage.BrowsersRefused, "error", err)
+			}
+			refused = err != nil
+			return ctx.Err()
+		}), progress))
+	}
 	var everyServer []workers.Worker
 	for _, w := range parts.Workers {
 		if w.EveryServer {

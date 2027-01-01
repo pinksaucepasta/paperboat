@@ -279,7 +279,11 @@ func (s *Service) Save(ctx context.Context, admin string, in Input) (Settings, e
 	if err != nil {
 		return Settings{}, err
 	}
-	s.allowBrowsers(ctx, store)
+	if len(s.Origins) > 0 {
+		if err := store.AllowBrowsers(ctx, s.Origins); err != nil {
+			s.Logger.Warn(BrowsersRefused, "error", err)
+		}
+	}
 	return out, nil
 }
 
@@ -372,24 +376,24 @@ func restartUploadsTx(ctx context.Context, tx *db.Tx) error {
 	return err
 }
 
-// AllowBrowsers has the current place let the console's pages read recordings; a server process calls it when it starts.
-func (s *Service) AllowBrowsers(ctx context.Context) {
-	place, err := s.Storage.Current(ctx, s.Storage.DB.Pool())
-	if err != nil || place == nil || len(s.Origins) == 0 {
-		return
-	}
-	if store, err := teambucket.OpenServer(ctx, *place, s.Storage.Client(*place), ""); err == nil {
-		s.allowBrowsers(ctx, store)
-	}
-}
+// BrowsersRefused is logged when AllowBrowsers fails.
+const BrowsersRefused = "the file storage does not allow the console's browser requests; recordings do not play in the console until its CORS rules do"
 
-func (s *Service) allowBrowsers(ctx context.Context, store *teambucket.Store) {
+// AllowBrowsers has the current place let the console's pages read recordings. A worker repeats it: the storage may start after
+// the server.
+func (s *Service) AllowBrowsers(ctx context.Context) error {
 	if len(s.Origins) == 0 {
-		return
+		return nil
 	}
-	if err := store.AllowBrowsers(ctx, s.Origins); err != nil {
-		s.Logger.Warn("the file storage does not allow the console's browser requests; recordings do not play in the console until its CORS rules do", "error", err)
+	place, err := s.Storage.Current(ctx, s.Storage.DB.Pool())
+	if err != nil || place == nil {
+		return err
 	}
+	store, err := teambucket.OpenServer(ctx, *place, s.Storage.Client(*place), "")
+	if err != nil {
+		return err
+	}
+	return store.AllowBrowsers(ctx, s.Origins)
 }
 
 func differences(before, after Settings) (out []audit.Change) {
