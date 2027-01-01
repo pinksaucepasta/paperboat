@@ -49,6 +49,9 @@ func (s *Service) ExplainPolicy(ctx context.Context, account, ws string, r Polic
 		if r.Src == "" && r.Dst == "" && r.Recipe == "" {
 			r.Src = userLabel(inv, account) // no question at all: what may I do
 		}
+		if r.Src != "" && !strings.Contains(r.Src, ":") {
+			r.Src = "user:" + r.Src // an address alone names the same person
+		}
 		reader := sc.readsPolicy()
 		ownMachine := r.Src == "" && r.Recipe == "" && r.APIToken == "" && r.Action != "" && slices.ContainsFunc(inv.Machines, func(m policy.Machine) bool {
 			return m.PersonalOwner == account && strings.EqualFold(r.Dst, "machine:"+inv.MachineName(m.ID))

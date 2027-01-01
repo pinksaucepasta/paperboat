@@ -453,7 +453,7 @@ func TestSafeEnvironmentVariableCommandErrorUsesCurrentVaultRecoveryActions(t *t
 		{code: "rotation_required", want: "pb env rotate"},
 		{code: "vault_team_too_large", want: "up to 10,000 members"},
 		{code: "key_authorization_required", want: "pb env grants sync"},
-		{code: "forbidden", want: "do not have write access"},
+		{code: "forbidden", want: "do not have access to these variables, or only to read them"},
 	} {
 		err := safeEnvironmentVariableCommandError(t.Context(), &api.APIError{Code: test.code, Message: "must not escape"})
 		if err == nil || !strings.Contains(err.Error(), test.want) || strings.Contains(err.Error(), "manager") || strings.Contains(err.Error(), "authority") {
@@ -637,7 +637,7 @@ func TestEnvironmentPermissionDeniedFromRealClientKeepsRecoveryText(t *testing.T
 		t.Fatalf("real client error: %v", err)
 	}
 	message := safeEnvironmentVariableCommandError(t.Context(), err).Error()
-	if !strings.Contains(message, "do not have write access") || strings.Contains(message, "secret detail") {
+	if !strings.Contains(message, "do not have access to these variables, or only to read them") || strings.Contains(message, "secret detail") {
 		t.Fatalf("message=%q", message)
 	}
 }

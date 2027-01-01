@@ -141,6 +141,9 @@ function apiErrorMessage(error: unknown): string {
   return error instanceof Error ? error.message : "The terminal could not be opened."
 }
 
+const guestDeniedMessage =
+  "This terminal is no longer shared with you, or its code has expired or been replaced. Ask its owner."
+
 type RecordingState = components["schemas"]["RecordingState"]
 
 /** A recording state the machine sent, or null when absent or malformed. */
@@ -268,6 +271,8 @@ export function useTerminalConnection({
   const outageStartRef = useRef(0)
   // An immediate reconnect (close-codes.ts reconnectWait) was used since the last attach.
   const immediateSpentRef = useRef(false)
+  // The last connection ended because access changed: a ticket refused next says the share is over, not the terminal.
+  const revokedRef = useRef(false)
   const disposedRef = useRef(false)
   const busyRef = useRef(false)
   const startedOnceRef = useRef(false)
@@ -941,7 +946,9 @@ export function useTerminalConnection({
         }
         if (!["reconnecting", "denied", "closed", "transport-error"].includes(event.state ?? "")) return
         // Every end of a connection is one typed outcome (close-codes.ts): the words and the next step.
-        const outcome = terminalCloseCodes[workerCloseCode(event) ?? "edge_unavailable"]
+        const code = workerCloseCode(event) ?? "edge_unavailable"
+        const outcome = terminalCloseCodes[code]
+        if (code === "revoked") revokedRef.current = true
         connectionIDRef.current = ""
         setLastClose([event.code ?? event.state, event.close, event.transport_cause].filter(Boolean).join(" "))
         if (outcome.phase === "reconnect") {
@@ -957,7 +964,7 @@ export function useTerminalConnection({
         setPhaseValue(outcome.phase)
         setError(
           outcome.phase === "denied" && accessMethod === "code"
-            ? "Your code has stopped working. It may have expired or been replaced; ask for a new one."
+            ? guestDeniedMessage
             : endedMessage(outcome, event.exit_status),
         )
         return
@@ -989,6 +996,7 @@ export function useTerminalConnection({
         retryDelayRef.current = 1000
         outageStartRef.current = 0
         immediateSpentRef.current = false
+        revokedRef.current = false
         setError("")
         const nextRole: TerminalRole = event.role === "owner" || event.role === "interactive" ? event.role : "viewer"
         roleRef.current = nextRole
@@ -1165,7 +1173,7 @@ export function useTerminalConnection({
         connectionIDRef.current = opened.id
       } catch (reason) {
         if (disposedRef.current) return
-        const code = ticketCloseCode(reason)
+        const code = ticketCloseCode(reason, revokedRef.current)
         const outcome = code && terminalCloseCodes[code]
         if (outcome) {
           setError(outcome.phase === "reconnect" ? reconnectReason(outcome.message) : outcome.message)
@@ -1176,7 +1184,7 @@ export function useTerminalConnection({
             setPhaseValue(outcome.phase)
             if (reason instanceof ApiError && reason.code === "team_sso_required") setError(reason.message)
             if (outcome.phase === "denied" && accessMethod === "code")
-              setError("Your code has stopped working. It may have expired or been replaced; ask for a new one.")
+              setError(guestDeniedMessage)
           }
         } else if (reason instanceof WorkerStopped) {
           // Never a dead end: the next attempt starts a fresh worker.

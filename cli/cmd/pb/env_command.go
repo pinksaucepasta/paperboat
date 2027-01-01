@@ -575,7 +575,7 @@ func safeEnvironmentVariableCommandError(ctx context.Context, err error) error {
 		case "record_capacity_exceeded":
 			return envCommandError(err, "No room: all your machines, one machine or a team each hold up to 256 KiB of names and values. Nothing was changed; remove a variable or shorten a value, then try again.")
 		case "forbidden":
-			return envCommandError(err, "You do not have write access to these variables; nothing was changed. Ask a team admin for it, then try again.")
+			return envCommandError(err, "You do not have access to these variables, or only to read them; nothing was changed. Ask a team admin for it, then try again.")
 		case "operation_conflict":
 			return envCommandError(err, "An earlier change is unfinished; run `pb env resume`, then try again")
 		}

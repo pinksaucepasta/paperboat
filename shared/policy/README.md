@@ -300,8 +300,10 @@ Version     {version, digest, created_at, author, api_token?, recipe?, message, 
   files name tunnels by ID (`tunnel:#<id>`), so a rename never
   changes a rule. A policy save advances the grant generation of inspector credentials, which
   fences them (the console channel ends on its next check). `use`/`manage` stay grants.
-- **Team ENV**: `env_read`/`env_write` on `env:team` decide who may use the team ENV (write
-  covers reading); the team owner always may (owner guardrail). A team starts with
+- **Team ENV**: `env_read`/`env_write` on `env:team` decide who may read the team ENV, also in
+  commands on their own machines (write covers reading); the team owner always may (owner
+  guardrail). Commands on a team's machine get it for whoever `exec` or `terminal` lets in there.
+  A team starts with
   `{"src": ["role:admin"], "dst": ["env:team"], "allow": ["env_read", "env_write"]}`.
   `pb team grant <team> <account> env <team> read|write` sets that member's own rule (one src,
   `dst` `env:team`; `--active=false` removes it), and the team view lists those rules as `env`

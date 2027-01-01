@@ -226,7 +226,7 @@ func TestShellEnvironmentAccessEndedRoundTrip(t *testing.T) {
 		failure error
 		kind    string
 	}{
-		{controlRefusal(http.StatusForbidden, "forbidden"), envinject.AccessNoAccess},
+		{controlRefusal(http.StatusForbidden, "forbidden"), envinject.AccessNoAccess}, // says what gives access (below)
 		{controlRefusal(http.StatusNotFound, "not_found_or_forbidden"), envinject.AccessRemoved},
 		{controlRefusal(http.StatusForbidden, "team_entitlement_required"), ""},
 		{controlRefusal(http.StatusBadRequest, "invalid_grant"), envinject.AccessRevoked},
@@ -239,8 +239,13 @@ func TestShellEnvironmentAccessEndedRoundTrip(t *testing.T) {
 		result := requestShellEnvironment(context.Background(), server.URL, "token", runtime.ShellEnvironmentPath, record)
 		server.Close()
 		var ended *envinject.AccessEndedError
-		if final := errors.As(result.err, &ended); final != (tc.kind != "") || final && (ended.Kind != tc.kind || result.reason != "access ended ("+tc.kind+")") || len(result.values) != 0 || result.reason == "" {
+		if final := errors.As(result.err, &ended); final != (tc.kind != "") || final && (ended.Kind != tc.kind || result.reason != (&envinject.AccessEndedError{Kind: tc.kind}).Error()) || len(result.values) != 0 || result.reason == "" {
 			t.Fatalf("%v: result %+v", tc.failure, result)
+		}
+	}
+	for _, want := range []string{"(no_access)", "`env_read`", "on your own computer", "on a team's computer", "ask a team admin"} {
+		if text := (&envinject.AccessEndedError{Kind: envinject.AccessNoAccess}).Error(); !strings.Contains(text, want) {
+			t.Errorf("the refusal does not say %q: %s", want, text)
 		}
 	}
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
