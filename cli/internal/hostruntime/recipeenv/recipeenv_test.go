@@ -5,11 +5,14 @@ package recipeenv
 import (
 	"context"
 	"crypto/ed25519"
+	"crypto/tls"
+	"crypto/x509"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -333,6 +336,25 @@ func TestBindShowsThatTheEmailIsNotConfirmed(t *testing.T) {
 	var refused *NotKeptError
 	if !errors.As(err, &refused) || !refused.Refused || !strings.HasPrefix(err.Error(), "Confirm your email first: sign in once with ada@example.test.") || len(h.enrolled) != 0 {
 		t.Fatalf("bind = %v, %d enrollments", err, len(h.enrolled))
+	}
+}
+
+// A container without ca-certificates trusts no server; pairing there said only "paperboat-server request failed".
+func TestBindNamesWhyTheServerWasNotReached(t *testing.T) {
+	h := newHarness(t)
+	for want, transport := range map[string]http.RoundTripper{
+		"install the package ca-certificates": &http.Transport{TLSClientConfig: &tls.Config{RootCAs: x509.NewCertPool()}},
+		"was not found": &http.Transport{DialContext: func(context.Context, string, string) (net.Conn, error) {
+			return nil, &net.DNSError{Err: "no such host", Name: "api.example.test", IsNotFound: true}
+		}},
+		"connection refused": &http.Transport{DialContext: func(context.Context, string, string) (net.Conn, error) {
+			return nil, errors.New("connection refused")
+		}},
+	} {
+		h.service.deps.Transport = transport
+		if err := h.service.Bind(t.Context(), h.token.String(), ""); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("bind = %v, want %q", err, want)
+		}
 	}
 }
 

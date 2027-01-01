@@ -366,20 +366,7 @@ func recipeSessionCreate(machines *auth.DeviceService) http.HandlerFunc {
 		if writeSDKLimitError(w, r, err) {
 			return
 		}
-		var refusal *auth.RecipeRefusal
-		if errors.As(err, &refusal) {
-			details := map[string]any{"recipe": refusal.Name}
-			if !refusal.At.IsZero() {
-				details["at"] = refusal.At
-			}
-			if refusal.Max > 0 {
-				details["max_machines"] = refusal.Max
-			}
-			status := http.StatusUnauthorized
-			if refusal.Code == "recipe_full" {
-				status = http.StatusConflict
-			}
-			writeErrorDetails(w, r, status, refusal.Code, recipeRefusalText(refusal), details)
+		if writeRecipeRefusal(w, r, err) {
 			return
 		}
 		if writeDeviceError(w, r, err) {
@@ -390,6 +377,28 @@ func recipeSessionCreate(machines *auth.DeviceService) http.HandlerFunc {
 			"expires_in": t.ExpiresIn, "scope": t.Scope, "cli_client_session_id": t.CLIClientSessionID, "account_id": out.AccountID,
 			"recipe": map[string]any{"id": out.RecipeID, "name": out.Name, "revision": out.Revision, "workspace": out.Workspace.ID, "recipe": out.Recipe}}})
 	}
+}
+
+// writeRecipeRefusal answers a recipe token that starts no session, and logs why: the computer that asked has no account to look under.
+func writeRecipeRefusal(w http.ResponseWriter, r *http.Request, err error) bool {
+	var refusal *auth.RecipeRefusal
+	if !errors.As(err, &refusal) {
+		return false
+	}
+	details := map[string]any{"recipe": refusal.Name}
+	if !refusal.At.IsZero() {
+		details["at"] = refusal.At
+	}
+	if refusal.Max > 0 {
+		details["max_machines"] = refusal.Max
+	}
+	status := http.StatusUnauthorized
+	if refusal.Code == "recipe_full" {
+		status = http.StatusConflict
+	}
+	logHTTPRejection(r, status, refusal.Code, err)
+	writeErrorDetails(w, r, status, refusal.Code, recipeRefusalText(refusal), details)
+	return true
 }
 
 func recipeRefusalText(e *auth.RecipeRefusal) string {
