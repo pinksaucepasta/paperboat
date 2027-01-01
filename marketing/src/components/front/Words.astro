@@ -46,6 +46,19 @@ const { id, title, dark = false } = Astro.props
     text-underline-offset: 3px;
   }
 
+  .text :global(strong) {
+    font-weight: 500;
+    color: var(--ink);
+  }
+
+  .text :global(ul) {
+    display: grid;
+    gap: 0.6em;
+    max-width: 38em;
+    padding-left: 1.1em;
+    list-style: disc;
+  }
+
   @media (max-width: 960px) {
     .words {
       grid-template-columns: minmax(0, 1fr);

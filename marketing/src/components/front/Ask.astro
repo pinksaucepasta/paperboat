@@ -5,15 +5,20 @@ import type { Question } from "../../schema"
 interface Props {
   items: Question[]
   title?: string
+  /** Another one on the same page needs its own. */
+  id?: string
 }
-const { items, title = "Common questions" } = Astro.props
+const { items, title = "Common questions", id = "ask-title" } = Astro.props
 ---
 
-<section aria-labelledby="ask-title">
+<section aria-labelledby={id}>
   <div class="sheet ask">
-    <h2 id="ask-title">{title}</h2>
-    <div>
-      {items.map(({ q, a }, i) => <details name="questions" open={i === 0}>
+    <div class="name">
+      <h2 id={id}>{title}</h2>
+      <slot />
+    </div>
+    <div class="all">
+      {items.map(({ q, a }, i) => <details name={id} open={i === 0}>
         <summary>{q}<Icon name="plus" size={18} /></summary>
         <div><p set:html={a} /></div>
       </details>)}
@@ -27,11 +32,15 @@ const { items, title = "Common questions" } = Astro.props
     grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
   }
 
-  .ask h2 {
+  .name {
+    display: grid;
+    gap: 24px;
+    align-content: start;
+    justify-items: start;
     padding: clamp(40px, 5vw, 64px) var(--pad);
   }
 
-  .ask > div {
+  .all {
     border-left: 1px solid var(--line);
   }
 
@@ -109,7 +118,7 @@ const { items, title = "Common questions" } = Astro.props
       grid-template-columns: minmax(0, 1fr);
     }
 
-    .ask > div {
+    .all {
       border-left: 0;
       border-top: 1px solid var(--line);
     }

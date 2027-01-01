@@ -1,0 +1,32 @@
+---
+/** The top of an inner page: its title, what it is about, and at the right where else to go (slot "actions"). */
+interface Props {
+  title: string
+}
+const { title } = Astro.props
+---
+
+<section>
+  <div class="sheet">
+    <div class="page-head">
+      <div>
+        <h1>{title}</h1>
+        <div class="lead"><slot /></div>
+      </div>
+      {Astro.slots.has("actions") && <div class="page-actions"><slot name="actions" /></div>}
+    </div>
+  </div>
+</section>
+
+<style>
+  .lead {
+    display: grid;
+    gap: 0.7em;
+  }
+
+  .lead :global(a) {
+    color: var(--ink);
+    text-decoration: underline;
+    text-underline-offset: 3px;
+  }
+</style>

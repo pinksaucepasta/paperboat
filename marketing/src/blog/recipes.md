@@ -65,4 +65,4 @@ If you want an agent to write recipes for you, give it the [recipe schema](https
 
 We change things as people run into them, and most of what's above came from us running into it first. If you use a CI system or sandbox platform we haven't tried, we'd like to hear what broke.
 
-Paperboat has one developer, so help goes a long way. The code is open source at [github.com/paperboat-oss](https://github.com/paperboat-oss). Issues and pull requests are welcome, from a typo fix to a new install target.
+Paperboat is a small team, so help goes a long way. The code is [open source](/security/#status). Issues and pull requests are welcome, from a typo fix to a new install target.

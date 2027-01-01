@@ -1,12 +1,13 @@
 ---
 import Page from "../../layouts/Page.astro"
-import Head from "../../components/Head.astro"
-import Sheet from "../../components/Sheet.astro"
+import Top from "../../components/front/Top.astro"
+import Reading from "../../components/front/Reading.astro"
+import Commands from "../../components/Commands.astro"
 import Code from "../../components/Code.astro"
-import Closing from "../../components/Closing.astro"
+import NightEnd from "../../components/NightEnd.astro"
 import { localDomain } from "../../site"
 import { breadcrumbSchema } from "../../schema"
-import "../../styles/guide.css"
+import "../../styles/front.css"
 
 const sections = [
   ["forwards", "What Paperboat sends"],
@@ -166,22 +167,16 @@ const front = [
     breadcrumbSchema(Astro.site, [["Put any server behind Paperboat", "/docs/put-any-server-behind-paperboat/"]]),
   ]}
 >
-  <Head title="Put any server behind Paperboat" eyebrow="Tunnels" eyebrowHref="/features/tunnels/">
-    <p>
-      A <a href="/features/tunnels/">tunnel</a> sends each request to a port on your machine. Most servers work as they
-      are. These are the settings for the ones that do not: a reverse proxy, a framework that checks the host name, a
-      streaming or gRPC service.
-    </p>
-  </Head>
+  <div class="front">
+    <Top title="Put any server behind Paperboat">
+      <p>
+        A <a href="/features/tunnels/">tunnel</a> sends each request to a port on your machine, and most servers work as
+        they are. Here are the settings for the ones that don't: a reverse proxy, a framework that checks the host name,
+        a streaming or gRPC service.
+      </p>
+    </Top>
 
-  <div class="wrap layout">
-    <nav class="toc" aria-label="On this page">
-      <ol>
-        {sections.map(([id, label]) => <li><a href={`#${id}`}>{label}</a></li>)}
-      </ol>
-    </nav>
-
-    <div class="body">
+    <Reading sections={sections}>
       <section id="forwards" aria-labelledby="forwards-title">
         <h2 class="h2" id="forwards-title">What Paperboat sends</h2>
         <p class="lede">
@@ -230,7 +225,7 @@ const front = [
             </tbody>
           </table>
         </div>
-        <Sheet steps={route} />
+        <Commands steps={route} />
       </section>
 
       <section id="proxies" aria-labelledby="proxies-title">
@@ -363,10 +358,9 @@ const front = [
           the port named <code>app</code>; a name no port has goes to the machine's <em>front desk</em>, the proxy that
           knows it. The proxy sees the name the browser typed as its Host.
         </p>
-        <Sheet steps={front} />
+        <Commands steps={front} />
       </section>
-    </div>
+    </Reading>
   </div>
-
-  <Closing />
+  <NightEnd />
 </Page>

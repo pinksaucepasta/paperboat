@@ -1,105 +1,40 @@
 ---
 import Page from "../layouts/Page.astro"
-import Head from "../components/Head.astro"
+import "../styles/front.css"
 import Lanes from "../components/Lanes.astro"
-import Faq from "../components/Faq.astro"
-import Closing from "../components/Closing.astro"
-import { sourceUrl } from "../site"
+import NightEnd from "../components/NightEnd.astro"
+import Ask from "../components/front/Ask.astro"
+import Facts from "../components/front/Facts.astro"
+import Part from "../components/front/Part.astro"
+import Top from "../components/front/Top.astro"
+import Words from "../components/front/Words.astro"
+import { apiBaseUrl, sourceUrl } from "../site"
 import { company } from "../legal-data"
 import { directLane, relayLane, publicLane } from "../diagrams"
 import { breadcrumbSchema, faqSchema } from "../schema"
 
-const sections = [
-  ["summary", "Who can read what"],
-  ["paths", "How traffic travels"],
-  ["crypto", "Encryption at a glance"],
-  ["servers", "What our servers see"],
-  ["env", "ENV values"],
-  ["waiting", "Files for an offline machine"],
-  ["signin", "Sign-in, sessions and tokens"],
-  ["access", "Access and revocation"],
-  ["threats", "Threat model"],
-  ["updates", "Updates"],
-  ["limits", "What stays in your hands"],
-  ["status", "Open source"],
-  ["report", "Reporting a vulnerability"],
-  ["faq-title", "Questions"],
-]
-
 const readers = [
-  ["Terminals, remote commands, SSH", "Yes", "The two machines. A relay, when used, forwards ciphertext."],
-  [
-    "Terminals in the web console",
-    "Yes",
-    "Your browser and the machine. The encryption runs in your browser, in the page the console sends it.",
-  ],
-  [
-    "Files",
-    "Yes",
-    "The machine that sends and the one that receives, also when a file waits for a machine that is offline. An Inbox file you open in the web console goes from the machine to your browser, encrypted.",
-  ],
-  ["Private access to ports", "Yes", "The two machines, including the trusted HTTPS names."],
-  ["ENV values", "Yes", "The machine you set them on, and your machines or your team's that may have them."],
-  [
-    "Recordings",
-    "Yes",
-    "The machine that recorded, and the browser of a viewer allowed to play them. The key of a recording you share is in the link itself, so whoever may open the link can read that recording.",
-  ],
-  [
-    "Request inspector",
-    "Yes",
-    "Your machine, and your browser while you look. The edge reads a web tunnel's requests anyway.",
-  ],
-  [
-    "An AI agent you connect with pb mcp",
-    "Yes, to your computer",
-    "The two machines, then your agent and the AI service it uses. An agent connected to our server instead cannot run commands or read files, and our server sees its calls.",
-  ],
-  [
-    "Tunnels and custom domains",
-    "No",
-    "The visitor, our edge and your machine, also with --private and --team. HTTPS ends at the edge, which reads each request and forwards it to your machine encrypted. With TLS passthrough the edge cannot read it.",
-  ],
-  [
-    "TCP and UDP tunnels",
-    "No",
-    "Our edge passes the bytes on as they are. It can read whatever your app does not encrypt itself.",
-  ],
-  ["Config sync files", "No", "Whoever can read your Git repository. Paperboat adds no encryption to them."],
+  ["Terminals, commands and SSH", "Yes", "The two machines"],
+  ["Terminals in the web console", "Yes", "Your browser and the machine"],
+  ["Files", "Yes", "The sending and the receiving machine"],
+  ["Private access to ports", "Yes", "The two machines"],
+  ["ENV values", "Yes", "The machines you or your team chose"],
+  ["Recordings", "Yes", "The machine, and who you let play them"],
+  ["Request inspector", "Yes", "Your machine, and your browser"],
+  ["An AI agent using pb mcp", "Yes, to your computer", "The agent, and the AI service it uses"],
+  ["Tunnels and custom domains", "No", "Our edge, which reads each request"],
+  ["TCP and UDP tunnels", "No", "Our edge, unless your app encrypts"],
+  ["Config sync", "No", "Whoever can read your Git repository"],
 ]
 
 const crypto = [
-  [
-    "Network between machines",
-    "WireGuard. Direct when the networks permit it, through a relay when not. Relays use QUIC with TLS 1.3, or WSS where UDP is blocked.",
-    "Made on each machine and kept there, in files only its owner can read.",
-  ],
-  [
-    "Terminals, commands, SSH and files",
-    "QUIC with TLS 1.3 inside that network. Both sides prove an Ed25519 key. Keys are agreed with X25519 and ML-KEM-768.",
-    "Made on each machine and never sent. Our server lists the public keys.",
-  ],
-  [
-    "Web console terminal",
-    "TLS 1.3 from your browser to the machine, through our edge. Output is also encrypted with ChaCha20-Poly1305 and signed by the machine.",
-    "In your browser and on the machine.",
-  ],
-  [
-    "ENV values",
-    "AES-256-GCM. The vault keys are sealed with HPKE (X25519 and ML-KEM-768). Your password goes through argon2id.",
-    "On your machines. Each machine gets only the keys of the sets of values meant for it.",
-  ],
-  [
-    "Recordings",
-    "One AES-256-GCM key per recording, sealed the same way.",
-    "With you or your team. The recording stays on the machine, and for a team also in its own bucket.",
-  ],
-  [
-    "Files waiting for an offline machine",
-    "One AES-256-GCM key per transfer, sealed the same way.",
-    "On the machines of the person who gets the files.",
-  ],
-  ["Tunnels, custom domains", "HTTPS with TLS 1.3 to the edge, then encrypted to your machine.", "At the edge."],
+  ["Between your machines", "WireGuard", "Made on each machine, never sent"],
+  ["Terminals, commands, SSH, files", "QUIC with TLS 1.3, inside WireGuard", "Made on each machine, never sent"],
+  ["Terminals in the web console", "TLS 1.3, and ChaCha20-Poly1305", "In your browser and on the machine"],
+  ["ENV values", "AES-256-GCM, HPKE, argon2id", "On your machines"],
+  ["Recordings", "AES-256-GCM, one key each, HPKE", "With you or your team"],
+  ["Files for an offline machine", "AES-256-GCM, one key each, HPKE", "On the receiver's machines"],
+  ["Tunnels and custom domains", "TLS 1.3 to the edge, then encrypted", "At the edge"],
 ]
 
 const seen = [
@@ -133,6 +68,9 @@ const unseen = [
   "What is in a recording",
   "What the request inspector captured",
 ]
+
+/** The names a firewall has to let through. */
+const ourHosts = `*.${new URL(apiBaseUrl).hostname.replace(/^api\./, "")}`
 
 const threats = [
   {
@@ -187,6 +125,11 @@ const threats = [
   },
 ]
 
+const answers = threats.map((t) => ({
+  q: t.who,
+  a: `<strong>Could:</strong> ${t.can}<br /><strong>Could not:</strong> ${t.cannot}<br /><strong>What helps:</strong> ${t.reduce}`,
+}))
+
 const faq = [
   {
     q: "Can Paperboat read my terminal?",
@@ -210,7 +153,7 @@ const faq = [
   },
   {
     q: "Does it work behind a company proxy or firewall?",
-    a: "Yes. It follows the proxy settings of macOS and Windows, and HTTPS_PROXY on Linux. It needs outbound HTTPS on port 443 to *.pprbt.dev. A firewall that inspects HTTPS can see what your machine asks our server, but cannot read terminals, files or ENV values.",
+    a: `Yes. It follows the proxy settings of macOS and Windows, and HTTPS_PROXY on Linux. It needs outbound HTTPS on port 443 to ${ourHosts}. A firewall that inspects HTTPS can see what your machine asks our server, but cannot read terminals, files or ENV values.`,
   },
   {
     q: "Can a teammate I removed still get in?",
@@ -224,495 +167,271 @@ const faq = [
   description="Zero-trust access, what is end-to-end encrypted and how, what our servers can see, and what a public link exposes."
   schema={[breadcrumbSchema(Astro.site, [["Security", "/security/"]]), faqSchema(faq)]}
 >
-  <Head title="Your work stays yours" eyebrow="Security">
-    <p>
-      Terminals, commands, files, ENV values and recordings are end-to-end encrypted. Our servers connect your machines
-      and carry the encrypted form. They hold no key to it.
-    </p>
-    <p>
-      A tunnel is different: its HTTPS ends at our edge, which reads each request. You can run the edge, or all of
-      Paperboat, yourself.
-    </p>
-  </Head>
+  <div class="front">
+    <Top title="Your work stays yours">
+      <p>
+        Terminals, commands, files, ENV values and recordings are end-to-end encrypted. Our servers connect your
+        machines and hold no key to any of it. A tunnel is different: its HTTPS ends at our edge.
+      </p>
+      <a slot="actions" class="line-button" href="#report">Report a vulnerability</a>
+      <a slot="actions" class="line-button" href="/features/self-hosting/">Run it yourself</a>
+    </Top>
 
-  <div class="wrap layout">
-    <nav class="toc" aria-label="On this page">
-      <ol>
-        {sections.map(([id, label]) => <li><a href={`#${id}`}>{label}</a></li>)}
-      </ol>
-    </nav>
+    <Part id="summary" title="Who can read what">
+      <Facts label="Who can read what" heads={["", "End-to-end encrypted", "Who can read it"]} rows={readers} />
+    </Part>
 
-    <div class="body">
-      <section id="summary" aria-labelledby="summary-title">
-        <h2 class="h2" id="summary-title">Who can read what</h2>
-        <div class="scroll">
-          <table class="facts readers">
-            <thead>
-              <tr>
-                <th scope="col">What</th>
-                <th scope="col">End to end encrypted?</th>
-                <th scope="col">Who can read it</th>
-              </tr>
-            </thead>
-            <tbody>
-              {readers.map(([what, e2e, who]) => <tr>
-                <th scope="row">{what}</th>
-                <td class="e2e">{e2e}</td>
-                <td>{who}</td>
-              </tr>)}
-            </tbody>
-          </table>
-        </div>
-      </section>
-
-      <section id="paths" aria-labelledby="paths-title">
-        <h2 class="h2" id="paths-title">How traffic travels</h2>
-        <div class="prose">
-          <p>
-            Our control plane introduces two machines and checks that the connection is allowed. The traffic itself goes
-            directly between them when their networks permit, and through a relay when they do not.
-          </p>
-        </div>
+    <Part id="paths" title="How traffic travels">
+      <div class="paths">
         <Lanes
           lanes={[directLane, relayLane, publicLane]}
           caption="Direct: machine to machine, end-to-end encrypted. Relayed: through a relay that forwards ciphertext. Public link: browser to edge over HTTPS, then edge to machine, encrypted."
         />
-        <div class="prose">
-          <p>
-            A connection never falls back to something weaker. If one path is blocked, <code>pb</code> takes another
-            with the same encryption, and every path checks the same certificates.
-          </p>
-          <p>
-            With a <a href="/features/self-hosting/">region of your own</a>, your tunnels and relayed traffic stay off
-            our edge and relays. Our server still sees what is listed below, unless you run that yourself too.
-          </p>
-        </div>
-      </section>
+        <p>
+          A connection never falls back to something weaker. If one path is blocked, <code>pb</code> takes another with
+          the same encryption. With a <a href="/features/self-hosting/">region of your own</a>, tunnels and relayed
+          traffic stay off our servers too.
+        </p>
+      </div>
+    </Part>
 
-      <section id="crypto" aria-labelledby="crypto-title">
-        <h2 class="h2" id="crypto-title">Encryption at a glance</h2>
-        <div class="scroll">
-          <table class="facts readers">
-            <thead>
-              <tr>
-                <th scope="col">Path</th>
-                <th scope="col">Protocol and primitives</th>
-                <th scope="col">Where the keys live</th>
-              </tr>
-            </thead>
-            <tbody>
-              {crypto.map(([path, how, keys]) => <tr>
-                <th scope="row">{path}</th>
-                <td>{how}</td>
-                <td>{keys}</td>
-              </tr>)}
-            </tbody>
-          </table>
-        </div>
-        <div class="prose">
-          <p>
-            Everything that is end-to-end encrypted uses a post-quantum method (ML-KEM-768 with X25519). What someone
-            records or copies today stays unreadable, even for a future quantum computer. Signatures still use Ed25519,
-            as in most software today. They prove who is connecting and hide nothing, so there is nothing to record now
-            and break later.
-          </p>
-          <p>
-            Our server says which public key belongs to which machine, so you trust it for that list. The machines then
-            check each other's keys before any data flows.
-          </p>
-        </div>
-      </section>
-
-      <section id="servers" aria-labelledby="servers-title">
-        <h2 class="h2" id="servers-title">What our servers see</h2>
-        <div class="prose">
-          <p>
-            Our servers have to know which machines are yours, who may reach them, and what to show you in the console.
-            They do not see your work.
-          </p>
-        </div>
-        <div class="two">
-          <div>
-            <h3 class="h3">They never get</h3>
-            <ul class="list">
-              {unseen.map((item) => <li>{item}</li>)}
-            </ul>
-          </div>
-          <div>
-            <h3 class="h3">They need, and can read</h3>
-            <ul class="list list-no">
-              {seen.map((item) => <li>{item}</li>)}
-            </ul>
-            <h3 class="h3">They store encrypted, and open when they need it</h3>
-            <ul class="list list-no">
-              {sealed.map((item) => <li>{item}</li>)}
-            </ul>
-          </div>
-        </div>
-      </section>
-
-      <section id="env" aria-labelledby="env-title">
-        <h2 class="h2" id="env-title">ENV values</h2>
-        <div class="prose">
-          <p>
-            <a href="/features/env/">ENV</a> values are encrypted on your machine before they are uploaded. Your vault
-            password and your recovery code are never sent to us.
-          </p>
-          <p>
-            A machine gets only the sets of values meant for it: yours, its own, or a team's it belongs to. Each set has
-            a key of its own, encrypted for that machine. The key of your whole vault never leaves the devices you open
-            it on. Opened keys are kept in the system's credential store. Where there is none, as on a headless server,
-            they stay in memory and are never written to disk. The console keeps them sealed in your browser until you
-            lock it or sign out.
-          </p>
-          <p>
-            A machine you add later gets its keys by itself, from a browser or a machine where you have ENV unlocked. If
-            your team approves new machines, a member's machine gets the team's keys only once it is approved.
-          </p>
-          <p>
-            A new key stops a removed machine or person from reading anything new. It cannot make them forget values
-            they already had, so change those secrets at their source too.
-          </p>
-        </div>
-      </section>
-
-      <section id="waiting" aria-labelledby="waiting-title">
-        <h2 class="h2" id="waiting-title">Files for an offline machine</h2>
-        <div class="prose">
-          <p>
-            Files are encrypted on the machine that sends them. Only the machines of the person who gets them can open
-            them.
-          </p>
-          <p>
-            They wait in the S3 bucket your team connected, for up to 30 days. Our service has no storage of its own for
-            them, a self-hosted server can have one. Without a bucket, another machine can hold them for up to 7 days.
-            It cannot open them either. Your team's policy says which machines may do that. The files are deleted once
-            they arrive.
-          </p>
-          <p>
-            When files wait for your Android phone, our server wakes the app through Google's push service. The message
-            is empty. Google learns that your phone was woken, not for which files.
-          </p>
-        </div>
-      </section>
-
-      <section id="signin" aria-labelledby="signin-title">
-        <h2 class="h2" id="signin-title">Sign-in, sessions and tokens</h2>
-        <div class="prose">
-          <p>
-            You sign in with WorkOS AuthKit, which supports passkeys and identity providers. Teams can require SSO and
-            sync their members (SCIM). Turn on multi-factor authentication at your identity provider. A self-hosted
-            server has its own accounts and can require a second factor.
-          </p>
+    <Part
+      id="servers"
+      title="What our servers see"
+      lead="They know which machines are yours and who may reach them. They don't see your work."
+      dark
+    >
+      <div class="cells two seen">
+        <div>
+          <h3>They never get</h3>
           <ul>
-            <li>
-              <strong>Your computer</strong> keeps its sign-in in the system's credential store on Linux and Windows. On
-              macOS and on headless servers it is a file only you can read, like an SSH key.
-            </li>
-            <li><strong>Your browser</strong> stays signed in for up to 30 days.</li>
-            <li>
-              <strong>API tokens</strong> expire after 90 days unless you choose otherwise, 365 at most. They can be
-              limited to single actions and machines, and stop working when their creator loses access.
-            </li>
-            <li><strong>Access keys</strong> let a script or webhook through one tunnel, until you delete the key.</li>
-            <li>
-              <strong>Recipe tokens</strong> expire after 90 days unless you choose otherwise, and can be limited to a
-              number of machines.
-            </li>
-            <li><strong>SSH certificates</strong> last 12 hours and work for one machine.</li>
-            <li><strong>Terminal share codes</strong> have 12 characters and expire after 1, 8 or 24 hours.</li>
+            {unseen.map((item) => <li>{item}</li>)}
           </ul>
-          <p>Tokens, keys and codes are never stored in readable form.</p>
-        </div>
-      </section>
-
-      <section id="access" aria-labelledby="access-title">
-        <h2 class="h2" id="access-title">Access and revocation</h2>
-        <div class="prose">
-          <p>
-            Paperboat gives zero-trust access. Being on the same network gives nothing, and what no rule allows is
-            denied. Rules are per person, machine and action, and each machine makes its own keys.
-          </p>
-          <p>
-            Every action is checked against your <a href="/features/teams/">policy</a> by our server, and again by the
-            machine that is being reached. Joining a team grants nothing by itself.
-          </p>
-          <p>
-            When you take access away, machines that are online hear of it within seconds. One that missed the message
-            asks again within 25 minutes.
-          </p>
-          <p>
-            When a machine cannot reach our servers, it keeps the access it last verified, so an outage on our side does
-            not lock you out of your own machines.
-          </p>
-          <p>
-            Terminals, commands, SSH and file transfers run as the user who installed <code>pb</code>, not with the
-            rights of the background service.
-          </p>
-        </div>
-      </section>
-
-      <section id="threats" aria-labelledby="threats-title">
-        <h2 class="h2" id="threats-title">Threat model</h2>
-        <div class="prose">
-          <p>
-            What someone could do, what they could not, and what helps. The
-            <a href={`${sourceUrl}/blob/main/cli/docs/threat-model.md`} target="_blank" rel="noopener"
-              >detailed version</a
-            >
-            is in the repository.
-          </p>
-        </div>
-        <div class="threats">
-          {threats.map((t) => <article class="threat">
-            <h3 class="h3">{t.who}</h3>
-            <dl>
-              <div>
-                <dt>Could</dt>
-                <dd>{t.can}</dd>
-              </div>
-              <div>
-                <dt>Could not</dt>
-                <dd>{t.cannot}</dd>
-              </div>
-              <div>
-                <dt>What helps</dt>
-                <dd>{t.reduce}</dd>
-              </div>
-            </dl>
-          </article>)}
-        </div>
-      </section>
-
-      <section id="updates" aria-labelledby="updates-title">
-        <h2 class="h2" id="updates-title">Updates</h2>
-        <div class="prose">
-          <p>
-            <code>pb</code> updates itself at 04:00 local time. Before it replaces anything it checks the signature, the
-            SHA-256 of the file, and that the version is newer. If the new version does not start, the old one comes
-            back.
-          </p>
-          <p>
-            Updates are signed (TUF) with a key that only the release job holds, and the root key is kept offline. Our
-            servers cannot sign an update. The first install checks a signature and the SHA-256 too.
-          </p>
-          <p>
-            <code>pb update settings</code> changes the time or turns automatic updates off.
-            <code>pb update check</code> then shows a new release before you install it.
-          </p>
-        </div>
-      </section>
-
-      <section id="limits" aria-labelledby="limits-title">
-        <h2 class="h2" id="limits-title">What stays in your hands</h2>
-        <div class="prose">
+          <h3>They store encrypted, and open when they need it</h3>
           <ul>
-            <li>
-              <strong>Your machines.</strong> Keep them patched and their disks encrypted. If one is lost, remove it.
-            </li>
-            <li>
-              <strong>Who has access.</strong> Someone you let type in a shared terminal types with your permissions.
-            </li>
-            <li>
-              <strong>Public links.</strong> A tunnel is on the internet unless you make it <code>--private</code> or
-              <code>--team</code>.
-            </li>
-            <li><strong>Your bucket and your Git repository.</strong> Keep them private.</li>
+            {sealed.map((item) => <li>{item}</li>)}
           </ul>
         </div>
-      </section>
-
-      <section id="status" aria-labelledby="status-title">
-        <h2 class="h2" id="status-title">Open source</h2>
-        <div class="prose">
-          <p>
-            The source is public at
-            <a href={sourceUrl} target="_blank" rel="noopener">{sourceUrl.replace("https://", "")}</a>. You can check
-            the claims on this page against it.
-          </p>
+        <div>
+          <h3>They need, and can read</h3>
           <ul>
-            <li>
-              MIT: <a href={`${sourceUrl}/tree/main/cli`} target="_blank" rel="noopener">cli</a>,
-              <a href={`${sourceUrl}/tree/main/relay`} target="_blank" rel="noopener">relay</a>,
-              <a href={`${sourceUrl}/tree/main/edge`} target="_blank" rel="noopener">edge</a>,
-              <a href={`${sourceUrl}/tree/main/shared`} target="_blank" rel="noopener">shared</a>,
-              <a href={`${sourceUrl}/tree/main/app`} target="_blank" rel="noopener">mobile</a> and
-              <a href={`${sourceUrl}/tree/main/helper`} target="_blank" rel="noopener">helper</a>.
-            </li>
-            <li>
-              AGPL-3.0: <a href={`${sourceUrl}/tree/main/server`} target="_blank" rel="noopener">server</a>,
-              <a href={`${sourceUrl}/tree/main/console`} target="_blank" rel="noopener">console</a> and
-              <a href={`${sourceUrl}/tree/main/admin`} target="_blank" rel="noopener">admin</a>.
-            </li>
-            <li>
-              Commercial licence:
-              <a href={`${sourceUrl}/tree/main/server/ee`} target="_blank" rel="noopener">server/ee</a>, the folder with
-              single sign-on, directory sync, our billing, audit log sending and running several server machines. Its
-              code is public to read.
-            </li>
+            {seen.map((item) => <li>{item}</li>)}
           </ul>
         </div>
-      </section>
+      </div>
+    </Part>
 
-      <section id="report" aria-labelledby="report-title">
-        <h2 class="h2" id="report-title">Reporting a vulnerability</h2>
-        <div class="prose">
-          <p>
-            Please report it privately, not in a public issue: through
-            <a href={`${sourceUrl}/security/advisories/new`} target="_blank" rel="noopener">GitHub</a>, or by email to
-            <a href={`mailto:${company.contactEmail}`}>{company.contactEmail}</a>. Tell us what you found and how to
-            reproduce it.
-          </p>
-        </div>
-      </section>
-    </div>
+    <Part id="crypto" title="How it is encrypted">
+      <Facts label="Encryption" heads={["", "With", "Where the keys are"]} rows={crypto} />
+    </Part>
+
+    <Words id="quantum" title="Ready for quantum computers">
+      <p>
+        Everything that is end-to-end encrypted uses a post-quantum method (ML-KEM-768 with X25519). What someone
+        records today stays unreadable, even for a future quantum computer. Signatures still use Ed25519: they prove who
+        is connecting and hide nothing, so there is nothing to record now and break later.
+      </p>
+      <p>
+        Relays use QUIC with TLS 1.3, or a WebSocket over TLS where UDP is blocked. Our server says which public key
+        belongs to which machine, so you trust it for that list. The machines then check each other's keys before any
+        data flows.
+      </p>
+    </Words>
+
+    <Words id="env" title="ENV values">
+      <p>
+        <a href="/features/env/">ENV</a> values are encrypted on your machine before they are uploaded. Your vault
+        password and your recovery code are never sent to us.
+      </p>
+      <p>
+        A machine gets only the sets of values meant for it: yours, its own, or a team's it belongs to. Each set has a
+        key of its own, encrypted for that machine. The key of your whole vault never leaves the devices you open it on.
+        Opened keys are kept in the system's credential store. Where there is none, as on a headless server, they stay
+        in memory and are never written to disk. The console keeps them sealed in your browser until you lock it or sign
+        out.
+      </p>
+      <p>
+        A machine you add later gets its keys by itself, from a browser or a machine where you have ENV unlocked. If
+        your team approves new machines, a member's machine gets the team's keys only once it is approved.
+      </p>
+      <p>
+        A new key stops a removed machine or person from reading anything new. It cannot make them forget values they
+        already had, so change those secrets at their source too.
+      </p>
+    </Words>
+
+    <Words id="waiting" title="Files for an offline machine">
+      <p>
+        Files are encrypted on the machine that sends them. Only the machines of the person who gets them can open them.
+      </p>
+      <p>
+        They wait in the S3 bucket your team connected, for up to 30 days. Our service has no storage of its own for
+        them, a self-hosted server can have one. Without a bucket, another machine can hold them for up to 7 days. It
+        cannot open them either. Your team's policy says which machines may do that. The files are deleted once they
+        arrive.
+      </p>
+      <p>
+        When files wait for your Android phone, our server wakes the app through Google's push service. The message is
+        empty. Google learns that your phone was woken, not for which files.
+      </p>
+    </Words>
+
+    <Words id="signin" title="Sign-in, sessions and tokens">
+      <p>
+        You sign in with WorkOS AuthKit, which supports passkeys and identity providers. Teams can require SSO and sync
+        their members (SCIM). Turn on multi-factor authentication at your identity provider. A self-hosted server has
+        its own accounts and can require a second factor.
+      </p>
+      <ul>
+        <li>
+          <strong>Your computer</strong> keeps its sign-in in the system's credential store on Linux and Windows. On
+          macOS and on headless servers it is a file only you can read, like an SSH key.
+        </li>
+        <li><strong>Your browser</strong> stays signed in for up to 30 days.</li>
+        <li>
+          <strong>API tokens</strong> expire after 90 days unless you choose otherwise, 365 at most. They can be limited
+          to single actions and machines, and stop working when their creator loses access.
+        </li>
+        <li><strong>Access keys</strong> let a script or webhook through one tunnel, until you delete the key.</li>
+        <li>
+          <strong>Recipe tokens</strong> expire after 90 days unless you choose otherwise, and can be limited to a
+          number of machines.
+        </li>
+        <li><strong>SSH certificates</strong> last 12 hours and work for one machine.</li>
+        <li><strong>Terminal share codes</strong> have 12 characters and expire after 1, 8 or 24 hours.</li>
+      </ul>
+      <p>Tokens, keys and codes are never stored in readable form.</p>
+    </Words>
+
+    <Words id="access" title="Who gets in, and how access ends">
+      <p>
+        Paperboat gives zero-trust access. Being on the same network gives nothing, and what no rule allows is denied.
+        Rules are per person, machine and action, and each machine makes its own keys.
+      </p>
+      <p>
+        Every action is checked against your <a href="/features/teams/">policy</a> by our server, and again by the
+        machine that is being reached. Joining a team grants nothing by itself.
+      </p>
+      <p>
+        When you take access away, machines that are online hear of it within seconds. One that missed the message asks
+        again within 25 minutes.
+      </p>
+      <p>
+        When a machine cannot reach our servers, it keeps the access it last verified, so an outage on our side does not
+        lock you out of your own machines.
+      </p>
+      <p>
+        Terminals, commands, SSH and file transfers run as the user who installed <code>pb</code>, not with the rights
+        of the background service.
+      </p>
+    </Words>
+
+    <Ask id="threats" title="If something goes wrong" items={answers}>
+      <a class="line-button" href={`${sourceUrl}/blob/main/cli/docs/threat-model.md`} target="_blank" rel="noopener"
+        >The full threat model</a
+      >
+    </Ask>
+
+    <Words id="updates" title="Updates">
+      <p>
+        <code>pb</code> updates itself at 04:00 local time. Before it replaces anything it checks the signature, the
+        SHA-256 of the file, and that the version is newer. If the new version does not start, the old one comes back.
+      </p>
+      <p>
+        Updates are signed (TUF) with a key that only the release job holds, and the root key is kept offline. Our
+        servers cannot sign an update. The first install checks a signature and the SHA-256 too.
+      </p>
+      <p>
+        <code>pb update settings</code> changes the time or turns automatic updates off. <code>pb update check</code>
+        then shows a new release before you install it.
+      </p>
+    </Words>
+
+    <Words id="limits" title="What stays in your hands">
+      <ul>
+        <li><strong>Your machines.</strong> Keep them patched and their disks encrypted. If one is lost, remove it.</li>
+        <li><strong>Who has access.</strong> Someone you let type in a shared terminal types with your permissions.</li>
+        <li>
+          <strong>Public links.</strong> A tunnel is on the internet unless you make it <code>--private</code> or
+          <code>--team</code>.
+        </li>
+        <li><strong>Your bucket and your Git repository.</strong> Keep them private.</li>
+      </ul>
+    </Words>
+
+    <Words id="status" title="Open source">
+      <p>
+        The source is public at
+        <a href={sourceUrl} target="_blank" rel="noopener">{sourceUrl.replace("https://", "")}</a>. You can check the
+        claims on this page against it.
+      </p>
+      <ul>
+        <li>
+          MIT: <a href={`${sourceUrl}/tree/main/cli`} target="_blank" rel="noopener">cli</a>,
+          <a href={`${sourceUrl}/tree/main/relay`} target="_blank" rel="noopener">relay</a>,
+          <a href={`${sourceUrl}/tree/main/edge`} target="_blank" rel="noopener">edge</a>,
+          <a href={`${sourceUrl}/tree/main/shared`} target="_blank" rel="noopener">shared</a>,
+          <a href={`${sourceUrl}/tree/main/app`} target="_blank" rel="noopener">mobile</a> and
+          <a href={`${sourceUrl}/tree/main/helper`} target="_blank" rel="noopener">helper</a>.
+        </li>
+        <li>
+          AGPL-3.0: <a href={`${sourceUrl}/tree/main/server`} target="_blank" rel="noopener">server</a>,
+          <a href={`${sourceUrl}/tree/main/console`} target="_blank" rel="noopener">console</a> and
+          <a href={`${sourceUrl}/tree/main/admin`} target="_blank" rel="noopener">admin</a>.
+        </li>
+        <li>
+          Commercial licence: <a href={`${sourceUrl}/tree/main/server/ee`} target="_blank" rel="noopener">server/ee</a>,
+          the folder with single sign-on, directory sync, our billing, audit log sending and running several server
+          machines. Its code is public to read.
+        </li>
+      </ul>
+    </Words>
+
+    <Words id="report" title="Report a vulnerability">
+      <p>
+        Please report it privately, not in a public issue: through
+        <a href={`${sourceUrl}/security/advisories/new`} target="_blank" rel="noopener">GitHub</a>, or by email to
+        <a href={`mailto:${company.contactEmail}`}>{company.contactEmail}</a>. Tell us what you found and how to
+        reproduce it.
+      </p>
+    </Words>
+
+    <Ask items={faq} />
   </div>
-
-  <Faq items={faq} title="Questions" />
-  <Closing />
+  <NightEnd />
 </Page>
 
 <style>
-  .layout {
-    display: grid;
-    gap: var(--s7);
-    padding-bottom: var(--section);
-  }
-
-  .toc ol {
-    display: grid;
-    padding-block: var(--s3);
-    border-block: 0.5px solid var(--rule);
-    font-size: var(--text-ui);
-  }
-
-  .toc a {
-    display: flex;
-    align-items: center;
-    min-height: 36px;
-    color: var(--fog);
-  }
-
-  .toc a:hover {
-    color: var(--ink);
-  }
-
-  .body {
-    display: grid;
-    gap: var(--s8);
-    min-width: 0;
-  }
-
-  .body > section {
+  .paths {
     display: grid;
     gap: var(--s5);
+    padding: 0 var(--pad) clamp(36px, 4vw, 56px);
   }
 
-  .readers {
-    min-width: 640px;
+  .paths > p {
+    max-width: 52em;
+    line-height: 1.6;
   }
 
-  .readers tbody th {
-    width: 27%;
-  }
-
-  .readers .e2e {
-    width: 15%;
+  .paths a {
     color: var(--ink);
+    text-decoration: underline;
+    text-underline-offset: 3px;
   }
 
-  .threats {
+  .seen ul {
     display: grid;
-    gap: var(--s6);
-  }
-
-  .threat {
-    display: grid;
-    gap: var(--s3);
-    padding-top: var(--s4);
-    border-top: 0.5px solid var(--rule);
-  }
-
-  .threat dl {
-    display: grid;
-    gap: var(--s3);
-    font-size: var(--text-ui);
+    gap: 10px;
+    margin-top: 16px;
     line-height: 1.5;
   }
 
-  .threat dl > div {
-    display: grid;
-    gap: 2px;
+  .seen li {
+    padding-left: 18px;
+    background: no-repeat left 0.72em / 8px 1px linear-gradient(currentColor, currentColor);
   }
 
-  .threat dt {
-    font-size: var(--text-small);
-    color: var(--ink);
-  }
-
-  .threat dd {
-    color: var(--fog);
-    text-wrap: pretty;
-  }
-
-  @media (min-width: 720px) {
-    .threat dl > div {
-      grid-template-columns: 9rem minmax(0, 1fr);
-      gap: var(--s4);
-    }
-  }
-
-  .two {
-    display: grid;
-    gap: var(--s6);
-  }
-
-  .two > div {
-    display: grid;
-    gap: var(--s3);
-    align-content: start;
-  }
-
-  .list {
-    font-size: var(--text-ui);
-    line-height: 1.5;
-    border-top: 0.5px solid var(--rule);
-  }
-
-  .list li {
-    padding: var(--s2) 0 var(--s2) var(--s5);
-    border-bottom: 0.5px solid var(--rule);
-    background: no-repeat left 0.95em / 10px 2px linear-gradient(var(--cobalt), var(--cobalt));
-    color: var(--text);
-  }
-
-  .list-no li {
-    background-image: linear-gradient(var(--fog), var(--fog));
-    color: var(--fog);
-  }
-
-  @media (min-width: 720px) {
-    .two {
-      grid-template-columns: repeat(2, minmax(0, 1fr));
-      gap: var(--s7);
-    }
-  }
-
-  @media (min-width: 1000px) {
-    .layout {
-      grid-template-columns: 220px minmax(0, 1fr);
-      gap: var(--s8);
-      align-items: start;
-    }
-
-    .toc {
-      position: sticky;
-      top: calc(var(--header) + var(--s5));
-    }
-
-    .toc ol {
-      border: 0;
-      padding: 0;
-    }
+  .seen ul + h3 {
+    margin-top: 34px;
   }
 </style>

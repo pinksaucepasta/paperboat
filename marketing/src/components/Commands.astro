@@ -35,8 +35,8 @@ const numbered = steps.map((step) => ({ ...step, n: step.note ? ++count : 0 }))
 const notes = numbered.filter((step) => step.note)
 ---
 
-<figure class:list={["sheet", className]}>
-  <div class="window">
+<figure class:list={["commands", className]}>
+  <div class="terminal">
     <div class="bar" aria-hidden={where ? undefined : "true"}>
       {where && <figcaption class="where">{where}</figcaption>}
     </div>
@@ -58,14 +58,14 @@ const notes = numbered.filter((step) => step.note)
 </figure>
 
 <style>
-  .sheet {
+  .commands {
     container-type: inline-size;
     display: grid;
     gap: var(--s5);
     min-width: 0;
   }
 
-  .window {
+  .terminal {
     min-width: 0;
     border-radius: 12px;
     background: var(--paper);

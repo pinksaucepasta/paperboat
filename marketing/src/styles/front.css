@@ -232,6 +232,11 @@
   border-top: 1px solid var(--line);
 }
 
+/* Right under the page's title, whose line is there already. */
+.cells.flush {
+  border-top: 0;
+}
+
 .two {
   grid-template-columns: repeat(2, minmax(0, 1fr));
 }
@@ -413,4 +418,9 @@ a.cell:hover h3 {
   color: inherit;
   text-decoration: underline;
   text-underline-offset: 3px;
+}
+
+/* A link to a section stops below the header. */
+.front [id] {
+  scroll-margin-top: calc(var(--header) + var(--s5));
 }
