@@ -4,10 +4,10 @@
  * view; their last pictures stand there before, and for who wants no motion. A small screen gets the phone alone.
  */
 import { getImage } from "astro:assets"
-import computer from "../../assets/front/claude-computer.mp4"
-import computerEnd from "../../assets/front/claude-computer.png"
-import phone from "../../assets/front/claude-phone.mp4"
-import phoneEnd from "../../assets/front/claude-phone.png"
+import computer from "../../assets/front/session-computer.mp4"
+import computerEnd from "../../assets/front/session-computer.png"
+import phone from "../../assets/front/session-phone.mp4"
+import phoneEnd from "../../assets/front/session-phone.png"
 import Icon from "../Icon.astro"
 
 interface Props {
@@ -33,7 +33,7 @@ const [wide, narrow] = await Promise.all([poster(computerEnd, 1920), poster(phon
     <div class="screen">
       <svg class="status" viewBox="0 0 402 62" aria-hidden="true">
         <rect x="139" y="14" width="124" height="36" rx="18"></rect>
-        <text x="71" y="38.5" font-size="17" font-weight="600" text-anchor="middle" fill="#fff">10:35</text>
+        <text data-clock x="71" y="38.5" font-size="17" font-weight="600" text-anchor="middle" fill="#fff">9:41</text>
         <g fill="#fff">
           <path d="M305 34h3v5h-3zM310 31h3v8h-3zM315 28h3v11h-3zM320 25h3v14h-3z"></path>
           <path d="M337 39l-3-3.4a4.5 4.5 0 0 1 6 0z"></path>
@@ -56,6 +56,14 @@ const [wide, narrow] = await Promise.all([poster(computerEnd, 1920), poster(phon
 <script>
   for (const root of document.querySelectorAll<HTMLElement>("[data-film]")) {
     const button = root.querySelector("button")!
+    // The phone's clock is the visitor's own, without AM or PM, as a phone shows it.
+    const clock = () => {
+      const parts = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" }).formatToParts()
+      const kept = parts.filter(({ type }) => type !== "dayPeriod").map(({ value }) => value)
+      root.querySelector("[data-clock]")!.textContent = kept.join("").trim()
+    }
+    clock()
+    setInterval(clock, 5000)
     const [computer, phone] = root.querySelectorAll("video")
     let wanted = !matchMedia("(prefers-reduced-motion: reduce)").matches
     const show = () => {
