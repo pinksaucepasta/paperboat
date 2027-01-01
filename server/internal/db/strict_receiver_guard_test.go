@@ -40,7 +40,6 @@ var strictDecoders = map[string]string{
 	"internal/tunnelv1/cursor.go:Decode":                                  "server-minted signed cursor",
 	"internal/tunnelv1/resources_service.go:decode":                       "server-minted signed cursor",
 	"internal/usermachines/machine_control.go:strictMachineJSON":          "signed machine proof claims",
-	"tools/scenario-matrix/main.go:build":                                 "tool input file",
 }
 
 func TestNoNewStrictReceivers(t *testing.T) {

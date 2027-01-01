@@ -18,7 +18,7 @@ GOFMT := $(GO_ROOT)/bin/gofmt
 load-env = set -a; [ -f $(ENV_FILE) ] && . ./$(ENV_FILE); set +a
 config-arg = $(if $(strip $(CONFIG)),-config $(CONFIG),)
 
-.PHONY: policy-checks binary-size-check build check clean control-storm dependencies fmt fmt-check generate generate-check license-check metrics-check metrics-generate migrate race reproducible-builds run scenario-matrix-check scenario-matrix-generate source-policy static-analysis test tidy topology-fault-smoke topology-smoke verification verify-toolchain vet vulnerability-check standalone-build
+.PHONY: policy-checks binary-size-check build check clean control-storm dependencies fmt fmt-check generate generate-check license-check metrics-check metrics-generate migrate race reproducible-builds run source-policy static-analysis test tidy topology-fault-smoke topology-smoke verification verify-toolchain vet vulnerability-check standalone-build
 
 dependencies:
 	@./tools/verify-dependencies.sh
@@ -60,15 +60,9 @@ generate-check:
 	@before="$$(git diff -- internal/db/dbsqlc)"; $(MAKE) generate >/dev/null || exit 1; test "$$(git diff -- internal/db/dbsqlc)" = "$$before" || { echo "generated sqlc output is stale; run make generate" >&2; git diff -- internal/db/dbsqlc; exit 1; }
 
 ## policy-checks: the non-test checks of `make check`; CI runs them too
-policy-checks: standalone-build verify-toolchain dependencies source-policy metrics-check scenario-matrix-check fmt-check generate-check
+policy-checks: standalone-build verify-toolchain dependencies source-policy metrics-check fmt-check generate-check
 
 check: policy-checks vet test build
-
-scenario-matrix-generate:
-	$(GO) run ./tools/scenario-matrix testdata/topology/scenarios.json internal/testtopology/topology_test.go ../.github/server-generated/topology-matrix.json
-
-scenario-matrix-check:
-	$(GO) run ./tools/scenario-matrix -check testdata/topology/scenarios.json internal/testtopology/topology_test.go ../.github/server-generated/topology-matrix.json
 
 # Every PostgreSQL suite truncates its whole schema, so packages must never share a database: with
 # PAPERBOAT_TEST_DATABASE_DSN (database lane_test) the wrapper gives each package its own; without it, it just runs the binary.

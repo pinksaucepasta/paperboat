@@ -387,7 +387,6 @@ github.com/pinksaucepasta/paperboat/server/internal/workers
 github.com/pinksaucepasta/paperboat/server/internal/workspace
 github.com/pinksaucepasta/paperboat/server/internal/workspacedomain
 github.com/pinksaucepasta/paperboat/server/tools/metric-schema
-github.com/pinksaucepasta/paperboat/server/tools/scenario-matrix
 github.com/pinksaucepasta/paperboat/shared/addrlimit
 github.com/pinksaucepasta/paperboat/shared/admission
 github.com/pinksaucepasta/paperboat/shared/backoff
