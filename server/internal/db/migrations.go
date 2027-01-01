@@ -21,7 +21,10 @@ import (
 )
 
 //go:embed migrations/*.sql
-var migrationsFS embed.FS
+var embeddedMigrations embed.FS
+
+// migrationsFS is where migrations are read; a test puts its own after the real ones.
+var migrationsFS fs.FS = embeddedMigrations
 
 const migrationsDir = "migrations"
 
@@ -127,7 +130,7 @@ func migrate(ctx context.Context, d *DB, preDeployOnly bool) error {
 	if err := goose.SetDialect("postgres"); err != nil {
 		return fmt.Errorf("set migration dialect: %w", err)
 	}
-	if err := checkBaselineHistory(ctx, migrations); err != nil {
+	if err := checkHistory(ctx, migrations); err != nil {
 		return err
 	}
 	if preDeployOnly {
@@ -188,48 +191,26 @@ func everUsed(ctx context.Context, conn *sql.Conn) (bool, error) {
 	return false, nil
 }
 
-// This pre-release baseline is only for an empty database. Old migration
-// histories must not be mistaken for the new version 1.
-func checkBaselineHistory(ctx context.Context, database *sql.DB) error {
-	var baselineApplied, existingObjects, historyApplied, baselineObjects bool
-	err := database.QueryRowContext(ctx, `
-SELECT EXISTS (
-  SELECT 1 FROM paperboat.goose_db_version
-  WHERE version_id = 1 AND is_applied
-), EXISTS (
+// checkHistory refuses a database whose tables no migration here made: goose would take the versions of another numbering for
+// these and skip every migration up to them.
+func checkHistory(ctx context.Context, database *sql.DB) error {
+	var tables, history bool
+	if err := database.QueryRowContext(ctx, `SELECT EXISTS (
   SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
-  WHERE n.nspname='paperboat' AND c.relkind IN ('r','p','v','m','S')
-    AND c.relname <> 'goose_db_version'
-), (
-  SELECT EXISTS (
-    SELECT 1 FROM paperboat.goose_db_version
-    WHERE version_id > 0 AND is_applied
-  )
-), (
-  to_regclass('paperboat.tunnel_platform_certificate_targets') IS NOT NULL
-  AND to_regclass('paperboat.peer_endpoint_enrollment_requests') IS NOT NULL
-  AND to_regclass('paperboat.user_machine_access_sessions_revocation_expiry') IS NOT NULL
-  AND to_regclass('paperboat.cli_refresh_tokens_session') IS NOT NULL
-  AND to_regclass('paperboat.user_machine_terminal_session_operations_pending_created') IS NOT NULL
-)`).Scan(&baselineApplied, &existingObjects, &historyApplied, &baselineObjects)
-	if err != nil {
-		// Goose has not initialized the version table on a fresh database.
-		var historyExists bool
-		if checkErr := database.QueryRowContext(ctx, `SELECT to_regclass('paperboat.goose_db_version') IS NOT NULL`).Scan(&historyExists); checkErr != nil {
-			return fmt.Errorf("check migration history: %w", checkErr)
-		}
-		if historyExists {
+  WHERE n.nspname='paperboat' AND c.relkind IN ('r','p','v','m','S') AND c.relname NOT LIKE 'goose_db_version%'
+), to_regclass('paperboat.goose_db_version') IS NOT NULL`).Scan(&tables, &history); err != nil {
+		return fmt.Errorf("check existing schema objects: %w", err)
+	}
+	var applied, foreign bool
+	if history {
+		// shortcut: the earlier numbering went past 1000 and no such database has fewer; ends when this one comes near.
+		if err := database.QueryRowContext(ctx, `SELECT COALESCE(bool_or(version_id = 1), false), COALESCE(max(version_id) > 1000, false)
+FROM paperboat.goose_db_version WHERE is_applied`).Scan(&applied, &foreign); err != nil {
 			return fmt.Errorf("read migration history: %w", err)
 		}
-		if err := database.QueryRowContext(ctx, `SELECT EXISTS (
-  SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
-  WHERE n.nspname='paperboat' AND c.relkind IN ('r','p','v','m','S')
-)`).Scan(&existingObjects); err != nil {
-			return fmt.Errorf("check existing schema objects: %w", err)
-		}
 	}
-	if (existingObjects || historyApplied) && (!baselineApplied || !baselineObjects) {
-		return fmt.Errorf("database predates baseline 1: restore it from backup or replace it with a fresh database before running migrations")
+	if tables && !applied || foreign {
+		return fmt.Errorf("the migrations here did not make this database: use an empty one, or restore a backup of this version")
 	}
 	return nil
 }

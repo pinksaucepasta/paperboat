@@ -5,7 +5,6 @@ import (
 	"crypto/ed25519"
 	"crypto/sha256"
 	"os"
-	"path/filepath"
 	"strconv"
 	"strings"
 	"testing"
@@ -18,8 +17,7 @@ import (
 )
 
 // Every machine stores the account trust set, one key per active endpoint, and the set must not outgrow what clients
-// store. A session counts only while it can refresh, rotation does not add keys, and removed machines' sessions are
-// ended.
+// store. A session counts only while it can refresh, rotation does not add keys, and an ended session does not count.
 func TestTransportKeysCountOnlySessionsThatCanStillRefresh(t *testing.T) {
 	dsn := os.Getenv("PAPERBOAT_TEST_DATABASE_DSN")
 	if dsn == "" {
@@ -98,21 +96,8 @@ func TestTransportKeysCountOnlySessionsThatCanStillRefresh(t *testing.T) {
 			}
 		}
 	}
-	expect("before cleanup", "live", "rotated", "removed_pairing")
+	expect("before the machine's session ended", "live", "rotated", "removed_pairing")
 
-	paths, err := filepath.Glob("../db/migrations/*_end_removed_machine_cli_sessions.sql")
-	if err != nil || len(paths) != 1 {
-		t.Fatalf("migration=%v err=%v", paths, err)
-	}
-	body, err := os.ReadFile(paths[0])
-	if err != nil {
-		t.Fatal(err)
-	}
-	up, _, _ := strings.Cut(string(body), "-- +goose Down")
-	exec(up)
-	expect("after cleanup", "live", "rotated")
-	var state string
-	if err := store.SQL().QueryRowContext(ctx, `SELECT state FROM paperboat.cli_client_sessions WHERE id=$1`, "peer_trust_removed_pairing_"+suffix).Scan(&state); err != nil || state != "revoked" {
-		t.Fatalf("removed machine's pairing session state=%q err=%v", state, err)
-	}
+	exec(`UPDATE paperboat.cli_client_sessions SET state='revoked',revoked_at=$2,revocation_reason='machine_removed' WHERE id=$1`, "peer_trust_removed_pairing_"+suffix, now)
+	expect("after the machine's session ended", "live", "rotated")
 }

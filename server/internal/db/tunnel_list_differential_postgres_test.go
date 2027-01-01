@@ -3,16 +3,15 @@ package db
 import (
 	"context"
 	"os"
-	"strings"
 	"testing"
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
 )
 
-// Migration 812 answers an account without tunnels before it plans the decision; it decides nothing new. 768's function,
-// installed beside it, must give the same tunnels for every actor, scope, filter and page, also after access is withdrawn.
-func TestTunnelListMatchesThePreviousDecisionsOnPostgres(t *testing.T) {
+// The list of tunnels answers an account without any before it plans the decision, and decides nothing else. The plain
+// decision, installed beside it, must give the same tunnels for every actor, scope, filter and page, also after access is withdrawn.
+func TestTunnelListMatchesThePlainDecisionOnPostgres(t *testing.T) {
 	dsn := os.Getenv("PAPERBOAT_TEST_DATABASE_DSN")
 	if dsn == "" {
 		t.Skip("requires isolated PostgreSQL")
@@ -36,19 +35,14 @@ func TestTunnelListMatchesThePreviousDecisionsOnPostgres(t *testing.T) {
 			t.Fatalf("%v\n%.300s", err, query)
 		}
 	}
-	text, err := os.ReadFile("migrations/768_tunnel_list_live_and_stopped.sql")
+	reference, err := os.ReadFile("testdata/reference_tunnel_ids.sql")
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, body, found := strings.Cut(string(text), "FUNCTION paperboat.manageable_tunnel_ids(")
-	body, _, ended := strings.Cut(body, "$function$;")
-	if !found || !ended {
-		t.Fatal("768 does not define manageable_tunnel_ids")
-	}
 	t.Cleanup(func() {
-		_, _ = store.SQL().ExecContext(context.Background(), `DROP FUNCTION IF EXISTS paperboat.oracle_tunnel_ids(text,boolean,text,text,text,text,text,timestamptz,text,integer)`)
+		_, _ = store.SQL().ExecContext(context.Background(), `DROP FUNCTION IF EXISTS paperboat.reference_tunnel_ids(text,boolean,text,text,text,text,text,timestamptz,text,integer)`)
 	})
-	exec("CREATE OR REPLACE FUNCTION paperboat.oracle_tunnel_ids(" + body + "$function$;")
+	exec(string(reference))
 
 	f := newPublicationFixture(t, ctx, store)
 	owner, member, outsider := f.users[0], f.users[2], f.users[4]
@@ -59,7 +53,7 @@ func TestTunnelListMatchesThePreviousDecisionsOnPostgres(t *testing.T) {
 		if err := store.SQL().QueryRowContext(ctx, `WITH answers AS (
  SELECT concat_ws(' ',a,ws,team,st,o,m,q,p.id,l) AS ask,
   ARRAY(SELECT x FROM paperboat.manageable_tunnel_ids(a,ws,team,q,st,o,m,p.created_at,p.id,l) x ORDER BY 1) AS now,
-  ARRAY(SELECT x FROM paperboat.oracle_tunnel_ids(a,ws,team,q,st,o,m,p.created_at,p.id,l) x ORDER BY 1) AS before
+  ARRAY(SELECT x FROM paperboat.reference_tunnel_ids(a,ws,team,q,st,o,m,p.created_at,p.id,l) x ORDER BY 1) AS before
  FROM unnest($1::text[]) a CROSS JOIN (VALUES (false,NULL::text),(true,NULL),(true,$2::text),(true,'pc-other-'||$3::text)) scope(ws,team)
  CROSS JOIN (SELECT ''::text st,''::text o,''::text m,''::text q UNION ALL SELECT s,'','','' FROM unnest(ARRAY['active','paused','deleted','live','expired']) s
   UNION ALL SELECT '',s,'','' FROM unnest($4::text[]) s UNION ALL SELECT '','',s,'' FROM unnest($5::text[]) s

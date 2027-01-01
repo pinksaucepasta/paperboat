@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"net"
-	"os"
 	"slices"
 	"strings"
 	"sync"
@@ -309,41 +308,27 @@ func TestTheIDOfANodeForEveryoneIsItsName(t *testing.T) {
 	}
 }
 
-// The nodes that ran before there were servers for them are shown, and keep running what they ran.
-func TestTheNodesOfBeforeBecomeServers(t *testing.T) {
+// A node for everyone that was installed as a relay alone has no edge to turn on.
+func TestAGlobalRelayCannotTurnTunnelsOn(t *testing.T) {
 	f := newEnrollFixture(t)
-	operator, region := f.operator(), f.globalRegion()+strings.Repeat("x", 25)
-	other := region + "y"
-	id := region[:34] + "-" // how the ID of a server in either begins
-	for i, in := range []string{region, other} {
-		f.exec(`INSERT INTO paperboat.operator_regions(id,display_name) VALUES($1,$1)`, in)
-		relay := newFakeClaimNode(t, []string{"old relay", "newer relay"}[i], fakeRelay(in))
-		relay.host = []string{"93.184.216.37", "93.184.216.38"}[i]
-		f.service.DialAddress = func(context.Context, string) (string, error) { return relay.server.Listener.Addr().String(), nil }
-		f.t.Cleanup(func() {
-			f.forget(relay)
-			f.exec(`DELETE FROM paperboat.selfhost_servers WHERE region=$1`, in)
-			f.exec(`DELETE FROM paperboat.operator_regions WHERE id=$1`, in)
-		})
-		if _, err := f.service.Enroll(t.Context(), operator, EnrollRequest{Address: relay.host, Code: relay.code(), Scope: Scope{Kind: "global"}}, true); err != nil {
-			t.Fatal(err)
-		}
-	}
-	up, err := os.ReadFile("../db/migrations/995_global_servers_of_nodes.sql")
-	if err != nil {
+	operator, region := f.operator(), f.globalRegion()
+	relay := newFakeClaimNode(t, "relay", fakeRelay(region))
+	relay.host = "93.184.216.37"
+	f.service.DialAddress = func(context.Context, string) (string, error) { return relay.server.Listener.Addr().String(), nil }
+	f.t.Cleanup(func() {
+		f.forget(relay)
+		f.exec(`DELETE FROM paperboat.selfhost_servers WHERE region=$1`, region)
+	})
+	if _, err := f.service.Enroll(t.Context(), operator, EnrollRequest{Address: relay.host, Code: relay.code(), Scope: Scope{Kind: "global"}}, true); err != nil {
 		t.Fatal(err)
 	}
-	statement, _, _ := strings.Cut(string(up), "-- +goose Down")
-	statement = statement[strings.Index(statement, "WITH machines"):]
-	for range 2 { // nothing left to do the second time
-		f.exec(statement)
-	}
-	if second, found := f.globalNode(operator, id+"2"); !found || second.Name != "newer relay" || second.Region != other {
-		t.Fatalf("the second old node: %+v", second)
-	}
-	v, found := f.globalNode(operator, id+"1")
-	if !found || v.Name != "old relay" || v.Tunnels.On || !v.Relay.On || len(v.NodeIDs) != 1 {
-		t.Fatalf("the old node: %+v", v)
+	server := "srv_" + region
+	f.exec(`INSERT INTO paperboat.selfhost_servers(server_id,scope_kind,scope_id,slug,name,region,address,runs_tunnels,runs_relay)
+ SELECT $1,'global',i.scope_id,$2||'-1','relay',$2,'93.184.216.37',false,true FROM paperboat.selfhost_installations i JOIN paperboat.control_tunnel_nodes n ON n.id=i.node_id WHERE i.scope_kind='global' AND n.region=$2`, server, region)
+	f.exec(`UPDATE paperboat.selfhost_installations i SET server_id=$1 FROM paperboat.control_tunnel_nodes n WHERE n.id=i.node_id AND i.scope_kind='global' AND n.region=$2`, server, region)
+	v, found := f.globalNode(operator, region+"-1")
+	if !found || v.Tunnels.On || !v.Relay.On || len(v.NodeIDs) != 1 {
+		t.Fatalf("the relay: %+v", v)
 	}
 	run, err := f.service.serverRun(t.Context(), v.NodeIDs[0])
 	if err != nil || run == nil || run.Tunnels || !run.Relay {

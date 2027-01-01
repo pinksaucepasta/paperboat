@@ -70,7 +70,7 @@ var (
 )
 
 // hostRenewalTopics wake the host engine's signed-network renewal: peer_network alone, which a machine entering or
-// leaving the mesh moves too (migration 373). Inventory (renames, capabilities, leases anywhere in the account) once
+// leaving the mesh moves too. Inventory (renames, capabilities, leases anywhere in the account) once
 // woke every endpoint of an 89-machine account about every 36 s (FIX-PERF-SERVER, 2026-11-16).
 var hostRenewalTopics = []machineevents.Topic{machineevents.TopicPeerNetwork}
 

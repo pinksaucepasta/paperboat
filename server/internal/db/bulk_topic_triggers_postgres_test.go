@@ -10,7 +10,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
 )
 
-// Bulk changes publish once per statement, not once per row (migration 193): 1,000 access sessions of one
+// Bulk changes publish once per statement, not once per row: 1,000 access sessions of one
 // machine inserted or revoked in one statement move the machine's machine_access topic once and its endpoint
 // identities' generations once; deactivating 1,000 team members moves each member's inventory topic once in one
 // upsert; replacing 100 machines' service snapshots moves the owner's machine_services topic once. A statement
@@ -85,11 +85,11 @@ SELECT 'control_plane_signed',$1||'_access_'||g,$2,$1,$1||'_env_0',$3,'https://i
 FROM generate_series(1,1000) g`, user, machine, cli)
 	m, c := generations()
 	// An insert does not publish machine_access from a trigger: the code paths that create a session publish it
-	// after their commit (migration 200), so concurrent sessions of one machine do not conflict on the topic row.
+	// after their commit, so concurrent sessions of one machine do not conflict on the topic row.
 	if got := machineTopic(machine, "machine_access"); got != access || m != machineConfig+1 || c != cliConfig+1 {
 		t.Fatalf("inserting 1,000 sessions: machine_access +%d (want 0), identities +%d/+%d; want +1 each", got-access, m-machineConfig, c-cliConfig)
 	}
-	// A transfer or operation its own client reports finished tells the machine nothing it needs (migration 739).
+	// A transfer or operation its own client reports finished tells the machine nothing it needs.
 	for id, reason := range map[string]string{"1": "transfer_finished", "2": "operation_ended"} {
 		exec(`UPDATE paperboat.user_machine_access_sessions SET state='revoked',revoked_at=now(),revocation_reason=$2 WHERE id=$1`, user+"_access_"+id, reason)
 		if got := machineTopic(machine, "machine_access"); got != access {

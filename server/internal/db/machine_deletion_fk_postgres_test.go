@@ -9,7 +9,7 @@ import (
 )
 
 // Final machine deletion is one DELETE on user_machines that cascades. Any NO ACTION/RESTRICT FK that points at a
-// table in that cascade tree makes the whole deletion fail for every machine with such a row (migration 212).
+// table in that cascade tree makes the whole deletion fail for every machine with such a row.
 // A new FK into the tree must cascade or clear (SET NULL); a self-referencing chain is deleted in one statement.
 func TestMachineDeletionCascadeTreeHasNoBlockingFKs(t *testing.T) {
 	dsn := os.Getenv("PAPERBOAT_TEST_DATABASE_DSN")

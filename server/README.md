@@ -17,7 +17,7 @@ relay, edge, machines   ──────────>    │
   `./cmd/paperboat-server` is the core without [`ee/`](ee): it has its own sign-in and no plan limits. Nothing outside
   `ee/` may import it (`tools/check_server_core.py`). A database used by the full server is refused by the core.
 - **Data.** SQL is in `internal/db/queries`, turned into Go by `sqlc`. Goose runs the migrations in
-  `internal/db/migrations`; the server only ever applies them forward.
+  `internal/db/migrations`, forward only: [how to add one](#how-to-add-a-migration).
 - **Names.** Every public name derives from one domain (`internal/config/domain.go`). Put that domain on the
   [Public Suffix List](https://publicsuffix.org/submit/): customers' tunnels are subdomains of it.
 - **Email** addresses are lowercased and lose a `+` suffix, so aliases are one account.
@@ -52,6 +52,20 @@ package needs its own database, which `../tools/ci/pg-test-exec.sh` gives it:
 PAPERBOAT_TEST_DATABASE_DSN='postgres://localhost:5432/lane_test?sslmode=disable' \
   go test -exec "$PWD/../tools/ci/pg-test-exec.sh" ./...
 ```
+
+### How to add a migration
+
+`internal/db/migrations/00001_schema_*.sql` to `00013_schema_*.sql` create the schema of an empty database, one file per
+area with its tables, functions, views and triggers, and the foreign keys last. They are not changed any more: every
+change is a new file.
+
+1. Take the next number, five digits, and say what it does: `00014_add_machine_note.sql`. Begin it with `-- +goose Up`,
+   and put `-- +goose StatementBegin` and `-- +goose StatementEnd` around a function. There is no Down: a rollback keeps
+   the new schema.
+2. The previous server runs on the new schema during an upgrade. Follow the
+   [rules for a live database](AGENTS.md), and mark what that server cannot run with as
+   [post-deploy](../tools/release/README.md#migrations-and-rollback). Post-deploy files have the highest numbers.
+3. Run `tools/generate.sh`, and the tests of `internal/db` with a database: they check these rules on every new file.
 
 ## Settings
 

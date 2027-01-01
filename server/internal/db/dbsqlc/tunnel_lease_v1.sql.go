@@ -187,7 +187,7 @@ type GetTunnelLeaseV1Params struct {
 	AccountID string
 }
 
-// Temporary tunnels: a tunnel with a lease (tunnel_leases, migration 831), read as one row through leased_tunnels.
+// Temporary tunnels: a tunnel with a lease (tunnel_leases), read as one row through leased_tunnels.
 // Every write takes the lease row before the tunnel row.
 func (q *Queries) GetTunnelLeaseV1(ctx context.Context, arg GetTunnelLeaseV1Params) (LeasedTunnel, error) {
 	row := q.db.QueryRow(ctx, getTunnelLeaseV1, arg.ID, arg.AccountID)

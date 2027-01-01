@@ -248,7 +248,7 @@ func TestBrowserAccessPostgres(t *testing.T) {
 	exec(`INSERT INTO paperboat.billing_workspaces(id,team_id,state,product_code,quantity,period_start,period_end) VALUES($1,$2,'active','team-pro',2,$3,$4)`, "bw_"+team, team, now.Add(-time.Hour), now.Add(time.Hour))
 	exec(`UPDATE paperboat.user_machines SET owner_team_id=$2 WHERE id=$1`, hostMachine, team)
 	// The same viewer opens the private tunnel of the team-owned machine in a browser: the session carries the team
-	// authority although the mode is private (migration 305; the baseline check refused it and redeem answered 503).
+	// authority although the mode is private (a check refused it once and redeem answered 503).
 	teamBegin, _ := svc.Begin(ctx, BeginRequest{Host: host, ReturnPath: "/team-private"})
 	teamIssue, err := svc.Issue(ctx, IssueRequest{TransactionID: teamBegin.TransactionID, Principal: auth.Session{ID: session + "_viewer", UserID: viewer}})
 	if err != nil || teamIssue.Denied {

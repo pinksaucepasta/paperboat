@@ -10,7 +10,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
 )
 
-// The external-issuer credential path is gone (92e38f29a): migrations 467 and 468 leave one validated kind.
+// Access sessions have one kind of credential, and the database checks it.
 func TestAccessSessionCredentialKindAllowsOnlyControlPlaneSignedOnPostgres(t *testing.T) {
 	dsn := os.Getenv("PAPERBOAT_TEST_DATABASE_DSN")
 	if dsn == "" {

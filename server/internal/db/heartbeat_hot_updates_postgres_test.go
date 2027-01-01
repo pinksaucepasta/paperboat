@@ -11,7 +11,7 @@ import (
 )
 
 // An index on a column that every heartbeat moves makes each heartbeat rewrite every index of the table, and the dead
-// entries keep autovacuum on it, which discards the cached plans of every connection (migrations 690 and 691).
+// entries keep autovacuum on it, which discards the cached plans of every connection.
 func TestHeartbeatUpdatesStayInPageOnPostgres(t *testing.T) {
 	dsn := os.Getenv("PAPERBOAT_TEST_DATABASE_DSN")
 	if dsn == "" {

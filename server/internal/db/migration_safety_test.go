@@ -4,8 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"regexp"
-	"strconv"
 	"strings"
 	"testing"
 
@@ -77,7 +77,7 @@ func migrationSafetyErrors(body string) []string {
 }
 
 func TestMigrationLiveDatabaseSafety(t *testing.T) {
-	entries, err := migrationsFS.ReadDir(migrationsDir)
+	entries, err := fs.ReadDir(migrationsFS, migrationsDir)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -85,15 +85,11 @@ func TestMigrationLiveDatabaseSafety(t *testing.T) {
 		if !strings.HasSuffix(entry.Name(), ".sql") {
 			continue
 		}
-		version, err := strconv.Atoi(strings.SplitN(entry.Name(), "_", 2)[0])
-		if err != nil {
-			t.Fatal(err)
-		}
-		if version <= 211 {
+		if version, _, _ := strings.Cut(entry.Name(), "_"); version <= "00013" { // the schema an empty database starts with
 			continue
 		}
 		t.Run(entry.Name(), func(t *testing.T) {
-			body, err := migrationsFS.ReadFile(migrationsDir + "/" + entry.Name())
+			body, err := fs.ReadFile(migrationsFS, migrationsDir+"/"+entry.Name())
 			if err != nil {
 				t.Fatal(err)
 			}

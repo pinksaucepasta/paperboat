@@ -16,7 +16,7 @@ import (
 )
 
 // A saved policy ends the private access sessions of its team. The relays drop what the two computers of a session hold only
-// when its person lost the right (migration 1410): a save that changed nothing for them cut their open terminals.
+// when its person lost the right: a save that changed nothing for them cut their open terminals.
 func TestAPolicySaveFencesOnlyWhoLosesARightPostgres(t *testing.T) {
 	dsn := os.Getenv("PAPERBOAT_TEST_DATABASE_DSN")
 	if dsn == "" {

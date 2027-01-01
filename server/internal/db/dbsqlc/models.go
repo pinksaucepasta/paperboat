@@ -2701,29 +2701,6 @@ type PhoneDelivery struct {
 	CollectedAt     sql.NullTime
 }
 
-type PolicyEnvMigration struct {
-	TeamID    string
-	AccountID string
-	Write     bool
-}
-
-type PolicyInspectMigration struct {
-	TeamID       string
-	AccountID    string
-	ResourceKind string
-	ResourceID   string
-	Actions      interface{}
-}
-
-type PolicyMigration struct {
-	TeamID       string
-	MachineID    string
-	Audience     string
-	AccountID    sql.NullString
-	Capabilities interface{}
-	Rule         int32
-}
-
 type PresenceServer struct {
 	ID     string
 	SeenAt time.Time
@@ -2758,7 +2735,7 @@ type ProofNonce struct {
 
 type ProofNoncesSince struct {
 	OnlyRow bool
-	Since   time.Time
+	Since   sql.NullTime
 }
 
 type ProviderEvent struct {

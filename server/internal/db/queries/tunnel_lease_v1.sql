@@ -1,4 +1,4 @@
--- Temporary tunnels: a tunnel with a lease (tunnel_leases, migration 831), read as one row through leased_tunnels.
+-- Temporary tunnels: a tunnel with a lease (tunnel_leases), read as one row through leased_tunnels.
 -- Every write takes the lease row before the tunnel row.
 
 -- name: GetTunnelLeaseV1 :one
