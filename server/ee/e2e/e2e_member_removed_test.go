@@ -85,12 +85,12 @@ func removeMember(t *testing.T, how removal) {
 		return waitFor(time.Minute, func() error { return find(e2eTeam) })
 	})
 	policy := func(save int) error {
-		source := fmt.Sprintf(`{"allow_private_access": true, "tags": {"tag:save-%d": []}, "rules": [{"src": ["user:e2e2@example.test"], "dst": ["machine:%s"],
+		source := fmt.Sprintf(`{"allow_private_access": true, "tags": {"tag:save-%d": []}, "rules": [{"src": ["user:e2e@example.test", "user:e2e2@example.test"], "dst": ["machine:%s"],
 			"allow": ["terminal", "exec", "managed_ssh", "files", "private_access"]}]}`, save, host)
 		_, err := e.pbStdin(owner, source, "/usr/local/bin/pb", "--workspace", e2eTeam, "policy", "set", "-", "--yes")
 		return err
 	}
-	e.step("the member may use it", func() error { return policy(0) })
+	e.step("the owner and the member may use it", func() error { return policy(0) })
 	e.step("the member works in the team", func() error { _, err := e.pb(member, "switch", e2eTeam); return err })
 	// Answers every request with a line in /tmp/arrived-web.
 	e.step("a web server on the computer", func() error {
@@ -113,17 +113,21 @@ command -v python3`); err != nil {
 	// Each types a line every 0.2 s, and the team's computer writes down when it got it.
 	const lines = `while :; do echo tick || exit; sleep 0.2; done`
 	var names []string
+	workspace := e2eTeam // whose computer it is
+	if how.shared {
+		workspace = "personal"
+	}
 	open, closed := 0, make(chan struct{}, 10)
 	start := func(round string) {
 		var joined string
 		e.step("the owner shares a terminal of theirs", func() error {
-			created, err := e.apiOf(e.ownerAuth)(http.MethodPost, "/v1/machines/"+machine.id+"/terminal-sessions", map[string]any{"name": "shared" + round})
+			created, err := e.apiOf(e.ownerAuth)(http.MethodPost, "/v1/machines/"+machine.id+"/terminal-sessions?workspace="+workspace, map[string]any{"name": "shared" + round})
 			if err != nil {
 				return err
 			}
 			joined, _ = created["id"].(string)
 			return waitFor(time.Minute, func() error {
-				out, err := e.pb(owner, "session", "share", joined, "--team", e2eTeam, "--all", "--role", "interactive")
+				out, err := e.pb(owner, "--workspace", workspace, "session", "share", joined, "--team", e2eTeam, "--all", "--role", "interactive")
 				if err != nil {
 					err = fmt.Errorf("%w: %s", err, lastBytes(out, 300))
 				}
