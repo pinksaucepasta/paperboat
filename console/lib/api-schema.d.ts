@@ -47761,6 +47761,7 @@ export interface operations {
             query?: never;
             header: {
                 "Operator-Target": string;
+                "Operator-Reason"?: string;
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
             };
             path?: never;

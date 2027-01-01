@@ -4927,6 +4927,7 @@ note
 nothing
 notice
 notice-seconds
+notices
 notices_unavailable
 notifier
 notify
