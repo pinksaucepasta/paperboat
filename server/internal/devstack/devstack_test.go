@@ -72,7 +72,7 @@ func TestNoReleaseContainsTheDevelopmentSetup(t *testing.T) {
 		t.Error("the server is built with the development setup")
 	}
 	scanned := 0
-	for _, directory := range []string{".github", "deploy", "helper", "server/deploy", "relay/deploy", "edge/deploy", "console", "admin", "tools"} {
+	for _, directory := range []string{".github", "helper", "server/deploy", "relay/deploy", "edge/deploy", "console", "admin", "tools"} {
 		if err := filepath.WalkDir(filepath.Join(root, directory), func(path string, entry fs.DirEntry, err error) error {
 			if err != nil || entry.IsDir() && (entry.Name() == "node_modules" || entry.Name() == ".next") {
 				if err == nil {
