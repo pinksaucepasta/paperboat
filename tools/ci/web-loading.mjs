@@ -110,11 +110,25 @@ function record() {
   const frames = (window.__frames = []);
   window.__shifts = [];
   let last = "";
+  const halfRead = new WeakSet();
   // What the visitor did last: a step before it is another state of the page, not one of its loading.
   for (const event of ["pointerdown", "keydown", "input"])
     addEventListener(event, () => (window.__acted = performance.now()), { capture: true, passive: true });
   const shown = () => {
     const items = [];
+    // Where the browser is in the HTML it still reads: the last element, and all it is in.
+    const unread = new Set();
+    if (document.readyState === "loading") for (let el = document.body; el; el = el.lastElementChild) unread.add(el);
+    // Read in part: a button without its words yet; a table or a row whose parts still share the room with fewer; a tab bar
+    // without all of the script that scrolls it.
+    const inPart = (el) => {
+      if (!unread.size) return false;
+      while (el && !unread.has(el)) el = el.parentElement;
+      if (el?.closest("main") && el.lastElementChild?.matches("script")) return true;
+      const { display, flexDirection } = el ? getComputedStyle(el) : {};
+      return Boolean(el?.closest("table")) || el?.matches("button, a") || (/flex/.test(display) && /^row/.test(flexDirection));
+    };
+    const partly = [];
     for (const el of document.body?.querySelectorAll("*") ?? []) {
       const tag = el.tagName.toLowerCase();
       // A part some records have (KeptPart), which keeps its height only: what is in it is not compared.
@@ -134,6 +148,10 @@ function record() {
       if (r.width < 2 || r.height < 2 || r.bottom <= 0 || r.top >= innerHeight || r.left >= innerWidth || r.right <= 0) continue;
       const style = getComputedStyle(el);
       if (style.visibility === "hidden" || style.opacity === "0" || style.clipPath === "inset(50%)") continue;
+      if (unread.has(el) || inPart(el)) {
+        partly.push(items.length);
+        halfRead.add(el.closest("table") ?? el);
+      }
       items.push({
         x: Math.round(r.x),
         y: Math.round(r.y),
@@ -151,11 +169,11 @@ function record() {
         dialog: Boolean(el.closest("[role=dialog], [role=alertdialog]")),
       });
     }
-    return items;
+    return { items, partly };
   };
   const look = () => {
     if (!document.body) return;
-    const items = shown();
+    const { items, partly } = shown();
     const view = {
       path: location.pathname + location.search,
       dialogs: document.querySelectorAll("[role=dialog], [role=alertdialog]").length,
@@ -167,7 +185,7 @@ function record() {
     const now = JSON.stringify([items, view]);
     if (now === last) return;
     last = now;
-    if (frames.length < 400) frames.push({ t: performance.now(), items, view, reading: document.readyState === "loading" });
+    if (frames.length < 400) frames.push({ t: performance.now(), items, partly, view, reading: document.readyState === "loading" });
   };
   const tick = () => {
     look();
@@ -180,6 +198,7 @@ function record() {
       if (!entry.hadRecentInput) window.__shifts.push({
         t: entry.startTime,
         value: entry.value,
+        partly: entry.sources.every(({ node }) => node && halfRead.has((node.closest ? node : node.parentElement)?.closest("table") ?? node)),
         dialog: entry.sources.some(({ node }) => (node?.closest ? node : node?.parentElement)?.closest("[role=dialog], [role=alertdialog]")),
         nodes: entry.sources.map(({ node }) => (node?.outerHTML ?? node?.textContent ?? "?").slice(0, 110)),
       });
@@ -268,6 +287,17 @@ function judge(frames, shifts, since, way, page) {
   // placeholder after another with nothing come in between.
   const said = (frame) => JSON.stringify(frame.items.flatMap((item) => (item.skeleton || !item.text ? [] : [item.text])));
   const first = way === "open" || /-down$/.test(page);
+  // The browser draws a page's HTML as it reads it: a frame that only gets more is no state of its own, nor is one that stops
+  // in the middle of an element. No longer than the quickest slow answer (delayOf), or it is a page that waits.
+  const stays = (item, next) => next.items.some((one) => unmoved(one, item));
+  const halfRead = (frame, next) =>
+    next && frame.reading && next.t - frame.t < 400 && frame.items.every((item, i) => frame.partly.includes(i) || stays(item, next));
+  // What such an element did when the rest of it came.
+  shifts = shifts.filter((shift) => {
+    const index = mine.findLastIndex((frame) => frame.t <= shift.t);
+    const last = mine[index - 1];
+    return !(last && halfRead(last, mine[index]) && (shift.partly || last.items.some((item) => !stays(item, mine[index]))));
+  });
   let before;
   mine.forEach((frame, index) => {
     const lasts = (mine[index + 1]?.t ?? frame.t) - frame.t;
@@ -279,10 +309,7 @@ function judge(frames, shifts, since, way, page) {
     }
     // A frame or two between two states is not seen; what stays 50 ms is.
     if (frame === loaded || lasts < 50) return;
-    // The browser draws a page's HTML as it reads it: a frame that only gets more is no state of its own. No longer than
-    // the quickest slow answer (delayOf), or it is a page that waits.
-    const next = mine[index + 1];
-    if (frame.reading && lasts < 400 && frame.items.every((item) => next.items.some((one) => unmoved(one, item)))) return;
+    if (halfRead(frame, mine[index + 1])) return;
     const at = `, ${Math.round(frame.t - since)} ms in, for ${Math.round(lasts)} ms`;
     let top;
     for (const [key, item] of once(frame.items)) {

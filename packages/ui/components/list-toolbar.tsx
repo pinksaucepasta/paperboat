@@ -48,8 +48,22 @@ export function UrlScope({ children }: { children: React.ReactNode }) {
   )
 }
 
+/**
+ * A page that is left starts again while hidden (ResetWhenHidden), when the address is the next page's. Once it is shown
+ * again, before it is painted, what is inside starts again with its own: a list that only took its search would still draw
+ * the rows of the other one first (useDeferredValue).
+ */
 function FromUrl({ children }: { children: React.ReactNode }) {
-  return <UrlParams value={useSearchParams()}>{children}</UrlParams>
+  const params = useSearchParams()
+  const [drawn, setDrawn] = useState(params.toString())
+  const shown = useEffectEvent(() => setDrawn(params.toString()))
+  // eslint-disable-next-line react-hooks/set-state-in-effect -- the address is another one than when this was drawn
+  useLayoutEffect(() => shown(), [])
+  return (
+    <UrlParams key={drawn} value={params}>
+      {children}
+    </UrlParams>
+  )
 }
 
 /** `UrlScope` for a page that already read its address: `search` is the query string. */
@@ -119,15 +133,6 @@ export function useUrlState<T>(
   const params = useContext(UrlParams)
   const [value, setValue] = useState(() => read(new URLSearchParams(params?.toString())))
   useOpenedUrl((search) => setValue(read(new URLSearchParams(search))), params !== null)
-  // A page that is left starts again while hidden (ResetWhenHidden), when the address is the next page's: once it is
-  // shown again, before it is painted, it takes its own.
-  const shown = useEffectEvent(() => {
-    if (!params) return
-    const next = read(new URLSearchParams(window.location.search))
-    if (JSON.stringify(next) !== JSON.stringify(value)) setValue(next)
-  })
-  // eslint-disable-next-line react-hooks/set-state-in-effect -- the address is another one than when this was drawn
-  useLayoutEffect(() => shown(), [])
   return [
     value,
     (next) => {
