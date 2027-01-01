@@ -243,52 +243,51 @@ class TunnelsList extends StatelessWidget {
           q: q,
           cursor: next,
         ),
-        toItem: (t) {
-          final (state, tone) = t.pausedByPlan && t.state != 'ended'
-              ? ('Paused: over the Free plan’s limit', Tone.warn)
-              : tunnelState(t.state, t.status);
-          final over = t.state == 'ended' || state == 'Ended';
-          // A paused, ended or deleted tunnel has nothing to open.
-          final url = t.state == 'active' && !over ? t.url : '';
-          // Else the host:port of a TCP or UDP tunnel.
-          final opens = url.startsWith('https://');
-          final ends = t.endsAt;
-          final on = _machineName(context, t.machineId);
-          final target = t.files ? _sharedFrom(on) : t.target;
-          return ListItem(
-            title: t.name.isNotEmpty
-                ? t.name
-                : t.url.isEmpty
-                ? target
-                : _bareUrl(t.url),
-            subtitle: [
-              if (t.name.isNotEmpty) _bareUrl(t.url),
-              if (t.name.isNotEmpty || t.url.isNotEmpty) target,
-              if (machine == null && !t.files) on,
-            ].where((s) => s.isNotEmpty).join(' · '),
-            // A TCP or UDP address ends in its port, and an IPv6 one is long.
-            subtitleLines: t.url.isEmpty || t.url.startsWith('https://')
-                ? 1
-                : 2,
-            state: state,
-            tone: tone,
-            note: [
-              if (!over)
-                t.pausedByPlan
-                    ? 'Starts again when you upgrade'
-                    : tunnelAccess(t.access),
-              if (ends != null && !over)
-                'Ends ${untilText(ends, DateTime.now())}',
-            ].where((s) => s.isNotEmpty).join(' · '),
-            url: url,
-            onTap: url.isEmpty
-                ? null
-                : () => opens
-                      ? openUrl(context, url)
-                      : copyText(context, url, 'address'),
-          );
-        },
+        toItem: (t) => tunnelItem(context, t, machine: machine),
       ),
     );
   }
+}
+
+/// One tunnel's row; with a [machine] the row leaves out its name.
+ListItem tunnelItem(BuildContext context, TunnelLink t, {Machine? machine}) {
+  final (state, tone) = t.pausedByPlan && t.state != 'ended'
+      ? ('Paused: over the Free plan’s limit', Tone.warn)
+      : tunnelState(t.state, t.status);
+  final over = t.state == 'ended' || state == 'Ended';
+  // A paused, ended or deleted tunnel has nothing to open.
+  final url = t.state == 'active' && !over ? t.url : '';
+  // Else the host:port of a TCP or UDP tunnel.
+  final opens = url.startsWith('https://');
+  final ends = t.endsAt;
+  final on = _machineName(context, t.machineId);
+  final target = t.files ? _sharedFrom(on) : t.target;
+  return ListItem(
+    title: t.name.isNotEmpty
+        ? t.name
+        : t.url.isEmpty
+        ? target
+        : _bareUrl(t.url),
+    subtitle: [
+      if (t.name.isNotEmpty) _bareUrl(t.url),
+      if (t.name.isNotEmpty || t.url.isNotEmpty) target,
+      if (machine == null && !t.files) on,
+    ].where((s) => s.isNotEmpty).join(' · '),
+    // A TCP or UDP address ends in its port, and an IPv6 one is long.
+    subtitleLines: t.url.isEmpty || t.url.startsWith('https://') ? 1 : 2,
+    state: state,
+    tone: tone,
+    note: [
+      if (!over)
+        t.pausedByPlan
+            ? 'Starts again when you upgrade'
+            : tunnelAccess(t.access),
+      if (ends != null && !over) 'Ends ${untilText(ends, DateTime.now())}',
+    ].where((s) => s.isNotEmpty).join(' · '),
+    url: url,
+    onTap: url.isEmpty
+        ? null
+        : () =>
+              opens ? openUrl(context, url) : copyText(context, url, 'address'),
+  );
 }

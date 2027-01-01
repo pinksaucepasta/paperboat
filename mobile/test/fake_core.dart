@@ -295,6 +295,10 @@ class FakeCore implements Core {
   var terminals = <TerminalRow>[];
   var tunnels = <TunnelLink>[];
 
+  /// What `tunnels.list` answers for one app or device, and why it fails when set.
+  var serviceTunnels = <String, List<TunnelLink>>{};
+  Object? serviceTunnelsError;
+
   /// Overrides the workspace the lists name in their replies (a reply that crossed a switch).
   String? listStamp;
 
@@ -667,6 +671,7 @@ class FakeCore implements Core {
   @override
   Future<Paged<TunnelLink>> tunnelsList({
     String? machineId,
+    String? serviceId,
     bool ended = false,
     String q = '',
     int limit = 50,
@@ -675,6 +680,11 @@ class FakeCore implements Core {
     calls.add(
       'tunnels.list ${machineId ?? '*'}${ended ? ' ended' : ''} "$q" ${cursor ?? ''}',
     );
+    if (serviceId != null) {
+      calls.add('tunnels.list service $serviceId');
+      if (serviceTunnelsError case final e?) throw e;
+      return _page(serviceTunnels[serviceId] ?? const [], limit, 0);
+    }
     return _page(
       [
         for (final t in tunnels)

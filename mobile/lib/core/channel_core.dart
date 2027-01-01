@@ -323,6 +323,7 @@ class ChannelCore implements Core {
   @override
   Future<Paged<TunnelLink>> tunnelsList({
     String? machineId,
+    String? serviceId,
     bool ended = false,
     String q = '',
     int limit = 50,
@@ -330,11 +331,12 @@ class ChannelCore implements Core {
   }) async {
     final j = await _callKept(_tunnelsKey(machineId, ended), 'tunnels.list', {
       'machineId': ?machineId,
+      'serviceId': ?serviceId,
       'ended': ended,
       'q': q,
       'limit': limit,
       'cursor': ?cursor,
-    }, q.isEmpty && cursor == null);
+    }, serviceId == null && q.isEmpty && cursor == null);
     return _tunnels(j);
   }
 

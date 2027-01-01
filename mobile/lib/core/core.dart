@@ -105,8 +105,10 @@ abstract class Core {
   });
 
   /// One page of tunnels, those there are or the [ended] ones; [cursor] is the previous page's `next`.
+  /// With [serviceId], only those that forward to that published app or device.
   Future<Paged<TunnelLink>> tunnelsList({
     String? machineId,
+    String? serviceId,
     bool ended = false,
     String q = '',
     int limit = 50,
