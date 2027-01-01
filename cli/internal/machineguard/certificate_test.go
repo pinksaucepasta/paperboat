@@ -176,3 +176,17 @@ func TestCertificatesOfAnAppOnAnotherDevice(t *testing.T) {
 		}
 	}
 }
+
+// What the coordinator registers for an offline machine (443.<machine> and a short name) is enough for its certificate, and for no
+// other name's.
+func TestCertificateOfAnOfflineMachine(t *testing.T) {
+	g, owner := certificateGuard(t)
+	if err := g.replaceAliases(t.Context(), owner, "owner", map[string]string{"443.attic.local.example.test": splitdns.BrowserGatewayHostname, "wiki.local.example.test": splitdns.BrowserGatewayHostname}); err != nil {
+		t.Fatal(err)
+	}
+	for host, want := range map[string]bool{"attic.local.example.test": true, "wiki.local.example.test": true, "laptop.local.example.test": false} {
+		if _, err := g.certificate(t.Context(), owner, "owner", host); (err == nil) != want {
+			t.Errorf("%s: %v", host, err)
+		}
+	}
+}

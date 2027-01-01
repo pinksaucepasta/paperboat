@@ -74,7 +74,7 @@ func (c *Coordinator) prepareBrowserGatewayLocked(ctx context.Context, client gu
 	state := &browserGatewayState{}
 	state.set(routes, denied)
 	life := c.ctx // the handshake's certificate and trust steps also end when Stop cancels the coordinator
-	proxy, err := splitdns.NewProxy(splitdns.ProxyConfig{ConsoleURL: c.cfg.ConsoleURL, Listing: c.pageListing, BlockedPort: c.cfg.BlockedPort, DeniedHosts: denied, Domain: c.localDomain(), Domains: c.private.served, Routes: routes, IssueCertificate: func(certCtx context.Context, asked string) (tls.Certificate, error) {
+	proxy, err := splitdns.NewProxy(splitdns.ProxyConfig{ConsoleURL: c.cfg.ConsoleURL, Listing: c.pageListing, Offline: c.offlineName, BlockedPort: c.cfg.BlockedPort, DeniedHosts: denied, Domain: c.localDomain(), Domains: c.private.served, Routes: routes, IssueCertificate: func(certCtx context.Context, asked string) (tls.Certificate, error) {
 		certCtx, cancel := context.WithCancel(certCtx)
 		defer cancel()
 		if life != nil {
@@ -89,6 +89,9 @@ func (c *Coordinator) prepareBrowserGatewayLocked(ctx context.Context, client gu
 			return c.issueBrowserCertificate(certCtx, client, asked, "", 0)
 		}
 		route, ok := browserRouteForHostDomain(current, hostname, c.localDomain())
+		if !ok && c.offlineName(hostname) != nil {
+			return c.issueBrowserCertificate(certCtx, client, machineOf(asked, hostname, c.localDomain()), "", 0)
+		}
 		if !ok {
 			return tls.Certificate{}, errors.New("unregistered browser certificate route")
 		}
@@ -150,6 +153,43 @@ func (c *Coordinator) prepareBrowserGatewayLocked(ctx context.Context, client gu
 	c.addBrowserPortListeners(ctx, client, ip, routes, proxy, web.ports)
 	c.webRoutes[base] = web
 	return web, nil
+}
+
+// offlineName is splitdns.ProxyConfig.Offline.
+func (c *Coordinator) offlineName(name string) *lanroute.Refusal {
+	if c.cfg.LAN == nil {
+		return nil
+	}
+	return c.cfg.LAN.Offline(name)
+}
+
+// machineOf is asked without the labels before its machine (or short name): one certificate covers every name of a machine.
+// local is asked under domain, the local access domain; only their endings differ.
+func machineOf(asked, local, domain string) string {
+	return asked[strings.LastIndex(strings.TrimSuffix(local, "."+domain), ".")+1:]
+}
+
+// offlineAliasesLocked registers the names of offline machines with the guard, which signs for registered names only, so the
+// gateway can say over HTTPS that the machine is offline. Nothing is routed for them. It reports whether there are any.
+func (c *Coordinator) offlineAliasesLocked(aliases *browserAliasSet) bool {
+	if c.cfg.LAN == nil {
+		return false
+	}
+	found := false
+	machines, short := c.cfg.LAN.OfflineNames()
+	for _, name := range machines {
+		machine := strings.TrimSuffix(name, "."+c.localDomain())
+		if host, err := splitdns.BrowserHostname(machine, 443, c.localDomain()); err == nil && machine != "gateway" {
+			found = aliases.add(host, splitdns.BrowserGatewayHostname) || found
+		}
+	}
+	for _, name := range short {
+		label, _, err := splitdns.ParseBrowserHostname(name, c.localDomain())
+		if err == nil && label != "gateway" && c.machineAliases[label] == 0 {
+			found = aliases.add(name, splitdns.BrowserGatewayHostname) || found
+		}
+	}
+	return found
 }
 
 // acquireBrowserHTTPLocked binds the gateway's :80. Another program there (HTTP.sys holds 0.0.0.0:80 on stock

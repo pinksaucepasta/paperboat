@@ -18,12 +18,15 @@ func TestAnOfflineMachinesHostKeepsItsName(t *testing.T) {
 	lab := api.UserMachine{ID: "m_1", Alias: "lab", Online: true}
 	listing := []api.MachineServicesMachine{{MachineID: "m_1", Alias: "lab", LANServices: []api.LANService{
 		{ID: "svc_nas", Kind: wire.KindHost, Target: "192.168.1.10", Names: []string{"nas", "nas.lab"}},
-	}}}
+	}, TopLevelNames: []api.PortName{{Name: "wiki", Port: 8000}}}}
 	names := daemonrpc.MachineNames{Owner: map[string]string{"lab": "m_1"}}
 	observe([]api.UserMachine{lab}, listing, names, "example.test")
 
 	lab.Online = false
 	observe([]api.UserMachine{lab}, nil, names, "example.test")
+	if router.Offline("wiki.example.test") == nil {
+		t.Error("an app the offline machine published does not say offline")
+	}
 	if _, err := router.Resolve("nas.example.test", 22); !errors.Is(err, lanroute.ErrOffline) || !slices.Equal(router.Short(), []string{"nas"}) {
 		t.Errorf("offline: %v, short names %v", err, router.Short())
 	}
