@@ -97,23 +97,28 @@ func lookupTCPOwners(tuple socketTuple) ([]tcpOwner, error) {
 }
 
 func readTCPTable(family uint32) ([]byte, error) {
+	return readOwnerTable(getExtendedTCPTable, family, tcpTableOwnerModuleConnections)
+}
+
+// readOwnerTable reads a table of GetExtendedTcpTable or GetExtendedUdpTable.
+func readOwnerTable(read *windows.LazyProc, family, class uint32) ([]byte, error) {
 	size := uint32(64 << 10)
 	for range 4 {
 		table := make([]byte, size)
-		result, _, _ := getExtendedTCPTable.Call(uintptr(unsafe.Pointer(&table[0])), uintptr(unsafe.Pointer(&size)), 0, uintptr(family), tcpTableOwnerModuleConnections, 0)
+		result, _, _ := read.Call(uintptr(unsafe.Pointer(&table[0])), uintptr(unsafe.Pointer(&size)), 0, uintptr(family), uintptr(class), 0)
 		switch windows.Errno(result) {
 		case windows.ERROR_SUCCESS:
 			return table, nil
 		case windows.ERROR_INSUFFICIENT_BUFFER:
 			if size > maxTCPTableLen {
-				return nil, fmt.Errorf("the TCP connection table needs %d bytes", size)
+				return nil, fmt.Errorf("the connection table needs %d bytes", size)
 			}
 			size += size / 4 // connections opened before the next call still fit
 		default:
-			return nil, fmt.Errorf("read the TCP connection table: %w", windows.Errno(result))
+			return nil, fmt.Errorf("read the connection table: %w", windows.Errno(result))
 		}
 	}
-	return nil, errors.New("the TCP connection table kept growing")
+	return nil, errors.New("the connection table kept growing")
 }
 
 // matchTCPOwners returns the rows of a MIB_TCPTABLE_OWNER_MODULE whose connecting socket is tuple.
