@@ -278,6 +278,8 @@ func execRecoveryBackend(t *testing.T, machine api.UserMachine, descriptors *ato
 			writeAPIData(t, w, map[string]any{"items": []api.UserMachine{machine}, "pagination": api.Pagination{Limit: 200, Total: 1}})
 		case "/v1/workspaces": // an unknown name is also looked up in the account's team workspaces
 			writeAPIData(t, w, map[string]any{"items": []map[string]string{{"id": "personal", "name": "Personal", "kind": "personal", "role": "owner"}}})
+		case "/v1/machines/machine_target": // asked after a connection ended: this one is still allowed
+			writeAPIData(t, w, machine)
 		case "/v1/machines/machine_target/update-status":
 			writeAPIData(t, w, map[string]any{})
 		case "/v1/machines/machine_target/exec-descriptor":

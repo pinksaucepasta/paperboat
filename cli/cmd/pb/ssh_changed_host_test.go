@@ -17,6 +17,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 	"github.com/pinksaucepasta/paperboat/cli/internal/config"
 	"github.com/pinksaucepasta/paperboat/cli/internal/managedssh"
+	"github.com/pinksaucepasta/paperboat/cli/internal/tunnel"
 	"github.com/spf13/cobra"
 )
 
@@ -102,6 +103,47 @@ func TestManagedSSHSaysAccessWasRevoked(t *testing.T) {
 		said := explainRevokedSSHAccess(command, client, machine, test.err)
 		if said != (test.want != "") || !strings.Contains(stderr.String(), test.want) {
 			t.Fatalf("%s: said=%v stderr %q", name, said, stderr.String())
+		}
+	}
+}
+
+// A command that runs while its access is taken away says so, with the exit code and JSON code a lost connection has. A
+// connection that is only lost, or a server that does not answer, claims nothing.
+func TestExecSaysAccessWasRevokedOnlyWhenTheServerDoes(t *testing.T) {
+	status, body := 0, ""
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(status)
+		_, _ = io.WriteString(w, body)
+	}))
+	defer server.Close()
+	client := api.New(server.URL, config.Credential{AccessToken: "token"}, server.Client())
+	machine := api.UserMachine{ID: "machine_1", Alias: "studio"}
+	lost := errors.Join(tunnel.ErrTransportLost, io.EOF)
+	const unknown = "did not finish, so it may or may not have run"
+	for name, test := range map[string]struct {
+		status     int
+		body, want string
+		err        error
+	}{
+		"not shared any more":  {404, `{"error":{"code":"user_machine_not_found","message":"x"}}`, "access to studio was revoked: it is no longer shared with you. Ask its owner", lost},
+		"exec taken away":      {200, `{"data":{"id":"machine_1","ownership":"team","permissions":["files"]}}`, "access to studio was revoked: your account no longer has permission to use it. Ask its owner", lost},
+		"own machine removed":  {410, `{"error":{"code":"user_machine_removed","message":"x"}}`, "the machine was removed from your account", lost},
+		"only lost":            {200, `{"data":{"id":"machine_1","ownership":"team","permissions":["exec"]}}`, unknown, lost},
+		"server away":          {500, `{"error":{"code":"internal_error","message":"x"}}`, unknown, lost},
+		"the machine's answer": {404, `{"error":{"code":"user_machine_not_found","message":"x"}}`, "exceeded its time limit", &tunnel.RemoteExecError{Code: "exec_timeout"}},
+	} {
+		status, body = test.status, test.body
+		err := execAccessWithdrawn(t.Context(), client, machine, test.err)
+		var was, is interface{ ExitCode() int }
+		var before, text, stream bytes.Buffer
+		if !errors.As(finishExecResult(io.Discard, &before, "operation", false, false, 0, test.err), &was) ||
+			!errors.As(finishExecResult(io.Discard, &text, "operation", false, false, 0, err), &is) || was.ExitCode() != is.ExitCode() {
+			t.Fatalf("%s: the exit code changed", name)
+		}
+		_ = finishExecResult(&stream, io.Discard, "operation", true, false, 0, err)
+		if !strings.Contains(text.String(), test.want) || !strings.Contains(stream.String(), test.want) || !strings.Contains(stream.String(), `"transport_lost"`) {
+			t.Fatalf("%s: %q %q", name, text.String(), stream.String())
 		}
 	}
 }

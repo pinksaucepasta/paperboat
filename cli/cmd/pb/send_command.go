@@ -487,6 +487,11 @@ func (run sendRun) send(destination api.UserMachine, known bool) error {
 			if closeErr != nil {
 				err = errors.Join(err, closeErr)
 			}
+			if sessionID == "" && ctx.Context.Err() == nil {
+				if reason := accessWithdrawn(ctx.Context, client, destination, "files"); reason != "" {
+					return accessEndedError{reason: reason, cause: err}
+				}
+			}
 			return transferCut(err)
 		}
 	}

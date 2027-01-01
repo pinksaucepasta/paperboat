@@ -158,7 +158,7 @@ func explainSSHFailure(command *cobra.Command, machine api.UserMachine, err erro
 	switch {
 	case errors.Is(clientErr, config.ErrNoCredentials):
 		// Signed out (pb logout, or the session revoked and removed): the host closed the session for it.
-		fmt.Fprintf(command.ErrOrStderr(), sshSignInEndedMessage, machine.Alias)
+		fmt.Fprintf(command.ErrOrStderr(), "pb: "+signInEndedMessage+"\n", machine.Alias)
 	case clientErr == nil && !explainRevokedSSHAccess(command, client, machine, err):
 		if !explainSSHVersionSkew(command, client, client.Workspace(), machine) {
 			explainChangedSSHHostIdentity(command, client, machine, err)
@@ -180,33 +180,50 @@ func explainSSHVersionSkew(command *cobra.Command, client machineVersionReader, 
 	return true
 }
 
-const sshSignInEndedMessage = "pb: access to %s was revoked: this sign-in was ended. Run `pb login` to sign in again.\n"
+const signInEndedMessage = "access to %s was revoked: this sign-in was ended. Run `pb login` to sign in again."
 
 // explainRevokedSSHAccess follows an OpenSSH connection failure (exit 255) with the reason when it is a revocation: the
 // host closes open sessions within seconds of the user's access ending, and OpenSSH itself only says the connection closed.
-// The server answers a read of this machine with 401 (this sign-in was revoked), 404 user_machine_not_found (the machine is
-// no longer visible to this account: its grant, the team share or the membership ended) or a machine whose permissions no
-// longer include managed_ssh. The managed-SSH host-key reads cannot tell these apart: they answer 404 for a missing
-// pending set and for no access alike.
 func explainRevokedSSHAccess(command *cobra.Command, client *api.Client, machine api.UserMachine, err error) bool {
 	var exit managedssh.NativeExitError
-	if !errors.As(err, &exit) || exit.Code != 255 || client == nil {
+	if !errors.As(err, &exit) || exit.Code != 255 {
 		return false
 	}
-	current, probeErr := client.GetUserMachine(command.Context(), machine.ID)
+	reason := accessWithdrawn(command.Context(), client, machine, "managed_ssh")
+	if reason != "" {
+		fmt.Fprintf(command.ErrOrStderr(), "pb: %s\n", reason)
+	}
+	return reason != ""
+}
+
+// withdrawnCheck bounds that question after a connection ended.
+const withdrawnCheck = 5 * time.Second
+
+// accessWithdrawn says, for a connection that ended, that this account may not use machine's permission any more, or ""
+// when Paperboat does not say so. It answers a read of the machine with 401 (this sign-in was revoked), 404
+// user_machine_not_found (the machine is no longer visible to this account: its grant, the team share or the membership
+// ended) or a machine whose permissions no longer include it. The managed-SSH host-key reads cannot tell these apart: they
+// answer 404 for a missing pending set and for no access alike.
+func accessWithdrawn(ctx context.Context, client *api.Client, machine api.UserMachine, permission string) string {
+	if client == nil {
+		return ""
+	}
+	ctx, cancel := context.WithTimeout(ctx, withdrawnCheck)
+	defer cancel()
+	current, err := client.GetUserMachine(ctx, machine.ID)
 	var apiErr *api.APIError
 	switch {
-	case errors.Is(probeErr, api.ErrUnauthenticated):
-		fmt.Fprintf(command.ErrOrStderr(), sshSignInEndedMessage, machine.Alias)
-	case errors.As(probeErr, &apiErr) && (apiErr.Status == http.StatusNotFound && apiErr.Code == "user_machine_not_found"):
-		fmt.Fprintf(command.ErrOrStderr(), "pb: access to %s was revoked: it is no longer shared with you. Ask its owner or team admin.\n", machine.Alias)
-	case errors.As(probeErr, &apiErr) && apiErr.Status == http.StatusForbidden,
-		probeErr == nil && current.Ownership != "personal" && !slices.Contains(current.Permissions, "managed_ssh"):
-		fmt.Fprintf(command.ErrOrStderr(), "pb: access to %s was revoked: your account no longer has permission to use it. Ask its owner or team admin.\n", machine.Alias)
-	default:
-		return false
+	case errors.Is(err, api.ErrUnauthenticated):
+		return fmt.Sprintf(signInEndedMessage, machine.Alias)
+	case api.IsMachineRemoved(err):
+		return "access to " + machine.Alias + " ended: the machine was removed from your account."
+	case errors.As(err, &apiErr) && apiErr.Status == http.StatusNotFound && apiErr.Code == "user_machine_not_found":
+		return "access to " + machine.Alias + " was revoked: it is no longer shared with you. Ask its owner or team admin."
+	case errors.As(err, &apiErr) && apiErr.Status == http.StatusForbidden,
+		err == nil && current.Ownership != "personal" && !slices.Contains(current.Permissions, permission):
+		return "access to " + machine.Alias + " was revoked: your account no longer has permission to use it. Ask its owner or team admin."
 	}
-	return true
+	return ""
 }
 
 // explainChangedSSHHostIdentity follows an OpenSSH connection failure (exit 255) with what to do when the

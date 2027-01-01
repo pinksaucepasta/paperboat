@@ -446,6 +446,9 @@ func actionRemoteExec(cobraCommand *cobra.Command, c *command.Context, requested
 	}
 	if err != nil {
 		err = appendExecFailure(err, inputCloseFailure)
+		if !sawTerminalEvent && !cancelRequested.Load() && c.Context.Err() == nil {
+			err = execAccessWithdrawn(c.Context, client, machine, err)
+		}
 	}
 	return finishExecResult(c.Writer, c.ErrWriter, request.OperationID, jsonOutput, sawTerminalEvent, code, err)
 }
@@ -599,9 +602,23 @@ func retryableExecReattachment(err error) bool {
 	return execStartUncertain(err) || retryableInitialConnectFailure(err) || machineOfflineError(err) || errors.Is(err, errExecInputFlush)
 }
 
+// execAccessWithdrawn gives a command whose connection was lost the reason when Paperboat says access was taken away.
+func execAccessWithdrawn(ctx context.Context, client *api.Client, machine api.UserMachine, err error) error {
+	if _, answered := soleExecRemoteError(err); answered {
+		return err
+	}
+	if reason := accessWithdrawn(ctx, client, machine, "exec"); reason != "" {
+		return accessEndedError{reason: reason, cause: err}
+	}
+	return err
+}
+
 func safeExecError(err error) string {
 	if err == nil {
 		return ""
+	}
+	if ended, ok := err.(accessEndedError); ok {
+		return sentence(ended.reason)
 	}
 	if errors.Is(err, resolver.ErrMachineNotFound) {
 		return unknownMachineMessage(err)
