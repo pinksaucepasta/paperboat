@@ -791,3 +791,29 @@ func TestAFullSetIsReplacedAlthoughOneAddressIsRefused(t *testing.T) {
 		t.Fatalf("once it is accepted: %d records, %v", len(provider.records), err)
 	}
 }
+
+func TestAWaitForAStepIsReportedOnceAfterTenMinutes(t *testing.T) {
+	at := time.Unix(0, 0)
+	reconciler := &AddressReconciler{now: func() time.Time { return at }}
+	wait := addressError(AddressPublicationPending, stepSlotDetail)
+	waits := func() bool { return WaitingForDNS(reconciler.overdue("a.example.test", wait)) }
+	if !waits() {
+		t.Fatal("a first wait is a failure")
+	}
+	if at = at.Add(9 * time.Minute); !waits() {
+		t.Fatal("a wait of nine minutes is a failure")
+	}
+	if at = at.Add(2 * time.Minute); waits() {
+		t.Fatal("a wait of eleven minutes was not reported")
+	}
+	if !waits() {
+		t.Fatal("one wait was reported twice")
+	}
+	_ = reconciler.overdue("a.example.test", nil) // a step got through: the next wait starts anew
+	if !waits() {
+		t.Fatal("a new wait is a failure at once")
+	}
+	if at = at.Add(11 * time.Minute); waits() {
+		t.Fatal("the next long wait was not reported")
+	}
+}
