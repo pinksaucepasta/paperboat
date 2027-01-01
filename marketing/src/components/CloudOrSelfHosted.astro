@@ -3,35 +3,18 @@
 import { samlAddon } from "../site"
 
 const rows: [string, string, string][] = [
-  [
-    "Who runs the servers",
-    "We do, with updates and backups",
-    "You do. <code>pbh</code> installs, updates and backs up",
-  ],
+  ["Who runs the servers", "We do, with updates and backups", "You do, with <code>pbh</code>"],
   ["Price", "Free, Pro or Team", "Free"],
   ["Limits", "Set by your plan", "No plan limits"],
   ["Teams", "On the Team plan", "Included"],
-  ["Where accounts, settings and logs are kept", "Our servers", "Your servers"],
-  [
-    "Relays and edges",
-    "Ours, in Europe and the United States. Your own can be added for $0",
-    "Yours, wherever you put them",
-  ],
-  ["Signing in", "A Paperboat account", "Accounts on your server, or your own OpenID Connect provider for everybody"],
-  [
-    "A team's own company sign-in and SCIM",
-    `On Team. OpenID Connect included, SAML ${samlAddon.price}`,
-    "Not included. One provider signs in the whole server",
-  ],
-  ["Who can join", "Anyone can sign up", "People you invite or approve, unless you set approval to automatic"],
-  ["Admin panel", "Run by us", "Yours: users, regions, settings and updates"],
-  [
-    "Error reports",
-    "Sent to us. You can turn them off",
-    "<code>pb</code> and the app report to your server. <code>pbh</code> reports its own errors to us, which you can turn off",
-  ],
-  ["<code>pb</code>, web console and Android app", "Included", "The same, pointed at your server"],
-  ["Help", "Docs and GitHub issues", "Docs and GitHub issues. Your server is yours to look after"],
+  ["Your data", "On our servers", "On your servers"],
+  ["Relays and edges", "Ours, across the globe. Add your own for $0", "Yours, wherever you put them"],
+  ["Signing in", "A Paperboat account", "Your server's accounts, or your OpenID provider"],
+  ["Company sign-in and SCIM per team", `On Team, SAML ${samlAddon.price}`, "One provider for the whole server"],
+  ["Who can sign up", "Anyone", "You decide"],
+  ["Error reports", "Sent to us, and you can turn them off", "To your server; <code>pbh</code>'s to us, optional"],
+  ["<code>pb</code>, web console, Android app", "Included", "Included"],
+  ["Help", "Docs and GitHub issues", "Docs and GitHub issues"],
 ]
 ---
 
