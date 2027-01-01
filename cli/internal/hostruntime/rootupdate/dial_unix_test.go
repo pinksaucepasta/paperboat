@@ -59,7 +59,7 @@ func TestDialWork(t *testing.T) {
 			case accepted <- struct{}{}:
 			default:
 			}
-			_ = conn.Close()
+			defer conn.Close() // at the end: macOS names no peer that has hung up
 		}
 	}()
 
