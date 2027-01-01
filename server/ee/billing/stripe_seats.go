@@ -59,7 +59,7 @@ func (c HTTPStripeClient) seatSchedule(ctx context.Context, in SeatChange) (stri
 	if current.ID != in.SubscriptionID || current.Customer != in.CustomerID {
 		return "", ErrProviderOutcomeUnknown
 	}
-	// The plan item, plus the SSO/SCIM add-on item when the team has one.
+	// The plan item, plus the SAML add-on item when the team has one.
 	if len(current.Items.Data) < 1 || len(current.Items.Data) > 2 || (len(current.Items.Data) == 2) != (in.AddonPriceID != "") {
 		return "", ErrProviderOutcomeUnknown
 	}
@@ -149,7 +149,10 @@ func (c HTTPStripeClient) ChangeSeats(ctx context.Context, in SeatChange, key st
 		Invoice *seatInvoice `json:"latest_invoice"`
 	}
 	if err = c.do(ctx, http.MethodPost, "/v1/subscriptions/"+url.PathEscape(in.SubscriptionID), key, values, &response); err != nil {
-		if schedule != "" || in.HadScheduledReduction {
+		// A declined card or a bank confirmation (402) changed nothing at Stripe but the released schedule.
+		var api StripeAPIError
+		declined := errors.As(err, &api) && api.StatusCode == http.StatusPaymentRequired
+		if !declined && (schedule != "" || in.HadScheduledReduction) {
 			return SeatPreview{}, errors.Join(ErrProviderOutcomeUnknown, err)
 		}
 		return SeatPreview{}, err

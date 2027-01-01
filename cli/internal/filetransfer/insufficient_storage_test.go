@@ -7,7 +7,7 @@ import (
 	"testing"
 )
 
-// F6-05: a receiver with no room says so with the shortage, and the sender does not retry it.
+// A receiver with no room says so with the shortage, and the sender does not retry.
 func TestInsufficientStorageIsPermanentAndCarriesTheShortage(t *testing.T) {
 	body := `{"code":"insufficient_storage","requestId":"request_1","retryable":false,"details":{"needed_bytes":20971520,"free_bytes":4194304}}`
 	err := decodeError(&http.Response{StatusCode: http.StatusInsufficientStorage, Body: io.NopCloser(strings.NewReader(body))})
@@ -24,7 +24,7 @@ func TestInsufficientStorageIsPermanentAndCarriesTheShortage(t *testing.T) {
 	}
 }
 
-// X-37: a receiver whose file system cannot hold the file says so with the limit, and the sender does not retry it.
+// A receiver whose file system cannot hold the file says so with the limit; the sender does not retry.
 func TestFileTooLargeIsPermanentAndCarriesTheLimit(t *testing.T) {
 	body := `{"code":"file_too_large","requestId":"request_1","retryable":false,"details":{"file_bytes":4500000000,"file_limit_bytes":4294967295,"file_system":"FAT"}}`
 	err := decodeError(&http.Response{StatusCode: http.StatusRequestEntityTooLarge, Body: io.NopCloser(strings.NewReader(body))})
@@ -37,7 +37,7 @@ func TestFileTooLargeIsPermanentAndCarriesTheLimit(t *testing.T) {
 	}
 }
 
-// X-37: a receiver that cannot write its Inbox sends the operating system's words and the sender does not retry (507).
+// A receiver that cannot write its Inbox sends the operating system's words (507); no retry.
 func TestStorageFailureCarriesTheReceiversOSErrorAndIsNotRetried(t *testing.T) {
 	body := `{"code":"storage_unavailable","requestId":"request_1","retryable":false,"details":{"os_error":"read-only file system"}}`
 	err := decodeError(&http.Response{StatusCode: http.StatusInsufficientStorage, Body: io.NopCloser(strings.NewReader(body))})

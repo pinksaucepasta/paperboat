@@ -100,7 +100,7 @@ func (i *placementPendingIssuer) Issue(context.Context, tunnelcert.IssueRequest)
 }
 
 func TestCertificateWorkerSpendsNoOrderOnAnUnservedTemporaryTunnelOnPostgres(t *testing.T) {
-	f := newTRK07PostgresFixture(t)
+	f := newTunnelPostgresFixture(t)
 	account, host := f.addAccount(t, "certificate-placement")
 	ctx := context.Background()
 	lease, domain := testutil.LeasedTunnel{ID: "tun_certificate_placement_" + f.suffix, Account: account, Machine: host}, "dom_certificate_placement_"+f.suffix

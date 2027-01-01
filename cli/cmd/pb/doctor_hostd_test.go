@@ -10,8 +10,7 @@ import (
 	doctorpkg "github.com/pinksaucepasta/paperboat/cli/internal/doctor"
 )
 
-// a test VM F14-03: no hostd ran and the machine was offline, yet pb doctor reported healthy. G-25: its fix must be
-// the command that brings hostd back.
+// No hostd runs and the machine is offline: doctor fails, and its fix is the command that brings hostd back.
 func TestDoctorFailsWhenTheInstalledHostServiceDoesNotAnswer(t *testing.T) {
 	for _, down := range []daemoncmd.HostdHealth{{Installed: true}, {Installed: true, Running: true}} {
 		if got := doctorHostdCheck(down, nil); got.Status != doctorpkg.StatusFail || got.Fix != "pb doctor --repair" {

@@ -35,6 +35,9 @@ type ExecRecording struct {
 	key     string
 	piped   bool
 	state   State
+
+	mu   sync.Mutex // keeps the order of outputs and last
+	last byte       // the last byte of piped output so far
 }
 
 // StartExec records a command from its first output on; the caller decided it is recorded and starts the command
@@ -61,22 +64,24 @@ func (r *ExecRecording) State() State { return r.state }
 // Output records output of the command; it never blocks. Piped output gets CRLF line ends, as a terminal shows it.
 func (r *ExecRecording) Output(at time.Time, data []byte) {
 	if recorder := r.service.activeByKey(r.key); recorder != nil {
-		if r.piped {
-			data = crlf(data)
+		if r.piped && len(data) > 0 {
+			r.mu.Lock()
+			defer r.mu.Unlock()
+			data, r.last = crlf(r.last, data), data[len(data)-1]
 		}
 		recorder.enqueue(event{at: at, code: recording.CodeOutput, data: data})
 	}
 }
 
-// crlf turns lone LF into CRLF and keeps CRLF (Windows commands print it already).
-// shortcut: a CRLF split across two reads gets one extra CR; harmless on replay, fix if it shows.
-func crlf(data []byte) []byte {
+// crlf turns lone LF into CRLF and keeps CRLF (Windows commands print it already). last is the byte before data.
+func crlf(last byte, data []byte) []byte {
 	out := make([]byte, 0, len(data)+bytes.Count(data, []byte("\n")))
-	for i, c := range data {
-		if c == '\n' && (i == 0 || data[i-1] != '\r') {
+	for _, c := range data {
+		if c == '\n' && last != '\r' {
 			out = append(out, '\r')
 		}
 		out = append(out, c)
+		last = c
 	}
 	return out
 }

@@ -5,8 +5,8 @@ import (
 	"testing"
 )
 
-// F23-01: with the gateway routed by uid, machine names are per OS user. Two users whose accounts each have a
-// machine called Linux test machine both get Linux test machine.<domain>: the second is not refused because the first holds the name.
+// With the gateway routed by uid, machine names are per OS user. Two users whose accounts each have a machine of the
+// same name both get <name>.<domain>: the second is not refused because the first holds it.
 func TestTwoOSUsersMayUseTheSameMachineName(t *testing.T) {
 	g := &guardServer{reserved: reservations{Names: map[string]string{}}, leases: map[string]*guardedLease{}}
 	name := "laptop." + testBrowserDomain

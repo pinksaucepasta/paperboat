@@ -401,9 +401,9 @@ func TestNativeDispatchReplayOutlivesItsTicketDeadline(t *testing.T) {
 	}
 }
 
-// F21-11: a carrier that admitted an offline terminal or exec session from its signed scopes forwards the admitted
-// peer, and the worker serves the stream as that peer's OfflinePeerConn (the terminal and exec servers authorize the
-// one session from it). The peer and the offline header come together or not at all, only for terminal and exec.
+// A carrier that admitted an offline terminal or exec session forwards the admitted peer, and the
+// worker serves the stream as that peer's OfflinePeerConn. The peer and the offline header come
+// together or not at all.
 func TestNativeDispatchCarriesAnOfflineSessionsPeerToTheWorker(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
@@ -464,8 +464,8 @@ func TestNativeDispatchCarriesAnOfflineSessionsPeerToTheWorker(t *testing.T) {
 	}
 }
 
-// The offline forms the worker must refuse: no gate configured, a session a host never starts offline, both peer
-// envelopes at once, and a terminal that is allowed (its happy path reaches the worker like exec's).
+// The offline forms the worker must refuse: no gate configured, a session a host never starts offline,
+// both peer envelopes at once, and a terminal that is allowed.
 func TestNativeDispatchRefusesWhatMayNotStartOffline(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()

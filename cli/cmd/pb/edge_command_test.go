@@ -48,9 +48,9 @@ func TestEdgeListShowsPaperboatRegionsAndPaginates(t *testing.T) {
 			http.Error(w, "unexpected", http.StatusBadRequest)
 			return
 		}
-		if r.URL.Query().Get("after") == "" {
+		if r.URL.Query().Get("cursor") == "" {
 			_, _ = w.Write([]byte(`{"data":{"items":[{"id":"frankfurt","name":"Frankfurt","status":"ready"}],"next_cursor":"frankfurt","observed_at":"2026-09-23T00:00:00Z"}}`))
-		} else if r.URL.Query().Get("after") == "frankfurt" {
+		} else if r.URL.Query().Get("cursor") == "frankfurt" {
 			_, _ = w.Write([]byte(`{"data":{"items":[{"id":"helsinki","name":"Helsinki","status":"draining"}],"observed_at":"2026-09-23T00:00:01Z"}}`))
 		} else {
 			http.Error(w, "bad cursor", http.StatusBadRequest)
@@ -179,6 +179,10 @@ func TestRelayListResultsUseNativeAuthorityAndSelectedPool(t *testing.T) {
 	if len(strict) != 2 || strict[0].RelayID != "node_1" || strict[1].RelayID != "node_2" {
 		t.Fatalf("strict relays = %+v", strict)
 	}
+	managedOnly := relayListResults(inventory, selected, names, "managed-only", now)
+	if len(managedOnly) != 1 || managedOnly[0].Name != "Falkenstein" || managedOnly[0].Source != "paperboat" {
+		t.Fatalf("managed-only relays = %+v", managedOnly)
+	}
 	stale := relayListResults(inventory, selected, names, "mixed", now.Add(20*time.Second))
 	if stale[0].Status != "unavailable" || stale[1].Status != "unavailable" {
 		t.Fatalf("stale relays = %+v", stale)
@@ -303,9 +307,8 @@ func selfhostTestInventoryJSON(itemsJSON string) string {
 	return string(data)
 }
 
-// G-32: an idle machine's signed inventory is minutes old, so the control plane's observation alone made every
-// relay "unavailable" although this machine reached both a minute ago. Its own fresh probe counts, and its time is
-// the latency shown; a relay whose probe is old and whose observation is old stays unavailable.
+// An idle machine's signed inventory is minutes old, so this machine's own fresh probe counts and its time is the
+// latency shown; a relay whose probe and observation are both old stays unavailable.
 func TestRelayListIdleMachineShowsProbedRelaysReady(t *testing.T) {
 	now := time.Unix(1_800_000_000, 0)
 	// A relay's lease ends about 30 s after its observation, as in the real signed set.
@@ -330,7 +333,7 @@ func TestRelayListIdleMachineShowsProbedRelaysReady(t *testing.T) {
 	if results[0].LatencyMillis == nil || *results[0].LatencyMillis != 57 || results[1].LatencyMillis == nil || *results[1].LatencyMillis != 169 {
 		t.Fatalf("latency not from this machine's probes: %+v", results)
 	}
-	setRelayLatency(results, []api.MachineLatency{{Role: "relay", Region: "eu", RTTMillis: 900}})
+	setRelayLatency(results, []api.MachineLatency{{Role: "relay", Region: "eu", RTTMillis: new(int64(900))}})
 	if *results[0].LatencyMillis != 57 {
 		t.Fatalf("the server's older report replaced this machine's own probe: %d", *results[0].LatencyMillis)
 	}

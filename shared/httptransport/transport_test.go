@@ -47,7 +47,7 @@ func TestProxyPolicyRejectsMalformed(t *testing.T) {
 	}
 }
 
-// Like Go's http.ProxyFromEnvironment and Tailscale: user:password in the proxy URL is accepted; net/http sends it as
+// As with Go's http.ProxyFromEnvironment, user:password in the proxy URL is accepted; net/http sends it as
 // Proxy-Authorization (also on CONNECT).
 func TestProxyPolicyAcceptsCredentials(t *testing.T) {
 	proxy, _, err := proxyFunction(ProxySnapshot{HTTPSProxy: "http://user:secret@proxy.test:8080"})

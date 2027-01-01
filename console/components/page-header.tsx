@@ -1,6 +1,7 @@
 import { HeaderBar } from "@/components/header-bar"
 import { WorkspaceSwitcher } from "@/components/workspace-switcher"
 import { CommandPalette } from "@/components/command-palette"
+import { Undrawn } from "@/components/part"
 import { RequestsMenu } from "@/components/requests-menu"
 
 export { Crumb, CrumbLink } from "@/components/header-bar"
@@ -11,6 +12,7 @@ export function PageHeader({ children, actions }: { children: React.ReactNode; a
     <HeaderBar
       actions={
         <>
+          <Undrawn />
           {actions}
           <RequestsMenu />
           <CommandPalette />

@@ -25,7 +25,7 @@ type LazyLeaseAuthority struct {
 	PolicyGeneration, InstallationGeneration int64
 }
 
-const lazyLeaseAuthoritySQL = `SELECT m.owner_team_id IS NOT NULL
+const lazyLeaseAuthoritySQL = `SELECT m.owner_team_id IS NOT NULL,false
  FROM paperboat.lazy_access_policies p
  JOIN paperboat.lazy_activations a ON a.policy_id=p.id AND a.policy_generation=p.generation
  JOIN paperboat.lazy_runtime_owners r ON r.machine_id=p.machine_id AND r.account_id=p.account_id

@@ -6,7 +6,7 @@ import { useApiQuery, useMachines, useWorkspace } from "@/lib/api"
 import { memberEmails, memberNames, teamInvitationsQuery, teamQuery } from "@/lib/teams"
 import { machineOptions, targetName } from "@/lib/token-scope"
 import { cn } from "@/lib/utils"
-import { StatusDot } from "@/components/status-dot"
+import { StatusDot, WithDot } from "@/components/status-dot"
 import { Badge } from "@/components/ui/badge"
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "@/components/command"
 import { fieldBox, FieldValue } from "@/components/crumb-picker"
@@ -17,7 +17,7 @@ import { useShellState } from "@/lib/use-shell-state"
 const visibleChips = 3
 
 /**
- * "Only selected machines": a searchable multi-select, tags first, then machines with their status;
+ * The machines a token reaches: a searchable multi-select, tags first, then machines with their status;
  * the picks show as removable chips (a few, then "+N more"). Targets are `tag:x` and `machine:alias`.
  */
 export function TokenMachines({
@@ -27,7 +27,7 @@ export function TokenMachines({
   value,
   onChange,
 }: {
-  /** The id of the "Machines" heading; with the trigger's own text it names the control. */
+  /** The id of the "Machines" label; with the trigger's own text it names the control. */
   labelledBy: string
   tags: string[]
   /** The policy's canonical machine names (`names.machines`). */
@@ -59,7 +59,7 @@ export function TokenMachines({
         <PopoverTrigger render={fieldBox} id={triggerId} aria-labelledby={`${labelledBy} ${triggerId}`}>
           <FieldValue>
             <span className="truncate text-muted-foreground">
-              {value.length === 0 ? "Search tags and machines" : `${value.length} selected`}
+              {value.length === 0 ? "All machines" : `${value.length} selected`}
             </span>
           </FieldValue>
         </PopoverTrigger>
@@ -87,8 +87,9 @@ export function TokenMachines({
                       onToggle={toggle}
                     >
                       <span className="flex min-w-0 items-center gap-2">
-                        <span className="truncate">{option.alias}</span>
-                        {option.online !== undefined && <StatusDot online={option.online} letters="small" />}
+                        <WithDot dot={option.online !== undefined && <StatusDot online={option.online} />}>
+                          <span className="truncate">{option.alias}</span>
+                        </WithDot>
                         {option.owner && (
                           <span className="truncate text-xs text-muted-foreground">{ownerName(option.owner)}</span>
                         )}

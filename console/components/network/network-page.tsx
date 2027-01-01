@@ -9,11 +9,9 @@ import { RegionsSection } from "@/components/network/regions-section"
 import { RoutingSection } from "@/components/network/routing-section"
 
 /*
- * The Network page's tabs, like the machine page's (a route each): Domains (the default
- * domains and your own) and Regions (your own regions, each opening to its edges and relays, and how your traffic uses
- * them). Users see regions, never Paperboat's nodes, so Paperboat's own regions are not listed anywhere here.
- * A relay carries what can't go directly (it never sees inside the encryption); an edge is where your tunnels and
- * tunnels meet the internet (browser HTTPS ends there).
+ * The Network page's tabs: Domains and Regions (your own). Users see regions, never Paperboat's nodes, so Paperboat's
+ * own regions are not listed. A relay carries what can't go directly (it never sees inside the encryption); an edge is
+ * where tunnels meet the internet (browser HTTPS ends there).
  */
 export function NetworkPage({ tab }: { tab: (typeof networkTabs)[number]["slug"] }) {
   const workspace = useWorkspace()

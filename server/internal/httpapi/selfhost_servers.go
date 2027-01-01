@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"github.com/pinksaucepasta/paperboat/shared/paging"
 	"net/http"
 	"strconv"
 	"strings"
@@ -12,6 +13,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/server/internal/controlplane"
 	"github.com/pinksaucepasta/paperboat/server/internal/selfhost"
+	"github.com/pinksaucepasta/paperboat/shared/edgeports"
 )
 
 // The servers of a workspace's own regions (console only, like its regions) and the nodes for everyone (admin panel), and the two requests pbh makes about them: Join with the
@@ -27,9 +29,11 @@ func (h *SelfhostHandlers) serverRoute(code int, run func(w http.ResponseWriter,
 			return
 		}
 		q := r.URL.Query()
+		list := strings.HasPrefix(r.Pattern, "GET ") && strings.HasSuffix(r.Pattern, "/servers") // the one that is paged
 		for key, values := range q {
 			// An operator's are the nodes for everyone: a scope that is ignored would show ours as somebody else's.
-			if (key != "scope_kind" && key != "scope_id") || len(values) != 1 || strings.HasPrefix(r.URL.Path, "/v1/admin/") {
+			scoped := (key == "scope_kind" || key == "scope_id") && !strings.HasPrefix(r.URL.Path, "/v1/admin/")
+			if !scoped && !(list && (key == "limit" || key == "offset")) || len(values) != 1 {
 				selfhostError(w, r, selfhost.ErrInvalid)
 				return
 			}
@@ -83,9 +87,14 @@ func (h *SelfhostHandlers) registerServers(mux *http.ServeMux, at serverRoutes, 
 		})
 	}
 	read("/servers", h.serverRoute(200, func(_ http.ResponseWriter, r *http.Request, actor string, scope selfhost.Scope) (any, error) {
-		list, err := h.Service.ListServers(r.Context(), actor, scope, at.operator)
-		for i := range list {
-			list[i] = h.markServer(r, list[i])
+		limit, limitErr := paging.Limit(r.URL.Query())
+		offset, offsetErr := paging.Offset(r.URL.Query())
+		if limitErr != nil || offsetErr != nil {
+			return nil, selfhost.ErrInvalid
+		}
+		list, err := h.Service.ListServers(r.Context(), actor, scope, at.operator, limit, offset)
+		for i := range list.Items {
+			list.Items[i] = h.markServer(r, list.Items[i])
 		}
 		return list, err
 	}))
@@ -149,7 +158,7 @@ func (h *SelfhostHandlers) registerServers(mux *http.ServeMux, at serverRoutes, 
 	}))
 	// What a server's firewall must let in, before there is a server.
 	read("/ports", h.serverRoute(200, func(http.ResponseWriter, *http.Request, string, selfhost.Scope) (any, error) {
-		return h.Service.NewServerPorts(at.operator), nil
+		return edgeports.ServerPorts(true, true), nil
 	}))
 }
 

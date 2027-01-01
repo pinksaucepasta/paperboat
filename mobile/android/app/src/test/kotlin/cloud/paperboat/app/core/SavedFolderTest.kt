@@ -80,6 +80,16 @@ class SavedFolderTest {
         assertEquals("ref", File(downloads, ".git/HEAD").readText())
         assertEquals("half", File(inbox, ".paperboat-delivery-0123456789abcdef").readText())
         assertNull(inApp(inbox, ".paperboat-saved.json"))
+        for (own in listOf(
+            ".paperboat-ids.key",
+            "..paperboat-ids.key12345",
+            ".paperboat-transfer-self_0123456789abcdef.lock",
+            ".self_0123456789abcdef.publish",
+            ".pb-folder-0123456789abcdef",
+        )) {
+            File(inbox, own).writeText("own")
+            assertNull(own, inApp(inbox, own))
+        }
         assertEquals(listOf("HEAD"), names(saved.folder(inbox, saved.find(inbox, ".git")!!.uri)!!))
     }
 
@@ -163,6 +173,20 @@ class SavedFolderTest {
         received("many", *Array(101) { "$it.txt" to "x" })
         val error = assertThrows(SaveError::class.java) { items.shared(listOf("many")) }
         assertTrue(error.message!!.contains("at most 100 files"))
+    }
+
+    /** The copy in the app goes once the file is saved: a viewer given its address said "No such file or directory". */
+    @Test
+    fun anItemJustReceivedIsOpenedAndSharedFromWhereItStays() {
+        File(inbox, "note.txt").writeText("hi")
+        val opened = items.file("note.txt")
+        assertFalse(File(inbox, "note.txt").exists())
+        assertEquals(saved.find(inbox, "note.txt")!!.uri, opened.toString())
+        File(inbox, "other.txt").writeText("hi")
+        val shared = items.shared(listOf("other.txt")).single()
+        assertEquals(saved.find(inbox, "other.txt")!!.uri, shared.toString())
+        File(inbox, "third.txt").writeText("hi")
+        assertEquals(items.local("third.txt")["uri"], saved.find(inbox, "third.txt")!!.uri)
     }
 
     @Test

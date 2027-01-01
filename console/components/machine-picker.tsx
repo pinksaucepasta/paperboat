@@ -8,19 +8,11 @@ import { machineSearchQuery, useApiQuery, useMachine, useWorkspace, type Machine
 import { isPhone } from "@/lib/phones"
 import { recentMachines, rememberMachine } from "@/lib/recent-machines"
 import { cn } from "@/lib/utils"
-import { CrumbPickerTrigger, FieldPickerTrigger, pickerOption } from "@/components/crumb-picker"
+import { CrumbSkeleton, pickerOption } from "@/components/crumb-picker"
 import { MachineOptionLabel } from "@/components/machine-status"
-import { StatusDot } from "@/components/status-dot"
-import {
-  Command,
-  CommandEmpty,
-  CommandGroup,
-  CommandInput,
-  CommandItem,
-  CommandList,
-  CommandSeparator,
-} from "@/components/command"
-import { Popover, PopoverContent } from "@/components/ui/popover"
+import { StatusDot, WithDot } from "@/components/status-dot"
+import { CommandGroup, CommandItem, CommandSeparator } from "@/components/command"
+import { SearchPicker } from "@/components/search-picker"
 import { Skeleton } from "@/components/ui/skeleton"
 import { useShellState } from "@/lib/use-shell-state"
 
@@ -34,7 +26,10 @@ type Props = {
 }
 
 /** Without a search the picker shows a short list; typing searches every machine on the server. */
-const suggestionLimit = 6
+export const suggestionLimit = 6
+
+/** The crumb while the machine, or whether one is picked, is not known. */
+export const MachineCrumbSkeleton = () => <CrumbSkeleton name="machine:{machine}" className="w-28 max-sm:w-14" />
 
 export function MachinePicker({ value, onChange, allowAll = false, field = false }: Props) {
   const [open, setOpen] = useShellState("machine-picker.tsx:open", false)
@@ -53,7 +48,7 @@ export function MachinePicker({ value, onChange, allowAll = false, field = false
   const suggestions = useMemo(
     () =>
       page.data
-        ? suggest(
+        ? suggestMachines(
             page.data.items.filter((machine) => !isPhone(machine)),
             value,
             workspace ? recentMachines(workspace.id) : [],
@@ -64,13 +59,11 @@ export function MachinePicker({ value, onChange, allowAll = false, field = false
     [page.data, value, workspace, open],
   )
 
-  if (value && isPending) return <Skeleton className={field ? "h-7 w-full" : "my-1.5 h-4 w-28"} />
+  if (value && isPending) return field ? <Skeleton className="h-7 w-full" /> : <MachineCrumbSkeleton />
 
   const searching = query.length > 0
   const machines = searching ? (results.data?.items ?? []) : suggestions
   const total = page.data?.total ?? 0
-
-  const Trigger = field ? FieldPickerTrigger : CrumbPickerTrigger
 
   const choose = (id: string | null) => {
     setOpen(false)
@@ -80,70 +73,58 @@ export function MachinePicker({ value, onChange, allowAll = false, field = false
   }
 
   return (
-    <Popover
+    <SearchPicker
       open={open}
-      onOpenChange={(next) => {
-        setOpen(next)
-        if (!next) setSearch("")
-      }}
-    >
-      <Trigger>
-        {selected ? (
-          <>
+      onOpenChange={setOpen}
+      search={search}
+      onSearch={setSearch}
+      field={field}
+      placeholder={total > suggestionLimit ? `Search ${total} machines` : "Search machines"}
+      empty={searching && results.isFetching ? "Searching…" : "No machines found"}
+      current={value ?? (allowAll ? "all" : undefined)}
+      serverSearch
+      trigger={
+        selected ? (
+          // On a phone the name needs the room, and the page says whether it is online.
+          <WithDot dot={<StatusDot online={selected.online} className="max-sm:hidden" />} className="max-sm:gap-0">
             <span className={cn("truncate-x min-w-0 text-foreground trim-cap", !field && "max-w-48")}>
               {selected.alias}
             </span>
-            {/* On a phone the name needs the room, and the page says whether it is online. */}
-            <StatusDot online={selected.online} letters="small" className="max-sm:hidden" />
-          </>
+          </WithDot>
         ) : (
           // A phone's header has no room for the second word; the page's name beside it says the rest.
           <span className={cn("trim-cap", field && "text-muted-foreground")}>
             {allowAll ? "All" : "Choose"}
             <span className={cn(!field && "max-sm:sr-only")}> {allowAll ? "machines" : "machine"}</span>
           </span>
-        )}
-      </Trigger>
-      <PopoverContent
-        align="start"
-        className={cn("max-w-(--available-width) gap-0 p-0", field ? "w-(--anchor-width)" : "w-80")}
-      >
-        <Command shouldFilter={false} defaultValue={value ?? (allowAll ? "all" : undefined)}>
-          <CommandInput
-            placeholder={total > suggestionLimit ? `Search ${total} machines` : "Search machines"}
-            value={search}
-            onValueChange={setSearch}
-          />
-          <CommandList>
-            <CommandEmpty>{searching && results.isFetching ? "Searching…" : "No machines found"}</CommandEmpty>
-            {allowAll && !searching && (
-              <>
-                <CommandGroup>
-                  <CommandItem value="all" className={pickerOption} onSelect={() => choose(null)}>
-                    <StackIcon className="text-muted-foreground" />
-                    <span className="flex-1">All machines</span>
-                    <CheckIcon weight="bold" className={cn("size-3.5 text-primary", value && "hidden")} />
-                  </CommandItem>
-                </CommandGroup>
-                <CommandSeparator className="my-0 bg-divider" />
-              </>
-            )}
-            {machines.length > 0 && (
-              <CommandGroup>
-                {machines.map((machine) => (
-                  <MachineOption
-                    key={machine.id}
-                    machine={machine}
-                    current={machine.id === value}
-                    onSelect={() => choose(machine.id)}
-                  />
-                ))}
-              </CommandGroup>
-            )}
-          </CommandList>
-        </Command>
-      </PopoverContent>
-    </Popover>
+        )
+      }
+    >
+      {allowAll && !searching && (
+        <>
+          <CommandGroup>
+            <CommandItem value="all" className={pickerOption} onSelect={() => choose(null)}>
+              <StackIcon className="text-muted-foreground" />
+              <span className="flex-1">All machines</span>
+              <CheckIcon weight="bold" className={cn("size-3.5 text-primary", value && "hidden")} />
+            </CommandItem>
+          </CommandGroup>
+          <CommandSeparator className="my-0 bg-divider" />
+        </>
+      )}
+      {machines.length > 0 && (
+        <CommandGroup>
+          {machines.map((machine) => (
+            <MachineOption
+              key={machine.id}
+              machine={machine}
+              current={machine.id === value}
+              onSelect={() => choose(machine.id)}
+            />
+          ))}
+        </CommandGroup>
+      )}
+    </SearchPicker>
   )
 }
 
@@ -156,7 +137,7 @@ function MachineOption({ machine, current, onSelect }: { machine: Machine; curre
 }
 
 /** Current first, then recently picked, then online, then the rest, capped. */
-function suggest(machines: Machine[], current: string | null, recent: string[]): Machine[] {
+export function suggestMachines(machines: Machine[], current: string | null, recent: string[]): Machine[] {
   const rank = (machine: Machine) =>
     machine.id === current ? 0 : recent.includes(machine.id) ? 1 + recent.indexOf(machine.id) : machine.online ? 10 : 20
   return [...machines].sort((a, b) => rank(a) - rank(b) || a.alias.localeCompare(b.alias)).slice(0, suggestionLimit)

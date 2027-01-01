@@ -98,8 +98,8 @@ func installWithMSI(ctx context.Context, config Config, force bool) (resultErr e
 		}
 		return operationFailure(message, ErrInstallFailed, err)
 	}
-	// /fa restores missing or damaged files but stops the running sshd, so only an explicit repair may do it: an install
-	// or update over SSH would cut off the machine (winpool-2, 2026-11-26).
+	// /fa restores missing or damaged files but stops the running sshd, so only an explicit repair may do it: an
+	// install or update over SSH would cut off the machine.
 	if force {
 		if err := run("/fa"); err == nil {
 			return nil

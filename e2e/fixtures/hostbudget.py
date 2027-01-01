@@ -4,11 +4,11 @@ Cells of all `e2e run` parents on this machine share the same few Linux hosts. W
 cells once held one host each while waiting for a second. Now a cell's reservation is the runner locks themselves: all
 of them are taken under one flock, and when they are not all there, none is kept. So no cell ever waits for a Linux
 host while it holds one. What frees a reservation is what frees any claim: the cell's cleanup (also on SIGTERM), and
-for a process that died, the lock's expiry (pool.HOLD_MINUTES). Hosts other lanes hold are simply not free.
+for a process that died, the lock's expiry (pool.HOLD_MINUTES). Hosts other jobs hold are simply not free.
 
 The state file (E2E_HOST_BUDGET) holds only the queue, so a cell needing many hosts is not passed over for ever by
 cells needing one: once it has waited PRIORITY_AFTER, younger cells take hosts only if enough stay free for it. That
-claim to hosts is ignored while it needs more than are free or held by golden cells (the rest being other lanes'). An
+claim to hosts is ignored while it needs more than are free or held by golden cells (the rest being other jobs'). An
 entry whose process is gone, or that stopped asking, is dropped.
 
 Browser hosts are shared: one serves up to E2E_BROWSER_SLOTS cells (1: a host per cell, as devices are), each in its own
@@ -46,9 +46,7 @@ FULL_SLOTS_MEMORY_KB = 7_500_000  # MemTotal: an "8 GB" VM reports about 8,070,0
 # Packed machines (plan.cell_env sets E2E_MACHINES for a cell whose rows allow it): the cell's Linux machines are
 # containers on a pool host it shares with other cells, each machine taking this many of the host's units.
 UNITS = {'plain': 1, 'systemd': 2}   # a stock container without systemd; a privileged systemd one
-# Measured on a circlepool host (2 vCPU, 7.8 GB, 2026-12-08): 60 plain and 10 systemd containers ran side by side idle, a
-# systemd one 50-140 MB. Running rows (14 plain containers, same day): 2.1 GB used, load 1.6. So 20 units on 8 GB;
-# the 2 vCPUs are why not more.
+# A 2 vCPU, 8 GB host runs 20 units: a systemd container takes 50-140 MB, and the 2 vCPUs are why not more.
 PACK_UNITS = 20                      # units of a pack host of unknown size (E2E_PACK_UNITS overrides every size)
 PACK_RESERVE_KB, UNIT_KB = 1_500_000, 320_000  # left to the host and docker; one unit with a row's activity
 PACK_MAX = 24                        # whatever the memory: the pool's bigger hosts have 4 vCPUs
@@ -275,7 +273,7 @@ SWEEP = ('sudo -n docker ps -aq --filter name=az-box-c --filter name=pbe2e- | '
 
 
 def open_pack_host(packs, name, log):
-    """Lock a new pack host. -> whether it is ours (False: another lane got it first)."""
+    """Lock a new pack host. -> whether it is ours (False: another job got it first)."""
     guard.require_golden(name, pool.ssh_alias(name))
     purpose = f'golden packed machines {secrets.token_hex(4)}'
     if not warm.adopt(name, purpose, session=SLOT_SESSION, log=log):
@@ -331,7 +329,7 @@ def release(claims, log=lambda text: None):
 
 
 def open_browser_host(browsers, name, ticket, log):
-    """A Slot on a newly locked browser host, or None when another lane got it first."""
+    """A Slot on a newly locked browser host, or None when another job got it first."""
     guard.require_golden(name, pool.ssh_alias(name))
     purpose = f'golden browser slots {secrets.token_hex(4)}'
     from e2e.fixtures import warm
@@ -393,7 +391,7 @@ def take_all(ticket, count, need, purpose, rejected, log=lambda text: None, brow
                 else:
                     break
             if len(claims) < own or len(opened) < opening:
-                return None  # another lane took some between the board and the take
+                return None  # another job took some between the board and the take
             if join:
                 browsers[join]['users'][ticket] = os.getpid()
                 claims.insert(0, Slot(join, browsers[join]['purpose'], ticket, False, log))

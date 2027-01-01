@@ -14,7 +14,7 @@ import (
 const transferProgressInterval = 5 * time.Second
 
 // transferProgress reports a send's progress on its approved team-inbox request, so the console shows it
-// (PLAN 3b File transfer modes). Reports are sent in the background, one at a time, and never slow or fail the
+// Reports are sent in the background, one at a time, and never slow or fail the
 // transfer: a newer report replaces an unsent one, and a failed report is dropped.
 type transferProgress struct {
 	report    func(context.Context, api.TransferProgress) error

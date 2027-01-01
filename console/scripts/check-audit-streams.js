@@ -1,4 +1,4 @@
-// Browser check for Activity → Streaming (F19 audit log streaming) against the live server. Paste
+// Browser check for Activity → Streaming against the live server. Paste
 // into a signed-in tab of the console whose account owns window.__team (default
 // paperboat-smoke-paid). It compares the Streaming view with GET /v1/teams/{id}/audit-streams,
 // opens each destination's Set up / Edit dialog and closes it without saving. It never creates a

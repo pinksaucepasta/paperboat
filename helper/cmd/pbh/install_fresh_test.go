@@ -79,9 +79,7 @@ func TestFreshInstallRefusedAfterStagingLeavesNoState(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := fs.Set("control-ca", notCertificate); err != nil {
-		t.Fatal(err)
-	}
+	fs["control-ca"] = notCertificate
 	if _, err := stageInstallFiles(dir, fs, config); err == nil || !strings.Contains(err.Error(), notCertificate) {
 		t.Fatalf("install accepted an invalid control CA: %v", err)
 	}

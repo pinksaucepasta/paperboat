@@ -10,7 +10,7 @@ import (
 )
 
 // A session the machine started while Paperboat was unreachable is registered once the machine is online, is listed
-// like any other, and is ended the way any other is (F21-11, L493).
+// like any other, and is ended the way any other is.
 func TestPostgresOfflineTerminalSessionIsAdoptedOnceTheMachineIsOnline(t *testing.T) {
 	store := testStore(t)
 	ctx := context.Background()

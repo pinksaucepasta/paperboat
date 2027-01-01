@@ -70,7 +70,7 @@ func machineListCommand() *cobra.Command {
 			}
 			total = len(machines)
 			machines = machines[:min(total, maxItems)]
-			fmt.Fprintln(command.ErrOrStderr(), "Couldn't refresh; showing the last known state. Phones are not listed.")
+			fmt.Fprintln(command.ErrOrStderr(), "Couldn't refresh; showing the last known state. App machines are not listed.")
 		}
 		if len(tags) > 1 {
 			if machines, err = machineTagFilter(command, machines); err != nil {
@@ -115,7 +115,7 @@ func machineRenameCommand() *cobra.Command {
 		if strings.TrimSpace(args[1]) == "" {
 			return localArgumentError("the new machine name is empty")
 		}
-		newName := machinename.Sanitize(args[1]) // like Tailscale: any name is accepted; the assigned name is echoed
+		newName := machinename.Sanitize(args[1]) // any name is accepted; the assigned name is echoed
 		ctx := actionContext(command, args)
 		client, err := backendClient(ctx)
 		if err != nil {
@@ -159,8 +159,7 @@ func machineRevokeCommand() *cobra.Command {
 		jsonOutput, _ := cobraCommand.Flags().GetBool("json")
 		target, err := resolveMachineOrPhone(ctx.Context, client, args[0])
 		if errors.Is(err, resolver.ErrMachineNotFound) {
-			// A disconnected machine is no longer listed by default, yet revoking it again is done, not a
-			// failure (test-ha/hb, round 26 reported operation_failed/local_io).
+			// A disconnected machine is not listed by default, yet revoking it again is done, not a failure.
 			if machine, found := findDisconnectedMachine(ctx.Context, client, args[0]); found {
 				return reportMachineRevoked(cobraCommand, jsonOutput, machine.ID, machine.Alias, "already_disconnected")
 			}
@@ -185,6 +184,20 @@ func machineRevokeCommand() *cobra.Command {
 	addYesFlag(revoke)
 	revoke.Flags().Bool("json", false, "print JSON")
 	return revoke
+}
+
+// availabilityPending says why a saved setting is not in effect, and what to do about it.
+func availabilityPending(status string) string {
+	switch status {
+	case "offline":
+		return "The machine is offline and applies it when it is back."
+	case "unsupported":
+		return "The machine does not support it."
+	case "error":
+		return "The machine could not apply it. Run pb doctor on it."
+	default:
+		return "The machine has not applied it yet. If that lasts longer than two minutes, its service does not answer: run pb doctor on it."
+	}
 }
 
 func machineAvailabilityCommand() *cobra.Command {
@@ -225,7 +238,7 @@ func machineAvailabilityCommand() *cobra.Command {
 		if outcome == "applied" {
 			fmt.Fprintf(command.OutOrStdout(), "Availability %s applied to %s.\n", strings.ReplaceAll(mode, "_", "-"), machine.Alias)
 		} else {
-			fmt.Fprintf(command.OutOrStdout(), "Availability %s saved for %s; application is durably %s.\n", strings.ReplaceAll(mode, "_", "-"), machine.Alias, policy.Status)
+			fmt.Fprintf(command.OutOrStdout(), "Availability %s saved for %s. %s\n", strings.ReplaceAll(mode, "_", "-"), machine.Alias, availabilityPending(policy.Status))
 		}
 		return nil
 	}}
@@ -252,6 +265,6 @@ func reportMachineRevoked(command *cobra.Command, jsonOutput bool, id, alias, ou
 		fmt.Fprintf(command.OutOrStdout(), "Machine %s (%s) is already disconnected.\n", alias, id)
 		return nil
 	}
-	fmt.Fprintf(command.OutOrStdout(), "Disconnected machine %s (%s).\nIf this machine was lost or compromised, rotate ENV keys.\n", alias, id)
+	fmt.Fprintf(command.OutOrStdout(), "Disconnected machine %s (%s).\nIf this machine was lost or compromised, rotate your ENV keys with `pb env rotate`.\n", alias, id)
 	return nil
 }

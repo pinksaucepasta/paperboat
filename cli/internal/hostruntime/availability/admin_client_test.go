@@ -6,8 +6,8 @@ import (
 	"time"
 )
 
-// Restored from 5de27f71b6 availability_windows_test.go (report §4 T2): NewHostClient must refuse a
-// non-positive timeout instead of building a client whose every Apply is born expired.
+// NewHostClient refuses a non-positive timeout instead of building a client whose every Apply is
+// born expired.
 func TestNewHostClientRejectsNonPositiveTimeouts(t *testing.T) {
 	for _, timeout := range []time.Duration{0, -time.Second} {
 		client, err := NewHostClient("", timeout)

@@ -5,7 +5,7 @@ import 'package:flutter/services.dart';
 
 import '../state/settings.dart';
 
-/// Material 3 motion tokens (UX reference §3). One place for durations and curves.
+/// Material 3 motion tokens. One place for durations and curves.
 abstract final class Motion {
   static const short2 = Duration(milliseconds: 100);
   static const short3 = Duration(milliseconds: 150);
@@ -32,7 +32,29 @@ abstract final class Motion {
       reduced(context) ? Duration.zero : duration;
 }
 
-/// Best-effort haptics behind the Settings switch (UX reference §3 map).
+/// [AnimatedSize] that is left out while animations are off: with a zero duration it throws when its child changes
+/// size.
+class MotionSize extends StatelessWidget {
+  const MotionSize({
+    super.key,
+    this.alignment = Alignment.center,
+    required this.child,
+  });
+
+  final AlignmentGeometry alignment;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => Motion.reduced(context)
+      ? child
+      : AnimatedSize(
+          duration: Motion.short4,
+          alignment: alignment,
+          child: child,
+        );
+}
+
+/// Best-effort haptics behind the Settings switch.
 /// Never awaited on the UI path.
 class Haptics {
   const Haptics(this._settings);

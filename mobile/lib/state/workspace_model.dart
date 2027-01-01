@@ -27,6 +27,9 @@ class WorkspaceModel extends ChangeNotifier {
   String? _notice;
   Completer<void>? _awaiting;
 
+  /// Waited for before a switch asked for here: what still belongs to the workspace in use is finished.
+  Future<void> Function()? beforeSwitch;
+
   /// Called after every change of workspace, before listeners hear of it: the models drop and reload their lists.
   VoidCallback? onSwitched;
 
@@ -50,7 +53,7 @@ class WorkspaceModel extends ChangeNotifier {
     try {
       final list = await _core.workspaces();
       items = list.items;
-      current = _byId(list.current) ?? current;
+      current = byId(list.current) ?? current;
       state = LoadState.ready;
       error = null;
     } catch (e) {
@@ -64,6 +67,7 @@ class WorkspaceModel extends ChangeNotifier {
 
   /// Switches to [id] and returns when the app shows it. Throws what `workspace.set` throws.
   Future<void> switchTo(String id) async {
+    await beforeSwitch?.call();
     final waiting = _awaiting = Completer<void>();
     final before = generation;
     try {
@@ -83,8 +87,11 @@ class WorkspaceModel extends ChangeNotifier {
     }
   }
 
-  /// Adds a sentence to the message shown once at Home after this switch.
-  void addNotice(String text) => _notice = [?_notice, text].join(' ');
+  /// Adds a sentence to the message shown once at Home.
+  void addNotice(String text) {
+    _notice = [?_notice, text].join(' ');
+    notifyListeners();
+  }
 
   void onEvent(WorkspaceEvent e) {
     _apply(e.id, e.name, e.message, e.error);
@@ -93,7 +100,7 @@ class WorkspaceModel extends ChangeNotifier {
   }
 
   void _apply(String id, String name, String? message, String? error) {
-    final known = _byId(id);
+    final known = byId(id);
     current = Workspace(
       id: id,
       name: name.isEmpty ? known?.name ?? '' : name,
@@ -109,7 +116,7 @@ class WorkspaceModel extends ChangeNotifier {
     notifyListeners();
   }
 
-  Workspace? _byId(String id) {
+  Workspace? byId(String id) {
     for (final w in items) {
       if (w.id == id) return w;
     }

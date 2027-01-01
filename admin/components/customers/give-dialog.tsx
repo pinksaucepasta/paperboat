@@ -44,7 +44,7 @@ export function GiveDialog({
   const [amount, setAmount] = useState("")
   const [until, setUntil] = useState("")
   const now = useNow()
-  const products = useAllPages<Product>("/v1/admin/billing/products", "products")
+  const products = useAllPages<Product>("/v1/admin/billing/products")
   const plans = (products.data ?? []).filter((p) => p.active && p.catalog_type === `${scope}_subscription`)
   const plan = product || (plans[0]?.code ?? "")
   const ends = futureTime(until, now)
@@ -66,6 +66,7 @@ export function GiveDialog({
       target={workspace}
       reason
       submitLabel="Give"
+      pendingLabel="Giving…"
       valid={valid}
       run={(h) =>
         what === "plan"
@@ -96,12 +97,7 @@ export function GiveDialog({
           ...Object.entries(limitNames)
             .filter(([kind]) => team || kind !== "seats")
             .map(([value, label]) => ({ value, label: `Another limit: ${label}` })),
-          ...(team
-            ? [
-                { value: "sso", label: "SSO" },
-                { value: "scim", label: "SCIM" },
-              ]
-            : []),
+          ...(team ? [{ value: "saml", label: "SAML" }] : []),
         ]}
       />
       {what === "plan" ? (

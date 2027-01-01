@@ -14,8 +14,8 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
 )
 
-// P7 review (high): a root/update another account could write (created first by a login user, or opened up) is
-// refused: nothing is staged, kept or restored from it. Before, MkdirAll succeeded silently and pb.previous plus
+// A root/update another account could write (created first by a login user, or opened up) is
+// refused: nothing is staged, kept or restored from it. MkdirAll alone would succeed silently and pb.previous plus
 // pending.json became attacker input to a root "restore".
 func TestUpdateRefusesAStateDirOthersCanWrite(t *testing.T) {
 	h := setup(t, oldVersion)
@@ -65,8 +65,8 @@ func TestUpdateRefusesALinkedStateDir(t *testing.T) {
 	}
 }
 
-// P7 DeepSeek review: when the start count cannot be written (full or read-only root/update), the start rolls
-// back; before, the count never reached 2 and a crashing binary restarted forever.
+// When the start count cannot be written (full or read-only root/update), the start rolls
+// back; otherwise the count never reaches 2 and a crashing binary restarts forever.
 func TestEarlyStartRollsBackWhenTheCountCannotBeKept(t *testing.T) {
 	h := setup(t, oldVersion)
 	if _, err := New(h.deps).Now(context.Background()); err != nil {
@@ -87,7 +87,7 @@ func TestEarlyStartRollsBackWhenTheCountCannotBeKept(t *testing.T) {
 	}
 }
 
-// P7 DeepSeek review: an install directory the updater cannot write is a local fault, not an invalid release.
+// An install directory the updater cannot write is a local fault, not an invalid release.
 func TestStagingFailureIsNotAnInvalidRelease(t *testing.T) {
 	h := setup(t, oldVersion)
 	dir := filepath.Dir(h.binary)

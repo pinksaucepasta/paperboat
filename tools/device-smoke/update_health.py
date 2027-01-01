@@ -1,6 +1,5 @@
 """After an update: `pb doctor` is healthy, its machine_guard_version check passes, and every installed Paperboat
-component runs the expected version (the coordinator's 11-27 order; the physical Mac's `pb update --from` .21 -> dev left
-the guard on .21).
+component runs the expected version (an update can leave the guard on the old one).
 
 Versions: `pb --version` and `pb update status` (cli_version, runtime_version) name the expected version. Components:
 every running Paperboat service process (Linux: paperboatd.service; macOS: the paperboatd launchd

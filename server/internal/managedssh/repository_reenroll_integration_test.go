@@ -20,8 +20,7 @@ func TestSQLRepositoryHostKeysMoveToTheMachineThatReplacedARetiredRecord(t *test
 }
 
 // An OFFLINE record keeps its host keys and its record: it may only be cut off from Paperboat (offline until
-// revoked), and host keys do not prove the same computer, since cloned images share them. Two hosted macOS runners
-// from one image replaced each other's record whenever one was offline (staging 2026-11-12). The newcomer is
+// revoked), and host keys do not prove the same computer, since cloned images share them. The newcomer is
 // refused as "in use"; a reinstall replaces explicitly (pb reset, replaces_machine_id).
 func TestSQLRepositoryHostKeysStayWithAnOfflineRecordOfTheSameAccount(t *testing.T) {
 	hostKeysMoveToTheReplacement(t, "offline", false)

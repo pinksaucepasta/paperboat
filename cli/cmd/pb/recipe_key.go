@@ -34,8 +34,8 @@ func recipeMachineEnvironment(ctx context.Context, command *cobra.Command) (map[
 	}
 	state, err := client.RecipeMachine(ctx)
 	if errors.Is(err, api.ErrUnauthenticated) {
-		// A bare 401 is also what a server swap answers for a while; the refresh's answer (invalid_grant for
-		// a revoked recipe session) is final, so `pb env hook --install --system` can drop the values (P-21).
+		// A bare 401 is also what a server swap answers for a while; the refresh's answer (invalid_grant for a revoked recipe
+		// session) is final, so `pb env hook --install --system` can drop the values.
 		if d, depsErr := buildDeps(actionContext(command, nil)); depsErr == nil {
 			if refresher, ok := d.auth.(interface {
 				Refresh() (config.Credential, error)

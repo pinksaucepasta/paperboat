@@ -164,7 +164,7 @@ func TestAddingTheSameComputerAgainRemovesItsRetiredRecordAndKeepsTheName(t *tes
 	}
 }
 
-// F1-09/F1-10: pb reset no longer removes the old record; pb pair replaces it only after the new machine
+// pb reset does not remove the old record; pb pair replaces it only after the new machine
 // works. The replacement takes the old local address and exact name in one transaction, even while the old
 // record still looks live, a retry is a no-op, and another account's record is never touched.
 func TestReplaceMachineCutsOverToTheVerifiedNewRecordAndKeepsTheAddress(t *testing.T) {

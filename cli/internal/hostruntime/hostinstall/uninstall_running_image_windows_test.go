@@ -15,9 +15,8 @@ import (
 	"golang.org/x/sys/windows"
 )
 
-// Restored from main 15fc66e584 (purge_running_image_windows_test.go, remove_running_image_windows_test.go) onto the
-// one-service Uninstall: terminateInstalledProcesses ends what runs from the installed pb.exe, removeOwnedTree removes
-// the tree and leaves a file still in use to the next restart.
+// terminateInstalledProcesses ends what runs from the installed pb.exe; removeOwnedTree removes the
+// tree and leaves a file still in use to the next restart.
 
 // TestHelperStaysRunningUntilStdinCloses is the program the tests below start from a copy of this test binary: a
 // running pb.exe whose image Windows will not delete.
@@ -112,9 +111,8 @@ func requireElevatedForOwnedTree(t *testing.T) {
 	}
 }
 
-// Windows Sandbox, 2026-11-10: an old `pb login` kept running from the install; the uninstall removed the install
-// root before ending it, got "Access is denied" and reported failure with most of the product left. Ended first, the
-// root goes at once and nothing is left to the restart.
+// An old `pb login` still running from the install is ended before the root is removed, so the
+// removal does not fail with "Access is denied".
 func TestUninstallEndsARunningImageBeforeRemovingItsRoot(t *testing.T) {
 	requireElevatedForOwnedTree(t)
 	root := filepath.Join(longPathTempDir(t), "Paperboat")
@@ -201,9 +199,8 @@ func TestInstalledImageStillInUseIsDeletedAtRestart(t *testing.T) {
 	}
 }
 
-// Security review, 2026-11-10: a process ID read from a snapshot can be reused by another program before it is
-// opened. Only a process whose image, read through the handle that ends it, is the installed pb.exe is ended: one
-// with the same file name elsewhere is not.
+// A process ID from a snapshot can be reused before it is opened. Only a process whose image, read
+// through the handle that ends it, is the installed pb.exe is ended.
 func TestInstalledProcessWithAnotherImageIsNotEnded(t *testing.T) {
 	base := longPathTempDir(t)
 	image := filepath.Join(base, "running", "pb.exe")
@@ -221,4 +218,21 @@ func TestInstalledProcessWithAnotherImageIsNotEnded(t *testing.T) {
 		t.Fatal(err)
 	}
 	waitImageExited(t, exited)
+}
+
+// pb install and an update move a running pb.exe aside; the sessions process started from it keeps running from the
+// new name and must still be ended by an uninstall.
+func TestUninstallEndsAPBThatWasMovedAside(t *testing.T) {
+	bin := filepath.Join(longPathTempDir(t), "bin")
+	for _, aside := range []string{".pb.exe.pb-install-previous", "pb.old-2026.12.28.1.exe"} {
+		image := filepath.Join(bin, "pb.exe")
+		exited, _ := startRunningImage(t, image)
+		if err := os.Rename(image, filepath.Join(bin, aside)); err != nil {
+			t.Fatal(err)
+		}
+		if err := terminateInstalledProcesses(image); err != nil {
+			t.Fatal(err)
+		}
+		waitImageExited(t, exited)
+	}
 }

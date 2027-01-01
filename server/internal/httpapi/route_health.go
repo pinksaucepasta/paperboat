@@ -11,9 +11,9 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/supportreport"
 )
 
-// Route health: a route that keeps failing or answering slowly reports itself. On 2026-12-01 GET /v1/usage timed out
-// on 17 of 18 calls and nothing alerted. A route is unhealthy when, over one window with enough requests, more than
-// routeHealthBadPercent of them were server errors or slow. It is reported once, and once more when it recovers.
+// Route health: a route that keeps failing or answering slowly reports itself. A route is unhealthy when, over one
+// window with enough requests, more than routeHealthBadPercent of them were server errors or slow. It is reported
+// once, and once more when it recovers.
 const (
 	routeHealthWindow      = 5 * time.Minute
 	routeHealthSlow        = 3 * time.Second

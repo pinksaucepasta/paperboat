@@ -66,11 +66,20 @@ type childAccount struct {
 	Shell  string
 }
 
+// accountGone: the recorded login user was deleted, or its name now has another uid.
+type accountGone struct{ error }
+
+func (e accountGone) Unwrap() error { return e.error }
+
 // lookupChildAccount resolves the recorded login user and checks it still has the recorded uid.
 func lookupChildAccount(record statedir.Install) (childAccount, error) {
 	account, err := user.Lookup(record.LoginUser)
 	if err != nil {
-		return childAccount{}, fmt.Errorf("the login user %s does not exist on this computer: %w", record.LoginUser, err)
+		missing := fmt.Errorf("the login user %s does not exist on this computer: %w", record.LoginUser, err)
+		if unknown := user.UnknownUserError(""); errors.As(err, &unknown) {
+			return childAccount{}, accountGone{missing}
+		}
+		return childAccount{}, missing
 	}
 	uid, uidErr := strconv.ParseUint(account.Uid, 10, 32)
 	gid, gidErr := strconv.ParseUint(account.Gid, 10, 32)
@@ -78,7 +87,7 @@ func lookupChildAccount(record statedir.Install) (childAccount, error) {
 		return childAccount{}, err
 	}
 	if record.UID >= 0 && uint64(record.UID) != uid {
-		return childAccount{}, paperboatdRefusal(fmt.Sprintf("the login user %s now has uid %d, not the recorded %d: an administrator can run pb set --user %s", record.LoginUser, uid, record.UID, record.LoginUser))
+		return childAccount{}, accountGone{paperboatdRefusal(fmt.Sprintf("the login user %s now has uid %d, not the recorded %d: an administrator can run pb set --user %s", record.LoginUser, uid, record.UID, record.LoginUser))}
 	}
 	groups := []uint32{uint32(gid)}
 	if ids, err := account.GroupIds(); err == nil {
@@ -171,7 +180,7 @@ func accountRecord(name string, current statedir.Install) (statedir.Install, err
 }
 
 // childSysProcAttr is the full identity drop for a child: uid, gid and the account's supplementary groups (Go calls
-// setgroups because NoSetGroups is false; macOS keeps the first 16, see statedir.CredentialGroups), in a new session. A paperboatd that is not root runs the
+// setgroups because NoSetGroups is false; macOS keeps the first 16; statedir.StartAs is for an account with more), in a new session. A paperboatd that is not root runs the
 // child as itself: it may not call setgroups, and the child already is its own account.
 func childSysProcAttr(account childAccount, root bool) *syscall.SysProcAttr {
 	attr := &syscall.SysProcAttr{Setsid: true}
@@ -210,6 +219,11 @@ func (p *unixPlatform) command(ctx context.Context, record statedir.Install, ext
 	command.Dir = account.Home
 	command.Stdout, command.Stderr = p.stdout, p.stderr
 	command.SysProcAttr = childSysProcAttr(account, p.root)
+	if startAs := statedir.StartAs(account.UID, account.GID, account.Name, account.Groups); p.root && startAs != "" {
+		command.SysProcAttr.Credential = nil // the child leaves root itself, first thing in main
+		command.Dir = "/"                    // and enters its home after that: root may not enter one on a network drive
+		command.Env = append(command.Env, startAs)
+	}
 	// Cancelling ctx ends the child's whole process group (Setsid makes it the leader), helpers included, and Wait
 	// gives up on output pipes a leftover process still holds.
 	command.Cancel = func() error { return syscall.Kill(-command.Process.Pid, syscall.SIGKILL) }
@@ -219,7 +233,7 @@ func (p *unixPlatform) command(ctx context.Context, record statedir.Install, ext
 
 // PrepareDirs creates Base, root/ and RunDir() (root's: an existing one owned by another account or a link is
 // refused, never adopted) and creates or fchowns user/ and RunDir()/user to the login user through an fd opened
-// without following links. Nothing inside user/ is touched (AMENDMENT 1 A6, B8). A user/ or RunDir()/user owned by
+// without following links. Nothing inside user/ is touched. A user/ or RunDir()/user owned by
 // another account (a set-user cut short before the record changed) is parked, never adopted.
 func (p *unixPlatform) PrepareDirs(record statedir.Install) error {
 	if err := p.prepareRootSide(); err != nil {
@@ -308,7 +322,7 @@ func ensureDirByFD(path string, mode os.FileMode, uid, gid int, adopt bool) erro
 	return nil
 }
 
-// unixHost is a running host child and paperboatd's end of its pipe (fd 3 in the child, AMENDMENT 1 A1). The
+// unixHost is a running host child and paperboatd's end of its pipe (fd 3 in the child). The
 // child writes "ready\n" once it serves (daemoncmd hostChildReady); closing the pipe tells it to exit.
 type unixHost struct {
 	command  *exec.Cmd
@@ -332,8 +346,7 @@ func (h *unixHost) Leads(pid int) bool {
 
 // AnswerSessions writes paperboatd's answer to a sessions request; a host child that does not read within
 // sessionsAnswerLimit does not hold paperboatd. The deadline is cleared after the write: left set, it failed the
-// "retire" line of the next install (canary-t 2026-12-17: "telling the host child to hand over failed: write unix
-// @->@: i/o timeout"), and the new host child's handover failed.
+// "retire" line of the next install, and the new host child's handover failed.
 func (h *unixHost) AnswerSessions(err error) error {
 	if deadlineErr := h.channel.SetWriteDeadline(time.Now().Add(sessionsAnswerLimit)); deadlineErr != nil {
 		return deadlineErr
@@ -406,7 +419,7 @@ func waitGroupGone(group int, limit time.Duration) error {
 }
 
 // StartHost starts `pb daemon __host` as the login user with the pipe as fd 3 and, on a first container start,
-// the enrollment credential on stdin (AMENDMENT 1 A4).
+// the enrollment credential on stdin.
 func (p *unixPlatform) StartHost(ctx context.Context, record statedir.Install, enrollment []byte) (supervisor.HostChild, error) {
 	parent, child, err := hostservice.NewChannel()
 	if err != nil {
@@ -490,7 +503,7 @@ func (p *unixPlatform) readChannel(host *unixHost) {
 
 // StartSessions runs `pb daemon __sessions` as the login user in its own session and does not wait: the unit stops
 // only paperboatd (KillMode=process, AbandonProcessGroup), so terminals survive a restart or update. A second copy
-// exits 3 on its own lock (AMENDMENT 1 B10); paperboatd never probes the sessions child itself.
+// exits 3 on its own lock; paperboatd never probes the sessions child itself.
 func (p *unixPlatform) StartSessions(ctx context.Context, record statedir.Install) error {
 	command, err := p.command(context.Background(), record, nil, "daemon", "__sessions")
 	if err != nil {
@@ -515,14 +528,22 @@ func (p *unixPlatform) StopSessions(ctx context.Context, record statedir.Install
 	ctx, cancel := context.WithTimeout(ctx, sessionsStopLimit)
 	defer cancel()
 	command, err := p.command(ctx, record, nil, "daemon", "__sessions", "--stop")
+	if gone := (accountGone{}); errors.As(err, &gone) {
+		return nil // nothing to stop, as for the uninstall (hostinstall.ErrLoginUserGone)
+	}
 	if err != nil {
 		return err
 	}
-	return command.Run()
+	said := &limitedBuffer{limit: 4 << 10}
+	command.Stderr = io.MultiWriter(p.stderr, said)
+	if err := command.Run(); err != nil {
+		return fmt.Errorf("pb daemon __sessions --stop: %w: %s", err, bytes.TrimSpace(said.Bytes()))
+	}
+	return nil
 }
 
 // RunUserDir runs `pb daemon __userdir <op>` as the login user and returns its stdout (bounded). paperboatd never
-// works inside user/ itself (AMENDMENT 1 B8).
+// works inside user/ itself.
 func (p *unixPlatform) RunUserDir(ctx context.Context, record statedir.Install, op string, stdin []byte) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(ctx, userDirLimit)
 	defer cancel()
@@ -647,7 +668,7 @@ func (p *unixPlatform) KeepAwake(ctx context.Context, on bool) error {
 	return p.keepAwake.Apply(ctx, mode)
 }
 
-// Restart replaces this paperboatd in place (same PID: a container's PID 1 survives, AMENDMENT 1 A3). The host
+// Restart replaces this paperboatd in place (same PID: a container's PID 1 survives). The host
 // child's pipe and the lock are close-on-exec: the child sees EOF and exits; the sessions child stays. Under systemd
 // (paperboatd.service is Type=notify) it exits instead and Restart=always starts the new binary: only a process
 // systemd starts gets the machine guard's sockets back from the descriptor store, an exec'd one would drop them.
@@ -693,7 +714,7 @@ func containerControlURL(environ func(string) string) (string, error) {
 }
 
 // readOrCreateInstall reads root/install.json. Without one, a start with no service manager (a container,
-// --foreground, or user mode) records the starting account from its own environment (AMENDMENT 1 A4); a system
+// --foreground, or user mode) records the starting account from its own environment; a system
 // install without a record refuses: only the installer writes it.
 func readOrCreateInstall(createAllowed bool, environ func(string) string) (statedir.Install, error) {
 	record, err := statedir.ReadInstall()
@@ -850,7 +871,7 @@ func newUnixPlatform(executable string, root, container bool, stdout, stderr io.
 	return platform
 }
 
-// --- platformHooks: lock, root dirs, install record, user dirs, then the pending update (P7 review order) ---
+// --- platformHooks: lock, root dirs, install record, user dirs, then the pending update ---
 
 func (p *unixPlatform) output() (io.Writer, io.Writer) { return p.stdout, p.stderr }
 
@@ -921,8 +942,8 @@ const PairingFollowsEnv = "PAPERBOAT_PAIRING_FOLLOWS"
 
 // containerStartReady is a container's start check (the foreground supervisor's before paperboatd): the runtime
 // state root can be created, and a machine that is not enrolled yet has a token to enroll with. Without it a host
-// child that cannot start was restarted forever. A command that started the service to pair or reset through it says so
-// (PairingFollowsEnv). Same account only: paperboatd never opens another user's state (B8).
+// child that cannot start is restarted forever. A command that started the service to pair or reset through it says so
+// (PairingFollowsEnv). Same account only: paperboatd never opens another user's state.
 func containerStartReady(environ func(string) string) error {
 	root := helperconfig.RuntimeRoot()
 	if err := os.MkdirAll(root, 0o700); err != nil {

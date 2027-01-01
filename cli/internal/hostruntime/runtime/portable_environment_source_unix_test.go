@@ -166,7 +166,7 @@ func TestProductionEnvironmentKeyCustodySurvivesDesktopToService(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Setenv("DBUS_SESSION_BUS_ADDRESS", address.Text())
-	// A login keyring locked over SSH cannot be used without a prompt (oracle 12-07): it must read as unavailable.
+	// A login keyring locked over SSH cannot be used without a prompt: it must read as unavailable.
 	locked, err := prop.Export(bus, "/org/freedesktop/secrets/collection/login", prop.Map{"org.freedesktop.Secret.Collection": {"Locked": &prop.Prop{Value: true, Writable: true}}})
 	if err != nil {
 		t.Fatal(err)

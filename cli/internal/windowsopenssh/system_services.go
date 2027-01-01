@@ -2,12 +2,10 @@ package windowsopenssh
 
 import "strings"
 
-// systemServices are the OpenSSH package's own services. Its installer (winget installs the same MSI) re-points an
-// existing sshd service at %ProgramFiles%\OpenSSH\sshd.exe, starts it and sets ssh-agent to start automatically
-// (openssh-portable contrib/win32/install/server.wxs: ServiceInstall Name="sshd", Start="install"). The administrator's
-// firewall rule names the System32 binary, so port 22 then matched only the installer's Private-only rule and SSH to
-// the machine timed out on a Public network (Azure Windows Server 2022, 2026-12-14). Paperboat's own sshd listens on
-// loopback only and needs no firewall rule, so the package install must leave these services as it found them.
+// systemServices are the OpenSSH package's own services. Its installer re-points an existing sshd service at its own
+// binary, starts it and sets ssh-agent to start automatically; the administrator's firewall rule names the System32
+// binary, so SSH on port 22 would then time out on a Public network. Paperboat's sshd listens on loopback only, so the
+// package install must leave these services as it found them.
 var systemServices = []string{"sshd", "ssh-agent"}
 
 // serviceState is the part of a service an installer may change and keepServices puts back.

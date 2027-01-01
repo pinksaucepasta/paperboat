@@ -19,6 +19,7 @@ import (
 	"github.com/coder/websocket"
 	"github.com/pinksaucepasta/paperboat/relay/nodetls"
 	"github.com/pinksaucepasta/paperboat/shared/diagnosticlog"
+	"github.com/pinksaucepasta/paperboat/shared/httptransport"
 	"github.com/pinksaucepasta/paperboat/shared/safego"
 	//paperboat:allow-source-policy tailscale-import owner=peer-networking reason=wss-fallback-carrier-client
 	"tailscale.com/derp"
@@ -41,8 +42,11 @@ type WSSClientConfig struct {
 	RenewCredential func(context.Context) (string, error) // nil uses Credential for live renewals
 	Namespace       [32]byte
 	GenerationDisco key.DiscoPublic
-	Connected       func()                  // ClientConfig.Connected
-	Outdated        func(generation uint64) // ClientConfig.Outdated
+	Process         Process                                                   // ClientConfig.Process
+	PeerProcess     func(peer key.NodePublic, b []byte) Process               // ClientConfig.PeerProcess
+	Accept          func(peer key.NodePublic, process Process, b []byte) bool // ClientConfig.Accept
+	Gone            func(peer key.NodePublic, process Process)                // ClientConfig.Gone
+	Outdated        func(generation uint64)                                   // ClientConfig.Outdated
 	Proxy           func(*http.Request) (*url.URL, error)
 	// Tunnel, when set, opens the relay's carrier tunnel (shared/carriertunnel) through the edge's public HTTPS: tried
 	// after the direct dial fails for a reason other than a relay decision. The same pinned TLS, upgrade and frames
@@ -196,6 +200,9 @@ func (c *WSSClient) ensure(ctx context.Context) (*wssClientConn, error) {
 		return nil, err
 	}
 	_ = nc.SetDeadline(time.Now().Add(5 * time.Second))
+	if err = writeProcess(nc, c.config.Process); err != nil {
+		return fail(err)
+	}
 	if err = writeAuthRequest(nc, parts, c.config.Namespace, c.config.GenerationDisco); err != nil {
 		return fail(err)
 	}
@@ -215,9 +222,6 @@ func (c *WSSClient) ensure(ctx context.Context) (*wssClientConn, error) {
 	cc.workers.Add(2)
 	go c.read(cc)
 	go c.refresh(cc)
-	if c.config.Connected != nil {
-		go func() { defer safego.Report(); c.config.Connected() }()
-	}
 	return cc, nil
 }
 
@@ -263,8 +267,15 @@ func (c *WSSClient) dial(ctx context.Context) (*websocket.Conn, *http.Response, 
 		}
 	}
 	transport := &http.Transport{Proxy: proxy, TLSClientConfig: direct, ForceAttemptHTTP2: false}
-	if parseErr == nil && c.config.DialAddress != "" {
-		transport.DialContext = dialInstead(parsed.Host, c.config.DialAddress)
+	if host, _, err := net.SplitHostPort(c.config.DialAddress); parseErr == nil && err == nil {
+		asked := *parsed
+		asked.Scheme = "https"
+		if net.ParseIP(host) != nil {
+			transport.DialContext = dialInstead(parsed.Host, c.config.DialAddress)
+		} else if via, _ := proxy(&http.Request{Method: http.MethodGet, URL: &asked, Host: asked.Host, Header: http.Header{}}); via == nil {
+			// No verified address from the server: the one the name last verified at, as every other dial to it.
+			transport.DialTLSContext = httptransport.CachedDialTLS((&net.Dialer{}).DialContext, direct)
+		}
 	}
 	ws, response, err := websocket.Dial(directCtx, c.config.URL, &websocket.DialOptions{HTTPClient: &http.Client{Transport: transport}, Subprotocols: []string{WSSSubprotocol}, CompressionMode: websocket.CompressionDisabled})
 	transport.CloseIdleConnections()
@@ -397,7 +408,7 @@ func (c *WSSClient) Send(k key.NodePublic, b []byte) error {
 	if err != nil {
 		return err
 	}
-	return cc.frame(framePacket, encodeControl(packet{peer: k, data: b}))
+	return cc.frame(framePacket, encodeControl(packetTo(k, b, false, c.config.PeerProcess)))
 }
 func (c *WSSClient) SendControl(k key.NodePublic, b []byte) error {
 	if len(b) == 0 || len(b) > MaxPacket {
@@ -407,34 +418,33 @@ func (c *WSSClient) SendControl(k key.NodePublic, b []byte) error {
 	if err != nil {
 		return err
 	}
-	return cc.frame(frameControl, encodeControl(packet{peer: k, data: b, control: true}))
+	return cc.frame(frameControl, encodeControl(packetTo(k, b, true, c.config.PeerProcess)))
 }
 func (c *WSSClient) RecvDetail() (derp.ReceivedMessage, int, error) {
 	cc, err := c.ensure(c.ctx)
 	if err != nil {
 		return nil, 0, err
 	}
-	select {
-	case <-c.ctx.Done():
-		return nil, cc.generation, ErrClosed
-	case <-cc.ctx.Done():
-		cc.errMu.Lock()
-		ended := cc.err
-		cc.errMu.Unlock()
-		if ended == nil {
-			ended = classifyWSS(context.Cause(cc.ctx))
-		}
-		if rememberRefusal(ended) {
-			c.mu.Lock()
-			if c.refusal == nil {
-				c.refusal, c.refusedToken = ended, cc.token
-			}
-			c.mu.Unlock()
-		}
-		return nil, cc.generation, ended
-	case p := <-cc.receive:
+	if p, ok := accepted(cc.receive, c.config.Accept, c.ctx.Done(), cc.ctx.Done()); ok {
 		return derp.ReceivedPacket{Source: p.peer, Data: p.data}, cc.generation, nil
 	}
+	if c.ctx.Err() != nil {
+		return nil, cc.generation, ErrClosed
+	}
+	cc.errMu.Lock()
+	ended := cc.err
+	cc.errMu.Unlock()
+	if ended == nil {
+		ended = classifyWSS(context.Cause(cc.ctx))
+	}
+	if rememberRefusal(ended) {
+		c.mu.Lock()
+		if c.refusal == nil {
+			c.refusal, c.refusedToken = ended, cc.token
+		}
+		c.mu.Unlock()
+	}
+	return nil, cc.generation, ended
 }
 func (*WSSClient) NotePreferred(bool) {}
 func (c *WSSClient) SendPong(data [8]byte) error {
@@ -519,6 +529,15 @@ func (c *WSSClient) read(cc *wssClientConn) {
 			}
 			if c.config.Outdated != nil {
 				c.config.Outdated(binary.BigEndian.Uint64(b))
+			}
+		case frameGone:
+			peer, process, e := decodeGone(b)
+			if e != nil {
+				final = e
+				return
+			}
+			if c.config.Gone != nil {
+				c.config.Gone(peer, process)
 			}
 		case framePong:
 			if len(b) != 8 {

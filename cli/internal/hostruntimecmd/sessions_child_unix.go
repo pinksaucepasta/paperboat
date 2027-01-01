@@ -5,11 +5,13 @@ package hostruntimecmd
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"syscall"
 	"time"
 
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/hostinstall"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/sessionowner"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/usermode"
 )
@@ -53,6 +55,18 @@ func currentSessionsAccount() (sessionsAccount, error) {
 		shell = resolved
 	}
 	return sessionsAccount{uid: os.Geteuid(), gid: os.Getegid(), home: filepath.Clean(home), shell: shell}, nil
+}
+
+// stopUnlistedSessions ends this account's `daemon __sessions` processes of the pb at executable.
+func stopUnlistedSessions(ctx context.Context, executable string) error {
+	pids, err := hostinstall.SessionsProcesses(ctx, executable, os.Geteuid())
+	errs := []error{err}
+	for _, pid := range pids {
+		if err := stopSessionsProcess(ctx, pid); err != nil {
+			errs = append(errs, fmt.Errorf("ending the terminals process %d failed: %w", pid, err))
+		}
+	}
+	return errors.Join(errs...)
 }
 
 // stopSessionsProcess asks one owner to end (SIGTERM), then kills it after the limit.

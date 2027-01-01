@@ -1,7 +1,7 @@
 import 'package:flutter/gestures.dart';
 import 'package:material_ui/material_ui.dart';
 
-/// Opens the navigation drawer on a swipe to the right that starts in the left half of [child], as Slack and Gmail do.
+/// Opens the navigation drawer on a swipe to the right that starts in the left half of [child].
 /// Flutter's own drawer swipe covers only the first 20 dp, which Android's back gesture takes for itself. What scrolls
 /// sideways inside [child] keeps its swipes, and a swipe to the left is never claimed here.
 class DrawerSwipe extends StatefulWidget {

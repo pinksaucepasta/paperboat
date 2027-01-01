@@ -51,13 +51,13 @@ func TestMain(m *testing.M) {
 			panic(err)
 		}
 	}
-	// adrg/xdg read the environment when the package loaded, before this ran: without a reload macOS kept the real
-	// ~/Library/Application Support, and a Mac with Paperboat installed failed sign-in tests on its own identity store.
+	// adrg/xdg reads the environment when the package loads: without a reload macOS keeps the real
+	// ~/Library/Application Support.
 	xdg.Reload()
 	testPrivateRoot = private
 	// The test-only local root moves statedir (the work socket and its state, the machine config) and, on Windows,
 	// LocalAppData and both per-user pipe names; a test that needs its own sets PAPERBOAT_TEST_LOCAL_ROOT itself.
-	// Inline of the deleted localtestroot.Isolate: a private directory, pointed at by EnvName, removed at the end.
+	// A private directory, pointed at by EnvName, removed at the end.
 	localRoot, err := os.MkdirTemp("", "pb-local-root-")
 	if err != nil {
 		panic(err)

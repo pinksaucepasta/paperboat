@@ -1,0 +1,155 @@
+//go:build windows
+
+package hostinstall
+
+import (
+	"context"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"golang.org/x/sys/windows"
+)
+
+const (
+	helperModeArg      = "covr3win04-helper-mode"
+	helperResultArg    = "covr3win04-helper-result"
+	helperModeRecord   = "record"
+	helperModeFailLong = "fail-long"
+	helperSentinel     = "SENTINEL_BEYOND_256"
+)
+
+// helperFail reports a record-mode helper failure through the result file named in argv: a
+// child started with SysProcAttr.Token gets no usable inherited stdio. The file is under the parent's
+// t.TempDir, writable by this user under the unelevated token.
+func helperFail(resultPath, step string, err error, code int) {
+	if resultPath != "" {
+		_ = os.WriteFile(resultPath, []byte(fmt.Sprintf("step=%s err=%v\n", step, err)), 0o600)
+	}
+	os.Exit(code)
+}
+
+// TestRunUnelevatedHelper is a re-exec helper: without the mode argument it returns
+// silently. Under runUnelevated it records this child's token facts, or prints a line past the
+// truncation bound and exits 1. Mode and result ride in argv after "--": the child's environment is
+// built from the token user's profile. Record mode opens a real token handle, because querying the
+// GetCurrentProcessToken pseudo handle fails in this child with ERROR_INVALID_HANDLE.
+func TestRunUnelevatedHelper(t *testing.T) {
+	var mode, resultPath string
+	for _, arg := range os.Args[1:] {
+		if value, ok := strings.CutPrefix(arg, helperModeArg+"="); ok {
+			mode = value
+		}
+		if value, ok := strings.CutPrefix(arg, helperResultArg+"="); ok {
+			resultPath = value
+		}
+	}
+	if mode == "" {
+		return
+	}
+	if mode == helperModeFailLong {
+		fmt.Fprint(os.Stdout, strings.Repeat("A", 300)+helperSentinel+"\n")
+		os.Exit(1)
+	}
+	var token windows.Token
+	if err := windows.OpenProcessToken(windows.CurrentProcess(), windows.TOKEN_QUERY|windows.TOKEN_DUPLICATE, &token); err != nil {
+		helperFail(resultPath, "open-process-token", err, 3)
+	}
+	user, err := token.GetTokenUser()
+	if err != nil {
+		helperFail(resultPath, "token-user", err, 3)
+	}
+	administrators, err := windows.CreateWellKnownSid(windows.WinBuiltinAdministratorsSid)
+	if err != nil {
+		helperFail(resultPath, "administrators-sid", err, 3)
+	}
+	var impersonation windows.Token
+	if err := windows.DuplicateTokenEx(token, windows.TOKEN_QUERY, nil, windows.SecurityIdentification, windows.TokenImpersonation, &impersonation); err != nil {
+		helperFail(resultPath, "duplicate-token", err, 3)
+	}
+	member, err := impersonation.IsMember(administrators)
+	impersonation.Close()
+	if err != nil {
+		helperFail(resultPath, "is-member", err, 3)
+	}
+	record := fmt.Sprintf("elevated=%t admin=%t sid=%s\n", token.IsElevated(), member, user.User.Sid.String())
+	if err := os.WriteFile(resultPath, []byte(record), 0o600); err != nil {
+		helperFail(resultPath, "write-result", err, 4)
+	}
+	_ = token.Close()
+	os.Exit(0)
+}
+
+// The helper child of runUnelevated runs unelevated as this account: not
+// elevated, not an acting Administrator, same user SID as the parent. On an
+// unelevated runner a dropped Token field is indistinguishable, so this
+// needs the win-test-exec elevated pass to prove the drop (see the
+// elevated_tests.txt line reported with this change).
+func TestRunUnelevatedRunsHelperWithoutElevation(t *testing.T) {
+	if allowed, err := checkAdministrator(); err != nil {
+		t.Fatal(err)
+	} else if !allowed {
+		t.Skip("elevated Windows runner required")
+	}
+	executable, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	resultPath := filepath.Join(t.TempDir(), "token.txt")
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	if _, err := runUnelevated(ctx, executable,
+		"-test.run=^TestRunUnelevatedHelper$", "--",
+		helperModeArg+"="+helperModeRecord,
+		helperResultArg+"="+resultPath); err != nil {
+		detail, _ := os.ReadFile(resultPath)
+		t.Fatalf("runUnelevated helper: %v (result file: %q)", err, detail)
+	}
+	data, err := os.ReadFile(resultPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	user, err := windows.GetCurrentProcessToken().GetTokenUser()
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := fmt.Sprintf("elevated=false admin=false sid=%s\n", user.User.Sid.String())
+	if string(data) != want {
+		t.Fatalf("child token = %q, want %q", data, want)
+	}
+}
+
+// A failing helper's output reaches the caller bounded to its first 256
+// bytes: the 257th byte and the sentinel past the bound must not appear.
+func TestRunUnelevatedFailureCarriesOnlyTheFirst256OutputBytes(t *testing.T) {
+	if allowed, err := checkAdministrator(); err != nil {
+		t.Fatal(err)
+	} else if !allowed {
+		t.Skip("elevated Windows runner required")
+	}
+	executable, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	_, err = runUnelevated(ctx, executable,
+		"-test.run=^TestRunUnelevatedHelper$", "--",
+		helperModeArg+"="+helperModeFailLong)
+	if err == nil {
+		t.Fatal("a failing helper was reported as success")
+	}
+	message := err.Error()
+	if !strings.Contains(message, strings.Repeat("A", 256)) {
+		t.Fatalf("error lost the first 256 output bytes: %q", message)
+	}
+	if strings.Contains(message, strings.Repeat("A", 257)) {
+		t.Fatalf("error carries output past 256 bytes: %q", message)
+	}
+	if strings.Contains(message, helperSentinel) {
+		t.Fatalf("error carries the sentinel past 256 bytes: %q", message)
+	}
+}

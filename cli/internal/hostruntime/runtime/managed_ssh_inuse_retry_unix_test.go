@@ -7,11 +7,9 @@ import (
 	"time"
 )
 
-// A computer that is reset or reinstalled enrolls again with the same SSH host keys while its old record still
-// holds them (the old record is removed when the new runtime is verified, a minute later). The refusal must not
-// hold the machine back for ten minutes: the first retry is 30 s, each later one twice as long, capped at ten minutes,
-// and a published key change (the server removed the old record) retries at once. Before this, `pb ssh` to a
-// machine that was reset stayed "Publishing the machine's SSH host keys" for 10 minutes (2026-11-12, X-41).
+// A reset or reinstalled computer enrolls with the same SSH host keys while its old record still holds
+// them for a short time. The first retry is 30 s, doubling to ten minutes, and a published key change
+// retries at once.
 func TestRefusedHostKeysAreAskedAgainSoonAndThenLessOften(t *testing.T) {
 	service := &managedSSHKeyReconciler{}
 	for refusals, want := range map[uint32]time.Duration{1: 30 * time.Second, 2: time.Minute, 3: 2 * time.Minute, 4: 4 * time.Minute, 5: 8 * time.Minute, 6: 10 * time.Minute, 40: 10 * time.Minute} {

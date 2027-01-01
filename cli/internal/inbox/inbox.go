@@ -67,6 +67,7 @@ type Config struct {
 	SessionID   string
 	Path        string
 	Notify      func(string)
+	Sender      func(filetransfer.Manifest) Sender // who sent it; nil names nobody
 	PollSeconds int
 }
 
@@ -286,7 +287,7 @@ func New(config Config) (*Inbox, error) {
 
 // pendingRetryWait is the wait after the n-th consecutive failed pending poll: doubling from 1 s to
 // 60 s with jitter, so every pb connect session does not hit a recovering server once a second at the
-// same moment (audit P6: a fixed 1 s, 10k sessions = 10k requests/s at recovery).
+// same moment (with a fixed 1 s, 10k sessions would be 10k requests/s at recovery).
 var pendingRetryWait = func(n int) time.Duration { return backoff.Retry(n, time.Second, time.Minute) }
 
 func (i *Inbox) Run(ctx context.Context) error {
@@ -368,10 +369,10 @@ func (i *Inbox) Deliver(ctx context.Context, manifest filetransfer.Manifest) (pa
 		return "", storageError(err)
 	}
 	_ = os.Chmod(root, 0o700) // best effort: the user's own folder setup is never a reason to refuse
-	// Two daemon generations overlap during an update; the journal read-modify-write is one critical section.
-	// shortcut: the lock is held across the download, so an overlapping generation waits for it (bounded by ctx);
-	// split into load / download / re-load+save if a delivery ever stalls the other generation in practice.
-	unlock, err := filelock.Lock(ctx, filepath.Join(root, journalLockName))
+	// Two daemon generations overlap during an update. One delivers a transfer at a time, under the transfer's own lock,
+	// so a long download holds up no other delivery; each reading and rewriting of the journal is under the journal's.
+	lockPath := filepath.Join(root, transferPartPrefix+manifest.TransferID+transferLockSuffix)
+	unlock, err := filelock.Lock(ctx, lockPath)
 	if err != nil {
 		return "", storageError(err)
 	}
@@ -379,28 +380,61 @@ func (i *Inbox) Deliver(ctx context.Context, manifest filetransfer.Manifest) (pa
 		if unlockErr := unlock(); unlockErr != nil {
 			resultErr = errors.Join(resultErr, storageError(unlockErr))
 		}
+		var interrupted *interruptedDownload
+		if !errors.As(resultErr, &interrupted) { // an interrupted one is taken up again
+			_ = os.Remove(lockPath)
+		}
 	}()
-	receipts, err := loadJournal(root)
-	if err != nil {
-		return "", storageError(err)
-	}
 	// The partial download; for a folder, its tar.
 	tempPath := filepath.Join(root, transferPartPrefix+manifest.TransferID+transferPartSuffix)
-	if prior, ok := receipts.Entries[manifest.TransferID]; ok {
-		if done, err := deliveredBefore(root, tempPath, manifest, prior); err != nil || done {
-			if err != nil {
-				return "", err
-			}
-			return prior.Path, nil
+	done := false
+	if err := withJournal(ctx, root, func(receipts journal) (err error) {
+		if prior, ok := receipts.Entries[manifest.TransferID]; ok {
+			path = prior.Path
+			done, err = deliveredBefore(root, tempPath, manifest, prior)
 		}
+		return err
+	}); err != nil {
+		return "", err
+	}
+	if done {
+		return path, nil
 	}
 	if err := i.download(ctx, manifest, tempPath); err != nil {
 		return "", err
 	}
-	if manifest.Directory {
-		return publishFolder(ctx, root, tempPath, manifest, receipts)
+	if err := withJournal(ctx, root, func(receipts journal) (err error) {
+		if manifest.Directory {
+			path, err = publishFolder(ctx, root, tempPath, manifest, receipts)
+		} else {
+			path, err = publishFile(root, tempPath, manifest, receipts)
+		}
+		return err
+	}); err != nil {
+		return "", err
 	}
-	return publishFile(root, tempPath, manifest, receipts)
+	if i.config.Sender != nil {
+		_ = NoteSender(filepath.Join(root, filepath.Base(path)), i.config.Sender(manifest))
+	}
+	return path, nil
+}
+
+// withJournal runs use with the receipt journal while no other process reads or changes it.
+func withJournal(ctx context.Context, root string, use func(journal) error) (err error) {
+	unlock, err := filelock.Lock(ctx, filepath.Join(root, journalLockName))
+	if err != nil {
+		return storageError(err)
+	}
+	defer func() {
+		if unlockErr := unlock(); unlockErr != nil {
+			err = errors.Join(err, storageError(unlockErr))
+		}
+	}()
+	receipts, err := loadJournal(root)
+	if err != nil {
+		return storageError(err)
+	}
+	return use(receipts)
 }
 
 // download completes the partial file temp with the rest of manifest's bytes and checks them against the digest. An

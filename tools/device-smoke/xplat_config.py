@@ -126,10 +126,10 @@ def wait(what, check, seconds=SYNC_WAIT, every=4):
     raise AssertionError('timed out waiting for ' + what)
 
 
-def machine_file(repository_id, extra=None, url=None, mode='bidirectional', automatic=True):
+def machine_file(repository, extra=None, url=None, mode='bidirectional', automatic=True):
     """A machine file as JSON; `extra` is a dict of more top-level keys (paths, os, machine)."""
-    target = {'repository_id': repository_id, **({'url': url} if url else {})}
-    return json.dumps({'version': 1, 'enabled': True, 'automatic_updates': automatic, 'mode': mode,
+    target = {'repository': repository, **({'url': url} if url else {})}
+    return json.dumps({'automatic_updates': automatic, 'mode': mode,
                        'pull': target, 'push': target, **(extra or {})})
 
 
@@ -175,13 +175,13 @@ class Context:
         self.repository_id = pbj(first, 'config', 'repository', 'connect', self.urls[next(k for k, d in self.devices.items() if d is first)],
                                  '--name', NAME, '--credentials-file', '-', input=profile.encode())['repository']['id']
         for dev in self.devices.values():
-            saved = pbj(dev, 'config', 'repository', 'credentials', 'set', self.repository_id, '--file', '-', input=profile.encode())
+            saved = pbj(dev, 'config', 'repository', 'credentials', 'set', NAME, '--file', '-', input=profile.encode())
             assert saved['state'] == 'saved', saved
             assert self.password not in outputs(dev)
 
     def assign(self, key, extra=None, mode='bidirectional', automatic=True):
         dev = self.devices[key]
-        self.write_sync_file(dev, machine_file(self.repository_id, extra, self.urls[key], mode, automatic))
+        self.write_sync_file(dev, machine_file(NAME, extra, self.urls[key], mode, automatic))
         projection = pbj(dev, 'config', 'sync', 'validate')
         apply(dev)
         return projection
@@ -191,7 +191,7 @@ class Context:
             try:
                 pbj(dev, 'config', 'unassign', dev.name, '--yes', ok=False)
                 if self.repository_id:
-                    pbj(dev, 'config', 'repository', 'credentials', 'remove', self.repository_id, ok=False)
+                    pbj(dev, 'config', 'repository', 'credentials', 'remove', NAME, ok=False)
             except Exception as error:  # noqa: BLE001
                 print('cleanup %s: %s' % (dev.name, error), flush=True)
             dev.remove(self.sync_file(dev))
@@ -318,12 +318,12 @@ def x01_variables(ctx, a, b, direction):
     """X-01: a variable that does not exist on this OS fails with unsupported_destination, no substitute path."""
     for dev in (a, b):
         bad = '%APPDATA%/xplat/x.txt' if dev.os != 'windows' else '$XDG_CONFIG_HOME/xplat/x.txt'
-        ctx.write_sync_file(dev, machine_file(ctx.repository_id, rule('cfg/novar.txt', bad), ctx.urls[dev.key]))
+        ctx.write_sync_file(dev, machine_file(NAME, rule('cfg/novar.txt', bad), ctx.urls[dev.key]))
         done = dev.pb('config', 'sync', 'validate', '--json')
         # the documented rule is "missing variables fail rather than choosing substitutes" (docs/config-sync.md)
         assert done.rc != 0 and '"ok":false' in done.text.replace(' ', ''), (dev.name, done.text[-300:])
         assert not dev.exists(real(dev, 'x.txt')), 'a substitute path was created'
-        ctx.write_sync_file(dev, machine_file(ctx.repository_id, None, ctx.urls[dev.key]))
+        ctx.write_sync_file(dev, machine_file(NAME, None, ctx.urls[dev.key]))
     return 'refused on every device, no substitute path'
 
 
@@ -390,17 +390,17 @@ def x03_eol_edit(ctx, a, b, direction):
 
 def refuses(dev, ctx, extra, what):
     """Write a machine file with these extra rules; `validate` must fail, and the file is put back to its plain form."""
-    ctx.write_sync_file(dev, machine_file(ctx.repository_id, extra, ctx.urls[dev.key]))
+    ctx.write_sync_file(dev, machine_file(NAME, extra, ctx.urls[dev.key]))
     done = dev.pb('config', 'sync', 'validate', '--json')
-    ctx.write_sync_file(dev, machine_file(ctx.repository_id, None, ctx.urls[dev.key]))
+    ctx.write_sync_file(dev, machine_file(NAME, None, ctx.urls[dev.key]))
     assert done.rc != 0 and '"ok":false' in done.text.replace(' ', ''), '%s: %s was accepted: %s' % (dev.name, what, done.text[-200:])
     return done.text
 
 
 def accepted(dev, ctx, extra, what, mode='bidirectional', automatic=True):
-    ctx.write_sync_file(dev, machine_file(ctx.repository_id, extra, ctx.urls[dev.key], mode, automatic))
+    ctx.write_sync_file(dev, machine_file(NAME, extra, ctx.urls[dev.key], mode, automatic))
     done = dev.pb('config', 'sync', 'validate', '--json')
-    ctx.write_sync_file(dev, machine_file(ctx.repository_id, None, ctx.urls[dev.key]))
+    ctx.write_sync_file(dev, machine_file(NAME, None, ctx.urls[dev.key]))
     assert done.rc == 0, '%s: %s was refused: %s' % (dev.name, what, done.text[-200:])
     return json.loads(done.text).get('data', json.loads(done.text))
 

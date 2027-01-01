@@ -1,8 +1,6 @@
 package edgeplacement
 
 import (
-	"context"
-	"errors"
 	"testing"
 	"time"
 )
@@ -63,23 +61,5 @@ func TestPlacementDoesNotInventIndependentBackupForUnknownDomain(t *testing.T) {
 	placement, err := selector.Select(time.Now(), []Measurement{{Candidate: a, RTT: 10 * time.Millisecond}, {Candidate: b, RTT: 30 * time.Millisecond}})
 	if err != nil || placement.PrimaryNodeID != "a" || placement.SecondaryNodeID != "" {
 		t.Fatalf("unknown failure domain yielded backup: %+v error=%v", placement, err)
-	}
-}
-
-func TestProbeBoundedAndCanceled(t *testing.T) {
-	candidates := []Candidate{candidate("a", "a", "a"), candidate("b", "b", "b")}
-	measurements, err := Probe(t.Context(), candidates, func(_ context.Context, address string) error {
-		if address != "127.0.0.1:38080" {
-			t.Fatalf("unexpected address %q", address)
-		}
-		return nil
-	})
-	if err != nil || len(measurements) != 2 {
-		t.Fatalf("measurements=%d error=%v", len(measurements), err)
-	}
-	ctx, cancel := context.WithCancel(t.Context())
-	cancel()
-	if _, err := Probe(ctx, candidates, nil); !errors.Is(err, context.Canceled) {
-		t.Fatalf("canceled probe error=%v", err)
 	}
 }

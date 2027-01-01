@@ -17,13 +17,16 @@ import (
 type persistedRelays struct {
 	CandidateSet string   `json:"candidate_set"`
 	RelayGrants  []string `json:"relay_grants"`
+	// Home is the node id of the home relay last reported. The pb that takes over in an update starts on it: peers follow the
+	// home they are told, and the open streams of the pb before are on that relay.
+	Home string `json:"home,omitempty"`
 }
 
 // maxPersistedRelaysBytes bounds the file: one candidate set plus every grant part.
 const maxPersistedRelaysBytes = 8 << 20
 
 func (a *Authority) saveRelays(candidateSet string, grants []string) {
-	data, err := json.Marshal(persistedRelays{CandidateSet: candidateSet, RelayGrants: grants})
+	data, err := json.Marshal(persistedRelays{CandidateSet: candidateSet, RelayGrants: grants, Home: a.savedHome})
 	digest := sha256.Sum256(data)
 	if err == nil && digest == a.savedRelays {
 		return
@@ -51,6 +54,21 @@ func (a *Authority) removeSupersededFiles() {
 	}
 }
 
+// saveHome keeps a home relay that is about to be reported: the answer may be "unchanged", which saves nothing. Without a file
+// yet the answer's saveRelays writes it.
+func (a *Authority) saveHome(home string) {
+	if home == "" || home == a.savedHome {
+		return
+	}
+	a.savedHome = home
+	data, err := a.options.Store.LoadPeerNetworkRelays(a.options.Issuer, a.options.Self.AccountID, a.options.Self.EndpointID, maxPersistedRelaysBytes)
+	var saved persistedRelays
+	if err != nil || data == nil || json.Unmarshal(data, &saved) != nil {
+		return
+	}
+	a.saveRelays(saved.CandidateSet, saved.RelayGrants)
+}
+
 // restoreRelays applies the persisted relay state to the configuration Restore just installed. A failure leaves only
 // direct paths until the first renewal, as before.
 func (a *Authority) restoreRelays(ctx context.Context) {
@@ -58,6 +76,12 @@ func (a *Authority) restoreRelays(ctx context.Context) {
 	var saved persistedRelays
 	if err != nil || data == nil || json.Unmarshal(data, &saved) != nil || saved.CandidateSet == "" {
 		return
+	}
+	if saved.Home != "" {
+		a.savedHome = saved.Home
+		a.relay.mu.Lock()
+		a.relay.home = regionalID(saved.Home)
+		a.relay.mu.Unlock()
 	}
 	if err := a.applyRegionalCandidates(ctx, saved.CandidateSet, true); err != nil {
 		diagnosticlog.TryInfo("native packet lifecycle", "stage", "restore_relays_refused", "error", err)

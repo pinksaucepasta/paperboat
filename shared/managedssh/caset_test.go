@@ -95,12 +95,14 @@ func TestPairingOwnerCheck(t *testing.T) {
 		t.Fatalf("expired: %v", err)
 	}
 	for name, edit := range map[string]func(*PairingOwnerClaims){
-		"short hash":    func(c *PairingOwnerClaims) { c.TokenSHA256 = "ab" },
-		"upper hash":    func(c *PairingOwnerClaims) { c.TokenSHA256 = strings.Repeat("AB", 32) },
-		"no account":    func(c *PairingOwnerClaims) { c.AccountID = "" },
-		"no email":      func(c *PairingOwnerClaims) { c.Email = "" },
-		"email newline": func(c *PairingOwnerClaims) { c.Email = "a@b\nc" },
-		"long lifetime": func(c *PairingOwnerClaims) { c.ExpiresAt = c.IssuedAt + int64(MaxPairingOwnerLifetime/time.Second) + 1 },
+		"short hash":         func(c *PairingOwnerClaims) { c.TokenSHA256 = "ab" },
+		"upper hash":         func(c *PairingOwnerClaims) { c.TokenSHA256 = strings.Repeat("AB", 32) },
+		"no account":         func(c *PairingOwnerClaims) { c.AccountID = "" },
+		"no email":           func(c *PairingOwnerClaims) { c.Email = "" },
+		"no machine account": func(c *PairingOwnerClaims) { c.MachineID = "machine_1" },
+		"no machine":         func(c *PairingOwnerClaims) { c.MachineAccountID = "user_2" },
+		"email newline":      func(c *PairingOwnerClaims) { c.Email = "a@b\nc" },
+		"long lifetime":      func(c *PairingOwnerClaims) { c.ExpiresAt = c.IssuedAt + int64(MaxPairingOwnerLifetime/time.Second) + 1 },
 	} {
 		c := good
 		edit(&c)

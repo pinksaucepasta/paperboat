@@ -3,10 +3,23 @@
 import { useQueries, useQueryClient } from "@tanstack/react-query"
 import { useEffect, useEffectEvent, useRef, useState } from "react"
 import { ApiError, idempotencyKey, useMachine, useWorkspace } from "@/lib/api"
-import { neighbour, paneIds, paneShortcut, withSizes, type Direction, type PaneShortcut } from "@/lib/terminal/panes"
+import {
+  dropPane,
+  dropTab,
+  moveTab,
+  neighbour,
+  paneIds,
+  paneShortcut,
+  paneToTab,
+  withSizes,
+  type Direction,
+  type PaneShortcut,
+  type Side,
+} from "@/lib/terminal/panes"
 import { closeTerminal, startShell, terminalKeys, terminalQuery } from "@/lib/terminal/queries"
 import { terminalCanAttach } from "@/lib/terminal/use-terminal-connection"
 import { canHostTerminal } from "@/components/terminal/new-terminal"
+import type { Dragged } from "@/components/terminal/drag"
 import { useNarrow } from "@/components/terminal/pane-layout"
 import {
   addTab,
@@ -98,7 +111,8 @@ export function useTerminals(
 
   const moveKeyboard = useEffectEvent((to: "tab" | "terminal" | undefined) => {
     if (!tab) return
-    const chip = document.getElementById(chipId(tab.key))
+    // On a phone each pane has a chip of its own.
+    const chip = document.getElementById(chipId(narrow ? tab.pane : tab.key))
     // The whole tab, with its close button.
     chip?.parentElement?.scrollIntoView({ block: "nearest", inline: "nearest" })
     if (to === "tab") return chip?.focus()
@@ -124,11 +138,24 @@ export function useTerminals(
     const pane = startingPane(machineTarget, startIn)
     change((now) => addTab(now, pane))
   }
-  const split = (key: string, direction: Direction) => {
+  // On the machine of the tab's pane with the keyboard, or `on` another one.
+  const split = (key: string, direction: Direction, on?: Target) => {
     const from = info.get(open.tabs.find((one) => one.key === key)?.pane ?? "")
-    if (!from?.machine || (key === open.active && blocked)) return
-    const pane = startingPane(key === open.active ? target! : from.machine, from.pane.workspace ?? workspace)
+    if (!on && (!from?.machine || (key === open.active && blocked))) return
+    const machineTarget = on ?? (key === open.active ? target! : from!.machine!)
+    const startIn = machineTarget.id === from?.machine?.id ? (from.pane.workspace ?? workspace) : workspace
+    const pane = startingPane(machineTarget, startIn)
     change((now) => splitTab(now, key, direction, pane))
+  }
+  const dropOnPane = (item: Dragged, at: string, side: Side) =>
+    change((now) => (item.kind === "tab" ? dropTab(now, item.key, at, side) : dropPane(now, item.pane, at, side)))
+  const dropOnStrip = (item: Dragged, at: number) => {
+    const added = idempotencyKey()
+    change((now) => (item.kind === "tab" ? moveTab(now, item.key, at) : paneToTab(now, item.pane, added, at)))
+  }
+  const toTab = (pane: string) => {
+    const added = idempotencyKey()
+    change((now) => paneToTab(now, pane, added))
   }
   const zoom = () => {
     if (tab) change((now) => updateTab(now, tab.key, { zoomed: !tab.zoomed }))
@@ -139,9 +166,15 @@ export function useTerminals(
     const panes = paneIds(at.tree)
     change((now) => selectPane(now, panes[(panes.indexOf(at.pane) + 1) % panes.length]))
   }
-  const close = (pane: string) => {
+  const showPane = (pane: string, on: "tab" | "terminal" = "terminal") => change((now) => selectPane(now, pane), on)
+  const close = (pane: string, keyboard: "tab" | "terminal" = "terminal") => {
     abandon(pane)
-    change((now) => closePane(now, pane))
+    change((now) => closePane(now, pane), keyboard)
+  }
+  const closeOthers = (pane: string) => {
+    const others = open.panes.map((one) => one.key).filter((key) => key !== pane)
+    others.forEach(abandon)
+    change((now) => selectPane(others.reduce(closePane, now), pane))
   }
   const closeWhere = (keys: string[], keyboard: "tab" | "terminal" = "terminal") => {
     if (keys.length >= open.tabs.length) return
@@ -182,11 +215,18 @@ export function useTerminals(
     narrow,
     add,
     split,
+    dropOnPane,
+    dropOnStrip,
+    toTab,
+    /** Shows a tab under a drag; the keyboard stays where it is. */
+    showTab: (key: string) => setOpen((now) => ({ ...now, active: key })),
     zoom,
     nextPane,
     select,
     selectTab,
+    showPane,
     close,
+    closeOthers,
     closeWhere,
     resize,
     retry,

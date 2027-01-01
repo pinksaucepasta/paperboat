@@ -271,3 +271,58 @@ func TestSubOpensOnlySharedFolders(t *testing.T) {
 		}
 	}
 }
+
+// A folder laid out anew after a restart takes the crcs of the files read before from disk: only the others are read.
+func TestArchiveKeepsItsSums(t *testing.T) {
+	folder, sums := t.TempDir(), filepath.Join(t.TempDir(), "sums")
+	write := func(name, body string) {
+		t.Helper()
+		path, at := filepath.Join(folder, name), time.Unix(1_700_000_000, 0)
+		if err := errors.Join(os.WriteFile(path, []byte(body), 0o600), os.Chtimes(path, at, at)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("a.txt", "first")
+	write("b.txt", "second")
+	read := func(from func(size int64) int64) []byte {
+		t.Helper()
+		archive, err := ScanArchive(Source{Name: "folder", Folder: func() (*os.Root, error) { return os.OpenRoot(folder) }})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := archive.KeepSums(sums); err != nil {
+			t.Fatal(err)
+		}
+		reader := archive.Reader(t.Context())
+		defer reader.Close()
+		at := from(archive.Size)
+		out, err := io.ReadAll(io.NewSectionReader(reader, at, archive.Size-at))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return out
+	}
+	end := func(size int64) int64 { return size - 150 } // in the central directory, which holds the crcs
+	whole := read(func(int64) int64 { return 0 })
+	want := whole[end(int64(len(whole))):]
+	// The same size and time with other bytes: a crc read again would show.
+	write("a.txt", "FIRST")
+	write("b.txt", "SECOND")
+	if got := read(end); !bytes.Equal(got, want) {
+		t.Fatal("the files were read again")
+	}
+	// A record cut off by a crash is dropped, and that file read again.
+	info, err := os.Stat(sums)
+	if err != nil || info.Size() != 2*sumBytes {
+		t.Fatalf("sums file: %v", err)
+	}
+	if err := os.Truncate(sums, 2*sumBytes-1); err != nil {
+		t.Fatal(err)
+	}
+	if got := read(end); bytes.Equal(got, want) {
+		t.Fatal("a crc without its record was not read again")
+	}
+	if info, err = os.Stat(sums); err != nil || info.Size() != 2*sumBytes {
+		t.Fatalf("the sums file was not mended: %v", err)
+	}
+}

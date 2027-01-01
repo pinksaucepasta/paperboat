@@ -8,8 +8,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/config"
 )
 
-// a test Mac 2026-11-05: pb login --reauth approved by a different account ended with only "Paperboat could not
-// finish the command". The refusal is right; the message must name both accounts and the way out.
+// pb login --reauth approved by a different account is refused, naming both accounts and the way out.
 func TestReauthApprovedByAnotherAccountNamesBothAccounts(t *testing.T) {
 	f := &loginDeviceFixture{}
 	srv := loginDeviceServer(t, f)
@@ -34,8 +33,7 @@ func TestReauthApprovedByAnotherAccountNamesBothAccounts(t *testing.T) {
 	}
 }
 
-// Without --reauth an approval by another account is adopted, as `tailscale login` does (user decision 12-07): one
-// line says it switched and the sign-in finishes.
+// Without --reauth an approval by another account is adopted: one line says it switched and the sign-in finishes.
 func TestLoginApprovedByAnotherAccountSwitchesToIt(t *testing.T) {
 	f := &loginDeviceFixture{}
 	srv := loginDeviceServer(t, f)

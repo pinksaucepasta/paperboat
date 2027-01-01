@@ -20,10 +20,8 @@ import {
 import { closeTerminal, startShell } from "@/lib/terminal/queries"
 
 /**
- * Everything about putting files in a machine's Paperboat Inbox over the terminal's end-to-end encrypted
- * browser connection: opening that connection (`openBrowserConnection`, which the terminal page uses for its
- * own shell too) and the one-shot upload the Files page uses (`uploadToInbox`). The transfer itself, chunked
- * and hashed, is `FilePasteUploader`; the terminal adds only the typing of the resulting paths.
+ * Putting files in a machine's Inbox over the terminal's end-to-end encrypted connection: opening it
+ * (`openBrowserConnection`, also the terminal's own) and the one-shot upload (`uploadToInbox`).
  */
 
 export type TerminalRole = "owner" | "viewer" | "interactive"
@@ -57,7 +55,7 @@ async function ticketConnectConfig(
 ): Promise<{ config: Record<string, unknown>; pin: RootPin }> {
   // owner_account_id is the machine's account, whose root signs its certificate; on a team-owned machine it
   // is not the shell's owner, so only the machine is checked here and the worker verifies the certificate.
-  if (ticket.machine_id !== session.machineId) throw new Error("The ticket did not match this terminal's machine.")
+  if (ticket.machine_id !== session.machineId) throw new Error("The ticket did not match this terminal’s machine.")
   if (!/^[a-zA-Z0-9][a-zA-Z0-9._-]{2,127}$/.test(ticket.edge_node_id))
     throw new Error("The terminal ticket has no valid edge identity.")
   const pin = await verifyTicketKey(
@@ -225,7 +223,7 @@ export function connectWhenReady<Role extends string = TerminalRole>(
           fetchTicket: options.fetchTicket,
           onEvent: (connectionID, pin, event) => {
             if (event.type === "identity-verified" && !identityMatchesPin(event, options.session.machineId, pin))
-              settle.reject(new Error("The machine's identity did not match."))
+              settle.reject(new Error("The machine’s identity did not match."))
             else if (options.ready(event)) settle.resolve()
             else if (event.type === "state" && endStates.includes(event.state ?? "")) {
               const outcome = terminalCloseCodes[workerCloseCode(event) ?? "edge_unavailable"]
@@ -334,12 +332,9 @@ export const splitBatches = <T>(files: T[], size = FILE_TRANSFER_MAX_BATCH_FILES
   Array.from({ length: Math.ceil(files.length / size) }, (_, at) => files.slice(at * size, (at + 1) * size))
 
 /**
- * Puts files in a machine's Inbox the way the terminal's upload does, with no terminal shown and nothing
- * typed: a shell session is opened only to carry the connection, and closed when the upload ends or is
- * canceled. It counts toward the plan's browser-terminal limit while it runs. More files than a batch holds go
- * in batches, one after another on the same connection, with one progress. `done` resolves with where the machine
- * published each file (its Inbox paths, in order) and rejects with an `InboxUploadFailed` whose message is safe to show.
- * With `app` the machine holds the files for that app of the account to collect instead (no paths come back).
+ * Puts files in a machine's Inbox with no terminal shown: a shell session is opened only to carry the connection (it
+ * counts toward the browser-terminal limit). `done` resolves with the published Inbox paths, or rejects with an
+ * `InboxUploadFailed` whose message is safe to show. With `app` the machine holds the files for that app instead.
  */
 export function uploadToInbox(
   machine: { id: string; platform?: string },

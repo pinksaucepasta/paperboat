@@ -24,6 +24,7 @@ import (
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/shared/connectorprotocol"
+	runtimewire "github.com/pinksaucepasta/paperboat/shared/runtimeattachment"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/errorreport"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/connector"
@@ -358,7 +359,7 @@ type edgeDial struct {
 // status() and whose admission expires at expiry. Every carrier dial reaches a new edge carrier.
 func startRuntimeCarrier(t *testing.T, ctx context.Context, options runtimeCarrierOptions) *runtimeCarrierHarness {
 	t.Helper()
-	h := &runtimeCarrierHarness{edges: make(chan edgeDial, 16), actives: make(chan string, 64)}
+	h := &runtimeCarrierHarness{edges: make(chan edgeDial, 2*runtimewire.MaximumCarriers), actives: make(chan string, 64)}
 	var mu sync.Mutex
 	var document admission
 	transport := roundTripperFunc(func(request *http.Request) (*http.Response, error) {
@@ -492,9 +493,8 @@ func confirmRevocationAfter(t *testing.T, d time.Duration) {
 	t.Cleanup(func() { revocationConfirmation = old })
 }
 
-// A server swap or rollback refuses a valid machine for a while (2026-11-12 canary-b: the attachment ended at the
-// first 401 and never came back). Refusals shorter than the confirmation keep the carrier and the attachment
-// recovers when the server answers again.
+// Refusals shorter than the confirmation (a server swap) keep the carrier, and the attachment recovers
+// when the server answers again.
 func TestRuntimeAttachmentSurvivesRefusalsDuringAServerSwap(t *testing.T) {
 	confirmRevocationAfter(t, 10*time.Second)
 	var refuse atomic.Bool
@@ -540,8 +540,8 @@ func TestRuntimeAttachmentSurvivesRefusalsDuringAServerSwap(t *testing.T) {
 	}
 }
 
-// The control plane fails (5xx) while the carrier drops, as in a server rollback: the host keeps asking with bounded
-// backoff and attaches again once the server answers, with no daemon restart (2026-11-12 canary-b).
+// The control plane fails (5xx) while the carrier drops: the host keeps asking with bounded backoff and
+// attaches again, with no daemon restart.
 func TestRuntimeAttachmentReattachesAfterServerErrorsWithoutRestart(t *testing.T) {
 	var fail atomic.Bool
 	var failed, succeeded atomic.Int32
@@ -588,9 +588,7 @@ func TestRuntimeAttachmentReattachesAfterServerErrorsWithoutRestart(t *testing.T
 	}
 }
 
-// Every machine POSTed its carrier attachment once per second even while healthy (2026-10-22: ~21/s
-// fleet-wide, the main writer of runtime_carrier_attachments during the storm). A healthy carrier
-// with a long admission asks again only after healthyRecheck.
+// A healthy carrier with a long admission asks again only after healthyRecheck, not every second.
 func TestHealthyRuntimeCarrierDoesNotAskForItsAttachmentEverySecond(t *testing.T) {
 	var calls atomic.Int32
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
@@ -686,8 +684,7 @@ func TestRoundPacerRechecksHealthyCarriersAndRunsAtOnceWhenOneDrops(t *testing.T
 	}
 }
 
-// A machine whose edge cannot be reached asked the server for its attachment every second (3,606 times in an hour,
-// 2026-12-22): each tick between two dials fetched the same answer again. It now asks once per dial.
+// A machine whose edge cannot be reached asks for its attachment once per dial, not once per tick.
 func TestAnUnreachableEdgeIsAskedAboutOncePerDial(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		var document admission
@@ -732,9 +729,7 @@ func TestAnUnreachableEdgeIsAskedAboutOncePerDial(t *testing.T) {
 	})
 }
 
-// Edge restart (12:30Z incident): one placement candidate is unresponsive while
-// another is healthy. The unresponsive probe must not keep the healthy edge
-// from being admitted.
+// One unresponsive placement candidate must not keep a healthy edge from being admitted.
 func TestRuntimeCarrierConnectsWhileAnotherEdgeCandidateIsUnresponsive(t *testing.T) {
 	var document admission
 	var requestsMu sync.Mutex
@@ -838,8 +833,133 @@ func TestRuntimeCarrierConnectsWhileAnotherEdgeCandidateIsUnresponsive(t *testin
 	}
 }
 
-// PLAN 3a: the agent advertises that it serves endpoint routes on its runtime carriers, and uses
-// the engine for its tunnels only when the server says every edge of the attachment admits them.
+func TestRuntimeCarrierReportsMeasureOnlyCandidateWithoutPreferringIt(t *testing.T) {
+	var document admission
+	var requestsMu sync.Mutex
+	var reportedLatency []edgeLatency
+	var reportedPrefs []*edgeplacement.Preference
+	transport := roundTripperFunc(func(request *http.Request) (*http.Response, error) {
+		if request.Body != nil {
+			raw, _ := io.ReadAll(request.Body)
+			request.Body = io.NopCloser(bytes.NewReader(raw))
+			var sent struct {
+				EdgeLatency    []edgeLatency             `json:"edge_latency"`
+				EdgePreference *edgeplacement.Preference `json:"edge_preference"`
+			}
+			if json.Unmarshal(raw, &sent) == nil {
+				requestsMu.Lock()
+				reportedLatency = append(reportedLatency, sent.EdgeLatency...)
+				if sent.EdgePreference != nil {
+					pref := *sent.EdgePreference
+					reportedPrefs = append(reportedPrefs, &pref)
+				}
+				requestsMu.Unlock()
+			}
+		}
+		payload, err := json.Marshal(struct {
+			Data admission `json:"data"`
+		}{document})
+		if err != nil {
+			return nil, err
+		}
+		return &http.Response{StatusCode: http.StatusOK, Header: make(http.Header), Body: io.NopCloser(bytes.NewReader(payload)), Request: request}, nil
+	})
+	service := newRuntimeAttachmentTestService(t, transport)
+	store, err := identity.Open(identity.Config{StateRoot: service.config.StateRoot})
+	if err != nil {
+		t.Fatal(err)
+	}
+	public := store.Current().Public()
+	digest := sha256.Sum256(public)
+	trust := httptest.NewTLSServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
+	defer trust.Close()
+	pin := sha256.Sum256(trust.Certificate().RawSubjectPublicKeyInfo)
+	const heldEpoch = "epoch-held-1234567890123456789012345"
+	const outsideEpoch = "epoch-outside-1234567890123456789012"
+	document = admission{Schema: "paperboat.runtime-carrier/v1", RouteKind: "runtime_https_wss", Hostname: "runtime.example.test", EdgeEndpoints: []string{"h2://edge.example.test:8443"}, ExpiresAt: time.Now().Add(time.Hour),
+		ActiveEdgeNodeID: "edge-held", ActiveEdgeProcessEpoch: heldEpoch,
+		EdgeCandidates: []edgeplacement.Candidate{
+			{NodeID: "edge-held", ProcessEpoch: heldEpoch, Region: "region-a", FailureDomain: "domain-a", ProbeAddress: "127.0.0.1:38080"},
+			{NodeID: "edge-outside", ProcessEpoch: outsideEpoch, Region: "region-c", FailureDomain: "domain-c", ProbeAddress: "127.0.0.1:38082", MeasureOnly: true},
+		},
+		Binding: binding{AccountID: "account-test", HostID: "machine-test", TunnelID: "machine-test", ConnectorID: "machine-test", SessionID: "session-test", ProcessGeneration: 1, ConfigGeneration: 1, InstallationGeneration: 1, RouteID: "route-test", EdgeNodeID: "edge-held", EdgeProcessEpoch: heldEpoch, MachineIdentityPublicKey: base64.RawURLEncoding.EncodeToString(public), MachineIdentityThumbprint: "sha256:" + base64.RawURLEncoding.EncodeToString(digest[:]), EdgeCarrierServerSPKISHA256: "sha256:" + hex.EncodeToString(pin[:]), EdgeCarrierServerCertificateChainPEM: string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: trust.Certificate().Raw}))}}
+	// edge-outside responds immediately while edge-held is slower.
+	service.probeDial = func(ctx context.Context, address string) error {
+		if address == "127.0.0.1:38080" {
+			select {
+			case <-time.After(80 * time.Millisecond):
+				return nil
+			case <-ctx.Done():
+				return ctx.Err()
+			}
+		}
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
+	defer cancel()
+	connected := make(chan *connector.DataCarrier, 1)
+	source, err := tunnellease.NewMachineAttachmentSessionSource(tunnellease.MachineAttachmentSessionSourceConfig{StateRoot: service.config.StateRoot, SessionFactory: func(got connector.DataCarrierIdentity, config connector.DataCarrierPoolConfig, _ connector.NetworkDialerConfig) (connector.DataCarrierSessionSource, error) {
+		local, remote := net.Pipe()
+		edge, err := connector.NewDataCarrierServer(ctx, remote, config.Carrier, connector.DataCarrierAdmission{Identity: got, Authorize: func(context.Context, connector.StreamOpen) error { return nil }})
+		if err != nil {
+			local.Close()
+			remote.Close()
+			return connector.DataCarrierSessionSource{}, err
+		}
+		connected <- edge
+		return connector.NewDataCarrierSessionSource(got, config, func(_ context.Context, request connector.DataCarrierDialRequest) (connector.DataCarrierDialResult, error) {
+			return connector.DataCarrierDialResult{Link: local, PeerIdentity: got, Transport: request.Transport, EdgeID: request.EdgeID, FailureDomain: request.FailureDomain}, nil
+		})
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	service.sessions = source
+	if err := service.Start(ctx); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { cancel(); _ = service.Shutdown(context.Background()) }()
+	select {
+	case edge := <-connected:
+		defer edge.Close()
+	case <-time.After(8 * time.Second):
+		t.Fatal("runtime carrier was not admitted")
+	}
+	deadline := time.Now().Add(8 * time.Second)
+	for {
+		requestsMu.Lock()
+		latency := append([]edgeLatency(nil), reportedLatency...)
+		prefs := append([]*edgeplacement.Preference(nil), reportedPrefs...)
+		requestsMu.Unlock()
+		if len(latency) >= 2 && len(prefs) != 0 {
+			byNode := map[string]edgeLatency{}
+			for _, sample := range latency {
+				byNode[sample.NodeID] = sample
+			}
+			held, okHeld := byNode["edge-held"]
+			outside, okOutside := byNode["edge-outside"]
+			if !okHeld || !okOutside || outside.ProcessEpoch != outsideEpoch || held.ProcessEpoch != heldEpoch {
+				t.Fatalf("unexpected latency samples %+v", latency)
+			}
+			if outside.RTTMilliseconds >= held.RTTMilliseconds {
+				t.Fatalf("measure_only candidate was not faster: outside=%dms held=%dms", outside.RTTMilliseconds, held.RTTMilliseconds)
+			}
+			for _, pref := range prefs {
+				if pref.PrimaryNodeID != "edge-held" || pref.PrimaryProcessEpoch != heldEpoch || pref.SecondaryNodeID != "" || pref.SecondaryProcessEpoch != "" {
+					t.Fatalf("measure_only candidate became edge_preference: %+v", pref)
+				}
+			}
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("timed out waiting for latency (%+v) and preference (%+v)", latency, prefs)
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+}
+
+// The agent advertises that it serves endpoint routes on its runtime carriers, and uses the engine for
+// its tunnels only when the server says every edge of the attachment admits them.
 func TestRuntimeAttachmentAdvertisesEndpointsAndReadsWhetherEdgesServeThem(t *testing.T) {
 	var sent struct {
 		Capabilities []string `json:"capabilities"`
@@ -873,7 +993,7 @@ func TestRuntimeAttachmentAdvertisesEndpointsAndReadsWhetherEdgesServeThem(t *te
 	}
 }
 
-// Audit T10: a daemon closing its runtime carrier first tells the edge it is going away, so the
+// A daemon closing its runtime carrier first tells the edge it is going away, so the
 // edge routes nothing new to a carrier that is closing.
 func TestClosingRuntimeCarrierSendsHostGoaway(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
@@ -905,8 +1025,7 @@ func TestClosingRuntimeCarrierSendsHostGoaway(t *testing.T) {
 	}
 }
 
-// a test VM feat9: the old worker closed its carriers right after its goaway while the edge still
-// sent it the temporary tunnel's requests. Make-before-break: after the goaway the worker keeps serving
+// The edge can still send the temporary tunnel's requests right after a goaway. Make-before-break: after the goaway the worker keeps serving
 // as long as the edge opens streams on its carrier, and closes once the edge has moved to the
 // next worker's carrier (handoverQuiet without a stream), never later than carrierDrainGrace.
 func TestGoawayCarrierServesUntilTheEdgeStopsOpeningStreams(t *testing.T) {
@@ -1054,10 +1173,8 @@ func TestRetiringWorkerKeepsItsCarrierForHeldBrowserTerminals(t *testing.T) {
 	}
 }
 
-// a test VM vm1-1a6479a4-124638: the held browser terminal ended at 12:51:13.7, so the drain returned and
-// Shutdown closed the old carriers at once, while the edge still had the tunnel route on the old carrier
-// until 20.86: a request hung 5 s and failed. Shutdown keeps serving until the edge has opened no stream
-// for handoverQuiet, never longer than carrierDrainGrace.
+// The held browser terminal can end while the edge still has a route on the old carrier: Shutdown keeps
+// serving until the edge has opened no stream for handoverQuiet, at most carrierDrainGrace.
 func TestShutdownAfterTheHandoverServesWhileTheEdgeStillSendsRequests(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
 	defer cancel()
@@ -1125,9 +1242,8 @@ func TestShutdownAfterTheHandoverServesWhileTheEdgeStillSendsRequests(t *testing
 	}
 }
 
-// a test VM update check: a browser terminal held by the retiring worker stayed attached to silence for 19-25 s (the
-// page never left "attached"): the drain waited for it to leave while the worker could no longer serve it. After the
-// goaways the worker ends the terminals it holds, so the edge moves each browser to the successor at once.
+// The retiring worker can no longer serve a browser terminal it holds: after the goaways it ends them,
+// so the edge moves each browser to the successor at once.
 func TestDrainEndsTheBrowserTerminalsItHoldsAfterTheHandover(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
 	defer cancel()

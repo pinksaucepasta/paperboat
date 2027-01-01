@@ -43,10 +43,9 @@ func newDaemonVaultCustody(command *cobra.Command, profile config.Profile) (*dae
 		reference: "environment-password-vault-v2-" + hex.EncodeToString(digest[:16]), unlock: vaultCustodyEstablishedBy(action)}, nil
 }
 
-// vaultCustodyEstablishedBy reports whether a vault command may put new keys into a locked memory custody: the
-// commands that prove the password or recovery code, and reset, which after its exact total-loss confirmation
-// installs brand-new keys for a user who lost both (it never needs the old ones). Every other command needs an
-// unlocked vault; reset used to be refused as "ENV vault is locked" on headless machines.
+// vaultCustodyEstablishedBy reports whether a vault command may put new keys into a locked memory custody: the commands
+// that prove the password or recovery code, and reset, which after its total-loss confirmation installs new keys
+// without the old ones. Every other command needs an unlocked vault.
 func vaultCustodyEstablishedBy(action string) bool {
 	switch action {
 	case "unlock", "init", "recover", "reset":

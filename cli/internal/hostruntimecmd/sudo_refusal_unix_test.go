@@ -40,8 +40,8 @@ func TestSudoRefusalNamesTheStepForEveryKindOfRefusal(t *testing.T) {
 	if err := sudoRefusal("Doing the step", &exec.Error{Name: "sudo", Err: os.ErrNotExist}, ""); err == nil || !strings.Contains(err.Error(), "sudo is not installed") {
 		t.Fatalf("missing sudo binary: %v (%v)", err, missing)
 	}
-	// golden G-07 debian: the absolute /usr/bin/sudo that is not installed fails to start with a *fs.PathError, and
-	// its path must not reach the message as a file the step failed to remove.
+	// A sudo that is not installed fails with a *fs.PathError; its path must not be reported as a file the
+	// step failed to remove.
 	absolute := sudoRefusal("Doing the step", &fs.PathError{Op: "fork/exec", Path: "/usr/bin/sudo", Err: syscall.ENOENT}, "")
 	var pathErr *fs.PathError
 	if absolute == nil || !strings.Contains(absolute.Error(), "sudo is not installed") || errors.As(absolute, &pathErr) {

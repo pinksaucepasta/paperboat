@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test"
-import { bodyText, bodyView } from "./body"
+import { bodyText, bodyView, compactJson, layoutJson } from "./body"
 
 test("text passes through", () => expect(bodyText("a\r\nb").shown).toBe("a\r\nb"))
 
@@ -27,4 +27,20 @@ test("bodies are shown by their type", () => {
   expect(bodyView("iVBO", "base64", "image/png", false)).toEqual({})
   expect(bodyView("<a><b>1</b><c/></a>", "", "application/xml", true).text).toBe("<a>\n  <b>1</b>\n  <c/>\n</a>")
   expect(bodyView("plain", "", "text/plain", true)).toEqual({})
+})
+
+test("JSON keeps its values as written and never outgrows the page", () => {
+  const source = '{"a":[],"b":{},"c":[1,"x, {y}: \\"z\\"",null],"d":1.50}'
+  expect(layoutJson(source)!.text).toBe(
+    '{\n  "a": [],\n  "b": {},\n  "c": [\n    1,\n    "x, {y}: \\"z\\"",\n    null\n  ],\n  "d": 1.50\n}',
+  )
+  expect(compactJson(layoutJson(source)!.text)).toBe(source)
+  const view = (text: string) => bodyView(text, "", "application/json", true)
+  expect(view(source).tree).toEqual(JSON.parse(source))
+  // A tree would show another number, or one of two values: these stay text.
+  expect(view('{"id":12345678901234567890}').tree).toBeUndefined()
+  expect(view('{"a":1,"a":2}').tree).toBeUndefined()
+  expect(view(`[${"1,".repeat(30_000)}1]`).tree).toBeUndefined()
+  expect(view("[".repeat(30_000) + "]".repeat(30_000))).toEqual({})
+  expect(bodyView("<a>".repeat(20_000), "", "text/xml", true).text!.length).toBeLessThan(4_000_000)
 })

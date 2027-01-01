@@ -20,8 +20,8 @@ type RelayGrant struct {
 	NodeID                 string `json:"node_id"`
 	NodeGeneration         uint64 `json:"node_generation"`
 	ProcessEpoch           string `json:"process_epoch"`
-	// Memberships authorize pairs without naming peers (PLAN 3b); the relay pairs two endpoints holding one
-	// resource in opposite directions.
+	// Memberships authorize pairs without naming peers; the relay pairs two endpoints holding one resource in
+	// opposite directions.
 	Memberships []Scope `json:"memberships,omitempty"`
 }
 

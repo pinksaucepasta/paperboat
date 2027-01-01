@@ -43,10 +43,9 @@ func findTunnelByExactName(ctx context.Context, client *api.Client, name string)
 	return api.Tunnel{}, api.ErrUnsafeTunnelResponse
 }
 
-// selectorFilter asks the server for the tunnels or temporary tunnels whose id, name, address or host contain the selector, so
-// one command reads the few that can match instead of every one of the account (each list page costs the server
-// a permission decision per row: with ~240 tunnels every `pb tunnel delete` made two 4 s lists). A selector is
-// matched exactly (id or name) on what comes back, as before.
+// selectorFilter asks the server for the tunnels or temporary tunnels whose id, name, address or host contain the
+// selector, so one command reads the few that can match instead of the whole account (each listed row costs the server
+// a permission decision). A selector is matched exactly (id or name) on what comes back.
 func selectorFilter(selector string) url.Values {
 	return url.Values{"q": {selector}}
 }

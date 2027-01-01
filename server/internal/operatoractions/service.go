@@ -27,6 +27,8 @@ var (
 	ErrInvalid   = errors.New("invalid operator action")
 	ErrNotFound  = errors.New("operator action target not found")
 	ErrConflict  = errors.New("operator action conflict")
+	// ErrStaff: whoever can open the admin panel, yourself included, is taken out of it before they can be banned.
+	ErrStaff = errors.New("the account can open the admin panel")
 )
 
 type Input struct {
@@ -90,7 +92,7 @@ type Service struct {
 	store       *db.DB
 	audit       *audit.Writer
 	mail        config.TransactionalMail
-	mailEnabled bool
+	ownAccounts bool
 	// changed ends the sign-ins of an account and tells its person; set on a server with its own accounts.
 	changed func(ctx context.Context, tx *db.Tx, userID string) error
 }
@@ -98,6 +100,7 @@ type Service struct {
 // UseOwnAccounts says whoever joins the admin panel is an account of this server already. changed ends an account's sign-ins after
 // its second factor was reset.
 func (s *Service) UseOwnAccounts(changed func(ctx context.Context, tx *db.Tx, userID string) error) {
+	s.ownAccounts = true
 	s.changed = changed
 }
 
@@ -105,8 +108,8 @@ func NewService(store *db.DB) *Service { return &Service{store: store, audit: au
 
 // ConfigureMail supplies the deployment's mail policy for owner notices (a takedown). Without it
 // the audit event is still written and no mail is queued.
-func (s *Service) ConfigureMail(policy config.TransactionalMail, enabled bool) {
-	s.mail, s.mailEnabled = policy, enabled
+func (s *Service) ConfigureMail(policy config.TransactionalMail) {
+	s.mail = policy
 }
 
 // Add adds a kind of action to the core's.
@@ -171,7 +174,7 @@ func (s *Service) Execute(ctx context.Context, actorID, key, kind, target, reaso
 			if err = lockSignInTx(ctx, tx, target); err != nil {
 				return err
 			}
-			if err = accountAction(ctx, tx, actorID, target, kind == "account_ban", input.Revision, &result); err != nil {
+			if err = accountAction(ctx, tx, target, kind == "account_ban", input.Revision, &result); err != nil {
 				return err
 			}
 			if kind == "account_ban" {
@@ -327,10 +330,7 @@ func operatorNoRowsOnly(err error) bool {
 // NoRowsOnly is shared with the actions an edition adds: err says there is no row, and nothing else.
 var NoRowsOnly = operatorNoRowsOnly
 
-func accountAction(ctx context.Context, tx *db.Tx, actor, target string, ban bool, revision int64, out *Result) error {
-	if ban && actor == target {
-		return ErrForbidden
-	}
+func accountAction(ctx context.Context, tx *db.Tx, target string, ban bool, revision int64, out *Result) error {
 	var status string
 	var version int64
 	if err := tx.QueryRow(ctx, `SELECT status,version FROM users WHERE id=$1 FOR UPDATE`, target).Scan(&status, &version); err != nil {
@@ -345,6 +345,13 @@ func accountAction(ctx context.Context, tx *db.Tx, actor, target string, ban boo
 	if revision != version {
 		return ErrConflict
 	}
+	if ban {
+		if staff, err := operatorauth.StaffTx(ctx, tx, target); err != nil {
+			return err
+		} else if staff {
+			return ErrStaff
+		}
+	}
 	wanted := "active"
 	if ban {
 		wanted = "suspended"
@@ -356,9 +363,6 @@ func accountAction(ctx context.Context, tx *db.Tx, actor, target string, ban boo
 		version++
 	}
 	if ban {
-		if err := operatorauth.AccountEndsTx(ctx, tx, target); err != nil {
-			return mapStaffError(err) // the last admin stays
-		}
 		if err := RevokeUserAuthority(ctx, tx, target, "account_suspended"); err != nil {
 			return err
 		}
@@ -367,13 +371,10 @@ func accountAction(ctx context.Context, tx *db.Tx, actor, target string, ban boo
 	return nil
 }
 
-// RevokeUserAuthority ends the account's sessions and tokens: browser sessions and access grants, CLI sessions with
-// their tokens, personal API tokens, recipes, pending device grants and machine access sessions. The state changes are
-// the ones the revoke triggers publish to hosts (migrations 202/203), so open SSH sessions end within seconds. Peer
-// network certificates are not revoked here: a new one needs a live CLI session, and an endpoint that is already
-// connected keeps its identity until the certificate expires (account deletion revokes them).
-// A ban, an operator's session revoke and the first confirmation of an address share it; only the ban also changes the
-// account's status.
+// RevokeUserAuthority ends the account's sessions and tokens: browser, CLI, API tokens, recipes, pending device grants
+// and machine access sessions; hosts close open SSH sessions within seconds. Peer network certificates are not revoked:
+// a new one needs a live CLI session, and a connected endpoint keeps its identity until expiry. A ban, an operator's
+// session revoke and the first confirmation of an address share it; only the ban also changes the account's status.
 func RevokeUserAuthority(ctx context.Context, tx *db.Tx, target, reason string) error {
 	for _, statement := range []struct {
 		query      string

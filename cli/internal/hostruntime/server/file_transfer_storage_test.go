@@ -12,7 +12,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/filetransfer"
 )
 
-// F6-05: the receiver's "no room" answer is 507, not retryable, and says how much was needed.
+// The receiver's "no room" answer is 507, not retryable, and says how much was needed.
 func TestInsufficientStorageIsAnUnretryable507WithTheShortage(t *testing.T) {
 	err := fmt.Errorf("create: %w", &filetransfer.Error{Code: filetransfer.InsufficientStorage, NeededBytes: 20 << 20, FreeBytes: 4 << 20})
 	recorder := httptest.NewRecorder()
@@ -36,7 +36,7 @@ func TestInsufficientStorageIsAnUnretryable507WithTheShortage(t *testing.T) {
 	}
 }
 
-// X-37: the receiver's "file too large for this file system" answer is 413, not retryable, with the limit and the file system.
+// "File too large for this file system" is 413, not retryable, with the limit and the file system.
 func TestFileTooLargeIsAnUnretryable413WithTheLimit(t *testing.T) {
 	err := fmt.Errorf("create: %w", &filetransfer.Error{Code: filetransfer.FileTooLarge, FileBytes: 4500000000, FileLimit: 1<<32 - 1, FileSystem: "FAT"})
 	recorder := httptest.NewRecorder()
@@ -58,8 +58,8 @@ func TestFileTooLargeIsAnUnretryable413WithTheLimit(t *testing.T) {
 	}
 }
 
-// X-37: an Inbox the operating system will not write (read-only file system, access denied) is a 507 the sender does not
-// retry, and it carries the operating system's words; a hiccup like an I/O error stays a retried 503.
+// An Inbox the operating system will not write is a 507 the sender does not retry, with the system's
+// words; a hiccup such as an I/O error stays a retried 503.
 func TestInboxWriteRefusedByTheOperatingSystemIsPermanentAndNamesTheCause(t *testing.T) {
 	type body struct {
 		Code      string `json:"code"`

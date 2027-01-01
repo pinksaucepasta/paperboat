@@ -163,8 +163,8 @@ def diagnostics_scan_script(values):
 
 
 def env_marker_line(marker, name):
-    """Typed at the cmd.exe prompt of a session: prints <marker><<value of NAME>> and ends the shell."""
-    return typed_marker(marker, "+'<'+$env:%s+'>'" % _env_name(name)) + ' & exit'
+    """Typed at the PowerShell prompt of a session: prints <marker><<value of NAME>> and ends the shell."""
+    return typed_marker(marker, "+'<'+$env:%s+'>'" % _env_name(name)) + '; exit'
 
 
 # ---- scripts for exec_cancel ----------------------------------------------------------------------------------
@@ -279,12 +279,11 @@ def long_script(seconds, marker, step=60):
 
 
 # ---- lines typed into a terminal session on a Windows target ---------------------------------------------------
-# The session shell is cmd.exe under ConPTY (the host runtime's PAPERBOAT_SHELL). It has no sh tools, so each step
-# is one PowerShell line typed there. Inside the double quotes cmd.exe leaves everything but % alone.
+# A terminal session's shell is PowerShell and `pb ssh` has cmd.exe; neither has sh tools, so each step is one child
+# PowerShell, encoded: PowerShell would expand a quoted script's variables before the child saw them.
 
 def typed_line(script):
-    assert not re.search(r'["%\r\n]', script), script
-    return 'powershell -NoProfile -Command "%s"' % script
+    return ssh_command(script)
 
 
 def count_line(prefix, last, slow=False):

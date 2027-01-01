@@ -19,13 +19,10 @@ import (
 	"github.com/pinksaucepasta/paperboat/shared/reporting"
 )
 
-// A server installation runs the Paperboat control plane on this host: a one-shot migration against the database the
-// owner runs (production's own database host), then the server, and Caddy in front of it for public HTTPS. It lives
-// in the same protected state directory and systemd unit as a relay or edge installation, with its own configuration
-// file, so pbh's update, rollback, status, logs and uninstall paths serve every mode. Prior art: NetBird's
-// getting-started.sh writes Caddy plus management from a domain and an email
-// (~/ref/netbird/infrastructure_files/getting-started.sh); Headscale needs only server_url and generates its keys
-// (~/ref/headscale/docs/ref/config-example.yaml).
+// A server installation runs the control plane on this host: a one-shot migration against the owner's
+// database, then the server, with Caddy in front for public HTTPS. It shares the state directory and
+// systemd unit of a relay or edge installation, with its own configuration file, so update, rollback,
+// status, logs and uninstall serve every mode.
 
 // TLSACME has Caddy take Let's Encrypt certificates (the names must resolve to this host and ports 80/443 be open to
 // the internet); TLSInternal has it sign them with its own CA, for a private or LAN install Let's Encrypt cannot reach.
@@ -69,7 +66,11 @@ type ServerConfig struct {
 	Console string `json:"console_host,omitempty"`
 	// Storage: pbh runs the file storage here, which browsers and computers reach through the proxy.
 	Storage bool `json:"storage,omitempty"`
-	// PagesOnly: the server runs on another machine; here are only the console, the admin panel or both, and their proxy (pages.go).
+	// Tracker is the public name of the error tracker pbh runs here, "" without one.
+	Tracker string `json:"tracker_host,omitempty"`
+	// TrackerPages are the console and admin images whose source maps the tracker gets, also when the pages run on another machine.
+	TrackerPages []string `json:"tracker_pages,omitempty"`
+	// PagesOnly: the server runs on another machine; here are only the console, the admin panel, the file storage, the error tracker or several of them, and their proxy (pages.go).
 	PagesOnly bool `json:"pages_only,omitempty"`
 }
 
@@ -161,6 +162,9 @@ func (c ServerConfig) Hosts() []string {
 	if c.Storage {
 		hosts = append(hosts, c.FilesHost())
 	}
+	if c.Tracker != "" {
+		hosts = append(hosts, c.Tracker)
+	}
 	return hosts
 }
 
@@ -207,8 +211,8 @@ func (c ServerConfig) Validate() error {
 	if !ValidDomain(c.Domain) {
 		return errors.New("PAPERBOAT_DOMAIN must be a lowercase DNS name such as paperboat.example.com")
 	}
-	if c.PagesOnly && c.Images.Console == "" && c.Images.Admin == "" {
-		return errors.New("neither the console nor the admin panel runs here")
+	if c.PagesOnly && c.Images.Console == "" && c.Images.Admin == "" && !c.Storage && c.Tracker == "" {
+		return errors.New("none of the server's parts runs here")
 	}
 	if !c.PagesOnly && !ValidEmail(c.Email) {
 		return errors.New("PAPERBOAT_OPERATOR_EMAIL must be a plain address such as ops@example.com")
@@ -222,7 +226,10 @@ func (c ServerConfig) Validate() error {
 	if c.Console != "" && !ValidDomain(c.Console) {
 		return errors.New("PAPERBOAT_BROWSER_LOGIN_ORIGIN must begin with https:// and a lowercase DNS name")
 	}
-	for _, image := range []string{c.Images.Console, c.Images.Admin} {
+	if c.Tracker != "" && !ValidDomain(c.Tracker) {
+		return errors.New(installation.TrackerHost + " must be a lowercase DNS name such as errors.example.com")
+	}
+	for _, image := range append([]string{c.Images.Console, c.Images.Admin}, c.TrackerPages...) {
 		if image != "" && !imagePattern.MatchString(image) {
 			return errors.New("the console or admin panel image is invalid")
 		}
@@ -366,13 +373,10 @@ func fileExists(path string) bool {
 	return err == nil && info.Mode().IsRegular()
 }
 
-// serverRoute is where the proxy sends API and download requests: the serving server alone, or during an upgrade
-// both. A request with NextServerHeader asks for the new version: it goes to the new server while it is healthy
-// (lb_policy first over active /readyz checks), else to the serving one; a probe device sends it to reach the new
-// server before any user. Everyone else is placed by weight and kept there by a cookie, so a browser stays on one
-// version (lb_policy cookie with a weighted fallback, which also places a client again when its server fails the
-// checks): the canary route of the Compose rollout this replaces.
-// https://caddyserver.com/docs/caddyfile/directives/reverse_proxy#load-balancing
+// serverRoute is where the proxy sends API and download requests: the serving server alone, or during an
+// upgrade both. A request with NextServerHeader goes to the new server while it is healthy, else to the
+// serving one. Everyone else is placed by weight and kept there by a cookie, so a browser stays on one
+// version. https://caddyserver.com/docs/caddyfile/directives/reverse_proxy#load-balancing
 type serverRoute struct {
 	Serving   string // loopback address of the serving server
 	Candidate string // the new server's, "" without an upgrade
@@ -412,12 +416,10 @@ func (r serverRoute) upstream() string {
 	return "@next header " + NextServerHeader + " next\nhandle @next {\n" + indent(next) + "\n}\nhandle {\n" + indent(users) + "\n}"
 }
 
-// apiRules come first in the API site. Compress only read-only lists and the public trust set: no response here
-// carries a credential, so compressing it next to request-influenced fields cannot leak one (BREACH); credential-minting
-// responses, the peer-network config (relay grants) and long polls stay uncompressed. Edge control requests are logged
-// at the proxy, so a refusal that never reached the server (the usage-report 400s of 2026-11-16) still shows who
-// answered: only /v1/edge/*, JSON, headers and TLS fields dropped (credentials), 20 MiB per file, 100 files, 7 days
-// (with 5 files it kept ~9 h, too short to split the 2026-12-08 16:12Z redeem into edge->proxy and proxy->server time).
+// apiRules come first in the API site. Only read-only lists and the public trust set are compressed: a
+// response with a credential next to request-influenced fields would leak it. Edge control
+// requests (/v1/edge/*) are logged at the proxy, so a refusal that never reached the server still shows who
+// answered; headers and TLS fields are dropped as they carry credentials.
 const apiRules = "@compressible expression `(method('GET') && path('/v1/machines', '/v1/machines/*/terminal-sessions', " +
 	"'/v1/terminal-sessions', '/v1/tunnels', '/v1/machine-services')) || " +
 	"(method('POST') && path('/v1/machine-peer-identity/status'))`" + `
@@ -439,13 +441,23 @@ log edge_control {
 }
 `
 
+// ownCertificate is the certificate lines for a site whose certificate proxycert keeps. When Caddy also manages other names
+// (get.<domain> or the owner's websites), auto_https disable_certs cannot be set, so the internal issuer keeps Caddy from asking
+// a public CA for Paperboat's own names before LoadProxyCertificate writes tls.caddy.
+func ownCertificate(c ServerConfig, sites []Site) string {
+	if c.OverDNS && (len(sites) > 0 || c.publishesReleases()) {
+		return importCertificate + "\n\ttls {\n\t\tissuer internal\n\t}"
+	}
+	return importCertificate
+}
+
 // caddyfile is the proxy's whole configuration: automatic HTTPS (HTTP-01/TLS-ALPN, so the names must resolve to this
 // host) for the API, forwarded to the server on loopback, and where releases are published (Hosts) for the download host,
 // whose signed release targets come straight from the published origin. Long edge streams outlive a reload, and Caddy
 // drops an idle upstream connection before the server's 60 s idle timeout does (deploy/test_proxy_keepalive.py).
 func caddyfile(c ServerConfig, route serverRoute, sites ...Site) string {
 	upstream := strings.ReplaceAll(route.upstream(), "\n", "\n\t")
-	api := importCertificate + "\n\t" + strings.ReplaceAll(apiRules, "\n", "\n\t") + upstream
+	api := ownCertificate(c, sites) + "\n\t" + strings.ReplaceAll(apiRules, "\n", "\n\t") + upstream
 	global := "admin " + proxyAdmin
 	if c.Email != "" {
 		global = "email " + c.Email + "\n\t" + global

@@ -19,9 +19,8 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/shorttemp"
 )
 
-// Pair on a host without systemd waits on ProbeCurrentUserForUpdate for the supervisor it started. The probe looked
-// for a unit nothing writes there, so it saw no daemon and pair failed after 60 s on a working machine (ubuntu:24.04
-// container, 2026-12-14). The probe must read the unit pair wrote and find its live process.
+// Without systemd, pair waits on the probe for the supervisor it started, so the probe must read the
+// unit pair wrote and find its live process.
 func TestUpdateProbeFindsDetachedSupervisor(t *testing.T) {
 	oldSystemd := service.SystemdAvailable
 	t.Cleanup(func() { service.SystemdAvailable = oldSystemd })
@@ -102,7 +101,7 @@ func testPairBesideUnitlessSupervisor(t *testing.T, declared bool) {
 	}
 }
 
-// In user mode pb install put pb in ~/.local/bin, so a non-root uninstall removes that one (2026-12-14).
+// In user mode pb install puts pb in ~/.local/bin, so a non-root uninstall removes that one.
 func TestForegroundBinaryLeftIsTheUserModePb(t *testing.T) {
 	oldRoot, oldNoSystemd := foregroundPurgeAsRoot, NoSystemd
 	t.Cleanup(func() { foregroundPurgeAsRoot, NoSystemd = oldRoot, oldNoSystemd })

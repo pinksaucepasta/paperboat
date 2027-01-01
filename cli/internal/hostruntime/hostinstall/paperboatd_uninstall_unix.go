@@ -2,19 +2,16 @@
 
 package hostinstall
 
-// Uninstall for the one service (L9 P5, contract amendment 1 item D15). The root CLI runs Uninstall after paperboatd's
-// OpUninstall stopped both children, and also when paperboatd is already down. The service never removes its own
-// unit: systemd would stop it half way.
+// Uninstall for the one service. The root CLI runs Uninstall after paperboatd's OpUninstall stopped
+// both children, and also when paperboatd is down. The service never removes its own unit: systemd
+// would stop it half way.
 //
-// Order (L2's P-01 property): end every process that could hold a socket FIRST — the unit, the sessions owners that
-// KillMode=process leaves running (`pb daemon __sessions --stop` as the login user, then the unit's cgroup), and any
-// other process still running the installed binary — and only then check the sockets. The check is "does anything
-// answer", never "does the file exist": a killed process's stale socket is removed with its directory.
+// Order: first end every process that could hold a socket (the unit, the sessions owners KillMode=process
+// leaves running, any process still running the installed binary), then check the sockets by whether
+// anything answers, never by whether the file exists.
 //
-// Removal never follows a link: the unit file and the binary are unlinked, and statedir.Base() and RunDir() are
-// removed with statedir.RemoveTreeOnDevice, which walks by directory descriptor (openat with O_NOFOLLOW, unlinkat)
-// and stops at another filesystem, so a link planted inside user/ or RunDir()/user is removed, never followed, and a
-// mount left under root/parked is not entered. Both tops are fixed paths below root-owned directories; below an
+// Removal never follows a link: unit and binary are unlinked, and statedir.Base() and RunDir() are
+// removed by directory descriptor (O_NOFOLLOW, unlinkat) without crossing filesystems. Below an
 // ancestor another account can change, nothing is removed.
 
 import (
@@ -217,7 +214,7 @@ func unreadableRecord(err error) *InstallRecordUnreadableError {
 func removeFixedTree(ctx context.Context, path string) error {
 	path = filepath.Clean(path)
 	if err := ownerpath.CheckAncestors(path, trustedUID()); err != nil {
-		// P-10: nothing is removed through a path another account controls; nothing answers, so say what stays.
+		// Nothing is removed through a path another account controls; say what stays.
 		fmt.Fprintf(os.Stderr, "Left %s in place: %v. Remove it yourself once you have checked its parent directories.\n", path, err)
 		return nil
 	}
@@ -307,8 +304,7 @@ func answeringSockets(ctx context.Context, sockets []string) []string {
 	return answering
 }
 
-// stopSessionsAsLoginUser runs `pb daemon __sessions --stop` as the recorded login user (contract amendment item
-// 10/14). Without a binary or a login account the process sweep ends what remains.
+// stopSessionsAsLoginUser runs `pb daemon __sessions --stop` as the recorded login user. Without a binary or a login account the process sweep ends what remains.
 func stopSessionsAsLoginUser(binary string) func(context.Context, statedir.Install) error {
 	return func(ctx context.Context, record statedir.Install) error {
 		err := runAsLoginUser(ctx, binary, record, 20*time.Second, "daemon", "__sessions", "--stop")
@@ -397,6 +393,46 @@ func installedProcesses(ctx context.Context, binary string, loginUID int) ([]int
 	return pids, nil
 }
 
+// SessionsProcesses lists uid's `daemon __sessions` processes of the pb at binary, also one whose binary an update or
+// install has replaced since.
+func SessionsProcesses(ctx context.Context, binary string, uid int) ([]int, error) {
+	all, err := processExecutables(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("listing processes to end the terminals: %w", err)
+	}
+	var pids []int
+	for pid, process := range all {
+		if pid != os.Getpid() && pid > 1 && process.uid == uid && strings.TrimSuffix(process.exe, " (deleted)") == binary && runsSessions(ctx, pid, binary) {
+			pids = append(pids, pid)
+		}
+	}
+	return pids, nil
+}
+
+// runsSessions: pid's arguments are exactly `daemon __sessions`. A process that ended meanwhile is not one.
+func runsSessions(ctx context.Context, pid int, binary string) bool {
+	if runtime.GOOS == "linux" {
+		data, err := os.ReadFile(filepath.Join(procRoot, strconv.Itoa(pid), "cmdline"))
+		arguments := strings.Split(strings.TrimSuffix(string(data), "\x00"), "\x00")
+		return err == nil && len(arguments) == 3 && arguments[1] == "daemon" && arguments[2] == "__sessions"
+	}
+	output, err := exec.CommandContext(ctx, "/bin/ps", "-wwo", "args=", "-p", strconv.Itoa(pid)).Output()
+	return err == nil && strings.TrimSpace(string(output)) == binary+" daemon __sessions"
+}
+
+// procRoot is /proc; tests replace it.
+var procRoot = "/proc"
+
+// namespaces names the pid and mount namespace of a procRoot entry, "" when it cannot be read.
+func namespaces(entry string) string {
+	pid, pidErr := os.Readlink(filepath.Join(procRoot, entry, "ns", "pid"))
+	mount, mountErr := os.Readlink(filepath.Join(procRoot, entry, "ns", "mnt"))
+	if pidErr != nil || mountErr != nil {
+		return ""
+	}
+	return pid + " " + mount
+}
+
 type runningProcess struct {
 	exe string
 	uid int
@@ -405,18 +441,23 @@ type runningProcess struct {
 func processExecutables(ctx context.Context) (map[int]runningProcess, error) {
 	result := map[int]runningProcess{}
 	if runtime.GOOS == "linux" {
-		entries, err := os.ReadDir("/proc")
+		entries, err := os.ReadDir(procRoot)
 		if err != nil {
 			return nil, err
+		}
+		// A container's processes show here with the same uid and path; only this process's namespaces are ours.
+		own := namespaces("self")
+		if own == "" {
+			return nil, errors.New("reading this process's namespaces in /proc failed")
 		}
 		for _, entry := range entries {
 			pid, err := strconv.Atoi(entry.Name())
 			if err != nil {
 				continue
 			}
-			exe, err := os.Readlink(filepath.Join("/proc", entry.Name(), "exe"))
-			info, statErr := os.Stat(filepath.Join("/proc", entry.Name()))
-			if err != nil || statErr != nil {
+			exe, err := os.Readlink(filepath.Join(procRoot, entry.Name(), "exe"))
+			info, statErr := os.Stat(filepath.Join(procRoot, entry.Name()))
+			if err != nil || statErr != nil || namespaces(entry.Name()) != own {
 				continue
 			}
 			if stat, ok := info.Sys().(*syscall.Stat_t); ok {

@@ -77,6 +77,22 @@ func (c *Core) pushAddress(a arguments) (any, error) {
 	return nil, nil
 }
 
+// askForPushAddress tells the app the server has no address to wake it at, so it registers with the push service again
+// (notify/Wake.kt). A phone that cannot register (no Play services, no network) is asked ever less often.
+func (c *Core) askForPushAddress() {
+	c.mu.Lock()
+	now := time.Now()
+	ask := !now.Before(c.pushAgain)
+	if ask {
+		c.pushAgain = now.Add(min(time.Minute<<c.pushAsked, time.Hour))
+		c.pushAsked = min(c.pushAsked+1, 6)
+	}
+	c.mu.Unlock()
+	if ask {
+		c.emit("push.missing", map[string]any{})
+	}
+}
+
 // pushWake looks for files at once and returns when what waits is being collected (the transfers event says so).
 func (c *Core) pushWake(arguments) (any, error) {
 	s, err := c.currentSession()

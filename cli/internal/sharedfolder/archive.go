@@ -4,9 +4,11 @@ import (
 	"cmp"
 	"context"
 	"crypto/sha256"
+	"encoding/binary"
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"hash/crc32"
 	"io/fs"
 	"os"
 	"path"
@@ -71,6 +73,42 @@ func ScanArchive(sources ...Source) (*Archive, error) {
 	archive.layout, archive.Size = layout, layout.Size()
 	archive.Tag = hex.EncodeToString(digest.Sum(nil)[:16])
 	return archive, nil
+}
+
+// sumBytes is one record of a sums file: a file's index in the archive, its crc, and the crc of those two.
+const sumBytes = 12
+
+// KeepSums takes the crcs of the files an archive of this Tag had read before from the file at path, and adds those this one
+// reads, so a download that goes on after a restart does not read a huge folder again. Without the file it reads them again.
+// Call it before the first Reader.
+func (a *Archive) KeepSums(path string) error {
+	kept, err := os.ReadFile(path)
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	whole := 0
+	for ; len(kept)-whole >= sumBytes; whole += sumBytes {
+		record := kept[whole : whole+sumBytes]
+		if crc32.ChecksumIEEE(record[:8]) != binary.LittleEndian.Uint32(record[8:]) {
+			break
+		}
+		a.layout.Known(int(binary.LittleEndian.Uint32(record)), binary.LittleEndian.Uint32(record[4:]))
+	}
+	if whole < len(kept) { // cut off by a crash
+		if err := os.Truncate(path, int64(whole)); err != nil {
+			return err
+		}
+	}
+	a.layout.Summed = func(index int, crc uint32) {
+		file, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
+		if err != nil {
+			return // it is read again
+		}
+		record := binary.LittleEndian.AppendUint32(binary.LittleEndian.AppendUint32(nil, uint32(index)), crc)
+		_, _ = file.Write(binary.LittleEndian.AppendUint32(record, crc32.ChecksumIEEE(record)))
+		_ = file.Close()
+	}
+	return nil
 }
 
 // scan visits what the source puts into an archive: itself, then everything shared in it.

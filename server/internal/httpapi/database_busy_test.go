@@ -33,11 +33,10 @@ func refusedConnectError(t *testing.T) error {
 	return err
 }
 
-// A saturated database answers 503 database_busy (service_busy for an inner deadline) with Retry-After (F21-03),
-// never a bare 500: a lock wait past
-// lock_timeout, a statement past statement_timeout, no free server connection, or the request pool's acquire bound
-// ending while the request is still live. A broken query stays a 500, and a request whose own deadline passed is
-// left to the timeout middleware.
+// A saturated database answers 503 database_busy (service_busy for an inner deadline) with Retry-After,
+// never a bare 500: a lock wait past lock_timeout, a statement past statement_timeout, no free server
+// connection, or the request pool's acquire bound ending while the request is still live. A broken query
+// stays a 500, and a request whose own deadline passed is left to the timeout middleware.
 func TestSaturatedServiceAnswers503WithRetryAfter(t *testing.T) {
 	expired, cancel := context.WithCancel(context.Background())
 	cancel()
@@ -75,8 +74,8 @@ func TestSaturatedServiceAnswers503WithRetryAfter(t *testing.T) {
 	}
 }
 
-// requireAuth answers a database that is down with 503 database_busy, not a bare 500 (2026-12-13: a 7 s PostgreSQL
-// restart gave /v1/me, /v1/tunnels and /v1/machines a 500 internal_error).
+// requireAuth answers a database that is down with 503 database_busy, not a bare 500
+// (e.g. during a PostgreSQL restart).
 func TestRequireAuthDatabaseDownAnswers503(t *testing.T) {
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {

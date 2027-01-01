@@ -232,7 +232,7 @@ func (l *IngressLease) AllowPacket(payload int) bool {
 		return false
 	}
 	throttle, slowed := l.limits.Throttles.pacer(l.decision.Binding.Hostname, now)
-	return !slowed || throttle.AllowN(now, bytes)
+	return !slowed || throttle.allow(now, bytes)
 }
 
 func (l *IngressLease) Release() {

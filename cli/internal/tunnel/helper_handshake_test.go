@@ -6,8 +6,7 @@ import (
 	"errors"
 )
 
-// helperHandshake is the test-only client handshake copied from the deleted
-// production helper of the same name (helper_websocket.go): it speaks the
+// helperHandshake is the test-only client handshake: it speaks the
 // hello/welcome negotiation tests use against a real helper server.
 func helperHandshake(ctx context.Context, message helperMessageConnection) (bool, error) {
 	payload, _ := json.Marshal(map[string]any{"min_version": helperProtocolVersion, "max_version": helperProtocolVersion, "capabilities": helperCapabilities()})

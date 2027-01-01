@@ -18,7 +18,7 @@ import (
 )
 
 // ErrAddressRestricted reports a client address the owner's IP lists refuse; the stream is closed.
-var ErrAddressRestricted = errors.New("client address refused by the owner's IP rules")
+var ErrAddressRestricted = errors.New("client address refused by the owner’s IP rules")
 
 // ForwardPublicTCP forwards one connection already accepted by the listener
 // named in a current server decision. Listener allocation and lifecycle remain
@@ -84,8 +84,8 @@ func (r *DataCarrierRouteRegistry) ForwardPublicTCP(ctx context.Context, connect
 		return errors.Join(ErrDataCarrierRouteTransport, err)
 	}
 	defer stream.Close()
-	// A public stream on an agent's runtime carrier carries no decision preface (PLAN 3a 4.4):
-	// the edge authorized it above and keeps checking its authority while it runs.
+	// A public stream on an agent's runtime carrier carries no decision preface: the edge authorized it above
+	// and keeps checking its authority while it runs.
 	if !engine {
 		if err := connectorprotocol.WriteIngressDecision(stream, authority, time.Now().UTC()); err != nil {
 			return errors.Join(ErrDataCarrierRouteTransport, err)
@@ -100,8 +100,8 @@ func (r *DataCarrierRouteRegistry) ForwardPublicTCP(ctx context.Context, connect
 // publicTCPVolume is what one bridged connection carried; it is complete once the bridge has returned.
 type publicTCPVolume struct{ in, out uint64 }
 
-// publicTCPKeepAlive finds a vanished public client in about a minute instead of leaving its
-// stream to the idle timeout. Prior art: cloudflared's tcpKeepAlive default of 30 s.
+// publicTCPKeepAlive finds a vanished public client in about a minute instead of leaving its stream to the
+// idle timeout.
 var publicTCPKeepAlive = net.KeepAliveConfig{Enable: true, Idle: 30 * time.Second, Interval: 10 * time.Second, Count: 3}
 
 func keepPublicTCPAlive(connection net.Conn) {

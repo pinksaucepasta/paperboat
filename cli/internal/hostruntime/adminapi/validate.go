@@ -53,6 +53,9 @@ func (a BindOwnerArgs) Validate() error {
 	if a.Issuer == "" || len(a.Issuer) > 2048 || strings.ContainsAny(a.Issuer, " \t\r\n\x00") {
 		return errors.New("bind-owner needs the server the login user signed in to")
 	}
+	if a.MachineID != "" && !wire.ValidAccountID(a.MachineID) {
+		return errors.New("bind-owner names no valid machine")
+	}
 	return nil
 }
 

@@ -51,8 +51,7 @@ func TestLocalCommandArgumentsFailBeforeAuthenticationWithoutFaultCapture(t *tes
 	}
 }
 
-// X-42: names are sanitized like Tailscale, so only an empty rename is refused, with a reason and without
-// echoing the input.
+// Any name is accepted and sanitized, so only an empty rename is refused, with a reason and without echoing the input.
 func TestInvalidMachineNameStatesTheRule(t *testing.T) {
 	for _, args := range [][]string{{"machine", "rename", "PRIVATE_MACHINE", "  "}} {
 		root := t.TempDir()

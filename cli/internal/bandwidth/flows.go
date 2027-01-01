@@ -16,40 +16,62 @@ import (
 	"github.com/pinksaucepasta/paperboat/shared/serverclock"
 )
 
-// Flow log caps (L11 DESIGN B3): over a cap a flow is not logged and counts into Dropped. Allowed and denied have
+// Flow log caps: over a cap a flow is not logged and counts into Dropped. Allowed and denied have
 // separate caps so a refused peer cannot crowd out the log of admitted streams.
 const (
 	maxAllowedFlows  = 2048
 	maxDeniedBuckets = 512
+	// maxDeniedTargets is how many targets one peer's refusals of one kind keep rows of their own; further ones
+	// share a row without a target, so a peer varying it cannot fill the table.
+	maxDeniedTargets = 16
 )
 
-// flowEntry is one row of the flow log: an open or ended stream, or a coalesced bucket. The stream's bytes live in
-// up/down (added by meteredConn on every successful I/O, outside the recorder lock) until the flow ends; everything
-// else is guarded by Recorder.mu.
+// Identical connections share one row for this long after the first, with count, bytes and last
+// time. The server caps a machine's rows per hour, so a repeating connection costs one row per
+// counter hour. Refusals get a shorter one: a row reaches the audit streams only once it is final,
+// and refusals are what an alert waits for.
+const (
+	flowSpan   = time.Hour
+	deniedSpan = 10 * time.Minute
+	// shortFlow is the longest connection that joins another's row; a longer one has a row of its own, and is
+	// reported while open only from then on.
+	shortFlow = time.Minute
+)
+
+// flowEntry is one row of the flow log: a stream of its own, or a bucket of identical ones. An open stream's bytes
+// live in up/down (added by meteredConn on every successful I/O, outside the recorder lock) until it ends;
+// everything else is guarded by Recorder.mu.
 type flowEntry struct {
 	flow     nativeflow.Flow
 	up, down atomic.Int64
-	bucket   flowBucket   // the key this ended entry accepts merges under; zero when it is not a bucket
-	sent     *flowVersion // the open version the server last accepted; nil until then
-	offered  bool         // handed out open at least once: the server may hold its row, so it never merges
-	gone     bool         // removed from the table (delivered, rejected, merged or expired)
+	bucket   flowBucket    // the key this entry accepts merges under; zero when it is not a bucket
+	span     time.Duration // how long after its start a bucket accepts them
+	sent     *flowVersion  // the growing or open version the server last accepted; nil until then
+	offered  bool          // handed out open at least once: the server may hold its row, so it never merges away
+	gone     bool          // removed from the table (delivered, rejected, merged or expired)
+	quiet    bool          // not in the log until the stream is Used
+	// live counts the open streams of an exit node bucket; 0 and unused for every other entry.
+	live int
+	// held marks a refused row the server already holds as allowed: it keeps its allowed place, not a refusal's.
+	held bool
 	// account is the peer account the native session proved; the flow names it only once the stream is refused
-	// (an allowed online row is attributed by its access session).
-	account string
+	// (an allowed online row is attributed by its access session). workspace is the credential's.
+	account, workspace string
 }
 
-// flowBucket coalesces short flows of one UTC minute. Denied buckets leave the target out of the key, so a refused
-// peer varying it cannot fill the table. Allowed buckets also key on the access session: the server attributes an
-// allowed row by it, so two sessions never share a row.
+// flowBucket is what makes connections identical: who, from where, in which workspace, to what and with what result.
+// accessSessionID is set only when no account is known, and for an exit node, whose sessions have rows of their own.
+// The server attributes an allowed row by its first stream's access session.
 type flowBucket struct {
-	outcome, accessSessionID, account, endpoint, consumer, target, reasonOrMode string
-	minute                                                                      int64
+	outcome, accessSessionID, workspace, account, endpoint, consumer, target, reason string
 }
 
 type flowVersion struct {
 	up, down     int64
+	count        int
 	lastSeen     time.Time
 	mode, nodeID string
+	growing      bool
 }
 
 // flowSent is one flow of the batch flowsPending handed out, as it was then.
@@ -85,11 +107,17 @@ func newFlowID() string {
 	return hex.EncodeToString(id[:])
 }
 
-// flowConsumer is the consumer name a flow row carries; "" means the stream is not logged.
+// flowConsumer is the consumer name a flow row carries; "" means the stream is not logged: a health probe opens
+// none, and reading what a terminals list shows is no connection. The server takes only the names of
+// flowlog.Consumers.
 func flowConsumer(consumer string) string {
 	switch {
-	case consumer == peerconsumer.HealthProbe:
+	case consumer == peerconsumer.HealthProbe, consumer == peerconsumer.TerminalDetails:
 		return ""
+	case consumer == peerconsumer.Machine:
+		return nativeflow.Files
+	case consumer == nativeflow.ExitNode:
+		return consumer
 	case peerconsumer.NetworkCapability(consumer) == "":
 		return "unknown"
 	}
@@ -102,8 +130,6 @@ func flowTarget(target string) string {
 	}
 	return target
 }
-
-func minuteOf(t time.Time) int64 { return t.Unix() / 60 }
 
 func (t *flowTable) add(e *flowEntry) {
 	if t.entries == nil {
@@ -126,7 +152,7 @@ func (t *flowTable) remove(e *flowEntry) {
 	if t.buckets[e.bucket] == e {
 		delete(t.buckets, e.bucket)
 	}
-	if e.flow.Outcome == "denied" {
+	if e.flow.Outcome == "denied" && !e.held {
 		t.denied--
 	} else {
 		t.allowed--
@@ -136,7 +162,10 @@ func (t *flowTable) remove(e *flowEntry) {
 // openFlow starts the flow of a stream Wrap metered; nil when the stream is not logged (over the cap, or a consumer
 // that is never logged). Called once per stream, never on the I/O path.
 func (r *Recorder) openFlow(binding Binding, path Path) *flowEntry {
-	consumer := flowConsumer(binding.Consumer)
+	consumer, target := flowConsumer(binding.Consumer), flowTarget(binding.Target)
+	if binding.Exit {
+		consumer, target = nativeflow.ExitNode, ""
+	}
 	if consumer == "" {
 		return nil
 	}
@@ -144,17 +173,41 @@ func (r *Recorder) openFlow(binding Binding, path Path) *flowEntry {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.revision++
+	var key flowBucket
+	if binding.Exit {
+		// Every connection of one exit node session joins one row per person and device, open ones too.
+		key = allowedKey(nativeflow.Flow{AccessSessionID: binding.AccessSessionID, PeerEndpointID: binding.PeerEndpointID, Consumer: consumer}, cmp.Or(binding.PeerAccountID, binding.SessionAccountID), binding.Workspace)
+		key.accessSessionID = binding.AccessSessionID
+		if b := r.flows.buckets[key]; b != nil && now.Sub(b.flow.StartedAt) < b.span {
+			b.live++
+			b.flow.Count++
+			b.flow.LastSeen, b.flow.Mode, b.flow.NodeID, b.flow.EndedAt, b.flow.CloseReason = now, path.Mode, path.NodeID, nil, ""
+			return b
+		}
+	}
 	if r.flows.allowed >= maxAllowedFlows {
 		r.flows.dropped++
 		return nil
 	}
-	e := &flowEntry{account: binding.SessionAccountID, flow: nativeflow.Flow{ID: newFlowID(), Outcome: "allowed", Consumer: consumer, Target: flowTarget(binding.Target), PeerAccountID: binding.PeerAccountID, PeerEndpointID: binding.PeerEndpointID, Mode: path.Mode, NodeID: path.NodeID, StartedAt: now, LastSeen: now, Count: 1}}
+	e := &flowEntry{account: binding.SessionAccountID, workspace: binding.Workspace, quiet: binding.Quiet, flow: nativeflow.Flow{ID: newFlowID(), Outcome: "allowed", Consumer: consumer, Target: target, PeerAccountID: binding.PeerAccountID, PeerEndpointID: binding.PeerEndpointID, Mode: path.Mode, NodeID: path.NodeID, StartedAt: now, LastSeen: now, Count: 1}}
 	// A stream the host admitted from its own rules names its peer account and has no access session (usage does the same).
 	if binding.PeerAccountID == "" {
 		e.flow.AccessSessionID = binding.AccessSessionID
 	}
 	r.flows.add(e)
+	if binding.Exit {
+		e.bucket, e.span, e.live = key, flowSpan, 1
+		r.flows.buckets[key] = e
+	}
 	return e
+}
+
+func allowedKey(f nativeflow.Flow, account, workspace string) flowBucket {
+	key := flowBucket{outcome: "allowed", workspace: workspace, account: account, endpoint: f.PeerEndpointID, consumer: f.Consumer, target: f.Target}
+	if account == "" {
+		key.accessSessionID = f.AccessSessionID // nobody to compare: only this session's connections are identical
+	}
+	return key
 }
 
 // observeFlowLocked records the last observed path and time of an open flow; hold
@@ -166,8 +219,18 @@ func observeFlowLocked(e *flowEntry, path Path, now time.Time) {
 	e.flow.LastSeen, e.flow.Mode, e.flow.NodeID = now, path.Mode, path.NodeID
 }
 
-// endFlow ends an open flow once. A short flow (opened and ended in one UTC minute, never sent open) joins its
-// minute's bucket, which is delivered after the minute has passed.
+// showFlow puts a quiet flow into the log.
+func (r *Recorder) showFlow(e *flowEntry) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if e.quiet {
+		e.quiet = false
+		r.revision++
+	}
+}
+
+// endFlow ends one stream of an open flow. A short one that nobody was told about joins the row of the identical
+// ones before it, or starts that row.
 func (r *Recorder) endFlow(e *flowEntry, reason string) {
 	now := flowClock()
 	r.mu.Lock()
@@ -180,38 +243,65 @@ func (r *Recorder) endFlowLocked(e *flowEntry, reason string, now time.Time) {
 		return
 	}
 	r.revision++
-	e.flow.UploadBytes, e.flow.DownloadBytes = e.up.Load(), e.down.Load()
-	e.flow.EndedAt, e.flow.CloseReason = &now, reason
-	if e.offered || minuteOf(e.flow.StartedAt) != minuteOf(now) {
+	if e.live > 1 {
+		e.live--
+		e.flow.LastSeen = now
 		return
 	}
+	e.live = 0
+	if e.quiet {
+		r.flows.remove(e)
+		return
+	}
+	e.settle()
+	e.flow.LastSeen, e.flow.EndedAt, e.flow.CloseReason = now, &now, reason
 	f := e.flow
-	key := flowBucket{outcome: "allowed", accessSessionID: f.AccessSessionID, account: f.PeerAccountID, endpoint: f.PeerEndpointID, consumer: f.Consumer, target: f.Target, reasonOrMode: f.Mode, minute: minuteOf(now)}
-	if f.Outcome == "denied" {
-		key = deniedKey(f.PeerAccountID, f.PeerEndpointID, f.Consumer, f.Reason, now)
+	var key flowBucket
+	var span time.Duration
+	switch {
+	case f.Outcome == "denied":
+		// Under the caps of a refusal reported as such, however long the stream ran and whatever was handed out.
+		key = r.flows.deniedBucket(f.PeerAccountID, f.PeerEndpointID, f.Consumer, f.Target, f.Reason, now)
+		e.flow.Target, f.Target = key.target, key.target
+		span = now.Sub(f.StartedAt) + deniedSpan
+	case e.span != 0 || e.offered || now.Sub(f.StartedAt) >= shortFlow:
+		return
+	default:
+		key, span = allowedKey(f, cmp.Or(f.PeerAccountID, e.account), e.workspace), flowSpan
 	}
 	b := r.flows.buckets[key]
-	if b == nil {
-		e.bucket = key
+	if b == nil || now.Sub(b.flow.StartedAt) >= b.span {
+		if f.Outcome == "denied" && !e.held && r.flows.denied > maxDeniedBuckets {
+			r.flows.dropped += int64(f.Count)
+			r.flows.remove(e)
+			return
+		}
+		e.bucket, e.span = key, span
 		r.flows.buckets[key] = e
 		return
 	}
-	if b.flow.Target != f.Target {
-		b.flow.Target = "" // only reachable for denied keys, which leave the target out: the row claims none
+	if e.offered {
+		return // the server holds its row: it cannot join another's
 	}
 	b.flow.Count++
 	b.flow.UploadBytes += f.UploadBytes
 	b.flow.DownloadBytes += f.DownloadBytes
 	b.flow.StartedAt = minTime(b.flow.StartedAt, f.StartedAt)
-	b.flow.LastSeen = maxTime(b.flow.LastSeen, f.LastSeen)
+	b.flow.LastSeen = maxTime(b.flow.LastSeen, now)
+	b.flow.Mode, b.flow.NodeID, b.flow.CloseReason = f.Mode, f.NodeID, reason
 	end := maxTime(*b.flow.EndedAt, now)
 	b.flow.EndedAt = &end
 	r.flows.remove(e)
 }
 
-// Denied logs a stream the host refused. Refusals of one peer, consumer and reason in one UTC minute share a row.
-// reason is one of nativeflow's denied reasons.
-// carriage is what carried the refused request.
+// settle moves the live byte counters into the row.
+func (e *flowEntry) settle() {
+	e.flow.UploadBytes += e.up.Swap(0)
+	e.flow.DownloadBytes += e.down.Swap(0)
+}
+
+// Denied logs a stream the host refused. Identical refusals share a row. reason is one of nativeflow's denied
+// reasons; carriage is what carried the refused request.
 func (r *Recorder) Denied(peerAccountID, peerEndpointID, consumer, target, reason string, carriage Carriage) {
 	if r == nil {
 		return
@@ -222,32 +312,56 @@ func (r *Recorder) Denied(peerAccountID, peerEndpointID, consumer, target, reaso
 		return
 	}
 	target = flowTarget(target)
+	if consumer == nativeflow.ExitNode {
+		target = ""
+	}
 	now := flowClock()
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.revision++
 	reason = deniedReason(reason)
-	key := deniedKey(peerAccountID, peerEndpointID, consumer, reason, now)
-	if b := r.flows.buckets[key]; b != nil {
+	key := r.flows.deniedBucket(peerAccountID, peerEndpointID, consumer, target, reason, now)
+	target = key.target
+	if b := r.flows.buckets[key]; b != nil && now.Sub(b.flow.StartedAt) < b.span {
 		b.flow.Count++
 		b.flow.LastSeen, b.flow.EndedAt = now, &now
-		if b.flow.Target != target {
-			b.flow.Target = "" // the refusals named different targets: the row claims none
-		}
 		return
 	}
 	if r.flows.denied >= maxDeniedBuckets {
 		r.flows.dropped++
 		return
 	}
-	e := &flowEntry{bucket: key, flow: nativeflow.Flow{ID: newFlowID(), Outcome: "denied", Reason: reason, Consumer: consumer, Target: target, PeerAccountID: peerAccountID, PeerEndpointID: peerEndpointID, Mode: path.Mode, NodeID: path.NodeID, StartedAt: now, LastSeen: now, EndedAt: &now, CloseReason: "closed", Count: 1}}
+	e := &flowEntry{bucket: key, span: deniedSpan, flow: nativeflow.Flow{ID: newFlowID(), Outcome: "denied", Reason: reason, Consumer: consumer, Target: target, PeerAccountID: peerAccountID, PeerEndpointID: peerEndpointID, Mode: path.Mode, NodeID: path.NodeID, StartedAt: now, LastSeen: now, EndedAt: &now, CloseReason: "closed", Count: 1}}
 	r.flows.add(e)
 	r.flows.buckets[key] = e
 }
 
-// deniedKey is the bucket of a refusal: one row per peer, consumer and reason in one UTC minute, target left out.
-func deniedKey(account, endpoint, consumer, reason string, now time.Time) flowBucket {
-	return flowBucket{outcome: "denied", account: account, endpoint: endpoint, consumer: consumer, reasonOrMode: reason, minute: minuteOf(now)}
+// deniedBucket is the bucket of a refusal: one row per peer, consumer, target and reason. Past maxDeniedTargets live
+// targets of one peer's refusals of a kind, the rest share a row that claims none. An expired bucket takes no more in,
+// so it gives up its target's place.
+func (t *flowTable) deniedBucket(account, endpoint, consumer, target, reason string, now time.Time) flowBucket {
+	key := flowBucket{outcome: "denied", account: account, endpoint: endpoint, consumer: consumer, target: target, reason: reason}
+	if target == "" || t.buckets[key] != nil {
+		return key
+	}
+	kind, n := key, 0
+	kind.target = ""
+	for other, b := range t.buckets {
+		if other.target == "" {
+			continue
+		}
+		if now.Sub(b.flow.StartedAt) >= b.span {
+			delete(t.buckets, other)
+			continue
+		}
+		if other.target = ""; other == kind {
+			n++
+		}
+	}
+	if n >= maxDeniedTargets {
+		return kind
+	}
+	return key
 }
 
 // deniedReason keeps reason inside nativeflow's closed set (the server rejects any other); a caller bug logs the
@@ -263,8 +377,8 @@ func deniedReason(reason string) string {
 // MarkDenied turns the flow of a stream that was wrapped and then refused (a managed-SSH login, a private TCP route
 // or binding) into a denied flow with reason, ended: the same row, counted once; bytes after the refusal are not in it.
 // It returns false when conn is not metered.
-// A flow already handed to the server as allowed keeps that outcome (its row is not changed by later uploads), so the
-// refusal is logged as its own denied row instead; likewise when the flow already ended.
+// An open row the server already holds as allowed turns denied there too. A flow that already ended keeps its row, and
+// the refusal is logged as its own; so is one stream of an exit node row that holds others.
 func MarkDenied(conn net.Conn, reason string) bool {
 	c := unwrapMetered(conn)
 	if c == nil {
@@ -279,11 +393,27 @@ func MarkDenied(conn net.Conn, reason string) bool {
 	r.mu.Lock()
 	// A refusal names the peer the session proved, online too (the server names it only if the endpoint matches).
 	account := cmp.Or(e.flow.PeerAccountID, e.account)
-	if !e.gone && e.flow.EndedAt == nil && !e.offered && e.flow.Outcome == "allowed" {
-		e.flow.Outcome, e.flow.Reason, e.flow.PeerAccountID = "denied", reason, account
-		r.flows.allowed--
-		r.flows.denied++
-		r.endFlowLocked(e, "closed", now) // a denied row arrives final; it joins the minute's refusals of this peer
+	if e.live > 0 && e.flow.Count > 1 {
+		// An exit node row holds other streams: take this one out of it.
+		if c.ended.CompareAndSwap(false, true) {
+			e.flow.Count--
+			r.endFlowLocked(e, "closed", now)
+		}
+	} else if !e.gone && e.flow.EndedAt == nil && e.flow.Outcome == "allowed" {
+		if e.live > 0 {
+			// The row of this one stream: it takes no more in.
+			c.ended.Store(true)
+			e.live, e.span = 0, 0
+			delete(r.flows.buckets, e.bucket)
+		}
+		e.flow.Outcome, e.flow.Reason, e.flow.PeerAccountID, e.quiet = "denied", reason, account, false
+		if e.offered {
+			e.held = true
+		} else {
+			r.flows.allowed--
+			r.flows.denied++
+		}
+		r.endFlowLocked(e, "closed", now) // a denied row joins the identical refusals before it
 		r.mu.Unlock()
 		return true
 	}
@@ -316,29 +446,37 @@ func unwrapMetered(conn net.Conn) *meteredConn {
 	return nil
 }
 
-// currentLocked is the flow as it stands, with the live byte counters of an open flow.
-func (e *flowEntry) currentLocked() nativeflow.Flow {
+// currentLocked is the flow as it stands, with the live byte counters of an open flow. A bucket is growing while it
+// still takes connections in, or has one open.
+func (e *flowEntry) currentLocked(now time.Time) nativeflow.Flow {
 	f := e.flow
 	if f.EndedAt == nil {
-		f.UploadBytes, f.DownloadBytes = e.up.Load(), e.down.Load()
+		f.UploadBytes += e.up.Load()
+		f.DownloadBytes += e.down.Load()
 	} else {
 		end := *f.EndedAt
 		f.EndedAt = &end
 	}
+	f.Growing = e.span != 0 && (e.live > 0 || now.Sub(f.StartedAt) < e.span)
 	return f
 }
 
 func versionOf(f nativeflow.Flow) flowVersion {
-	return flowVersion{f.UploadBytes, f.DownloadBytes, f.LastSeen, f.Mode, f.NodeID}
+	return flowVersion{f.UploadBytes, f.DownloadBytes, f.Count, f.LastSeen, f.Mode, f.NodeID, f.Growing}
 }
 
-// readyLocked reports whether the entry has something to deliver: an ended flow (a bucket only once its minute has
-// passed), or an open flow that changed since the server last accepted it.
+// readyLocked reports whether the entry has something to deliver: a final row, or a growing or long-open one that
+// changed since the server last accepted it.
 func (e *flowEntry) readyLocked(f nativeflow.Flow, now time.Time) bool {
-	if f.EndedAt == nil {
-		return e.sent == nil || *e.sent != versionOf(f)
+	switch {
+	case e.quiet:
+		return false
+	case f.EndedAt != nil && !f.Growing:
+		return true
+	case f.EndedAt == nil && e.span == 0 && now.Sub(f.StartedAt) < shortFlow:
+		return false // it may still be one of many identical short ones
 	}
-	return e.bucket == (flowBucket{}) || minuteOf(now) > e.bucket.minute
+	return e.sent == nil || *e.sent != versionOf(f)
 }
 
 // flowsPending returns up to limit flows to deliver (oldest first) and the dropped count, and remembers them under
@@ -349,7 +487,7 @@ func (r *Recorder) flowsPending(limit int) (flows []nativeflow.Flow, dropped int
 	defer r.mu.Unlock()
 	var ready []flowSent
 	for e := range r.flows.entries {
-		f := e.currentLocked()
+		f := e.currentLocked(now)
 		if f.EndedAt != nil && now.Sub(f.LastSeen) > retention {
 			r.flows.dropped += int64(f.Count)
 			r.flows.remove(e)
@@ -369,8 +507,9 @@ func (r *Recorder) flowsPending(limit int) (flows []nativeflow.Flow, dropped int
 	for i, s := range ready {
 		flows[i] = s.flow
 		s.entry.offered = true
-		if s.flow.EndedAt != nil && r.flows.buckets[s.entry.bucket] == s.entry {
-			delete(r.flows.buckets, s.entry.bucket) // final now: no more merges
+		// Handed out as final: it takes nothing more in, even if the clock steps back before the receipt.
+		if s.flow.EndedAt != nil && !s.flow.Growing && r.flows.buckets[s.entry.bucket] == s.entry {
+			delete(r.flows.buckets, s.entry.bucket)
 		}
 	}
 	r.flows.token++
@@ -378,8 +517,8 @@ func (r *Recorder) flowsPending(limit int) (flows []nativeflow.Flow, dropped int
 	return flows, dropped, r.flows.token
 }
 
-// flowsAck records the server's receipt for the batch flowsPending handed out under token: delivered ended flows
-// and every rejected index leave the table; a delivered open flow is not sent again until it changes.
+// flowsAck records the server's receipt for the batch flowsPending handed out under token: delivered final flows
+// and every rejected index leave the table; a delivered open or growing flow is not sent again until it changes.
 func (r *Recorder) flowsAck(token uint64, rejected []int) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -390,7 +529,7 @@ func (r *Recorder) flowsAck(token uint64, rejected []int) {
 		if s.entry.gone {
 			continue
 		}
-		if s.flow.EndedAt != nil || slices.Contains(rejected, i) {
+		if s.flow.EndedAt != nil && !s.flow.Growing || slices.Contains(rejected, i) {
 			r.flows.remove(s.entry)
 			continue
 		}
@@ -410,7 +549,7 @@ func (r *Recorder) flowsDirty() bool {
 		return true
 	}
 	for e := range r.flows.entries {
-		if e.readyLocked(e.currentLocked(), now) {
+		if e.readyLocked(e.currentLocked(now), now) {
 			return true
 		}
 	}
@@ -422,8 +561,11 @@ func (r *Recorder) flowsExport() flowState {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	state := flowState{Flows: make([]nativeflow.Flow, 0, len(r.flows.entries)), Dropped: r.flows.dropped}
+	now := flowClock()
 	for e := range r.flows.entries {
-		state.Flows = append(state.Flows, e.currentLocked())
+		if !e.quiet {
+			state.Flows = append(state.Flows, e.currentLocked(now))
+		}
 	}
 	slices.SortFunc(state.Flows, func(a, b nativeflow.Flow) int { return cmp.Compare(a.ID, b.ID) })
 	return state
@@ -444,6 +586,7 @@ func (r *Recorder) flowsImport(s flowState) {
 			r.addDroppedLocked(int64(f.Count)) // not a row this log wrote: the server would refuse it
 			continue
 		}
+		f.Growing = false // nothing joins a row of the previous process
 		if f.EndedAt == nil {
 			end := f.LastSeen
 			f.EndedAt, f.CloseReason = &end, "host_restarted"

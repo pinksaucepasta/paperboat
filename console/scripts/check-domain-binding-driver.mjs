@@ -1,4 +1,4 @@
-// F8-02 driver: runs check-domain-binding.js on a tunnel page and creates/deletes the DNS records it asks for through the fixtures endpoint.
+// Driver: runs check-domain-binding.js on a tunnel page and creates/deletes the DNS records it asks for through the fixtures endpoint.
 // usage: ORIGIN=<console origin> STATE=<storage state of the owner> FINAL_FIXTURES_URL=<fixtures endpoint> FINAL_FIXTURES_TOKEN_FILE=<its token file> CHECK=console/scripts/check-domain-binding.js node check-domain-binding-driver.mjs <tunnelId> <fresh hostname> <zone> <origin port the tunnel serves>
 // (the tunnel needs its service up; removed hostnames are held for a week, so use a new hostname each run)
 // ESM ignores NODE_PATH: PW_MODULE is the path of playwright-core's index.mjs when it is not installed next to this file.

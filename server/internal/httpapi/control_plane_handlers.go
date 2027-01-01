@@ -28,7 +28,7 @@ func adminRevokeSigningKey(service *controlplane.EdgeService) http.Handler {
 			writeAdminKeyError(w, r, err,
 				"Signing key could not be revoked.",
 				"Idempotency-Key conflicts with an existing signing-key revocation.",
-				"Signing key could not be revoked. Please retry.")
+				"Couldn’t revoke the signing key right now. Try again in a moment.")
 			return
 		}
 		w.WriteHeader(http.StatusNoContent)
@@ -81,7 +81,7 @@ func adminListSigningKeys(service *controlplane.EdgeService) http.Handler {
 		p, _ := principalFromContext(r.Context())
 		out, err := service.ListSigningKeys(r.Context(), p.User.ID)
 		if err != nil {
-			writeAdminKeyError(w, r, err, "Signing keys are not configured on this server.", "", "Signing keys could not be listed. Please retry.")
+			writeAdminKeyError(w, r, err, "Signing keys are not configured on this server.", "", "Couldn’t load signing keys right now. Try again in a moment.")
 			return
 		}
 		writeJSON(w, http.StatusOK, SuccessResponse{Data: out})

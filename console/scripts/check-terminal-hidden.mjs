@@ -1,13 +1,7 @@
-// F3-13, the part Playwright cannot do: a tab that is really hidden. Playwright keeps every page it
-// drives visible, so this talks raw CDP to a Chromium it starts itself (headful under xvfb-run, with a
-// window manager running: `xvfb-run -a sh -c 'openbox & sleep 1; node check-terminal-hidden.mjs'`).
-//   STATE=<storage state> CHROME=<Chromium> CONSOLE_ORIGIN=<console origin> MACHINE=<machine id>
-//   [HIDDEN_MS=<time hidden, default 125000>] [MACHINE_SHELL=powershell] node check-terminal-hidden.mjs
-// Rows: the tab is hidden (visibilityState), output far above the worker's window made meanwhile is on
-// screen within 2 s of return, 200 tab switches, and data-terminal-reconnects/-replays never move.
-// FREEZE=<command> THAW=<command> adds the dead-path row: the machine stops answering without closing anything
-// (docker pause of its container), and the tab is shown again; the probe must replace the connection within 8 s (one reconnect),
-// and after THAW the terminal is attached again and echoes. The terminal it opens is closed at the end. Terminal contents are never printed.
+// A really hidden tab (Playwright keeps pages visible, so raw CDP on a headful Chromium under xvfb-run with a window manager):
+// `xvfb-run -a sh -c 'openbox & sleep 1; node check-terminal-hidden.mjs'`
+//   STATE=<storage state> CHROME=<Chromium> CONSOLE_ORIGIN=<origin> MACHINE=<id> [HIDDEN_MS=125000] [MACHINE_SHELL=powershell]
+//   [FREEZE=<command> THAW=<command>: the machine stops answering without closing; the connection must be replaced]
 import { execSync, spawn } from "node:child_process"
 import { readFileSync, rmSync } from "node:fs"
 

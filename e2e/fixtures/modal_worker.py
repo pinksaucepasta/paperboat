@@ -88,9 +88,9 @@ def create(request):
                                        memory=request.get('memory', 4096), runtime='vm', client=modal_client,
                                        **({'region': request['region']} if request.get('region') else {}))
         return finish(sandbox, request)
-    # runtime='vm': a real kernel. A gVisor sandbox (Modal's default) cannot set its host name, which the foreground daemon
-    # enrolls the machine under, has no iptables or netlink, and cannot run dockerd (measured 2026-12-03). /run is a fresh
-    # tmpfs there, made 1777: pb refuses a world-writable ancestor of its runtime directory, so it is 755 as on a host.
+    # runtime='vm': a real kernel. A gVisor sandbox cannot set its host name (which the foreground daemon enrolls
+    # under), has no iptables or netlink, and cannot run dockerd. /run is a fresh tmpfs there made 1777: pb refuses
+    # a world-writable ancestor of its runtime directory, so it is 755 as on a host.
     sandbox = modal.Sandbox.create('sh', '-c', 'mkdir -p /run/sshd && chmod 755 /run && exec /usr/sbin/sshd -D -e', app=app,
                                    image=image_of(request), timeout=timeout, unencrypted_ports=[SSH_PORT],
                                    cpu=request.get('cpu', 1), memory=request.get('memory', 2048),

@@ -42,6 +42,7 @@ import (
 type productionNativePeerConfig struct {
 	controlURL, issuer, stateRoot, machineID string
 	generation                               uint64
+	process                                  uint32 // this process's workerBootState.Generation
 	transport                                http.RoundTripper
 	identity                                 managedSSHIdentitySource
 	keys                                     tailnet.NetworkKeys
@@ -290,7 +291,7 @@ func (s *productionNativePeerService) buildGeneration(ctx context.Context) (*pro
 	if err != nil {
 		return nil, err
 	}
-	authority, err := tailnet.NewAuthority(tailnet.AuthorityOptions{Store: clientconfig.ProfileStore{Path: filepath.Join(s.config.stateRoot, "peer-network"), Secrets: clientconfig.FileSecretStore{Dir: filepath.Join(s.config.stateRoot, "peer-network", "secrets")}}, Issuer: s.config.issuer, Self: self, Keys: s.config.keys, SingleEndpointStore: true})
+	authority, err := tailnet.NewAuthority(tailnet.AuthorityOptions{Store: clientconfig.ProfileStore{Path: filepath.Join(s.config.stateRoot, "peer-network"), Secrets: clientconfig.FileSecretStore{Dir: filepath.Join(s.config.stateRoot, "peer-network", "secrets")}}, Issuer: s.config.issuer, Self: self, Keys: s.config.keys, SingleEndpointStore: true, Process: s.config.process})
 	if err != nil {
 		return nil, err
 	}
@@ -825,7 +826,7 @@ func dispatchDenial(err error) string {
 // withUsage points the owner's stream metering and refusal log at the host's usage recorder.
 func withUsage(usage *bandwidth.Recorder, config native.Config) native.Config {
 	config.MeterIncoming = func(conn net.Conn, binding native.MeterBinding) net.Conn {
-		return usage.Wrap(conn, bandwidth.Binding{AccessSessionID: binding.AccessSessionID, StreamID: binding.StreamID, Consumer: binding.Consumer, PeerAccountID: binding.PeerAccountID, SessionAccountID: binding.SessionAccountID, PeerEndpointID: binding.PeerEndpointID, Target: binding.Target, Reverse: binding.Reverse, Session: binding.Session}, binding.Carriage)
+		return usage.Wrap(conn, bandwidth.Binding{AccessSessionID: binding.AccessSessionID, StreamID: binding.StreamID, Consumer: binding.Consumer, PeerAccountID: binding.PeerAccountID, SessionAccountID: binding.SessionAccountID, PeerEndpointID: binding.PeerEndpointID, Target: binding.Target, Workspace: binding.Workspace, Exit: binding.Exit, Reverse: binding.Reverse, Session: binding.Session}, binding.Carriage)
 	}
 	config.DenyIncoming = func(denied native.DeniedStream) {
 		usage.Denied(denied.PeerAccountID, denied.PeerEndpointID, denied.Consumer, denied.Target, denied.Reason, denied.Carriage)

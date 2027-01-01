@@ -27,7 +27,7 @@ func daemonStopped(after error) error {
 	return fmt.Errorf("read local Paperboat status: %w", errors.Join(localDaemonConnectError{socket: "sock", cause: daemonDial(syscall.ENOENT)}, after))
 }
 
-// GO-Z, GO-3G: a daemon that is not running is not a crash report; any other failure beside it still is.
+// A daemon that is not running is not a crash report; any other failure beside it still is.
 func TestAMissingDaemonSocketIsNotReported(t *testing.T) {
 	for name, err := range map[string]error{"request": daemonDial(syscall.ENOENT), "status": daemonStopped(context.DeadlineExceeded)} {
 		if classifyCommandFailure(err).kind == commandUnexpected {
@@ -50,7 +50,7 @@ func TestAMissingDaemonSocketIsNotReported(t *testing.T) {
 	}
 }
 
-// GO-1M: a file this account may not use is a refusal the user fixes; any other file failure is still reported.
+// A file this account may not use is a refusal the user fixes; any other file failure is still reported.
 func TestARefusedFileIsNotReported(t *testing.T) {
 	for _, errno := range []syscall.Errno{syscall.EACCES, syscall.EPERM} {
 		cause := fmt.Errorf("read preferences: %w", &os.PathError{Op: "lstat", Path: "preferences.json", Err: errno})
@@ -67,7 +67,7 @@ func TestARefusedFileIsNotReported(t *testing.T) {
 	}
 }
 
-// GO-46: a command's own refusal is not sent as an exception; failures of the same commands still are.
+// A command's own refusal is not sent as an exception; failures of the same commands still are.
 func TestSetupRefusalsAreNotCaptured(t *testing.T) {
 	refusal := classifyCommandFailure(commandRejection{reason: commandRejectUpdateSource})
 	if capturesSetupFailure(refusal.kind, "update", refusal.owner) {
@@ -84,7 +84,7 @@ func TestSetupRefusalsAreNotCaptured(t *testing.T) {
 	}
 }
 
-// GO-4F: a transfer cut short is the link's failure; an unexpected EOF elsewhere stays a bug report.
+// A transfer cut short is the link's failure; an unexpected EOF elsewhere stays a bug report.
 func TestACutTransferIsNotReported(t *testing.T) {
 	for _, err := range []error{io.ErrUnexpectedEOF, fmt.Errorf("patch: %w", io.ErrUnexpectedEOF)} {
 		if kind := classifyCommandFailure(transferCut(err)).kind; kind != commandOperational {
@@ -102,7 +102,7 @@ func TestACutTransferIsNotReported(t *testing.T) {
 	}
 }
 
-// GO-N: the daemon commands' exit status passes through; it was already reported where it failed.
+// The daemon commands' exit status passes through; it was already reported where it failed.
 func TestADaemonExitStatusIsNotReportedAgain(t *testing.T) {
 	if kind := classifyCommandFailure(daemoncmd.ExitCodeError{}).kind; kind != commandNativeExit {
 		t.Fatalf("kind = %v, want commandNativeExit", kind)
@@ -112,8 +112,8 @@ func TestADaemonExitStatusIsNotReportedAgain(t *testing.T) {
 	}
 }
 
-// GO-6G: a command on a computer that was never added is a refusal; another preparation step with the same cause is
-// still reported.
+// A command on a computer that was never added is a refusal; another preparation step with the same cause is still
+// reported.
 func TestACommandOnAnUnaddedComputerIsNotReported(t *testing.T) {
 	cause := &os.PathError{Op: "lstat", Path: "machine-registration.json", Err: syscall.ENOENT}
 	err := commandPreparationFailure{step: prepareMachineNotAdded, cause: cause}

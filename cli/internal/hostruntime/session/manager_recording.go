@@ -116,11 +116,11 @@ func (m *Manager) RecordingSegment(recordingID string, index uint32) ([]byte, er
 	return m.config.Recordings.ReadSegment(recordingID, index)
 }
 
-func (m *Manager) PruneRecordings(retention time.Duration, quotaBytes int64) ([]recordings.Meta, error) {
+func (m *Manager) PruneRecordings(teamID string, retention time.Duration, quotaBytes int64) ([]recordings.Meta, error) {
 	if m.config.Recordings == nil {
 		return nil, ErrRecordingUnavailable
 	}
-	return m.config.Recordings.Prune(retention, quotaBytes)
+	return m.config.Recordings.Prune(teamID, retention, quotaBytes)
 }
 
 // endRecording ends the recording of a session that is gone; having none is not an error.
@@ -192,12 +192,13 @@ func (m *RemoteManager) RecordingSegment(recordingID string, index uint32) ([]by
 	return out.V0, err
 }
 
-func (m *RemoteManager) PruneRecordings(retention time.Duration, quotaBytes int64) ([]recordings.Meta, error) {
+func (m *RemoteManager) PruneRecordings(teamID string, retention time.Duration, quotaBytes int64) ([]recordings.Meta, error) {
 	var out struct{ V0 []recordings.Meta }
 	err := m.invoke(context.Background(), "PruneRecordings", struct {
+		Teamid     string
 		Retention  time.Duration
 		Quotabytes int64
-	}{retention, quotaBytes}, &out)
+	}{teamID, retention, quotaBytes}, &out)
 	return out.V0, err
 }
 
@@ -210,6 +211,7 @@ func (m *RemoteManager) CloseInterruptedRecording(recordingID string) (recording
 func serveRecording(m Service, op string, body json.RawMessage) (json.RawMessage, error) {
 	var args struct {
 		Sessionid, Actoraccountid, Reason, Recordingid string
+		Teamid                                         string
 		Request                                        recordings.StartRequest
 		Index                                          uint32
 		Retention                                      time.Duration
@@ -230,7 +232,7 @@ func serveRecording(m Service, op string, body json.RawMessage) (json.RawMessage
 	case "RecordingSegment":
 		value, err = m.RecordingSegment(args.Recordingid, args.Index)
 	case "PruneRecordings":
-		value, err = m.PruneRecordings(args.Retention, args.Quotabytes)
+		value, err = m.PruneRecordings(args.Teamid, args.Retention, args.Quotabytes)
 	default:
 		value, err = m.CloseInterruptedRecording(args.Recordingid)
 	}

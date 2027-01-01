@@ -279,7 +279,7 @@ func TestPersonalNetworkAdmissionOnPostgres(t *testing.T) {
 	if _, err := store.SQL().ExecContext(ctx, `UPDATE paperboat.user_machines SET owner_team_id=NULL WHERE id=$1`, machines[1]); err != nil {
 		t.Fatal(err)
 	}
-	// F21-01: a peer revoked while this host is offline (no refresh in between) is absent from the host's first
+	// A peer revoked while this host is offline (no refresh in between) is absent from the host's first
 	// answer after it reconnects. The peer is back first, then its machine record is revoked as pb machine revoke does.
 	peerIDs := func(token string) []string {
 		t.Helper()

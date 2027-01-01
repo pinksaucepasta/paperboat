@@ -7,10 +7,9 @@ import (
 	"time"
 )
 
-// identityCacheTTL bounds how long a loaded runtime identity is reused. Each authenticated request signs a proof
-// and takes a token, and each load stats, chmods and checks the ACL of both identity files (on Windows an access
-// check against the process token): a sweep of 14 requests paid that 28 times. A file replaced, resized or
-// re-permissioned is seen at once (stat signature); an ACL change only at the TTL (PR-03).
+// identityCacheTTL bounds how long a loaded runtime identity is reused: each load stats, chmods and
+// checks the ACL of both identity files, too much to pay on every request. A file replaced, resized or
+// re-permissioned is seen at once (stat signature); an ACL change only at the TTL.
 const identityCacheTTL = 10 * time.Second
 
 var identityCacheNow = time.Now

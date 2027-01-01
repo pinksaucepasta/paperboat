@@ -100,8 +100,8 @@ func FromEnv(version string, environ func(string) string) (Config, error) {
 // RuntimeRootEnv overrides the runtime state root for a process that is not root (tests, a login user's tools).
 const RuntimeRootEnv = "PAPERBOAT_RUNTIME_STATE_ROOT"
 
-// DefaultStateRoot is the machine's runtime state root, statedir.RuntimeDir(). It no longer depends on the
-// environment; environ is kept for callers that pass one.
+// DefaultStateRoot is the machine's runtime state root, statedir.RuntimeDir(). It does not depend on the
+// environment; environ is accepted for callers that pass one.
 func DefaultStateRoot(func(string) string) (string, error) {
 	return statedir.RuntimeDir(), nil
 }

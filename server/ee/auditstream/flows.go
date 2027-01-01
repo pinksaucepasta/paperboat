@@ -8,7 +8,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/flowlog"
 )
 
-// flowLine is one streamed network flow row: the GET /v1/flows row object (flowlog.Flow, L11 B5) plus the log
+// flowLine is one streamed network flow row: the GET /v1/flows row object (flowlog.Flow) plus the log
 // kind and the workspace. Only final rows are streamed, so open is always false.
 type flowLine struct {
 	Log         string `json:"log"`

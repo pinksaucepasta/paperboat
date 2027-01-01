@@ -9,9 +9,8 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 )
 
-// Prod 2026-11-20: 13 of 70 serialization failures in 30 minutes were attaches whose edge selection locked node rows
-// (FOR SHARE) that the edges' heartbeats had updated after the attach's snapshot. Here a heartbeat commits between a
-// serializable transaction's snapshot and its edge selection: the old locking form fails with 40001, and
+// Edge selection must not lock node rows (FOR SHARE) that the edges' heartbeats update: a heartbeat that commits
+// between a serializable transaction's snapshot and its edge selection would fail the locking form with 40001.
 // edgeSelectQuery reads the same edges and commits.
 func TestEdgeSelectionDoesNotConflictWithHeartbeatsOnPostgres(t *testing.T) {
 	f := newAgentFixture(t, "edgesel")

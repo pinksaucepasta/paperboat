@@ -13,15 +13,15 @@ pb-new - Open a fresh terminal on this machine in the current directory
 Create and attach a fresh durable terminal on this enrolled machine in the current directory. Its runtime must be running and the selected workspace must authorize this machine. Use --name to name the new session; use pb session attach to reconnect later. --record records it from its first output, or opens nothing.
 
 .PP
-This command does not support --json output; it rejects that mode before execution. Use --help --json for structured command help.
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
 
 
 .SH OPTIONS
-\fB--debug\fP[=false]
+\fB--debug\fP
 	show the pb versions used by this terminal session
 
 .PP
-\fB-h\fP, \fB--help\fP[=false]
+\fB-h\fP, \fB--help\fP
 	help for new
 
 .PP
@@ -29,7 +29,7 @@ This command does not support --json output; it rejects that mode before executi
 	name for the fresh terminal session
 
 .PP
-\fB--record\fP[=false]
+\fB--record\fP
 	record this terminal, or do not open it
 
 .PP
@@ -43,27 +43,6 @@ This command does not support --json output; it rejects that mode before executi
 .PP
 \fB--status-bar-theme\fP=""
 	status bar theme: terminal, dark, light, or mono
-
-
-.SH OPTIONS INHERITED FROM PARENT COMMANDS
-\fB--config\fP=""
-	path to the CLI config file
-
-.PP
-\fB--json\fP[=false]
-	print machine-readable JSON
-
-.PP
-\fB--no-customization\fP[=false]
-	ignore local shortcuts, command defaults, and TUI preferences
-
-.PP
-\fB--server\fP=""
-	paperboat-server base URL override
-
-.PP
-\fB--workspace\fP=""
-	resource workspace selector: personal or a team slug
 
 
 .SH EXAMPLE

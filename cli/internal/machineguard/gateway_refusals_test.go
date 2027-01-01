@@ -5,8 +5,7 @@ import (
 	"testing"
 )
 
-// Every gateway connection not handed to a daemon is counted by its reason (a test Mac F23-02: one empty answer
-// under churn could not be told apart from a timeout).
+// Every gateway connection not handed to a daemon is counted by its reason, so a refusal can be told from a timeout.
 func TestGatewayRefusalsAreCountedByReason(t *testing.T) {
 	before := gatewayRefusalSnapshot()
 	for _, err := range []error{errAttributionAmbiguous, errAttributionAmbiguous, errAttributionNoDaemon, errors.New("pcblist read failed")} {

@@ -13,17 +13,11 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/teams"
 )
 
-// reapplySeatReductionOnResume keeps a scheduled seat reduction on Stripe after a cancellation is lifted (L37).
-// Stripe releases a subscription's schedule when the customer cancels it, so a customer who then keeps the
-// plan would renew at the old seat count although the team asked for fewer. The workspace row keeps
-// scheduled_quantity through the cancellation. While the live subscription is active and not cancelling, a
-// reduction recorded for this period is (re)written on Stripe when the subscription has no schedule, or when
-// the row still says cancelling (a schedule left by an earlier partial attempt is rewritten; ChangeSeats
-// reuses an attached schedule). It runs with no database lock held and skips while a seat operation of the
-// workspace is in flight (an increase releases the schedule before it records the new count).
-// A transient or unknown Stripe error is returned so the webhook stays unacknowledged and Stripe retries.
-// drop reports a reduction that can no longer apply (Stripe refused it, or the team uses more seats than it
-// leaves); the caller clears it. The returned snapshot carries a ScheduleID when the reduction was scheduled.
+// reapplySeatReductionOnResume keeps a scheduled seat reduction on Stripe after a cancellation is lifted: Stripe
+// releases the schedule on cancel, so a kept plan would renew at the old seat count. It runs with no database lock held
+// and skips while a seat operation of the workspace is in flight. A transient or unknown Stripe error is returned so
+// the webhook is retried. drop reports a reduction that can no longer apply (Stripe refused it, or the team uses more
+// seats than it leaves); the caller clears it. The returned snapshot carries a ScheduleID when scheduled.
 func (s *WorkspaceService) reapplySeatReductionOnResume(ctx context.Context, current StripeSubscription) (StripeSubscription, bool, error) {
 	if current.CancelAtPeriodEnd || current.Status != "active" {
 		return current, false, nil
@@ -86,4 +80,32 @@ func (s *WorkspaceService) reapplySeatReductionOnResume(ctx context.Context, cur
 	}
 	current.ScheduleID = "reapplied"
 	return current, false, nil
+}
+
+// restoreSeatReduction puts a planned removal back at Stripe after the payment that released it failed. When that does not work
+// the plan is taken out of the workspace too, and the error says so: the renewal keeps the seats, and nothing says otherwise.
+//
+// It holds the subscription's reconcile gate from the read to the write, so a webhook at the same moment does not schedule the
+// removal a second time. Callers hold no database lock: the gate always comes first.
+func (s *WorkspaceService) restoreSeatReduction(ctx context.Context, subscription, workspaceID string) error {
+	gate := &subscriptionReconcileGates[subscriptionGate(subscription)]
+	gate.Lock()
+	defer gate.Unlock()
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
+	defer cancel()
+	var err error
+	for range 2 { // a second try finds the schedule of a first one whose answer was lost
+		var current StripeSubscription
+		if current, err = s.stripe.GetSubscription(ctx, subscription); err != nil {
+			continue
+		}
+		if current, _, err = s.reapplySeatReductionOnResume(ctx, current); err == nil {
+			if current.ScheduleID != "" {
+				return nil
+			}
+			break
+		}
+	}
+	_, clearErr := s.store.SQL().ExecContext(ctx, `UPDATE paperboat.billing_workspaces SET scheduled_quantity=NULL,scheduled_quantity_at=NULL,revision=revision+1,updated_at=now() WHERE id=$1 AND provider_subscription_id=$2`, workspaceID, subscription)
+	return errors.Join(ErrSeatReductionGone, err, clearErr)
 }

@@ -19,7 +19,7 @@ import (
 
 const (
 	throughputBytes  = 200 << 20
-	throughputBudget = 150.0 // Mbit/s, PR-06: one stream at 50 ms RTT, on every OS the connector runs on
+	throughputBudget = 150.0 // Mbit/s: one stream at 50 ms RTT, on every OS the connector runs on
 	// throughputSharedRunnerFloor is what shared CI runners must still reach: far below the budget, far above a broken carrier.
 	throughputSharedRunnerFloor = 50.0
 )
@@ -112,13 +112,11 @@ func delayedUDPRelay(t *testing.T, target *net.UDPAddr, delay time.Duration) str
 	return front.LocalAddr().String()
 }
 
-// One QUIC stream, sent the way the daemon dials (quicdial.Dial with defaultQUICConfig on the OS socket), into the
-// edge's receive windows (256 KiB initial, 4 MiB maximum, as edge/internal/datacarrier endpointQUICConfig) must hold the
-// budget at 50 ms RTT: the best of three fresh connections (the sender, the receiver and the delay line share this
-// machine's cores, so one run can dip). Each connection is made through the delay, so its handshake measures the
-// real RTT: a connection that measured ~1 ms before the delay appeared makes quic-go's HyStart leave slow start at
-// once (40 KB window, 88-95 Mbit/s on Linux). This is the sender side on each OS: Linux sends in GSO batches, macOS
-// and Windows one datagram at a time.
+// One QUIC stream, dialed as the daemon dials (quicdial.Dial with defaultQUICConfig on the OS socket),
+// into the edge's receive windows (endpointQUICConfig) must hold the budget at 50 ms RTT: the best of
+// three fresh connections, because sender, receiver and delay line share this machine's cores. Each
+// connects through the delay so the handshake measures the real RTT; otherwise quic-go's HyStart
+// leaves slow start at once. Linux sends in GSO batches, macOS and Windows one datagram at a time.
 func TestQUICCarrierStreamHoldsTheBudgetAtRealRTT(t *testing.T) {
 	if raceEnabled {
 		t.Skip("throughput measurement: race instrumentation, not the carrier, bounds it")
@@ -130,10 +128,9 @@ func TestQUICCarrierStreamHoldsTheBudgetAtRealRTT(t *testing.T) {
 	}
 	sort.Float64s(rates)
 	t.Logf("one QUIC stream at 50 ms RTT: %.1f Mbit/s best of %.1f (median %.1f, budget %.0f)", rates[2], rates, rates[1], throughputBudget)
-	// The sender, the delay line and the receiver share one machine's cores. A shared GitHub runner cannot push the
-	// budget through all three (Windows: best of three 107-140 of 150, 2026-11-20), so there the test asserts only a
-	// floor that proves the carrier is not broken. The 150 Mbit/s budget is asserted on real hardware by the device
-	// smoke check carrier-throughput (this test binary run on every device, GITHUB_ACTIONS unset; Windows test machine 219-225).
+	// The sender, the delay line and the receiver share one machine's cores, and a shared CI runner cannot
+	// push the budget through all three, so there only a floor proves the carrier is not broken. The
+	// budget is asserted on real hardware by the device smoke check carrier-throughput.
 	floor := throughputBudget
 	if os.Getenv("GITHUB_ACTIONS") == "true" {
 		floor = throughputSharedRunnerFloor

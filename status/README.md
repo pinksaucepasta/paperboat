@@ -11,7 +11,7 @@ Public status for Paperboat, built to never show a wrong status.
 | `../admin/app/(panel)/status` | admin Status section, through `admin/lib/server/status-provider.ts` (the one seam to swap for a hosted provider); optional | with the admin panel |
 | `drill.py`, `drill-results/` | stop/start drill against a staging stack and its results | manual |
 
-## Rules (user rules; `lib/decide.ts` and its tests are the one implementation)
+## Rules (`lib/decide.ts` and its tests are the one implementation)
 **The public page is decided by the Worker alone**, as other companies' status pages are: the Worker's own outside checks (vantage `cloudflare`, every minute). The probe device never feeds a public unit and never moves a public rule; its results go to the admin view and to our alerts only. One vantage decides each unit (`vantage` in `config/components.ts`), so there are no witnesses to wait for.
 1. A unit is red (major) after 3 failed checks in a row (`FAIL_RUN`).
 2. The Worker checks its own internet first (`NET_CHECK_URL`) and again after any failure in a run; if that fails, it sends a heartbeat and no results, so a drop on our side never reads as an outage.

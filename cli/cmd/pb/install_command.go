@@ -60,7 +60,7 @@ func platformInstallCommand() *cobra.Command {
 			if len(warnings) > 0 {
 				result["warnings"] = warnings
 			}
-			if said := installDependenciesOf(ctx).gitSSH(ctx); said != "" {
+			if said := installDependenciesOf(ctx).gitSSH(ctx, installed); said != "" {
 				result["git_for_windows"] = said
 				fmt.Fprintln(c.ErrOrStderr(), said)
 			}
@@ -85,8 +85,7 @@ func platformInstallCommand() *cobra.Command {
 					return err
 				}
 			}
-			// Install never signs in or pairs: say where this computer stands and the next step (2026-11-26: "Enrollment
-			// is unchanged" on a revoked computer hid that only `pb login` would bring it back).
+			// Install never signs in or pairs: say where this computer stands and the next step.
 			next := "Sign-in and pairing are unchanged; `pb status` shows them."
 			if awaiting {
 				next = "This computer is not signed in to Paperboat; run `pb login` to add it to your account."
@@ -104,8 +103,7 @@ func platformInstallCommand() *cobra.Command {
 }
 
 // selectedInstallServer is the server chosen with --server, normalized, for the privileged install step
-// (which learns the local access domain from it); empty uses the configured server (the install
-// read the build's default server and failed against a staging server).
+// (which learns the local access domain from it); empty uses the configured server.
 func selectedInstallServer(command *cobra.Command) string {
 	server, err := config.NormalizeServerURL(workspaceServerOverride(command))
 	if err != nil {
@@ -127,9 +125,8 @@ func refuseInvalidGivenServer(command *cobra.Command) error {
 }
 
 // refuseRecipeInstallWithoutRoot is pb pair's recipe preflight, run by pb install too: install.sh installs before it
-// pairs, so a recipe install (PB_RECIPE) without root or passwordless sudo got sudo's password errors here and never
-// reached pair's clear refusal (L30). Under --json the refusal is also printed in full on stderr, which the
-// installer shows: the JSON message is cut at 240 characters.
+// pairs, so a recipe install (PB_RECIPE) without root or passwordless sudo must be refused here. Under --json the
+// refusal is also printed in full on stderr, which the installer shows: the JSON message is cut at 240 characters.
 func refuseRecipeInstallWithoutRoot(c *cobra.Command) error {
 	// Without systemd (a container) pb install only places the binary and pb pair skips the preflight.
 	if os.Getenv("PB_RECIPE") == "" || hostruntimecmd.NoSystemd() {

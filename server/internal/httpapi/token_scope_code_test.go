@@ -7,9 +7,8 @@ import (
 	"testing"
 )
 
-// 2026-11-05: exec descriptors refused an API token with "token_scope_denied" while every other
-// handler, the daemon (localapi.TokenScopeCode) and the CLI message table use "outside_token_scope", so
-// `pb exec` showed a misleading connection error. One refusal, one code.
+// Every refusal of an API token outside its scope uses one code, "outside_token_scope": the handlers, the
+// daemon (localapi.TokenScopeCode) and the CLI message table share it.
 func TestTokenScopeRefusalsUseOneCode(t *testing.T) {
 	files, err := filepath.Glob("*.go")
 	if err != nil {

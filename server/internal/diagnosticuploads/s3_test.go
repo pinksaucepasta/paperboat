@@ -30,6 +30,28 @@ func (f *fakePresigner) PresignPutObject(_ context.Context, input *s3.PutObjectI
 	}}, nil
 }
 
+func (f *fakePresigner) PresignGetObject(_ context.Context, input *s3.GetObjectInput, options ...func(*s3.PresignOptions)) (*awsv4.PresignedHTTPRequest, error) {
+	settings := s3.PresignOptions{}
+	for _, apply := range options {
+		apply(&settings)
+	}
+	f.expires = settings.Expires
+	return &awsv4.PresignedHTTPRequest{URL: "https://objects.example.test/" + *input.Key + "#" + *input.ResponseContentDisposition}, nil
+}
+
+func TestS3AuthorizeGetIsAShortLivedDownload(t *testing.T) {
+	presigner := &fakePresigner{}
+	store := &S3ObjectStore{bucket: "diagnostics", presigner: presigner}
+	key := "diagnostics/diag_0123456789abcdef0123456789abcdef/0123456789abcdef0123456789abcdef.zip"
+	link, err := store.AuthorizeGet(t.Context(), key, "report.zip", DownloadLifetime)
+	if err != nil || link != "https://objects.example.test/"+key+`#attachment; filename="report.zip"` || presigner.expires != DownloadLifetime {
+		t.Fatalf("link %q for %s, %v", link, presigner.expires, err)
+	}
+	if _, err := store.AuthorizeGet(t.Context(), "teams/other", "report.zip", DownloadLifetime); err == nil {
+		t.Fatal("signed a file that is no diagnostic bundle")
+	}
+}
+
 type fakeHead struct{ output *s3.HeadObjectOutput }
 
 func (f *fakeHead) HeadObject(_ context.Context, _ *s3.HeadObjectInput, _ ...func(*s3.Options)) (*s3.HeadObjectOutput, error) {

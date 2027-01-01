@@ -15,8 +15,8 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
 )
 
-// F14-03 (disk full): an install that cannot copy pb changes nothing and goes no further: no unit, no record, no
-// state directory, no folder it created, and the service manager is never called.
+// An install that cannot copy pb (disk full) changes nothing: no unit, record, state directory or
+// folder, and the service manager is never called.
 func TestInstallRefusedForDiskSpaceChangesNothingAndStopsThere(t *testing.T) {
 	h, commands := testHost(t, "linux")
 	top := filepath.Join(filepath.Dir(filepath.Dir(h.binary)), "opt")

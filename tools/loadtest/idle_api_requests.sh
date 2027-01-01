@@ -1,5 +1,5 @@
 #!/bin/bash
-# PR-03 server half: an idle machine's API requests per second over an interval, from the staging server's log,
+# The server's half of the idle budget: an idle machine's API requests per second over an interval, from the staging server's log,
 # checked against perf_budgets.BUDGETS['idle_server']. Staging only. The machine is told apart from the rest of a shared
 # stack by its build: install a pb whose version string is unique to this machine (-X ...buildinfo.Version=dev-<sha>-idle),
 # the access log's `client=paperboat/<version>` then counts exactly its requests (edge/node/trust calls and the edge's

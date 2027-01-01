@@ -99,7 +99,8 @@ func installationNames(cfg config.Config) installation.Names {
 	}
 	domain := infrastructureDomain(cfg)
 	return installation.Names{parts.Server: host(cfg.HTTP.PublicBaseURL), parts.Console: host(cfg.HTTP.BrowserLoginOrigin),
-		parts.Admin: "admin." + domain, parts.Storage: "s3." + domain}
+		parts.Admin: "admin." + domain, parts.Storage: "s3." + domain,
+		parts.Tracker: strings.ToLower(cfg.Reporting.TrackerHost)}
 }
 
 // newInstallationCertificates is nil when this server cannot prove names over DNS.

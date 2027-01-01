@@ -87,14 +87,14 @@ type Mesh struct {
 	// mu guards what follows. Lock order: Server.mu, then Mesh.mu.
 	mu    sync.RWMutex
 	links map[string]*meshLink // by peer node id
-	// holders is every link that announced a route key: several relays may hold one key while it moves, and a Gone or a
-	// broken link removes only its own entry.
-	holders map[key.NodePublic][]*meshLink
+	// holders is every link that announced a route key, with the process it is a connection of: several relays may hold one key while it
+	// moves, and a Gone or a broken link removes only its own entry.
+	holders map[key.NodePublic][]meshHolder
 	// holderLimit bounds the remote route keys held (maxMeshHolders): this is memory safety against what a peer
 	// announces, not a capacity cap on connections; past it new Presents are dropped (counted) and a reconnect refloods.
 	holderLimit int
 	remote      *remoteCache
-	needed      map[key.NodePublic]time.Time
+	needed      map[remoteKey]time.Time
 	dialers     map[string]*meshDialer
 	started     bool
 	closed      bool
@@ -104,6 +104,13 @@ type Mesh struct {
 
 	forwarded, received, bytesIn, bytesOut, holderMiss, unreachable, loopRefused atomic.Uint64
 	drops                                                                        [dropReasons]atomic.Uint64
+}
+
+// meshHolder is one process of a route key connected to the relay of link.
+type meshHolder struct {
+	link    *meshLink
+	process Process
+	at      time.Time // when it connected there; zero if that was before the link
 }
 
 type meshDialer struct {
@@ -129,8 +136,8 @@ func NewMesh(cfg MeshConfig) (*Mesh, error) {
 	if len(cfg.Cert.Certificate) == 0 || cfg.RetryBase < 0 || cfg.RetryMax < 0 {
 		return nil, ErrProtocol
 	}
-	m := &Mesh{cert: cfg.Cert, retryBase: cfg.RetryBase, retryMax: cfg.RetryMax, linkResult: cfg.LinkResult, links: make(map[string]*meshLink), holders: make(map[key.NodePublic][]*meshLink),
-		holderLimit: maxMeshHolders, remote: newRemoteCache(maxRemoteGrants), needed: make(map[key.NodePublic]time.Time), dialers: make(map[string]*meshDialer)}
+	m := &Mesh{cert: cfg.Cert, retryBase: cfg.RetryBase, retryMax: cfg.RetryMax, linkResult: cfg.LinkResult, links: make(map[string]*meshLink), holders: make(map[key.NodePublic][]meshHolder),
+		holderLimit: maxMeshHolders, remote: newRemoteCache(maxRemoteGrants), needed: make(map[remoteKey]time.Time), dialers: make(map[string]*meshDialer)}
 	if m.retryBase == 0 {
 		m.retryBase = defaultRetryBase
 	}
@@ -424,8 +431,8 @@ func (m *Mesh) register(l *meshLink) bool {
 		return false
 	}
 	keys := make([]string, 0, min(len(s.peers), meshKeysPerFrame))
-	for k := range s.peers {
-		keys = append(keys, KeyString(k))
+	for _, p := range s.registeredConnsLocked() {
+		keys = append(keys, presenceName(routeKey(p.key, p.namespace), p.process))
 		if len(keys) == meshKeysPerFrame {
 			l.ctrl <- meshFrame{Kind: meshSnapshot, Keys: keys, More: true}
 			keys = make([]string, 0, meshKeysPerFrame)
@@ -452,31 +459,42 @@ func (m *Mesh) forgetLocked(l *meshLink) {
 		delete(m.links, l.peer.NodeID)
 	}
 	for k := range m.holders {
-		m.removeHolderLocked(k, l)
+		m.removeHoldersLocked(k, func(h meshHolder) bool { return h.link == l })
 	}
 	m.remote.removeVia(l)
 }
 
-// addHolderLocked records that l holds k; false when k is new and the distinct-key bound is reached.
-func (m *Mesh) addHolderLocked(k key.NodePublic, l *meshLink) bool {
-	links, held := m.holders[k]
-	if slices.Contains(links, l) {
-		return true
+// addHolderLocked records that l holds process of k, connected there at this time; false when k is new and the distinct-key bound is
+// reached, or has too many. The holders are in the order they connected: a process that lost its relay is on two of them until the
+// first one notices, and the last one has it.
+func (m *Mesh) addHolderLocked(k key.NodePublic, process Process, l *meshLink, at time.Time) bool {
+	holders, held := m.holders[k]
+	holders = slices.DeleteFunc(slices.Clone(holders), func(h meshHolder) bool { return h.link == l && h.process == process })
+	own := 0
+	for _, o := range holders {
+		if o.link == l {
+			own++
+		}
 	}
-	if !held && len(m.holders) >= m.holderLimit {
+	if !held && len(m.holders) >= m.holderLimit || own >= maxRouteConnections+1 { // a relay registers one more before it drops one
 		return false
 	}
-	m.holders[k] = append(links, l)
+	if at.IsZero() {
+		holders = slices.Insert(holders, 0, meshHolder{l, process, at})
+	} else {
+		holders = append(holders, meshHolder{l, process, at})
+	}
+	m.holders[k] = holders
 	return true
 }
 
-// removeHolderLocked drops l from the holders of k, and k with the last one.
-func (m *Mesh) removeHolderLocked(k key.NodePublic, l *meshLink) {
-	links := slices.DeleteFunc(slices.Clone(m.holders[k]), func(h *meshLink) bool { return h == l })
-	if len(links) == 0 {
+// removeHoldersLocked drops the holders of k that gone names, and k with the last one.
+func (m *Mesh) removeHoldersLocked(k key.NodePublic, gone func(meshHolder) bool) {
+	holders := slices.DeleteFunc(slices.Clone(m.holders[k]), gone)
+	if len(holders) == 0 {
 		delete(m.holders, k)
 	} else {
-		m.holders[k] = links
+		m.holders[k] = holders
 	}
 }
 
@@ -508,7 +526,7 @@ func (l *meshLink) writeData() {
 			if !ok {
 				continue
 			}
-			if err := sendFragments(l.conn, &l.sequence, o.peer, &o.dst, o.data, o.control); err != nil {
+			if err := sendFragments(l.conn, &l.sequence, o.packet, &o.dst); err != nil {
 				if ctx.Err() != nil {
 					return
 				}
@@ -552,34 +570,55 @@ func (l *meshLink) readControl() {
 func (m *Mesh) handle(l *meshLink, f meshFrame) error {
 	switch f.Kind {
 	case meshPresent, meshSnapshot:
-		keys, err := f.routeKeys()
+		names, err := f.presence()
 		if err != nil {
 			return err
 		}
+		var at time.Time
+		if f.Kind == meshPresent {
+			at = time.Now()
+		}
 		m.mu.Lock()
-		for _, k := range keys {
-			if !m.addHolderLocked(k, l) {
+		for _, n := range names {
+			if !m.addHolderLocked(n.route, n.process, l, at) {
 				m.drop(dropHolderFull)
 			}
 		}
 		m.mu.Unlock()
 	case meshGone:
-		keys, err := f.routeKeys()
+		names, err := f.presence()
 		if err != nil {
 			return err
 		}
 		m.mu.Lock()
-		for _, k := range keys {
-			m.removeHolderLocked(k, l)
-			if e := m.remote.index[k]; e != nil && e.Value.(*remoteSource).via == l {
-				m.remote.remove(k)
+		for _, n := range names {
+			m.removeHoldersLocked(n.route, func(h meshHolder) bool { return h.link == l && h.process == n.process })
+			if !slices.ContainsFunc(m.holders[n.route], func(h meshHolder) bool { return h.link == l }) {
+				m.remote.remove(remoteKey{n.route, l})
 			}
 		}
 		m.mu.Unlock()
+	case meshProcessGone:
+		return m.processGone(f)
 	case meshNeedGrant:
 		return m.answerNeed(l, f)
 	case meshGrant:
 		return m.acceptGrant(l, f)
+	}
+	return nil
+}
+
+// processGone tells a sender connected here what the relay of its peer found: the process it sends to is gone.
+func (m *Mesh) processGone(f meshFrame) error {
+	route, err := ParseKey(f.Key)
+	names, namesErr := f.presence()
+	if err != nil || namesErr != nil {
+		return errMeshFrame
+	}
+	m.s.mu.Lock()
+	defer m.s.mu.Unlock()
+	for _, p := range m.s.membersLocked(route) {
+		p.sendGone(names[0].route, names[0].process, time.Now())
 	}
 	return nil
 }
@@ -596,11 +635,7 @@ func (m *Mesh) answerNeed(l *meshLink, f meshFrame) error {
 	var namespace [32]byte
 	if p := s.freshestGrantLocked(route); p != nil {
 		tokens, namespace = slices.Clone(p.tokens), p.namespace
-		conns := []*peerConn{p}
-		if d := s.dups[route]; d != nil {
-			conns = d.members
-		}
-		for _, q := range conns {
+		for _, q := range s.membersLocked(route) {
 			if q.grant.Generation <= f.Outdated {
 				q.sendOutdated()
 			}
@@ -630,7 +665,7 @@ func (m *Mesh) acceptGrant(l *meshLink, f meshFrame) error {
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if old := m.remote.get(route, now); old != nil && old.via == l {
+	if old := m.remote.get(remoteKey{route, l}, now); old != nil {
 		switch {
 		case sameGrantIdentity(old.grant, g):
 			g = mergeGrants(old.grant, g)
@@ -650,7 +685,7 @@ func (m *Mesh) acceptGrant(l *meshLink, f meshFrame) error {
 func (m *Mesh) needGrant(l *meshLink, route key.NodePublic, outdated uint64) {
 	now := time.Now()
 	m.mu.Lock()
-	if last, ok := m.needed[route]; ok && now.Sub(last) < meshNeedEvery {
+	if last, ok := m.needed[remoteKey{route, l}]; ok && now.Sub(last) < meshNeedEvery {
 		m.mu.Unlock()
 		return
 	}
@@ -665,7 +700,7 @@ func (m *Mesh) needGrant(l *meshLink, route key.NodePublic, outdated uint64) {
 			return
 		}
 	}
-	m.needed[route] = now
+	m.needed[remoteKey{route, l}] = now
 	m.mu.Unlock()
 	l.offer(meshFrame{Kind: meshNeedGrant, Key: KeyString(route), Outdated: outdated})
 }
@@ -678,9 +713,9 @@ func (m *Mesh) deliver(l *meshLink, p meshPacket) {
 	now := time.Now()
 	m.bytesIn.Add(uint64(len(p.data)))
 	m.mu.Lock()
-	rs := m.remote.get(p.peer, now)
+	rs := m.remote.get(remoteKey{p.peer, l}, now)
 	m.mu.Unlock()
-	if rs == nil || rs.via != l {
+	if rs == nil {
 		m.drop(dropNoGrant)
 		m.needGrant(l, p.peer, 0)
 		return
@@ -695,16 +730,20 @@ func (m *Mesh) deliver(l *meshLink, p meshPacket) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	allowed := func(q *peerConn) bool { return s.authorizedRemoteLocked(rs, q, p.control, now) }
-	msg := packet{data: p.data, control: p.control}
-	if s.awaitsLocked(p.dst, p.peer, msg, now) {
-		m.drop(dropUnpaired)
+	if p.control && p.process == AllProcesses {
+		for _, q := range s.membersLocked(p.dst) {
+			if s.processLocked(p.dst, q.process) == q && allowed(q) {
+				m.pushRemote(rs, q, p)
+			}
+		}
 		return
 	}
-	q := s.peers[p.dst]
-	if d := s.dups[p.dst]; d != nil {
-		q = s.memberForLocked(d, p.dst, p.peer, msg, now, allowed)
-	}
+	q := s.memberLocked(p.dst, p.process, allowed)
 	switch {
+	case q == nil && now.Sub(rs.goneAt) >= goneEvery && slices.ContainsFunc(s.membersLocked(p.dst), allowed):
+		rs.goneAt = now
+		l.offer(meshFrame{Kind: meshProcessGone, Key: KeyString(p.peer), Keys: []string{presenceName(s.peers[p.dst].key, p.process)}})
+		fallthrough
 	case q == nil:
 		m.loopRefused.Add(1)
 		m.drop(dropNoDestination)
@@ -720,57 +759,107 @@ func (m *Mesh) deliver(l *meshLink, p meshPacket) {
 			}
 		}
 	default:
-		if q.out.push(queued{packet: packet{peer: rs.root, data: p.data, control: p.control}, remote: rs}) {
-			m.received.Add(1)
-		} else {
-			m.drop(dropDeliveryFull)
-		}
+		m.pushRemote(rs, q, p)
 	}
 }
 
-// forwardLocked is Server.route's miss path: the destination is not connected here, so a relay that holds it gets
-// the packet. A local carrier always wins (route only misses when there is none).
+// pushRemote queues p, from the remote sender rs, on q's connection.
+func (m *Mesh) pushRemote(rs *remoteSource, q *peerConn, p meshPacket) {
+	if q.out.push(queued{packet: packet{peer: rs.root, process: p.from, data: p.data, control: p.control}, remote: rs}) {
+		m.received.Add(1)
+	} else {
+		m.drop(dropDeliveryFull)
+	}
+}
+
+// forwardLocked sends a packet to the relay that holds the process it is for: the newest one of all for NewestProcess, each relay that
+// holds the key for AllProcesses. A process that none holds goes where the newest one is: that relay tells the sender (deliver). False
+// when none holds the key.
 func (s *Server) forwardLocked(p *peerConn, dst key.NodePublic, msg packet) bool {
 	m := s.mesh
 	if m == nil || !s.registeredLocked(p) || s.draining && !time.Now().Before(s.deadline) {
 		return false
 	}
+	var several [4]*meshLink
+	links := several[:0]
 	m.mu.RLock()
-	var l *meshLink
-	if links := m.holders[dst]; len(links) > 0 {
-		l = links[0]
+	var newest Process
+	named := false
+	for _, h := range m.holders[dst] {
+		switch {
+		case msg.process == AllProcesses:
+			if !slices.Contains(links, h.link) {
+				links = append(links, h.link)
+			}
+		case msg.process == h.process && msg.process != NewestProcess:
+			links, named = append(links[:0], h.link), true // the last one it connected to
+		case !named:
+			if len(links) == 0 || h.process.number() >= newest.number() { // of two relays with it, the last one it connected to
+				links, newest = append(links[:0], h.link), h.process
+			}
+		}
 	}
 	m.mu.RUnlock()
-	if l == nil {
+	if len(links) == 0 {
 		m.holderMiss.Add(1)
 		return false
 	}
-	if !l.out.push(queued{packet: packet{peer: routeKey(p.key, p.namespace), data: msg.data, control: msg.control}, dst: dst}) {
-		m.unreachable.Add(1)
-		m.drop(dropQueueFull)
+	for _, l := range links {
+		if !l.out.push(queued{packet: packet{peer: routeKey(p.key, p.namespace), process: msg.process, from: p.process, data: msg.data, control: msg.control}, dst: dst}) {
+			m.unreachable.Add(1)
+			m.drop(dropQueueFull)
+		}
 	}
 	return true
 }
 
-// holds reports whether a relay of the mesh holds the route key. Nil-safe: no mesh holds nothing.
-func (m *Mesh) holds(k key.NodePublic) bool {
+// holds reports whether a relay of the mesh holds this process of the route key, any for NewestProcess or AllProcesses. Nil-safe: no
+// mesh holds nothing.
+func (m *Mesh) holds(k key.NodePublic, process Process) bool {
 	if m == nil {
 		return false
 	}
 	m.mu.RLock()
 	defer m.mu.RUnlock()
-	return len(m.holders[k]) > 0
+	return slices.ContainsFunc(m.holders[k], func(h meshHolder) bool {
+		return process == NewestProcess || process == AllProcesses || h.process == process
+	})
 }
 
-// announce tells every link a route key appeared or left this relay. Called with Server.mu held.
-func (m *Mesh) announce(kind string, k key.NodePublic) {
+// heldSince is when this process of the route key last connected to a relay of the mesh; zero if to none, or before the link to it.
+func (m *Mesh) heldSince(k key.NodePublic, process Process) (at time.Time) {
+	if m == nil {
+		return at
+	}
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	for _, h := range m.holders[k] {
+		if h.process == process && h.at.After(at) {
+			at = h.at
+		}
+	}
+	return at
+}
+
+// holdsNewer reports whether a relay of the mesh holds a process of the route key with a higher number than process.
+func (m *Mesh) holdsNewer(k key.NodePublic, process Process) bool {
+	if m == nil {
+		return false
+	}
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	return slices.ContainsFunc(m.holders[k], func(h meshHolder) bool { return h.process.number() > process.number() })
+}
+
+// announce tells every link that a process of a route key appeared or left this relay. Called with Server.mu held.
+func (m *Mesh) announce(kind string, k key.NodePublic, process Process) {
 	if m == nil {
 		return
 	}
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 	for _, l := range m.links {
-		l.send(meshFrame{Kind: kind, Keys: []string{KeyString(k)}})
+		l.send(meshFrame{Kind: kind, Keys: []string{presenceName(k, process)}})
 	}
 }
 
@@ -797,11 +886,7 @@ func (s *Server) rememberTokens(p *peerConn, g Grant, tokens []string) {
 // the highest generation, then the latest expiry, whichever of the route's connections sent last (dupset.go).
 func (s *Server) freshestGrantLocked(route key.NodePublic) *peerConn {
 	p := s.peers[route]
-	d := s.dups[route]
-	if d == nil {
-		return p
-	}
-	for _, q := range d.members {
+	for _, q := range s.membersLocked(route) {
 		if (len(q.tokens) > 0) != (len(p.tokens) > 0) {
 			if len(q.tokens) > 0 {
 				p = q

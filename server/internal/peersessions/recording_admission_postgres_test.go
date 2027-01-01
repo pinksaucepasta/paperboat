@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
 	"github.com/pinksaucepasta/paperboat/server/internal/controlplane"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
@@ -37,7 +38,7 @@ func recordingReplayAdmission(t *testing.T, shared bool) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer store.Close()
+	t.Cleanup(func() { _ = store.Close() })
 	ctx, cancel := context.WithTimeout(t.Context(), 45*time.Second)
 	defer cancel()
 	if err := db.Migrate(context.Background(), store); err != nil {
@@ -102,7 +103,11 @@ func recordingReplayAdmission(t *testing.T, shared bool) {
 		}
 	}
 	// Two tickets for the same recording: one scope, named by the recording, lasting as long as the later ticket.
-	admissionID := "rec_01234567-89ab-cdef-0123-456789abcdef"
+	admissionID := "rec_" + uuid.NewString()
+	execute(`INSERT INTO paperboat.session_recordings(id,team_id,machine_id,machine_name,session_id,trigger,key_generation,started_at) VALUES($1,$2,$3,'m','sess','rule',1,now())`, admissionID, team, machine)
+	t.Cleanup(func() {
+		_, _ = store.SQL().ExecContext(context.Background(), `DELETE FROM paperboat.session_recordings WHERE machine_id=$1`, machine)
+	})
 	execute(`INSERT INTO paperboat.recording_native_admissions(id,recording_id,account_id,native_cli_session_id,machine_id,expires_at) VALUES($1,$2,$3,$4,$5,$6),($1||'-2',$2,$3,$4,$5,$7)`, "token_rec_"+suffix, admissionID, account, cli, machine, now.Add(4*time.Minute), now.Add(5*time.Minute))
 	live := []AdmittedScope{{ResourceKind: "recording", ResourceID: admissionID}}
 	for _, endpoint := range []string{cli, machine} {

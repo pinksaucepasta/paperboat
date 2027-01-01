@@ -135,8 +135,8 @@ func Load(path string) (State, error) {
 	return state, nil
 }
 
-// decodeOne reads exactly one JSON value. Fields this build does not know are ignored: a store written by the
-// previous release (2026.11.16.2 kept "operations") or by a newer one must load after an update or a rollback.
+// decodeOne reads exactly one JSON value. Fields this build does not know are ignored, so a store written by
+// another build still loads after an update or a rollback.
 // Integrity is the checksum over the stored bytes, which no field change invalidates.
 func decodeOne(payload []byte, target any) error {
 	if strictjson.Validate(payload, 64) != nil { // duplicate keys stay refused

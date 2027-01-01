@@ -68,7 +68,7 @@ func TestDisabledByDefault(t *testing.T) {
 	}
 }
 
-// Captures keep requests as sent, like ngrok: headers, query and body in full.
+// Captures keep requests as sent: headers, query and body in full.
 func TestCaptureKeepsHeadersQueryAndBodyAsSent(t *testing.T) {
 	now := time.Now().UTC()
 	store := NewStore()
@@ -347,7 +347,7 @@ func TestLongURLIsTruncatedOnARuneBoundary(t *testing.T) {
 	}
 }
 
-// X-43: bodies are kept as sent: text, binary and non-UTF-8 bytes alike; gzip is decoded; streams stay unsupported.
+// Bodies are kept as sent: text, binary and non-UTF-8 alike; gzip is decoded; streams are unsupported.
 func TestBodiesAreStoredAsSentAndGzipIsDecoded(t *testing.T) {
 	gz := func(data []byte) []byte {
 		var buf bytes.Buffer

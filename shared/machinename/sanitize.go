@@ -17,11 +17,10 @@ var transliterations = map[rune]string{
 	'ß': "ss", 'æ': "ae", 'œ': "oe", 'ø': "o", 'ł': "l", 'đ': "d", 'ð': "d", 'þ': "th", 'ı': "i",
 }
 
-// Sanitize turns any hostname or typed name into a valid machine name, the way Tailscale
-// does: lowercase, accents and other non-ASCII letters transliterated or dropped,
-// apostrophes dropped, every run of other characters mapped to one hyphen, hyphens
-// trimmed, at most 63 characters. It returns Fallback when nothing usable remains.
-// Server and CLI both use it, so both always agree on the assigned name.
+// Sanitize turns any hostname or typed name into a valid machine name: lowercase, accents and other
+// non-ASCII letters transliterated or dropped, apostrophes dropped, other runs of characters mapped to one
+// hyphen, hyphens trimmed, at most 63 characters. It returns Fallback when nothing usable remains. Server
+// and CLI both use it, so they agree on the name.
 func Sanitize(value string) string {
 	value = strings.ToLower(norm.NFKD.String(strings.TrimSpace(value)))
 	var out strings.Builder
@@ -59,11 +58,10 @@ func Sanitize(value string) string {
 	return result
 }
 
-// FromHostname is the default machine name a computer's host name gives: its first DNS label, sanitized. A host
-// name is qualified ("Zoes-MacBook.local", "build-7.corp.example"); the domain is not part of the computer's name,
-// as a Tailscale node's short MagicDNS name is its first label (dnsname.FirstLabel). A name the user types keeps every label
-// (Sanitize): "Zoë's_Build.local" typed is zoes-build-local. Before this a long macOS host name was cut at 63
-// characters after its ".local" had become "-local", leaving "-l" (G-05, 2026-12-08).
+// FromHostname is the default machine name a host name gives: its first DNS label, sanitized. A host name
+// is qualified ("Zoes-MacBook.local", "build-7.corp.example") and the domain is not part of the computer's
+// name; cutting at 63 characters first could leave a piece of ".local". A name the user types keeps every
+// label (Sanitize).
 func FromHostname(host string) string {
 	host = strings.Trim(strings.TrimSpace(host), ".")
 	if dot := strings.IndexByte(host, '.'); dot > 0 {

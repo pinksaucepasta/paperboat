@@ -12,7 +12,7 @@ import (
 )
 
 // Darwin refuses a signal to a process group whose leader has exited but has not been reaped (EPERM;
-// ESRCH once reaped, macOS run 42033323127), the window TestIdentificationConcurrentCloseReturnsUnavailable
+// ESRCH once reaped), the window TestIdentificationConcurrentCloseReturnsUnavailable
 // hit. Terminate in that window waits for the exit instead of returning the refusal.
 func TestTerminateWaitsForALeaderThatExitedBeforeItWasReaped(t *testing.T) {
 	cmd := exec.Command("/bin/sh", "-c", "exit 0")

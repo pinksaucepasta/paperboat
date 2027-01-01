@@ -43,7 +43,7 @@ class Row:
     group: str = ''   # SHARED and LAST rows: the cell they share (names below); OWN rows have none
     box: str = ''     # why the row's checks are the same on a fresh Docker container as on a Linux host ('' = not eligible)
     real: str = ''    # why the row keeps real Linux hosts when E2E_MODAL=1 makes every other Linux machine a Modal sandbox
-    # (not docker, iptables, nft or the TLS rig: a privileged box runs them all, measured 2026-12-17, boxpool.sh)
+    # (not docker, iptables, nft or the TLS rig: a privileged box runs them all, boxpool.sh)
     reboot: str = ''  # why the row needs hosts that come back after a reboot (fixtures/pool.py reboot hosts)
     once: str = ''    # why the row runs in one cell per run, whatever --copies (it disturbs shared infrastructure)
 
@@ -104,14 +104,14 @@ ROWS = {
     'G-44': shared('pair', 'generates and sources completion scripts, reads machine names; installs only a missing bash-completion package', box="completion scripts and machine names"),
     'G-45': own('cuts the network of its two machines (the client for a 5 minute blip and a refused-relay window, the target for UDP): its README says OWN', real="its refused-relay window cuts by systemd unit, which net_blip.py refuses inside a container"),
     'G-46': own('cuts the API addresses on its own hosts and drives its own paired containers'),
-    'G-47': own('restarts the daemon and reboots its own claimed hosts (sudo -n systemctl reboot / shutdown -r now, Windows reboot); sleep/wake is a recorded SKIP; a rebooted host is no fixture for another row', real="a real reboot: on a Modal Linux host `systemctl reboot` neither changed the boot id nor brought ssh back within 185 s (measured 2026-12-03); the harness cannot reboot a sandbox's kernel",
-                 reboot='a rebooted pool runner never comes back (its GitHub job ends); Azure VMs tagged reboot do (Linux 3/3 on 2026-12-08)'),
+    'G-47': own('restarts the daemon and reboots its own claimed hosts (sudo -n systemctl reboot / shutdown -r now, Windows reboot); sleep/wake is a recorded SKIP; a rebooted host is no fixture for another row', real="a real reboot: on a Modal Linux host `systemctl reboot` neither changed the boot id nor brought ssh back within 185 s; the harness cannot reboot a sandbox's kernel",
+                 reboot='a rebooted pool runner never comes back (its GitHub job ends); Azure VMs tagged reboot do'),
     'G-48': own('plan limits on a throwaway account of its own: refuses oversized transfers and bursts that block sign-in from the host network for about a minute; free_plan.py refuses an account that bought seats', real="its sign-in burst gets the egress address refused for about a minute, which every container on the host shares"),
     'G-51': own('buys, cancels and removes seats on throwaway accounts of its own with fixture containers on the Linux host'),
     'G-52': last('pair', 25, 'logout, pb switch, an interrupted pb setup and pb reset then pb pair: signs the shared machine out and re-pairs it (proven enrolled in cleanup), so G-13 stays the last of the cell'),
     'G-54': shared('pair', 'reads the CLI against the reference pages and runs refusals; the offline machine step restores the target in cleanup', box="reads the CLI against the reference pages and runs refusals"),
     'G-58': own('restarts the edge container the browser terminal goes through on the real stack; needs account, a paired machine and a browser like G-10',
-                once='restarts a production edge: the coordinator authorized one restart per E2E run, not one per copy'),
+                once='restarts a live edge: one restart per E2E run, not one per copy'),
     'G-59': own('runs mitmproxy, OS proxy and firewall drop rig on a fresh host with a Linux outside peer'),
     'G-57': own('buys its own paid team (Stripe sandbox) for the team bucket, then cancels the plan at once: the plan loss ends the account fixture, split from G-31 so G-31 stays under 30 minutes', box="the owner machine does plain pb operations; the bucket is on its own fixture host"),
     'G-60': own('drops DNS port 53 on its own Linux host (nft) and restarts the daemon there: the kept verified address must carry it'),
@@ -141,7 +141,7 @@ PLACEMENTS = {'plain': 'unprivileged container', 'systemd': 'privileged containe
 
 
 def placement(ids, platform):
-    """Where a cell of these rows on `platform` puts its Linux machines (user rule 2026-12-17): an unprivileged container
+    """Where a cell of these rows on `platform` puts its Linux machines: an unprivileged container
     when every row says its checks are the same there (Row.box), a real host only for a row that says why it cannot run in
     any container (Row.real: a reboot, the kernel's network stack, systemd as PID 1, real hardware, a place), else a
     privileged (systemd) container. A Mac or Windows cell is on its own runner."""
@@ -245,7 +245,7 @@ def check_order(ids):
 
 
 # `plan --modal`: a box cell's machines are Modal sandboxes (fixtures/modal_host.py), one each, not containers on a pool
-# host. The workspace's concurrent-container limit is their pool: 250, measured on 2026-12-02 (Starter plan documents 100).
+# host. The workspace's concurrent-container limit is their pool.
 MODAL = False
 MODAL_SLOTS = int(os.environ.get('E2E_MODAL_SLOTS') or 250)
 
@@ -323,15 +323,14 @@ def group_cells(tests, ids=None, platforms=None, copies=3, containers=False, lim
 
 
 # ---- what a plan costs ---------------------------------------------------------------------------------------------
-# From the measured step times (e2e/fixtures/steps.json, `python3 -m e2e.tools.measure_steps`), not from cell totals: those
-# are mostly queueing for runners, sign-in slots and the account's deletion (golden-gaps/TIMINGS.md). With a warm pool a
-# claim costs nothing; what is left of a cell is its sign-up, installs and pairings, its rows' own steps, and a cleanup of
-# about two minutes once the account's deletion is off the critical path (branch e2e-teardown).
+# From the step times (e2e/fixtures/steps.json, `python3 -m e2e.tools.measure_steps`), not cell totals, which
+# are mostly queueing for runners, sign-in slots and account deletion. With a warm pool a claim costs nothing;
+# a cell is its sign-up, installs and pairings, its rows' steps and about two minutes of cleanup.
 STEPS = Path(__file__).resolve().parents[1] / 'fixtures' / 'steps.json'
 CLEANUP = 120         # seconds per cell
 BROWSER_PREP = 60     # the browser runner's Playwright, once per cell that has an account
 TEAM_SETUP = 300      # a paid team through Stripe's test Checkout, once per cell whose rows need one
-FALLBACK_STEPS = 0.10  # a row never measured: a tenth of its last golden cell (steps were 30 of 291 minutes), else timeout / 10
+FALLBACK_STEPS = 0.10 # a row never measured: a tenth of its last golden cell (steps are a small part of a cell), else timeout / 10
 LIMIT = 30 * 60       # no cell longer than this: a group is split into cells that each fit
 WARN = 25 * 60
 GOLDEN_RUNS = ('mac', 'windows', 'linux', 'containers', 'held25', 'rr-web', 'rr-mac')  # run dirs of the last golden
@@ -492,8 +491,8 @@ def group_cost(group, table=None, data=None):
 
 POOL_SCRIPTS = {'linux': (f'{P.LINUX_POOL}.sh', r'^MAX=(\d+)'), 'macos': ('macpool.sh', r'^MAX=(\d+)'),
                 'windows': ('winpool.sh', r'^SLOTS=\(([\d ]+)\)')}
-# when a script cannot be read (macpool.sh and winpool.sh are not in this checkout): Linux and Windows as the scripts said
-# on 2026-12-03; macOS is what the two GitHub accounts run at once (5 macOS jobs each), not macpool.sh's 30 slots
+# when a script cannot be read (macpool.sh and winpool.sh are not in this checkout): Linux and Windows as
+# the scripts set them; macOS is what the two GitHub accounts run at once, not macpool.sh's slots
 POOL_DEFAULT = {'linux': 60, 'macos': 10, 'windows': 30}
 # Pool hosts that serve browser runners at once (TIMINGS.md: the board showed about 24 in use)
 BROWSER_HOSTS = int(os.environ.get('E2E_BROWSER_HOSTS') or 24)
@@ -525,11 +524,9 @@ def signup_spacing():
     return accounts.SIGNUP_SPACING
 
 
-# {pool: (seconds a host serves once up, seconds a (re)started host takes to come up)}. circlepool: CircleCI ends a job
-# at 60 min, and its jobs queued behind lane CI 17.3 min median (p90 29.8) on 2026-12-17 (the org's 30 jobs are shared),
-# then ~3 min until the tunnel is up. GitHub pools: jobs started 1-5 s after dispatch (12-16/17 runs), ~3 min runner set-up
-# (not measured), each job asked for what the run still needs plus a margin (poolwatch.run_hours), at most 5 h: modelled
-# at that most, which a run of the plan's length never reaches.
+# {pool: (seconds a host serves once up, seconds a (re)started host takes to come up)}. circlepool: CircleCI
+# ends a job at 60 min, and its jobs queue behind other CI. GitHub pools: jobs start within seconds, plus
+# runner set-up; each asks for what the run still needs plus a margin, at most 5 h, modelled at that most.
 LEASES = {'circlepool': (57 * 60, 20 * 60), 'linuxpool': (5 * 3600, 3 * 60), 'macpool': (5 * 3600, 3 * 60),
           'winpool': (5 * 3600, 3 * 60)}
 LEASE_MARGIN = 300  # group.GROUP_MARGIN: a cell starts only on a host that outlives it by this much
@@ -631,7 +628,7 @@ def simulate(cells, scenario, pools=None, spacing=None, terms=None):
     running, tokens, peak, last_start = [], {}, {}, 0.0
     for cell in sorted(cells, key=lambda c: -c['seconds']):
         taken = tokens.get(cell['jobs'], 0)
-        # shortcut: containers are counted as one address per sandbox (modal) or per Linux host, whatever their density; upgrade when measured
+        # containers are counted as one address per sandbox (modal) or per Linux host, whatever their density
         addresses = pools.get(cell['jobs']) or pools.get('modal' if MODAL else 'linux', 1)
         start = (taken // max(1, int(addresses))) * spacing
         tokens[cell['jobs']] = taken + cell['accounts']
@@ -662,7 +659,7 @@ def leased(hosts, cell, start):
     taken = []
     for pool, need in cell['hosts'].items():
         if pool in hosts and need > 1e-9:
-            # shortcut: a cell wanting more hosts than the pool has takes all of them (the run could not start it at all)
+            # a cell wanting more hosts than the pool has takes all of them (else the run could not start it at all)
             held = hosts[pool].place(start, cell['seconds'], min(need, len(hosts[pool].slots)))
             if held is None:
                 for where, item in taken:  # from the very host it went on: an equal item of another cell stays

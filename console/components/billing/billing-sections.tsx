@@ -16,14 +16,18 @@ import {
   notLiveTitle,
   openPortal,
   planEnded,
+  seatPreviewKey,
   seatPreviewQuery,
   setSeats,
   type BillingWorkspace,
   type ChangePreview,
 } from "@/lib/billing"
 import { formatBytes } from "@/lib/format"
+import { useCount } from "@/lib/last-count"
+import { Skeleton } from "@/components/ui/skeleton"
 import { Row, Section } from "@/components/section"
 import { Button } from "@/components/button"
+import { TextButton } from "@/components/text-button"
 import { Input } from "@/components/input"
 import { PurchaseTerms, usePurchaseTerms } from "@/components/billing/purchase-terms"
 import { useTimeFormat } from "@/lib/use-time-format"
@@ -40,7 +44,7 @@ function useRefreshBilling(workspace: Workspace) {
 }
 
 /** "Charged now $X · then $Y on Nov 18": the line every paid change shows before it is confirmed. */
-function PreviewLine({ preview, pending }: { preview?: ChangePreview; pending: boolean }) {
+export function PreviewLine({ preview, pending }: { preview?: ChangePreview; pending: boolean }) {
   const time = useTimeFormat()
   if (!billingLive.seats) return null
   if (pending || !preview) return <span className="text-muted-foreground">Calculating…</span>
@@ -53,7 +57,7 @@ function PreviewLine({ preview, pending }: { preview?: ChangePreview; pending: b
 }
 
 /**
- * Seats are bought, members and pending invitations use them (NOTES.md "Teams"). Adding seats is
+ * Seats are bought, members and pending invitations use them. Adding seats is
  * charged now, prorated to the billing date; removing them lowers the next invoice only.
  */
 export function Seats({ workspace, billing }: { workspace: Workspace; billing: BillingWorkspace }) {
@@ -62,15 +66,18 @@ export function Seats({ workspace, billing }: { workspace: Workspace; billing: B
   const used = billing.seats_used ?? billing.members
   const [quantity, setQuantity] = useShellState("billing/billing-sections.tsx:quantity", bought)
   const refresh = useRefreshBilling(workspace)
+  const queryClient = useQueryClient()
   const changed = quantity !== bought
   const preview = useApiQuery({ ...seatPreviewQuery(workspace, quantity), enabled: billingLive.seats && changed })
   const save = useMutation({
-    mutationFn: () => setSeats(workspace, quantity),
+    mutationFn: () => setSeats(workspace, quantity, preview.data!),
     // A removal takes effect at renewal, so the bought count stays: show it, with the scheduled count below.
     onSuccess: () => {
       if (quantity < bought) setQuantity(bought)
       return refresh()
     },
+    // A price that changed meanwhile is read again, so the next click is about the new one.
+    onError: () => Promise.all([refresh(), queryClient.invalidateQueries({ queryKey: seatPreviewKey(workspace) })]),
   })
   const live = billingLive.seats
   if (!billing.can_manage)
@@ -119,10 +126,8 @@ export function Seats({ workspace, billing }: { workspace: Workspace; billing: B
         {changed ? (
           <span className="flex items-center gap-3">
             <PreviewLine preview={preview.data} pending={preview.isPending} />
-            <Button variant="ghost" onClick={() => setQuantity(bought)}>
-              Reset
-            </Button>
-            <Button disabled={save.isPending} onClick={() => save.mutate()}>
+            <TextButton onClick={() => setQuantity(bought)}>Reset</TextButton>
+            <Button disabled={save.isPending || !preview.data || preview.isFetching} onClick={() => save.mutate()}>
               {quantity > bought ? "Buy seats" : "Remove seats"}
             </Button>
           </span>
@@ -166,9 +171,15 @@ export function PlanActions({ workspace, billing }: { workspace: Workspace; bill
     products.data?.find(
       (p) => p.catalog_type === current.catalog_type && p.interval !== current.interval && p.price_verified,
     )
+  const switches = useCount("switches", products.isPending ? undefined : Number(Boolean(other)), 1) === 1
   if (!current || !billing.can_manage || billing.granted || planEnded(billing, time.now)) return null
   return (
     <>
+      {switches && !other && (
+        <Row label="Billing period">
+          <Skeleton className="h-8 w-40" />
+        </Row>
+      )}
       {other && (
         <Row label="Billing period">
           <Button variant="outline" disabled={portal.isPending} onClick={() => portal.mutate()}>

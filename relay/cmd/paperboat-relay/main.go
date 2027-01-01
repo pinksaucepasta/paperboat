@@ -25,6 +25,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/relay/nodelifecycle"
 	_ "github.com/pinksaucepasta/paperboat/relay/reportcause"
 	"github.com/pinksaucepasta/paperboat/relay/selfhost"
+	"github.com/pinksaucepasta/paperboat/shared/clientreport"
 	"github.com/pinksaucepasta/paperboat/shared/edgeports"
 	"github.com/pinksaucepasta/paperboat/shared/httpaccess"
 	"github.com/pinksaucepasta/paperboat/shared/httptransport"
@@ -167,6 +168,7 @@ func runContext(processCtx context.Context, reporters ...*reporting.Reporter) er
 		return err
 	}
 	defer control.Close()
+	reporter.UseServer(*controlURL, strings.TrimSpace(string(credential)), control.HTTP(), filepath.Join(filepath.Dir(*nodeState), "relay-"+reporting.ServerQueueFile))
 	lease, err := control.StartWhenServing(processCtx)
 	if err != nil {
 		return serviceFailure{error: err, definition: "service_start"}
@@ -356,7 +358,7 @@ type serviceFailure struct {
 func (e serviceFailure) Unwrap() error { return e.error }
 
 func main() {
-	reporter, err := reporting.NewOrDisabled("paperboat-relay")
+	reporter, err := reporting.NewNode(clientreport.Relay, clientreport.NewNodeSender())
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "error reporting is off:", err)
 	}
@@ -437,7 +439,7 @@ func failureStage(definition string) string {
 	}
 }
 
-// SDK drain is local completion of export attempts; receipt remains unconfirmed.
+// logReportingShutdown logs whether reporting finished flushing its queued events.
 func logReportingShutdown(ctx context.Context, reporter *reporting.Reporter) {
 	level := slog.LevelInfo
 	if reporter.FlushStatus() == "timed_out" || reporter.SDKSubmissionsDropped() != 0 || reporter.SDKHTTPFailures() != 0 {

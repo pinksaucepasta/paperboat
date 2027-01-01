@@ -10,8 +10,8 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 )
 
-// PLAN 3b File transfer modes: the console shows a send as sending, paused with its reason, sending again,
-// then failed; reports are batched while sending and never block the transfer.
+// The console shows a send as sending, paused with its reason, sending again, then failed; reports are batched while
+// sending and never block the transfer.
 func TestTransferProgressReportsStatesInOrder(t *testing.T) {
 	var mu sync.Mutex
 	var reports []api.TransferProgress

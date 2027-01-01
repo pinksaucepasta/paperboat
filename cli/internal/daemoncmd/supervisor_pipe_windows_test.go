@@ -56,7 +56,7 @@ func TestHostChildSupervisorPipeStopsOnAnOverlappedPipe(t *testing.T) {
 }
 
 // paperboatd stops the host child by disconnecting its pipe end (service closePipe). The child must take that as
-// paperboatd gone, not as a failure: it was reported as "No process is on the other end of the pipe" (2026-12-14).
+// paperboatd gone, not as a failure.
 func TestHostChildSupervisorPipeEndsWhenPaperboatdDisconnects(t *testing.T) {
 	random := make([]byte, 16)
 	if _, err := rand.Read(random); err != nil {

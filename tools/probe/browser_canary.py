@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Browser canary: the canary tunnel and a fresh temporary tunnel as a person's browser sees them (CHECKLIST F9-08).
+"""Browser canary: the canary tunnel and a fresh temporary tunnel as a person's browser sees them.
 
 The access canary (canary.py) and every scripted row fetch with curl, which never signs in like a browser does on
 page loads, so a link that 404s its own owner in a browser stayed green. This opens both links in headless Chromium (one engine: it catches a broken deploy,
@@ -254,7 +254,7 @@ def api(cfg, paths):
     """{path: (status, data)}; a path with no answer is (0, error text).
     A path that got no HTTP answer at all (status 0: a reset or refused connection on the way to the console) is asked
     once more in a fresh browser, as the console's own pages retry a failed read (console/components/providers.tsx):
-    a single TCP reset between this host and Cloudflare (eu-1 2026-12-09 03:20Z, the request never reached the console)
+    a single TCP reset between this host and Cloudflare (the request never reaches the console)
     is not the console misreporting a link. Any HTTP answer, 5xx included, is the console's and is never retried, and
     neither is a browser that printed nothing for a path (it failed or ran out of time as a whole: a second 120 s
     container would only double a broken run)."""
@@ -338,7 +338,7 @@ def listed_status(cfg, stamp, skip_id):
         return step
     visits = [{"id": f"{stamp}-listed-{n}", "url": p["stable_endpoint"], "who": "owner", "engine": "chromium", "marker": MARKER,
                "expect": ["content", "signin", "stuck"]} for n, p in enumerate(live)]
-    # pinned like every other visit (round robin over CANARY_EDGES): DNS could pick an edge this host cannot reach (anvit's own)
+    # pinned like every other visit (round robin over CANARY_EDGES): DNS could pick an edge this host cannot reach (its own)
     hosts = {host_of(p["stable_endpoint"]): cfg.edges[n % len(cfg.edges)] for n, p in enumerate(live)}
     lines = browser(cfg, {"action": "visit", "shots": "/state/shots", "timeoutMs": VISIT_TIMEOUT * 1000, "visits": visits},
                     hosts=hosts, timeout=VISIT_TIMEOUT * len(visits) + 60)
