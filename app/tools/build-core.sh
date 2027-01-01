@@ -37,4 +37,6 @@ gomobile bind \
   -ldflags "-checklinkname=0 ${STAMP} -extldflags=-Wl,-z,max-page-size=16384" \
   -o "${OUT}" \
   ./appcore
+go run github.com/pinksaucepasta/paperboat/shared/notices/gen -goos android -goarch arm64 -extra 'upstream/licenses/*' \
+  -o "${REPO_DIR}/app/assets/licenses/go.txt" ./appcore
 echo "[build-core] wrote ${OUT}"

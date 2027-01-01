@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# `make dev` as a new contributor uses it (tools/ci/job.sh dev, .github/workflows/dev.yml): first start, sign in to console and admin
+# `make dev` as a new contributor uses it (tools/ci/job.sh dev): first start, sign in to console and admin
 # panel, on Linux join a pb in a container and open a tunnel through the node, change the server and the console and see both, a build
 # error, stop, the same data with `make start` (built pages) and with `make dev` again, reset, `make start` on an own domain. It edits two source files and puts them back. A step in ( ) that fails does not
 # end the run: the steps after it still say what they find.

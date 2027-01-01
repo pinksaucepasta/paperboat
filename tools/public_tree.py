@@ -6,7 +6,7 @@ every reference to this repository (Go module paths, installers, images, links) 
 --replace FILE: lines "old new", whole words to swap (our machine names). --refuse FILE: one regular expression per line
 that must not occur; every hit is printed as file:line and the exit code is 1. Both files name private things, so they
 stay outside the repository."""
-import argparse, concurrent.futures, hashlib, itertools, os, pathlib, re, shutil, subprocess, sys
+import argparse, concurrent.futures, glob, hashlib, itertools, os, pathlib, re, shutil, subprocess, sys
 
 LEAVE_OUT = ("admin/AGENTS.md", "console/AGENTS.md", "console/NOTES.md",
              "tools/public_tree.py", "tools/test_public_tree.py")
@@ -80,9 +80,10 @@ def main():
     guard = a.dest / "cli/internal/machineguard"
     if (guard / "revision.go").exists():  # it pins the hash of its package's sources, as revision_test.go computes it
         digest = hashlib.sha256()
-        for f in sorted(guard.glob("*.go"), key=lambda f: f.name):
-            if not f.name.endswith("_test.go") and f.name != "revision.go":
-                digest.update(f.name.encode() + b"\n" + f.read_bytes().replace(b"\r\n", b"\n"))
+        names = sorted(n for pattern in ("*.go", "../privatedomain/*.go") for n in glob.glob(pattern, root_dir=guard))
+        for name in names:
+            if not name.endswith("_test.go") and name != "revision.go":
+                digest.update(name.encode() + b"\n" + (guard / name).read_bytes().replace(b"\r\n", b"\n"))
         text, n = re.subn(r'(RevisionSourceSHA256 = ")\w+', rf"\g<1>{digest.hexdigest()}", (guard / "revision.go").read_text())
         if n != 1:
             raise SystemExit("public_tree: machineguard/revision.go has no RevisionSourceSHA256")

@@ -7,12 +7,12 @@ Every layer change updates this file with its producers and consumers in the sam
 | Go core (gomobile) | `cli/appcore/` (package `appcore`, Java package `cloud.paperboat.core`) |
 | Android native: core plugin, VPN service, Keystore, share-in, manifest | `app/android/app/src/main/kotlin/cloud/paperboat/app/{MainActivity.kt,core/,vpn/}`, `AndroidManifest.xml` |
 | Android native: terminal view (libghostty-vt + JNI + Canvas) | `app/android/app/src/main/kotlin/cloud/paperboat/app/terminal/`, `app/android/app/src/main/cpp/`, `app/native/libghostty-vt/` |
-| Build and CI | `app/android/**/*.gradle.kts`, `app/tools/`, `.github/workflows/app.yml` |
+| Build and CI | `app/android/**/*.gradle.kts`, `app/tools/`, `.github/actions/android-apk`, `.github/workflows/pr.yml` |
 | Flutter UI | `app/lib/`, `app/test/`, `app/pubspec.yaml`, `app/assets/` |
 
 applicationId / namespace: `cloud.paperboat.app`. App name: `Paperboat`. minSdk 26 (VpnService + Keystore AES/GCM
 behave uniformly from 26; gomobile `-androidapi 26`, as tailscale-android does), targetSdk/compileSdk 36.
-Toolchain pins (in `.github/workflows/app.yml` and `app/android/`): Flutter 3.50.3, AGP 9.3.1, Gradle 9.5.0, Kotlin
+Toolchain pins (in `.github/actions/android-apk` and `app/android/`): Flutter 3.50.3, AGP 9.3.1, Gradle 9.5.0, Kotlin
 2.4.20, JDK 17, NDK 28.2.13676358, zig 0.17.0, gomobile v0.0.0-20261210021432-8278c22f72ca.
 Server URL: build-time `--dart-define=PAPERBOAT_SERVER_URL=...` from the workflow's `vars.PAPERBOAT_DEFAULT_SERVER_URL`;
 no domain literal anywhere in code (tools/checks/check_domains.py). Dart passes it to native in `core.init`.

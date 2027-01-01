@@ -41,7 +41,8 @@ RUN case "${PAPERBOAT_EDITION}" in core) rm -rf ee; main=cmd/paperboat-server ;;
     -o /out/paperboat-server "./${main}" \
   && { go version -m /out/paperboat-server | grep -q "/server/${main}\$" || { echo "this binary is not the ${PAPERBOAT_EDITION} server" >&2; exit 1; }; } \
   && deps=$(GOWORK=off CGO_ENABLED=0 GOOS=${TARGETOS} GOARCH=${TARGETARCH} go list -deps "./${main}") \
-  && { test "${PAPERBOAT_EDITION}" = ee || ! printf '%s\n' "$deps" | grep -q '/server/ee\(/\|$\)' || { echo 'the core server holds server/ee' >&2; exit 1; }; }
+  && { test "${PAPERBOAT_EDITION}" = ee || ! printf '%s\n' "$deps" | grep -q '/server/ee\(/\|$\)' || { echo 'the core server holds server/ee' >&2; exit 1; }; } \
+  && GOWORK=off go run github.com/pinksaucepasta/paperboat/shared/notices/gen -goos "${TARGETOS}" -goarch "${TARGETARCH}" -o /out/licenses.txt "./${main}"
 
 FROM debian:bookworm-slim@sha256:7b140f374b289a7c2befc338f42ebe6441b7ea838a042bbd5acbfca6ec875818 AS runtime
 
@@ -60,6 +61,7 @@ RUN apt-get update \
 WORKDIR /app
 
 COPY --from=build /out/paperboat-server /usr/local/bin/paperboat-server
+COPY --from=build /out/licenses.txt /usr/share/licenses/paperboat/THIRD_PARTY.txt
 
 EXPOSE 8080
 

@@ -77,7 +77,7 @@ if has multi; then
 fi
 
 step "machines"
-docker build -q -t e2e-machine -f server/ee/e2e/multi/machine.Dockerfile tools/e2e >/dev/null # the image TestE2ECore builds too
+docker build -q -t e2e-machine -f server/ee/e2e/multi/machine.Dockerfile server/ee/e2e/multi >/dev/null # the image TestE2ECore builds too
 machines=(a b); has multi && machines+=(c)
 for name in "${machines[@]}"; do
   c=$(ctr e2e-$name)

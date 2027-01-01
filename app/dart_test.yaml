@@ -1,2 +1,2 @@
 tags:
-  render: # the screen renders: CI runs them in their own step (app.yml)
+  render: # the screen renders: run on purpose, not in CI

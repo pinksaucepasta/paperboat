@@ -9,7 +9,7 @@
 set -euo pipefail
 DOCKER=${DOCKER:-docker}
 BIN=${PB_MATRIX_TEST_BIN:?set PB_MATRIX_TEST_BIN to a go test -c binary of internal/hostruntime/tunnelmanager}
-HERE=$(cd "$(dirname "$0")/origin_proxy_matrix" && pwd)
+HERE=$(cd "$(dirname "$0")/origin-proxy-matrix" && pwd)
 HOST=app.example.test
 W=$(mktemp -d)
 NET=tlshttps-net

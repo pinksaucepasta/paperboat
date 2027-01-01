@@ -40,6 +40,8 @@ COPY server/docs/openapi.json server/docs/
 COPY --from=wasm /src/console/public console/public
 COPY tools/release/console-sourcemaps.sh tools/release/
 WORKDIR /src/console
+# The licence texts of what the pages ship.
+RUN bun ../packages/ui/tools/notices.mjs ../packages/ui/licenses/*
 # The source maps leave the served folder here. They stay in the image beside it, where pbh takes them for the error tracker.
 RUN printf '%s\n' "${PAPERBOAT_COMMIT}" | grep -Eq '^[0-9a-f]{40}$' \
   && PB_CONSOLE_SOURCE_MAPS=1 SENTRY_RELEASE="${PAPERBOAT_COMMIT}" NEXT_TELEMETRY_DISABLED=1 bun node_modules/next/dist/bin/next build \

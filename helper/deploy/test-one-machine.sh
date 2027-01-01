@@ -110,7 +110,7 @@ for role in relay edge; do
   mkdir -p "$work/$role"
   (cd "$root/$role" && CGO_ENABLED=0 go build -trimpath -ldflags "-X main.version=2026.12.24.1 -X main.commit=$(git rev-parse HEAD)" -o "$work/$role/paperboat-$role" "./cmd/paperboat-$role")
   # the published image's last stage around the binary that was just built
-  sed -n '/ AS runtime$/,$p' "$root/$role/deploy/Dockerfile" | sed -E '/tailscale.LICENSE/d; s#^COPY --from=[a-z-]+ /out/#COPY #' >"$work/$role/Dockerfile"
+  sed -n '/ AS runtime$/,$p' "$root/$role/deploy/Dockerfile" | sed -E '/licenses\.txt/d; s#^COPY --from=[a-z-]+ /out/#COPY #' >"$work/$role/Dockerfile"
   docker build -q -t "$registry/$role:1" --build-arg PAPERBOAT_VERSION=2026.12.24.1 --build-arg PAPERBOAT_COMMIT="$(git rev-parse HEAD)" "$work/$role" >/dev/null
   trusting "$registry/$role:1" "$registry/$role:1"
 done

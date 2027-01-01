@@ -1,5 +1,5 @@
 name: Build the Android APK
-description: Installs the pinned toolchain and builds the native libraries, the Go core and the universal APK, signed with the debug key. Used by app.yml (branch builds) and release.yml (which signs the result with the release key in a job of its own).
+description: Installs the pinned toolchain and builds the native libraries, the Go core and the universal APK, signed with the debug key. Used by pr.yml (pull requests) and release.yml (which signs the result with the release key in a job of its own).
 
 inputs:
   server-url: {description: 'the control plane address built into the app', required: true}

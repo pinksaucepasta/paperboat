@@ -1,4 +1,4 @@
-# Shared by tools/verify-*.sh (sourced, not run): resolves the module directory from $1.
+# Shared by tools/checks/verify-*.sh (sourced, not run): resolves the module directory from $1.
 # Sets $module and $root.
 module_setup() {
 	[ "$#" -eq 1 ] || { echo "usage: $0 <module>" >&2; exit 64; }

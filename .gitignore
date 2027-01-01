@@ -32,3 +32,8 @@ status/drill-results/
 # CI test events, written into the workspace by the go test steps (tools/ci/job.sh)
 /gotest-events/
 /flaky/
+
+# Third-party notices, written by the builds
+**/public/third-party-notices*.txt
+/admin/public/
+/app/assets/licenses/go.txt

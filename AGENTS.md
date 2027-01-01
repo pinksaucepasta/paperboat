@@ -3,7 +3,7 @@
 For coding agents. People start with [CONTRIBUTING.md](CONTRIBUTING.md), which applies to agents too.
 
 Paperboat gives people access to their own machines: terminals, SSH, file transfer, tunnels and encrypted environment
-variables, end-to-end encrypted and peer-to-peer where the network allows. The table in [README.md](README.md#repository)
+variables, end-to-end encrypted and peer-to-peer where the network allows. The table in [README.md](README.md#how-its-built)
 says which package does what; each package's README says how it works and how to run and test it.
 
 ## Build and test

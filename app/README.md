@@ -18,14 +18,14 @@ Flutter UI (lib/)  ──  Kotlin (android/)  ──  Go core (../cli/appcore, b
 
 ## Run it
 
-APKs are built by CI only: `.github/workflows/app.yml` on `feat/mobile-app*` branches, or by hand with
-`workflow_dispatch`. Release builds come from `release.yml`. Both use `.github/actions/android-apk`, which:
+APKs are built by CI: `.github/workflows/pr.yml` for a pull request that changes the app, `release.yml` for a release.
+Both use `.github/actions/android-apk`, which:
 
 1. builds `libghostty-vt.so` for each ABI (`tools/build-libghostty-android.sh`, with zig),
 2. builds the Go core into `android/app/libs/core.aar` (`tools/build-core.sh`, with gomobile),
 3. builds one universal APK for arm64 and x86_64.
 
-A branch build is signed with the Android debug key and published as the artifact `paperboat-android-apk`. A release
+A pull request's build is signed with the Android debug key. A release
 is signed with Paperboat's own key (`tools/sign-apk.sh`) and shipped as `app-release.apk` with a line in
 `SHA256SUMS`. `tools/version-code.sh` turns the release tag into the version code, so it rises with every release.
 An APK signed with one key cannot update one signed with the other. Every release must be signed with the same key.
