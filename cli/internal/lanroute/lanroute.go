@@ -141,8 +141,10 @@ type ExitRule interface {
 // address of each published host (service ID, or HostID) that this computer serves at another one than the server
 // gave it, because someone else on this computer, or another team, holds that one.
 type Routes struct {
-	Exit  string            `json:"exit,omitempty"`
-	Moved map[string]string `json:"moved,omitempty"`
+	Exit string `json:"exit,omitempty"`
+	// ExitNode names the selected exit node ("" for none): another one can have the same statements.
+	ExitNode string            `json:"exit_node,omitempty"`
+	Moved    map[string]string `json:"moved,omitempty"`
 	// Short are the hosts that are reached as <name>.<domain>, without a machine's name.
 	Short []string `json:"short,omitempty"`
 }
@@ -303,6 +305,9 @@ func (r *Router) LANRoutes(context.Context) (Routes, error) {
 	routes := Routes{Moved: r.moved, Short: r.shortNames()}
 	if r.exit != nil {
 		routes.Exit = r.exit.PAC()
+		if machine, workspace := r.exit.Selected(); routes.Exit != "" {
+			routes.ExitNode = exitNodeID(machine, workspace)
+		}
 	}
 	return routes, nil
 }
@@ -375,6 +380,25 @@ func notRouted(host string) *Refusal {
 	return &Refusal{Err: ErrNotRouted, Message: host + " is not a published service or subnet host you can reach. `pb service ls` lists what you can."}
 }
 
+func exitNodeID(machine, workspace string) string { return workspace + "/" + machine }
+
+// exitStream is a stream through an exit node. ExitNode says which (Routes.ExitNode), so that its streams can be ended
+// when another one is selected.
+type exitStream struct {
+	net.Conn
+	node string
+}
+
+func (s exitStream) ExitNode() string { return s.node }
+
+// CloseWrite keeps half-close working through the wrapper.
+func (s exitStream) CloseWrite() error {
+	if half, ok := s.Conn.(interface{ CloseWrite() error }); ok {
+		return half.CloseWrite()
+	}
+	return s.Conn.Close()
+}
+
 // OpenLAN resolves host:port and opens one authorized stream to it. Every refusal is a Refusal naming the port and host.
 func (r *Router) OpenLAN(ctx context.Context, host string, port uint16) (net.Conn, error) {
 	target, machine, err := r.target(&host, port)
@@ -382,10 +406,14 @@ func (r *Router) OpenLAN(ctx context.Context, host string, port uint16) (net.Con
 		return nil, err
 	}
 	name := host
-	return r.open(ctx, target, machine, host, port, func() (Target, error) {
+	conn, err := r.open(ctx, target, machine, host, port, func() (Target, error) {
 		target, _, err := r.target(&name, port)
 		return target, err
 	})
+	if err == nil && target.Kind == KindExit {
+		conn = exitStream{conn, exitNodeID(target.MachineID, target.Workspace)}
+	}
+	return conn, err
 }
 
 // target resolves host:port, writing host as messages show it, and refuses an exit node that cannot be used now.

@@ -36,6 +36,8 @@ const (
 	lanStreamsPath = "/v1/lan-streams"
 	// lanOpenLimit bounds one stream open: grant issue, peer session and the remote machine's dial.
 	lanOpenLimit = 30 * time.Second
+	// exitNodeHeader names the exit node a stream goes through (lanroute.Routes.ExitNode).
+	exitNodeHeader = "X-Paperboat-Exit-Node"
 )
 
 // Error codes a LAN request answers with, besides lanRefusals.
@@ -151,7 +153,11 @@ func (s *Server) lanStream(writer http.ResponseWriter, request *http.Request, re
 		_ = stream.Close()
 		return
 	}
-	if _, err = buffered.WriteString("HTTP/1.1 200 OK\r\nX-Paperboat-Protocol: " + ProtocolV1 + "\r\nConnection: close\r\n\r\n"); err != nil || buffered.Flush() != nil {
+	exit := ""
+	if through, ok := stream.(interface{ ExitNode() string }); ok && safeText(through.ExitNode()) {
+		exit = exitNodeHeader + ": " + through.ExitNode() + "\r\n"
+	}
+	if _, err = buffered.WriteString("HTTP/1.1 200 OK\r\nX-Paperboat-Protocol: " + ProtocolV1 + "\r\n" + exit + "Connection: close\r\n\r\n"); err != nil || buffered.Flush() != nil {
 		_ = local.Close()
 		_ = stream.Close()
 		return
@@ -224,7 +230,7 @@ func (c *Client) OpenLAN(ctx context.Context, host string, port uint16) (net.Con
 		}
 		return nil, ErrVersionMismatch
 	}
-	return &peerStreamConn{Conn: connection, reader: response.Body}, nil
+	return &peerStreamConn{Conn: connection, reader: response.Body, exitNode: response.Header.Get(exitNodeHeader)}, nil
 }
 
 // lanRemoteError joins the daemon's refusal code back onto lanroute's error so callers branch with errors.Is.

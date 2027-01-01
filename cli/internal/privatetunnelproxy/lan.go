@@ -36,7 +36,7 @@ func (p *AccessProxy) lanRoutes(ctx context.Context) lanroute.Routes {
 	p.lanFailing = err != nil
 	save := err == nil && routes.Exit != p.exitKept // also after a failed write
 	if err == nil {
-		p.lanKnown = lanroute.Routes{Exit: routes.Exit} // Moved is for pb; it must not change the PAC
+		p.lanKnown = lanroute.Routes{Exit: routes.Exit, ExitNode: routes.ExitNode} // Moved is for pb; it must not change the PAC
 	}
 	routes = p.lanKnown
 	p.mu.Unlock()
@@ -170,6 +170,7 @@ func (p *AccessProxy) serveForward(writer http.ResponseWriter, request *http.Req
 					return nil, ErrAccessTemporarilyUnavailable
 				}
 				p.track(conn, true)
+				p.trackExit(conn, conn)
 				return trackedConn{Conn: conn, proxy: p}, nil
 			},
 			DisableKeepAlives:      true, // one stream per request: each one carries its own fresh grant

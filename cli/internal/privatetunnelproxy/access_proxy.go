@@ -107,8 +107,9 @@ type AccessProxy struct {
 	pacBodies    map[string][]byte
 	pacRoutes    []AccessRoute // guarded by pacMu: the last list read, and the exit rule published with it
 	pacExit      string
+	pacExitNode  string
 	mu           sync.Mutex
-	active       map[io.Closer]struct{}
+	active       map[io.Closer]string // with the exit node of a stream through one, else ""
 	once         sync.Once
 }
 
@@ -204,7 +205,7 @@ func StartAccessProxy(ctx context.Context, config AccessProxyConfig) (*AccessPro
 	proxy := &AccessProxy{
 		listener: listener, source: config.Source, lan: config.LAN,
 		openWait: config.OpenTimeout, runContext: runContext, cancel: cancel, done: make(chan error, 1),
-		active: make(map[io.Closer]struct{}), snapshotGate: make(chan struct{}, 1),
+		active: make(map[io.Closer]string), snapshotGate: make(chan struct{}, 1),
 	}
 	if proxy.gate = config.gate; proxy.gate == nil {
 		proxy.gate = newPeerGate()
@@ -404,6 +405,7 @@ func (p *AccessProxy) relay(owner *accessRequestFailureOwner, cancel context.Can
 	defer owner.finish()
 	defer cancel(context.Canceled)
 	p.track(remote, true)
+	p.trackExit(local, remote)
 	copyErr := copyBoth(local, remote)
 	p.track(local, false)
 	p.track(remote, false)
@@ -425,11 +427,46 @@ func (p *AccessProxy) track(closer io.Closer, add bool) {
 			_ = closer.Close()
 			return
 		}
-		p.active[closer] = struct{}{}
+		p.active[closer] = ""
 	} else {
 		delete(p.active, closer)
 	}
 	p.mu.Unlock()
+}
+
+// trackExit notes, for both ends of a stream, the exit node it goes through (localapi and lanroute name it).
+func (p *AccessProxy) trackExit(local, remote io.Closer) {
+	through, ok := remote.(interface{ ExitNode() string })
+	if !ok || through.ExitNode() == "" {
+		return
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	for _, end := range []io.Closer{local, remote} {
+		if _, open := p.active[end]; open {
+			p.active[end] = through.ExitNode()
+		}
+	}
+}
+
+// endOtherExits ends the streams through every exit node but the published one: programs connect again on the way that is
+// chosen now. While the choice is changing again it leaves them to the next call.
+func (p *AccessProxy) endOtherExits(ctx context.Context) {
+	current := p.publishedExit()
+	var old []io.Closer
+	p.mu.Lock()
+	for closer, node := range p.active {
+		if node != "" && node != current {
+			old = append(old, closer)
+		}
+	}
+	p.mu.Unlock()
+	if len(old) == 0 || p.exitChanged(ctx) {
+		return
+	}
+	for _, closer := range old {
+		_ = closer.Close() // relay reports its own failures
+	}
 }
 
 func (p *AccessProxy) Wait() error {
@@ -708,14 +745,21 @@ func (p *AccessProxy) snapshot(ctx context.Context) ([]AccessRoute, error) {
 	return p.source.Snapshot(ctx)
 }
 
-// exitChanged reports whether the exit rule is another one than the published PAC has.
+// exitChanged reports whether the exit node or its rule is another one than the published PAC has.
 func (p *AccessProxy) exitChanged(ctx context.Context) bool {
 	reading, done := context.WithTimeout(ctx, publishReadTimeout)
 	defer done()
-	exit := p.lanRoutes(reading).Exit
+	routes := p.lanRoutes(reading)
 	p.pacMu.RLock()
 	defer p.pacMu.RUnlock()
-	return exit != p.pacExit
+	return routes.Exit != p.pacExit || routes.ExitNode != p.pacExitNode
+}
+
+// publishedExit is the exit node of the published PAC, "" for none.
+func (p *AccessProxy) publishedExit() string {
+	p.pacMu.RLock()
+	defer p.pacMu.RUnlock()
+	return p.pacExitNode
 }
 
 // publishReadTimeout bounds each of the two reads of publishPAC, whose callers give it 15 s.
@@ -732,7 +776,7 @@ func (p *AccessProxy) publishPAC(ctx context.Context, installed string) (string,
 	routes, err := p.snapshot(listing)
 	cancel()
 	p.pacMu.RLock()
-	unchanged := lan.Exit == p.pacExit && (installed != "" || lan.Exit == "")
+	unchanged := lan.Exit == p.pacExit && lan.ExitNode == p.pacExitNode && (installed != "" || lan.Exit == "")
 	if err != nil {
 		routes = p.pacRoutes
 	}
@@ -754,7 +798,7 @@ func (p *AccessProxy) publishPAC(ctx context.Context, installed string) (string,
 	tuples, err := json.Marshal(struct {
 		Routes []AccessRoute
 		LAN    lanroute.Routes
-	}{normalized, lan})
+	}{normalized, lanroute.Routes{Exit: lan.Exit}}) // another exit node with the same rule needs no new PAC
 	if err != nil {
 		return "", err
 	}
@@ -765,7 +809,7 @@ func (p *AccessProxy) publishPAC(ctx context.Context, installed string) (string,
 	if p.pacBodies == nil {
 		p.pacBodies = make(map[string][]byte)
 	}
-	p.pacRoutes, p.pacExit = routes, lan.Exit
+	p.pacRoutes, p.pacExit, p.pacExitNode = routes, lan.Exit, lan.ExitNode
 	if _, exists := p.pacBodies[path]; !exists {
 		p.pacBodies[path] = payload
 	}

@@ -9,10 +9,12 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"os"
 	"strconv"
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/lanroute"
 )
@@ -393,5 +395,84 @@ func TestLANRequestsFailClosedWhileLeaseRoutesAreUnknown(t *testing.T) {
 	_ = response.Body.Close()
 	if status, _, _ := connect(t, proxy, "nas.home.example.test:22"); response.StatusCode != http.StatusServiceUnavailable || status != http.StatusServiceUnavailable || len(lan.openedHosts()) != 0 {
 		t.Fatalf("GET status=%d CONNECT status=%d opened=%v", response.StatusCode, status, lan.openedHosts())
+	}
+}
+
+// exitTestStream is a stream through an exit node, as localapi returns it.
+type exitTestStream struct {
+	net.Conn
+	node string
+}
+
+func (s exitTestStream) ExitNode() string { return s.node }
+
+// exitTestSource opens every host through the exit node that is selected.
+type exitTestSource struct{ *lanTestSource }
+
+func (s exitTestSource) OpenLAN(ctx context.Context, host string, port uint16) (net.Conn, error) {
+	conn, err := s.lanTestSource.OpenLAN(ctx, host, port)
+	routes, _ := s.LANRoutes(ctx)
+	if err != nil || host == "nas.home.example.test" {
+		return conn, err
+	}
+	return exitTestStream{conn, routes.ExitNode}, nil
+}
+
+// Streams of an exit node end after another one is chosen or it is turned off, once browsers could read the new PAC; a
+// stream to a published service goes on.
+func TestStreamsOfAFormerExitNodeEnd(t *testing.T) {
+	lan := exitTestSource{&lanTestSource{routes: lanroute.Routes{Exit: "  return proxy; // exit\n", ExitNode: "personal/a"}}}
+	configurator := &accessConfiguratorStub{}
+	service, err := NewAccessService(AccessServiceConfig{Proxy: AccessProxyConfig{Source: &accessTestSource{}, LAN: lan}, Configurator: configurator, PollInterval: 20 * time.Millisecond})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := service.Start(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	defer service.Shutdown(context.Background())
+	proxy := service.proxy
+	open := func(host string) (net.Conn, *bufio.Reader) {
+		t.Helper()
+		status, conn, reader := connect(t, proxy, host+":443")
+		if status != http.StatusOK {
+			t.Fatalf("CONNECT %s: %d", host, status)
+		}
+		return conn, reader
+	}
+	ended := func(conn net.Conn, reader *bufio.Reader) bool {
+		_ = conn.SetReadDeadline(time.Now().Add(5 * time.Second))
+		_, err := reader.ReadByte()
+		return err != nil && !errors.Is(err, os.ErrDeadlineExceeded)
+	}
+	url, _ := service.PACURL()
+	published, publishedReader := open("nas.home.example.test")
+	first, firstReader := open("news.example.org")
+	choose := func(routes lanroute.Routes) time.Time {
+		lan.mu.Lock()
+		defer lan.mu.Unlock()
+		lan.routes = routes
+		return time.Now()
+	}
+	changed := choose(lanroute.Routes{Exit: "  return proxy; // exit\n", ExitNode: "personal/b"})
+	if !ended(first, firstReader) {
+		t.Fatal("a stream goes on through the exit node used before")
+	}
+	if took := time.Since(changed); took < browserReadsPAC {
+		t.Fatalf("ended after %s, before browsers could read the new PAC", took)
+	}
+	if now, _ := service.PACURL(); now != url {
+		t.Fatal("another exit node with the same rule made every browser read its PAC again")
+	}
+	second, secondReader := open("news.example.org")
+	choose(lanroute.Routes{})
+	if !ended(second, secondReader) {
+		t.Fatal("a stream goes on through the exit node that is turned off")
+	}
+	if _, err := published.Write([]byte("x")); err != nil {
+		t.Fatal(err)
+	}
+	if b, err := publishedReader.ReadByte(); err != nil || b != 'x' {
+		t.Fatalf("a stream to a published service ended too: %v", err)
 	}
 }
