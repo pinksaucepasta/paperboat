@@ -541,8 +541,12 @@ function MemberRole({ team, member, you, actor }: Member) {
         <span className="text-muted-foreground">{roleLabels[member.role] ?? member.role}</span>
       )}
       {member.directory_role && (
-        <Badge variant="outline" className="mt-1 block w-fit font-normal text-muted-foreground">
-          Managed by directory
+        <Badge
+          variant="outline"
+          className="mt-1 flex font-normal text-muted-foreground"
+          title="The role comes from your company directory"
+        >
+          Directory
         </Badge>
       )}
       {role.isError && (
