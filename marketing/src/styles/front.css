@@ -164,6 +164,10 @@
     0 24px 60px rgb(10 20 40 / 0.32);
 }
 
+.wide .window {
+  max-width: 1080px;
+}
+
 .window img {
   display: block;
   width: 100%;

@@ -216,7 +216,7 @@ const trust = [
     items: [
       "All of it, free, on your own servers",
       "No plan limits, teams included",
-      "Or only the relays, with our cloud",
+      "Or only a relay and edge, with our cloud",
     ],
   },
 ]
@@ -253,16 +253,20 @@ const commands = [
 ]
 const questions = [
   [
-    "How is this different from Tailscale?",
-    "Paperboat is made for the work you do on your machines: terminals that keep running and that two people can share, recordings, public links, secrets, and one set-up for many machines. Tailscale joins devices into one network for every app on them. Its exit nodes do that too, while ours serve the browser and programs that use the system proxy, and it has an iPhone app, which we don't. You don't need one for the other, and both can run on the same machine. <a href='/compare/tailscale/'>Read the full comparison</a>, or <a href='/compare/'>see the others</a>.",
+    "How is this different from a VPN?",
+    "A VPN joins a device to a network and stops there. Paperboat opens only the machines, apps and ports you allow, and brings the tools you need on them: terminals that keep running, files, public links, secrets and recordings. It doesn't carry all the traffic of a computer, as a VPN can. You don't need one for it, and both can run on the same machine. <a href='/compare/tailscale/'>Compare it with Tailscale</a>, or <a href='/compare/'>with others</a>.",
   ],
   [
-    "Does it work with our identity provider?",
-    "Yes. On Team, people sign in through any OpenID Connect provider, such as Okta, Entra ID or Google Workspace, and directory sync adds and removes them. SAML is a paid add-on.",
+    "Do I have to open ports on my router or firewall?",
+    "No. Your machines connect outward, so nothing at home or at work has to be reachable from the internet. It works behind company proxies too.",
   ],
   [
-    "Can we run all of it ourselves?",
+    "Can I host it myself?",
     "Yes, for free and without plan limits. You need a Linux server with a public address and a domain. <a href='/features/self-hosting/'>See what it takes</a>.",
+  ],
+  [
+    "What happens when I reach the traffic limit?",
+    "Nothing stops. What goes through our servers is slower until the month resets, and what goes straight between your machines is never counted or slowed.",
   ],
   [
     "What happens if your servers are down?",
@@ -308,14 +312,12 @@ const questions = [
           </div>
           <a class="line-button" href="/features/terminal/">How terminals work</a>
         </div>
-      </div>
-      <div class="scene whole wide g-fuji">
-        <Shot
-          name="terminal"
-          alt="A terminal on the machine homelab, open in the browser. A photo backup is at 71 percent, and Ben Osei is watching."
-        />
-      </div>
-      <div class="sheet">
+        <div class="scene whole wide g-fuji">
+          <Shot
+            name="terminal"
+            alt="A terminal on the machine homelab, open in the browser. Claude Code looked at a pasted screenshot, ran the tests and asks before it changes a file. Ben Osei is watching."
+          />
+        </div>
         <div class="cells three">
           {shell.map(([t, p, slug]) => <div>
             <h3><a href={`/features/${slug}/`}>{t}</a></h3>
@@ -538,7 +540,7 @@ const questions = [
 
     <section aria-labelledby="ask-title">
       <div class="sheet ask">
-        <h2 id="ask-title">Questions people ask first</h2>
+        <h2 id="ask-title">Common questions</h2>
         <div>
           {questions.map(([q, a], i) => <details name="questions" open={i === 0}>
             <summary>{q}<Icon name="plus" size={18} /></summary>
