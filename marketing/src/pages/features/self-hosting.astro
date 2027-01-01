@@ -100,6 +100,7 @@ const faq = [
     link={["Ports to open", `${docsUrl}/self-hosting#open-these-ports`]}
   >
     <Facts heads={["", "Minimum", "Recommended"]} rows={size} label="What a server needs to run all of Paperboat" />
+    <p class="foot">You can also use your own PostgreSQL 17 or newer.</p>
   </Part>
 
   <Part
@@ -131,3 +132,10 @@ const faq = [
     <Cells items={care} />
   </Part>
 </Feature>
+
+<style>
+  .foot {
+    padding: 15px var(--pad);
+    border-top: 1px solid var(--line);
+  }
+</style>
