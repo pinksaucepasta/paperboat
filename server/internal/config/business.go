@@ -61,6 +61,7 @@ const day = 24 * time.Hour
 // applies; the safety ceilings that protect the server stay. The build decides it (app.New), never a setting.
 func (c Config) WithoutPlans() Config {
 	c.Billing.Limits.NoPlans = true
+	c.EdgeIngressLimits.MaxRequestBytes = 0
 	b := &c.Business
 	b.OwnTimes = true
 	*b = b.WithLogTimes(b.AuditRetentionTeam, b.FlowRetentionTeam)

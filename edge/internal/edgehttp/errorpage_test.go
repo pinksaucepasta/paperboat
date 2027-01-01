@@ -84,7 +84,7 @@ func TestUnavailableRouteHostServesBrandedBadGateway(t *testing.T) {
 	unavailable := &route.UnavailableHosts{}
 	unavailable.Replace([]string{"down.tunnels.example.test"})
 	policy, err := New(Config{TunnelBaseDomain: "tunnels.example.test", RuntimeBaseDomain: "runtime.example.test",
-		MaxHeaderBytes: 4096, MaxBodyBytes: 4096, Routes: routes, RouteUnavailable: unavailable.Has}, http.NotFoundHandler())
+		MaxHeaderBytes: 4096, Routes: routes, RouteUnavailable: unavailable.Has}, http.NotFoundHandler())
 	if err != nil {
 		t.Fatal(err)
 	}

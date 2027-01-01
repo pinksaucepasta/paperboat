@@ -358,3 +358,10 @@ func pageReported(w http.ResponseWriter) bool {
 	}
 	return false
 }
+
+// writeRequestTooLarge refuses a request body over limit bytes, the server's limit for Paperboat's own edges.
+func writeRequestTooLarge(w http.ResponseWriter, r *http.Request, limit int64) {
+	size := strconv.FormatFloat(float64(limit)/1e9, 'f', -1, 64) + " GB"
+	writeRefusal(w, r, http.StatusRequestEntityTooLarge, "request_body_too_large", errorTitles[http.StatusRequestEntityTooLarge],
+		"One upload through Paperboat’s edges can be at most "+size+". Send it in smaller parts, or use your own edge, which has no limit.", 0)
+}

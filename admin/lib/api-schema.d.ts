@@ -22621,7 +22621,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Heartbeat recorded. The answer carries the byte pacing the edge applies (T11). */
+            /** @description Heartbeat recorded. The answer carries the byte limits the edge applies (T11). */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -22639,6 +22639,11 @@ export interface operations {
                                 bytes_per_second: number;
                                 byte_burst: number;
                             };
+                            /**
+                             * Format: int64
+                             * @description The largest body of one request; 0 is no limit.
+                             */
+                            max_request_bytes: number;
                         };
                     };
                 };

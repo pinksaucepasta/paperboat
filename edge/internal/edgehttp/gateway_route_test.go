@@ -79,7 +79,7 @@ func gatewayRouteWithAuthority(t *testing.T, ctx context.Context, server *dataca
 	if err := routes.ApplyGeneration(ctx, 1, []route.RouteRule{rule}, func(context.Context, []route.RouteRule) error { return nil }, 0); err != nil {
 		t.Fatal(err)
 	}
-	gateway, err := NewGatewayWithTransports(Config{TunnelBaseDomain: "tunnels.example.test", RuntimeBaseDomain: "runtime.example.test", MaxHeaderBytes: 4096, MaxBodyBytes: 4096, Routes: routes, RequestID: func() string { return "http-request" }}, "127.0.0.1:1", transport)
+	gateway, err := NewGatewayWithTransports(Config{TunnelBaseDomain: "tunnels.example.test", RuntimeBaseDomain: "runtime.example.test", MaxHeaderBytes: 4096, Routes: routes, RequestID: func() string { return "http-request" }}, "127.0.0.1:1", transport)
 	if err != nil {
 		t.Fatal(err)
 	}

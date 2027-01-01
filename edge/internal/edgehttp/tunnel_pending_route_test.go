@@ -53,7 +53,7 @@ func pendingTunnelPolicy(t *testing.T, routes *route.Registry, carrierEOF bool) 
 	configureProxyDiagnostics(proxy, nil)
 	policy, err := New(Config{
 		TunnelBaseDomain: "tunnels.example.test", RuntimeBaseDomain: "runtime.example.test",
-		MaxHeaderBytes: 4096, MaxBodyBytes: 1024, Routes: routes,
+		MaxHeaderBytes: 4096, Routes: routes,
 	}, proxy)
 	if err != nil {
 		t.Fatal(err)
