@@ -91,7 +91,7 @@ export function MachineChoice({
             )
           }}
         >
-          <CommandInput placeholder={services ? "Search machines and services" : "Search machines"} />
+          <CommandInput placeholder={services ? "Search" : "Search machines"} />
           <CommandList>
             <CommandEmpty>{services ? "Nothing found" : "No machines"}</CommandEmpty>
             <CommandGroup heading={services && (only ? "Machine" : "Machines")}>
