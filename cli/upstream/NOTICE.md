@@ -1,18 +1,20 @@
 # Upstream notices
 
-The foundation sources are fetched from the repositories and commits in
-`foundations.tsv`. Their notices are retained under `licenses/` so a later
-Paperboat fork or binary distribution does not lose the upstream attribution boundary.
+Code and tables taken from other projects keep their own licence. Every text in `licenses/` is listed here, and all of
+them are written into the notices `pb` carries (`pb version --licenses`; `shared/notices/gen -extra 'upstream/licenses/*'`).
 
-| Source | Repository | Pinned commit | Notice |
-| --- | --- | --- | --- |
-| Tailcat | <https://github.com/tailscale/tailcat> | `5a83b9f9e119aad6b558cbc122d94efdca87452d` | BSD 3-Clause; see `licenses/tailcat-LICENSE.txt`. |
-| Tailscale DERP | <https://github.com/tailscale/tailscale> | `31d8badb3bfb88618dc8ea8e6a5c3bce0cd6cc9f` | BSD 3-Clause plus Tailscale's additional patent grant; see `licenses/tailscale-LICENSE.txt` and `licenses/tailscale-PATENTS.txt`. |
+| Text in `licenses/` | Covers | Where |
+| --- | --- | --- |
+| `tailcat-LICENSE.txt` (BSD 3-Clause) | code adapted from [Tailcat](https://github.com/tailscale/tailcat) at `5a83b9f9e119aad6b558cbc122d94efdca87452d` | `../internal/peertransport/mesh/` |
+| `tailscale-LICENSE.txt`, `tailscale-PATENTS.txt` (BSD 3-Clause and Tailscale's patent grant) | [Tailscale](https://github.com/tailscale/tailscale)'s code: the files under its copyright, and the Android app's `NetworkWatcher.kt` | `../internal/peertransport/mesh/`, `app/` |
+| `t3code-LICENSE.txt` (MIT) | device-kind tables and terminal view code from [T3 Code](https://github.com/pingdotgg/t3code) | `../internal/devicedetect/`, `app/` |
+| `wireguard-wfp-LICENSE.txt` (MIT) | Windows Filtering Platform binding from [WireGuard for Windows](https://git.zx2c4.com/wireguard-windows/) | `../internal/machineguard/wfp/` |
+| `mathutil-LICENSE.txt` (BSD 3-Clause) | the `modernc.org/mathutil` module, whose licence the checker cannot classify | a dependency |
+| `segmentio-asm-LICENSE.txt` (MIT-0) | the `github.com/segmentio/asm` module, whose licence the checker cannot classify | a dependency |
 
-These notices cover the upstream source boundary. Transitive Go module licenses remain
-subject to the owning repository's license check after the modules are integrated.
+The NetBird anonymizer's licence stands beside its code, in
+[`../internal/anonymize/LICENSE`](../internal/anonymize/LICENSE) (BSD 3-Clause).
 
-Reviewed classifier exceptions live in [license-exceptions.json](license-exceptions.json).
-The verifier checks the selected module version and both the recorded and downloaded
-license SHA256 before excluding classification; upgrades and replacements require review.
-Paperboat's own packages are excluded while their third-party dependencies remain checked.
+Other Go modules' licences are collected from the modules themselves. The two classifier exceptions are recorded in
+[license-exceptions.json](license-exceptions.json): the verifier checks the selected module version and both the
+recorded and downloaded licence's SHA256 before it skips classification, so an upgrade or a replacement needs review.
