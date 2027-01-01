@@ -68,7 +68,7 @@ class Gate(unittest.TestCase):
             circle = api(statuses=[("ci/circleci: gate", gate)])
             runs = [] if status is None else [{"status": status, "conclusion": conclusion}]
             return lambda path: json.dumps({"workflow_runs": runs}) if "/actions/workflows/" in path else circle(path)
-        def gate(*polls):
+        def run(*polls):
             clock, left, now = [0], list(polls), [None]
             def fetch(path):
                 if "/status" in path:
@@ -76,11 +76,11 @@ class Gate(unittest.TestCase):
                 return now[0](path)
             return gate.main(["--repo", "o/r", "--sha", "abc", "--timeout", "300", "--inherit", "def"], fetch=fetch,
                                 now=lambda: clock[0], sleep=lambda s: clock.__setitem__(0, clock[0] + 60))
-        self.assertEqual(gate(answers("in_progress", None), answers("completed", "success")), 0)
-        self.assertEqual(gate(answers("completed", "failure")), 1)
-        self.assertEqual(gate(answers(None, None)), 1)
-        self.assertEqual(gate(answers("in_progress", None)), 1)
-        self.assertEqual(gate(answers("completed", "success", gate="failure")), 1)
+        self.assertEqual(run(answers("in_progress", None), answers("completed", "success")), 0)
+        self.assertEqual(run(answers("completed", "failure")), 1)
+        self.assertEqual(run(answers(None, None)), 1)
+        self.assertEqual(run(answers("in_progress", None)), 1)
+        self.assertEqual(run(answers("completed", "success", gate="failure")), 1)
 
 
 class MainCi(unittest.TestCase):

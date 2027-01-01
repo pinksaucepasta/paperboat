@@ -3,7 +3,7 @@ import contextlib, io, json, sys, unittest, urllib.error
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-import status_alive as s  # noqa: E402
+import alive as s  # noqa: E402
 
 
 class StatusAliveTest(unittest.TestCase):

@@ -42,7 +42,13 @@ Release notes are in [CHANGELOG.md](CHANGELOG.md).
 | `app/` | Android app (Flutter) |
 | `marketing/` | website (Astro) |
 | `status/` | status page (Cloudflare Worker) |
-| `deploy/`, `tools/`, `e2e/` | releases, CI and end-to-end tests |
+| `brand/` | logos, colours and fonts |
+| `docs/` | contracts between the packages |
+| `deploy/` | the gated release of a hosted Paperboat |
+| `e2e/` | a walk through the product on machines you name |
+| `tools/` | scripts that several packages use; what one package needs is in its own `tools/` |
+
+Each package's README says how it works and how to run and test it.
 
 ## Building
 

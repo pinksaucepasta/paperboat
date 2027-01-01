@@ -7,8 +7,10 @@ It reads page.updated_at of the public /api/v2/status.json, which the service's 
 older than an hour) open one GitHub issue, which GitHub mails once; the next good answer closes it. Needs `gh` with issues: write."""
 import argparse, json, os, sys, time, urllib.request
 from datetime import datetime, timezone
+from pathlib import Path
 
-from flaky_issues import gh
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools/ci"))
+from flaky_issues import gh  # noqa: E402
 
 TITLE = "status service is not answering"
 OLD = 3600  # seconds

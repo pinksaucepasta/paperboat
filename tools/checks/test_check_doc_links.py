@@ -24,6 +24,15 @@ class DocLinksTest(unittest.TestCase):
                                    "marketing/public/hero.webp"})
         self.assertEqual(found, ["marketing/src/blog/post.md:1: /gone/"])
 
+    def test_every_package_has_a_readme_with_the_headings_in_order(self):
+        good = "# x\n\nWhat it is.\n\n" + "".join(f"## {h}\n\ntext\n" for h in check_doc_links.HEADINGS)
+        files = {f"{p}/README.md": good for p in check_doc_links.PACKAGES}
+        self.assertEqual(check_doc_links.without_headings(files), [])
+        files["cli/README.md"] = good.replace("## Settings", "## Options")
+        files["relay/README.md"] = good.replace("What it is.\n\n", "")
+        del files["edge/README.md"]
+        self.assertEqual([line.split(":")[0] for line in check_doc_links.without_headings(files)], ["cli/README.md", "relay/README.md", "edge/README.md"])
+
     def test_the_pull_request_template_links_from_the_pull_request(self):
         files = {".github/pull_request_template.md": "[a](../blob/main/CLA.md) [b](../blob/main/gone.md)"}
         self.assertEqual(self.check(files, {"CLA.md"}), [".github/pull_request_template.md:1: ../blob/main/gone.md"])

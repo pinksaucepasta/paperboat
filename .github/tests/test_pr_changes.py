@@ -6,8 +6,6 @@ import unittest
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import pr_changes
 
-ROOT = Path(__file__).resolve().parents[2]
-
 
 class Plan(unittest.TestCase):
     def test_only_what_is_touched(self):
@@ -19,12 +17,12 @@ class Plan(unittest.TestCase):
             (["cli/appcore/x.go"], '["cli"]', "[]", True),
         ]:
             with self.subTest(paths=paths):
-                got = pr_changes.plan(paths, ROOT)
+                got = pr_changes.plan(paths)
                 self.assertEqual((got["go"], got["web"], bool(got["app"])), (go, web, app))
 
     def test_shared_code_and_the_checks_themselves_run_everything(self):
         for path in ("shared/a.go", ".github/workflows/pr.yml", "tools/ci/job.sh"):
-            got = pr_changes.plan([path], ROOT)
+            got = pr_changes.plan([path])
             self.assertEqual(got["go"].count(","), len(pr_changes.GO) - 1, path)
 
 

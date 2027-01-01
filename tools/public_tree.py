@@ -8,9 +8,7 @@ that must not occur; every hit is printed as file:line and the exit code is 1. B
 stay outside the repository."""
 import argparse, concurrent.futures, hashlib, itertools, os, pathlib, re, shutil, subprocess, sys
 
-LEAVE_OUT = ("AGENTS.md", "CHECKLIST.md", "PLAN.md", "WHITEBOARD.md", "admin/AGENTS.md", "console/AGENTS.md", "console/NOTES.md",
-             "tools/device-smoke/results", "tools/device-smoke/test_runner_board.py",
-             "tools/progress.py", "tools/test_progress.py",  # renders CHECKLIST.md
+LEAVE_OUT = ("admin/AGENTS.md", "console/AGENTS.md", "console/NOTES.md",
              "tools/public_tree.py", "tools/test_public_tree.py")
 
 # The word swap would rename a package in these ("@prettier/plugin-hermes") and break a locked install.

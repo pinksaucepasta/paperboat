@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Fails when a relative link in a tracked Markdown file points at a missing file.
+"""Fails when a relative link in a tracked Markdown file points at a missing file, or when a package has no README with the
+headings CONTRIBUTING.md names.
 
 Usage: tools/checks/check_doc_links.py          (run by tools/ci/job.sh policy)
 
@@ -17,6 +18,9 @@ REPO = Path(__file__).resolve().parents[2]
 LINK = re.compile(r"(?<!\!)\[[^\]\n]*\]\(([^)\s]+)(?:\s+\"[^\"]*\")?\)|(?<=\!)\[[^\]\n]*\]\(([^)\s]+)\)")
 FENCE = re.compile(r"^\s*(```|~~~)")
 SITE = "marketing/"
+PACKAGES = ("cli", "server", "relay", "edge", "helper", "shared", "console", "admin", "packages/ui", "app", "marketing", "brand",
+            "status", "deploy", "e2e")
+HEADINGS = ["How it works", "Run it", "Test it", "Settings", "Layout", "Licence"]
 
 
 def targets(text: str):
@@ -59,6 +63,19 @@ def broken(files: dict[str, str], exists) -> list[str]:
     return found
 
 
+def without_headings(files: dict[str, str]) -> list[str]:
+    """Packages whose README is missing, starts without saying what the package is, or has other headings."""
+    found = []
+    for package in PACKAGES:
+        path = f"{package}/README.md"
+        prose = re.sub(r"^```.*?^```", "", files.get(path, ""), flags=re.S | re.M)
+        if path not in files:
+            found.append(f"{path}: missing")
+        elif re.findall(r"^## (.+?)\s*$", prose, re.M) != HEADINGS or not re.match(r"# .+\n+[^#\s]", prose):
+            found.append(f"{path}: wants a title, what it is, then the headings {', '.join(HEADINGS)}")
+    return found
+
+
 def main() -> int:
     names = subprocess.run(["git", "-C", str(REPO), "ls-files", "-z", "--cached", "--others", "--exclude-standard", "*.md"],
                            capture_output=True, check=True).stdout.decode().split("\0")
@@ -68,6 +85,11 @@ def main() -> int:
     if problems:
         print("Broken relative links in documentation:")
         print("\n".join("  " + p for p in problems))
+    unlike = without_headings(files)
+    if unlike:
+        print("Package READMEs (CONTRIBUTING.md, Where things go):")
+        print("\n".join("  " + p for p in unlike))
+    if problems or unlike:
         return 1
     print(f"OK: relative links resolve in {len(files)} Markdown files")
     return 0
