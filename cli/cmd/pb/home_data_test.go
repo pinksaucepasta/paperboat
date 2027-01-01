@@ -231,6 +231,64 @@ func TestHomeRowsDoTheirMainJob(t *testing.T) {
 	}
 }
 
+// Every row of home opens its own screen or runs its own command. A new row needs a line here.
+func TestEveryHomeRowOpens(t *testing.T) {
+	opens := map[string]string{
+		"session:m_build:s1": "pb session attach m_build s1", "session:m_nas:s2": "pb session attach m_nas s2",
+		"machine:m_build": "build", "machine:m_nas": "nas", "machine:m_here": "laptop", "machines": "Machines", "add-machine": "Add machine",
+		"share": "Share a port", "share:3000": "pb tunnel 3000 --background --json", "send": "Send files", "services": "Services", "exit-node": "Exit node",
+		"all-sessions": "Sessions", "environment-variables": "Environment variables", "transfers": "Sent files", "inbox": "Team Inbox", "team": "Teams",
+		"doctor": "Diagnostics", "settings": "terminal", "login": "pb login", "setup": "pb setup", "retry": "", "loading": "",
+	}
+	rows := append(homeRows(t.Context(), testHomeView()), homeTypedRows("3000")...)
+	rows = append(rows, homeItems()...)
+	for _, err := range []error{config.ErrNoCredentials, errors.New("offline")} {
+		rows = append(rows, homeRows(t.Context(), homeView{loaded: true, err: err})...)
+	}
+	for _, row := range rows {
+		want, listed := opens[row.ID]
+		if row.ID == "sessions" {
+			continue // stands for the session rows
+		}
+		if !listed {
+			t.Errorf("row %q is not in this test", row.ID)
+			continue
+		}
+		client, _ := homeTestServer(t)
+		script := &menuScript{t: t}
+		opened := ""
+		ctx := withEnvDependencies(t.Context(), func(d *envDependencies) {
+			d.backendForCommand = func(*cobra.Command) (*api.Client, error) { return client, nil }
+		})
+		command := script.command(ctx)
+		command.SetContext(withHomeDependencies(command.Context(), func(d *homeDependencies) {
+			d.backend = func(*cobra.Command) (*api.Client, error) { return client, nil }
+			d.loading = func(command *cobra.Command, title, _ string, work func(context.Context) error) error {
+				if title == "Paperboat" { // the page around a pb command
+					return work(command.Context())
+				}
+				opened = title
+				return selector.ErrCanceled
+			}
+		}))
+		home := &homeData{command: command, client: client, view: testHomeView()}
+		command.SetContext(context.WithValue(command.Context(), homeDataKey{}, home))
+		err := runHomeSelection(command, home, selector.Result{Item: row})
+		switch {
+		case opened != "":
+		case len(script.runs) > 0:
+			opened = "pb " + strings.Join(script.runs[0], " ")
+		case len(script.titles) > 0:
+			opened = script.titles[0]
+		case err != nil:
+			opened = err.Error()
+		}
+		if want != opened && (want == "" || !strings.Contains(opened, want)) {
+			t.Errorf("row %q opens %q, want %q (%v)", row.ID, opened, want, err)
+		}
+	}
+}
+
 // The commands stay on the screen until the person leaves it, and Enter copies the one they picked.
 func TestAddMachineCopiesTheCommand(t *testing.T) {
 	script := &menuScript{t: t, steps: []menuStep{{pick: "curl one"}, {pick: "irm two"}}, output: func([]string) (string, error) {

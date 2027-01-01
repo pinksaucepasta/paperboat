@@ -21,6 +21,13 @@ func Lock(ctx context.Context, path string) (func() error, error) {
 	defer timer.Stop()
 	for {
 		busy, err := tryLock(file)
+		if err == nil && !busy && replaced(file, path) { // its last holder removed it: the lock is on the file that is there now
+			_ = unlock(file)
+			if file, err = open(path); err != nil {
+				return nil, err
+			}
+			continue
+		}
 		if err == nil && !busy {
 			var once sync.Once
 			var releaseErr error

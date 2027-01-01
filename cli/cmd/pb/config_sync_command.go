@@ -244,12 +244,12 @@ func sameSourceTarget(left, right *configsync.RepositoryTarget) bool {
 
 // configRepositoryReadFailure names why the repository could not be read when
 // the cause is something the user fixes in the repository.
-func configRepositoryReadFailure(err error) error {
+func configRepositoryReadFailure(err error, branch string) error {
 	switch {
 	case errors.Is(err, configsync.ErrRepositoryEmpty):
-		return commandRejection{reason: commandRejectConfigRepositoryEmpty}
+		return commandRejection{reason: commandRejectConfigRepositoryEmpty, detail: branch}
 	case errors.Is(err, configsync.ErrRepositoryBranchMissing):
-		return commandRejection{reason: commandRejectConfigRepositoryBranch}
+		return commandRejection{reason: commandRejectConfigRepositoryBranch, detail: branch}
 	case errors.Is(err, configsync.ErrGitRepositoryInvalid):
 		return commandRejection{reason: commandRejectConfigRepositoryInvalid}
 	case errors.Is(err, configsync.ErrRepositoryCredentials):
@@ -356,7 +356,7 @@ func buildConfigSyncProjection(ctx context.Context, backend configSyncSourceBack
 			team, name = repository.TeamID, repository.DisplayName
 			shared, sharedRevision, err = configsync.ReadSharedRepositoryConfig(ctx, cacheRoot, credentialRoot, access, configsync.DefaultSourceConfigLimits())
 			if err != nil {
-				return configSyncProjection{}, configRepositoryReadFailure(err)
+				return configSyncProjection{}, configRepositoryReadFailure(err, access.Branch)
 			}
 		}
 		effective, err = configsync.MergeAssignedConfigs(shared, machine, names.Own, home, teamPolicy, team != "")

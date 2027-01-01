@@ -13,6 +13,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/agentskill"
 	"github.com/pinksaucepasta/paperboat/cli/internal/config"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/hostinstall"
+	"github.com/spf13/cobra"
 )
 
 const agentSkillNotice = "Added a skill that teaches AI agents on this computer to use pb. Turn it off with `pb config set agent-skill off`."
@@ -43,6 +44,20 @@ func syncAgentSkill(cfg *config.Config) (folders []string, changed bool, err err
 		}
 	}
 	return agentskill.Sync(home, cfg.ClaudeConfigDirs, cfg.AgentSkill != "off")
+}
+
+// removeAgentSkill takes the skill out of this account's home and its Claude Code folders.
+func removeAgentSkill(command *cobra.Command) error {
+	home, err := agentSkillHome()
+	if err != nil {
+		return nil // without a home there is none
+	}
+	var claude []string
+	if cfg, err := config.Load(configPathFlag(command)); err == nil { // an unreadable one must not keep the rest
+		claude = cfg.ClaudeConfigDirs
+	}
+	_, _, err = agentskill.Sync(home, claude, false)
+	return err
 }
 
 // noteAgentSkill writes the skill after a sign-in and says so when it is new here. It never fails the sign-in: the

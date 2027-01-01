@@ -70,11 +70,15 @@ func (s *settings) proxy(ctx context.Context) error {
 		},
 		ErrorLog: log.New(io.Discard, "", 0),
 	}
+	install := &installer{address: s.api(), binary: s.pbFor(ctx)}
 	server := &http.Server{ReadHeaderTimeout: 10 * time.Second, ErrorLog: log.New(io.Discard, "", 0),
 		TLSConfig: &tls.Config{MinVersion: tls.VersionTLS12, GetCertificate: certificate},
 		Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			if targets[r.Host] == "" || s.public() && developersOnly(r.URL.Path) {
 				http.NotFound(w, r)
+				return
+			}
+			if r.Host == s.name("api") && install.serve(w, r) {
 				return
 			}
 			if r.Host == s.name("errors") { // as pbh's proxy (helper/internal/containers/web.go)

@@ -102,6 +102,9 @@ func configuredServer(command *cobra.Command) string {
 // cleanOwnAccount is the step itself, in the login user's process.
 func cleanOwnAccount(command *cobra.Command) accountCleanup {
 	done := accountCleanup{Notes: removeMCPEntries(configuredServer(command))}
+	if err := removeAgentSkill(command); err != nil { // before the configuration, which names the Claude Code folders
+		done.Notes = append(done.Notes, fmt.Sprintf("Paperboat's skill for AI agents could not be removed (%v). Delete the folder skills/paperboat in ~/.agents and ~/.claude.", err))
+	}
 	note, err := removeSavedSignIns(signInsOutOfReach(command))
 	if err != nil {
 		note = fmt.Sprintf("Paperboat's saved sign-in could not be removed (%v). Remove the entries named \"paperboat\" from your keychain or keyring.", err)

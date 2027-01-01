@@ -277,9 +277,7 @@ func runWithInput(ctx context.Context, args []string, stdin io.Reader, stdout, s
 	if err == nil {
 		outcome = "success"
 		if executed != nil && setupOperation(operation) {
-			if directory, dirErr := processDiagnosticsDirectory(ctx, executed); dirErr == nil {
-				clearSetupFailure(directory)
-			}
+			forgetSetupFailure(ctx, executed)
 		}
 		return 0
 	}

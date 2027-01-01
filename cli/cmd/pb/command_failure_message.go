@@ -302,6 +302,11 @@ func commandFailureMessage(err error, failure commandFailure) string {
 		return sentence(message) + " Check the current state and try again; run `pb doctor` if it keeps failing."
 	}
 	if failure.kind == commandOperational {
+		if api.UntrustedCertificate(err) {
+			if reason := api.UnreachableReason(err); reason != "" {
+				return sentence(reason)
+			}
+		}
 		return "Paperboat is unreachable. Check your network connection and retry; if the service is recovering, retry in a moment."
 	}
 	return generic

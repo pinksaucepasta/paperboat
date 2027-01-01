@@ -25,13 +25,18 @@ box_state() { # what the container's ($1, or the first one's) Paperboat says of 
     sed -E 's/(eyJ|pbt?_|Bearer )[A-Za-z0-9._-]+/<redacted>/g' || true
 } >&2
 
-join_box() { # container, name: a new container pairs with the owner's account
+join_box() { # container, name, "command": a new container pairs with the owner's account, with the install command or by hand
   local add_host s3
   browser token >.dev/check-token || fail "no enrollment token"
   add_host=$(grep -o 'api.localhost:[0-9.]* ' .dev/info.txt | head -n1)
   s3=s3.${add_host#api.}
   docker run -d --name "$1" --hostname "$2" --add-host "${add_host% }" --add-host "${s3% }" -v "$root/.dev/bin/pb:/opt/pb:ro" -v "$root/.dev/certificates/ca.pem:/opt/ca.pem:ro" \
     -v "$root/.dev/check-token:/opt/token:ro" -e SSL_CERT_FILE=/opt/ca.pem python:3.13-slim sleep infinity >/dev/null || fail "no container"
+  if [ "${3:-}" = command ]; then # as the console's Add machine shows it
+    docker exec "$1" sh -c 'apt-get update -qq && apt-get install -y -qq curl >/dev/null' || fail "no curl"
+    docker exec "$1" sh -c "curl -fsSL https://${add_host%%:*} | PB_TOKEN=\$(cat /opt/token) PB_NAME=$2 sh" || fail "the install command"
+    return
+  fi
   docker exec "$1" /opt/pb install || fail "pb install"
   docker exec "$1" sh -c "install -m 0600 /opt/token /root/token && pb pair --enrollment-token-file /root/token --name $2 --json" || fail "pb pair"
 }
@@ -178,7 +183,7 @@ start "make start, first" start
 memory "make start"
 unchanged start
 if [ "$(uname)" = Linux ]; then
-  ( join_box "$third" third && execs "$third" ) || failed=1
+  ( join_box "$third" third command && execs "$third" ) || failed=1
 fi
 
 step "make start again takes the place of the one that runs and builds only what changed"

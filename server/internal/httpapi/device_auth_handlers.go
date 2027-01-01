@@ -335,6 +335,9 @@ func writeDeviceError(w http.ResponseWriter, r *http.Request, err error) bool {
 		status = http.StatusNotFound
 		message = "Authorization request was not found."
 	}
+	if !slices.Contains([]string{"rate_limited", "slow_down", "approval_pending", "authorization_pending"}, e.Code) { // those repeat while somebody waits
+		logHTTPRejection(r, status, e.Code, err)
+	}
 	noStore(w)
 	writeErrorDetails(w, r, status, e.Code, message, details)
 	return true

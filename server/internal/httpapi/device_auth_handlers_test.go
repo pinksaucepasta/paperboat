@@ -2,11 +2,14 @@ package httpapi
 
 import (
 	"bytes"
+	"context"
 	"database/sql"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/auth"
@@ -79,5 +82,29 @@ func TestWriteDeviceErrorMapsUnauthenticatedToUnauthorized(t *testing.T) {
 	}
 	if rec.Code != http.StatusUnauthorized {
 		t.Fatalf("status=%d want=401", rec.Code)
+	}
+}
+
+// Who cannot sign in reads a support reference off the refusal: the server's log has to know it. Waiting is not logged.
+func TestSignInRefusalsAreInTheLogWithTheirReference(t *testing.T) {
+	const reference = "support_0b7c3a52-9d1e-4c8a-8f2b-3e5d7a9c1b64"
+	for _, c := range []struct {
+		err    error
+		logged string
+	}{
+		{&auth.RecipeRefusal{Code: "recipe_invalid"}, "recipe_invalid"},
+		{&auth.DeviceError{Code: "ip_blocked"}, "ip_blocked"},
+		{&auth.DeviceError{Code: "authorization_pending"}, ""},
+		{&auth.DeviceError{Code: "slow_down"}, ""},
+	} {
+		var logs bytes.Buffer
+		req := httptest.NewRequest(http.MethodPost, "/v1/auth/recipe-sessions", nil)
+		req = req.WithContext(context.WithValue(req.Context(), supportContextKey{}, supportContext{logger: slog.New(slog.NewTextHandler(&logs, nil)), reference: reference}))
+		if rec := httptest.NewRecorder(); !writeRecipeRefusal(rec, req, c.err) && !writeDeviceError(rec, req, c.err) {
+			t.Fatalf("%v was not answered", c.err)
+		}
+		if got := logs.String(); c.logged == "" && got != "" || c.logged != "" && (!strings.Contains(got, c.logged) || !strings.Contains(got, reference)) {
+			t.Errorf("%v is logged as %q", c.err, got)
+		}
 	}
 }
