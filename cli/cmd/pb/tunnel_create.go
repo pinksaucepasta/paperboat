@@ -26,6 +26,47 @@ func tunnelCreateDomainError(tunnelID, hostname, routeID, stage string, err erro
 	return &TunnelCreateChangedError{TunnelID: tunnelID, Stage: "custom domain " + hostname + " " + stage, Outcome: "failed", RecoveryCommand: fmt.Sprintf("pb tunnel domain add %s %s --route %s", tunnelID, hostname, routeID), Cause: err}
 }
 
+// checkTunnelDomains refuses a hostname under no verified domain before anything is created. The server decides the rest, and
+// all of it when this account may not list domains.
+func checkTunnelDomains(ctx context.Context, client *api.Client, hostnames []string) error {
+	if len(hostnames) == 0 {
+		return nil
+	}
+	domains, err := client.ListWorkspaceDomains(ctx)
+	if err != nil {
+		return nil
+	}
+	for _, hostname := range hostnames {
+		// As the server's workspacedomain.Covering: the domain itself, one label under it, or a wildcard anywhere under a verified one.
+		base, wildcard := strings.CutPrefix(hostname, "*.")
+		_, parent, _ := strings.Cut(base, ".")
+		verified, above, waiting := false, false, ""
+		for _, d := range domains {
+			if d.Purpose != api.DomainForTunnels || !strings.HasSuffix("."+base, "."+d.Hostname) {
+				continue
+			}
+			above = above || d.State == "verified"
+			if d.Hostname != base && (wildcard || d.Hostname != parent) {
+				continue
+			}
+			if d.State == "verified" {
+				verified = true
+			} else if len(d.Hostname) > len(waiting) {
+				waiting = d.Hostname
+			}
+		}
+		verified = verified || above && (wildcard || waiting != "")
+		switch {
+		case verified:
+		case waiting != "":
+			return domainRefusal(fmt.Sprintf("%s cannot be used yet: the domain %s is not verified. Nothing was created. Add the DNS records `pb domain show %s` lists, run `pb domain verify %s`, then run this command again", hostname, waiting, waiting, waiting))
+		default:
+			return domainRefusal(hostname + " is not directly under a domain this workspace has for tunnels. Nothing was created. Add the domain with `pb domain add <domain>`, verify it, then run this command again")
+		}
+	}
+	return nil
+}
+
 func tunnelCreateJournalError(tunnelID, stage, recovery string, err error) error {
 	return &TunnelCreateChangedError{
 		TunnelID:         tunnelID,
@@ -336,6 +377,9 @@ func tunnelCreateCommand() *cobra.Command {
 		sort.Strings(domains)
 		client, ctx, err := tunnelClient(command)
 		if err != nil {
+			return err
+		}
+		if err := checkTunnelDomains(ctx, client, domains); err != nil {
 			return err
 		}
 		if device != "" && scheme == "https" {
