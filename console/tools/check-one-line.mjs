@@ -459,10 +459,10 @@ async function table(context, page, view) {
   // On Pro, where a public tunnel is anyone's.
   await context.addCookies([{ name: "pb-dev-session", value: "pro", url: origin }])
   await visit(page, "/tunnels")
-  for (const text of ["Anyone with the link", "Anyone with the address", "eu.tunnel.example.test:25565"])
+  for (const text of ["Anyone with the link", "Anyone with the address", "eu.tunnel.example.test:25565", "TCP + UDP"])
     pass(
       `the tunnels table shows all of “${text}”`,
-      await whole(page.getByRole("row").getByText(text, { exact: true }).first()),
+      await whole(page.getByRole("row").getByText(text, { exact: true }).filter({ visible: true }).first()),
     )
   await shot(page, "tunnels-table-1440")
 }

@@ -170,7 +170,7 @@ function TunnelListBody({ machine: tabMachine, onNew }: { machine?: Machine; onN
                 className:
                   state === "ended"
                     ? "hidden w-[24%] lg:table-cell xl:w-[30%] min-[87.5rem]:w-[36%]"
-                    : "hidden w-[24%] lg:table-cell xl:w-[30%] min-[87.5rem]:w-[27%]",
+                    : "hidden w-[24%] lg:table-cell xl:w-[30%] min-[87.5rem]:w-[26%]",
                 bar: "w-48",
                 cell: (tunnel) => {
                   const address = tunnelAddress(tunnel)
@@ -194,7 +194,7 @@ function TunnelListBody({ machine: tabMachine, onNew }: { machine?: Machine; onN
               },
               {
                 header: "Type",
-                className: "hidden w-28 xl:table-cell xl:w-[10%] min-[87.5rem]:w-[9%]",
+                className: "hidden w-28 xl:table-cell xl:w-[10%]",
                 cellClassName: "whitespace-nowrap text-foreground",
                 bar: "w-8",
                 cell: typeOf,
@@ -219,7 +219,7 @@ function TunnelListBody({ machine: tabMachine, onNew }: { machine?: Machine; onN
                   },
               state !== "ended" && {
                 header: "Who can open it",
-                className: "hidden w-52 min-[87.5rem]:table-cell min-[87.5rem]:w-[17%]",
+                className: "hidden w-52 min-[87.5rem]:table-cell min-[87.5rem]:w-[18%]",
                 cellClassName: "py-2",
                 bar: "w-32",
                 // Nobody can open what has ended.

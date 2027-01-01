@@ -181,7 +181,7 @@ export function TerminalList({ machine: tabMachine }: { machine?: Machine }) {
     some(({ session }) => Boolean(told[session.id]?.folder)),
     every30,
   )
-  const answer = (offline: boolean, className: string) => () =>
+  const answer = (offline: boolean, className: string) =>
     !offline &&
     answered > 0 && (
       <div data-line={`{path}:${view}-answered`}>
@@ -268,7 +268,7 @@ export function TerminalList({ machine: tabMachine }: { machine?: Machine }) {
     running && {
       header: "Running",
       className: "hidden w-[18%] xl:table-cell",
-      loading: answer(offline, "w-16"),
+      loading: () => answer(offline, "w-16"),
       // Unknown stays blank: what an unreachable terminal runs isn't known while its machine is away.
       cell: ({ session }) => {
         const details = told[session.id]
@@ -282,7 +282,7 @@ export function TerminalList({ machine: tabMachine }: { machine?: Machine }) {
     {
       header: "Folder",
       className: "hidden w-[20%] lg:table-cell",
-      loading: answer(offline, "w-28"),
+      loading: () => answer(offline, "w-28"),
       cell: ({ session }) =>
         isAsking(session, told[session.id])
           ? answered > 0 && <Skeleton className="h-2.5 w-28" />
