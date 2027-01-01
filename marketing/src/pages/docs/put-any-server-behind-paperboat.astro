@@ -4,7 +4,7 @@ import Head from "../../components/Head.astro"
 import Sheet from "../../components/Sheet.astro"
 import Code from "../../components/Code.astro"
 import Closing from "../../components/Closing.astro"
-import { docsUrl, localDomain } from "../../site"
+import { localDomain } from "../../site"
 import { breadcrumbSchema } from "../../schema"
 import "../../styles/guide.css"
 
@@ -170,7 +170,7 @@ const front = [
     breadcrumbSchema(Astro.site, [["Put any server behind Paperboat", "/docs/put-any-server-behind-paperboat/"]]),
   ]}
 >
-  <Head title="Put any server behind Paperboat" eyebrow="Docs" eyebrowHref={docsUrl}>
+  <Head title="Put any server behind Paperboat" eyebrow="Tunnels" eyebrowHref="/features/tunnels/">
     <p>
       A <a href="/features/tunnels/">tunnel</a> sends each request to a port on your machine. Most servers work as they
       are. These are the settings for the ones that do not: a reverse proxy, a framework that checks the host name, a
