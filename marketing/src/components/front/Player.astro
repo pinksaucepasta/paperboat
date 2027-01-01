@@ -219,12 +219,12 @@ const speeds = [1, 2, 4, 8]
     height: 68px;
     border-radius: 50%;
     background: var(--cobalt);
-    color: #fff;
+    color: var(--paper);
     box-shadow: 0 8px 30px rgb(0 0 0 / 0.5);
   }
 
   .start:hover > :first-child {
-    background: #fff;
+    background: var(--paper);
     color: var(--cobalt);
   }
 
@@ -354,7 +354,7 @@ const speeds = [1, 2, 4, 8]
 
   section :is(button, [type="range"], .pauses input, pre):focus-visible,
   fieldset label:has(:focus-visible) {
-    outline: 2px solid #86abff;
+    outline: 2px solid var(--sky);
     outline-offset: 2px;
   }
 </style>

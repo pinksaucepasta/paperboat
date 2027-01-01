@@ -1,23 +1,22 @@
 /* The front page: one white sheet ruled by thin lines. Everything stands in a cell of it, and cells touch. */
 .front {
-  --line: #dcdee2;
-  --ink: #10131a;
-  --text: #4b4f57;
-  --edge: #cfd2d8;
+  --line: var(--rule);
+  --edge: color-mix(in srgb, var(--ink) 20%, transparent);
+  --night: var(--ink);
   --pad: 20px;
   --frame: 1296px;
-  background: #fff;
-  color: var(--text);
+  background: var(--paper);
+  color: var(--fog);
 }
 
-/* The sections that carry dark pictures are dark themselves. */
+/* The sections that carry dark pictures are dark themselves: the brand's Ink and Paper the other way round. */
 .front > .dark {
-  --line: #262a33;
-  --ink: #f4f6f9;
-  --text: #a5abb7;
-  --edge: #434a57;
-  background: #0c0e13;
-  color: var(--text);
+  --ink: var(--paper);
+  --text: color-mix(in srgb, var(--paper) 82%, transparent);
+  --line: color-mix(in srgb, var(--paper) 14%, transparent);
+  --edge: color-mix(in srgb, var(--paper) 28%, transparent);
+  background: var(--night);
+  color: color-mix(in srgb, var(--paper) 64%, transparent);
 }
 
 @media (min-width: 760px) {

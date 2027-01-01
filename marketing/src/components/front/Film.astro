@@ -135,7 +135,6 @@ const [wide, narrow] = await Promise.all([poster(computerEnd, 1920), poster(phon
     outline: 0.5cqw solid #77736d;
     outline-offset: -0.2cqw;
     background: #121212;
-    color: #fff;
   }
 
   .screen video {
@@ -156,7 +155,7 @@ const [wide, narrow] = await Promise.all([poster(computerEnd, 1920), poster(phon
     height: 1.2cqw;
     translate: -50%;
     border-radius: 99px;
-    background: #fff;
+    background: var(--paper);
   }
 
   button {
@@ -169,17 +168,17 @@ const [wide, narrow] = await Promise.all([poster(computerEnd, 1920), poster(phon
     height: 36px;
     border: 1px solid rgb(255 255 255 / 0.16);
     border-radius: 8px;
-    background: #1f1f1f;
-    color: #f5f5f5;
+    background: var(--ink);
+    color: var(--paper);
     cursor: pointer;
   }
 
   button:hover {
-    background: #2c2c2c;
+    background: color-mix(in srgb, var(--ink) 86%, var(--paper));
   }
 
   button:focus-visible {
-    outline: 2px solid #86abff;
+    outline: 2px solid var(--sky);
     outline-offset: 2px;
   }
 

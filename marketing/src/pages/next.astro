@@ -284,8 +284,13 @@ const questions = [
         Run terminals, open your apps, share files, create tunnels, and sync secrets and config across all your
         computers.
       </p>
-      <div id="install" class="glass"><Install tone="light" /></div>
-      <a class="host" href="/features/self-hosting/">Host it yourself <Icon name="caret-right" size={14} /></a>
+      <div id="install" class="glass">
+        <Install tone="light"
+          ><a slot="link" class="host" href="/features/self-hosting/"
+            >Host it yourself <Icon name="caret-right" size={14}
+          /></a></Install
+        >
+      </div>
     </section>
 
     <section id="features" class="dark" aria-labelledby="network-title">
@@ -546,7 +551,7 @@ const questions = [
   .hero {
     position: relative;
     isolation: isolate;
-    padding: clamp(60px, 6.4vw, 96px) var(--gutter) clamp(88px, 8.4vw, 136px);
+    padding: clamp(60px, 6.4vw, 96px) var(--gutter) clamp(96px, 9.4vw, 150px);
     text-align: center;
     color: var(--ink);
     background:
@@ -582,7 +587,7 @@ const questions = [
     border-radius: 999px;
     background: var(--cobalt);
     font-size: var(--text-small);
-    color: #fff;
+    color: var(--paper);
   }
 
   /* On a phone the long line doesn't fit, so the words "a hundred" go. */
@@ -615,7 +620,7 @@ const questions = [
     max-width: 36em;
     margin: 20px auto 0;
     font-size: var(--text-lede);
-    color: #1f2733;
+    color: var(--text);
     text-wrap: balance;
   }
 
@@ -637,24 +642,19 @@ const questions = [
   }
 
   .host {
-    display: flex;
+    display: inline-flex;
     align-items: center;
-    gap: 5px;
-    width: max-content;
-    min-height: 36px;
-    margin: 18px auto 0;
-    padding-inline: 16px 12px;
-    border: 0.5px solid rgb(255 255 255 / 0.75);
-    border-radius: 999px;
-    background: rgb(255 255 255 / 0.74);
-    backdrop-filter: blur(16px) saturate(1.3);
-    font-size: var(--text-ui);
+    gap: 4px;
+    min-height: 26px;
+    padding-inline: 6px 2px;
+    font-size: var(--text-small);
     font-weight: 500;
     color: var(--ink);
+    white-space: nowrap;
   }
 
   .host:hover {
-    background: #fff;
+    color: var(--cobalt);
   }
 
   /* A narrow window cuts the picture's sides, and the boat with them: the boat's own part of it lies under the words. */
@@ -757,7 +757,7 @@ const questions = [
 
   .trust > div > :global(svg) {
     margin-bottom: 22px;
-    color: #86abff;
+    color: var(--sky);
   }
 
   .cells ul {
@@ -798,7 +798,7 @@ const questions = [
 
   .prices ul {
     margin-top: 26px;
-    color: #2b2e35;
+    color: var(--text);
   }
 
   .part-head .line-button {

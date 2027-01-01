@@ -29,7 +29,7 @@
   --ui-edge: #d4d4d4;
   --ui-field: #f7f7f7;
   --ui-input: rgb(230 230 230 / 0.2);
-  --ui-blue: #1d52eb;
+  --ui-blue: var(--cobalt);
   container-type: inline-size;
   width: 100%;
   border-radius: 10px;
