@@ -111,7 +111,7 @@ func TestOperatorDrainMoveWakesAttachedMachines(t *testing.T) {
 		t.Fatalf("plain drain woke the machine: %v", err)
 	}
 	moved, err := s.MutateNode(ctx, admin, "drain-move-"+node.ID, NodeMutation{Action: "drain-move", NodeID: node.ID, Revision: drained.Node.Revision, Reason: "case:test"})
-	if err != nil || moved.Node.State != "draining" || moved.Node.Ready {
+	if err != nil || moved.Node.State != "draining" || !moved.Node.Drained || moved.Node.Ready {
 		t.Fatalf("drain-move: %+v err=%v", moved.Node, err)
 	}
 	if got := topicGenerations(t, store, machine); got != 1 {

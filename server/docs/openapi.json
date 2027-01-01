@@ -13828,6 +13828,7 @@
           "ready",
           "protocol_version",
           "carriers",
+          "drained",
           "ingress_verified",
           "bytes_month"
         ],
@@ -13905,6 +13906,10 @@
           "in_rotation": {
             "type": "boolean",
             "description": "False while the load rule holds the ready node out because it is overloaded: an edge is left out of the wildcard DNS names, a relay out of the relay candidate list; absent for nodes the rule does not manage."
+          },
+          "drained": {
+            "type": "boolean",
+            "description": "The node was taken out of service, and resume puts it back; false for one that only stopped answering."
           },
           "ingress_verified": {
             "type": "boolean",

@@ -202,6 +202,7 @@ const node = (
   carriers: 210,
   load_percent: 31,
   in_rotation: true,
+  drained: false,
   ingress_verified: true,
   version: "2026.12.20.1",
   bytes_month: 1.2e12,
@@ -1936,7 +1937,7 @@ function writeSelfhost(
     server[role] = { on, ready: on }
     for (const n of own)
       if (n.roles.includes(role === "relay" ? "relay" : "edge"))
-        Object.assign(n, { state: on ? "active" : "draining", ready: on, carriers: on ? n.carriers : 0 })
+        Object.assign(n, { state: on ? "active" : "draining", drained: !on, ready: on, carriers: on ? n.carriers : 0 })
   }
   if (body.id) server.id = String(body.id)
   if (body.name) server.name = String(body.name)
@@ -2059,7 +2060,7 @@ function write(w: World, { method, path, body, reason }: Write): unknown {
   if (area === "nodes" && action === "drain-move")
     change(
       w.nodes.find((n) => n.id === id),
-      { state: "draining", carriers: 0 },
+      { state: "draining", drained: true, carriers: 0 },
     )
   if (area === "nodes" && action === "resume")
     change(

@@ -1914,7 +1914,7 @@ SELECT
   count(*) FILTER (WHERE state = 'dead_letter')::bigint AS operation_dead_letter_depth,
   (SELECT count(*) FROM control_reconciliation_attempts WHERE state IN ('started','uncertain'))::bigint AS reconciliation_depth,
   CAST(coalesce((SELECT extract(epoch FROM (now() - min(started_at))) FROM control_reconciliation_attempts WHERE state IN ('started','uncertain')), 0) AS bigint) AS reconciliation_oldest_age_seconds,
-  (SELECT count(*) FROM control_tunnel_nodes WHERE (state IN ('registered','ready') OR (state='draining' AND drain_deadline IS NULL)) AND (last_heartbeat_at IS NULL OR last_heartbeat_at <= now() - interval '2 minutes'))::bigint AS stale_node_depth
+  (SELECT count(*) FROM control_tunnel_nodes WHERE state IN ('registered','ready') AND (last_heartbeat_at IS NULL OR last_heartbeat_at <= now() - interval '2 minutes'))::bigint AS stale_node_depth
 FROM control_operations
 `
 
@@ -3035,7 +3035,8 @@ func (q *Queries) ListRevokedControlSigningKeyIDs(ctx context.Context) ([]string
 
 const listStaleControlTunnelNodesForUpdate = `-- name: ListStaleControlTunnelNodesForUpdate :many
 SELECT id, version FROM control_tunnel_nodes
-WHERE (state IN ('registered','ready') OR (state='draining' AND drain_deadline IS NULL)) AND (last_heartbeat_at IS NULL OR last_heartbeat_at <= $1)
+WHERE (state IN ('registered','ready') AND (last_heartbeat_at IS NULL OR last_heartbeat_at <= $1))
+  OR (state='draining' AND drain_deadline IS NULL AND last_heartbeat_at <= $1::timestamptz - interval '10 minutes')
 ORDER BY coalesce(last_heartbeat_at, created_at), id
 FOR UPDATE SKIP LOCKED LIMIT $2
 `
@@ -3050,7 +3051,7 @@ type ListStaleControlTunnelNodesForUpdateRow struct {
 	Version int64
 }
 
-// A stopping edge reports draining without a deadline; one that never returns is stale like any other.
+// A stopping edge reports draining without a deadline. One that never returns goes offline once no region waits for it.
 func (q *Queries) ListStaleControlTunnelNodesForUpdate(ctx context.Context, arg ListStaleControlTunnelNodesForUpdateParams) ([]ListStaleControlTunnelNodesForUpdateRow, error) {
 	rows, err := q.db.Query(ctx, listStaleControlTunnelNodesForUpdate, arg.Cutoff, arg.BatchSize)
 	if err != nil {

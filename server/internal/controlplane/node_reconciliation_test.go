@@ -175,7 +175,7 @@ func TestReconcileStaleNodesTakesASilentStoppedEdgeOffline(t *testing.T) {
 		want      string
 	}{
 		{"stopped_" + suffix, now.Add(-time.Hour), nil, "offline"},
-		{"stopping_" + suffix, now, nil, "draining"},
+		{"stopping_" + suffix, now.Add(-5 * time.Minute), nil, "draining"},
 		{"drained_" + suffix, now.Add(-time.Hour), now.Add(time.Hour), "draining"},
 	}
 	for _, n := range nodes {

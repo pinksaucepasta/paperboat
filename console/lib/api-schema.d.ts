@@ -16622,6 +16622,8 @@ export interface components {
             load_percent?: number;
             /** @description False while the load rule holds the ready node out because it is overloaded: an edge is left out of the wildcard DNS names, a relay out of the relay candidate list; absent for nodes the rule does not manage. */
             in_rotation?: boolean;
+            /** @description The node was taken out of service, and resume puts it back; false for one that only stopped answering. */
+            drained: boolean;
             /** @description The node's public ingress addresses passed the verify-ingress probe. */
             ingress_verified: boolean;
             /** @description Forwarding counters from the node's latest observation: an edge's visitor forwarding, a relay's mesh. Absent when the node reports none. */

@@ -20,6 +20,7 @@ const node = (over: Partial<Node>): Node =>
     carriers: 0,
     bytes_month: 0,
     revision: 1,
+    drained: over.state === "draining",
     ...over,
   }) as Node
 const server = (over: Partial<SelfhostServer>): SelfhostServer =>
@@ -53,6 +54,7 @@ test("a server's state is that of its worst job, taking it out is not being down
   expect(state([{}, { in_rotation: false }])).toBe("busy")
   expect(state([{ state: "draining", carriers: 3 }, { state: "draining" }])).toBe("emptying")
   expect(state([{ state: "draining" }, { state: "draining" }])).toBe("out")
+  expect(state([{ ready: false, state: "offline", drained: true }])).toBe("out")
   expect(
     state([
       { ready: false, state: "offline" },

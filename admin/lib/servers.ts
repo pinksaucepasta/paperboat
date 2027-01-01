@@ -32,15 +32,12 @@ const roleOf = (n: Node) => (n.roles.includes("relay") ? "relay" : "tunnels")
 /** Its nodes without those of a role that is switched off: they are drained on purpose. */
 export const onNodes = ({ nodes, server }: Server) => (server ? nodes.filter((n) => server[roleOf(n)].on) : nodes)
 
-const out = (n: Node) => n.state === "draining" || (n.state === "offline" && !n.ready)
-
 export type ServerState = "running" | "busy" | "emptying" | "out" | "down" | "adding" | "off"
 export function stateOf(row: Server): ServerState {
   if (row.nodes.length === 0) return "adding"
   const nodes = onNodes(row)
   if (nodes.length === 0) return "off"
-  if (nodes.every(out))
-    return nodes.some((n) => n.carriers > 0) ? "emptying" : nodes.some((n) => n.state === "draining") ? "out" : "down"
+  if (nodes.every((n) => n.drained)) return nodes.some((n) => n.carriers > 0) ? "emptying" : "out"
   if (nodes.some((n) => !n.ready)) return "down"
   return nodes.some((n) => n.in_rotation === false) ? "busy" : "running"
 }

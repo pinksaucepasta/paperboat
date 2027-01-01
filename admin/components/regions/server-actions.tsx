@@ -72,7 +72,7 @@ function UpdateDialog({ server, to, ...control }: { server: SelfhostServer; to: 
 export function serverActions(row: Server, only: boolean, inPanel = false): RowAction[] {
   const { nodes, server, name, host } = row
   const on = onNodes(row)
-  const out = on.filter((n) => n.state === "draining" || (n.state === "offline" && !n.ready))
+  const out = on.filter((n) => n.drained)
   const allOut = on.length > 0 && out.length === on.length
   const update = updateOf(row)
   const machines = sum(nodes, (n) => n.carriers)
