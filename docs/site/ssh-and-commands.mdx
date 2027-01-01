@@ -65,6 +65,16 @@ Input is passed on, so pipes work:
 cat notes.txt | pb exec my-server -- wc -l
 ```
 
+## Scripts
+
+- `--json` works before or after a command. Commands that stream may print several records. Terminals, SSH and file copies have no JSON output.
+- With `--json` nothing opens a screen or asks: give every argument and `--yes` yourself.
+- A failed command does not mean nothing changed. Check before you retry, and do not parse the human messages.
+- Without a terminal, anything that cannot be undone needs `--yes`; otherwise nothing happens and the exit status is `2`.
+- Everything after `--` is passed on as it is.
+
+On Windows targets the account may be `DOMAIN\user`; quote it: `pb ssh 'DOMAIN\user@my-pc'`.
+
 ## Windows
 
 - `--cwd` takes a full path with a drive letter, such as `C:\work`.

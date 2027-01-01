@@ -41,9 +41,13 @@ pb session delete my-server api-logs   # removes a closed terminal and its histo
 
 Closing a terminal deletes its recent output.
 
-## Paste a file
+## Paste and drop files
 
-Paste or drop a file into a terminal and `pb` copies it to the remote machine.
+Paste or drop files into a terminal and `pb` copies them to the machine, then types their remote paths. This happens only when what you paste is a full local file path. Copies are kept there for seven days. If the copy fails, your original text is pasted.
+
+## On Windows machines
+
+A new terminal uses PowerShell 7 if installed, else Windows PowerShell, else `cmd.exe`.
 
 ## Status bar
 
@@ -93,6 +97,15 @@ pb session join <session-id>
 ```
 
 A viewer leaves with `Ctrl+C`. Someone who can type leaves with `Enter` `~` `.`.
+
+### What a shared terminal allows
+
+- People who join see up to 64 KiB of recent output, then live output.
+- Viewers cannot type, resize or send signals. If several may type, their input can mix.
+- Only the terminal's owner manages sharing. A person's own role wins over the role for the whole team, and removing someone also keeps them out of team-wide sharing.
+- `pb session join` takes the terminal's ID or the owner's link, and asks for the code if needed.
+- Sharing belongs to the running shell. If the shell restarts, share again.
+- Access is checked again every few seconds; a removed person is cut off, at the latest after five minutes if the server cannot be reached.
 
 ## Record a terminal
 

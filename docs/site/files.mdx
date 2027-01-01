@@ -61,6 +61,12 @@ pb send report.pdf            # goes to my-server
 pb send destination clear
 ```
 
+### Several machines and full disks
+
+With several destinations, each gets its own send, eight at a time; one failure does not stop the others. If a destination has no room, nothing is sent and `pb` says how much is needed. Free space there or change its Inbox with `pb inbox set`.
+
+`pb send list --on <machine>` takes `--q`, `--state`, `--limit` and `--offset`.
+
 ## Where files arrive
 
 By default `Downloads/Paperboat`. On a Mac it is `~/Paperboat/Inbox`.

@@ -179,6 +179,12 @@ An ended tunnel cannot be extended. Deleting a tunnel leaves your DNS records as
 
 Something wrong? `pb tunnel doctor web` and `pb tunnel logs web --follow`.
 
+`pb tunnel list` filters with `--q`, `--state` and `--owner`, and prints the command for the next page. In the share screen (`pb tunnel`), `Ctrl+L` filters the links.
+
+## Your own edges
+
+`pb edge list` and `pb relay list` show what your workspace uses. A workspace's tunnels run either on Paperboat's edges or on yours, never a mix; stop active tunnels before you switch. On your own edges a web tunnel needs your own domain. A workspace can have up to 32 tunnel edges, 32 relays and 64 nodes.
+
 ## In the web console
 
 Open **Tunnels** and click **New tunnel**. Choose **Web app** or **TCP / UDP**, fill in **Port**, **Who can open it**, **Address** and **Keep it running**, then click **Create tunnel**.

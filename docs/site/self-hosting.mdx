@@ -63,6 +63,64 @@ The file holds `KEY=value` lines; secrets can be given as `NAME_FILE=/path`. Key
 
 For a private network without public certificates, use `pbh apply --tls internal`, and trust the printed CA on every client.
 
+## What setup asks
+
+What runs on this machine, your domain, a region name and node ID, your DNS provider and token (checked at once), the first administrator's email, and where backups go. `Esc` goes back one question. At the end it shows a one-time admin link, the addresses, the ports to open and the backup recovery key.
+
+Region and node IDs become addresses such as `mumbai-1.<domain>` and cannot change.
+
+### The settings file
+
+`/etc/paperboat/paperboat.env`: one `NAME=value` per line, comments on their own line starting with `#`. A full example for one machine:
+
+```sh
+PAPERBOAT_PARTS=server,console,admin,storage,database,node,tracker,watcher
+PAPERBOAT_DOMAIN=<your-domain>
+PAPERBOAT_OPERATOR_EMAIL=<your-email>
+PAPERBOAT_DNS_PROVIDER=cloudflare
+PAPERBOAT_DNS_API_TOKEN_FILE=/etc/paperboat/dns-token
+PAPERBOAT_REGION_NAME=<name>
+PAPERBOAT_REGION_ID=<id>
+PAPERBOAT_NODE_ID=<id>-1
+PAPERBOAT_BACKUP_TO_TYPE=none
+```
+
+- `pbh` refuses names it does not know, so typos stop early, and names it sets itself.
+- Secrets given as a file are copied where only `pbh` reads them; they never appear in a command line.
+- `PAPERBOAT_ADDRESS` replaces the public address found automatically.
+- `PAPERBOAT_HTTP_PROXY`, `PAPERBOAT_HTTPS_PROXY` and `PAPERBOAT_NO_PROXY` set an internet proxy.
+- `PAPERBOAT_RELEASE_CHANNEL=next` lets `pbh update` take early releases.
+
+Change the file, then run `pbh apply`.
+
+`pbh apply` ends with `0` on success and `4` when Paperboat runs but a later step failed: fix it and run it again.
+
+## After installing
+
+- **Sign in** at `app.<domain>` (console) and `admin.<domain>` (admin panel). Passwords have at least 12 characters, and administrators add a second factor.
+- **Who may join:** at first only invited people. Approve others under **Users**, or set **Approval** to **Automatic** under **Settings**, **Sign-in**.
+- **Mail:** set a mail server under **Settings**, **Server**. Without one, Paperboat shows invitation and reset links for you to copy.
+- **Links:** support email, privacy policy and status page, also under **Settings**, **Server**.
+- **Your own sign-in provider**, S3 storage, GitHub App and PostHog are set in the admin panel.
+- **Phone app:** on its sign-in screen choose **Use a different server** and enter `https://api.<domain>`.
+- **Computers:** the command from your console moves a computer from another server to yours.
+
+## Errors and logs
+
+The `tracker` part is an error tracker at `errors.<domain>`, used by the admin panel's **Errors** page. It is limited to 512 MB of memory and 5 GB of database, keeps errors 30 days and log lines 7, and its lines hold no addresses, names or paths. Leave the part out to run none, or set `PAPERBOAT_SENTRY_DSN` to use your own.
+
+## Other websites on the same machine
+
+Put a Caddy file in `/etc/paperboat/sites/<name>.caddy` and run `pbh apply`:
+
+```text
+shop.example.com {
+    reverse_proxy 127.0.0.1:8000
+}
+```
+
+Point the name at the machine yourself. Only HTTPS on port 443, whole names that Paperboat does not use. `pbh uninstall` leaves these files.
+
 ## First administrator
 
 ```sh
@@ -93,7 +151,9 @@ pbh update --to <version>
 pbh update --abort
 ```
 
-The server is updated without downtime: the new server starts beside the old one and takes 5%, 25%, 50% and 100% of requests, two minutes each. Any failed check sends all requests back to the old server. Daily automatic updates are off; turn them on in the admin panel under **Settings**, **Updates**.
+The server is updated without downtime: the new server starts beside the old one and takes 5%, 25%, 50% and 100% of requests, two minutes each. Any failed check, or `pbh update --abort`, sends all requests back to the old server.
+
+Before it starts, the new version checks your settings file against the database. It prints a restore point (UTC) you can return to with `pbh restore --to`. Going back to an older version is refused if the database has already changed beyond it, unless you pass `--schema-skew-ok`. `--hold` and `--steps` change the pace, `--force` skips the steps. Machines with a node are updated one after the other; terminals keep running. Daily automatic updates are off; turn them on in the admin panel under **Settings**, **Updates**.
 
 ## Day to day
 
@@ -131,6 +191,8 @@ To go back in time on a running server:
 ```sh
 pbh restore --to '2027-01-01 12:00'
 ```
+
+A second backup place is set with `PAPERBOAT_BACKUP_ALSO_TO_*`. A restore installs the version that made the backup, checks it, and asks you to copy the old machine's files.
 
 ## Remove
 

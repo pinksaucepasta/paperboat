@@ -70,6 +70,8 @@ Good to know:
 - If the container runs as a user id with no account in `/etc/passwd`, `pb ssh`, `scp`, `sftp` and `rsync` do not work there. `pb connect`, `pb exec` and `pb send` do.
 - `pb update` does not update a container. Build a new image and restart.
 
+`pb setup` registers this computer and installs the service without signing you in again when you already are. What a new machine accepts (terminals, SSH, files, tunnels) is on by default; a `deny` rule in the [policy file](/policy-file) turns it off.
+
 ## List, rename and remove
 
 ```sh
