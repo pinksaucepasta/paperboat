@@ -45,7 +45,8 @@ export function MachineOverview() {
   const loading = useMachineLoading()
   // Which of the rows this machine has (it need not have an owner, an address or tags), a bit each, for the next time.
   const has: Record<string, unknown> = {
-    Owner: owner,
+    // Its name follows a moment later.
+    Owner: machine.owner_team_id || machine.owner_account,
     "Computer IP": machine.assigned_ip,
     "App IP": phoneAddress(machine.assigned_ip),
     OS: machine.platform,
@@ -74,7 +75,7 @@ export function MachineOverview() {
       <Section title="Details">
         <dl className={detailsGrid}>
           <Detail label="Name">{machine.alias}</Detail>
-          {owner && <Detail label="Owner">{owner}</Detail>}
+          {Boolean(has.Owner) && <Detail label="Owner">{owner ?? <TextSkeleton className="w-32" />}</Detail>}
           <Detail label="Address" control>
             <MachineAddressDetail machine={machine} />
           </Detail>
