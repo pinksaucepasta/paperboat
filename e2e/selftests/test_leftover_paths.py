@@ -2,7 +2,7 @@
 import re
 import unittest
 
-from e2e.fixtures import hostmark, one_pb
+from e2e.fixtures import one_pb
 from e2e.platforms.container import ContainerDevice
 from e2e.platforms.linux import LinuxDevice
 from e2e.platforms.macos import MacDevice
@@ -23,14 +23,6 @@ class LeftoverPathsTest(unittest.TestCase):
             self.assertTrue(token(where, '/usr/lib/paperboat'), 'the service binary (8f2f303ea0)')
             self.assertIn('"$HOME/.local/bin/pb"', where)
 
-    def test_macos_binary_and_run_dir_are_checked(self):
-        self.assertIn('/Library/Application Support/Paperboat/bin/pb', MacDevice.LEFTOVERS)
-        self.assertIn('/Library/Application Support/Paperboat/bin/pb', one_pb.SYSTEM['macos'])
-        self.assertIn('"$HOME/.local/bin/pb"', MacDevice.LEFTOVERS)
-        self.assertIn('"$HOME/.local/bin/pb"', MacDevice.PURGE)
-        self.assertIn('"$HOME/.local/bin/pb"', hostmark.MAC_READ)
-        self.assertTrue(token(MacDevice.LEFTOVERS, '/var/run/paperboat'))
-        self.assertTrue(token(MacDevice.PURGE, '/var/run/paperboat'))
 
     def test_container_run_dirs_are_checked(self):
         # A root container's foreground daemon is not user mode, so its RunDir is /run/paperboat too;

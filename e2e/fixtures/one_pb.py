@@ -129,9 +129,9 @@ def unix_second_user(t, device, commands):
 
 
 # ---- Windows: a standard user gets no logon over ssh, so their commands run in a scheduled task with their password,
-# as tools/device-smoke/nonadmin_install.py does it (its batch-logon grant is used from there)
+# as checks/nonadmin_install.py does it (its batch-logon grant is used from there)
 def lsa_rights():
-    source = (config.DEVICE_SMOKE / 'nonadmin_install.py').read_text(encoding='utf-8')
+    source = (config.CHECKS / 'nonadmin_install.py').read_text(encoding='utf-8')
     start, last = "$lsaRights=@'", 'Add-Type -TypeDefinition $lsaRights -Language CSharp'
     if source.count(start) != 1 or source.count(last) != 1:
         raise V.SetupError('nonadmin_install.py no longer holds the batch-logon grant this check uses')

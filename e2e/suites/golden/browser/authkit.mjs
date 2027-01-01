@@ -1,5 +1,5 @@
 // The hosted sign-up/sign-in pages and the disposable inbox, for throwaway accounts. The inbox calls and the sign-up
-// form are tools/device-smoke/console_signup.mjs, staged beside the drivers. An identity file (mode 0600, on this
+// form are checks/console_signup.mjs, staged beside the drivers. An identity file (mode 0600, on this
 // runner only) holds {email, password, mailToken, stage, account_id}. Nothing in it is ever printed except the
 // address, which goes to the controller in the result so it can be registered as a secret before anything is logged.
 import { randomBytes } from "node:crypto"
@@ -114,7 +114,7 @@ export async function toCodeStep(page, file, identity, resubmit, wait = CODE_STE
   throw new Error("the hosted sign-up page never asked for the emailed code")
 }
 
-/** The hosted sign-up form (as tools/device-smoke/console_signup.mjs drives it) and the emailed code. With `resend`
+/** The hosted sign-up form (as checks/console_signup.mjs drives it) and the emailed code. With `resend`
  * (a fixture sign-up), a password step that stays is submitted once more, and a code that has not come after 75s
  * (delivered ones take 20-40s; a lost one never comes) is asked for again once; the identity records both. */
 async function signUpForm(page, file, identity, seen, resend) {

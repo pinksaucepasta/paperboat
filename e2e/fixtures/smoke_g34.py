@@ -1,4 +1,4 @@
-"""G-34's recipe checks: tools/device-smoke/recipe_checks.py run unchanged on the controller against the build under test.
+"""G-34's recipe checks: checks/recipe_checks.py run unchanged on the controller against the build under test.
 
 The checks make their own throwaway console account and their own machines (fixture containers on SMOKE_FIXTURE_HOST and the
 real runners named by SMOKE_RECIPE_LINUX_SSH), and remove them again, so they never touch the cell's account or machines. The
@@ -59,8 +59,8 @@ def environment():
 def run(t, ids=RECIPE_CHECKS):
     """Runs the checks in one smoke process -> (exit code, {check: receipt}, the end of the output, redacted)."""
     try:
-        done = subprocess.run([sys.executable, str(config.DEVICE_SMOKE / 'recipe_checks.py'), ','.join(ids)],
-                              capture_output=True, text=True, timeout=SECONDS, cwd=config.DEVICE_SMOKE,
+        done = subprocess.run([sys.executable, str(config.CHECKS / 'recipe_checks.py'), ','.join(ids)],
+                              capture_output=True, text=True, timeout=SECONDS, cwd=config.CHECKS,
                               env=environment(), stdin=subprocess.DEVNULL, check=False)
     except subprocess.TimeoutExpired:
         raise V.SetupError(f'recipe_checks.py ran over {SECONDS} s') from None

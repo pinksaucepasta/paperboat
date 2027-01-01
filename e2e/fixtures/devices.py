@@ -1,17 +1,14 @@
 """t.device and t.machine: a freshly claimed, clean machine per role, and the build under test paired on it."""
 import functools
 import os
-import re
 import secrets
-import time
 
 from e2e.core import config, platforms as P, verdict as V
-from e2e.fixtures import build, durations, hostbudget, hostmark, modal_host, netblock, packed, pool, removal_logs, uninstall
+from e2e.fixtures import build, claims, netblock, removal_logs, uninstall
 from e2e.platforms import guard
 from e2e.platforms.container import ContainerDevice
 from e2e.platforms.linux import LinuxDevice
 from e2e.platforms.macos import MacDevice
-from e2e.platforms.modal import ModalDevice
 from e2e.platforms.windows import WindowsDevice
 
 HOST_DRIVERS = {P.LINUX: LinuxDevice, P.MACOS: MacDevice, P.WINDOWS: WindowsDevice}
@@ -20,13 +17,13 @@ ONLINE_TIMEOUT = 150     # a freshly paired machine shows Online (heartbeat; off
 
 def make(platform, label, host, log):
     if platform in P.CONTAINERS:
-        return (ModalDevice if modal_host.is_modal(host.claimed_as) else ContainerDevice)(label, platform, host, log)
+        return ContainerDevice(label, platform, host, log)
     return HOST_DRIVERS[platform](label, platform, host, log)
 
 
 def ensure_clean(t, device):
-    """A fresh device has no pb and no state. What a finished run left on a runner nobody holds is removed
-    (`pb uninstall`, then by hand) and recorded; a machine that stays dirty is rejected. Only on a golden host."""
+    """A fresh device has no pb and no state. What a finished run left on a machine nobody holds is removed
+    (`pb uninstall`, then by hand) and recorded; a machine that stays dirty is rejected. Only on a listed machine."""
     guard.require_wipeable(getattr(device, 'host', None))
     found = device.leftovers()
     if not found:
@@ -40,47 +37,29 @@ def ensure_clean(t, device):
         raise V.SetupError(f'earlier pb state would not go: {remaining}')
 
 
-def acquire(t, role, platform, among=None, unused=False):
-    """The one place a cell claims a machine, Macs included. A Mac is scarce: it is never held while the
-    cell waits for another host. Every other host (the browser runner, peers) is claimed before it, and nothing is claimed
-    after it, a second Mac included. A cell that asks anyway is a harness bug and gets nothing. So macOS rows claim the
-    machine of their platform last.
+def acquire(t, role, platform, among=None):
+    """The one place a cell claims a machine, Macs included. A Mac is the scarcest: it is never held while the cell waits
+    for another machine. Every other one (the browser runner, peers) is claimed before it, and nothing is claimed after
+    it, a second Mac included. A cell that asks anyway is a harness bug and gets nothing. So macOS rows claim the machine
+    of their platform last.
 
-    `among`: the only machines that will do (a row that needs a host in a given place; Linux only). Such a host is not
-    part of the cell's Linux reservation and is claimed before it, so that a shared browser host never lands on it: the
-    row claims its placed hosts first, always in the same order, and its need is declared as placed:N.
-
-    `unused`: only a Mac or Windows host with no sign that pb was ever installed on it (fixtures/hostmark.py); a used
-    one, or one that cannot say, is released untouched and another is claimed."""
+    `among`: the only machines that will do (a row that needs a machine in a given place; Linux only). Such a machine is
+    not part of the cell's Linux reservation and is claimed before it, so that the browser runner never lands on it: the
+    row claims its placed machines first, always in the same order, and its need is declared as placed:N."""
     if t.last_host:
         raise V.SetupError(f'harness bug: {t.test.id} asks for a {platform} machine ({role}) while it holds '
-                           f'{t.last_host.what}: claim every other host first and that one last')
-    if platform not in pool.POOLS:
-        raise V.SetupError(f'no device pool for platform {platform!r}')
+                           f'{t.last_host.what}: claim every other machine first and that one last')
+    if platform not in P.HOSTS + P.CONTAINERS:
+        raise V.SetupError(f'no machine for platform {platform!r}')
     if among is not None:
         if platform != P.LINUX:
-            raise V.SetupError(f'harness bug: only a Linux host can be asked for by name, not {platform}')
+            raise V.SetupError(f'harness bug: only a Linux machine can be asked for by name, not {platform}')
         if t.linux_hosts is not None:
-            raise V.SetupError(f'harness bug: {t.test.id} asks for a placed host after its Linux reservation')
-    if unused and platform not in (P.MACOS, P.WINDOWS):
-        raise V.SetupError(f'harness bug: only a Mac or Windows host says whether it was used, not {platform}')
-    purpose = f'golden {t.test.id} {t.platform}#{t.copy} {t.tag} {role} {platform}'  # the cell, then this machine
-    need = durations.lease_need(t.test, t.platform)  # every runner of the cell, the browser's too
-    lease_ends = {}  # name -> epoch its lease ends; None for a static host
+            raise V.SetupError(f'harness bug: {t.test.id} asks for a placed machine after its Linux reservation')
 
-    def leased(host, name, reserved=False):
-        """require_lease for the whole cell; for a host the cell's reservation checked (`reserved`), only what is left of
-        that need since the check. Asked the whole need again, a host the reservation found with 1855 s for 1800 failed the
-        cell 86 s later (golden-20261217, 39 cells)."""
-        since = t.lease_checked.get(name) if reserved else None
-        left = pool.require_lease(host, name, need if since is None else max(0, need - int(time.time() - since)), t.log)
-        if since is None:
-            t.lease_checked[name] = time.time()
-        lease_ends[name] = None if left is None else time.time() + left
-
-    def prepare(name, role=role, platform=platform, clean=True, reserved=False):
+    def prepare(name, role=role, platform=platform):
         label = f'{role}-{name}' if platform not in P.CONTAINERS else f'{role}-{platform}-{name}'
-        host = pool.golden_host(name)  # refused names run nothing at all
+        host = claims.golden_host(name)
         if platform == P.WINDOWS:
             device = make(platform, label, host, lambda result: t.command(label, result))
             if not device.probe():
@@ -89,114 +68,55 @@ def acquire(t, role, platform, among=None, unused=False):
             if not host.probe():
                 raise V.SetupError('does not answer over ssh')
             device = make(platform, label, host, lambda result: t.command(label, result))
-        guard.require_wipeable(host)  # an az- machine says who it is before anything else touches it
+        guard.require_wipeable(host)
         # before ensure_clean below, which may already remove pb: every removal saves pb's logs into this cell first
         device.keep_logs = functools.partial(removal_logs.save, t)
-        if platform not in P.CONTAINERS:
-            netblock.sweep(host, name, t.log)  # a block an earlier cell left: lifted and verified, or not this host
-        leased(host, name, reserved)
         if platform in P.CONTAINERS:
             check = host.run(f'{device.docker} info --format {{{{.ServerVersion}}}}', timeout=90)
             if check.code:
                 raise V.SetupError(f'docker is not usable: {check.output[-300:]}')
-        elif clean:
-            if platform in (P.MACOS, P.WINDOWS):
-                if unused:
-                    hostmark.require_unused(device)  # before ensure_clean, which removes what would say so
-                hostmark.mark(device, purpose)  # before anything is cleaned or installed on it
+        else:
+            netblock.sweep(host, name, t.log)  # a block an earlier cell left: lifted and verified, or not this machine
             ensure_clean(t, device)
         return device
 
-    def reservable(claim):
-        """What this cell asks of any Linux host it reserves: a clean one, with docker when it runs containers. A shared
-        browser host is cleaned only by the cell that opened it: nothing is removed under another cell's feet."""
-        slot = isinstance(claim, hostbudget.Slot)
-        device = prepare(claim.name, 'reserve', P.LINUX, clean=not slot or claim.first)
-        if slot:
-            claim.set_lease(lease_ends[claim.name])
-            if claim.first:
-                claim.set_memory(memory_kb(device.host))
-        if isinstance(claim, hostbudget.Place) or (t.platform in P.CONTAINERS and not slot):
-            limits = f'{hostbudget.PACK_SYSCTL} && ' if isinstance(claim, hostbudget.Place) else ''
-            check = device.host.run(f'{limits}{ContainerDevice.docker} info --format {{{{.ServerVersion}}}}', timeout=90)
+    def reservable(name):
+        """What this cell asks of any Linux machine it reserves: a clean one, with docker when it runs containers."""
+        device = prepare(name, 'reserve', P.LINUX)
+        if t.platform in P.CONTAINERS:
+            check = device.host.run(f'{ContainerDevice.docker} info --format {{{{.ServerVersion}}}}', timeout=90)
             if check.code:
                 raise V.SetupError(f'docker is not usable: {check.output[-300:]}')
 
     if among is None:
-        reserve_linux(t, need, reservable)  # before the first host of any platform: nothing is held while it queues
-    linux = pool.POOLS[platform] == hostbudget.LINUX
-    shared = False  # a slot on a browser host that other cells use too
-    reserved = t.linux_hosts or []
-    # a slot is the browser's alone; with a host per cell (E2E_BROWSER_SLOTS=1) the browser takes a reserved host
-    places = [claim for claim in reserved if isinstance(claim, hostbudget.Place)]
-    slots = [claim for claim in reserved if isinstance(claim, hostbudget.Slot) and claim not in places]
-    hosts = [claim for claim in reserved if claim not in slots and claim not in places]
-    wanted = next(iter(slots if role == 'browser' and slots else hosts), None)
-
-    def packed_machine(name):
-        host = pool.golden_host(name)
-        if not host.probe():
-            raise V.SetupError('does not answer over ssh')
-        leased(host, name, reserved=True)
-        label = f'{role}-{name}-{secrets.token_hex(2)}'
-        device = packed.machine(platform, label, host, hostbudget.packing(), lambda result: t.command(label, result))
-        device.keep_logs = functools.partial(removal_logs.save, t)
-        return device
-
-    if among is None and role != 'browser' and modal_host.wants(platform, t.test):  # the browser runner needs Playwright's pool host
-        claim = modal_host.take(t, platform, need, purpose)  # a sandbox of its own: no pool host, nothing shared
+        reserve_linux(t, reservable)  # before the first machine of any platform: nothing is held while it queues
+    linux = claims.served_by(platform) == P.LINUX
+    if linux and among is None and t.linux_hosts:
+        # a reboot cell's `reboot` machines come first: the browser runner takes the last, leaving them to the devices
+        claim = t.linux_hosts.pop(-1 if role == 'browser' else 0)
         try:
             device = prepare(claim.name)
-        except BaseException:
-            claim.release()
-            raise
-    elif linux and places and among is None and role != 'browser':
-        claim = places[0]
-        reserved.remove(claim)
-        try:
-            device = packed_machine(claim.name)
-        except BaseException:
-            claim.release()
-            raise
-    elif linux and wanted and among is None:
-        claim = wanted
-        reserved.remove(claim)
-        shared = isinstance(claim, hostbudget.Slot)
-        try:
-            device = prepare(claim.name, clean=not shared, reserved=True)
         except BaseException:
             claim.release()  # it passed when reserved: the cell ends here and frees the rest, never waits holding them
             raise
     else:
-        if linux and among is None and hostbudget.linux_need(t.test, t.platform):
-            t.log(f'harness bug: {t.test.id} claims more Linux hosts than its needs declare ({role})')
-        claim, device = pool.claim_prepared(pool.POOLS[platform], need, purpose, prepare, log=t.log,
-                                            patience=t.runner_wait, among=among)
+        if linux and among is None and claims.linux_need(t.test, t.platform):
+            t.log(f'harness bug: {t.test.id} claims more Linux machines than its needs declare ({role})')
+        [(claim, device)] = claims.claim(platform, 1, prepare, claims.held(t.runner_wait), t.log, among=among)
     t.log(f'claimed {claim.name} as {device.label}')
-    answers = device.probe if platform == P.WINDOWS else device.host.probe
-    watch = pool.RunnerWatch(claim.name, lease_ends[claim.name], answers, t.log)
-    t.watch_runner(watch)
 
     def release():
-        if shared:  # nothing of the host is this cell's but its directory (fixtures/browser.py removes it first)
-            return claim.release()
         try:
-            uninstall.check(t, device, watch)  # first: on the machine as the test left it
+            uninstall.check(t, device)  # first: on the machine as the test left it
         finally:
             try:
                 device.cleanup()
             finally:
                 removal_logs.save_after(t, device)  # while it is still held
-                # a box has a name of its own, which its block records carry
-                stuck = netblock.pending(host=device.host.claimed_as if getattr(device, 'box_on', None) else claim.name)
-                if stuck:  # the cell's own cleanup could not lift a block: not a clean host, so not handed back
+                stuck = netblock.pending(host=claim.name)
+                if stuck:  # the cell's own cleanup could not lift a block: not a clean machine, so not handed back
                     claim.keep('a network block on it is not verified removed')
-                    raise AssertionError(netblock.loud(stuck[0], 'the host was not handed back'))
-                try:
-                    packed.drop(device)
-                except BaseException:
-                    claim.keep('its container could not be removed')
-                    raise
+                    raise AssertionError(netblock.loud(stuck[0], 'the machine was not handed back'))
                 claim.release()
 
     def record_problem(what, text):
@@ -225,9 +145,8 @@ def acquire(t, role, platform, among=None, unused=False):
             t.note(f'ignored_plain_logs_{device.label}', 'see evidence/ignored-plain-logs-%s.log' % device.label)
 
     device.ignored_log = ignored_log
-    if not shared:  # a shared host's logs and processes are other cells' too: no evidence of the host is taken
-        t.devices.append(device)
-    t.cleanup(release, f'leave the shared browser host {claim.name}' if shared else f'clean and free {device.label}')
+    t.devices.append(device)
+    t.cleanup(release, f'clean and free {device.label}')
     if platform == P.MACOS:
         t.hold_last(f'the Mac {claim.name}', device, release)
     if os.environ.get('E2E_BUILD'):
@@ -235,32 +154,17 @@ def acquire(t, role, platform, among=None, unused=False):
     return device
 
 
-def memory_kb(host):
-    """The host's MemTotal in kB, or None when it cannot be read."""
-    done = host.run('grep MemTotal: /proc/meminfo', timeout=60)
-    found = re.search(r'^MemTotal:\s+(\d+) kB', str(done.output), re.MULTILINE)
-    return int(found.group(1)) if done.code == 0 and found else None
-
-
-def reserve_linux(t, need, prepare):
-    """Once per cell: all its Linux hosts, taken together (fixtures/hostbudget.py). Those it never uses are freed by
-    its first cleanup, which runs last."""
+def reserve_linux(t, prepare):
+    """Once per cell: all its Linux machines, taken together. Those it never uses are freed by its first cleanup, which
+    runs last."""
     if t.linux_hosts is not None:
         return
-    count = hostbudget.linux_need(t.test, t.platform)
-    if not count:
-        t.linux_hosts = []
-        return
-    browser = hostbudget.wants_browser(t.test)
-    machines, weight = 0, 1
-    if hostbudget.packing():  # the cell's machines are containers on shared hosts; only the browser keeps its own
-        machines, count = count - int(browser), int(browser)
-        weight = 1 if t.platform in P.CONTAINERS else hostbudget.UNITS[hostbudget.packing()]
-    purpose = f'golden {t.test.id} {t.platform}#{t.copy} {t.tag} linux x{count}'
-    packed_places = {'machines': machines, 'weight': weight} if machines else {}
-    claims = list(hostbudget.reserve(t, count, need, purpose, prepare, browser=browser, **packed_places))
-    t.linux_hosts = claims
-    t.cleanup(lambda: hostbudget.release(claims, t.log), 'free reserved Linux hosts the cell never used')
+    count = claims.linux_need(t.test, t.platform)
+    found = claims.claim(P.LINUX, count, prepare, claims.queued(t.runner_wait), t.log) if count else []
+    held = [claim for claim, _ in found]
+    t.linux_hosts = list(held)
+    if held:
+        t.cleanup(lambda: claims.release(held, t.log), 'free reserved Linux machines the cell never used')
 
 
 def published():

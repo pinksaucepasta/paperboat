@@ -1,7 +1,7 @@
 """G-64: a minimum supported version (the update floor) blocks an old official build with a clear message;
 custom builds are unaffected (F14-07).
 
-Ported from the deleted device-smoke update_floor.py to the configured test environment: the operator API
+Ported from the former update_floor.py to the configured test environment: the operator API
 (e2e/fixtures/operator_api.py, the run's configured API) sets and clears the client-update-policy floor;
 the official machine runs the previous published release (the published installer, as G-25 installs it) and
 the floor is the newest published release above it; the custom machine runs the build under test as a dev build: a run of the published release compiles one of the

@@ -2,7 +2,7 @@
 their edge is cut off the control server for 100 s (F21-17), stay served after it returns, and drop only
 when each is deleted.
 
-Ported from the deleted device-smoke staging_edge_outage.py to the configured test environment: the edge
+Ported from the former staging_edge_outage.py to the configured test environment: the edge
 is the first release region (deploy/release config, as G-58 reads it) whose deployment reports to the
 run's configured API; the cut is tagged DROP rules in that edge container's network namespace only (public
 traffic still arrives), with a dead-man timer on the edge host removing them even if this cell dies. The

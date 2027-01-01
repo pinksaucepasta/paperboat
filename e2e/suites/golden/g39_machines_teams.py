@@ -1,4 +1,4 @@
-"""G-39: machines and teams, by wrapping the device-smoke scripts that already check them (tools/device-smoke).
+"""G-39: machines and teams, by wrapping the scripts that already check them (checks/).
 
 Nothing of their logic is repeated here: each script runs unchanged, on the cell's own machine or on the controller, and what
 it reports becomes one step.
@@ -234,10 +234,10 @@ def run_business(t, biz, peer, team, store_down):
 
 
 def remote_browser_env(t):
-    """The billing checks' browsers run on the cell's browser runner (tools/device-smoke/remote_chrome.sh): node and the
+    """The billing checks' browsers run on the cell's browser runner (checks/remote_chrome.sh): node and the
     sessions stay on the controller, Chromium does not (last night's controller ran ~40 of them at load 22)."""
     host = browser.host_for(t)
-    return {'SMOKE_PW_CHROMIUM': str(Path(config.DEVICE_SMOKE) / 'remote_chrome.sh'),
+    return {'SMOKE_PW_CHROMIUM': str(Path(config.CHECKS) / 'remote_chrome.sh'),
             'SMOKE_BROWSER_HOST': host.alias, 'SMOKE_BROWSER_BIN': browser.chromium_on(host)}
 
 
@@ -366,7 +366,7 @@ def run(t):
         if not profile:
             token = smoke_g39.mint_token(t, member, t.unique('g39mate'))
             # the empty parent is the harness's too: left behind, uninstall reports it and the cleanup check fails
-            t.cleanup(lambda: machine.sh('d="$HOME/.local/state/paperboat/device-smoke"; rm -rf "$d/teammate"; '
+            t.cleanup(lambda: machine.sh('d="$HOME/.local/state/paperboat/e2e"; rm -rf "$d/teammate"; '
                                          'rmdir "$d" 2>/dev/null || true', timeout=60),
                       'the teammate profile of the second account')
             login = smoke_g39.run(t, machine, 'teammate_login.py', team.id, input=token + '\n', limit=300)

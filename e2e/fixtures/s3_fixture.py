@@ -46,17 +46,17 @@ class Store:
 
 
 def settings():
-    host = config.setting('E2E_S3_FIXTURE_HOST', 'SMOKE_S3_FIXTURE_HOST')
-    name = config.setting('E2E_S3_FIXTURE_NAME', 'SMOKE_S3_FIXTURE_NAME')
-    state = Path(config.setting('E2E_S3_FIXTURE_STATE', 'SMOKE_S3_FIXTURE_STATE',
-                                default='~/.config/paperboat-dev/s3-fixture')).expanduser()
+    host = config.setting('E2E_S3_FIXTURE_HOST')
+    name = config.setting('E2E_S3_FIXTURE_NAME')
+    state = Path(config.setting('E2E_S3_FIXTURE_STATE',
+                                default='~/.local/state/pbe2e-golden/s3-fixture')).expanduser()
     return host, name, state
 
 
 def fixtures_api():
     """(base url, token file) of the test fixtures endpoint. The token is read by path, never printed."""
-    url = config.setting('E2E_FIXTURES_URL', 'SMOKE_FIXTURES_URL', default=config.api_url() + '/v1/test-fixtures')
-    return url.rstrip('/'), str(Path(config.setting('E2E_FIXTURES_TOKEN_FILE', 'SMOKE_FIXTURES_TOKEN_FILE')).expanduser())
+    url = config.setting('E2E_FIXTURES_URL', default=config.api_url() + '/v1/test-fixtures')
+    return url.rstrip('/'), str(Path(config.setting('E2E_FIXTURES_TOKEN_FILE')).expanduser())
 
 
 def call(method, path, body=None, api=None):
@@ -99,7 +99,7 @@ def ensure_a_record(host, name, state):
 
 def ensure_cert(name, state):
     """lego run (issues, or renews when due; a no-op otherwise) -> (cert path, key path). One lego at a time."""
-    lego = config.setting('E2E_S3_FIXTURE_LEGO', 'SMOKE_S3_FIXTURE_LEGO')
+    lego = config.setting('E2E_S3_FIXTURE_LEGO')
     url, token_file = fixtures_api()
     env = {**os.environ, 'EXEC_PATH': str(Path(__file__).with_name('s3_fixture_dns.sh')), 'S3FIX_STATE': str(state),
            'S3FIX_FIXTURES_URL': url, 'S3FIX_FIXTURES_TOKEN_FILE': token_file, 'S3FIX_PYTHON': sys.executable,

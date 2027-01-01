@@ -1,18 +1,18 @@
 """A test identity provider for SSO rows, started only while a console session of the SSO user is made.
 
-No IdP runs anywhere. The smoke's fixture (~/.config/paperboat-dev/sso-fixture: realm.json with the users, the SAML client of the
+No IdP runs anywhere. The fixture (the directory E2E_SSO_FIXTURE names: realm.json with the users, the SAML client of the
 WorkOS connection and the realm's signing key; tls.crt/tls.key whose CN is the IdP's host; fixture.json) is a Keycloak realm. A
 session of one of its users is made by signing in through the IdP-initiated SAML URL of that client, which ends on the console's
 signed-in pages, and is kept as a Playwright storage state (0600). When the saved state is missing or the console no longer
 accepts it, `ensure_sso_state(t)` makes a fresh one:
 
-  1. one linuxpool runner is claimed (holder text names "sso-idp fixture"), the three files are written to a 0700 directory on it
-     through ssh stdin (never an argument), Keycloak runs there in Docker, TLS on the runner's port 8643 (the port the WorkOS connection's IdP URL names);
-  2. on that same runner, never on the controller: console_session.mjs runs in headless Chromium (the pinned Playwright of
+  1. one Linux machine is claimed, the three files are written to a 0700 directory on it
+     through ssh stdin (never an argument), Keycloak runs there in Docker, TLS on its port 8643 (the port the WorkOS connection's IdP URL names);
+  2. on that same machine, never on the controller: console_session.mjs runs in headless Chromium (the pinned Playwright of
      fixtures/browser.py), maps the IdP's host to 127.0.0.1 and trusts only the IdP certificate's public key
      (--ignore-certificate-errors-spki-list); the password file reaches it over ssh stdin; the storage state comes back over
      the ssh stdout pipe and is written here, mode 0600;
-  3. the IdP and the files are removed and the runner is freed, whatever happened.
+  3. the IdP and the files are removed and the machine is freed, whatever happened.
 
 Nothing of the fixture's files is printed or logged; the host name is read from the certificate, never typed here."""
 import base64
@@ -30,23 +30,24 @@ import urllib.parse
 import urllib.request
 
 from e2e.core import config, platforms as P, verdict as V
-from e2e.fixtures import browser, pool
+from e2e.fixtures import browser, claims
 
-FIXTURE_DIR = Path('~/.config/paperboat-dev/sso-fixture').expanduser()
-DEFAULT_STATE = Path('~/.config/paperboat-dev/sso-alice.state').expanduser()
 USER = 'alice'
 IMAGE = 'quay.io/keycloak/keycloak:26.0'  # E2E_KEYCLOAK_IMAGE overrides
 FILES = ('realm.json', 'tls.crt', 'tls.key')
 HTTPS_PORT = 8643       # on the runner; the port the WorkOS connection's IdP SSO URL names
 READY_BOUND = 240       # Keycloak's start with a realm import
 SESSION_BOUND = 300     # console_session.mjs
-LEASE_NEED = 1200
 DOCKER = 'sudo -n docker'
 ME = '/api/v1/me'
 
 
+def fixture_dir():
+    return Path(config.setting('E2E_SSO_FIXTURE')).expanduser()
+
+
 def state_path():
-    return Path(config.setting('E2E_SSO_STATE', 'SMOKE_SSO_STATE', default=str(DEFAULT_STATE))).expanduser()
+    return Path(config.setting('E2E_SSO_STATE', default=str(fixture_dir() / 'session.state'))).expanduser()
 
 
 def sendable(cookie, host, now):
@@ -118,17 +119,15 @@ def keycloak_command(name, directory, image, host):
 
 
 def claim_runner(t):
-    purpose = f'sso-idp fixture {t.test.id} {t.tag}'
-
     def prepare(name):
-        host = pool.golden_host(name)
+        host = claims.golden_host(name)
         if not host.probe():
             raise V.SetupError('does not answer over ssh')
-        pool.require_lease(host, name, LEASE_NEED, t.log)
         if host.run(f'{DOCKER} info --format {{{{.ServerVersion}}}}', timeout=90).code:
             raise V.SetupError('docker is not usable')
         return host
-    return pool.claim_prepared(pool.POOLS[P.LINUX], LEASE_NEED, purpose, prepare, log=t.log, patience=t.runner_wait)
+    [found] = claims.claim(P.LINUX, 1, prepare, claims.held(t.runner_wait), t.log)
+    return found
 
 
 def session_command(directory, host, start, certificate):
@@ -167,19 +166,20 @@ def stage(runner, claim, directory, sources):
 
 def make_session(t, out):
     """Make the SSO user's console session at `out` (0600). SetupError when any part of the way fails."""
-    certificate = FIXTURE_DIR / 'tls.crt'
+    fixture = fixture_dir()
+    certificate = fixture / 'tls.crt'
     for name in (*FILES, 'fixture.json'):
-        if not (FIXTURE_DIR / name).is_file():
-            raise V.SetupError(f'the SSO fixture is missing {name} in {FIXTURE_DIR}')
+        if not (fixture / name).is_file():
+            raise V.SetupError(f'the SSO fixture is missing {name} in {fixture}')
     try:  # Playwright's timeout errors echo the filled value (fill("...")): the node's stderr goes to the result, so register it first
-        t.secret(json.loads((FIXTURE_DIR / 'fixture.json').read_text())['users'][USER])
+        t.secret(json.loads((fixture / 'fixture.json').read_text())['users'][USER])
     except (ValueError, KeyError, TypeError):
         raise V.SetupError(f'the SSO fixture has no password for {USER}') from None
     host_name = idp_host(certificate)
-    start = idp_start(FIXTURE_DIR / 'realm.json', host_name)
+    start = idp_start(fixture / 'realm.json', host_name)
     image = os.environ.get('E2E_KEYCLOAK_IMAGE') or IMAGE
-    sources = {file: FIXTURE_DIR / file for file in (*FILES, 'fixture.json')}
-    sources['console_session.mjs'] = config.DEVICE_SMOKE / 'console_session.mjs'
+    sources = {file: fixture / file for file in (*FILES, 'fixture.json')}
+    sources['console_session.mjs'] = config.CHECKS / 'console_session.mjs'
     claim, runner = claim_runner(t)
     name = f'g39idp-{t.tag}'
     directory = f'/tmp/{name}'
@@ -209,7 +209,7 @@ def make_session(t, out):
     finally:
         with contextlib.suppress(Exception):
             runner.run(f'{DOCKER} rm -f {shlex.quote(name)} >/dev/null 2>&1; rm -rf {shlex.quote(directory)}', timeout=120)
-        pool.free_quietly(claim, t.log)
+        claims.release([claim], t.log)
     return out
 
 

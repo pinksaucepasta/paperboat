@@ -1,4 +1,4 @@
-"""Run tools/device-smoke checks on a Linux machine of the cell, one golden step each (G-45 wraps network_drop, net_blip and
+"""Run checks/ scripts on a Linux machine of the cell, one golden step each (G-45 wraps network_drop, net_blip and
 udp_blocked). The checks keep their logic: they are copied with what they import to the client machine and run there with its
 python3, against its own pb. A check passes when it exits 0 and prints its own receipt line {"check": ..., "status": "PASS"};
 anything else fails the step with the end of its output and the check's own failure files (paperboat-f1-error-*, kept in a
@@ -15,24 +15,24 @@ import tarfile
 from types import SimpleNamespace
 
 from e2e.core import config, verdict as V
-from e2e.fixtures import build, bundlecache, pool, smokerun
+from e2e.fixtures import build, bundlecache, smokerun
 from e2e.platforms.ssh import control_options
 
 DIAGNOSTIC = 'paperboat-f1-error-'  # the smoke's owner-only failure files (pairing_lifecycle.command_diagnostic)
 
 
 def closure(*scripts):
-    """The device-smoke files `scripts` import, transitively, by file name (no extension)."""
-    present = {path.stem for path in config.DEVICE_SMOKE.glob('*.py')}
+    """The files `scripts` import, transitively, by file name (no extension)."""
+    present = {path.stem for path in config.CHECKS.glob('*.py')}
     seen, todo = set(), list(scripts)
     while todo:
         name = todo.pop()
         if name in seen:
             continue
         if name not in present:
-            raise V.SetupError(f'no tools/device-smoke/{name}.py')
+            raise V.SetupError(f'no checks/{name}.py')
         seen.add(name)
-        tree = ast.parse((config.DEVICE_SMOKE / f'{name}.py').read_text())
+        tree = ast.parse((config.CHECKS / f'{name}.py').read_text())
         for node in ast.walk(tree):
             if isinstance(node, ast.Import):
                 todo += [alias.name.split('.')[0] for alias in node.names if alias.name.split('.')[0] in present]
@@ -42,7 +42,7 @@ def closure(*scripts):
 
 
 HELPER = 'net-blip-refusal'
-CUT_SCRIPT = ('host_cut.sh', config.DEVICE_SMOKE / 'host_cut.sh')  # network_drop.py runs it next to itself: not python, so not in closure()
+CUT_SCRIPT = ('host_cut.sh', config.CHECKS / 'host_cut.sh')  # network_drop.py runs it next to itself: not python, so not in closure()
 PLATFORM_BUILDS = {('Linux', 'x86_64'): ('linux', 'amd64'), ('Linux', 'aarch64'): ('linux', 'arm64'),
                    ('Darwin', 'arm64'): ('darwin', 'arm64'), ('Darwin', 'x86_64'): ('darwin', 'amd64')}
 WINDOWS_ARCH = {'AMD64': 'amd64', 'ARM64': 'arm64'}
@@ -61,16 +61,16 @@ def target_build(device):
     return PLATFORM_BUILDS[tuple(said.split())]
 
 
-def build_helper(device):
-    """cli/tools/net-blip-refusal of the controller's HEAD built static for `device` (net_blip.py's forced relay refusal) on a build
-    machine that builds (build.claim_builder, as the golden build: the controller does not build), cached by commit and platform.
+def build_helper(device, builder):
+    """cli/tools/net-blip-refusal of the controller's HEAD built static for `device` (net_blip.py's forced relay refusal) on
+    `builder`, a Linux machine the cell holds (the controller does not build), cached by commit and platform.
     -> the file's path on the controller."""
     goos, goarch = target_build(device)
     commit = build.git('rev-parse', 'HEAD').stdout.strip()
     out = build.CACHE / f'{HELPER}-{commit[:12]}-{goos}-{goarch}'
     if out.exists():
         return out
-    claim, host = build.claim_builder(commit, f'e2e {HELPER} build {commit[:12]}')
+    host = builder.host
     remote = f'e2e-{HELPER}-{os.getpid()}'
     try:
         source = subprocess.run(['git', '-C', str(config.REPO), 'archive', commit, 'cli', 'shared', 'relay', '.go-version',
@@ -94,7 +94,6 @@ def build_helper(device):
         return out
     finally:
         host.run(f'rm -rf {remote}', timeout=120)
-        pool.free_quietly(claim, build.say)
 
 
 def helper_path(device, directory):
@@ -109,7 +108,7 @@ def stage(device, *scripts, files=()):
         for name, path in files:
             device.write(device.path(device.workdir, name + '.exe'), pathlib.Path(path).read_bytes())
         return device.workdir
-    packed_files = [(f'{name}.py', config.DEVICE_SMOKE / f'{name}.py') for name in closure(*scripts)]
+    packed_files = [(f'{name}.py', config.CHECKS / f'{name}.py') for name in closure(*scripts)]
     entries = packed_files + [(name, pathlib.Path(path)) for name, path in files]
 
     def make():

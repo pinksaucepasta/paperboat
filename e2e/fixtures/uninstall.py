@@ -13,10 +13,9 @@ Every uninstall and purge, checked here or not, first saves pb's logs into the c
 (fixtures/removal_logs.py): those reads change nothing either.
 
 No fault of pb where it had no fair chance: a SETUP-FAIL cell, a sabotage run, pb never fully installed or removed by
-the row itself are not checked. Where the check cannot be made (a machine that does not answer or whose lease is over,
+the row itself are not checked. Where the check cannot be made (a machine that does not answer,
 ssh failing, a machine that cannot be inspected) nothing is held against pb, and a cell that had passed is SETUP-FAIL:
 it never passes unchecked."""
-import time
 
 from e2e.core import verdict as V
 from e2e.fixtures import uninstall_inbox
@@ -35,10 +34,8 @@ def not_wanted(t):
     return None
 
 
-def gone(device, watch):
+def gone(device):
     """Why this machine cannot show anything about pb any more, or None."""
-    if watch.lease_end is not None and time.time() >= watch.lease_end:
-        return 'the runner\'s lease is over'
     try:
         if not device.answers():
             return 'the machine does not answer'
@@ -52,7 +49,7 @@ def unverified(t, device, why):
     t.cleanup_unverified(STEP, f'{device.label}: {why}')
 
 
-def check(t, device, watch):
+def check(t, device):
     """Run and judge `pb uninstall` on `device`: a failure goes to t.cleanup_failure(), a check that cannot be made to
     t.cleanup_unverified(). Never raises an Exception: the cell's cleanup goes on."""
     if not device.pb_installs:
@@ -61,7 +58,7 @@ def check(t, device, watch):
     if why:
         t.note(f'uninstall_not_checked_{device.label}', why)
         return
-    why = gone(device, watch)
+    why = gone(device)
     if why:
         unverified(t, device, why)
         return
@@ -102,7 +99,7 @@ def check(t, device, watch):
         return
     if any(result.code == SSH_FAILED for _, result in failed):
         why = 'ssh failed during pb uninstall (exit 255)'
-    why = why or gone(device, watch)  # a machine that went away during the uninstall says nothing about pb
+    why = why or gone(device)  # a machine that went away during the uninstall says nothing about pb
     if why:
         unverified(t, device, why)
         return

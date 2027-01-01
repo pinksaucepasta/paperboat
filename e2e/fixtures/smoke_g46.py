@@ -1,4 +1,4 @@
-"""G-46 helpers: run the control-plane outage smoke files (tools/device-smoke) as they are and read their receipts.
+"""G-46 helpers: run the control-plane outage smoke files (checks/) as they are and read their receipts.
 
 The smoke scripts are run as subprocesses on the controller, against the cell's own host (docker containers on it, or
 the Mac/Windows machine) and its own throwaway account. The enrollment tokens they need come from a one-shot loopback
@@ -112,8 +112,8 @@ def run(t, script, arguments, directory, environment=None, timeout=1800):
     directory.mkdir(parents=True, exist_ok=True)
     env = dict(os.environ, SMOKE_RESULTS_DIR=str(directory), **(environment or {}))
     try:
-        done = subprocess.run([sys.executable, str(config.DEVICE_SMOKE / script), *arguments], capture_output=True,
-                              text=True, timeout=timeout, env=env, cwd=config.DEVICE_SMOKE, stdin=subprocess.DEVNULL,
+        done = subprocess.run([sys.executable, str(config.CHECKS / script), *arguments], capture_output=True,
+                              text=True, timeout=timeout, env=env, cwd=config.CHECKS, stdin=subprocess.DEVNULL,
                               check=False)
     except subprocess.TimeoutExpired as problem:
         raise V.CheckFailed(f'{script} {arguments[0]} did not finish within {timeout}s') from problem

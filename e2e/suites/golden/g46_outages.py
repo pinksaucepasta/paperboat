@@ -1,6 +1,6 @@
 """G-46: the control plane is unreachable (cut on the cell's own hosts only), and later a pb install over an install.
 
-Wraps tools/device-smoke/control_outage.py (Linux), control_outage_mac.py / control_outage_windows.py (macOS, Windows)
+Wraps checks/control_outage.py (Linux), control_outage_mac.py / control_outage_windows.py (macOS, Windows)
 and update_outage.py as they are; one step per smoke check. The cut is the smoke's own: a blackhole route (Linux), a
 pf rule (Mac) or a firewall block (Windows) on the cell's machines and containers, for the API addresses only. The real
 server, edges and relays are never stopped, paused, redeployed or drained.

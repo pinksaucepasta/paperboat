@@ -1,7 +1,7 @@
-"""The ENV checks of tools/device-smoke, run as they are against a cell's own account and machines.
+"""The ENV checks of checks/, run as they are against a cell's own account and machines.
 
 A check that drives pb on the machine it runs on (env_scopes.py, env_revoke_rotation.py, env_vault_lifecycle.py) is staged
-on a Linux device of the cell (the script and the device-smoke modules it imports) and run there. env_team_scopes.py takes
+on a Linux device of the cell (the script and the modules it imports) and run there. env_team_scopes.py takes
 its two pb commands as arguments: it runs on the controller with each command being pb_over_ssh on the owner's and the
 member's device. Every one ends with one receipt line, {"check", "status": "PASS", <one boolean per thing proved>}, and
 a non-zero exit when something failed: a golden step passes when the exit is 0, the status is PASS and every key the
@@ -25,27 +25,27 @@ PYTHON = 'python3'
 
 
 def imported(script):
-    """The device-smoke modules `script` imports, itself included, found by reading imports (also the ones inside
-    functions) from the files of tools/device-smoke."""
+    """The modules `script` imports, itself included, found by reading imports (also the ones inside
+    functions) from the files of checks/."""
     found, queue = set(), [script]
     while queue:
         name = queue.pop()
         if name in found:
             continue
         found.add(name)
-        tree = ast.parse((config.DEVICE_SMOKE / name).read_text())
+        tree = ast.parse((config.CHECKS / name).read_text())
         for node in ast.walk(tree):
             modules = [alias.name for alias in node.names] if isinstance(node, ast.Import) else \
                 [node.module] if isinstance(node, ast.ImportFrom) and node.module and not node.level else []
             for module in modules:
                 module = module.split('.')[0] + '.py'
-                if (config.DEVICE_SMOKE / module).is_file():
+                if (config.CHECKS / module).is_file():
                     queue.append(module)
     return sorted(found)
 
 
 def bundle(script):
-    files = [(name, config.DEVICE_SMOKE / name) for name in imported(script)]
+    files = [(name, config.CHECKS / name) for name in imported(script)]
 
     def make():
         packed = io.BytesIO()
@@ -106,7 +106,7 @@ def run_team_scopes(team, owner, member, owner_password, member_password, member
     """env_team_scopes.py on the controller, owner and member driven over ssh. -> a result with code, stdout, stderr."""
     repo = str(config.REPO)
     command = f'{shlex.quote(sys.executable)} -m e2e.fixtures.pb_over_ssh'
-    argv = [sys.executable, str(config.DEVICE_SMOKE / 'env_team_scopes.py'), '--team', team,
+    argv = [sys.executable, str(config.CHECKS / 'env_team_scopes.py'), '--team', team,
             '--owner-cmd', f'{command} {shlex.quote(owner.host.alias)}', '--owner-password-file', owner_password,
             '--member-cmd', f'{command} {shlex.quote(member.host.alias)}', '--member-password-file', member_password,
             '--member-account', member_account, '--member-email', member_email]

@@ -1,9 +1,9 @@
 """G-31: a recording opened from a machine tab plays like the one at its own address, and the team's recording checks
-(tools/device-smoke: recordings_key_rotation.py, recordings_lifecycle.py) run on the same team.
+(checks/: recordings_key_rotation.py, recordings_lifecycle.py) run on the same team.
 
 The machine tab is the machine page's Terminals tab, on its Recordings view.
 
-Extension (G-31 team part, wrapping tools/device-smoke): on a fresh paid team with a member, the recording key is replaced
+Extension (G-31 team part, wrapping checks/): on a fresh paid team with a member, the recording key is replaced
 and reset first (the smoke needs a team with NO key; its recordings start in the console through g31_record_start), then the
 team's four recordings checks run on the controller under its own pb client. The key is valid again after the reset, which the later checks rely on.
 The team bucket and plan loss are G-57's, on its own team."""

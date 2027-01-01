@@ -1,4 +1,4 @@
-"""A real Mac over ssh (a macpool runner: every login runs in the GUI session, so launchd and the keychain work).
+"""A real Mac over ssh (every login runs in the GUI session, so launchd and the keychain work).
 Same POSIX helpers as Linux; launchd instead of systemd."""
 import shlex
 import time

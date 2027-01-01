@@ -36,13 +36,13 @@ def admin_line(ref, machine, hostname):
 
 class NormaliseAndClassify(unittest.TestCase):
     def test_ids_times_paths_durations_ports_and_versions_are_stripped_but_stable_words_stay(self):
-        line = ('2026-12-11T15:42:24Z machine-linuxpool-37-d8f8 pb config set '
+        line = ('2026-12-11T15:42:24Z machine-linux-37-d8f8 pb config set '
                 f'--hostname az-box-c894fd829cd {REF_A} /home/ubuntu/e2e-runs/run-99/G-01/linux/1 '
                 '/tmp/pb-new-57fd13 C:\\Users\\alice\\x.tmp https://h.example.test:50331/x '
                 'after 60.7s localhost:50331 2026.12.11.0 ' + 'a' * 40 +
                 ' unknown service operation "browser-domain"')
         out = triage.normalise(line)
-        for gone in (REF_A, 'linuxpool-37', 'az-box-c894', 'e2e-runs', '/tmp/pb-new', 'alice',
+        for gone in (REF_A, 'linux-37', 'az-box-c894', 'e2e-runs', '/tmp/pb-new', 'alice',
                      '60.7s', '50331', '2026.12.11', 'a' * 40, '2026-12-11'):
             self.assertNotIn(gone, out)
         self.assertIn('unknown service operation "browser-domain"', out)
@@ -50,8 +50,8 @@ class NormaliseAndClassify(unittest.TestCase):
         self.assertIn('after <dur>', out)
 
     def test_same_signature_for_cells_that_differ_only_by_ids(self):
-        one = admin_line(REF_A, 'machine-linuxpool-37-d8f8', 'az-box-aaaa1111')
-        two = admin_line(REF_B, 'machine-circlepool-3-b59d', 'az-box-bbbb2222')
+        one = admin_line(REF_A, 'machine-linux-37-d8f8', 'az-box-aaaa1111')
+        two = admin_line(REF_B, 'machine-linux-3-b59d', 'az-box-bbbb2222')
         self.assertEqual(triage.signature_text(one), triage.signature_text(two))
         self.assertEqual(triage.signature_id(triage.signature_text(one)),
                          triage.signature_id(triage.signature_text(two)))
@@ -62,18 +62,18 @@ class NormaliseAndClassify(unittest.TestCase):
 
     def test_class_guesses_for_the_stacked_runs_real_lines(self):
         cases = [
-            (admin_line(REF_A, 'machine-linuxpool-37-d8f8', 'az-box-c894fd829cd'), 'FAIL', 'cleanup', 'harness'),
+            (admin_line(REF_A, 'machine-linux-37-d8f8', 'az-box-c894fd829cd'), 'FAIL', 'cleanup', 'harness'),
             ('pb: cause: unknown service operation "browser-domain"', 'FAIL', '', 'product'),
             ('e2e.core.verdict.CheckFailed: pb daemon start exited 1: '
              f'Support reference: {REF_A}.', 'FAIL', 'pb daemon start', 'product'),
             ('CheckFailed: after the clean stop (pb daemon stop), Offline must show within 10s: '
              'account: Offline only after 60.7s; cli_list: Offline only after 60.9s', 'FAIL', 'Offline', 'product'),
             ('CellTimeout: deadline reached (signal 14)', 'SETUP-FAIL',
-             'setup: claim a fresh windows device for machine\nqueued for 1 Windows host(s)', 'infra'),
-            ('setup: claim a linux runner\nqueued for 1 Linux host(s) at once, holding 0', 'SETUP-FAIL', '', 'infra'),
-            ('linuxpool: only 0 of 80 machines are free (linuxpool.sh list)', 'SETUP-FAIL', '', 'infra'),
-            ('ssh: connect to host winpool-11 port 22: Connection refused', 'SETUP-FAIL', '', 'infra'),
-            ('SetupError: winpool-11 does not answer over ssh', 'SETUP-FAIL', '', 'infra'),
+             'setup: claim a fresh windows device for machine\nwaiting for 1 windows machine(s)', 'infra'),
+            ('setup: claim a linux machine\nwaiting for 1 linux machine(s)', 'SETUP-FAIL', '', 'infra'),
+            ('no free machine in time: 1 linux machine(s), all held by other cells', 'SETUP-FAIL', '', 'infra'),
+            ('ssh: connect to host win-11 port 22: Connection refused', 'SETUP-FAIL', '', 'infra'),
+            ('SetupError: win-11 does not answer over ssh', 'SETUP-FAIL', '', 'infra'),
             ('SetupError: E2E_BUILD_BROKEN does not name the broken update candidate host-exits',
              'SETUP-FAIL', '', 'harness'),
             ('Traceback (most recent call last):\n  File "/home/ubuntu/x/e2e/core/foo.py", line 1\n'
@@ -116,14 +116,14 @@ class SyntheticRun(unittest.TestCase):
         self.addCleanup(lambda: shutil.rmtree(self.run_dir, ignore_errors=True))
 
     def test_groups_by_signature_skips_pass_reads_gz_and_plain_and_never_prints_secrets(self):
-        one = admin_line(REF_A, 'machine-linuxpool-37-d8f8', 'az-box-aaaa1111')
-        two = admin_line(REF_B, 'machine-circlepool-3-b59d', 'az-box-bbbb2222')
+        one = admin_line(REF_A, 'machine-linux-37-d8f8', 'az-box-aaaa1111')
+        two = admin_line(REF_B, 'machine-linux-3-b59d', 'az-box-bbbb2222')
         cell(self.run_dir, 'G-01', 'linux', 1, 'FAIL', step='cleanup: pb uninstall leaves nothing behind',
              reason=one, failed=[{'step': 'cleanup: pb uninstall leaves nothing behind', 'reason': one}],
              transcript=f'step: cleanup\n{one}\n',
-             evidence={'server.log': f'quiet\nserver line {REF_A} machine-linuxpool-37-d8f8 failed\n',
+             evidence={'server.log': f'quiet\nserver line {REF_A} machine-linux-37-d8f8 failed\n',
                        'tracker-events.json': json.dumps({'events': [{'ref': REF_A}]}) + '\n',
-                       'machine-linuxpool-37-d8f8.diagnostics.log': f'error token {SECRET} exploded\n'},
+                       'machine-linux-37-d8f8.diagnostics.log': f'error token {SECRET} exploded\n'},
              refs=[REF_A])
         cell(self.run_dir, 'G-02', 'windows', 1, 'FAIL', step='cleanup: pb uninstall leaves nothing behind',
              reason=two, failed=[{'step': 'cleanup: pb uninstall leaves nothing behind', 'reason': two}],
@@ -196,9 +196,8 @@ class AutoTriage(unittest.TestCase):
         self.addCleanup(lambda: shutil.rmtree(run_dir, ignore_errors=True))
         (run_dir / 'report.md').write_text('report\n')
         records = [{'id': 'G-12', 'platform': 'linux', 'copy': 1, 'verdict': 'PASS'}]
-        args = mock.Mock(jobs=1, azure='', preclaim=False)
+        args = mock.Mock(jobs=1)
         with mock.patch.object(runner, 'run', lambda *a, **k: records), \
-                mock.patch('e2e.fixtures.azure.held', lambda *a, **k: contextlib.nullcontext([])), \
                 mock.patch('e2e.core.triage.write_triage', side_effect=RuntimeError('boom')), \
                 contextlib.redirect_stdout(io.StringIO()) as captured:
             code = cli.run_cells([], 'run', run_dir, run_dir / 'manifest.json', args, {})

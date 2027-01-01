@@ -11,7 +11,7 @@ from unittest import mock
 
 from e2e.core import group, meta, plan, platforms as P, runner, verdict as V
 from e2e.core.context import T
-from e2e.fixtures import accounts, devices, durations, serverlogs
+from e2e.fixtures import accounts, devices, serverlogs
 
 
 class FakeDevice:
@@ -54,7 +54,7 @@ class World(unittest.TestCase):
                                                                                       lambda *a, **k: {}),
             mock.patch.object(meta, 'load', lambda test_id: self.rows[test_id]),
             mock.patch.object(T, 'evidence', lambda t: t.log('evidence taken')),
-            mock.patch.object(group, '_measured', lambda: None), mock.patch.object(serverlogs, 'collect', lambda *a: None),
+            mock.patch.object(serverlogs, 'collect', lambda *a: None),
         ]
         for patcher in patches:
             patcher.start()
@@ -188,77 +188,8 @@ class Claims(World):
         self.assertEqual(mac, {'account': True, 'devices': {P.WINDOWS: 1, P.LINUX: 2}})
         self.assertEqual(group.setups([fake_test('G-90', None, ())], P.WEB), {'account': False, 'devices': {}})
 
-    def test_the_lease_asked_is_the_planned_cell_with_a_margin(self):
-        tests = [fake_test('G-90', None), fake_test('G-91', None)]
-        fixture, steps, cleanup = plan.cell_parts(tests, P.LINUX)
-        self.assertGreaterEqual(group.group_test(tests, P.LINUX).lease_term,
-                                fixture + math.ceil(1.5 * steps) + cleanup + group.GROUP_MARGIN)
-        self.assertLessEqual(group.group_test(tests, P.LINUX).lease_term, 900 + 120 + 600)
-        self.assertEqual(group.group_test(tests, P.LINUX).needs, ('account', 'browser', 'devices:1'))
-
-
-class PlannedLeases(unittest.TestCase):
-    def test_every_planned_group_cell_asks_at_most_its_rows_one_by_one(self):
-        """golden-20261217 asked 5,000-12,000 s for cells the plan keeps under 30 minutes (the sum of every row's own
-        ask, setup and margin each time)."""
-        data = durations.load()
-        for cell in plan.group_cells(meta.collect(), copies=1, containers=plan.packs(), limit=plan.LIMIT)[0]:
-            with self.subTest(cell=f'{cell.name} {cell.platform}'):
-                fixture, steps, cleanup = plan.cell_parts(list(cell.tests), cell.platform)
-                lease = group.group_lease(cell.tests, cell.platform, data)
-                self.assertGreaterEqual(lease, fixture + math.ceil(1.5 * steps) + cleanup + group.GROUP_MARGIN)
-                self.assertLessEqual(lease, durations.SETUP_SECONDS + durations.LEASE_MARGIN
-                                     + sum(group.lease_term(t, cell.platform, data) for t in cell.tests))
-
-    def test_the_lease_asked_covers_every_row_to_its_own_limit(self):
-        """A runner's lease cannot be extended: a host that ends while a row is inside its limit fails that row for a
-        reason that is not the product's. The planner's estimate alone leaves most rows asking more than the cell."""
-        data = durations.load()
-        for cell in plan.group_cells(meta.collect(), copies=1, containers=plan.packs(), limit=plan.LIMIT)[0]:
-            lease = group.group_lease(cell.tests, cell.platform, data)
-            fixture, _, cleanup = plan.cell_parts(list(cell.tests), cell.platform)
-            done = fixture
-            for test in cell.tests:
-                with self.subTest(cell=f'{cell.name} {cell.platform}', row=test.id):
-                    self.assertGreaterEqual(lease, done + group.lease_term(test, cell.platform, data) + cleanup + group.GROUP_MARGIN)
-                done += math.ceil(durations.P95_FACTOR * plan.row_steps(test, cell.platform)[0])
-
-
-class RowStart(World):
-    def test_a_row_does_not_start_on_a_host_that_ends_before_its_own_limit_and_a_shorter_row_still_runs(self):
-        ran = []
-        self.row('G-90', lambda t: ran.append('G-90'))
-        self.row('G-91', lambda t: ran.append('G-91'))
-        for test_id, seconds in (('G-90', 3000), ('G-91', 100)):
-            self.rows[test_id] = dataclasses.replace(self.rows[test_id], timeout=seconds)
-        real = group.Shared.prepare
-
-        def prepare(shared):
-            real(shared)
-            shared.base.watch_runner(mock.Mock(lease_end=time.time() + 1000))  # the host ends in 1000 s
-        with mock.patch.object(group.Shared, 'prepare', prepare):
-            code, rows, cell = self.go(['G-90', 'G-91'])
-        self.assertEqual(ran, ['G-91'], 'G-90 may take 3000 s: it never starts on a host with 1000 s left')
-        self.assertEqual(rows['G-90']['verdict'], V.SETUP_FAIL)
-        self.assertIn('did not start', rows['G-90']['reason'])
-        self.assertEqual(rows['G-91']['verdict'], V.PASS)
-
 
 class Breakage(World):
-    def test_a_row_whose_assertion_failed_stays_fail_when_a_runner_is_lost_and_another_error_is_setup_fail(self):
-        def lost(t):
-            t.base.watch_runner(mock.Mock(lease_end=None, **{'gone.return_value': 'linuxpool-2 does not answer over ssh'}))
-            if t.test.id == 'G-90':
-                with t.step('exec'):
-                    t.check(False, 'the peer said no')
-            raise RuntimeError('ssh: connection timed out')
-        self.row('G-90', lost)
-        self.row('G-91', lost)
-        code, rows, cell = self.go(['G-90', 'G-91'])
-        self.assertEqual((rows['G-90']['verdict'], rows['G-91']['verdict']), (V.FAIL, V.SETUP_FAIL))
-        self.assertIn('linuxpool-2', rows['G-90']['runner_gone'])
-        self.assertIn('the peer said no', rows['G-90']['reason'])
-        self.assertIn('linuxpool-2', rows['G-91']['runner_gone'])
 
     def test_a_row_that_breaks_the_fixture_makes_the_later_rows_setup_fail_naming_it(self):
         ran = []
@@ -366,125 +297,8 @@ class Plan(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'no cells'):
             plan.group_cells(meta.collect(), ['G-01'], [P.LINUX])
 
-    def test_the_estimate_counts_what_grouping_saves(self):
-        tests = meta.collect()
-        groups, own = plan.group_cells(tests, ['G-10', 'G-11', 'G-14'], [P.LINUX], 3)
-        result = plan.estimate(groups, own, (8, 12), roots=[])
-        self.assertEqual((result['today']['cells'], result['grouped']['cells']), (9, 6), 'presence and pair, x3')
-        self.assertLess(result['grouped']['installs'], result['today']['installs'])
-        self.assertLess(result['grouped']['accounts'], result['today']['accounts'])
-        text = plan.render(groups, own, (8, 12), roots=[])
-        self.assertIn('wall, real pools', text)
-        self.assertIn('wall, 8 jobs', text)
-        self.assertIn('longest cell', text)
-
-    def test_measured_takes_the_median_of_pass_cells_and_never_a_setup_fail(self):
-        directory = Path(tempfile.mkdtemp())
-        rows = [{'id': 'G-10', 'platform': 'linux', 'seconds': s, 'verdict': v}
-                for s, v in ((100, 'PASS'), (300, 'PASS'), (900, 'FAIL'), (5000, 'SETUP-FAIL'))]
-        (directory / 'results.json').write_text(json.dumps(rows))
-        self.assertEqual(plan.measured([directory])[('G-10', 'linux')][0], 200)
-
 
 class Schedule(unittest.TestCase):
-    def cell(self, seconds, jobs='linux', hosts=None, accounts=1):
-        return {'seconds': seconds, 'jobs': jobs, 'hosts': hosts if hosts is not None else {'linux': 1}, 'accounts': accounts}
-
-    def test_sign_ups_are_spaced_so_the_last_cell_waits_for_its_turn(self):
-        cells = [self.cell(600, hosts={}) for _ in range(5)]
-        run = plan.simulate(cells, {'total': 99}, pools={'linux': 1}, spacing=8)
-        self.assertEqual(run['ramp'], 4 * 8, 'one egress address: the fifth sign-up starts 32 s after the first')
-        self.assertEqual(run['wall'], 4 * 8 + 600)
-
-    def test_sign_ups_are_spaced_per_egress_address_not_globally(self):
-        cells = [self.cell(600, hosts={}) for _ in range(5)]
-        self.assertEqual(plan.simulate(cells, {'total': 99}, pools={'linux': 80}, spacing=8)['ramp'], 0,
-                         'five hosts are five addresses: nobody waits')
-        run = plan.simulate(cells, {'total': 99}, pools={'linux': 2}, spacing=8)
-        self.assertEqual(run['ramp'], 2 * 8, 'two addresses take two sign-ups per spacing: the fifth starts at 16 s')
-
-    def test_a_platform_ramp_does_not_wait_for_another_platforms_sign_ups(self):
-        cells = [self.cell(600, 'windows', {}) for _ in range(3)] + [self.cell(600, hosts={}) for _ in range(3)]
-        run = plan.simulate(cells, {'total': 99}, pools={'linux': 3, 'windows': 1}, spacing=8)
-        self.assertEqual(run['ramp'], 2 * 8, 'Windows: third sign-up on one address waits 16 s; Linux: three addresses wait 0')
-
-    def test_a_platform_job_limit_queues_its_cells_and_no_other(self):
-        cells = [self.cell(600, 'windows'), self.cell(600, 'windows'), self.cell(600, 'linux')]
-        run = plan.simulate(cells, {'by': {'windows': 1}}, pools={'linux': 9}, spacing=0, terms={})
-        self.assertEqual(run['wall'], 1200, 'the second Windows cell waits for the first; the Linux one does not')
-
-    def test_a_pool_that_is_full_holds_the_next_cell_back(self):
-        cells = [self.cell(600, hosts={'linux': 3}), self.cell(600, hosts={'linux': 3}), self.cell(100, hosts={'linux': 1})]
-        run = plan.simulate(cells, {'total': 99}, pools={'linux': 4}, spacing=0, terms={})
-        self.assertEqual(run['wall'], 1200, '3 + 3 hosts do not fit 4: the second waits')
-
-    def test_a_leased_pool_has_no_host_before_it_is_up_and_none_a_cell_would_outlive(self):
-        cells = [self.cell(1500) for _ in range(3)]
-        run = plan.simulate(cells, {'total': 99}, pools={'linux': 1}, spacing=0, terms={'linux': (3420, 1200, 1800)})
-        # host 1 is up at 1200 and dies at 4620: cells at 1200 and 2700 (1920 s left, over the take and 1500 + 300); at 4200
-        # it has 420 left, so it is ended and host 2 is up at 5400
-        self.assertEqual((run['ramp'], run['wall']), (5400, 5400 + 1500))
-
-    def test_a_host_below_the_take_lease_gets_no_cell_and_is_replaced(self):
-        cells = [self.cell(600), self.cell(600)]
-        run = plan.simulate(cells, {'by': {'linux': 1}}, pools={'linux': 1}, spacing=0, terms={'linux': (3420, 1200, 1800)})
-        # the second cell at 1800 finds 2820 s left (over the take of 1800): same host
-        self.assertEqual(run['wall'], 1200 + 600 + 600)
-        cells = [self.cell(1200), self.cell(600)]
-        run = plan.simulate(cells, {'by': {'linux': 1}}, pools={'linux': 1}, spacing=0, terms={'linux': (3420, 1200, 1800)})
-        # at 2400 the host has 2220 left: still takes the 600 s cell
-        self.assertEqual(run['wall'], 1200 + 1200 + 600)
-        cells = [self.cell(1800), self.cell(600)]
-        run = plan.simulate(cells, {'by': {'linux': 1}}, pools={'linux': 1}, spacing=0, terms={'linux': (3420, 1200, 1800)})
-        # at 3000 the host has 1620 left, under the take: it is ended, the next one is up at 4200
-        self.assertEqual(run['wall'], 4200 + 600)
-
-    def test_cells_packed_on_one_leased_host_run_at_once(self):
-        cells = [self.cell(600, hosts={'linux': 0.5}) for _ in range(2)] + [self.cell(600, hosts={'linux': 0.6})]
-        run = plan.simulate(cells, {'total': 99}, pools={'linux': 1}, spacing=0, terms={'linux': (3420, 1200, 1800)})
-        self.assertEqual(run['wall'], 1200 + 600 + 600, 'two halves share the host; 0.6 more waits for them')
-
-    def test_the_circlepool_lease_is_the_circleci_hour_and_its_queue(self):
-        self.assertEqual(plan.LEASES['circlepool'], (57 * 60, 20 * 60))
-        with mock.patch.object(plan.P, 'LINUX_POOL', 'circlepool'), \
-                mock.patch.dict(plan.POOL_KEYS, {'circlepool': 'linux'}, clear=False):
-            self.assertEqual(plan.leases()['linux'], plan.LEASES['circlepool'] + (30 * 60,), 'hold 10 + take margin 20 min')
-
-    def test_a_cell_that_gets_one_pool_but_not_the_other_gives_back_only_its_own_hosts(self):
-        terms = {'linux': (3420, 1200, 1800), 'macos': (7200, 1200, 2400)}
-        cells = [self.cell(600, 'macos', {'macos': 1, 'linux': 1}), self.cell(600, 'macos', {'macos': 1, 'linux': 1}),
-                 self.cell(500, 'macos', {'macos': 2})]
-        run = plan.simulate(cells, {'total': 99}, pools={'linux': 1, 'macos': 2}, spacing=0, terms=terms)
-        # the second cell gets a Mac at 1200 but no Linux host and gives its Mac back, not the first cell's: the 2-Mac
-        # cell waits for both (2400), it does not start at 1200 on a Mac the first cell holds
-        self.assertEqual(run['wall'], 2400 + 500)
-
-    def test_a_cell_wanting_more_hosts_than_the_pool_has_ends(self):
-        run = plan.simulate([self.cell(600, hosts={'linux': 2})], {'total': 99}, pools={'linux': 1}, spacing=0,
-                            terms={'linux': (3420, 1200, 1800)})
-        self.assertEqual(run['wall'], 1200 + 600)
-
-    def test_a_replacement_host_is_used_the_moment_it_is_up(self):
-        terms = {'linux': (3420, 1200, 1800), 'windows': (7200, 0, 0)}
-        cells = [self.cell(7000, 'windows', {'windows': 1}), self.cell(1500), self.cell(1500), self.cell(1500)]
-        run = plan.simulate(cells, {'total': 99}, pools={'linux': 1, 'windows': 1}, spacing=0, terms=terms)
-        # Linux host 1 (up 1200, dies 4620) runs cells at 1200 and 2700 and is ended at 4200; host 2 is up at 5400 while
-        # the Windows cell still runs (to 7000): the third Linux cell starts at 5400, not when the Windows cell ends
-        self.assertEqual(run['ramp'], 5400)
-
-    def test_a_cell_longer_than_any_host_lives_still_runs(self):
-        run = plan.simulate([self.cell(4000)], {'total': 99}, pools={'linux': 1}, spacing=0, terms={'linux': (3420, 1200, 1800)})
-        self.assertEqual(run['wall'], 1200 + 4000)
-
-    def test_a_cell_that_cannot_fit_is_listed_with_its_reason(self):
-        own = [(fake_test('G-90', None), P.LINUX, 1)]
-        cells = [{'seconds': 4000, 'why': 'one long row'}]
-        with mock.patch.dict(plan.ROWS, {'G-90': plan.Row(plan.OWN, 'one long row')}):
-            found = plan.cells_over([], own, cells, plan.LIMIT)
-        self.assertEqual([(label, seconds, why[:8]) for label, seconds, why in found],
-                         [('G-90 linux #1', 4000, 'one row:')])
-        self.assertIn('one long row', found[0][2])
-
     def test_a_group_is_split_into_cells_that_each_fit_the_limit(self):
         tests = [fake_test(f'G-9{n}', None) for n in range(5)]
         steps = {f'G-9{n}/linux': {'steps': 600, 'n': 1} for n in range(5)}
@@ -499,35 +313,16 @@ class Schedule(unittest.TestCase):
             alone = plan.pack(tests[:1], P.LINUX, 60)
         self.assertEqual([[t.id for t in rows] for rows in alone], [['G-90']], 'a row that does not fit is a cell of its own')
 
-    def test_a_row_without_measured_steps_costs_a_tenth_of_what_the_golden_run_took_or_its_timeout(self):
+    def test_a_row_without_measured_steps_costs_a_tenth_of_its_timeout(self):
         test = fake_test('G-91', None)
         with mock.patch.object(plan, 'step_times', lambda: {'rows': {}, 'signup': 0, 'login': 0, 'install': {}}):
-            self.assertEqual(plan.row_steps(test, P.LINUX, {('G-91', P.LINUX): (1000, 1)})[0], 100)
             self.assertEqual(plan.row_steps(test, P.LINUX)[0], 6)
         with mock.patch.object(plan, 'step_times', lambda: {'rows': {'G-91/windows': {'steps': 40}}, 'signup': 0, 'login': 0,
                                                             'install': {}}):
             self.assertEqual(plan.row_steps(test, P.LINUX)[0], 40, 'the same row on another platform')
 
-    def test_the_first_wave_is_the_hosts_the_first_cells_hold(self):
-        own = [(fake_test('G-90', None, needs=('account', 'devices:2')), P.LINUX, 1),
-               (fake_test('G-91', None, needs=('account', 'devices:1')), P.LINUX, 1)]
-        with mock.patch.dict('os.environ', {'E2E_PACK': '0'}):  # whole hosts
-            wave = plan.wave(own, 1)
-            self.assertEqual(list(wave), ['linuxpool'])
-            self.assertGreaterEqual(wave['linuxpool'], 2)
-            self.assertGreater(plan.wave(own, 2)['linuxpool'], wave['linuxpool'])
 
-    def test_the_first_wave_wants_a_browser_only_when_one_of_its_cells_opens_one(self):
-        with_browser = (fake_test('G-90', None, needs=('account', 'devices:1')), P.LINUX, 1)
-        plain = (fake_test('G-91', None, needs=('devices:1',)), P.LINUX, 1)
-        self.assertTrue(plan.wants_browser([plain, with_browser], 2))
-        self.assertFalse(plan.wants_browser([plain, with_browser], 1), 'the browser cell is not in the first wave')
-        self.assertFalse(plan.wants_browser([plain], 1))
 
-    def test_pool_sizes_come_from_the_pool_scripts(self):
-        sizes = plan.pool_sizes()
-        self.assertEqual(sorted(sizes), ['browser', 'linux', 'macos', 'modal', 'windows'])
-        self.assertTrue(all(isinstance(count, int) and count > 0 for count in sizes.values()), sizes)
 
 
 class Launch(unittest.TestCase):

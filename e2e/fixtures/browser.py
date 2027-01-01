@@ -1,4 +1,4 @@
-"""t.browser(): Playwright drivers (suites/golden/browser/*.mjs) on a claimed Linux pool runner, never on the
+"""t.browser(): Playwright drivers (suites/golden/browser/*.mjs) on a claimed Linux machine, never on the
 controller.
 
 One runner per cell, claimed through fixtures/devices.py, holds everything the cell's browsers and accounts need
@@ -203,7 +203,7 @@ class BrowserHost:
 
     def stage(self):
         files = [(path.name, path) for path in sorted(DRIVERS.glob('*.mjs'))] \
-            + [(name, config.DEVICE_SMOKE / name) for name in SHARED]
+            + [(name, config.CHECKS / name) for name in SHARED]
 
         def make():
             packed = io.BytesIO()

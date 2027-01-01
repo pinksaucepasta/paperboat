@@ -1,5 +1,5 @@
 """The operator API of the configured test environment, for the row that sets the client update floor
-(G-64; F14-07). Ported from the deleted device-smoke update_floor.py's Operator and region_drain.Operator:
+(G-64; F14-07). Ported from the former update_floor.py's Operator and region_drain.Operator:
 the credential file (email, password, authenticator key on lines 1-3, mode 600, never printed) signs in
 here, in the cell process on the controller; the password never crosses a command line. The API origin is
 the run's configured one (`config.api_url()`), never a name of its own.
@@ -31,8 +31,7 @@ def totp(secret, offset=0, now=None):
 
 def credential_path():
     """The operator credential file: $E2E_OPERATOR_CRED / SMOKE_OPERATOR_CRED, else the smoke default."""
-    return Path(config.setting('E2E_OPERATOR_CRED', 'SMOKE_OPERATOR_CRED',
-                               default='~/.config/paperboat-dev/operator-cred')).expanduser()
+    return Path(config.setting('E2E_OPERATOR_CRED')).expanduser()
 
 
 class Refused(Exception):

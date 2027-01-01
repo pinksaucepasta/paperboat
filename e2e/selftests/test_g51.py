@@ -1,4 +1,4 @@
-"""G-51 (billing edge cases by wrapping tools/device-smoke/fixture_checks.py): receipt and step-log mapping, what the smoke is given,
+"""G-51 (billing edge cases by wrapping checks/fixture_checks.py): receipt and step-log mapping, what the smoke is given,
 that a real subprocess is run and interrupted as asked, claim order and which step fails for which smoke result. The smoke's own
 logic is not tested here."""
 import contextlib
@@ -17,7 +17,7 @@ from e2e.core import config, meta, platforms as P, verdict as V
 from e2e.fixtures import build, smoke_g51 as smoke
 from e2e.suites.golden import g51_billing_edges as g51
 
-SMOKE = config.DEVICE_SMOKE
+SMOKE = config.CHECKS
 
 
 def result(check, ok=True, rows=(), detail='', receipt=True):
@@ -110,9 +110,9 @@ class Given(unittest.TestCase):
 
     def test_the_smoke_gets_the_cells_host_build_results_and_the_sandbox_names_only(self):
         with mock.patch.dict(os.environ, self.ENV):
-            env = smoke.environment('linuxpool-3', '/b/pb-linux-arm64', '/r/smoke', 'g51abc')
+            env = smoke.environment('linux-3', '/b/pb-linux-arm64', '/r/smoke', 'g51abc')
         self.assertEqual((env['SMOKE_FIXTURE_HOST'], env['SMOKE_FIXTURE_PB'], env['SMOKE_RESULTS_DIR']),
-                         ('linuxpool-3', '/b/pb-linux-arm64', '/r/smoke'))
+                         ('linux-3', '/b/pb-linux-arm64', '/r/smoke'))
         self.assertEqual((env['SMOKE_STRIPE_SANDBOX_HOST'], env['SMOKE_STRIPE_SANDBOX_KEY_FILE']), ('sandbox.example.test', '/keys/sandbox'))
         self.assertEqual((env['SMOKE_CONSOLE_ORIGIN'], env['SMOKE_OPERATOR_API'], env['SMOKE_PW_CHROMIUM']),
                          ('https://console.example.test', 'https://api.example.test', '/opt/chromium'))
@@ -171,14 +171,14 @@ class Subprocess(unittest.TestCase):
         self.directory.mkdir()
         (self.directory / smoke.SCRIPT).write_text(FAKE)
         self.logged = []
-        env = dict(os.environ, SMOKE_FIXTURE_HOST='linuxpool-9', SMOKE_FIXTURE_PB='/b/pb', SMOKE_RESULTS_DIR=str(self.results))
+        env = dict(os.environ, SMOKE_FIXTURE_HOST='linux-9', SMOKE_FIXTURE_PB='/b/pb', SMOKE_RESULTS_DIR=str(self.results))
         self.runner = smoke.Runner(self.logged.append, env, self.results, time.monotonic() + 3000, self.directory, parallel=2)
 
     def test_a_pass_receipt_and_its_steps(self):
         got = self.runner.run('ok', 30)
         self.assertTrue(got.ok)
         self.assertEqual([r.step for r in got.rows], ['one', 'two'])
-        self.assertIn('host linuxpool-9 pb /b/pb', self.logged[0])
+        self.assertIn('host linux-9 pb /b/pb', self.logged[0])
 
     def test_a_fail_receipt_is_a_failed_result_with_the_failed_step(self):
         got = self.runner.run('bad', 30)
@@ -229,8 +229,8 @@ class FakeT:
 
     def device(self, role='target'):
         self.events.append(('device', role))
-        host = SimpleNamespace(alias='linuxpool-9', run=self.run_on_host)
-        return SimpleNamespace(host=host, label='fixtures-linux-linuxpool-9', binary_for_host=lambda manifest: Path('/b/pb-linux-arm64'))
+        host = SimpleNamespace(alias='linux-9', run=self.run_on_host)
+        return SimpleNamespace(host=host, label='fixtures-linux-linux-9', binary_for_host=lambda manifest: Path('/b/pb-linux-arm64'))
 
     def run_on_host(self, command, timeout=0):
         self.host_commands.append(command)
@@ -308,7 +308,7 @@ class Body(unittest.TestCase):
         steps = [what for kind, what in t.events if kind == 'step']
         self.assertEqual(len(steps), len(g51.CHECKS) + len(g51.SEAT_CHANGES) + 1)
         self.assertTrue(any(s.startswith('PL-35') for s in steps))
-        self.assertEqual(FakeRunner.env['SMOKE_FIXTURE_HOST'], 'linuxpool-9')
+        self.assertEqual(FakeRunner.env['SMOKE_FIXTURE_HOST'], 'linux-9')
 
     def test_a_failed_smoke_check_fails_only_its_own_step(self):
         results = all_good()

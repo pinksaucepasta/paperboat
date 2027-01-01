@@ -1,4 +1,4 @@
-"""Server, edge and relay logs for the seconds of a cell, through the read-only rehearsal tool. A stream the tool
+"""Server, edge and relay logs for the seconds of a cell, through the operator's read-only log tool. A stream the tool
 could not read is said so, in the cell's log, its notes and window.txt: an empty file must not look like a quiet
 node.
 
@@ -19,9 +19,9 @@ from e2e.core import verdict as V
 from e2e.core import config
 from e2e.fixtures import build
 
-TOOL = Path.home() / 'bin' / 'pb-rehearsal-ro'
-# the nodes that serve the rehearsal, by the tool's names
-EDGES = tuple(config.get_setting('rehearsal_edges', []))
+# a program of the server's operator that prints logs, and the names it knows the edge and relay nodes by (e2e/README.md)
+TOOL = os.environ.get('E2E_SERVER_TOOL', '')
+EDGES = tuple(name for name in os.environ.get('E2E_SERVER_EDGES', '').split(',') if name)
 PAD = 15  # seconds either side of the cell: the window is [since - PAD, until + PAD], both ends inclusive
 
 _TS_ISO = re.compile(rb'(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2}):(\d{2})(?:\.\d+)?(Z|[+-]\d{2}:?\d{2})?')
@@ -136,8 +136,8 @@ def collect(t, directory, since, until, key=''):
     relay stream (redacted, windowed, uncapped) and tracker-events.json plain as before: one JSON document for the
     window, with no line stamps to window by, read as JSON by a person searching a support ref in it."""
     window = [stamp(since - PAD), stamp(until + PAD)]
-    if not TOOL.is_file():
-        said = f'{TOOL} is not on this controller; window {window}'
+    if not Path(TOOL).is_file():
+        said = f'E2E_SERVER_TOOL names no program on this computer; window {window}'
         (directory / 'server-logs.txt').write_text(f'NOT COLLECTED: {said}\n')
         t.note('logs_not_collected' + key, said)
         return
