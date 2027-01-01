@@ -66,5 +66,5 @@ func switchToExit(ctx context.Context, client, server netip.AddrPort, direct []s
 		return err
 	}
 	defer guard.Close()
-	return guard.SwitchReader(ctx, client, server, keep)
+	return guard.SwitchReader(ctx, client, server, keep, ownPACRead.Load() == client.String())
 }

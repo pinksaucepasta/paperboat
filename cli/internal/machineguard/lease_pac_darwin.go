@@ -5,16 +5,11 @@ package machineguard
 import (
 	"context"
 	"fmt"
-	"net"
-	"net/http"
-	"net/netip"
 	"os"
 	"path/filepath"
-	"strconv"
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/privateproxyconfig"
-	"github.com/pinksaucepasta/paperboat/shared/httpaccess"
 	"github.com/pinksaucepasta/paperboat/shared/safego"
 )
 
@@ -27,34 +22,11 @@ func leaseProxyManager(stateDir string, runner privateproxyconfig.CommandRunner)
 // startLeasePAC serves the PAC endpoint and points the system auto-proxy at it while a user has a PAC. A failure is not fatal: machine
 // names keep working, private temporary tunnels stay unrouted. The setting survives a guard restart.
 func (g *guardServer) startLeasePAC(ctx context.Context) func() {
-	listener, err := net.Listen("tcp", net.JoinHostPort("127.0.0.1", strconv.Itoa(LeasePACPort)))
+	server, err := g.serveLeasePAC()
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "private temporary tunnel PAC endpoint unavailable: %v\n", err)
 		return func() {}
 	}
-	owner := func(r *http.Request) (uint32, error) {
-		conn, _ := r.Context().Value(leaseConnKey{}).(net.Conn)
-		if conn == nil {
-			return 0, errAttributionNotFound
-		}
-		tuple, err := clientTuple(conn)
-		if err != nil {
-			return 0, err
-		}
-		return attributeOwner(tuple, platformLookupOwners)
-	}
-	server := &http.Server{
-		Handler: httpaccess.Wrap(httpaccess.Options{Server: "tunnel_pac", FailuresOnly: true}, g.switchReaders(owner, g.leasePACHandler(owner))),
-		ConnContext: func(ctx context.Context, c net.Conn) context.Context {
-			return context.WithValue(ctx, leaseConnKey{}, c)
-		},
-		ReadHeaderTimeout: 5 * time.Second,
-		IdleTimeout:       10 * time.Second,
-	}
-	go func() {
-		defer safego.Report()
-		_ = server.Serve(listener)
-	}()
 	stopProxy, err := g.startSystemProxy()
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "Safari and other programs on the system's networking do not use private tunnels and the exit node: %v\n", err)
@@ -114,35 +86,6 @@ func (g *guardServer) startLeasePAC(ctx context.Context) func() {
 		stopProxy()
 		_ = server.Close()
 	}
-}
-
-type leaseConnKey struct{}
-
-// switchReaders is next, and the switch of the program that read the PAC while its connection is still open.
-func (g *guardServer) switchReaders(owner func(*http.Request) (uint32, error), next http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		next.ServeHTTP(w, r)
-		armed := g.armed()
-		if len(armed) == 0 {
-			return
-		}
-		reader, err := owner(r)
-		if err != nil {
-			return
-		}
-		if reader == 0 {
-			g.switchWebKit()
-			return
-		}
-		uid := strconv.FormatUint(uint64(reader), 10)
-		due, ok := armed[uid]
-		client, clientErr := netip.ParseAddrPort(r.RemoteAddr)
-		server := netip.AddrPortFrom(netip.AddrFrom4([4]byte{127, 0, 0, 1}), LeasePACPort)
-		if !ok || clientErr != nil {
-			return
-		}
-		_ = EndDirect(uid, client, server, due.keep) // notes its failure
-	})
 }
 
 // removeLeaseProxy restores the system auto-proxy setting from before Paperboat set it.

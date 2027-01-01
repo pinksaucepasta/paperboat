@@ -128,6 +128,8 @@ type request struct {
 	// node was turned on ("switch"); Keep are the networks that stay direct (EndDirect).
 	Reader []netip.AddrPort `json:"reader,omitempty"`
 	Keep   []netip.Prefix   `json:"keep,omitempty"`
+	// Self: the reader is hostd itself, which registers the PAC next ("tunnel_pac").
+	Self bool `json:"self,omitempty"`
 }
 type response struct {
 	TCPListeners []TCPListener      `json:"tcp_listeners,omitempty"`

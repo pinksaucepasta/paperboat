@@ -83,7 +83,7 @@ type guardServer struct {
 	certificates    map[controlConn]map[string]cachedCertificate
 	private         privateDomains
 	leasePAC        []registeredPAC           // oldest first
-	pacChanged      chan struct{}             // holds one: what a user is served changed (announceLeasePAC); macOS only
+	pacChanged      chan struct{}             // holds one: what a user is served changed (announceLeasePAC); nil on Windows
 	switches        map[string]armedSwitch    // by uid; macOS only
 	systemProxy     func(uid, address string) // set while the guard's proxy serves (SystemPAC): ends uid's connections to another proxy than address ("" is directly); macOS only
 	sshSources      map[int]*sshSource        // managed SSH connections by their source port on 127.0.0.1 (macOS)
@@ -663,8 +663,10 @@ func (g *guardServer) handle(ctx context.Context, conn controlConn, uid string, 
 	case "tunnel_pac":
 		return nil, g.setLeasePAC(conn, in.PAC)
 	case "switch":
-		if runtime.GOOS == "darwin" { // the request's reader is hostd: the programs read the PAC here
-			return nil, g.armSwitch(uid, in.Keep)
+		if runtime.GOOS != "windows" { // hostd read the PAC to register it: the programs read it here
+			if err := g.armSwitch(uid, in.Keep); err != nil || runtime.GOOS == "darwin" || in.Self {
+				return nil, err
+			}
 		}
 		if len(in.Reader) != 2 || usermode.Enabled() {
 			return nil, errors.New("invalid exit node switch")

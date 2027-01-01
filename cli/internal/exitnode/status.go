@@ -80,7 +80,7 @@ func (s Status) OnThisComputer(browser, socks5 string) Status {
 	case browserOther:
 		s.Line = "Web browsing does not go through " + s.Machine + ": this computer already uses another proxy setting (yours or your company's), and Paperboat leaves it in place. Turn that setting off to use the exit node."
 	case browserNoDesktop:
-		s.Line = "Web browsing does not go through " + s.Machine + " by itself: Paperboat found no desktop session whose proxy it can set (GNOME, Ubuntu and similar desktops)."
+		s.Line = "Web browsing does not go through " + s.Machine + " by itself: Paperboat found no graphical session of yours on this computer."
 	default:
 		s.Line = "Web browsing does not go through " + s.Machine + " yet: the system proxy is not set. If this lasts longer than a minute, run `pb daemon restart`."
 	}

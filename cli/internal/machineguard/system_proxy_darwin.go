@@ -6,7 +6,6 @@ import (
 	"context"
 	"errors"
 	"io"
-	"maps"
 	"net"
 	"net/http"
 	"net/http/httputil"
@@ -346,6 +345,12 @@ func (g *guardServer) switchProxied(uid string, tuple socketTuple) {
 	}
 }
 
+// switchSystem is the switch for the system's own reader of the PAC.
+func (g *guardServer) switchSystem() bool {
+	g.switchWebKit()
+	return true
+}
+
 // switchWebKit switches the web pages on the system's own browser engine once the system has read the PAC for them: one that is
 // quiet makes no new connection.
 func (g *guardServer) switchWebKit() {
@@ -378,16 +383,6 @@ func webKitPrograms(uid string) ([]programRun, error) {
 		}
 	}
 	return runs, nil
-}
-
-// armed is the users' exit nodes turned on a moment ago whose PAC is registered.
-func (g *guardServer) armed() map[string]armedSwitch {
-	g.mu.Lock()
-	defer g.mu.Unlock()
-	maps.DeleteFunc(g.switches, func(_ string, s armedSwitch) bool { return time.Now().After(s.until) })
-	due := maps.Clone(g.switches)
-	maps.DeleteFunc(due, func(_ string, s armedSwitch) bool { return s.pac == "" })
-	return due
 }
 
 // proxyOf is the proxy of uid's daemon; "" with known set while that daemon is away: uid's programs are refused, not sent

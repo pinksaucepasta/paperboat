@@ -118,36 +118,41 @@ void main() {
     }
   });
 
-  testWidgets('wallpaper colours are offered where the OS has them and applied', (
-    tester,
-  ) async {
-    DynamicColorTestingUtils.setMockDynamicColors(
-      corePalette: SampleCorePalettes.green,
-    );
-    final models = await pumpApp(tester, FakeCore());
-    expect(scaffoldColor(tester), brandScheme(Brightness.light).surface);
-    final brandPrimary = Theme.of(tester.element(find.byType(Scaffold).first))
-        .colorScheme
-        .primary;
+  testWidgets(
+    'wallpaper colours are offered where the OS has them and applied',
+    (tester) async {
+      DynamicColorTestingUtils.setMockDynamicColors(
+        corePalette: SampleCorePalettes.green,
+      );
+      final models = await pumpApp(tester, FakeCore());
+      expect(scaffoldColor(tester), brandScheme(Brightness.light).surface);
+      final brandPrimary = Theme.of(tester.element(find.byType(Scaffold).first))
+          .colorScheme
+          .primary;
 
-    await openSettings(tester);
-    expect(find.text('Use wallpaper colors'), findsOneWidget);
-    await tester.tap(find.text('Use wallpaper colors'));
-    await settle(tester);
-    expect(models.settings.dynamicColor, isTrue);
-    expect(
-      Theme.of(tester.element(find.byType(Scaffold).first)).colorScheme.primary,
-      isNot(brandPrimary),
-    );
+      await openSettings(tester);
+      expect(find.text('Use wallpaper colors'), findsOneWidget);
+      await tester.tap(find.text('Use wallpaper colors'));
+      await settle(tester);
+      expect(models.settings.dynamicColor, isTrue);
+      expect(
+        Theme.of(tester.element(find.byType(Scaffold).first))
+            .colorScheme
+            .primary,
+        isNot(brandPrimary),
+      );
 
-    await tester.tap(find.text('Use wallpaper colors'));
-    await settle(tester);
-    expect(models.settings.dynamicColor, isFalse);
-    expect(
-      Theme.of(tester.element(find.byType(Scaffold).first)).colorScheme.primary,
-      brandPrimary,
-    );
-  });
+      await tester.tap(find.text('Use wallpaper colors'));
+      await settle(tester);
+      expect(models.settings.dynamicColor, isFalse);
+      expect(
+        Theme.of(tester.element(find.byType(Scaffold).first))
+            .colorScheme
+            .primary,
+        brandPrimary,
+      );
+    },
+  );
 
   testWidgets('wallpaper colours are hidden where the OS has none', (
     tester,

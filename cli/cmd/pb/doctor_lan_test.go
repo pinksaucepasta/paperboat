@@ -26,7 +26,7 @@ func TestDoctorLANCheckSaysWhatGoesThroughTheProxy(t *testing.T) {
 		{name: "no exit node", browser: privateproxyconfig.BrowserOther, status: doctorpkg.StatusPass, summary: []string{"No exit node is in use"}},
 		{name: "set", browser: privateproxyconfig.BrowserPaperboat, routes: exit, status: doctorpkg.StatusPass, summary: []string{"go through your exit node"}},
 		{name: "company proxy", browser: privateproxyconfig.BrowserOther, routes: exit, status: doctorpkg.StatusWarning, summary: []string{"does not go through", "another proxy setting"}, recovery: "pb exit off"},
-		{name: "no desktop", browser: privateproxyconfig.BrowserNoDesktop, routes: exit, status: doctorpkg.StatusWarning, summary: []string{"does not go through"}, recovery: "GNOME-family desktop"},
+		{name: "no desktop", browser: privateproxyconfig.BrowserNoDesktop, routes: exit, status: doctorpkg.StatusWarning, summary: []string{"does not go through"}, recovery: "Log in to your desktop"},
 		{name: "not set yet", browser: privateproxyconfig.BrowserUnset, routes: exit, status: doctorpkg.StatusWarning, summary: []string{"not set"}, recovery: "pb daemon restart"},
 		{name: "unreadable", routes: exit, browserErr: errors.New("registry"), status: doctorpkg.StatusWarning, summary: []string{"could not be read"}, recovery: "pb daemon restart"},
 	}

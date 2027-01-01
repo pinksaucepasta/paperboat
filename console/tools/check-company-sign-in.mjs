@@ -234,6 +234,8 @@ for (const [who, email, href] of [
     },
     async (t) => {
       await visit(t.page, "/login/team/acme/callback?code=c&state=s")
+      // Signed out, the address is shown on a click only.
+      if (!email) await t.page.getByTitle("Show email").click()
       await t.page.getByText("ben@acme.test").waitFor()
       const link = t.page.getByRole("button", { name: "Sign in", exact: true })
       await t.page.waitForTimeout(300)

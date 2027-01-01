@@ -45,8 +45,8 @@ func doctorLANCheck(routes lanroute.Routes, routesErr error, browser privateprox
 		check.Summary = "Web browsing does not go through your exit node: this computer uses another proxy setting, which Paperboat leaves in place."
 		check.Recovery = "Turn that proxy setting off to use the exit node, or run `pb exit off`."
 	case browser == privateproxyconfig.BrowserNoDesktop:
-		check.Summary = "Web browsing does not go through your exit node: there is no desktop session whose proxy Paperboat can set."
-		check.Recovery = "Log in to a GNOME-family desktop session; Paperboat sets the proxy there within a minute."
+		check.Summary = "Web browsing does not go through your exit node: there is no graphical session of yours on this computer."
+		check.Recovery = "Log in to your desktop; Paperboat sets the proxy there within a minute."
 	default:
 		check.Summary = "Web browsing does not go through your exit node yet: the system proxy is not set."
 		check.Recovery = "Paperboat sets it within a minute. If it does not, run `pb daemon restart`."

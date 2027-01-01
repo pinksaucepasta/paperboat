@@ -171,7 +171,7 @@ func (c *Client) ReplacePrivateDomains(ctx context.Context, domains []string) er
 }
 
 // SwitchReader ends what this user's program at the client end of a connection has open straight to the internet (EndDirect).
-func (c *Client) SwitchReader(ctx context.Context, client, server netip.AddrPort, keep []netip.Prefix) error {
+func (c *Client) SwitchReader(ctx context.Context, client, server netip.AddrPort, keep []netip.Prefix, _ bool) error {
 	_, err := c.exchange(ctx, request{Operation: "switch", Reader: []netip.AddrPort{client, server}, Keep: keep})
 	return err
 }

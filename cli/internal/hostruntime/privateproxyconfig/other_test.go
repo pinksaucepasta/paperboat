@@ -68,69 +68,6 @@ func TestWindowsInstallReadsTheSettingBack(t *testing.T) {
 	}
 }
 
-type fakeGSettings struct {
-	mode, url string
-	writes    int
-}
-
-func (g *fakeGSettings) Run(_ context.Context, _ string, args ...string) ([]byte, error) {
-	line := strings.Join(args, " ")
-	switch {
-	case strings.Contains(line, "show-environment"):
-		return []byte("HOME=/home/u\n"), nil // logged out of the desktop: no XDG_CURRENT_DESKTOP
-	case strings.Contains(line, " writable "):
-		return []byte("true\n"), nil
-	case strings.Contains(line, " get ") && strings.HasSuffix(line, " mode"):
-		return []byte(g.mode + "\n"), nil
-	case strings.Contains(line, " get "):
-		return []byte(g.url + "\n"), nil
-	case strings.Contains(line, " set "):
-		g.writes++
-		if args[len(args)-2] == "mode" {
-			g.mode = args[len(args)-1]
-		} else {
-			g.url = args[len(args)-1]
-		}
-	}
-	return nil, nil
-}
-
-func TestLinuxLeavesAnotherProxyInPlaceAndUndoesWithoutADesktop(t *testing.T) {
-	desktop := "ubuntu:GNOME"
-	adapter := func(settings *fakeGSettings) *LinuxAdapter {
-		a := NewLinuxAdapter(settings, func(key string) string {
-			if key == "XDG_CURRENT_DESKTOP" {
-				return desktop
-			}
-			return ""
-		})
-		a.isBus = func(string) bool { return true }
-		return a
-	}
-	for name, settings := range map[string]*fakeGSettings{
-		"manual":      {mode: "'manual'", url: "''"},
-		"company PAC": {mode: "'auto'", url: "'http://wpad.example.test/proxy.pac'"},
-		"WPAD":        {mode: "'auto'", url: "''"},
-	} {
-		manager, _ := New(filepath.Join(t.TempDir(), "j"), adapter(settings))
-		if err := manager.Install(t.Context(), ownPAC); !errors.Is(err, ErrOtherProxy) || settings.writes != 0 {
-			t.Fatalf("%s: err=%v %+v", name, err, settings)
-		}
-	}
-	settings := &fakeGSettings{mode: "'none'", url: "'http://old.example.test/p.pac'"}
-	path := filepath.Join(t.TempDir(), "j")
-	manager, _ := New(path, adapter(settings))
-	if err := manager.Install(t.Context(), ownPAC); err != nil || settings.mode != "'auto'" {
-		t.Fatalf("install: %v %+v", err, settings)
-	}
-	// hostd crashed and the user logged out of the desktop: a new process still undoes it from the journal.
-	desktop = ""
-	manager, _ = New(path, adapter(settings))
-	if err := manager.Remove(t.Context()); err != nil || settings.mode != "'none'" || settings.url != "'http://old.example.test/p.pac'" {
-		t.Fatalf("remove: %v %+v", err, settings)
-	}
-}
-
 // A fixed company proxy counts too: macOS would use the PAC instead of it. Only its service is left alone.
 func TestMacLeavesAFixedProxyInPlace(t *testing.T) {
 	runner := &macMutationRunner{services: []macService{{Name: "Wi-Fi", Static: true}, {Name: "Ethernet"}}}

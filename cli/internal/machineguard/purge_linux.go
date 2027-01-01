@@ -11,6 +11,8 @@ import (
 	"os/exec"
 	"path/filepath"
 	"syscall"
+
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/privateproxyconfig"
 )
 
 // Purge removes what the machine guard leaves on the machine after paperboatd (which runs it in-process,
@@ -27,7 +29,9 @@ func Purge(ctx context.Context) error {
 		RuntimeDir: filepath.Dir(DefaultSocket()),
 		TrustDir:   "/usr/local/share/ca-certificates",
 		SweepDirs:  []string{"/usr/local/share/ca-certificates", "/etc/ssl/certs"},
-		Run:        runGuardPurgeCommand,
+
+		RemovePolicy: privateproxyconfig.RemoveBrowserPolicy,
+		Run:          runGuardPurgeCommand,
 	})
 }
 
@@ -38,7 +42,9 @@ type linuxPurge struct {
 	TrustDir   string
 	// SweepDirs are searched for owned trust files whose records are gone.
 	SweepDirs []string
-	Run       func(context.Context, string, ...string) ([]byte, error)
+	// RemovePolicy takes the exit node's setting from the browsers.
+	RemovePolicy func() error
+	Run          func(context.Context, string, ...string) ([]byte, error)
 }
 
 func purgeLinux(ctx context.Context, p linuxPurge) error {
@@ -62,6 +68,9 @@ func purgeLinux(ctx context.Context, p linuxPurge) error {
 		result = errors.Join(result, err, removeBrowserDomainSelection(p.StateDir))
 	} else if !os.IsNotExist(err) {
 		result = errors.Join(result, err)
+	}
+	if p.RemovePolicy != nil {
+		result = errors.Join(result, p.RemovePolicy())
 	}
 	// The default-deny table outlives a stopped guard by design (no gap at a restart); a purge removes it.
 	if _, err := p.Run(ctx, "nft", "list", "table", "inet", guardTable); err == nil {

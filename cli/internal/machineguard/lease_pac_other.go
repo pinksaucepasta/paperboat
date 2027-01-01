@@ -1,8 +1,8 @@
-//go:build !darwin
+//go:build !darwin && !linux
 
 package machineguard
 
 import "context"
 
-// Only macOS has a system-wide auto-proxy setting the guard owns.
+// Windows has one auto-proxy setting per user, which hostd sets.
 func (g *guardServer) startLeasePAC(context.Context) func() { return func() {} }
