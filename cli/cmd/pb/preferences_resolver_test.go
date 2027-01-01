@@ -99,7 +99,7 @@ func TestPreferenceShortcutExpansionIsArgvOnlyAndPreservesDash(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []string{"ssh", "mac", ";rm -rf /", "--", "--json"}
+	want := []string{"ssh", "mac", "--", ";rm -rf /", "--", "--json"}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("got=%q want=%q", got, want)
 	}
