@@ -445,6 +445,24 @@ func (m chooserModel) top() []string {
 	if subtitle != "" {
 		lines = append(lines, wrapStyled(styles.subtitle.Render, subtitle, m.width, 3)...)
 	}
+	return append(lines, m.listed()...)
+}
+
+// listed is Options.Lines, as many as leave the rows their room.
+func (m chooserModel) listed() []string {
+	all := m.options.Lines
+	shown := len(all)
+	if room := min(12, max(3, m.height-len(m.choices.items)-8)); shown > room {
+		shown = room - 1
+	}
+	styles := stylesForContext(m.options.Context)
+	var lines []string
+	for _, line := range all[:shown] {
+		lines = append(lines, styles.subtitle.Render(truncateLine(SanitizeText(line), m.width)))
+	}
+	if more := len(all) - shown; more > 0 {
+		lines = append(lines, styles.subtitle.Render(truncateLine(fmt.Sprintf("and %d more", more), m.width)))
+	}
 	return lines
 }
 

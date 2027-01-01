@@ -4,7 +4,7 @@ Set a status-bar preference
 
 ### Synopsis
 
-Set one status-bar preference by key and value. Preview the result before using it in a full-screen terminal application.
+Set one status-bar preference by key and value. Preview the result before using it in a full-screen terminal application. privacy true hides machine and session names (terminal title too), credits and storage, for example while you share your screen.
 
 The status bar is rendered by the interactive terminal client. Preferences affect local presentation and do not change remote sessions. Use preview to inspect the result before relying on a theme or width setting.
 

@@ -6,18 +6,23 @@ import (
 	"os"
 	"slices"
 
+	"github.com/pinksaucepasta/paperboat/cli/internal/config"
 	"github.com/pinksaucepasta/paperboat/cli/internal/preferences"
 	"github.com/pinksaucepasta/paperboat/shared/selector"
 	"github.com/spf13/cobra"
 )
 
-// preferenceDraft is the local preference file being edited in Settings: changes stay in
-// the draft until Save changes, and leaving with unsaved changes asks first.
+// preferenceDraft is what Settings edits: the local preference file and the status bar of the CLI
+// configuration. Changes stay in the draft until Save.
 type preferenceDraft struct {
 	path          string
 	revision      string
 	original, doc preferences.Document
 	loadErr       error
+	replace       bool // the invalid preference file is to be replaced even with nothing else changed
+	configPath    string
+	savedBar, bar config.StatusBarConfig
+	barErr        error // the configuration could not be read: only the Status bar screen needs it
 }
 
 func openPreferenceDraft(c *cobra.Command) (*preferenceDraft, error) {
@@ -46,12 +51,59 @@ func openPreferenceDraft(c *cobra.Command) (*preferenceDraft, error) {
 		}
 		original = preferences.Default()
 	}
-	return &preferenceDraft{path: path, revision: revision, original: original, doc: preferences.Clone(original), loadErr: loadErr}, nil
+	d := &preferenceDraft{path: path, revision: revision, original: original, doc: preferences.Clone(original), loadErr: loadErr, replace: loadErr != nil, configPath: configPathFlag(c)}
+	cfg, err := config.Load(d.configPath)
+	if err != nil {
+		d.barErr = err
+		return d, nil
+	}
+	d.savedBar, d.bar = cfg.StatusBar, cfg.StatusBar
+	return d, nil
 }
 
-func (d *preferenceDraft) dirty() bool { return d.loadErr != nil || preferenceDirty(d.original, d.doc) }
+func (d *preferenceDraft) preferenceLines() []string {
+	lines := preferenceChanges(d.original, d.doc)
+	if d.loadErr != nil && (d.replace || len(lines) > 0) {
+		lines = append([]string{"Invalid preference file: replaced"}, lines...)
+	}
+	return lines
+}
+
+// changes is what Save would change, one line each. Empty means there is nothing to save.
+func (d *preferenceDraft) changes() []string {
+	return append(d.preferenceLines(), statusBarChanges(d.savedBar, d.bar)...)
+}
+
+func (d *preferenceDraft) discard() {
+	d.doc, d.bar, d.replace = preferences.Clone(d.original), d.savedBar, false
+}
 
 func (d *preferenceDraft) save() error {
+	if len(d.preferenceLines()) > 0 {
+		if err := d.savePreferences(); err != nil {
+			return err
+		}
+	}
+	if len(statusBarChanges(d.savedBar, d.bar)) == 0 {
+		return nil
+	}
+	// Read again: other settings in this file may have changed since Settings opened.
+	cfg, err := config.Load(d.configPath)
+	if err != nil {
+		return err
+	}
+	cfg.StatusBar = d.bar
+	if err = cfg.Validate(); err != nil {
+		return err
+	}
+	if err = cfg.Save(); err != nil {
+		return err
+	}
+	d.savedBar = d.bar
+	return nil
+}
+
+func (d *preferenceDraft) savePreferences() error {
 	err := preferences.Validate(d.doc)
 	if err == nil {
 		err = validatePreferencesCommands(newRootCommand(), d.doc)
@@ -72,8 +124,10 @@ func (d *preferenceDraft) save() error {
 
 func settingsItems(c *cobra.Command, draft *preferenceDraft) []selector.Item {
 	var items []selector.Item
-	if draft.dirty() {
-		items = append(items, selector.Item{ID: "save", Title: "Save changes", Description: "Save your appearance, shortcut and layout changes", Action: true})
+	if len(draft.changes()) > 0 {
+		items = append(items,
+			selector.Item{ID: "save", Title: "Save changes", Action: true},
+			selector.Item{ID: "discard", Title: "Discard changes", Description: "Go back to what is saved", Action: true})
 	}
 	workspace, _ := effectiveWorkspace(c)
 	return append(items,
@@ -88,6 +142,14 @@ func settingsItems(c *cobra.Command, draft *preferenceDraft) []selector.Item {
 	)
 }
 
+func settingsMenu(c *cobra.Command, draft *preferenceDraft) selector.Options {
+	options := selector.Options{Context: c.Context(), Title: "Settings", Subtitle: "Preferences are local to this computer", Items: settingsItems(c, draft), Stdin: os.Stdin, Output: c.ErrOrStderr()}
+	if changes := draft.changes(); len(changes) > 0 {
+		options.Subtitle, options.Lines = "Not saved yet:", changes
+	}
+	return options
+}
+
 // actionHomeSettings is the one Settings screen: account, workspace, local preferences
 // (appearance, shortcuts, keys, home layout) and CLI configuration.
 func actionHomeSettings(c *cobra.Command) error {
@@ -98,43 +160,70 @@ func actionHomeSettings(c *cobra.Command) error {
 	if err != nil {
 		return err
 	}
-	parentCtx := c.Context()
-	defer func() { c.SetContext(preferences.WithContext(parentCtx, draft.original)) }()
 	end := selector.BeginScreen(c.ErrOrStderr())
 	defer end()
+	return runSettings(c, draft)
+}
+
+func runSettings(c *cobra.Command, draft *preferenceDraft) error {
+	parentCtx := c.Context()
+	defer func() { c.SetContext(preferences.WithContext(parentCtx, draft.original)) }()
 	for {
 		c.SetContext(preferences.WithContext(parentCtx, draft.doc))
-		subtitle := "Preferences are local to this computer"
-		if draft.dirty() {
-			subtitle = "Unsaved changes · Esc asks before discarding"
-		}
-		choice, err := selector.Choose(selector.Options{Context: c.Context(), Title: "Settings", Subtitle: subtitle, Items: settingsItems(c, draft), Stdin: os.Stdin, Output: c.ErrOrStderr()})
-		if interactiveCanceled(err) || errors.Is(err, selector.ErrInterrupted) {
-			if !draft.dirty() {
-				return nil
+		choice, err := homeDependenciesOf(parentCtx).menu(settingsMenu(c, draft))
+		if err == nil {
+			err = runSettingsItem(c, draft, choice.Item.ID)
+			if !errors.Is(err, selector.ErrInterrupted) {
+				if err != nil && !interactiveCanceled(err) {
+					if displayErr := showHomeFailure(c, err); displayErr != nil {
+						return displayErr
+					}
+				}
+				continue
 			}
-			yes, confirmErr := preferenceConfirm(c, "Discard unsaved changes?", "Your saved preferences stay as they are.")
-			if confirmErr != nil && !interactiveCanceled(confirmErr) {
-				return confirmErr
-			}
-			if yes {
-				draft.doc = preferences.Clone(draft.original)
-				return nil
-			}
-			continue
-		}
-		if err != nil {
+		} else if !interactiveCanceled(err) && !errors.Is(err, selector.ErrInterrupted) {
 			return err
+		} else {
+			err = nil // Esc or Ctrl+C on Settings itself
 		}
-		if err = runSettingsItem(c, draft, choice.ID); errors.Is(err, selector.ErrInterrupted) {
+		leave, leaveErr := leaveSettings(c, draft)
+		if leaveErr != nil {
+			return leaveErr
+		}
+		if leave {
 			return err
-		}
-		if err != nil && !interactiveCanceled(err) {
-			if displayErr := showHomeFailure(c, err); displayErr != nil {
-				return displayErr
-			}
 		}
 	}
+}
+
+// leaveSettings asks what to do with unsaved changes. False means the person stays in Settings.
+func leaveSettings(c *cobra.Command, draft *preferenceDraft) (bool, error) {
+	changes := draft.changes()
+	if len(changes) == 0 {
+		return true, nil
+	}
+	choice, err := homeDependenciesOf(c.Context()).menu(selector.Options{Context: c.Context(), Title: "Save your changes?", Lines: changes, Selected: "save", Back: "keep editing", Stdin: os.Stdin, Output: c.ErrOrStderr(), Items: []selector.Item{
+		{ID: "save", Title: "Save"}, {ID: "discard", Title: "Discard"}, {ID: "keep", Title: "Keep editing"},
+	}})
+	if interactiveCanceled(err) || errors.Is(err, selector.ErrInterrupted) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	switch choice.Item.ID {
+	case "save":
+		if err = draft.save(); err != nil {
+			return false, showHomeFailure(c, err)
+		}
+		selector.SetNotice("Settings saved")
+	case "discard":
+		draft.discard()
+		selector.SetNotice("Changes discarded")
+	default:
+		return false, nil
+	}
+	return true, nil
 }
 
 func runSettingsItem(c *cobra.Command, draft *preferenceDraft, id string) error {
@@ -144,6 +233,10 @@ func runSettingsItem(c *cobra.Command, draft *preferenceDraft, id string) error 
 			return err
 		}
 		selector.SetNotice("Settings saved")
+		return nil
+	case "discard":
+		draft.discard()
+		selector.SetNotice("Changes discarded")
 		return nil
 	case "account":
 		return actionHomeAccount(c)
@@ -165,7 +258,10 @@ func runSettingsItem(c *cobra.Command, draft *preferenceDraft, id string) error 
 	case "sync":
 		return actionHomeConfigSync(c)
 	case "status-bar":
-		return actionHomeStatusBar(c)
+		if draft.barErr != nil {
+			return draft.barErr
+		}
+		return actionHomeStatusBar(c, &draft.bar)
 	case "advanced":
 		return actionHomeConfig(c)
 	}

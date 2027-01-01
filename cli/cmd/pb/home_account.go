@@ -105,60 +105,59 @@ func actionHomeConfig(command *cobra.Command) error {
 	}
 }
 
-func actionHomeStatusBar(command *cobra.Command) error {
-	for {
-		cfg, err := config.Load(configPathFlag(command))
-		if err != nil {
-			return err
-		}
-		choice, err := chooseHomeAction(command, "Status bar", []selector.Item{
-			{ID: "mode", Title: "Mode", Description: cfg.StatusBar.Mode},
-			{ID: "fullscreen", Title: "Full-screen applications", Description: cfg.StatusBar.Fullscreen},
-			{ID: "theme", Title: "Theme", Description: cfg.StatusBar.Theme},
-			{ID: "privacy", Title: "Privacy", Description: onOff(cfg.StatusBar.Privacy)},
-			{ID: "title", Title: "Terminal title", Description: onOff(cfg.StatusBar.TerminalTitle)},
-			{ID: "reset", Title: "Restore defaults", Description: "Reset all status-bar preferences"},
-		})
-		if err != nil {
-			return err
-		}
-		switch choice.ID {
-		case "mode":
-			cfg.StatusBar.Mode, err = chooseValue(command, "Status bar mode", cfg.StatusBar.Mode, []string{"auto", "on", "off"})
-		case "fullscreen":
-			cfg.StatusBar.Fullscreen, err = chooseValue(command, "Full-screen applications", cfg.StatusBar.Fullscreen, []string{"hide", "show"})
-		case "theme":
-			cfg.StatusBar.Theme, err = chooseValue(command, "Status bar theme", cfg.StatusBar.Theme, []string{"terminal", "dark", "light", "mono"})
-		case "privacy":
-			cfg.StatusBar.Privacy = !cfg.StatusBar.Privacy
-		case "title":
-			cfg.StatusBar.TerminalTitle = !cfg.StatusBar.TerminalTitle
-		case "reset":
-			cfg.StatusBar = config.DefaultStatusBarConfig()
-		}
-		if errors.Is(err, selector.ErrCanceled) {
-			continue
-		}
-		if err != nil {
-			return err
-		}
-		if err := cfg.Save(); err != nil {
-			return err
-		}
+// statusBarPrivacyNote says what the privacy setting hides; the command help says the same.
+const statusBarPrivacyNote = "machine and session names (terminal title too), credits and storage, for example while you share your screen"
+
+func statusBarItems(bar config.StatusBarConfig) []selector.Item {
+	mode := map[string]string{"auto": "shown when the terminal can draw it", "on": "same as auto: shown when the terminal can draw it", "off": "no status bar"}
+	fullscreen := map[string]string{"hide": "the bar goes away while an app such as vim or htop fills the screen", "show": "the bar stays while an app such as vim or htop fills the screen"}
+	theme := map[string]string{"terminal": "your terminal's own colors", "dark": "light text on black", "light": "black text on white", "mono": "no colors"}
+	title := "the window title stays as it is"
+	if bar.TerminalTitle {
+		title = "the window title names the machine and session"
+	}
+	return []selector.Item{
+		{ID: "mode", Title: "Mode", Description: bar.Mode + " · " + mode[bar.Mode]},
+		{ID: "fullscreen", Title: "Full-screen applications", Description: bar.Fullscreen + " · " + fullscreen[bar.Fullscreen]},
+		{ID: "theme", Title: "Theme", Description: bar.Theme + " · " + theme[bar.Theme]},
+		{ID: "privacy", Title: "Hide private details", Description: onOff(bar.Privacy) + " · " + statusBarPrivacyNote},
+		{ID: "title", Title: "Terminal title", Description: onOff(bar.TerminalTitle) + " · " + title},
+		{ID: "reset", Title: "Restore defaults", Description: "Reset all status-bar preferences"},
 	}
 }
 
-func chooseValue(command *cobra.Command, title, current string, values []string) (string, error) {
-	items := make([]selector.Item, 0, len(values))
-	for _, value := range values {
-		description := ""
-		if value == current {
-			description = "Current"
+// actionHomeStatusBar edits the status bar of the Settings draft.
+func actionHomeStatusBar(command *cobra.Command, bar *config.StatusBarConfig) error {
+	for {
+		choice, err := chooseHomeAction(command, "Status bar", statusBarItems(*bar))
+		if err != nil {
+			return err
 		}
-		items = append(items, selector.Item{ID: value, Title: value, Description: description})
+		var value string
+		switch choice.ID {
+		case "mode":
+			if value, err = preferencePick(command, "Status bar mode", []string{"auto", "on", "off"}, bar.Mode); err == nil {
+				bar.Mode = value
+			}
+		case "fullscreen":
+			if value, err = preferencePick(command, "Full-screen applications", []string{"hide", "show"}, bar.Fullscreen); err == nil {
+				bar.Fullscreen = value
+			}
+		case "theme":
+			if value, err = preferencePick(command, "Status bar theme", []string{"terminal", "dark", "light", "mono"}, bar.Theme); err == nil {
+				bar.Theme = value
+			}
+		case "privacy":
+			bar.Privacy = !bar.Privacy
+		case "title":
+			bar.TerminalTitle = !bar.TerminalTitle
+		case "reset":
+			*bar = config.DefaultStatusBarConfig()
+		}
+		if err != nil && !interactiveCanceled(err) {
+			return err
+		}
 	}
-	choice, err := selector.Choose(selector.Options{Title: title, Items: items, Selected: current, Stdin: os.Stdin, Context: command.Context(), Output: command.ErrOrStderr()})
-	return choice.ID, err
 }
 
 func onOff(value bool) string {

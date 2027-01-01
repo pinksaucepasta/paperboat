@@ -201,6 +201,7 @@ type Options struct {
 	HeaderAction string // what a click on the header does
 	Title        string
 	Subtitle     string
+	Lines        []string // under the subtitle, one line each; those that do not fit are counted
 	Items        []Item
 	Empty        string
 	Stdin        *os.File

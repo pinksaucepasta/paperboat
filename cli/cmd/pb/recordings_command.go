@@ -144,7 +144,7 @@ func recordingsKeyReplace(c *command.Context) error {
 	if !ok {
 		return errors.New("replacing the key requires CLI command context")
 	}
-	if err := confirmMutation(parent, "", "Replace the recording key of "+team+"?"); err != nil {
+	if err := confirmMutation(parent, "", "Replace the recording key of "+team+"? New recordings use the new key; older recordings stay readable."); err != nil {
 		return err
 	}
 	vault, err := envDependenciesOf(parent.Context()).passwordVault(parent)

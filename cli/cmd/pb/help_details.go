@@ -102,7 +102,7 @@ var commandHelpDetails = map[string]string{
 	"pb config status-bar":                    "Inspect, set, preview, or reset local status-bar preferences. These settings affect interactive terminal display and do not modify remote shell state. Preview renders the bar at a width without connecting.",
 	"pb config status-bar preview":            "Render the current status bar at the requested width without opening a remote session. Use it to check truncation and theme choices before connecting.",
 	"pb config status-bar reset":              "Restore the built-in status-bar preferences. This only changes local presentation and leaves account, terminal sessions, and remote configuration intact.",
-	"pb config status-bar set":                "Set one status-bar preference by key and value. Preview the result before using it in a full-screen terminal application.",
+	"pb config status-bar set":                "Set one status-bar preference by key and value. Preview the result before using it in a full-screen terminal application. privacy true hides " + statusBarPrivacyNote + ".",
 	"pb config status-bar show":               "Show the effective status-bar settings, including defaults and local overrides. This is read-only and does not attach to a session.",
 	"pb config unassign":                      "Remove a repository assignment from the selected machine. The repository and its content remain; the confirmation names the local synchronization change. Check pb config status afterwards to confirm the assignment is gone.",
 	"pb config unset":                         "Put one key of pb config set back to its default: server, ssh-target-port, telemetry, agent-skill or route. Unsetting server does not revoke the current account session.",

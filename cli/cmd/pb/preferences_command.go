@@ -1,7 +1,6 @@
 package main
 
 import (
-	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -25,7 +24,7 @@ func customizationCommand() *cobra.Command {
 	root := &cobra.Command{Use: "customize", Short: "Import, check or reset local shortcuts, command defaults and appearance", Args: commandArgs(cobra.NoArgs), RunE: func(c *cobra.Command, _ []string) error { return c.Help() }}
 	root.Long = `Local shortcuts, command defaults, themes, accent colors, keybindings,
 list density, home order and visibility, favorite actions, columns and tunnel panels.
-Edit them with pb config. In the editor, changes stay in a draft until Save changes; leaving a changed draft offers discard.
+Edit them with pb config. In the editor, changes stay in a draft until Save changes; leaving a changed draft asks whether to save it.
 Preferences are stored alongside the selected CLI config in a .preferences.json file.
 They are local only and are not synchronized to the account.
 
@@ -197,12 +196,6 @@ func preferencePick(c *cobra.Command, title string, values []string, current str
 	choice, err := chooseHomeAction(c, title, items)
 	return choice.ID, err
 }
-func preferenceDirty(a, b preferences.Document) bool {
-	x, _ := json.Marshal(a)
-	y, _ := json.Marshal(b)
-	return !bytes.Equal(x, y)
-}
-
 func sortedPreferenceNames[T any](values map[string]T) []string {
 	names := make([]string, 0, len(values))
 	for name := range values {

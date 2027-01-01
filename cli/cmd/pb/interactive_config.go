@@ -633,7 +633,11 @@ func reviewConfigConflictsInteractive(command *cobra.Command, client *api.Client
 		}
 		args := []string{"config", "conflict", "compare", machineID, selected.ID}
 		if action.ID != "compare" {
-			approved, err := prompt.Confirm(prompt.ConfirmOptions{Context: command.Context(), Title: "Resolve " + selected.ID, Description: "Keep the " + action.ID + " version?", Stdin: os.Stdin, Output: command.ErrOrStderr()})
+			question := "Keep this machine's version? At the next sync it replaces the repository's version."
+			if action.ID == "repository" {
+				question = "Use the repository's version? At the next sync it replaces the file on this machine."
+			}
+			approved, err := prompt.Confirm(prompt.ConfirmOptions{Context: command.Context(), Title: "Resolve " + selected.ID, Description: question, Stdin: os.Stdin, Output: command.ErrOrStderr()})
 			if err != nil {
 				return err
 			}
