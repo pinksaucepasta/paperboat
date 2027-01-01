@@ -197,6 +197,8 @@ func (h *workflowAcceptanceHarness) event(name string) bool {
 func (h *workflowAcceptanceHarness) serveControlPlane(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
 	switch {
+	case r.Method == http.MethodGet && r.URL.Path == "/v1/domains":
+		_, _ = w.Write([]byte(verifiedTestDomain))
 	case r.Method == http.MethodPost && r.URL.Path == "/v1/tunnels":
 		if h.event("control.tunnel.create") {
 			w.WriteHeader(499)
