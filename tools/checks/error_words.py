@@ -144,7 +144,7 @@ def main():
                 if source.read() != text:
                     stale.append(path)
         if stale:
-            sys.exit(f"{', '.join(stale)} out of date: run python3 tools/checks/error-words.py and review the diff")
+            sys.exit(f"{', '.join(stale)} out of date: run python3 tools/checks/error_words.py and review the diff")
         return
     for path, text in outputs.items():
         with open(path, "w", encoding="ascii") as out:

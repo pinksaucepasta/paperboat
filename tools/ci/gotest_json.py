@@ -3,7 +3,7 @@
 
 Prints each failing test's output and the package result lines; with --verbose (a narrowed -run) it prints
 everything, as `go test -v` does, so `--- PASS: TestName` lines stay in the CI log. The saved events feed
-tools/ci/skip-audit.py. Exit status is go test's: use `set -o pipefail`.
+tools/ci/skip_audit.py. Exit status is go test's: use `set -o pipefail`.
 """
 import argparse
 import json

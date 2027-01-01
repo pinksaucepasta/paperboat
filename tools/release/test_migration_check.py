@@ -1,3 +1,5 @@
+"""migration_check.py: which migrations may run before the switch.
+Run: python3 tools/release/test_migration_check.py"""
 import unittest
 
 import migration_check as mc

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Direct checks of production for a deploy, run by the machine that deploys (release.py, gated-deploy.py): no canary and no probe
+"""Direct checks of production for a deploy, run by the machine that deploys (release.py, gated_deploy.py): no canary and no probe
 device takes part. They reuse the status probe's checks (tools/release/status_report.py):
   - the configured pages (the API's readiness, a public read, the console, the release metadata);
   - every managed relay, asked at its own address: the key the database names for it, and the relay's own answer;

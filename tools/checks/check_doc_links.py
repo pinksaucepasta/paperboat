@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Fails when a relative link in a tracked Markdown file points at a missing file, or when a package has no README with the
-headings CONTRIBUTING.md names.
+headings CONTRIBUTING.md names, or when a static copy of the brand mark differs from brand/.
 
 Usage: tools/checks/check_doc_links.py          (run by tools/ci/job.sh policy)
 
@@ -76,6 +76,18 @@ def without_headings(files: dict[str, str]) -> list[str]:
     return found
 
 
+def brand_copies(root: Path) -> list[str]:
+    """The files that cannot import from brand/ and so carry a copy of the mark."""
+    found = []
+    if (root / "docs/site/favicon.svg").read_bytes() != (root / "brand/public/favicon.svg").read_bytes():
+        found.append("docs/site/favicon.svg: differs from brand/public/favicon.svg; copy that file")
+    mark = re.search(r'boatPath =\s*"([^"]+)"', (root / "brand/src/brand.ts").read_text())[1]
+    for copy in ("docs/site/logo/light.svg", "docs/site/logo/dark.svg", "console/app/icon.svg", "admin/app/icon.svg"):
+        if mark not in (root / copy).read_text():
+            found.append(f"{copy}: its boat is not boatPath of brand/src/brand.ts")
+    return found
+
+
 def main() -> int:
     names = subprocess.run(["git", "-C", str(REPO), "ls-files", "-z", "--cached", "--others", "--exclude-standard", "*.md"],
                            capture_output=True, check=True).stdout.decode().split("\0")
@@ -89,7 +101,11 @@ def main() -> int:
     if unlike:
         print("Package READMEs (CONTRIBUTING.md, Where things go):")
         print("\n".join("  " + p for p in unlike))
-    if problems or unlike:
+    copies = brand_copies(REPO)
+    if copies:
+        print("Copies of the brand mark:")
+        print("\n".join("  " + p for p in copies))
+    if problems or unlike or copies:
         return 1
     print(f"OK: relative links resolve in {len(files)} Markdown files")
     return 0

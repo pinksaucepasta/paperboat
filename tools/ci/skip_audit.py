@@ -5,7 +5,7 @@ A test that skips in one step (no PostgreSQL DSN, not root, no PgBouncer) is fin
 same run executes it (pass or fail). A test that only ever skipped must match a line of the allowlist,
 which names the job that runs it instead (another workflow, the device smoke suite); otherwise this fails.
 
-Usage: skip-audit.py ALLOWLIST BASELINE EVENTS.jsonl...   (files written by tools/ci/gotest-json.py --save)
+Usage: skip_audit.py ALLOWLIST BASELINE EVENTS.jsonl...   (files written by tools/ci/gotest_json.py --save)
 Allowlist lines: `REGEX<TAB>RUNS IN`, matched against "package Test/sub: skip reason". # starts a comment.
 Baseline lines: `package Test/sub`, the never-run tests known when the audit started. It is a ratchet: a new
 never-run test fails, and so does a baselined test that runs now (remove its line), so the list only shrinks.

@@ -1,4 +1,3 @@
-#!/bin/sh
 # Sourced by release-rehearsal.sh: a throwaway privileged systemd container with the packages a stock server image has.
 #   needs: docker (command, may be "sudo docker"), base image, optional platform, container name, work dir
 #   provides: fresh_host_up, inside (run a shell command as root)

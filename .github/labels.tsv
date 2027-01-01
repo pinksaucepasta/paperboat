@@ -14,6 +14,8 @@ area: relay	1d76db	The relay for connections that cannot be direct.
 area: edge	1d76db	The edge for tunnels.
 area: self-hosting	1d76db	Running your own Paperboat with pbh.
 area: docs-site	1d76db	The documentation site.
+area: site	1d76db	The marketing site, the status page and the brand files.
+area: shared	1d76db	Code that more than one program uses.
 area: ci	1d76db	Builds, tests and releases.
 system: linux	5319e7	Happens on Linux.
 system: macos	5319e7	Happens on macOS.

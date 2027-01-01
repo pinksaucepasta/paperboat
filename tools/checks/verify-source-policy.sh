@@ -1,4 +1,5 @@
 #!/bin/sh
+# Fails on source the project does not allow (the searches below say what).
 # usage: tools/checks/verify-source-policy.sh <module>
 set -eu
 . "$(dirname -- "$0")/verify-lib.sh"

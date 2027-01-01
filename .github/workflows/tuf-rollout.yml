@@ -47,43 +47,13 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          python3 - <<'PY'
-          import os
-          from urllib.parse import urlsplit
-
-          release = os.environ.get('RELEASE_URL', '')
-          parsed = urlsplit(release)
-          if (
-              not release
-              or release != release.strip()
-              or any(char.isspace() for char in release)
-              or parsed.scheme != 'https'
-              or not parsed.hostname
-              or parsed.username
-              or parsed.password
-              or parsed.query
-              or parsed.fragment
-              or parsed.port not in (None, 443)
-              or parsed.path != '/tuf'
-          ):
-              raise SystemExit('PAPERBOAT_DEFAULT_RELEASE_URL must be an HTTPS URL using the exact /tuf path')
-          host = os.environ.get('RELEASE_HOST', '')
-          if not host or host != host.strip() or any(char.isspace() for char in host) or '/' in host or ':' in host:
-              raise SystemExit('PAPERBOAT_RELEASE_HOST must be a canonical SSH host name or IPv4 address')
-          PY
+          python3 ../tools/release/validate_endpoints.py release host >/dev/null
       - name: Configure protected release origin identity
         env:
           PAPERBOAT_RELEASE_SSH_KEY: ${{ secrets.PAPERBOAT_RELEASE_SSH_KEY }}
           PAPERBOAT_RELEASE_KNOWN_HOSTS: ${{ secrets.PAPERBOAT_RELEASE_KNOWN_HOSTS }}
         shell: bash
-        run: |
-          set -euo pipefail
-          test -n "$PAPERBOAT_RELEASE_SSH_KEY" || { echo 'PAPERBOAT_RELEASE_SSH_KEY is required' >&2; exit 1; }
-          test -n "$PAPERBOAT_RELEASE_KNOWN_HOSTS" || { echo 'PAPERBOAT_RELEASE_KNOWN_HOSTS is required' >&2; exit 1; }
-          install -d -m 0700 "$HOME/.ssh"
-          printf '%s\n' "$PAPERBOAT_RELEASE_SSH_KEY" > "$HOME/.ssh/paperboat-release"
-          printf '%s\n' "$PAPERBOAT_RELEASE_KNOWN_HOSTS" > "$HOME/.ssh/known_hosts"
-          chmod 0600 "$HOME/.ssh/paperboat-release" "$HOME/.ssh/known_hosts"
+        run: bash ../tools/release/origin-identity.sh
       - name: Fetch and validate production TUF root and online signer
         env:
           PAPERBOAT_TUF_ONLINE_KEY: ${{ secrets.PAPERBOAT_TUF_ONLINE_KEY }}

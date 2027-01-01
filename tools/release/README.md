@@ -55,7 +55,7 @@ python3 tools/release/release.py <version>                                   # t
 python3 tools/release/direct_checks.py ~/.config/paperboat-release/release.json   # only the checks, changes nothing
 ```
 
-`gated-deploy.py` deploys a server or an edge alone with the same checks and the same rollback.
+`gated_deploy.py` deploys a server or an edge alone with the same checks and the same rollback.
 
 ## Test it
 
@@ -75,13 +75,14 @@ sends the results to the [status page](../../status/README.md).
 | Path | What |
 |---|---|
 | `release.py`, `release_chain.py` | the deploy steps and the phases around them |
-| `gated-deploy.py`, `check-edges.sh` | the deploy of one server or edge |
+| `gated_deploy.py`, `check-edges.sh` | the deploy of one server or edge |
 | `direct_checks.py`, `status_report.py`, `host_report.py` | what is checked and where it is reported |
 | `migration_check.py`, `main_commit.py` | refuse an unsafe migration, and a commit that is not on main |
 | `release-rehearsal.sh`, `fresh-host.sh` | the rehearsal and its throwaway node |
 | `skew.sh`, `api_compat.py` | the previous release against the new one |
 | `check_fleet_deployed.py` | every public version endpoint reports the new commit |
 | `release-version.sh`, `console-sourcemaps.sh` | the version format, the web apps' source maps |
+| `check-candidate-set.sh`, `create-github-release.sh`, `sign-checksums.sh`, `add-file-schemas.sh`, `upload-release-assets.sh`, `verify-release-assets.sh`, `origin-identity.sh`, `validate_endpoints.py` | steps of `release.yml` (and the TUF workflows) that more than one job runs |
 
 ## Licence
 

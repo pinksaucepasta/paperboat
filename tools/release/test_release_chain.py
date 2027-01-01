@@ -1,3 +1,5 @@
+"""release_chain.py: the phases of a release and resuming them.
+Run: python3 tools/release/test_release_chain.py"""
 import json, subprocess, tempfile, unittest
 from pathlib import Path
 

@@ -1,4 +1,5 @@
 #!/bin/sh
+# Builds the module's binaries twice and fails when the two builds differ.
 # usage: tools/checks/verify-reproducible-builds.sh <module>   (cli: VERSION, COMMIT and PROTOCOL_VERSION required; or server)
 set -eu
 . "$(dirname -- "$0")/verify-lib.sh"

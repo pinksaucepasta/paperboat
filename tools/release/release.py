@@ -33,7 +33,7 @@ import direct_checks  # noqa: E402
 import host_report  # noqa: E402
 import main_commit  # noqa: E402
 
-_spec = importlib.util.spec_from_file_location("gate", HERE / "gated-deploy.py")
+_spec = importlib.util.spec_from_file_location("gate", HERE / "gated_deploy.py")
 gate = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(gate)
 

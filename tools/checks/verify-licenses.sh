@@ -1,4 +1,5 @@
 #!/bin/sh
+# Fails when a dependency of the module has a licence the project may not ship.
 # usage: tools/checks/verify-licenses.sh <module>   (cli or server)
 set -eu
 . "$(dirname -- "$0")/verify-lib.sh"

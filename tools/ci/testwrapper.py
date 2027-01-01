@@ -3,7 +3,7 @@
 
   testwrapper.py [--save FILE] [--verbose] go test [go test arguments]
 
-Runs the command with -json and prints what plain `go test` would print (tools/ci/gotest-json.py). A test that fails runs
+Runs the command with -json and prints what plain `go test` would print (tools/ci/gotest_json.py). A test that fails runs
 again ALONE, in its own package, up to MAX_RETRIES times and RETRY_BUDGET seconds (at least MIN_RETRIES; RETRY_TOTAL
 seconds for all retries of the run), or stops once it fails identically MAX_EQUAL_FAILURES times. The run fails either way: the retry only tells a test that always fails from
 one that fails sometimes. The second is FLAKY: named in the summary, written to $PB_FLAKY_DIR/flaky.jsonl
@@ -11,7 +11,7 @@ one that fails sometimes. The second is FLAKY: named in the summary, written to 
 is retried or excused: a build error, a package that fails without a failing test (TestMain, a race outside any test), a
 panic or a timeout (the tests after it never ran), or output this script cannot account for, all fail the run as go test did.
 
---save appends every -json event, including the retries', to FILE (for tools/ci/skip-audit.py). -v, -bench, -list and
+--save appends every -json event, including the retries', to FILE (for tools/ci/skip_audit.py). -v, -bench, -list and
 --verbose print all output. -c and -fuzz run go test unchanged (a fuzz failure writes its input to testdata; there is
 nothing to rerun). Run it from the directory go test would run in.
 """
@@ -28,7 +28,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 # cli-root-tests.sh runs this under sudo: a root-owned __pycache__ in the tree would break the next sync or checkout.
 sys.dont_write_bytecode = True
-spec = importlib.util.spec_from_file_location('gotest_json', HERE / 'gotest-json.py')
+spec = importlib.util.spec_from_file_location('gotest_json', HERE / 'gotest_json.py')
 gotest_json = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(gotest_json)
 

@@ -1,5 +1,4 @@
-#!/usr/bin/env python3
-"""How a deploy of ours ended, posted to the status Worker (status/README.md "Problems"): tools/release/release.py and gated-deploy.py
+"""How a deploy of ours ended, posted to the status Worker (status/README.md "Problems"): tools/release/release.py and gated_deploy.py
 call report_deploy. It is signed with the deploy key, which can write this one row and nothing else."""
 import hashlib
 import hmac

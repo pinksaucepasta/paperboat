@@ -23,7 +23,7 @@ func (e servedError) Unwrap() error { return e.error }
 const servedExitCode = 4
 
 // skewRefusal is pbh declining to run a server older than a post-deployment migration that ran, without a passing
-// schema-skew check: nothing changed. pbh exits skewRefusedExitCode, so tools/release/gated-deploy.py keeps the new server
+// schema-skew check: nothing changed. pbh exits skewRefusedExitCode, so tools/release/gated_deploy.py keeps the new server
 // and asks for a roll-forward instead of reporting a failed rollback.
 type skewRefusal struct{ commandError }
 

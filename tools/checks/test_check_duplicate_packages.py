@@ -1,3 +1,5 @@
+"""check_duplicate_packages.py: identical Go packages in two modules are reported.
+Run: python3 tools/checks/test_check_duplicate_packages.py"""
 import os, tempfile, unittest
 import check_duplicate_packages as c
 

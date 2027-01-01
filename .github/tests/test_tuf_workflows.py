@@ -157,7 +157,7 @@ class TUFWorkflowSignerTest(unittest.TestCase):
                                RELEASE_VERSION=tag, RELEASE_SOURCE_SHA=source,
                                GITHUB_REPOSITORY=repository, PAPERBOAT_GITHUB_REPOSITORY=configured,
                                GH_CALLS=str(calls))
-            result = subprocess.run(["bash", "-c", step["run"]], env=environment,
+            result = subprocess.run(["bash", "-c", step["run"]], cwd=ROOT / "cli", env=environment,
                                     capture_output=True, timeout=10)
             self.assertEqual(result.returncode, 0, "qualified immutable tag cannot create its release")
             recorded = [json.loads(line) for line in calls.read_text().splitlines()]
@@ -179,7 +179,7 @@ class TUFWorkflowSignerTest(unittest.TestCase):
                 (artifacts / name).write_bytes(b"qualified product bytes")
             environment = dict(os.environ, RUNNER_TEMP=str(directory))
             def validate():
-                return subprocess.run(["bash", "-c", step["run"]], env=environment,
+                return subprocess.run(["bash", "-c", step["run"]], cwd=ROOT / "cli", env=environment,
                                       capture_output=True, timeout=10).returncode
             self.assertEqual(validate(), 0, "release binaries cannot reach signing")
             (artifacts / products[0]).unlink()

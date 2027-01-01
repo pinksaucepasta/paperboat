@@ -64,6 +64,8 @@ class AndroidRelease(unittest.TestCase):
             steps = self.jobs[name]["steps"]
             self.assertTrue(any(s.get("with", {}).get("name") == "paperboat-candidate-android" for s in steps), name)
             sign = next(s["run"] for s in steps if s.get("name") == "Sign SHA256SUMS with the release key")
+            self.assertEqual(sign, "bash ../tools/release/sign-checksums.sh")
+            sign = (ROOT / "tools/release/sign-checksums.sh").read_text()
             sign = sign.replace("sh tools/sign-release-assets.sh", "sh cli/tools/sign-release-assets.sh")
             for installer in ("install.sh", "install.ps1"):
                 sign = sign.replace(f" tools/{installer}", f" installers/{installer}")

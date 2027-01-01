@@ -128,7 +128,7 @@ class Chain:
     def deploy_phase(self):
         sha, v = self.state["sha"], self.v
         self.state.pop("deploy_exit", None)
-        if self.git("rev-parse", "HEAD") != sha:  # the deploy's own code (migration_check.py, gated-deploy.py) must be the release commit's
+        if self.git("rev-parse", "HEAD") != sha:  # the deploy's own code (migration_check.py, gated_deploy.py) must be the release commit's
             raise Refused(f"this checkout is not at the release commit {sha}: git checkout --detach {sha}, then run this command again")
         images = {}
         with tempfile.TemporaryDirectory() as d:  # pbh takes an image only by its content: the digests the tag's run pushed
