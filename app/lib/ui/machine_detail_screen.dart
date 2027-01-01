@@ -52,8 +52,6 @@ class _Detail extends StatefulWidget {
   State<_Detail> createState() => _DetailState();
 }
 
-const _filesTab = 4;
-
 class _DetailState extends State<_Detail> with SingleTickerProviderStateMixin {
   late final TabController _tabs = TabController(length: 4, vsync: this)
     ..addListener(() => setState(() {}));
@@ -115,8 +113,10 @@ class _DetailState extends State<_Detail> with SingleTickerProviderStateMixin {
   }
 
   Future<void> _send() async {
-    // The transfer's progress is on the Files tab.
-    if (await sendFilesTo(context, _m) && mounted) _tabs.animateTo(_filesTab);
+    // The transfer's progress is on the Files tab, the last one.
+    if (await sendFilesTo(context, _m) && mounted) {
+      _tabs.animateTo(_tabs.length - 1);
+    }
   }
 
   String _n(int? n) => n == null ? '' : ' · $n';
