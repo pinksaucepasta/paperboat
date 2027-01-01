@@ -156,20 +156,21 @@ function TunnelListBody({ machine: tabMachine, onNew }: { machine?: Machine; onN
             menu={(tunnel, draw) => <TunnelMenu tunnel={tunnel} row={draw} />}
             menuClassName="w-14"
             placeholders={5}
+            // 87.5rem is 1400 px: a width in px would stand before `xl` in the styles and lose to it.
             columns={[
               {
                 header: "Tunnel",
                 cellClassName: "py-2",
                 // The name and, until it has a column of its own, who can open it.
-                bar: "w-56 min-[1400px]:w-36",
+                bar: "w-56 min-[87.5rem]:w-36",
                 cell: (tunnel) => <TunnelName tunnel={tunnel} who={who(tunnel)} />,
               },
               {
                 header: "Address",
                 className:
                   state === "ended"
-                    ? "hidden w-[24%] lg:table-cell xl:w-[25%] min-[1400px]:w-[36%]"
-                    : "hidden w-[24%] lg:table-cell xl:w-[25%] min-[1400px]:w-[21%]",
+                    ? "hidden w-[24%] lg:table-cell xl:w-[30%] min-[87.5rem]:w-[36%]"
+                    : "hidden w-[24%] lg:table-cell xl:w-[30%] min-[87.5rem]:w-[27%]",
                 bar: "w-48",
                 cell: (tunnel) => {
                   const address = tunnelAddress(tunnel)
@@ -193,7 +194,7 @@ function TunnelListBody({ machine: tabMachine, onNew }: { machine?: Machine; onN
               },
               {
                 header: "Type",
-                className: "hidden w-28 xl:table-cell xl:w-[10%] min-[1400px]:w-[9%]",
+                className: "hidden w-28 xl:table-cell xl:w-[10%] min-[87.5rem]:w-[9%]",
                 cellClassName: "whitespace-nowrap text-foreground",
                 bar: "w-8",
                 cell: typeOf,
@@ -201,7 +202,7 @@ function TunnelListBody({ machine: tabMachine, onNew }: { machine?: Machine; onN
               scope
                 ? {
                     header: "Forwards to",
-                    className: "hidden w-28 xl:table-cell xl:w-[13%] min-[1400px]:w-[11%]",
+                    className: "hidden w-28 xl:table-cell xl:w-[13%]",
                     bar: "w-20",
                     cell: (tunnel) => (
                       <span className="block truncate font-mono text-xs" title={forwardsTo(tunnel)}>
@@ -211,14 +212,14 @@ function TunnelListBody({ machine: tabMachine, onNew }: { machine?: Machine; onN
                   }
                 : {
                     header: "Machine",
-                    className: "hidden w-28 xl:table-cell xl:w-[13%] min-[1400px]:w-[11%]",
+                    className: "hidden w-28 xl:table-cell xl:w-[13%]",
                     cellClassName: "text-foreground",
                     bar: "w-20",
                     cell: (tunnel) => aliasOf(tunnel.created_by_host_id),
                   },
               state !== "ended" && {
                 header: "Who can open it",
-                className: "hidden w-52 min-[1400px]:table-cell min-[1400px]:w-[15%]",
+                className: "hidden w-52 min-[87.5rem]:table-cell min-[87.5rem]:w-[17%]",
                 cellClassName: "py-2",
                 bar: "w-32",
                 // Nobody can open what has ended.
@@ -231,7 +232,7 @@ function TunnelListBody({ machine: tabMachine, onNew }: { machine?: Machine; onN
               },
               {
                 header: "Status",
-                className: "hidden w-56 sm:table-cell xl:w-[19%] min-[1400px]:w-[16%]",
+                className: "hidden w-56 sm:table-cell xl:w-[16%] min-[87.5rem]:w-[13%]",
                 bar: "w-16",
                 cell: (tunnel) => {
                   const over = isOver(tunnel, now)
@@ -333,7 +334,7 @@ function TunnelName({ tunnel, who }: { tunnel: Tunnel; who: string }) {
           variant="outline"
           title={who}
           className={cn(
-            "font-normal text-muted-foreground trim-cap min-[1400px]:hidden",
+            "font-normal text-muted-foreground trim-cap min-[87.5rem]:hidden",
             // The long answer gives way to the name, cut; whole on hover.
             tunnel.open_to_access_rules && "min-w-0 shrink justify-start",
           )}

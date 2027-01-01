@@ -213,7 +213,8 @@ export function ServicesView({ machine }: { machine?: Machine }) {
               <span>IP: on computers with pb.</span>
             </InfoTip>
           ),
-          className: "w-[52%] sm:w-[32%] xl:w-[33%]",
+          // On a phone the name has the row, with its machine under it; the address is in what the row opens.
+          className: "hidden sm:table-cell sm:w-[32%] xl:w-[33%]",
           cellClassName: "text-foreground",
           loading: (row) => twoLine(row, addressed, "w-44"),
           cell: (row) =>
