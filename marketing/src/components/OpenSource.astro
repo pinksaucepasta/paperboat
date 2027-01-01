@@ -2,7 +2,7 @@
 import Icon from "./Icon.astro"
 /**
  * "Open source": the repository as GitHub shows it (each top-level folder with its licence, from LICENSE) beside what
- * that means for a user. Only folders and licences that are in the repository; no self-host claim for the control plane.
+ * that means for a user. Only folders and licences that are in the repository.
  */
 import { githubPath, sourceUrl } from "../site"
 const repo = new URL(sourceUrl).pathname.slice(1)
@@ -10,7 +10,7 @@ const folders = [
   ["cli", "pb and the daemon on your machines", "MIT"],
   ["relay", "Fallback relay, sees only sealed bytes", "MIT"],
   ["edge", "Serves tunnels", "MIT"],
-  ["helper", "pbh, sets up your own region", "MIT"],
+  ["helper", "pbh, runs Paperboat on your servers", "MIT"],
   ["shared", "Wire protocols and common code", "MIT"],
   ["server", "Control plane: accounts, teams, policy", "AGPL-3.0"],
   ["server/ee", "Single sign-on, our billing, audit log sending", "Commercial"],
@@ -26,9 +26,9 @@ const points: [string, string, string?][] = [
     "The control plane and console are AGPL-3.0. One folder, server/ee, is public to read but needs a commercial licence in production.",
   ],
   [
-    "Run your own region",
-    "One command adds a server of yours, and traffic through it is never metered.",
-    "/features/self-hosting/",
+    "Our cloud, or your servers",
+    "Run all of Paperboat yourself, free, or only your own region with our cloud.",
+    "/features/self-hosting/#compare",
   ],
 ]
 ---
@@ -71,7 +71,7 @@ const points: [string, string, string?][] = [
       {points.map(([title, line, href]) => <li>
         <b>{title}</b>
         <p>{line}</p>
-        {href && <a class="d-link more" href={href}>Self-hosting <Icon name="arrow-right" class="link-arrow" /></a>}
+        {href && <a class="d-link more" href={href}>How self-hosted differs <Icon name="arrow-right" class="link-arrow" /></a>}
       </li>)}
     </ul>
     <div class="oss-actions">

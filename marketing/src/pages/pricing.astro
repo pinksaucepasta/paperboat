@@ -4,6 +4,7 @@ import Faq from "../components/Faq.astro"
 import NightEnd from "../components/NightEnd.astro"
 import Icon from "../components/Icon.astro"
 import Plans from "../components/Plans.astro"
+import CloudOrSelfHosted from "../components/CloudOrSelfHosted.astro"
 import { plans, topUp, samlAddon } from "../site"
 import { faq, featureGroups } from "../pricing-data"
 import { breadcrumbSchema, faqSchema } from "../schema"
@@ -66,6 +67,8 @@ const addOns = [
         })}
       </div>
     </section>
+
+    <div class="wrap block"><CloudOrSelfHosted /></div>
 
     <section class="wrap block" aria-labelledby="table-title">
       <div class="d-head">
