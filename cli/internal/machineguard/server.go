@@ -85,6 +85,7 @@ type guardServer struct {
 	leasePAC        []registeredPAC        // oldest first
 	pacChanged      chan struct{}          // holds one: what a user is served changed (announceLeasePAC); macOS only
 	switches        map[string]armedSwitch // by uid; macOS only
+	systemProxy     bool                   // the guard's proxy serves (SystemPAC); macOS only
 	sshSources      map[int]*sshSource     // managed SSH connections by their source port on 127.0.0.1 (macOS)
 	// policyPending marks leases acquired since the last installed policy: an acquire only binds, and the
 	// daemon's one "apply" per reconcile installs the policy of all of them in one transaction (one WFP Apply

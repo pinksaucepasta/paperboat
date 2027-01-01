@@ -70,8 +70,8 @@ def script_run(case, script, ifconfig, pf_rules, certs, wifi_proxy, lan_proxy):
 def dirty(case, script):
     return script_run(case, script, DIRTY_IFCONFIG, 'block drop in quick all\n',
                       'SHA-1 hash: AA11\nSHA-1 hash: BB22\n',
-                      'URL: http://127.0.0.1:17391/proxy.pac\nEnabled: Yes\n',
-                      'URL: http://127.0.0.1:17391/proxy.pac\nEnabled: No\n')
+                      f'URL: {macos.OWN_PAC_URL}\nEnabled: Yes\n',
+                      f'URL: {macos.OWN_PAC_URL}\nEnabled: No\n')
 
 
 def clean(case, script):

@@ -5,7 +5,6 @@ package machineguard
 import (
 	"context"
 	"fmt"
-	"maps"
 	"net"
 	"net/http"
 	"net/netip"
@@ -56,6 +55,11 @@ func (g *guardServer) startLeasePAC(ctx context.Context) func() {
 		defer safego.Report()
 		_ = server.Serve(listener)
 	}()
+	stopProxy, err := g.startSystemProxy()
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "Safari and other programs on the system's networking do not use private tunnels and the exit node: %v\n", err)
+		stopProxy = func() {}
+	}
 	manager, err := leaseProxyManager(g.cfg.StateDir, privateproxyconfig.ExecRunner{})
 	if err == nil {
 		err = manager.Recover(ctx)
@@ -65,7 +69,7 @@ func (g *guardServer) startLeasePAC(ctx context.Context) func() {
 	}
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "private temporary tunnel system proxy not set: %v\n", err)
-		return func() { _ = server.Close() }
+		return func() { stopProxy(); _ = server.Close() }
 	}
 	g.pacChanged = make(chan struct{}, 1) // no daemon is connected yet
 	announceCtx, cancel := context.WithCancel(ctx)
@@ -78,6 +82,7 @@ func (g *guardServer) startLeasePAC(ctx context.Context) func() {
 	return func() {
 		cancel()
 		<-announced // the next guard, or an uninstall, reads the journal
+		stopProxy()
 		_ = server.Close()
 	}
 }
@@ -88,24 +93,23 @@ type leaseConnKey struct{}
 func (g *guardServer) switchReaders(owner func(*http.Request) (uint32, error), next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		next.ServeHTTP(w, r)
-		g.mu.Lock()
-		maps.DeleteFunc(g.switches, func(_ string, s armedSwitch) bool { return time.Now().After(s.until) })
-		armed := len(g.switches) > 0
-		g.mu.Unlock()
-		if !armed {
+		armed := g.armed()
+		if len(armed) == 0 {
 			return
 		}
 		reader, err := owner(r)
 		if err != nil {
 			return
 		}
+		if reader == 0 {
+			g.switchWebKit()
+			return
+		}
 		uid := strconv.FormatUint(uint64(reader), 10)
-		g.mu.Lock()
-		due, ok := g.switches[uid]
-		g.mu.Unlock()
+		due, ok := armed[uid]
 		client, clientErr := netip.ParseAddrPort(r.RemoteAddr)
 		server := netip.AddrPortFrom(netip.AddrFrom4([4]byte{127, 0, 0, 1}), LeasePACPort)
-		if !ok || due.pac == "" || clientErr != nil {
+		if !ok || clientErr != nil {
 			return
 		}
 		_ = EndDirect(uid, client, server, due.keep) // notes its failure

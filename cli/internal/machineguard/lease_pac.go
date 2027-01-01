@@ -168,10 +168,18 @@ func (g *guardServer) leasePACFor(uid uint32) string {
 	return g.servedPAC(strconv.FormatUint(uint64(uid), 10))
 }
 
-// servedPAC is the PAC of uid's daemon connection, else the one kept for uid, or directPAC. While that daemon is away
+// servedPAC is the PAC uid's program gets: root's is the system's own reader (SystemPAC). Called under g.mu.
+func (g *guardServer) servedPAC(uid string) string {
+	if uid == "0" && g.systemProxy {
+		return g.systemPAC()
+	}
+	return g.userPAC(uid)
+}
+
+// userPAC is the PAC of uid's daemon connection, else the one kept for uid, or directPAC. While that daemon is away
 // its proxy's port is free for any user of the computer to take: the kept PAC names the guard's own port instead, which
 // proxies nothing, so the browser is refused. Called under g.mu.
-func (g *guardServer) servedPAC(uid string) string {
+func (g *guardServer) userPAC(uid string) string {
 	if body := g.registeredPAC(uid); body != "" {
 		return body
 	}

@@ -5,6 +5,13 @@
 package browsertest
 
 import (
+	"bytes"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
+	"crypto/tls"
+	"crypto/x509"
+	"encoding/pem"
 	"errors"
 	"fmt"
 	"io"
@@ -22,6 +29,8 @@ import (
 	"time"
 
 	"github.com/coder/websocket"
+
+	"github.com/pinksaucepasta/paperboat/cli/internal/testcert"
 )
 
 // The ways a request reaches the site.
@@ -36,6 +45,7 @@ const (
 	Tick     = "tick"
 	Download = "download"
 	Socket   = "socket"
+	Tab      = "tab" // opened by NewSafariTab
 )
 
 const page = `<!doctype html><title>open page</title><script>
@@ -49,6 +59,7 @@ let failed = 0;
 // Site serves the page on one address per way: what reaches another than the page's own came through an exit.
 type Site struct {
 	servers map[string]*httptest.Server
+	issuer  *testcert.CA
 	mu      sync.Mutex
 	failed  int
 	started map[string]int
@@ -75,6 +86,19 @@ func NewSite(t testing.TB, ip string) *Site {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if s.issuer, err = testcert.New(); err != nil {
+		t.Fatal(err)
+	}
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	signed, err := s.issuer.SignCSR(&x509.CertificateRequest{IPAddresses: []net.IP{net.ParseIP(ip)}, PublicKey: &key.PublicKey}, time.Now().Add(24*time.Hour))
+	if err != nil {
+		t.Fatal(err)
+	}
+	block, _ := pem.Decode(signed)
+	certificate := tls.Certificate{Certificate: [][]byte{block.Bytes}, PrivateKey: key}
 	for _, way := range []string{Direct, Exit, OtherExit} {
 		server := httptest.NewUnstartedServer(s.handler(way))
 		if s.servers[way] = server; way == Direct {
@@ -82,6 +106,7 @@ func NewSite(t testing.TB, ip string) *Site {
 			server.Listener = listener
 		}
 		server.Config.ErrorLog = log.New(io.Discard, "", 0)
+		server.TLS = &tls.Config{Certificates: []tls.Certificate{certificate}}
 		server.StartTLS()
 		t.Cleanup(func() { server.CloseClientConnections(); server.Close() })
 	}
@@ -117,6 +142,8 @@ func (s *Site) handler(way string) http.Handler {
 			s.mu.Unlock()
 		}()
 		switch r.URL.Path[1:] {
+		case Tab:
+			_, _ = io.WriteString(w, "a new tab")
 		case Tick:
 			w.Header().Set("Connection", "close")
 		case Download:
@@ -173,15 +200,15 @@ func (s *Site) WaitNext(what, way string, before int, within time.Duration) (tim
 	return 0, fmt.Errorf("the open page started no %s over the %s way within %s (started %v, open %v)", what, way, within, s.started, s.open)
 }
 
-// Proxy is an HTTP proxy whose every connection goes to the site's exit side. It returns its address.
-func (s *Site) Proxy(t testing.TB) string {
+// Proxy is an HTTP proxy whose every connection goes to the site's side for way. It returns its address.
+func (s *Site) Proxy(t testing.TB, way string) string {
 	t.Helper()
 	proxy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodConnect {
 			http.Error(w, "CONNECT only", http.StatusMethodNotAllowed)
 			return
 		}
-		remote, err := s.DialExit(Exit)
+		remote, err := s.DialExit(way)
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusBadGateway)
 			return
@@ -245,6 +272,48 @@ func (s *Site) OpenChrome(t testing.TB) {
 		}
 		_ = os.Remove(output.Name())
 	})
+}
+
+// OpenSafari opens the page in Safari for the user who called sudo on a CI Mac, which trusts the site's certificate until the
+// test ends.
+func (s *Site) OpenSafari(t testing.TB) {
+	t.Helper()
+	security := func(stdin []byte, arguments ...string) []byte {
+		t.Helper()
+		command := exec.Command("/usr/bin/security", arguments...) // other-os: macOS
+		command.Stdin = bytes.NewReader(stdin)
+		output, err := command.Output()
+		if err != nil {
+			t.Fatalf("security %v: %v", arguments, err)
+		}
+		return output
+	}
+	file := filepath.Join(t.TempDir(), "issuer.pem")
+	if err := os.WriteFile(file, s.issuer.CertPEM(), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	const right = "com.apple.trust-settings.admin" // else a dialog asks
+	before := security(nil, "authorizationdb", "read", right)
+	security(nil, "authorizationdb", "write", right, "allow")
+	t.Cleanup(func() {
+		security(nil, "remove-trusted-cert", "-d", file)
+		security(before, "authorizationdb", "write", right)
+		_ = exec.Command("/usr/bin/pkill", "-x", "Safari").Run() // other-os: macOS
+	})
+	security(nil, "add-trusted-cert", "-d", "-r", "trustRoot", "-k", "/Library/Keychains/System.keychain", file)
+	s.safari(t, "/")
+}
+
+// NewSafariTab opens another page of the site in the Safari that is open.
+func (s *Site) NewSafariTab(t testing.TB) { s.safari(t, "/"+Tab) }
+
+func (s *Site) safari(t testing.TB, path string) {
+	t.Helper()
+	user := os.Getenv("SUDO_UID")
+	command := exec.Command("/bin/launchctl", "asuser", user, "/usr/bin/sudo", "-n", "-u", "#"+user, "/usr/bin/open", "-a", "Safari", "https://"+s.Address()+path) // other-os: macOS
+	if output, err := command.CombinedOutput(); err != nil {
+		t.Fatalf("open Safari: %v: %s", err, output)
+	}
 }
 
 func chrome() (string, error) {
