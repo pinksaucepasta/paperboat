@@ -405,3 +405,12 @@ a.cell:hover h3 {
     border-top: 1px solid var(--line);
   }
 }
+
+/* Where a claim about something else comes from. */
+.front .source {
+  margin-left: 2px;
+  font-size: var(--text-small);
+  color: inherit;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
