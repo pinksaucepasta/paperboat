@@ -120,8 +120,12 @@ GROUPS = {
     "core-web": (("server", "shared", "console", "admin"), ["core-web"]),
     "smoke": (("cli", "shared"), ["smoke"]),  # test_ssh_mac_rows.py reads cli/cmd/pb/ssh_command.go, test_winhost.py shared/policy/schema.json
     "policy": (AREAS, ["policy"]),  # reads the whole repository: domains, doc links, migration numbers
-    "e2e": (("cli", "server", "edge", "relay", "helper", "shared", "console/public/terminal"), [*shards("e2e", 5), "e2e-services", "e2e-team-services", "e2e-private-udp", "e2e-scoped-token", "e2e-console-tunnel", "e2e-edge-moves", "e2e-shared-node", "e2e-core-edition", "e2e-app-core", "e2e-update-streams", "e2e-update-idle-streams", "e2e-update-access", "e2e-relay-restart", "e2e-bad-network", "e2e-device-tunnel",
-            "e2e-browser-terminal", "e2e-member-removed", "e2e-member-removed-outage", "e2e-link-timing", "e2e-team-env"]),
+    "e2e": (("cli", "server", "edge", "relay", "helper", "shared", "console/public/terminal"), [*shards("e2e", 5),
+            "TestE2EServices", "TestE2ETeamServices", "TestE2EPrivateUDP", "TestE2EScopedToken", "TestE2EConsoleTunnel",
+            "TestE2EEdgeMoves", "TestE2ETwoAccountsOneNode", "TestE2ECoreEdition", "TestE2EUpdateStreams",
+            "TestE2EUpdateIdleStreams", "TestE2EUpdateAccess", "TestE2ERelayRestart", "TestE2EBadNetwork",
+            "TestE2EAppCore", "TestE2EDeviceTunnel", "TestE2EBrowserTerminal", "TestE2EMemberRemoved",
+            "TestE2EMemberRemovedAfterAnOutage", "TestE2ELinkTiming", "TestE2ETeamEnvReachesAMember"]),
     "e2e-multi": (("cli", "server", "edge", "relay", "helper", "shared"), ["e2e-multi"]),
     "skip-audit": (GO, ["skip-audit"]),
     "platform-shared": (("shared",), [f"shared on {os}" for os in OSES]),

@@ -5,6 +5,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import reuse
+import test_circle
 
 ROOT = Path(__file__).resolve().parents[2]
 ALL = set(reuse.GROUPS) - set(reuse.ONLY)
@@ -301,9 +302,7 @@ class Table(unittest.TestCase):
                                     f"{module} reads {ref}: add it to EXTRA in tools/ci/reuse.py")
 
     def test_every_circleci_job_has_a_group(self):
-        import yaml  # installed by the policy job (tools/ci/job.sh); a missing module must fail, not skip
-        config = yaml.safe_load((ROOT / ".circleci/continue.yml").read_text())
-        names = {job["ci"]["name"] for job in config["workflows"]["test"]["jobs"] if isinstance(job, dict) and "ci" in job}
+        names = set(test_circle.jobs("test")[0]) - {"gate"}
         self.assertEqual(names - set(reuse.JOB_GROUP), set(), "a job without a group never reuses a result: add it to GROUPS")
         self.assertEqual({j for g, (_, jobs) in reuse.GROUPS.items() for j in jobs if g in ("shared", "cli", "relay", "edge", "helper", "server",
                                                                                               "console", "admin", "smoke", "policy", "e2e", "e2e-multi",

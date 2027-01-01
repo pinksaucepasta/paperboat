@@ -7,30 +7,12 @@ orbs:
   continuation: circleci/continuation@1.0.0
 
 parameters:
-  module:
+  job:
     type: string
-    default: "" # tools/ci/job.sh job to run alone (shared cli relay edge helper server console admin smoke policy e2e e2e-multi); "" = the full `test` workflow
-  run:
+    default: "" # one job of tools/ci/job.sh, started by hand; "" = the full `test` workflow
+  options:
     type: string
-    default: "" # go test -run pattern
-  count:
-    type: string
-    default: "1" # go test -count
-  packages:
-    type: string
-    default: "" # go test packages (space separated, default all); shards a module across pipelines
-  lint:
-    type: string
-    default: "" # LINT_ONLY=1: gofmt, vet, policy checks and extras only
-  shard:
-    type: string
-    default: "" # shard jobs: 1-based shard (needs shards); job.sh computes the package list itself,
-  shards:
-    type: string
-    default: "" # shard jobs: shard count (needs shard); keeps long package lists out of the API call
-  ref:
-    type: string
-    default: "" # the ci/ branch holding the commit to test (an API run uses main's config and fetches it)
+    default: "" # its settings, e.g. RUN='^TestX$' PACKAGES='./a ./b' (tools/ci/options.py)
 
 jobs:
   setup:
@@ -46,12 +28,12 @@ jobs:
       - run:
           name: what changed since the previous pipeline
           environment:
-            MODULE: << pipeline.parameters.module >>
+            JOB: << pipeline.parameters.job >>
           command: |
             skip=false keys=
-            [ -n "$MODULE" ] || skip=$(python3 tools/ci/changes.py circle ~/.ci-last-head) || skip=false
+            [ -n "$JOB" ] || skip=$(python3 tools/ci/changes.py circle ~/.ci-last-head) || skip=false
             # Without these keys (tools/ci/reuse.py) no earlier result is reused and every job runs.
-            [ -n "$MODULE" ] || [ "$skip" = true ] || keys=$(python3 tools/ci/reuse.py plan --sha "$(git rev-parse HEAD)") || keys=
+            [ -n "$JOB" ] || [ "$skip" = true ] || keys=$(python3 tools/ci/reuse.py plan --sha "$(git rev-parse HEAD)") || keys=
             printf '{"skip_code": %s, "reuse_keys": "%s"}' "$skip" "$keys" | tee /tmp/continue.json
             git rev-parse HEAD > ~/.ci-last-head
       - continuation/continue:
@@ -59,7 +41,7 @@ jobs:
           parameters: /tmp/continue.json
       - when:
           condition:
-            equal: ["", << pipeline.parameters.module >>]
+            equal: ["", << pipeline.parameters.job >>]
           steps:
             - save_cache:
                 key: last-pipeline-<< pipeline.git.branch >>-{{ .Revision }}-{{ epoch }}
@@ -72,6 +54,6 @@ workflows:
       or:
         - matches: {pattern: "^(main|batch/.*|ci/.*|gh-readonly-queue/.*)$", value: << pipeline.git.branch >>}
         - not:
-            equal: ["", << pipeline.parameters.module >>]
+            equal: ["", << pipeline.parameters.job >>]
     jobs:
       - setup

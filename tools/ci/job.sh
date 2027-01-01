@@ -5,6 +5,7 @@
 # usage: tools/ci/job.sh <job>
 # env:   RUN       go test -run pattern; narrows the run and skips the policy checks
 #        COUNT     go test -count
+#        E2E_TEST  one end-to-end test by name: the same as RUN=^<name>$ (.circleci/continue.yml)
 #        PACKAGES  space-separated go packages (a shard of tools/ci/shards.py; extras run only unsharded)
 #        SHARD, SHARDS  1-based shard and shard count (.circleci/config.yml): cli and server shards test their packages,
 #                       e2e shards run their update-matrix cells (tools/ci/shards.py)
@@ -37,6 +38,7 @@
 set -uo pipefail
 cd "$(dirname "$0")/../.." || exit 2
 root=$PWD job=${1:-${MODULE:-}} RUN=${RUN:-} COUNT=${COUNT:-1} PACKAGES=${PACKAGES:-} SHARD=${SHARD:-} SHARDS=${SHARDS:-} LINT_ONLY=${LINT_ONLY:-}
+[ -z "${E2E_TEST:-}" ] || RUN="^$E2E_TEST\$"
 [ -n "$job" ] || { awk 'NR > 1 { if (!/^#/) exit; sub(/^# ?/, ""); print }' "$root/tools/ci/job.sh" >&2; exit 2; }
 events=$root/gotest-events/${CIRCLE_JOB:-$job}; mkdir -p "$events" # one directory per job name, so shards never share one
 # tools/ci/testwrapper.py records a test that failed and passed on retry here; tools/ci/flaky_issues.py turns each into an issue.

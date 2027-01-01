@@ -11,6 +11,7 @@ and JavaScript files `kebab-case`.
 | `ci/changes.py`, `ci/reuse.py`, `ci/shards.py`, `ci/gate.py` | which jobs run, which reuse an earlier result, how they are split, and whether all passed | CI |
 | `ci/testwrapper.py`, `ci/gotest_json.py`, `ci/flaky_issues.py`, `ci/skip_audit.py` | `go test` with one retry, an issue for each flaky test, and a failure when a test ran nowhere | CI |
 | `ci/web-*`, `ci/core-web-pages.mjs` | the console and admin panel in a browser: every page, loading states, pictures of two commits | CI |
+| `ci/options.py` | the settings of a CircleCI job started by hand | `.circleci/continue.yml` |
 | `ci/pg-test-exec.sh` | a fresh database for each Go test package | CI, `make test` |
 | `ci/nightly.sh`, `ci/windows-test.sh` | fuzzing and network faults; the Go tests on Windows | GitHub Actions |
 | `checks/` | repository layout, source policy, static analysis, licences, vulnerabilities, documentation, hardcoded domains | CI |
