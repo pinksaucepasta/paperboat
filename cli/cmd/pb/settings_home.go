@@ -47,22 +47,21 @@ func openPreferenceDraft(c *cobra.Command) (*preferenceDraft, error) {
 	if err != nil {
 		return nil, err
 	}
-	original, loadErr := preferences.Load(path)
-	if loadErr == nil {
-		loadErr = validatePreferencesCommands(newRootCommand(), original)
-	}
+	original, loadErr := loadUsablePreferences(newRootCommand(), path)
 	if loadErr != nil {
-		if err = showHomeText(c, "Preferences need attention", loadErr.Error()+"\n\nThe original file has not changed. You can start a new draft from defaults, repair the file, or use --no-customization."); err != nil {
+		if err = showHomeText(c, "Preferences need attention", loadErr.Error()+"\n\nThe original file has not changed. You can open a draft with what pb does not understand at its default, repair the file, or use --no-customization."); err != nil {
 			return nil, err
 		}
-		yes, err := preferenceConfirm(c, "Start a draft from defaults?", "Only Save changes will replace the invalid preference file.")
+		yes, err := preferenceConfirm(c, "Open a draft?", "Only Save changes will replace the invalid preference file.")
 		if err != nil {
 			return nil, err
 		}
 		if !yes {
 			return nil, selector.ErrCanceled
 		}
-		original = preferences.Default()
+		if original.Version != 1 {
+			original = preferences.Default()
+		}
 	}
 	d := &preferenceDraft{path: path, revision: revision, original: original, doc: preferences.Clone(original), loadErr: loadErr, replace: loadErr != nil, configPath: configPathFlag(c)}
 	cfg, err := config.Load(d.configPath)
@@ -296,7 +295,7 @@ func runSettingsItem(c *cobra.Command, draft *preferenceDraft, id string) error 
 
 func editShortcutsAndKeys(c *cobra.Command, doc *preferences.Document) error {
 	for {
-		choice, err := chooseHomeAction(c, "Shortcuts & keys", []selector.Item{
+		choice, err := chooseHomeActionIn(c, "Shortcuts & keys", "What you can type after pb, and the keys pb's screens answer to.", []selector.Item{
 			{ID: "shortcuts", Title: "Shortcuts", Description: fmt.Sprintf("%d shortcuts for connect, SSH, files and more", len(doc.Shortcuts))},
 			{ID: "favorites", Title: "Pinned shortcuts", Description: "Show your shortcuts at the top of Home"},
 			{ID: "defaults", Title: "Command defaults", Description: fmt.Sprintf("%d commands customized · flags you type always win", len(doc.Defaults))},

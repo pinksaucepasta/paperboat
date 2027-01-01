@@ -1058,3 +1058,14 @@ func TestTallerWindowInsideAFullscreenApplicationErasesNothingOnTheAlternateScre
 		t.Fatalf("old bar row erased on the alternate screen, or the new row not painted: %q", out)
 	}
 }
+
+func TestEveryThemeLooksDifferent(t *testing.T) {
+	seen := map[string]string{}
+	for _, theme := range []string{ThemeTerminal, "dark", ThemeLight} {
+		style, _ := (&Bar{theme: theme}).barStyleLocked()
+		if other, ok := seen[style]; ok {
+			t.Fatalf("theme %s looks like %s", theme, other)
+		}
+		seen[style] = theme
+	}
+}
