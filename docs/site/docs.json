@@ -12,7 +12,7 @@
     "groups": [
       { "group": "Start", "pages": ["index", "quick-start", "machines"] },
       { "group": "Work on your machines", "pages": ["terminals", "ssh-and-commands", "files"] },
-      { "group": "Networking", "pages": ["tunnels", "services", "exit-node"] },
+      { "group": "Networking", "pages": ["tunnels", "web-apps", "services", "exit-node"] },
       { "group": "Settings and secrets", "pages": ["env", "config-sync", "recipes", "settings"] },
       { "group": "Teams", "pages": ["teams", "policy-file", "company-sign-in", "audit-log"] },
       { "group": "Apps and agents", "pages": ["ai-agents", "phone-app", "menu-bar-app"] },

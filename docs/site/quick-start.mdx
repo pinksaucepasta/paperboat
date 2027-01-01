@@ -46,6 +46,15 @@ Signed in as you@example.com.
 Added my-laptop to Personal.
 ```
 
+More about installing:
+
+- The program comes from the release on GitHub. The installer checks the release signature before it trusts any file; it installs OpenSSH for that if needed, or uses `openssl`.
+- `PB_VERSION=<version>` installs a certain version. Running the installer again upgrades and keeps your settings.
+- Windows programs are not Authenticode-signed, so a `pb.exe` you download by hand may trigger SmartScreen.
+- On a Mac you are asked to approve a local certificate. If you miss it, run `pb trust` at the Mac.
+
+`pb auth status` shows who is signed in. `pb login` again changes nothing; `--reauth` signs in again, `--change-account` switches account.
+
 ## 2. Add the second machine
 
 Run the same install command on the second machine and sign in to the same account.

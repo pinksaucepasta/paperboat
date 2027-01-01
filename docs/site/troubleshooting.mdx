@@ -36,10 +36,24 @@ pb status
 | A network sign-in page (hotel, café) | Finish it in your browser. |
 | A proxy blocks the server | Set `HTTPS_PROXY` with user and password if needed, or remove a proxy that does not work. |
 | "Local command preferences ... are invalid" | `pb config customize reset`, or add `--no-customization`. |
-| Tunnel shows `origin_refused` | Your app is not listening on that port. |
-| Tunnel shows `dns_pending` | Add the records from `pb domain show <domain>`, then `pb domain verify <domain>`. |
-| Tunnel shows `certificate_pending` | Wait; certificates start after DNS is verified. |
 | "a command may or may not have run" | Check the machine with `pb status` before you run it again. |
+
+## Tunnel status codes
+
+| Code | What to do |
+|---|---|
+| `connector_offline` | Turn the machine on; `pb doctor` there. |
+| `edge_unavailable` | Wait; if it lasts, run `pb tunnel doctor` and send a report. |
+| `region_down` | It returns with the same port. Own edge: `pbh doctor`. |
+| `dns_pending` | Add the records, then `pb domain verify`. |
+| `certificate_pending` | Wait; it starts after DNS is verified. |
+| `origin_refused` | Start your app or fix the port. |
+| `origin_timeout`, `origin_unreachable` | Check the app, its address and firewall. |
+| `origin_tls` | Trust its certificate (`--tls-ca`) or use `http`. |
+| `route_unavailable` | Fix the target with `pb tunnel route update`. |
+| `bandwidth_throttled` | Traffic allowance used: slowed, not stopped. |
+
+An empty `pb tunnel logs` says the current state instead.
 
 ## Logs
 

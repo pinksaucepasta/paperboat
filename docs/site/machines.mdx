@@ -96,6 +96,33 @@ pb machine availability my-server --mode allow-sleep
 
 A sleeping machine cannot be reached, unless something on your network can wake it: see `pb wake` in the [command reference](/reference/pb).
 
+## Updates
+
+Official builds check by themselves and install at 04:00 local time. Terminals and running commands survive.
+
+```sh
+pb update                          # now
+pb update status
+pb update settings --auto=false    # only check; you install
+pb update --from <file>            # from a file, for offline machines
+```
+
+During an update, open connections into this computer keep running. `pb ssh` and private connections you opened from it end; `pb update` warns and asks first (`--yes` skips). If the new version does not start, the previous one is restored. With too little disk space nothing changes.
+
+Your administrator can require a minimum version. You are warned ahead; after the date, update before using other commands.
+
+## Where things are
+
+| | Linux | macOS | Windows |
+|---|---|---|---|
+| Program | `/usr/lib/paperboat/pb` (also `/usr/local/bin/pb`) | `/Library/Application Support/Paperboat/bin/pb` (also `/usr/local/bin/pb`) | `C:\Program Files\Paperboat\bin\pb.exe` |
+| Service | `paperboatd` (systemd) | `paperboatd` (LaunchDaemon) | `Paperboat` service |
+| Data | `/var/lib/paperboat` | `/Library/Application Support/Paperboat` | `C:\ProgramData\Paperboat` |
+
+The account that installs is the one terminals and files run as. There is one install per computer. Linux and macOS also get manual pages (`man pb`, `man pb-tunnel-create`).
+
+`./pb install` installs the program you are running without downloading anything. A build from source gets no official updates.
+
 ## Remove Paperboat from a computer
 
 ```sh

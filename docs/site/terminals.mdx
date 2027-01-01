@@ -27,7 +27,7 @@ Type these at the start of a line:
 
 ## When the network drops
 
-`pb` reconnects by itself and shows the output you missed. You see `Reconnecting: <reason>` and then `Reconnected`.
+`pb` reconnects by itself, trying for up to 10 minutes, and shows the output you missed. You see `Reconnecting: <reason>` and then `Reconnected`.
 
 ## List, rename and close
 
@@ -39,7 +39,7 @@ pb session close my-server api-logs    # stops the programs in it
 pb session delete my-server api-logs   # removes a closed terminal and its history
 ```
 
-Closing a terminal deletes its recent output.
+Closing a terminal deletes its recent output. The list also shows whether a program in it is working, needs you, is done or failed, if the program reports it.
 
 ## Paste and drop files
 

@@ -27,7 +27,9 @@ pb tunnel https://192.168.1.20:8443
 | `--background` | Keeps running after you close the terminal, until you stop it or the computer restarts. |
 | `--ttl 2h` | Ends after this time. A temporary link in the foreground lasts at most 24 hours. |
 
-If your app is not running yet, the link shows **App not responding** until it starts.
+If your app is not running yet, the link is made anyway and shows **App not responding** until it starts. `--json` prints no progress messages.
+
+While it runs in your terminal: `o` opens the link, `c` copies it, `b` hands it to the background, `t` keeps it for good, `s` or `Ctrl+C` stops it. A background link survives restarts of Paperboat and updates, not a reboot.
 
 To keep a temporary link for good (same address, same access):
 
@@ -49,6 +51,8 @@ You can choose the address:
 pb tunnel create web 3000 --subdomain my-app
 pb tunnel address web new-name          # change it later
 ```
+
+Without `--subdomain` the address is three words and four digits; it never comes from the name. `pb tunnel rename` changes the name only. Your live tunnels need different names. When you change an address, the old one serves until the new one works, and stays reserved for a day. `--wait` waits until a change is done.
 
 ### TCP and UDP
 
@@ -101,7 +105,7 @@ pb tunnel key list web
 pb tunnel key delete web ci
 ```
 
-The key is shown once. A script sends it in the `Paperboat-Access-Token` header. A service that cannot set headers can add `?paperboat-access-token=<key>` to the address. A tunnel has at most 10 keys.
+The key is shown once. A script sends it in the `Paperboat-Access-Token` header. A service that cannot set headers can add `?paperboat-access-token=<key>` to the address; such a link never opens a page in a browser. The key is removed before your app sees the request. Deleting a key takes effect within 10 seconds. A tunnel has at most 10 keys.
 
 ### Limit by IP address
 
@@ -139,7 +143,9 @@ pb tunnel ip-rules web --clear
    pb tunnel create web 3000 --domain app.example.com
    ```
 
-If your domain has CAA records, they must allow `letsencrypt.org`.
+For the domain itself, use an ALIAS, ANAME or flattened CNAME. A plain CNAME there breaks email, and an old AAAA record sends some visitors to the old host. `pb domain show` reports what it finds.
+
+If your domain has CAA records, they must allow `letsencrypt.org`. A domain in use cannot be removed; `pb domain show` lists what uses it. Team domains are managed by owners and admins.
 
 Add or remove a name on a tunnel with `pb tunnel domain add`, `list` and `remove`.
 
@@ -177,7 +183,7 @@ pb tunnel delete web
 
 An ended tunnel cannot be extended. Deleting a tunnel leaves your DNS records as they are.
 
-Something wrong? `pb tunnel doctor web` and `pb tunnel logs web --follow`.
+Something wrong? `pb tunnel doctor web` and `pb tunnel logs web --follow`. The [status codes](/troubleshooting#tunnel-status-codes) say what to do. For routes, headers and reverse proxies see [Web apps behind a tunnel](/web-apps).
 
 `pb tunnel list` filters with `--q`, `--state` and `--owner`, and prints the command for the next page. In the share screen (`pb tunnel`), `Ctrl+L` filters the links.
 
@@ -191,7 +197,7 @@ Open **Tunnels** and click **New tunnel**. Choose **Web app** or **TCP / UDP**, 
 
 ## Look at requests
 
-The request inspector records what came in to a web tunnel. It is off until you turn it on.
+The request inspector records what came in to a web tunnel. It is off until you turn it on. Captures stay in the machine's memory for up to 24 hours and are lost when it restarts.
 
 ```sh
 pb tunnel inspect web --enable --body
