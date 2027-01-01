@@ -354,6 +354,7 @@ func menuLogTail(path string) []byte {
 
 // MenuLogPath is where the menu bar app of this account keeps its log.
 func MenuLogPath() string {
+	//paperboat:allow-source-policy raw-user-path owner=menubar reason=reads-the-menu-bar-app-log
 	directory, err := os.UserCacheDir()
 	if err != nil {
 		return ""

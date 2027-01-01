@@ -70,7 +70,7 @@ func answerTunnelCreate(writer http.ResponseWriter, created api.TunnelMutation, 
 		}
 		status, answer = http.StatusUnprocessableEntity, map[string]any{"error": map[string]any{"status": refusal.Status, "code": refusal.Code, "message": message, "details": refusal.Details}}
 	default:
-		errorreport.Current().ObserveFailure(ctx, "paperboat-daemon", "tunnel", "tunnel_create", "service_failed", err)
+		errorreport.Current().ObserveFailure(request.Context(), "paperboat-daemon", "tunnel", "tunnel_create", "service_failed", err)
 		status, answer = http.StatusBadGateway, map[string]any{"error": map[string]any{"code": "tunnel_create_failed", "message": "The machine could not create the tunnel."}}
 	}
 	writer.Header().Set("Content-Type", "application/json")

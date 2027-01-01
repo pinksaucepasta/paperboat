@@ -93,7 +93,8 @@ func describeLog(record slog.Record, fields map[string]string) {
 	record.Attrs(func(attr slog.Attr) bool {
 		switch kind := attr.Value.Kind(); {
 		case kind == slog.KindAny:
-			if err, ok := attr.Value.Any().(error); ok {
+			// The first error names the cause, as for the error tracker.
+			if err, ok := attr.Value.Any().(error); ok && fields["error_type"] == "" {
 				projection := reporting.Project(err, reporting.Options{})
 				fields["cause"], fields["error_type"] = projection.Cause, projection.ErrorType
 				if projection.Errno > 0 {

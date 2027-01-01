@@ -951,7 +951,8 @@ export function useTerminalConnection({
           return
         }
         window.clearTimeout(reconnectTimerRef.current)
-        if (outcome.phase === "transport-error") reportShownError(terminalFailure("terminal_ended", `terminal ended: ${event.close ?? event.state}`))
+        if (outcome.phase === "transport-error")
+          reportShownError(terminalFailure("terminal_ended", `terminal ended: ${event.close ?? event.state}`))
         else void filePasteUploaderRef.current?.cancel()
         setPhaseValue(outcome.phase)
         setError(
