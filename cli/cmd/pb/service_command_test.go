@@ -572,3 +572,27 @@ func TestServiceAddressesAreTheOnesThisComputerServes(t *testing.T) {
 		t.Errorf("addresses = %v, want %v", got, want)
 	}
 }
+
+// A service of a machine is found by its name alone while only one has it; a full name always wins.
+func TestResolveServiceByItsShortName(t *testing.T) {
+	service := func(id, name, full string) string {
+		return `{"id":"` + id + `","name":"` + name + `","names":["` + full + `"],"kind":"host","target":"192.168.1.20"}`
+	}
+	deps := tunnelCommandFixture(t, func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.WriteString(w, `{"data":{"items":[`+strings.Join([]string{
+			service("svc_1", "camera", "camera.homelab"), service("svc_2", "nas", "nas.homelab"), service("svc_3", "nas", "nas.attic"),
+			service("svc_4", "web", "web.homelab"), service("svc_5", "web", "web")}, ",")+`],"total":5,"limit":100,"offset":0,"next_offset":null}}`)
+	})
+	client, err := deps.client(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for ref, want := range map[string]string{"camera": "svc_1", "Camera.homelab": "svc_1", "nas.attic": "svc_3", "web": "svc_5", "svc_2": "svc_2"} {
+		if got, err := resolveService(t.Context(), client, ref); err != nil || got.ID != want {
+			t.Errorf("%s = %s, %v; want %s", ref, got.ID, err, want)
+		}
+	}
+	if _, err := resolveService(t.Context(), client, "nas"); err == nil || !strings.Contains(userFacingError(err), "nas.homelab") || !strings.Contains(userFacingError(err), "nas.attic") {
+		t.Errorf("two services of one name: %v", err)
+	}
+}
