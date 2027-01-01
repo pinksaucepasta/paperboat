@@ -29,6 +29,7 @@ type cursorTerminal struct {
 }
 
 func newCursorTerminal(ctx context.Context, helper *helperTerminalConn, sequence *atomic.Int64, sink func(int)) *cursorTerminal {
+	ctx = context.WithoutCancel(ctx) // a dial's context may end once it returned; the link ends by Close or its loss
 	c := &cursorTerminal{helper: helper, sequence: sequence, sequenceSink: sink, kick: make(chan struct{}, 1)}
 	if helper.target != nil {
 		c.outputSink = helper.target.OutputSink
@@ -46,7 +47,7 @@ func newCursorTerminal(ctx context.Context, helper *helperTerminalConn, sequence
 			}
 		}
 	})
-	go c.send(ctx)
+	go c.send()
 	return c
 }
 
@@ -105,11 +106,11 @@ func (c *cursorTerminal) wake() {
 }
 
 // send gives the link the latest size and the queued input. A failed link is reported by its reader.
-func (c *cursorTerminal) send(ctx context.Context) {
+func (c *cursorTerminal) send() {
 	defer safego.Report()
 	for {
 		select {
-		case <-ctx.Done():
+		case <-c.ctx.Done():
 			return
 		case <-c.helper.done:
 			return
