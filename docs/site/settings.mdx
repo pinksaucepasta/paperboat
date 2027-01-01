@@ -1,0 +1,55 @@
+---
+title: "Settings in pb"
+description: "Change how pb looks and behaves on this computer."
+---
+
+```sh
+pb config          # opens Settings in a terminal
+```
+
+Or type `pb` and choose **Settings**. These preferences are local to this computer.
+
+Changes are a draft until you choose **Save changes**. While there are some, the screen lists them under **Not saved yet** and offers **Discard changes**. Leaving asks **Save your changes?** with **Save**, **Discard** and **Keep editing**.
+
+| Row | What it does |
+|---|---|
+| **Account** | Sign in, switch account, sign out. |
+| **Workspace** | Choose Personal or a team. |
+| **Appearance** | **Theme** (`terminal`, `dark`, `light`, `mono`), **Accent color** (`#RRGGBB` or an ANSI number), **List density** (`comfortable`, `compact`), **Mouse** (`on`, `off`). |
+| **Shortcuts & keys** | **Shortcuts**, **Pinned shortcuts**, **Command defaults**, **Keybindings**. |
+| **Home layout** | Reorder or hide **Home items** (Settings always stays) and choose **Columns & panels**. |
+| **Config sync** | Status, repositories, credentials, turn [config sync](/config-sync) on or off. |
+| **Status bar** | The line at the bottom of a terminal. |
+| **Advanced** | Server, credential fallback, file locations. |
+
+## Shortcuts
+
+A shortcut makes `pb <name>` run something you do often. Choose **New shortcut**, give it a name, then pick what it does: a terminal, SSH, SFTP, SCP, rsync or another `pb` command. Arguments can use `{1}`, `{2}` and `{args}`.
+
+**Command defaults** set flags a command gets by itself. Flags you type always win.
+
+Run any command without your preferences with `--no-customization`.
+
+## Status bar
+
+| Setting | Values |
+|---|---|
+| **Mode** | `auto` (shown when the terminal can draw it), `off` |
+| **Full-screen applications** | `hide` (the bar goes away in apps such as vim or htop), `show` |
+| **Theme** | `terminal`, `dark`, `light` |
+| **Terminal title** | `on` names the machine and session in the window title |
+| **Restore defaults** | Resets the status bar |
+
+Changes count for terminals opened from then on. From the command line:
+
+```sh
+pb config status-bar show
+pb config status-bar set mode off
+pb config status-bar set left computer,terminal
+pb config status-bar preview
+pb config status-bar reset
+```
+
+The parts you can place in `left`, `center` and `right` are `computer`, `terminal`, `connection` and `activity` (notices and errors).
+
+If the file has a value `pb` does not know, `pb` warns, uses the default bar and keeps your file until you run `pb config status-bar reset`.

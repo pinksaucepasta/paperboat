@@ -1,0 +1,81 @@
+---
+title: "Troubleshooting and bug reports"
+description: "Find what is wrong and send us a report."
+---
+
+## Start here
+
+```sh
+pb doctor                 # this computer
+pb doctor my-server       # also the connection to one machine
+pb doctor --repair        # fix what can be fixed, then check
+```
+
+`pb doctor` only looks unless you add `--repair`. It lists problems first, each with the one thing to do. `-v` shows every check. The exit status is `0` when healthy, `1` for a problem, `2` if it could not run.
+
+Other checks:
+
+```sh
+pb ssh doctor my-server
+pb tunnel doctor web
+pb tunnel logs web --follow
+pb status
+```
+
+## Common problems
+
+| Problem | What to do |
+|---|---|
+| "Your Paperboat session is no longer valid" or signed out | `pb login` |
+| This computer was removed from the account | `pb login --fresh` |
+| The server no longer supports this version | `pb update` |
+| A machine is offline | Turn it on; run `pb daemon start` and `pb doctor` on it. |
+| A connection uses a relay or WebSocket | Allow outgoing UDP on your network; Paperboat retries by itself. |
+| Private names do not resolve | Your router or Pi-hole may block private answers: allow the domain, or use the address from `pb resolve <machine>` with `pb access machine`. |
+| The browser does not trust a private name | `pb trust` (on a Mac, at the Mac itself; on Linux with `sudo`). |
+| A network sign-in page (hotel, café) | Finish it in your browser. |
+| A proxy blocks the server | Set `HTTPS_PROXY` with user and password if needed, or remove a proxy that does not work. |
+| "Local command preferences ... are invalid" | `pb config customize reset`, or add `--no-customization`. |
+| Tunnel shows `origin_refused` | Your app is not listening on that port. |
+| Tunnel shows `dns_pending` | Add the records from `pb domain show <domain>`, then `pb domain verify <domain>`. |
+| Tunnel shows `certificate_pending` | Wait; certificates start after DNS is verified. |
+| "a command may or may not have run" | Check the machine with `pb status` before you run it again. |
+
+## Logs
+
+| System | Where |
+|---|---|
+| Linux | `journalctl -u paperboatd` |
+| macOS | `/Library/Application Support/Paperboat/root/paperboatd.log` |
+| Windows | `C:\ProgramData\Paperboat\root\logs\paperboatd.log` |
+| Container | In `$XDG_STATE_HOME/paperboat` |
+| Menu bar app | `menu.log` in your user's cache folder, under `Paperboat` |
+| Self-hosted | `pbh logs --follow server` |
+
+## Send a bug report
+
+```sh
+pb bugreport
+```
+
+It uploads a report and prints a **Support reference**. Send that reference with a description of what went wrong to the support address it shows (on a self-hosted server, to your admin).
+
+| Option | Use |
+|---|---|
+| `--record` | Start, reproduce the problem, press `Enter`. The report covers that time in detail. |
+| `--local` | Only make the file on this computer. Nothing is sent. |
+| `--json` | Output for scripts. |
+
+Also possible:
+
+- **Menu bar app:** **Settings**, **Report a Problem**.
+- **Phone app:** **Settings**, **Report a problem**, **Send report**.
+- The web console has no report button; it shows a reference with errors, and **Support** in the account menu opens an email.
+
+### What is in a report
+
+Recent events from Paperboat, a status summary (how machines connect, with no names, users or paths), program profiles, and the end of the menu bar app's log.
+
+Secrets, keys, tokens, email addresses, home folder paths, web addresses and IDs are removed before anything leaves your computer. Public IP addresses and domains are replaced with stand-ins. Private addresses stay. A word that happens to also be an ordinary program word, such as a tunnel called `backup`, cannot be hidden. Never included: ENV values, terminal output, file contents, passwords or keys.
+
+The server deletes an uploaded report after 14 days. The copy on your computer, in the Paperboat state folder under `bugreports`, stays until you delete it or uninstall.
