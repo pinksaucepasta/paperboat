@@ -22,5 +22,5 @@ func StartContainerSupervisor(context.Context, string) error {
 	return errors.New("no service manager to start Paperboat with")
 }
 
-// RemoveStartLog: only Linux starts a detached daemon that writes one.
+// RemoveStartLog removes nothing here: only Linux starts a detached daemon that writes a log.
 func RemoveStartLog() error { return nil }

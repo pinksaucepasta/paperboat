@@ -1065,6 +1065,7 @@ func removeSetAsideIn(parent string, attempts int) (atRestart bool, _ error) {
 		if result != nil || !inUse {
 			return atRestart, result
 		}
+		//paperboat:allow-source-policy sleep owner=hostinstall reason=bounded-wait-for-set-aside-files
 		time.Sleep(time.Second)
 	}
 }
