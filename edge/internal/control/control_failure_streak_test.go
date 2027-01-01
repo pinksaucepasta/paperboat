@@ -54,13 +54,13 @@ func TestControlOutageIsOneEventPerOperationStreak(t *testing.T) {
 		t.Fatalf("ten answered with a 500: %d events, want 0", got)
 	}
 	answers.Store(false)
-	for i := 0; i < 1000; i++ {
+	for range 20 { // each is sent three times with its backoff, so 1000 of them took eleven minutes
 		if _, err := client.Heartbeat(ctx, NodeObservation{NodeID: "edge"}); err == nil {
 			t.Fatal("heartbeat succeeded during the outage")
 		}
 	}
 	if got := len(events()); got != 1 {
-		t.Fatalf("1000 failed heartbeats: %d events, want 1", got)
+		t.Fatalf("20 failed heartbeats: %d events, want 1", got)
 	}
 	for range 2 { // one lost request is no streak
 		if _, err := client.IngressDecisions(ctx, "edge", "epoch_0001", "", nil); err == nil {
@@ -71,7 +71,7 @@ func TestControlOutageIsOneEventPerOperationStreak(t *testing.T) {
 		t.Fatalf("another operation's failure: %d events, want 2", got)
 	}
 	healthy.Store(true)
-	for i := 0; i < 1000; i++ {
+	for range 20 { // the ingress calls here still fail, and are resent like the ones above
 		if _, err := client.Heartbeat(ctx, NodeObservation{NodeID: "edge"}); err != nil {
 			t.Fatal(err)
 		}
