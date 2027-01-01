@@ -12,7 +12,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/adminapi"
 )
 
-// A rolled-back update names the failed candidate's last output line (G-25: nothing said why it died).
+// A rolled-back update names the failed candidate's last output line.
 func TestDoctorRolledBackNamesCandidateOutput(t *testing.T) {
 	failed := failedUpdate{Version: "2026.12.01.1", Step: "activation", RolledBackAt: time.Now(), Output: "starting\nfatal: listener handover refused\n"}
 	check := doctorUpdateRolledBack("candidate_failed", failed)
@@ -44,7 +44,7 @@ func TestDoctorUpdateActivationReadsTheServiceUpdateState(t *testing.T) {
 	if check := doctorUpdateActivationCheck(t.Context()); check.Status != doctorpkg.StatusPending || !strings.Contains(check.Summary, "2026.12.10.1") {
 		t.Fatalf("pending: %+v", check)
 	}
-	// win-diff-3 F4: the recorded deadline, and the rolled-back candidate's last output line, reach doctor.
+	// The recorded deadline and the rolled-back candidate's last output line reach doctor.
 	deadline := time.Now().Add(2 * time.Minute)
 	answer = `{"pending":{"from":"2026.12.9.1","to":"2026.12.10.1","deadline":"` + deadline.UTC().Format(time.RFC3339) + `"}}`
 	if check := doctorUpdateActivationCheck(t.Context()); !strings.Contains(check.Summary, "until "+deadline.Local().Format("15:04")) {

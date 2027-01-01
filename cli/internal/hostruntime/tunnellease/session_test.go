@@ -441,7 +441,7 @@ func TestSessionAcceptsEndedLeaseAsTerminal(t *testing.T) {
 }
 
 func TestRenewalRetriesNetworkFailuresThatAreNotTimeouts(t *testing.T) {
-	// a PC just woken from sleep: the dial or DNS lookup fails at once (X-26: the tunnel lease was lost after hibernation)
+	// a PC just woken from sleep: the dial or DNS lookup fails at once
 	for name, err := range map[string]error{
 		"unreachable": &url.Error{Op: "Post", URL: "https://api.example.test", Err: &net.OpError{Op: "dial", Net: "tcp", Err: errors.New("network is unreachable")}},
 		"dns":         &net.DNSError{Err: "no such host", Name: "api.example.test", IsNotFound: true},

@@ -2,7 +2,7 @@ package statedir
 
 import "testing"
 
-// D12: an install record's account ids must fit its login user on each platform.
+// An install record's account ids must fit its login user on each platform.
 func TestCheckIdentity(t *testing.T) {
 	for _, test := range []struct {
 		goos     string

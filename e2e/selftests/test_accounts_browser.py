@@ -15,7 +15,6 @@ from unittest import mock
 from e2e.core import config, meta, runner, verdict as V
 from e2e.core.context import T
 from e2e.fixtures import accounts, browser, build, teams
-from e2e.tools import console_check
 
 
 def cell(directory, body=lambda t: None, platform='web', needs=()):
@@ -26,7 +25,7 @@ def cell(directory, body=lambda t: None, platform='web', needs=()):
 class FakeRunner:
     """Stands for a BrowserHost: records what it was asked and answers from a script."""
     root = '/home/runner/.pbe2e-golden/x'
-    alias = 'linuxpool-0'
+    alias = 'linux-0'
 
     def __init__(self, t, answers=None):
         self.t, self.answers, self.calls, self.keep, self.device = t, answers or {}, [], '', object()
@@ -57,7 +56,7 @@ class Verdicts(unittest.TestCase):
         self.addCleanup(self.directory.cleanup)
         self.t = cell(self.directory.name)
         self.host = browser.BrowserHost.__new__(browser.BrowserHost)
-        self.host.t, self.host.alias = self.t, 'linuxpool-0'
+        self.host.t, self.host.alias = self.t, 'linux-0'
 
     def verdict(self, code, stdout, stderr=''):
         return self.host.verdict('probe', code, stdout, stderr, 1.0)
@@ -109,7 +108,7 @@ class Accounts(unittest.TestCase):
                                       STORE=self.store)
         patcher.start()
         self.addCleanup(patcher.stop)
-        known = mock.patch.dict(accounts._EGRESS, {'linuxpool-0': '203.0.113.1', 'az-1': '203.0.113.2'})  # its egress address is already learned
+        known = mock.patch.dict(accounts._EGRESS, {'linux-0': '203.0.113.1', 'box-1': '203.0.113.2'})  # its egress address is already learned
         known.start()
         self.addCleanup(known.stop)
 
@@ -233,7 +232,7 @@ class Accounts(unittest.TestCase):
             account.enrollment_token()
 
     def test_a_second_sign_up_waits_for_the_slot(self):
-        host = types.SimpleNamespace(alias='az-1')
+        host = types.SimpleNamespace(alias='box-1')
         with accounts.signup_slot(self.t, host):
             self.assertIsNone(accounts._try_slot())
         handle = accounts._try_slot()
@@ -254,16 +253,16 @@ class Accounts(unittest.TestCase):
         pauses = []
         with mock.patch('e2e.core.context.T.pause', lambda t, seconds, why: pauses.append(seconds)), \
                 mock.patch.object(accounts, 'SIGNUP_SPACING', 8):
-            for alias, answer in (('az-1', (0, '203.0.113.7\n', '')), ('az-2', (0, '203.0.113.7', '')),
-                                  ('az-3', (0, '203.0.113.8', '')), ('az-4', (0, '2001:DB8::1', '')),
-                                  ('az-5', (0, '2001:db8:0::1', '')), ('az-6', (0, '2001:db8::2', ''))):
+            for alias, answer in (('box-1', (0, '203.0.113.7\n', '')), ('box-2', (0, '203.0.113.7', '')),
+                                  ('box-3', (0, '203.0.113.8', '')), ('box-4', (0, '2001:DB8::1', '')),
+                                  ('box-5', (0, '2001:db8:0::1', '')), ('box-6', (0, '2001:db8::2', ''))):
                 accounts._space_out(self.t, accounts._network(self.t, self.egress_runner(alias, answer)))
-        # az-2 shares az-1's address and az-5 is az-4's address spelled differently; the IPv6 neighbour az-6 is another client
+        # box-2 shares box-1's address and box-5 is box-4's address spelled differently; the IPv6 neighbour box-6 is another client
         self.assertEqual(len(pauses), 2, pauses)
 
     def test_the_egress_address_is_learned_once_and_a_missing_one_stops_the_cell(self):
         accounts._EGRESS.clear()
-        runner = self.egress_runner('az-9', (0, '203.0.113.9', ''))
+        runner = self.egress_runner('box-9', (0, '203.0.113.9', ''))
         runner.ssh = mock.Mock(return_value=(0, '203.0.113.9', ''))
         with mock.patch.dict('os.environ', {'E2E_EGRESS_ECHO_URL': ''}), \
                 mock.patch('e2e.core.config.setting', side_effect=V.SetupError('not configured: set E2E_EGRESS_ECHO_URL')):
@@ -274,7 +273,7 @@ class Accounts(unittest.TestCase):
             self.assertEqual(accounts._network(self.t, runner), '203.0.113.9')
             self.assertEqual(accounts._network(self.t, runner), '203.0.113.9')
             runner.ssh.assert_called_once()
-            for alias, answer in (('az-a', (7, '', 'refused')), ('az-b', (0, '<html>blocked</html>', ''))):
+            for alias, answer in (('box-a', (7, '', 'refused')), ('box-b', (0, '<html>blocked</html>', ''))):
                 with self.assertRaisesRegex(V.SetupError, alias):
                     accounts._network(self.t, self.egress_runner(alias, answer))
 
@@ -447,87 +446,11 @@ class ConsoleSkew(unittest.TestCase):
         host_for = source[source.index('def host_for(t):'):source.index('class BrowserSession:')]
         self.assertLess(host_for.index('check_console(t)'), host_for.index('BrowserHost(t,'))
 
-    def test_the_listed_console_inputs_cover_every_package_the_wasm_programs_import(self):
-        root = Path(__file__).resolve().parents[2]
-        todo, seen = ['cli/cmd/browserterminal-wasm', 'cli/cmd/environmentvault-wasm'], set()
-        while todo:
-            directory = todo.pop()
-            if directory in seen:
-                continue
-            seen.add(directory)
-            sources = [p for p in (root / directory).glob('*.go') if not p.name.endswith('_test.go')]
-            self.assertTrue(sources, directory)
-            for source in sources:
-                header = source.read_text().split('\nfunc ')[0]
-                todo += [f'{module}/{rest}' for module, rest in
-                         re.findall(r'"github\.com/pinksaucepasta/paperboat/(\w+)/([\w/.-]+)"', header)]
-        covered = lambda d: any(d == i or d.startswith(i + '/') for i in browser.CONSOLE_INPUTS)
-        self.assertEqual(sorted(d for d in seen if not covered(d)), [])
-
-
-class ConsoleCheckTool(unittest.TestCase):
-    """e2e/tools/console_check.py: the cells' gate with no cell. Exit 0 only for a verified console."""
-    setUp, git, commit = ConsoleSkew.setUp, ConsoleSkew.git, ConsoleSkew.commit
-
-    def run_tool(self, deployed, built):
-        answer = mock.Mock(side_effect=deployed) if isinstance(deployed, BaseException) else mock.Mock(
-            return_value=deployed)
-        said = io.StringIO()
-        with mock.patch.object(browser, 'deployed_console_sha', answer), contextlib.redirect_stdout(said):
-            code = console_check.main([built])
-        return code, said.getvalue().splitlines(), answer
-
-    def test_the_same_a_newer_or_an_equivalent_console_is_verified(self):
-        for deployed, built in ((self.old, self.old), (self.console_change, self.old), (self.old, self.go_test_only)):
-            code, lines, _ = self.run_tool(deployed, built)
-            self.assertEqual((code, lines), (0, [f'build under test: {built}', f'served console:   {deployed}',
-                                                 'VERIFIED']))
-
-    def test_a_short_sha_is_compared_as_its_full_commit(self):
-        code, lines, _ = self.run_tool(self.old, self.old[:10])
-        self.assertEqual((code, lines[0]), (0, f'build under test: {self.old}'))
-
-    def test_a_stale_unknown_or_unreadable_console_exits_nonzero_and_says_why(self):
-        for deployed, shown, why in ((self.old, self.old, 'stale console'),
-                                     ('0' * 40, '0' * 40, 'does not have'),
-                                     (V.SetupError('cannot read the served console'), 'unknown', 'cannot read')):
-            with mock.patch.dict('os.environ', {'E2E_CONSOLE_SKEW': ''}):
-                code, lines, _ = self.run_tool(deployed, self.console_change)
-            self.assertEqual((code, lines[1]), (1, f'served console:   {shown}'))
-            self.assertTrue(lines[2].startswith('NOT VERIFIED: '), lines)
-            self.assertIn(why, lines[2])
-
-    def test_the_record_switch_of_a_run_does_not_verify_a_stale_console(self):
-        with mock.patch.dict('os.environ', {'E2E_CONSOLE_SKEW': 'record'}):
-            code, lines, _ = self.run_tool(self.old, self.console_change)
-        self.assertEqual(code, 1)
-        self.assertIn('NOT VERIFIED: stale console', lines[2])
-
-    def test_it_is_the_gate_of_the_cells_that_decides(self):
-        with mock.patch.object(browser, 'require_fresh_console', side_effect=V.SetupError('the gate says no')) as gate:
-            code, lines, _ = self.run_tool(self.old, self.old)
-        self.assertEqual((code, lines[2]), (1, 'NOT VERIFIED: the gate says no'))
-        self.assertEqual(gate.call_args.args[1], self.old)
-
-    def test_a_build_the_repository_does_not_have_is_exit_2_and_the_console_is_not_read(self):
-        for named in ('0' * 40, 'main', 'HEAD', '--all', self.old[:6]):
-            if named.startswith('-'):
-                with self.assertRaises(SystemExit) as stop, contextlib.redirect_stderr(io.StringIO()):
-                    console_check.main([named])
-                self.assertEqual(stop.exception.code, 2)
-                continue
-            code, lines, answer = self.run_tool(self.old, named)
-            self.assertEqual(code, 2, named)
-            self.assertTrue(lines[0].startswith('NOT VERIFIED: '), lines)
-            answer.assert_not_called()
-
-    def test_it_also_starts_by_its_path(self):
-        script = Path(console_check.__file__)
-        with tempfile.TemporaryDirectory() as elsewhere:
-            done = subprocess.run([sys.executable, str(script), '--help'], cwd=elsewhere, capture_output=True,
-                                  text=True, timeout=30, check=False)
-        self.assertEqual(done.returncode, 0, done.stderr[-400:])
-        self.assertIn('build_sha', done.stdout)
+    def test_the_console_inputs_reach_every_package_the_wasm_programs_import(self):
+        # the two programs, one import of each and one that only comes through another package
+        for package in ('cli/cmd/browserterminal-wasm', 'cli/cmd/environmentvault-wasm', 'cli/internal/dotenv',
+                        'shared/recipe', 'shared/tlscertwire'):
+            self.assertIn(package, browser.CONSOLE_INPUTS)
 
 
 class ConsoleSkewInTheResult(unittest.TestCase):

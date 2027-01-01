@@ -25,4 +25,10 @@ describe("withDeadline", () => {
     expect(signal.aborted).toBe(true)
     expect((signal.reason as DOMException).name).toBe("AbortError")
   })
+
+  test("a request that was cancelled before it began never starts", () => {
+    const signal = withDeadline(AbortSignal.abort(), 60_000)
+    expect(signal.aborted).toBe(true)
+    expect((signal.reason as DOMException).name).toBe("AbortError")
+  })
 })

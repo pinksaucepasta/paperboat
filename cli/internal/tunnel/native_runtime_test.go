@@ -313,9 +313,8 @@ func TestCLINativeStreamGroupOperationBinding(t *testing.T) {
 	}
 }
 
-// With Paperboat unreachable the daemon marks the target offline: the stream goes out with an
-// offline header (no credential, no access session) through OpenOffline, never OpenAuthorized
-// with an empty credential (F21-11).
+// With Paperboat unreachable the daemon marks the target offline: the stream goes out with an offline header (no
+// credential, no access session) through OpenOffline, never OpenAuthorized with an empty credential.
 func TestCLINativeStreamGroupOpensOfflineStreamsWithoutACredential(t *testing.T) {
 	now := time.Now().UTC()
 	session := &capturedNativeApplicationSession{}

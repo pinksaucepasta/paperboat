@@ -18,7 +18,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/edge/internal/edgehttp"
 )
 
-// a test VM feat9: at pb update the old worker's carrier closed while the edge still routed to it, and 21 GETs failed. The handover is make-before-break: the old
+// The handover is make-before-break: the old
 // worker sends a goaway and keeps serving, the server names the new worker's carrier, the edge
 // keeps the old one serving until the new one attaches, then the old one closes. A GET every
 // 50 ms through all of it never fails.
@@ -183,9 +183,9 @@ func sendHostGoaway(t *testing.T, client *testCarrierClient, id datacarrier.Iden
 	}
 }
 
-// A machine that moves to another edge region keeps this edge's carrier for what is open on it (12-23: a move cut every
-// WebSocket at once). The server says so (Draining): the open WebSocket goes on, the name is announced to no peer, and
-// moving back ends that state. A withdrawn route, and one withdrawn without the word, is cut at once.
+// A machine that moves to another edge region keeps this edge's carrier for what is open on it (the server
+// says so: Draining): open WebSockets go on, the name is announced to no peer, and moving back ends that
+// state. A route withdrawn without Draining is cut at once.
 func TestMovedMachineKeepsOpenWebSocketUntilWithdrawn(t *testing.T) {
 	runtimeRoute := runtimeAdmission(t)
 	epoch, node, host := runtimeRoute.Binding.EdgeProcessEpoch, runtimeRoute.Binding.EdgeNodeID, runtimeRoute.Hostname

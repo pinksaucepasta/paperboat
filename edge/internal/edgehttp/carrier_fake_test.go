@@ -1,7 +1,6 @@
 package edgehttp
 
-// Test-only fake host carrier client. The production datacarrier client
-// constructors were deleted as dead on the edge (only tests used them); this
+// Test-only fake host carrier client. This
 // fake speaks the same live wire protocol (yamux plus the connectorprotocol
 // StreamOpen preface) so edgehttp tests can still drive a real
 // datacarrier.Server from the host side.
@@ -372,8 +371,7 @@ func (c *testCarrierClient) Close() error {
 	return c.closeErr
 }
 
-// serveTestHTTPStream is the test-side replacement for the deleted
-// datacarrier.ServeHTTPStream: HTTP/1.1 and cleartext HTTP/2 on one stream.
+// serveTestHTTPStream serves HTTP/1.1 and cleartext HTTP/2 on one stream.
 func serveTestHTTPStream(ctx context.Context, stream io.ReadWriteCloser, handler http.Handler, maxHeaderBytes int, readHeaderTimeout time.Duration) error {
 	if ctx == nil || stream == nil || handler == nil {
 		return datacarrier.ErrInvalidConfig
@@ -471,8 +469,7 @@ func (l *testSingleConnListener) Close() error {
 
 func (l *testSingleConnListener) Addr() net.Addr { return l.conn.LocalAddr() }
 
-// entryFor is the deleted one-entry convenience wrapper over the live
-// entriesFor selection, restored here as a test-only method.
+// entryFor returns the single entry entriesFor selects, as a test-only method.
 func (r *DataCarrierRouteRegistry) entryFor(rule route.RouteRule, requestID string) (*dataCarrierRouteEntry, error) {
 	entries, err := r.entriesFor(rule, requestID)
 	if err != nil {

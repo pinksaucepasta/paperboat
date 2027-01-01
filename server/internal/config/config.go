@@ -41,14 +41,13 @@ const (
 )
 
 // DefaultTracesSampleRate is the share of the server's requests whose trace goes to GlitchTip (reporting.traces_sample_rate
-// overrides it). GlitchTip runs on 512 MB, CPU-capped, beside the server, and the budget is about 0.2 transactions a second
-// across every component: at the 135 requests a second the fleet makes today (PLAN.md PR-03) 0.05% is 0.07 a second, 5.8k
+// overrides it). GlitchTip runs on 512 MB, CPU-capped, beside the server, and the budget is about 0.3 transactions a second
+// across every component: at the 135 requests a second the fleet makes today 0.1% is 0.14 a second, 11.7k
 // a day. Traffic ten times higher needs a rate ten times lower.
-const DefaultTracesSampleRate float64 = 0.0005
+const DefaultTracesSampleRate float64 = 0.001
 
 type Reporting struct {
 	WorkerStallTimeout time.Duration `json:"worker_stall_timeout"`
-	HealthMonitor      string        `json:"health_monitor"`
 	Region             string        `json:"region"`
 	Instance           string        `json:"instance"`
 	APIBaseURL         string        `json:"api_base_url"`
@@ -60,15 +59,10 @@ type Reporting struct {
 	TracesSampleRate   *float64      `json:"traces_sample_rate,omitempty"`
 	Release            string        `json:"release"`
 	IssueURL           string        `json:"issue_url"`
-}
-
-// Analytics locates the PostHog project the operator panel reads, and where the server captures its own events:
-// the capture host (the ingestion origin) and the project's public capture key, both or neither.
-type Analytics struct {
-	PostHogHost        string `json:"posthog_host"`
-	PostHogProjectID   string `json:"posthog_project_id"`
-	PostHogCaptureHost string `json:"posthog_capture_host"`
-	PostHogCaptureKey  string `json:"posthog_capture_key"`
+	// TrackerHost is the public name of the error tracker pbh runs, and InternalAddress (host:port) where the server reaches it
+	// on its own machine, over plain HTTP.
+	TrackerHost     string `json:"tracker_host,omitempty"`
+	InternalAddress string `json:"internal_address,omitempty"`
 }
 
 type Config struct {
@@ -76,7 +70,6 @@ type Config struct {
 	Extension Extension `json:"-"`
 
 	Mail                   TransactionalMail `json:"mail"`
-	Analytics              Analytics         `json:"analytics"`
 	OperatorBootstrapEmail string            `json:"operator_bootstrap_email"`
 	Reporting              Reporting         `json:"reporting"`
 	Environment            Environment       `json:"environment"`
@@ -128,10 +121,11 @@ type Config struct {
 	Recordings        Recordings       `json:"recordings"`
 	Providers         Providers        `json:"providers"`
 	MCP               MCP              `json:"mcp"`
+	replaceableKeys   bool             // see ReplaceableKeys
+	stateHeld         *os.File         // the state directory, held while this process runs
 	Secrets           Secrets          `json:"secrets"`
 	ReleaseDirectory  string           `json:"release_directory"`
 	ReleaseBaseURL    string           `json:"release_base_url"`
-	ReleaseAuthority  ReleaseAuthority `json:"release_authority"`
 	WorkspacePolicy   WorkspacePolicy  `json:"workspace_policy"`
 }
 
@@ -144,7 +138,8 @@ type HTTPConfig struct {
 	Address                  string   `json:"address"`
 	PublicBaseURL            string   `json:"public_base_url"`
 	AllowedOrigins           []string `json:"allowed_origins"`
-	// AdminOrigin is the admin panel's address, for the links that open it and for sign-in providers (PAPERBOAT_ADMIN_ORIGIN).
+	// AdminOrigin is the admin panel's address (PAPERBOAT_ADMIN_ORIGIN), for the links that open it and for sign-in providers.
+	// It is the only page that may use an operator's session.
 	AdminOrigin       string        `json:"admin_origin"`
 	ReadHeaderTimeout time.Duration `json:"read_header_timeout"`
 	RequestTimeout    time.Duration `json:"request_timeout"`
@@ -234,7 +229,8 @@ type RateLimits struct {
 	SDKSessionBurst        int `json:"sdk_session_burst"`
 	SDKDescriptorPerMinute int `json:"sdk_descriptor_per_minute"`
 	SDKDescriptorBurst     int `json:"sdk_descriptor_burst"`
-	// SignInPerMinute/SignInBurst: browser, CLI device, API-token and operator sign-in requests.
+	// SignInPerMinute/SignInBurst: browser, CLI device, API-token and operator sign-in requests from one network, which may be a whole
+	// company behind one address at nine in the morning; each takes a few. Guessing is stopped per account (internal/credentials).
 	SignInPerMinute int `json:"sign_in_per_minute"`
 	SignInBurst     int `json:"sign_in_burst"`
 	// TokenFailuresPerMinute/TokenFailuresBurst: failed API-token authentications on any route.
@@ -247,6 +243,10 @@ type RateLimits struct {
 	// when idle, more right after changes); a looping client gets 429.
 	MachinePeerNetworkConfigPerMinute int `json:"machine_peer_network_config_per_minute"`
 	MachinePeerNetworkConfigBurst     int `json:"machine_peer_network_config_burst"`
+	// MachineDiscoveryReportPerMinute/Burst: a machine's reports on POST /v1/runtime-discoveries. A scanned subnet
+	// sends one per host at once, so the burst holds every host of the largest one.
+	MachineDiscoveryReportPerMinute int `json:"machine_discovery_report_per_minute"`
+	MachineDiscoveryReportBurst     int `json:"machine_discovery_report_burst"`
 	// MachineCarrierAttachmentPerMinute/Burst: a machine's requests for its runtime carriers. A healthy machine asks
 	// every 5 minutes and once per route change, one whose carrier is still connecting asks every second; past the
 	// burst a looping client (905 requests in 15 minutes on 2026-12-22) gets 429 with Retry-After.
@@ -270,6 +270,10 @@ type RateLimits struct {
 	DiagnosticUploadAccountPerHour     int   `json:"diagnostic_upload_account_per_hour"`
 	DiagnosticUploadMachineBytesPerDay int64 `json:"diagnostic_upload_machine_bytes_per_day"`
 	DiagnosticUploadAccountBytesPerDay int64 `json:"diagnostic_upload_account_bytes_per_day"`
+	// ClientReport*: error reports of pb and the app on a self-hosted server (POST /v1/error-reports). A client sends each
+	// kind of failure a few times and then once an hour, so an honest machine stays far below its limit.
+	ClientReportMachinePerHour int `json:"client_report_machine_per_hour"`
+	ClientReportAccountPerHour int `json:"client_report_account_per_hour"`
 	// PeerNetworkConfigMaxInflight: signed-network configuration requests being built or waiting for their endpoint's
 	// build lock, across all clients. Past it the server answers 503 with a jittered Retry-After, so a restart's
 	// reconnect burst into a cold policy cache is spread out instead of exhausting the database pool.
@@ -296,6 +300,9 @@ type RateLimits struct {
 	// so typing without a pause stays inside it.
 	SearchPerMinute int `json:"search_per_minute"`
 	SearchBurst     int `json:"search_burst"`
+	// SCIMPerMinute/Burst: requests of one team's identity provider. Entra asks for 25 a second.
+	SCIMPerMinute int `json:"scim_per_minute"`
+	SCIMBurst     int `json:"scim_burst"`
 	// SelfhostPortProbePerMinute/Burst: control-plane dials one self-hosted node may ask for.
 	SelfhostPortProbePerMinute int `json:"selfhost_port_probe_per_minute"`
 	SelfhostPortProbeBurst     int `json:"selfhost_port_probe_burst"`
@@ -449,7 +456,6 @@ type Certificates struct {
 }
 
 type ConfigSync struct {
-	Mode                    string        `json:"mode"`
 	ManifestContract        string        `json:"manifest_contract"`
 	ManifestMaxBytes        int           `json:"manifest_max_bytes"`
 	ManifestMaxLines        int           `json:"manifest_max_lines"`
@@ -505,6 +511,11 @@ type GitHub struct {
 	ConfigRepoBranch string `json:"config_repo_branch"`
 }
 
+// GitHubTokens says that no GitHub app or sign-in client is configured, so people connect GitHub with an access token they make.
+func (c Config) GitHubTokens() bool {
+	return strings.TrimSpace(c.GitHub.AppID) == "" && strings.TrimSpace(c.Secrets.GitHubClientID) == ""
+}
+
 // MCP configures the hosted MCP endpoint (/v1/mcp). WorkOS AuthKit is its OAuth authorization server; this server
 // only checks the access tokens AuthKit issues for the endpoint (the resource server side, RFC 9728).
 type MCP struct {
@@ -514,11 +525,6 @@ type MCP struct {
 	// MaxAuthorizationAge ends a client's authorization this long after it first called the endpoint: WorkOS refresh
 	// tokens never expire, so this server revokes the authorization at WorkOS and the client signs in again.
 	MaxAuthorizationAge time.Duration `json:"max_authorization_age"`
-	// ApprovalTTL is how long the person has to decide a risky call's approval, and then to run the call: long enough to
-	// notice the agent's request and open the link, short enough that an approval nobody remembers cannot be used later.
-	ApprovalTTL time.Duration `json:"approval_ttl"`
-	// MaxPendingApprovals bounds the approvals one account has waiting, so an agent cannot bury the person in requests.
-	MaxPendingApprovals int `json:"max_pending_approvals"`
 	// MaxInFlightCalls bounds one account's hosted tool calls running at once on one server.
 	MaxInFlightCalls int `json:"max_in_flight_calls"`
 }
@@ -549,34 +555,26 @@ type FileTransferPolicy struct {
 	AutomaticMaxBatchBytes int64 `json:"automatic_max_batch_bytes"`
 }
 
+// Diagnostics is the storage pbh runs beside the server; another S3 is set in the admin panel (ownstorage.Setting).
 type Diagnostics struct {
 	ObjectEndpoint string `json:"object_endpoint"`
 	ObjectRegion   string `json:"object_region"`
 	ObjectBucket   string `json:"object_bucket"`
 	ForcePathStyle bool   `json:"force_path_style"`
-	// ObjectInternalAddress (host:port) is where the server's own calls to this S3 connect, over plain HTTP, when the
-	// public endpoint is not reachable from inside. Presigned URLs always name the public endpoint.
-	ObjectInternalAddress string        `json:"object_internal_address"`
-	Retention             time.Duration `json:"retention"`
-}
-
-// ReleaseAuthority holds only public verification material. The independent
-// release authority keeps the threshold private signing keys outside this
-// service and submits already signed policy bundles for audit and visibility.
-type ReleaseAuthority struct {
-	PublicKeys []string `json:"public_keys"`
-	Threshold  int      `json:"threshold"`
+	// ObjectInternalAddress (host:port) is where the server's own calls to it connect, over plain HTTP. Presigned URLs
+	// always name the public endpoint.
+	ObjectInternalAddress string `json:"object_internal_address"`
 }
 
 type Secrets struct {
-	SMTPPassword       string   `json:"smtp_password"`
-	SentryAPIToken     string   `json:"sentry_api_token"`
-	PostHogPersonalKey string   `json:"posthog_personal_api_key"`
-	StatusNodesToken   string   `json:"status_nodes_token"`
-	TestFixturesToken  string   `json:"test_fixtures_token"`
-	SentryDSN          string   `json:"sentry_dsn"`
-	SessionKeys        []string `json:"session_keys"`
-	EncryptionKey      string   `json:"encryption_key"`
+	SentryAPIToken    string `json:"sentry_api_token"`
+	StatusNodesToken  string `json:"status_nodes_token"`
+	TestFixturesToken string `json:"test_fixtures_token"`
+	SentryDSN         string `json:"sentry_dsn"`
+	// SentryProjectDSNs are the projects of their own that pb, app, relay and edge have in the tracker pbh runs.
+	SentryProjectDSNs map[string]string `json:"sentry_project_dsns,omitempty"`
+	SessionKeys       []string          `json:"session_keys"`
+	EncryptionKey     string            `json:"encryption_key"`
 	// ConsoleClientIPKey signs the browser client IP the console forwards (X-Paperboat-Client-IP),
 	// so per-network limits key on the visitor instead of the console host. Empty: header ignored.
 	ConsoleClientIPKey string `json:"console_client_ip_key"`
@@ -615,11 +613,14 @@ var githubAppSlug = regexp.MustCompile(`^[a-z0-9-]{1,100}$`)
 // PAPERBOAT_RELEASE_BASE_URL names another; empty falls back to the public URL.
 // DefaultLocalAccessBaseDomain is the domain an official image gives machines on people's own computers: public DNS leads
 // every name under it to the computer that asks, so it works for every server. Empty falls back to local.<domain>.
+// DefaultSSHEndings are the SSH endings (comma-separated, the one to show first) an official image always accepts, beside the
+// local access domain and those PAPERBOAT_SSH_ENDINGS adds.
 var (
 	DefaultSentryDSN             string
 	DefaultSentryRelease         string
 	DefaultReleaseBaseURL        string
 	DefaultLocalAccessBaseDomain string
+	DefaultSSHEndings            string
 )
 
 func Load(ctx context.Context, opts LoadOptions) (Config, error) {
@@ -679,13 +680,12 @@ func Default() Config {
 			PollInterval: 10 * time.Second, MaxAttempts: 5, RetryBase: time.Minute, RetryMax: 2 * time.Minute,
 		},
 		EdgeIngressLimits: limits.EdgeIngress(),
-		Mail:              TransactionalMail{SMTPPort: 587, InvitationLifetimeSeconds: 2592000, InvitationMailDedupSeconds: 86400},
+		Mail:              TransactionalMail{InvitationLifetimeSeconds: 2592000, InvitationMailDedupSeconds: 86400},
 		Reporting: Reporting{
 			Enabled: reportingEnabled,
 			Release: DefaultSentryRelease,
-			// Logs and metrics stay off (the server's own logs already go to journald, and the log bridge sends its Error records as
-			// events): errors and sampled traces only.
-			LogsEnabled: new(false), MetricsEnabled: new(false), TracesSampleRate: new(DefaultTracesSampleRate),
+			// Metrics stay off: nothing shows them.
+			LogsEnabled: new(true), MetricsEnabled: new(false), TracesSampleRate: new(DefaultTracesSampleRate),
 		},
 		Environment:     EnvironmentDevelopment,
 		BrowserSessions: DefaultBrowserSessions(),
@@ -704,8 +704,8 @@ func Default() Config {
 			Driver: "postgres",
 			DSN:    "postgres://postgres:postgres@127.0.0.1:5432/postgres?sslmode=disable",
 		},
-		RateLimits:        RateLimits{SDKSessionPerMinute: 30, SDKSessionBurst: 10, SDKDescriptorPerMinute: 120, SDKDescriptorBurst: 32, SignInPerMinute: 30, SignInBurst: 10, TokenFailuresPerMinute: 20, TokenFailuresBurst: 10, MCPCallsPerMinute: 120, MCPCallsBurst: 30, MachinePeerNetworkConfigPerMinute: 30, MachinePeerNetworkConfigBurst: 20, MachineCarrierAttachmentPerMinute: 20, MachineCarrierAttachmentBurst: 60, MachineUsageUploadPerMinute: 30, MachineUsageUploadBurst: 300, DiagnosticUploadMachinePerHour: 6, DiagnosticUploadAccountPerHour: 20, DiagnosticUploadMachineBytesPerDay: 100 << 20, DiagnosticUploadAccountBytesPerDay: 1 << 30, PeerNetworkConfigMaxInflight: 64, AbuseReportsPerMinute: 5, AbuseReportsBurst: 10, PrivateNamesPerMinute: 120, PrivateNamesBurst: 300, BrowserBeginPerMinute: 60, BrowserBeginBurst: 20, BrowserBeginGlobalPerMinute: 3000, BrowserBeginGlobalBurst: 500, BrowserBeginMaxLive: 20000, TunnelAddressPerMinute: 6, TunnelAddressBurst: 10, SearchPerMinute: 300, SearchBurst: 60, SelfhostPortProbePerMinute: 6, SelfhostPortProbeBurst: 12, MaxClients: 100000},
-		MCP:               MCP{MaxAuthorizationAge: 30 * 24 * time.Hour, ApprovalTTL: 10 * time.Minute, MaxPendingApprovals: 20, MaxInFlightCalls: 4},
+		RateLimits:        RateLimits{SDKSessionPerMinute: 30, SDKSessionBurst: 10, SDKDescriptorPerMinute: 120, SDKDescriptorBurst: 32, SignInPerMinute: 300, SignInBurst: 150, TokenFailuresPerMinute: 20, TokenFailuresBurst: 10, MCPCallsPerMinute: 120, MCPCallsBurst: 30, MachinePeerNetworkConfigPerMinute: 30, MachinePeerNetworkConfigBurst: 20, MachineCarrierAttachmentPerMinute: 20, MachineCarrierAttachmentBurst: 60, MachineDiscoveryReportPerMinute: 120, MachineDiscoveryReportBurst: 1500, MachineUsageUploadPerMinute: 30, MachineUsageUploadBurst: 300, DiagnosticUploadMachinePerHour: 6, DiagnosticUploadAccountPerHour: 20, DiagnosticUploadMachineBytesPerDay: 100 << 20, DiagnosticUploadAccountBytesPerDay: 1 << 30, ClientReportMachinePerHour: 30, ClientReportAccountPerHour: 120, PeerNetworkConfigMaxInflight: 64, AbuseReportsPerMinute: 5, AbuseReportsBurst: 10, PrivateNamesPerMinute: 120, PrivateNamesBurst: 300, BrowserBeginPerMinute: 300, BrowserBeginBurst: 150, BrowserBeginGlobalPerMinute: 3000, BrowserBeginGlobalBurst: 500, BrowserBeginMaxLive: 20000, TunnelAddressPerMinute: 6, TunnelAddressBurst: 10, SearchPerMinute: 300, SearchBurst: 60, SCIMPerMinute: 3000, SCIMBurst: 300, SelfhostPortProbePerMinute: 6, SelfhostPortProbeBurst: 12, MaxClients: 100000},
+		MCP:               MCP{MaxAuthorizationAge: 30 * 24 * time.Hour, MaxInFlightCalls: 4},
 		APITokens:         APITokens{MaxLifetimeDays: 365, DefaultLifetimeDays: 90, MaxPerMember: 100, RetrySeconds: 600},
 		Billing:           Billing{FairUse: FairUse{TerminalMbit: 10}, TopupMaxQuantity: 100, Limits: PlanLimits{SDK: SDKLimits{OperationsPerToken: 32, OperationsPerAccount: 128}}},
 		Business:          defaultBusiness(),
@@ -718,7 +718,6 @@ func Default() Config {
 		TerminalSessions:  TerminalSessions{OperationTimeout: 15 * time.Second, RetryBackoff: time.Second, WorkerInterval: time.Second, MaxAttemptsBeforeAlert: 10, OperationMaxAge: 30 * 24 * time.Hour},
 		Tunnel:            Tunnel{BaseDomain: "tunnel.localhost", SharedFileMaxBytes: 2 << 30, ReservedSubdomains: defaultReservedSubdomains(), AddressMoveTimeout: 5 * time.Minute, AddressCooldown: 24 * time.Hour},
 		ConfigSync: ConfigSync{
-			Mode:             "disabled",
 			ManifestContract: "paperboat-manifest-v1", ManifestMaxBytes: 256 << 10,
 			ManifestMaxLines: 4096, ManifestMaxPatternBytes: 1024,
 			MaxFileBytes: 5 << 20, MaxBatchBytes: 25 << 20,
@@ -755,7 +754,6 @@ func Default() Config {
 				DeliveryTimeout: 10 * time.Minute, MaxPendingSpoolBytes: 2_000_000_000,
 			},
 		},
-		Diagnostics:  Diagnostics{Retention: 14 * 24 * time.Hour},
 		Retention:    defaultRetention(),
 		NodeCapacity: defaultNodeCapacity(),
 		Recordings:   defaultRecordings(),
@@ -799,14 +797,11 @@ func (c Config) Validate() error {
 	if c.ServerInstances > 1 && len(c.Secrets.MintSigningKeys) == 0 {
 		errs = append(errs, errors.New("server_instances above 1 requires shared mint signing keys (secrets.mint_signing_keys); generated keys differ per instance"))
 	}
-	if err := c.Mail.Validate(c.Secrets.SMTPPassword); err != nil {
+	if err := c.Mail.Validate(); err != nil {
 		errs = append(errs, err)
 	}
 	if c.Reporting.WorkerStallTimeout != 0 && (c.Reporting.WorkerStallTimeout < time.Minute || c.Reporting.WorkerStallTimeout > 24*time.Hour) {
 		errs = append(errs, errors.New("reporting.worker_stall_timeout must be between one minute and 24 hours"))
-	}
-	if c.Reporting.HealthMonitor != "" && (!c.Reporting.Enabled || !regexp.MustCompile(`^[a-z][a-z0-9-]{0,63}$`).MatchString(c.Reporting.HealthMonitor)) {
-		errs = append(errs, errors.New("reporting.health_monitor requires enabled reporting and a valid public monitor slug"))
 	}
 	if (c.Reporting.Region != "" || c.Reporting.Instance != "") && (!regexp.MustCompile(`^[a-z][a-z0-9-]{0,23}$`).MatchString(c.Reporting.Region) || !regexp.MustCompile(`^slot-(0[1-9]|[1-5][0-9]|6[0-4])$`).MatchString(c.Reporting.Instance)) {
 		errs = append(errs, errors.New("reporting region and instance require a public region and slot-01 through slot-64"))
@@ -821,6 +816,18 @@ func (c Config) Validate() error {
 		u, err := url.Parse(c.Secrets.SentryDSN)
 		if err != nil || u.Scheme != "https" || u.Host == "" || u.User == nil || c.Reporting.Release == "" {
 			errs = append(errs, errors.New("enabled reporting requires an HTTPS Sentry DSN and release"))
+		}
+	}
+	for project, dsn := range c.Secrets.SentryProjectDSNs {
+		if u, err := url.Parse(dsn); !slices.Contains([]string{"pb", "app", "relay", "edge"}, project) || err != nil || u.Scheme != "https" || u.Host == "" || u.User == nil {
+			errs = append(errs, errors.New("PAPERBOAT_SENTRY_PROJECT_DSNS must hold HTTPS DSNs for pb, app, relay and edge, such as pb=https://key@host/1"))
+			break
+		}
+	}
+	if c.Reporting.InternalAddress != "" {
+		to, err := netip.ParseAddrPort(c.Reporting.InternalAddress)
+		if err != nil || !to.Addr().IsLoopback() || c.Reporting.TrackerHost == "" {
+			errs = append(errs, errors.New("PAPERBOAT_SENTRY_INTERNAL_ADDRESS must be a loopback address of the tracker PAPERBOAT_ERROR_TRACKER_HOST names"))
 		}
 	}
 	if (c.Secrets.SentryDSN == "") != (c.Reporting.Release == "") {
@@ -897,7 +904,7 @@ func (c Config) Validate() error {
 	if t := c.APITokens; t.MaxLifetimeDays < 1 || t.DefaultLifetimeDays < 1 || t.DefaultLifetimeDays > t.MaxLifetimeDays || t.MaxPerMember < 1 || t.RetrySeconds < 60 || t.RetrySeconds > 3600 {
 		errs = append(errs, fmt.Errorf("api_tokens limits must be positive, default_lifetime_days at most max_lifetime_days and retry_seconds between 60 and 3600"))
 	}
-	if l := c.RateLimits; l.SDKSessionPerMinute < 1 || l.SDKSessionBurst < 1 || l.SDKDescriptorPerMinute < 1 || l.SDKDescriptorBurst < 1 || l.SignInPerMinute < 1 || l.SignInBurst < 1 || l.TokenFailuresPerMinute < 1 || l.TokenFailuresBurst < 1 || l.MCPCallsPerMinute < 1 || l.MCPCallsBurst < 1 || l.MachinePeerNetworkConfigPerMinute < 1 || l.MachinePeerNetworkConfigBurst < 1 || l.MachineCarrierAttachmentPerMinute < 1 || l.MachineCarrierAttachmentBurst < 1 || l.MachineUsageUploadPerMinute < 1 || l.MachineUsageUploadBurst < 1 || l.DiagnosticUploadMachinePerHour < 1 || l.DiagnosticUploadAccountPerHour < 1 || l.DiagnosticUploadMachineBytesPerDay < 1 || l.DiagnosticUploadAccountBytesPerDay < 1 || l.PeerNetworkConfigMaxInflight < 1 || l.AbuseReportsPerMinute < 1 || l.AbuseReportsBurst < 1 || l.PrivateNamesPerMinute < 1 || l.PrivateNamesBurst < 1 || l.BrowserBeginPerMinute < 1 || l.BrowserBeginBurst < 1 || l.BrowserBeginGlobalPerMinute < 1 || l.BrowserBeginGlobalBurst < 1 || l.BrowserBeginMaxLive < 1000 || l.TunnelAddressPerMinute < 1 || l.TunnelAddressBurst < 1 || l.SearchPerMinute < 1 || l.SearchBurst < 1 || l.SelfhostPortProbePerMinute < 1 || l.SelfhostPortProbeBurst < 1 || l.MaxClients < 1000 {
+	if l := c.RateLimits; l.SDKSessionPerMinute < 1 || l.SDKSessionBurst < 1 || l.SDKDescriptorPerMinute < 1 || l.SDKDescriptorBurst < 1 || l.SignInPerMinute < 1 || l.SignInBurst < 1 || l.TokenFailuresPerMinute < 1 || l.TokenFailuresBurst < 1 || l.MCPCallsPerMinute < 1 || l.MCPCallsBurst < 1 || l.MachinePeerNetworkConfigPerMinute < 1 || l.MachinePeerNetworkConfigBurst < 1 || l.MachineCarrierAttachmentPerMinute < 1 || l.MachineCarrierAttachmentBurst < 1 || l.MachineDiscoveryReportPerMinute < 1 || l.MachineDiscoveryReportBurst < 1 || l.MachineUsageUploadPerMinute < 1 || l.MachineUsageUploadBurst < 1 || l.DiagnosticUploadMachinePerHour < 1 || l.DiagnosticUploadAccountPerHour < 1 || l.DiagnosticUploadMachineBytesPerDay < 1 || l.DiagnosticUploadAccountBytesPerDay < 1 || l.ClientReportMachinePerHour < 1 || l.ClientReportAccountPerHour < 1 || l.PeerNetworkConfigMaxInflight < 1 || l.AbuseReportsPerMinute < 1 || l.AbuseReportsBurst < 1 || l.PrivateNamesPerMinute < 1 || l.PrivateNamesBurst < 1 || l.BrowserBeginPerMinute < 1 || l.BrowserBeginBurst < 1 || l.BrowserBeginGlobalPerMinute < 1 || l.BrowserBeginGlobalBurst < 1 || l.BrowserBeginMaxLive < 1000 || l.TunnelAddressPerMinute < 1 || l.TunnelAddressBurst < 1 || l.SearchPerMinute < 1 || l.SearchBurst < 1 || l.SCIMPerMinute < 1 || l.SCIMBurst < 1 || l.SelfhostPortProbePerMinute < 1 || l.SelfhostPortProbeBurst < 1 || l.MaxClients < 1000 {
 		errs = append(errs, errors.New("rate_limits must be positive, browser_begin_max_live and max_clients at least 1000"))
 	}
 	if err := c.Business.validate(); err != nil {
@@ -968,13 +975,6 @@ func (c Config) Validate() error {
 			errs = append(errs, fmt.Errorf("release_base_url must be an HTTPS origin"))
 		}
 	}
-	if len(c.ReleaseAuthority.PublicKeys) == 0 {
-		if c.ReleaseAuthority.Threshold != 0 {
-			errs = append(errs, fmt.Errorf("release_authority.threshold requires public keys"))
-		}
-	} else if c.ReleaseAuthority.Threshold < 2 || c.ReleaseAuthority.Threshold > len(c.ReleaseAuthority.PublicKeys) || len(c.ReleaseAuthority.PublicKeys) > 16 {
-		errs = append(errs, fmt.Errorf("release_authority.threshold must be between 2 and the number of public keys"))
-	}
 	if c.TerminalSessions.OperationTimeout <= 0 || c.TerminalSessions.RetryBackoff <= 0 || c.TerminalSessions.WorkerInterval <= 0 || c.TerminalSessions.MaxAttemptsBeforeAlert <= 0 || c.TerminalSessions.OperationMaxAge < time.Hour {
 		errs = append(errs, fmt.Errorf("terminal_sessions limits and timings must be positive"))
 	}
@@ -989,9 +989,6 @@ func (c Config) Validate() error {
 		c.ConfigSync.ManifestMaxLines < 1 || c.ConfigSync.ManifestMaxLines > 65536 ||
 		c.ConfigSync.ManifestMaxPatternBytes < 1 || c.ConfigSync.ManifestMaxPatternBytes > 8192 {
 		errs = append(errs, fmt.Errorf("config_sync manifest and size limits are invalid"))
-	}
-	if c.ConfigSync.Mode != "disabled" && c.ConfigSync.Mode != "read_only" && c.ConfigSync.Mode != "leased_writes" {
-		errs = append(errs, fmt.Errorf("config_sync.mode must be disabled, read_only, or leased_writes"))
 	}
 	if c.ConfigSync.Debounce < time.Second || c.ConfigSync.Debounce > 5*time.Minute ||
 		c.ConfigSync.MinPushInterval < c.ConfigSync.Debounce || c.ConfigSync.MinPushInterval > 24*time.Hour ||
@@ -1052,18 +1049,14 @@ func (c Config) Validate() error {
 		if err != nil || endpoint.Host == "" || endpoint.User != nil || endpoint.RawQuery != "" || endpoint.Fragment != "" || endpoint.Path != "" || endpoint.Scheme != "https" && !(c.Environment != EnvironmentProduction && endpoint.Scheme == "http") {
 			errs = append(errs, fmt.Errorf("diagnostics.object_endpoint must be an HTTPS origin"))
 		}
-		if !validStorageName(c.Diagnostics.ObjectRegion, 1, 128) || !validStorageName(c.Diagnostics.ObjectBucket, 3, 63) || c.Diagnostics.Retention < 24*time.Hour || c.Diagnostics.Retention > 30*24*time.Hour || len(c.Secrets.DiagnosticsAccessKey) < 3 || len(c.Secrets.DiagnosticsSecretKey) < 8 {
+		if !validStorageName(c.Diagnostics.ObjectRegion, 1, 128) || !validStorageName(c.Diagnostics.ObjectBucket, 3, 63) || len(c.Secrets.DiagnosticsAccessKey) < 3 || len(c.Secrets.DiagnosticsSecretKey) < 8 {
 			errs = append(errs, fmt.Errorf("diagnostics object storage configuration is incomplete or invalid"))
 		}
-		if address := c.Diagnostics.ObjectInternalAddress; address != "" {
-			// Plain HTTP: the address must be this machine or its private network.
-			to, err := netip.ParseAddrPort(address)
-			if err != nil || to.Port() == 0 || !to.Addr().IsLoopback() && !to.Addr().IsPrivate() {
-				errs = append(errs, fmt.Errorf("diagnostics.object_internal_address must be a loopback or private IP address with a port"))
-			}
+		// Plain HTTP: the address must be this machine or its private network.
+		to, err := netip.ParseAddrPort(c.Diagnostics.ObjectInternalAddress)
+		if err != nil || to.Port() == 0 || !to.Addr().IsLoopback() && !to.Addr().IsPrivate() {
+			errs = append(errs, fmt.Errorf("diagnostics.object_internal_address must be a loopback or private IP address with a port; another S3 storage is set in the admin panel"))
 		}
-	} else if c.Environment == EnvironmentProduction {
-		errs = append(errs, fmt.Errorf("diagnostics object storage is required in production"))
 	}
 	if strings.TrimSpace(c.GitHub.OAuthAuthorizeURL) == "" || strings.TrimSpace(c.GitHub.OAuthTokenURL) == "" {
 		errs = append(errs, fmt.Errorf("github oauth urls are required"))
@@ -1124,8 +1117,8 @@ func (c Config) Validate() error {
 		if c.MCP.MaxAuthorizationAge < time.Hour {
 			errs = append(errs, errors.New("mcp.max_authorization_age must be at least one hour"))
 		}
-		if c.MCP.ApprovalTTL < time.Minute || c.MCP.ApprovalTTL > time.Hour || c.MCP.MaxPendingApprovals < 1 || c.MCP.MaxInFlightCalls < 1 {
-			errs = append(errs, errors.New("mcp.approval_ttl must be one minute to one hour; mcp.max_pending_approvals and mcp.max_in_flight_calls at least 1"))
+		if c.MCP.MaxInFlightCalls < 1 {
+			errs = append(errs, errors.New("mcp.max_in_flight_calls must be at least 1"))
 		}
 	}
 	// GitHub OAuth serves config sync, an optional feature: both or neither, in every environment.

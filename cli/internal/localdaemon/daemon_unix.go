@@ -21,6 +21,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/health"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/machineevents"
 	"github.com/pinksaucepasta/paperboat/cli/internal/localapi"
+	"github.com/pinksaucepasta/paperboat/cli/internal/netlatency"
 	"github.com/pinksaucepasta/paperboat/cli/internal/procdiag"
 	"github.com/pinksaucepasta/paperboat/cli/internal/tunnel"
 	"github.com/pinksaucepasta/paperboat/shared/supportref"
@@ -30,6 +31,7 @@ type DaemonConfig struct {
 	// PeerDiagnostics asks hostd or its worker for a profile or its drop counts.
 	PeerDiagnostics  procdiag.Peer
 	MachineEvents    func(context.Context, localapi.MachineEventPush) error
+	Measure          func(context.Context, []netlatency.Target) []netlatency.Measurement
 	ServerRelay      http.Handler // localapi.ServerConfig.ServerRelay
 	Paths            localapi.Paths
 	Source           MachineSource
@@ -55,7 +57,7 @@ type DaemonConfig struct {
 	RecipeEnroll      func(context.Context, localapi.RecipeEnrollRequest) (localapi.RecipeEnrollResult, error)
 	// UpdateGate forwards paperboatd's update gate requests to the worker (localapi.ServerConfig.UpdateGate).
 	UpdateGate func(context.Context, []byte) ([]byte, error)
-	// NativeTransport reports the native runtime's paths and relay status for pb status (F21-06).
+	// NativeTransport reports the native runtime's paths and relay status for pb status.
 	NativeTransport         func() tunnel.NativeTransport
 	InvalidatePeerAuthority func(string)
 	WarmPeerMetadata        func(context.Context, []api.UserMachine) error
@@ -188,6 +190,7 @@ func Run(ctx context.Context, config DaemonConfig) (runErr error) {
 	defer func() { runErr = daemonCleanupFailure(runErr, vaultCustody.Close()) }()
 	server, err := localapi.NewServer(localapi.ServerConfig{
 		MachineEvents: config.MachineEvents,
+		Measure:       config.Measure,
 		ServerRelay:   config.ServerRelay,
 		RecordCause: func(operation, supportReference string, causeErr error) {
 			_ = causetext.Record(filepath.Join(config.Paths.StateRoot, "diagnostics"), "last-daemon-failure.txt", operation, supportReference, causeErr)

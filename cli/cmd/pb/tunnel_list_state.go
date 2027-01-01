@@ -9,6 +9,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 	"github.com/pinksaucepasta/paperboat/shared/serverclock"
+	"github.com/pinksaucepasta/paperboat/shared/tunnelv1"
 	"github.com/spf13/cobra"
 )
 
@@ -17,18 +18,20 @@ import (
 // The name is only a label: renaming never changes the address.
 func tunnelAddress(tunnel api.Tunnel) string {
 	if tunnel.StableEndpoint == "" {
-		return missingPortAddress(tunnel)
+		return "-"
+	}
+	if tunnelEnded(tunnel) { // it answers nothing: not a link to click
+		return strings.TrimPrefix(tunnel.StableEndpoint, "https://")
 	}
 	return tunnel.StableEndpoint
 }
 
-// missingPortAddress is what stands in for the address of a TCP or UDP tunnel in a region of the workspace's own edges that has none:
-// its server's IP address is checked before it is shown.
-func missingPortAddress(tunnel api.Tunnel) string {
-	if tunnel.SummaryCode == "address_pending" {
-		return "checking the server's address"
+// tunnelEnded says a tunnel is past its end, which nothing undoes.
+func tunnelEnded(tunnel api.Tunnel) bool {
+	if tunnel.Lease != nil {
+		return tunnel.Lease.EndpointState == "ended" || tunnel.Lease.State == "expired" || tunnel.Lease.State == "stopped" || tunnel.Lease.State == "owner_disconnected" || tunnel.ExpiresAt != nil && !tunnel.ExpiresAt.After(serverclock.Now())
 	}
-	return "-"
+	return tunnel.DesiredState == "deleted" || tunnel.SummaryCode == "expired" || tunnel.SummaryCode == "stopped" || tunnel.SummaryCode == "tunnel_expired" || tunnel.ExpiresAt != nil && !tunnel.ExpiresAt.After(serverclock.Now())
 }
 
 // writeTunnelTable leaves the ID out of a list, where the name says which tunnel it is.
@@ -48,11 +51,33 @@ func writeTunnelTable(writer io.Writer, items []api.Tunnel, withID bool) error {
 	for _, item := range items {
 		line(item.ID, item.Name, tunnelAddress(item), item.AccessMode, tunnelState(item))
 	}
-	return table.Flush()
+	if err := table.Flush(); err != nil {
+		return err
+	}
+	upgrade, choose := "", ""
+	for _, item := range items {
+		if item.PausedByPlan && item.UpgradeURL != "" {
+			upgrade = "\nTunnels over the Free plan's limit start again by themselves when you upgrade: " + item.UpgradeURL + "\n"
+			if tunnelv1.RunsOnFree(item.Protocols) {
+				choose = "To choose which web tunnels run on Free, pause one and resume another.\n"
+			}
+		}
+	}
+	_, err := io.WriteString(writer, upgrade+choose)
+	return err
 }
+
+// pausedByPlan is what every screen says about a tunnel its workspace's plan paused.
+const pausedByPlan = "paused: over the Free plan's limit"
 
 // tunnelState is what a list says about a tunnel: a temporary one also says so, with how it is doing.
 func tunnelState(tunnel api.Tunnel) string {
+	if tunnelEnded(tunnel) {
+		return "ended"
+	}
+	if tunnel.PausedByPlan {
+		return pausedByPlan
+	}
 	if tunnel.Lease == nil {
 		return tunnel.DesiredState
 	}

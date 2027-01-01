@@ -1,0 +1,112 @@
+---
+title: "Files"
+description: "Send files between machines and share them with a link."
+---
+
+Every machine has a **Paperboat Inbox**: the folder where files sent to it arrive.
+
+## Send files
+
+```sh
+pb send report.pdf --to my-server
+pb send photos/ --to laptop --to desktop
+```
+
+`pb send` with no file, typed in a terminal, opens a screen to pick files.
+
+| `--to` value | Goes to |
+|---|---|
+| A machine name | That machine. Repeat `--to` for several. |
+| `tag:web` | Every machine with that tag. |
+| `tag:web+prod` | Machines with both tags. |
+| `all` | Every machine in the workspace. Phones, machines that take no files from you and this computer are left out. |
+
+Sending to more than 10 machines asks first; `--yes` skips the question.
+
+### If the other machine is offline
+
+The files wait, sealed so that only the destination can open them, for up to 7 days. By default they wait on the machine you sent from, which must be online and signed in. `--hold-on <machine>` picks another one. A team with its own storage connected can keep files for teammates there for up to 30 days.
+
+### Size
+
+In the normal (automatic) mode one send holds at most 2 GB and 10,000 files. With `--unlimited` there is no size limit from Paperboat (up to 1 TiB), but the files travel only directly or through your own relay, and wait when neither is available. A self-hosted server has no size limit.
+
+### In a team
+
+Sends between your own machines need no approval. If a teammate approves incoming files, `pb send` waits for the answer; `--no-wait` asks and exits.
+
+```sh
+pb inbox requests
+pb inbox approve <request-id>
+pb inbox decline <request-id>
+pb inbox policy manual        # or: automatic
+```
+
+### Follow or cancel a send
+
+```sh
+pb send list
+pb send list --on my-server
+pb send status <id> --on my-server
+pb send cancel <id> --on my-server
+```
+
+Cancelling does not delete files that already arrived.
+
+### A default destination
+
+```sh
+pb send destination set my-server
+pb send report.pdf            # goes to my-server
+pb send destination clear
+```
+
+### Several machines and full disks
+
+With several destinations, each gets its own send, eight at a time; one failure does not stop the others. If a destination has no room, nothing is sent and `pb` says how much is needed. Free space there or change its Inbox with `pb inbox set`.
+
+`pb send list --on <machine>` takes `--q`, `--state`, `--limit` and `--offset`.
+
+## Where files arrive
+
+By default `Downloads/Paperboat`. On a Mac it is `~/Paperboat/Inbox`.
+
+```sh
+pb inbox path
+pb inbox set ~/incoming
+pb inbox reset
+```
+
+The folder must be writable only by you.
+
+## Share files with a link
+
+```sh
+pb share report.pdf
+pb share photos/ --allow ann@example.com
+pb share build.zip --public --ttl 2h
+pb share logs/ --on my-server
+```
+
+- One link holds at most 100 files and folders. For more, share a folder.
+- The link ends after 24 hours at most.
+- The files are copied to the serving machine's Inbox, and the link shows that copy. Later changes to your original are not included.
+- The serving machine must stay online. With `--on`, your own computer can be off.
+- `--public`, `--private`, `--team` and `--allow` work as for [tunnels](/tunnels#who-can-open-a-link). Without one, your workspace's default applies.
+- A share link is a temporary tunnel: `pb tunnel list` shows it, `pb tunnel delete <id>` ends it. The files stay in the Inbox.
+
+## In the web console
+
+Open **Files**.
+
+1. Choose a machine to see its Inbox. It is read live, so the machine must be online.
+2. Use **Send files** or **Share files** for new files.
+3. On a file or folder, the row menu has **Download**, **Share link**, **Send to** and **Delete**.
+
+Requests from teammates appear at the top under **Waiting for you**, with **Approve** and **Decline**.
+
+In the browser terminal, **Upload files** puts files in that machine's Inbox and lets you paste their paths.
+
+## Phone and menu bar
+
+The [phone app](/phone-app) sends, shares and receives files. The [menu bar app](/menu-bar-app) shows how many files are waiting and opens **Files** in the console.

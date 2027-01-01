@@ -20,9 +20,8 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/workloadbridge"
 )
 
-// The e2e container (2026-12-10): hostd bound <socket>.workloads itself and then its bridge bound the same path, so
-// the bridge found it "already served" and every host child start failed with "terminal owner unavailable" and
-// restarted. The workloads socket is the bridge's alone.
+// The workloads socket is the bridge's alone: hostd binding it too makes every host child start fail
+// with "terminal owner unavailable".
 func TestRunHostdServesTheWorkloadsBridgeOnItsSocket(t *testing.T) {
 	root, err := os.MkdirTemp("/tmp", "pbb-")
 	if err != nil {

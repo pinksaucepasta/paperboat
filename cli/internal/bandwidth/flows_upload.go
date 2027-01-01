@@ -15,7 +15,7 @@ import (
 )
 
 // The flow log has its own small state file and its own POST: a flow bug can neither refuse the usage state nor
-// hold back a billing report (L11 DESIGN B3, Fable review 7).
+// hold back a billing report.
 const maxFlowStateBytes = 2 << 20
 
 // maxFlowBatches bounds one upload: the caps hold at most 2048 + 512 pending flows, ten batches of MaxFlows.

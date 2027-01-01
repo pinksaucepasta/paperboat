@@ -1,6 +1,5 @@
-// Package retention bounds the tables that grow with traffic (PLAN 3b, storage): nothing deleted from them, so
-// every request, credential and report stayed forever (374 MB of test traffic on 2026-10-23; terabytes at 100k
-// users). Each policy deletes rows past its window (config.Retention, one place) in batches of Batch rows, each its
+// Package retention bounds the tables that grow with traffic, so requests, credentials and reports do not stay
+// forever. Each policy deletes rows past its window (config.Retention, one place) in batches of Batch rows, each its
 // own short statement (FOR UPDATE SKIP LOCKED, so it never waits on a live row), and a pass loops until every policy
 // is caught up or Budget is spent, so the pruning keeps up with any write rate.
 package retention
@@ -55,8 +54,6 @@ const removedSelfhostNodes = `WITH gone AS MATERIALIZED (
  LIMIT $1 FOR UPDATE SKIP LOCKED
 ), installs AS MATERIALIZED (
  SELECT i.id FROM paperboat.selfhost_installations i WHERE i.node_id IN (SELECT id FROM gone)
-), placements AS (
- DELETE FROM paperboat.selfhost_placements WHERE installation_id IN (SELECT id FROM installs)
 ), removed AS (
  DELETE FROM paperboat.selfhost_installations WHERE id IN (SELECT id FROM installs)
 )
@@ -129,12 +126,12 @@ var policies = []policy{
 	{"control_reconciliation_attempts", batchOf("control_reconciliation_attempts",
 		`state IN ('succeeded','failed','cancelled') AND finished_at < now()-make_interval(secs=>$2)`),
 		seconds(func(c config.Retention) time.Duration { return c.FinishedOperations })},
-	// An edge's admission past the time its late usage reports are still accepted. Each admission used to delete its own
-	// node's rows, so a retired edge's stayed forever and every admission walked past them (87,000 on prod, 100 ms).
+	// An edge's admission past the time its late usage reports are still accepted. Deleting them only when the same node
+	// admits again would leave a retired edge's rows forever.
 	{"usage_accounting_authorities", batchOf("usage_accounting_authorities", `retain_until <= now()`), none},
-	// The same for the authorities of computers' own reports, which every report used to clear.
+	// The same for the authorities of computers' own reports.
 	{"native_usage_authorities", batchOf("native_usage_authorities", `retain_until < now()`), none},
-	// A removed self-hosted node, hard-deleted with its removed installations and their placements (its usage keys
+	// A removed self-hosted node, hard-deleted with its removed installations (its usage keys
 	// cascade) once nothing can use it: every installation removed and its removal audited (credentials are checked
 	// live against the active row, so revocation is immediate), retired past the window, its DNS name withdrawn and its
 	// row deleted (selfhost.NodeNames.Sync) or held by another active node, and no carrier or certificate record still
@@ -151,11 +148,13 @@ var policies = []policy{
 	// domain once its hostname quarantine is over.
 	{"tunnels", batchOf("tunnels", `desired_state = 'deleted' AND deleted_at < now()-make_interval(secs=>$2)`),
 		seconds(func(c config.Retention) time.Duration { return c.EndedPublications })},
+	// A lasting tunnel past its end: nobody can change it any more. Its names and domains went when it ended.
+	{"tunnels_expired", batchOf("tunnels", `desired_state <> 'deleted' AND summary_code = 'expired' AND expires_at < now()-make_interval(secs=>$2)`),
+		seconds(func(c config.Retention) time.Duration { return c.EndedPublications })},
 	{"tunnel_routes", batchOf("tunnel_routes", `desired_state = 'deleted' AND deleted_at < now()-make_interval(secs=>$2)`),
 		seconds(func(c config.Retention) time.Duration { return c.EndedPublications })},
 	// A live tunnel's old configuration generations: superseded or rejected, past their retained_until, not the newest
-	// two (the next generation needs its predecessor). Nothing else references a generation since the connector stack
-	// was deleted (migration 201).
+	// two (the next generation needs its predecessor). Nothing else references a generation.
 	{"tunnel_config_generations", batchOf("tunnel_config_generations", `activation_state IN ('superseded','rejected') AND retained_until < now()
  AND generation < (SELECT t.generation-1 FROM paperboat.tunnels t WHERE t.id=tunnel_config_generations.tunnel_id)`), none},
 	{"tunnel_domains", batchOf("tunnel_domains",
@@ -298,9 +297,11 @@ var policies = []policy{
 		seconds(func(c config.Retention) time.Duration { return c.InboxRequests })},
 	{"stripe_events", batchOf("stripe_events", `processed_at < now()-make_interval(secs=>$2)`),
 		seconds(func(c config.Retention) time.Duration { return c.WebhookEvents })},
+	// What a team's company provider sent (server/ee/teamidentity).
+	{"team_company_log", batchOf("team_company_log", `at < now()-interval '30 days'`), none},
 	// Neighbours of a machine on its local network, by address, MAC and name: read for 24 hours (machineservices).
 	{"machine_lan_discoveries", batchOf("machine_lan_discoveries", `greatest(requested_at,finished_at) < now()-interval '24 hours'`), none},
-	// The exact arguments of an AI agent's call, kept for the person to approve: usable for minutes (mcp.approval_ttl).
+	// Unused; dropped by the next deploy (db/unread.sql). It holds the arguments of agents' calls until then.
 	{"mcp_approvals", batchOf("mcp_approvals", `created_at < now()-interval '24 hours'`), none},
 	// A node's day totals and the latest-sample row of a node that stopped reporting.
 	{"node_capacity_daily", batchOf("node_capacity_daily", `day < (now()-make_interval(secs=>$2))::date`),
@@ -310,6 +311,8 @@ var policies = []policy{
 	// The Fleet page's per-day version counts.
 	{"fleet_version_daily", batchOf("fleet_version_daily", `day < (now()-make_interval(secs=>$2))::date`),
 		seconds(func(c config.Retention) time.Duration { return c.FleetDaily })},
+	{"product_usage_days", batchOf("product_usage_days", `day < (now()-make_interval(secs=>$2))::date`),
+		seconds(func(c config.Retention) time.Duration { return c.ProductUsage })},
 	// An announcement ended or retracted, or an open-ended notice that started that long ago (the bell shows the newest
 	// few); its receipts cascade. An open-ended banner stays until it is retracted.
 	{"announcements", batchOf("announcements", `coalesce(retracted_at, ends_at, CASE WHEN kind='notice' THEN starts_at END) < now()-make_interval(secs=>$2)`),
@@ -324,12 +327,14 @@ var policies = []policy{
 }
 
 // deletedTeamTables hold what a deleted team had: people, invitations, settings, audit destinations and credentials.
-// team_members' and team_resource_bindings' dependents (grants, terminal and machine grants, ENV vault members) and a
-// config default's adoptions cascade with them. The teams row, billing records and everything with its own window stay
+// team_members' and team_resource_bindings' dependents (grants, terminal and machine grants, ENV vault members)
+// cascade with them. The teams row, billing records and everything with its own window stay
 // (retention_postgres_test lists every table with a team_id and says which).
 var deletedTeamTables = []string{
-	"team_members", "team_resource_bindings", "team_invitations", "team_config_defaults", "team_config_repositories",
+	"team_members", "team_resource_bindings", "team_invitations", "team_config_repositories",
 	"team_receipt_smtp", "team_machine_requests", "team_jit_requests", "team_sso_domains", "team_identity_state",
+	"team_domain_proofs", "team_oidc_providers", "team_company_identities", "team_agents",
+	"team_scim_members", "team_scim_groups", "team_scim_users", "team_scim_tokens", "team_scim_expected", "team_google_directory", "team_directory_removed", "team_scim", "team_setup_links", "team_company_log", "team_company_failures",
 	"team_directory_group_roles", "terminal_browser_access_policies", "browser_viewer_policies", "audit_stream_destinations",
 	"team_buckets", "workspace_policies",
 	"team_topic_bumps", "team_topic_base", // last: deleting members and bindings above publishes, and reads what the team's topics gave

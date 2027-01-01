@@ -158,3 +158,45 @@ func TestGuestEdgeDisconnectsWhenGuestSessionWithdrawn(t *testing.T) {
 		t.Fatalf("guest crossed account authorization: role=%d session=%d", accounts, accountChecks)
 	}
 }
+
+// A changed role ends the open connection at once, not at the next look two seconds later.
+func TestRecheckEndsAConnectionWhoseRoleChanged(t *testing.T) {
+	signer, err := mint.NewEphemeral(time.Minute)
+	if err != nil {
+		t.Fatal(err)
+	}
+	decision := guestTestDecision()
+	decision.Role = "interactive"
+	ticket := Ticket{GuestSessionID: decision.GuestSessionID, TerminalSessionID: decision.TerminalSessionID, Origin: "https://dashboard.example.test", Role: "interactive", PolicyGeneration: 1, BrowserPublicKeySHA256: testBrowserKeyDigest}
+	a := &guestTestAuthorizer{decision: decision}
+	g := &Gateway{Tickets: &guestTestTickets{edgeTestTickets: edgeTestTickets{active: true, ticket: ticket, value: "guest-ticket"}}, Authorizer: a, Signer: signer, HoldsCarrier: holdsOnly("edge_1"), Issuer: "https://api.example.test", AllowedOrigins: []string{ticket.Origin}}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { g.ServeEdgeControl(w, r, "edge_1", "epoch_1") }))
+	defer server.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+	defer cancel()
+	conn, _, err := websocket.Dial(ctx, "ws://"+strings.TrimPrefix(server.URL, "http://"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.CloseNow()
+	raw, _ := json.Marshal(EdgeControlRequest{Ticket: "guest-ticket", Origin: ticket.Origin, Host: "machine.runtime.example.test"})
+	if err = conn.Write(ctx, websocket.MessageText, raw); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err = conn.Read(ctx); err != nil {
+		t.Fatal(err)
+	}
+	g.Recheck("another terminal")
+	g.Recheck(ticket.TerminalSessionID)
+	if _, raw, err = conn.Read(ctx); err != nil || string(raw) != "ok" {
+		t.Fatalf("an unchanged role ended the connection: %q %v", raw, err)
+	}
+	a.mu.Lock()
+	a.decision.Role = "viewer"
+	a.mu.Unlock()
+	changed := time.Now()
+	g.Recheck(ticket.TerminalSessionID)
+	if _, _, err = conn.Read(ctx); websocket.CloseStatus(err) != websocket.StatusPolicyViolation || time.Since(changed) > time.Second {
+		t.Fatalf("the connection that could type ended after %s with %v", time.Since(changed), err)
+	}
+}

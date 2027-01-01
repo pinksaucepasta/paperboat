@@ -60,7 +60,7 @@ func newExchangeFixture(t *testing.T, temporary bool, behave func(n int32, strea
 	if err != nil {
 		t.Fatal(err)
 	}
-	f.gateway, err = NewGatewayWithTransports(Config{TunnelBaseDomain: "tunnels.example.test", RuntimeBaseDomain: "runtime.example.test", MaxHeaderBytes: 4096, MaxBodyBytes: 4096, Routes: routes,
+	f.gateway, err = NewGatewayWithTransports(Config{TunnelBaseDomain: "tunnels.example.test", RuntimeBaseDomain: "runtime.example.test", MaxHeaderBytes: 4096, Routes: routes,
 		TunnelOffline: func(string) bool { return f.offline.Load() }}, "127.0.0.1:1", transport)
 	if err != nil {
 		t.Fatal(err)

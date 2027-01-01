@@ -16,7 +16,8 @@ COPY relay relay
 COPY shared shared
 WORKDIR /src/cli
 RUN printf '%s\n' "${PAPERBOAT_VERSION}" | grep -Eq '^[0-9]{4}\.[0-9]{2}\.[0-9]{2}\.(0|[1-9][0-9]*)$' \
-  && CGO_ENABLED=0 go build -trimpath \
+  && go run github.com/pinksaucepasta/paperboat/shared/notices/gen -goos linux -extra 'upstream/licenses/*' -o ../shared/notices/notices.txt.gz ./cmd/pb \
+  && CGO_ENABLED=0 go build -trimpath -tags notices \
     -ldflags "-s -w -X github.com/pinksaucepasta/paperboat/cli/internal/buildinfo.Version=${PAPERBOAT_VERSION} -X github.com/pinksaucepasta/paperboat/cli/internal/buildinfo.ProtocolVersion=1" \
     -o /out/pb ./cmd/pb
 

@@ -21,7 +21,7 @@ func key(seed byte) ed25519.PrivateKey {
 	return ed25519.NewKeyFromSeed([]byte(strings.Repeat(string(rune('a'+seed)), ed25519.SeedSize)))
 }
 
-// F21-08: a key withdrawn while the server runs is refused by the server's own verifier at once, with
+// A key withdrawn while the server runs is refused by the server's own verifier at once, with
 // no restart, and published in withdrawn_key_ids for edges.
 func TestWithdrawnKeyIsRefusedWithoutRestartOnPostgres(t *testing.T) {
 	dsn := os.Getenv("PAPERBOAT_TEST_DATABASE_DSN")

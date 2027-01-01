@@ -90,7 +90,11 @@ func TestOldTerminalStreamCannotReadOrDetachReplacement(t *testing.T) {
 	if machines := filetransfer.EligibleWriterMachines(writers); len(machines) != 1 || machines[0] != auth.SourceMachineID {
 		t.Fatal("old cleanup removed the replacement file recipient")
 	}
-	if _, err := dispatcher.HandleTerminalInput(ctx, auth, created.ID, "att_handoff", created.Generation, 1, []byte("after\n")); err != nil {
+	// The old link's late key is not taken: the newer one was told where the input stands and sends it itself.
+	if _, err := dispatcher.HandleTerminalInput(ctx, auth, created.ID, "att_handoff", old.attachmentLease, created.Generation, 1, []byte("late\n")); !errors.Is(err, session.ErrAttachmentReplaced) {
+		t.Fatal("an old link typed into the replacement", err)
+	}
+	if _, err := dispatcher.HandleTerminalInput(ctx, auth, created.ID, "att_handoff", next.attachmentLease, created.Generation, 1, []byte("after\n")); err != nil {
 		t.Fatal("old stream cleanup detached the replacement", err)
 	}
 	event, err := dispatcher.config.Sessions.WaitNextAttachment(ctx, created.ID, "att_handoff", 0, next.attachmentLease)

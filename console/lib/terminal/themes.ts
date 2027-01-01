@@ -1,12 +1,8 @@
 import type { TerminalThemeColors } from "@wterm/core"
 
 /**
- * Terminal colour themes. Each is the theme's published palette: background, foreground,
- * cursor, selection and the 16 ANSI colours (0–7 normal, 8–15 bright).
- *
- * Each theme is applied twice: as CSS variables for what wterm draws itself (default text,
- * background, selection) and inside Ghostty's core (`terminalThemeColors`). Both switch at once,
- * with no reconnect.
+ * Terminal colour themes, each the theme's published palette. Applied as CSS variables for what wterm draws and inside
+ * Ghostty's core (`terminalThemeColors`), both at once, with no reconnect.
  */
 export type TerminalTheme = {
   id: string

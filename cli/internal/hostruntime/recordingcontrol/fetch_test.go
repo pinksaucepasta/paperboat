@@ -33,7 +33,7 @@ func newFetcher(t *testing.T, handler http.HandlerFunc) (*Fetcher, *recordingPro
 // Every Paperboat answer wraps its payload in {"data": …}. The machine read the bare document, got a zero policy and
 // never recorded on a real device.
 func TestFetchUnwrapsTheServersDataEnvelope(t *testing.T) {
-	want := policyWith(7, newKey(t, "team_1", 1, nil).key)
+	want := policies(policyWith(7, newKey(t, "team_1", 1, nil).key))
 	fetcher, _ := newFetcher(t, func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != wire.PolicyPath || r.Header.Get("Authorization") != "Bearer runtime-token" || r.Header.Get("X-Paperboat-Machine-Proof") == "" {
 			http.Error(w, "bad request", http.StatusBadRequest)
@@ -42,7 +42,7 @@ func TestFetchUnwrapsTheServersDataEnvelope(t *testing.T) {
 		_ = json.NewEncoder(w).Encode(map[string]any{"data": want, "unknown_future_field": 1})
 	})
 	got, err := fetcher.Fetch(context.Background())
-	if err != nil || got.Version != 7 || !got.Enabled || got.TeamID != "team_1" || len(got.Keys) != 1 {
+	if err != nil || len(got.Workspaces) != 1 || got.Workspaces[0].Version != 7 || !got.Workspaces[0].Enabled || got.Workspaces[0].TeamID != "team_1" || len(got.Workspaces[0].Keys) != 1 {
 		t.Fatalf("policy %+v, %v", got, err)
 	}
 	empty, _ := newFetcher(t, func(w http.ResponseWriter, _ *http.Request) { _, _ = io.WriteString(w, `{}`) })

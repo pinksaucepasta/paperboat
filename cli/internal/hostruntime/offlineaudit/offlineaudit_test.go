@@ -129,13 +129,14 @@ func TestUploaderSendsBatchesAndKeepsEventsOnFailure(t *testing.T) {
 	}
 }
 
-// F5-12: a recorded event keeps the id it names (an end refers to its start), the ssh fields reach the wire in
-// the agreed shape, and the uploader spaces its uploads: a burst of events goes up in one request, and idle sends nothing.
+// A recorded event keeps the id it names (an end refers to its start), ssh fields reach the wire in
+// the agreed shape, and the uploader spaces its uploads: a burst goes up in one request, and idle
+// sends nothing.
 func TestSSHEventsKeepTheirIDsAndUploadAtMostOncePerInterval(t *testing.T) {
 	var mu sync.Mutex
 	var uploads []time.Time
 	var bodies []string
-	// The first upload stays in flight until the burst is recorded (CI run 41998830882 interleaved so).
+	// The first upload stays in flight until the burst is recorded.
 	release := make(chan struct{})
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		body, _ := io.ReadAll(r.Body)
@@ -159,9 +160,7 @@ func TestSSHEventsKeepTheirIDsAndUploadAtMostOncePerInterval(t *testing.T) {
 		t.Fatal(err)
 	}
 	uploader := &Uploader{Queue: q, ServerURL: server.URL, MachineID: "machine_1", Client: server.Client(), Tokens: fixedTokens{}, Proofs: &recordingProofs{}, OperationID: func() (string, error) { return "operation_test", nil }, MinInterval: 300 * time.Millisecond}
-	ctx, cancel := context.WithCancel(t.Context())
-	defer cancel()
-	go uploader.Run(ctx)
+	runUploader(t, uploader)
 
 	record := func(e Event) {
 		t.Helper()

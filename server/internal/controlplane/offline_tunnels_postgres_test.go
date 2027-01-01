@@ -68,7 +68,7 @@ func TestOfflineTunnelsListAStoppedMachinesTunnelAtOnce(t *testing.T) {
 	}
 	// The daemon came back on another edge (a restart or failover) while the ended row here lingers: starting.
 	exec(carrier, f.hostOne, false, true)
-	exec(`INSERT INTO paperboat.control_tunnel_nodes (id,edge_pool,protocol_version,process_epoch,state,ready,last_heartbeat_at,region,failure_domain,roles,transports,capacity_used,capacity_observed_at,registry_expires_at) VALUES ($1,'trk15-zone-b','1.0',$2,'ready',true,now(),'region-b','domain-b',ARRAY['edge'],ARRAY['http3','http2'],0,now(),now()+interval '1 hour')`, f.nodeID+"-b", f.epoch)
+	exec(`INSERT INTO paperboat.control_tunnel_nodes (id,edge_pool,protocol_version,process_epoch,state,ready,last_heartbeat_at,region,failure_domain,roles,transports,capacity_used,capacity_observed_at,registry_expires_at) VALUES ($1,'engine-zone-b','1.0',$2,'ready',true,now(),'region-b','domain-b',ARRAY['edge'],ARRAY['http3','http2'],0,now(),now()+interval '1 hour')`, f.nodeID+"-b", f.epoch)
 	t.Cleanup(func() {
 		_, _ = store.SQL().ExecContext(context.Background(), `DELETE FROM paperboat.runtime_carrier_attachments WHERE edge_node_id=$1`, f.nodeID+"-b")
 		_, _ = store.SQL().ExecContext(context.Background(), `DELETE FROM paperboat.control_tunnel_nodes WHERE id=$1`, f.nodeID+"-b")

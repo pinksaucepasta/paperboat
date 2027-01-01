@@ -4,7 +4,7 @@ import subprocess
 import unittest
 from unittest import mock
 
-from e2e.fixtures import browser, build
+from e2e.fixtures import browser
 from e2e.platforms import ssh
 from e2e.platforms.ssh import SshHost
 
@@ -27,7 +27,7 @@ class Retry(unittest.TestCase):
                 raise answer
             return answer
         with mock.patch.object(ssh.subprocess, 'run', fake), mock.patch.object(ssh.time, 'sleep', slept.append):
-            result = SshHost('linuxpool-47').run(command)
+            result = SshHost('linux-47').run(command)
         return result, calls, slept
 
     def test_a_refused_channel_is_asked_again_and_the_answer_is_the_commands(self):
@@ -73,10 +73,9 @@ class Retry(unittest.TestCase):
             self.assertFalse(ssh.refused_channel(255, REFUSED, 30.0))
         self.assertTrue(ssh.refused_channel(255, REFUSED, 0.5))
 
-    def test_the_browser_runner_and_the_build_host_ask_again_too(self):
+    def test_the_browser_runner_asks_again_too(self):
         answers = [done(255, b'', REFUSED), done(0, b'hello', b'')]
-        for make in (lambda: build.BuildHost('pbvm2').run('echo hello'),
-                     lambda: browser.BrowserHost.ssh(mock.Mock(alias='linuxpool-47'), 'echo hello')):
+        for make in (lambda: browser.BrowserHost.ssh(mock.Mock(alias='linux-47'), 'echo hello'),):
             calls = []
             with mock.patch.object(ssh.subprocess, 'run', lambda argv, **kw: calls.append(argv) or answers[len(calls) - 1]), \
                     mock.patch.object(ssh.time, 'sleep', lambda s: None):

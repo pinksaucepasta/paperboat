@@ -138,9 +138,64 @@ func TestPostgresTransferToPersonal(t *testing.T) {
 	if _, err = store.SQL().ExecContext(ctx, `INSERT INTO paperboat.user_machine_terminal_sessions(id,user_machine_id,owner_account,name) VALUES($1,$2,$3,'early')`, early, machine, enroller); err != nil {
 		t.Fatal(err)
 	}
+	// Their own private tunnel holds the move up; their browser port ends with it.
+	exec := func(query string, args ...any) {
+		t.Helper()
+		if _, e := store.SQL().ExecContext(ctx, query, args...); e != nil {
+			t.Fatal(e)
+		}
+	}
+	personal := func(id string) {
+		exec(`INSERT INTO paperboat.tunnels(id,account_id,name,access_mode,stable_endpoint_id,stable_endpoint,created_by_host_id,created_by_actor_id) VALUES($1,$2,$1,'private','endpoint_'||gen_random_uuid(),'https://'||replace($1,'_','-')||'.example.test',$3,$2)`, id, enroller, machine)
+	}
+	port := "tp_port_" + suffix
+	defer func() {
+		exec(`DELETE FROM paperboat.tunnels WHERE created_by_host_id=$1`, machine)
+		exec(`DELETE FROM paperboat.lazy_access_policies WHERE machine_id=$1`, machine)
+	}()
+	browserPort := func(id, host, target string) {
+		exec(`INSERT INTO paperboat.lazy_access_policies(id,hostname,account_id,environment_id,machine_id,installation_generation,generation,target_scheme,target_address,access_mode,ownership_mode,expires_at) VALUES($1,$2,$3,$4,$5,7,1,'http','127.0.0.1:'||$6::text,'private','persistent_port',now()+interval '1 hour')`, id, host, enroller, "env_"+machine, machine, target)
+	}
+	// openPort is the tunnel a visit to a browser port opened; it ends with the move, whoever the machine goes to.
+	openPort := func(id, of, target string) {
+		host := strings.ReplaceAll(id, "_", "-") + ".tunnels.example.test"
+		browserPort("lap_"+id, host, target)
+		testutil.LeasedTunnel{ID: id, Host: host, Account: enroller, Team: of, Machine: machine, SessionKind: "lazy_runtime", Target: "127.0.0.1:" + target, AccessMode: "private"}.Insert(t, store.SQL())
+	}
+	portEnded := func(id string) {
+		t.Helper()
+		var ended bool
+		if e := store.SQL().QueryRowContext(ctx, `SELECT l.end_reason IS NOT NULL AND t.deleted_at IS NOT NULL FROM paperboat.tunnels t JOIN paperboat.tunnel_leases l ON l.tunnel_id=t.id WHERE t.id=$1`, id).Scan(&ended); e != nil || !ended {
+			t.Errorf("the tunnel of a browser port ended with the move = %v, %v", ended, e)
+		}
+	}
+	openPort("tp_open_own_"+suffix, "", "3001")
+	personal("tp_before_" + suffix)
+	browserPort(port, strings.ReplaceAll(port, "_", "-")+".example.test", "3000")
+	if err = act(enroller, machine, "transfer_to_team", "to_team_with_tunnel"); !errors.Is(err, ErrMachinePublication) {
+		t.Fatalf("moved with a private tunnel of theirs: %v", err)
+	}
+	exec(`UPDATE paperboat.tunnels SET desired_state='deleted',deleted_at=now() WHERE id=$1`, "tp_before_"+suffix)
 	if err = act(enroller, machine, "transfer_to_team", "to_team"); err != nil {
 		t.Fatal(err)
 	}
+	portEnded("tp_open_own_" + suffix)
+	attach := func(kind, id string) error {
+		got, e := s.Get(ctx, owner, team)
+		if e != nil {
+			t.Fatal(e)
+		}
+		_, e = s.Attach(ctx, owner, team, AttachRequest{OperationID: "attach_" + id, ExpectedGeneration: got.Generation, ResourceKind: kind, ResourceID: id})
+		return e
+	}
+	if err = attach("lazy_policy", port); !errors.Is(err, ErrNotFound) {
+		t.Errorf("the team takes the person's browser port: %v", err)
+	}
+	personal("tp_after_" + suffix)
+	if err = attach("tunnel", "tp_after_"+suffix); !errors.Is(err, ErrForbidden) {
+		t.Errorf("the team takes the person's private tunnel: %v", err)
+	}
+	exec(`UPDATE paperboat.tunnels SET desired_state='deleted',deleted_at=now() WHERE created_by_host_id=$1 AND deleted_at IS NULL`, machine)
 	var earlyTeam string
 	if err = store.SQL().QueryRowContext(ctx, `SELECT coalesce(owner_team_id,'') FROM paperboat.user_machine_terminal_sessions WHERE id=$1`, early).Scan(&earlyTeam); err != nil || earlyTeam != team {
 		t.Fatalf("terminal opened before the move: team %q, %v", earlyTeam, err)
@@ -226,9 +281,11 @@ func TestPostgresTransferToPersonal(t *testing.T) {
 		t.Fatal(err)
 	}
 	// An admin returns it: same id, back to the account that enrolled it.
+	openPort("tp_open_team_"+suffix, team, "3002")
 	if err = act(enroller, machine, "transfer_to_personal", "back"); err != nil {
 		t.Fatal(err)
 	}
+	portEnded("tp_open_team_" + suffix)
 	var user, ownerTeam string
 	var generation int
 	var since time.Time // from here on the member's Logs show what happens on it

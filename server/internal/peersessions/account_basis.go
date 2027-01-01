@@ -5,12 +5,13 @@ import (
 	"database/sql"
 	"slices"
 	"time"
+
+	"github.com/pinksaucepasta/paperboat/server/internal/db"
 )
 
 // accountBasis is the part of a peer policy document that does not depend on the endpoint asking. One account change
-// makes every endpoint of the account rebuild its document; each used to read these rows again. It lives in the
-// policy cache under its own keys, so the notifications that drop documents drop it too, and ends at its earliest
-// time-based input.
+// makes every endpoint of the account rebuild its document, so it lives in the policy cache under its own keys: the
+// notifications that drop documents drop it too, and it ends at its earliest time-based input.
 type accountBasis struct {
 	started time.Time
 	mesh    meshState
@@ -21,12 +22,9 @@ type accountBasis struct {
 
 type basisMember struct{ endpoint, role string }
 
-// accountBasis returns the account's basis, built once per change.
-//
-// The change signal is read on every call: a stored basis is reused only while the signal equals the one its mesh was
-// built at and the mesh is younger than meshMaxAge, exactly the test refreshMesh makes under its lock. The signal also
-// covers writes no policy notification names (a relay revocation generation), so the notifications alone do not do.
-// A basis whose build began after this call read a state at least as new as this call's own build would.
+// accountBasis returns the account's basis, built once per change. The change signal is read on every call: a stored
+// basis is reused only while the signal equals the one its mesh was built at and the mesh is younger than meshMaxAge
+// (the test refreshMesh makes). The signal also covers writes no notification names (a relay revocation generation).
 func (s *NetworkService) accountBasis(ctx context.Context, conn dbConn, account string, now time.Time) (*accountBasis, error) {
 	started := time.Now()
 	signal, err := meshSignal(ctx, conn, account)
@@ -71,7 +69,8 @@ func (s *NetworkService) sharedDoc(ctx context.Context, key string, now time.Tim
 // teamHosts is teamHostPeers for the account, shared by its CLI endpoints. The hosts are other accounts' machines, so
 // the account's own mesh signal does not cover them: the signals and notifications of their accounts do too.
 func (s *NetworkService) teamHosts(ctx context.Context, conn dbConn, account string, entitlement, now time.Time) (*policyDoc, error) {
-	return s.sharedDoc(ctx, "hosts:"+account, now, func(d *policyDoc) bool { return s.current(ctx, conn, d) }, func() (*policyDoc, error) {
+	// A request with an API token sees the hosts its approval opens, not those of its person's sign-in.
+	return s.sharedDoc(ctx, "hosts:"+account+db.Credential(ctx), now, func(d *policyDoc) bool { return s.current(ctx, conn, d) }, func() (*policyDoc, error) {
 		tx, err := conn.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelRepeatableRead, ReadOnly: true})
 		if err != nil {
 			return nil, err

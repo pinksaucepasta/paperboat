@@ -1,4 +1,4 @@
-"""G-51: runs checks of tools/device-smoke/fixture_checks.py (billing_checks.py, usage_categories.py) unchanged on the controller and maps
+"""G-51: runs checks of checks/fixture_checks.py (billing_checks.py, usage_categories.py) unchanged on the controller and maps
 each one's receipt and step log into golden asserts.
 
 The smoke makes its own throwaway accounts (final-<hex>@, deleted at its end), its own fixture machines in Docker on SMOKE_FIXTURE_HOST,
@@ -99,7 +99,7 @@ def environment(host, binary, results, tag, sabotage_key=False):
                SMOKE_STRIPE_SANDBOX_KEY_FILE=config.setting(*KEY_FILE),
                # the smoke reads these with ENV[...]: a missing one would be a FAIL receipt (KeyError), not a SETUP-FAIL
                SMOKE_CONSOLE_ORIGIN=config.console_origin(), SMOKE_OPERATOR_API=config.api_url(),
-               SMOKE_PW_CHROMIUM=config.setting('SMOKE_PW_CHROMIUM', 'SMOKE_PW_CHROMIUM'))
+               SMOKE_PW_CHROMIUM=config.setting('SMOKE_PW_CHROMIUM'), SMOKE_DATABASE_HOST=config.setting('SMOKE_DATABASE_HOST'))
     if sabotage_key:
         env['SMOKE_STRIPE_SANDBOX_KEY_FILE'] = str(Path(results) / 'no-such-sandbox-key')
     return env
@@ -116,7 +116,7 @@ class Runner:
     def __init__(self, log, env, results, deadline, directory=None, parallel=3):
         """deadline: time.monotonic() by which every check has ended, so a slow one fails its step instead of the row timing out."""
         self.log, self.env, self.results, self.deadline = log, env, Path(results), deadline
-        self.directory = Path(directory or config.DEVICE_SMOKE)
+        self.directory = Path(directory or config.CHECKS)
         self.gate = threading.BoundedSemaphore(parallel)
         self.running, self.lock, self.halted = [], threading.Lock(), False
 
@@ -192,7 +192,7 @@ def browser_env(env):
     browser, from the smoke's environment `env` (and the controller's settings)."""
     base = dict(os.environ, **(env or {}))
     origin = base.get('SMOKE_CONSOLE_ORIGIN') or config.console_origin()
-    chromium = base.get('SMOKE_PW_CHROMIUM') or config.setting('SMOKE_PW_CHROMIUM', 'SMOKE_PW_CHROMIUM')
+    chromium = base.get('SMOKE_PW_CHROMIUM') or config.setting('SMOKE_PW_CHROMIUM')
     out = dict(base, ORIGIN=origin, PW_CHROMIUM=os.path.expanduser(chromium))
     if base.get('SMOKE_PW_MODULE'):
         out['PW_MODULE'] = os.path.expanduser(base['SMOKE_PW_MODULE'])
@@ -201,13 +201,13 @@ def browser_env(env):
 
 def delete_accounts(results, directory=None, env=None):
     """Deletes the throwaway accounts whose login a killed smoke left in this cell's TMPDIR (each by its own session: exact
-    account). `env`: the smoke's environment (its browser settings; on 2026-12-08 this ran without ORIGIN and PW_CHROMIUM
-    and left an account behind)."""
+    account). `env`: the smoke's environment (its browser settings; without ORIGIN and PW_CHROMIUM
+    an account is left behind)."""
     left = []
     states = sorted((Path(results) / 'tmp').glob('fx-*/state.json'))
     run_env = browser_env(env) if states else None
     for state in states:
-        done = subprocess.run(['node', 'fresh_account.mjs', 'delete', str(state.parent)], cwd=directory or config.DEVICE_SMOKE,
+        done = subprocess.run(['node', 'fresh_account.mjs', 'delete', str(state.parent)], cwd=directory or config.CHECKS,
                               env=dict(run_env, STATE=str(state)), capture_output=True, text=True, timeout=300)
         left += [state.parent.name] if done.returncode else []
     if left:

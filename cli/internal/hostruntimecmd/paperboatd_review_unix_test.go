@@ -54,7 +54,7 @@ func TestHostStopEndsTheProcessGroup(t *testing.T) {
 	}
 }
 
-// R2: without its admin socket paperboatd exits 78 before it starts any child (the service manager retries).
+// Without its admin socket paperboatd exits 78 before it starts any child (the service manager retries).
 func TestRunPaperboatdExitsWithoutTheAdminSocket(t *testing.T) {
 	if os.Geteuid() != 0 {
 		t.Setenv(usermode.Env, "1")
@@ -175,7 +175,7 @@ func TestParkUserDirLeavesTheOldTreeUnreachable(t *testing.T) {
 	if old, _ := filepath.Glob(filepath.Join(statedir.RootDir(), "parked", "old-*")); len(old) != 1 {
 		t.Fatalf("the deep tree should stay aside as old-*: %v", old)
 	}
-	// A crash between parking and the record write in the old order left user/ owned by alice under bob's record:
+	// A crash between parking and the record write left user/ owned by alice under bob's record:
 	// PrepareDirs parks it instead of adopting it.
 	if err := os.Mkdir(statedir.UserDir(), 0o700); err != nil {
 		t.Fatal(err)

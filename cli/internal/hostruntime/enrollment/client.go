@@ -300,6 +300,7 @@ func controlTransport(caPath string) (http.RoundTripper, error) {
 	transportConfig := httptransport.DevelopmentConfig()
 	transportConfig.UserAgent = "paperboat/" + buildinfo.Version
 	transportConfig.TLSConfig = tlsConfig
+	transportConfig.CacheDNS = true
 	return httptransport.New(transportConfig)
 }
 

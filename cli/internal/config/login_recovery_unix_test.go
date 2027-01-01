@@ -10,8 +10,8 @@ import (
 	"time"
 )
 
-// A damaged pending sign-in, a wrongly-moded secret directory or another file in its place never stops a
-// new sign-in (user decision 12-07): the pending state is dropped and the directory made usable again.
+// A damaged pending sign-in, a wrongly-moded secret directory or another file in its place never
+// stops a new sign-in: the pending state is dropped and the directory made usable again.
 func TestLoginStartsFromDamagedLocalState(t *testing.T) {
 	dir := t.TempDir()
 	store := ProfileStore{Path: dir, Secrets: FileSecretStore{Dir: filepath.Join(dir, "secrets")}}

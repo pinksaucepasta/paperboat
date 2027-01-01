@@ -9,7 +9,7 @@ leaves nothing behind. On Windows a process already running when the changed val
 machine environment must also receive the `WM_SETTINGCHANGE` (`Environment`) broadcast: a listener
 started before the change records it (every surface above is a new process reading the registry).
 
-On the Linux cell the account's other ENV features are run too, by the checks of tools/device-smoke as they are (fixtures/envsmoke.py
+On the Linux cell the account's other ENV features are run too, by the scripts of checks/ as they are (fixtures/envsmoke.py
 stages and runs them; one golden step per check): personal values and per-machine overrides (env_scopes.py), a revoke that withholds
 nothing from the survivors and the owner's rotation (env_revoke_rotation.py), a team's ENV scope with grants, roles, rotation, revoke
 and reset (env_team_scopes.py, a paid throwaway team made as G-15 makes one), and the vault's lock, password, recovery, remove, resume
@@ -547,7 +547,7 @@ def unset(creator, name):
 
 
 def smoke_step(t, label, device, script, arguments, keys, timeout=900, also=None):
-    """One tools/device-smoke check, run as it is on `device`: its exit, status and receipt keys are the step's verdict.
+    """One checks/ check, run as it is on `device`: its exit, status and receipt keys are the step's verdict.
     `also(receipt)` adds assertions on the receipt."""
     with t.step(label, independent=True):
         done = envsmoke.run_staged(device, script, arguments, timeout)
@@ -566,7 +566,7 @@ def secret_file(device, name, text):
 
 
 def smoke_checks(t, creator, target, revokee, teammate, team, member, password):
-    """The ENV checks of tools/device-smoke on the creator, whose vault is unlocked: scopes first, then the destructive ones: the team
+    """The ENV checks of checks/ on the creator, whose vault is unlocked: scopes first, then the destructive ones: the team
     scope (revokes its member), revoke and rotation (revokes a machine), the vault lifecycle (its reset deletes the personal
     values); `pb uninstall` of the target follows."""
     with t.setup('password and recovery files, the member\'s vault'):

@@ -1,6 +1,7 @@
 package hostruntimecmd
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -38,9 +39,9 @@ const NoPendingInstallationExitCode = 80
 // RollbackIncompleteExitCode preserves "the command failed and restoring the previous state did not finish".
 const RollbackIncompleteExitCode = 81
 
-// EnrollmentRefusedExitCode is `bootstrap --enroll-only` (the host child enrolling with paperboatd's credential) when
-// the server finally refused the token: expired, already used, revoked, or for another OS. Offering it again can never
-// work, so paperboatd stops offering it, and a container's pb daemon --foreground ends with the refusal (G-08).
+// EnrollmentRefusedExitCode is `bootstrap --enroll-only` when the server finally refused the token
+// (expired, used, revoked or for another OS): paperboatd stops offering it, and a container's
+// pb daemon --foreground ends with the refusal.
 const EnrollmentRefusedExitCode = 83
 
 // enrollmentExitCode is a failed bootstrap's exit code: EnrollmentRefusedExitCode for an enroll-only final refusal.
@@ -140,7 +141,7 @@ func runtimeFailureMessage(err error) string {
 		}
 	}
 	// A step that failed in this (unelevated) process, such as the readiness wait of a first pair, names itself too:
-	// without this the user saw only the generic string below (a Windows test VM, Windows test machine: first pair after ~100 s).
+	// without this the user saw only the generic string below.
 	var named interface{ ElevationFailureCode() string }
 	if errors.As(err, &named) {
 		if message := elevation.RuntimeStepFailureMessage(err); message != "" {
@@ -171,15 +172,17 @@ func runtimeFailureMessage(err error) string {
 	case errors.Is(err, bootstrap.ErrPairingDenied):
 		return "The machine pairing was denied. Create a new enrollment with Add machine if this machine should be added."
 	case errors.Is(err, bootstrap.ErrMachineNameTaken):
-		return machineNameTakenMessage
+		var holder bootstrap.NameHolder
+		_ = errors.As(err, &holder)
+		return cmp.Or(holder.Sentence, "This name is already used in this workspace. Choose another name.") + machineNameTakenRecovery
 	case errors.Is(err, bootstrap.ErrMachineOtherAccount):
 		return otherAccountMessage
 	case errors.Is(err, bootstrap.ErrTeamSSORequired):
 		return teamSSOMessage
 	}
 	var refused *api.APIError
-	if errors.As(err, &refused) && api.PlanLimitRefusal(refused.Status, refused.Code, nil) != nil {
-		return refused.Message // the plan's limit, the way out and the Billing link
+	if errors.As(err, &refused) && api.AuthoredRefusal(refused.Status, refused.Code, nil) != nil {
+		return refused.Message // what is in the way, and the way out with its link
 	}
 	var request bootstrap.RequestError
 	if errors.As(err, &request) {
@@ -218,9 +221,8 @@ func finishRuntimeCommand(ctx context.Context, operation string, output io.Write
 	}
 	outputFailed := false
 	message := "pb: " + commandhint.Rewrite(runtimeFailureMessage(err))
-	// A not-ready rollback is classified, but its caller says the failing step "is printed above": print it.
-	// A pairing that fails without a classified message names its failing step and reason too: "host runtime command
-	// failed" alone left the us-west-1 pair canary (2026-12-07) without a cause.
+	// A not-ready rollback's caller says the failing step "is printed above": print it. A pairing failure
+	// without a classified message also names its failing step and reason.
 	if longRunningRuntimeService(serviceOperation) || serviceOperation == "bootstrap" && runtimeFailureMessage(err) == genericRuntimeFailure || serviceOperation == "service" && runtimeFailureMessage(err) == genericRuntimeFailure {
 		// Services run under the service manager with nobody to ask; the journal
 		// is the only place their real cause can be found. The privileged install
@@ -278,9 +280,9 @@ func longRunningRuntimeService(operation string) bool {
 	return false
 }
 
-// machineNameTakenMessage: a container restarted with fresh state re-enrolls under its old name (its hostname).
-const machineNameTakenMessage = "A machine with this name is already in your account. Pair with another name (pb pair --name <name>), " +
-	"or remove the old machine with `pb machine revoke <name>`, then create a new enrollment and retry."
+// machineNameTakenRecovery: a container restarted with fresh state re-enrolls under its old name (its hostname).
+const machineNameTakenRecovery = " Pair with `pb pair --name <name>`; if an old record of this machine has the name, " +
+	"remove it with `pb machine revoke <name>`, then create a new enrollment and retry."
 
 // credentialStoreUnavailableMessage names the fix for the platform's own credential store; Linux never shows keychain text.
 func credentialStoreUnavailableMessage(goos string) string {

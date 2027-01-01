@@ -37,21 +37,14 @@ WHERE id=$1 AND process_epoch=$2 AND (endpoints_epoch IS DISTINCT FROM $2 OR $3 
 	return err
 }
 
-// ObserveTx records an edge's observation of one endpoint route. It reports false when the
-// observation is not for a current endpoint assignment (for example one removed since the edge's
-// last pull); such observations are dropped, never an error, so they cannot fail the observations
-// of other routes in the same report.
-//
-// routeRevision, when not zero (a lasting tunnel's route, whose edge report carries it; leased routes and the agent's own pulls pass 0), is the revision of the route the edge observed: an observation of another revision
-// (the edge still serves the route as it was before a change) is dropped, so a changed route counts as ready only
-// once an edge serves the new revision.
-//
-// An unchanged observation is only read; that the edge still reports is its node's carriers_reported_at. stored reports
-// whether the route now has the state the edge saw: a ready route whose carrier is not known ready yet does not.
+// ObserveTx records an edge's observation of one endpoint route. It reports false for one that is not a current
+// assignment; those are dropped, never an error. routeRevision, when not zero (lasting tunnel routes), drops an
+// observation of another revision, so a changed route counts as ready only once an edge serves the new one.
+// stored reports whether the route now has the state the edge saw.
 func ObserveTx(ctx context.Context, tx *db.Tx, nodeID, epoch string, o runtimewire.Observation, routeRevision int64) (current, stored bool, err error) {
 	// A route is ready on an edge only while the agent's carrier session there is ready too: after a
-	// host restart an edge kept reporting its routes on a carrier that was gone (ready=false), and
-	// DNS, health and private access kept sending traffic to that edge (Linux test VM test-s1, 2026-10-26).
+	// host restart an edge can keep reporting routes on a carrier that is gone, and DNS, health and
+	// private access would keep sending traffic to it.
 	err = tx.QueryRow(ctx, `WITH assignment AS (
 SELECT x.route_id,x.edge_node_id,x.observed_ready AS was,x.observed_ready,
  ($6 AND x.desired='active' AND EXISTS(SELECT 1 FROM runtime_carrier_attachments ra

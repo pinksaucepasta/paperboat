@@ -223,10 +223,8 @@ func (s *HTTPService) handler(endpoint EndpointConfig, alpn string) http.Handler
 		case <-s.done:
 			_ = server.Close()
 		}
-		// A carrier whose machine key no admission names any more (the machine was removed or revoked) is closed
-		// now. Left open it sat idle until the next edge handover cut it, and its redial was refused there
-		// (gated edge deploy 2026-11-12 22:06Z: 34 unknown_machine refusals). A miss that leaves the key known
-		// (a newer session, an expired admission during a control outage) keeps the carrier.
+		// A carrier whose machine key no admission names any more (machine removed or revoked) is closed now.
+		// A miss that leaves the key known (newer session, expiry during a control outage) keeps it.
 		recheck := time.NewTicker(s.rebindInterval)
 		defer recheck.Stop()
 	serving:

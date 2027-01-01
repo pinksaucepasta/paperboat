@@ -10,6 +10,8 @@ import (
 	"fmt"
 	"log/slog"
 	"net"
+	"slices"
+	"strings"
 	"time"
 
 	wire "github.com/pinksaucepasta/paperboat/shared/connectorprotocol"
@@ -33,8 +35,7 @@ type SQLIngressSource struct {
 	// bandwidth: the route stays in the projection and the edge slows it (never an authority).
 	Throttled *[]wire.IngressThrottle
 	// ReadOnly projects without retaining accounting bindings: a replacement server's warm-up primes the queries
-	// and must not take the edges' accounting locks while the serving server answers their pulls (2026-11-12 19:54Z
-	// and 19:57Z: the old server's desired-state answers waited on the warm-up's locks and 40001s, edges hit 2 s).
+	// and must not take the edges' accounting locks while the serving server answers their pulls.
 	ReadOnly bool
 	// edge marks an edge's complete snapshot (Edge): there one route whose decision cannot be
 	// issued is withheld and named in the log instead of failing every route on that edge.
@@ -50,7 +51,7 @@ func (s SQLIngressSource) rowFailed(ctx context.Context, stage, routeID, hostnam
 		return err
 	}
 	if !(errors.Is(err, wire.ErrIngressDenied) || errors.Is(err, wire.ErrInvalidInput) || errors.Is(err, accountingauthority.ErrUnavailable) || errors.Is(err, sql.ErrNoRows)) {
-		slog.WarnContext(ctx, "ingress snapshot failed", "component", "paperboat-server", "operation", "edge_ingress", "stage", stage, "route_id", routeID, "cause", err.Error())
+		slog.WarnContext(ctx, "ingress snapshot failed", "component", "paperboat-server", "operation", "edge_ingress", "stage", stage, "route_id", routeID, "error", err)
 		return err
 	}
 	// A denial or invalid route is the route's own data. Accounting that cannot retain its binding, or a payer row the
@@ -62,7 +63,7 @@ func (s SQLIngressSource) rowFailed(ctx context.Context, stage, routeID, hostnam
 			*s.Unavailable = append(*s.Unavailable, wire.IngressUnavailable{Hostname: hostname})
 		}
 	}
-	slog.WarnContext(ctx, "ingress decision withheld", "component", "paperboat-server", "operation", "edge_ingress", "stage", stage, "route_id", routeID, "cause", err.Error())
+	slog.WarnContext(ctx, "ingress decision withheld", "component", "paperboat-server", "operation", "edge_ingress", "stage", stage, "route_id", routeID, "error", err)
 	return nil
 }
 
@@ -83,7 +84,7 @@ func (s SQLIngressSource) Edge(ctx context.Context, nodeID, epoch string) ([]wir
 }
 
 // engineTunnelIngressSQL projects the public (or, for a browser grant, the restricted) authority of
-// tunnel routes served on the endpoint engine (PLAN 3a step 4) for one edge process: the route
+// tunnel routes served on the endpoint engine for one edge process: the route
 // rides on the agent's runtime carrier, so the decision's connector, session, generations and
 // tunnel id are that carrier's identity, which is what the edge's stream preface carries. The route
 // id names the tunnel route. A temporary tunnel is served only while its lease runs. Parameters: now, edge node, edge epoch, audience, route, hostname.
@@ -102,8 +103,8 @@ SELECT t.account_id,environment.id,(ra.admission->'binding'->>'tunnel_id'),t.gen
  publication.hostname,CASE WHEN r.protocol IN ('tcp','udp','tls') THEN '' ELSE COALESCE(r.path_prefix,'/') END,r.origin_scheme,r.origin_address,
  r.tls_verification,COALESCE(r.tls_server_name,''),COALESCE(r.tls_ca,''),COALESCE(r.mtls_credential_reference,''),COALESCE(r.tls_pin,''),
  COALESCE(r.public_tcp_listener_id,''),COALESCE(r.public_tcp_port,0),
- CASE WHEN r.protocol IN ('tcp','udp') THEN COALESCE(t.entry_region,'') ELSE '' END,
- r.protocol,CASE WHEN r.protocol='udp' THEN r.idle_timeout_ms ELSE 0 END,
+ CASE WHEN r.protocol IN ('tcp','udp') THEN paperboat.edge_entry_v1($2,t.account_id,t.owner_team_id,t.entry_region) ELSE '' END,
+ r.protocol,CASE WHEN r.protocol='udp' THEN r.idle_timeout_ms ELSE 0 END,COALESCE(r.service_id,''),
  publication.publication_id,publication.publication_generation,
  x.edge_node_id,x.edge_process_epoch,(c.admission->'binding'->>'connector_id'),c.session_id,c.process_generation,
  (c.admission->'binding'->>'config_generation')::bigint,c.generation,viewer_policy.viewer_policy_generation,
@@ -111,7 +112,7 @@ SELECT t.account_id,environment.id,(ra.admission->'binding'->>'tunnel_id'),t.gen
 FROM endpoint_edge_assignments x
 JOIN endpoints e ON e.id=x.endpoint_id AND e.desired_state='active'
 JOIN tunnels t ON t.id=e.tunnel_id
-JOIN users owner ON owner.id=t.account_id AND owner.status='active'
+JOIN users owner ON owner.id=t.account_id
 LEFT JOIN tunnel_leases l ON l.tunnel_id=t.id
 JOIN endpoint_routes er ON er.id=x.route_id
 JOIN tunnel_routes r ON r.id=er.tunnel_route_id AND r.tunnel_id=t.id
@@ -119,21 +120,22 @@ JOIN tunnel_routes r ON r.id=er.tunnel_route_id AND r.tunnel_id=t.id
 -- recomputed it over every route in the database for each row.
 CROSS JOIN LATERAL (SELECT v.effective_access_mode,v.viewer_policy_generation FROM paperboat.current_tunnel_route_viewer_policy v WHERE v.route_id=r.id OFFSET 0) viewer_policy
 JOIN LATERAL (
- SELECT COALESCE(r.match_hostname,substring(t.stable_endpoint from 9)) AS hostname,r.id AS publication_id,r.generation AS publication_generation
- WHERE EXISTS(SELECT 1 FROM paperboat.tunnel_has_name(t.id,COALESCE(r.match_hostname,substring(t.stable_endpoint from 9))) n
+ SELECT COALESCE(r.match_hostname,'*.'||r.wildcard_suffix,substring(t.stable_endpoint from 9)) AS hostname,r.id AS publication_id,r.generation AS publication_generation
+ WHERE EXISTS(SELECT 1 FROM paperboat.tunnel_has_name(t.id,COALESCE(r.match_hostname,'*.'||r.wildcard_suffix,substring(t.stable_endpoint from 9))) n
   WHERE n.custom OR r.protocol IN ('tcp','udp') OR paperboat.workspace_edge_mode(t.account_id,t.owner_team_id)='managed-only')
  UNION ALL
  SELECT d.hostname,d.id,d.generation FROM tunnel_domains d
  WHERE r.protocol IN ('http','tls') AND d.account_id=t.account_id
    AND d.route_id=r.id AND d.tunnel_id=r.tunnel_id AND d.deleted_at IS NULL
-   AND EXISTS(SELECT 1 FROM paperboat.workspace_domains wd WHERE wd.id=d.workspace_domain_id AND wd.ownership_state='verified') AND d.conflict_state='clear' AND d.match_type='exact'
-   AND d.hostname<>COALESCE(r.match_hostname,substring(t.stable_endpoint from 9))
+   AND EXISTS(SELECT 1 FROM paperboat.workspace_domains wd WHERE wd.id=d.workspace_domain_id AND wd.ownership_state='verified') AND d.conflict_state='clear' AND (d.match_type='exact' OR r.protocol='http')
+   AND d.hostname<>COALESCE(r.match_hostname,'*.'||r.wildcard_suffix,substring(t.stable_endpoint from 9))
    AND (r.protocol='http' OR (d.certificate_strategy='none' AND d.certificate_state='not_applicable'))
  UNION ALL
  -- The name an address change is moving the tunnel to is served next to the old one until every edge confirms it
  -- (tunnelv1.SettleAddressMoves); like the route's snapshot binding of the same name, it sits under the platform wildcard.
  SELECT h.hostname,'mv'||substr(md5(h.hostname),1,24),r.generation FROM tunnel_address_holds h
- WHERE h.tunnel_id=t.id AND h.kind='incoming' AND r.protocol='http' AND r.match_type='managed'
+ WHERE h.tunnel_id=t.id AND h.kind='incoming' AND r.protocol='http' AND r.match_type='managed' AND r.match_hostname=substring(t.stable_endpoint from 9)
+  AND paperboat.workspace_edge_mode(t.account_id,t.owner_team_id)='managed-only'
 ) publication ON true
 JOIN runtime_carrier_attachments ra ON ra.machine_id=e.agent_machine_id AND ra.edge_node_id=x.edge_node_id
  AND ra.edge_process_epoch=x.edge_process_epoch
@@ -154,25 +156,30 @@ JOIN control_tunnel_nodes node ON node.id=x.edge_node_id AND node.process_epoch=
 WHERE x.edge_node_id=$2 AND x.edge_process_epoch=$3 AND x.desired='active' AND node.tunnel_endpoints_epoch=x.edge_process_epoch
  AND ra.route_id IN (SELECT route_id FROM valid_carrier)
  AND (t.owner_team_id IS NULL OR (paperboat.team_paid_entitled(t.owner_team_id) AND paperboat.workspace_tunnel_stands(t.account_id,t.owner_team_id,t.id)))
+ -- A personal public tunnel stops while its owner's own policy denies public ones there; few policies have such a rule.
+ AND (t.owner_team_id IS NOT NULL OR t.access_mode<>'public' OR NOT EXISTS(SELECT 1 FROM paperboat.workspace_policies w JOIN paperboat.workspace_policy_rules d ON d.policy_id=w.id AND d.action='public_tunnel' AND d.deny
+  WHERE w.owner_account=m.user_id) OR NOT paperboat.tunnel_public_denied(t.account_id,NULL,m.id))
  AND (l.tunnel_id IS NULL OR (l.end_reason IS NULL AND l.lease_deadline>$1))
+ -- A tunnel of a published service serves while the service is there and the tunnel's owner reaches it.
+ AND (r.service_id IS NULL OR paperboat.tunnel_service_stands(r.service_id,t.account_id,t.owner_team_id,ra.machine_id,r.origin_address))
  AND t.desired_state='active' AND t.deleted_at IS NULL AND (t.expires_at IS NULL OR t.expires_at>$1)
+ AND (owner.status='active' OR m.owner_team_id=t.owner_team_id) -- a team's own does not end with the account of who added the machine
  AND environment.desired_state='active' AND environment.revoked_at IS NULL
  AND viewer_policy.effective_access_mode=$4
  AND ($5::text='' OR r.id=$5)
- AND ($6::text='' OR publication.hostname=$6)
+ AND ($6::text='' OR publication.hostname IN ($6,'*.'||substring($6::text from strpos($6,'.')+1)))
  AND r.desired_state='active' AND r.deleted_at IS NULL AND r.protocol IN ('http','tcp','udp','tls') AND paperboat.tunnel_path_prefix_valid(r.path_prefix)
  AND (r.protocol<>'tls' OR r.match_hostname=substring(t.stable_endpoint from 9))
- AND (r.match_type IN ('managed','exact') OR ($4<>'public' AND r.match_type='catch_all'))
+ AND (r.match_type IN ('managed','exact','one_label_wildcard') OR ($4<>'public' AND r.match_type='catch_all'))
  AND ((r.protocol='http' AND r.origin_scheme IN ('http','https','h2c','unix','file')) OR (r.protocol IN ('tcp','tls') AND r.origin_scheme='tcp') OR (r.protocol='udp' AND r.origin_scheme='udp'))
  AND r.tls_verification IN ('not_applicable','system','custom_ca','insecure','pinned')
  AND m.deleted_at IS NULL AND m.revoked_at IS NULL AND m.state NOT IN ('pending','revoked','deleted')
  AND m.seat_state='occupied' AND m.public_identity_key=ra.public_identity_key
  AND identity.issued_at<=$1 AND identity.expires_at>$1
  AND node.registry_expires_at>$1 AND node.roles @> ARRAY['edge']::text[]
- -- A managed-only account eligible on this edge with a tunnel placed on no self-hosted node is node_route_eligible by
+ -- A managed-only account eligible on this edge is node_route_eligible by
  -- its definition; anything else takes the full check.
- AND ((EXISTS(SELECT 1 FROM managed_account ma WHERE ma.account_id=t.account_id AND ma.owner_team_id IS NOT DISTINCT FROM t.owner_team_id)
-   AND NOT EXISTS(SELECT 1 FROM selfhost_placements sp WHERE sp.resource_kind='tunnel' AND sp.resource_id=t.id))
+ AND (EXISTS(SELECT 1 FROM managed_account ma WHERE ma.account_id=t.account_id AND ma.owner_team_id IS NOT DISTINCT FROM t.owner_team_id)
   OR paperboat.node_route_eligible(node.id,t.account_id,r.id))
  -- A draining edge keeps serving the routes it already holds until its drain deadline (nodedrain.go); new placement
  -- avoids it elsewhere. Same gate as the canonical route snapshot (control_plane.sql) and endpoints/edge.go.
@@ -182,10 +189,9 @@ ORDER BY x.route_id,publication.hostname,publication.publication_id`
 
 // queryInWrittenJoinOrder runs one ingress projection in a read-only transaction that keeps the
 // query's written join order. The projections join about fifteen tables, views and inlined
-// functions; the planner's join search took 4.5 s per edge pull under load (prod 2026-10-23,
-// 13 ms to execute), so edges timed out and every pull answered 503. Both projections are written
-// starting from the edge's assignments, which is also the best plan. finish closes the rows and
-// ends the transaction.
+// functions, so the planner's join search takes seconds under load and edges time out. Both
+// projections are written starting from the edge's assignments, which is also the best plan.
+// finish closes the rows and ends the transaction.
 func queryInWrittenJoinOrder(ctx context.Context, database *sql.DB, query string, args ...any) (*sql.Rows, func() error, error) {
 	tx, err := database.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
 	if err != nil {
@@ -225,7 +231,23 @@ func (s SQLIngressSource) project(ctx context.Context, nodeID, epoch, audience, 
 		}
 		out = admitted
 	}
+	if hostname != "" {
+		out = atHost(out, hostname)
+	}
 	return out, nil
+}
+
+// atHost keeps the decisions of a route at hostname: those under its own name, or without any those of the wildcard over it,
+// bound to the one name asked for.
+func atHost(decisions []wire.IngressDecision, hostname string) []wire.IngressDecision {
+	named := slices.DeleteFunc(slices.Clone(decisions), func(d wire.IngressDecision) bool { return d.Binding.Hostname != hostname })
+	if len(named) != 0 {
+		return named
+	}
+	for i := range decisions {
+		decisions[i].Binding.Hostname = hostname
+	}
+	return decisions
 }
 
 // scanIngressRows runs one ingress projection query and completes each row into a decision.
@@ -253,7 +275,7 @@ func (s SQLIngressSource) scanIngressRows(ctx context.Context, now time.Time, qu
 		var d wire.IngressDecision
 		var routeCA string
 		b := &d.Binding
-		if err = rows.Scan(&b.AccountID, &b.EnvironmentID, &b.TunnelID, &b.ResourceGeneration, &b.RouteID, &b.RouteGeneration, &b.HostID, &b.InstallationGeneration, &b.Hostname, &b.PathPrefix, &b.OriginScheme, &b.OriginAddress, &b.TLSVerification, &b.TLSServerName, &routeCA, &b.MTLSCredentialReference, &b.TLSPin, &b.ListenerID, &b.PublicPort, &b.Entry, &b.Protocol, &b.IdleTimeoutMS, &b.PublicationID, &b.PublicationGeneration, &d.EdgeNodeID, &d.EdgeProcessEpoch, &d.ConnectorID, &d.SessionID, &d.ProcessGeneration, &d.ConfigGeneration, &d.AssignmentGeneration, &d.PolicyGeneration, &d.ExpiresAt); err != nil {
+		if err = rows.Scan(&b.AccountID, &b.EnvironmentID, &b.TunnelID, &b.ResourceGeneration, &b.RouteID, &b.RouteGeneration, &b.HostID, &b.InstallationGeneration, &b.Hostname, &b.PathPrefix, &b.OriginScheme, &b.OriginAddress, &b.TLSVerification, &b.TLSServerName, &routeCA, &b.MTLSCredentialReference, &b.TLSPin, &b.ListenerID, &b.PublicPort, &b.Entry, &b.Protocol, &b.IdleTimeoutMS, &b.ServiceID, &b.PublicationID, &b.PublicationGeneration, &d.EdgeNodeID, &d.EdgeProcessEpoch, &d.ConnectorID, &d.SessionID, &d.ProcessGeneration, &d.ConfigGeneration, &d.AssignmentGeneration, &d.PolicyGeneration, &d.ExpiresAt); err != nil {
 			return nil, err
 		}
 		b.TLSCASHA256 = wire.OriginCAFingerprint(routeCA) // the agent checks the CA it has against the one authorized
@@ -300,14 +322,14 @@ func completeIngressProjection(d *wire.IngressDecision, now time.Time) error {
 		if err != nil {
 			return wire.ErrIngressDenied
 		}
-		if host == "localhost" {
+		if strings.EqualFold(host, "localhost") {
 			host = "127.0.0.1"
 		}
-		ip := net.ParseIP(host)
-		if ip == nil || !ip.IsLoopback() {
+		if ip := net.ParseIP(host); ip != nil && ip.IsLoopback() {
+			b.OriginAddress = net.JoinHostPort(ip.String(), port)
+		} else if !wire.ServiceOriginAllowed(b.ServiceID, b.OriginAddress) {
 			return wire.ErrIngressDenied
 		}
-		b.OriginAddress = net.JoinHostPort(ip.String(), port)
 	}
 	d.Action = "view"
 	d.IssuedAt = now
@@ -340,9 +362,9 @@ func (s SQLIngressSource) RestrictedRoute(ctx context.Context, nodeID, epoch, au
 }
 
 // servedCarrier picks the one decision of a single-route lookup. During a carrier handover's overlap (a worker
-// restart re-attaches with a new session; migrations 227, 228) the projection holds the route on both carriers, and
-// the edge keeps serving the old one until it observes the new one ready: the decision must name the carrier the edge
-// serves, or a lookup in the overlap found two rows and refused the owner (prod 2026-12-02 14:30:16Z, no_edge_decision).
+// restart re-attaches with a new session) the projection holds the route on both carriers, and the edge keeps
+// serving the old one until it observes the new one ready: the decision must name the carrier the edge serves,
+// or a lookup in the overlap finds two rows and refuses the owner.
 func (s SQLIngressSource) servedCarrier(ctx context.Context, nodeID string, rows []wire.IngressDecision) (wire.IngressDecision, error) {
 	if len(rows) == 2 && rows[0].SessionID != rows[1].SessionID && rows[0].AssignmentGeneration != rows[1].AssignmentGeneration {
 		current, previous := rows[0], rows[1]
@@ -393,7 +415,7 @@ func (s SQLIngressSource) NavigationGatedRoute(ctx context.Context, nodeID, epoc
 
 // admitPublic keeps the decisions whose workspace is paid up and inside its bandwidth allowance, and records each
 // admitted binding with the accounting authority: one lookup of every route's payer and one group admission per pull
-// (a pull re-admits every route the edge serves, and 1,000 of them one by one outlived the decisions: F21-168).
+// (a pull re-admits every route the edge serves, and one by one they would outlive the decisions).
 func (s SQLIngressSource) admitPublic(ctx context.Context, decisions []wire.IngressDecision) ([]wire.IngressDecision, error) {
 	if len(decisions) == 0 {
 		return decisions, nil

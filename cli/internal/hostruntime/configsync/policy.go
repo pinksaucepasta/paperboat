@@ -24,7 +24,7 @@ var requiredMandatoryExclusions = []string{
 
 func validateRuntimeDescriptor(descriptor RuntimeDescriptor, credential Credential) error {
 	policy := descriptor.Policy
-	if (descriptor.WriteMode != "read_only" && descriptor.WriteMode != "leased_writes") || !descriptor.Mode.Valid() ||
+	if !descriptor.Mode.Valid() ||
 		descriptor.AssignmentVersion < 1 || descriptor.AssignmentVersion != credential.AssignmentVersion || descriptor.RepositoryID == "" || descriptor.AssignmentID != credential.AssignmentID ||
 		((descriptor.PullRepositoryID != "" || descriptor.PushRepositoryID != "") &&
 			((descriptor.Mode != ModePushOnly && descriptor.PullRepositoryID == "") ||

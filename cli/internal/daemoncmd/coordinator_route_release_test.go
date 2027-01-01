@@ -43,9 +43,8 @@ func waitForServeRoutes(t *testing.T, client *acceptLoopClient, want int, step s
 	}
 }
 
-// Machines and ports that leave a snapshot (gone, offline, no longer exported) must end their accept loop: the
-// audit of a canary daemon showed serveRoute goroutines going from 94 to 113 in 20 minutes, and this proves the
-// count follows the snapshot over many add/remove cycles.
+// Machines and ports that leave a snapshot (gone, offline, no longer exported) must end their accept loop, so the
+// goroutine count follows the snapshot over many add/remove cycles.
 func TestCoordinatorEndsEveryAcceptLoopWhenARouteLeavesTheSnapshot(t *testing.T) {
 	client := &acceptLoopClient{countingLimitsClient: &countingLimitsClient{coordinatorNameClient: &coordinatorNameClient{}}}
 	c := startLimitsCoordinator(t, client)

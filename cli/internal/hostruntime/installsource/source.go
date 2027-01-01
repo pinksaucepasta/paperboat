@@ -66,9 +66,9 @@ func Current() (string, Source, error) {
 	return path, source, err
 }
 
-// AutomaticUpdates is the automatic-update setting of a machine whose owner never chose one (no
-// root/update/settings.json): on for an official release build, off for a custom build (a supplied file or a dev
-// build), which has no release channel the owner opted into (PLAN F14-06).
+// AutomaticUpdates is the automatic-update setting of a machine whose owner never chose one: on for an
+// official release build, off for a custom build (supplied file or dev), which has no release channel
+// the owner opted into.
 func AutomaticUpdates(distribution string) bool { return distribution == Official }
 
 func Inspect(path, version, distribution string) (Source, error) {
@@ -127,9 +127,9 @@ func VerifyDigest(path string, length int64, sha256 string) error {
 	return nil
 }
 
-// Digest returns the length and SHA-256 of the executable at path, hashing the file only when its on-disk identity
-// changed since the last time. The Windows service definitions are rendered and verified from it on every 5 s
-// reconciliation pass, which otherwise re-read ~100 MB per call (PR-03: 75 MB/s on an idle machine).
+// Digest returns the length and SHA-256 of the executable at path, hashing only when its on-disk
+// identity changed. The Windows service definitions are rendered and verified from it on every
+// reconciliation pass.
 func Digest(path string) (int64, string, error) {
 	identity, cacheable := fileIdentityOf(path)
 	if cacheable {
@@ -157,9 +157,9 @@ var verifiedFiles = &verificationCache{entries: map[string]verifiedFile{}}
 
 const maxVerifiedFiles = 16
 
-// racyWindow covers file-time granularity (Windows timestamps advance per ~16 ms tick, Linux ctime per jiffy): a
-// same-size rewrite within one tick keeps the identity, so an entry is served only once the file's last change is
-// this much older than its hash. Prior art: git's racy-clean index entries (Documentation/technical/racy-git.txt).
+// racyWindow covers file-time granularity (Windows ~16 ms ticks, Linux ctime per jiffy): a same-size
+// rewrite within one tick keeps the identity, so an entry is served only once the last change is this
+// much older than its hash.
 const racyWindow = time.Second
 
 type verifiedFile struct {

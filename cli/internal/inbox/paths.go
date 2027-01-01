@@ -10,8 +10,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
-	"io/fs"
 	"maps"
 	"os"
 	"path/filepath"
@@ -156,23 +154,12 @@ func readPins(root string) (map[string]pin, error) {
 		return nil, err
 	}
 	defer inbox.Close()
-	handle, info, err := sharedfolder.OpenEntry(inbox, linksName)
-	if errors.Is(err, fs.ErrNotExist) {
-		return none, nil
-	}
-	if err != nil {
-		return nil, err
-	}
-	defer handle.Close()
-	if info.IsDir() {
-		return none, nil
-	}
-	data, err := io.ReadAll(io.LimitReader(handle, linksReadLimit+1))
+	data, err := readOwnFile(inbox, linksName, linksReadLimit)
 	if err != nil {
 		return nil, err
 	}
 	var file pinFile
-	if len(data) > linksReadLimit || json.Unmarshal(data, &file) != nil || file.Pins == nil {
+	if json.Unmarshal(data, &file) != nil || file.Pins == nil {
 		return none, nil
 	}
 	maps.DeleteFunc(file.Pins, func(_ string, kept pin) bool { return time.Since(kept.At) > pinLifetime })

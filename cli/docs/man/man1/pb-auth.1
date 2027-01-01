@@ -10,39 +10,15 @@ pb-auth - Show and manage the signed-in account
 
 
 .SH DESCRIPTION
-Show and manage the signed-in account
+Sign-in credentials are stored in the selected local profile for its configured Paperboat server; a missing or rejected session must be repaired with pb login before protected resources can be used. Use status to inspect the active profile. Sign in with pb login, sign out with pb logout and choose Personal or a team with pb switch. Installation tokens remain part of machine setup, not interactive login.
 
 .PP
-Use status to inspect the active profile. Sign in with pb login, sign out with pb logout and choose Personal or a team with pb switch. Installation tokens remain part of machine setup, not interactive login.
-
-.PP
-With --json, this command group lists its available commands.
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
 
 
 .SH OPTIONS
-\fB-h\fP, \fB--help\fP[=false]
+\fB-h\fP, \fB--help\fP
 	help for auth
-
-
-.SH OPTIONS INHERITED FROM PARENT COMMANDS
-\fB--config\fP=""
-	path to the CLI config file
-
-.PP
-\fB--json\fP[=false]
-	print machine-readable JSON
-
-.PP
-\fB--no-customization\fP[=false]
-	ignore local shortcuts, command defaults, and TUI preferences
-
-.PP
-\fB--server\fP=""
-	paperboat-server base URL override
-
-.PP
-\fB--workspace\fP=""
-	resource workspace selector: personal or a team slug
 
 
 .SH SEE ALSO

@@ -5,10 +5,8 @@ import type { CodeAccess } from "@/lib/terminal/queries"
 import type { TerminalSession } from "@/lib/terminal/use-terminal-connection"
 
 /**
- * The server returns a join code only in the response that creates it; it can't be read back
- * (NOTES.md: Terminals). So the owner's browser keeps it until it expires, like a meeting app
- * remembers its own meeting code. Only this origin can read it, and an expired or replaced
- * code is dropped. A different browser sees "New code" instead.
+ * The server returns a join code only when it creates it, so the owner's browser keeps it until it expires.
+ * Another browser sees "New code" instead.
  */
 type Saved = { code: string; generation: number; expiresAt?: string }
 const prefix = "paperboat:terminal-code:"
@@ -67,13 +65,15 @@ function subscribe(listener: () => void) {
 }
 
 /**
- * The code with the guests who count. The server lists everyone it let in; after its expiry only those still connected
- * matter, and only the terminal's machine knows them (`attached`, undefined until it said).
+ * The guests who are connected. The server lists everyone the code let in; only the terminal's machine knows who is still
+ * there (`attached`, undefined until it said).
  */
+export const guestsStillIn = (access: CodeAccess, attached?: { account_id: string }[]) =>
+  attached ? access.guests.filter((guest) => attached.some((one) => one.account_id === guest.id)) : access.guests
+
+/** The code with the guests who count: while it is open everyone it let in, who can come back, and then those still in. */
 export const withGuestsStillIn = (access: CodeAccess, attached?: { account_id: string }[]): CodeAccess =>
-  access.enabled || !attached
-    ? access
-    : { ...access, guests: access.guests.filter((guest) => attached.some((one) => one.account_id === guest.id)) }
+  access.enabled ? access : { ...access, guests: guestsStillIn(access, attached) }
 
 /** The code lets people in, or someone it let in is still connected: its expiry only stops new people from joining. */
 export const codeInUse = (access: CodeAccess | undefined): access is CodeAccess =>

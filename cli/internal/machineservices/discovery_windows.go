@@ -202,7 +202,7 @@ type processInfo struct {
 }
 
 // paperboatListener says whether a listener belongs to another account's Paperboat: its pb.exe, or a managed
-// OpenSSH server on the ports allocateGenerationPort takes. The daemon user's own listeners are never left out.
+// OpenSSH server on ports 40000-59999. The daemon user's own listeners are never left out.
 func paperboatListener(process processInfo, port uint16) bool {
 	if process.own {
 		return false

@@ -14,9 +14,8 @@ type idleOriginStream struct {
 	idle time.Duration
 }
 
-// upgradedStreamIdle is the inactivity bound of a WebSocket once upgraded: servers without pings go
-// quiet for minutes, and active traffic resets it (Cloudflare cuts at ~100 s; we do not). It is above
-// the promised 10 min of quiet (F8-09) with margin, so a socket quiet for exactly 10 min survives.
+// upgradedStreamIdle is the inactivity bound of an upgraded WebSocket: servers without pings go quiet
+// for minutes and traffic resets it. It is above the promised 10 minutes of quiet with margin.
 const upgradedStreamIdle = 15 * time.Minute
 
 // extendIdle raises the bound for an upgraded stream; it runs before the bridge starts copying.
@@ -48,8 +47,8 @@ func (s *idleOriginStream) CloseWrite() error {
 }
 
 // boundedOriginStream applies the route's inactivity bound to an HTTP stream. Opaque TCP streams are
-// left alone: the edge owns their idle limit (1 h by default, F21-37), and the route's 90 s HTTP bound
-// must not cut a quiet SSH or database session.
+// left alone: the edge owns their idle limit, and the HTTP bound must not cut a quiet SSH or database
+// session.
 func boundedOriginStream(stream io.ReadWriteCloser, route hoststate.TunnelConfigRoute) io.ReadWriteCloser {
 	if opaqueTCP(route) {
 		return stream

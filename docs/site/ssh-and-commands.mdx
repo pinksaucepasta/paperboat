@@ -1,0 +1,83 @@
+---
+title: "SSH, copy and run commands"
+description: "Use your normal SSH tools with machine names."
+---
+
+Use a machine's name where you would use an address. The machine needs no open port.
+
+## SSH
+
+```sh
+pb ssh my-server
+pb ssh deploy@my-server
+pb ssh my-server -- -L 8080:localhost:80
+```
+
+`pb ssh` runs your own OpenSSH. Everything after `--` goes to it, so port forwarding (`-L`, `-R`, `-D`) and agent forwarding (`-A`) work as the machine's SSH server allows.
+
+You sign in as the account that installed Paperboat on that machine, with a key Paperboat manages. For any other user, your own keys or password are used.
+
+To check SSH for one machine:
+
+```sh
+pb ssh doctor my-server
+```
+
+If a machine's host key changed, `pb` refuses to connect and prints the command to trust the new key. Only run it if you know why the key changed:
+
+```sh
+pb ssh trust-host my-server --fingerprint SHA256:<fingerprint>
+```
+
+## Copy files
+
+```sh
+pb scp report.pdf my-server:/tmp/
+pb sftp my-server
+pb rsync -av site/ my-server:/var/www/site/
+```
+
+All options are those of `scp`, `sftp` and `rsync`. To send files without thinking about paths, see [Files](/files).
+
+## Run one command
+
+```sh
+pb exec my-server -- uname -a
+pb my-server -- uname -a       # the same, shorter
+```
+
+The output comes back, and `pb` exits with the command's own exit status.
+
+| Option | Use |
+|---|---|
+| `--cwd /srv/app` | Folder to run in. Default: the account's home folder. |
+| `--env NAME=value` | Set a variable. Repeat for more. |
+| `--timeout 10m` | Stop after this time. At most 24 hours. Default: no limit. |
+| `--pty` | Give the command a terminal. |
+| `--json` | One JSON event per line, for scripts. |
+| `--record` | Record the output. Input is never recorded. |
+
+If `pb` itself fails, the exit status is `124` (timeout), `125` (refused), `130` (cancelled) or `255` (connection or other error).
+
+Input is passed on, so pipes work:
+
+```sh
+cat notes.txt | pb exec my-server -- wc -l
+```
+
+## Scripts
+
+- `--json` works before or after a command. Commands that stream may print several records. Terminals, SSH and file copies have no JSON output.
+- With `--json` nothing opens a screen or asks: give every argument and `--yes` yourself.
+- A failed command does not mean nothing changed. Check before you retry, and do not parse the human messages.
+- Without a terminal, anything that cannot be undone needs `--yes`; otherwise nothing happens and the exit status is `2`.
+- Everything after `--` is passed on as it is.
+
+On Windows targets the account may be `DOMAIN\user`; quote it: `pb ssh 'DOMAIN\user@my-pc'`.
+
+## Windows
+
+- `--cwd` takes a full path with a drive letter, such as `C:\work`.
+- Agent forwarding to a Windows machine is not available. Port forwarding works.
+- After `pb install`, `git` over SSH also reaches your Paperboat machines, unless you chose another SSH program for Git. Installed Git later? Run `pb install` again.
+- `pb ssh` with options, run from a PowerShell pipeline or background job, can hang after the command ends. Run it in an interactive console, or from `cmd` with `<NUL`.

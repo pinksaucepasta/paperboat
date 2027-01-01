@@ -1,5 +1,5 @@
 // G-34 fixture: mint a 1-day personal-workspace API token of the GitHub-connected fixture account with its stored console
-// session (the same call tools/device-smoke/mint_api_token.mjs makes). args {name}. The token goes only to the controller
+// session (the same call checks/mint_api_token.mjs makes). args {name}. The token goes only to the controller
 // process, which registers it as a secret; the session is never shared with a second place, so its rotation is not raced.
 import { randomUUID } from "node:crypto"
 import { check, drive, writePrivate } from "./lib.mjs"

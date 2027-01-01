@@ -8,10 +8,8 @@ import (
 	"testing"
 )
 
-// Restored from main 15fc66e584 TestWindowsRuntimeSlotRotationKeepsTheRollbackImage: the image a rollback needs is
-// never deleted before its replacement is complete. savePrevious copies to a temporary file and renames it over
-// pb.previous, so a failed copy leaves the old rollback image, and a good one replaces it without leftovers
-// (replace.go savePrevious). Elevated only: root\update must be SYSTEM + Administrators (testRoot).
+// The image a rollback needs is never deleted before its replacement is complete: a failed copy leaves
+// the old one and a good one replaces it without leftovers. Needs elevation.
 func TestWindowsSavePreviousFailureKeepsTheRollbackImage(t *testing.T) {
 	testRoot(t)
 	dir := t.TempDir()

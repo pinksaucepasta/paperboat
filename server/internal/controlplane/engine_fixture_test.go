@@ -30,7 +30,7 @@ type tunnelEdgeAcceptanceFixture struct {
 
 func newTunnelEdgeAcceptanceFixture(suffix string, now time.Time) tunnelEdgeAcceptanceFixture {
 	publicKey := func(label string) (string, string) {
-		seed := sha256.Sum256([]byte("trk15-machine:" + label + ":" + suffix))
+		seed := sha256.Sum256([]byte("engine-machine:" + label + ":" + suffix))
 		private := ed25519.NewKeyFromSeed(seed[:])
 		public := private.Public().(ed25519.PublicKey)
 		thumbprint, err := connectorprotocol.IdentityThumbprint(public)
@@ -41,12 +41,12 @@ func newTunnelEdgeAcceptanceFixture(suffix string, now time.Time) tunnelEdgeAcce
 	}
 	publicKeyOne, thumbprintOne := publicKey("one")
 	publicKeyTwo, thumbprintTwo := publicKey("two")
-	configHash := sha256.Sum256([]byte("trk15-config:" + suffix))
+	configHash := sha256.Sum256([]byte("engine-config:" + suffix))
 	return tunnelEdgeAcceptanceFixture{
-		suffix: suffix, accountID: "usr_trk15_" + suffix, tunnelID: "tun_trk15_" + suffix,
-		routeID: "rte_trk15_" + suffix, nodeID: "edge-trk15-" + suffix, epoch: "edge-process-trk15-" + suffix,
-		hostOne: "mch_trk15_a_" + suffix, hostTwo: "mch_trk15_b_" + suffix,
-		sessionOne: "ses_trk15_a_" + suffix, sessionTwo: "ses_trk15_b_" + suffix,
+		suffix: suffix, accountID: "usr_engine_" + suffix, tunnelID: "tun_engine_" + suffix,
+		routeID: "rte_engine_" + suffix, nodeID: "edge-engine-" + suffix, epoch: "edge-process-engine-" + suffix,
+		hostOne: "mch_engine_a_" + suffix, hostTwo: "mch_engine_b_" + suffix,
+		sessionOne: "ses_engine_a_" + suffix, sessionTwo: "ses_engine_b_" + suffix,
 		publicKeyOne: publicKeyOne, publicKeyTwo: publicKeyTwo,
 		thumbprintOne: thumbprintOne, thumbprintTwo: thumbprintTwo,
 		configHash: configHash[:], now: now,
@@ -64,10 +64,10 @@ func (f tunnelEdgeAcceptanceFixture) insertBase(t *testing.T, database *db.DB) {
 	}{
 		{`INSERT INTO paperboat.users (id,workos_subject,primary_email,status) VALUES ($1,$2,$3,'active')`, []any{f.accountID, "workos_" + f.suffix, f.accountID + "@example.test"}},
 		{`INSERT INTO paperboat.user_machines (id,user_id,environment_id,platform,architecture,workspace_root,state,seat_state,public_identity_key) VALUES ($1,$2,$3,'linux','amd64','/workspace','online','occupied',$4),($5,$2,$6,'linux','amd64','/workspace','online','occupied',$7)`, []any{f.hostOne, f.accountID, "env_" + f.hostOne, f.publicKeyOne, f.hostTwo, "env_" + f.hostTwo, f.publicKeyTwo}},
-		{`INSERT INTO paperboat.tunnels (id,account_id,name,desired_state,access_mode,generation,stable_endpoint_id,stable_endpoint,created_by_host_id,created_by_actor_id,summary_code,created_at,updated_at) VALUES ($1,$2,$3,'active','public',1,$4,$5,$6,$2,'pending',$7,$7)`, []any{f.tunnelID, f.accountID, "trk15-" + f.suffix, endpointID, endpoint, f.hostOne, f.now}},
+		{`INSERT INTO paperboat.tunnels (id,account_id,name,desired_state,access_mode,generation,stable_endpoint_id,stable_endpoint,created_by_host_id,created_by_actor_id,summary_code,created_at,updated_at) VALUES ($1,$2,$3,'active','public',1,$4,$5,$6,$2,'pending',$7,$7)`, []any{f.tunnelID, f.accountID, "engine-" + f.suffix, endpointID, endpoint, f.hostOne, f.now}},
 		{`INSERT INTO paperboat.tunnel_routes (id,tunnel_id,name,protocol,match_type,match_hostname,path_prefix,origin_scheme,origin_address,created_by_actor_id,updated_by_actor_id,created_at,updated_at) VALUES ($1,$2,'web','http','managed',$3,'/','http','127.0.0.1:3000',$4,$4,$5,$5)`, []any{f.routeID, f.tunnelID, strings.TrimPrefix(endpoint, "https://"), f.accountID, f.now}},
 		{`INSERT INTO paperboat.tunnel_config_generations (tunnel_id,generation,content_hash,snapshot,activation_state,created_by_actor_id,created_at,activated_at,retained_until) VALUES ($1,1,$2,convert_to(jsonb_build_object('routes',jsonb_build_array(jsonb_build_object('id',$6::text)))::text,'UTF8'),'active',$3,$4,$4,$5)`, []any{f.tunnelID, f.configHash, f.accountID, f.now, f.now.Add(time.Hour), f.routeID}},
-		{`INSERT INTO paperboat.control_tunnel_nodes (id,edge_pool,protocol_version,process_epoch,state,ready,last_heartbeat_at,region,failure_domain,roles,transports,capacity_used,capacity_observed_at,registry_expires_at) VALUES ($1,'trk15-zone-a','1.0',$2,'ready',true,$3,'region-a','domain-a',ARRAY['edge'],ARRAY['http3','http2'],0,$3,$3::timestamptz+interval '1 hour')`, []any{f.nodeID, f.epoch, f.now}},
+		{`INSERT INTO paperboat.control_tunnel_nodes (id,edge_pool,protocol_version,process_epoch,state,ready,last_heartbeat_at,region,failure_domain,roles,transports,capacity_used,capacity_observed_at,registry_expires_at) VALUES ($1,'engine-zone-a','1.0',$2,'ready',true,$3,'region-a','domain-a',ARRAY['edge'],ARRAY['http3','http2'],0,$3,$3::timestamptz+interval '1 hour')`, []any{f.nodeID, f.epoch, f.now}},
 	}
 	for _, statement := range statements {
 		if _, err := database.SQL().ExecContext(ctx, statement.query, statement.args...); err != nil {

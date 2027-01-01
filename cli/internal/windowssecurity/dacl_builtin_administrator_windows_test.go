@@ -11,10 +11,8 @@ import (
 	"golang.org/x/sys/windows"
 )
 
-// a Windows test VM (GitHub windows-latest; the account is the built-in Administrator, RID 500): `pb install` failed at "apply
-// service declaration: context deadline exceeded". The local daemon's service, LocalSystem, refused its own
-// installation: the API writes that account's entry as "LA", and the expected ACL was rewritten to match only when
-// the checking process itself ran as that account. The check must hold whoever makes it.
+// The API writes the built-in Administrator's ACL entry as "LA". The ACL check must accept it whoever runs the check,
+// including LocalSystem, or `pb install` fails under that account.
 func TestAProtectedDACLNamingTheBuiltInAdministratorMatchesWhoeverChecks(t *testing.T) {
 	user, err := windows.GetCurrentProcessToken().GetTokenUser()
 	if err != nil {

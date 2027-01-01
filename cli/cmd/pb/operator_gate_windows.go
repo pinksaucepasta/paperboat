@@ -52,9 +52,9 @@ func installedOperator() (self bool, name string, err error) {
 	if err == nil {
 		info, err = operatorStat(userDir)
 		if errors.Is(err, fs.ErrNotExist) {
-			// Only an account that may list Base() learns user\ is missing (another is refused): the login user, whose
-			// state was lost. It is let in (paperboatd's ensure makes user\ again) instead of locked out (win-diff-1 W8),
-			// but only while Base() keeps its protected DACL and root\ is there (an install, not a planted folder).
+			// Only an account that may list Base() learns user\\ is missing (another is refused): the login user, whose state was
+			// lost. It is let in (paperboatd's ensure makes user\\ again), but only while Base() keeps its protected DACL and
+			// root\\ is there (an install, not a planted folder).
 			return missingUserDir(base)
 		}
 	}

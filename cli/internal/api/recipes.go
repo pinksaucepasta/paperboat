@@ -116,11 +116,7 @@ func (c *Client) CreateRecipe(ctx context.Context, ws string, in RecipeCreate) (
 }
 
 func (c *Client) Recipes(ctx context.Context, ws string) ([]Recipe, error) {
-	var out struct {
-		Recipes []Recipe `json:"recipes"`
-	}
-	err := c.do(ctx, http.MethodGet, workspacePath(ws, "/recipes"), nil, &out)
-	return out.Recipes, err
+	return collectOffsetInventory[Recipe](ctx, c, workspacePath(ws, "/recipes"), nil)
 }
 
 func (c *Client) GetRecipe(ctx context.Context, ws, name string) (Recipe, []RecipeMachine, error) {
@@ -193,4 +189,9 @@ func (c *Client) RecipeMachine(ctx context.Context) (out RecipeMachineState, err
 // the machine's own public key (pb recipe rotate seals the recipe's new key to it).
 func (c *Client) ApplyRecipe(ctx context.Context, revision int64, sections map[string]any, machinePublic []byte) error {
 	return c.do(ctx, http.MethodPut, "/v1/recipe-machine/apply", map[string]any{"revision": revision, "sections": sections, "public_key": machinePublic}, nil)
+}
+
+// LinkRecipeTunnel says which entry of its recipe (recipe.Tunnel.Key) this machine made a tunnel from.
+func (c *Client) LinkRecipeTunnel(ctx context.Context, tunnelID, entry string) error {
+	return c.do(ctx, http.MethodPut, "/v1/recipe-machine/tunnels/"+url.PathEscape(tunnelID), map[string]string{"entry": entry}, nil)
 }

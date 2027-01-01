@@ -55,8 +55,8 @@ func (s *Service) Rotate(ctx context.Context, actor string, ws workspace.Scope, 
 		 expires_at=$4, public_key=$5 WHERE id=$1`, r.ID, recipe.AuthHash(auth), now, now.Add(r.Recipe.ExpiresIn()), publicKey); err != nil {
 			return mapInsertError(err)
 		}
-		// The recipe's own vault wraps move to the new key; no vault gets a new key (user rule
-		// 2026-11-16: one recipe never affects anyone else's access).
+		// The recipe's own vault wraps move to the new key; no vault gets a new key (one recipe never affects
+		// anyone else's access).
 		if _, err := tx.Exec(ctx, `DELETE FROM recipe_vault_wraps WHERE recipe_id=$1`, r.ID); err != nil {
 			return err
 		}

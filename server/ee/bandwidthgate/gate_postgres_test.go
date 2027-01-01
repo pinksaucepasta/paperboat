@@ -97,7 +97,7 @@ func (f *gateFixture) topup(workspace string, remaining int64) {
 	f.exec(`INSERT INTO paperboat.billing_workspace_topups(provider_session_id,operation_key,workspace_id,purchased_bytes,remaining_bytes,purchased_at,expires_at) VALUES($1,$1,$2,10,$3,$4,$5)`, key, workspace, remaining, time.Now().UTC().Add(-time.Minute), time.Now().UTC().Add(time.Hour))
 }
 
-// F13-03: an account is throttled only when every workspace it can use used its fair-use
+// An account is throttled only when every workspace it can use used its fair-use
 // bandwidth, judged from stored usage by one read-only statement.
 func TestGateJudgesEveryWorkspacePostgres(t *testing.T) {
 	store := gateStore(t)
@@ -151,9 +151,9 @@ func TestGateJudgesEveryWorkspacePostgres(t *testing.T) {
 	}
 }
 
-// F13-03 load: the gate sits on the hot peer-network configuration path, so it must not queue
-// behind usage-debit transactions. Another connection holds FOR UPDATE on every billing row of
-// the account (as a debit does) while 64 callers hammer the gate and the grant query.
+// The gate sits on the hot peer-network configuration path, so it must not queue behind
+// usage-debit transactions: another connection holds FOR UPDATE on every billing row of the
+// account (as a debit does) while 64 callers hammer the gate and the grant query.
 func TestGateNeverBlocksBehindUsageDebitsPostgres(t *testing.T) {
 	store := gateStore(t)
 	f := newGateFixture(t, store)

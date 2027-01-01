@@ -86,8 +86,8 @@ func TestResolveRegisteredSSHTargetReadsATeamEnrolledMachineById(t *testing.T) {
 	}
 }
 
-// G-35: an account registered as HOST\user made `pb ssh` fail, since OpenSSH refuses a backslash in the command-line
-// user. Setup registers the bare name, as token pairing does.
+// OpenSSH refuses a backslash in the command-line user, so setup registers the bare name of a HOST\\user account, as
+// token pairing does.
 func TestBareWindowsAccountName(t *testing.T) {
 	for user, want := range map[string]string{`runnervmop6rv\runneradmin`: "runneradmin", `CORP\alice`: "alice", "carol": "carol"} {
 		if got := bareWindowsAccountName(user); got != want {

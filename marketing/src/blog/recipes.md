@@ -25,7 +25,7 @@ A recipe is a small `.jsonc` file. Most people will write it in the console's re
   "remove_after_offline": "30m",
   "env": {"vaults": ["ci-env"]},
   "config": {"repository": "dotfiles"},
-  "tunnel": [{"port": 3000, "ttl": "2h"}],
+  "tunnels": [{"target": "3000", "ttl": "2h"}],
 }
 ```
 

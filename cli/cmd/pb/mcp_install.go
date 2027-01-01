@@ -21,9 +21,8 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/config"
 )
 
-// `pb mcp install` registers Paperboat with AI agents. Prior art: Fly edits each client's file in place and keeps
-// comments and other settings (flyctl internal/command/setup/{clients,jsonmerge,tomlmerge,write}.go); Coder writes the
-// same entries (coder cli/exp_mcp.go).
+// `pb mcp install` registers Paperboat with AI agents, editing each agent's file in place and keeping its comments and
+// other settings.
 
 const mcpDefaultName = "paperboat"
 
@@ -128,8 +127,8 @@ func mcpGooseEntry(e mcpEntry) map[string]any {
 	return map[string]any{"name": "Paperboat", "enabled": true, "type": "stdio", "cmd": e.Command, "args": e.Args, "timeout": 300}
 }
 
-// mcpAgents are the agents pb sets up, with where each keeps its servers (their own documentation, 2026-12-23). The
-// console lists the same ones (console/lib/mcp-agents.ts, with the address of each page).
+// mcpAgents are the agents pb sets up, with where each keeps its servers. The console lists the same ones
+// (console/lib/mcp-agents.ts, with the address of each page).
 func mcpAgents() []mcpAgent {
 	restart, session := "Restart it to load Paperboat.", "Start a new session."
 	servers := []string{"mcpServers"}
@@ -169,7 +168,7 @@ func mcpAgents() []mcpAgent {
 		{id: "qwen-code", path: mcpUnder("QWEN_HOME", mcpHome(".qwen", "settings.json"), "settings.json"), keys: servers, entry: mcpEntryAs("httpUrl", "", false), next: session},
 		{id: "kimi-code", path: mcpUnder("KIMI_CODE_HOME", mcpHome(".kimi-code", "mcp.json"), "mcp.json"), keys: servers, entry: plain, next: session},
 		{id: "auggie", path: mcpHome(".augment", "settings.json"), keys: servers, entry: mcpLocalOnly(mcpLocalEntry), next: session},
-		{id: "lm-studio", path: mcpHome(".lmstudio", "mcp.json"), keys: servers, entry: mcpLocalOnly(mcpLocalEntry), next: "Turn Paperboat on in LM Studio's Program tab."},
+		{id: "lm-studio", path: mcpHome(".lmstudio", "mcp.json"), keys: servers, entry: plain, next: "Turn Paperboat on in LM Studio's Program tab."},
 		{id: "visual-studio", path: mcpVisualStudioPath, keys: []string{"servers"}, entry: mcpEntryAs("url", "http", true), next: "Turn Paperboat on in Copilot Chat's tool list."},
 	}
 	for i := range agents {
@@ -553,9 +552,20 @@ func mcpReplaceFile(path string, old, next []byte) error {
 // mcpIsPaperboat reports whether an existing entry of the wanted name is one pb wrote: only such an entry is replaced
 // or removed.
 func mcpIsPaperboat(entry any) bool {
+	words, address := mcpParts(entry)
+	if len(words) > 1 {
+		program := strings.ToLower(filepath.Base(strings.ReplaceAll(words[0], `\`, "/")))
+		return strings.HasPrefix(program, "pb") && slices.Contains(words[1:], "mcp")
+	}
+	path, _, _ := strings.Cut(address, "?")
+	return strings.HasSuffix(path, "/v1/mcp")
+}
+
+// mcpParts is the command line an entry starts, or the address it connects to, in whichever shape its agent has.
+func mcpParts(entry any) (words []string, address string) {
 	raw, err := json.Marshal(entry)
 	if err != nil {
-		return false
+		return nil, ""
 	}
 	var fields struct {
 		Command any      `json:"command"`
@@ -567,9 +577,9 @@ func mcpIsPaperboat(entry any) bool {
 		URI     string   `json:"uri"`
 	}
 	if json.Unmarshal(raw, &fields) != nil {
-		return false
+		return nil, ""
 	}
-	words := fields.Args
+	words = fields.Args
 	if fields.Cmd != "" {
 		fields.Command = fields.Cmd
 	}
@@ -581,16 +591,12 @@ func mcpIsPaperboat(entry any) bool {
 			words = append(words, fmt.Sprint(word))
 		}
 	}
-	if len(words) > 1 {
-		program := strings.ToLower(filepath.Base(strings.ReplaceAll(words[0], `\`, "/")))
-		return strings.HasPrefix(program, "pb") && slices.Contains(words[1:], "mcp")
-	}
 	for _, address := range []string{fields.URL, fields.HTTPURL, fields.Server, fields.URI} {
-		if path, _, _ := strings.Cut(address, "?"); strings.HasSuffix(path, "/v1/mcp") {
-			return true
+		if address != "" {
+			return words, address
 		}
 	}
-	return false
+	return words, ""
 }
 
 var errMCPForeign = errors.New("it already has another server with this name; choose one with --name, or remove that one first")

@@ -56,7 +56,7 @@ func TestWorkspaceBindingCapCountsOnlyHeldResources(t *testing.T) {
 		SELECT $1,'tunnel','gone_'||g,$2,true,1 FROM generate_series(1,$3::int) g`, team, owner, planlimits.TeamCeiling(planlimits.Publications))
 	bind := func(id string) error {
 		return database.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
-			return BindWorkspacePublisherTx(ctx, tx, team, "tunnel", id, owner)
+			return BindWorkspacePublisherTx(ctx, tx, team, "tunnel", id, owner, owner)
 		})
 	}
 	if err := bind("prv_cap_ok_" + suffix); err != nil {

@@ -6,9 +6,8 @@ import (
 	"github.com/pinksaucepasta/paperboat/shared/strictjson"
 )
 
-// The 2026-11-04 outage: server 2026.11.04.3 added "version" to the ingress answer, and every edge on
-// 2026.11.04.2 rejected the whole answer (strict decoding), lost its routes and closed TLS. A control
-// response with a field this edge does not know must still decode, and a wrong type must still fail.
+// A control response with a field this edge does not know must still decode (a newer server must not cost
+// the edge its routes), and a wrong type must still fail.
 func TestControlResponseWithAnUnknownFieldStillDecodes(t *testing.T) {
 	var answer struct {
 		Complete  bool     `json:"complete"`

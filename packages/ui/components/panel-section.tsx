@@ -13,8 +13,10 @@ export function PanelSection({
   children: React.ReactNode
 }) {
   const heading = (
-    <h3 className="flex items-center gap-1.5 text-sm font-medium">
-      <span className="trim-cap">{title}</span>
+    <h3 className="flex min-w-0 items-center gap-1.5 text-sm font-medium">
+      <span className="truncate-x trim-cap" title={title}>
+        {title}
+      </span>
       {info && <InfoTip label={`About ${title.toLowerCase()}`}>{info}</InfoTip>}
     </h3>
   )

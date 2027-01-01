@@ -499,8 +499,8 @@ func TestRouterOpensNewTerminalsBesideASessionTwoOwnersHold(t *testing.T) {
 	}
 }
 
-// An owner that hangs still runs its shells. A create under one of their IDs once started a second, empty shell at the
-// active owner, and the running one was no longer shown.
+// An owner that hangs still runs its shells: a create under one of their IDs must not start a second,
+// empty shell at the active owner.
 func TestRouterHungOwnerKeepsItsTerminal(t *testing.T) {
 	t.Run("listed before", func(t *testing.T) { testRouterHungOwnerKeepsItsTerminal(t, true) })
 	// A worker that has just started never had a list from the owner: its store says what it runs.
@@ -795,8 +795,7 @@ func routerShellCommand(shell, workspace, script string) pty.Command {
 	}
 }
 
-// F3-05 on Linux test machine: a host whose owner kept more closed records than the session limit refused every new
-// terminal with resource_limit while no session was live. Closed records must not consume the limit.
+// Closed records must not consume the session limit.
 func TestRouterAdmitsNewSessionsWhileClosedRecordsExceedTheLimit(t *testing.T) {
 	manager, workspace, shell := newRouterTestManager(t)
 	gen := generation(41)
@@ -826,8 +825,7 @@ func TestRouterAdmitsNewSessionsWhileClosedRecordsExceedTheLimit(t *testing.T) {
 	}
 }
 
-// F3-05 on three hosts: the 20th terminal was created but attaching to it was refused with
-// resource_limit. A machine at its terminal ceiling attaches to every one of its sessions.
+// A machine at its terminal ceiling attaches to every one of its sessions.
 func TestRouterAttachesToEverySessionAtTheCeiling(t *testing.T) {
 	const ceiling = 3
 	manager, workspace, shell := newRouterTestManager(t)
@@ -863,7 +861,7 @@ func TestRouterAttachesToEverySessionAtTheCeiling(t *testing.T) {
 }
 
 // A responsive active owner must serve new terminals even when another owner's
-// health check or inventory never answers (the Linux test machine terminal regression).
+// health check or inventory never answers.
 func TestRouterHungOwnerDoesNotBlockFreshTerminals(t *testing.T) {
 	for _, hang := range []string{"health", "List", "ResourceCounts"} {
 		t.Run(hang, func(t *testing.T) {
@@ -924,7 +922,7 @@ func TestRouterHungOwnerDoesNotBlockFreshTerminals(t *testing.T) {
 	}
 }
 
-// A terminal created right after pair/boot left a running shell with no record (R-F21-164B): the owner had already
+// A terminal created right after pair/boot left a running shell with no record: the owner had already
 // started it when a concurrent owner change moved the router's revision, installIndex refused the new session, and the
 // router returned the error without deleting what the owner now ran, so nobody could list, attach to or close it.
 func TestCreateRefusedByTheIndexDeletesTheShellTheOwnerStarted(t *testing.T) {
@@ -1036,7 +1034,7 @@ func TestRouterCarriesTheRecordingRequestToTheOwner(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	record := recordings.WithRequest(context.Background(), &recordings.StartRequest{Trigger: recordings.TriggerManual, ActorAccountID: "acct_1"})
+	record := recordings.WithRequest(context.Background(), &recordings.StartRequest{TeamID: "team_1", Trigger: recordings.TriggerManual, ActorAccountID: "acct_1"})
 	request := session.CreateRequest{Name: "recorded", Command: routerShellCommand(shell, workspace, "exec sleep 60")}
 	if _, err := remote.Create(record, request); !errors.Is(err, session.ErrRecordingUnavailable) {
 		t.Fatalf("create: %v", err)

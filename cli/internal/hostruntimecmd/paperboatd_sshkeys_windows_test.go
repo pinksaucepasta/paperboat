@@ -26,7 +26,7 @@ func otherLoginUserForTest(t *testing.T) string {
 }
 
 // trustedRootForTest gives the test's statedir a root\ only SYSTEM and Administrators may write, as paperboatd's is:
-// Base\, root\ and user\ with the protected DACLs the deleted statedir.Ensure wrote, recreated here as a fixture
+// Base\, root\ and user\ with the protected DACLs the installer writes, recreated here as a fixture
 // (the elevated test process owns what it creates as Administrators).
 func trustedRootForTest(t *testing.T) {
 	t.Helper()

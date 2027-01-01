@@ -12,6 +12,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/operation"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/protocol"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/session"
+	"github.com/pinksaucepasta/paperboat/cli/internal/inbox"
 	"github.com/pinksaucepasta/paperboat/shared/admission"
 )
 
@@ -73,7 +74,8 @@ type Authorization struct {
 	TransferDirection  string // file_transfer: "receive" only downloads (an app's collection)
 	UserID             string
 	AccountID          string
-	Offline            bool // admitted from the host's own signed rules while Paperboat was unreachable (F21-11)
+	Sender             inbox.Sender // who sends files, by the server's signature
+	Offline            bool         // admitted from the host's own signed rules while Paperboat was unreachable
 	ClientID           string
 	SessionID          string
 	TerminalRole       TerminalRole
@@ -83,6 +85,8 @@ type Authorization struct {
 	BrowserRecording   bool // a browser E2E connection replaying one recording (ResourceID)
 	BrowserMachine     bool // the console's machine channel; BrowserInbox: it may manage the Inbox
 	BrowserInbox       bool
+	// ChannelUsed puts the machine channel into the network log; nil where nothing logs it.
+	ChannelUsed func()
 	// ControlPlane is a connection on the plain route the server reaches through an edge: it is told nothing private.
 	ControlPlane        bool
 	BrowserAttachmentID string
@@ -163,6 +167,7 @@ type TerminalDataHandler interface {
 	HandleTerminalACK(context.Context, Authorization, string, string, uint64) error
 	HandleTerminalResize(context.Context, Authorization, string, string, uint16, uint16) error
 	HandleTerminalActivity(context.Context, Authorization, string, string) error
+	HandleTerminalVisible(context.Context, Authorization, string, string, bool) error
 }
 
 // TerminalInputHandler receives one durable, idempotent input operation. The
@@ -170,12 +175,12 @@ type TerminalDataHandler interface {
 // stream offset. Implementations return the recorded decision so the server
 // can acknowledge accepted, rejected, uncertain, and conflicting deliveries.
 type TerminalInputHandler interface {
-	HandleTerminalInput(context.Context, Authorization, string, string, uint64, uint64, []byte) (session.InputDecision, error)
+	HandleTerminalInput(ctx context.Context, authorization Authorization, sessionID, attachmentID string, lease, generation, inputSequence uint64, data []byte) (session.InputDecision, error)
 }
 
 // TerminalInterruptHandler delivers a lone interrupt key while earlier input of its stream is still being written.
 type TerminalInterruptHandler interface {
-	InterruptTerminalInput(context.Context, Authorization, string, string, uint64, uint64, byte) bool
+	InterruptTerminalInput(ctx context.Context, authorization Authorization, sessionID, attachmentID string, lease, generation, inputSequence uint64, data byte) bool
 }
 
 // legacyTerminalInputHandler is test-only compatibility for non-session data
@@ -205,6 +210,7 @@ type terminalStreamBinding struct {
 	operationID    string
 	sessionID      string
 	attachmentID   string
+	attachment     uint64 // the attachment's lease: which attach of attachmentID this stream is
 	generation     uint64
 	inputSequence  uint64
 	resizeSequence uint64
@@ -224,6 +230,7 @@ type terminalConnectionState struct {
 	expired    chan struct{}
 	expireOnce sync.Once
 	done       <-chan struct{}
+	terminal   string // the terminal session this connection carried, for the record of its loss
 }
 
 func newTerminalConnectionState(revoked ...*atomic.Bool) *terminalConnectionState {

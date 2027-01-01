@@ -8,13 +8,9 @@ import { Choice, ChoiceText } from "@/components/choice"
 import { DropdownMenuItem } from "@/components/dropdown-menu"
 
 /*
- * Who can open a tunnel. The server keeps an access mode and, for a browser, a list of people; the console offers the
- * four answers they add up to:
- *   private, or public with its people limited  only me, or the people I choose where somebody is listed
- *   public                                      anyone
- *   team                                        set from pb or by the workspace's policy
- * People are limited on the Free plan's public link on a Paperboat edge (server browseraccess, applyNavigationGate) and on a
- * public one with a list.
+ * Who can open a tunnel: the server keeps an access mode and a list of people, and the console offers the four answers
+ * they add up to (only me, people I choose, anyone, team). People are limited on the Free plan's public link on a
+ * Paperboat edge and on a public one with a list (server browseraccess).
  */
 
 export type Mode = "public" | "private" | "team"
@@ -56,6 +52,9 @@ export const linkAudience = (link: Tunnel): Audience => {
   if (link.access_mode === "public" && !isGated(link) && link.allowed_viewers === undefined) return "anyone"
   return link.allowed_viewers ? "people" : "me"
 }
+
+/** Whose tunnel it is: a team's tunnel names who made it, a person or the machine. */
+export const madeBy = (link: Tunnel) => (link.owner_team_id ? link.created_by_actor_id : link.account_id)
 
 /** The same in words, for the list and the link's page. `theirs`: another person made it, so "only me" is not the reader. */
 export function whoOpens(link: Tunnel, theirs?: boolean): { label: string; detail?: string } {

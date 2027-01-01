@@ -346,7 +346,7 @@ func TestPostgresTerminalLiveIdentificationAuthorization(t *testing.T) {
 		t.Fatalf("browser join generation %+v %v, want the live 1", live, liveErr)
 	}
 	runtime.generation = 2
-	if _, err = service.RecordTerminalStates(ctx, environment, machine, []TerminalStateObservation{{ID: session, State: "running", Generation: 2}}); err != nil {
+	if _, err = service.RecordTerminalStates(ctx, environment, machine, false, []TerminalStateObservation{{ID: session, State: "running", Generation: 2}}); err != nil {
 		t.Fatal(err)
 	}
 	var pbShared bool
@@ -362,7 +362,7 @@ func TestPostgresTerminalLiveIdentificationAuthorization(t *testing.T) {
 	insert(`UPDATE paperboat.terminal_browser_access_policies SET audience='owner',team_id=NULL WHERE terminal_session_id=$1`, session)
 	// A live look that read an older generation than the host has since reported does not roll the stored one back,
 	// so a share at that older generation is refused.
-	if _, err = service.RecordTerminalStates(ctx, environment, machine, []TerminalStateObservation{{ID: session, State: "running", Generation: 3}}); err != nil {
+	if _, err = service.RecordTerminalStates(ctx, environment, machine, false, []TerminalStateObservation{{ID: session, State: "running", Generation: 3}}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err = service.TerminalSessionSharing(ctx, owner, session); err != nil { // the fixture host still answers 2
@@ -464,7 +464,7 @@ func TestPostgresTerminalLiveIdentificationAuthorization(t *testing.T) {
 	}
 	// The host's next report no longer lists the session (its process went away with a restart): it does not run any more,
 	// although its last confirmation is seconds old, and the next sweep asks the host about it.
-	if _, err = service.RecordTerminalStates(ctx, environment, machine, []TerminalStateObservation{}); err != nil {
+	if _, err = service.RecordTerminalStates(ctx, environment, machine, false, []TerminalStateObservation{}); err != nil {
 		t.Fatal(err)
 	}
 	if page, _, err = service.TerminalSessionInventory(ctx, owner, InventoryOptions{Limit: 20, Owner: "mine"}); err != nil {
@@ -550,6 +550,30 @@ func TestPostgresTerminalDetailGrants(t *testing.T) {
 	}
 	if _, err := f.service.ResolveMachineChannel(f.ctx, stranger, f.machine); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("a stranger's machine channel: %v", err)
+	}
+	// A terminal of one's own and one a teammate shared, on one machine: each is asked for with its own scope, so the
+	// owner is told the accounts in theirs.
+	exec(`INSERT INTO paperboat.team_members(team_id,account_id,membership_generation,role,active) VALUES($1,$2,1,'member',true)`, f.teamOne, viewer)
+	t.Cleanup(func() {
+		_, _ = f.store.SQL().ExecContext(context.Background(), `DELETE FROM paperboat.team_members WHERE account_id=$1`, viewer)
+	})
+	theirs := "td_theirs_" + f.suffix
+	exec(`INSERT INTO paperboat.user_machine_terminal_sessions(id,user_machine_id,owner_account,owner_team_id,name,runtime_state,runtime_generation,last_runtime_sync_at) VALUES($1,$2,$3,$4,'theirs','running',1,now())`, theirs, f.machine, viewer, f.teamOne)
+	exec(`INSERT INTO paperboat.team_resource_bindings(team_id,resource_kind,resource_id,owner_account,terminal_process_generation) VALUES($1,'terminal_session',$2,$3,1)`, f.teamOne, theirs, viewer)
+	t.Cleanup(func() {
+		_, _ = f.store.SQL().ExecContext(context.Background(), `DELETE FROM paperboat.team_resource_bindings WHERE resource_id=$1`, theirs)
+	})
+	exec(`INSERT INTO paperboat.team_terminal_session_grants(team_id,terminal_session_id,audience,role,active) VALUES($1,$2,'all_members','viewer',true)`, f.teamOne, theirs)
+	scopes := map[string]string{}
+	for _, grant := range ask(browser, theirs, ids[1]) {
+		claims, err := signer.VerifyCredential(grant.Credential, f.service.issuer, terminaldetails.CredentialClass, time.Now().UTC())
+		if err != nil || len(grant.SessionIDs) != 1 || len(claims.Scopes) != 2 {
+			t.Fatalf("a mixed request was granted %+v with %+v (%v)", grant, claims, err)
+		}
+		scopes[grant.SessionIDs[0]] = claims.Scopes[1]
+	}
+	if len(scopes) != 2 || scopes[ids[1]] != terminaldetails.ScopePeople || scopes[theirs] != terminaldetails.ScopeOthers {
+		t.Fatalf("scopes of a mixed request: %v", scopes)
 	}
 	// Closed terminals and offline machines have nothing to say.
 	exec(`UPDATE paperboat.user_machine_terminal_sessions SET desired_state='closed' WHERE id=$1`, ids[0])

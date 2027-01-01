@@ -100,6 +100,9 @@ func (s *Server) SetPeerContacts(contacts map[key.NodePublic]PeerContact) error 
 		}
 		n := b.clients[k]
 		if n == nil {
+			if b.left[k] {
+				continue
+			}
 			b.addClientLocked(k, c.Disco, addr)
 			changed = true
 		} else if region := b.peerRegionLocked(k); n.DiscoKey != c.Disco || !slices.Equal(n.Endpoints, c.Endpoints) || n.HomeDERP != region {
@@ -233,8 +236,8 @@ func (s *Server) awaitRelayOrDirect(ctx context.Context, peer key.NodePublic) er
 			startHold()
 			continue
 		case <-unanswered.C:
-			if s.inUse(peer) {
-				unanswered.Reset(time.Second) // the process that has the installed addresses lived a moment ago
+			if s.connected(peer) {
+				unanswered.Reset(time.Second) // silence may be this computer's own network
 			} else if !directAnswered {
 				s.lb.installHeld(peer)
 			}

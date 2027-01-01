@@ -14,11 +14,11 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/usermode"
 )
 
-// Main 15fc66e584 TestASecondInstallSaysAnotherInstallIsRunning (hostruntimecmd/install_slow_step_unix_test.go:128),
-// root side. Two root installs, or an install and an uninstall (or paperboatd's updater), both replaced pb, the
-// install record and the unit. While another holds the install lock (TestMain's file), install and uninstall refuse with installlock.ErrBusy and change nothing; each releases the lock
-// when it ends. Mutation that fails it: removing installlock.Try from unixHost.install or unixHost.uninstall.
+// While another install holds the install lock, install and uninstall refuse with installlock.ErrBusy
+// and change nothing; each releases the lock when it ends.
 func TestASecondInstallOrUninstallRefusesWhileAnotherRuns(t *testing.T) {
+	lockDirectory := t.TempDir()
+	t.Cleanup(installlock.SetForTest(lockDirectory))
 	t.Setenv(usermode.Env, "") // a root install: user mode has no root install or updater to race
 	h, commands := testHost(t, "linux")
 	request := ServiceRequest{Executable: sourceBinary(t), ControlURL: "https://pprbt.example", Source: installsource.Source{Version: "1"}}
@@ -54,6 +54,9 @@ func TestASecondInstallOrUninstallRefusesWhileAnotherRuns(t *testing.T) {
 	}
 	if err := h.uninstall(context.Background()); err != nil {
 		t.Fatalf("uninstall once the lock is free: %v", err)
+	}
+	if entries, err := os.ReadDir(lockDirectory); err != nil || len(entries) != 0 {
+		t.Fatalf("uninstall left %v (%v)", entries, err)
 	}
 	if release, err = installlock.Try(); err != nil {
 		t.Fatalf("uninstall did not release the lock: %v", err)

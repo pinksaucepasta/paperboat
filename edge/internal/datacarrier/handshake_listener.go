@@ -32,9 +32,8 @@ type handshakeListener struct {
 	stopOnce sync.Once
 }
 
-// pendingHandshakesPerAddress bounds one address's unfinished TLS handshakes. It bounds an address, not the
-// node: a peer that opens sockets and stalls pins at most this many; others handshake normally. Prior art:
-// Tailscale's derper gives each client a handshake deadline (derp/derpserver), cloudflared a HandshakeIdleTimeout.
+// pendingHandshakesPerAddress bounds one address's unfinished TLS handshakes: a peer that opens sockets
+// and stalls pins at most this many, and others handshake normally.
 const pendingHandshakesPerAddress = 16
 
 func newHandshakeListener(inner net.Listener, config *tls.Config, timeout time.Duration, observe func(error)) *handshakeListener {

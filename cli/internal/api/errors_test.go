@@ -121,14 +121,13 @@ func TestOperationErrorOwnedProsePreservesRecoveryFields(t *testing.T) {
 	}
 }
 
-// F12-06: a team mutation while the team is suspended (409 team_suspended) says the team is
-// suspended and what to do, not the generic "resource state changed".
+// A team mutation while the team is suspended directs the user to support.
 func TestTeamSuspendedHasAuthoredRecoveryMessage(t *testing.T) {
 	err := &APIError{Status: http.StatusConflict, Code: "team_suspended", Message: apiErrorMessage("team_suspended", http.StatusConflict)}
 	if err.PublicCode() != "team_suspended" {
 		t.Fatalf("code = %q", err.PublicCode())
 	}
-	for _, want := range []string{"suspended", "restore billing", "resumes"} {
+	for _, want := range []string{"This team is suspended.", "Contact support."} {
 		if !strings.Contains(err.Message, want) {
 			t.Fatalf("message %q lacks %q", err.Message, want)
 		}
@@ -168,8 +167,7 @@ func TestUnreachableIsOnlyNoAnswerOrA503(t *testing.T) {
 	}
 }
 
-// A server 426 update_required names the floor (the CLI's policy cache can be an hour stale): the floor check wants
-// 'Update required: Paperboat <floor> or newer', 'no longer supported' and `pb update`.
+// A 426 update_required names the required version, also when the cached policy is stale.
 func TestUpdateRequiredNamesTheFloorFromTheServersDetails(t *testing.T) {
 	message := apiErrorMessageFor("update_required", http.StatusUpgradeRequired, map[string]any{"minimum_version": "2026.11.20.0", "reason": "ignored"})
 	for _, want := range []string{"Update required: Paperboat 2026.11.20.0 or newer", "no longer supported", "`pb update`"} {
@@ -189,5 +187,12 @@ func TestClockSkewMessageNamesTheSetBackDelay(t *testing.T) {
 	got := publicAPIMessages["clock_skew"]
 	if !strings.Contains(got, "NTP") || !strings.Contains(got, "until it catches up") {
 		t.Fatalf("clock_skew message: %q", got)
+	}
+}
+
+func TestWaitingForApprovalSaysWhoLetsYouIn(t *testing.T) {
+	err := &APIError{Status: http.StatusForbidden, Code: "approval_pending", Message: apiErrorMessage("approval_pending", http.StatusForbidden)}
+	if err.PublicCode() != "approval_pending" || err.Message != "Waiting for approval. An admin of this server has to let you in." {
+		t.Fatalf("%q: %q", err.PublicCode(), err.Message)
 	}
 }

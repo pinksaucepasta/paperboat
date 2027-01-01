@@ -29,6 +29,13 @@ func (o pairingOwners) PairingOwner(_ context.Context, token string) (string, st
 	return owner[0], owner[1], nil
 }
 
+func (o pairingOwners) PairedMachine(_ context.Context, token string) (usermachines.PairedMachine, error) {
+	if token != "TOKEN0000000000000000000003" {
+		return usermachines.PairedMachine{}, usermachines.ErrEnrollmentTokenInvalid
+	}
+	return usermachines.PairedMachine{AccountID: "user_1", Email: "owner@example.test", MachineID: "machine_1", MachineAccountID: "user_2"}, nil
+}
+
 func pairingOwnerRequest(t *testing.T, signer pairingOwnerSigner, body string) *httptest.ResponseRecorder {
 	t.Helper()
 	w := httptest.NewRecorder()
@@ -77,6 +84,26 @@ func TestPairingOwnerIsSignedForTheTokenHeld(t *testing.T) {
 	}
 }
 
+// A used token names its machine and the account that machine is kept under, not only who made the install command.
+func TestAUsedPairingTokenNamesItsMachine(t *testing.T) {
+	provider, err := mint.NewEphemeral(time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	w := pairingOwnerRequest(t, provider, `{"token":"TOKEN0000000000000000000003","enrolled":true}`)
+	var response struct {
+		Data struct{ Signed string } `json:"data"`
+	}
+	if w.Code != http.StatusOK || json.Unmarshal(w.Body.Bytes(), &response) != nil || strings.Count(response.Data.Signed, ".") != 2 {
+		t.Fatalf("status %d body %s", w.Code, w.Body)
+	}
+	body, _ := base64.RawURLEncoding.DecodeString(strings.Split(response.Data.Signed, ".")[1])
+	var claims wire.PairingOwnerClaims
+	if err := json.Unmarshal(body, &claims); err != nil || claims.Check(time.Now()) != nil || claims.AccountID != "user_1" || claims.MachineID != "machine_1" || claims.MachineAccountID != "user_2" {
+		t.Fatalf("claims %s: %v", body, err)
+	}
+}
+
 func TestPairingOwnerRefusals(t *testing.T) {
 	provider, _ := mint.NewEphemeral(time.Hour)
 	for name, test := range map[string]struct {
@@ -85,6 +112,7 @@ func TestPairingOwnerRefusals(t *testing.T) {
 		status int
 	}{
 		"unknown token": {provider, `{"token":"TOKEN0000000000000000000002"}`, http.StatusBadRequest},
+		"unused token":  {provider, `{"token":"TOKEN0000000000000000000001","enrolled":true}`, http.StatusBadRequest},
 		"empty token":   {provider, `{"token":" "}`, http.StatusBadRequest},
 		"long token":    {provider, `{"token":"` + strings.Repeat("A", 129) + `"}`, http.StatusBadRequest},
 		"extra field":   {provider, `{"token":"TOKEN0000000000000000000001","account_id":"x"}`, http.StatusBadRequest},

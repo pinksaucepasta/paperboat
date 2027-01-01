@@ -95,8 +95,8 @@ func TestInventoryNamesTheFailingLocalAccessStep(t *testing.T) {
 	}
 }
 
-// a test VM, 2026-11-09: a server 401 or a signed-out credential during the reconcile said "repair the installation".
-// It is the signed-out state; a 403 and local failures stay local access failures.
+// A server 401 or a signed-out credential during the reconcile is the signed-out state, not "repair the installation";
+// a 403 and local failures stay local access failures.
 func TestInventoryReconcileSignedOutIsNotALocalAccessFailure(t *testing.T) {
 	for name, c := range map[string]struct {
 		err         error
@@ -161,8 +161,8 @@ type unhashableCauses struct{ causes []error }
 func (e unhashableCauses) Error() string   { return "left out" }
 func (e unhashableCauses) Unwrap() []error { return e.causes }
 
-// The inventory reads the coordinator's step error, which can wrap a joined failure: walking it must not panic
-// ("hash of unhashable type" crash-looped a fresh Mac's host child).
+// The inventory reads the coordinator's step error, which can wrap a joined failure: walking it must not panic with
+// "hash of unhashable type".
 func TestInventoryReadsAStepErrorWrappingAnUnhashableFailure(t *testing.T) {
 	err := stepCause{step: "machine_snapshot", cause: unhashableCauses{causes: []error{errors.New("outside")}}}
 	if inventoryAuthenticationRequired(err) {

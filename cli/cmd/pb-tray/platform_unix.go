@@ -37,8 +37,8 @@ func quitOnSignal(ui backend) {
 }
 
 // relaunch starts the (newly installed) app binary in place of this process. On macOS a new instance is opened through
-// Launch Services and this one exits, as Sparkle relaunches: syscall.Exec from the running app hung for good on a real Mac
-// (Go's exec waits until every preemption signal it sent was received, and in the Cocoa app one never was). `open` is
+// Launch Services and this one exits: syscall.Exec from the running app hangs for good on macOS
+// (Go's exec waits until every preemption signal it sent was received, and in the Cocoa app one never is). `open` is
 // waited for: launchd ends the rest of the login item's process group when this process exits. Linux replaces this
 // process.
 func relaunch() {

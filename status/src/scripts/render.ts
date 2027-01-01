@@ -16,7 +16,7 @@ import {
   NO_END_TITLE,
 } from "./model.ts"
 import type { Component, Incident, Maintenance, Overall, Payload, State } from "./model.ts"
-import { attachBars, attachInfo } from "./tooltip.ts"
+import { attachBars } from "./tooltip.ts"
 
 export const el = <K extends keyof HTMLElementTagNameMap>(
   tag: K,
@@ -70,23 +70,6 @@ export function icon(state: string): SVGSVGElement {
   svg.innerHTML = paths // a constant above, no data
   return svg
 }
-const info = () => {
-  const s = document.createElementNS(NS, "svg")
-  s.setAttribute("viewBox", "0 0 16 16")
-  s.setAttribute("aria-hidden", "true")
-  s.innerHTML =
-    '<circle cx="8" cy="8" r="6.5" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M8 7.2v3.6M8 5.2v.1" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>'
-  return s
-}
-const chevron = () => {
-  const s = document.createElementNS(NS, "svg")
-  s.setAttribute("viewBox", "0 0 14 14")
-  s.setAttribute("aria-hidden", "true")
-  s.innerHTML =
-    '<path d="M5 3l4 4-4 4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>'
-  return s
-}
-
 const tone = (s: string) =>
   ({
     operational: "",
@@ -189,52 +172,32 @@ export function renderMaintenance(root: HTMLElement, items: Maintenance[], names
   root.append(card)
 }
 
-function row(c: Component, o: Overall, p: Payload, ix: number): HTMLElement {
-  const shown = shownState(o, c)
+type Row = Pick<Component, "name" | "state" | "days" | "uptime">
+
+/** A name, its state and uptime, and the 90-day bars. `label` names the row for screen readers, `incidents` are listed on its days. */
+function row(r: Row, label: string, o: Overall, now: number, incidents: (day: string) => Incident[]): HTMLElement {
+  const shown = shownState(o, r)
   const box = el("div", "comp")
-  const head = el("button", "comp-head")
-  head.type = "button"
-  const panel = el("div", "units")
-  panel.id = `units-${c.id}`
-  panel.hidden = true
-  head.setAttribute("aria-expanded", "false")
-  head.setAttribute("aria-controls", panel.id)
-  head.append(icon(shown), el("span", "comp-name", c.name))
-  const hint = el("span", "comp-info")
-  hint.setAttribute("aria-hidden", "true")
-  hint.append(info())
-  attachInfo(hint, c.note)
-  head.append(hint)
-  if (shown === "operational") {
-    head.append(Object.assign(el("span", "visually-hidden", "Operational")))
-  } else head.append(el("span", `comp-state ${tone(shown)}`, STATE_WORD[shown]))
-  const more = el("span", "comp-more")
-  more.append(chevron())
-  if (c.units.length > 1) more.prepend(`${c.units.length} checks`)
-  head.append(more)
+  const head = el("div", "comp-head")
+  head.append(icon(shown), el("span", "comp-name", r.name))
   head.append(
-    el("span", "comp-up", shown === "unknown" ? "—" : c.uptime === null ? "Collecting data" : `${c.uptime}% uptime`),
+    el("span", shown === "operational" ? "visually-hidden" : `comp-state ${tone(shown)}`, STATE_WORD[shown]),
+    el("span", "comp-up", shown === "unknown" ? "" : r.uptime === null ? "Collecting data" : `${r.uptime}% uptime`),
   )
-  head.addEventListener("click", () => {
-    const open = head.getAttribute("aria-expanded") !== "true"
-    head.setAttribute("aria-expanded", String(open))
-    panel.hidden = !open
-  })
-  box.append(head)
-  const days = lastDays(c.days, p.now) // always 90 bars; days before tracking started are grey ("No data"), never hidden
-  const today = todayUtc(p.now)
+  const days = lastDays(r.days, now) // always 90 bars; days before tracking started are grey ("No data"), never hidden
+  const today = todayUtc(now)
   const bars = el("div", "bars")
   bars.setAttribute("role", "group")
   bars.setAttribute(
     "aria-label",
-    `${c.name}: daily status for the last 90 days. Use the arrow keys to move between days.`,
+    `${label}: daily status for the last 90 days. Use the arrow keys to move between days.`,
   )
   days.forEach((d, i) => {
     const isToday = d.day === today
     const b = el("button", `bar ${kindOf(d)}${isToday ? " today" : ""}`)
     b.type = "button"
     b.tabIndex = i === days.length - 1 ? 0 : -1
-    const inc = incidentsOn(d.day, c.id, p.public!.incidents, p.now)
+    const inc = incidents(d.day)
     const lines = [...(isToday ? ["Today so far"] : []), ...dayLines(d)]
     b.dataset.day = d.day
     b.dataset.lines = lines.join("\n")
@@ -246,23 +209,31 @@ function row(c: Component, o: Overall, p: Payload, ix: number): HTMLElement {
     bars.append(b)
   })
   attachBars(bars)
-  box.append(bars)
-  panel.append(el("p", "comp-note", c.note))
+  box.append(head, bars)
+  return box
+}
+
+/** A component and, under it, one row per region. A region that is not well says since when and what does not work. */
+function component(c: Component, o: Overall, p: Payload): HTMLElement {
+  const box = el("section", "group")
+  const own = row(c, c.name, o, p.now, (day) => incidentsOn(day, c.id, p.public!.incidents, p.now))
+  own.querySelector(".comp-head")!.after(el("p", "comp-note", c.note))
+  box.append(own)
   for (const u of c.units) {
-    const us = shownState(o, u)
-    const li = el("div", "unit")
-    li.append(icon(us), el("span", "", u.name), el("span", "unit-state", STATE_WORD[us]))
-    panel.append(li)
+    if (!u.days) continue // a check: it decides the component's line and is not shown
+    const region = row({ ...u, days: u.days, uptime: u.uptime ?? null }, `${c.name}, ${u.name}`, o, p.now, () => [])
+    region.classList.add("region")
+    if (u.impact && shownState(o, u) !== "unknown") {
+      const line = el("p", "region-impact")
+      line.append("Since ", time(u.since!), `. ${u.impact}`)
+      region.append(line)
+    }
+    box.append(region)
   }
-  box.append(panel)
-  void ix
   return box
 }
 
 export function renderSystem(root: HTMLElement, o: Overall, p: Payload | null) {
-  const open = new Set(
-    [...root.querySelectorAll(".comp-head[aria-expanded=true]")].map((h) => h.getAttribute("aria-controls")),
-  ) // a refresh keeps expanded rows open
   root.replaceChildren()
   if (!p?.public || o === "unavailable") return
   const card = el("div", "card")
@@ -275,12 +246,8 @@ export function renderSystem(root: HTMLElement, o: Overall, p: Payload | null) {
   live.append(el("span", "live-dot"), el("span", "updated-text", ""))
   head.append(live)
   card.append(head)
-  p.public.components.forEach((c, i) => card.append(row(c, o, p, i)))
+  for (const c of p.public.components) card.append(component(c, o, p))
   root.append(card)
-  for (const id of open) {
-    const h = card.querySelector<HTMLElement>(`[aria-controls="${id}"]`)
-    if (h) h.click()
-  }
 }
 
 /** One incident as a native <details>: phases, then the timeline of updates, newest first. */

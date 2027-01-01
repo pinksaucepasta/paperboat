@@ -16,6 +16,25 @@ func (f *Fanout) attachmentLease(id string) uint64 {
 	return 0
 }
 
+// holds is nil while the attach with this lease has the attachment, or any attach for lease 0. A link that does not hold
+// it any more must not type: a newer link has been told where the input stands and sends the rest itself.
+func (f *Fanout) holds(id string, lease uint64) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	cursor := f.attachments[id]
+	switch {
+	case cursor == nil:
+		return ErrAttachmentUnknown
+	case lease != 0 && cursor.lease != lease:
+		return ErrAttachmentReplaced
+	case cursor.state == Evicted:
+		return ErrAttachmentEvicted
+	case cursor.state != Attached:
+		return ErrAttachmentUnknown
+	}
+	return nil
+}
+
 // DetachAttachment releases only this transport's attachment. A late old
 // output-stream cleanup is a no-op after another carrier takes it over.
 func (m *Manager) DetachAttachment(sessionID, attachmentID string, lease uint64) error {

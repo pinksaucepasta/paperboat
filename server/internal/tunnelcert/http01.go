@@ -1,11 +1,8 @@
 package tunnelcert
 
-// HTTP-01 is the staging-only challenge path. The key authorization for each
-// pending challenge is held in memory for the order's lifetime and handed to
-// the edges that serve the domain on their next ingress refresh. The edge
-// answers GET /.well-known/acme-challenge/<token> for that hostname only.
-// The registry is process-local, so a deployment that runs more than one
-// server process must not use http-01; configuration refuses it in production.
+// HTTP-01 is the staging-only challenge path: each pending key authorization is held in memory and handed to the edges
+// serving the domain on their next ingress refresh. The registry is process-local, so more than one server process must
+// not use http-01; configuration refuses it in production.
 
 import (
 	"context"

@@ -6,6 +6,8 @@ import (
 	"crypto/x509"
 	"errors"
 	"fmt"
+	"github.com/pinksaucepasta/paperboat/cli/internal/api"
+	"github.com/pinksaucepasta/paperboat/cli/internal/lanroute"
 	"github.com/pinksaucepasta/paperboat/cli/internal/testcert"
 	"io"
 	"net"
@@ -400,6 +402,78 @@ func TestProxyServesMachineHostOnItsPublishedPort(t *testing.T) {
 	}
 }
 
+// A port that an access rule closes says so on every way to open it, over TLS without waiting for a service to start; a
+// port nobody blocks keeps its answer.
+func TestProxySaysThatARuleBlocksThePort(t *testing.T) {
+	const words = "An access rule blocks port 5432 on this machine; a team admin can change that."
+	waited := false
+	proxy, err := NewProxy(ProxyConfig{Domain: testBrowserDomain,
+		Routes: map[string]BrowserRoute{"3000.first." + testBrowserDomain: {MachineID: "machine_1", Address: netip.MustParseAddr("127.0.0.1"), Port: 3000}},
+		Listing: func(alias, _ string) (api.MachineServicesMachine, bool) {
+			return api.MachineServicesMachine{MachineID: "machine_1"}, alias == "first"
+		},
+		BlockedPort: func(_ context.Context, machineID string, port int) *lanroute.Refusal {
+			if machineID != "machine_1" || port != 5432 {
+				return nil
+			}
+			return &lanroute.Refusal{Err: lanroute.ErrBlocked, Message: words}
+		},
+		AwaitRoute: func(context.Context, string) bool { waited = true; return false },
+		IssueCertificate: func(_ context.Context, name string) (tls.Certificate, error) {
+			if name != "3000.first."+testBrowserDomain {
+				t.Errorf("certificate for %q", name)
+			}
+			return tls.Certificate{}, errors.New("issued")
+		},
+		DialContext: (&net.Dialer{}).DialContext,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		host    string
+		port    int // of the per-port listener the request came to, 0 for the gateway's own
+		status  int
+		blocked bool
+	}{
+		{"5432.first." + testBrowserDomain, 0, http.StatusForbidden, true},
+		{"first." + testBrowserDomain, 5432, http.StatusForbidden, true},
+		{"5433.first." + testBrowserDomain, 0, http.StatusMisdirectedRequest, false},
+		{"first." + testBrowserDomain, 5433, http.StatusNotFound, false},
+		{"5432.other." + testBrowserDomain, 0, http.StatusMisdirectedRequest, false},
+	} {
+		r := httptest.NewRequest(http.MethodGet, "http://"+c.host+"/", nil)
+		if c.port != 0 {
+			r = r.WithContext(context.WithValue(r.Context(), servedPortKey{}, c.port))
+		}
+		w := httptest.NewRecorder()
+		proxy.ServeHTTP(w, r)
+		if w.Code != c.status || strings.Contains(w.Body.String(), words) != c.blocked {
+			t.Errorf("%s on %d: %d %s", c.host, c.port, w.Code, w.Body.String())
+		}
+	}
+	handshake := func(name string) error { // a hello has a context only in a real one
+		client, server := net.Pipe()
+		defer client.Close()
+		defer server.Close()
+		go func() {
+			_ = tls.Client(client, &tls.Config{ServerName: name, MinVersion: tls.VersionTLS12}).Handshake()
+		}()
+		var result error
+		_ = tls.Server(server, &tls.Config{MinVersion: tls.VersionTLS12, GetCertificate: func(hello *tls.ClientHelloInfo) (*tls.Certificate, error) {
+			_, result = proxy.GetCertificate(hello)
+			return nil, errors.New("asked")
+		}}).HandshakeContext(t.Context())
+		return result
+	}
+	if err := handshake("5432.first." + testBrowserDomain); err == nil || err.Error() != "issued" || waited {
+		t.Errorf("blocked port: %v, waited %v; want the machine's own certificate at once", err, waited)
+	}
+	if err := handshake("5433.first." + testBrowserDomain); err == nil || err.Error() == "issued" || !waited {
+		t.Errorf("a port nobody blocks: %v, waited %v", err, waited)
+	}
+}
+
 // A requested stop (the daemon stopping for an update cancels its context) while a request is in flight
 // closes the proxy cleanly: "context canceled" is the expected way out, not a shutdown failure.
 func TestProxyStopWithCanceledContextIsClean(t *testing.T) {
@@ -452,7 +526,7 @@ func TestProxyStopWithCanceledContextIsClean(t *testing.T) {
 	}
 }
 
-// GO-3X: releasing a guard-owned listener while the guard itself is going away answers io.EOF.
+// Releasing a guard-owned listener while the guard itself is going away answers io.EOF.
 func TestProxyStopTreatsAGuardThatHungUpAsClean(t *testing.T) {
 	for name, test := range map[string]struct {
 		cause  error

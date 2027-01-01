@@ -45,10 +45,9 @@ export const formatAllowance = (billing: BillingWorkspace) =>
 export const formatSpeed = (mbit: number) => (mbit < 1 ? `${Math.round(mbit * 1000)} kbit/s` : `${mbit} Mbit/s`)
 
 /**
- * Traffic through Paperboat's edges and relays (tunnels, relayed connections; files uploaded through a browser terminal; its typing and output are not counted) is ONE pool, included up
- * to an amount a month; past it speed (edges and relays alike) is reduced to `mbit` Mbit/s until the period ends, never cut off or billed extra. The amount is the plan's plus
- * what support granted and what was topped up. `ownEdges`: the workspace runs its own edges, so nothing is counted or limited.
- * Undefined when the workspace has no included amount.
+ * Traffic through Paperboat's edges and relays is one monthly pool (the plan's amount, support grants and top-ups);
+ * past it speed drops to `mbit` Mbit/s until the period ends, never cut off or billed. Browser-terminal typing and
+ * output are not counted. `ownEdges`: nothing is counted. Undefined when the workspace has no included amount.
  */
 export function fairUse(billing: BillingWorkspace) {
   const ownEdges = Boolean(billing.limits?.publications.self_hosted)
@@ -89,7 +88,7 @@ export type BillingInterval = "month" | "year"
 
 /**
  * Billing features whose endpoints the console may call. An unknown /v1 path answers 401, which
- * signs the user out (NOTES.md), so the UI for a feature is built but disabled until its endpoint
+ * signs the user out, so the UI for a feature is built but disabled until its endpoint
  * is deployed. Flip one when logs the deploy.
  */
 export const billingLive = {
@@ -112,6 +111,12 @@ function billingPath(workspace: Workspace) {
 }
 
 export const billingKey = queryKeys.billing
+
+/** Whether Checkout confirmation is still waiting for the workspace's plan (or for a grant to be replaced). */
+export const isCheckoutPending = (
+  since: number | null,
+  billing: Pick<BillingWorkspace, "product_code" | "granted"> | undefined,
+) => since !== null && (!billing?.product_code || Boolean(billing.granted))
 
 /** The workspace's plan and its hosted relay + edge allowance for the current period. */
 export const billingQuery = (workspace: Workspace | undefined) =>
@@ -145,6 +150,45 @@ export function planEnded(billing: BillingWorkspace, now: number | undefined): b
     now &&
     Date.parse(billing.period_end) < now,
   )
+}
+
+export type RenewalPaymentStatus =
+  { state: "ok" } | { state: "unknown" } | { state: "grace" | "paused"; message: string }
+
+/**
+ * Renewal payment failure state and sentence, shared by QuotaBanner and BillingPage.
+ * Until `now` is known (non-zero after hydration), returns `{ state: "unknown" }` so
+ * neither view guesses grace vs paused before comparing `paid_benefits_until`.
+ */
+export function renewalPaymentStatus(
+  workspace: Pick<Workspace, "kind" | "name" | "role">,
+  billing: Pick<BillingWorkspace, "state" | "paid_benefits_until" | "can_manage">,
+  now: number,
+  formatDate: (iso: string) => string,
+): RenewalPaymentStatus {
+  if (billing.state !== "past_due" && billing.state !== "unpaid") return { state: "ok" }
+  if (!now) return { state: "unknown" }
+  const team = workspace.kind === "team"
+  const benefits = billing.paid_benefits_until
+  const until = benefits ? Date.parse(benefits) : NaN
+  const paused = !Number.isFinite(until) || until <= now
+  if (team && paused && (workspace.role === "member" || workspace.role === "auditor")) {
+    return {
+      state: "paused",
+      message: "This team is paused because a payment failed. Ask the owner or a billing admin.",
+    }
+  }
+  let message = team
+    ? paused
+      ? `${workspace.name} is paused because its payment failed. Its machines and tunnels work again as soon as it is paid.`
+      : `Payment for ${workspace.name} failed. If it isn't paid by ${formatDate(benefits!)}, the team pauses: nobody can reach its machines and tunnels until then.`
+    : paused
+      ? "Payment failed. This workspace is on Free until it is paid."
+      : `Payment failed. Pro stays until ${formatDate(benefits!)}, then this workspace is on Free until it is paid.`
+  if (team && !billing.can_manage) {
+    message += " Ask the owner or a billing admin to pay in Billing."
+  }
+  return { state: paused ? "paused" : "grace", message }
 }
 
 export function allowanceWindow(billing: BillingWorkspace): { start?: string; end?: string } {
@@ -212,17 +256,17 @@ export function formatPrice(product: BillingProduct) {
  * How much less a year of a plan costs than twelve months of it, in whole percent (rounded as the marketing site does).
  * Undefined without both verified prices, or when a year saves nothing.
  */
+/** What paying by the year saves in percent, 0 for nothing; undefined while the products load. */
 export function yearlySaving(
   products: BillingProduct[] | undefined,
   type: "personal_subscription" | "team_subscription",
 ) {
+  if (!products) return undefined
   const price = (interval: BillingInterval) =>
-    products?.find((p) => p.catalog_type === type && p.interval === interval && p.price_verified)?.unit_amount
+    products.find((p) => p.catalog_type === type && p.interval === interval && p.price_verified)?.unit_amount
   const month = price("month")
   const year = price("year")
-  if (!month || !year) return undefined
-  const off = Math.round((1 - year / (12 * month)) * 100)
-  return off > 0 ? off : undefined
+  return month && year ? Math.max(0, Math.round((1 - year / (12 * month)) * 100)) : 0
 }
 
 /** The rows of a plan card, the same on every card. */
@@ -264,39 +308,38 @@ const post = (path: string, body: object, key = idempotencyKey()) =>
     body: JSON.stringify(body),
   })
 
+/** Every preview of the workspace's seats: they change with the seats it has. */
+export const seatPreviewKey = (workspace: Workspace) => ["billing-seats-preview", workspace.id]
+
 export const seatPreviewQuery = (workspace: Workspace, quantity: number) =>
   queryOptions({
-    queryKey: ["billing-seats-preview", workspace.id, quantity],
+    queryKey: [...seatPreviewKey(workspace), quantity],
     queryFn: ({ signal }) =>
       api<ChangePreview>(`${billingPath(workspace)}/seats/preview?quantity=${quantity}`, { signal }),
     enabled: billingLive.seats,
   })
 
-/** Buys or removes seats. Added seats are invoiced now; removed ones stay paid until the billing date. */
-export const setSeats = (workspace: Workspace, quantity: number) =>
-  post(`${billingPath(workspace)}/seats`, { quantity })
+/** Buys or removes seats at the price shown; the server refuses when that no longer holds. Added seats are invoiced now; removed ones stay paid until the billing date. */
+export const setSeats = (workspace: Workspace, quantity: number, shown: ChangePreview, key?: string) =>
+  post(`${billingPath(workspace)}/seats`, { quantity, shown }, key)
 
-/** The SSO and SCIM add-ons of a team ("" is none); their products are `addon-<kind>-<interval>`. */
-export type Addon = "" | "sso" | "scim" | "sso_scim"
-export const addonNames: Record<Addon, string> = { "": "None", sso: "SSO", scim: "SCIM", sso_scim: "SSO and SCIM" }
-
-/** The add-on product a team on this interval would buy, with its price. */
-export const addonProduct = (products: BillingProduct[] | undefined, addon: Addon, interval: string) =>
-  products?.find((p) => p.code === `addon-${addon}-${interval}` && p.price_verified)
+/** The SAML add-on a team on this interval would buy, with its price. */
+export const samlProduct = (products: BillingProduct[] | undefined, interval: string) =>
+  products?.find((p) => p.code === `addon-saml-${interval}` && p.price_verified)
 
 /**
- * Sets the team's add-on ("" removes it). Adding or switching charges the prorated difference now, so the server needs the
- * buyer's acceptance of the refund policy (the checkout consent, legal/refunds).
+ * Adds or removes the team's SAML add-on. Adding charges the prorated price now, so the server needs the buyer's
+ * acceptance of the refund policy (the checkout consent, legal/refunds).
  */
-export const setAddon = (workspace: Workspace, addon: Addon) =>
+export const setSaml = (workspace: Workspace, on: boolean) =>
   api<BillingWorkspace>(`${billingPath(workspace)}/addon`, {
     method: "PUT",
     headers: { "content-type": "application/json", "idempotency-key": idempotencyKey() },
-    body: JSON.stringify({ addon, accept_refund_policy: addon !== "" }),
+    body: JSON.stringify({ addon: on ? "saml" : "", accept_refund_policy: on }),
   })
 
 /**
- * Top-up size rules (user decision 2026-10-18): multiples of 100 GB, at most 10,000 GB per
+ * Top-up size rules: multiples of 100 GB, at most 10,000 GB per
  * purchase. The server enforces them and publishes them on the top-up product as `unit_bytes`
  * and `max_quantity`; these values only shape the form until that product is served.
  */

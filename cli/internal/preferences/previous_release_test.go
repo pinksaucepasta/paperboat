@@ -1,13 +1,15 @@
 package preferences
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
-// The preferences 2026.11.16.2 wrote (testdata from that release's Save, with the one-tunnel names of 2026.12) load after an update.
-func TestLoadsPreferencesWrittenByPreviousRelease(t *testing.T) {
+// A file with a value this pb does not know (the tunnel list columns an earlier build wrote) names it and keeps the rest.
+func TestLoadKeepsWhatItKnowsOfPreferencesWithAnUnknownValue(t *testing.T) {
 	raw, err := os.ReadFile("testdata/2026.11.16.2-preferences.json")
 	if err != nil {
 		t.Fatal(err)
@@ -16,7 +18,12 @@ func TestLoadsPreferencesWrittenByPreviousRelease(t *testing.T) {
 	if err := os.WriteFile(path, raw, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := Load(path); err != nil {
-		t.Fatalf("previous release's preferences: %v", err)
+	doc, err := Load(path)
+	var invalid *InvalidError
+	if !errors.As(err, &invalid) || !strings.Contains(invalid.Unwrap().Error(), `"tunnels"`) {
+		t.Fatalf("the unknown value was not named: %v", err)
+	}
+	if doc.Version != 1 || doc.TUI.Keys["tunnel_open"] != "o" || len(doc.TUI.TunnelPanels) != 4 || len(doc.TUI.Columns) != 2 || Validate(doc) != nil {
+		t.Fatalf("usable preferences = %+v", doc)
 	}
 }

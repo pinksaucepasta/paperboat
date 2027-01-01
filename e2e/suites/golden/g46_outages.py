@@ -1,6 +1,6 @@
 """G-46: the control plane is unreachable (cut on the cell's own hosts only), and later a pb install over an install.
 
-Wraps tools/device-smoke/control_outage.py (Linux), control_outage_mac.py / control_outage_windows.py (macOS, Windows)
+Wraps checks/control_outage.py (Linux), control_outage_mac.py / control_outage_windows.py (macOS, Windows)
 and update_outage.py as they are; one step per smoke check. The cut is the smoke's own: a blackhole route (Linux), a
 pf rule (Mac) or a firewall block (Windows) on the cell's machines and containers, for the API addresses only. The real
 server, edges and relays are never stopped, paused, redeployed or drained.
@@ -28,7 +28,7 @@ SKIPPED = {
     'skip_ssh_control_outage_sh': 'ssh_control_outage.sh enrols its containers from a signed-in operator CLI and revokes '
                                   'them as the operator; the cell has a throwaway account. control_outage.py checks '
                                   'new pb ssh during the cut.',
-    'skip_pl09_server_redeploy': 'a server redeploy restarts the real rehearsal server; recovery after the control '
+    'skip_pl09_server_redeploy': 'a server redeploy restarts the real test server; recovery after the control '
                                  'plane returns is asserted by the drill instead.',
 }
 
@@ -43,12 +43,11 @@ def api_addresses(host, name):
 
 
 def pair_container(t, host, container, binary, token_command):
-    """tools/probe/canary-setup.sh: a systemd container on the cell's host, paired as `container`."""
+    """checks/paired_container.sh: a systemd container on the cell's host, paired as `container`."""
     env = dict(os.environ, TOKEN_CMD=token_command)
-    done = subprocess.run(['sh', str(config.REPO / 'tools' / 'probe' / 'canary-setup.sh'), host.host.alias, container,
-                           container, binary], env=env, capture_output=True, text=True, timeout=900,
+    done = subprocess.run(['bash', str(config.REPO / 'e2e' / 'checks' / 'paired_container.sh'), host.host.alias, container, binary], env=env, capture_output=True, text=True, timeout=900,
                           stdin=subprocess.DEVNULL, check=False)
-    t.log(f'canary-setup {container} exit={done.returncode}\n{(done.stdout + done.stderr)[-3000:]}')
+    t.log(f'paired_container {container} exit={done.returncode}\n{(done.stdout + done.stderr)[-3000:]}')
     if done.returncode:
         raise V.SetupError(f'could not pair the container {container}: {(done.stderr or done.stdout)[-400:]}')
 
@@ -136,7 +135,7 @@ def device_flow(t, account, host, subject, shared, broken):
     alias, windows = host.host.alias, subject.platform == P.WINDOWS
     left, right = t.unique('g46l'), t.unique('g46r')
     t.cleanup(lambda: host.sh(f'sudo -n docker rm -f {left} {right}').ok(), 'remove the two peer containers')
-    with t.step('two containers on the Linux host are paired to the account (tools/probe/canary-setup.sh)'):
+    with t.step('two containers on the Linux host are paired to the account (checks/paired_container.sh)'):
         with S.TokenServer(account.enrollment_token, (left, right)) as server:
             for container in (left, right):
                 pair_container(t, host, container, shared.binary, server.command())

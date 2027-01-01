@@ -103,7 +103,7 @@ class FakeSmoke(unittest.TestCase):
         t = cell(self)
         results = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, results)
-        with mock.patch.object(config, 'DEVICE_SMOKE', scripts):
+        with mock.patch.object(config, 'CHECKS', scripts):
             code, checks, _ = S.run(t, 'fake.py', ['drill'], results / 'd', {'OUTAGE_L': 'left'}, 60)
         self.assertEqual((code, [(c['check'], c['status'], c['detail']) for c in checks]), (1, [('c1', 'FAIL', 'left drill')]))
 
@@ -112,7 +112,7 @@ class FakeSmoke(unittest.TestCase):
         self.addCleanup(shutil.rmtree, scripts)
         (scripts / 'sibling.py').write_text('X = 7\n')
         (scripts / 'fake.py').write_text('import sys\nfrom sibling import X\nsys.exit(X)\n')
-        with mock.patch.object(config, 'DEVICE_SMOKE', scripts):
+        with mock.patch.object(config, 'CHECKS', scripts):
             code, _, _ = S.run(cell(self), 'fake.py', ['drill'], tempfile.mkdtemp(), None, 60)
         self.assertEqual(code, 7)
 
@@ -120,7 +120,7 @@ class FakeSmoke(unittest.TestCase):
         scripts = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, scripts)
         (scripts / 'slow.py').write_text('import time\ntime.sleep(30)\n')
-        with mock.patch.object(config, 'DEVICE_SMOKE', scripts), self.assertRaises(V.CheckFailed):
+        with mock.patch.object(config, 'CHECKS', scripts), self.assertRaises(V.CheckFailed):
             S.run(cell(self), 'slow.py', ['drill'], tempfile.mkdtemp(), None, 1)
 
 

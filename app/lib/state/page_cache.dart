@@ -1,0 +1,32 @@
+import '../core/models.dart';
+
+/// The first page of each list the person has looked at (terminals and tunnels, by machine, filter and search), kept
+/// while the app runs: a list shows at once when it is opened again, and refreshes behind it. A workspace or account
+/// switch and a sign-out empty it: the rows belong to that scope.
+class PageCache {
+  /// More than a person looks at in a session; the oldest go first.
+  static const _max = 64;
+
+  final Map<String, Paged<Object?>> _pages = {};
+
+  /// Counts the times the cache was emptied. A fetch notes it when it starts and hands it to [write]: a reply that
+  /// crossed a workspace or account switch, or a sign-out, must not put the old scope's rows back.
+  int get scope => _scope;
+  int _scope = 0;
+
+  Paged<T>? read<T>(String key) => _pages[key] as Paged<T>?;
+
+  void write<T>(String key, Paged<T> page, {required int scope}) {
+    if (scope != _scope) return;
+    _pages.remove(key); // the newest is last
+    _pages[key] = page;
+    while (_pages.length > _max) {
+      _pages.remove(_pages.keys.first);
+    }
+  }
+
+  void clear() {
+    _pages.clear();
+    _scope++;
+  }
+}

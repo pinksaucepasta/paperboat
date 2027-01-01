@@ -14,7 +14,7 @@ import (
 
 // localIdentity answers GET /v1/local/identity for paperboatd (update cohorts and eligibility): the enrolled machine
 // from this host child's own state (statedir.RuntimeDir), whether the computer is signed in and whether a sessions
-// owner serves (paperboatd never looks at the sessions child itself, AMENDMENT 1 B10).
+// owner serves (paperboatd never looks at the sessions child itself).
 func localIdentity(inventory *Inventory) func(context.Context) (localapi.LocalIdentity, error) {
 	return func(ctx context.Context) (localapi.LocalIdentity, error) {
 		identity, err := enrollment.LoadRuntimeIdentityForRenewal(statedir.RuntimeDir(), serverclock.Now().UTC())

@@ -40,6 +40,18 @@ type Archive struct {
 	tail      []byte
 	size      int64
 	mu        sync.Mutex // guards every entry's crc and hashed
+	// Summed, when set before the first read, is told the crc of each file that has been read whole, so that Known can
+	// give it to the same archive laid out anew. It is called with mu held.
+	Summed func(index int, crc uint32)
+}
+
+// Known gives the crc of the file of entries[index], read before.
+func (a *Archive) Known(index int, crc uint32) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if index < len(a.entries) && !a.entries[index].Dir {
+		a.entries[index].crc, a.entries[index].hashed = crc, a.entries[index].Size
+	}
 }
 
 type entry struct {
@@ -295,11 +307,14 @@ func (a *Archive) hash(index int, data []byte, at int64) {
 	if end := at + int64(len(data)); at <= e.hashed && e.hashed < end {
 		e.crc = crc32.Update(e.crc, crc32.IEEETable, data[e.hashed-at:])
 		e.hashed = end
+		if end == e.Size && a.Summed != nil {
+			a.Summed(index, e.crc)
+		}
 	}
 }
 
 // sum is an entry's crc. What no reader has read of its file is read now, in chunks, without holding the lock.
-// shortcut: an archive laid out anew reads files again for their crc; keep crcs on disk if resumed downloads of huge folders stall on it.
+// An archive laid out anew reads files again for their crc, but for those it is told (Known).
 func (r *Reader) sum(index int) (uint32, error) {
 	a := r.archive
 	size := a.entries[index].Size

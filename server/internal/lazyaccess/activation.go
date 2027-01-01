@@ -22,6 +22,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/tunnellease"
 	"github.com/pinksaucepasta/paperboat/server/internal/tunnelstore"
 	"github.com/pinksaucepasta/paperboat/server/internal/tunnelv1"
+	"github.com/pinksaucepasta/paperboat/server/internal/workspace"
 	"github.com/pinksaucepasta/paperboat/shared/safego"
 	"github.com/pinksaucepasta/paperboat/shared/serverclock"
 )
@@ -184,6 +185,7 @@ type activationClaim struct {
 	policy                                        Policy
 	boot, id, leased, environment, ownerSessionID string
 	previousLease                                 string
+	team                                          string // owns the machine: what it starts is the team's
 	leader                                        bool
 	deadline                                      time.Time
 	authorityDeadline                             time.Time
@@ -331,10 +333,10 @@ func (s *Activator) claim(ctx context.Context, in ActivationRequest, waiter stri
 		}
 		now := time.Now().UTC()
 		p := &c.policy
-		err := tx.QueryRow(ctx, `SELECT p.id,p.hostname,p.account_id,p.environment_id,p.machine_id,p.installation_generation,p.generation,p.target_scheme,p.target_address,p.access_mode,p.expires_at,coalesce(o.boot_id,''),COALESCE((SELECT old.id FROM leased_tunnels old WHERE old.account_id=p.account_id AND old.endpoint='https://'||p.hostname AND old.stopped_at IS NULL),'')
+		err := tx.QueryRow(ctx, `SELECT p.id,p.hostname,p.account_id,p.environment_id,p.machine_id,p.installation_generation,p.generation,p.target_scheme,p.target_address,p.access_mode,p.expires_at,coalesce(o.boot_id,''),COALESCE((SELECT old.id FROM leased_tunnels old WHERE old.account_id=p.account_id AND old.endpoint='https://'||p.hostname AND old.stopped_at IS NULL),''),coalesce(m.owner_team_id,'')
  FROM lazy_access_policies p JOIN user_machines m ON m.id=p.machine_id AND m.user_id=p.account_id AND m.installation_generation=p.installation_generation
  LEFT JOIN lazy_runtime_owners o ON o.machine_id=m.id AND o.account_id=p.account_id AND o.installation_generation=p.installation_generation AND o.expires_at>$4 AND m.online AND m.state='online'
- WHERE p.id=$1 AND p.account_id=$2 AND p.generation=$3 AND p.deleted_at IS NULL AND p.expires_at>$4 AND m.deleted_at IS NULL AND m.revoked_at IS NULL AND m.environment_id=p.environment_id AND m.seat_state='occupied' AND m.state NOT IN ('pending','revoked','deleted')`, in.PolicyID, in.OwnerAccountID, in.PolicyGeneration, now).Scan(&p.ID, &p.Hostname, &p.AccountID, &c.environment, &p.MachineID, &p.InstallationGeneration, &p.Generation, &p.Target.Scheme, &p.Target.Address, &p.AccessMode, &p.ExpiresAt, &c.boot, &c.previousLease)
+ WHERE p.id=$1 AND p.account_id=$2 AND p.generation=$3 AND p.deleted_at IS NULL AND p.expires_at>$4 AND m.deleted_at IS NULL AND m.revoked_at IS NULL AND m.environment_id=p.environment_id AND m.seat_state='occupied' AND m.state NOT IN ('pending','revoked','deleted')`, in.PolicyID, in.OwnerAccountID, in.PolicyGeneration, now).Scan(&p.ID, &p.Hostname, &p.AccountID, &c.environment, &p.MachineID, &p.InstallationGeneration, &p.Generation, &p.Target.Scheme, &p.Target.Address, &p.AccessMode, &p.ExpiresAt, &c.boot, &c.previousLease, &c.team)
 		if activationNoRows(err) {
 			return activationErrorWithCause("generation_conflict", err)
 		}
@@ -370,9 +372,15 @@ func (s *Activator) claim(ctx context.Context, in ActivationRequest, waiter stri
 		}
 		join := same && state == "running" && deadline.After(now)
 		if !join {
+			if c.team != "" { // whose machines may be several people's
+				if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended($1,27))`, c.team); err != nil {
+					return err
+				}
+			}
 			var environmentRunning, accountRunning, environmentActive, accountActive int
 			err = tx.QueryRow(ctx, `SELECT count(*) FILTER(WHERE p.environment_id=$2 AND a.state='running' AND a.deadline>$3),count(*) FILTER(WHERE a.state='running' AND a.deadline>$3),count(*) FILTER(WHERE p.environment_id=$2 AND ((a.state='running' AND a.deadline>$3) OR (l.end_reason IS NULL AND l.lease_deadline>$3))),count(*) FILTER(WHERE (a.state='running' AND a.deadline>$3) OR (l.end_reason IS NULL AND l.lease_deadline>$3))
- FROM lazy_activations a JOIN lazy_access_policies p ON p.id=a.policy_id LEFT JOIN tunnel_leases l ON l.tunnel_id=a.tunnel_id WHERE p.account_id=$1 AND p.id<>$4`, p.AccountID, c.environment, now, p.ID).Scan(&environmentRunning, &accountRunning, &environmentActive, &accountActive)
+ FROM lazy_activations a JOIN lazy_access_policies p ON p.id=a.policy_id JOIN user_machines m ON m.id=p.machine_id LEFT JOIN tunnel_leases l ON l.tunnel_id=a.tunnel_id
+ WHERE CASE WHEN $5='' THEN p.account_id=$1 AND m.owner_team_id IS NULL ELSE m.owner_team_id=$5 END AND p.id<>$4`, p.AccountID, c.environment, now, p.ID, c.team).Scan(&environmentRunning, &accountRunning, &environmentActive, &accountActive)
 			if err != nil {
 				return err
 			}
@@ -484,6 +492,11 @@ func (s *Activator) run(c activationClaim) {
 	}()
 	p := c.policy
 	request := tunnelapi.RequestContext{Actor: tunnelapi.Actor{AccountID: p.AccountID, ActorID: p.AccountID, Role: "user", Scopes: []string{"tunnels:write", "tunnels:read"}}, RequestID: c.id, CorrelationID: c.id}
+	createCtx := ctx
+	if c.team != "" { // the machine acts for its team, whoever added it
+		request.Actor.ActorID, request.Actor.MachineID, request.Actor.HostID, request.Actor.HostTeamID = p.MachineID, p.MachineID, p.MachineID, c.team
+		createCtx = workspace.WithContext(ctx, workspace.Scope{ID: c.team, TeamID: c.team})
+	}
 	// The account-locked claim captured the previous exact-host lease. Retire
 	// that ID before creating its replacement; a delayed worker must never look
 	// up the hostname again and accidentally select a newer worker's lease.
@@ -511,7 +524,7 @@ func (s *Activator) run(c activationClaim) {
 	if c.authorityDeadline.Before(end) {
 		end = c.authorityDeadline
 	}
-	result, err := s.Leases.Create(ctx, request, tunnellease.CreateRequest{OwnerMachineID: p.MachineID, OwnerSessionID: c.ownerSessionID, OwnerSessionKind: "lazy_runtime", Target: tunnellease.Target{Scheme: p.Target.Scheme, Address: p.Target.Address}, AccessMode: p.AccessMode, ExpiresAt: &end, IdempotencyKey: c.id, ReservedEndpoint: "https://" + p.Hostname, Lazy: &tunnellease.LazyBinding{PolicyID: p.ID, PolicyGeneration: p.Generation, InstallationGeneration: p.InstallationGeneration}})
+	result, err := s.Leases.Create(createCtx, request, tunnellease.CreateRequest{OwnerMachineID: p.MachineID, OwnerSessionID: c.ownerSessionID, OwnerSessionKind: "lazy_runtime", Target: tunnellease.Target{Scheme: p.Target.Scheme, Address: p.Target.Address}, AccessMode: p.AccessMode, ExpiresAt: &end, IdempotencyKey: c.id, ReservedEndpoint: "https://" + p.Hostname, Lazy: &tunnellease.LazyBinding{PolicyID: p.ID, PolicyGeneration: p.Generation, InstallationGeneration: p.InstallationGeneration}})
 	leased = result.Tunnel.ID
 	if err == nil {
 		updated, e := s.DB.Pool().Exec(ctx, `UPDATE lazy_activations SET tunnel_id=$2 WHERE activation_id=$1 AND state='running'`, c.id, leased)

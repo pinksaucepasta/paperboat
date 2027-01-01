@@ -53,7 +53,7 @@ func TestReleaseBuildTrustsOnlyTheProductionRoot(t *testing.T) {
 // The e2etest seam (a linked test root and artifact host) exists only in builds with that tag. Only the seam's own Go
 // files and Go tests may name it: no workflow, script, Makefile, Dockerfile or config in the repository can build with it.
 func TestNoBuildOutsideTestsSetsE2ETestTag(t *testing.T) {
-	// Walk the files directly instead of `git grep`: tools/remote-test.sh and CI copies carry no .git.
+	// Walk the files directly instead of `git grep`: a copy of the tree may carry no .git.
 	repo, err := filepath.Abs(filepath.Join("..", ".."))
 	if err != nil {
 		t.Fatal(err)
@@ -99,9 +99,8 @@ func TestNoBuildOutsideTestsSetsE2ETestTag(t *testing.T) {
 		"shared/tufroot/tufroot.go": true, "shared/tufroot/tufroot_e2etest.go": true,
 		"shared/releaseindex/download_host.go": true, "shared/releaseindex/download_host_e2etest.go": true,
 		"cli/tools/tuf-repository/e2e_none.go": true, "cli/tools/tuf-repository/e2e_root.go": true,
-		"tools/device-smoke/update_channel.sh": true, // the throwaway channel for real update rounds builds with the tag on purpose
-		"helper/deploy/test-one-machine.sh":    true, // the same for pbh: its feed and its builds live in the test's temporary folder
-		"tools/ci_reuse.py":                    true, // builds nothing: its package keys pass the tags to go list to name the e2e build's dependencies
+		"helper/deploy/test-one-machine.sh": true, // the same for pbh: its feed and its builds live in the test's temporary folder
+		"tools/ci/reuse.py":                 true, // builds nothing: its package keys pass the tags to go list to name the e2e build's dependencies
 	}
 	if len(found) == 0 {
 		t.Fatal("the walk found not even the seam's own files")

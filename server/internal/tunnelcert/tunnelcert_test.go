@@ -123,16 +123,6 @@ func (s *memoryRevocationStore) MarkCertificateRevocationResult(_ context.Contex
 	return nil
 }
 
-type testFallback struct{ bundle CertificateBundle }
-
-func (f testFallback) IssueWildcardFallback(context.Context, IssueRequest) (CertificateBundle, error) {
-	return f.bundle, nil
-}
-
-func (f testFallback) IssueLeaf(context.Context, IssueRequest) (CertificateBundle, error) {
-	return cloneCertificateBundle(f.bundle), nil
-}
-
 func testBundle(t *testing.T, names []string, now time.Time, lifetime time.Duration) CertificateBundle {
 	t.Helper()
 	key, err := rsa.GenerateKey(rand.Reader, 2048)
@@ -151,17 +141,16 @@ func testBundle(t *testing.T, names []string, now time.Time, lifetime time.Durat
 	return CertificateBundle{CertificatePEM: pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: raw}), PrivateKeyPEM: pem.EncodeToMemory(&pem.Block{Type: "RSA PRIVATE KEY", Bytes: x509.MarshalPKCS1PrivateKey(key)}), Issuer: "test-ca"}
 }
 
-func coordinatorForTest(t *testing.T, issuer Issuer) (*Coordinator, *MemoryStore, *MemoryDistributor, *MemoryOperations) {
+func coordinatorForTest(t *testing.T, issuer Issuer) (*Coordinator, *MemoryStore, *MemoryDistributor) {
 	t.Helper()
 	now := time.Date(2026, 8, 31, 12, 0, 0, 0, time.UTC)
 	store := newMemoryStore()
 	distributor := newMemoryDistributor()
-	operations := &MemoryOperations{}
-	coordinator, err := NewCoordinator(Config{Store: store, Locks: newMemoryLock(), Keys: ReferenceKeySource{Keys: map[string][]byte{"master/current": bytes32()}}, Issuer: issuer, CAA: MemoryCAA{Result: CAAResult{State: "ready"}}, Delegated: MemoryDelegator{Challenge: DNSChallenge{Name: "_acme-challenge.app.example.test", Type: "TXT", Value: "bounded-token", TTL: 5 * time.Minute}}, Distributor: distributor, Operations: operations, MasterKeyReference: "master/current", OwnerID: "server-a", Now: func() time.Time { return now }})
+	coordinator, err := NewCoordinator(Config{Store: store, Locks: newMemoryLock(), Keys: ReferenceKeySource{Keys: map[string][]byte{"master/current": bytes32()}}, Issuer: issuer, CAA: MemoryCAA{Result: CAAResult{State: "ready"}}, Delegated: MemoryDelegator{Challenge: DNSChallenge{Name: "_acme-challenge.app.example.test", Type: "TXT", Value: "bounded-token", TTL: 5 * time.Minute}}, Distributor: distributor, MasterKeyReference: "master/current", OwnerID: "server-a", Now: func() time.Time { return now }})
 	if err != nil {
 		t.Fatal(err)
 	}
-	return coordinator, store, distributor, operations
+	return coordinator, store, distributor
 }
 
 func bytes32() []byte { return bytesOf(32) }
@@ -262,21 +251,18 @@ func TestCertificateBundleValidationBindsHostnameKeyAndLifetime(t *testing.T) {
 func TestCoordinatorStagesAllEdgesBeforeActivationAndCompletesCreate(t *testing.T) {
 	now := time.Date(2026, 8, 31, 12, 0, 0, 0, time.UTC)
 	issuer := &testIssuer{bundle: testBundle(t, []string{"app.example.test"}, now, 60*24*time.Hour)}
-	coordinator, store, distributor, operations := coordinatorForTest(t, issuer)
+	coordinator, store, distributor := coordinatorForTest(t, issuer)
 	coordinator.config.Now = func() time.Time { return now }
 	result, err := coordinator.Ensure(context.Background(), testDomain("app.example.test", StrategyDelegatedDNS01))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !result.Issued || result.Fallback || result.Certificate.State != StateActive || result.Certificate.CertificateGeneration != 1 {
+	if !result.Issued || result.Certificate.State != StateActive || result.Certificate.CertificateGeneration != 1 {
 		t.Fatalf("result = %+v", result)
 	}
 	wantEvents := []string{"stage:edge_a", "stage:edge_b", "ready:edge_a", "ready:edge_b", "activate:edge_a", "activate:edge_b"}
 	if joinEvents(distributor.Events) != strings.Join(wantEvents, ",") {
 		t.Fatalf("events = %v, want %v", distributor.Events, wantEvents)
-	}
-	if len(operations.Completed) != 1 || !strings.HasSuffix(operations.Completed[0], ":1") {
-		t.Fatalf("operation completion = %v", operations.Completed)
 	}
 	stored, ok, err := store.Current(context.Background(), "dom_001")
 	if err != nil || !ok || stored.State != StateActive {
@@ -294,7 +280,7 @@ func TestCoordinatorManagedCustomerWildcardUsesDelegatedDNS01AcrossRenewal(t *te
 	now := time.Date(2026, 8, 31, 12, 0, 0, 0, time.UTC)
 	wildcard := "*.user.me"
 	issuer := &testIssuer{bundle: testBundle(t, []string{wildcard}, now, 24*time.Hour)}
-	coordinator, store, _, _ := coordinatorForTest(t, issuer)
+	coordinator, store, _ := coordinatorForTest(t, issuer)
 	coordinator.config.Delegated = MemoryDelegator{Challenge: DNSChallenge{
 		Name: "_acme-challenge.user.me", Type: "TXT", Value: "wildcard-token", TTL: 5 * time.Minute,
 	}}
@@ -303,7 +289,7 @@ func TestCoordinatorManagedCustomerWildcardUsesDelegatedDNS01AcrossRenewal(t *te
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !first.Issued || first.Fallback {
+	if !first.Issued {
 		t.Fatalf("managed customer wildcard = %+v", first)
 	}
 	if len(issuer.seen) != 1 || issuer.seen[0].Domain.Hostname != wildcard || issuer.seen[0].Strategy != StrategyDelegatedDNS01 {
@@ -319,7 +305,7 @@ func TestCoordinatorManagedCustomerWildcardUsesDelegatedDNS01AcrossRenewal(t *te
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !second.Issued || second.Fallback || second.Certificate.CertificateGeneration != first.Certificate.CertificateGeneration+1 {
+	if !second.Issued || second.Certificate.CertificateGeneration != first.Certificate.CertificateGeneration+1 {
 		t.Fatalf("managed customer wildcard renewal = %+v", second)
 	}
 	if len(issuer.seen) != 2 {
@@ -339,7 +325,7 @@ func TestCoordinatorManagedCustomerWildcardUsesDelegatedDNS01AcrossRenewal(t *te
 func TestCoordinatorRedistributesActiveCertificateToLateEdgeWithoutIssuance(t *testing.T) {
 	now := time.Date(2026, 8, 31, 12, 0, 0, 0, time.UTC)
 	issuer := &testIssuer{bundle: testBundle(t, []string{"app.example.test"}, now, 60*24*time.Hour)}
-	coordinator, _, distributor, _ := coordinatorForTest(t, issuer)
+	coordinator, _, distributor := coordinatorForTest(t, issuer)
 	domain := testDomain("app.example.test", StrategyDelegatedDNS01)
 	first, err := coordinator.Ensure(context.Background(), domain)
 	if err != nil {
@@ -410,29 +396,10 @@ func TestMemoryIssuanceLockFencesOlderGenerationsAfterExpiry(t *testing.T) {
 	}
 }
 
-func TestCoordinatorOnDemandLeafUsesBoundedExactFallback(t *testing.T) {
-	now := time.Date(2026, 8, 31, 12, 0, 0, 0, time.UTC)
-	issuer := &testIssuer{err: ErrIssuerRateLimited}
-	fallback := testFallback{bundle: testBundle(t, []string{"app.example.test"}, now, 24*time.Hour)}
-	coordinator, _, _, _ := coordinatorForTest(t, issuer)
-	coordinator.config.Fallback = fallback
-	coordinator.config.Delegated = MemoryDelegator{Challenge: DNSChallenge{Name: "_acme-challenge.example.test", Type: "TXT", Value: "bounded-token", TTL: 5 * time.Minute}}
-	domain := testDomain("*.example.test", StrategyOnDemandLeaf)
-	domain.LeafHostname = "app.example.test"
-	domain.AllowOnDemandFallback = true
-	result, err := coordinator.Ensure(context.Background(), domain)
-	if err != nil || !result.Fallback || result.Certificate.State != StateActive {
-		t.Fatalf("fallback result = %+v, %v", result, err)
-	}
-	if result.Certificate.Issuer != "test-ca" {
-		t.Fatalf("fallback issuer = %q", result.Certificate.Issuer)
-	}
-}
-
 func TestCoordinatorReplacementRetiresOldOnlyAfterNewReady(t *testing.T) {
 	now := time.Date(2026, 8, 31, 12, 0, 0, 0, time.UTC)
 	issuer := &testIssuer{bundle: testBundle(t, []string{"app.example.test"}, now, 24*time.Hour)}
-	coordinator, store, distributor, _ := coordinatorForTest(t, issuer)
+	coordinator, store, distributor := coordinatorForTest(t, issuer)
 	domain := testDomain("app.example.test", StrategyDelegatedDNS01)
 	first, err := coordinator.Ensure(context.Background(), domain)
 	if err != nil {
@@ -462,7 +429,7 @@ func TestCoordinatorReplacementRetiresOldOnlyAfterNewReady(t *testing.T) {
 func TestCoordinatorRetriesFailedStagedCertificateWithExactBinding(t *testing.T) {
 	now := time.Date(2026, 8, 31, 12, 0, 0, 0, time.UTC)
 	issuer := &testIssuer{bundle: testBundle(t, []string{"app.example.test"}, now, 24*time.Hour)}
-	coordinator, store, distributor, _ := coordinatorForTest(t, issuer)
+	coordinator, store, distributor := coordinatorForTest(t, issuer)
 	domain := testDomain("app.example.test", StrategyDelegatedDNS01)
 	distributor.FailAt = "stage"
 	if _, err := coordinator.Ensure(context.Background(), domain); !errors.Is(err, ErrDistributionUnavailable) {
@@ -482,7 +449,7 @@ func TestCoordinatorRetriesFailedStagedCertificateWithExactBinding(t *testing.T)
 func TestCoordinatorGenerationSourceSkipsFailedStagedGeneration(t *testing.T) {
 	now := time.Date(2026, 8, 31, 12, 0, 0, 0, time.UTC)
 	issuer := &testIssuer{bundle: testBundle(t, []string{"app.example.test"}, now, 24*time.Hour)}
-	coordinator, store, _, _ := coordinatorForTest(t, issuer)
+	coordinator, store, _ := coordinatorForTest(t, issuer)
 	domain := testDomain("app.example.test", StrategyDelegatedDNS01)
 	first, err := coordinator.Ensure(context.Background(), domain)
 	if err != nil {
@@ -601,7 +568,7 @@ func TestCoordinatorCleansEverySuccessfullyStagedEdgeBeforeActivation(t *testing
 		t.Run(test.name, func(t *testing.T) {
 			now := time.Date(2026, 8, 31, 12, 0, 0, 0, time.UTC)
 			issuer := &testIssuer{bundle: testBundle(t, []string{"app.example.test"}, now, 24*time.Hour)}
-			coordinator, store, _, _ := coordinatorForTest(t, issuer)
+			coordinator, store, _ := coordinatorForTest(t, issuer)
 			distributor := newStagedFailureDistributor()
 			distributor.failStageAt = test.failStageAt
 			distributor.failReadyAt = test.failReadyAt
@@ -642,7 +609,7 @@ func TestCoordinatorCleansEverySuccessfullyStagedEdgeBeforeActivation(t *testing
 func TestCoordinatorJoinsPreActivationCompensationFailure(t *testing.T) {
 	now := time.Date(2026, 8, 31, 12, 0, 0, 0, time.UTC)
 	issuer := &testIssuer{bundle: testBundle(t, []string{"app.example.test"}, now, 24*time.Hour)}
-	coordinator, _, _, _ := coordinatorForTest(t, issuer)
+	coordinator, _, _ := coordinatorForTest(t, issuer)
 	distributor := newStagedFailureDistributor()
 	distributor.failReadyAt = 1
 	distributor.rollbackErr = errors.New("edge cleanup unavailable")
@@ -658,7 +625,7 @@ func TestCoordinatorJoinsPreActivationCompensationFailure(t *testing.T) {
 func TestCoordinatorRevokesAuthorityAndRetriesDurably(t *testing.T) {
 	now := time.Date(2026, 8, 31, 12, 0, 0, 0, time.UTC)
 	issuer := &revokingTestIssuer{testIssuer: testIssuer{bundle: testBundle(t, []string{"app.example.test"}, now, 24*time.Hour)}}
-	coordinator, baseStore, _, _ := coordinatorForTest(t, &issuer.testIssuer)
+	coordinator, baseStore, _ := coordinatorForTest(t, &issuer.testIssuer)
 	// The issuer is swapped after construction so Ensure still uses the
 	// ordinary issue implementation while Revoke sees the authority method.
 	coordinator.config.Issuer = issuer
@@ -693,7 +660,7 @@ func TestCoordinatorRevokesAuthorityAndRetriesDurably(t *testing.T) {
 func TestCoordinatorRevocationCancellationPreservesEarlierFailure(t *testing.T) {
 	now := time.Date(2026, 8, 31, 12, 0, 0, 0, time.UTC)
 	issuer := &testIssuer{bundle: testBundle(t, []string{"first.example.test"}, now, 24*time.Hour)}
-	coordinator, store, _, _ := coordinatorForTest(t, issuer)
+	coordinator, store, _ := coordinatorForTest(t, issuer)
 	first, err := coordinator.Ensure(context.Background(), testDomain("first.example.test", StrategyDelegatedDNS01))
 	if err != nil {
 		t.Fatal(err)
@@ -737,7 +704,7 @@ func (s failingMarkStore) MarkFailed(context.Context, string, string, time.Time)
 func TestCoordinatorDoesNotHideFailurePersistenceErrors(t *testing.T) {
 	now := time.Date(2026, 8, 31, 12, 0, 0, 0, time.UTC)
 	issuer := &testIssuer{bundle: testBundle(t, []string{"app.example.test"}, now, 24*time.Hour)}
-	coordinator, store, distributor, _ := coordinatorForTest(t, issuer)
+	coordinator, store, distributor := coordinatorForTest(t, issuer)
 	persistenceErr := errors.New("failure journal unavailable")
 	coordinator.config.Store = failingMarkStore{MemoryStore: store, err: persistenceErr}
 	distributor.FailAt = "stage"

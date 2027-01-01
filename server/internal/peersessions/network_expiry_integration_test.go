@@ -78,7 +78,7 @@ func TestNetworkApplicationExpiryOnPostgres(t *testing.T) {
 		if endpoint.role == wire.RoleMachine {
 			registration.MachineID, registration.MachineGeneration = machine, 1
 		}
-		// F21-157: the registration replays two serialization failures (40001) instead of failing.
+		// The registration replays two serialization failures (40001) instead of failing.
 		pending, restore := db.InjectSerializationFailures(2)
 		_, err := service.Register(ctx, registration)
 		restore()
@@ -88,7 +88,7 @@ func TestNetworkApplicationExpiryOnPostgres(t *testing.T) {
 	}
 	access := "expiry_access_" + suffix
 	execute(`INSERT INTO paperboat.user_machine_access_sessions(credential_kind,id,user_machine_id,user_id,environment_id,cli_client_session_id,http_base_url,helper_terminal_session_id,helper_file_session_id,capabilities,operation_id,expires_at) VALUES('control_plane_signed',$1,$2,$3,$4,$5,'https://machine.example.test',$6,$7,ARRAY['terminal','files','private_access'],$8,$9)`, access, machine, account, environment, cli, "terminal_"+suffix, "files_"+suffix, "operation_access_"+suffix, now.Add(5*time.Second))
-	execute(`INSERT INTO paperboat.control_tunnel_nodes(id,edge_pool,protocol_version,process_epoch,endpoint_host,endpoint_tcp_port,endpoint_quic_port,state,ready,last_heartbeat_at,node_generation,region,failure_domain,roles,transports,capacity_used,capacity_observed_at,registry_expires_at,allowed_account_ids) VALUES($1,'task23','v1',$2,'relay.example.test',443,444,'ready',true,$3,1,'hel','hel-a',ARRAY['relay'],ARRAY['derp_quic'],20,$3,$4,ARRAY[$5])`, "expiry_relay_"+suffix, "epoch_"+suffix, now, now.Add(time.Minute), account)
+	execute(`INSERT INTO paperboat.control_tunnel_nodes(id,edge_pool,protocol_version,process_epoch,endpoint_host,endpoint_tcp_port,endpoint_quic_port,state,ready,last_heartbeat_at,node_generation,region,failure_domain,roles,transports,capacity_used,capacity_observed_at,registry_expires_at,allowed_account_ids) VALUES($1,'pool','v1',$2,'relay.example.test',443,444,'ready',true,$3,1,'hel','hel-a',ARRAY['relay'],ARRAY['derp_quic'],20,$3,$4,ARRAY[$5])`, "expiry_relay_"+suffix, "epoch_"+suffix, now, now.Add(time.Minute), account)
 	inspector, assignment := addExpiryResourceAdmissions(t, execute, account, cli, machine, environment, suffix, now)
 	live := []AdmittedScope{{ResourceKind: "machine_access", ResourceID: access}, {ResourceKind: "inspector", ResourceID: inspector}, {ResourceKind: "config_compare", ResourceID: assignment}}
 	execute(`INSERT INTO user_machine_access_sessions(credential_kind,id,user_machine_id,user_id,environment_id,cli_client_session_id,http_base_url,helper_terminal_session_id,helper_file_session_id,capabilities,operation_id,expires_at)
@@ -149,9 +149,9 @@ func TestNetworkApplicationExpiryOnPostgres(t *testing.T) {
 			}
 		}
 	}
-	// F21-164: a client holds 100 terminals on one machine. Each terminal's session projects three scopes, and the bound
-	// of 96 access scopes held only 32 of them: the 33rd and later were refused with "virtual UDP requires explicit peer and
-	// port admission".
+	// A client holds 100 terminals on one machine. Each terminal's session projects three scopes, so the access scope
+	// bound must hold them all, or later terminals are refused with "virtual UDP requires explicit peer and port
+	// admission".
 	execute(`INSERT INTO user_machine_access_sessions(credential_kind,id,user_machine_id,user_id,environment_id,cli_client_session_id,http_base_url,helper_terminal_session_id,helper_file_session_id,capabilities,operation_id,expires_at)
  SELECT 'control_plane_signed',$1||'-term-'||i,$2,$3,$4,$5,'https://machine.example.test',$6||i,$7||i,ARRAY['terminal','files','private_access'],$8||i,$9 FROM generate_series(1,100) i`, access, machine, account, environment, cli, "terminal_hundred_"+suffix, "files_hundred_"+suffix, "operation_hundred_"+suffix, now.Add(2*time.Minute))
 	for _, endpoint := range []string{cli, machine} {

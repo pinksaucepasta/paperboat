@@ -34,8 +34,8 @@ const (
 	errorWinHTTPLoginFailure    = 12015
 	winHTTPSettingsKey          = `SOFTWARE\Microsoft\Windows\CurrentVersion\Internet Settings\WinHttp`
 	winHTTPAccessTypeNamedProxy = 3
-	// winHTTPAutoProxyAllowAutoconfig lets auto-detect also use the configured script (Windows 10 1703, build
-	// 15063, and later; earlier builds refuse the flag), as Tailscale sets it.
+	// winHTTPAutoProxyAllowAutoconfig lets auto-detect also use the configured script (Windows 10 build 15063
+	// and later; earlier builds refuse the flag).
 	winHTTPAutoProxyAllowAutoconfig = 0x100
 	win10Build1703                  = 15063
 )

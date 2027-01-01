@@ -112,8 +112,13 @@ func freshEnrollmentResetCommand() *cobra.Command {
 			}
 			preserved, _ := freshResetPreserved(command) // an unproven Inbox fails the cleanup itself
 			foreign := foreignPathsOf(command, preserved)
+			outOfReach := signInsOutOfReach(command) // asked before the wipe takes the profile that says so
 			if err := installDependenciesOf(command.Context()).freshCleanup(command); err != nil {
 				return err
+			}
+			signInNote, err := removeSavedSignIns(outOfReach)
+			if err != nil { // the reset itself is done
+				signInNote = fmt.Sprintf("Your saved Paperboat sign-in could not be removed (%v). Remove the entries named \"paperboat\" from your keychain or keyring.", err)
 			}
 			if err := source.Verify(executable); err != nil {
 				return machineReplacementError{step: replaceStepVerifyCLI, cause: err}
@@ -122,6 +127,9 @@ func freshEnrollmentResetCommand() *cobra.Command {
 			foreign = stillPresent(foreign)
 			if len(foreign) > 0 {
 				result["left_in_place"] = foreign
+			}
+			if signInNote != "" {
+				result["notes"] = []string{signInNote}
 			}
 			if replaced != "" {
 				result["replaces_machine_id"] = replaced
@@ -133,6 +141,9 @@ func freshEnrollmentResetCommand() *cobra.Command {
 				return err
 			}
 			printForeignPaths(command.OutOrStdout(), foreign)
+			if signInNote != "" {
+				fmt.Fprintln(command.OutOrStdout(), signInNote)
+			}
 			if tokenFile == "" {
 				return nil
 			}
@@ -220,7 +231,7 @@ const (
 )
 
 // machineReplacementError names the reset or pairing step that failed and what is left, so a failed
-// reset never ends in "could not finish the command" (F1-09).
+// reset never ends in "could not finish the command".
 type machineReplacementError struct {
 	step      replaceStep
 	retiredID string
@@ -239,15 +250,15 @@ func (e machineReplacementError) Error() string {
 	if errors.As(e.cause, &apiErr) {
 		switch apiErr.Code {
 		case "user_machine_already_replaced":
-			return "Another machine already replaced " + e.retiredID + ". This machine is paired and working; see `pb machine list`."
+			return "Another machine already replaced " + e.retiredID + ". This machine is paired and working; see `pb ls`."
 		case "user_machine_replace_team_mismatch":
-			return "This machine is paired and working. The old machine record " + e.retiredID + " belongs to a different team or account, so it was left as it is; see `pb machine list`."
+			return "This machine is paired and working. The old machine record " + e.retiredID + " belongs to a different team or account, so it was left as it is; see `pb ls`."
 		}
 	}
 	if apiErr != nil && apiErr.Code != "" { // the server answered: its code says why, and a connection check would not help
-		return "This machine is paired and working, but its old machine record " + e.retiredID + " could not be replaced (" + apiErr.Code + "). Remove the old machine in the dashboard."
+		return "This machine is paired and working, but the old record " + e.retiredID + " could not be removed. Remove it under Machines in the console."
 	}
-	return "This machine is paired and working, but its old machine record " + e.retiredID + " could not be replaced. Check your connection, then remove the old machine in the dashboard."
+	return "This machine is paired and working, but the old record " + e.retiredID + " could not be removed. Check your connection, then remove it under Machines in the console."
 }
 
 // freshResetPreserved is the Inbox and everything else a reset keeps.
@@ -259,8 +270,8 @@ func freshResetPreserved(command *cobra.Command) ([]string, error) {
 	return append(preserved, freshEnrollmentPreserved(command)...), err
 }
 
-// resetAdminDo sends the reset, starting a stopped paperboatd unit first as pb doctor --repair does (win-diff-1 W2:
-// a stopped service dead-ended the reset); a variable for tests.
+// resetAdminDo sends the reset, starting a stopped paperboatd unit first as pb doctor --repair does; a variable for
+// tests.
 var resetAdminDo = daemoncmd.AdminDoStarting
 
 // neverInstalled reports no Paperboat state on this computer at all (statedir.Base absent); a var for tests.
@@ -270,7 +281,7 @@ var neverInstalled = func() bool {
 }
 
 // runFreshEnrollmentCleanup asks paperboatd to reset: it stops the host child, wipes user/ (keeps the install
-// record) and starts it again. The CLI deletes nothing itself (ARCH-SIMPLIFY 1.5). Another account gets the
+// record) and starts it again. The CLI deletes nothing itself. Another account gets the
 // other-account sentence; a service that is not running is said plainly. Only a failure before the wipe keeps the
 // retained-state marker.
 func runFreshEnrollmentCleanup(command *cobra.Command) error {
@@ -293,8 +304,7 @@ func runFreshEnrollmentCleanup(command *cobra.Command) error {
 		return err
 	case errors.Is(err, hostinstall.ErrNotInstalled) && neverInstalled():
 		// A computer Paperboat was never installed on has no setup to clear: the installer's pair runs reset before
-		// pb install, and this refusal ended a fresh systemd install (e2e-multi installpair, 2026-12-14). State left
-		// without a service (an interrupted uninstall) still fails here, so it is never reused.
+		// pb install. State left without a service (an interrupted uninstall) still fails here, so it is never reused.
 		return nil
 	case errors.As(err, &service): // the reset's own failure; adminclient.Do wraps every service answer in a Refusal
 		if errors.Is(err, adminapi.ErrStateKept) {
@@ -307,7 +317,7 @@ func runFreshEnrollmentCleanup(command *cobra.Command) error {
 }
 
 // freshEnrollmentPreserved is what reset keeps until the new pairing works: the note naming the record it
-// replaces, and the local diagnostics, so a failure after the wipe can still be investigated (F1-09).
+// replaces, and the local diagnostics, so a failure after the wipe can still be investigated.
 func freshEnrollmentPreserved(command *cobra.Command) []string {
 	var paths []string
 	if path, err := bootstrap.ReplacementPath(); err == nil {

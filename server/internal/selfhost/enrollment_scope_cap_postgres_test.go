@@ -15,7 +15,7 @@ import (
 )
 
 // One scope holding many active installations never refuses another scope's enrollment: only the per-scope cap
-// (256) applies, there is no server-wide total.
+// (nodesPerScope) applies, there is no server-wide total.
 func TestEnrollmentCapIsPerScopeOnPostgres(t *testing.T) {
 	dsn := os.Getenv("PAPERBOAT_TEST_DATABASE_DSN")
 	if dsn == "" {

@@ -1,8 +1,8 @@
 //go:build load && (darwin || linux)
 
-// Load checks for one host's terminal sessions (PLAN 3b, scale matrix): 100 concurrent real PTY sessions with
-// output, one shared session with 50 viewers and a stalled viewer, input echo latency under that load, and
-// that closing everything returns goroutines and file descriptors to the baseline. Run on an idle machine:
+// Load checks for one host's terminal sessions: 100 concurrent real PTY sessions with output, one
+// shared session with 50 viewers and a stalled one, input echo latency under that load, and that
+// closing everything returns goroutines and descriptors to the baseline. Run on an idle machine:
 //
 //	go test -tags load -run TestLoad -v ./internal/hostruntime/session/
 package session
@@ -141,7 +141,7 @@ func TestLoadHundredSessionsFiftyViewers(t *testing.T) {
 	ids = append(ids, echo.ID)
 	t.Logf("created %d sessions in %v; goroutines %d, fds %d, heap %.1f MiB", len(ids), time.Since(start), runtime.NumGoroutine(), openFDs(), heapMiB())
 
-	// Every session can be attached, including the last one (F3-05: the attach at the cap was refused).
+	// Every session can be attached, including the last one.
 	for index, id := range ids {
 		if _, err := manager.Attach(id, "owner", 0); err != nil {
 			t.Fatalf("attach session %d of %d: %v", index+1, len(ids), err)

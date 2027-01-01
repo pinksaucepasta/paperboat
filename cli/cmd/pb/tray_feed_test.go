@@ -24,6 +24,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 	"github.com/pinksaucepasta/paperboat/cli/internal/buildinfo"
 	"github.com/pinksaucepasta/paperboat/cli/internal/exitnode"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/adminapi"
@@ -131,24 +132,26 @@ type feedFake struct {
 	trustPending bool
 	exitNode     func(context.Context) tray.Exit
 	// override answers an admin request itself (handled true) or leaves it to the defaults.
-	override    func(adminapi.Request) (handled bool, response adminapi.Response, err error)
-	requests    []adminapi.Request
-	deadlines   map[adminapi.Op]time.Duration
-	opened      []string
-	openErr     error
-	terminals   [][]string
-	terminalErr error
-	pbCalls     [][]string
-	pbFn        func(args []string) ([]byte, error)
-	elevated    [][]string
-	elevatedErr error
-	commandMode string
-	commandArgs [][]string
-	commands    []*exec.Cmd
-	active      string // the active workspace this account's settings name
-	snapshots   func(ctx context.Context) (<-chan localapi.Snapshot, <-chan error)
-	snapshotRun int
-	prefPath    string
+	override     func(adminapi.Request) (handled bool, response adminapi.Response, err error)
+	requests     []adminapi.Request
+	deadlines    map[adminapi.Op]time.Duration
+	opened       []string
+	openErr      error
+	terminals    [][]string
+	terminalErr  error
+	pbCalls      [][]string
+	pbFn         func(args []string) ([]byte, error)
+	elevated     [][]string
+	elevatedErr  error
+	commandMode  string
+	commandArgs  [][]string
+	commands     []*exec.Cmd
+	active       string // the active workspace this account's settings name
+	snapshots    func(ctx context.Context) (<-chan localapi.Snapshot, <-chan error)
+	snapshotRun  int
+	prefPath     string
+	teamPage     string // the company sign-in page of a team that needs one
+	teamSignedIn func(context.Context) error
 }
 
 func (f *feedFake) admin(ctx context.Context, request adminapi.Request) (adminapi.Response, error) {
@@ -257,6 +260,12 @@ func (f *feedFake) deps() trayFeedDeps {
 			}
 			return nil, nil
 		},
+		teamPage: func(context.Context, string) (string, error) {
+			f.mu.Lock()
+			defer f.mu.Unlock()
+			return f.teamPage, nil
+		},
+		teamSignedIn: func(ctx context.Context, _ string) error { return f.teamSignedIn(ctx) },
 		guard: func(context.Context) (bool, error) {
 			f.mu.Lock()
 			defer f.mu.Unlock()
@@ -335,6 +344,14 @@ func readyFeed(t *testing.T) (*trayFeed, *feedFake, *syncBuffer) {
 	return f, fake, out
 }
 
+// click is one click the app sent, run to its end.
+func (f *trayFeed) click(ctx context.Context, action string) {
+	if action == tray.ActionConnect || action == tray.ActionDisconnect {
+		f.wantSwitch(action == tray.ActionConnect, 0)
+	}
+	f.do(ctx, action)
+}
+
 func (f *trayFeed) setState(change func(*tray.State)) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -382,8 +399,8 @@ func oneNotification(t *testing.T, out *syncBuffer) tray.Notification {
 
 func TestTrayFeedConnectAndDisconnectUseTheOnlineAndOfflineOperations(t *testing.T) {
 	f, fake, out := readyFeed(t)
-	f.do(t.Context(), tray.ActionConnect)
-	f.do(t.Context(), tray.ActionDisconnect)
+	f.click(t.Context(), tray.ActionConnect)
+	f.click(t.Context(), tray.ActionDisconnect)
 	if got := fake.ops(); !slices.Equal(got, []adminapi.Op{adminapi.OpOnline, adminapi.OpOffline}) {
 		t.Fatalf("operations %v", got)
 	}
@@ -412,15 +429,9 @@ func TestTrayFeedAFailedActionNotifiesWithItsOwnTitleAndTheError(t *testing.T) {
 				}
 				return true, adminapi.Response{}, errors.New("paperboatd said no")
 			}
-			before := out.menuCount(t)
-			f.do(t.Context(), action)
+			f.click(t.Context(), action)
 			if note := oneNotification(t, out); note.Title != title || note.Body != "paperboatd said no" || note.Action != "" {
 				t.Fatalf("notification %+v, want %q", note, title)
-			}
-			// The app's switch moved when it was clicked: a failed Connect or Disconnect sends the menu again so the
-			// switch is drawn back, though the menu itself did not change.
-			if switchAction := action == tray.ActionConnect || action == tray.ActionDisconnect; switchAction && out.menuCount(t) <= before {
-				t.Fatalf("no menu was sent after the failed %s (%d menus before and after)", action, before)
 			}
 		})
 	}
@@ -529,7 +540,7 @@ func TestTrayFeedARoleRefusalTurnsTheControlsOffSoTheMenuShowsStatusOnly(t *test
 	if text := out.menuText(t); !strings.Contains(text, "<disconnect>") || !strings.Contains(text, "<update>") {
 		t.Fatalf("fixture: the owner's menu offers the controls:\n%s", text)
 	}
-	f.do(t.Context(), tray.ActionConnect)
+	f.click(t.Context(), tray.ActionConnect)
 	text := out.menuText(t)
 	for _, controlled := range []string{"<connect>", "<disconnect>", "<update>", "<auto-update>"} {
 		if strings.Contains(text, controlled) {
@@ -594,6 +605,106 @@ func TestTrayFeedAFailedWorkspaceSwitchNotifiesAndDoesNotRefresh(t *testing.T) {
 	}
 	if len(f.refresh) != 0 {
 		t.Fatal("a failed switch asked for a refresh")
+	}
+}
+
+// A team that needs company sign-in opens its page; the switch follows once the server says it is done.
+func TestTrayFeedSwitchesAfterTheCompanySignIn(t *testing.T) {
+	f, fake, out := readyFeed(t)
+	page := "https://console.example.test/login/team/team-1"
+	fake.teamPage = page
+	signedIn := make(chan struct{})
+	fake.teamSignedIn = func(ctx context.Context) error {
+		select {
+		case <-signedIn:
+			fake.mu.Lock()
+			fake.teamPage = ""
+			fake.mu.Unlock()
+			return nil
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
+	f.do(t.Context(), tray.ActionWorkspace+":team-1")
+	fake.mu.Lock()
+	opened := slices.Clone(fake.opened)
+	fake.mu.Unlock()
+	if !slices.Equal(opened, []string{page}) || len(fake.pbRuns()) != 0 {
+		t.Fatalf("opened %v, pb runs %v; want the page and no switch yet", opened, fake.pbRuns())
+	}
+	close(signedIn)
+	waitFor(t, "the switch after the sign-in", func() bool { return len(fake.pbRuns()) == 1 })
+	if run := fake.pbRuns()[0]; !slices.Equal(run, []string{"switch", "--", "team-1"}) || len(out.notifications(t)) != 0 {
+		t.Fatalf("pb run %v, notifications %v", run, out.notifications(t))
+	}
+}
+
+func TestTrayFeedAccountRowShowsTheNameWhileTheEmailIsHidden(t *testing.T) {
+	f, _, _ := readyFeed(t)
+	for _, want := range []struct{ email, name, row string }{
+		{"dev@example.test", "Dev", "dev@example.test"},
+		{"", "Dev", "Dev"},
+		{"", "", ""}, // the menu says "Account"
+	} {
+		f.setAccount(&localapi.AccountStatus{Email: want.email, DisplayName: want.name}, "personal")
+		f.showAccount()
+		f.mu.Lock()
+		row := f.state.Account
+		f.mu.Unlock()
+		if row != want.row {
+			t.Errorf("email %q name %q: row %q, want %q", want.email, want.name, row, want.row)
+		}
+	}
+}
+
+func TestTrayFeedWithoutABrowserShowsTheSignInLinkAndWaits(t *testing.T) {
+	f, fake, out := readyFeed(t)
+	f.setAccount(accountSnapshot(0, map[string]string{}).Account, "personal")
+	fake.teamPage, fake.openErr = "https://console.example.test/login/team/team-1", errors.New("no browser")
+	fake.teamSignedIn = func(context.Context) error { return nil } // signed in on another device
+	f.do(t.Context(), tray.ActionWorkspace+":team-1")
+	waitFor(t, "the switch", func() bool { return len(fake.pbRuns()) == 1 })
+	if note := oneNotification(t, out); note.Title != "Sign in to Team One" || !strings.Contains(note.Body, fake.teamPage) || !strings.Contains(note.Body, "dev@example.test") {
+		t.Fatalf("notification %+v", note)
+	}
+}
+
+func TestTrayFeedAnotherChoiceEndsTheWaitForACompanySignIn(t *testing.T) {
+	f, fake, out := readyFeed(t)
+	fake.teamPage = "https://console.example.test/login/team/team-1"
+	ended := make(chan struct{})
+	fake.teamSignedIn = func(ctx context.Context) error { <-ctx.Done(); close(ended); return ctx.Err() }
+	f.do(t.Context(), tray.ActionWorkspace+":team-1")
+	f.do(t.Context(), tray.ActionWorkspace+":personal")
+	<-ended
+	if runs := fake.pbRuns(); len(runs) != 1 || runs[0][2] != "personal" || len(out.notifications(t)) != 0 {
+		t.Fatalf("pb runs %v, notifications %v; want only the switch to Personal", runs, out.notifications(t))
+	}
+}
+
+func TestTrayFeedSaysThatACompanySignInWasNotFinished(t *testing.T) {
+	f, fake, out := readyFeed(t)
+	fake.teamPage = "https://console.example.test/login/team/team-1"
+	fake.teamSignedIn = func(context.Context) error { return errors.New("not finished in time") }
+	f.do(t.Context(), tray.ActionWorkspace+":team-1")
+	waitFor(t, "the notification", func() bool { return len(out.notifications(t)) == 1 })
+	if note := oneNotification(t, out); note.Title != "Couldn't sign in to team-1" || note.Body != "not finished in time" || len(fake.pbRuns()) != 0 {
+		t.Fatalf("notification %+v, pb runs %v", note, fake.pbRuns())
+	}
+}
+
+// The login itself ended while it waited: only the signed-out notice of the daemon's snapshot says so.
+func TestTrayFeedSaysOnceThatTheLoginEndedDuringACompanySignIn(t *testing.T) {
+	f, fake, out := readyFeed(t)
+	f.observeSnapshot(accountSnapshot(0, map[string]string{}))
+	fake.teamPage = "https://console.example.test/login/team/team-1"
+	waited := make(chan context.Context, 1)
+	fake.teamSignedIn = func(ctx context.Context) error { waited <- ctx; return api.ErrUnauthenticated }
+	f.do(t.Context(), tray.ActionWorkspace+":team-1")
+	<-(<-waited).Done() // canceled once the wait is over and what it had to say is said
+	f.observeSnapshot(localapi.Snapshot{DaemonState: "awaiting_enrollment"})
+	if note := oneNotification(t, out); note.Title != "Paperboat signed out" || note.Action != tray.ActionSignIn || len(fake.pbRuns()) != 0 {
+		t.Fatalf("notification %+v, pb runs %v", note, fake.pbRuns())
 	}
 }
 
@@ -732,7 +843,7 @@ func TestTrayFeedSignInStreamsPbLoginJSONAndOpensTheApprovalPage(t *testing.T) {
 	if links := fake.openedLinks(); !slices.Equal(links, []string{testConsole + "/approve?user_code=ABCD-EFGH"}) {
 		t.Fatalf("opened %v", links)
 	}
-	if note := oneNotification(t, out); note.Title != "Signed in to Paperboat" || note.Body != "Signed in as dev@example.test." {
+	if note := oneNotification(t, out); note.Title != "Signed in to Paperboat" || note.Body != "Signed in as Dev." {
 		t.Fatalf("notification %+v", note)
 	}
 	if len(f.refresh) != 1 {
@@ -791,7 +902,7 @@ func TestTrayFeedReportCopiesTheSupportReference(t *testing.T) {
 	f, fake, out := readyFeed(t)
 	// The shape `pb bugreport --json` prints: the reference is server_correlation_id.
 	fake.pbFn = func([]string) ([]byte, error) {
-		return []byte(`{"schema":"x","bundle_created":true,"uploaded":true,"server_correlation_id":"PB-7Q2-M9"}`), nil
+		return []byte(`{"schema":"x","bundle_created":true,"uploaded":true,"server_correlation_id":"PB-7Q2-M9","next":"Tell the admin of boat.example.test."}`), nil
 	}
 	f.do(t.Context(), tray.ActionReport)
 	if runs := fake.pbRuns(); len(runs) != 1 || !slices.Equal(runs[0], []string{"bugreport", "--json"}) {
@@ -801,7 +912,7 @@ func TestTrayFeedReportCopiesTheSupportReference(t *testing.T) {
 		t.Fatalf("clipboard %q", got)
 	}
 	notes := out.notifications(t)
-	if len(notes) != 2 || notes[0].Title != "Sending a problem report" || notes[1].Title != "Problem report sent" || !strings.Contains(notes[1].Body, "PB-7Q2-M9") {
+	if len(notes) != 2 || notes[0].Title != "Sending a problem report" || notes[1].Title != "Problem report sent" || notes[1].Body != "Support reference PB-7Q2-M9 (copied). Tell the admin of boat.example.test." {
 		t.Fatalf("notifications %+v", notes)
 	}
 	// The menu shows progress and then the reference, so it is seen with notifications switched off.
@@ -1160,6 +1271,26 @@ func TestTrayFeedNotifiesWhenTheInboxGrowsAndNeverOnTheFirstRead(t *testing.T) {
 	}
 }
 
+// The mark comes when the company sign-in runs out: the daemon has nothing new to say then.
+func TestTrayFeedMarksATeamWhenItsCompanySignInRunsOut(t *testing.T) {
+	f, _, out := readyFeed(t)
+	now := f.deps.now()
+	f.deps.now = func() time.Time { return now }
+	until := now.Add(time.Hour)
+	snapshot := accountSnapshot(0, map[string]string{})
+	snapshot.Account.Workspaces[1].SignedInUntil = &until
+	f.observeSnapshot(snapshot)
+	const mark = "Team One (needs company sign-in)"
+	if text := out.menuText(t); !strings.Contains(text, "Team One") || strings.Contains(text, mark) {
+		t.Fatalf("before it runs out:\n%s", text)
+	}
+	now = until.Add(time.Minute)
+	f.readLocal(t.Context())
+	if text := out.menuText(t); !strings.Contains(text, mark) {
+		t.Fatalf("after it ran out:\n%s", text)
+	}
+}
+
 // Until the daemon has read the account (just signed in, or its first refresh), the menu says it is loading the
 // machines; the account it then publishes fills the menu.
 func TestTrayFeedShowsLoadingUntilTheDaemonHasTheAccount(t *testing.T) {
@@ -1333,7 +1464,7 @@ func TestTrayFeedExitNodeUsesAndLeavesThroughPbExit(t *testing.T) {
 	snapshot := accountSnapshot(0, map[string]string{})
 	nodes := func(online bool) localapi.Snapshot {
 		account := *snapshot.Account
-		account.ExitNodes = []localapi.ExitNode{{ID: "mch_exit1", Name: "exit-box", Online: online}}
+		account.ExitNodes = []localapi.ExitNode{{ID: "mch_exit1", Name: "exit-box", Online: online, Workspaces: []string{"personal"}}}
 		next := snapshot
 		next.Account = &account
 		return next
@@ -1350,6 +1481,9 @@ func TestTrayFeedExitNodeUsesAndLeavesThroughPbExit(t *testing.T) {
 	f.observeSnapshot(nodes(true))
 	see("nothing chosen", "[icon connected]", "Exit Node: None", "[x] None  <exit-node:>", "[ ] exit-box  <exit-node:mch_exit1>")
 	f.do(ctx, tray.ActionExitNode+":mch_exit1")
+	if runs := fake.pbRuns(); len(runs) != 1 || !slices.Equal(runs[0], []string{"exit", "use", "--workspace", "personal", "--", "mch_exit1"}) {
+		t.Fatalf("pb runs %v, want exit use with --workspace personal and --", runs)
+	}
 	see("chosen", "[icon exit] Paperboat: Connected, exit node exit-box", "[ ] None", "[x] exit-box")
 	f.observeSnapshot(nodes(false))
 	see("its machine went offline", "[icon exit-blocked]", "Web browsing is blocked: exit node exit-box is offline", "[x] exit-box (offline)  (disabled)")
@@ -1375,6 +1509,9 @@ func TestTrayFeedExitNodeUsesAndLeavesThroughPbExit(t *testing.T) {
 	f.observeSnapshot(nodes(false))
 	told("offered again, but offline", 0)
 	f.do(ctx, tray.ActionExitNode+":")
+	if runs := fake.pbRuns(); len(runs) != 2 || !slices.Equal(runs[1], []string{"exit", "off"}) {
+		t.Fatalf("pb runs %v, want exit off", runs)
+	}
 	see("None", "[icon connected]", "[x] None  <exit-node:>")
 	if _, selected, err := exitnode.Load(exitnode.Path(state)); selected || err != nil {
 		t.Fatalf("still selected: %v %v", selected, err)
@@ -1395,20 +1532,38 @@ func TestTrayFeedExitNodeUsesAndLeavesThroughPbExit(t *testing.T) {
 	see("a choice nobody can read is not None", "[icon exit-blocked]", "the exit node choice can't be read")
 }
 
+func TestTrayFeedExitNodePassesActiveWorkspace(t *testing.T) {
+	f, fake, out := readyFeed(t)
+	f.do(t.Context(), tray.ActionExitNode+":mch_exit1")
+	if len(fake.pbRuns()) != 0 {
+		t.Fatalf("pb ran without an active workspace: %v", fake.pbRuns())
+	}
+	if note := oneNotification(t, out); note.Title != "Couldn't change the exit node" || !strings.Contains(note.Body, "active workspace") {
+		t.Fatalf("notification %+v", note)
+	}
+	f.setState(func(s *tray.State) {
+		s.Workspace = []tray.Workspace{{ID: "personal", Name: "Personal"}, {ID: "team-1", Name: "Team One", Active: true}}
+	})
+	f.do(t.Context(), tray.ActionExitNode+":mch_exit1")
+	if runs := fake.pbRuns(); len(runs) != 1 || !slices.Equal(runs[0], []string{"exit", "use", "--workspace", "team-1", "--", "mch_exit1"}) {
+		t.Fatalf("pb runs %v, want exit use with the menu's active workspace", runs)
+	}
+}
+
 // An exit node found offline when the app starts, or one whose traffic this computer's browsers do not use, is no news.
 func TestTrayFeedExitNodeOfflineFromTheStartIsNoNews(t *testing.T) {
 	for _, browser := range []string{"paperboat", "other"} {
 		f, fake, out := readyFeed(t)
 		fake.exitNode = func(context.Context) tray.Exit {
-			return tray.Exit{Selection: exitnode.Selection{MachineID: "mch_exit1", Alias: "exit-box"}, Selected: true, Browser: browser}
+			return tray.Exit{Selection: exitnode.Selection{MachineID: "mch_exit1", Alias: "exit-box", Workspace: "personal"}, Selected: true, Browser: browser}
 		}
 		snapshot := accountSnapshot(0, map[string]string{})
-		node := localapi.ExitNode{ID: "mch_exit1", Name: "exit-box", Online: browser != "paperboat"}
+		node := localapi.ExitNode{ID: "mch_exit1", Name: "exit-box", Online: browser != "paperboat", Workspaces: []string{"personal"}}
 		snapshot.Account.ExitNodes = []localapi.ExitNode{node}
 		f.observeSnapshot(snapshot)
 		f.readLocal(t.Context())
 		account := *snapshot.Account
-		account.ExitNodes = []localapi.ExitNode{{ID: node.ID, Name: node.Name}}
+		account.ExitNodes = []localapi.ExitNode{{ID: node.ID, Name: node.Name, Workspaces: node.Workspaces}}
 		snapshot.Account = &account
 		f.observeSnapshot(snapshot)
 		if notes := out.notifications(t); len(notes) != 0 {
@@ -1420,27 +1575,167 @@ func TestTrayFeedExitNodeOfflineFromTheStartIsNoNews(t *testing.T) {
 func TestTrayFeedActionsAreSingleFlight(t *testing.T) {
 	f, fake, _ := readyFeed(t)
 	started, release := make(chan struct{}, 2), make(chan struct{})
-	fake.override = func(request adminapi.Request) (bool, adminapi.Response, error) {
-		if request.Op == adminapi.OpOnline {
-			started <- struct{}{}
-			<-release
-			return true, adminapi.Response{OK: true}, nil
-		}
-		return false, adminapi.Response{}, nil
+	fake.pbFn = func([]string) ([]byte, error) {
+		started <- struct{}{}
+		<-release
+		return nil, nil
 	}
 	first := make(chan struct{})
-	go func() { f.do(t.Context(), tray.ActionConnect); close(first) }()
+	go func() { f.do(t.Context(), tray.ActionSignOut); close(first) }()
 	<-started
-	f.do(t.Context(), tray.ActionConnect) // a second click while the first runs returns at once and does nothing
-	f.do(t.Context(), tray.ActionDisconnect)
-	if got := fake.ops(); !slices.Equal(got, []adminapi.Op{adminapi.OpOnline, adminapi.OpOffline}) {
-		t.Fatalf("operations while the first connect runs: %v (the repeated click must not start another; another action may run)", got)
+	f.do(t.Context(), tray.ActionSignOut) // a second click while the first runs returns at once and does nothing
+	f.click(t.Context(), tray.ActionDisconnect)
+	if runs, ops := fake.pbRuns(), fake.ops(); len(runs) != 1 || !slices.Equal(ops, []adminapi.Op{adminapi.OpOffline}) {
+		t.Fatalf("while the first sign-out runs: pb runs %v, operations %v (the repeated click must not start another; another action may run)", runs, ops)
 	}
 	close(release)
 	<-first
-	f.do(t.Context(), tray.ActionConnect) // finished: a new click runs again
-	if n := fake.count(adminapi.OpOnline); n != 2 {
-		t.Fatalf("online ran %d times, want 2 (the first, and one after it finished)", n)
+	f.do(t.Context(), tray.ActionSignOut) // finished: a new click runs again
+	if runs := fake.pbRuns(); len(runs) != 2 {
+		t.Fatalf("sign-out ran %d times, want 2 (the first, and one after it finished)", len(runs))
+	}
+}
+
+// switchRow is the connection row of the last menu the feed sent: its status and whether the switch is on.
+func (s *syncBuffer) switchRow(t *testing.T) string {
+	t.Helper()
+	text := s.menuText(t)
+	line := strings.Split(text, "\n")[1]
+	line, _, _ = strings.Cut(line, "  <")
+	return line
+}
+
+const (
+	rowConnected     = "[switch on] Paperboat  (Connected)"
+	rowConnecting    = "[switch on] Paperboat  (Connecting…)"
+	rowDisconnecting = "[switch off] Paperboat  (Disconnecting…)"
+	rowDisconnected  = "[switch off] Paperboat  (Disconnected)"
+)
+
+// paperboatdSwitch makes the fake paperboatd follow the switch operations, as the real one does.
+func (f *feedFake) paperboatdSwitch(before func(adminapi.Op)) {
+	f.override = func(request adminapi.Request) (bool, adminapi.Response, error) {
+		if request.Op == adminapi.OpOnline || request.Op == adminapi.OpOffline {
+			before(request.Op)
+			f.mu.Lock()
+			f.offline = request.Op == adminapi.OpOffline
+			f.mu.Unlock()
+		}
+		return false, adminapi.Response{}, nil
+	}
+}
+
+// The line follows the switch from the click to the state it asked for, and nothing older moves it back on the way.
+func TestTrayFeedSwitchAndLineMoveTogether(t *testing.T) {
+	f, fake, out := readyFeed(t)
+	expect := func(step, want string) {
+		t.Helper()
+		if got := out.switchRow(t); got != want {
+			t.Fatalf("%s: %s, want %s", step, got, want)
+		}
+	}
+	expect("at first", rowConnected)
+	fake.paperboatdSwitch(func(op adminapi.Op) {
+		if op == adminapi.OpOffline {
+			expect("while it stops", rowDisconnecting)
+			f.readLocal(t.Context()) // still online
+			f.observeSnapshot(localapi.Snapshot{DaemonState: "ready"})
+			expect("after the old state was read again", rowDisconnecting)
+			return
+		}
+		expect("while it starts", rowConnecting)
+	})
+	f.click(t.Context(), tray.ActionDisconnect)
+	expect("stopped", rowDisconnected)
+	f.observeSnapshot(localapi.Snapshot{DaemonState: "ready"}) // sent before the daemon stopped
+	expect("after a late snapshot", rowDisconnected)
+	f.setState(func(s *tray.State) { s.Snapshot = localapi.Snapshot{} }) // its stream ended
+	f.click(t.Context(), tray.ActionConnect)
+	expect("started, the daemon not there yet", rowConnecting)
+	f.observeSnapshot(localapi.Snapshot{DaemonState: "ready"})
+	expect("the daemon answers", rowConnected)
+}
+
+// A status read that began before the click and ends after it says nothing about the connection.
+func TestTrayFeedAStatusReadBeforeTheClickIsOldNews(t *testing.T) {
+	f, fake, out := readyFeed(t)
+	reading, answer, slow := make(chan struct{}), make(chan struct{}), true
+	fake.override = func(request adminapi.Request) (bool, adminapi.Response, error) {
+		fake.mu.Lock()
+		first := slow && request.Op == adminapi.OpStatus
+		if first {
+			slow = false
+		}
+		if request.Op == adminapi.OpOffline {
+			fake.offline = true
+		}
+		fake.mu.Unlock()
+		if first {
+			close(reading)
+			<-answer
+			result, _ := json.Marshal(adminapi.Status{Version: buildinfo.Version, Online: true, HostReady: true})
+			return true, adminapi.Response{OK: true, Result: result}, nil
+		}
+		return false, adminapi.Response{}, nil
+	}
+	read := make(chan struct{})
+	go func() { f.readLocal(t.Context()); close(read) }()
+	<-reading
+	f.click(t.Context(), tray.ActionDisconnect)
+	close(answer)
+	<-read
+	if got := out.switchRow(t); got != rowDisconnected {
+		t.Fatalf("%s, want %s", got, rowDisconnected)
+	}
+}
+
+// Clicks made while a change runs end in the last one, never in two changes at once.
+func TestTrayFeedQuickClicksEndInTheLastOne(t *testing.T) {
+	f, fake, out := readyFeed(t)
+	started, release := make(chan struct{}, 4), make(chan struct{})
+	fake.paperboatdSwitch(func(adminapi.Op) { started <- struct{}{}; <-release })
+	var runs sync.WaitGroup
+	for click, on := range []bool{false, true, false, true, false} {
+		f.wantSwitch(on, click+1)
+		runs.Go(func() { f.do(t.Context(), tray.SwitchAction(on)) })
+		if click == 0 {
+			<-started
+		}
+	}
+	if got := out.switchRow(t); got != rowDisconnecting {
+		t.Fatalf("while the first change runs: %s", got)
+	}
+	close(release)
+	runs.Wait()
+	if got, ops := out.switchRow(t), fake.ops(); got != rowDisconnected || len(ops) != 2 || ops[1] != adminapi.OpOffline {
+		t.Fatalf("%s after %v, want %s after the first and the last change", got, ops, rowDisconnected)
+	}
+	messages := out.messages(t)
+	for i := len(messages) - 1; i >= 0; i-- {
+		if messages[i].Menu != nil {
+			if messages[i].Menu.Click != 5 {
+				t.Fatalf("the last menu knows of click %d, want 5", messages[i].Menu.Click)
+			}
+			return
+		}
+	}
+}
+
+// A failed click puts the switch back and says why.
+func TestTrayFeedAFailedSwitchGoesBackAndSaysWhy(t *testing.T) {
+	f, fake, out := readyFeed(t)
+	fake.override = func(request adminapi.Request) (bool, adminapi.Response, error) {
+		return request.Op == adminapi.OpOffline, adminapi.Response{}, errors.New("paperboatd said no")
+	}
+	f.runSwitch(t.Context()) // nothing clicked: nothing to do
+	f.wantSwitch(false, 1)
+	f.runSwitch(t.Context())
+	if text := out.menuText(t); !strings.Contains(text, "[switch on] Paperboat  (Couldn't disconnect)  <disconnect>\npaperboatd said no  (disabled)\n") {
+		t.Fatalf("menu after the failure:\n%s", text)
+	}
+	f.readLocal(t.Context())
+	if text := out.menuText(t); !strings.Contains(text, "paperboatd said no") {
+		t.Fatalf("the reason was gone at the next read:\n%s", text)
 	}
 }
 
@@ -1506,18 +1801,29 @@ func TestSameLoginUser(t *testing.T) {
 	}
 }
 
-func TestThisTrayMachineIsTheSnapshotsEntryForThisHost(t *testing.T) {
+func TestThisTrayMachineFollowsARename(t *testing.T) {
 	host, err := os.Hostname()
 	if err != nil || host == "" {
 		t.Skip("no host name")
 	}
 	short := strings.SplitN(host, ".", 2)[0]
-	snapshot := localapi.Snapshot{Machines: []localapi.MachineStatus{{Alias: "Other"}, {Alias: strings.ToUpper(short)}}}
-	if got := thisTrayMachine(snapshot); got != strings.ToUpper(short) {
-		t.Fatalf("got %q, want the snapshot's own spelling %q", got, strings.ToUpper(short))
-	}
-	if got := thisTrayMachine(localapi.Snapshot{}); got != short {
-		t.Fatalf("without a snapshot entry got %q, want the short host name %q", got, short)
+	// Another machine carries this host name: only the ID tells which one this is.
+	machines := []localapi.MachineStatus{{ID: "other", Alias: short}, {ID: "own", Alias: "renamed"}}
+	workspace := &localapi.WorkspaceStatus{Machines: map[string]string{"own": "team-name"}}
+	for _, tc := range []struct {
+		ownID     string
+		workspace *localapi.WorkspaceStatus
+		want      string
+	}{
+		{"own", workspace, "team-name"},
+		{"own", &localapi.WorkspaceStatus{}, "renamed"},
+		{"own", nil, "renamed"},
+		{"gone", workspace, short},
+		{"", workspace, short},
+	} {
+		if got := thisTrayMachine(tc.ownID, machines, tc.workspace); got != tc.want {
+			t.Errorf("thisTrayMachine(%q, %+v) = %q, want %q", tc.ownID, tc.workspace, got, tc.want)
+		}
 	}
 }
 

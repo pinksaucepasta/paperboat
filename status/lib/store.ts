@@ -9,7 +9,7 @@ import {
   type State,
   type UnitState,
 } from "./decide.ts"
-import type { Catalog, Impact, Incident, Maintenance, Snapshot, UptimeDay } from "./types.ts"
+import type { Catalog, ComponentSpec, Impact, Incident, Maintenance, Snapshot, UptimeDay } from "./types.ts"
 import { loadInventory, withNodes } from "./nodes.ts"
 import { uptimePercent } from "./uptime.ts"
 import { NO_END_TITLE } from "../src/scripts/model.ts"
@@ -27,6 +27,8 @@ const DAY = 86_400_000
 export const dayOf = (ms: number) => new Date(ms).toISOString().slice(0, 10)
 export const minute = (ms: number) => Math.floor(ms / 60_000) * 60_000
 export const HISTORY_DAYS = 90
+/** How long a gone region's uptime counters are kept. Longer than the longest maintenance window, in which nothing is counted. */
+const REGION_KEEP_MS = 14 * DAY
 const HOUR = 3_600_000
 /** Reports older than this are gone from the page; the rows are deleted by the next hourly prune. */
 const REPORT_KEEP_MS = HOUR
@@ -37,10 +39,23 @@ export const ALERT_KEEP = 1000,
 /** How long a unit with no decision yet may show as "new / collecting data" before it is "delayed": a node that no probe ever reports must still show up. */
 export const NEW_MS = 30 * 60_000
 
-/** A region's row from its nodes' units: all down is major, some down or slow is degraded; a region of only new nodes is new. */
-const regionState = (states: UnitState[]): UnitState => {
+/** The state of several units as one: all down is major, some down or slow is degraded. New units say nothing; only new units is new. */
+const together = (states: UnitState[]): UnitState => {
   const decided = states.filter((s): s is State => s !== "new")
-  return decided.length === 0 ? "new" : decideComponent(decided)
+  return decided.length === 0 && states.length > 0 ? "new" : decideComponent(decided)
+}
+
+/** A component's regions, each under the id its row, its state and its uptime counters are stored by. */
+function regionsOf(c: ComponentSpec) {
+  const regions = new Map<string, { id: string; name: string; units: string[] }>()
+  for (const u of c.units) {
+    if (!u.host) continue
+    const id = `${c.id}:region:${u.host.region}`
+    const r = regions.get(id) ?? { id, name: u.host.region_name, units: [] }
+    r.units.push(u.id)
+    regions.set(id, r)
+  }
+  return [...regions.values()]
 }
 
 /** Every unit's state and since when, as one evaluation left it. */
@@ -235,6 +250,7 @@ export async function evaluate(
         "INSERT INTO unit_state (unit, state, since) VALUES (?, ?, ?) ON CONFLICT(unit) DO UPDATE SET state = excluded.state, since = excluded.since",
       )
       .bind(key, state, now)
+  const live = unitIds(cat) // a node or region that left the inventory, or a device that left PROBE_KEYS, takes its state with it
   for (const comp of cat.components) {
     const states: UnitState[] = []
     for (const unit of comp.units) {
@@ -257,13 +273,20 @@ export async function evaluate(
       if (changed) writes.push(setState(unit.id, unitState))
       decided.set(unit.id, { state: unitState, since: changed ? now : since.get(unit.id)! })
     }
-    // New units say nothing about the component; a component of only new units is itself new.
-    const known = states.filter((s): s is State => s !== "new")
-    const state: UnitState = known.length === 0 && states.length > 0 ? "new" : decideComponent(known)
-    if (prev.get(`comp:${comp.id}`) !== state) writes.push(setState(`comp:${comp.id}`, state))
     // Collecting data is neither up nor down, and announced maintenance is not counted; a window the Worker opened itself is downtime.
-    if (!comp.admin && state !== "new" && !announced.has(comp.id))
-      counted.push([comp.id, own.open && AUTO_COMPONENTS.includes(comp.id) ? "major" : state])
+    const count = (key: string, state: UnitState) => {
+      if (!comp.admin && state !== "new" && !announced.has(comp.id))
+        counted.push([key, own.open && AUTO_COMPONENTS.includes(comp.id) ? "major" : state])
+    }
+    const state = together(states)
+    if (prev.get(`comp:${comp.id}`) !== state) writes.push(setState(`comp:${comp.id}`, state))
+    count(comp.id, state)
+    for (const r of comp.admin ? [] : regionsOf(comp)) {
+      live.add(r.id)
+      const region = together(r.units.map((id) => decided.get(id)!.state))
+      if (prev.get(r.id) !== region) writes.push(setState(r.id, region))
+      count(r.id, region)
+    }
   }
   // The batch is one transaction: the counters and the minute they were counted for move together, so two overlapping runs (or a cron retry) count once between them.
   const thisMinute = minute(now)
@@ -280,7 +303,6 @@ export async function evaluate(
       )
       .bind(String(thisMinute)),
   )
-  const live = unitIds(cat) // a node that left the inventory, or a device that left PROBE_KEYS, takes its unit state with it
   for (const unit of prev.keys())
     if (!unit.startsWith("comp:") && !live.has(unit))
       writes.push(db.prepare("DELETE FROM unit_state WHERE unit = ?").bind(unit))
@@ -305,6 +327,14 @@ export async function evaluate(
           "DELETE FROM kv WHERE (k LIKE 'sub:%' AND k < ?) OR (k LIKE 'idem:%' AND CAST(json_extract(v, '$.ts') AS INTEGER) < ?)",
         )
         .bind(`sub:${dayOf(now - 7 * DAY)}`, now - 86_400_000),
+    )
+    // A region gone from the inventory leaves the page at once; its history goes later, so a node drained for a while keeps it.
+    writes.push(
+      db
+        .prepare(
+          "DELETE FROM uptime_day WHERE component IN (SELECT component FROM uptime_day WHERE component LIKE '%:region:%' GROUP BY component HAVING max(day) < ?)",
+        )
+        .bind(dayOf(now - REGION_KEEP_MS)),
     )
     writes.push(put("pruned_hour", hour))
   }
@@ -410,20 +440,31 @@ export async function buildSnapshot(db: D1Database, now: number, built = Date.no
           device: u.device ?? "",
         })),
       ) // the probe device's units: the admin view only
+  const history = (key: string) => {
+    const mine = days
+      .filter((d) => d.component === key)
+      .map(({ day, up, degraded, down, delayed }) => ({ day, up, degraded, down, delayed }))
+    return { days: mine, uptime: uptimePercent(mine) }
+  }
   const components = cat.components
     .filter((c) => !c.admin)
     .map((c) => {
-      const mine = days
-        .filter((d) => d.component === c.id)
-        .map(({ day, up, degraded, down, delayed }) => ({ day, up, degraded, down, delayed }))
       const comp = state.get(`comp:${c.id}`)
-      const regions = new Map<string, { name: string; states: UnitState[] }>()
-      for (const u of c.units) {
-        if (!u.host) continue
-        hosts.push({ component: c.id, id: u.id, name: u.name ?? u.id, state: stateOf(u.id) })
-        const r = regions.get(u.host.region) ?? { name: u.host.region_name, states: [] }
-        regions.set(u.host.region, { ...r, states: [...r.states, stateOf(u.id)] })
-      }
+      for (const u of c.units)
+        if (u.host) hosts.push({ component: c.id, id: u.id, name: u.name ?? u.id, state: stateOf(u.id) })
+      const regions = regionsOf(c).map((r) => {
+        const region = together(r.units.map(stateOf))
+        const shown = active(c.id) ? ("maintenance" as const) : region
+        const impact = shown === "major" || shown === "degraded" ? c.impact?.[shown] : undefined
+        return {
+          id: r.id,
+          name: r.name,
+          state: shown,
+          since: state.get(r.id)?.since ?? now,
+          ...(impact ? { impact: impact.replaceAll("{region}", r.name) } : {}),
+          ...history(r.id),
+        }
+      }) // one row per region, not per host
       return {
         id: c.id,
         name: c.name,
@@ -432,14 +473,9 @@ export async function buildSnapshot(db: D1Database, now: number, built = Date.no
         since: comp?.since ?? now,
         units: [
           ...c.units.filter((u) => !u.host).map((u) => ({ id: u.id, name: u.name ?? u.id, state: stateOf(u.id) })),
-          ...[...regions].map(([region, r]) => ({
-            id: `${c.id}:region:${region}`,
-            name: r.name,
-            state: regionState(r.states),
-          })), // one row per region, not per host
+          ...regions,
         ],
-        days: mine,
-        uptime: uptimePercent(mine),
+        ...history(c.id),
       }
     })
   const byIncident = new Map<string, Incident["updates"]>()

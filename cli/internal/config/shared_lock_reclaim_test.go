@@ -11,9 +11,8 @@ import (
 	"testing"
 )
 
-// Client wedge 2026-11-25: several waiters found the same dead owner; a late one removed the directory of the waiter
-// that had already reclaimed it (errno 39 and 2 in its owner write), and an owner record of a live process that did
-// not hold the lock stayed behind. local is nil: each waiter stands for its own process.
+// Several waiters may find the same dead owner: a late one must not remove the directory of the
+// waiter that already reclaimed it. local is nil: each waiter stands for its own process.
 func TestSharedLockWaitersReclaimADeadOwnerOnce(t *testing.T) {
 	root := filepath.Join(t.TempDir(), "secure-root")
 	if err := createSharedLockDirectory(root); err != nil {

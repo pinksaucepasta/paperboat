@@ -12,14 +12,42 @@ export const LOAD_FETCHES = 3
 export const RESTORED = ["/access", "/recipes"]
 
 const tab = (...names) => names.map((name) => `/machines/<machine>${name ? "/" + name : ""}`)
-const machineTabs = tab("", "terminals", "tunnels", "services", "files", "environment", "config", "usage", "logs", "recordings")
+const machineTabs = tab(
+  "",
+  "terminals",
+  "tunnels",
+  "services",
+  "files",
+  "environment",
+  "config",
+  "usage",
+  "logs",
+)
 
 // <machine> becomes the paired machine's id. Mirrors console/lib/sections.ts (sections, networkTabs, environmentTabs, machineTabs)
 // plus the settings and account pages of console/app.
 export const ROUTES = [
-  "/", "/terminals", "/files", "/tunnels", "/environment", "/environment/vaults", "/environment/settings", "/config", "/network", "/network/domains", "/network/regions", "/usage", "/logs",
-  "/access?tab=tokens", "/settings/agents", "/team", "/billing", ...RESTORED,
-  "/access/tokens/new", "/account", "/account/delete",
+  "/",
+  "/terminals",
+  "/files",
+  "/tunnels",
+  "/environment",
+  "/environment/vaults",
+  "/environment/settings",
+  "/config",
+  "/network",
+  "/network/domains",
+  "/network/regions",
+  "/usage",
+  "/logs",
+  "/access?tab=tokens",
+  "/access?tab=agents",
+  "/team",
+  "/billing",
+  ...RESTORED,
+  "/access/tokens/new",
+  "/account",
+  "/account/delete",
   ...machineTabs,
 ]
 
@@ -30,7 +58,6 @@ export const REAUTH = ["/account/delete"]
 // console/app pages that are not swept, each with why
 export const NOT_SWEPT = {
   "/machines/[machineId]/[tab]": "its tabs are listed above",
-  "/settings/agents/approvals/[id]": "needs a call an agent asked approval for (console/scripts/check-agents.mjs)",
   "/environment/vaults/[name]": "needs a vault",
   "/network/regions/[region]": "needs a region of the account's own",
   "/tunnels/[id]": "needs a tunnel",
@@ -42,7 +69,14 @@ export const NOT_SWEPT = {
   "/link": "needs a one-time sign-in link",
   "/login": "the sign-in page; the sweep is signed in",
   "/login/provider/[providerId]": "needs a sign-in provider of a self-hosted server",
-  "/auth/maintenance": "only during maintenance (console/scripts tests cover it); without one it goes on to the sign-in",
+  "/login/failed":
+    "only a self-hosted server that cannot start a sign-in leads here (console/lib/outage-report.test.ts)",
+  "/login/team/[team]": "needs a team with a company sign-in (check-company-sign-in)",
+  "/setup": "the page of a team's setup link, for somebody without an account (check-company-sign-in)",
+  "/login/team/[team]/callback": "the way back from a team's company (check-company-sign-in)",
+  "/team/sign-in": "sets up a team's company sign-in (check-company-sign-in)",
+  "/auth/maintenance":
+    "only during maintenance (console/scripts tests cover it); without one it goes on to the sign-in",
   "/terminal/[id]": "a live terminal session (G-10, G-23)",
   "/terminals/[id]": "a live terminal session (G-10, G-23)",
   "/terminals/new": "starts a terminal session (G-10, G-23)",
@@ -50,9 +84,9 @@ export const NOT_SWEPT = {
   "/recipes/[name]": "needs a recipe",
   "/recipes/[name]/edit": "needs a recipe",
   "/access-login": "sign-in of a tunnel's visitor (G-18)",
-  "/auth/phone": "only on a server with its own accounts; the hosted one answers 404",
   "/auth/deleted": "sign-in outcome page (G-01, G-22)",
   "/auth/failed": "sign-in outcome page (G-01, G-22)",
+  "/auth/sign-out-failed": "only a sign-out that could not end the session leads here (console/lib/outage-report.test.ts)",
   "/cli/authorize": "needs a CLI approval code (G-03)",
   "/github/callback": "GitHub redirect target (G-34)",
   "/github/connect": "starts the GitHub connection (G-34)",
@@ -69,11 +103,24 @@ export const POLLS = [
   poll("team-invitations", 60, "lib/requests.ts", "all"),
   poll("teams/:id", 60, "lib/requests.ts", "all"),
   // Presence: 3 s only while it matters and the server does not tell of changes (HELD); 10 s later, 60 s while it does.
-  poll("machines", 3, "lib/presence.ts", [...pickers, "/access/tokens/new", "/tunnels/[id]/inspect", "/tunnels/[id]", "/terminals/[id]", "/terminal/[id]"]),
+  poll("machines", 3, "lib/presence.ts", [
+    ...pickers,
+    "/access/tokens/new",
+    "/tunnels/[id]/inspect",
+    "/tunnels/[id]",
+    "/terminals/[id]",
+    "/terminal/[id]",
+  ]),
   poll("machines", 3, "lib/presence.ts", ["/"]),
   poll("machines/summary", 60, "lib/api.ts", ["/"]),
   poll("machines/running-counts", 30, "lib/api.ts", ["/"]),
-  poll("machines/:id", 3, "lib/presence.ts", [...machineTabs, "/files", "/tunnels/[id]/inspect", "/tunnels/[id]", "/terminals/[id]"]),
+  poll("machines/:id", 3, "lib/presence.ts", [
+    ...machineTabs,
+    "/files",
+    "/tunnels/[id]/inspect",
+    "/tunnels/[id]",
+    "/terminals/[id]",
+  ]),
   poll("machines/:id/network-latency", 120, "lib/api.ts", ["/machines/<machine>"]),
   poll("tunnels", 15, "lib/tunnels.ts", ["/tunnels", "/machines/<machine>/tunnels"]),
   poll("tunnels/:id", 3, "lib/tunnels.ts", ["/tunnels/[id]", "/tunnels/[id]/inspect"]),
@@ -82,6 +129,7 @@ export const POLLS = [
   poll("tunnels/:id", 1, "components/tunnels/new-tunnel.tsx", []), // the create dialog, until it is connected
   poll("tunnels/:id", 1, "components/tunnels/starting.tsx", []), // the create dialog of a temporary tunnel, until routing
   poll("tunnels/:id", 1, "components/tunnels/new-tunnel.tsx", []), // the same for a tunnel
+  poll("tunnels/:id/status", 2, "components/tunnels/trust-certificate.tsx", []), // the create dialog of a device over HTTPS
   poll("selfhost/installations", 10, "lib/network.ts", ["/network/regions"]), // pool servers, once there is a region
   poll("selfhost/servers", 3, "lib/network.ts", ["/network/regions/[region]"]),
   poll("selfhost/joins", 3, "lib/network.ts", []),
@@ -90,7 +138,7 @@ export const POLLS = [
   poll("domains", 5, "lib/workspace-domains.ts", ["/network/domains", "/tunnels/[id]"]), // 60 s unless one is settling
   poll("config-sync/status", 15, "lib/config-sync.ts", ["/config", "/machines/<machine>/config"], 2), // machines that sync + conflicts
   poll("config-sync/status", 60, "components/config/config-sync.tsx", ["/config"]), // machines that don't sync
-  poll("services", 2, "lib/services.ts", []), // only while a published host's ports are checked, as the next one
+  poll("services", 2, "lib/services.ts", ["/", "/machines/<machine>/services"]), // 15 s idle, 2 s while checking/waking
   poll("services/:id/hosts", 2, "lib/services.ts", []),
   poll("machines/:id/discovered", 2, "lib/services.ts", []), // only while a scan runs
   poll("machines/:id/inbox", 30, "lib/files.ts", ["/files", "/machines/<machine>/files"]),
@@ -100,12 +148,22 @@ export const POLLS = [
   poll("terminal-sessions/:id/sharing", 60, "lib/terminal/queries.ts", ["/terminals/[id]"]),
   poll("terminal-sessions/:id/browser-session", 60, "components/terminal/terminal-join.tsx", ["/terminal/[id]"]),
   poll("machine-enrollments/:id", 2, "lib/enrollment.ts", []), // the Add machine dialog
+  poll("mcp-clients", 3, "components/access/agent-connect.tsx", []), // the dialog that connects an agent, until it is there
   poll("billing/workspaces/personal", 2, "components/billing/billing-page.tsx", []), // /billing?checkout=done, 60 s
   poll("workspaces", 2, "components/team/team-page.tsx", []), // /team?created=, 60 s
+  poll("auth/teams/:id", 3, "lib/team-sign-in.ts", []), // /login/team/<team>, while the team adds the person
+  poll("activity", 15, "lib/logs.ts", ["/logs", "/machines/<machine>/logs"]),
+  poll("flows", 15, "lib/logs.ts", ["/logs", "/machines/<machine>/logs"]),
+  poll("teams/:id/audit-streams", 15, "lib/audit-streams.ts", ["/logs"]),
+  poll("teams/:id/recordings", 3, "lib/recordings.ts", [
+    "/terminals",
+    "/machines/<machine>/terminals",
+  ]), // 15 s idle, 3 s while recording
+  poll("announcements", 300, "lib/announcements.ts", "all"),
   poll("inspector/credentials/:id/renew", 15, "lib/inspector/channel.ts", ["/tunnels/[id]/inspect"]),
 ]
 // timers that make no HTTP request; request-files.tsx asks the sender's machine over the page's encrypted channel
-export const NOT_HTTP = ["lib/inspector/feed.ts", "components/files/request-files.tsx"]
+export const NOT_HTTP = ["lib/inspector/feed.ts", "components/files/request-files.tsx", "lib/envvault/crypto.ts"]
 // Requests the server holds until something changes (lib/presence-live.ts), at most `seconds`: one after the other, not a poll.
 export const HELD = { "/api/v1/machines/events": 25 }
 
@@ -120,8 +178,12 @@ export function judgeIdle(counted, route, seconds) {
   for (const [key, count] of merged) {
     const polls = here.filter((entry) => entry.path === key)
     const held = HELD[key] ? Math.ceil(seconds / HELD[key]) : 0
-    const allowed = LOAD_FETCHES + held + polls.reduce((sum, entry) => sum + entry.n * Math.floor(seconds / entry.every), 0)
-    if (count > allowed) problems.push(`${key} was requested ${count} times in ${Math.round(seconds)}s, at most ${allowed} (${polls.length ? `polled every ${polls.map((entry) => entry.every).join("s and every ")}s` : "not a poll"}) on ${route}`)
+    const allowed =
+      LOAD_FETCHES + held + polls.reduce((sum, entry) => sum + entry.n * Math.floor(seconds / entry.every), 0)
+    if (count > allowed)
+      problems.push(
+        `${key} was requested ${count} times in ${Math.round(seconds)}s, at most ${allowed} (${polls.length ? `polled every ${polls.map((entry) => entry.every).join("s and every ")}s` : "not a poll"}) on ${route}`,
+      )
   }
   return problems
 }

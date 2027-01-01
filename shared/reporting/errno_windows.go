@@ -2,17 +2,28 @@
 
 package reporting
 
-import "syscall"
+import (
+	"syscall"
 
-// platformErrnoCause names the native errnos that only this platform has.
+	"golang.org/x/sys/windows"
+)
+
+// platformErrnoCause names the native errnos that only this platform has. Windows reports network failures under its own
+// numbers, not as syscall.ECONNREFUSED and the like.
 func platformErrnoCause(value syscall.Errno) string {
-	// WSAEACCES: a firewall or security product refused the socket. It is not fs.ErrPermission (GO-50).
-	if value == syscall.Errno(10013) {
+	switch value {
+	case windows.WSAEACCES: // a firewall or security product refused the socket. It is not fs.ErrPermission (GO-50)
 		return "permission_denied"
-	}
-	// WSAECONNRESET: the peer reset the connection. Windows reports it under its own number, not syscall.ECONNRESET.
-	if value == syscall.Errno(10054) {
+	case windows.WSAECONNREFUSED:
+		return "connection_refused"
+	case windows.WSAECONNRESET:
 		return "connection_reset"
+	case windows.WSAEHOSTUNREACH, windows.WSAENETUNREACH:
+		return "network_unreachable"
+	case windows.WSAETIMEDOUT:
+		return "network_timeout"
+	case windows.WSAEADDRINUSE:
+		return "address_in_use"
 	}
 	return "system_error"
 }

@@ -920,7 +920,7 @@ WHERE machine.id = $1
   AND machine.installation_generation = $3
   AND machine.state NOT IN ('revoked', 'deleted')
   AND machine.deleted_at IS NULL
-  AND owner.status = 'active'
+  AND (owner.status = 'active' OR machine.owner_team_id IS NOT NULL)
 FOR NO KEY UPDATE OF machine
 FOR SHARE OF owner
 `
@@ -961,6 +961,47 @@ type ResolveMachineSSHManagementAuthorityForUpdateParams struct {
 
 func (q *Queries) ResolveMachineSSHManagementAuthorityForUpdate(ctx context.Context, arg ResolveMachineSSHManagementAuthorityForUpdateParams) (string, error) {
 	row := q.db.QueryRow(ctx, resolveMachineSSHManagementAuthorityForUpdate, arg.MachineID, arg.MachineGeneration, arg.UserID)
+	var id string
+	err := row.Scan(&id)
+	return id, err
+}
+
+const resolveMachineSSHPortAuthority = `-- name: ResolveMachineSSHPortAuthority :one
+SELECT m.id FROM user_machines m WHERE m.id=$1
+AND m.installation_generation=$2
+AND machine_upkeep_allowed($3,m.id)
+AND m.state NOT IN ('revoked','disconnected','deleted')
+`
+
+type ResolveMachineSSHPortAuthorityParams struct {
+	MachineID         string
+	MachineGeneration int64
+	UserID            string
+}
+
+// ResolveMachineSSHPortAuthorityForUpdate without the lock: whoever may change the SSH port reads it, also without managed_ssh.
+func (q *Queries) ResolveMachineSSHPortAuthority(ctx context.Context, arg ResolveMachineSSHPortAuthorityParams) (string, error) {
+	row := q.db.QueryRow(ctx, resolveMachineSSHPortAuthority, arg.MachineID, arg.MachineGeneration, arg.UserID)
+	var id string
+	err := row.Scan(&id)
+	return id, err
+}
+
+const resolveMachineSSHPortAuthorityForUpdate = `-- name: ResolveMachineSSHPortAuthorityForUpdate :one
+SELECT m.id FROM user_machines m WHERE m.id=$1
+AND m.installation_generation=$2
+AND machine_upkeep_allowed($3,m.id)
+AND m.state NOT IN ('revoked','disconnected','deleted') FOR UPDATE
+`
+
+type ResolveMachineSSHPortAuthorityForUpdateParams struct {
+	MachineID         string
+	MachineGeneration int64
+	UserID            string
+}
+
+func (q *Queries) ResolveMachineSSHPortAuthorityForUpdate(ctx context.Context, arg ResolveMachineSSHPortAuthorityForUpdateParams) (string, error) {
+	row := q.db.QueryRow(ctx, resolveMachineSSHPortAuthorityForUpdate, arg.MachineID, arg.MachineGeneration, arg.UserID)
 	var id string
 	err := row.Scan(&id)
 	return id, err

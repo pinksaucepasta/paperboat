@@ -258,7 +258,7 @@ func TestManagedSSHKeyReconcilerActivatesPromotedHostWithoutRestart(t *testing.T
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = service.Shutdown(context.Background()) })
-	// C066 (A): while the new host-key set is pending, the client keys stay, so pb ssh works right after
+	// While the new host-key set is pending, the client keys stay, so pb ssh works right after
 	// trust-host; the host is not ready until the set is promoted.
 	path := filepath.Join(home, ".ssh", "authorized_keys")
 	initial, err := os.ReadFile(path)
@@ -277,8 +277,7 @@ func TestManagedSSHKeyReconcilerActivatesPromotedHostWithoutRestart(t *testing.T
 	}
 }
 
-// C066 (A), hard condition: a client key the server revokes while a host-key set is pending leaves at once;
-// the pending set never keeps a key the server no longer lists.
+// A client key the server revokes while a host-key set is pending leaves at once.
 func TestPendingHostKeySetStillAppliesClientKeyRevocation(t *testing.T) {
 	kept, revoked := managedSSHTestPublicKey(t), managedSSHTestPublicKey(t)
 	home := managedSSHRuntimeTestHome(t)
@@ -332,7 +331,7 @@ func TestManagedSSHKeyReconcilerFailsClosedWhenAuthorityRefreshFails(t *testing.
 	}
 }
 
-// F5-08: while Paperboat is unreachable (503, timeouts), the last verified managed keys stay in place.
+// While Paperboat is unreachable (503, timeouts), the last verified managed keys stay.
 func TestManagedSSHKeyReconcilerKeepsKeysWhileAuthorityIsUnreachable(t *testing.T) {
 	key := managedSSHTestPublicKey(t)
 	home := managedSSHRuntimeTestHome(t)
@@ -368,7 +367,7 @@ func TestManagedSSHKeyReconcilerReportsTypedInitialAuthorityFailure(t *testing.T
 	}
 }
 
-// F5-08: a stop (restart, update) keeps the last verified keys; only turning managed SSH off removes them.
+// A stop (restart, update) keeps the last verified keys; only turning managed SSH off removes them.
 func TestManagedSSHKeyReconcilerKeepsManagedKeysOnShutdown(t *testing.T) {
 	key := managedSSHTestPublicKey(t)
 	home := managedSSHRuntimeTestHome(t)

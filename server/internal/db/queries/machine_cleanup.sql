@@ -13,12 +13,13 @@ WHERE client_session.id = sqlc.arg(target_cli_session_id)
     SELECT 1
     FROM user_machines AS machine
     WHERE machine.id = sqlc.arg(target_machine_id)
-      AND machine.user_id = sqlc.arg(target_user_id)
+      AND (machine.user_id = sqlc.arg(target_user_id) OR machine.owner_team_id IS NOT NULL AND machine_management_allowed(sqlc.arg(target_user_id), machine.id))
       AND machine.deleted_at IS NULL
       AND machine.revoked_at IS NULL
       AND machine.state NOT IN ('revoked', 'disconnected')
   );
 
+-- Every sign-in bound to the machine, whoever's: an admin who set up a team's machine is signed in on it.
 -- name: RevokeCLIClientSessionsForUserMachine :execrows
 UPDATE cli_client_sessions AS client_session
 SET state = 'revoked',
@@ -26,7 +27,6 @@ SET state = 'revoked',
     revocation_reason = coalesce(client_session.revocation_reason, sqlc.arg(revocation_cause)),
     version = client_session.version + 1
 WHERE client_session.user_machine_id = sqlc.arg(target_machine_id)
-  AND client_session.user_id = sqlc.arg(target_user_id)
   AND client_session.state = 'active';
 
 -- Keep token revocation explicit even though the session state trigger also
@@ -38,7 +38,6 @@ SET revoked_at = coalesce(access_token.revoked_at, sqlc.arg(revocation_time))
 FROM cli_client_sessions AS client_session
 WHERE access_token.cli_client_session_id = client_session.id
   AND client_session.user_machine_id = sqlc.arg(target_machine_id)
-  AND client_session.user_id = sqlc.arg(target_user_id)
   AND access_token.revoked_at IS NULL;
 
 -- name: RevokeCLIClientRefreshTokensForUserMachine :execrows
@@ -48,7 +47,6 @@ SET state = 'revoked',
 FROM cli_client_sessions AS client_session
 WHERE refresh_token.cli_client_session_id = client_session.id
   AND client_session.user_machine_id = sqlc.arg(target_machine_id)
-  AND client_session.user_id = sqlc.arg(target_user_id)
   AND refresh_token.state <> 'revoked';
 
 -- A key is the trust root for a machine's peer certificates. Revoke it before
@@ -59,58 +57,47 @@ UPDATE account_e2ee_keys AS trusted_key
 SET revoked_at = coalesce(trusted_key.revoked_at, sqlc.arg(revocation_time)),
     revocation_reason = coalesce(trusted_key.revocation_reason, 'machine_removed'),
     updated_at = sqlc.arg(revocation_time)
-WHERE trusted_key.user_id = sqlc.arg(target_user_id)
-  AND trusted_key.revoked_at IS NULL
+WHERE trusted_key.revoked_at IS NULL
   AND (
     trusted_key.user_machine_id = sqlc.arg(target_machine_id)
     OR trusted_key.cli_client_session_id IN (
       SELECT client_session.id
       FROM cli_client_sessions AS client_session
       WHERE client_session.user_machine_id = sqlc.arg(target_machine_id)
-        AND client_session.user_id = sqlc.arg(target_user_id)
     )
   );
 
--- Revoke all peer authority owned by the machine and its enrollment-created
--- CLI sessions. Endpoint certificate rows remain as revocation tombstones for
+-- Revoke all peer authority owned by the machine and the CLI sessions signed in
+-- on it, whoever's. Endpoint certificate rows remain as revocation tombstones for
 -- audit and anti-replay; no active certificate survives this fence.
 -- name: RevokeUserMachinePeerAuthority :execrows
 WITH target_machine AS (
-  SELECT machine.id, machine.user_id, machine.environment_id
+  SELECT machine.id, machine.user_id
   FROM user_machines AS machine
   WHERE machine.id = sqlc.arg(target_machine_id)
-    AND machine.user_id = sqlc.arg(target_user_id)
   FOR UPDATE
-), machine_cli_sessions AS (
-  SELECT client_session.id
+), endpoints AS (
+  SELECT id, user_id FROM target_machine
+  UNION
+  SELECT client_session.id, client_session.user_id
   FROM cli_client_sessions AS client_session
   JOIN target_machine ON target_machine.id = client_session.user_machine_id
-  WHERE client_session.user_id = target_machine.user_id
 ), revoked_enrollment_requests AS (
   UPDATE peer_endpoint_enrollment_requests AS enrollment_request
   SET state = 'revoked'
-  FROM target_machine
-  WHERE enrollment_request.user_id = target_machine.user_id
+  FROM endpoints
+  WHERE enrollment_request.user_id = endpoints.user_id
+    AND enrollment_request.endpoint_id = endpoints.id
     AND enrollment_request.state = 'pending'
-    AND (
-      enrollment_request.endpoint_id = target_machine.id
-      OR enrollment_request.endpoint_id IN (SELECT id FROM machine_cli_sessions)
-    )
   RETURNING 1
 ), revoked_certificates AS (
   UPDATE peer_endpoint_certificates AS certificate
-  SET revoked_at = coalesce(certificate.revoked_at, sqlc.arg(revocation_time)),
-      revocation_reason = CASE
-        WHEN certificate.revoked_at IS NULL THEN 'endpoint_removed'
-        ELSE certificate.revocation_reason
-      END
-  FROM target_machine
-  WHERE certificate.user_id = target_machine.user_id
+  SET revoked_at = sqlc.arg(revocation_time),
+      revocation_reason = 'endpoint_removed'
+  FROM endpoints
+  WHERE certificate.user_id = endpoints.user_id
+    AND certificate.endpoint_id = endpoints.id
     AND certificate.revoked_at IS NULL
-    AND (
-      certificate.endpoint_id = target_machine.id
-      OR certificate.endpoint_id IN (SELECT id FROM machine_cli_sessions)
-    )
   RETURNING 1
 )
 SELECT count(*)::bigint FROM revoked_certificates;
@@ -147,7 +134,6 @@ SET state = 'expired'
 FROM cli_client_sessions AS client_session
 WHERE upload_intent.cli_client_session_id = client_session.id
   AND client_session.user_machine_id = sqlc.arg(target_machine_id)
-  AND client_session.user_id = sqlc.arg(target_user_id)
   AND upload_intent.state = 'pending';
 
 -- Each of the following statements is intentionally separate. The managed
@@ -165,8 +151,7 @@ WHERE renewal.machine_id = sqlc.arg(target_machine_id);
 
 -- name: DeleteUserMachineTransferDestinationDefault :execrows
 DELETE FROM user_transfer_destination_defaults AS destination_default
-WHERE destination_default.user_id = sqlc.arg(target_user_id)
-  AND destination_default.machine_id = sqlc.arg(target_machine_id);
+WHERE destination_default.machine_id = sqlc.arg(target_machine_id);
 
 -- name: ClearUserMachineTerminalTransferDestinationsForMachine :execrows
 UPDATE user_machine_terminal_sessions AS terminal_session

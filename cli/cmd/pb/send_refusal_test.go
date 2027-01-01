@@ -11,7 +11,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/filetransfer"
 )
 
-// F6-05: sending to an offline computer is refused before anything is sent.
+// Sending to an offline computer is refused before anything is sent.
 func TestSendRefusalsReportNothingChanged(t *testing.T) {
 	cases := map[string]struct {
 		err        error
@@ -29,7 +29,25 @@ func TestSendRefusalsReportNothingChanged(t *testing.T) {
 	}
 }
 
-// F6-05: a send over a transfer limit says which limit and by how much, and that nothing was sent.
+// What the policy or the machine refuses is said as it is, never as Paperboat being unavailable.
+func TestRefusalsPbKnowsItselfAreSaid(t *testing.T) {
+	var noReceive, policyOff, noTerminal api.UserMachine
+	policyOff.Capabilities.FileReceive.Configured = true
+	policyOff.Permissions = []string{}
+	for want, err := range map[string]error{
+		"not configured to receive files":                                        destinationRefusal(noReceive, ""),
+		"The access policy does not let you send files to this machine":          destinationRefusal(policyOff, ""),
+		"This machine is not configured to host terminals":                       terminalHostError(noTerminal),
+		"Only the team's owner can turn on team variables. Nothing was changed.": errNotTeamOwner,
+	} {
+		message := commandFailureMessage(err, classifyCommandFailure(err))
+		if !strings.Contains(message, want) || strings.Contains(message, "temporarily unavailable") {
+			t.Errorf("%v is said as %q, want %q", err, message, want)
+		}
+	}
+}
+
+// A send over a transfer limit says which limit and by how much, and that nothing was sent.
 func TestSendOverTheTransferLimitsIsACodedRefusal(t *testing.T) {
 	paths := make([]string, 12)
 	for i := range paths {
@@ -61,19 +79,19 @@ func TestSendOverTheTransferLimitsIsACodedRefusal(t *testing.T) {
 	}
 }
 
-// F12-06: a team change while the team is suspended names the suspension in text and JSON.
+// A team change while the team is suspended directs the user to support in text and JSON.
 func TestTeamSuspendedRefusalNamesTheSuspension(t *testing.T) {
 	err := &api.APIError{Status: http.StatusConflict, Code: "team_suspended"}
 	failure := classifyCommandFailure(err)
 	message := commandFailureMessage(err, failure)
 	result := classifyCLIJSONError(err)
-	if !strings.Contains(message, "This team is suspended") || strings.Contains(message, "Refresh it") ||
-		result.Code != "team_suspended" || result.Category != "conflict" || result.StateChanged != false || !strings.Contains(result.Message, "suspended") {
+	if message != "This team is suspended. Contact support." || strings.Contains(message, "Refresh it") ||
+		result.Code != "team_suspended" || result.Category != "conflict" || result.StateChanged != false || result.Message != message {
 		t.Fatalf("message=%q json=%+v", message, result)
 	}
 }
 
-// F6-05: a receiver whose disk is full refuses at once and the sender names it, in text and JSON.
+// A receiver whose disk is full refuses at once and the sender names it, in text and JSON.
 func TestSendToAFullDiskNamesTheComputerAndStopsRetrying(t *testing.T) {
 	remote := &filetransfer.Error{Code: "insufficient_storage", StatusCode: http.StatusInsufficientStorage, NeededBytes: 20 << 20, FreeBytes: 4 << 20}
 	err := destinationStorageFull("laptop", fmt.Errorf("send batch: %w", remote))
@@ -99,7 +117,7 @@ func TestSendToAFullDiskNamesTheComputerAndStopsRetrying(t *testing.T) {
 	}
 }
 
-// F6-05: a team policy stricter than the CLI default is reported as the limit that was exceeded.
+// A team policy stricter than the CLI default is reported as the limit that was exceeded.
 func TestServerTransferLimitNamesTheExceededLimit(t *testing.T) {
 	refusal := &api.APIError{Status: http.StatusRequestEntityTooLarge, Code: "file_transfer_limit_exceeded", Details: map[string]any{"max_batch_files": float64(2)}}
 	sources := []filetransfer.Source{{Basename: "a", Reader: strings.NewReader("x")}, {Basename: "b", Reader: strings.NewReader("x")}, {Basename: "c", Reader: strings.NewReader("x")}}
@@ -121,7 +139,7 @@ func TestSendWithoutADestinationNamesTheFlag(t *testing.T) {
 	}
 }
 
-// X-37: a receiver whose Inbox file system cannot hold the file refuses at once and the sender names the limit, in text and JSON.
+// A receiver whose Inbox file system cannot hold the file refuses at once and the sender names the limit, in text and JSON.
 func TestSendOfAFileTheInboxFileSystemCannotHoldNamesTheLimit(t *testing.T) {
 	remote := &filetransfer.Error{Code: "file_too_large", StatusCode: http.StatusRequestEntityTooLarge, FileBytes: 4500000000, FileLimit: 1<<32 - 1, FileSystem: "FAT"}
 	err := destinationFileTooLarge("usb-laptop", fmt.Errorf("send batch: %w", remote))
@@ -142,7 +160,7 @@ func TestSendOfAFileTheInboxFileSystemCannotHoldNamesTheLimit(t *testing.T) {
 	}
 }
 
-// X-37: a receiver that cannot write its Inbox for a reason other than room says what its operating system said, in text and JSON.
+// A receiver that cannot write its Inbox for a reason other than room says what its operating system said, in text and JSON.
 func TestSendToAnInboxTheReceiverCannotWriteNamesTheOSError(t *testing.T) {
 	remote := &filetransfer.Error{Code: "storage_unavailable", StatusCode: http.StatusInsufficientStorage, OSError: "read-only file system"}
 	err := destinationStorageFull("usb-laptop", fmt.Errorf("send batch: %w", remote))

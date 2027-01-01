@@ -9,8 +9,7 @@ import (
 	"github.com/spf13/cobra"
 )
 
-// accountCobraCommand groups account commands. Deleting an account is console-only (user decision
-// 2026-10-23): pb only shows where to do it.
+// accountCobraCommand groups account commands. Deleting an account is console-only: pb only shows where to do it.
 func accountCobraCommand() *cobra.Command {
 	account := &cobra.Command{Use: "account", Short: "Manage your Paperboat account", Long: "Commands for your Paperboat account itself, as opposed to its machines, teams or sessions. Deleting the account removes everything it owns and is done only in the Paperboat console, where you confirm it with your email; `pb account delete` prints the link.", Args: commandArgs(cobra.NoArgs)}
 	account.AddCommand(accountDeleteCommand(), accountBucketCommand())

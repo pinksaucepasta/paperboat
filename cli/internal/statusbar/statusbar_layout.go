@@ -10,11 +10,8 @@ import (
 )
 
 func (b *Bar) textLocked() string {
-	project, session, connection := b.identityLocked()
-	if b.privacy {
-		project, session = "private", "session"
-	}
-	identity := " " + project + " / " + session + " / " + connection
+	computer, terminal, connection := b.identityLocked()
+	identity := " " + computer + " / " + terminal + " / " + connection
 	if failure := b.currentFailureLocked(); failure != "" {
 		return identity + " / " + failure + " "
 	}
@@ -24,23 +21,23 @@ func (b *Bar) textLocked() string {
 	return identity + " "
 }
 
-func (b *Bar) identityLocked() (project, session, connection string) {
-	project, session, connection = b.project, b.session, b.connection
-	if project == "" {
-		project = "project"
+func (b *Bar) identityLocked() (computer, terminal, connection string) {
+	computer, terminal, connection = b.computer, b.terminal, b.connection
+	if computer == "" {
+		computer = "computer"
 	}
-	if session == "" {
-		session = "default"
+	if terminal == "" {
+		terminal = "default"
 	}
 	if connection == "" {
 		connection = "connecting"
 	}
-	return project, session, connection
+	return computer, terminal, connection
 }
 
 func (b *Bar) layoutLocked(width int) string {
 	layout := Layout{Left: append([]string(nil), b.layout.Left...), Center: append([]string(nil), b.layout.Center...), Right: append([]string(nil), b.layout.Right...)}
-	for _, disposable := range []string{"storage", "credits", "config_sync", "session", "project"} {
+	for _, disposable := range []string{"terminal", "computer"} {
 		left, center, right := b.layoutRegionsLocked(layout)
 		if ansi.StringWidth(left)+ansi.StringWidth(center)+ansi.StringWidth(right)+4 <= width {
 			break
@@ -89,9 +86,6 @@ func (b *Bar) layoutRegionsLocked(layout Layout) (left, center, right string) {
 	if b.transport != "" {
 		right = joinWidgets(right, b.semanticLocked(b.transport, "accent"))
 	}
-	if activity := b.activityLocked(); activity != "" && !containsWidget(layout.Left, "activity") && !containsWidget(layout.Center, "activity") && !containsWidget(layout.Right, "activity") {
-		center = joinWidgets(center, activity)
-	}
 	return left, center, right
 }
 
@@ -116,18 +110,12 @@ func (b *Bar) regionLocked(widgets []string) string {
 }
 
 func (b *Bar) widgetLocked(widget string) string {
-	project, session, connection := b.identityLocked()
+	computer, terminal, connection := b.identityLocked()
 	switch widget {
-	case "project":
-		if b.privacy {
-			return ""
-		}
-		return b.semanticLocked(project, "accent")
-	case "session":
-		if b.privacy {
-			return ""
-		}
-		return session
+	case "computer":
+		return b.semanticLocked(computer, "accent")
+	case "terminal":
+		return terminal
 	case "connection":
 		semantic := "accent"
 		if connection == "failed" || connection == "disconnected" {
@@ -138,21 +126,6 @@ func (b *Bar) widgetLocked(widget string) string {
 		return b.semanticLocked(connection, semantic)
 	case "activity":
 		return b.activityLocked()
-	case "config_sync":
-		if b.configSync == "" {
-			return ""
-		}
-		return "sync " + b.configSync
-	case "credits":
-		if b.privacy || b.credits == "" {
-			return ""
-		}
-		return "credits " + b.credits
-	case "storage":
-		if b.privacy || b.storage == "" {
-			return ""
-		}
-		return "storage " + b.storage
 	default:
 		return ""
 	}
@@ -172,7 +145,7 @@ func (b *Bar) activityLocked() string {
 }
 
 func (b *Bar) barStyleLocked() (style, restore string) {
-	if b.noColor || b.theme == ThemeMono || (b.theme == ThemeTerminal && !b.hasColorOverridesLocked()) || b.appSGROverflow {
+	if b.noColor || (b.theme == ThemeTerminal && !b.hasColorOverridesLocked()) || b.appSGROverflow {
 		if !b.appSGROverflow { // reverse video alone takes the application's colours (vim's green mode bar): start from the default ones
 			return "\x1b[0m\x1b[7m", "\x1b[0m" + string(b.appSGR)
 		}
@@ -208,7 +181,7 @@ func (b *Bar) baseStyleLocked() string {
 }
 
 func (b *Bar) semanticLocked(value, semantic string) string {
-	if value == "" || b.noColor || b.theme == ThemeMono || (b.theme == ThemeTerminal && !b.hasColorOverridesLocked()) {
+	if value == "" || b.noColor || (b.theme == ThemeTerminal && !b.hasColorOverridesLocked()) {
 		return value
 	}
 	color := ""
@@ -273,15 +246,6 @@ func colorSequence(value string, background bool) string {
 		}
 	}
 	return ""
-}
-
-func containsWidget(widgets []string, wanted string) bool {
-	for _, widget := range widgets {
-		if widget == wanted {
-			return true
-		}
-	}
-	return false
 }
 
 func joinWidgets(parts ...string) string {

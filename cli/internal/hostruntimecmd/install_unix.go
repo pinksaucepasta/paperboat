@@ -2,12 +2,10 @@
 
 package hostruntimecmd
 
-// The CLI side of the one-service install and uninstall on Linux and macOS (L9 P5). A non-root `pb install` runs
-// the privileged step `sudo pb __runtime-service install` with a bounded JSON request on stdin; a root `pb install`
-// runs hostinstall.InstallService in process. The step copies pb to /usr/lib/paperboat/pb (linked from
-// /usr/local/bin/pb), records the login user (the sudo caller), writes the one unit, starts it and waits for
-// paperboatd to report the host child ready, under the installer's live step (spinner + elapsed). Without a service manager (a container) only the binary is installed:
-// `pb daemon --foreground` is the container's main command.
+// The CLI side of the one-service install and uninstall on Linux and macOS. A non-root `pb install`
+// runs `sudo pb __runtime-service install` with a bounded JSON request on stdin; a root one runs
+// hostinstall.InstallService in process. It waits for paperboatd to report the host child ready.
+// Without a service manager only the binary is installed; `pb daemon --foreground` is the main command.
 
 import (
 	"bytes"
@@ -115,13 +113,14 @@ func installService(ctx context.Context, executable string, source installsource
 var installHostService = hostinstall.InstallService
 var uninstallHostService = hostinstall.Uninstall
 
-// installServiceAsRoot is the root step: the one-unit install, then the manuals (best effort, as before).
+// installServiceAsRoot is the root step: the one-unit install, then the manuals (best effort).
 func installServiceAsRoot(ctx context.Context, request hostinstall.ServiceRequest) error {
 	syscall.Umask(0o022)
 	if err := installHostService(ctx, request, nil); err != nil {
 		return err
 	}
-	if err := installSystemManuals(hostinstall.ManualDirectory); err != nil {
+	// Homebrew leaves /usr/local/share writable by others on many Macs: nothing the user has to act on.
+	if err := installSystemManuals(hostinstall.ManualDirectory); err != nil && !errors.Is(err, errUnsafeManualDirectory) {
 		fmt.Fprintln(os.Stderr, "Paperboat is installed, but its manuals could not be installed:", err)
 	}
 	return nil
@@ -244,13 +243,10 @@ var (
 	systemdRunVersion = func() string { out, _ := exec.Command(systemdRun, "--version").Output(); return string(out) }
 )
 
-// detachedLauncher runs the Linux install step as a transient systemd service (Tailscale's clientupdate does the
-// same, clientupdate.go systemd-run --wait --pipe --collect). Under sudo the step is in sudo's terminal session:
-// closing the terminal makes sudo-rs kill it about 3 s later even with every signal ignored (device check 11-27,
-// sudo-rs 0.2.13), leaving a half install. As a service of PID 1 it finishes whatever happens to pb, sudo or the
-// terminal; --wait and --pipe keep its input, output and exit status, and KillMode=process leaves what it started
-// running. macOS needs none: its sudo never kills a child that ignores the hangup (runServiceCommand ignores it).
-// Without a booted systemd 236+ (--collect) the step stays a plain child.
+// detachedLauncher runs the Linux install step as a transient systemd service. Under sudo, closing the
+// terminal can make sudo kill the step even with signals ignored, leaving a half install; as a service
+// of PID 1 it finishes, with --wait and --pipe keeping input, output and exit status. macOS needs none.
+// Without a booted systemd 236+ the step stays a plain child.
 func detachedLauncher(arguments []string) []string {
 	if runtime.GOOS != "linux" || len(arguments) != 2 || arguments[0] != "__runtime-service" || arguments[1] != "install" {
 		return nil
@@ -293,9 +289,8 @@ func runServiceCommand(ctx context.Context, args []string, stdin io.Reader, _, _
 	defer cancel()
 	switch args[0] {
 	case "install":
-		// A half-done install must not end with the terminal: Ctrl-C, a hangup or a terminate sudo relays are
-		// ignored, and writes to pb's closed output return EPIPE instead of killing the step (Tailscale ignores
-		// SIGPIPE the same way, tailscaled.go). Its own bound above still ends it.
+		// A half-done install must not end with the terminal: interrupt, hangup and terminate are ignored, and
+		// writes to closed output return EPIPE instead of killing the step. Its own bound still ends it.
 		if !testing.Testing() { // tests run this step in-process: the test binary keeps its signals
 			signal.Ignore(syscall.SIGHUP, syscall.SIGINT, syscall.SIGTERM, syscall.SIGPIPE)
 		}

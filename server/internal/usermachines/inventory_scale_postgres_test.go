@@ -12,14 +12,14 @@ import (
 )
 
 // An inventory page loads its machines and their access description in a fixed number of queries, whatever the
-// page size: 100 machines (a third of them revoked/offline, as a long-lived test account collects) list well under
-// 300 ms. The per-machine Get it used to run per row took seconds.
+// page size: 100 machines (a third of them revoked/offline, as a long-lived account collects) list well under
+// 300 ms.
 //
-// A latency budget: tools/ci-job.sh runs it alone (PAPERBOAT_PERF_TESTS=1, no -race, no neighbour packages), and
+// A latency budget: tools/ci/job.sh runs it alone (PAPERBOAT_PERF_TESTS=1, no -race, no neighbour packages), and
 // it skips in the main test step.
 func TestMachineInventoryListsAHundredMachinesWithoutPerRowQueriesOnPostgres(t *testing.T) {
 	if os.Getenv("PAPERBOAT_PERF_TESTS") == "" {
-		t.Skip("set PAPERBOAT_PERF_TESTS=1 (tools/ci-job.sh runs it serially, without -race, beside no other package)")
+		t.Skip("set PAPERBOAT_PERF_TESTS=1 (tools/ci/job.sh runs it serially, without -race, beside no other package)")
 	}
 	store := testStore(t)
 	ctx := t.Context()
@@ -78,9 +78,8 @@ func TestMachineInventoryListsAHundredMachinesWithoutPerRowQueriesOnPostgres(t *
 			t.Fatalf("machine %s lost its access description: manage=%v permissions=%v ip=%q", item.ID, item.CanManage, item.Permissions, item.AssignedIP)
 		}
 	}
-	// A team-scoped list takes its candidates from that team only: the account's 100 personal machines ran six
-	// team access functions each there, 4.5-7 s per team list on production (2026-11-16), and every daemon lists
-	// each of its teams on every refresh.
+	// A team-scoped list takes its candidates from that team only: every daemon lists each of its teams on every
+	// refresh, so the account's personal machines must not go through the team access functions there.
 	team := "inv-scale-team-" + suffix
 	t.Cleanup(func() {
 		for _, q := range []string{`DELETE FROM paperboat.billing_workspaces WHERE team_id=$1`, `DELETE FROM paperboat.team_members WHERE team_id=$1`, `DELETE FROM paperboat.teams WHERE team_id=$1`} {
@@ -108,9 +107,8 @@ func TestMachineInventoryListsAHundredMachinesWithoutPerRowQueriesOnPostgres(t *
 	}
 }
 
-// An unscoped list costs what the account's own candidates cost, not what every machine in the database costs: the
-// planner once ran the access functions on every machine before applying the candidate list, 1 s per list on prod
-// at ~300 machines in total (2026-11-12). Here a 10-machine account lists beside another account's 2,000 machines.
+// An unscoped list costs what the account's own candidates cost, not what every machine in the database costs.
+// Here a 10-machine account lists beside another account's 2,000 machines.
 func TestMachineInventoryIgnoresOtherAccountsMachinesOnPostgres(t *testing.T) {
 	store := testStore(t)
 	ctx := t.Context()

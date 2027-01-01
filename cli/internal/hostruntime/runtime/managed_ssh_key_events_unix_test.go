@@ -12,8 +12,8 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/machineevents"
 )
 
-// PR-03: while key changes are delivered, an idle host does not ask for its managed SSH keys on a
-// timer; a published machine_access change makes it ask at once.
+// While key changes are delivered, an idle host does not ask for its managed SSH keys on a timer; a
+// published machine_access change makes it ask at once.
 func TestManagedSSHKeysAreFetchedOnlyWhenAChangeIsPublished(t *testing.T) {
 	publish := make(chan struct{})
 	generation := int64(1)

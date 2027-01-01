@@ -12,19 +12,17 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/adminapi"
 )
 
-// Restored from main 15fc66e584 TestWaitWindowsLocalDaemonReadyNamesAMissingDaemon, adapted to the one-service
-// model: there is no per-user local daemon to name any more, so the wait that ends without paperboatd answering
-// names the Paperboat service, how long it waited, and what to run (paperboatd_start_windows.go
-// waitServiceAnswers, reached from StartStoppedService), instead of a bare deadline. The install-time wait
-// (waitWindowsHostReady) has its own companion in host_ready_wait_windows_test.go; this one covers the
-// service-start wait, which previously had no naming check (paperboatd_start_windows_test.go stubs the answers
-// function instead of calling it).
+// The service-start wait that ends without paperboatd answering names the Paperboat service, how long
+// it waited and what to run, not a bare deadline.
 func TestWaitWindowsLocalDaemonReadyNamesAMissingDaemon(t *testing.T) {
 	probe, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	_, err := adminapi.Call(probe, adminapi.Request{Op: adminapi.OpStatus})
 	cancel()
+	if err == nil {
+		t.Skip("a Paperboat service answers on this computer")
+	}
 	if !errors.Is(err, adminapi.ErrUnavailable) {
-		t.Skipf("a Paperboat service answers on this computer: %v", err)
+		t.Fatalf("probing the Paperboat service failed unexpectedly: %v", err)
 	}
 	started := time.Now()
 	err = waitServiceAnswers(context.Background(), 1500*time.Millisecond)

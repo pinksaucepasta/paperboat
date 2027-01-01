@@ -12,7 +12,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/localapi"
 )
 
-// F14-02 on Windows: during an update the local API named pipe is missing; the renewal must wait for the daemon, not fail the send.
+// On Windows the local API pipe is missing during an update: the renewal waits for the daemon.
 func TestLocalDaemonRestartingRecognisesAMissingWindowsPipe(t *testing.T) {
 	pipe := errors.Join(localapi.ErrTransportUnavailable, fmt.Errorf("connect named pipe: The system cannot find the file specified"))
 	for name, test := range map[string]struct {
@@ -49,8 +49,8 @@ func TestUnknownLeaseHandleIsNotARestartingDaemon(t *testing.T) {
 	}
 }
 
-// X-26: the daemon answers a transfer request 499 "canceled" when its peer stream died (the peer machine went to
-// sleep); the send resumes from the committed offset instead of failing.
+// The daemon answers 499 "canceled" when its peer stream died (the peer went to sleep); the send
+// resumes from the committed offset.
 func TestCanceledAnswerFromTheDaemonIsRetried(t *testing.T) {
 	if !retryableTransferFailure(&Error{Code: "canceled", StatusCode: 499}) {
 		t.Fatal("a 499 canceled answer ended the transfer instead of waiting for the peer")

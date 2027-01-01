@@ -7,9 +7,8 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/adminapi"
 )
 
-// Restores main 15fc66e584 TestUpdateStatusRefusalIsNotCapturedAsASetupFailure (GO-46): the service not running, or an
-// update that needs another account, is the command's own refusal and is not sent as a setup failure; an update the
-// service ran and failed still is.
+// The service not running, or an update that needs another account, is the command's own refusal and is not sent as a
+// setup failure; an update the service ran and failed still is.
 func TestUpdateStatusRefusalIsNotCapturedAsASetupFailure(t *testing.T) {
 	for name, cause := range map[string]error{
 		"service not running": adminapi.ErrUnavailable,

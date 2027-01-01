@@ -10,7 +10,7 @@ import (
 	"time"
 )
 
-// Route the real filesystem/installer contract owners through make gate.
+// The publishing and installer scripts against a real file system.
 // Publication uses Linux renameat2; these fixtures never touch a live origin.
 func TestLaunchPublicationShellContracts(t *testing.T) {
 	for _, script := range []string{"test-publish-tuf-origin.sh", "test-macos-install-preservation.sh"} {

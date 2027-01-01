@@ -46,6 +46,12 @@ func WithRestorePrivilegeAndOwner(owner *windows.SID, operation func() error) (r
 	return withIsolatedPrivileges(owner, operation, "SeRestorePrivilege")
 }
 
+// WithDebugPrivilege is WithRestorePrivilege for SeDebugPrivilege: it lets an administrator open the processes of
+// other signed-in accounts, whatever their security descriptor says.
+func WithDebugPrivilege(operation func() error) (result error) {
+	return withIsolatedPrivileges(nil, operation, "SeDebugPrivilege")
+}
+
 func withIsolatedPrivileges(owner *windows.SID, operation func() error, privileges ...string) (result error) {
 	if operation == nil {
 		return windows.ERROR_INVALID_PARAMETER

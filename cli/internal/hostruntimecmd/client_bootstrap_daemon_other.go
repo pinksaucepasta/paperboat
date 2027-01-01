@@ -33,9 +33,8 @@ func onceSystemInstalled(systemExecutable string, check func() error) error {
 	if _, err := os.Lstat(systemExecutable); errors.Is(err, os.ErrNotExist) {
 		return nil
 	}
-	// A re-pair (or a pair after pb reset) keeps the system pb but its purge removed the daemon unit and the operator
-	// record: the runtime installation that follows rewrites both, and binding checks the unit again after it. Failing
-	// here stopped such a pair before that install ran (us-west-1 pair canary, 2026-12-07).
+	// A re-pair (or a pair after pb reset) keeps the system pb but its purge removed the daemon unit and
+	// operator record: the runtime installation that follows rewrites both, and binding checks again.
 	if err := check(); err != nil && !errors.Is(err, localdaemon.ErrSystemServiceMissing) {
 		return err
 	}
@@ -43,8 +42,7 @@ func onceSystemInstalled(systemExecutable string, check func() error) error {
 }
 
 // daemonBindWindow is how long pairing waits for the installed daemon: its service cutover and start,
-// then its first refresh, which on a slow control plane uses its whole budget. A fixed 45 s ended 2 s
-// before a daemon on the shared account published its first state (test-r3b, 2026-10-22).
+// then its first refresh, which on a slow control plane uses its whole budget.
 const daemonBindWindow = 30*time.Second + localdaemon.FirstRefreshBudget
 
 // awaitBoundDaemon waits until probe shows the replaced daemon serving expectedVersion. On timeout it
@@ -77,12 +75,9 @@ func awaitBoundDaemon(ctx context.Context, probe func(context.Context) (localdae
 }
 
 // boundDaemonServing reports that the installed daemon was replaced and runs the expected version for
-// this enrollment: binding proves the cutover, not the daemon's health. A daemon still starting (its first
-// refresh not published yet) or degraded for any reason is bound: a degraded daemon is enrolled (signed out is
-// awaiting_enrollment), it retries its items by itself, and pairing reported failure on machines that worked
-// (slow control plane 2026-10-22, local access 2026-11-05, local machine list GO-6H 2026-12-07). Like
-// `tailscale up` with health warnings, pairing succeeds and says the service is degraded; pb status and pb
-// doctor show why. Not enrolled, the wrong version, or not running is not bound.
+// this enrollment. A daemon still starting or degraded is bound: it retries by itself, and pairing
+// succeeds, says the service is degraded, and pb status and pb doctor say why. Not enrolled, the wrong
+// version or not running is not bound.
 func boundDaemonServing(probe localdaemon.UpdateProbe, expectedVersion string) bool {
 	if !probe.Running || probe.Version != expectedVersion {
 		return false
@@ -93,7 +88,7 @@ func boundDaemonServing(probe localdaemon.UpdateProbe, expectedVersion string) b
 // daemonSettleWindow bounds how long pairing waits, after binding, for a daemon that is still starting
 // to publish its first state. Binding does not wait for that (a slow control plane would fail a working
 // pair), but without this wait the first command after `pb setup` or `pb pair` met a daemon that was
-// still starting (C020, round 9: `pb doctor` right after setup said degraded, healthy seconds later).
+// still starting (`pb doctor` right after setup would say degraded, healthy seconds later).
 const daemonSettleWindow = 60 * time.Second
 
 // pairedMessage is what pairing prints once the daemon is bound: ready when it settled within

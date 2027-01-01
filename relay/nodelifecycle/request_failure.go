@@ -6,6 +6,8 @@ type RequestFailure struct {
 	Err    error
 	Status int
 	fenced bool
+	// answered: the server itself answered, not a proxy in front of it (supportref.Answered).
+	answered bool
 }
 
 func (e *RequestFailure) Error() string {
@@ -14,7 +16,8 @@ func (e *RequestFailure) Error() string {
 	}
 	return ErrControl.Error()
 }
-func (e *RequestFailure) DiagnosticStatus() int { return e.Status }
+func (e *RequestFailure) DiagnosticStatus() int    { return e.Status }
+func (e *RequestFailure) DiagnosticAnswered() bool { return e.answered }
 func (e *RequestFailure) Unwrap() []error {
 	authority := ErrControl
 	if e.fenced {

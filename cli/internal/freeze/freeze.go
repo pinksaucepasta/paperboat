@@ -1,8 +1,6 @@
-// Package freeze is the one rule every deadline check in the host runtime follows: a deadline measures a
-// hung peer, not a frozen process. When this process itself did not run for longer than the deadline
-// (SIGSTOP, VM pause, memory thrash), the check restarts its window instead of firing. Prior art: Tailscale
-// treats a long wall-clock jump as the host sleeping, not a network fault (net/netmon/netmon.go,
-// majorTimeJumpThreshold).
+// Package freeze is the one rule every deadline check in the host runtime follows: a deadline
+// measures a hung peer, not a frozen process. When this process itself did not run for longer than
+// the deadline (SIGSTOP, VM pause, memory thrash), the check restarts its window instead of firing.
 package freeze
 
 import (
@@ -68,11 +66,9 @@ func (g *Gap) Stalled(now time.Time, limit time.Duration) bool {
 	return stalled
 }
 
-// timeoutContext keeps its own Done channel. Embedding the inner cancelCtx's channel (11-19, b96867cd3) let Go
-// attach derived contexts straight to that cancelCtx, so a child of an expired window reported Canceled, not
-// DeadlineExceeded: every idle terminal's output wait through the workload bridge then failed as an owner fault at
-// its 25 s request deadline and the browser reconnected. With its own channel, children watch Done and copy Err
-// and Cause, as they do for context.WithTimeout.
+// timeoutContext keeps its own Done channel. Embedding the inner cancelCtx's channel would let Go
+// attach derived contexts straight to it, so a child of an expired window would report Canceled, not
+// DeadlineExceeded. Children watch Done and copy Err and Cause, as with context.WithTimeout.
 type timeoutContext struct {
 	context.Context // inner: carries values, the parent's deadline and the cause (context.Cause finds it)
 	cancelInner     context.CancelCauseFunc

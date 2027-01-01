@@ -32,7 +32,7 @@ func (s *passwordVaultAPIStub) GetPasswordVault(_ context.Context, account strin
 	}
 	return environment.PasswordVaultHead{Issuer: "https://control.example", AccountID: account, Generation: 1, DocumentID: "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", Envelope: "AQ"}, nil
 }
-func (s *passwordVaultAPIStub) PutPasswordVault(_ context.Context, account string, raw []byte) (environment.PasswordVaultHead, error) {
+func (s *passwordVaultAPIStub) PutPasswordVault(_ context.Context, account string, raw []byte, _ ...environment.VaultPasskeyWrap) (environment.PasswordVaultHead, error) {
 	s.putAccount, s.putRaw = account, append([]byte(nil), raw...)
 	if s.putErr != nil {
 		return environment.PasswordVaultHead{}, s.putErr

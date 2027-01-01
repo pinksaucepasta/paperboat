@@ -14,8 +14,7 @@ import (
 
 func TestVisitorAddressOnADualStackListener(t *testing.T) {
 	var asked, forwarded string
-	policy, err := New(Config{TunnelBaseDomain: "tunnels.example.test", RuntimeBaseDomain: "runtime.example.test", MaxHeaderBytes: 4096, MaxBodyBytes: 1024,
-		Readiness:      readinessFunc(func(string) (string, string, bool) { return "ready", "", true }),
+	policy, err := New(Config{TunnelBaseDomain: "tunnels.example.test", RuntimeBaseDomain: "runtime.example.test", MaxHeaderBytes: 4096, Readiness: readinessFunc(func(string) (string, string, bool) { return "ready", "", true }),
 		AddressAllowed: func(_, address string) bool { asked = address; return true },
 	}, http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) { forwarded = r.Header.Get("X-Forwarded-For") }))
 	if err != nil {

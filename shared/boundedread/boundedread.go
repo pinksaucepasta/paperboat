@@ -11,8 +11,8 @@ import (
 // ErrTooLarge is returned when the reader holds more than limit bytes.
 var ErrTooLarge = errors.New("input exceeds its size limit")
 
-// firstBuffer is the first read buffer. io.ReadAll starts at 512 bytes, which cost a syscall per three lines on
-// /proc/net/tcp (85% of an idle worker's CPU, pprof 2026-11-11), so the first read is large enough for the usual input.
+// firstBuffer is the first read buffer, large enough for the usual input: io.ReadAll starts at 512 bytes,
+// which costs many syscalls on files like /proc/net/tcp.
 const firstBuffer = 64 << 10
 
 // All reads r to EOF and returns its bytes, or ErrTooLarge when there are more than limit of them. A negative limit

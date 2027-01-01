@@ -14,9 +14,8 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/adminapi"
 )
 
-// golden G-07: a machine without sudo named "/usr/bin/sudo" as a file uninstall could not remove. The re-run under
-// sudo that is not installed is a refusal saying sudo is not installed and how to run the exact command as root,
-// with the missing sudo as its typed cause, never a path error and never a sudo command that cannot run.
+// Where sudo is not installed, the re-run is a refusal that says so and how to run the exact command
+// as root, with the missing sudo as its typed cause: never a path error or a sudo command.
 func TestPurgeWithoutSudoNamesTheMissingSudo(t *testing.T) {
 	withSudo(t, false)
 	executable := filepath.Join(t.TempDir(), "pb")

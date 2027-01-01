@@ -110,7 +110,7 @@ func testPrivateDurableGrantReachesTLSHTTPIngress(t *testing.T, afterExpiry bool
 		current.ExpiresAt = current.IssuedAt.Add(connectorprotocol.IngressAuthorityLifetime)
 		return current, revalidateErr
 	}
-	policy, err := New(Config{SelfHosted: true, MaxHeaderBytes: 4096, MaxBodyBytes: 1024, Routes: routes, PrivateAccessConnections: registry}, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	policy, err := New(Config{SelfHosted: true, MaxHeaderBytes: 4096, Routes: routes, PrivateAccessConnections: registry}, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		response, err := transport.RoundTrip(r)
 		if err != nil {
 			if !refused {

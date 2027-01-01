@@ -1,10 +1,9 @@
 """G-31: a recording opened from a machine tab plays like the one at its own address, and the team's recording checks
-(tools/device-smoke: recordings_key_rotation.py, recordings_lifecycle.py) run on the same team.
+(checks/: recordings_key_rotation.py, recordings_lifecycle.py) run on the same team.
 
-The row says "Terminals tab", but the console's machine Terminals tab lists no recordings (it has only open and
-closed sessions); the machine page's Recordings tab is the machine-tab entry, and that is what is driven here.
+The machine tab is the machine page's Terminals tab, on its Recordings view.
 
-Extension (G-31 team part, wrapping tools/device-smoke): on a fresh paid team with a member, the recording key is replaced
+Extension (G-31 team part, wrapping checks/): on a fresh paid team with a member, the recording key is replaced
 and reset first (the smoke needs a team with NO key; its recordings start in the console through g31_record_start), then the
 team's four recordings checks run on the controller under its own pb client. The key is valid again after the reset, which the later checks rely on.
 The team bucket and plan loss are G-57's, on its own team."""
@@ -25,8 +24,8 @@ SMOKE_PHASES = (('manual', 'recordings: start, stop, list, export and play while
 @golden('G-31', title='A recording opened from a machine tab plays under the same rules as /recordings/<id>',
         platforms=(P.WEB,),
         asserts=['a console terminal can be recorded after the vault is created',
-                 "the machine's Recordings tab lists it and opens /recordings/<id>",
-                 'from the tab and by its address alike: locked until the vault password, a wrong password '
+                 "the Recordings view of the machine's Terminals tab lists it and opens /recordings/<id>",
+                 'from the tab and by its address alike: locked until the environment password, a wrong password '
                  'refused, then it plays the recorded output, with the same length', 'no 5xx',
                  'team recording key: the first console recording makes the key, replace keeps older recordings readable '
                  'for the member, reset makes them and new ones unreadable for everyone; the member is refused after reset',

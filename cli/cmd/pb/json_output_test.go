@@ -271,7 +271,7 @@ func assertCLIJSONFailure(t *testing.T, payload []byte, code, category string) {
 func TestTeamSubscriptionRequiredHasActionableUnchangedOutput(t *testing.T) {
 	err := fmt.Errorf("wrapped create failure: %w", &api.APIError{Status: 403, Code: "team_subscription_required", Message: "untrusted private provider detail"})
 	message := userFacingError(err)
-	for _, want := range []string{"active team subscription", "owner or admin", "--workspace personal", "No resource was created"} {
+	for _, want := range []string{"active team subscription", "owner or a billing admin", "--workspace personal", "No resource was created"} {
 		if !strings.Contains(message, want) {
 			t.Errorf("human message=%q, missing %q", message, want)
 		}
@@ -294,7 +294,7 @@ func TestTeamSubscriptionRequiredHasActionableUnchangedOutput(t *testing.T) {
 	if got.Code != "team_subscription_required" || got.Category != "authorization_or_entitlement" || got.StateChanged != false || got.Retryable || got.OutcomeUncertain {
 		t.Fatalf("structured error=%+v", got)
 	}
-	if !strings.Contains(got.Recovery, "owner or admin") || !strings.Contains(got.Recovery, "--workspace personal") || !strings.Contains(got.Message, "No resource was created") {
+	if !strings.Contains(got.Recovery, "owner or a billing admin") || !strings.Contains(got.Recovery, "--workspace personal") || !strings.Contains(got.Message, "No resource was created") {
 		t.Fatalf("recovery/message=%+v", got)
 	}
 	ordinary := classifyCLIJSONError(&api.APIError{Status: 403, Code: "forbidden"})
@@ -325,15 +325,15 @@ func TestCLIJSONServerValidationRefusalIsNotLocalIO(t *testing.T) {
 	}
 }
 
-// F21-168: at the local service's temporary tunnel cap the failure names that limit with its own code, not "the service did not
-// keep the temporary tunnel open: it is restarting" (39 of 1,000 creations on staging).
+// At the local service's temporary tunnel cap the failure names that limit with its own code, not "the service did not
+// keep the temporary tunnel open: it is restarting".
 func TestTemporarySessionLimitIsTypedAndNamed(t *testing.T) {
 	err := temporaryFailure(ErrTemporaryOwnerSessionUnavailable.Error(), ErrTemporaryOwnerSessionUnavailable, tunnellease.ErrOwnerSessionLeaseLimit)
 	got := classifyCLIJSONError(err)
 	if got.Code != "tunnel_session_limit_reached" || got.Category != "conflict" || got.StateChanged != false || got.Recovery == "" {
 		t.Fatalf("classified = %+v", got)
 	}
-	if !strings.Contains(got.Message, "most temporary tunnels") || strings.Contains(got.Message, "restarting") {
+	if !strings.Contains(got.Message, "limit of open temporary tunnels") || strings.Contains(got.Message, "restarting") {
 		t.Fatalf("message = %q", got.Message)
 	}
 	other := classifyCLIJSONError(temporaryFailure(ErrTemporaryOwnerSessionUnavailable.Error(), ErrTemporaryOwnerSessionUnavailable, context.DeadlineExceeded))

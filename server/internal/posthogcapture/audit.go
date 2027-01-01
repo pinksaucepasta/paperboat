@@ -9,9 +9,9 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 )
 
-// auditEvents maps the committed audit-log event types that matter for product analytics to the PostHog event and
+// AuditEvents maps the committed audit-log event types that matter for product analytics to the PostHog event and
 // labels they become. The log is the one place every account, machine, team and feature creation already passes.
-var auditEvents = map[string]Event{
+var AuditEvents = map[string]Event{
 	"user.signed_in":   {Name: "signed_in"},
 	"machine.set_up":   {Name: "machine_enrolled", Props: map[string]string{"via": "cli"}},
 	"machine.added":    {Name: "machine_enrolled", Props: map[string]string{"via": "console"}},
@@ -25,14 +25,15 @@ var auditEvents = map[string]Event{
 	"plan.grant_ended": {Name: "plan_changed"},
 }
 
-// planEvents name a billing workspace ("personal:<account>" or "team:<id>"), not an actor: the account that
+// PlanEvents name a billing workspace ("personal:<account>" or "team:<id>"), not an actor: the account that
 // owns the plan is the one the event is about.
-var planEvents = []string{"plan.changed", "plan.granted", "plan.grant_ended"}
+var PlanEvents = []string{"plan.changed", "plan.granted", "plan.grant_ended"}
 
 const (
-	tailPage   = 200
-	tailLag    = 30 * time.Second // an audit row commits at most this late; the cursor never passes a younger row
-	tailReplay = 2000             // rows re-read at start; PostHog merges the repeats by UUID
+	tailPage = 200
+	// TailLag: an audit row commits at most this late; the cursor never passes a younger row.
+	TailLag    = 30 * time.Second
+	tailReplay = 2000 // rows re-read at start; PostHog merges the repeats by UUID
 	tailEvery  = 30 * time.Second
 	uuidSpace  = "paperboat-audit-posthog"
 )
@@ -46,16 +47,18 @@ func Tail(ctx context.Context, c *Client, pool *db.Pool) error {
 		<-ctx.Done()
 		return ctx.Err()
 	}
-	types := make([]string, 0, len(auditEvents))
-	for t := range auditEvents {
+	types := make([]string, 0, len(AuditEvents))
+	for t := range AuditEvents {
 		types = append(types, t)
 	}
 	cursor := int64(-1) // unset until the log's end is known
 	tick := time.NewTicker(tailEvery)
 	defer tick.Stop()
 	for {
-		// A failed read is retried at the next tick: analytics never takes the server down.
-		if cursor < 0 {
+		if !c.on() { // turned on later, it starts like a restart does
+			cursor = -1
+		} else if cursor < 0 {
+			// A failed read is retried at the next tick: analytics never takes the server down.
 			if err := pool.QueryRow(ctx, `SELECT greatest(coalesce(max(cursor_sequence),0)-$1,0) FROM audit_events`, tailReplay).Scan(&cursor); err != nil {
 				cursor = -1
 			}
@@ -76,7 +79,7 @@ func Tail(ctx context.Context, c *Client, pool *db.Pool) error {
 // tailOnce captures one page and returns the cursor to continue from.
 func tailOnce(ctx context.Context, c *Client, pool *db.Pool, types []string, cursor int64) (int64, error) {
 	var horizon int64
-	if err := pool.QueryRow(ctx, `SELECT coalesce(max(cursor_sequence),0) FROM audit_events WHERE created_at <= now() - $1::interval`, fmt.Sprintf("%d seconds", int(tailLag.Seconds()))).Scan(&horizon); err != nil {
+	if err := pool.QueryRow(ctx, `SELECT coalesce(max(cursor_sequence),0) FROM audit_events WHERE created_at <= now() - $1::interval`, fmt.Sprintf("%d seconds", int(TailLag.Seconds()))).Scan(&horizon); err != nil {
 		return cursor, err
 	}
 	if horizon <= cursor {
@@ -91,7 +94,7 @@ func tailOnce(ctx context.Context, c *Client, pool *db.Pool, types []string, cur
   coalesce(metadata->>'product_code', '') AS plan, coalesce(metadata->>'state', '') AS state
  FROM audit_events
  WHERE cursor_sequence > $1 AND cursor_sequence <= $2 AND event_type = ANY($3) AND result = 'success') t
- WHERE who IS NOT NULL ORDER BY cursor_sequence LIMIT $4`, cursor, horizon, types, tailPage, planEvents)
+ WHERE who IS NOT NULL ORDER BY cursor_sequence LIMIT $4`, cursor, horizon, types, tailPage, PlanEvents)
 	if err != nil {
 		return cursor, err
 	}
@@ -104,7 +107,7 @@ func tailOnce(ctx context.Context, c *Client, pool *db.Pool, types []string, cur
 		if err := rows.Scan(&seq, &id, &kind, &actor, &at, &plan, &state); err != nil {
 			return cursor, err
 		}
-		e := auditEvents[kind]
+		e := AuditEvents[kind]
 		e.Distinct, e.At, e.UUID = actor, at, uuid.NewSHA1(namespace, []byte(id)).String()
 		if e.Name == "plan_changed" {
 			e.Props = map[string]string{"plan": plan, "state": state}

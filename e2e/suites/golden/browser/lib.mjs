@@ -1,4 +1,4 @@
-// Shared by every golden browser driver. Runs on a claimed Linux pool runner, never on the controller.
+// Shared by every golden browser driver. Runs on a claimed Linux machine, never on the controller.
 //
 // Input: one JSON object on stdin {origin, args, env, state, out, pw, deadline}. Nothing secret is ever in argv.
 // Output: exactly one marker line on stdout:

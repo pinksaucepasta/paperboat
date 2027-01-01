@@ -57,8 +57,8 @@ func TestDescriptorIssuanceRetriesServiceUnavailable(t *testing.T) {
 	}
 }
 
-// F21-164: one open in 100 failed on a 503 from the create-and-connect request under a burst of opens. It is asked
-// again with the same idempotency key, so a repeat resolves the same session.
+// A 503 from the create-and-connect request is asked again with the same idempotency key, so a
+// repeat resolves the same session.
 func TestSessionCreateDescriptorRetriesServiceUnavailable(t *testing.T) {
 	var calls atomic.Int32
 	keys := map[string]bool{}
@@ -82,7 +82,7 @@ func TestSessionCreateDescriptorRetriesServiceUnavailable(t *testing.T) {
 	}
 }
 
-// F21-164: a session list answered 503 by a busy server is read again, not failed (14 of 91 cleanups failed on it).
+// A session list answered 503 by a busy server is read again, not failed.
 func TestInventoryListRetriesServiceUnavailable(t *testing.T) {
 	var calls atomic.Int32
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -102,7 +102,7 @@ func TestInventoryListRetriesServiceUnavailable(t *testing.T) {
 	}
 }
 
-// F21-164: a viewer joining an existing session asks for its connection again after a busy 503.
+// A viewer joining a session asks for its connection again after a busy 503.
 func TestSessionDescriptorRetriesServiceUnavailable(t *testing.T) {
 	var calls atomic.Int32
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

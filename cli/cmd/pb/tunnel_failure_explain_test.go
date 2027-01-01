@@ -89,7 +89,7 @@ func TestTunnelStatusStaysOneLineWhenReady(t *testing.T) {
 	}
 }
 
-// Edge abuse plan 6.4: when Paperboat's flood protection refused some of the tunnel's traffic, status
+// When Paperboat's flood protection refused some of the tunnel's traffic, status
 // says so even while the tunnel is ready.
 func TestTunnelStatusNamesFloodProtectionRefusals(t *testing.T) {
 	health := failingHealth("ready", "", "", "Tunnel is ready to accept traffic.", "No action required.", false)

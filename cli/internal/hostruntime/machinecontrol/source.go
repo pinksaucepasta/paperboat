@@ -159,8 +159,7 @@ type Source struct {
 	recoverAfter time.Time
 	recoverDelay time.Duration
 	// rejected is a credential an API call reported refused (401 control credential invalid): the next Token
-	// recovers at once instead of serving it until its renewal window (stg-m1: a mint key rotation left
-	// machines offline with no recovery attempt).
+	// recovers at once instead of serving it until its renewal window.
 	rejected string
 }
 
@@ -231,8 +230,8 @@ func (s *Source) Token(ctx context.Context) (string, error) {
 	if usable && current.ExpiresAt.After(now.Add(s.config.RenewBefore)) {
 		return current.Credential, nil
 	}
-	// One renewal at a time. A slow renewal used to hold every caller, even one with a valid credential, for up to
-	// the request timeout, beyond its context (audit A P2-8).
+	// One renewal at a time, without holding callers that have a valid credential or outliving their
+	// context.
 	once, cancel := context.WithCancel(ctx)
 	cancel()
 	release, err := s.lockRenewal(once)

@@ -19,14 +19,10 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/peertransport/tailnet"
 )
 
-// N2: the daemon registered its peer identity on its first native operation, so every existing machine
-// had to learn a new peer while the user's first command waited (the first ping from a just-paired
-// machine lost its whole 10 s sample). The daemon now registers when it starts, and every later start (the engine's
-// first use, a restart) resumes that registration from the configuration it verified while that is within its signed
-// lifetime (RegisterOrRestore): the server sees one identity and the first command waits for no control-plane round
-// trip. An expired configuration asks Paperboat first, so a peer revoked while the daemon was down is refused at once.
-// P-15 (finding 1): registering first held every first command after a restart for up to 2 s (15 s with no cached
-// configuration) while Paperboat was slow; Tailscale dials from its cached netmap and syncs control in the background.
+// The daemon registers its peer identity when it starts, not on the user's first command, and later starts resume that
+// registration from the verified configuration while it is within its signed lifetime (RegisterOrRestore), so the first
+// command waits for no control-plane round trip. An expired configuration asks Paperboat first, so a peer revoked while
+// the daemon was down is refused at once.
 func TestRegistrationAtStartIsTheIdentityTheEngineLaterRegisters(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
 	defer cancel()

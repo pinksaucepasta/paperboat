@@ -214,3 +214,22 @@ func TestBackgroundIsNotQueriedOnWindows(t *testing.T) {
 		t.Fatal("OSC 11 must be skipped on Windows only")
 	}
 }
+
+// Every theme and every key binding Settings offers changes something on screen.
+func TestEveryThemeAndKeyBindingShows(t *testing.T) {
+	seen := map[string]string{}
+	for _, theme := range []string{"terminal", "dark", "light", "mono"} {
+		styles := buildStyles(tuilook.Look{Theme: theme}, false)
+		look := styles.accent.Render("a") + styles.filter.Render("f") + styles.error.Render("e")
+		if other, ok := seen[look]; ok {
+			t.Fatalf("theme %s looks like %s", theme, other)
+		}
+		seen[look] = theme
+	}
+	for _, action := range []string{"up", "down", "select", "back"} {
+		ctx := tuilook.WithContext(context.Background(), tuilook.Look{Keys: map[string]string{action: "f5"}})
+		if !KeyMatches(ctx, action, "f5") {
+			t.Fatalf("%s does not answer to its key", action)
+		}
+	}
+}

@@ -16,9 +16,8 @@ import (
 	"github.com/spf13/cobra"
 )
 
-// PB-U1 on dev-0a637d078: pb uninstall left $XDG_RUNTIME_DIR/paperboat (managed-SSH known_hosts) behind. The local
-// API now lives below statedir (state in RuntimeDir()/daemon, the socket at WorkSocket() in RunDir()), which root's
-// uninstall removes as fixed paths (hostinstall.Uninstall); nothing of it is in XDG_RUNTIME_DIR any more. Resolving
+// The local API lives below statedir (state in RuntimeDir()/daemon, the socket at WorkSocket() in RunDir()), which root's
+// uninstall removes as fixed paths (hostinstall.Uninstall); nothing of it is in XDG_RUNTIME_DIR. Resolving
 // what to delete must not create the roots it then deletes.
 func TestUninstallRemovesTheDaemonRuntimeRoot(t *testing.T) {
 	if runtime.GOOS == "windows" {
@@ -37,7 +36,7 @@ func TestUninstallRemovesTheDaemonRuntimeRoot(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := os.Lstat(daemonState); !os.IsNotExist(err) || slices.Contains(paths, daemonState) {
+	if _, err := os.Lstat(daemonState); !os.IsNotExist(err) || slices.Contains(paths, statedir.UserDir()) {
 		t.Fatalf("resolving removal paths created or listed a missing local API root: %v %v", err, paths)
 	}
 	if entries, _ := os.ReadDir(runtimeDir); len(entries) != 0 {
@@ -56,12 +55,24 @@ func TestUninstallRemovesTheDaemonRuntimeRoot(t *testing.T) {
 			t.Fatalf("the local API keeps %s outside statedir, which uninstall would leave behind", path)
 		}
 	}
-	if paths, err = userPaperboatRemovalPaths(command); err != nil || !slices.Contains(paths, daemonState) {
-		t.Fatalf("%s is not removed on uninstall: %v %v", daemonState, paths, err)
+	if paths, err = userPaperboatRemovalPaths(command); err != nil || !slices.Contains(paths, statedir.UserDir()) {
+		t.Fatalf("%s is not removed on uninstall: %v %v", statedir.UserDir(), paths, err)
 	}
 }
 
-// PB-U1 on dev-0a637d078: removal commands keep diagnostics in memory; services keep them on disk.
+// Removal commands keep diagnostics in memory; services keep them on disk.
+// A finished uninstall looks for no state folder: that would make it again.
+func TestUninstallMakesNoStateFolderAtItsEnd(t *testing.T) {
+	looked := 0
+	ctx := withHostDependencies(t.Context(), func(d *hostDependencies) {
+		d.daemonPaths = func() (localapi.Paths, error) { looked++; return localapi.Paths{StateRoot: t.TempDir()}, nil }
+	})
+	forgetSetupFailure(ctx, &cobra.Command{Use: "uninstall"})
+	if looked != 0 {
+		t.Error("uninstall looked for the state folder")
+	}
+}
+
 func TestRemovalCommandsKeepDiagnosticsInMemory(t *testing.T) {
 	runtimeService := &cobra.Command{Use: "__runtime-service"}
 	cases := []struct {

@@ -1,7 +1,7 @@
-// Package recipeenroll completes a recipe pairing in the host child (PLAN F26): paperboatd, as root, started the
-// recipe session from the token (a session of the recipe's creator limited to pairing this machine) and hands it over
-// with root's recipe key on the work socket (POST /v1/local/recipe/enroll). This login-user process makes the
-// session this computer's sign-in and saves the key as is; the machine itself is then added by the normal setup.
+// Package recipeenroll completes a recipe pairing in the host child: paperboatd, as root, started the recipe session
+// from the token (a session of the recipe's creator limited to pairing this machine) and hands it over with root's
+// recipe key on the work socket (POST /v1/local/recipe/enroll). This login-user process makes the session this
+// computer's sign-in and saves the key as is; the machine itself is then added by the normal setup.
 package recipeenroll
 
 import (

@@ -70,8 +70,8 @@ class OperatorCalls(unittest.TestCase):
         cred = Path(directory.name) / 'cred'
         cred.write_text('operator@example.test\nthe-password\nGEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ\n')
         opener = FakeOpener([
-            {'data': {'csrf_token': 'csrf-token', 'mfa': 'verify'}},
-            {'data': {}},
+            {'data': {'csrf_token': 'pending', 'mfa': 'verify'}},
+            {'data': {'csrf_token': 'csrf-token', 'mfa': 'verified'}},
             {'data': {'revision': 7, 'minimum_version': '', 'reason': ''}},
             {'data': {'revision': 8, 'minimum_version': FLOOR, 'reason': 'why'}},
         ])

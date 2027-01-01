@@ -9,7 +9,7 @@ import (
 )
 
 func purgeCredentialStore() error {
-	err := keyring.DeleteAll(keyringService)
+	_, err := boundedKeychain(func() (struct{}, error) { return struct{}{}, keyring.DeleteAll(keyringService) })
 	if errors.Is(err, keyring.ErrNotFound) {
 		return nil
 	}

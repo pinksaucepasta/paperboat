@@ -5,10 +5,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/audit"
+	"github.com/pinksaucepasta/paperboat/server/internal/db"
 )
 
 // A device login approved for a team mints an enrollment that, when the device pairs, puts the
@@ -43,6 +45,12 @@ func TestDeviceEnrollmentPlacesMachineInChosenWorkspace(t *testing.T) {
 		return HelperEnrollmentGrant{EnrollmentID: "henr_devenroll_" + suffix, HelperID: "hlp_devenroll_" + suffix, Credential: "enrollment-credential", ExpiresAt: time.Now().UTC().Add(10 * time.Minute)}, nil
 	})
 
+	var told []string
+	service.Notice = func(_ context.Context, _ *db.Tx, person, what string, more ...string) error {
+		told = append(told, person+": "+what+". "+strings.Join(more, " "))
+		return nil
+	}
+
 	if _, err := service.IssueDeviceEnrollment(ctx, user, "grant-out-"+suffix, otherTeam); !errors.Is(err, ErrWorkspaceForbidden) {
 		t.Fatalf("enrollment for a team the account is not in: %v", err)
 	}
@@ -72,5 +80,17 @@ func TestDeviceEnrollmentPlacesMachineInChosenWorkspace(t *testing.T) {
 	}
 	if err := store.SQL().QueryRowContext(ctx, `SELECT count(*) FROM paperboat.team_resource_bindings b JOIN paperboat.user_machines m ON m.id=b.resource_id WHERE b.resource_kind='machine' AND m.alias='homebox' AND m.user_id=$1`, user).Scan(&bound); err != nil || bound != 0 {
 		t.Fatalf("a Personal enrollment must not join a team: bound=%d err=%v", bound, err)
+	}
+
+	// pb login tells its person of each new machine. An install command made ahead, as containers start with, does not.
+	command, err := service.StartEnrollmentWithOptions(ctx, user, "install-command-"+suffix, EnrollmentOptions{Origin: byPerson})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := service.CreatePairing(ctx, PairingInput{EnrollmentToken: command.BootstrapToken, Verifier: "verifier-container-" + suffix, Alias: "container", Platform: "linux", Architecture: "amd64", WorkspaceRoot: "/home/dev3", RuntimeVersions: json.RawMessage(`{"pb":"test"}`), PublicIdentityKey: newIntegrationPublicIdentityKey(t)}); err != nil {
+		t.Fatal(err)
+	}
+	if len(told) != 2 || !strings.HasPrefix(told[0], user+": A new machine was added") || !strings.Contains(told[0], "teambox") || !strings.Contains(told[1], "homebox") {
+		t.Fatalf("told %q, want teambox and homebox", told)
 	}
 }

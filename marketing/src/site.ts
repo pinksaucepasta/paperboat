@@ -15,12 +15,12 @@ const config = (await response.json()).data as {
   local_access_base_domain: string
   ssh_endings: string[]
   tunnel_base_domain: string
-  support_email?: string
 }
 
 export const apiBaseUrl = apiUrl
-/** The one address people write to; undefined when the server publishes none. */
-export const supportEmail = config.support_email
+/** The one address people write to (PAPERBOAT_SUPPORT_EMAIL): the legal pages and Report abuse. */
+export const supportEmail: string = import.meta.env.PAPERBOAT_SUPPORT_EMAIL
+if (!supportEmail) throw new Error("PAPERBOAT_SUPPORT_EMAIL is required (see marketing/.env.example)")
 export const consoleUrl = config.console_url
 /** The status page's address (PAPERBOAT_STATUS_URL, else status.<site domain> for an https site), when this deployment has one. */
 export const statusUrl: string | undefined = resolveStatusUrl(
@@ -39,6 +39,9 @@ export const tunnelDomain = config.tunnel_base_domain
 /** The public source repository (PAPERBOAT_SOURCE_URL; LICENSE: MIT and AGPL-3.0): footer, nav, home page, security page, schemas. */
 export const sourceUrl: string = import.meta.env.PAPERBOAT_SOURCE_URL
 if (!sourceUrl) throw new Error("PAPERBOAT_SOURCE_URL is required (see marketing/.env.example)")
+/** The documentation site (PAPERBOAT_DOCS_URL): the Docs links in the nav, the footer and the page buttons. */
+export const docsUrl: string = import.meta.env.PAPERBOAT_DOCS_URL
+if (!docsUrl) throw new Error("PAPERBOAT_DOCS_URL is required (see marketing/.env.example)")
 /** The GitHub mark from Simple Icons (CC0), 24×24 viewBox. */
 export const githubPath =
   "M12 .297c-6.63 0-12 5.373-12 12 0 5.303 3.438 9.8 8.205 11.385.6.113.82-.258.82-.577 0-.285-.01-1.04-.015-2.04-3.338.724-4.042-1.61-4.042-1.61C4.422 18.07 3.633 17.7 3.633 17.7c-1.087-.744.084-.729.084-.729 1.205.084 1.838 1.236 1.838 1.236 1.07 1.835 2.809 1.305 3.495.998.108-.776.417-1.305.76-1.605-2.665-.3-5.466-1.332-5.466-5.93 0-1.31.465-2.38 1.235-3.22-.135-.303-.54-1.523.105-3.176 0 0 1.005-.322 3.3 1.23.96-.267 1.98-.399 3-.405 1.02.006 2.04.138 3 .405 2.28-1.552 3.285-1.23 3.285-1.23.645 1.653.24 2.873.12 3.176.765.84 1.23 1.91 1.23 3.22 0 4.61-2.805 5.625-5.475 5.92.42.36.81 1.096.81 2.22 0 1.606-.015 2.896-.015 3.286 0 .315.21.69.825.57C20.565 22.092 24 17.592 24 12.297c0-6.627-5.373-12-12-12"
@@ -76,7 +79,7 @@ const latest = await fetch(`${sourceUrl}/releases/latest`, {
 const releaseTag = latest.headers.get("location")?.match(/\/releases\/tag\/([^/?#]+)$/)?.[1]
 if (!releaseTag) throw new Error(`${sourceUrl}/releases/latest names no release (HTTP ${latest.status})`)
 
-/** The Android app: mobile.yml builds app-release.apk, and the release carries it under that name. Undefined while the Latest release has none. */
+/** The Android app: release.yml builds app-release.apk, and the release carries it under that name. Undefined while the Latest release has none. */
 const apkUrl = `${sourceUrl}/releases/download/${releaseTag}/app-release.apk`
 const apk = await fetch(apkUrl, { method: "HEAD", redirect: "manual", signal: AbortSignal.timeout(10_000) })
 if (apk.status !== 302 && apk.status !== 404) throw new Error(`${apkUrl} failed with HTTP ${apk.status}`)
@@ -98,7 +101,7 @@ export const linkTarget = (href: string) =>
 export const installCommand = `curl -fsSL ${installerBase} | sh`
 export const windowsInstallCommand = `irm ${installerBase} | iex`
 
-/** Plans and prices (PLAN 1.3): the one place the site states them. */
+/** Plans and prices: the one place the site states them. */
 export const plans = [
   {
     name: "Free",
@@ -136,7 +139,7 @@ export const plans = [
 ] as const
 
 /**
- * Traffic through our servers is never cut off (user decision 2026-11-19): once the plan's
+ * Traffic through our servers is never cut off: once the plan's
  * bandwidth is used it is slowed until the month resets. Relays also have a top speed.
  */
 /** A plan's monthly bandwidth and the speed after it, for the pricing tables: "100 GB/seat/mo, then 1 Mbit/s". */
@@ -150,18 +153,17 @@ export const speeds = {
   relay: ["10 Mbit/s", "100 Mbit/s", "100 Mbit/s"],
 } as const
 
-/** Extra bandwidth (PLAN 1.3): bought in 100 GB units for a paid workspace, used after the plan's own allowance. */
+/** Extra bandwidth: bought in 100 GB units for a paid workspace, used after the plan's own allowance. */
 export const topUp = { size: "100 GB", price: "$5" }
 
 /** How long each plan keeps its audit log (server config business.audit_retention_*). The privacy policy states it too. */
 export const auditRetention = ["30 days", "90 days", "365 days"] as const
-/** Network flow log retention per plan (who connected to which machine, when). Paid plans only (user decision 2026-12-09). */
+/** Network flow log retention per plan (who connected to which machine, when). Paid plans only. */
 export const flowLogRetention = ["–", "30 days", "90 days"] as const
 
-/** SSO and SCIM are paid add-ons on a Team at any size, dollars a month (server config business.sso_addon_cents,
- * scim_addon_cents, sso_scim_addon_cents); a year costs addon_yearly_months months. */
-export const addons = { sso: 100, scim: 100, both: 150, yearlyMonths: 10 }
-export const addonPrices = `SSO $${addons.sso}/mo, SCIM $${addons.scim}/mo, both $${addons.both}/mo`
+/** Team includes sign-in with OpenID Connect and directory sync. SAML is a paid add-on at any size, dollars a month (server
+ * config business.saml_addon_cents); a year costs addon_yearly_months months. */
+export const samlAddon = { price: "$125/mo", yearlyMonths: 10 }
 
 /** Tunnels with public TCP or UDP per plan, one count for both (server config billing.limits.raw_tunnels). */
 export const rawTunnels = ["–", "10", "10 per seat"] as const

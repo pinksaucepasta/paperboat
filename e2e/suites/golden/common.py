@@ -193,7 +193,7 @@ def config_sync_apply(t, machine):
 
 def allow_trust_without_dialog(t, machine):
     """macOS: browser HTTPS trust asks for approval in a dialog at the Mac's screen, which nobody in a run can answer.
-    Stand in for the person there as G-27 and tools/tls-inspect/rig.sh do: the admin trust right is allow for this cell,
+    Stand in for the person there as G-27 and fixtures/tls-inspect/rig.sh do: the admin trust right is allow for this cell,
     restored as found (the restore is registered first, so it runs on every exit path)."""
     saved = machine.path(machine.workdir, 'golden-trust-settings.admin.plist')
     machine.sh(f'sudo -n security authorizationdb read com.apple.trust-settings.admin > {shlex.quote(saved)}',

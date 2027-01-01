@@ -105,9 +105,9 @@ func TestUserScopeReadsLaterMachineInstall(t *testing.T) {
 	}
 }
 
-// Only a machine-wide (root) install touches a service manager (P-06): a plain user on macOS gets no
-// launchd manager (launchctl setenv from the user's daemon fails, which failed the recipe's env
-// section), and pb names which processes each scope reaches.
+// Only a machine-wide (root) install touches a service manager: a plain user on macOS gets no launchd manager
+// (launchctl setenv from the user's daemon fails, which failed the recipe's env section), and pb names which processes
+// each scope reaches.
 func TestScopeManagersAndReach(t *testing.T) {
 	mac := testEnv(t, "darwin", nil, "etc")
 	if HostManager(mac) == nil || !mac.MachineWide() || !strings.Contains(mac.Reach(), "launchd daemons") {
