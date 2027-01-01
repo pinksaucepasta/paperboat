@@ -1,5 +1,7 @@
 # marketing
 
+## What it is
+
 The Paperboat website: home, features, pricing, comparisons, blog and legal pages. It is a static Astro site, light
 theme only, served by Cloudflare Workers.
 

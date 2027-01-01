@@ -1,5 +1,7 @@
 # helper
 
+## What it is
+
 `pbh` installs and manages Paperboat on your own Linux machine: the whole server under your own domain, some of its
 parts, or only a node. A node is a relay and a tunnel edge.
 

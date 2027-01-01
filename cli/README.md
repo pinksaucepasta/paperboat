@@ -1,5 +1,7 @@
 # cli
 
+## What it is
+
 `pb`, the Paperboat command, and the service it installs on every machine. It opens terminals, runs commands, moves
 files and publishes tunnels, and on the machine itself it serves those requests.
 
@@ -71,7 +73,7 @@ address and version from `-ldflags` (`DEFAULT_SERVER_URL` and `VERSION` in the [
 | `tools/` | installers, release builders and checks |
 | `deploy/` | running a machine in a container |
 | `docs/` | the man pages and the threat model |
-| `upstream/` | [code taken from other projects](upstream/README.md) |
+| `upstream/` | [code taken from other projects](upstream/NOTICE.md) |
 
 ## Licence
 

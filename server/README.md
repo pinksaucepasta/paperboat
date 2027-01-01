@@ -1,5 +1,7 @@
 # server
 
+## What it is
+
 The Paperboat control plane: accounts, teams, machines, authorization, tunnel policy, billing and metering.
 Terminal, file and tunnel traffic does not pass through it; it decides who may do what and connects the ends.
 
@@ -70,10 +72,10 @@ also be files, named `<NAME>_FILE`. [`deploy/.env.example`](deploy/.env.example)
 | `internal/httpapi/` | the HTTP API |
 | `internal/db/` | migrations, queries and generated code |
 | `internal/config/` | defaults and settings |
-| `internal/limits/` | [product limits per plan](internal/limits/README.md) |
+| `internal/limits/` | product limits per plan |
 | `config/` | example configuration |
 | `deploy/` | the container image and example settings |
-| `docs/` | API description and contracts |
+| `docs/` | API description, team roles and audit events |
 
 ## Licence
 

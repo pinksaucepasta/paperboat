@@ -1,5 +1,7 @@
 # edge
 
+## What it is
+
 The Paperboat tunnel edge, which serves tunnels to browsers and other clients. It terminates public HTTPS,
 passes requests to the machine behind each tunnel and counts usage.
 

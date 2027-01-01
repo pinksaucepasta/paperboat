@@ -17,7 +17,7 @@ class PublicTree(unittest.TestCase):
             "shared/go.mod": "module github.com/oldorg/boat/shared\n\nreplace x => github.com/oldorg/fork v1\n",
             "cli/a.go": 'package a\n\nimport (\n\t"github.com/nn/x"\n\t"github.com/oldorg/boat/shared/y"\n)\n\nvar _, _ = x.A, y.B\n',
             "install.sh": "repo=oldorg/boat\nother=oldorg/boat-tunnel\n",
-            "console/NOTES.md": "notes", "hosts_test.txt": "ssh devbox devbox2 devbox-parser\n", "bun.lock": "plugin-devbox\n",
+            "console/AGENTS.md": "notes", "hosts_test.txt": "ssh devbox devbox2 devbox-parser\n", "bun.lock": "plugin-devbox\n",
             "cli/internal/machineguard/a.go": 'package g\n\nimport _ "github.com/oldorg/boat/shared"\n',
             "cli/internal/machineguard/revision.go": 'package g\n\nconst RevisionSourceSHA256 = "00"\n',
         }
@@ -48,7 +48,7 @@ class PublicTree(unittest.TestCase):
         guard = self.out / "cli/internal/machineguard"
         want = hashlib.sha256(b"a.go\n" + (guard / "a.go").read_bytes()).hexdigest()
         self.assertIn(want, (guard / "revision.go").read_text())
-        self.assertFalse((self.out / "console/NOTES.md").exists())
+        self.assertFalse((self.out / "console/AGENTS.md").exists())
         self.assertEqual(self.git("log", "--format=%an %ae %s", at=self.out), "ab ab@users.noreply.github.com Paperboat\n")
         self.assertEqual(self.git("status", "--porcelain", at=self.out), "")
 

@@ -1,5 +1,7 @@
 # relay
 
+## What it is
+
 The Paperboat relay, which carries the connection between two machines when they cannot reach each other directly.
 It forwards encrypted WireGuard packets it cannot read, and only between peers the server has authorized.
 

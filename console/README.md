@@ -1,5 +1,7 @@
 # console
 
+## What it is
+
 The Paperboat web console: machines, terminals, files, tunnels, ENV, teams and billing in the browser. It is a
 Next.js app (App Router) with shadcn/ui on Base UI, TanStack Query and nuqs.
 

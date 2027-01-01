@@ -31,11 +31,11 @@ VERSION = "1"  # bump to drop every recorded result (a change of how a key is ma
 WEEKLY = ("server", "policy")
 GO = ("shared", "relay", "cli", "edge", "helper", "server")
 WEB = ("console", "admin", "packages", "marketing", "brand", "status")  # the Bun workspace of the root package.json
-AREAS = GO + WEB + ("app",)  # the directories only some groups read
+AREAS = GO + WEB + ("app", "docs")  # the directories only some groups read
 WEB_ROOT = ("package.json", "bun.lock", "turbo.json")  # the workspace's own files: read by the groups that read one of WEB
 # What a module reads besides its go.mod dependencies (derived below): an area (the drain machine is built from cli, the server tests run
 # a built pbh, the console builds its WASM from cli) or one path of another area (the OpenAPI document, the helper's installer script).
-EXTRA = {"cli": ("server/docs", "helper/deploy"), "edge": ("cli",), "server": ("helper",), "console": ("cli", "server/docs", "packages",
+EXTRA = {"cli": ("server/docs", "helper/deploy", "docs/site"), "edge": ("cli",), "server": ("helper",), "console": ("cli", "server/docs", "packages",
          "app/android/app/src/main/assets/fonts/JetBrainsMono-Regular.ttf"),
          "admin": ("packages", "server/docs", "server/internal/httpapi/operator_handlers.go", "server/internal/operatoractions", "console/tools/text-centering.mjs",
                    "console/tools/passkeys-stub.mjs")}

@@ -1,7 +1,7 @@
 // Package limits is the one place for Paperboat's product limits, the ceilings a user can reach and is told about.
 // Server checks read them with For or ForPlan, and the billing overview reports them to clients. A PlanSet is what an
 // admin can change; the values here only start it (the hosted server keeps it in the database and calls Apply).
-// Safety bounds (protocol sizes, DoS guards, retention, rate limits) stay at their sites; README.md lists each.
+// Safety bounds (protocol sizes, DoS guards, retention, rate limits) stay at their sites.
 package limits
 
 import (

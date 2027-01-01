@@ -1,5 +1,7 @@
 # admin
 
+## What it is
+
 The operator panel of a Paperboat installation: accounts, teams, regions and servers, releases, settings, audit log
 and announcements. It is a Next.js app of its own, on its own origin, with its own operator sign-in.
 

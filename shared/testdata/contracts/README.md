@@ -1,7 +1,6 @@
 # Contract fixtures
 
-Fixtures, schemas and vectors that tests of more than one module read. The prose contracts
-live in [`shared/docs/contracts`](../../docs/contracts).
+Fixtures, schemas and vectors that tests of more than one module read.
 
 - **One copy.** A file more than one module reads lives here. A file only one module reads
   stays in that module's `testdata/contracts` (`cli/`, `server/`). Never copy one.
