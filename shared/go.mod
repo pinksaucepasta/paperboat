@@ -246,4 +246,4 @@ require (
 	gopkg.in/yaml.v2 v2.4.0 // indirect
 )
 
-replace github.com/quic-go/quic-go => github.com/pinksaucepasta/quic-go v0.61.1-paperboat.1
+replace github.com/quic-go/quic-go => github.com/paperboat-oss/quic-go v0.67.0-paperboat.1

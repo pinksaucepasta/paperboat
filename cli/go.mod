@@ -2,7 +2,7 @@ module github.com/pinksaucepasta/paperboat/cli
 
 go 1.27.5
 
-replace tailscale.com => github.com/pinksaucepasta/tailscale v1.103.0-pre.0.20261222091318-8b06f94c7d09
+replace tailscale.com => github.com/paperboat-oss/tailscale v1.103.0-pre.0.20270101204740-e87c482c0cff
 
 require (
 	charm.land/bubbles/v2 v2.2.1
@@ -209,4 +209,4 @@ replace github.com/pinksaucepasta/paperboat/shared => ../shared
 
 replace github.com/pinksaucepasta/paperboat/relay => ../relay
 
-replace github.com/quic-go/quic-go => github.com/pinksaucepasta/quic-go v0.61.1-paperboat.1
+replace github.com/quic-go/quic-go => github.com/paperboat-oss/quic-go v0.67.0-paperboat.1
