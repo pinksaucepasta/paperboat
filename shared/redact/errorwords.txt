@@ -4025,7 +4025,6 @@ local_gateway
 local_gateway_failed
 local_http
 local_https
-local_https_drain_deadline
 local_io
 local_key_id
 local_lease
