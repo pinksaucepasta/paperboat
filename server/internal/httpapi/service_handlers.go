@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/pinksaucepasta/paperboat/server/internal/controlplane"
 	"github.com/pinksaucepasta/paperboat/server/internal/machineservices"
 	"github.com/pinksaucepasta/paperboat/server/internal/ratelimit"
 	"github.com/pinksaucepasta/paperboat/server/internal/teams"
@@ -325,22 +326,27 @@ func machineExitNode(s *machineservices.Service) http.HandlerFunc {
 // verifyRuntimeMachine reads a body of at most limit bytes and the machine's signed runtime identity over it (as
 // /v1/runtime-machine-services/authorize does). The machine is chosen only by the verified proof.
 func verifyRuntimeMachine(w http.ResponseWriter, r *http.Request, identities machineRequestVerifier, limit int) (string, []byte, bool) {
+	identity, body, ok := verifyRuntimeClaims(w, r, identities, limit)
+	return identity.MachineID, body, ok
+}
+
+func verifyRuntimeClaims(w http.ResponseWriter, r *http.Request, identities machineRequestVerifier, limit int) (controlplane.MachineRequestClaims, []byte, bool) {
 	body, err := io.ReadAll(io.LimitReader(r.Body, int64(limit)+1))
 	proof, perr := base64url.Decode(r.Header.Get("X-Paperboat-Machine-Proof"))
 	if err != nil || len(body) > limit || perr != nil || len(proof) == 0 || identities == nil {
 		writeError(w, r, 401, "unauthenticated", "Current signed runtime identity is required.")
-		return "", nil, false
+		return controlplane.MachineRequestClaims{}, nil, false
 	}
 	identity, err := identities.VerifyMachineRequest(r.Context(), strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer "), proof, r.Method, r.URL.Path, body)
 	if err != nil {
 		writeMachineProofFailure(w, r, err, "unauthenticated", "Current signed runtime identity is required.")
-		return "", nil, false
+		return controlplane.MachineRequestClaims{}, nil, false
 	}
 	if identity.MachineID == "" {
 		writeError(w, r, 401, "unauthenticated", "Current signed runtime identity is required.")
-		return "", nil, false
+		return controlplane.MachineRequestClaims{}, nil, false
 	}
-	return identity.MachineID, body, true
+	return identity, body, true
 }
 
 // runtimeLANRequests serves GET /v1/runtime-lan-requests to the machine itself: its pending discovery, common-port

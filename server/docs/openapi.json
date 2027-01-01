@@ -74251,6 +74251,46 @@
         "description": "Requires the current runtime bearer identity and X-Paperboat-Machine-Proof over the empty body. The machine reads this when its lan_requests topic moves: a pending discovery, common-port checks of its host services, and wake requests (handed over once)."
       }
     },
+    "/v1/runtime-relay-latency": {
+      "post": {
+        "operationId": "post_v1_runtime_relay_latency",
+        "summary": "Report the machine's own relay latency",
+        "description": "Requires the current runtime bearer identity and X-Paperboat-Machine-Proof over the exact body; a machine reports only for itself. Each relay must be one its account may use; times are 0 to 10000 ms. An empty list says that no relay answers the machine.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["relays"],
+                "properties": {
+                  "relays": {
+                    "type": "array",
+                    "maxItems": 64,
+                    "items": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": ["node_id", "rtt_ms"],
+                      "properties": {
+                        "node_id": { "type": "string", "maxLength": 128 },
+                        "rtt_ms": { "type": "integer", "minimum": 0, "maximum": 10000 }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": { "description": "Measurements stored" },
+          "400": { "description": "invalid_request" },
+          "401": { "description": "unauthenticated" },
+          "429": { "description": "rate_limited" }
+        }
+      }
+    },
     "/v1/runtime-discoveries": {
       "post": {
         "operationId": "post_v1_runtime_discoveries",

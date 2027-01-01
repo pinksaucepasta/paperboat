@@ -9743,6 +9743,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/runtime-relay-latency": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Report the machine's own relay latency
+         * @description Requires the current runtime bearer identity and X-Paperboat-Machine-Proof over the exact body; a machine reports only for itself. Each relay must be one its account may use; times are 0 to 10000 ms. An empty list says that no relay answers the machine.
+         */
+        post: operations["post_v1_runtime_relay_latency"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/runtime-discoveries": {
         parameters: {
             query?: never;
@@ -44230,6 +44250,54 @@ export interface operations {
             };
             /** @description unauthenticated */
             401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    post_v1_runtime_relay_latency: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    relays: {
+                        node_id: string;
+                        rtt_ms: number;
+                    }[];
+                };
+            };
+        };
+        responses: {
+            /** @description Measurements stored */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description invalid_request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description unauthenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description rate_limited */
+            429: {
                 headers: {
                     [name: string]: unknown;
                 };

@@ -100,7 +100,7 @@ func (c *Client) reportMachineCredential(status int, token string) {
 func machineAuthorizedRequest(method, path string) bool {
 	if method == http.MethodPost {
 		switch path {
-		case "/v1/tunnels", "/v1/usage/native", "/v1/usage/native-flows", "/v1/machine-peer-network/register", "/v1/machine-peer-network/config", "/v1/machine-peer-network/carrier", "/v1/tunnel-lease-renewals", "/v1/runtime-discoveries":
+		case "/v1/tunnels", "/v1/usage/native", "/v1/usage/native-flows", "/v1/machine-peer-network/register", "/v1/machine-peer-network/config", "/v1/machine-peer-network/carrier", "/v1/tunnel-lease-renewals", "/v1/runtime-discoveries", "/v1/runtime-relay-latency":
 			return true
 		}
 	}

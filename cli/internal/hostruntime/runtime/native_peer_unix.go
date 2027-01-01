@@ -390,6 +390,13 @@ func (s *productionNativePeerService) buildGeneration(ctx context.Context) (*pro
 		defer generation.done.Done()
 		generation.errors <- authority.Run(runCtx, control)
 	}()
+	relayTimes := workerRelayWatcher(authority, api, s.config.machineID)
+	generation.done.Add(1)
+	go func() {
+		defer safego.Report()
+		defer generation.done.Done()
+		relayTimes.Run(runCtx)
+	}()
 	return generation, nil
 }
 

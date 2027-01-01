@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"context"
+	"encoding/base64"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -10,6 +11,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/server/internal/auth"
 	"github.com/pinksaucepasta/paperboat/server/internal/machinelatency"
+	"github.com/pinksaucepasta/paperboat/server/internal/ratelimit"
 	"github.com/pinksaucepasta/paperboat/server/internal/usermachines"
 )
 
@@ -146,5 +148,28 @@ func TestMachineLatencyListSaysWhyThereAreNoRelayTimes(t *testing.T) {
 		if strings.Contains(recorder.Body.String(), why) != tc.want {
 			t.Fatalf("with only a time of role %s: %s", tc.role, recorder.Body.String())
 		}
+	}
+}
+
+// A machine with no person signed in reports for itself, and only for itself, whatever its body names.
+func TestRuntimeRelayLatencyIsTheProvenMachinesOwn(t *testing.T) {
+	latency := &fakeLatency{}
+	handler := runtimeRelayLatency(&fakeMachineVerifier{machine: "m1"}, latency, ratelimit.New(60, 60, 10))
+	send := func(token, body string) int {
+		r := httptest.NewRequest(http.MethodPost, "/v1/runtime-relay-latency", strings.NewReader(body))
+		r.Header.Set("Authorization", "Bearer "+token)
+		r.Header.Set("X-Paperboat-Machine-Proof", base64.RawURLEncoding.EncodeToString([]byte("proof")))
+		w := httptest.NewRecorder()
+		handler.ServeHTTP(w, r)
+		return w.Code
+	}
+	if code := send("other", `{"relays":[]}`); code != http.StatusUnauthorized || latency.saved != nil {
+		t.Fatalf("unproven report: %d %v", code, latency.saved)
+	}
+	if code := send("machine-token", `{"relays":[{"node_id":"a","rtt_ms":12}]}`); code != http.StatusNoContent || len(latency.saved) != 1 {
+		t.Fatalf("proven report: %d %v", code, latency.saved)
+	}
+	if code := send("machine-token", `{"relays":[]}`+strings.Repeat(" ", maxRelayLatencyBody)); code != http.StatusUnauthorized {
+		t.Fatalf("oversized report: %d", code)
 	}
 }

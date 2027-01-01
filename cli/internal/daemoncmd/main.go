@@ -391,7 +391,8 @@ func runLocalDaemonService(ctx context.Context, command *cobra.Command, hooks lo
 		latency := &nodeLatency{machineID: source.SourceMachineID, relays: peerTunnel.NativeRelayCandidates, inUse: peerTunnel.NativeRelaysInUse,
 			observe: peerTunnel.ObserveRelayLatencies, latest: peerTunnel.NativeRelayLatencies, wake: peerTunnel.NativeRelayProbeWake}
 		var report *netlatency.Reporter
-		if source.SourceMachineID != "" { // a computer that is no machine has nothing to report for
+		// A machine with a worker is reported by the worker, signed in or not; a computer that is no machine has nothing to report for.
+		if source.SourceMachineID != "" && !daemonHasWorker() {
 			report = newRelayLatencyReporter(cfg.ServerURL, source.SourceMachineID, controlTransport, func(ctx context.Context) (config.Credential, error) {
 				return authSource.WithContext(ctx).Credential()
 			})

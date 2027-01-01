@@ -235,6 +235,8 @@ type Watcher struct {
 	Targets func(context.Context) ([]Target, error)
 	Observe func(ctx context.Context, at time.Time, woke bool, probed []string, measurements []Measurement)
 	Dial    Dial
+	// Measure, when set, times the targets instead of Probe with Dial: a caller that has another's round.
+	Measure func(context.Context, []Target) []Measurement
 	First   time.Duration // zero means 1 s
 	Every   time.Duration // zero means WatchInterval
 	// Wake, when set, returns a channel that fires on a network or link change; the watcher then probes at once. It is
@@ -284,7 +286,11 @@ func (w *Watcher) round(ctx context.Context, woke bool) bool {
 	if len(targets) > MaxTargets {
 		targets = targets[:MaxTargets]
 	}
-	measurements := Probe(ctx, targets, w.Dial)
+	measure := w.Measure
+	if measure == nil {
+		measure = func(ctx context.Context, targets []Target) []Measurement { return Probe(ctx, targets, w.Dial) }
+	}
+	measurements := measure(ctx, targets)
 	if ctx.Err() != nil {
 		return false
 	}

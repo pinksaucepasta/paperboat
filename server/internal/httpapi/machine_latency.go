@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -11,6 +12,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/server/internal/auth"
 	"github.com/pinksaucepasta/paperboat/server/internal/machinelatency"
+	"github.com/pinksaucepasta/paperboat/server/internal/ratelimit"
 	"github.com/pinksaucepasta/paperboat/server/internal/usermachines"
 )
 
@@ -66,6 +68,42 @@ func machineLatencyList(machines machineLookup, latency machineLatencyService) h
 	}
 }
 
+// maxRelayLatencyBody bounds one relay report, from a daemon or a machine.
+const maxRelayLatencyBody = 16 << 10
+
+// runtimeRelayLatency serves POST /v1/runtime-relay-latency from the machine itself, which reports for no other:
+// a machine with no person signed in has no daemon that could.
+func runtimeRelayLatency(identities machineRequestVerifier, latency machineLatencyService, limiter *ratelimit.Limiter) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		noStore(w)
+		claims, body, ok := verifyRuntimeClaims(w, r, identities, maxRelayLatencyBody)
+		if !ok || machineLimited(w, r, limiter, claims.MachineID, "This machine reports too often. Retry after the delay.") {
+			return
+		}
+		var in struct {
+			Relays []machinelatency.RelaySample `json:"relays"`
+		}
+		decoder := json.NewDecoder(bytes.NewReader(body))
+		if decoder.Decode(&in) != nil || decoder.Decode(&struct{}{}) != io.EOF {
+			writeError(w, r, http.StatusBadRequest, "invalid_request", "Send the relay measurements as JSON.")
+			return
+		}
+		saveRelayLatency(w, r, latency, claims.UserID, claims.MachineID, in.Relays)
+	}
+}
+
+func saveRelayLatency(w http.ResponseWriter, r *http.Request, latency machineLatencyService, account, machine string, relays []machinelatency.RelaySample) {
+	if err := latency.SaveRelays(r.Context(), account, machine, relays); err != nil {
+		if errors.Is(err, machinelatency.ErrInvalid) {
+			writeError(w, r, http.StatusBadRequest, "invalid_request", "Report up to 64 relays this account can use, with a time from 0 to 10000 ms; an empty list when none answers.")
+			return
+		}
+		writeError(w, r, http.StatusInternalServerError, "internal_error", "Internal server error.", err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
 // machineLatencyReport stores a machine's relay measurements, sent by its signed-in daemon. Edge
 // measurements travel on the machine's runtime attachment instead, where the server can check them
 // against the candidates it issued.
@@ -81,7 +119,7 @@ func machineLatencyReport(machines machineLookup, latency machineLatencyService)
 			return
 		}
 		var in request
-		decoder := json.NewDecoder(io.LimitReader(r.Body, 16<<10))
+		decoder := json.NewDecoder(io.LimitReader(r.Body, maxRelayLatencyBody))
 		if decoder.Decode(&in) != nil || decoder.Decode(&struct{}{}) != io.EOF {
 			writeError(w, r, http.StatusBadRequest, "invalid_request", "Send the relay measurements as JSON.")
 			return
@@ -104,14 +142,6 @@ func machineLatencyReport(machines machineLookup, latency machineLatencyService)
 				return
 			}
 		}
-		if err := latency.SaveRelays(r.Context(), p.User.ID, machine, in.Relays); err != nil {
-			if errors.Is(err, machinelatency.ErrInvalid) {
-				writeError(w, r, http.StatusBadRequest, "invalid_request", "Report up to 64 relays this account can use, with a time from 0 to 10000 ms; an empty list when none answers.")
-				return
-			}
-			writeError(w, r, http.StatusInternalServerError, "internal_error", "Internal server error.", err)
-			return
-		}
-		w.WriteHeader(http.StatusNoContent)
+		saveRelayLatency(w, r, latency, p.User.ID, machine, in.Relays)
 	}
 }

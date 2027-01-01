@@ -474,7 +474,7 @@ no "all". `POST /v1/machines/{machine_id}/discover` asks a machine for its LAN n
 managers, one scan per 30 seconds) and `GET /v1/machines/{machine_id}/discovered` reads the result.
 `GET`/`PUT /v1/machines/{machine_id}/exit-node` reads and sets the exit node offer (managers). The
 machine itself reads `GET /v1/runtime-lan-requests` and reports to `POST /v1/runtime-discoveries`
-(runtime identity and machine proof).
+(runtime identity and machine proof). It reports its own relay times to `POST /v1/runtime-relay-latency` the same way.
 `GET`/`PUT /v1/machines/{machine_id}/front-desk` reads and sets the front desk (machine managers).
 `GET`/`PUT /v1/machines/{machine_id}/private-access-policy` provides
 metadata-manage-authorized personal automatic-access settings (it starts enabled and
