@@ -93,6 +93,7 @@ var kinds = map[string]rule{
 	"machines":           {[]auth.Role{support, billing, operations}, true},
 	"machine":            {[]auth.Role{support, billing, operations}, false},
 	"support_references": {[]auth.Role{support, billing}, true},
+	"bug_reports":        {[]auth.Role{support, billing}, true},
 	"tunnels":            {[]auth.Role{operations}, true},
 	"blocks":             {[]auth.Role{operations}, true},
 	"control_operations": {[]auth.Role{operations}, true},
@@ -215,6 +216,8 @@ func (s *Service) readTx(ctx context.Context, tx *db.Tx, role auth.Role, kind, t
 		return s.readMachine(ctx, tx, target)
 	case "support_references":
 		return readSupportReferences(ctx, tx, target, after, limit)
+	case "bug_reports":
+		return readBugReports(ctx, tx, target, after, limit)
 	case "tunnels":
 		return readTunnels(ctx, tx, target, after, limit)
 	case "blocks":

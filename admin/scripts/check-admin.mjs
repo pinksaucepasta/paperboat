@@ -503,6 +503,30 @@ try {
       expect((await main().getByRole("button", { name: "Download" }).count()) === 0, "an unfinished upload downloads")
     },
   )
+  await step("Errors: bug reports are listed, open their report, and download from the row’s menu", async () => {
+    await open("/errors?tab=reports")
+    expect((await rows()) === 3, `expected 3 bug reports, got ${await rows()}`)
+    await row("The app on Jonas’s phone").getByText("369 kB").waitFor()
+    await shotPair("admin-bug-reports")
+    await p.setViewportSize({ width: 360, height: 844 })
+    const tall = await p.evaluate(
+      () => [...document.querySelectorAll("main main tbody tr")].filter((tr) => tr.offsetHeight > 64).length,
+    )
+    expect(tall === 0, "a bug report row wrapped at 360px")
+    await p.setViewportSize({ width: 1440, height: 1000 })
+    await row("mira-macbook").getByRole("button", { name: "Actions" }).click()
+    const [file] = await Promise.all([
+      p.waitForEvent("download"),
+      p.getByRole("menuitem", { name: "Download" }).click(),
+    ])
+    expect(file.suggestedFilename() === "paperboat-bundle.zip", `downloaded ${file.suggestedFilename()}`)
+    await row("mira-macbook")
+      .getByRole("link", { name: /mira-macbook/ })
+      .click()
+    await p.waitForURL(`${ORIGIN}/errors/${reference("bundle")}`)
+    await open("/users/usr_1000?tab=bug-reports")
+    expect((await rows()) === 1, `expected the user’s 1 bug report, got ${await rows()}`)
+  })
   await step(
     "Errors: a record shows what the tracker has, all failures open in the panel, a silent tracker hides nothing",
     async () => {
@@ -585,6 +609,7 @@ try {
       await open("/errors")
       await main().getByPlaceholder("Paste a reference (support_…, request_…)").waitFor()
       expect((await p.getByRole("tab", { name: "All failures" }).count()) === 0, "an error tracker")
+      await p.getByRole("tab", { name: "Bug reports" }).waitFor()
       await open("/analytics")
       await has("From sign-up to first use")
       await has("What they use")
@@ -608,6 +633,7 @@ try {
       ["/regions", "No regions yet."],
       ["/announcements", "Nothing announced yet."],
       ["/errors", "Nothing failed in the last seven days."],
+      ["/errors?tab=reports", "No bug reports."],
       ["/audit", "Nothing yet."],
       ["/analytics", "No numbers for this period yet."],
     ]
@@ -1377,6 +1403,7 @@ try {
       "overview?tab=status",
       "errors",
       "errors?tab=tracker",
+      "errors?tab=reports",
       `errors/${reference("err")}`,
       "users",
       "users/usr_1000",

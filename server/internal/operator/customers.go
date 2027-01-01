@@ -310,6 +310,38 @@ func readAccountSessions(ctx context.Context, tx *db.Tx, account, after string, 
 	return p, err
 }
 
+// BugReport is an uploaded diagnostic bundle, opened and downloaded by its support reference.
+type BugReport struct {
+	id        string
+	Reference string    `json:"support_reference"`
+	Owner     Person    `json:"owner"`
+	App       bool      `json:"app"`      // sent by the app; otherwise by pb or its menu bar app
+	Computer  string    `json:"computer"` // the sender's name
+	SentAt    time.Time `json:"sent_at"`
+	Bytes     int64     `json:"bytes"`
+}
+
+type BugReportPage = paging.Page[BugReport]
+
+// readBugReports lists the bundles still kept, newest first: everyone's or one account's.
+func readBugReports(ctx context.Context, tx *db.Tx, target, after string, limit int) (p BugReportPage, err error) {
+	f, err := parseFilter(target, "account")
+	if err != nil {
+		return p, ErrInvalid
+	}
+	rows := rowSet{from: ` diagnostic_upload_intents d WHERE d.state='uploaded' AND d.retain_until>now()`}
+	if f["account"] != "" {
+		rows.and(`d.user_id=?`, f["account"])
+	}
+	p, err = newest(ctx, tx, rows, paging.List{Name: "admin-bug-reports"}, "d.uploaded_at", "d.id", `d.correlation_id,d.user_id,coalesce(u.display_name,''),coalesce(u.primary_email,''),
+ coalesce(c.device_type='app',false),coalesce(m.alias,c.client_label,''),d.uploaded_at,d.expected_bytes
+ FROM p JOIN diagnostic_upload_intents d ON d.id=p.id LEFT JOIN users u ON u.id=d.user_id LEFT JOIN cli_client_sessions c ON c.id=d.cli_client_session_id LEFT JOIN user_machines m ON m.id=c.user_machine_id`, after, limit,
+		func(v *BugReport) []any {
+			return []any{&v.id, &v.Reference, &v.Owner.ID, &v.Owner.Name, &v.Owner.Email, &v.App, &v.Computer, &v.SentAt, &v.Bytes}
+		})
+	return p, err
+}
+
 // SupportReference is an error a customer was shown, with the reference they can quote.
 type SupportReference struct {
 	id        string // of its newest occurrence

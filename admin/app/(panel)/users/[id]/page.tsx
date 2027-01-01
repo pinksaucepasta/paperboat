@@ -7,6 +7,7 @@ import { ActionDialog } from "@/components/action-dialog"
 import { AuditList } from "@/components/audit-list"
 import { CustomerAttention } from "@/components/customers/attention"
 import { BanDialog, UnbanDialog } from "@/components/customers/ban"
+import { BugReportsList } from "@/components/customers/bug-reports"
 import { ErrorsList } from "@/components/customers/errors"
 import { GiveDialog } from "@/components/customers/give-dialog"
 import { MachinesList } from "@/components/customers/machines"
@@ -30,7 +31,7 @@ import { useTab } from "@/lib/url-state"
 type User = Schemas["OperatorAccountRecord"]
 type Dialog = "ban" | "unban" | "give" | "sign-out" | "keys" | "reset"
 
-const tabs = ["overview", "machines", "tunnels", "servers", "sign-ins", "errors", "history"] as const
+const tabs = ["overview", "machines", "tunnels", "servers", "sign-ins", "errors", "bug-reports", "history"] as const
 const adminTabs: (typeof tabs)[number][] = ["tunnels", "servers", "sign-ins", "history"]
 const titles = {
   overview: "Overview",
@@ -39,6 +40,7 @@ const titles = {
   servers: "Own regions",
   "sign-ins": "Sign-ins",
   errors: "Errors",
+  "bug-reports": "Bug reports",
   history: "History",
 }
 
@@ -185,6 +187,7 @@ export default function UserPage() {
             {tab === "servers" && <OwnServers scope="personal" id={id} />}
             {tab === "sign-ins" && <SignIns id={id} name={name} version={u?.version} />}
             {tab === "errors" && <ErrorsList account={id} />}
+            {tab === "bug-reports" && <BugReportsList account={id} />}
             {tab === "history" && <AuditList filters={{ about: id }} />}
           </Tabbed>
         </>

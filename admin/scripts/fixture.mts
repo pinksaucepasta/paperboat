@@ -1657,6 +1657,21 @@ function read(w: World, url: URL, session: string): unknown {
         (x) => x.id,
       )
     }
+    case "bug-reports": {
+      const sent: S["OperatorBugReport"][] = (w.size === "none" ? [] : [0, 1, 2]).map((i) => ({
+        support_reference: i ? reference(`bug${i}`) : reference("bundle"),
+        owner: person(i),
+        app: i === 1,
+        computer: ["mira-macbook", "Jonas’s phone", "build-box"][i],
+        sent_at: ago(2 * hour + i * day),
+        bytes: 184_320 * (i + 1),
+      }))
+      return paged(
+        sent.filter((r) => !q("account") || r.owner.id === q("account")),
+        url,
+        (r) => r.support_reference,
+      )
+    }
     case "support": {
       const kinds = [
         ["terminal", "open", "machine_unreachable"],

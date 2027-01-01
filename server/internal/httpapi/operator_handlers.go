@@ -135,6 +135,7 @@ var operatorPolicies = map[string]operatorPolicy{
 
 	"GET /v1/admin/overview":                                                        {"machines", "", "overview", "", false},
 	"GET /v1/admin/support":                                                         {"support", "", "support-references", "", false},
+	"GET /v1/admin/bug-reports":                                                     {"support", "", "bug-reports", "", false},
 	"GET /v1/admin/sentry/issues":                                                   {"support", "", "sentry-issues", "", false},
 	"GET /v1/admin/sentry/slow-requests":                                            {"support", "", "sentry-slow-requests", "", false},
 	"GET /v1/admin/sentry/logs":                                                     {"support", "", "sentry-logs", "", false},
@@ -465,6 +466,7 @@ func registerOperatorRoutes(mux *http.ServeMux, opts Options) {
 		{"GET /v1/admin/tunnels", "tunnels", ""},
 		{"GET /v1/admin/blocks", "blocks", ""},
 		{"GET /v1/admin/support", "support_references", ""},
+		{"GET /v1/admin/bug-reports", "bug_reports", ""},
 		{"GET /v1/admin/operators", "operators", ""},
 		{"GET /v1/admin/operators/{operator_id}/sessions", "operator_sessions", "operator_id"},
 		{"GET /v1/admin/teams", "teams", ""},
@@ -566,6 +568,7 @@ var operatorListFilters = map[string][]string{
 	"tunnels":            {"account", "team", "machine"},
 	"blocks":             {"q", "state"},
 	"support_references": {"account", "q", "related", "failures"},
+	"bug_reports":        {"account"},
 	"billing_operations": {"state", "workspace"},
 	"control_operations": {"state"},
 	"audit":              {"by", "actor", "action", "about", "result", "since", "until"},
