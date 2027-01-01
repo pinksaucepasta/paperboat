@@ -14,7 +14,7 @@ import (
 	"time"
 
 	runtimeidentity "github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/identity"
-	"github.com/pinksaucepasta/paperboat/shared/peertransport/endpointidentity"
+	"github.com/pinksaucepasta/paperboat/cli/internal/peertransport/endpointidentity"
 )
 
 // identityRoot plants a machine_1/generation 1 registration under a temp state root and, when

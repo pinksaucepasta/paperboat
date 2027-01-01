@@ -12,8 +12,8 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/shared/terminalprotocol"
 
+	"github.com/pinksaucepasta/paperboat/cli/internal/remotepath"
 	clientapi "github.com/pinksaucepasta/paperboat/shared/client/api"
-	"github.com/pinksaucepasta/paperboat/shared/remotepath"
 	"github.com/pinksaucepasta/paperboat/shared/terminaldetails"
 )
 

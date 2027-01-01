@@ -18,10 +18,10 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 	"github.com/pinksaucepasta/paperboat/cli/internal/command"
 	"github.com/pinksaucepasta/paperboat/cli/internal/errorreport"
+	"github.com/pinksaucepasta/paperboat/cli/internal/remotepath"
 	"github.com/pinksaucepasta/paperboat/cli/internal/resolver"
 	"github.com/pinksaucepasta/paperboat/cli/internal/tunnel"
 	wire "github.com/pinksaucepasta/paperboat/shared/recording"
-	"github.com/pinksaucepasta/paperboat/shared/remotepath"
 	"github.com/spf13/cobra"
 )
 

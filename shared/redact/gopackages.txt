@@ -145,6 +145,7 @@ github.com/pinksaucepasta/paperboat/cli/internal/ownedpaths
 github.com/pinksaucepasta/paperboat/cli/internal/ownerpath
 github.com/pinksaucepasta/paperboat/cli/internal/paste
 github.com/pinksaucepasta/paperboat/cli/internal/peertransport/clientauthority
+github.com/pinksaucepasta/paperboat/cli/internal/peertransport/endpointidentity
 github.com/pinksaucepasta/paperboat/cli/internal/peertransport/fixedpacket
 github.com/pinksaucepasta/paperboat/cli/internal/peertransport/identitybootstrap
 github.com/pinksaucepasta/paperboat/cli/internal/peertransport/mesh
@@ -163,14 +164,17 @@ github.com/pinksaucepasta/paperboat/cli/internal/privatetunnelproxy
 github.com/pinksaucepasta/paperboat/cli/internal/procdiag
 github.com/pinksaucepasta/paperboat/cli/internal/processlaunch
 github.com/pinksaucepasta/paperboat/cli/internal/processlifetime
+github.com/pinksaucepasta/paperboat/cli/internal/reattach
 github.com/pinksaucepasta/paperboat/cli/internal/recipeenroll
 github.com/pinksaucepasta/paperboat/cli/internal/recipekey
 github.com/pinksaucepasta/paperboat/cli/internal/recording
+github.com/pinksaucepasta/paperboat/cli/internal/remotepath
 github.com/pinksaucepasta/paperboat/cli/internal/resolver
 github.com/pinksaucepasta/paperboat/cli/internal/selfupdate
 github.com/pinksaucepasta/paperboat/cli/internal/sendlist
 github.com/pinksaucepasta/paperboat/cli/internal/serve
 github.com/pinksaucepasta/paperboat/cli/internal/session
+github.com/pinksaucepasta/paperboat/cli/internal/sessionstate
 github.com/pinksaucepasta/paperboat/cli/internal/sharedfolder
 github.com/pinksaucepasta/paperboat/cli/internal/shorttemp
 github.com/pinksaucepasta/paperboat/cli/internal/splitdns
@@ -365,6 +369,7 @@ github.com/pinksaucepasta/paperboat/server/internal/serversettings
 github.com/pinksaucepasta/paperboat/server/internal/signin
 github.com/pinksaucepasta/paperboat/server/internal/signinlinks
 github.com/pinksaucepasta/paperboat/server/internal/signinrules
+github.com/pinksaucepasta/paperboat/server/internal/sigv4
 github.com/pinksaucepasta/paperboat/server/internal/supportreport
 github.com/pinksaucepasta/paperboat/server/internal/teambucket
 github.com/pinksaucepasta/paperboat/server/internal/teaminbox
@@ -377,7 +382,6 @@ github.com/pinksaucepasta/paperboat/server/internal/transactionalmail
 github.com/pinksaucepasta/paperboat/server/internal/tunnelapi
 github.com/pinksaucepasta/paperboat/server/internal/tunnelcert
 github.com/pinksaucepasta/paperboat/server/internal/tunneldispatch
-github.com/pinksaucepasta/paperboat/server/internal/tunnelendpoint
 github.com/pinksaucepasta/paperboat/server/internal/tunnellease
 github.com/pinksaucepasta/paperboat/server/internal/tunnelstore
 github.com/pinksaucepasta/paperboat/server/internal/tunnelv1
@@ -397,9 +401,6 @@ github.com/pinksaucepasta/paperboat/shared/carriertunnel
 github.com/pinksaucepasta/paperboat/shared/certrenewal
 github.com/pinksaucepasta/paperboat/shared/clidocs
 github.com/pinksaucepasta/paperboat/shared/client/api
-github.com/pinksaucepasta/paperboat/shared/client/discovery
-github.com/pinksaucepasta/paperboat/shared/client/session
-github.com/pinksaucepasta/paperboat/shared/client/state
 github.com/pinksaucepasta/paperboat/shared/clientcaps
 github.com/pinksaucepasta/paperboat/shared/clientreport
 github.com/pinksaucepasta/paperboat/shared/clientupdate
@@ -448,14 +449,12 @@ github.com/pinksaucepasta/paperboat/shared/paging
 github.com/pinksaucepasta/paperboat/shared/peerconsumer
 github.com/pinksaucepasta/paperboat/shared/peeridentity
 github.com/pinksaucepasta/paperboat/shared/peernetwork
-github.com/pinksaucepasta/paperboat/shared/peertransport/endpointidentity
 github.com/pinksaucepasta/paperboat/shared/policy
 github.com/pinksaucepasta/paperboat/shared/prompt
 github.com/pinksaucepasta/paperboat/shared/proxyprotocol
 github.com/pinksaucepasta/paperboat/shared/quicdial
 github.com/pinksaucepasta/paperboat/shared/quicend
 github.com/pinksaucepasta/paperboat/shared/quicprobe
-github.com/pinksaucepasta/paperboat/shared/reattach
 github.com/pinksaucepasta/paperboat/shared/recipe
 github.com/pinksaucepasta/paperboat/shared/recording
 github.com/pinksaucepasta/paperboat/shared/redact
@@ -463,7 +462,6 @@ github.com/pinksaucepasta/paperboat/shared/relaylimits
 github.com/pinksaucepasta/paperboat/shared/relayshare
 github.com/pinksaucepasta/paperboat/shared/releaseindex
 github.com/pinksaucepasta/paperboat/shared/releasepolicy
-github.com/pinksaucepasta/paperboat/shared/remotepath
 github.com/pinksaucepasta/paperboat/shared/reporting
 github.com/pinksaucepasta/paperboat/shared/routeobservation
 github.com/pinksaucepasta/paperboat/shared/runtimeattachment
@@ -473,7 +471,6 @@ github.com/pinksaucepasta/paperboat/shared/selector
 github.com/pinksaucepasta/paperboat/shared/serverclock
 github.com/pinksaucepasta/paperboat/shared/serverfeature
 github.com/pinksaucepasta/paperboat/shared/sessionname
-github.com/pinksaucepasta/paperboat/shared/sigv4
 github.com/pinksaucepasta/paperboat/shared/smtpmail
 github.com/pinksaucepasta/paperboat/shared/sshnames
 github.com/pinksaucepasta/paperboat/shared/storedfiles

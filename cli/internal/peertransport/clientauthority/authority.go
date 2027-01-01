@@ -13,11 +13,11 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 	"github.com/pinksaucepasta/paperboat/cli/internal/config"
+	"github.com/pinksaucepasta/paperboat/cli/internal/peertransport/endpointidentity"
 	"github.com/pinksaucepasta/paperboat/cli/internal/peertransport/identitybootstrap"
 	"github.com/pinksaucepasta/paperboat/cli/internal/peertransport/trustedkeys"
 	"github.com/pinksaucepasta/paperboat/shared/base64url"
 	"github.com/pinksaucepasta/paperboat/shared/diagnosticlog"
-	"github.com/pinksaucepasta/paperboat/shared/peertransport/endpointidentity"
 	"github.com/pinksaucepasta/paperboat/shared/safego"
 )
 

@@ -40,7 +40,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/pty"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/server"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/session"
-	"github.com/pinksaucepasta/paperboat/shared/peertransport/endpointidentity"
+	"github.com/pinksaucepasta/paperboat/cli/internal/peertransport/endpointidentity"
 )
 
 func TestBrowserTerminalCredentialUsesRealHostProtocolAndPTY(t *testing.T) {

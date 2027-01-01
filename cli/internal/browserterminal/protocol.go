@@ -23,7 +23,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/protocol"
-	"github.com/pinksaucepasta/paperboat/shared/peertransport/endpointidentity"
+	"github.com/pinksaucepasta/paperboat/cli/internal/peertransport/endpointidentity"
 	wire "github.com/pinksaucepasta/paperboat/shared/recording"
 )
 

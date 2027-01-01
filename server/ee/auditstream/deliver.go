@@ -17,7 +17,7 @@ import (
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/publicdial"
-	"github.com/pinksaucepasta/paperboat/shared/sigv4"
+	"github.com/pinksaucepasta/paperboat/server/internal/sigv4"
 )
 
 // httpDoer sends one request; publicdial.Client in production.

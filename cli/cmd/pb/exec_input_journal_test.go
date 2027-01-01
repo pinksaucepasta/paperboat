@@ -12,8 +12,8 @@ import (
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
+	"github.com/pinksaucepasta/paperboat/cli/internal/reattach"
 	"github.com/pinksaucepasta/paperboat/cli/internal/tunnel"
-	"github.com/pinksaucepasta/paperboat/shared/reattach"
 )
 
 // hostStdin is the execution's stdin: it takes a chunk at its byte offset, drops what it already received and refuses
