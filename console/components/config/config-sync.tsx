@@ -37,7 +37,7 @@ import { canApprove, canForce, SyncActions } from "@/components/config/sync-acti
 import { useListScope } from "@/components/list-scope"
 import { ListToolbar } from "@/components/list-toolbar"
 import { Detail } from "@/components/detail"
-import { useCurrentMachine } from "@/components/machine-shell"
+import { useCurrentMachine, useMachineLoading } from "@/components/machine-shell"
 import { AcceptTeamSync, replacesSync } from "@/components/config/accept-team-sync"
 import { StatusDot, WithDot } from "@/components/status-dot"
 import { SchemaHelp } from "@/components/schema-help"
@@ -65,6 +65,8 @@ export function MachineConfigSync() {
  */
 export function ConfigSync({ machine: tabMachine }: { machine?: Machine }) {
   const { scope, machine } = useListScope(tabMachine)
+  // Until the machine is known a stand-in has its place: the server knows nothing of that one, which says nothing here.
+  const standIn = useMachineLoading()
   // Your GitHub accounts and repositories belong to Personal; a team shows the ones it connected instead.
   const workspace = useWorkspace()
   // The cookie's workspace: known in the browser before the session is (the prerendered shell).
@@ -130,12 +132,13 @@ export function ConfigSync({ machine: tabMachine }: { machine?: Machine }) {
   // Remembered, so the line below the list is there before the answer is.
   const lastIdle = useLastCount(`config-idle:${workspaceId}`, idle.data && !q ? plainIdleTotal : undefined)
 
-  if (status.isError) return <LoadError what="config sync" error={status.error} retry={() => status.refetch()} />
+  if (status.isError && !standIn)
+    return <LoadError what="config sync" error={status.error} retry={() => status.refetch()} />
 
   if (scope) {
     return (
       <ListOrEmpty
-        isEmpty={status.data && !environments[0]}
+        isEmpty={standIn ? undefined : status.data && !environments[0]}
         empty={<NotSetUp name={machine?.alias ?? "This machine"} machine={machine} />}
       >
         {environments[0] ? (
