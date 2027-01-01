@@ -22,14 +22,15 @@ func feedLANRoutes(stateRoot string, lan *lanroute.Router) (observe func([]api.U
 		diagnosticlog.TryInfo("exit node state changed", "state", string(status.State), "machine_id", status.MachineID)
 	})
 	lan.SetExit(rule)
-	listed, listedPorts := lanroute.Listed{}, lanroute.Listed{}
+	listed := loadShortNames(stateRoot)
 	return func(machines []api.UserMachine, services []api.MachineServicesMachine, names daemonrpc.MachineNames, domain string) bool {
 		changed := rule.Observe(machines, services, domain)
 		before := lan.Short()
 		selected := lanroute.InWorkspace(services, names.Workspace) // only its services have names; the others keep their addresses
 		lan.SetServices(lanroute.FromSnapshot(services, names.Owner, lanroute.Names(selected, names.Owner, names.Shared), domain))
-		offline, away := lanroute.Offline(listed, machines, selected, hostShortNames, names.Owner, names.Shared, names.Workspace, domain)
-		_, offlinePorts := lanroute.Offline(listedPorts, machines, selected, portShortNames, names.Owner, names.Shared, names.Workspace, domain)
+		offline, away := lanroute.Offline(listed.hosts, machines, selected, hostShortNames, names.Owner, names.Shared, names.Workspace, domain)
+		_, offlinePorts := lanroute.Offline(listed.ports, machines, selected, portShortNames, names.Owner, names.Shared, names.Workspace, domain)
+		listed.save(machines)
 		lan.SetOfflinePorts(offlinePorts)
 		blocked := map[string]bool{}
 		for _, machine := range selected {
