@@ -59,7 +59,7 @@ func TestClientReportsHaveTheirOwnBudget(t *testing.T) {
 // A node's logged failure says in its title where it happened, not only "errorString: internal".
 func TestNodeLogEventIsNamedByItsSource(t *testing.T) {
 	e := &sentry.Event{Tags: map[string]string{"support_reference": NewReference(), "component": "paperboat-edge", "operation": "service_lifecycle", "stage": "log",
-		"code": "error_log", "cause": "internal", "error_type": "errorString", "source_file": "github.com/pinksaucepasta/paperboat/edge/internal/edgehttp/telemetry.go",
+		"code": "error_log", "cause": "internal", "error_type": "errorString", "source_file": "edge/internal/edgehttp/telemetry.go",
 		"source_function": "requestLifecycle.reportFailure", "source_line": "582"}}
 	out := sanitize(e)
 	if out == nil || len(out.Exception) != 1 || !strings.Contains(out.Exception[0].Value, "requestLifecycle.reportFailure") {
