@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Fail if two Go package directories in different modules are byte-identical (F21-33)."""
+"""Fail if two Go package directories in different modules are byte-identical."""
 import hashlib, os, sys
 
 MODULES = ["cli", "server", "relay", "helper", "edge", "shared"]

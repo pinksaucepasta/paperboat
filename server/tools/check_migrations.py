@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Expand/contract lint for server migrations (F21-04).
+"""Expand/contract lint for server migrations.
 
 During a rollout the previous server version keeps serving on the migrated schema, so a release
 may only expand it. A contract step (DROP TABLE/COLUMN, RENAME, column type change, SET NOT NULL)

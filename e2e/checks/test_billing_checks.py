@@ -66,9 +66,9 @@ class Throttle(unittest.TestCase):
 class Receipt(unittest.TestCase):
     def test_every_failed_step_is_named_and_none_stops_the_rest(self):
         steps = b.Steps()
-        steps.add('F13-06', 'one', True)
-        steps.add('F13-04C', 'two', False, 'why')
-        steps.add('F13-04B', 'three', False, 'also')
+        steps.add('card', 'one', True)
+        steps.add('checkout', 'two', False, 'why')
+        steps.add('switch', 'three', False, 'also')
         keep, fixture_checks.keep = fixture_checks.keep, lambda check, text: 'LOG'
         try:
             ok, detail = steps.result('billing-console', 'fine')
@@ -76,15 +76,15 @@ class Receipt(unittest.TestCase):
             fixture_checks.keep = keep
         self.assertFalse(ok)
         self.assertIn('2/3 steps failed', detail)
-        self.assertIn('F13-04C two', detail)
-        self.assertIn('F13-04B three', detail)
+        self.assertIn('checkout two', detail)
+        self.assertIn('switch three', detail)
 
     def test_the_kept_log_has_the_whole_error_text(self):
         """The usage step's error reaches the evidence whole, past 300 characters."""
         steps, kept = b.Steps(), {}
         long = 'x' * 1000 + ' THE-END'
         with contextlib.redirect_stdout(io.StringIO()):
-            steps.add('F13-04T', 'usage', False, long)
+            steps.add('topup', 'usage', False, long)
         keep, fixture_checks.keep = fixture_checks.keep, lambda check, text: kept.setdefault('text', text) and 'LOG'
         try:
             steps.result('billing-usage', 'x')

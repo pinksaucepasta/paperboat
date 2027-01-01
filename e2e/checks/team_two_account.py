@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""F12-04 / F12-05 / F12-06 with two real accounts, run from the control host.
+"""with two real accounts, run from the control host.
 
 OWNER is an enrolled machine of the team owner account (commands run over ssh); MEMBER is an enrolled machine of a
 second account (commands run through MEMBER_CMD, e.g. `sudo docker exec -u pb test-tester`). The team must exist, be
@@ -168,7 +168,7 @@ def main():
             raise Failure('a declined machine is active in the team')
 
     def approval_rows():
-        """C282-C285, one named result each, on the member's machine mm and the team's approve-new-machines rule."""
+        """One named result each, on the member's machine mm and the team's approve-new-machines rule."""
         if not args.member_machine:
             raise Failure('--member-machine is required for the approval rows')
         if winhost.is_side(args.owner_ssh) or winhost.is_side(args.member_cmd):
@@ -294,8 +294,8 @@ def main():
             withdraw()
 
         try:
-            for name, function in (('C282 team machine approval on/off, refusals', row_c282), ('C285 team machine requests lists who asked', row_c285),
-                                   ('C283 team machine approve, refusals', row_c283), ('C284 team machine decline, refusals', row_c284)):
+            for name, function in (('team machine approval on/off, refusals', row_c282), ('team machine requests lists who asked', row_c285),
+                                   ('team machine approve, refusals', row_c283), ('team machine decline, refusals', row_c284)):
                 check(name, lambda function=function: until_settled(function))
         finally:
             try:
@@ -437,21 +437,21 @@ def main():
 
     try:
         if 'share' not in skip:
-            check('F12-04 share, grant, revoke, unshare (member view exact)', machine_sharing)
+            check('share, grant, revoke, unshare (member view exact)', machine_sharing)
         if 'approval' not in skip:
-            check('F12-04 member-shared machine waits for approval; approve; decline', member_machine_flow)
+            check('member-shared machine waits for approval; approve; decline', member_machine_flow)
         if 'approval_rows' not in skip:
             approval_rows()
         if 'resources' not in skip:
-            check('F12-05 attach tunnel, explicit grant, revoke, detach', resources)
+            check('attach tunnel, explicit grant, revoke, detach', resources)
         if 'resources' not in skip:
-            check('F12-05 attach temporary tunnel, explicit grant, revoke, detach', temporary_resource)
+            check('attach temporary tunnel, explicit grant, revoke, detach', temporary_resource)
         if 'share' not in skip:
-            check('F12-05 owner activity lists the changes; member refused', activity)
+            check('owner activity lists the changes; member refused', activity)
         if 'suspension' not in skip:
-            check('F12-06 suspension: named error, access fenced, recovery', suspension)
+            check('suspension: named error, access fenced, recovery', suspension)
         if 'transfer' not in skip:
-            check('F12-04 transfer-to-team, then owner removes the team machine', transfer_and_remove)
+            check('transfer-to-team, then owner removes the team machine', transfer_and_remove)
     finally:
         while cleanup:
             try:

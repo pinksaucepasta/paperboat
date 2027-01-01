@@ -1408,7 +1408,7 @@ class TeamFamily(unittest.TestCase):
     def test_business_check_runs_only_pb_on_the_device_and_keeps_its_files_there(self):
         check = self.business()
         self.assertTrue(check.windows)
-        files = {r'C:\Temp\f19.csv': b'id,action\n'}
+        files = {r'C:\Temp\audit.csv': b'id,action\n'}
 
         def read_bytes(path):
             if str(path) not in files:
@@ -1418,12 +1418,12 @@ class TeamFamily(unittest.TestCase):
         device = SimpleNamespace(path_flavor=pathlib.PureWindowsPath, read_bytes=read_bytes, unlink=lambda path: files.pop(str(path), None))
         done = subprocess.CompletedProcess([], 0, '{"data": {"generation": 4}}', '')
         with patch.object(winhost, 'device', lambda: device), patch.object(winhost, 'side_run', return_value=done) as side:
-            self.assertEqual(r'C:\Temp\f19.csv', check.file('f19.csv'))
+            self.assertEqual(r'C:\Temp\audit.csv', check.file('audit.csv'))
             self.assertEqual({'generation': 4}, check.pbj('team', 'get', 't'))
             side.assert_called_once_with('windows', ['team', 'get', 't', '--json'], input=None, timeout=180)
-            self.assertEqual((0, 'id,action\n', ''), check.read(check.file('f19.csv')))
-            check.remove(check.file('f19.csv'))
-            self.assertEqual(1, check.read(check.file('f19.csv'))[0])
+            self.assertEqual((0, 'id,action\n', ''), check.read(check.file('audit.csv')))
+            check.remove(check.file('audit.csv'))
+            self.assertEqual(1, check.read(check.file('audit.csv'))[0])
         self.assertEqual({}, files)
 
     def test_business_token_helper_keeps_scope_and_secrets_private_on_the_controller(self):
@@ -1433,16 +1433,16 @@ class TeamFamily(unittest.TestCase):
             'secret': 'synthetic-token', 'api_token': {'id': 'token_1'}}}), '')
         try:
             with patch.object(winhost, 'side_run', return_value=done) as side:
-                rc, out, err = check.run(['python3', '.f19helper.py', 'token', check.a.pb,
-                                          'audit-scope', 'personal', '.f19stok', scope])
+                rc, out, err = check.run(['python3', '.audithelper.py', 'token', check.a.pb,
+                                          'audit-scope', 'personal', '.auditstok', scope])
             self.assertEqual((0, 'token_1', ''), (rc, out, err))
             self.assertEqual(['api-token', 'create', 'audit-scope', '--expires', '1d',
                               '--workspace', 'personal', '--json', '--scope', scope], side.call_args.args[1])
-            saved = pathlib.Path(check.helper_home.name) / '.f19stok'
+            saved = pathlib.Path(check.helper_home.name) / '.auditstok'
             self.assertEqual('synthetic-token', saved.read_text())
             self.assertEqual(0o600, saved.stat().st_mode & 0o777)
-            self.assertEqual((0, 'synthetic-token', ''), check.run(['cat', '.f19stok']))
-            check.run(['rm', '-f', '.f19stok'])
+            self.assertEqual((0, 'synthetic-token', ''), check.run(['cat', '.auditstok']))
+            check.run(['rm', '-f', '.auditstok'])
             self.assertFalse(saved.exists())
         finally:
             if check.helper_home is not None:
@@ -1452,12 +1452,12 @@ class TeamFamily(unittest.TestCase):
         import team_business
         check = team_business.Check(SimpleNamespace(cmd='ssh linux', pb='pb', team='t'))
         self.assertFalse(check.windows)
-        self.assertEqual('f19.csv', check.file('f19.csv'))
+        self.assertEqual('audit.csv', check.file('audit.csv'))
         seen = []
         check.run = lambda args, **options: seen.append(args) or (0, '', '')
-        check.read('f19.csv')
-        check.remove('f19.csv', 'f19.json')
-        self.assertEqual([['cat', 'f19.csv'], ['rm', '-f', 'f19.csv', 'f19.json']], seen)
+        check.read('audit.csv')
+        check.remove('audit.csv', 'audit.json')
+        self.assertEqual([['cat', 'audit.csv'], ['rm', '-f', 'audit.csv', 'audit.json']], seen)
 
     def test_business_stream_publishes_the_device_forward_and_keeps_it_until_cleanup(self):
         import contextlib
@@ -1541,7 +1541,7 @@ class TeamFamily(unittest.TestCase):
             code, printed, calls = self.two_account(replies, '--skip', 'share,approval,approval_rows,suspension,transfer')
         self.assertEqual(1, code)
         self.assertEqual(['start', 'temporary', 'stop'], events)
-        self.assertIn('FAIL  F12-05 attach temporary', printed)
+        self.assertIn('FAIL  attach temporary', printed)
 
 
 @unittest.skipUnless(PWSH, 'set PB_TEST_PWSH to a pwsh binary to run the completion and listing snippets for real')

@@ -71,7 +71,7 @@ func ValidTopic(name string) bool { return slices.Contains(topics, name) }
 const (
 	// MaxWait is the longest a request is held before answering "no change". The client marks the wait LongPoll (no
 	// response-header timeout) and bounds it at machineevents.requestTimeout (70 s): an idle daemon asks once per
-	// MaxWait, so 25 s made 24 of an idle machine's ~60 requests per 10 minutes (PR-03; Tailscale holds its map
+	// MaxWait, so 25 s made 24 of an idle machine's ~60 requests per 10 minutes (Tailscale holds its map
 	// stream open without limit, control/controlclient/map.go).
 	MaxWait = 55 * time.Second
 	// recheckInterval re-reads the generations during an account's wait, as the backstop for a missed notification. A new or
@@ -124,7 +124,7 @@ func Publish(ctx context.Context, tx Execer, machineIDs []string, topic string) 
 // team's owner and admins, the people a rule lets reach it): paperboat.machines_audience_accounts, the set the inventory triggers
 // use. An account's topic wakes its machines and its own waits, so a member with no machine of their own hears it too.
 // Used for real transitions only (a goodbye, a tag), never for heartbeats: per heartbeat fan-out woke
-// every daemon (PLAN machine topic fan-out, ~107 updates/s).
+// every daemon (machine topic fan-out, ~107 updates/s).
 func PublishAudience(ctx context.Context, tx Execer, machineIDs []string, topic string) error {
 	if !ValidTopic(topic) || len(machineIDs) == 0 {
 		return ErrInvalid
@@ -174,7 +174,7 @@ type Hub struct {
 	known    *Cache[generations]
 	edges    *Cache[int64] // the generation of TopicEdges
 	// draining closes when the server shuts down: every held wait answers "no change" at once, so the
-	// host waits again on a server that stays up instead of having its request reset (F21-09).
+	// host waits again on a server that stays up instead of having its request reset.
 	draining  chan struct{}
 	drainOnce sync.Once
 }

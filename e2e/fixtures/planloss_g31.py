@@ -1,5 +1,5 @@
 """G-31's last step: the team loses its plan the way a user does, its Stripe subscription cancelled at once, and
-checks/recordings_planloss.py proves the recordings follow (F25-03).
+checks/recordings_planloss.py proves the recordings follow.
 
 The smoke starts a recording and prints {"armed": true}; the subscription is then cancelled through the Stripe API (DELETE,
 no proration) by stripe_sandbox.py `cancel-team`, run on the host that holds the sandbox key (the billing rows' mechanism:

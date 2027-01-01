@@ -293,7 +293,7 @@ Version     {version, digest, created_at, author, api_token?, recipe?, message, 
   no machines is removed unless a rule or test names it. A member may tag only machines they
   shared. `GET /v1/machines` items (and one machine) carry `tags` from the selected workspace's
   policy (`[]` when none).
-- **Inspect and replay of tunnels** (F17): decided by the policy on `tunnel:<name>` and on the team machine the resource runs on (machine, `machine:*`, tag); the
+- **Inspect and replay of tunnels**: decided by the policy on `tunnel:<name>` and on the team machine the resource runs on (machine, `machine:*`, tag); the
   resource's owner and the owner of the personal machine it runs on always may; `inspect` does
   not imply `replay`. `pb team grant <team> <account> tunnel <id> inspect|replay` adds or
   removes that action in the member's own rule; the team view lists those rules as grants. Stored

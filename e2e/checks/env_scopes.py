@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""F10-01: set, list and unset personal values and per-machine overrides; they reach new terminals and execs; never logged.
+"""Set, list and unset personal values and per-machine overrides; they reach new terminals and execs; never logged.
 
   env_scopes.py TARGET [--password-file ABSOLUTE_OWNER_ONLY_FILE] [--rotate]
 
@@ -13,7 +13,7 @@ step also checks that a scope does not leak to the other machine.
   3. the override is unset (exact confirmation): TARGET sees the personal value again
   4. the personal value is unset: TARGET sees nothing and `pb env list` no longer names it
   5. neither value appears in the output of any command above or in the diagnostics of either machine
-Team scopes have their own check (env_team_scopes.py, F10-04). Values are random per run and never printed.
+Team scopes have their own check (env_team_scopes.py). Values are random per run and never printed.
 """
 import argparse
 import json

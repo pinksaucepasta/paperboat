@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""F25-01..04 and C273..C278 on a Unix device: terminal recordings by hand and by rule, REC, list, play, export; and
+"""on a Unix device: terminal recordings by hand and by rule, REC, list, play, export; and
 exec recordings (pb exec --record, a record rule): kind, exit code, sealed command, stdout and stderr as "o" events.
 
 Usage: recordings_lifecycle.py TARGET --team TEAM [--vault-password-file FILE]
@@ -175,7 +175,7 @@ def played_text(recording_id):
 
 
 def phase_manual(team, target, directory, replay=True):
-    """F25-01 (CLI start and stop), F25-02 (REC in pb connect), F25-04 (list, play, export), C273-C278."""
+    """CLI start and stop, REC in pb connect, list, play and export."""
     before = {r['id'] for r in listing(team)}
     name = 'smoke-rec-' + uuid.uuid4().hex[:10]
     session = Session(target, name)
@@ -286,7 +286,7 @@ def exec_under_rule(team, target):
 
 
 def phase_long(team, target, directory, replay=True, size=6_000_000):
-    """F25-04: a long recording (about 8 MB of terminal output, many segments; `size` random bytes on Unix) streams to the end and verifies."""
+    """A long recording (about 8 MB of terminal output, many segments; `size` random bytes on Unix) streams to the end and verifies."""
     before = {r['id'] for r in listing(team)}
     name = 'smoke-rec-' + uuid.uuid4().hex[:10]
     session = Session(target, name)
@@ -329,7 +329,7 @@ def phase_long(team, target, directory, replay=True, size=6_000_000):
 
 
 def phase_second_client(team, target):
-    """F25-02: a client that attaches to a session being recorded shows REC without being told by anyone."""
+    """A client that attaches to a session being recorded shows REC without being told by anyone."""
     name = 'smoke-rec-' + uuid.uuid4().hex[:10]
     first = Session(target, name)
     second = None
@@ -356,7 +356,7 @@ def phase_second_client(team, target):
 
 
 def phase_rule(team, target, directory, replay=True):
-    """F25-03: a record rule starts a recording when a recorded account attaches; removing it stops every recording."""
+    """A record rule starts a recording when a recorded account attaches; removing it stops every recording."""
     original = command_result(PB, 'policy', 'get', '--workspace', team, timeout=60)
     if original.returncode:
         raise RuntimeError('pb policy get failed')

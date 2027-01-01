@@ -32,7 +32,7 @@ const (
 	ActorAdmin  ActorType = "admin"
 	// ActorAgent is an AI agent acting for ActorUserID; ActorTokenID names its connection.
 	ActorAgent ActorType = "agent"
-	// ActorDirectory is the team's company directory (directory sync, PLAN F19-05/06).
+	// ActorDirectory is the team's company directory (directory sync).
 	ActorDirectory ActorType = "directory"
 )
 

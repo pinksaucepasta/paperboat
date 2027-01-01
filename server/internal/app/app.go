@@ -1043,7 +1043,7 @@ func New(opts Options) (*App, error) {
 	})
 	// Membership is authoritative; provider retries run outside its transaction.
 	progress := workers.NewProgress(opts.Config.Reporting.WorkerStallTimeout)
-	progress.OnIteration = func(name string, interval time.Duration) { // the F21-55 per-job run count
+	progress.OnIteration = func(name string, interval time.Duration) { // the per-job run count
 		opts.Logger.Debug("worker iteration", "worker", name, "interval", interval)
 	}
 	progress.Gate = maintenanceGate(maintenanceMode, progress)
@@ -1157,7 +1157,7 @@ func New(opts Options) (*App, error) {
 				nextTableRetention = passStart.Add(tableRetentionEvery)
 			}
 		}
-		// Secrets held for API token create retries never outlive their window (F21-12).
+		// Secrets held for API token create retries never outlive their window.
 		err = errors.Join(err, flowErr, retentionErr, recordingService.PruneArchive(pruneContext), teamBuckets.ClearRemoved(pruneContext), apiTokens.PruneCreateRequests(pruneContext), teamInboxService.PruneStored(pruneContext), enrollmentService.PruneProofNonces(pruneContext), privateaccess.PurgeIdempotency(pruneContext, store))
 		workers.IterationFailure(ctx, "team_retention_cleanup", "team_retention_failed", err)
 		outcome := "success"
@@ -1170,7 +1170,7 @@ func New(opts Options) (*App, error) {
 		supportService.Operation(ctx, "worker_team_retention", outcome, "", -1)
 		return ctx.Err()
 	}), progress))
-	// Endpoint sets held back by the once-a-minute publication bound are published when it passes (N5).
+	// Endpoint sets held back by the once-a-minute publication bound are published when it passes.
 	serverWorkers = append(serverWorkers, observedWorker(supportService, "worker_peer_endpoints", periodicTunnelWorker(opts.Config.TerminalSessions.WorkerInterval, func(ctx context.Context) error {
 		publishContext, cancel := context.WithTimeout(ctx, opts.Config.HTTP.RequestTimeout)
 		defer cancel()
@@ -1217,7 +1217,7 @@ func New(opts Options) (*App, error) {
 	if teamInboxReceiptWorker != nil {
 		serverWorkers = append(serverWorkers, observedWorker(supportService, "worker_team_inbox", teamInboxReceiptWorker.Run, progress))
 	}
-	// Self-host ingress probes reach out from the server: one leader probes, not every instance (F21-55).
+	// Self-host ingress probes reach out from the server: one leader probes, not every instance.
 	serverWorkers = append(serverWorkers, observedWorker(supportService, "worker_selfhost_ingress", periodicTunnelWorker(15*time.Second, func(ctx context.Context) error {
 		probe, cancel := context.WithTimeout(ctx, 15*time.Second)
 		defer cancel()
@@ -1243,7 +1243,7 @@ func New(opts Options) (*App, error) {
 		serverWorkers = append(serverWorkers, observedWorker(supportService, "worker_stale_nodes", edgeControlService.StaleNodeWorker(opts.Config.TerminalSessions.WorkerInterval, controlplane.ControlTunnelNodeStaleAfter()), progress))
 	}
 	// Every process listens for its own key withdrawals and event waits, leader or not: a retired
-	// server keeps serving held connections after it hands over leadership (F21-04), and the new
+	// server keeps serving held connections after it hands over leadership, and the new
 	// one serves waits before it wins it.
 	processListeners := workers.NewSupervisor(append(everyServer,
 		observedWorker(supportService, "worker_mint_withdrawals", listenerWorker(24*time.Second, func(ctx context.Context) error {

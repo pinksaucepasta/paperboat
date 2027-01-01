@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""F11 on one Linux, macOS or Windows machine: repositories, credentials, sync, approval, conflicts, force, unassign.
+"""on one Linux, macOS or Windows machine: repositories, credentials, sync, approval, conflicts, force, unassign.
 
 Runs ON the paired machine (copy checks/ there, `python3 config_sync_lifecycle.py ALIAS`).
 Everything it creates lives under ~/.cache/pb-cfg-lifecycle and is removed at the end; the machine's own
@@ -15,11 +15,11 @@ in the daemon's host child (no separate worker service): pausing it is `pb daemo
 `pb daemon start`, driven the same way on every platform.
 
 Checks (one PASS/FAIL line each, JSON summary at the end):
-  F11-01 connect + list for local/http/ssh, credentials set (private file), remove (validation says so), set again
-  F11-02 validate + apply, repository -> machine and machine -> repository in both directions, status healthy
-  F11-03 review_required then `pb config approve`; a same-line conflict is listed ONCE, shown, compared,
+  connect + list for local/http/ssh, credentials set (private file), remove (validation says so), set again
+  validate + apply, repository -> machine and machine -> repository in both directions, status healthy
+  review_required then `pb config approve`; a same-line conflict is listed ONCE, shown, compared,
          resolved both ways (`--keep repository`, `--keep machine`) and the other side shows the same bytes
-  F11-04 force pull and force push, unassign (state disabled, no conflict left)
+  force pull and force push, unassign (state disabled, no conflict left)
          refusal for a custom repository
 """
 import base64
@@ -416,7 +416,7 @@ def main():
             ids = {r['id'] for r in listed}
             assert set(repositories.values()) <= ids, 'connected repositories missing from the list'
             return ', '.join(sorted(repositories))
-        check('F11-01 connect+list local/http/ssh', connect_all)
+        check('connect+list local/http/ssh', connect_all)
 
         def credentials():
             saved = pb_json('config', 'repository', 'credentials', 'set', 'lifecycle-http', '--file', '-', stdin=profile)
@@ -435,15 +435,15 @@ def main():
             pb_json('config', 'repository', 'credentials', 'set', 'lifecycle-http', '--file', '-', stdin=profile)
             assert pb_json('config', 'sync', 'validate')['pull_repository_id'] == repositories['http']
             return 'set, private, removed -> named, set again'
-        check('F11-01 credentials set/remove (http)', credentials)
+        check('credentials set/remove (http)', credentials)
         if ssh_error is None:
             def ssh_validate():
                 write_machine_file('lifecycle-ssh', managed)
                 assert pb_json('config', 'sync', 'validate')['pull_repository_id'] == repositories['ssh']
-            check('F11-01 ssh repository validates with a key profile', ssh_validate)
+            check('ssh repository validates with a key profile', ssh_validate)
         else:
-            results['F11-01 ssh repository validates with a key profile'] = 'SKIP'
-            print('SKIP F11-01 ssh: ' + ssh_error)
+            results['ssh repository validates with a key profile'] = 'SKIP'
+            print('SKIP ssh: ' + ssh_error)
 
         # ---- Conflicts and review: the local repository, then the http one ----
         def assign(name, bare):
@@ -462,8 +462,8 @@ def main():
             managed.write_text('from machine %s\n' % name)
             wait('machine edit published', lambda: repository_value(bare) == 'from machine %s\n' % name)
             return 'repo->machine and machine->repo'
-        check('F11-02 assign/apply/sync both ways (local repository)', lambda: both_ways('local', local_bare))
-        check('F11-02 assign/apply/sync both ways (http repository + credentials)', lambda: both_ways('http', http_bare))
+        check('assign/apply/sync both ways (local repository)', lambda: both_ways('local', local_bare))
+        check('assign/apply/sync both ways (http repository + credentials)', lambda: both_ways('http', http_bare))
 
         # approval flow: automatic updates off
         def approval():
@@ -481,7 +481,7 @@ def main():
             pb_json('config', 'approve', alias)
             wait('approved revision applied', lambda: read(managed) == 'needs approval\n')
             return 'review_required -> approve -> applied (initial and later revision)'
-        check('F11-03 review required then approve', approval)
+        check('review required then approve', approval)
         write_machine_file('lifecycle-local', managed)
         apply_configuration()
 
@@ -509,9 +509,9 @@ def main():
             wait('conflict resolved', lambda: not mine())
             wait('both sides carry the winner', lambda: read(managed) == winner and repository_value(local_bare) == winner)
             return 'listed once, shown, resolved --keep ' + keep
-        check('F11-03 conflict: list/show/resolve --keep repository',
+        check('conflict: list/show/resolve --keep repository',
               lambda: conflict_flow('repository', 'machine A\n', 'repository A\n', 'repository A\n'))
-        check('F11-03 conflict: list/show/resolve --keep machine',
+        check('conflict: list/show/resolve --keep machine',
               lambda: conflict_flow('machine', 'machine B\n', 'repository B\n', 'machine B\n'))
 
         # ---- Force, unassign ----
@@ -533,21 +533,21 @@ def main():
             confirmed('config', 'force', 'pull', alias)
             wait('force pull applied', lambda: read(managed) == 'force pull source\n')
             return 'repository won'
-        check('F11-04 force pull', force_pull)
+        check('force pull', force_pull)
 
         def force_push():
             both_sides('force push source\n', 'repository side before force push\n')
             confirmed('config', 'force', 'push', alias)
             wait('force push published', lambda: repository_value(local_bare) == 'force push source\n')
             return 'machine won'
-        check('F11-04 force push', force_push)
+        check('force push', force_push)
 
         def unassign():
             confirmed('config', 'unassign', alias)
             assert my_status(alias)['state'] == 'disabled'
             assert not [c for c in pb_json('config', 'conflict', 'list')['conflicts'] if c['environment_name'] == alias], 'conflict left behind'
             return 'disabled, no conflict'
-        check('F11-04 unassign', unassign)
+        check('unassign', unassign)
     finally:
         try:
             pb('config', 'unassign', alias, '--json', '--yes')

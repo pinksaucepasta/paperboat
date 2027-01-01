@@ -1,5 +1,5 @@
 -- +goose Up
--- The sender's progress on a Team Inbox transfer (PLAN 3b File transfer modes): its mode, a transfer
+-- The sender's progress on a Team Inbox transfer: its mode, a transfer
 -- state beside the approval status, why it is paused, and the bytes the destination committed. The
 -- sender reports it at most every few seconds; total bytes come from the manifest.
 ALTER TABLE paperboat.team_inbox_requests

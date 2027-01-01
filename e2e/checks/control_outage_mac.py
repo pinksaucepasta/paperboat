@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""F21-01 / F21-11 (macOS): the control plane is unreachable and a Mac keeps working. Never prod.
+"""(macOS): the control plane is unreachable and a Mac keeps working. Never prod.
 
 control_outage_windows.py with a Mac as the target: MAC is the SSH host of the Mac (a throwaway Mac, user with
 passwordless sudo, pb at /usr/local/bin/pb paired as --name), L and R are containers on --host

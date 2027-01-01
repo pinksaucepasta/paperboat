@@ -4,7 +4,7 @@
 -- endpoints, so a rollout never strands a preview on an edge that cannot admit its route.
 ALTER TABLE paperboat.control_tunnel_nodes ADD COLUMN endpoints_epoch text;
 
--- PLAN 3a step 2: one read model for "where is this preview served". Until the per-preview carrier
+-- One read model for "where is this preview served". Until the per-preview carrier
 -- path is deleted (step 5) a preview is served either by its own carrier attachment or, when its
 -- agent serves endpoints, by an endpoint route on the agent's runtime carrier. Every reader of
 -- preview serving state reads this view; only the old attachment writers touch the table.

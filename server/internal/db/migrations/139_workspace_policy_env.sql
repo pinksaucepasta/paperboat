@@ -1,5 +1,5 @@
 -- +goose Up
--- Team ENV in the workspace policy (PLAN F18-07). env_read/env_write rules on env:team decide
+-- Team ENV in the workspace policy. env_read/env_write rules on env:team decide
 -- who may use the team ENV; the ENV grants (team_resource_grants kind env) are no longer read
 -- or written. Each team's policy gets a new version with identical access: owners and admins
 -- read and write (role:admin; the owner also by the owner guardrail), and every other active

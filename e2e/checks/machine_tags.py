@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""F18-11 / C262 device check: machine tags from pb, run from the control host.
+"""device check: machine tags from pb, run from the control host.
 
 OWNER runs pb signed in on one machine of the account (OWNER_CMD, e.g.
 `ssh Linux test VM sudo docker exec -i -u pbt -e HOME=/home/pbt -e XDG_RUNTIME_DIR=/run/user/1000 test-c`);
@@ -53,22 +53,22 @@ def main():
     try:
         pb('machine', 'tag', a.target, 'set', '--workspace', 'personal', '--yes')  # start empty, whatever an aborted run left
         rc, out, err = pb('machine', 'tag', a.target, 'add', 'smoke-ci', 'tag:smoke-prod', '--workspace', 'personal', '--yes')
-        step('C262 add two tags (prefix optional)', rc == 0 and 'tag:smoke-ci, tag:smoke-prod' in out, out + err)
+        step('add two tags (prefix optional)', rc == 0 and 'tag:smoke-ci, tag:smoke-prod' in out, out + err)
         rc, out, err = pb('machine', 'tag', a.target, 'remove', 'smoke-prod', '--workspace', 'personal', '--yes', '--json')
         try:
             ok = json.loads(out).get('tags') == ['tag:smoke-ci'] and json.loads(out).get('policy_version', 0) > 0
         except ValueError:
             ok = False
-        step('C262 remove one tag (--json names the new policy version)', rc == 0 and ok, out + err)
+        step('remove one tag (--json names the new policy version)', rc == 0 and ok, out + err)
         rc, out, err = pb('machine', 'tag', a.target, 'set', 'smoke-web', 'smoke-ci', '--workspace', 'personal', '--yes')
-        step('C262 set the full list', rc == 0 and 'tag:smoke-ci, tag:smoke-web' in out, out + err)
+        step('set the full list', rc == 0 and 'tag:smoke-ci, tag:smoke-web' in out, out + err)
         got, detail = tags_json()
-        step('C262 pb machine tag <machine> shows the tags', got == ['tag:smoke-ci', 'tag:smoke-web'], detail)
+        step('pb machine tag <machine> shows the tags', got == ['tag:smoke-ci', 'tag:smoke-web'], detail)
         rc, out, err = pb('machine', 'tag', a.target, 'add', 'Bad Tag', '--workspace', 'personal')
-        step('C262 an invalid tag is refused', rc != 0 and 'tag:<name>' in (out + err), out + err)
+        step('an invalid tag is refused', rc != 0 and 'tag:<name>' in (out + err), out + err)
         rc, out, err = pb('machine', 'list', '--workspace', 'personal', '--tag', 'smoke-web')
         rows = [l for l in out.splitlines() if l and not l.startswith('NAME')]
-        step('F18-11 pb machine list --tag lists only the tagged machine, with TAGS',
+        step('pb machine list --tag lists only the tagged machine, with TAGS',
              rc == 0 and 'TAGS' in out and len(rows) == 1 and rows[0].split()[0] == a.target and 'tag:smoke-web' in rows[0], out + err)
         rc, out, err = pb('policy', 'get', '--workspace', 'personal')
         try:
@@ -76,7 +76,7 @@ def main():
             ok = tags.get('tag:smoke-web') == ['machine:' + a.target] and 'tag:smoke-prod' not in tags
         except ValueError:
             ok = False
-        step('F18-11 the tags live in the policy file (an emptied tag is removed)', rc == 0 and ok, out[-300:] + err)
+        step('the tags live in the policy file (an emptied tag is removed)', rc == 0 and ok, out[-300:] + err)
         # pb status reads the daemon's snapshot, refreshed from the server's inventory.
         ok, out = False, ''
         for _ in range(12):
@@ -86,7 +86,7 @@ def main():
                 ok = True
                 break
             time.sleep(10)
-        step('F18-11 pb status shows the machine tags', ok, out[-400:])
+        step('pb status shows the machine tags', ok, out[-400:])
     finally:
         rc, out, err = pb('machine', 'tag', a.target, 'set', '--workspace', 'personal', '--yes')
         step('clear the tags again', rc == 0 and 'no tags' in out, out + err)

@@ -18,7 +18,7 @@ var (
 	pooledUse   = regexp.MustCompile(`\.Pool\(\)\.(Acquire|Begin)|\bpool\.Acquire\(|\.SQL\(\)\.Conn\(`)
 )
 
-// F21-15: behind a transaction-pooling PgBouncer a session advisory lock or LISTEN on the pooled pool leaks the
+// Behind a transaction-pooling PgBouncer a session advisory lock or LISTEN on the pooled pool leaks the
 // lock or never wakes. Every server source file that runs one must take its connection from the direct pool and
 // never from the pooled one, and the one place that hands the leader its pool must pass Direct().
 func TestSessionAdvisoryLocksAndListenUseTheDirectPool(t *testing.T) {

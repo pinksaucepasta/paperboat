@@ -2,15 +2,15 @@
 
 The row runs the checks (checks/) unchanged against the cell's own throwaway accounts and
 machines, one golden step per smoke check (fixtures/smoke_g36.py reads their PASS/FAIL lines and receipts):
-  local_access.py          F9-01/F9-02: https://<port>.<machine>.<local domain>, https://<machine>.<local domain>:<port>,
+  local_access.py          https://<port>.<machine>.<local domain>, https://<machine>.<local domain>:<port>,
                            raw TCP on the machine's 127.100.x address and `pb access machine --port --listen`
   pac_check (own step)     the OS auto-proxy pb's hostd sets for private names: present while pb runs, prior restored
                            when it stops (macOS networksetup; Windows HKCU and headless Linux must stay untouched)
-  tunnel_private_access*   C126: `pb access tunnel` by route and by tunnel id on a private tcp_private route
-  policy_cli.py            C244-C253: pb policy get/set/test/explain/versions/restore/schema, pb api-token create/list/revoke
-  machine_tags.py          C262, F18-11: pb machine tag add/remove/set, machine list --tag, policy file, pb status
-  policy_token.py          F18-06: a token scoped to exec on one machine, and to a tag, and its end
-  policy_team.py           F18-02/04/05/07/08: a team member is refused with no rule, allowed by a grant, refused again by a deny
+  tunnel_private_access*   `pb access tunnel` by route and by tunnel id on a private tcp_private route
+  policy_cli.py            pb policy get/set/test/explain/versions/restore/schema, pb api-token create/list/revoke
+  machine_tags.py          pb machine tag add/remove/set, machine list --tag, policy file, pb status
+  policy_token.py          a token scoped to exec on one machine, and to a tag, and its end
+  policy_team.py           a team member is refused with no rule, allowed by a grant, refused again by a deny
                            rule (which a personal deny turns off for the owner too), and the rule is named by explain
 then, once the smoke restored the team policy, the member is allowed again by a grant and runs a command.
 The controller is the platform under test (Linux, macOS or Windows); the others are Linux peers.
@@ -28,18 +28,18 @@ LOCAL = [('private-address', 'raw TCP on the private 127.100.x address'),
          ('explicit-listen', 'pb access machine --port --listen forwards raw TCP'),
          ('https-port-host', 'https://<port>.<machine>.<local domain> opens with trusted HTTPS'),
          ('https-host-port', 'https://<machine>.<local domain>:<port> opens with trusted HTTPS')]
-POLICY = [('C250-schema', 'pb policy schema'), ('C244-get', 'pb policy get'), ('C248-versions', 'pb policy versions'),
-          ('C246-test', 'pb policy test passes a good file'), ('C246-test-invalid', 'pb policy test names the bad rule'),
-          ('C245-set', 'pb policy set saves'), ('C244-get-file-with-comments', 'pb policy get keeps the file with its comments'),
-          ('C247-explain-owner', 'pb policy explain names the owner guardrail'), ('C249-restore', 'pb policy restore'),
-          ('C248-versions-kinds', 'the restore is a new version after the save'), ('C251-create', 'pb api-token create'),
-          ('C252-list', 'pb api-token list never shows the secret'), ('C253-revoke', 'pb api-token revoke')]
-TAGS = [('C262 add two tags', 'pb machine tag add (prefix optional)'), ('C262 remove one tag', 'pb machine tag remove'),
-        ('C262 set the full list', 'pb machine tag set'), ('C262 pb machine tag <machine> shows', 'pb machine tag shows the tags'),
-        ('C262 an invalid tag is refused', 'an invalid tag is refused'),
-        ('F18-11 pb machine list --tag', 'pb machine list --tag lists only the tagged machine'),
-        ('F18-11 the tags live in the policy file', 'the tags are in the policy file'),
-        ('F18-11 pb status shows', 'pb status shows the machine tags'), ('clear the tags again', 'the tags are cleared')]
+POLICY = [('schema', 'pb policy schema'), ('get', 'pb policy get'), ('versions', 'pb policy versions'),
+          ('test', 'pb policy test passes a good file'), ('test-invalid', 'pb policy test names the bad rule'),
+          ('set', 'pb policy set saves'), ('get-file-with-comments', 'pb policy get keeps the file with its comments'),
+          ('explain-owner', 'pb policy explain names the owner guardrail'), ('restore', 'pb policy restore'),
+          ('versions-kinds', 'the restore is a new version after the save'), ('create', 'pb api-token create'),
+          ('list', 'pb api-token list never shows the secret'), ('revoke', 'pb api-token revoke')]
+TAGS = [('add two tags', 'pb machine tag add (prefix optional)'), ('remove one tag', 'pb machine tag remove'),
+        ('set the full list', 'pb machine tag set'), ('pb machine tag <machine> shows', 'pb machine tag shows the tags'),
+        ('an invalid tag is refused', 'an invalid tag is refused'),
+        ('pb machine list --tag', 'pb machine list --tag lists only the tagged machine'),
+        ('the tags live in the policy file', 'the tags are in the policy file'),
+        ('pb status shows', 'pb status shows the machine tags'), ('clear the tags again', 'the tags are cleared')]
 TOKEN = [('create a token scoped to exec on', 'pb api-token create --scope'), ('pb login --api-token', 'pb login --api-token -'),
          ('exec on the scoped machine works', 'exec on the scoped machine works'),
          ('exec on another machine is outside the scope', 'exec on another machine is outside the scope'),
@@ -58,24 +58,24 @@ DENY = [('owner reads the team policy', 'the owner reads the team policy'),
         ('no rule: the member is refused', 'no rule: the member is refused'),
         ('simple view: grant exec to every member', 'a grant gives every member exec'),
         ('the member can exec', 'the member runs a command through the grant'),
-        ('F18-05 the review lists the member losing exec', 'the review before the save lists the member losing exec'),
-        ('F18-04 a failing in-file test blocks the save', 'a failing in-file test blocks the save'),
-        ('F18-04 who-can lists the member while the grant allows it', 'who-can lists the member before the deny'),
+        ('the review lists the member losing exec', 'the review before the save lists the member losing exec'),
+        ('a failing in-file test blocks the save', 'a failing in-file test blocks the save'),
+        ('who-can lists the member while the grant allows it', 'who-can lists the member before the deny'),
         ('a deny rule is saved after the access review', 'a deny rule is saved'),
         ('deny wins over the grant: the member is refused', 'the deny rule blocks the member\'s exec'),
         ('explain names the deny rule', 'pb policy explain names the deny rule (denied_by_rule)'),
-        ('F18-04 who-can no longer lists the member', 'who-can no longer lists the member'),
-        ('F18-04 a personal deny turns the machine off for its owner too', 'a deny rule beats the owner, and explain names it'),
-        ('F18-04 what-can has no exec on the machine for the member', 'what-can has no exec for the member'),
-        ('F18-04 explain on a draft without the deny allows the member', 'explain on a draft without the deny allows'),
-        ('F18-08 a member cannot read the policy', 'a member cannot read the policy'),
-        ("F18-08 a member cannot add a rule on another member's machine", 'a member cannot add a rule on another\'s machine'),
-        ('F18-08 a member explains their own access', 'a member explains their own access'),
-        ("F18-08 a member cannot explain someone else's access", 'a member cannot explain someone else\'s access'),
+        ('who-can no longer lists the member', 'who-can no longer lists the member'),
+        ('a personal deny turns the machine off for its owner too', 'a deny rule beats the owner, and explain names it'),
+        ('what-can has no exec on the machine for the member', 'what-can has no exec for the member'),
+        ('explain on a draft without the deny allows the member', 'explain on a draft without the deny allows'),
+        ('a member cannot read the policy', 'a member cannot read the policy'),
+        ("a member cannot add a rule on another member's machine", 'a member cannot add a rule on another\'s machine'),
+        ('a member explains their own access', 'a member explains their own access'),
+        ("a member cannot explain someone else's access", 'a member cannot explain someone else\'s access'),
         ('restore the starting policy version', 'the starting policy version is restored'),
-        ('F18-05 saves and restores are audit events', 'saves and restores are audit events'),
+        ('saves and restores are audit events', 'saves and restores are audit events'),
         ('unshare the machine', 'the machine is unshared')]
-ENV_CHECKS = ('F18-07',)
+ENV_CHECKS = ('team ENV, ',)
 DRAFTS_UNIX = 'rm -f /tmp/f18-deny-all.jsonc /tmp/f18-draft.jsonc'
 DRAFTS_WINDOWS = "Remove-Item -Force -ErrorAction SilentlyContinue (Join-Path $env:TEMP 'f18-deny-all.jsonc'), (Join-Path $env:TEMP 'f18-draft.jsonc')"
 ALLOW_BOUND = 150
@@ -125,7 +125,7 @@ def pac_snapshot(subject):
 
 
 def pac_check(t, subject):
-    """pb's own PAC (F9 private access): set in the OS while the service runs, the prior setting restored when it stops.
+    """pb's own PAC (private access): set in the OS while the service runs, the prior setting restored when it stops.
     Windows: the service hostd runs as LocalSystem outside the interactive session, so its adapter refuses
     (ErrUnsupported, windows.go check) and the user's AutoConfigURL must stay untouched. Linux: no GNOME desktop
     session on these hosts, so nothing is changed either (linux.go supported())."""
@@ -289,7 +289,7 @@ def run(t):
     if t.broken('target-offline'):
         peer.go_offline()
     for name, title in LOCAL:
-        with t.step(f'F9 local access: {title}', independent=True):
+        with t.step(f'local access: {title}', independent=True):
             local.get().judge(t, name)
 
     def tunnel_result():
@@ -298,13 +298,13 @@ def run(t):
         t.check(found, f'tunnel_private_access printed no receipt (exit {code}): {S.SECRET.sub("<redacted>", text)[-S.KEPT:]!r}')
         return found
 
-    with t.step('C126 pb access tunnel: help names the loopback listener', independent=True):
+    with t.step('pb access tunnel: help names the loopback listener', independent=True):
         t.check(tunnel_result().get('help') is True, f'help check: {tunnel_result()}')
-    with t.step('C126 pb access tunnel: no argument, a listener that is no IP address and an unknown route are refused', independent=True):
+    with t.step('pb access tunnel: no argument, a listener that is no IP address and an unknown route are refused', independent=True):
         errors = tunnel_result().get('errors') or []
         t.check(len(errors) == 3 and all(item.get('status') == 'PASS' for item in errors), f'refusals: {errors}')
     for number, how in enumerate(('route id', 'tunnel id')):
-        with t.step(f'C126 pb access tunnel by {how}: exact bytes through the private route, listener closes', independent=True):
+        with t.step(f'pb access tunnel by {how}: exact bytes through the private route, listener closes', independent=True):
             sessions = tunnel_result().get('sessions') or []
             t.check(len(sessions) == 2, f'sessions: {sessions}')
             t.equal(sessions[number].get('status'), 'PASS', f'access by {how}: {sessions[number].get("reason")}')
@@ -317,20 +317,20 @@ def run(t):
         subject.pb('logout', timeout=60)
     for group, script, items in ((policy, 'policy_cli.py', POLICY), (tags, 'machine_tags.py', TAGS)):
         for name, title in items:
-            with t.step(f'F18 {title}', independent=True):
+            with t.step(f'{title}', independent=True):
                 group.get().judge(t, name)
         with t.step(f'{script} ended clean', independent=True):
             group.get().judge_all(t)
     for name, title in TOKEN:
-        with t.step(f'F18-06 scoped API token: {title}', independent=True):
+        with t.step(f'scoped API token: {title}', independent=True):
             tokens.get().judge(t, name)
     with t.step('policy_token.py ended clean', independent=True):
         tokens.get().judge_all(t)
     for name, title in DENY:
-        with t.step(f'F18-02 team policy: {title}', independent=True):
+        with t.step(f'team policy: {title}', independent=True):
             deny.get().judge(t, name)
     with t.step('policy_team.py ended clean', independent=True):
-        deny.get().judge_all(t, ignore=ENV_CHECKS)  # the F18-07 team ENV checks need a team vault this row does not make
+        deny.get().judge_all(t, ignore=ENV_CHECKS)  # the team ENV checks need a team vault this row does not make
 
     with t.step('allowing again: after the policy is restored a grant lets the member run a command', independent=True):
         allow_again(t, subject, teammate, team)

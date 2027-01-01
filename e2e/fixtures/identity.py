@@ -1,5 +1,5 @@
 """G-39's SSO sign-in and Require SSO on Linux. checks/sso_windows.py drives a Windows device and a controller
-browser, so it cannot run here; this is its sequence (F19-03, F19-04) on one Linux device with the cell's own browser
+browser, so it cannot run here; this is its sequence on one Linux device with the cell's own browser
 runner approving each `pb login`. Same steps, same expectations: the exit code of `pb login` as the SSO user, `pb team get`
 as that user, then a real non-SSO member refused with team_sso_required while Require SSO is on, working when exempt and
 once it is off again. The owner's side is an isolated profile signed in with a 1-day API token of the smoke team's owner."""
@@ -117,7 +117,7 @@ def team_get(t, device, team):
 
 
 def sso_login(t, device, sso_user, team, jit_wait=90):
-    """F19-03: the SSO user signs in; the exit code is read from the process itself. With JIT on, the sign-in queues the
+    """The SSO user signs in; the exit code is read from the process itself. With JIT on, the sign-in queues the
     user's membership, so the team read is retried for `jit_wait` seconds."""
     done = login_as(t, device, sso_user)
     t.equal(done.code, 0, 'pb login as the SSO user: exit code')
@@ -132,7 +132,7 @@ def sso_login(t, device, sso_user, team, jit_wait=90):
 
 
 def require_sso(t, device, member, owner_token, team, skip_enforce=False, owner=None, restore_cleanup=True):
-    """F19-04: Require SSO on the shared team turns a non-SSO member away, an exemption lets them in, and the team is
+    """Require SSO on the shared team turns a non-SSO member away, an exemption lets them in, and the team is
     left as it was (Require SSO off, nobody exempt). `owner`: a profile signed in as the team's owner already (else one
     is made from owner_token)."""
     done = login_as(t, device, member)
@@ -181,7 +181,7 @@ def put_directory(token, team, group_roles, opener=urllib.request.urlopen):
 
 
 def directory_group_audit(t, admin, token, team, put=put_directory):
-    """F19-14 audit of the group-role map, on the SSO team under its lock: one PUT that changes a group's role writes
+    """audit of the group-role map, on the SSO team under its lock: one PUT that changes a group's role writes
     exactly one directory.group_role_changed event {group_id, role}, the same PUT again writes none, and `owner` is HTTP 400.
     The group is put back as found."""
     groups = (admin.json('team', 'scim', 'status', team, timeout=90).get('directory') or {}).get('groups') or []
@@ -243,7 +243,7 @@ def _scim_ok(t, domain, *args, runner=None):
 
 
 def directory_provisioning(t, admin, team, clear_map=False, scim=None, bound=DIRECTORY_SYNC_BOUND):
-    """F19-05/06 on the SSO team under its lock, with a throwaway directory user that has no Paperboat account:
+    """on the SSO team under its lock, with a throwaway directory user that has no Paperboat account:
     eng -> member and finance -> billing (`pb team scim map`, as found restored after), the user joins finance and
     is held as an invitation with role billing (one directory.member_invited event); leaving finance drops the
     mapped role (member by default, or no invitation when only mapped groups provision), rejoining restores it;
@@ -317,7 +317,7 @@ def directory_provisioning(t, admin, team, clear_map=False, scim=None, bound=DIR
                  f'a user back in finance held with role billing again on {team}')
     _scim_ok(t, domain, 'suspend', username, runner=scim)
     t.wait_until(lambda: held() is None, bound,
-                 f'the held invitation of a suspended directory user on {team} (F19-06)')
+                 f'the held invitation of a suspended directory user on {team}')
     state = admin.json('team', 'get', team, timeout=90)
     owner = state.get('owner_account')
     t.check(any(m.get('account_id') == owner and m.get('active') for m in state.get('members') or []),

@@ -1,5 +1,5 @@
 -- +goose Up
--- Relay observations (PLAN 3b): a relay with thousands of connections sends its full admitted subject list only when
+-- Relay observations: a relay with thousands of connections sends its full admitted subject list only when
 -- the list changed or the server asked for it. Otherwise it sends the list's digest and the server answers from the
 -- list stored here for the node's current generation and epoch.
 CREATE TABLE paperboat.relay_subject_sets (

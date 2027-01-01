@@ -1,5 +1,5 @@
 """G-64: a minimum supported version (the update floor) blocks an old official build with a clear message;
-custom builds are unaffected (F14-07).
+custom builds are unaffected.
 
 In the configured test environment: the operator API
 (e2e/fixtures/operator_api.py, the run's configured API) sets and clears the client-update-policy floor;

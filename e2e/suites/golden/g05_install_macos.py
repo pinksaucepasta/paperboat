@@ -101,7 +101,7 @@ def _load_crafted(t, device, original, kind):
                  'pb setup names the computer after its shortened host name (no domain part)',
                  'the paperboatd launchd job is loaded with a running process', 'pb daemon status says running',
                  'pb doctor is healthy with every check passing', 'the account sees the machine Online',
-                 'one pb per computer (F23-01): the operator and root use it; a second OS user without administrator rights '
+                 'one pb per computer: the operator and root use it; a second OS user without administrator rights '
                  'is refused with who to ask, with no second install, enrollment or machine record, no hang or crash',
                  'pb daemon start brings a stopped daemon back Online with its host child running, and run again says it already runs and leaves the same host child process',
                  'a crafted /etc/pf.conf that skips lo0 is refused: the guard start failure (and pb doctor) names the skip, '

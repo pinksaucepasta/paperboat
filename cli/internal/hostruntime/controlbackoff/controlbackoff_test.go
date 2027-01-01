@@ -150,7 +150,7 @@ func TestARejectedCredentialDoesNotHoldBackANewOne(t *testing.T) {
 }
 
 // A 401 whose Date is a minute or more from the local clock is a skewed clock, not a bad identity:
-// the next request goes out at once with a corrected proof (#2).
+// the next request goes out at once with a corrected proof.
 func TestARefusalFromAClockSkewDoesNotHoldTheIdentityBack(t *testing.T) {
 	clock := time.Unix(1_000_000, 0)
 	server := &skewedServer{date: clock.Add(10 * time.Minute)}

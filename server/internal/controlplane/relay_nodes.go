@@ -402,7 +402,7 @@ func (s *EdgeService) observeRelayNodeTx(ctx context.Context, in relayNodeObserv
 	// A heartbeat late past its lease, even after the reconciler marked the node offline as stale, comes from the
 	// process that owns this generation and epoch (the update below matches both): it renews the lease. Refusing it
 	// fenced the relay, which restarted under a new epoch and invalidated every grant whenever the control plane was
-	// slow (F21-01). A process that announced its own shutdown (offline within its lease) stays shut down.
+	// slow. A process that announced its own shutdown (offline within its lease) stays shut down.
 	// An operator drain stays in force past its deadline (ReconcileExpiredDrains turns it offline, deadline kept) until
 	// resume clears the deadline: the relay keeps heartbeating drained and never comes back ready on its own.
 	operatorDraining := relayOperatorDrained(state, drainDeadline)

@@ -26,7 +26,7 @@ def device_tool(t, device, script, args, extra=None, timeout=900):
 
 
 def no_console_window(t, device, executable, arguments):
-    """F1-13, watched on the signed-in desktop (ssh itself cannot see it); a control window proves the watcher sees."""
+    """Watched on the signed-in desktop (ssh itself cannot see it); a control window proves the watcher sees."""
     code, output = device_tool(t, device, 'windows_console_flash.py', ['exec', executable, *arguments],
                                {'VIA_EXPLORER': '1', 'FLASH_SECONDS': '20'})
     if code == 0:
@@ -229,11 +229,11 @@ def helper_status(device, path):
                  'pb install places pb and reports the build under test', 'pb setup --name adds this computer',
                  'the Paperboat services are running and start automatically; pb daemon status says running',
                  'pb setup prepared OpenSSH: the recorded SSH port is listening',
-                 'restarting the service from the signed-in desktop opens no console window (F1-13)',
+                 'restarting the service from the signed-in desktop opens no console window',
                  'pb doctor is clean and the account sees the machine Online',
                  'pb doctor warns managed_ssh when PaperboatSshd is stopped (installed but not running, fix pb doctor --repair) '
                  'and fails it when the service is deleted (missing); pb doctor --repair restores PaperboatSshd running',
-                 'one pb per computer (F23-01): the operator uses it elevated; a second OS user without administrator rights '
+                 'one pb per computer: the operator uses it elevated; a second OS user without administrator rights '
                  'is refused with who to ask, with no second install, enrollment or machine record, no hang or crash',
                  'with the Paperboat service running, that refusal names the operator: it is the serviceLoginUser branch '
                  '(the named sentence, not the unnamed one)',

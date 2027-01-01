@@ -62,7 +62,7 @@ class Rows(unittest.TestCase):
         test = meta.load('G-34')
         self.assertEqual(test.id, 'G-34')
         self.assertEqual(tuple(test.platforms), ('linux',))
-        self.assertEqual(len(test.asserts), 10)  # the six private-repository asserts, P-09, then the three recipe smoke asserts
+        self.assertEqual(len(test.asserts), 10)  # the six private-repository asserts, the gone repository, then the three recipe smoke asserts
         self.assertEqual(set(test.breaks), {'change-not-pushed', 'other-repo-is-own'})
         self.assertIn('G-34', meta.IDS)
 
@@ -396,7 +396,7 @@ class UnreachableLog(unittest.TestCase):
 
 
 class World:
-    """The machine, the account's repositories and the server's log as P-09 sees them."""
+    """The machine, the account's repositories and the server's log as the fixture sees them."""
 
     def __init__(self, fixture='repo_fixture', throw='owner/e2e-p09-x-x'):
         self.fixture, self.throw = fixture, throw

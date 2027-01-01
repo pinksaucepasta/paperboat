@@ -1,5 +1,5 @@
 -- +goose Up
--- Workspace policy (PLAN F18). One policy file per workspace replaces the per-machine team
+-- Workspace policy. One policy file per workspace replaces the per-machine team
 -- grants (team_machine_grants) and the team setting allow_private_access. The file text is
 -- stored as written; its enforcement form (shared/policy Stored) is stored as rows whose
 -- subjects (role, every member, group) and targets (every machine, tag) stay symbolic, so the

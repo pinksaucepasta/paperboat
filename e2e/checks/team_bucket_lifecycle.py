@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""F25-06, F25-07 and C294..C297: the team's own S3-compatible bucket and the recordings archive in it.
+"""the team's own S3-compatible bucket and the recordings archive in it.
 
 Usage: team_bucket_lifecycle.py TARGET --team TEAM --endpoint https://HOST --bucket NAME --s3-env FILE
            [--region us-east-1] [--vault-password-file FILE]

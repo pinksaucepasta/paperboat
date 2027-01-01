@@ -75,6 +75,6 @@ func TestUnchangedNativeReportingStatusWritesNoRowOnPostgres(t *testing.T) {
 	}
 	record(NativeBatch{UnrecordedBytes: 7}, now.Add(time.Hour))
 	if after := xmin(); after != lost {
-		t.Fatal("an unchanged report an hour later rewrote the status; idle machines send no heartbeat (PR-03)")
+		t.Fatal("an unchanged report an hour later rewrote the status; idle machines send no heartbeat")
 	}
 }

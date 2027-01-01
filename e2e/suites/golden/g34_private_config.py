@@ -17,7 +17,7 @@ SYNC_BOUND = 420  # pair + first pull (1 min worker poll) + review approval (30 
 PAIR_BOUND = 300
 RECOVER_BOUND = 180  # choosing another repository wakes the machine at once: no worker poll, no fallback wait
 SETTLE_SECONDS = 15  # the machine's last request is in the server log and its error in `config status`
-QUIET_SECONDS = 60  # a machine told "gone" asks again only when the owner acts (P-09): nothing for a minute
+QUIET_SECONDS = 60  # a machine told "gone" asks again only when the owner acts: nothing for a minute
 CANDIDATE_BOUND = 180  # GitHub lists a new repository among the account's candidates
 # The CLI's text of the server's 409 repository_unreachable, and `pb config status`'s line
 GONE_MESSAGE = ('The config repository is gone, or GitHub no longer gives Paperboat access to it. Reconnect GitHub in the '
@@ -83,7 +83,7 @@ def machine_ids(t, creator, alias):
                  '(when the log is readable)',
                  'the repository credential the machine receives is read-only for the recipe\'s repository and cannot '
                  'read another private repository of the same GitHub account',
-                 'a config repository that is deleted on GitHub (P-09): `pb config status` shows error repository_unreachable '
+                 'a config repository that is deleted on GitHub: `pb config status` shows error repository_unreachable '
                  'within the sync bound, the server answers the machine 409 repository_unreachable with the console text, '
                  'nothing changes and the machine asks nothing more for a minute, and choosing another repository recovers it at once',
                  'recipe-lifecycle: recipe create, list, show, rotate and revoke with a confirmation (the token is shown once)',
@@ -181,7 +181,7 @@ def run(t):
         return True
 
     def applied_on_its_own():
-        """The recipe's [config] was applied by the machine itself (P-20: the daemon reruns `pb config sync apply` with
+        """The recipe's [config] was applied by the machine itself (the daemon reruns `pb config sync apply` with
         --yes on confirmation_required): `config status` is healthy, or waits for the review it needs, with no error."""
         state = status()
         if needs_review(state):
@@ -245,7 +245,7 @@ def run(t):
             t.equal(count, 0, f'POST /v1/config/credentials answered 401 for {alias}')
 
     # Last of the row's own steps: it points the machine at a throwaway repository, so nothing above may run after it
-    with t.setup('a throwaway private repository connected to the account (P-09)'):
+    with t.setup('a throwaway private repository connected to the account'):
         gone = gone_fixture(t, creator, target, api_token, repository_name, gh.Throwaway(t, t.unique('e2e-p09')))
     with t.step('a deleted config repository is final, named, and recovered by choosing another', independent=True):
         repository_gone(t, creator, target, alias, api_token, repository_name, gone, status)
@@ -269,7 +269,7 @@ def revoke_recipe(creator, recipe):
 
 
 class Gone:
-    """The P-09 fixture: the throwaway repository's GitHub id and Paperboat id, and whether the machine points at it."""
+    """The fixture: the throwaway repository's GitHub id and Paperboat id, and whether the machine points at it."""
 
     def __init__(self, throwaway):
         self.throwaway, self.github_id, self.repository_id, self.switched = throwaway, None, None, False
@@ -309,7 +309,7 @@ def gone_fixture(t, creator, target, api_token, fixture, throwaway):
 
 
 def repository_gone(t, creator, target, alias, api_token, fixture, gone, status):
-    """P-09: the repository the machine pulls is deleted on GitHub. The state is final (error repository_unreachable, no
+    """The repository the machine pulls is deleted on GitHub. The state is final (error repository_unreachable, no
     retry loop), the server's answer names the way out, and choosing another repository recovers the machine at once."""
     ids = machine_ids(t, creator, alias)
     gone.switched = True

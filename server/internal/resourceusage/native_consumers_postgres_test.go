@@ -77,7 +77,7 @@ func assertNativeConsumerWorkspace(t *testing.T, store *db.DB, service *Service,
 	})
 }
 
-// A stream the host admitted from its own rules (every managed SSH stream, D1) has no access session. Its report
+// A stream the host admitted from its own rules (every managed SSH stream) has no access session. Its report
 // names the host as the session and the peer the native session proved; it is recorded under the consumer's kind in
 // the workspace the peer's access decides, with the exact byte counts. The bytes of a peer who has lost access since are the
 // machine's own workspace's, and name nobody; a report naming another resource records nothing.

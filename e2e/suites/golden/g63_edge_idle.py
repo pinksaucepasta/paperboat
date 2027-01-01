@@ -1,4 +1,4 @@
-"""G-63: the edge's idle limit on public TCP, TLS passthrough and private `pb access` streams (F21-37).
+"""G-63: the edge's idle limit on public TCP, TLS passthrough and private `pb access` streams.
 
 With the routes' own idle limit at 90 s, one quiet and one busy (a byte
 every 10 s) stream on each path: the quiet ones must close 115-130 s after their last byte with a clean EOF

@@ -43,7 +43,7 @@ func TestConfigCredentialIssueFailureStatus(t *testing.T) {
 	}
 }
 
-// P-09: a deleted or no longer reachable repository is a final 409 on the user read-access and the machine
+// A deleted or no longer reachable repository is a final 409 on the user read-access and the machine
 // repository-access answers; only an uncertain
 // provider outcome stays a retryable 503.
 func TestConfigRepositoryUnreachableIsFinal(t *testing.T) {

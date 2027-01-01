@@ -59,7 +59,7 @@ func TestInstallBinaryOnlyCopiesThePbAndNothingElse(t *testing.T) {
 	}
 }
 
-// A box an older uninstall left with its pb in place (golden 2026.12.17.1 box cells): a fresh install replaces it.
+// A box an older uninstall left with its pb in place: a fresh install replaces it.
 func TestInstallBinaryOnlyReplacesALeftoverPb(t *testing.T) {
 	root, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {

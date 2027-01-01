@@ -74,7 +74,7 @@ func (s *Service) descriptorSourceAllowed(ctx context.Context, user, source, ses
 		if source == "" {
 			return auth.AuthorizeRecipeSession(ctx, s.db.SQL(), user, session, target, capability, 0)
 		}
-		// A recipe session names a source only from the machine it paired (F26); before pairing it is
+		// A recipe session names a source only from the machine it paired; before pairing it is
 		// bound to no machine, so a claimed source stays refused.
 		var bound bool
 		if err := s.db.SQL().QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM cli_client_sessions WHERE id=$1 AND user_id=$2 AND state='active' AND user_machine_id=$3)`, session, user, source).Scan(&bound); err != nil {

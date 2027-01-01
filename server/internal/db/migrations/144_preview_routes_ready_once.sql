@@ -1,5 +1,5 @@
 -- +goose Up
--- An endpoint route (PLAN 3a) counted as ready only while the preview's app was up (origin_state),
+-- An endpoint route counted as ready only while the preview's app was up (origin_state),
 -- so when the app stopped the route looked pending and the preview showed "connecting" instead of
 -- "origin_unavailable" (and the edge withdrew its ingress decision). A legacy attachment stays ready
 -- while the app is down; the app's health lives in preview_leases.origin_state. The route is ready

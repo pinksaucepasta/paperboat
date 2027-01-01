@@ -396,7 +396,7 @@ func (d *DB) InTxOnce(ctx context.Context, fn func(context.Context, *Tx) error) 
 }
 
 // serializationFaults is how many upcoming serializable transactions fail at their start with the error PostgreSQL
-// gives the loser of a serialization race (40001). It is for tests only (F21-157): it proves that every caller
+// gives the loser of a serialization race (40001). It is for tests only: it proves that every caller
 // replays such a failure. Nothing sets it in production.
 var serializationFaults atomic.Int64
 

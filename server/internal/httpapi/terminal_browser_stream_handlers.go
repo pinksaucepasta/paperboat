@@ -75,7 +75,7 @@ func writeTerminalBrowserTicket(w http.ResponseWriter, r *http.Request, signer b
 	}
 }
 
-// inspectorBrowserTicket admits a console inspector channel (F17) for one of
+// inspectorBrowserTicket admits a console inspector channel for one of
 // the caller's own inspector credentials. Captures never pass through here:
 // the ticket only opens the E2E browser channel to the temporary tunnel's machine.
 func inspectorBrowserTicket(gateway *browserterminal.Gateway, signer browserMachineSignerReader) http.HandlerFunc {

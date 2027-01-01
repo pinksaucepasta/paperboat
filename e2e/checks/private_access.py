@@ -5,7 +5,7 @@ origin and probe are the two halves run on two machines. With PB_SMOKE_WINDOWS_P
 Windows device from this controller: the origin stays here behind an ssh -R forward to the device's loopback, and the
 probe's client is pb.exe, a PowerShell socket and curl.exe on the device. `pair` runs both halves for the device as
 the client: the origin is started on the Unix machine --target with `pb exec` from the device. Its path-direct and
-path-relay checks (F9-05) send the same bytes to the private address while `pb ping` reports only direct samples, and
+path-relay checks send the same bytes to the private address while `pb ping` reports only direct samples, and
 only relayed ones with outgoing UDP blocked on the device (a firewall rule, removed on every exit path).
 """
 import argparse

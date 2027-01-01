@@ -13,7 +13,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/usermachines"
 )
 
-// RoleInspector marks a console inspector channel (F17): the browser reaches
+// RoleInspector marks a console inspector channel: the browser reaches
 // the inspector of the machine that serves a tunnel over the same E2E browser transport as a
 // terminal, admitted by one inspector credential instead of a terminal session.
 const RoleInspector = "inspector"

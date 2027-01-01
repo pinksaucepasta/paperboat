@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""F15-05: bash, zsh and fish completion scripts install on Unix, the PowerShell one on Windows (pb.exe on the device,
+"""Bash, zsh and fish completion scripts install on Unix, the PowerShell one on Windows (pb.exe on the device,
 see winhost.py), and completion offers commands and machine names."""
 import os
 import argparse

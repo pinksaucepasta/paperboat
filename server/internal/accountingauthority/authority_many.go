@@ -13,7 +13,7 @@ import (
 // the node's lock and one transaction cover a whole group of one node's bindings instead of one each. An edge's ingress
 // pull re-admits every route it serves: at 1,000 tunnels that was 1,000 transactions of 13 statements each, ~10 s, longer
 // than the 10 s life of the decisions it produced, so the edge rejected them and served only the routes it had before
-// (F21-168). The workspace's period row, the node's customer-owned check and the quota are read once per workspace,
+// The workspace's period row, the node's customer-owned check and the quota are read once per workspace,
 // the node's capacity once per group, and the rows are written by one statement.
 func RecordMany(ctx context.Context, store *db.DB, bindings []Binding, policy QuotaChecker) []error {
 	errs := make([]error, len(bindings))

@@ -22,7 +22,7 @@ import (
 var ErrOutsideReach = errors.New("this recipe's reach does not cover this machine action")
 
 // RecipeRefusal is why a recipe token cannot start a session; the client prints the matching
-// PLAN F26 section 3 text. Code: recipe_invalid, recipe_expired, recipe_replaced, recipe_full.
+// Codes: recipe_invalid, recipe_expired, recipe_replaced, recipe_full.
 type RecipeRefusal struct {
 	Code string
 	Name string
@@ -53,7 +53,7 @@ type RecipeSession struct {
 }
 
 // StartRecipeSession turns a recipe token into an ordinary CLI session of the recipe's creator in
-// the recipe's workspace that carries the recipe (PLAN F26 section 6): pb works as after a login,
+// the recipe's workspace that carries the recipe: pb works as after a login,
 // narrowed by the reach, and the session ends when the recipe is revoked.
 func (s *DeviceService) StartRecipeSession(ctx context.Context, in RecipeSessionRequest) (RecipeSession, error) {
 	if !recipe.ValidID(in.TokenID) || len(in.Auth) != 32 {

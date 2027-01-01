@@ -1,5 +1,5 @@
 """G-62: a public temporary tunnel and a public tunnel keep serving from their last good ingress decisions while
-their edge is cut off the control server for 100 s (F21-17), stay served after it returns, and drop only
+their edge is cut off the control server for 100 s, stay served after it returns, and drop only
 when each is deleted.
 
 The edge is the first release region (the release config, as G-58 reads it) whose deployment reports to the

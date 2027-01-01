@@ -31,7 +31,7 @@ def parsed(out):
 
 
 def policy_file(email, target):
-    return ('{\n  // F18 device check: tag the throwaway machine %s\n  "tags": {"tag:smoke-ci": ["machine:%s"]},\n  "rules": [],\n'
+    return ('{\n  // device check: tag the throwaway machine %s\n  "tags": {"tag:smoke-ci": ["machine:%s"]},\n  "rules": [],\n'
             '  "tests": [{"src": "user:%s", "dst": "machine:%s", "allow": ["exec", "terminal"]}],\n}\n' % (target, target, email, target))
 
 
@@ -54,14 +54,14 @@ def main():
 
     email = parsed(pb('auth', 'status', '--json')[1])['account']['email']
     rc, out, text = pb('policy', 'schema')
-    step('C250-schema', lambda: json.loads(out)['title'] == 'Paperboat policy file', text)
+    step('schema', lambda: json.loads(out)['title'] == 'Paperboat policy file', text)
     rc, out, text = pb('policy', 'get', *WORKSPACE, '--json')
-    if not step('C244-get', lambda: 'can_edit' in parsed(out) and parsed(out)['version'] is not None, text):
+    if not step('get', lambda: 'can_edit' in parsed(out) and parsed(out)['version'] is not None, text):
         print('RESULT FAIL ' + ','.join(fails))
         return 1
     version = str(parsed(out)['version'])
     rc, out, text = pb('policy', 'versions', *WORKSPACE, '--json')
-    step('C248-versions', lambda: len(parsed(out)['versions']) >= 1, text)
+    step('versions', lambda: len(parsed(out)['versions']) >= 1, text)
     saved = created = False
     with winhost.workdir('pb-policy-') as directory:
         good, bad = directory / 'lkpol.jsonc', directory / 'lkbad.jsonc'
@@ -69,34 +69,34 @@ def main():
         bad.write_text('{"rules": [{"src": ["*"], "dst": ["machine:nope"], "allow": ["exec"]}]}')
         try:
             rc, out, text = pb('policy', 'test', *WORKSPACE, str(good))
-            step('C246-test', lambda: rc == 0, text)
+            step('test', lambda: rc == 0, text)
             rc, out, text = pb('policy', 'test', *WORKSPACE, str(bad))
-            step('C246-test-invalid', lambda: rc != 0 and '/rules/0/dst/0: unknown_machine' in text, text)
-            rc, out, text = pb('policy', 'set', *WORKSPACE, str(good), '--message', 'F18 device check', '--yes')
-            saved = step('C245-set', lambda: rc == 0, text)
+            step('test-invalid', lambda: rc != 0 and '/rules/0/dst/0: unknown_machine' in text, text)
+            rc, out, text = pb('policy', 'set', *WORKSPACE, str(good), '--message', 'device check', '--yes')
+            saved = step('set', lambda: rc == 0, text)
             rc, out, text = pb('policy', 'get', *WORKSPACE)
-            step('C244-get-file-with-comments', lambda: 'tag:smoke-ci' in text and '// F18 device check' in text, text)
+            step('get-file-with-comments', lambda: 'tag:smoke-ci' in text and '// device check' in text, text)
             rc, out, text = pb('policy', 'explain', *WORKSPACE, '--src', 'user:' + email, '--dst', 'machine:' + target,
                                '--action', 'exec', '--json')
-            step('C247-explain-owner', lambda: parsed(out)['decision']['allowed'] and parsed(out)['decision']['reason'] == 'owner', text)
+            step('explain-owner', lambda: parsed(out)['decision']['allowed'] and parsed(out)['decision']['reason'] == 'owner', text)
         finally:
             if saved:
                 rc, out, text = pb('policy', 'restore', *WORKSPACE, version, '--yes')
-                step('C249-restore v' + version, lambda: rc == 0, text)
+                step('restore v' + version, lambda: rc == 0, text)
         if saved:
             rc, out, text = pb('policy', 'versions', *WORKSPACE, '--json')
-            step('C248-versions-kinds', lambda: [item['kind'] for item in parsed(out)['versions']][:2] == ['restored', 'saved'], text)
+            step('versions-kinds', lambda: [item['kind'] for item in parsed(out)['versions']][:2] == ['restored', 'saved'], text)
     scope = json.dumps([{'dst': ['machine:' + target], 'allow': ['exec']}])
     try:
         rc, out, text = pb('api-token', 'create', 'smoke-ci', *WORKSPACE, '--expires', '1d', '--scope', scope, '--json')
         created = rc == 0
-        step('C251-create', lambda: parsed(out)['secret'].startswith('pbat_') and parsed(out)['api_token']['name'] == 'smoke-ci', text)
+        step('create', lambda: parsed(out)['secret'].startswith('pbat_') and parsed(out)['api_token']['name'] == 'smoke-ci', text)
         rc, out, text = pb('api-token', 'list', *WORKSPACE)
-        step('C252-list', lambda: 'smoke-ci' in text and 'pbat_' not in text, text)
+        step('list', lambda: 'smoke-ci' in text and 'pbat_' not in text, text)
     finally:
         if created:
             rc, out, text = pb('api-token', 'revoke', 'smoke-ci', *WORKSPACE, '--yes')
-            step('C253-revoke', lambda: rc == 0 and 'Revoked API token smoke-ci' in text, text)
+            step('revoke', lambda: rc == 0 and 'Revoked API token smoke-ci' in text, text)
     print('RESULT', 'PASS' if not fails else 'FAIL ' + ','.join(fails))
     return 1 if fails else 0
 

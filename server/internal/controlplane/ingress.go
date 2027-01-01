@@ -34,7 +34,7 @@ func (s *EdgeService) handleIngress(w http.ResponseWriter, r *http.Request) {
 		NodeID       string `json:"edge_node_id"`
 		ProcessEpoch string `json:"process_epoch"`
 		// Version is the version of the answer the edge holds; when it is still current only fresh
-		// times come back (F21-38).
+		// times come back.
 		Version string `json:"version,omitempty"`
 		// Demand is what each throttled workspace asked of this edge, in bytes per second (assignThrottleRates).
 		Demand map[string]relayshare.Demand `json:"throttle_demand,omitempty"`
@@ -258,7 +258,7 @@ const bytesPerMbit = 125_000
 // runtime carrier of the machine ended after it was ready (the machine stopped or its daemon is restarting: seconds,
 // not the 90 s before it is swept offline), or the machine is offline. The edge answers with the "machine offline" page on
 // every edge instead of 503 tunnel_starting where the route lingers until its admission lapses and 404 elsewhere
-// (G-17). A temporary tunnel is one of them until its lease ends, however long its machine sleeps; a machine's own name
+// A temporary tunnel is one of them until its lease ends, however long its machine sleeps; a machine's own name
 // (private access) is not. A tunnel whose machine has a carrier admitted within its 45 s attach window and not ready yet is starting
 // (the window of migration 528), and one whose ended carrier's admission lapsed is left to the offline sweep. Prior art: cloudflared's
 // 1033 and ngrok's ERR_NGROK_3200 pages for a tunnel whose connector is gone. It grants no authority.

@@ -517,7 +517,7 @@ dev_job() {
   PW_MODULE=/tmp/pw/node_modules/playwright-core/index.mjs check tools/dev/dev-check.sh
 }
 
-e2e_job() { # e2e (TestE2ECore, with the PR-06 throughput run when THROUGHPUT is set) or e2e-multi (server/ee/e2e/multi/run.sh)
+e2e_job() { # e2e (TestE2ECore, with the throughput run when THROUGHPUT is set) or e2e-multi (server/ee/e2e/multi/run.sh)
   shard_plan # SHARD/SHARDS (a shard job) set RUN to the shard's update-matrix cells
   install_go
   start_postgres pg 5432 e2e_test || failed=1

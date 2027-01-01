@@ -221,7 +221,7 @@ FROM (
  SELECT current.viewer_policy_generation AS generation,current.effective_access_mode AS mode,
         EXISTS(SELECT 1 FROM endpoint_routes er JOIN endpoint_edge_assignments x ON x.route_id=er.id
          WHERE er.tunnel_route_id=r.id AND x.desired='active' AND x.observed_ready) AS ready,
-        -- Tunnels ride the endpoint engine (PLAN 3a): an edge's public decision lives at most 10 s, so a served route
+        -- Tunnels ride the endpoint engine: an edge's public decision lives at most 10 s, so a served route
         -- made private or team, or that a saved list limits, is fenced for 10 s after the change.
         (current.effective_access_mode IN ('private','team') OR COALESCE(viewer.audience<>'public',false))
          AND COALESCE(viewer.updated_at,t.updated_at)+interval '10 seconds' > $3

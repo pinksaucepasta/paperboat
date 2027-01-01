@@ -7615,7 +7615,7 @@ export interface paths {
         put?: never;
         /**
          * Issue one-use encrypted browser inspector ticket
-         * @description Authenticated, CSRF-protected (F17). Opens the console's end-to-end encrypted inspector channel to the machine that serves a tunnel, for one of the caller's own live inspector credentials. The ticket is single-use, lasts 30 seconds and is bound to the user, browser login, origin, browser key and credential. Captures never pass through the server; every request on the channel carries its own inspector grant, re-verified by the machine.
+         * @description Authenticated, CSRF-protected. Opens the console's end-to-end encrypted inspector channel to the machine that serves a tunnel, for one of the caller's own live inspector credentials. The ticket is single-use, lasts 30 seconds and is bound to the user, browser login, origin, browser key and credential. Captures never pass through the server; every request on the channel carries its own inspector grant, re-verified by the machine.
          */
         post: operations["inspector_browser_ticket_issue"];
         delete?: never;
@@ -8486,7 +8486,7 @@ export interface paths {
         put?: never;
         /**
          * Upload a host's session audit events
-         * @description A host uploads the sessions it started, refused and ended (F21-11, PLAN 3b D1). Kinds: offline_session_started and offline_session_refused (terminal, exec, managed_ssh, files; decided by the host's standing rules: every exec, and the rest while Paperboat was unreachable; origin online or offline), offline_session_ended (an exec's end: outcome exited, signaled, canceled or failed, exit_code, duration_ms), and ssh_session_started, ssh_session_refused (busy, no_access, wrong_user, not_set_up, login_not_allowed) and ssh_session_ended (closed, revoked, failed, with bytes and the started event's id), which carry origin online or offline because managed SSH has no server-side admission. Authenticated with the machine-control bearer credential and a signed machine proof over the exact body; a machine uploads only its own events. 1 to 500 events of the last 7 days per request; each event lands once (deduplicated by event id) in the deciding workspace's audit log.
+         * @description A host uploads the sessions it started, refused and ended. Kinds: offline_session_started and offline_session_refused (terminal, exec, managed_ssh, files; decided by the host's standing rules: every exec, and the rest while Paperboat was unreachable; origin online or offline), offline_session_ended (an exec's end: outcome exited, signaled, canceled or failed, exit_code, duration_ms), and ssh_session_started, ssh_session_refused (busy, no_access, wrong_user, not_set_up, login_not_allowed) and ssh_session_ended (closed, revoked, failed, with bytes and the started event's id), which carry origin online or offline because managed SSH has no server-side admission. Authenticated with the machine-control bearer credential and a signed machine proof over the exact body; a machine uploads only its own events. 1 to 500 events of the last 7 days per request; each event lands once (deduplicated by event id) in the deciding workspace's audit log.
          */
         post: operations["post_v1_machines_id_audit_backlog"];
         delete?: never;
@@ -17739,7 +17739,7 @@ export interface components {
             capabilities: ("terminal" | "exec" | "managed_ssh" | "files" | "tunnel_manage" | "private_access")[];
             active: boolean;
         };
-        /** @description Team roles and their administrative permissions (PLAN F19). Roles never imply using machines, ENV, tunnels; the workspace policy decides use. */
+        /** @description Team roles and their administrative permissions. Roles never imply using machines, ENV, tunnels; the workspace policy decides use. */
         TeamRoleMatrix: {
             roles: string[];
             permissions: string[];
@@ -17747,7 +17747,7 @@ export interface components {
                 [key: string]: string[];
             };
         };
-        /** @description How a team's people come from their company (PLAN F19): the team's own OpenID Connect provider, SAML as last read from WorkOS, and the people and groups its provider sends over SCIM. */
+        /** @description How a team's people come from their company: the team's own OpenID Connect provider, SAML as last read from WorkOS, and the people and groups its provider sends over SCIM. */
         TeamIdentityStatus: {
             organization: boolean;
             can_manage: boolean;
@@ -17853,7 +17853,7 @@ export interface components {
         } & {
             [key: string]: unknown;
         };
-        /** @description A SIEM destination of the team audit log (PLAN F19-10). Credentials are never returned. */
+        /** @description A SIEM destination of the team audit log. Credentials are never returned. */
         AuditStreamDestination: {
             /** @enum {string} */
             kind: "https" | "s3";

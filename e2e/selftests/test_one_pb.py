@@ -1,4 +1,4 @@
-"""One pb per computer (F23-01, fixtures/one_pb.py): what counts as a refusal, what each OS is asked to do, and which
+"""One pb per computer (fixtures/one_pb.py): what counts as a refusal, what each OS is asked to do, and which
 rows run it. The devices are made up; what their shells would answer is given."""
 import inspect
 import json

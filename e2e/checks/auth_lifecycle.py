@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""C022-C024: logout revokes the CLI session, signed-out commands say `pb login`, login restores access.
+"""Logout revokes the CLI session, signed-out commands say `pb login`, login restores access.
 
 Browser approval is human/browser work: the approval link is written to URL_FILE and this script
 waits (up to 8 minutes) for it to be approved elsewhere, then verifies the signed-in state.

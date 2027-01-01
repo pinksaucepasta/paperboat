@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""F21-162: how long exec stops while `pb install` runs over an existing install (throwaway containers, never prod).
+"""How long exec stops while `pb install` runs over an existing install (throwaway containers, never prod).
 
 rel-sco-a starts one non-retrying `pb exec rel-sco-b -- true` every 0.5 s (each its own process, capped at 12 s, so a slow
 relayed exec does not set the cadence); while it runs, rel-sco-b reinstalls its own pb binary over the install. The dark window is the
@@ -7,10 +7,10 @@ longest stretch with no probe completing (the method of the Windows measurement 
 20261111.json, so the number is comparable). The check passes when the window is at most --budget seconds and there
 is exactly one such outage. Containers come from `control_outage.py setup`.
 
-A macOS target (F21-162, M): --target-ssh HOST --target-name ALIAS --probe-ct CONTAINER: the probe runs in CONTAINER on --host
+A macOS target (M): --target-ssh HOST --target-name ALIAS --probe-ct CONTAINER: the probe runs in CONTAINER on --host
 (a Linux machine of the same account) against the Mac ALIAS, and the Mac reinstalls ~/pb-new over its install; the install is
 timed on the Mac's clock, the dark window is a gap between probe completions so clock skew does not enter it.
-A Windows target (F21-162, W): --target-ssh HOST --target-windows PB_NEW: the same, with PowerShell on HOST running PB_NEW (a
+A Windows target (W): --target-ssh HOST --target-windows PB_NEW: the same, with PowerShell on HOST running PB_NEW (a
 pb.exe already on the device) as `PB_NEW install` over the install.
 """
 from results_dir import results_dir

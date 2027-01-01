@@ -1,6 +1,6 @@
 -- +goose Up
 SET LOCAL lock_timeout = '5s';
--- A team's own S3-compatible bucket (PLAN Log 2026-11-11, team bucket): machines archive terminal recordings in it. The
+-- A team's own S3-compatible bucket: machines archive terminal recordings in it. The
 -- secret access key is stored encrypted (internal/secrets) and never returned; only ciphertext is ever put in the bucket,
 -- through short-lived presigned requests.
 CREATE TABLE paperboat.team_buckets (

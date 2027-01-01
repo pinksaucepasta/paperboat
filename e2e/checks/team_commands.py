@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The single-account `pb team` commands against the retained paid team (F12-02, C192-C206, C213-C215 refusals).
+"""The single-account `pb team` commands against the retained paid team (refusals).
 
 Runs on an enrolled machine whose account owns TEAM (--team or PAPERBOAT_SMOKE_TEAM). It never changes the team's
 members: it lists and shows the team, prints the Checkout link of `pb team create --no-wait` (nothing exists until

@@ -1,5 +1,5 @@
 -- +goose Up
--- PLAN F19-07: the audit log records who (actor email snapshot, API token), the result of the
+-- The audit log records who (actor email snapshot, API token), the result of the
 -- action (success or denied with a reason) and, for signed-in requests, the client IP and user
 -- agent. Retention is per plan (server config); the prune job deletes per workspace plan.
 ALTER TABLE paperboat.audit_events

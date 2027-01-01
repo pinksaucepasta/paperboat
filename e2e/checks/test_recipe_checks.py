@@ -241,7 +241,7 @@ class Receipts(unittest.TestCase):
 
 
 class RemovedMachine(unittest.TestCase):
-    """P-21: a removed machine's recipe ENV is gone (printenv exits 1, prints nothing) and its hook says why."""
+    """A removed machine's recipe ENV is gone (printenv exits 1, prints nothing) and its hook says why."""
 
     def device(self, code, out='', err='', os='linux'):
         device = Fake({('env', 'run'): rd.Result(code, out, err), ('env', 'hook'): rd.Result(code, out, err)})

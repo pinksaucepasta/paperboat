@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""F10-05: a revoke never withholds ENV from the others; the owner's explicit rotation re-seals and host show tells the truth.
+"""A revoke never withholds ENV from the others; the owner's explicit rotation re-seals and host show tells the truth.
 
   env_revoke_rotation.py SURVIVOR --revoke MACHINE_ID --password-file ABSOLUTE_OWNER_ONLY_FILE
 

@@ -408,7 +408,7 @@ func trustedClientNetwork(trustedCIDRs []string, next http.Handler) http.Handler
 		network := resolve(r)
 		ctx := context.WithValue(r.Context(), requestNetworkContextKey{}, network)
 		ctx = context.WithValue(ctx, forwardedContextKey{}, forwarded)
-		// The audit log records where a signed-in action came from (PLAN F19-07).
+		// The audit log records where a signed-in action came from.
 		ctx = audit.WithClient(ctx, audit.Client{IP: network, UserAgent: r.UserAgent()})
 		next.ServeHTTP(w, r.WithContext(ctx))
 	})

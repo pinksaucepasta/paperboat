@@ -1,5 +1,5 @@
 -- +goose Up
--- Preview and tunnel inspect/replay in the workspace policy (PLAN F18-02/F18-03, F17). The
+-- Preview and tunnel inspect/replay in the workspace policy. The
 -- inspect and replay grants (team_resource_grants kind preview/tunnel, permission inspect or
 -- replay) are no longer read or written: each team's policy gets a new version with identical
 -- access, one rule per member and resource ({"src": ["user:#<account>"], "dst":

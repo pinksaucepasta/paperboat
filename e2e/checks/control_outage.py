@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""F21-01 / F21-11: the control plane stops for ten minutes and paired machines keep working.
+"""The control plane stops for ten minutes and paired machines keep working.
 
 Runs against a throwaway stack (never production): three throwaway containers on HOST paired to its server,
 then the server container named by --server-container is stopped for --outage-seconds and started again.
@@ -20,7 +20,7 @@ Checks (every one is a line in the result JSON; the drill exits 1 on any FAIL):
 
   control_outage.py revoke   (r freshly paired, not revoked) the owner machine a revokes r while b and r are cut off:
                              r still reaches b from b's rules during the outage (nobody was told yet), and within
-                             --revoke-wait seconds of the connection returning r is refused (F21-01)
+                             --revoke-wait seconds of the connection returning r is refused
 TOKEN_CMD prints one enrollment token on stdout for the machine name given as its last argument.
 """
 from results_dir import results_dir

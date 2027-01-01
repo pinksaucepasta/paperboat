@@ -26,8 +26,8 @@ def result(check, ok=True, rows=(), detail='', receipt=True):
 
 def good_rows(check):
     """One passing step per fragment the row looks for in this check, plus an ordinary one."""
-    rows = [(True, 'F13-04', 'an ordinary step', 'x')]
-    rows += [(True, 'F13-04', f'seats 2: {fragment}', 'ok') for c, fragment, _, _ in g51.SEAT_CHANGES if c == check]
+    rows = [(True, 'billing', 'an ordinary step', 'x')]
+    rows += [(True, 'billing', f'seats 2: {fragment}', 'ok') for c, fragment, _, _ in g51.SEAT_CHANGES if c == check]
     return rows
 
 
@@ -46,9 +46,10 @@ class Row(unittest.TestCase):
         self.assertLessEqual(test.timeout, 3600)
 
     def test_every_test_list_row_has_its_smoke_check_and_the_checks_exist(self):
-        self.assertEqual(sorted(pl for _, pl, _, _ in g51.CHECKS), ['PL-30', 'PL-31', 'PL-32', 'PL-33', 'PL-34', 'PL-35'])
+        self.assertEqual(sorted(check for check, _, _ in g51.CHECKS), ['billing-declined-card', 'billing-renewal-failure',
+            'billing-sandbox-purchase', 'billing-team-lifecycle', 'billing-topup', 'billing-usage-categories'])
         source = (SMOKE / 'billing_checks.py').read_text()
-        for check, _, _, seconds in g51.CHECKS:
+        for check, _, seconds in g51.CHECKS:
             self.assertIn(f"'{check}': ", source, check)
             self.assertLessEqual(seconds, 3600)
 
@@ -57,7 +58,7 @@ class Row(unittest.TestCase):
         sources = {'billing-team-lifecycle': (SMOKE / 'billing_checks.py').read_text() + (SMOKE / 'billing_console.mjs').read_text(),
                    'billing-sandbox-purchase': (SMOKE / 'billing_console.mjs').read_text()}
         for check, fragment, _, _ in g51.SEAT_CHANGES:
-            wanted = 'L38: ${last}' if fragment in ('L38: cancelling', 'L38: renewing') else fragment
+            wanted = 'seat note while ${last}' if fragment.startswith('seat note while ') else fragment
             self.assertIn(wanted, sources[check], fragment)
         lifecycle = sources['billing-team-lifecycle']
         self.assertIn("'seat-note', '3', '2', 'cancelling'", lifecycle)
@@ -66,14 +67,14 @@ class Row(unittest.TestCase):
 
 class Receipts(unittest.TestCase):
     def test_the_last_receipt_line_wins_and_noise_is_ignored(self):
-        out = 'ok  F13-04 step | x\n{"not": "a receipt"}\n{"check": "a", "status": "FAIL", "detail": "d", "seconds": 3}\n'
+        out = 'ok  billing step | x\n{"not": "a receipt"}\n{"check": "a", "status": "FAIL", "detail": "d", "seconds": 3}\n'
         self.assertEqual(smoke.parse_receipt(out)['status'], 'FAIL')
         self.assertIsNone(smoke.parse_receipt('Traceback (most recent call last):\nboom\n'))
 
     def test_step_log_lines_are_parsed_with_their_spaces(self):
-        rows = smoke.parse_rows('PASS F13-04 seats 2: L38: after a reload | shows 3 seats\nFAIL F13-05 a | b | c\nnoise\n')
+        rows = smoke.parse_rows('PASS billing seats 2: after a reload | shows 3 seats\nFAIL sandbox a | b | c\nnoise\n')
         self.assertEqual([(r.ok, r.cell, r.step, r.detail) for r in rows],
-                         [(True, 'F13-04', 'seats 2: L38: after a reload', 'shows 3 seats'), (False, 'F13-05', 'a', 'b | c')])
+                         [(True, 'billing', 'seats 2: after a reload', 'shows 3 seats'), (False, 'sandbox', 'a', 'b | c')])
 
     def test_the_log_comes_from_the_receipt_else_from_the_results_directory(self):
         with tempfile.TemporaryDirectory() as folder:
@@ -87,16 +88,16 @@ class Receipts(unittest.TestCase):
             self.assertEqual(smoke.read_rows(folder, 'other', ''), [])
 
     def test_passed_and_missing_judge_by_fragment(self):
-        r = result('c', rows=[(True, 'F', 'a: L37: x', ''), (False, 'F', 'b: L38: y', 'bad'), (True, 'F', 'c: L38: y', '')])
-        self.assertTrue(smoke.passed(r, 'L37: x'))
-        self.assertFalse(smoke.passed(r, 'L38: y', at_least=2))
-        self.assertFalse(smoke.passed(r, 'L99'))
-        self.assertEqual(smoke.mark_missing(r, 'L37: x'), '')
-        self.assertIn('bad', smoke.mark_missing(r, 'L38: y'))
-        self.assertIn('0 step(s)', smoke.mark_missing(r, 'L99'))
+        r = result('c', rows=[(True, 'F', 'a: x', ''), (False, 'F', 'b: y', 'bad'), (True, 'F', 'c: y', '')])
+        self.assertTrue(smoke.passed(r, 'x'))
+        self.assertFalse(smoke.passed(r, 'y', at_least=2))
+        self.assertFalse(smoke.passed(r, 'no such step'))
+        self.assertEqual(smoke.mark_missing(r, 'x'), '')
+        self.assertIn('bad', smoke.mark_missing(r, 'y'))
+        self.assertIn('0 step(s)', smoke.mark_missing(r, 'no such step'))
 
     def test_a_failure_names_the_receipt_reason_and_every_failed_step(self):
-        text = result('c', False, [(False, 'F13-04', 'seat check', 'seats 3'), (True, 'F13-04', 'fine', '')], 'FAIL: 1/2').failure()
+        text = result('c', False, [(False, 'billing', 'seat check', 'seats 3'), (True, 'billing', 'fine', '')], 'FAIL: 1/2').failure()
         self.assertIn('seat check', text)
         self.assertIn('FAIL: 1/2', text)
         self.assertNotIn('fine', text)
@@ -142,7 +143,7 @@ results = Path(os.environ['SMOKE_RESULTS_DIR']) / 'fixture-checks'
 results.mkdir(parents=True, exist_ok=True)
 def finish(status, detail, rows):
     log = results / f'{check}-20260101T000000Z.log'
-    log.write_text(''.join(f'{ok} F13-04 {step} | d\\n' for ok, step in rows))
+    log.write_text(''.join(f'{ok} billing {step} | d\\n' for ok, step in rows))
     print(json.dumps({'check': check, 'status': status, 'detail': detail + f'; log {log}', 'seconds': 1}), flush=True)
     sys.exit(0 if status == 'PASS' else 1)
 if check == 'ok':
@@ -307,14 +308,14 @@ class Body(unittest.TestCase):
         t = self.go(all_good())
         steps = [what for kind, what in t.events if kind == 'step']
         self.assertEqual(len(steps), len(g51.CHECKS) + len(g51.SEAT_CHANGES) + 1)
-        self.assertTrue(any(s.startswith('PL-35') for s in steps))
+        self.assertIn(g51.NAMES['billing-sandbox-purchase'], steps)
         self.assertEqual(FakeRunner.env['SMOKE_FIXTURE_HOST'], 'linux-9')
 
     def test_a_failed_smoke_check_fails_only_its_own_step(self):
         results = all_good()
-        results['billing-topup'] = result('billing-topup', False, [(False, 'F13-04T', 'quantity 0 is refused', 'status 500')], '1/2 steps failed')
+        results['billing-topup'] = result('billing-topup', False, [(False, 'topup', 'quantity 0 is refused', 'status 500')], '1/2 steps failed')
         t = self.go(results)
-        self.assertEqual([what[:5] for what, _ in t.failed], ['PL-32'])
+        self.assertEqual([what for what, _ in t.failed], [g51.NAMES['billing-topup']])
         self.assertIn('quantity 0 is refused', t.failed[0][1])
 
     def test_a_lost_receipt_and_an_empty_step_log_both_fail(self):
@@ -322,9 +323,9 @@ class Body(unittest.TestCase):
         results['billing-declined-card'] = result('billing-declined-card', False, receipt=False, detail='Traceback')
         results['billing-sandbox-purchase'] = result('billing-sandbox-purchase', True, [])
         t = self.go(results)
-        failed = {what[:5] for what, _ in t.failed}
-        self.assertIn('PL-30', failed)
-        self.assertIn('PL-35', failed)
+        failed = {what for what, _ in t.failed}
+        self.assertIn(g51.NAMES['billing-declined-card'], failed)
+        self.assertIn(g51.NAMES['billing-sandbox-purchase'], failed)
 
     def test_each_of_todays_billing_changes_fails_on_its_own_step_when_its_smoke_step_fails_or_vanishes(self):
         for check, fragment, count, what in g51.SEAT_CHANGES:
@@ -340,12 +341,12 @@ class Body(unittest.TestCase):
     def test_l37_failing_does_not_hide_the_other_changes_passing(self):
         results = all_good()
         results['billing-team-lifecycle'] = result('billing-team-lifecycle', False, [
-            (False, 'F13-04', 'L37: keeping the plan keeps the scheduled seat removal: 2 seats from the billing date', 'scheduled_seats=None'),
-            (True, 'F13-04', 'seat-note 3 2 cancelling: L38: cancelling', ''), (True, 'F13-04', 'seat-note 3 2 renewing: L38: renewing', ''),
-            (True, 'F13-04', 'seats 2: L38: right after Remove seats, without a reload', ''), (True, 'F13-04', 'seats 2: L38: after a reload', '')],
+            (False, 'billing', 'keeping the plan keeps the scheduled seat removal: 2 seats from the billing date', 'scheduled_seats=None'),
+            (True, 'billing', 'seat-note 3 2 cancelling: seat note while cancelling', ''), (True, 'billing', 'seat-note 3 2 renewing: seat note while renewing', ''),
+            (True, 'billing', 'seats 2: right after Remove seats, without a reload', ''), (True, 'billing', 'seats 2: after a reload', '')],
             'FAIL')
         failed = [what for what, _ in self.go(results).failed]
-        self.assertEqual(sorted(w[:5] for w in failed), ['PL-33', 'a sea'])
+        self.assertEqual(sorted(w[:5] for w in failed), sorted([g51.NAMES['billing-team-lifecycle'][:5], 'a sea']))
 
     def test_a_container_left_on_the_host_fails_the_leftover_step(self):
         t = self.go(all_good(), broken=('container-left',))

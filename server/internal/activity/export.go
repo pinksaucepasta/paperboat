@@ -18,7 +18,7 @@ import (
 // exportPageRows is how many events one export transaction reads: as many as a chunk holds, so none is opened often.
 const exportPageRows = audit.ChunkEvents
 
-// ErrExportNeedsTeam means export is a Team plan feature (PLAN F19, user decision 2026-10-23).
+// ErrExportNeedsTeam means export is a Team plan feature.
 var ErrExportNeedsTeam = errors.New("audit log export is available in team workspaces")
 
 // CSVHeader is the export's column order; the documented event shape flattened.
@@ -43,7 +43,7 @@ func (s *Service) Export(ctx context.Context, account string, scope workspace.Sc
 	// Each page re-checks membership, what the reader may see and the retention class in its own transaction (the
 	// team lock is taken there, never while a download streams), so access ended mid-export ends the export.
 	// Pages of exportPageRows are read by cursor and written after the transaction ends: a slow client never pins a
-	// pool slot or an old snapshot (F21-41).
+	// pool slot or an old snapshot.
 	var err error
 	rows := 0
 	var out *Encoder // created once the first page is authorized: the CSV header is written with it (AuditExportMaxRows >= 1)

@@ -22,7 +22,7 @@ func IsParentProcessElevated() bool {
 	}
 	defer windows.CloseHandle(parent)
 	// An exited process stays openable, with a readable token, while any handle to it is open (an antivirus scan, a
-	// tracer: briefly, at random), so a parent that exited is not always refused by openParent (#157).
+	// tracer: briefly, at random), so a parent that exited is not always refused by openParent.
 	return running(parent) && processElevated(parent)
 }
 

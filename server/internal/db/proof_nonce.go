@@ -11,7 +11,7 @@ import (
 	"time"
 )
 
-// PLAN F21-13 (#16): a signed machine or helper proof with a nonce is used once. The nonce is
+// A signed machine or helper proof with a nonce is used once. The nonce is
 // reserved until the proof expires; a second use is a replay. GET/HEAD are not reserved. A request
 // with an Idempotency-Key (which Go's transport re-sends after a dropped connection) is reserved
 // too, together with that key: a re-send with the same key and proof is accepted (the handler's

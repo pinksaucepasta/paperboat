@@ -263,7 +263,7 @@ func TestIssueUserRepositoryAccessNeverReturnsUserToken(t *testing.T) {
 	if _, err := service.IssueUserRepositoryAccess(ctx, userID, account, "999", "read"); !errors.Is(err, ErrRepoNotFound) || len(scoper.calls) != 2 {
 		t.Fatalf("hidden repo err = %v calls=%v", err, scoper.calls)
 	}
-	// P-09: that answer is final (reconnect or pick another repository); a failed narrowing is not.
+	// That answer is final (reconnect or pick another repository); a failed narrowing is not.
 	if _, err := service.IssueUserRepositoryAccess(ctx, userID, account, "999", "read"); !errors.Is(err, ErrRepositoryUnreachable) {
 		t.Fatalf("hidden repo err = %v, want ErrRepositoryUnreachable", err)
 	}

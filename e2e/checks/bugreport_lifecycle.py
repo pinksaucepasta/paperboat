@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""F15-02/F15-03: bugreport and local diagnostics hold no secrets; the uploaded reference resolves.
+"""Bugreport and local diagnostics hold no secrets; the uploaded reference resolves.
 
 Every credential, private key and ENV value on this device is gathered in memory, a
 bugreport is uploaded, and neither the bundle nor the diagnostics directory may contain any
@@ -117,7 +117,7 @@ def lookup_reference(reference):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('target')
-    parser.add_argument('--no-lookup', action='store_true', help='F15-03 only: skip the server support lookup')
+    parser.add_argument('--no-lookup', action='store_true', help='only: skip the server support lookup')
     args = parser.parse_args()
     code, _ = run('env', 'set', 'PB_SMOKE_BUGREPORT', '--value-stdin', '--json', stdin=MARKER)
     set_env = code == 0

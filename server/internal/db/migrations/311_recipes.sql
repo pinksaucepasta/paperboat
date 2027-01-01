@@ -1,6 +1,6 @@
 -- +goose Up
 SET LOCAL lock_timeout = '5s';
--- Recipes (PLAN F26): a recipe pairs and sets up machines with one token. The token is
+-- Recipes: a recipe pairs and sets up machines with one token. The token is
 -- pbr_<token_id>_<secret>; the machine sends auth = HKDF(secret, "paperboat recipe auth") and only
 -- sha256(auth) is stored. A recipe acts as its creator (account_id) in one workspace (team_id NULL
 -- is the personal workspace). source keeps the file as written (comments kept); canonical is the

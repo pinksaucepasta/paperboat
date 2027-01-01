@@ -1,5 +1,5 @@
 """G-22: config sync applies a tracked file, lists a two-sided edit as one conflict, and resolve settles it; the device
-smoke's config sync lifecycle (F11-01..04) and the console's GitHub connect refusals run on the same cell.
+smoke's config sync lifecycle and the console's GitHub connect refusals run on the same cell.
 
 The repository is a bare Git repository on the machine itself (`pb config repository connect <path>`), so a fresh
 account needs no Git provider. The lifecycle runs last: it unassigns the machine at its end."""
@@ -86,7 +86,7 @@ def mask_worker(t, machine):
                  'the user edits the file and `pb config conflict resolve --keep machine` clears the conflict; both '
                  'sides carry the edit',
                  '`pb config status` reports the machine healthy (in sync)',
-                 'the config sync lifecycle smoke passes every F11-01..04 check: repositories over local, HTTP and SSH, '
+                 'the config sync lifecycle smoke passes every check: repositories over local, HTTP and SSH, '
                  'credentials, both-way sync, review then approve, conflicts resolved both ways, force, unassign, team '
                  'default refusal',
                  'console Config sync: GitHub shows not connected, Connect account asks GitHub for a fresh state, GitHub '

@@ -1,5 +1,5 @@
 -- +goose Up
--- Direct paths without a relay (PLAN 3b, N5, step 2): an identity's reported endpoints are delivered on its peer
+-- Direct paths without a relay (step 2): an identity's reported endpoints are delivered on its peer
 -- entry. endpoints (migration 181) stays the latest report; published_endpoints is the set peers are given,
 -- replaced at most once per minute per identity (a flapping NAT moves no peer more often; the latest set wins),
 -- and its change alone publishes peer_network to the identity's audience. A set held back inside the minute is

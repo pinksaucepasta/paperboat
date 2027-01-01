@@ -843,7 +843,7 @@ func (s *EdgeService) handleRoutes(w http.ResponseWriter, r *http.Request) {
 	var input struct {
 		NodeID       string `json:"edge_node_id"`
 		ProcessEpoch string `json:"process_epoch,omitempty"`
-		// Version is the version of the canonical answer the edge holds (F21-38).
+		// Version is the version of the canonical answer the edge holds.
 		Version string `json:"version,omitempty"`
 		// Cursor continues a snapshot the edge is reading page by page ("" is the first page).
 		Cursor string `json:"cursor,omitempty"`
@@ -1014,7 +1014,7 @@ func warnEdgeRejection(r *http.Request, code string, status int, cause error) {
 }
 
 // observeEngineTunnelRoute applies an edge's observation of a tunnel route served on the endpoint
-// engine (PLAN 3a step 4) and refreshes the tunnel's health. An observation of an assignment
+// engine (step 4) and refreshes the tunnel's health. An observation of an assignment
 // replaced since the edge's last pull is dropped, never a conflict for the rest of the report.
 func observeEngineTunnelRoute(ctx context.Context, tx *db.Tx, nodeID string, observation RouteObservation, ready bool, now time.Time) error {
 	accepted, _, err := endpoints.ObserveTx(ctx, tx, nodeID, observation.EdgeProcessEpoch, runtimewire.Observation{

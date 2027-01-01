@@ -152,7 +152,7 @@ func newInspectorLinkedAuthority(t *testing.T, database *db.DB, now time.Time, s
 		return out
 	}
 	leaseAccess, tunnelAccess := access("tunnel", lease, testutil.LeasedTunnel{ID: lease}.Route()), access("tunnel", tunnel, route)
-	// F1 follow-up: a draining edge keeps resolving temporary and lasting tunnels' inspect access until its drain deadline
+	// A draining edge keeps resolving temporary and lasting tunnels' inspect access until its drain deadline
 	// (plain drain and a drain-move's 90 s alike), refuses after it, and resolves again once back to ready.
 	resolveBoth := func() (error, error) {
 		t.Helper()

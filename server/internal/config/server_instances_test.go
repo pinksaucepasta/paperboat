@@ -5,7 +5,7 @@ import (
 	"testing"
 )
 
-// F21-56: with more than one server instance, generated (per-process) mint signing keys would sign
+// With more than one server instance, generated (per-process) mint signing keys would sign
 // tokens the other instances cannot verify, so startup refuses them.
 func TestValidationRefusesGeneratedSigningKeysForSeveralInstances(t *testing.T) {
 	cfg := Default()

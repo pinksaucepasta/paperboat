@@ -1,5 +1,5 @@
 -- +goose Up
--- One body per private-access idempotency key across every server instance (F21-54): the same key with
+-- One body per private-access idempotency key across every server instance: the same key with
 -- a different request is refused wherever it arrives. Rows live as long as the decision (minutes).
 SET LOCAL lock_timeout = '5s';
 CREATE TABLE paperboat.private_access_idempotency (

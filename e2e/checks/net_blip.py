@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""F21-48: after a 5 min network blip the client recovers like the control plane: `pb doctor` stops reporting
+"""After a 5 min network blip the client recovers like the control plane: `pb doctor` stops reporting
 healthy within 180 s of the cut, `pb exec` to TARGET fails while the network is down and works again within 30 s of
 the network returning, and a native terminal attaches within the same 30 s.
 

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""C126: access one private TCP route by route/tunnel ID, exchange bytes, close the listener."""
+"""Access one private TCP route by route/tunnel ID, exchange bytes, close the listener."""
 import argparse
 import base64
 import hashlib
@@ -154,7 +154,7 @@ def main():
     sessions = [one_session(pb, selector, args.tunnel, args.route, args.nonce)
                 for selector in [args.route, args.tunnel]]
     passed = help_ok and all(x['status'] == 'PASS' for x in [*errors, *sessions])
-    print(json.dumps({'check': 'tunnel-private-access', 'row': 'C126',
+    print(json.dumps({'check': 'tunnel-private-access', 
                       'status': 'PASS' if passed else 'FAIL', 'help': help_ok,
                       'errors': errors, 'sessions': sessions}))
     raise SystemExit(0 if passed else 1)

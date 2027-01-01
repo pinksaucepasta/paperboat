@@ -480,7 +480,7 @@ VALUES ($1,$2,$3,decode(repeat('43',32),'hex'),'tunnel.create','tunnel',$4,'conn
 	if first, second := wire.IngressVersion(decisions, nil, nil, nil, nil, nil, nil, nil), wire.IngressVersion(again, nil, nil, nil, nil, nil, nil, nil); len(decisions) == 0 || first != second {
 		t.Fatalf("ingress version moved between idle pulls: %d decisions, %s then %s", len(decisions), first, second)
 	}
-	// F1: a drained edge keeps the routes it holds until its drain deadline (a plain drain and a drain-move's
+	// A drained edge keeps the routes it holds until its drain deadline (a plain drain and a drain-move's
 	// shorter deadline alike), and withdraws them once the deadline passes.
 	hasRoute := func(label string) bool {
 		got, err := ingressprojection.SQLIngressSource{DB: f.database, Quota: openQuota{}}.Edge(f.ctx, f.node, f.edge.ProcessEpoch)

@@ -1,6 +1,6 @@
 """G-22 wrappers: two scripts of checks/, run unchanged on the cell's own machine and browser runner.
 
-config_sync_lifecycle.py runs on the machine (smokerun: one receipt, one step per F11 check). console_github.mjs runs on the
+config_sync_lifecycle.py runs on the machine (smokerun: one receipt, one step per check). console_github.mjs runs on the
 browser runner with the account's signed-in state; it prints one PASS or FAIL line per check and exits 0 or 1."""
 import base64
 import re
@@ -12,13 +12,13 @@ from e2e.fixtures.browser import PW_DIR
 GITHUB_SMOKE = config.CHECKS / 'console_github.mjs'
 GITHUB_SECONDS = 600
 LIFECYCLE_SECONDS = 2400
-LIFECYCLE_CHECKS = ('F11-01 connect+list local/http/ssh', 'F11-01 credentials set/remove (http)',
-                    'F11-01 ssh repository validates with a key profile',
-                    'F11-02 assign/apply/sync both ways (local repository)',
-                    'F11-02 assign/apply/sync both ways (http repository + credentials)',
-                    'F11-03 review required then approve', 'F11-03 conflict: list/show/resolve --keep repository',
-                    'F11-03 conflict: list/show/resolve --keep machine', 'F11-04 force pull', 'F11-04 force push',
-                    'F11-04 unassign')
+LIFECYCLE_CHECKS = ('connect+list local/http/ssh', 'credentials set/remove (http)',
+                    'ssh repository validates with a key profile',
+                    'assign/apply/sync both ways (local repository)',
+                    'assign/apply/sync both ways (http repository + credentials)',
+                    'review required then approve', 'conflict: list/show/resolve --keep repository',
+                    'conflict: list/show/resolve --keep machine', 'force pull', 'force push',
+                    'unassign')
 LINE = re.compile(r'^(PASS|FAIL)  (.+?)(?:  \((.*)\))?$')
 
 

@@ -1,5 +1,5 @@
 -- +goose Up
--- F9-04: a host must admit a newly granted peer within seconds. Migration 196 moves only peer_network on a machine
+-- A host must admit a newly granted peer within seconds. Migration 196 moves only peer_network on a machine
 -- grant, a team binding or a team change, but on a carrier install the engine that admits native streams wakes on
 -- machine_access alone (a refresh never publishes it, migration 203), so a new grant waited for the next renewal; a
 -- change of the team's private access setting published nothing at all. Both now also move machine_access.

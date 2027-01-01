@@ -92,7 +92,7 @@ VALUES($1,1,sha256(convert_to($1::text,'UTF8')),convert_to(json_build_object('ro
 	if err != nil || binding.ConnectorID != r.ConnectorID || binding.CarrierSessionID != r.CarrierSessionID || binding.Protocol != privateaccess.ProtocolHTTP || binding.AssignmentGeneration != r.AssignmentGeneration {
 		t.Fatalf("resolved binding = %+v, %v", binding, err)
 	}
-	// F1 follow-up: a draining edge keeps its tunnel route (resolver, discovery, admissions) until its drain deadline.
+	// A draining edge keeps its tunnel route (resolver, discovery, admissions) until its drain deadline.
 	lookup := privateaccess.Lookup{AccountID: f.account, Request: q, Edge: privateaccess.EdgeIdentity{NodeID: f.node, ProcessEpoch: f.edge.ProcessEpoch}, Now: now}
 	served := func() (bool, int, int) {
 		_, resolveErr := resolver.ResolvePrivate(f.ctx, lookup)

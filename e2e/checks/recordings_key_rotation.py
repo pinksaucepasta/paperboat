@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""C307, C308, F25-11, F25-12: replacing and resetting the team recording key, end to end on a team machine.
+"""Replacing and resetting the team recording key, end to end on a team machine.
 
 Usage: recordings_key_rotation.py TARGET --team TEAM [--vault-password-file FILE] --member-cmd 'PB-OF-A-TEAM-MEMBER' --console-start-cmd 'CONSOLE-RECORD-START'
 TARGET is a machine of TEAM that records. The signed-in account must be the team OWNER (reset is owner-only; replace

@@ -185,7 +185,7 @@ func writeTeamIdentityError(w http.ResponseWriter, r *http.Request, err error) {
 	case errors.Is(err, teamidentity.ErrNotConfigured):
 		writeError(w, r, 503, "sso_unavailable", "SSO is not available on this server.")
 	case errors.As(err, &provider) && provider.Rejected():
-		// A refusal of the request itself is permanent: say what the provider rejected, never "try again" (P-27).
+		// A refusal of the request itself is permanent: say what the provider rejected, never "try again".
 		message := "The SSO provider refused this request."
 		if provider.Reason != "" {
 			message = "The SSO provider refused this request: " + strings.TrimRight(provider.Reason, ".") + "."

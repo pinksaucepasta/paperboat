@@ -5079,7 +5079,7 @@ type MachineAccessDecisionRow struct {
 	PolicyVersion int64
 }
 
-// PLAN F19-07: the workspace and refusal reason of one machine access (machine_access_decision).
+// The workspace and refusal reason of one machine access (machine_access_decision).
 func (q *Queries) MachineAccessDecision(ctx context.Context, arg MachineAccessDecisionParams) (MachineAccessDecisionRow, error) {
 	row := q.db.QueryRow(ctx, machineAccessDecision,
 		arg.Actor,

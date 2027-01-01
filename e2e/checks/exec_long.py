@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Hold one `pb exec` for over 30 minutes and require its final output and exit status (F4-02)."""
+"""Hold one `pb exec` for over 30 minutes and require its final output and exit status."""
 import argparse
 import json
 import uuid

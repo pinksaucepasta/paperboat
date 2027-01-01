@@ -360,7 +360,7 @@ func TestTeamPrivateAllowListOnlyNarrowsPostgres(t *testing.T) {
 }
 
 // listThenPublic saves an allow list on a public tunnel and then opens it to everyone again. The route stays public at
-// the edge all along, which asks everyone for a sign-in or an access key while there is a list (user decision 2026-12-23).
+// the edge all along, which asks everyone for a sign-in or an access key while there is a list.
 func (f *privatePolicyFixture) listThenPublic(id, route, host string) {
 	f.t.Helper()
 	if _, err := f.set("tunnel", id, AudienceSpecificEmails, 0, "guest@partner.test", "*@company.test"); err != nil {

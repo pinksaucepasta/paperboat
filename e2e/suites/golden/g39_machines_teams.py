@@ -19,12 +19,12 @@ it reports becomes one step.
              fixture IdP's SAML connection and verified domain, the SAML add-on), under one cross-copy lock, the
              only steps copies take turns for: the cell's second account joins it, team_business.py --parts identity (SSO
              and SCIM status, setup links, Require SSO review/confirm, exempt, group-role map and its audit events), directory
-              provisioning of a throwaway directory user (fixtures/identity.py, F19-05/06), SSO sign-in (JIT on) and
+              provisioning of a throwaway directory user (fixtures/identity.py), SSO sign-in (JIT on) and
              Require SSO (sso_windows.py drives a Windows device, so its sequence runs on a Linux device:
              fixtures/identity.py), then the team is checked as found and the second account leaves it.
   two accounts  team_two_account.py (share/grant/approval/attach/transfer; its `suspension` section writes the server database,
              which a cell never has, so it is skipped) against the owner's machine and a fifth machine of the second account.
-  one pb     F23-01 on the owner's machine: its operator account and root use pb, a second OS account without administrator
+  one pb     on the owner's machine: its operator account and root use pb, a second OS account without administrator
              rights is refused with who to ask, and gets no install, enrollment or machine record of its own.
   billing    billing_checks.py through fixture_checks.py: a team's seats, invoices, cancel, yearly plan, top-up, the
              sandbox purchase with its refund and a failed renewal. They make their own accounts and need the Stripe
@@ -47,7 +47,7 @@ BILLING = (('billing-team-lifecycle', 'billing-team-yearly', 'billing-console'),
            ('billing-topup', 'billing-sandbox-purchase', 'billing-renewal-failure'))
 BILLING_BOUND = 3000
 BUSINESS_BOUND = 3000
-# team_business.py prints PASS/FAIL lines in its own order; these are the parts of F19 they belong to
+# team_business.py prints PASS/FAIL lines in its own order; these are the parts they belong to
 BUSINESS_GROUPS = (
     ('roles', ('another active member', 'pb team role sets')),
     ('identity', ('pb team sso', 'pb team scim', 'directory has a group')),
@@ -60,13 +60,13 @@ BUSINESS_GROUPS = (
 MAC_POLICY_BOUND = 180  # the availability service applies every HeartbeatInterval (at most 60 s, enforced on construction)
 MAC_PMSET_BOUND = 180   # retries back off by at most 30 s between applies
 PMSET_SECTIONS = ('Battery Power', 'AC Power', 'UPS Power')
-GROUP_ASSERT = {'roles': 'F19-01 team roles: the owner changes a member to auditor, billing and back',
-                'identity': 'F19-14 SSO and SCIM: status, setup links, Require SSO review/confirm, exempt, group-role map',
-                'access': 'F19-07 machine access is in the personal audit log',
-                'search': 'F19-07/08 audit log search by every filter, paging',
-                'export': 'F19-09 audit log CSV and JSON export',
-                'https': 'F19-10 audit stream to an HTTPS receiver: signed, retried',
-                's3': 'F19-10 audit stream to an S3 store'}
+GROUP_ASSERT = {'roles': 'team roles: the owner changes a member to auditor, billing and back',
+                'identity': 'SSO and SCIM: status, setup links, Require SSO review/confirm, exempt, group-role map',
+                'access': 'machine access is in the personal audit log',
+                'search': 'audit log search by every filter, paging',
+                'export': 'audit log CSV and JSON export',
+                'https': 'audit stream to an HTTPS receiver: signed, retried',
+                's3': 'audit stream to an S3 store'}
 
 
 def pmset_custom(text):
@@ -285,13 +285,13 @@ class SsoTeamRestore:
                  'account roles, remove, leave and transfer ownership work and leave the team as it was',
                  'with two accounts a machine is shared, granted, approved and attached to a team, transferred to the team and '
                  'removed',
-                 'one pb per computer (F23-01): the operator account and root use it; a second OS user without administrator '
+                 'one pb per computer: the operator account and root use it; a second OS user without administrator '
                  'rights is refused with who to ask, with no second install, enrollment or machine record, no hang or crash',
                  'SSO sign-in works for the SSO user, and Require SSO refuses a non-SSO member until exempt or switched off',
                  'SCIM status, setup and group-role mapping (one directory.group_role_changed audit event per changed mapping, none '
                  'when unchanged, owner refused with 400); audit log search and export; the audit stream reaches an HTTPS '
                  'receiver and an S3 store',
-                 'F19-05/06 directory provisioning: a throwaway directory user in finance (mapped to billing) is held as an '
+                 'directory provisioning: a throwaway directory user in finance (mapped to billing) is held as an '
                  'invitation with that role within the sync bound (90 s: the 5 s WorkOS event poll plus event delivery and one '
                  'reconcile, one directory.member_invited event); leaving the group drops the mapped role, suspending the user '
                  'cancels it, the owner stays a member, and the map and directory are restored',

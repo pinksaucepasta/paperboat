@@ -214,7 +214,7 @@ func TestInspectorAuthorizationPostgres(t *testing.T) {
 		t.Fatalf("owner issue tunnel replay: %v", err)
 	}
 
-	// Console inspector channel (F17): a credential resolves only for its own
+	// Console inspector channel: a credential resolves only for its own
 	// holder, to the machine that serves the tunnel.
 	ownerBrowser, err := svc.ResolveBrowserCredential(ctx, owner, ownerLeased.CredentialID)
 	if err != nil || ownerBrowser.MachineID != machine || ownerBrowser.WorkspaceID != "personal" || ownerBrowser.Action != "inspect" || ownerBrowser.ResourceGeneration != 7 || ownerBrowser.OwnerAccountID != owner {

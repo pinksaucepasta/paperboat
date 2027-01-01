@@ -1,5 +1,5 @@
 -- +goose Up
--- F9-04: a member granted access to a shared machine must be able to use it within seconds. A grant changes the
+-- A member granted access to a shared machine must be able to use it within seconds. A grant changes the
 -- team policy version and a private access setting changes the team row; both published only to the team's hosts
 -- (migrations 196, 206), so a member's daemon learned of the machine at its next inventory poll and
 -- `pb access machine` said "No machine has that name or ID" for over two minutes. Both now also move the members'

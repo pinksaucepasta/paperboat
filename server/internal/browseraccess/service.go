@@ -37,7 +37,7 @@ var (
 	ErrNotAuthorized = errors.New("browser access not authorized")
 	// ErrAccessDenied: the login transaction and the signed-in session are valid, but this account may
 	// not open the resource, which exists. A name no resource owns is ErrNotAuthorized instead, so the edge
-	// answers "no access" only for a name that exists (user decision 2026-12-15: a name's existence is no
+	// answers "no access" only for a name that exists (a name's existence is no
 	// secret, the console tells anyone who tries to create it) and "not found" only for one that does not.
 	ErrAccessDenied        = errors.New("browser access denied for this account")
 	ErrAlreadyRedeemed     = errors.New("browser access handoff already redeemed")

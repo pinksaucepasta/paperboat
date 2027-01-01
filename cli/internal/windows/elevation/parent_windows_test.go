@@ -79,7 +79,7 @@ func TestParentElevationIsFalseOnceTheElevatedParentExited(t *testing.T) {
 		t.Fatal(err)
 	}
 	// An exited process stays openable, and its token readable, while any handle to it is open (an antivirus scan,
-	// ETW, the harness: briefly, at random). Hold one here so that is always the case, not 1 run in many (#157).
+	// ETW, the harness: briefly, at random). Hold one here so that is always the case, not 1 run in many.
 	lingering, err := windows.OpenProcess(windows.PROCESS_QUERY_LIMITED_INFORMATION, false, uint32(child.Process.Pid))
 	if err != nil {
 		t.Fatal(err)

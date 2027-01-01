@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""F8-03: a public tunnel survives a Windows machine reboot.
+"""A public tunnel survives a Windows machine reboot.
 
 Flow: on-device origin + `tunnel create` (public, 60m) -> assert URL serves the
 marker and `tunnel status` is ready -> record boot time + Paperboat* services -> `shutdown /r /t 5` -> wait for ssh (bounded 6 min, 60 s polls) ->

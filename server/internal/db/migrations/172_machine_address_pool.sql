@@ -1,6 +1,6 @@
 -- +goose Up
 -- A machine's local address lease was one slot of a platform-wide pool of 64,770 (127.100.0.0/16): about 64.8k
--- machines ever, then pairing failed. The pool is now 127.64.0.0/10 (PLAN 3b "Machine local addresses", Go
+-- machines ever, then pairing failed. The pool is now 127.64.0.0/10 (Go
 -- machineaddress.FromSlot): slot s is 127.64.0.0 + ((s + 36*65536) mod 2^22), so slots below 65,536 keep their
 -- 127.100.x.y address and a server still on the old formula reads them right. Slots are handed out after the
 -- highest one in use, so 127.100/16 fills first (released daemons accept only it). A deleted machine's address is

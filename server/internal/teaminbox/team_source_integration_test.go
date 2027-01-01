@@ -11,7 +11,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/teams"
 )
 
-// Sends from a team-owned machine (F12: `pb send` from test-pa to test-pb answered 403 after both
+// Sends from a team-owned machine (`pb send` from test-pa to test-pb answered 403 after both
 // moved to the team). The source follows the descriptor rule (own personal machine or a machine of a team the
 // sender belongs to). A team's machine takes files from every member with the files grant, whoever enrolled it; a
 // non-member cannot send from the team's machine.

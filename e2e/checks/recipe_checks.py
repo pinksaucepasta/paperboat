@@ -2,24 +2,24 @@
 """Recipe checks.
 
 usage: recipe_checks.py ID[,ID...] [--expect-version V]
-  recipe-lifecycle         F26-01 create, list, show, update, rotate, revoke on the Linux creator; the token is shown once.
-  recipe-errors            F26-07 bad file (line:col, did-you-mean), duplicate, vault locked; on a machine: malformed token, no root,
+  recipe-lifecycle         create, list, show, update, rotate, revoke on the Linux creator; the token is shown once.
+  recipe-errors            bad file (line:col, did-you-mean), duplicate, vault locked; on a machine: malformed token, no root,
                            replaced, expired and revoked token.
-  recipe-vaults            F26-04 a missing vault is named and can be created; vault reads with nobody online; a new value arrives;
+  recipe-vaults            a missing vault is named and can be created; vault reads with nobody online; a new value arrives;
                            rotate keeps a running machine reading; revoke drops only that recipe, without a new vault key.
-  recipe-lifetimes         F26-06 max_machines, expires, machine_lifetime, remove_after_offline; rotate keeps the machine. ~10 min.
-  recipe-api-tokens        F26-08 API tokens work next to recipes (create, list, sign in with one, revoke).
-  recipe-install:container F26-02, F26-03, F26-04, X-47: malformed PB_RECIPE stops, the printed one-liner pairs with no prompt, a rerun
+  recipe-lifetimes         max_machines, expires, machine_lifetime, remove_after_offline; rotate keeps the machine. ~10 min.
+  recipe-api-tokens        API tokens work next to recipes (create, list, sign in with one, revoke).
+  recipe-install:container malformed PB_RECIPE stops, the printed one-liner pairs with no prompt, a rerun
   recipe-install:linux     is a no-op, tags at pairing, [reach] allow and refuse (both ways between two recipe machines), a vault
   recipe-install:macos     value read with the creator offline, reach update, revoke removes the machines. macos and windows then
-  recipe-install:windows   become the creator: F26-01 there, and a recipe and vault value made there apply on Linux.
+  recipe-install:windows   become the creator: there, and a recipe and vault value made there apply on Linux.
 
 Every run uses its own throwaway console account (fixture_checks.Machines.account): the smoke account's ENV vault password never
 leaves the controller, and deleting the account takes every recipe, vault, tag and machine of the run with it. The creator is a
 paired Linux container on SMOKE_FIXTURE_HOST (build SMOKE_FIXTURE_PB); Linux targets and peers are containers there too.
 The real machines are SMOKE_RECIPE_LINUX_SSH, SMOKE_RECIPE_MACOS_SSH and SMOKE_RECIPE_WINDOWS_SSH: throwaway runners with NO
 Paperboat on them (a machine that has any is refused and not touched); each is left without it.
-  recipe-apply:container   F26-05 one commented recipe file with every section (tags, reach, env, config, two tunnels) is applied
+  recipe-apply:container   one commented recipe file with every section (tags, reach, env, config, two tunnels) is applied
   recipe-apply:linux       once after pairing (one tunnel with a time limit and one without, serving a local app, the pull-only config repository, the ENV
   recipe-apply:macos       hook) and not again after the daemon restarts (the apply runs again and creates nothing). The config
   recipe-apply:windows     repository is a public HTTPS one (SMOKE_RECIPE_CONFIG_URL, default github.com/octocat/Spoon-Knife).
@@ -328,7 +328,7 @@ class Check:
         wait_for('the vault value %s on the %s machine' % (key, device.os), probe, seconds)
 
     def unreadable(self, device, value, seconds=UNREADABLE_SECONDS):
-        """P-21: the daemon drops the recipe ENV on the server's final answer, up to one recipe refresh (5 min) plus
+        """The daemon drops the recipe ENV on the server's final answer, up to one recipe refresh (5 min) plus
         the 2 min confirmation later. printenv (not the printf of print_env_args) tells "unset" (exit 1) from "empty"."""
         def probe():
             args = ['printenv', 'RCP_SECRET'] if device.os != 'windows' else device.print_env_args('RCP_SECRET')
@@ -344,7 +344,7 @@ class Check:
         wait_for('the vault value gone', probe, seconds)
 
     def refuse_system_hook(self, device):
-        """P-21: `pb env hook --install --system` on a machine the server no longer lets read its recipe fails and says the ENV is gone."""
+        """`pb env hook --install --system` on a machine the server no longer lets read its recipe fails and says the ENV is gone."""
         refused(device.pb('env', 'hook', '--install', '--system', timeout=120), 'pb env hook --install --system on the removed machine', ENV_REMOVED)
 
     def exec_hostname(self, source, name, hostname, seconds=180):
@@ -1048,7 +1048,7 @@ def uninstall(steps, device):
 
 
 def reverse(check, platform, name, target, url):
-    """X-47 the other way: this OS is the creator; its recipe and its vault value apply on Linux."""
+    """the other way: this OS is the creator; its recipe and its vault value apply on Linux."""
     steps, s = check.steps, check.s
     made, value = {}, s.marker + platform
     key = 'RCP_FROM_' + platform.upper()

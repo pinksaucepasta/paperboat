@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""F18-02 team enforcement on real machines, run from the control host.
+"""team enforcement on real machines, run from the control host.
 
 OWNER runs pb as the team owner on the machine that is shared (commands through OWNER_CMD, e.g.
 `ssh Linux test VM sudo docker exec -u pbt -e HOME=/home/pbt -e XDG_RUNTIME_DIR=/run/user/1000 lk-a`);
@@ -7,9 +7,9 @@ MEMBER runs pb as an accepted member of the team on another machine (MEMBER_CMD,
 `ssh tester@host.example.test`). The check shares the owner machine into the team, then:
   no rule -> the member's exec is refused; a simple-view grant (pb team machine grant) -> exec
   works; a deny rule in the policy file -> exec is refused again and explain names the rule.
-With the deny saved it also checks F18-04 (a failing in-file test blocks a save, a personal deny beats the owner,
-who-can, what-can, explain on a draft), F18-05 (the review before save, audit events) and F18-08
-(a member reads, explains only themselves, and cannot add a rule on another's machine) and F18-07
+With the deny saved it also checks (a failing in-file test blocks a save, a personal deny beats the owner,
+who-can, what-can, explain on a draft), the review before save, audit events, and that a member
+reads, explains only themselves, and cannot add a rule on another's machine. Last,
 (pb team grant ... env is the member's env:team rule; explain follows grant and revoke).
 Afterwards it restores the team policy's starting version and unshares the machine.
 
@@ -114,7 +114,7 @@ def main():
         step('restore the starting policy version', rc == 0, out + err)
         rc, out, err = owner('team', 'activity', a.team, '--action', 'team.policy', '--since', '1h', '--json')
         actions = [e.get('action') for e in (data(out).get('items') or [])] if rc == 0 else []
-        step('F18-05 saves and restores are audit events', 'policy.updated' in actions and 'policy.restored' in actions, out[-300:] + err)
+        step('saves and restores are audit events', 'policy.updated' in actions and 'policy.restored' in actions, out[-300:] + err)
         rc, out, err = owner('team', 'machine', 'unshare', a.team, a.machine_id, '--generation', gen(), '--json')
         step('unshare the machine', rc == 0, out + err)
     print('RESULT', 'PASS' if not fails else 'FAIL ' + ','.join(fails))
@@ -134,7 +134,7 @@ def code_in(out, err, code):
 
 
 def deny_checks(a, owner, member, step, doc, marker):
-    """F18-02 deny over allow, F18-04 explain/test and F18-05 review, with a deny rule saved."""
+    """deny over allow, explain/test and review, with a deny rule saved."""
     granted = json.dumps(doc, indent=2) + '\n'
     target = 'machine:' + a.machine_name
     doc = json.loads(granted)
@@ -142,14 +142,14 @@ def deny_checks(a, owner, member, step, doc, marker):
     draft = json.dumps(doc, indent=2) + '\n'
     who = 'user:' + email(a.member_cmd, a.member_pb)
     rc, out, err = owner('policy', 'set', '-', '--workspace', a.team, '--dry-run', stdin=draft)
-    step('F18-05 the review lists the member losing exec, nothing saved',
+    step('the review lists the member losing exec, nothing saved',
          rc == 0 and ('- lost ' + who + ' ' + target + ' exec') in out, out + err)
     failing = json.loads(draft)
     failing['tests'] = [{'src': who, 'dst': target, 'allow': ['exec']}]
     rc, out, err = owner('policy', 'set', '-', '--workspace', a.team, '--yes', stdin=json.dumps(failing))
-    step('F18-04 a failing in-file test blocks the save', rc != 0 and '1 failed' in out, out + err)
+    step('a failing in-file test blocks the save', rc != 0 and '1 failed' in out, out + err)
     who_can = [x.get('subject') for x in explain(owner, a.team, '--dst', target, '--action', 'exec').get('who_can') or []]
-    step('F18-04 who-can lists the member while the grant allows it', who in who_can, str(who_can))
+    step('who-can lists the member while the grant allows it', who in who_can, str(who_can))
     rc, out, err = owner('policy', 'set', '-', '--workspace', a.team, '--message', marker, '--yes', stdin=draft)
     step('a deny rule is saved after the access review', rc == 0, out + err)
     rc, out, err = member('exec', '--workspace', a.team, a.machine_name, '--', 'echo', marker)
@@ -157,13 +157,13 @@ def deny_checks(a, owner, member, step, doc, marker):
     dec = explain(owner, a.team, '--src', who, '--dst', target, '--action', 'exec').get('decision') or {}
     step('explain names the deny rule', not dec.get('allowed') and dec.get('reason') == 'denied_by_rule' and len(dec.get('rules') or []) == 1, str(dec))
     who_can = [x.get('subject') for x in explain(owner, a.team, '--dst', target, '--action', 'exec').get('who_can') or []]
-    step('F18-04 who-can no longer lists the member', who not in who_can, str(who_can))
+    step('who-can no longer lists the member', who not in who_can, str(who_can))
     # The file stores IDs, so a renamed machine reads with its new name and keeps its rules.
     renamed = a.machine_name + 'r'
     try:
         rc, out, err = owner('machine', 'rename', a.machine_id, renamed)
         rc2, text, _ = owner('policy', 'get', '--workspace', a.team)
-        step('F18-05 a renamed machine reads with its new name in the policy',
+        step('a renamed machine reads with its new name in the policy',
              rc == 0 and rc2 == 0 and ('"machine:' + renamed + '"') in text and ('"' + target + '"') not in text, out + err + text[-200:])
     finally:
         owner('machine', 'rename', a.machine_id, a.machine_name)
@@ -173,41 +173,41 @@ def deny_checks(a, owner, member, step, doc, marker):
     deny_all = scratch(a.owner_cmd, 'f18-deny-all.jsonc')
     put(a.owner_cmd, deny_all, json.dumps({'rules': [{'src': ['*'], 'dst': ['machine:*'], 'deny': ['*']}]}))
     dec = explain(owner, 'personal', '--src', me, '--dst', target, '--action', 'exec', '--file', deny_all).get('decision') or {}
-    step('F18-04 a personal deny turns the machine off for its owner too (draft)', dec.get('allowed') is False and dec.get('reason') == 'denied_by_rule', str(dec))
+    step('a personal deny turns the machine off for its owner too (draft)', dec.get('allowed') is False and dec.get('reason') == 'denied_by_rule', str(dec))
     what = explain(owner, a.team, '--src', who).get('what_can') or []
-    step('F18-04 what-can has no exec on the machine for the member',
+    step('what-can has no exec on the machine for the member',
          not any(x.get('target') == target and x.get('action') == 'exec' for x in what), str(what)[:300])
     path = scratch(a.owner_cmd, 'f18-draft.jsonc')
     put(a.owner_cmd, path, granted)
     dec = explain(owner, a.team, '--src', who, '--dst', target, '--action', 'exec', '--file', path).get('decision') or {}
-    step('F18-04 explain on a draft without the deny allows the member', dec.get('allowed') is True and dec.get('reason') == 'rule', str(dec))
+    step('explain on a draft without the deny allows the member', dec.get('allowed') is True and dec.get('reason') == 'rule', str(dec))
 
 
 def member_rights(a, owner, member, step, doc):
-    """F18-08: a member reads no policy, explains only themselves and edits no rule on another's machine."""
+    """A member reads no policy, explains only themselves and edits no rule on another's machine."""
     target = 'machine:' + a.machine_name
     rc, out, err = member('policy', 'get', '--workspace', a.team, '--json')
-    step('F18-08 a member cannot read the policy', rc != 0 and code_in(out, err, 'policy_read_forbidden'), out[-200:] + err)
+    step('a member cannot read the policy', rc != 0 and code_in(out, err, 'policy_read_forbidden'), out[-200:] + err)
     doc = json.loads(json.dumps(doc))
     doc.setdefault('rules', []).append({'src': ['*'], 'dst': [target], 'allow': ['terminal']})
     rc, out, err = member('policy', 'set', '-', '--workspace', a.team, '--yes', stdin=json.dumps(doc))
-    step("F18-08 a member cannot add a rule on another member's machine", rc != 0 and code_in(out, err, 'cannot save this policy change'), out[-300:] + err)
+    step("a member cannot add a rule on another member's machine", rc != 0 and code_in(out, err, 'cannot save this policy change'), out[-300:] + err)
     who = 'user:' + email(a.member_cmd, a.member_pb)
     rc, out, err = member('policy', 'explain', '--workspace', a.team, '--src', who, '--dst', target, '--action', 'exec', '--json')
-    step('F18-08 a member explains their own access', rc == 0, out[-200:] + err)
+    step('a member explains their own access', rc == 0, out[-200:] + err)
     me = 'user:' + email(a.owner_cmd, a.owner_pb)
     rc, out, err = member('policy', 'explain', '--workspace', a.team, '--src', me, '--dst', target, '--action', 'exec', '--json')
-    step("F18-08 a member cannot explain someone else's access", rc != 0 and code_in(out, err, 'policy_explain_forbidden'), out[-300:] + err)
+    step("a member cannot explain someone else's access", rc != 0 and code_in(out, err, 'policy_explain_forbidden'), out[-300:] + err)
 
 
 def env_checks(a, owner, step, gen):
-    """F18-07: a team ENV grant is the member's policy rule; explain on env:team follows it."""
+    """A team ENV grant is the member's policy rule; explain on env:team follows it."""
     rc, out, _ = sh(a.member_cmd, a.member_pb, ['auth', 'status', '--json'])
     d = data(out) if rc == 0 else {}
     account = (d.get('account') or {}).get('id') or d.get('account_id') or ''
     who = 'user:' + email(a.member_cmd, a.member_pb)
     rc, out, err = owner('team', 'grant', a.team, account, 'env', a.team, 'read', '--generation', gen(), '--json')
-    step('F18-07 pb team grant gives the member the team ENV (team ENV must exist)', rc == 0, out[-300:] + err)
+    step('team ENV, pb team grant gives the member the team ENV (team ENV must exist)', rc == 0, out[-300:] + err)
     if rc != 0:
         return
     try:
@@ -215,13 +215,13 @@ def env_checks(a, owner, step, gen):
         rules = winhost.loads_jsonc(out).get('rules') or []
         ruled = {'src': [who], 'dst': ['env:team'], 'allow': ['env_read']} in rules
         dec = explain(owner, a.team, '--src', who, '--dst', 'env:team', '--action', 'env_read').get('decision') or {}
-        step('F18-07 the grant is the member\'s rule and explain allows env_read', ruled and dec.get('allowed') is True, str(dec))
-        step('F18-07 explain says the member has no team key yet', dec.get('key_delivered') is False, str(dec))
+        step('team ENV, the grant is the member\'s rule and explain allows env_read', ruled and dec.get('allowed') is True, str(dec))
+        step('team ENV, explain says the member has no team key yet', dec.get('key_delivered') is False, str(dec))
     finally:
         rc, out, err = owner('team', 'grant', a.team, account, 'env', a.team, 'read', '--active=false', '--generation', gen(), '--json')
-        step('F18-07 revoking the grant removes the rule', rc == 0, out[-300:] + err)
+        step('team ENV, revoking the grant removes the rule', rc == 0, out[-300:] + err)
     dec = explain(owner, a.team, '--src', who, '--dst', 'env:team', '--action', 'env_read').get('decision') or {}
-    step('F18-07 after the revoke explain denies env_read', dec.get('allowed') is False, str(dec))
+    step('team ENV, after the revoke explain denies env_read', dec.get('allowed') is False, str(dec))
 
 
 def explain(run, team, *args):

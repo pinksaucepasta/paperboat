@@ -1,5 +1,5 @@
 -- +goose Up
--- Peer network deltas (PLAN 3b): the personal mesh of an account (every endpoint of it is a peer of every other)
+-- Peer network deltas: the personal mesh of an account (every endpoint of it is a peer of every other)
 -- was rebuilt by every endpoint on every change, N x N per join. It is now built once per change into a shared,
 -- ordered per-account log; an endpoint asks for the entries after the mesh_seq it holds.
 CREATE TABLE paperboat.peer_mesh_accounts (

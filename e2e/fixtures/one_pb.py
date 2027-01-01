@@ -1,4 +1,4 @@
-"""One pb per computer (F23-01), on a machine the operator account installed and paired: the operator and an elevated
+"""One pb per computer, on a machine the operator account installed and paired: the operator and an elevated
 call (root; on Windows the operator's elevated session) use it, and a second OS account without administrator rights is
 refused with the account to ask, getting no pb, sign-in, enrollment or machine record of its own.
 

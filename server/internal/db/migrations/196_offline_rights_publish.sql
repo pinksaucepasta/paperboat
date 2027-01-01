@@ -1,5 +1,5 @@
 -- +goose Up
--- F21-11 (PLAN 3b offline-capable authority, point 6): a host's peer document carries the sessions each peer may
+-- A host's peer document carries the sessions each peer may
 -- start on it offline (peersessions offline_access.go). Every change that decides them must move the host's
 -- peer_network topic, so the host refreshes its document instead of keeping a right that ended: a machine grant, a
 -- team's suspension, a member joining or leaving, a team policy version, an account's status. Each trigger fires only

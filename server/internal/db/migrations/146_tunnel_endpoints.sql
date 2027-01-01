@@ -1,5 +1,5 @@
 -- +goose Up
--- PLAN 3a step 4: tunnels on the endpoint engine. A tunnel whose agent and every edge the agent holds
+-- Tunnels on the endpoint engine. A tunnel whose agent and every edge the agent holds
 -- carriers to advertise 'tunnel_endpoints' is served as an endpoint: its routes ride on the agent's
 -- runtime carriers instead of the tunnel's own connector. The tunnel, its routes, domains and
 -- config stay owned by tunnels/tunnel_routes; the endpoint rows only anchor edge assignments.

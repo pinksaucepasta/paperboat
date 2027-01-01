@@ -82,7 +82,7 @@ type Config struct {
 	// generated and every key must be configured.
 	StateDirectory string `json:"state_directory"`
 	// ServerInstances is how many server instances share this database (0 or 1: one). Above one, every
-	// per-process secret must be shared configuration: startup refuses generated signing keys (F21-56).
+	// per-process secret must be shared configuration: startup refuses generated signing keys.
 	ServerInstances int `json:"server_instances"`
 	// SelfhostAllowPrivateIngress lets self-hosted node claim and ingress verification (and server-node enrollment) accept private
 	// (RFC 1918 / ULA) addresses: a staging stack on a LAN. Refused in production, where it would open the
@@ -187,7 +187,7 @@ type Database struct {
 	// hand the next statement of a session to another backend.
 	DirectDSN string `json:"direct_dsn"`
 	// ReplicaDSN is this region's read replica (empty: reads use the primary). Only reads that allow it use it,
-	// and only once the replica has replayed past the client's Paperboat-Commit-Position (PLAN 3b replicas).
+	// and only once the replica has replayed past the client's Paperboat-Commit-Position.
 	ReplicaDSN string `json:"replica_dsn"`
 	// StartupParams sends search_path, jit and the timeouts as connection startup parameters. Unset means true. False is
 	// the PgBouncer setting: the role defaults carry them (db-role-defaults) and the pooled pool uses unnamed statements.
@@ -212,7 +212,7 @@ type Database struct {
 // SendsStartupParams reports whether connections start with the session settings as startup parameters.
 func (d Database) SendsStartupParams() bool { return d.StartupParams == nil || *d.StartupParams }
 
-// APITokens bounds workspace API tokens (F18).
+// APITokens bounds workspace API tokens.
 type APITokens struct {
 	MaxLifetimeDays     int `json:"max_lifetime_days"`
 	DefaultLifetimeDays int `json:"default_lifetime_days"`
@@ -223,7 +223,7 @@ type APITokens struct {
 }
 
 // RateLimits bound sign-in and credential attempts per client network, in memory, before any
-// database work (PLAN F21-14).
+// database work.
 type RateLimits struct {
 	SDKSessionPerMinute    int `json:"sdk_session_per_minute"`
 	SDKSessionBurst        int `json:"sdk_session_burst"`

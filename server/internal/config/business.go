@@ -5,7 +5,7 @@ import (
 	"time"
 )
 
-// Business holds every changeable value of the Team plan's business features (PLAN F19):
+// Business holds every changeable value of the Team plan's business features:
 // SSO and directory sync, the audit log and business billing. One place; nothing is copied.
 type Business struct {
 	// The Team plan's SAML add-on, in US cents per month; a year costs AddonYearlyMonths months. Company sign-in with OIDC and

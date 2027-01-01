@@ -32,7 +32,7 @@ type APITokenSessionRequest struct {
 }
 
 // StartAPITokenSession turns a live API token into an ordinary CLI session of its creator that
-// carries the token (PLAN F18-06): pb works as after a browser login, the session ends with the
+// carries the token: pb works as after a browser login, the session ends with the
 // token, and every machine authorization of it also checks the token's scope.
 func (s *DeviceService) StartAPITokenSession(ctx context.Context, in APITokenSessionRequest) (TokenSet, error) {
 	if in.Label == "" || len(in.Label) > s.cfg.MaxClientLabelLength || strings.TrimSpace(in.OS) == "" || !slices.Contains([]string{"desktop", "server", "container"}, in.DeviceType) {

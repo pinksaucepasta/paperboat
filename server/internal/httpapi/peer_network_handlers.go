@@ -33,12 +33,12 @@ type peerNetworkRegisterBody struct {
 type peerNetworkConfigBody struct {
 	OperationID    string                       `json:"operation_id"`
 	AdmittedScopes []peersessions.AdmittedScope `json:"admitted_scopes,omitempty"`
-	// Endpoints are the engine's own candidate endpoints (ip:port, at most 8; PLAN 3b N5), sent from the first request.
+	// Endpoints are the engine's own candidate endpoints (ip:port, at most 8), sent from the first request.
 	Endpoints []string `json:"endpoints,omitempty"`
 	// HomeRelay is the node id of the regional relay a machine is homed on; peers send their relay handshake there.
 	HomeRelay string `json:"home_relay,omitempty"`
 	// Authority names the peer-state semantics the daemon understands: "" (every scope expires with the document)
-	// or peersessions.AuthorityUntilRevoked (PLAN 3b offline-capable authority, F21-01/F21-11).
+	// or peersessions.AuthorityUntilRevoked.
 	Authority string `json:"authority,omitempty"`
 	// BaseGeneration is the generation of the configuration the endpoint holds; the answer may then be a delta.
 	BaseGeneration uint64 `json:"base_generation,omitempty"`
