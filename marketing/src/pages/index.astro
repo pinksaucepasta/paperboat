@@ -119,7 +119,10 @@ const versus = ["tailscale", "ngrok", "cloudflare-tunnel", "teleport", "netbird"
       position: relative;
       isolation: isolate;
       padding-bottom: 40vw;
-      background: url("/hero-sky.webp") left top / auto 200% no-repeat #4f9be6;
+      /* A light haze behind the words: they are dark, and this side of the sky is deep blue. */
+      background:
+        linear-gradient(rgb(255 255 255 / 0.6), rgb(255 255 255 / 0.5) 55%, transparent 74%),
+        url("/hero-sky.webp") left top / auto 200% no-repeat #4f9be6;
     }
 
     .hero::after {
