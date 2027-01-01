@@ -8,7 +8,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/pinksaucepasta/paperboat/cli/internal/sessionstate"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -65,9 +64,6 @@ type ProfileStore struct {
 	Secrets SecretStore
 	write   func(string, []byte, os.FileMode) error
 }
-
-// NormalizeIssuer keeps CLI callers on the host adapter while shared clients own issuer normalization.
-func NormalizeIssuer(raw string) (string, error) { return sessionstate.NormalizeIssuer(raw) }
 
 func profileKey(issuer string) string {
 	sum := sha256.Sum256([]byte(issuer))

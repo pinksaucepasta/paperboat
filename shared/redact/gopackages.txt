@@ -174,7 +174,6 @@ github.com/pinksaucepasta/paperboat/cli/internal/selfupdate
 github.com/pinksaucepasta/paperboat/cli/internal/sendlist
 github.com/pinksaucepasta/paperboat/cli/internal/serve
 github.com/pinksaucepasta/paperboat/cli/internal/session
-github.com/pinksaucepasta/paperboat/cli/internal/sessionstate
 github.com/pinksaucepasta/paperboat/cli/internal/sharedfolder
 github.com/pinksaucepasta/paperboat/cli/internal/shorttemp
 github.com/pinksaucepasta/paperboat/cli/internal/splitdns

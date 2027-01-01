@@ -1,4 +1,4 @@
-package sessionstate
+package config
 
 import (
 	"errors"
@@ -11,6 +11,8 @@ type issuerError struct{ cause error }
 
 func (e *issuerError) Error() string { return "invalid Paperboat server URL" }
 func (e *issuerError) Unwrap() error { return e.cause }
+
+// NormalizeIssuer returns the one spelling of a server address: lowercase host, no default port, trailing slash, query or fragment.
 func NormalizeIssuer(raw string) (string, error) {
 	u, err := url.Parse(strings.TrimSpace(raw))
 	if err != nil {

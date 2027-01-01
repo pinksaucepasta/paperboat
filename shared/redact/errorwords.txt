@@ -7184,7 +7184,6 @@ scp_upload
 screen
 screen_sequence
 script
-sdk
 sdk_descriptor_burst
 sdk_descriptor_per_minute
 sdk_http_failures
@@ -7459,7 +7458,6 @@ sessions
 sessions_and_tokens_to_revoke
 sessions_revoked
 sessions_snapshot
-sessionstate
 set
 set-service
 set_fingerprint
