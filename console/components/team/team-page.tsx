@@ -271,10 +271,17 @@ function CreateTeamDialog({ open, onOpenChange }: { open: boolean; onOpenChange:
         <DialogHeader>
           <DialogTitle>Create team</DialogTitle>
         </DialogHeader>
-        {open && <CreateTeamForm onCancel={() => onOpenChange(false)} />}
+        {open && <NewTeam onCancel={() => onOpenChange(false)} />}
       </DialogContent>
     </Dialog>
   )
+}
+
+/** The form, or who to ask on a self-hosted server that keeps making teams to its admins. */
+export function NewTeam({ onCancel }: { onCancel: () => void }) {
+  if (useApiQuery(meQuery).data?.may_create_team === false)
+    return <p className="text-sm">Only an admin of this server can make a team. Ask them to make one for you.</p>
+  return <CreateTeamForm onCancel={onCancel} />
 }
 
 const typedId = (text: string) => text.toLowerCase().replace(/[^a-z0-9-]/g, "-")

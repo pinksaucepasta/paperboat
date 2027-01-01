@@ -179,7 +179,8 @@ func csrf(service *auth.Service) http.HandlerFunc {
 	}
 }
 
-func me(preferences *accountprefs.Service) http.HandlerFunc {
+// mayCreateTeam is nil where the account is not this server's own; anybody makes a team there, and the answer leaves the field out.
+func me(preferences *accountprefs.Service, mayCreateTeam func(context.Context, string) (bool, error)) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		p, ok := principalFromContext(r.Context())
 		if !ok {
@@ -196,6 +197,14 @@ func me(preferences *accountprefs.Service) http.HandlerFunc {
 				return
 			}
 			payload["hide_email"] = prefs.HideEmail
+		}
+		if mayCreateTeam != nil {
+			may, err := mayCreateTeam(r.Context(), p.User.ID)
+			if err != nil {
+				writeSignInError(w, r, err)
+				return
+			}
+			payload["may_create_team"] = may
 		}
 		writeJSON(w, http.StatusOK, SuccessResponse{Data: payload})
 	}
