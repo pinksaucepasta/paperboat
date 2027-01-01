@@ -2457,6 +2457,13 @@ type OperatorAuthenticationChallenge struct {
 	CreatedAt    time.Time
 }
 
+type OperatorBellRead struct {
+	OperatorID string
+	Key        string
+	Since      time.Time
+	Level      string
+}
+
 type OperatorBootstrap struct {
 	Singleton  bool
 	ConsumedAt time.Time

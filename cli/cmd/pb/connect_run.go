@@ -211,8 +211,11 @@ func actionConnectTargetInDirectory(cobraCommand *cobra.Command, c *command.Cont
 	}
 	defer func() { _ = bar.Close() }()
 	useStatusBar := bar.Enabled()
+	recordTransferFailure := func(cause error) string {
+		return reportTerminalAuxFailure(ctx, "delivery", "file_transfer_failed", cause)
+	}
 	observeTransferFailure := func(cause error) {
-		reference := reportTerminalAuxFailure(ctx, "delivery", "file_transfer_failed", cause)
+		reference := recordTransferFailure(cause)
 		if reference == "" {
 			return
 		}
@@ -365,7 +368,7 @@ func actionConnectTargetInDirectory(cobraCommand *cobra.Command, c *command.Cont
 			prepared.err = prepared.client.VerifyPolicy(ctx, descriptorFileTransferPolicy(info.FileTransfer))
 		}
 		if prepared.err != nil && prepared.lease != nil {
-			observeTransferFailure(prepared.lease.Close())
+			_ = recordTransferFailure(prepared.lease.Close())
 			prepared.lease = nil
 		}
 		return prepared
@@ -383,7 +386,7 @@ func actionConnectTargetInDirectory(cobraCommand *cobra.Command, c *command.Cont
 	dropTransfer := func(pending chan preparedTransfer) {
 		go func() {
 			if prepared := <-pending; prepared.lease != nil {
-				observeTransferFailure(prepared.lease.Close())
+				_ = recordTransferFailure(prepared.lease.Close())
 			}
 		}()
 	}
@@ -521,7 +524,7 @@ func actionConnectTargetInDirectory(cobraCommand *cobra.Command, c *command.Cont
 	}
 	defer func() {
 		if transferLease != nil {
-			observeTransferFailure(transferLease.Close())
+			_ = recordTransferFailure(transferLease.Close())
 		}
 	}()
 	if info.Terminal != nil && info.Terminal.Auth.Offline && resolver.IsOfflineTerminalSessionID(terminalSessionID) {
@@ -591,11 +594,8 @@ func actionConnectTargetInDirectory(cobraCommand *cobra.Command, c *command.Cont
 			}
 			return
 		}
-		inboxWorker.start(ctx, receiver.Run, func(err error) {
-			if reference := reportTerminalAuxFailure(ctx, "delivery", "file_transfer_failed", err); reference != "" {
-				notify("File delivery stopped. Check `pb inbox` and `pb doctor`, then reconnect. Support reference: " + reference + ".")
-			}
-		})
+		// The receiver retries by itself and ends only when it is replaced or the terminal ends.
+		inboxWorker.start(ctx, receiver.Run, func(err error) { _ = recordTransferFailure(err) })
 	}
 	defer stopInbox()
 	var transferRefresh terminalInboxWorker
@@ -646,22 +646,32 @@ func actionConnectTargetInDirectory(cobraCommand *cobra.Command, c *command.Cont
 		}
 		return freshInfo, nil
 	}
-	// refreshTransfers renews the file-transfer lease and inbox of an attached terminal. It has its own cancellable
-	// owner and cannot hold the attachment back.
-	refreshTransfers := func(freshInfo resolver.ConnectInfo, pending chan preparedTransfer, setup paste.Setup) func(context.Context) error {
-		return func(refreshCtx context.Context) error {
-			defer setup.Settle()
+	// refreshTransfers renews the file-transfer lease and inbox of an attached terminal, and tries again with a new
+	// grant while the machine is not ready for it. It has its own cancellable owner and cannot hold the attachment back.
+	// Without granted it asks for a grant first.
+	refreshTransfers := func(granted *resolver.ConnectInfo, pending chan preparedTransfer, setup paste.Setup) func(context.Context) error {
+		attempt := func(refreshCtx context.Context) error {
+			current := granted
+			granted = nil
+			if current == nil {
+				freshInfo, err := resolveFresh(refreshCtx)
+				if err != nil {
+					return err
+				}
+				current = &freshInfo
+			}
 			stopInbox()
 			if transferLease != nil {
-				observeTransferFailure(transferLease.Close())
+				_ = recordTransferFailure(transferLease.Close())
 				transferLease = nil
 			}
 			var prepared preparedTransfer
 			if pending == nil {
-				prepared = prepareTransfer(refreshCtx, freshInfo)
+				prepared = prepareTransfer(refreshCtx, *current)
 			} else {
 				select {
 				case prepared = <-pending:
+					pending = nil
 				case <-refreshCtx.Done():
 					dropTransfer(pending)
 					return refreshCtx.Err()
@@ -672,17 +682,29 @@ func actionConnectTargetInDirectory(cobraCommand *cobra.Command, c *command.Cont
 			}
 			if prepared.err != nil || prepared.client == nil {
 				if prepared.lease != nil {
-					observeTransferFailure(prepared.lease.Close())
+					_ = recordTransferFailure(prepared.lease.Close())
 				}
 				return prepared.err
 			}
 			transferLease = prepared.lease
-			setup.Ready(prepared.client, freshInfo.Terminal.SessionID, fileTransferLimits(freshInfo.FileTransfer))
-			startInbox(prepared.client.Client, freshInfo.Terminal.SessionID)
+			setup.Ready(prepared.client, current.Terminal.SessionID, fileTransferLimits(current.FileTransfer))
+			if useStatusBar {
+				bar.RecoverFailureFor("file_transfer")
+			}
+			startInbox(prepared.client.Client, current.Terminal.SessionID)
 			return nil
 		}
+		return func(refreshCtx context.Context) error {
+			defer setup.Settle()
+			err := retryTransferSetup(refreshCtx, attempt)
+			if refreshCtx.Err() != nil { // replaced by a newer link, or the terminal ended
+				_ = recordTransferFailure(err)
+				return nil
+			}
+			return err
+		}
 	}
-	transferRefresh.start(ctx, refreshTransfers(info, pendingTransfer, firstSetup), observeTransferFailure)
+	transferRefresh.start(ctx, refreshTransfers(&info, pendingTransfer, firstSetup), observeTransferFailure)
 	linked := func(freshConn tunnel.Conn) {
 		// The old link may still deliver while this one attaches; replayed output it already showed is dropped.
 		if link, ok := freshConn.(interface{ SkipDelivered(func() int) }); ok {
@@ -730,14 +752,7 @@ func actionConnectTargetInDirectory(cobraCommand *cobra.Command, c *command.Cont
 				if resumeErr == nil {
 					linked(resumed)
 					setup := pastePolicy.Pending(previous.Terminal.SessionID, fileTransferLimits(previous.FileTransfer))
-					transferRefresh.start(ctx, func(refreshCtx context.Context) error {
-						defer setup.Settle()
-						freshInfo, err := resolveFresh(refreshCtx)
-						if err != nil {
-							return err
-						}
-						return refreshTransfers(freshInfo, nil, setup)(refreshCtx)
-					}, observeTransferFailure)
+					transferRefresh.start(ctx, refreshTransfers(nil, nil, setup), observeTransferFailure)
 					return resumed, nil
 				}
 				if reconnectCtx.Err() != nil {
@@ -763,7 +778,7 @@ func actionConnectTargetInDirectory(cobraCommand *cobra.Command, c *command.Cont
 		// Terminal output is ready now. Transfer authorization and inbox setup have their own cancellable owner and
 		// cannot hold this attachment back.
 		setup := pastePolicy.Pending(freshInfo.Terminal.SessionID, fileTransferLimits(freshInfo.FileTransfer))
-		transferRefresh.start(ctx, refreshTransfers(freshInfo, nil, setup), observeTransferFailure)
+		transferRefresh.start(ctx, refreshTransfers(&freshInfo, nil, setup), observeTransferFailure)
 		return freshConn, nil
 	}, d.telemetry, nil, tunnel.TelemetryContext{MachineID: info.MachineID, EnvironmentID: info.Terminal.EnvironmentID}, tunnel.WithReconnectingOutput(
 		d.cfg.Connect.TerminalOutputQueueChunks,

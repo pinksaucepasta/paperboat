@@ -600,9 +600,9 @@ void main() {
     await settle(tester);
     expect(core.calls.where((c) => c.startsWith('machines.inboxSend')), [
       'machines.inboxSend m1 f2 m2 holder m1',
-      'machines.inboxSend m1 f2 p1 phone',
+      'machines.inboxSend m1 f2 p1',
       'machines.inboxSend m1 f2 m2 s1 holder m1',
-      'machines.inboxSend m1 f2 p1 s1 phone',
+      'machines.inboxSend m1 f2 p1 s1',
     ]);
     expect(
       find.text(
@@ -627,7 +627,7 @@ void main() {
     await settle(tester);
     await tester.tap(find.text('Send to Pixel 9'));
     await settle(tester);
-    expect(core.calls, contains('machines.inboxSend m1 d1 p1 phone'));
+    expect(core.calls, contains('machines.inboxSend m1 d1 p1'));
     expect(find.text('Sent project to Pixel 9'), findsOneWidget);
   });
 

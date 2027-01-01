@@ -1012,11 +1012,10 @@ class FakeCore implements Core {
     String destinationId, {
     String sendId = '',
     String holderId = '',
-    bool phone = false,
   }) async {
     calls.add(
       '${'machines.inboxSend $machineId ${fileIds.join(',')} $destinationId $sendId'.trim()}'
-      '${holderId.isEmpty ? '' : ' holder $holderId'}${phone ? ' phone' : ''}',
+      '${holderId.isEmpty ? '' : ' holder $holderId'}',
     );
     return InboxSends('s1', [
       for (final id in fileIds)
