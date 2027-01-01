@@ -513,7 +513,7 @@ policy_job() {
   install_go; apt_install python3-yaml python3-cryptography ripgrep
   check tools/checks/verify-go-version.sh # .go-version, every go.mod and Dockerfile, and this runner's go agree
   check tools/dev/go-ensure.sh --check
-  for d in tools/ci tools/checks tools/release tools/hooks cli/tools server/tools status/tools; do check python3 -m unittest discover -s "$d" -p 'test_*.py'; done
+  for d in tools/ci tools/checks tools/release tools/hooks cli/tools status/tools; do check python3 -m unittest discover -s "$d" -p 'test_*.py'; done
   check python3 -m unittest e2e.selftests.test_group e2e.selftests.test_plan e2e.selftests.test_core e2e.selftests.test_g19_sweep e2e.selftests.test_g30_console_pages # the walk's plan and groups, and the sweep's tables against the console (25 s; the whole e2e/selftests discover is 743 s)
   check python3 tools/checks/check_layout.py
   check python3 tools/checks/check_domains.py

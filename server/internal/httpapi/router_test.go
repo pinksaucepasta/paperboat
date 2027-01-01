@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"github.com/pinksaucepasta/paperboat/shared/buildinfo"
 	sharedmetrics "github.com/pinksaucepasta/paperboat/shared/metrics"
 	sharedtelemetry "github.com/pinksaucepasta/paperboat/shared/telemetry"
 	"io"
