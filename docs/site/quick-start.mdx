@@ -42,7 +42,12 @@ On a computer, the installer:
 2. Installs the background service. It asks for administrator rights when it needs them (`sudo` or `doas` on Linux and macOS, a Windows prompt on Windows).
 3. Runs `pb login`.
 
-`pb login` prints a link and a code, and opens your browser. Check that the page shows the same code, sign in (or create your account) and approve the computer.
+`pb login` prints a link and a code, and opens your browser. Check that the page shows the same code, sign in (or create your account) and click **Add**.
+
+<Frame>
+  <img className="block dark:hidden" src="/images/sign-in-code-light.webp" alt="The browser page that asks to add this computer, with the workspace, the code to compare with the terminal, and the Deny and Add buttons" width="880" />
+  <img className="hidden dark:block" src="/images/sign-in-code-dark.webp" alt="The browser page that asks to add this computer, with the workspace, the code to compare with the terminal, and the Deny and Add buttons" width="880" />
+</Frame>
 
 No browser on that machine? Open the link on your phone or another computer. Nothing has to be pasted back.
 

@@ -10,6 +10,12 @@ On your own Paperboat you manage nodes in the admin panel, under **Regions**. On
 ## Add a node
 
 1. Open the region (**Regions** in the admin panel, **Network** in the console) and click **Add node**.
+
+   <Frame>
+     <img className="block dark:hidden" src="/images/region-light.webp" alt="A region in the console, listing its nodes, with the Add node button" width="1040" />
+     <img className="hidden dark:block" src="/images/region-dark.webp" alt="A region in the console, listing its nodes, with the Add node button" width="1040" />
+   </Frame>
+
 2. Choose what it runs: relay, tunnel edge or both.
 3. Copy the command and run it on the new server. The server needs a public IP address and the [ports](/self-hosting#which-machine-needs-which-port) for what it runs. The join token is valid for one hour.
 4. On the new server, run `pbh doctor`. It checks that the parts run and that tunnel ports are reachable from outside.
@@ -30,6 +36,11 @@ On a Paperboat account, web tunnels on your own nodes need your own domain: see 
 ## Take a node out of service
 
 In the admin panel, open the node's menu and choose **Take out of service**. Machines move to other nodes within 90 seconds. **Put back in service** returns it. Do this before you restart or replace a server.
+
+<Frame>
+  <img className="block dark:hidden" src="/images/node-menu-light.webp" alt="A region in the admin panel with a node's menu open, showing Take out of service" width="1040" />
+  <img className="hidden dark:block" src="/images/node-menu-dark.webp" alt="A region in the admin panel with a node's menu open, showing Take out of service" width="1040" />
+</Frame>
 
 ## Remove a node
 
