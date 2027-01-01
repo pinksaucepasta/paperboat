@@ -3,7 +3,8 @@ import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test"
 // What each server-side site sends to the tracker when the control plane cannot be reached: one event per streak, never the
 // network error's text, and the page still gets its honest answer (503 / redirect).
 mock.module("server-only", () => ({}))
-mock.module("next/server", () => ({ connection: async () => {} }))
+const nextServer = await import("next/server") // mock.module is process-wide: keep every export the other test files use
+mock.module("next/server", () => ({ ...nextServer, connection: async () => {} }))
 const events: { error: Error; tags: Record<string, string> }[] = []
 process.env.PAPERBOAT_SERVER_URL = "http://control.example.test"
 process.env.WORKOS_REDIRECT_URI = "https://console.example.test/auth/callback"

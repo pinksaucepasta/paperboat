@@ -5,7 +5,8 @@ mock.module("next/headers", () => ({
   cookies: async () => new Map([["pb-workspace", { value: "personal" }]]),
   headers: async () => new Headers(),
 }))
-mock.module("next/server", () => ({ connection: async () => {} }))
+const nextServer = await import("next/server") // mock.module is process-wide: keep every export the other test files use
+mock.module("next/server", () => ({ ...nextServer, connection: async () => {} }))
 process.env.PAPERBOAT_SERVER_URL = "http://control.example.test"
 const { prefetchSession, readMachinesPage } = await import("@/lib/server/prefetch")
 const { api, machinesQuery } = await import("@/lib/api")
