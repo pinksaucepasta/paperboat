@@ -30,8 +30,7 @@ export function ProblemsBell() {
         { target: "bell", key: idempotencyKey() },
         { marks, complete: !operate || problems.open !== undefined },
       ),
-    onMutate: (marks) =>
-      client.setQueryData<Data<"/v1/admin/bell">>(bellKey, (old) => old && { ...old, read: marks }),
+    onMutate: (marks) => client.setQueryData<Data<"/v1/admin/bell">>(bellKey, (old) => old && { ...old, read: marks }),
     onError: errorToastOf,
     onSettled: () => client.invalidateQueries({ queryKey: bellKey }),
   })
@@ -73,7 +72,12 @@ export function ProblemsBell() {
         <div className="flex flex-col">
           {failed && <p className="pb-2 text-muted-foreground">Couldn’t load everything</p>}
           {bell.data && unread.length > 0 && (
-            <Button variant="secondary" className="self-start" disabled={mark.isPending} onClick={() => markRead(unread)}>
+            <Button
+              variant="secondary"
+              className="self-start"
+              disabled={mark.isPending}
+              onClick={() => markRead(unread)}
+            >
               Mark all as read
             </Button>
           )}

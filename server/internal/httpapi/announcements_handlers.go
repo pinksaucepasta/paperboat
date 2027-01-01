@@ -37,6 +37,7 @@ func operatorBellRead(s *announcements.Service) http.HandlerFunc {
 			Marks    []announcements.BellMark `json:"marks"`
 			Complete bool                     `json:"complete"`
 		}
+		r.Body = http.MaxBytesReader(w, r.Body, 512<<10)
 		if !decodeStrictJSON(w, r, &input) {
 			return
 		}

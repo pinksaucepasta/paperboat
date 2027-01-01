@@ -8,7 +8,6 @@ ALTER TABLE paperboat.announcements ADD CONSTRAINT announcements_audience_kind_c
 
 -- +goose Down
 SET LOCAL lock_timeout = '5s';
-DELETE FROM paperboat.announcements WHERE audience_kind = 'admin';
 ALTER TABLE paperboat.announcements DROP CONSTRAINT announcements_audience_kind_check;
 ALTER TABLE paperboat.announcements ADD CONSTRAINT announcements_audience_kind_check
     CHECK (audience_kind IN ('all', 'plan', 'team', 'user', 'operators')) NOT VALID;

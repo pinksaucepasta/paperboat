@@ -457,7 +457,17 @@ function worldOf(size: "many" | "one" | "none") {
     level: "now" | "today" | "later",
     since: number,
     muted = 0,
-  ) => ({ seq, key: `problem:${seq}`, title, detail, link: "", level, since: Date.now() - since, ended: null as number | null, muted })
+  ) => ({
+    seq,
+    key: `problem:${seq}`,
+    title,
+    detail,
+    link: "",
+    level,
+    since: Date.now() - since,
+    ended: null as number | null,
+    muted,
+  })
   return {
     size,
     users: some(120, user),

@@ -87,6 +87,12 @@ func (s *Service) MarkAdminBell(ctx context.Context, operatorID string, marks []
 		_, err := tx.Exec(ctx, `INSERT INTO paperboat.operator_bell_reads(operator_id,key,since,level)
  SELECT $1,k,s,l FROM unnest($2::text[],$3::timestamptz[],$4::text[]) AS m(k,s,l)
  ON CONFLICT (operator_id,key) DO UPDATE SET since=excluded.since,level=excluded.level`, operatorID, keys, sinces, levels)
+		if err != nil || complete {
+			return err
+		}
+		// Kept marks and new ones together stay within the bound; the oldest others go.
+		_, err = tx.Exec(ctx, `DELETE FROM paperboat.operator_bell_reads WHERE operator_id=$1 AND key IN (SELECT key FROM paperboat.operator_bell_reads
+ WHERE operator_id=$1 AND NOT key=ANY($2) ORDER BY since DESC, key OFFSET $3)`, operatorID, keys, MaxBellMarks-len(keys))
 		return err
 	})
 }

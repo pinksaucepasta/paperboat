@@ -399,7 +399,7 @@ try {
     await pop.getByRole("button", { name: "Mark all as read" }).click()
     await p.getByRole("button", { name: "Notices and problems", exact: true }).waitFor()
     expect((await pop.locator("[data-notice-read=false]").count()) === 0, "something stayed unread")
-    world("admin").bell.read = []
+    fixture.world("admin").bell.read = []
     await p.keyboard.press("Escape")
     await p.setViewportSize(size)
     // The menu is a closed sheet on a phone; it stands beside the page again a frame after the window is wide.

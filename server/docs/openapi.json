@@ -81520,6 +81520,15 @@
             }
           },
           {
+            "name": "Operator-Reason",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 300
+            }
+          },
+          {
             "$ref": "#/components/parameters/IdempotencyKey"
           }
         ],
