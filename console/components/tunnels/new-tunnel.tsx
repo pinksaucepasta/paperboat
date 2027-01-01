@@ -253,7 +253,8 @@ function Connecting({
   // eslint-disable-next-line no-restricted-syntax -- this dialog opens on a click, never in a server render
   const startedAt = useState(() => Date.now())[0]
   const now = useNow(1_000)
-  const connecting = (tunnel: Tunnel) => ["pending", "connector_offline", "route_unavailable"].includes(tunnel.summary_code)
+  const connecting = (tunnel: Tunnel) =>
+    ["pending", "connector_offline", "route_unavailable"].includes(tunnel.summary_code)
   const query = useApiQuery({
     ...tunnelQuery(created.id),
     refetchInterval: ({ state }) => connectingPoll(state.data),

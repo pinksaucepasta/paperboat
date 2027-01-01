@@ -9,7 +9,7 @@ export const WatchStart = () => (
     dangerouslySetInnerHTML={{
       __html:
         `addEventListener("error",function(e){if(e.target.tagName!=="SCRIPT"||!/\\/_next\\/static\\//.test(e.target.src))return;` +
-        `function show(){if(document.querySelector("[data-waiting],[data-undrawn]"))document.querySelector("[data-start-error]").hidden=false}` +
+        `function show(){var n=document.querySelector("[data-start-error]");if(n&&document.querySelector("[data-waiting],[data-undrawn]")){n.role="alert";n.hidden=false}}` +
         `if(document.readyState==="loading")addEventListener("DOMContentLoaded",show);else show()},true)`,
     }}
   />
@@ -21,7 +21,6 @@ export const StartError = () => (
     hidden
     suppressHydrationWarning
     data-start-error
-    role="alert"
     className="fixed inset-0 z-50 flex flex-col items-center justify-center gap-3 bg-background px-4 text-center"
   >
     <h1 className="text-lg font-medium">This page couldn’t load</h1>
