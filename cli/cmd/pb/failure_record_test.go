@@ -14,7 +14,7 @@ func TestAFailedMCPToolIsInTheBundle(t *testing.T) {
 	if text, failed := mcpTestCall(t, session, "exec", map[string]any{"machines": []string{"nowhere"}, "command": "x"}); !failed {
 		t.Fatalf("the call worked: %s", text)
 	}
-	diagnosticstest.Wants(t, events(), `"stage":"mcp_tool"`, `"code":"command_failed"`, `"cause":`)
+	diagnosticstest.Wants(t, events(), `"category":"mcp_tool"`, `"code":"command_failed"`, `"cause":`)
 }
 
 func TestOnlySSHsOwnExitIsRecorded(t *testing.T) {
@@ -24,5 +24,5 @@ func TestOnlySSHsOwnExitIsRecorded(t *testing.T) {
 		t.Fatalf("a remote command's exit status was recorded: %s", got)
 	}
 	observeSSHFailure(context.Background(), nil, "pb", "ssh", managedssh.NativeExitError{Code: 255})
-	diagnosticstest.Wants(t, events(), `"operation":"ssh"`, `"stage":"ssh_exit"`, `"code":"managed_ssh_failed"`)
+	diagnosticstest.Wants(t, events(), `"operation":"ssh"`, `"category":"ssh_exit"`, `"code":"managed_ssh_failed"`)
 }

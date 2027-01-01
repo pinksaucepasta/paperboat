@@ -76,13 +76,13 @@ func TestProcessLoggerNeverFormatsPrivateMessagesOrAttributes(t *testing.T) {
 	recorder := diagnostics.NewMemoryRecorder()
 	defer configureProcessLogging([]string{"daemon"}, recorder, supportref.New(), nil)()
 	called := false
-	slog.Default().With("credential", forbiddenDiagnosticValue{called: &called}).WithGroup("private").Error("secret payload example", "error", errors.New("private error contents"))
+	slog.Default().With("credential", forbiddenDiagnosticValue{called: &called}).WithGroup("private").Error("could not read xq7-payload", "error", errors.New("xq7-contents"), "path", "/home/xq7")
 	events := recorder.Recent()
 	if called || len(events) != 1 || events[0].Severity != "error" || events[0].Fields["component"] != "paperboat-daemon" {
 		t.Fatalf("unsafe or missing local evidence: called=%v events=%#v", called, events)
 	}
 	for key, value := range events[0].Fields {
-		if strings.Contains(key+value, "private") || strings.Contains(key+value, "secret") || strings.Contains(key+value, "credential") {
+		if strings.Contains(key+value, "xq7") || strings.Contains(key+value, "private") || strings.Contains(key+value, "credential") {
 			t.Fatalf("private attribute retained in %s", key)
 		}
 	}
