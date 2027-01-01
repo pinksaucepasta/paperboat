@@ -285,10 +285,7 @@ const questions = [
         computers.
       </p>
       <div id="install" class="glass"><Install tone="light" /></div>
-      <p class="free">
-        Free for personal use. Open source.
-        <a href="/features/self-hosting/">Host it yourself <Icon name="caret-right" size={14} /></a>
-      </p>
+      <a class="host" href="/features/self-hosting/">Host it yourself <Icon name="caret-right" size={14} /></a>
     </section>
 
     <section id="features" class="dark" aria-labelledby="network-title">
@@ -639,37 +636,25 @@ const questions = [
     width: 100%;
   }
 
-  .free {
-    display: inline-block;
-    margin-top: 18px;
-    padding: 5px 14px;
-    border-radius: 99px;
+  .host {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    width: max-content;
+    min-height: 36px;
+    margin: 18px auto 0;
+    padding-inline: 16px 12px;
+    border: 0.5px solid rgb(255 255 255 / 0.75);
+    border-radius: 999px;
     background: rgb(255 255 255 / 0.74);
     backdrop-filter: blur(16px) saturate(1.3);
     font-size: var(--text-ui);
-    line-height: 1.5;
-    color: #1f2733;
-  }
-
-  .free a {
-    display: inline-flex;
-    align-items: center;
-    gap: 3px;
-    margin-left: 4px;
     font-weight: 500;
     color: var(--ink);
   }
 
-  .free a:hover {
-    color: var(--cobalt);
-  }
-
-  @media (max-width: 520px) {
-    .free {
-      padding-inline: 10px;
-      font-size: var(--text-tiny);
-      white-space: nowrap;
-    }
+  .host:hover {
+    background: #fff;
   }
 
   /* A narrow window cuts the picture's sides, and the boat with them: the boat's own part of it lies under the words. */
