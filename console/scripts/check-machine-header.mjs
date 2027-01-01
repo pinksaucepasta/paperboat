@@ -32,12 +32,12 @@ for (const [role, cookies] of Object.entries(roles)) {
     // From another page by a click, so that the browser asks for the machine itself and its answer can be held.
     await page.goto(`${origin}/access/tokens/new`, { waitUntil: "networkidle", timeout: 120_000 })
     await page.evaluate(() => window.next.router.push("/machines/m1"))
+    const tabs = page.getByRole("navigation", { name: "Machine" }).filter({ visible: true })
     const top = async () => {
       await page.waitForTimeout(500)
-      const tab = page.getByRole("tab", { name: "Overview" }).filter({ visible: true })
-      return Math.round((await tab.boundingBox()).y)
+      return Math.round((await tabs.boundingBox()).y)
     }
-    await page.getByRole("tab", { name: "Overview" }).filter({ visible: true }).waitFor({ timeout: 120_000 })
+    await tabs.waitFor({ timeout: 120_000 })
     const tops = [await top()]
     held.machine.resolve()
     await page.getByRole("heading", { name: "homelab" }).filter({ visible: true }).waitFor()
