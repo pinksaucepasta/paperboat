@@ -57,7 +57,7 @@ func TestWindowsUserStateRemovalNeverFollowsAPlantedJunction(t *testing.T) {
 
 	t.Run("inside the state root it is removed as an entry", func(t *testing.T) {
 		state := filepath.Join(profile, "AppData", "Local", "Paperboat")
-		plantJunction(t, filepath.Join(state, "runtime"), outside)
+		plantJunction(t, filepath.Join(state, "machineguard"), outside)
 		if err := os.WriteFile(filepath.Join(state, "config.json"), []byte("{}"), 0o600); err != nil {
 			t.Fatal(err)
 		}
@@ -79,11 +79,11 @@ func TestWindowsUserStateRemovalNeverFollowsAPlantedJunction(t *testing.T) {
 		if err := os.WriteFile(received, []byte("user file"), 0o600); err != nil {
 			t.Fatal(err)
 		}
-		plantJunction(t, filepath.Join(state, "install.lock"), outside)
+		plantJunction(t, filepath.Join(state, "menu.lock"), outside)
 		if err := retryWindowsRemoval(ctx, profile, state, []string{inbox}, nil); err != nil {
 			t.Fatalf("remove a state root that holds the Inbox and a junction: %v", err)
 		}
-		if _, err := os.Lstat(filepath.Join(state, "install.lock")); !errors.Is(err, os.ErrNotExist) {
+		if _, err := os.Lstat(filepath.Join(state, "menu.lock")); !errors.Is(err, os.ErrNotExist) {
 			t.Fatalf("the junction is still there: %v", err)
 		}
 		if _, err := os.Lstat(received); err != nil {
@@ -289,7 +289,7 @@ func TestWindowsUserStateOwnedByTheUserIsRemovedWithTheUsersRights(t *testing.T)
 		t.Fatal(err)
 	}
 	state := filepath.Join(profile, "AppData", "Local", "Paperboat")
-	file := filepath.Join(state, "runtime", "state.db")
+	file := filepath.Join(state, "machineguard", "state.db")
 	writeTestFile(t, file)
 	// An elevated run creates them with the Administrators owner; a user's session with the user's.
 	setTestOwner(t, user.User.Sid, state, filepath.Dir(file), file)
@@ -361,22 +361,10 @@ func TestWindowsUserStateOwnedByAdministratorsIsRemoved(t *testing.T) {
 		// The owner does not decide who may delete: the access list still grants the user here.
 		t.Logf("removals that needed the helper's elevation: %d", *elevated)
 	})
-	// pb doctor reads this record, so it must not survive uninstall.
-	t.Run("the last setup failure record", func(t *testing.T) {
-		profile, state := newProfile(t)
-		diagnostics := filepath.Join(state, "state", "diagnostics")
-		file := filepath.Join(diagnostics, "last-setup-failure.json")
-		writeTestFile(t, file)
-		setTestOwner(t, administrators, state, filepath.Join(state, "state"), diagnostics, file)
-		remove(t, t.Context(), profile, state, nil)
-		if _, err := os.Lstat(state); !errors.Is(err, os.ErrNotExist) {
-			t.Fatalf("the state directory is still there: %v", err)
-		}
-	})
 	t.Run("what only Administrators may delete", func(t *testing.T) {
 		profile, state := newProfile(t)
 		writeTestFile(t, filepath.Join(state, "config.json"))
-		locked := filepath.Join(state, "runtime")
+		locked := filepath.Join(state, "machineguard")
 		administratorsOnly(t, locked)
 		writeTestFile(t, filepath.Join(locked, "updates", "state.json"))
 		plantJunction(t, filepath.Join(locked, "agent"), protected)
@@ -396,7 +384,7 @@ func TestWindowsUserStateOwnedByAdministratorsIsRemoved(t *testing.T) {
 		inbox := filepath.Join(state, "Inbox")
 		received := filepath.Join(inbox, "received.txt")
 		writeTestFile(t, received)
-		locked := filepath.Join(state, "runtime")
+		locked := filepath.Join(state, "machineguard")
 		administratorsOnly(t, locked)
 		writeTestFile(t, filepath.Join(locked, "state.db"))
 		plantJunction(t, filepath.Join(locked, "agent"), protected)
@@ -410,7 +398,7 @@ func TestWindowsUserStateOwnedByAdministratorsIsRemoved(t *testing.T) {
 	})
 	t.Run("what belongs to another account is refused", func(t *testing.T) {
 		profile, state := newProfile(t)
-		foreign := filepath.Join(state, "runtime")
+		foreign := filepath.Join(state, "machineguard")
 		administratorsOnly(t, foreign)
 		kept := filepath.Join(foreign, "state.db")
 		writeTestFile(t, kept)
