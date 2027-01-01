@@ -20,5 +20,5 @@ func TestAnUnreadableInboxIsInTheBundle(t *testing.T) {
 		t.Fatal("a file was listed as an inbox")
 	}
 	serveInboxListing(httptest.NewRecorder(), listing, err)
-	diagnosticstest.Wants(t, events(), `"stage":"inbox_list"`, `"code":"file_transfer_failed"`, `"cause":`, `"error_message":`)
+	diagnosticstest.Wants(t, events(), `"category":"inbox_list"`, `"code":"file_transfer_failed"`, `"cause":`, `"error_message":`)
 }
