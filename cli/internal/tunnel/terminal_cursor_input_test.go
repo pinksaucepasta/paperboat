@@ -81,3 +81,31 @@ func TestKeysTypedIntoADeadNetworkAreAllQueued(t *testing.T) {
 		}
 	}
 }
+
+// Keys typed after the dial's context ended, as the phone ends it once the dial returned, still go out.
+func TestKeysGoOutAfterTheDialsContextEnded(t *testing.T) {
+	network := &deadNetwork{back: make(chan struct{})}
+	close(network.back)
+	helper := newHelperTerminalConn(network, &resolver.TerminalTarget{}, 1)
+	helper.streamID = 7
+	go helper.writeLoop()
+	defer helper.finish(0, nil)
+	dial, returned := context.WithCancel(t.Context())
+	terminal := newCursorTerminal(dial, helper, &atomic.Int64{}, func(int) {})
+	returned()
+	time.Sleep(50 * time.Millisecond) // whatever follows the context has seen its end
+	if _, err := terminal.Write([]byte("ls")); err != nil {
+		t.Fatal(err)
+	}
+	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(10 * time.Millisecond) {
+		network.mu.Lock()
+		got := network.typed.String()
+		network.mu.Unlock()
+		if got == "ls" {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("%q went out, want the typed keys", got)
+		}
+	}
+}

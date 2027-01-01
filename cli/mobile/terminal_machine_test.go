@@ -332,7 +332,8 @@ func phoneAndMachine(t *testing.T) (*Core, *screenPlatform) {
 	return core, platform
 }
 
-// A terminal opened on the phone stays attached once the phone said that it is on screen, which it does on every link.
+// A terminal opened on the phone stays attached once the phone said that it is on screen, which it does on every link,
+// and takes its keys and its size.
 func TestPhoneTerminalStaysAttachedOnceOnScreen(t *testing.T) {
 	core, platform := phoneAndMachine(t)
 	handle := call(t, core, "terminal.open", `{"machineId":"`+hostMachine+`"}`)["handle"].(string)
@@ -356,4 +357,12 @@ func TestPhoneTerminalStaysAttachedOnceOnScreen(t *testing.T) {
 	if drops > 0 {
 		t.Fatalf("the terminal dropped %d times in 4 seconds", drops)
 	}
+	if err := core.TerminalResize(handle, 91, 33); err != nil {
+		t.Fatal(err)
+	}
+	if err := core.TerminalWrite(handle, []byte("printf 'typed-%s\\n' $((40+2)); sleep 1; stty size\n")); err != nil {
+		t.Fatal(err)
+	}
+	platform.waitShows(t, "typed-42")
+	platform.waitShows(t, "33 91")
 }
