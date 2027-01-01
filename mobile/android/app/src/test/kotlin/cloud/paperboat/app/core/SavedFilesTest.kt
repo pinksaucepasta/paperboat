@@ -24,9 +24,9 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import org.robolectric.shadows.ShadowEnvironment
 
-/** Android 9, whose Downloads folder is plain files; what later versions add is in [Media]. */
+/** Saving to Downloads through [Media]. */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [28])
+@Config(sdk = [34])
 class SavedFilesTest {
     private val context = RuntimeEnvironment.getApplication()
     private val inbox = File(context.filesDir, "Inbox/one").apply { mkdirs() }
@@ -36,8 +36,10 @@ class SavedFilesTest {
     @Suppress("DEPRECATION")
     private val downloads = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), "Paperboat")
 
+    private lateinit var media: Media
+
     @Before
-    fun newStorage() = useNewStorage()
+    fun newStorage() { media = useNewStorage() }
 
     private fun received(name: String, text: String, at: Long = 1_700_000_000_000) =
         File(inbox, name).apply { writeText(text); setLastModified(at) }
@@ -95,18 +97,6 @@ class SavedFilesTest {
     }
 
     @Test
-    fun withoutTheStoragePermissionTheFilesWaitForIt() {
-        downloads.parentFile!!.mkdirs()
-        downloads.writeText("") // Android 8 and 9 refuse to write there
-        received("a.txt", "a")
-        assertTrue(saved.sweep().isEmpty())
-        assertEquals("storage", list().getJSONObject("unsaved").getString("fix"))
-        downloads.delete()
-        assertEquals(1, saved.sweep().size)
-        assertFalse(list().has("unsaved"))
-    }
-
-    @Test
     fun aFileDeletedInTheFilesAppLeavesTheList() {
         received("a.txt", "a")
         saved.sweep()
@@ -141,14 +131,12 @@ class SavedFilesTest {
     }
 
     @Test
-    @Config(sdk = [34]) // Android 10 and later: MediaStore, no permission
-    fun laterAndroidsSaveThroughMediaStore() {
-        val media = Robolectric.buildContentProvider(Media::class.java).create("media").get()
+    fun savesThroughMediaStore() {
         received("photo.jpg", "one")
         saved.sweep()
         received("photo.jpg", "two", at = 1_700_000_100_000)
         saved.sweep()
-        assertEquals(listOf("photo (1).jpg", "photo.jpg"), names())
+        assertEquals(listOf("photo (2).jpg", "photo.jpg"), names())
         assertTrue("shown to other apps", media.rows.values.none { it.getAsInteger("is_pending") == 1 })
         assertEquals("Download/Paperboat", media.rows.values.first().getAsString("relative_path"))
         saved.delete(inbox, saved.find(inbox, rows()[0].getString("id"))!!)
@@ -165,21 +153,36 @@ class SavedFilesTest {
 
         override fun onCreate() = true
 
+        /** Where a row's file lies, as on a phone. */
+        private fun fileOf(row: ContentValues) =
+            File(Environment.getExternalStorageDirectory(), "${row.getAsString("relative_path")}/${row.getAsString("_display_name")}")
+
+        /** A row whose file was removed by path is gone; a pending one has none yet. */
+        private fun there(row: ContentValues) = row.getAsInteger("is_pending") == 1 || fileOf(row).exists()
+
         override fun insert(uri: Uri, values: ContentValues?): Uri {
             val id = ++last
-            val name = values!!.getAsString("_display_name")
-            val into = values.getAsString("relative_path")
-            val taken = rows.values.any { it.getAsString("_display_name") == name && it.getAsString("relative_path") == into }
-            rows[id] = ContentValues(values).apply { if (taken) put("_display_name", name.replace(".", " (1).")) }
+            val row = ContentValues(values!!)
+            val dir = File(Environment.getExternalStorageDirectory(), row.getAsString("relative_path")).apply { mkdirs() }
+            row.put("_display_name", DeviceSave.freeName(dir, row.getAsString("_display_name")))
+            rows[id] = row
+            fileOf(row).createNewFile() // takes the name
             return Uri.withAppendedPath(uri, "$id")
         }
 
         /** One row, or for the collection every published one; MediaStore ends a row's folder with a slash. */
         override fun query(uri: Uri, projection: Array<String>?, selection: String?, args: Array<String>?, order: String?): MatrixCursor {
             val columns = projection ?: arrayOf("_display_name")
-            val found = uri.lastPathSegment!!.toLongOrNull()?.let { listOfNotNull(rows[it]) } ?: rows.values.filter { it.getAsInteger("is_pending") != 1 }
+            val found = uri.lastPathSegment!!.toLongOrNull()?.let { listOfNotNull(rows[it]?.takeIf(::there)) }
+                ?: rows.values.filter { it.getAsInteger("is_pending") != 1 && there(it) }
             return MatrixCursor(columns).apply {
-                for (row in found) addRow(columns.map { if (it == "relative_path") "${row.getAsString(it)}/" else row.getAsString(it) })
+                for (row in found) addRow(columns.map {
+                    when (it) {
+                        "relative_path" -> "${row.getAsString(it)}/"
+                        "_size" -> fileOf(row).length()
+                        else -> row.getAsString(it)
+                    }
+                })
             }
         }
 
@@ -188,10 +191,14 @@ class SavedFilesTest {
             return 1
         }
 
-        override fun delete(uri: Uri, selection: String?, args: Array<String>?) = if (rows.remove(uri.lastPathSegment!!.toLong()) != null) 1 else 0
+        override fun delete(uri: Uri, selection: String?, args: Array<String>?): Int {
+            val row = rows.remove(uri.lastPathSegment!!.toLong()) ?: return 0
+            fileOf(row).delete()
+            return 1
+        }
 
         override fun openFile(uri: Uri, mode: String): ParcelFileDescriptor =
-            ParcelFileDescriptor.open(File(context!!.cacheDir, "media-${uri.lastPathSegment}"), ParcelFileDescriptor.parseMode(mode))
+            ParcelFileDescriptor.open(fileOf(rows.getValue(uri.lastPathSegment!!.toLong())), ParcelFileDescriptor.parseMode(mode))
 
         override fun getType(uri: Uri): String? = null
     }
@@ -199,8 +206,9 @@ class SavedFilesTest {
 
 /** As on a phone, Downloads is in the storage folder; every test has its own, and FileProvider keeps the first it saw. */
 @Suppress("DEPRECATION")
-internal fun useNewStorage() {
+internal fun useNewStorage(): SavedFilesTest.Media {
     ShadowEnvironment.setExternalStorageDirectory(Environment.getExternalStoragePublicDirectory(null).toPath())
     val cache = FileProvider::class.java.getDeclaredField("sCache").apply { isAccessible = true }
     (cache.get(null) as MutableMap<*, *>).clear()
+    return Robolectric.buildContentProvider(SavedFilesTest.Media::class.java).create("media").get()
 }

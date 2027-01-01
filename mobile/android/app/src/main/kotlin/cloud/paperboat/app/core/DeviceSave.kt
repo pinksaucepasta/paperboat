@@ -4,14 +4,12 @@ import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
-import android.os.Build
 import android.os.Environment
 import android.provider.DocumentsContract
 import android.provider.DocumentsContract.Document
 import android.provider.MediaStore
 import android.provider.OpenableColumns
 import android.webkit.MimeTypeMap
-import androidx.annotation.RequiresApi
 import androidx.core.content.FileProvider
 import java.io.File
 import java.io.FileNotFoundException
@@ -24,7 +22,7 @@ class SaveError(message: String, val fix: String = SavedFiles.FIX_RETRY) : Excep
 /**
  * Copies files out of the app's private storage to where other apps see them and where they outlive the app: the folder
  * the user chose (a Storage Access Framework tree kept across restarts), else Downloads/Paperboat through MediaStore
- * (no permission on Android 10+).
+ * (no permission needed).
  */
 class DeviceSave(private val context: Context) {
     private val prefs = context.getSharedPreferences("paperboat_files", Context.MODE_PRIVATE)
@@ -57,11 +55,7 @@ class DeviceSave(private val context: Context) {
         val mime = mimeOf(file)
         val tree = folder
         val receivedAt = file.lastModified()
-        val target = when {
-            tree != null -> toFolder(tree, file, mime)
-            Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q -> toDownloads(file, mime)
-            else -> toLegacyDownloads(file)
-        }
+        val target = if (tree != null) toFolder(tree, file, mime) else toDownloads(file, mime)
         val name = runCatching { displayName(target) }.getOrNull() ?: file.name
         return SavedFile(target.toString(), file.name, name, folderName() ?: DOWNLOADS_LABEL, file.length(), receivedAt, mime)
     }
@@ -85,7 +79,7 @@ class DeviceSave(private val context: Context) {
         if (made.none { it.second in listed }) {
             for ((isFolder, address) in made.asReversed()) {
                 val uri = Uri.parse(address)
-                runCatching { if (!isFolder) delete(uri) else if (inDownloads(uri)) removeEmpty(legacyFile(uri)) else deleteIfEmpty(uri) }
+                runCatching { if (!isFolder) delete(uri) else if (inDownloads(uri)) removeEmpty(downloadsFile(uri)) else deleteIfEmpty(uri) }
             }
         }
         ended()
@@ -103,11 +97,7 @@ class DeviceSave(private val context: Context) {
     internal fun saveFolder(dir: File, taken: Set<String> = emptySet(), source: List<Pair<String, File>> = walk(dir)): Pair<SavedFile, List<SavedChild>> {
         val tree = folder
         val receivedAt = dir.lastModified()
-        val copy = when {
-            tree != null -> treeToFolder(tree, dir.name, source)
-            Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q -> treeToDownloads(dir.name, source, taken)
-            else -> treeToLegacyDownloads(dir.name, source, taken)
-        }
+        val copy = if (tree != null) treeToFolder(tree, dir.name, source) else treeToDownloads(dir.name, source, taken)
         val id = SavedFiles.FOLDER_ID + "%016x".format(ThreadLocalRandom.current().nextLong())
         val entry = SavedFile(id, dir.name, copy.name, folderName() ?: DOWNLOADS_LABEL, 0, receivedAt, Document.MIME_TYPE_DIR, isFolder = true, at = copy.at)
         return entry.holding(copy.children) to copy.children
@@ -126,7 +116,7 @@ class DeviceSave(private val context: Context) {
         }
         // In Downloads a folder is a plain path (walked, as MediaStore has no rows for folders); a chosen one has addresses.
         if (entry.at.isEmpty() || inDownloads(Uri.parse(entry.at))) {
-            removeEmpty(File(File(legacyDownloads(), entry.name), path))
+            removeEmpty(File(File(downloadsFolder(), entry.name), path))
         } else {
             val folders = chosen.filter { it.isFolder }.sortedByDescending { it.path.length }.map { it.uri }
             (folders + listOfNotNull(entry.at.takeIf { path.isEmpty() })).forEach { runCatching { deleteIfEmpty(Uri.parse(it)) } }
@@ -144,7 +134,7 @@ class DeviceSave(private val context: Context) {
 
     /** The size of a saved file now, or null when it cannot be read. */
     fun sizeOf(copy: Uri): Long? {
-        if (copy.authority == authority(context)) return legacyFile(copy).takeIf { it.isFile }?.length()
+        if (copy.authority == authority(context)) return downloadsFile(copy).takeIf { it.isFile }?.length()
         return runCatching {
             resolver.query(copy, arrayOf(OpenableColumns.SIZE), null, null, null)?.use { if (it.moveToFirst() && !it.isNull(0)) it.getLong(0) else null }
         }.getOrNull()
@@ -159,7 +149,7 @@ class DeviceSave(private val context: Context) {
 
     /** Whether the user removed a copy: not when only its folder is out of reach (a card taken out, access withdrawn). */
     fun gone(copy: Uri): Boolean {
-        if (copy.authority == authority(context)) return !legacyFile(copy).exists()
+        if (copy.authority == authority(context)) return !downloadsFile(copy).exists()
         fun there(uri: Uri) = resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { it.moveToFirst() } ?: false
         return try {
             !there(copy) && (inDownloads(copy) || there(treeRoot(copy)))
@@ -205,9 +195,8 @@ class DeviceSave(private val context: Context) {
         }
     }
 
-    @RequiresApi(Build.VERSION_CODES.Q)
     private fun toDownloads(file: File, mime: String): Uri {
-        if (file.name.startsWith(".")) byPath(file, legacyDownloads())?.let { return Uri.parse(legacyUri(it)) }
+        if (file.name.startsWith(".")) byPath(file, downloadsFolder())?.let { return Uri.parse(pathUri(it)) }
         val target = insert(file, mime, MEDIA_ROOT)
         copyOrUndo(file, target) { resolver.delete(target, null, null) }
         publish(target)
@@ -215,15 +204,14 @@ class DeviceSave(private val context: Context) {
     }
 
     /**
-     * MediaStore renames a hidden name (".env" becomes "_.env"). Android 11 and later let an app write below Download by
-     * plain path, which keeps it (MediaProvider renames only what is inserted through it). Null where that does not work.
+     * MediaStore renames a hidden name (".env" becomes "_.env"). An app may write below Download by plain path, which
+     * keeps it (MediaProvider renames only what is inserted through it). Null where that does not work.
      */
     private fun byPath(file: File, parent: File): File? {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return null
         parent.mkdirs()
         val target = File(parent, freeName(parent, fat(file.name)))
         return try {
-            note(legacyUri(target))
+            note(pathUri(target))
             file.copyTo(target)
         } catch (e: IOException) {
             target.delete()
@@ -232,7 +220,6 @@ class DeviceSave(private val context: Context) {
     }
 
     /** A pending row, which other apps do not see until [publish]; one left by a kill expires by itself. */
-    @RequiresApi(Build.VERSION_CODES.Q)
     private fun insert(file: File, mime: String, into: String): Uri {
         val values = ContentValues().apply {
             put(MediaStore.Downloads.DISPLAY_NAME, file.name)
@@ -244,7 +231,6 @@ class DeviceSave(private val context: Context) {
             ?: throw SaveError(noRoom(file.name))
     }
 
-    @RequiresApi(Build.VERSION_CODES.Q)
     private fun publish(target: Uri) {
         resolver.update(target, ContentValues().apply { put(MediaStore.Downloads.IS_PENDING, 0) }, null, null)
     }
@@ -253,23 +239,20 @@ class DeviceSave(private val context: Context) {
     private class Made(val uri: Uri, val path: String, val file: File, val kept: String?)
 
     /** MediaStore has files only: folders come from their paths, and empty ones are made by path afterwards. */
-    @RequiresApi(Build.VERSION_CODES.Q)
     private fun treeToDownloads(name: String, source: List<Pair<String, File>>, taken: Set<String>): Tree {
-        // Android 10 cannot keep a hidden name: the folder goes by the one MediaStore would give it.
-        val wanted = if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R && name.startsWith(".")) "_$name" else name
         val used = taken + namesInDownloads()
         // MediaStore does not show another app's files, nor this app's from before a reinstall: their folder is not ours to fill.
-        val top = freeFolderName(fat(wanted)) { it.lowercase() in used || File(legacyDownloads(), it).exists() }
-        val root = File(legacyDownloads(), top)
+        val top = freeFolderName(fat(name)) { it.lowercase() in used || File(downloadsFolder(), it).exists() }
+        val root = File(downloadsFolder(), top)
         val made = mutableListOf<Made>()
         try {
-            note(legacyUri(root), folder = true)
+            note(pathUri(root), folder = true)
             for ((path, file) in source) {
                 if (file.isDirectory) continue
                 val hidden = "$top/$path".split('/').any { it.startsWith(".") }
                 val plain = if (hidden) byPath(file, File(root, fat(path)).parentFile!!) else null
                 if (plain != null) {
-                    made += Made(Uri.parse(legacyUri(plain)), path, file, plain.relativeTo(root).invariantSeparatorsPath)
+                    made += Made(Uri.parse(pathUri(plain)), path, file, plain.relativeTo(root).invariantSeparatorsPath)
                 } else {
                     val into = listOf(MEDIA_ROOT, top, path.substringBeforeLast('/', "")).filter { it.isNotEmpty() }.joinToString("/")
                     val target = insert(file, mimeOf(file), into)
@@ -295,15 +278,14 @@ class DeviceSave(private val context: Context) {
             }
             SavedChild(actual, it.uri.toString(), it.file.length(), mimeOf(it.file))
         }
-        // Android 11 and later let an app make folders below Download by path; Android 10 refuses, and they are left out.
-        val dir = File(legacyDownloads(), stored).apply { mkdirs() }
+        // An app may make folders below Download by path.
+        val dir = File(downloadsFolder(), stored).apply { mkdirs() }
         val empty = source.filter { it.second.isDirectory && it.second.list().isNullOrEmpty() }.map { fat(it.first) }
             .filter { File(dir, it).run { mkdirs() || isDirectory } }.map { SavedChild(it, "", 0, Document.MIME_TYPE_DIR) }
         return Tree(stored, "", children + empty)
     }
 
     /** A row's folder and name. */
-    @RequiresApi(Build.VERSION_CODES.Q)
     private fun whereIs(row: Uri): Pair<String, String>? = runCatching {
         resolver.query(row, arrayOf(MediaStore.Downloads.RELATIVE_PATH, MediaStore.Downloads.DISPLAY_NAME), null, null, null)?.use {
             if (it.moveToFirst() && !it.isNull(0) && !it.isNull(1)) it.getString(0) to it.getString(1) else null
@@ -311,7 +293,6 @@ class DeviceSave(private val context: Context) {
     }.getOrNull()
 
     /** What this app already has directly in Downloads/Paperboat, in lower case. Android hides other apps' files. */
-    @RequiresApi(Build.VERSION_CODES.Q)
     private fun namesInDownloads(): Set<String> = runCatching {
         val columns = arrayOf(MediaStore.Downloads.RELATIVE_PATH, MediaStore.Downloads.DISPLAY_NAME)
         val inside = "${MediaStore.Downloads.RELATIVE_PATH} LIKE ?"
@@ -325,77 +306,11 @@ class DeviceSave(private val context: Context) {
         }.orEmpty()
     }.getOrDefault(emptySet())
 
-    @Suppress("DEPRECATION")
-    private fun legacyDownloads() = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), "Paperboat")
+    private fun downloadsFolder() = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), "Paperboat")
 
-    private fun legacyFile(copy: Uri) = File(legacyDownloads(), copy.pathSegments.drop(1).joinToString("/"))
+    private fun downloadsFile(copy: Uri) = File(downloadsFolder(), copy.pathSegments.drop(1).joinToString("/"))
 
-    private fun legacyUri(file: File) = FileProvider.getUriForFile(context, authority(context), file).toString()
-
-    /** What a failed write to the public Downloads folder means. */
-    private fun legacyError(e: Exception, source: File?) = when {
-        e is SaveError -> e
-        source != null && !source.exists() -> SaveError(GONE)
-        e is SecurityException || e is FileNotFoundException -> SaveError(NO_PERMISSION, SavedFiles.FIX_STORAGE)
-        else -> SaveError(noRoom(source?.name ?: "the folder"))
-    }
-
-    private fun treeToLegacyDownloads(name: String, source: List<Pair<String, File>>, taken: Set<String>): Tree {
-        val dir = legacyDownloads()
-        return synchronized(DeviceSave::class.java) {
-            val made = mutableListOf<File>()
-            var current: File? = null
-            fun newFolder(target: File) {
-                if (!target.mkdir()) throw FileNotFoundException(target.path)
-                made += target
-                note(legacyUri(target), folder = true)
-            }
-            try {
-                dir.mkdirs()
-                val root = File(dir, freeFolderName(fat(name)) { it.lowercase() in taken || File(dir, it).exists() })
-                newFolder(root)
-                val folders = hashMapOf("" to root) // by the path in the app
-                val children = source.map { (path, file) ->
-                    current = file
-                    val parent = folders.getValue(path.substringBeforeLast('/', ""))
-                    if (file.isDirectory) {
-                        val target = File(parent, freeFolderName(fat(file.name)) { File(parent, it).exists() })
-                        newFolder(target)
-                        folders[path] = target
-                        SavedChild(target.relativeTo(root).invariantSeparatorsPath, legacyUri(target), 0, Document.MIME_TYPE_DIR)
-                    } else {
-                        val target = File(parent, freeName(parent, fat(file.name)))
-                        made += target
-                        note(legacyUri(target))
-                        file.copyTo(target)
-                        SavedChild(target.relativeTo(root).invariantSeparatorsPath, legacyUri(target), target.length(), mimeOf(file))
-                    }
-                }
-                Tree(root.name, legacyUri(root), children)
-            } catch (e: Exception) {
-                made.asReversed().forEach { it.delete() }
-                throw legacyError(e, current)
-            }
-        }
-    }
-
-    /** Android 8 and 9: the public Downloads folder, with WRITE_EXTERNAL_STORAGE (the Inbox asks for it: FIX_STORAGE). */
-    private fun toLegacyDownloads(file: File): Uri {
-        val dir = legacyDownloads()
-        // One at a time: two saves of one name must not pick the same free name and delete each other's copy.
-        synchronized(DeviceSave::class.java) {
-            dir.mkdirs()
-            val target = File(dir, freeName(dir, file.name))
-            try {
-                note(legacyUri(target))
-                file.copyTo(target)
-            } catch (e: Exception) {
-                target.delete()
-                throw legacyError(e, file)
-            }
-            return FileProvider.getUriForFile(context, authority(context), target)
-        }
-    }
+    private fun pathUri(file: File) = FileProvider.getUriForFile(context, authority(context), file).toString()
 
     /** A half-written copy is removed, so a failed save never leaves a broken file behind. */
     private fun copyOrUndo(file: File, target: Uri, undo: () -> Unit) {
@@ -435,7 +350,6 @@ class DeviceSave(private val context: Context) {
         const val DOWNLOADS_LABEL = "Downloads/Paperboat"
         private val MEDIA_ROOT = "${Environment.DIRECTORY_DOWNLOADS}/Paperboat"
         const val GONE = "This file is no longer in the Inbox."
-        const val NO_PERMISSION = "Android does not let Paperboat save to Downloads yet. Allow access to storage."
 
         fun authority(context: Context) = "${context.packageName}.files"
 

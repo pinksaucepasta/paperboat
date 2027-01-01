@@ -216,7 +216,7 @@ abstract class Core {
   Future<void> shareLink(String text);
   Future<void> inboxDelete(String id);
 
-  /// Tries again to save the received files that are still only in the app; Android 8-9 first ask for storage.
+  /// Tries again to save the received files that are still only in the app.
   Future<void> inboxSaveAgain();
 
   /// The newest files in a machine's Inbox; [q] narrows by name. Throws `machine_offline`, `machine_unavailable` (connected, no route) or `machine_update_required`.

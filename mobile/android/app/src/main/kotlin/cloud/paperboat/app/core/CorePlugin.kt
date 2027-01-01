@@ -9,7 +9,6 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.net.VpnService
 import android.os.Build
-import android.os.Environment
 import android.provider.MediaStore
 import android.provider.Settings
 import cloud.paperboat.app.notify.FilesOpenActivity
@@ -91,8 +90,6 @@ class CorePlugin(private val activity: Activity, engine: FlutterEngine) : Method
         when (call.method) {
             "files.pick" -> pick(result, args["source"] as? String ?: "files")
             "files.chooseSaveFolder" -> chooseFolder(result)
-            // Android 8-9 need the storage permission for Downloads.
-            "inbox.saveAgain", "ca.save" -> withStorage { pool.execute { run(call.method, args, result) } }
             "screen.protect" -> {
                 val key = args["key"] as? String
                 if (key.isNullOrEmpty() || !screen.set(key, args["level"] as? String ?: "")) {
@@ -343,15 +340,6 @@ class CorePlugin(private val activity: Activity, engine: FlutterEngine) : Method
         }
     }
 
-    /** Android 8 and 9 need the storage permission to write to Downloads; later versions use MediaStore without it. */
-    private fun withStorage(then: () -> Unit) {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q &&
-            activity.checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED
-        ) {
-            ask(Manifest.permission.WRITE_EXTERNAL_STORAGE, REQUEST_STORAGE, then)
-        } else then()
-    }
-
     /** Asks for [permission] once for everything waiting on it; each waiter carries on whatever the answer. */
     private fun ask(permission: String, requestCode: Int, then: () -> Unit) {
         val waiting = afterPermission.getOrPut(requestCode) { mutableListOf() }
@@ -419,7 +407,7 @@ class CorePlugin(private val activity: Activity, engine: FlutterEngine) : Method
         } else then()
     }
 
-    /** The answer to a permission question, whatever it was: carry on (turning the VPN on, saving a file). */
+    /** The answer to a permission question, whatever it was: carry on (turning the VPN on). */
     fun onPermissionResult(requestCode: Int): Boolean {
         val waiting = afterPermission.remove(requestCode) ?: return false
         waiting.forEach { it() }
@@ -570,7 +558,6 @@ class CorePlugin(private val activity: Activity, engine: FlutterEngine) : Method
         const val REQUEST_PICK = 4101
         const val REQUEST_VPN = 4102
         const val REQUEST_NOTIFICATIONS = 4103
-        const val REQUEST_STORAGE = 4104
         const val NO_HOLD = -1
         const val REQUEST_FOLDER = 4105
         const val ERROR_NOT_STARTED = AccountSteps.NOT_STARTED
