@@ -9,6 +9,8 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"path/filepath"
+	"strings"
 	"sync"
 	"syscall"
 	"time"
@@ -16,14 +18,61 @@ import (
 	"github.com/pinksaucepasta/paperboat/shared/safego"
 )
 
-// output puts the part's name in front of every line and keeps the lines of the parts whole.
+// The parts write to .dev/dev.log (make dev-logs). The terminal shows what make dev itself says, and the end of a part that ended.
+var record struct {
+	sync.Mutex
+	path string
+	file *os.File // nil until openLog
+	size int64
+}
+
+// maxLog is when dev.log starts anew; the one before stays as dev.log.old.
+const maxLog = 20 << 20
+
+func logPath(dir string) string { return filepath.Join(dir, "dev.log") }
+
+// openLog starts an empty log, in place of the last run's.
+func openLog(dir string) error {
+	record.Lock()
+	defer record.Unlock()
+	record.path = logPath(dir)
+	return renewLog()
+}
+
+func renewLog() (err error) {
+	record.file, err = os.OpenFile(record.path, os.O_CREATE|os.O_WRONLY|os.O_APPEND|os.O_TRUNC, 0o600)
+	record.size = 0
+	return err
+}
+
+// logLine writes one whole line with its part's name in front.
+func logLine(name string, line []byte) {
+	record.Lock()
+	defer record.Unlock()
+	if record.file == nil {
+		return
+	}
+	if record.size > maxLog {
+		_ = record.file.Close()
+		if os.Rename(record.path, record.path+".old") != nil || renewLog() != nil {
+			record.file = nil
+			return
+		}
+	}
+	n, _ := fmt.Fprintf(record.file, "%-8s | %s\n", name, line)
+	record.size += int64(n)
+}
+
+// output is what one part writes.
 type output struct {
 	mu   sync.Mutex
 	name string
 	rest []byte
+	last [][]byte
 }
 
-var terminal sync.Mutex
+// lastLines is how many of a part's lines the terminal shows when it ended.
+const lastLines = 8
 
 func (o *output) Write(p []byte) (int, error) {
 	o.mu.Lock()
@@ -34,15 +83,39 @@ func (o *output) Write(p []byte) (int, error) {
 		if !found {
 			return len(p), nil
 		}
-		terminal.Lock()
-		fmt.Printf("%-8s | %s\n", o.name, line)
-		terminal.Unlock()
+		logLine(o.name, line)
+		o.last = append(o.last, bytes.Clone(line))
+		o.last = o.last[max(0, len(o.last)-lastLines):]
 		o.rest = rest
 	}
 }
 
+// end is the last lines, once.
+func (o *output) end() string {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	lines := bytes.Join(o.last, []byte("\n"))
+	o.last = nil
+	if len(lines) == 0 {
+		return ""
+	}
+	return ":\n" + string(lines)
+}
+
+var terminal sync.Mutex
+
+// say tells the terminal, and the log, what make dev does ("dev") or what became of a part.
 func say(name, format string, values ...any) {
-	fmt.Fprintf(&output{name: name}, format+"\n", values...)
+	text := fmt.Sprintf(format, values...)
+	for line := range strings.SplitSeq(text, "\n") {
+		logLine(name, []byte(line))
+	}
+	if name != "dev" {
+		text = name + ": " + text
+	}
+	terminal.Lock()
+	defer terminal.Unlock()
+	fmt.Println("  " + strings.ReplaceAll(text, "\n", "\n    "))
 }
 
 // part is one running program. It is started again when it ends by itself, with growing pauses.
@@ -103,7 +176,7 @@ func (p *part) run(ctx context.Context) {
 		if time.Since(began) > time.Minute {
 			pause = time.Second
 		}
-		fmt.Fprintf(out, "ended (%v), starting again in %s\n", err, pause)
+		say(p.name, "ended (%v), starting again in %s%s", err, pause, out.end())
 		select {
 		case <-ctx.Done():
 		case <-p.again:
@@ -131,7 +204,7 @@ func await(ctx context.Context, bound time.Duration, what string, try func() err
 			return nil
 		}
 		if time.Now().After(deadline) {
-			return fmt.Errorf("%s: not within %s: %w", what, bound, err)
+			return fmt.Errorf("%s: not within %s: %w (make dev-logs says more)", what, bound, err)
 		}
 		select {
 		case <-ctx.Done():

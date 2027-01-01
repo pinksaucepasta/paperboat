@@ -67,6 +67,9 @@ func up(ctx context.Context, root, dir string, built bool) error {
 		return err
 	}
 	defer lock.Close()
+	if err := openLog(dir); err != nil {
+		return err
+	}
 	found, err := load(ctx, root, dir)
 	if err != nil {
 		return err
@@ -84,6 +87,7 @@ func up(ctx context.Context, root, dir string, built bool) error {
 	if err := s.openWay(ctx); err != nil {
 		return stopped(ctx, err)
 	}
+	say("dev", "starting the database, the server and the services")
 	server, err := s.startServer(ctx)
 	if err != nil {
 		return stopped(ctx, err)
@@ -95,6 +99,7 @@ func up(ctx context.Context, root, dir string, built bool) error {
 	if err := s.proxy(ctx); err != nil {
 		return err
 	}
+	say("dev", "starting the console, the admin panel and the node")
 	if err := s.startPages(ctx); err != nil {
 		return err
 	}
@@ -114,7 +119,9 @@ func up(ctx context.Context, root, dir string, built bool) error {
 	if err != nil {
 		return stopped(ctx, err)
 	}
-	s.welcome(a, time.Since(began))
+	if err := s.welcome(a, time.Since(began)); err != nil {
+		return err
+	}
 	if s.built {
 		<-ctx.Done()
 	} else {
@@ -388,11 +395,45 @@ func kept(file string) (string, error) {
 	return string(raw), err
 }
 
-func (s *stack) welcome(a accounts, took time.Duration) {
+func infoPath(dir string) string { return filepath.Join(dir, "info.txt") }
+
+// welcome prints what is needed to sign in, and keeps the rest for make dev-info.
+func (s *stack) welcome(a accounts, took time.Duration) error {
+	info, err := s.info(a)
+	if err != nil {
+		return err
+	}
+	if err := os.WriteFile(infoPath(s.dir), []byte(info), 0o600); err != nil {
+		return err
+	}
 	code, err := a.code()
 	if err != nil {
-		code = err.Error()
+		return err
 	}
+	text := []string{"", fmt.Sprintf("Paperboat runs (%s)", took.Round(time.Second)), "",
+		"  Console       " + s.console(),
+		"  Admin panel   " + s.admin(),
+		"  Email         " + a.AdminEmail,
+		"  Password      " + a.AdminPassword,
+		"  Code          " + code, ""}
+	if !s.docker {
+		text = append(text, "  "+noDocker, "")
+	}
+	text = append(text,
+		"  make dev-code   the next code",
+		"  make dev-info   other addresses and accounts, join a computer or phone",
+		"  make dev-logs   what the parts write", "",
+		"Ctrl+C stops it; the data stays.", "")
+	terminal.Lock()
+	defer terminal.Unlock()
+	fmt.Println(strings.Join(text, "\n"))
+	return nil
+}
+
+const noDocker = "Docker does not answer: this Paperboat has no file storage and no error tracker."
+
+// info is everything there is to know about this Paperboat, by what one looks for.
+func (s *stack) info(a accounts) (string, error) {
 	pb := s.bin("pb")
 	inContainer := pb
 	if runtime.GOOS != "linux" {
@@ -403,40 +444,54 @@ func (s *stack) welcome(a accounts, took time.Duration) {
 	if s.publicCertificates() {
 		trust = "-v /etc/ssl/certs:/etc/ssl/certs:ro"
 	}
-	text := []string{"", fmt.Sprintf("Paperboat runs (%s). Ctrl+C stops it; the data stays.", took.Round(time.Second)), "",
-		"  Console      " + s.console(), "  Admin panel  " + s.admin(), "  API          " + s.api()}
-	if s.docker {
-		text = append(text, "  Errors       https://"+s.name("errors")+"  (GlitchTip)", "  Files        https://"+s.name("s3")+"  (Garage; its keys are in "+filepath.Join(s.servicesDir(), "storage", "keys.env")+")")
-	} else {
-		text = append(text, "  Docker does not answer: this Paperboat has no file storage and no error tracker.")
-	}
-	text = append(text, "",
-		fmt.Sprintf("  Admin        %s   password %s   authenticator code %s (make dev-code prints the next)", a.AdminEmail, a.AdminPassword, code),
-		fmt.Sprintf("  Member       %s   password %s", a.MemberEmail, a.MemberPassword))
-	if password, err := kept(filepath.Join(s.dir, "tracker-password")); err == nil && s.docker {
-		text = append(text, fmt.Sprintf("  Errors       %s   password %s", adminEmail, password))
-	}
-	text = append(text, "",
-		"  Join a container of this computer:",
-		fmt.Sprintf("    docker run -it --hostname box --add-host %[1]s:%[2]s --add-host %[3]s:%[2]s -v %[4]s:/opt/pb:ro %[5]s ubuntu:24.04 bash -c '/opt/pb install && pb login; exec bash'", s.name("api"), s.address, s.name("s3"), inContainer, trust))
-	if s.local() {
-		text = append(text, "", "  With .localhost names no other computer and no phone can reach this Paperboat: set PAPERBOAT_DEV_DOMAIN for that (README.md).",
-			"  Tunnel links and browser terminals are https: your browser warns until it trusts "+authority+".",
-			fmt.Sprintf("  TCP and UDP tunnels answer at %s, not at their .localhost name, on Linux.", s.address))
-	} else {
-		text = append(text, "", "  Join another computer: copy "+pb+" to it (built for this kind of computer), then: ./pb install && pb login",
-			"  Join a phone: on the app's sign-in page choose the server "+s.api())
-		if !s.publicCertificates() {
-			text = append(text, "  Every browser, computer and phone must first trust "+authority+". With the key of your DNS company nothing has to (README.md).")
+	var text []string
+	section := func(title string, lines ...string) {
+		text = append(text, title)
+		for _, line := range lines {
+			text = append(text, "  "+line)
 		}
+		text = append(text, "")
+	}
+	row := func(name, value string) string { return fmt.Sprintf("%-15s%s", name, value) }
+	account := func(name, email, password string) string { return row(name, fmt.Sprintf("%-22s%s", email, password)) }
+
+	addresses := []string{row("Console", s.console()), row("Admin panel", s.admin()), row("API", s.api())}
+	people := []string{account("Admin", a.AdminEmail, a.AdminPassword), account("Team member", a.MemberEmail, a.MemberPassword)}
+	if s.docker {
+		password, err := kept(filepath.Join(s.dir, "tracker-password"))
+		if err != nil {
+			return "", err
+		}
+		addresses = append(addresses, row("Error tracker", "https://"+s.name("errors")), row("File storage", "https://"+s.name("s3")),
+			row("", "keys in "+filepath.Join(s.servicesDir(), "storage", "keys.env")))
+		people = append(people, account("Error tracker", adminEmail, password))
+	} else {
+		addresses = append(addresses, noDocker)
+	}
+	section("Addresses", addresses...)
+	section("Accounts (email, password)", append(people, "The admin also needs a code: make dev-code")...)
+	if !s.local() {
+		section("Join a computer ("+runtime.GOOS+", "+runtime.GOARCH+")", "Copy "+pb+" to it, then:", "./pb install && pb login")
+		section("Join a phone", "On the app's sign-in page choose the server "+s.api())
+	}
+	section("Join a container of this computer",
+		fmt.Sprintf("docker run -it --hostname box --add-host %[1]s:%[2]s --add-host %[3]s:%[2]s -v %[4]s:/opt/pb:ro %[5]s ubuntu:24.04 bash -c '/opt/pb install && pb login; exec bash'", s.name("api"), s.address, s.name("s3"), inContainer, trust))
+	var notes []string
+	if s.local() {
+		notes = append(notes, "No other computer and no phone can reach .localhost names: set PAPERBOAT_DEV_DOMAIN for that (README.md).",
+			"Tunnel links and browser terminals are https: your browser warns until it trusts "+authority+".",
+			fmt.Sprintf("On Linux, TCP and UDP tunnels answer at %s, not at their .localhost name.", s.address))
+	} else if !s.publicCertificates() {
+		notes = append(notes, "Every browser, computer and phone must first trust "+authority+".", "With the key of your DNS company nothing has to (README.md).")
 	}
 	if s.behind.IsValid() {
-		text = append(text, "", fmt.Sprintf("  %s is not an address of this computer: Paperboat takes it as the public one in front of %s. If other computers", s.address, s.behind),
-			"  do not get through, that is not so, or the cloud's firewall is closed (README.md names the ports).")
+		notes = append(notes, fmt.Sprintf("%s is not an address of this computer: Paperboat takes it as the public one in front of %s.", s.address, s.behind),
+			"If other computers do not get through, that is not so, or the cloud's firewall is closed (README.md names the ports).")
 	}
-	terminal.Lock()
-	defer terminal.Unlock()
-	fmt.Println(strings.Join(append(text, ""), "\n"))
+	if len(notes) > 0 {
+		section("Good to know", notes...)
+	}
+	return strings.Join(text, "\n"), nil
 }
 
 // accounts is who can sign in, and the node, as .dev/accounts.json keeps them.

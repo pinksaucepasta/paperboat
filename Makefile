@@ -1,4 +1,4 @@
-.PHONY: build test smoke gate hooks dev start dev-code dev-reset
+.PHONY: build test smoke gate hooks dev start dev-info dev-logs dev-code dev-reset
 
 # Linux host binaries in ignored .build/. Cross-platform device builds: see AGENTS.md.
 build:
@@ -23,6 +23,15 @@ dev:
 # The same without development mode: console and admin panel are built, nothing is watched. Again: rebuilds what changed and restarts.
 start:
 	@$(DEV) start
+
+# Addresses, accounts and how to join a computer, as of the last start.
+dev-info:
+	@$(DEV) info
+
+# What the parts write, as it comes; PART=server (console, admin, node, services, database) shows one.
+dev-logs:
+	@test -f .dev/dev.log || { echo "There is no log yet: run make dev or make start first."; exit 1; }
+	@tail -n 100 -F .dev/dev.log | grep --line-buffered '^$(PART)'
 
 # The admin's authenticator code now.
 dev-code:

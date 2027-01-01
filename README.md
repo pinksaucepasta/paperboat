@@ -57,11 +57,13 @@ left out. It needs Go, [Bun](https://bun.sh) and Docker, on Linux, macOS or in W
 make dev          # Ctrl+C stops it and keeps the data
 make start        # the same without development mode
 make dev-code     # the admin's authenticator code now
+make dev-info     # all addresses and accounts, how to join a computer, phone or container
+make dev-logs     # what the parts write; PART=server shows one
 make dev-reset    # delete the data and start over
 ```
 
-It prints the addresses, the passwords of an admin and a team member and of the error tracker (made for this checkout), and the
-command that joins a container. A change to console or admin panel shows in the open page; a change to a Go part
+It prints where to sign in and with what; `make dev-info` has the rest. The passwords are made for this checkout. What the parts
+write is in `.dev/dev.log`; a part that ends by itself shows its last lines in the terminal. A change to console or admin panel shows in the open page; a change to a Go part
 rebuilds and restarts that part, and an error leaves the running one alone. Everything is in `.dev/`, except what Next.js and
 `bun install` write.
 
@@ -89,7 +91,7 @@ two runs at a time.
 - **A cloud server** (Linux) works the same way with its public address in the DNS record, also when the cloud keeps that address
   in front of the server. Open TCP 80, 443, 7272, 7274 and 7277 and UDP 443, 7273, 7274 and 7275 in the cloud's firewall and the
   server's own, and 10000-59999 for TCP and UDP tunnels. The sign-in pages and the API are then on the internet, so use
-  `make start` there and keep the printed passwords to yourself. While it runs, two `iptables` rules lead the public address back to the server.
+  `make start` there and keep the passwords to yourself. While it runs, two `iptables` rules lead the public address back to the server.
 - **Join a computer**: copy `.dev/bin/pb` to it, then `./pb install && pb login`. On a computer that already has `pb`, use the
   container command instead: only one `pb` runs on a computer.
 

@@ -3,6 +3,7 @@ package main
 import (
 	"bufio"
 	"errors"
+	"fmt"
 	"io"
 	"net"
 	"net/netip"
@@ -279,5 +280,35 @@ func TestPartsHere(t *testing.T) {
 	bare := &settings{database: "postgres://elsewhere"}
 	if got := strings.Join(bare.partsHere(), " "); got != "server console admin watcher" {
 		t.Error(got)
+	}
+}
+
+// The log has every line with its part's name; the terminal gets a part's last lines once, when it ended.
+func TestPartsWriteToTheLog(t *testing.T) {
+	dir := t.TempDir()
+	if err := openLog(dir); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = record.file.Close(); record.file = nil })
+	part := &output{name: "node"}
+	for i := range lastLines + 1 {
+		fmt.Fprintf(part, "line %d\nhalf", i)
+		fmt.Fprint(part, " a line\n")
+	}
+	raw, err := os.ReadFile(logPath(dir))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Count(string(raw), "node     | half a line\n"); got != lastLines+1 {
+		t.Fatalf("%d whole lines in the log:\n%s", got, raw)
+	}
+	if end := part.end(); strings.Count(end, "\n") != lastLines || !strings.HasSuffix(end, "half a line") || part.end() != "" {
+		t.Fatalf("the last lines: %q", end)
+	}
+
+	record.size = maxLog + 1
+	fmt.Fprintln(part, "new")
+	if raw, err = os.ReadFile(logPath(dir)); err != nil || string(raw) != "node     | new\n" {
+		t.Fatalf("a full log does not start anew: %v, %q", err, raw)
 	}
 }

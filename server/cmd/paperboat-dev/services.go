@@ -70,10 +70,11 @@ func (s *stack) startServices(ctx context.Context) error {
 			return fmt.Errorf("the error tracker's database: %w", err)
 		}
 		cmd := s.servicesCommand(ctx, "settings", "PAPERBOAT_DEV_TRACKER_DATABASE="+connection)
-		cmd.Stderr = os.Stderr
+		said := &output{name: "services"}
+		cmd.Stderr = said
 		out, err := cmd.Output()
 		if err != nil {
-			return fmt.Errorf("prepare the file storage and the error tracker: %w", err)
+			return fmt.Errorf("prepare the file storage and the error tracker: %w%s", err, said.end())
 		}
 		if err := json.Unmarshal(out, &s.use); err != nil {
 			return err

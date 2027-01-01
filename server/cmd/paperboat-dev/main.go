@@ -39,7 +39,7 @@ func run(args []string) error {
 	ctx, stop := signal.NotifyContext(context.Background(), ends...)
 	defer stop()
 	if len(args) != 1 {
-		return errors.New("usage: paperboat-dev up|start|code|reset (make dev, make start, make dev-code, make dev-reset)")
+		return errors.New("usage: paperboat-dev up|start|info|code|reset (make dev, make start, make dev-info, make dev-code, make dev-reset)")
 	}
 	if args[0] == "server" { // started by up
 		return runServer(ctx)
@@ -54,6 +54,13 @@ func run(args []string) error {
 		return up(ctx, root, dir, false)
 	case "start":
 		return up(ctx, root, dir, true)
+	case "info":
+		raw, err := os.ReadFile(infoPath(dir))
+		if err != nil {
+			return errors.New("there is nothing to tell yet: run make dev or make start first")
+		}
+		fmt.Print(string(raw))
+		return nil
 	case "code":
 		a, err := readAccounts(dir)
 		if err != nil {

@@ -5,9 +5,9 @@
 # end the run: the steps after it still say what they find.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-root=$PWD log=$PWD/.dev-check.log box=dev-check-box second=dev-check-second third=dev-check-third pid="" failed=""
+root=$PWD log=$PWD/.dev-check.log parts=$PWD/.dev/dev.log box=dev-check-box second=dev-check-second third=dev-check-third pid="" failed=""
 browser() { node tools/dev-check.mjs "$@"; }
-fail() { echo "DEV CHECK FAILED: $*" >&2; grep '^server ' "$log" | grep -E 'WARN|ERROR' | tail -n 20 >&2; tail -n 60 "$log" >&2; exit 1; }
+fail() { echo "DEV CHECK FAILED: $*" >&2; grep '^server ' "$parts" | grep -E 'WARN|ERROR' | tail -n 20 >&2; tail -n 60 "$parts" "$log" >&2; exit 1; }
 cleanup() {
   git checkout -q -- server/internal/httpapi/operator_auth_handlers.go packages/ui/components/sign-in-form.tsx
   docker rm -f "$box" "$second" "$third" >/dev/null 2>&1 || true
@@ -28,7 +28,7 @@ box_state() { # what the container's ($1, or the first one's) Paperboat says of 
 join_box() { # container, name: a new container pairs with the owner's account
   local add_host s3
   browser token >.dev/check-token || fail "no enrollment token"
-  add_host=$(grep -o 'api.localhost:[0-9.]* ' "$log" | head -n1)
+  add_host=$(grep -o 'api.localhost:[0-9.]* ' .dev/info.txt | head -n1)
   s3=s3.${add_host#api.}
   docker run -d --name "$1" --hostname "$2" --add-host "${add_host% }" --add-host "${s3% }" -v "$root/.dev/bin/pb:/opt/pb:ro" -v "$root/.dev/certificates/ca.pem:/opt/ca.pem:ro" \
     -v "$root/.dev/check-token:/opt/token:ro" -e SSL_CERT_FILE=/opt/ca.pem python:3.13-slim sleep infinity >/dev/null || fail "no container"
@@ -94,7 +94,10 @@ kill "$blocker"; wait "$blocker" 2>/dev/null || true
 
 step "first start"
 start "first start"
-sed -n '/Paperboat runs/,$p' "$log" | sed 's/password [^ ]*/password .../'
+sed -E 's/(Password +).*/\1.../' "$log"
+[ "$(wc -l <"$log")" -le 40 ] || fail "the first start says too much"
+make dev-info | sed -E 's/(@[^ ]+ +).*/\1.../'
+make dev-info | grep -q '^Accounts' || fail "make dev-info has no accounts"
 unchanged dev
 
 step "sign in to the console and the admin panel"
@@ -133,13 +136,13 @@ if docker version >/dev/null 2>&1; then
   tracker_sql() { docker exec "$(docker ps --format '{{.Names}}' | grep 'paperboat-dev-.*-database')" psql -U postgres -Atc "$1" paperboat_glitchtip; }
   tracker_sql "update organizations_ext_organization set is_accepting_events=false" >/dev/null
   accepts() { [ "$(tracker_sql 'select bool_and(is_accepting_events) from organizations_ext_organization')" = t ]; }
-  until_true 150 accepts || fail "nothing holds the error tracker to its limits: $(grep 'error tracker has a problem' "$log")"
+  until_true 150 accepts || fail "nothing holds the error tracker to its limits: $(grep 'error tracker has a problem' "$parts")"
   echo "the error tracker is held to its limits"
 else
   grep -q 'no file storage and no error tracker' "$log" || fail "make dev does not say what is missing without Docker"
   browser services || fail "watcher"
 fi
-until_true 60 grep -q 'services .*there is no mail server' "$log" || fail "the watcher does not say that it cannot mail"
+until_true 60 grep -q 'services .*there is no mail server' "$parts" || fail "the watcher does not say that it cannot mail"
 ) || failed=1
 
 changed() { answer | grep -q 'CHANGED panel'; }
@@ -182,7 +185,7 @@ step "make start again takes the place of the one that runs and builds only what
 before=$pid
 start "make start, again" start
 wait "$before" || fail "the first make start ended with an error"
-! grep -E '^(console|admin) .*built in' "$log" || { echo "DEV CHECK FAILED: pages without a change were built again"; failed=1; }
+! grep -E '(console|admin): built in' "$log" || { echo "DEV CHECK FAILED: pages without a change were built again"; failed=1; }
 ( browser again || fail "the data is gone" ) || failed=1
 
 step "back to make dev with the data"
