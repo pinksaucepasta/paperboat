@@ -639,8 +639,8 @@ Leftover checks run in every cell as always, so they are in the combined report 
 
 ## G-31: a recording opened from a machine tab, and the team recording smokes
 
-The browser part is as before: a console terminal on the cell's Linux host is recorded after the vault is created, and the machine's
-Recordings tab and `/recordings/<id>` play it the same way (locked, a wrong password refused, then the recorded output).
+The browser part is as before: a console terminal on the cell's Linux host is recorded after the vault is created, and the Recordings view of the machine's
+Terminals tab and `/recordings/<id>` play it the same way (locked, a wrong password refused, then the recorded output).
 
 After that the row makes a paid team with a member (`teams.create_with_member`, Stripe sandbox), shares the host with it, granting the
 terminal to all members (the share is ended in cleanup), and wraps two tools/device-smoke scripts unchanged, in this order:

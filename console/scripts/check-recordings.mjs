@@ -84,7 +84,7 @@ try {
         pager ?? "one page",
       )
       const first = rows[0]
-      await page.goto(`${origin}/machines/${encodeURIComponent(first.machine_id)}/recordings`, {
+      await page.goto(`${origin}/machines/${encodeURIComponent(first.machine_id)}/terminals?view=recordings`, {
         waitUntil: "networkidle",
         timeout: 120000,
       })

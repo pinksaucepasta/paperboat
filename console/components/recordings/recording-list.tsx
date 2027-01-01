@@ -40,7 +40,6 @@ import { ListPager } from "@/components/list-pager"
 import { useListScope } from "@/components/list-scope"
 import { ListToolbar, useUrlFilter } from "@/components/list-toolbar"
 import { LoadError } from "@/components/load-error"
-import { useCurrentMachine } from "@/components/machine-shell"
 import { useRecordingKeyActions } from "@/components/recordings/recording-access"
 import { RenameRecordingDialog, useRecordingNames, useRecordingTitle } from "@/components/recordings/recording-names"
 import { ShareRecordingDialog } from "@/components/recordings/share-recording"
@@ -50,13 +49,15 @@ import { Button } from "@/components/button"
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
 import { Table } from "@/components/data-table"
 
-/** The machine page's Recordings tab. */
-export function MachineRecordings() {
-  return <RecordingList machine={useCurrentMachine()} />
-}
-
-/** The workspace's recordings (a team's, or your own), newest first, or one machine's (its tab, or the machine picked in the header). */
-export function RecordingList({ machine: tabMachine }: { machine?: Machine }) {
+/** The workspace's recordings (a team's, or your own), newest first, or one machine's (its page, or the machine picked in the header). */
+export function RecordingList({
+  machine: tabMachine,
+  openTerminals,
+}: {
+  machine?: Machine
+  /** Shows the Open terminals beside this view. */
+  openTerminals: () => void
+}) {
   const workspace = useWorkspace()
   const { scope, machine } = useListScope(tabMachine)
   // A machine shared into a team has recordings in both workspaces; this list has the selected one's.
@@ -129,12 +130,7 @@ export function RecordingList({ machine: tabMachine }: { machine?: Machine }) {
               )}
             </Button>
           )}
-          <Button
-            variant="outline"
-            size="lg"
-            nativeButton={false}
-            render={<Link href={machine ? `/machines/${encodeURIComponent(machine.id)}/terminals` : "/terminals"} />}
-          >
+          <Button variant="outline" size="lg" onClick={openTerminals}>
             Open terminals
           </Button>
           {personal && <CommandBlock command={`pb exec ${machine?.alias ?? "<machine>"} --record -- <command>`} />}
