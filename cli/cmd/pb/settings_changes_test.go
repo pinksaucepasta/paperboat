@@ -115,7 +115,7 @@ func TestSettingsChangeList(t *testing.T) {
 		"Shortcut added: deploy", "Shortcut changed: keep", "Shortcut removed: old",
 		"Shortcut pinned: deploy", "Shortcut unpinned: old",
 		"Default --status-bar for pb connect: off (was " + was + ")",
-		"Home item hidden: Inbox",
+		"Home item hidden: Team Inbox",
 		"Machine detail shown: id", "Machine details reordered",
 		"Tunnel panel hidden: domains",
 	}
