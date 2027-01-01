@@ -47,7 +47,9 @@ for (const [role, cookies] of Object.entries(roles)) {
     tops.push(await top())
     const ok = new Set(tops).size === 1
     if (!ok) failed++
-    console.log(`${ok ? "PASS" : "FAIL"}  ${role}, ${tags.length ? "tagged" : "untagged"}: the tabs stay  (y ${tops.join(", ")})`)
+    console.log(
+      `${ok ? "PASS" : "FAIL"}  ${role}, ${tags.length ? "tagged" : "untagged"}: the tabs stay  (y ${tops.join(", ")})`,
+    )
     await context.close()
   }
 }
