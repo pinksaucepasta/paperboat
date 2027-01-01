@@ -820,10 +820,12 @@ func actionConnectTargetInDirectory(cobraCommand *cobra.Command, c *command.Cont
 			bar.SetConnection("reconnecting")
 			bar.LoadingPersistent(notice)
 		case tunnel.ReconnectResumed:
-			if bar.SetConnection("connected") {
-				cols, rows := remoteSize()
-				_ = forceTerminalRedraw(conn, rows, cols) // the remote's size never changed: only a change makes it draw
+			resize := conn.Resize
+			if bar.SetConnection("connected") { // the remote's size never changed: only a change makes it draw
+				resize = func(rows, cols uint16) error { return forceTerminalRedraw(conn, rows, cols) }
 			}
+			cols, rows := remoteSize()
+			_ = resize(rows, cols)
 			bar.Notice(notice)
 		case tunnel.ReconnectRecovered:
 			bar.RecoverFailureFor("connection")
