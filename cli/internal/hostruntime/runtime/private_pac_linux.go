@@ -29,9 +29,16 @@ type linuxPAC struct {
 	mu     sync.Mutex
 	url    string
 	given  string // the address whose PAC the guard has
+	known  bool   // given is right: the guard may still have the PAC of a hostd before this one
+	failed bool   // the last settle failed, and was logged
+
+	loop   sync.Mutex
 	cancel context.CancelFunc
 	done   chan struct{}
 }
+
+// errWithdrawLater: the guard cannot be reached now, and may still have a PAC that is no longer wanted.
+var errWithdrawLater = errors.New("the machine guard could not be told that the exit node is off")
 
 func newPlatformPrivatePAC(stateRoot string) (privatetunnelproxy.PACConfigurator, error) {
 	if home, err := os.UserHomeDir(); err == nil {
@@ -53,29 +60,59 @@ func (p *linuxPAC) Recover(ctx context.Context) error { return p.desktop.Recover
 
 func (p *linuxPAC) Install(ctx context.Context, url string) error {
 	if err := p.desktop.Install(ctx, url); err != nil {
+		if errors.Is(err, privateproxyconfig.ErrOtherProxy) || errors.Is(err, privateproxyconfig.ErrConflict) {
+			p.mu.Lock()
+			defer p.mu.Unlock()
+			p.note(ctx, p.withdraw(ctx)) // the user's own proxy is the browsers' too
+		}
 		return err
 	}
-	return p.follow(ctx, url)
+	p.follow(ctx, url)
+	return nil
 }
 
 func (p *linuxPAC) Refresh(ctx context.Context, url string) error {
 	if err := p.desktop.Refresh(ctx, url); err != nil {
 		return err
 	}
-	return p.follow(ctx, url)
+	p.follow(ctx, url)
+	return nil
 }
 
-func (p *linuxPAC) follow(ctx context.Context, url string) error {
+// follow makes the browsers' part, which is tried again every check: the desktop's setting and the proxy work without it.
+func (p *linuxPAC) follow(ctx context.Context, url string) {
 	p.mu.Lock()
-	defer p.mu.Unlock()
 	p.url = url
+	p.note(ctx, p.settle(ctx))
+	p.mu.Unlock()
+	p.loop.Lock()
+	defer p.loop.Unlock()
 	if p.cancel == nil {
 		var loop context.Context
 		loop, p.cancel = context.WithCancel(context.WithoutCancel(ctx))
 		p.done = make(chan struct{})
 		go p.watch(loop, p.done)
 	}
-	return p.settle(ctx)
+}
+
+// note logs the first of a row of failures. Called under p.mu.
+func (p *linuxPAC) note(ctx context.Context, err error) {
+	if err != nil && !p.failed && ctx.Err() == nil {
+		slog.Warn("browsers on this desktop do not follow the exit node yet", "error", err)
+	}
+	p.failed = err != nil
+}
+
+// withdraw takes the PAC from the guard, also one a hostd before this one left. Called under p.mu.
+func (p *linuxPAC) withdraw(ctx context.Context) error {
+	if p.known && p.given == "" {
+		return nil
+	}
+	err := p.guard.Remove(ctx)
+	if err == nil {
+		p.given, p.known = "", true
+	}
+	return err
 }
 
 // settle gives the guard the PAC while only it reaches the browsers. Called under p.mu.
@@ -84,19 +121,17 @@ func (p *linuxPAC) settle(ctx context.Context) error {
 	if err != nil || !known { // logged out: as it was
 		return err
 	}
-	switch {
-	case needed && p.given != p.url:
-		if err := p.guard.Install(ctx, p.url); err != nil {
-			return err
-		}
-		p.given = p.url
-	case !needed && p.given != "":
-		if err := p.guard.Remove(ctx); err != nil {
-			return err
-		}
-		p.given = ""
+	if !needed {
+		return p.withdraw(ctx)
 	}
-	return nil
+	if p.given == p.url {
+		return nil
+	}
+	err = p.guard.Install(ctx, p.url)
+	if err == nil {
+		p.given, p.known = p.url, true
+	}
+	return err
 }
 
 func (p *linuxPAC) watch(ctx context.Context, done chan struct{}) {
@@ -104,7 +139,6 @@ func (p *linuxPAC) watch(ctx context.Context, done chan struct{}) {
 	defer close(done)
 	ticker := time.NewTicker(p.check)
 	defer ticker.Stop()
-	failed := false
 	for {
 		select {
 		case <-ctx.Done():
@@ -115,37 +149,36 @@ func (p *linuxPAC) watch(ctx context.Context, done chan struct{}) {
 		attempt, cancel := context.WithTimeout(ctx, desktopCheck)
 		err := p.settle(attempt)
 		cancel()
+		p.note(ctx, err)
 		p.mu.Unlock()
-		if err != nil && !failed && ctx.Err() == nil {
-			slog.Warn("browsers on this desktop do not follow the exit node yet", "error", err)
-		}
-		failed = err != nil
 	}
 }
 
 func (p *linuxPAC) stop() {
-	p.mu.Lock()
+	p.loop.Lock()
 	cancel, done := p.cancel, p.done
 	p.cancel = nil
-	p.mu.Unlock()
+	p.loop.Unlock()
 	if cancel != nil {
 		cancel()
 		<-done
 	}
 }
 
-// Remove always withdraws from the guard, which may still have the PAC of a hostd before this one.
 func (p *linuxPAC) Remove(ctx context.Context) error {
 	p.stop()
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	err := p.guard.Remove(ctx)
-	if err == nil {
-		p.given = ""
-	} else if p.given == "" && errors.Is(err, ErrMachineGuardUnavailable) { // no guard, so nothing to withdraw
-		err = nil
+	err := p.withdraw(ctx)
+	if errors.Is(err, ErrMachineGuardUnavailable) {
+		err = errWithdrawLater
 	}
 	return errors.Join(p.desktop.Remove(ctx), err)
+}
+
+// nothingToSet: also retried without a report.
+func nothingToSet(err error) bool {
+	return privateproxyconfig.NothingToSet(err) || privateproxyconfig.OnlyLeaf(err, errWithdrawLater)
 }
 
 // Release is for the hostd that takes over (guardPAC.Release).

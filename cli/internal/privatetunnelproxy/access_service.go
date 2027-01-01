@@ -110,7 +110,7 @@ func (s *AccessService) Start(ctx context.Context) error {
 	if err != nil {
 		// Discovery is an availability dependency, not permission to publish an
 		// invented empty route set. Keep the listener unpublished and retry below.
-		pacURL = ""
+		pacURL, recoverFirst = "", true
 		if ctx.Err() != nil {
 			cancel()
 			return errors.Join(err, ctx.Err(), context.Cause(ctx), proxy.Close())
@@ -159,7 +159,11 @@ func (s *AccessService) Shutdown(ctx context.Context) error {
 	if s.handed {
 		return proxy.Close()
 	}
-	return errors.Join(s.config.Configurator.Remove(ctx), proxy.Close())
+	err := s.config.Configurator.Remove(ctx)
+	if s.config.NoDesktop != nil && s.config.NoDesktop(err) {
+		err = nil
+	}
+	return errors.Join(err, proxy.Close())
 }
 
 // StopAccepting is the first step of a drain: the hostd that takes over needs the port and owns the system setting from

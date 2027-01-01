@@ -8,3 +8,5 @@ import (
 func newPlatformPrivatePAC(stateRoot string) (privatetunnelproxy.PACConfigurator, error) {
 	return privateproxyconfig.NewPlatformManager(stateRoot)
 }
+
+var nothingToSet = privateproxyconfig.NothingToSet

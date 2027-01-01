@@ -691,7 +691,8 @@ func TestAccessServicePutsTheSettingBackWithTheExitNodeOff(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer service.Shutdown(context.Background())
-	want := []string{"recover"}
+	want := []string{"recover", "remove"} // what a hostd before this one left
+	waitServiceCondition(t, func() bool { return reflect.DeepEqual(configurator.snapshot(), want) })
 	for range 2 {
 		for _, exit := range []string{"  return proxy;\n", ""} {
 			lan.mu.Lock()
@@ -709,6 +710,33 @@ func TestAccessServicePutsTheSettingBackWithTheExitNodeOff(t *testing.T) {
 			}
 		}
 	}
+}
+
+// A server that could not be asked at the start does not keep what a hostd before this one left.
+func TestAccessServiceWithdrawsAfterAFailedStart(t *testing.T) {
+	source, configurator := &failingOnceSource{}, &accessConfiguratorStub{}
+	service, err := NewAccessService(AccessServiceConfig{Proxy: AccessProxyConfig{Source: source}, Configurator: configurator, PollInterval: 10 * time.Millisecond})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := service.Start(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	defer service.Shutdown(context.Background())
+	waitServiceCondition(t, func() bool { return reflect.DeepEqual(configurator.snapshot(), []string{"recover", "remove"}) })
+}
+
+// failingOnceSource is a server that is away for its first request, and then has nothing.
+type failingOnceSource struct {
+	accessTestSource
+	asked atomic.Bool
+}
+
+func (s *failingOnceSource) Snapshot(ctx context.Context) ([]AccessRoute, error) {
+	if !s.asked.Swap(true) {
+		return nil, errors.New("away")
+	}
+	return s.accessTestSource.Snapshot(ctx)
 }
 
 // hangingSource is a server that takes a request and never answers.

@@ -94,7 +94,7 @@ func newProductionLeaseAssembly(config productionLeaseAssemblyConfig) (*producti
 	}
 	privateService, err := privatetunnelproxy.NewAccessService(privatetunnelproxy.AccessServiceConfig{
 		Proxy:        privatetunnelproxy.AccessProxyConfig{Source: privateSource, LAN: daemonLANSource(), AddressFile: addressFile, Switch: switchToExit},
-		Configurator: privatePAC, NoDesktop: privateproxyconfig.NothingToSet,
+		Configurator: privatePAC, NoDesktop: nothingToSet,
 	})
 	if err != nil {
 		_ = runtime.Close(context.WithoutCancel(config.RunContext))

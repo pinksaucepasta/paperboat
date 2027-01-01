@@ -478,6 +478,11 @@ func NothingToSet(err error) bool {
 	return allProxyLeaves(err, func(leaf error) bool { return leaf == ErrUnsupported || leaf == ErrOtherProxy })
 }
 
+// OnlyLeaf proves that err says nothing but want.
+func OnlyLeaf(err, want error) bool {
+	return allProxyLeaves(err, func(leaf error) bool { return leaf == want })
+}
+
 // Restore puts this user's setting back from the journal a stopped or crashed hostd left (uninstall). A setting changed
 // since then is the user's and stays.
 func Restore(ctx context.Context, stateRoot string) error {

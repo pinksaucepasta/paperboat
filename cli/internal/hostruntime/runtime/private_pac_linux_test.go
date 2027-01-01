@@ -105,10 +105,50 @@ func TestLinuxGuardFollowsALoginToAnotherDesktop(t *testing.T) {
 	}
 }
 
-// Without an exit node there is nothing to withdraw, and a machine without a reachable guard stops without an error.
-func TestLinuxRemoveWithoutAGuard(t *testing.T) {
-	p := &linuxPAC{desktop: &pacStub{}, guard: &pacStub{failed: ErrMachineGuardUnavailable}}
-	if err := p.Remove(t.Context()); err != nil {
+// The guard may have the PAC of a hostd that crashed: it refuses everything, and goes as soon as it is not wanted.
+func TestLinuxPACOfAnEarlierHostdIsWithdrawn(t *testing.T) {
+	on := func(needed bool) func(context.Context) (bool, bool, error) {
+		return func(context.Context) (bool, bool, error) { return needed, true, nil }
+	}
+	release := func(context.Context) error { return nil }
+	for name, desktop := range map[string]*pacStub{"GNOME": {}, "another proxy": {failed: privateproxyconfig.ErrOtherProxy}} {
+		guard := &pacStub{url: "kept"}
+		p := &linuxPAC{desktop: desktop, guard: guard, check: time.Hour, release: release, needsGuard: on(false)}
+		if err := p.Install(t.Context(), "1"); !errors.Is(err, desktop.failed) || guard.url != "" {
+			t.Errorf("%s: %v, guard %q", name, err, guard.url)
+		}
+		if err := p.Release(t.Context()); err != nil {
+			t.Error(err)
+		}
+	}
+	guard := &pacStub{url: "kept", failed: ErrMachineGuardUnavailable}
+	p := &linuxPAC{desktop: &pacStub{}, guard: guard, needsGuard: on(false)}
+	if err := p.Remove(t.Context()); !nothingToSet(err) {
+		t.Fatalf("not tried again quietly: %v", err)
+	}
+	guard.failed = nil
+	if err := p.Remove(t.Context()); err != nil || guard.url != "" {
+		t.Fatalf("%v, guard %q", err, guard.url)
+	}
+}
+
+// The desktop's setting and the proxy do not wait for the guard, which gets the PAC once it is there.
+func TestLinuxWorksWhileTheGuardIsAway(t *testing.T) {
+	guard := &pacStub{failed: ErrMachineGuardUnavailable, told: make(chan string, 1)}
+	p := &linuxPAC{desktop: &pacStub{}, guard: guard, check: time.Millisecond, release: func(context.Context) error { return nil },
+		needsGuard: func(context.Context) (bool, bool, error) { return true, true, nil }}
+	if err := p.Install(t.Context(), "1"); err != nil {
+		t.Fatal(err)
+	}
+	p.mu.Lock()
+	guard.failed = nil
+	p.mu.Unlock()
+	select {
+	case <-guard.told:
+	case <-time.After(10 * time.Second):
+		t.Fatal("the guard never got the PAC")
+	}
+	if err := p.Release(t.Context()); err != nil {
 		t.Fatal(err)
 	}
 }
