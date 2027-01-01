@@ -51,7 +51,7 @@ def broken(files: dict[str, str], exists) -> list[str]:
             if relative.startswith("/") and path.startswith(SITE):
                 # A site page links to a route of the marketing site, not to a repository file.
                 route = relative.strip("/") or "index"
-                candidates = [f"{SITE}public/{route}"] + [f"{SITE}src/pages/{route}{end}" for end in
+                candidates = [f"{SITE}public/{route}", f"{SITE}src/{route}.md"] + [f"{SITE}src/pages/{route}{end}" for end in
                                                            (".astro", ".md", ".ts", "/index.astro")]
                 if not any(exists(Path(c)) for c in candidates):
                     found.append(f"{path}:{number}: {target}")

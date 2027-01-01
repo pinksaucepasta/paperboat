@@ -174,7 +174,7 @@ const banner = (page: any) => page.locator("[data-announcement-banner]")
 
 state.banner = {
   id: "ann_beta",
-  title: "Paperboat is in beta.",
+  title: "Paperboat is in public alpha.",
   body: "Things move quickly; tell us what breaks.",
   link_url: "https://example.test/changelog",
   severity: "info",
@@ -197,7 +197,7 @@ await step("the banner shows its text, severity and an external link that opens 
   await b.waitFor({ timeout: 20000 })
   expect((await b.getAttribute("role")) === "status", "info is a status region")
   expect(
-    (await b.innerText()).includes("Paperboat is in beta.") && (await b.innerText()).includes("tell us what breaks"),
+    (await b.innerText()).includes("Paperboat is in public alpha.") && (await b.innerText()).includes("tell us what breaks"),
     "text missing",
   )
   const link = b.getByRole("link", { name: "Learn more" })

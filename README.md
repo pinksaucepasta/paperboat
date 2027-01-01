@@ -12,7 +12,7 @@ Use every machine like it's right in front of you.
 Connections between your machines are end-to-end encrypted, and direct where the network allows. Paperboat runs next to
 your VPN and does not replace it.
 
-It is in beta for Linux, macOS (Apple Silicon) and Windows, with an app for Android. Use
+It is in public alpha for Linux, macOS (Apple Silicon) and Windows, with an app for Android. Use
 [our cloud](https://paperboat.cloud), or [host it yourself](docs/site/self-hosting.mdx).
 
 ## Install

@@ -1,7 +1,7 @@
 ---
 title: "Setting up hundreds of sandboxes was hard, so we built recipes"
 description: Why we built recipes for our own test sandboxes, how a new machine sets itself up, and what a leaked token can reach.
-date: 2026-12-02
+date: 2027-01-02
 ---
 
 Every change to pairing, install, tunnels or revoke needs a clean machine to test on. Getting one to boot was never the hard part. The hard part came after: pair it to a test account, give it the right secrets, point it at a config repo, open a tunnel, and delete it later so the machine list doesn't turn into a graveyard.
@@ -61,7 +61,7 @@ Neither one changes your vault keys. We decided that early: taking someone's acc
 
 A recipe can't run your own commands yet. Your CI job or cloud-init does that part. Config only flows one way, from your repo to the machines, so a hundred sandboxes can't write back to it. And on Windows the install needs an administrator PowerShell, which is fine on a hosted runner and annoying on your own desktop.
 
-If you want an agent to write recipes for you, give it the [recipe schema](https://github.com/pinksaucepasta/paperboat/releases/latest/download/recipe.schema.json): every key, limit and example, exact. `pb recipe schema` prints the same thing.
+If you want an agent to write recipes for you, give it the [recipe schema](https://github.com/paperboat-oss/paperboat/releases/latest/download/recipe.schema.json): every key, limit and example, exact. `pb recipe schema` prints the same thing.
 
 We change things as people run into them, and most of what's above came from us running into it first. If you use a CI system or sandbox platform we haven't tried, we'd like to hear what broke.
 
