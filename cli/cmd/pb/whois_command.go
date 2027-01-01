@@ -2,7 +2,6 @@ package main
 
 import (
 	"encoding/json"
-	"errors"
 	"fmt"
 	"net/netip"
 	"time"
@@ -11,6 +10,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/appidentity"
 	"github.com/pinksaucepasta/paperboat/cli/internal/localapi"
+	"github.com/pinksaucepasta/paperboat/cli/internal/machineloopback"
 )
 
 func whoisCommand() *cobra.Command {
@@ -42,7 +42,11 @@ func actionWhois(command *cobra.Command, args []string) error {
 		return fmt.Errorf("ask the Paperboat service on this machine: %w", err)
 	}
 	if who == (appidentity.Visitor{}) {
-		return errors.New("no open Paperboat connection comes from " + address.String())
+		message := "no open Paperboat connection comes from " + address.String()
+		if netip.MustParsePrefix(machineloopback.CanonicalCIDR).Contains(address.Addr()) {
+			message = address.String() + " is where a machine or service is reached, not where a connection comes from. Run pb whois on the machine the app runs on, with the address the app sees, such as 127.0.0.1:52144. `pb service ls` shows what an address belongs to"
+		}
+		return refusalError(message)
 	}
 	output := command.OutOrStdout()
 	if asJSON, _ := command.Flags().GetBool("json"); asJSON {
