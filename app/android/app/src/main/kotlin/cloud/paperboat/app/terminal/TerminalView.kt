@@ -155,13 +155,6 @@ internal class TerminalView(
     super.onDetachedFromWindow()
   }
 
-  // Below Android 13 Back is a key: it ends a selection and nothing else.
-  override fun dispatchKeyEventPreIme(event: KeyEvent): Boolean {
-    if (event.keyCode != KeyEvent.KEYCODE_BACK || !canvas.hasActiveSelection()) return super.dispatchKeyEventPreIme(event)
-    if (event.action == KeyEvent.ACTION_UP) canvas.clearSelection()
-    return true
-  }
-
   fun setFontSize(size: Float) {
     val clamped = fontRange.clamp(size)
     canvas.fontSizeSp = clamped

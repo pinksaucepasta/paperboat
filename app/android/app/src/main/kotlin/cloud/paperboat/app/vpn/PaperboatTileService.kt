@@ -37,7 +37,7 @@ class PaperboatTileService : TileService() {
     private fun refresh() {
         val tile = qsTile ?: return
         tile.label = getString(R.string.vpn_tile_label)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) tile.subtitle = VpnNotification.status(this)
+        tile.subtitle = VpnNotification.status(this)
         tile.state = if (VpnStatus.running) Tile.STATE_ACTIVE else Tile.STATE_INACTIVE
         tile.updateTile()
     }

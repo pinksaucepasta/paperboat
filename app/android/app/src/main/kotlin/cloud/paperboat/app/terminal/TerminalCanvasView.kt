@@ -10,7 +10,6 @@ import android.graphics.Rect
 import android.graphics.Typeface
 import android.icu.lang.UCharacter
 import android.icu.lang.UProperty
-import android.os.Build
 import android.util.Log
 import android.util.LruCache
 import android.view.ActionMode
@@ -332,13 +331,10 @@ internal class TerminalCanvasView(context: Context) : View(context) {
     invalidate()
   }
 
-  // Back ends the selection and nothing else. Android 13 and newer ask the window's callbacks, where this stands above
-  // Flutter's own; the floating menu registers none. Older ones send a key to the focused view
-  // (TerminalView.dispatchKeyEventPreIme).
+  // Back ends the selection and nothing else. Android asks the window's callbacks, where this stands above Flutter's
+  // own; the floating menu registers none.
   private fun holdBack() {
-    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
-      if ((parent as? View)?.hasFocus() != true) requestFocus()
-    } else if (backCallback == null) {
+    if (backCallback == null) {
       val dispatcher = findOnBackInvokedDispatcher() ?: return
       val callback = OnBackInvokedCallback { clearSelection() }
       dispatcher.registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_OVERLAY, callback)
@@ -347,7 +343,6 @@ internal class TerminalCanvasView(context: Context) : View(context) {
   }
 
   private fun releaseBack() {
-    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
     (backCallback as? OnBackInvokedCallback)?.let { findOnBackInvokedDispatcher()?.unregisterOnBackInvokedCallback(it) }
     backCallback = null
   }
@@ -499,7 +494,7 @@ internal class TerminalCanvasView(context: Context) : View(context) {
   /** Signs like the check mark, which are text unless a program asks for the emoji, drawn as text and in its colour. */
   private fun asText(text: String): String {
     val code = text.codePointAt(0)
-    val sign = Character.charCount(code) == text.length && Build.VERSION.SDK_INT >= Build.VERSION_CODES.P &&
+    val sign = Character.charCount(code) == text.length &&
       UCharacter.hasBinaryProperty(code, UProperty.EMOJI) && !UCharacter.hasBinaryProperty(code, UProperty.EMOJI_PRESENTATION)
     return if (sign) text + "\uFE0E" else text
   }

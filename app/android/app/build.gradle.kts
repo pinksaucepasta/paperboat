@@ -17,7 +17,7 @@ android {
 
     defaultConfig {
         applicationId = "cloud.paperboat.app"
-        minSdk = 26
+        minSdk = 33
         targetSdk = 36
         versionCode = flutter.versionCode
         versionName = flutter.versionName

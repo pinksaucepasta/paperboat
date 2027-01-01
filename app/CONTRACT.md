@@ -10,8 +10,8 @@ Every layer change updates this file with its producers and consumers in the sam
 | Build and CI | `app/android/**/*.gradle.kts`, `app/tools/`, `.github/actions/android-apk`, `.github/workflows/pr.yml` |
 | Flutter UI | `app/lib/`, `app/test/`, `app/pubspec.yaml`, `app/assets/` |
 
-applicationId / namespace: `cloud.paperboat.app`. App name: `Paperboat`. minSdk 26 (VpnService + Keystore AES/GCM
-behave uniformly from 26; gomobile `-androidapi 26`, as tailscale-android does), targetSdk/compileSdk 36.
+applicationId / namespace: `cloud.paperboat.app`. App name: `Paperboat`. minSdk 33 (Android 13; gomobile
+`-androidapi 33`), targetSdk/compileSdk 36.
 Toolchain pins (in `.github/actions/android-apk` and `app/android/`): Flutter 3.50.3, AGP 9.3.1, Gradle 9.5.0, Kotlin
 2.4.20, JDK 17, NDK 28.2.13676358, zig 0.17.0, gomobile v0.0.0-20261210021432-8278c22f72ca.
 Server URL: build-time `--dart-define=PAPERBOAT_SERVER_URL=...` from the workflow's `vars.PAPERBOAT_DEFAULT_SERVER_URL`;
