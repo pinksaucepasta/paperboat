@@ -786,7 +786,7 @@ SELECT
   count(*) FILTER (WHERE state = 'dead_letter')::bigint AS operation_dead_letter_depth,
   (SELECT count(*) FROM control_reconciliation_attempts WHERE state IN ('started','uncertain'))::bigint AS reconciliation_depth,
   CAST(coalesce((SELECT extract(epoch FROM (now() - min(started_at))) FROM control_reconciliation_attempts WHERE state IN ('started','uncertain')), 0) AS bigint) AS reconciliation_oldest_age_seconds,
-  (SELECT count(*) FROM control_tunnel_nodes WHERE state IN ('registered','ready') AND (last_heartbeat_at IS NULL OR last_heartbeat_at <= now() - interval '2 minutes'))::bigint AS stale_node_depth
+  (SELECT count(*) FROM control_tunnel_nodes WHERE (state IN ('registered','ready') OR (state='draining' AND drain_deadline IS NULL)) AND (last_heartbeat_at IS NULL OR last_heartbeat_at <= now() - interval '2 minutes'))::bigint AS stale_node_depth
 FROM control_operations;
 
 -- name: GetConfigSyncMetrics :one
@@ -953,14 +953,15 @@ WHERE k.key_id = sqlc.arg(key_id) AND o.edge_node_id = k.edge_node_id
   AND o.revoked_at IS NULL AND o.not_before < k.not_before AND o.expires_at > sqlc.arg(older_until)::timestamptz;
 
 -- name: ListStaleControlTunnelNodesForUpdate :many
+-- A stopping edge reports draining without a deadline; one that never returns is stale like any other.
 SELECT id, version FROM control_tunnel_nodes
-WHERE state IN ('registered','ready') AND (last_heartbeat_at IS NULL OR last_heartbeat_at <= sqlc.arg(cutoff))
+WHERE (state IN ('registered','ready') OR (state='draining' AND drain_deadline IS NULL)) AND (last_heartbeat_at IS NULL OR last_heartbeat_at <= sqlc.arg(cutoff))
 ORDER BY coalesce(last_heartbeat_at, created_at), id
 FOR UPDATE SKIP LOCKED LIMIT sqlc.arg(batch_size);
 
 -- name: MarkControlTunnelNodeOffline :execrows
 UPDATE control_tunnel_nodes SET state = 'offline', ready = false, version = version + 1, updated_at = sqlc.arg(now)
-WHERE id = sqlc.arg(id) AND version = sqlc.arg(expected_version) AND state IN ('registered','ready');
+WHERE id = sqlc.arg(id) AND version = sqlc.arg(expected_version) AND (state IN ('registered','ready') OR (state='draining' AND drain_deadline IS NULL));
 
 -- name: FenceControlConnectorsForNode :execrows
 UPDATE control_connector_generations

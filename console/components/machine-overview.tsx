@@ -349,7 +349,7 @@ function EdgeTile({
         </WithDot>
         {status && !ready && (
           <span className="text-xs text-muted-foreground trim-cap">
-            {status === "draining" ? "Being replaced" : "Not reachable"}
+            {status === "draining" ? "Out of service" : "Not reachable"}
           </span>
         )}
       </div>
