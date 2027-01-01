@@ -187,6 +187,10 @@ func TestOpenBrowserThroughExitUseAndOff(t *testing.T) {
 		if late := site.Failed() - failed; late != 0 {
 			t.Fatalf("%s: %d page loads failed", step.name, late)
 		}
+		// Without an exit node the setting from before is back, and its journal gone.
+		if _, err := os.Stat(privateproxyconfig.JournalPath(state)); os.IsNotExist(err) != (step.way == browsertest.Direct) {
+			t.Fatalf("%s: the system proxy setting: %v", step.name, err)
+		}
 		from = step.way
 	}
 }

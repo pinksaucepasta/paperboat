@@ -36,6 +36,7 @@ var (
 type peerGate struct {
 	owner    func(net.Conn) (uint32, error)
 	uid      uint32
+	guard    bool                           // macOS: root may connect too: the machine guard brings this user's programs (SystemPAC)
 	ownerSID func(net.Conn) (string, error) // Windows: the owner is a SID, which a uint32 cannot hold
 	sid      string
 	mu       sync.Mutex
@@ -71,7 +72,7 @@ func (g *peerGate) allow(conn net.Conn) bool {
 	} else {
 		var uid uint32
 		uid, err = g.owner(conn)
-		other = uid != g.uid
+		other = uid != g.uid && !(g.guard && uid == 0)
 	}
 	reason := ""
 	switch {

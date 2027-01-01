@@ -265,7 +265,7 @@ func TestProxyKeepsItsAddress(t *testing.T) {
 // After the hand-over the system setting is the new hostd's: the old one's shutdown must not remove it.
 func TestAccessServiceHandsTheSettingOver(t *testing.T) {
 	configurator := &accessConfiguratorStub{}
-	service, err := NewAccessService(AccessServiceConfig{Proxy: AccessProxyConfig{Source: &accessTestSource{}}, Configurator: configurator, PollInterval: 10 * time.Millisecond})
+	service, err := NewAccessService(AccessServiceConfig{Proxy: AccessProxyConfig{Source: &accessTestSource{routes: []AccessRoute{{Hostname: "private.example.test"}}}}, Configurator: configurator, PollInterval: 10 * time.Millisecond})
 	if err != nil {
 		t.Fatal(err)
 	}

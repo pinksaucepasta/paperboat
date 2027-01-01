@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"net/netip"
 	"reflect"
+	"runtime"
 	"sort"
 	"strings"
 	"sync"
@@ -116,6 +117,7 @@ type AccessProxy struct {
 	pacExitNode  string
 	pacDirect    []string  // the hosts that stay direct beside that exit node
 	pacSwitched  time.Time // when an exit node was turned on
+	pacPublished bool      // publishPAC has run before
 	endDirect    func(ctx context.Context, client, server netip.AddrPort, direct []string) error
 	mu           sync.Mutex
 	active       map[io.Closer]string // with the exit node of a stream through one, else ""
@@ -218,6 +220,7 @@ func StartAccessProxy(ctx context.Context, config AccessProxyConfig) (*AccessPro
 	}
 	if proxy.gate = config.gate; proxy.gate == nil {
 		proxy.gate = newPeerGate()
+		proxy.gate.guard = runtime.GOOS == "darwin"
 	}
 	if config.LAN != nil && config.AddressFile != "" {
 		proxy.exitFile = exitRulePath(config.AddressFile)
@@ -843,9 +846,10 @@ func (p *AccessProxy) publishPAC(ctx context.Context, installed string) (string,
 	if p.pacBodies == nil {
 		p.pacBodies = make(map[string][]byte)
 	}
-	if installed != "" && p.pacExit == "" && lan.Exit != "" { // not at the start of this process
+	if p.pacPublished && p.pacExit == "" && lan.Exit != "" { // not at the start of this process
 		p.pacSwitched = time.Now()
 	}
+	p.pacPublished = true
 	p.pacRoutes, p.pacExit, p.pacExitNode, p.pacDirect = routes, lan.Exit, lan.ExitNode, lan.ExitDirect
 	if _, exists := p.pacBodies[path]; !exists {
 		p.pacBodies[path] = payload
@@ -857,6 +861,13 @@ func (p *AccessProxy) publishPAC(ctx context.Context, installed string) (string,
 		}
 	}
 	return "http://" + p.ProxyAddress + path, nil
+}
+
+// idle reports that the last published PAC sends nothing here: the system setting is not needed.
+func (p *AccessProxy) idle() bool {
+	p.pacMu.RLock()
+	defer p.pacMu.RUnlock()
+	return len(p.pacRoutes) == 0 && p.pacExit == ""
 }
 
 func writePAC(writer http.ResponseWriter, payload []byte) error {
