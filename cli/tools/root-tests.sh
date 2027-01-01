@@ -14,7 +14,7 @@ wrapper=$root/tools/ci/testwrapper.py
 packages="./internal/hostruntime/service ./internal/hostruntime/hostinstall ./internal/hostruntimecmd ./internal/localdaemon ./internal/hostruntime/statedir ./internal/localapi
   ./internal/hostruntime/releaseeligibility ./internal/hostruntime/sessionowner
   ./internal/hostruntime/environmentkey ./internal/machineguard ./internal/privatetunnelproxy ./internal/machineservices ./cmd/pb ./internal/hostruntime/runtime
-  ./internal/hostruntime/rootupdate"
+  ./internal/hostruntime/rootupdate ./internal/hostruntime/privateproxyconfig"
 # The two-OS-user gateway checks run processes under these uids; they need no account.
 # Root gets its own home, build cache and module cache, so nothing of the caller's ever becomes root's (a root-owned file
 # there fails every later build with "permission denied"). Its module cache fills from the caller's downloads, read only,

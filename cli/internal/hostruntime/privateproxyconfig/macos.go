@@ -14,6 +14,42 @@ import (
 
 const networksetup = "/usr/sbin/networksetup"
 
+// clearMacPAC takes a PAC address of Paperboat's out of the service named in its argument: networksetup turns a PAC off but
+// has no way to remove its address. Through JavaScript for Automation, as pb builds without cgo.
+const clearMacPAC = `ObjC.import('Foundation');
+ObjC.import('SystemConfiguration');
+var signatures = {
+  SCPreferencesCreate: ['id', ['void *', 'id', 'id']],
+  SCPreferencesLock: ['bool', ['id', 'bool']],
+  SCPreferencesCommitChanges: ['bool', ['id']],
+  SCPreferencesApplyChanges: ['bool', ['id']],
+  SCNetworkSetCopyCurrent: ['id', ['id']],
+  SCNetworkSetCopyServices: ['id', ['id']],
+  SCNetworkServiceGetName: ['id', ['id']],
+  SCNetworkServiceCopyProtocol: ['id', ['id', 'id']],
+  SCNetworkProtocolGetConfiguration: ['id', ['id']],
+  SCNetworkProtocolSetConfiguration: ['bool', ['id', 'id']]
+};
+for (var name in signatures) { ObjC.bindFunction(name, signatures[name]); }
+function must(done, step) { if (!done) { throw new Error(step + ' failed'); } }
+function run(argv) {
+  var settings = $.SCPreferencesCreate(null, $('paperboat'), $());
+  must($.SCPreferencesLock(settings, true), 'lock'); // released when this process ends
+  var services = $.SCNetworkSetCopyServices($.SCNetworkSetCopyCurrent(settings));
+  for (var i = 0; i < services.count; i++) {
+    var service = services.objectAtIndex(i);
+    if (ObjC.unwrap($.SCNetworkServiceGetName(service)) !== argv[0]) { continue; }
+    var proxies = $.SCNetworkServiceCopyProtocol(service, $('Proxies'));
+    var values = $.NSMutableDictionary.dictionaryWithDictionary($.SCNetworkProtocolGetConfiguration(proxies));
+    var pac = ObjC.unwrap(values.objectForKey($('ProxyAutoConfigURLString')));
+    if (!/^http:\/\/127\.0\.0\.1:\d+\/proxy-[0-9a-f]{64}\.pac$/.test(pac)) { return; }
+    values.removeObjectForKey($('ProxyAutoConfigURLString'));
+    must($.SCNetworkProtocolSetConfiguration(proxies, values), 'change');
+    must($.SCPreferencesCommitChanges(settings), 'save');
+    must($.SCPreferencesApplyChanges(settings), 'apply');
+  }
+}`
+
 type MacOSAdapter struct {
 	runner CommandRunner
 	log    io.Writer // nil: os.Stderr
@@ -214,8 +250,7 @@ func (a *MacOSAdapter) Matches(ctx context.Context, want json.RawMessage) (resul
 		if current.Enabled != expected.Enabled {
 			return false, nil
 		}
-		// macOS retains the last PAC URL after auto-proxy is disabled. The URL
-		// is operationally irrelevant while disabled and must not turn a
+		// The address of a PAC that is off does nothing, and must not turn a
 		// completed restore into a false ownership conflict.
 		if expected.Enabled && current.URL != expected.URL {
 			return false, nil
@@ -246,6 +281,9 @@ func (a *MacOSAdapter) restoreOne(ctx context.Context, s macService) error {
 		state = "on"
 	}
 	_, err := a.runner.Run(ctx, networksetup, "-setautoproxystate", s.Name, state)
+	if err == nil && s.URL == "" {
+		_, err = a.runner.Run(ctx, "/usr/bin/osascript", "-l", "JavaScript", "-e", clearMacPAC, s.Name)
+	}
 	return errors.Join(result, err)
 }
 
