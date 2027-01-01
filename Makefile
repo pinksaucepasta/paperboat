@@ -19,7 +19,7 @@ test:
 	  (cd $$module && go vet ./... && go test -exec "$(CURDIR)/tools/ci/pg-test-exec.sh" ./...) || exit 1; \
 	done
 
-# The whole of Paperboat on this computer (CONTRIBUTING.md, "Run all of it"): server/cmd/paperboat-dev.
+# The whole of Paperboat on this computer (docs/development.md): server/cmd/paperboat-dev.
 DEV = mkdir -p .dev/bin && cd server && CGO_ENABLED=0 go build -trimpath -buildvcs=false -o ../.dev/bin/paperboat-dev ./cmd/paperboat-dev && cd .. && exec "$(CURDIR)/.dev/bin/paperboat-dev"
 
 # Rebuilt as the code changes.
