@@ -40,6 +40,27 @@ func writeAuthRequest(w io.Writer, parts []string, namespace [32]byte, disco key
 	return nil
 }
 
+// writeProcess says which process a new connection is of, before its grant; one without says nothing.
+func writeProcess(w io.Writer, process Process) error {
+	if process == NewestProcess {
+		return nil
+	}
+	return writeFrame(w, frameProcess, process[:])
+}
+
+// readProcess reads p's process, when it says one, and the frame after it.
+func (p *peerConn) readProcess() (kind byte, body []byte, err error) {
+	kind, body, err = readFrame(p.stream)
+	if err != nil || kind != frameProcess {
+		return kind, body, err
+	}
+	if len(body) != len(p.process) || Process(body) == NewestProcess || Process(body) == AllProcesses {
+		return 0, nil, ErrProtocol
+	}
+	p.process = Process(body)
+	return readFrame(p.stream)
+}
+
 // grantAdmissionError identifies the certificate-bound subject of a refused grant.
 type grantAdmissionError struct {
 	error

@@ -64,10 +64,8 @@ func TestRunCommandRunsPaperboatd(t *testing.T) {
 	}
 }
 
-// Restored from main's service_command_test.go. `pb daemon run` now delegates to paperboatd
-// (TestRunCommandRunsPaperboatd), so the startup-failure behaviour it once proved end-to-end is
-// asserted at its surviving subject: loadDaemonConfig (main.go:583), reached via the host child
-// (main.go:265). It must keep the typed *json.SyntaxError cause and not leak the config path.
+// A startup failure of loadDaemonConfig, reached through the host child, keeps the typed *json.SyntaxError cause and
+// does not leak the config path.
 func TestRunCommandDelegatesToLocalDaemonAndPreservesStartupFailure(t *testing.T) {
 	invalid := filepath.Join(t.TempDir(), "invalid.json")
 	if err := os.WriteFile(invalid, []byte("{"), 0600); err != nil {
@@ -110,10 +108,8 @@ func TestStatusStateIsTheMachineEnum(t *testing.T) {
 	}
 }
 
-// Restored from 5de27f71b6 daemoncmd/owner_presence_test.go TestServiceStatusSaysStoppedByOwner (lost in the L9
-// rewrite, report §4 T1): a machine its owner took offline (paperboatd answers Online=false) reports
-// status="stopped" with stopped_by_owner=true and the OwnerStoppedStatus sentence, so scripts and owners can tell
-// "stopped by its owner" from "not running" and "degraded".
+// A machine its owner took offline (paperboatd answers Online=false) reports status="stopped" with
+// stopped_by_owner=true and the OwnerStoppedStatus sentence, so it can be told from "not running" and "degraded".
 func TestServiceStatusSaysStoppedByOwner(t *testing.T) {
 	previous := adminCall
 	t.Cleanup(func() { adminCall = previous })
@@ -146,8 +142,7 @@ func TestServiceStatusSaysStoppedByOwner(t *testing.T) {
 	}
 }
 
-// pb daemon status for a service that does not answer names the command that starts it: pb daemon start, or pb
-// daemon start without systemd (6822acec7a). Before, it said only "not running".
+// pb daemon status for a service that does not answer names the command that starts it.
 func TestServiceStatusNotRunningNamesTheStartCommand(t *testing.T) {
 	command := NewCommand()
 	var stdout bytes.Buffer

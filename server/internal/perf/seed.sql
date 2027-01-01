@@ -1,5 +1,4 @@
--- Realistic-scale seed for the performance check (internal/perf). Deterministic: ids derive from md5 of a
--- counter, so every run builds the same data. Runs once per database inside one transaction.
+-- Realistic-scale seed for the performance check (internal/perf). Deterministic ids, run once per database.
 -- Actors used by the checks:
 --   user_perf_0001  owner of team perf-team-001 (200 members, 1000 team machines)
 --   user_perf_0002  solo user with 100 personal machines, many terminals and tunnels
@@ -65,14 +64,14 @@ SELECT pg_temp.pid('machine', mi), owner, pg_temp.pid('env', mi),
        ARRAY['file_receive','tunnel_host','terminal_host','session_host','ssh_host'],
        ARRAY['file_receive','tunnel_host','terminal_host','session_host','ssh_host'],
        now() - ((mi % 400) || ' days')::interval, now() - ((mi % 60) || ' seconds')::interval, '2026.10.20.1',
-       -- A revoked machine is a tombstone (migration 211 user_machines_revoked_tombstone).
+       -- A revoked machine is a tombstone (user_machines_revoked_tombstone).
        CASE WHEN mi % 10 <> 0 AND mi % 97 = 0 THEN now() - interval '1 day' END
 FROM perf_machine_plan;
 UPDATE user_machines SET revoked_at = now() - interval '1 day' WHERE state = 'revoked' AND id LIKE 'machine_%';
 
 INSERT INTO team_resource_bindings(team_id, resource_kind, resource_id, owner_account, active, generation)
 SELECT team, 'machine', pg_temp.pid('machine', mi), owner, true, 1 FROM perf_machine_plan WHERE team IS NOT NULL;
--- Machine access is each team's workspace policy (migration 128): half the machines for every member, the other half
+-- Machine access is each team's workspace policy: half the machines for every member, the other half
 -- for three picked members each, and the team member actor manages tunnels on the odd machines.
 INSERT INTO workspace_policies(team_id, version, source, digest)
 SELECT DISTINCT team, 1, '{}', 'sha256:perf' FROM perf_machine_plan WHERE team IS NOT NULL;

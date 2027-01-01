@@ -174,10 +174,9 @@ func TestComposedCarrierAuthoritiesPreserveAllFailureCausesAndSuccess(t *testing
 	}
 }
 
-// Prod 2026-10-26: a tunnel moving from its connector onto the agent's runtime carrier gets an
-// engine assignment (its own generations, starting at 1) for the same route while the edge still
-// holds the connector assignment (generation 7) as last-known-good. Both must install; only an
-// older generation of the same assignment is a stale replay.
+// A tunnel moving from its connector onto the runtime carrier gets an engine assignment (generations from
+// 1) while the edge still holds the connector assignment as last-known-good. Both install; only an older
+// generation of the same assignment is a stale replay.
 func TestDurableAdmissionFenceIsPerAssignment(t *testing.T) {
 	public := make(ed25519.PublicKey, ed25519.PublicKeySize)
 	for i := range public {

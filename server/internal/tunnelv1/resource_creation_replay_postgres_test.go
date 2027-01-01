@@ -10,7 +10,7 @@ import (
 )
 
 func TestDomainCreateLostResponseReplayOnPostgres(t *testing.T) {
-	f := newTRK07PostgresFixture(t)
+	f := newTunnelPostgresFixture(t)
 	ctx := context.Background()
 	account, host := f.addAccount(t, "domain-replay")
 	tunnelID := "tun_replay_" + f.suffix

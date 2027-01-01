@@ -486,8 +486,8 @@ func (c *closedReadConn) Close() error { c.closed.Store(true); return c.Conn.Clo
 // CloseWrite fails as a scope-bound native stream does once the client tore its session down.
 func (c *closedReadConn) CloseWrite() error { return errors.New("peer admission refused") }
 
-// F5-12: a session that ends because sshd ended (a command ran and exited) is not a failure, whatever error the
-// client-side read reports after the bridge closed it.
+// A session that ends because sshd ended (a command ran and exited) is not a failure, whatever error the client-side
+// read reports after the bridge closed it.
 func TestBridgeSSHTargetEndIsNotAFailureOnANativeStream(t *testing.T) {
 	listener, err := net.ListenTCP("tcp4", &net.TCPAddr{IP: net.ParseIP("127.0.0.1")})
 	if err != nil {

@@ -10,11 +10,10 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/localapi"
 )
 
-// Rule is the exit node as the daemon's LAN route table sees it (lanroute.ExitRule), set once at start. It
-// reads this OS user's selection on every use, so pb exit use and off take effect at the next PAC poll. While a
-// machine is selected its traffic is routed to it, also when that machine is offline or no longer offered: the
-// route table then refuses each request (Unusable), so nothing falls back to a direct connection unseen. That is
-// Tailscale's behavior too: an offline exit node drops traffic until the user turns it off.
+// Rule is the exit node as the daemon's LAN route table sees it (lanroute.ExitRule), set once at
+// start. It reads this OS user's selection on every use. While a machine is selected its traffic is
+// routed to it even when that machine is offline or no longer offered: the route table then refuses
+// each request, so nothing falls back to a direct connection unseen.
 type Rule struct {
 	path   string
 	local  func() ([]netip.Prefix, bool)
@@ -22,7 +21,7 @@ type Rule struct {
 
 	mu       sync.Mutex
 	observed bool
-	allowed  map[string]bool
+	allowed  map[string][]string // the workspaces that offer each machine
 	online   map[string]bool
 	nodes    []localapi.ExitNode
 	domain   string
@@ -50,11 +49,13 @@ func (r *Rule) Observe(machines []api.UserMachine, services []api.MachineService
 	var nodes []localapi.ExitNode
 	for _, item := range services {
 		if item.ExitNode {
-			nodes = append(nodes, localapi.ExitNode{ID: item.MachineID, Name: item.Alias, Online: online[item.MachineID]})
+			nodes = append(nodes, localapi.ExitNode{ID: item.MachineID, Name: item.Alias, Online: online[item.MachineID], Workspaces: item.ExitWorkspaces})
 		}
 	}
 	r.mu.Lock()
-	changed = !slices.EqualFunc(r.nodes, nodes, func(a, b localapi.ExitNode) bool { return a.ID == b.ID && a.Name == b.Name })
+	changed = !slices.EqualFunc(r.nodes, nodes, func(a, b localapi.ExitNode) bool {
+		return a.ID == b.ID && a.Name == b.Name && slices.Equal(a.Workspaces, b.Workspaces)
+	})
 	r.observed, r.online, r.domain, r.allowed, r.nodes = true, online, domain, offered(services), nodes
 	r.mu.Unlock()
 	r.current()
@@ -68,11 +69,11 @@ func (r *Rule) Nodes() []localapi.ExitNode {
 	return slices.Clone(r.nodes)
 }
 
-func offered(services []api.MachineServicesMachine) map[string]bool {
-	allowed := map[string]bool{}
+func offered(services []api.MachineServicesMachine) map[string][]string {
+	allowed := map[string][]string{}
 	for _, item := range services {
 		if item.ExitNode {
-			allowed[item.MachineID] = true
+			allowed[item.MachineID] = item.ExitWorkspaces
 		}
 	}
 	return allowed
@@ -91,7 +92,7 @@ func (r *Rule) current() (selection Selection, selected bool, status Status, own
 	default: // someone may have chosen an exit node: refuse, never go direct unseen. pb exit status names the repair
 		selection, selected = Selection{}, true
 	}
-	status = Evaluate(selection, selected, r.allowed[selection.MachineID], r.online[selection.MachineID])
+	status = Evaluate(selection, selected, slices.Contains(r.allowed[selection.MachineID], selection.Workspace), r.online[selection.MachineID])
 	if r.observed && (status.State != r.last || status.MachineID != r.lastID) {
 		r.last, r.lastID = status.State, status.MachineID
 		if r.report != nil {
@@ -101,13 +102,13 @@ func (r *Rule) current() (selection Selection, selected bool, status Status, own
 	return selection, selected, status, append([]string{r.domain}, selection.Direct...)
 }
 
-// MachineID is the selected exit machine, else "".
-func (r *Rule) MachineID() string {
+// Selected is the selected exit machine and the workspace it was chosen in, else "".
+func (r *Rule) Selected() (machine, workspace string) {
 	selection, selected, _, _ := r.current()
 	if !selected {
-		return ""
+		return "", ""
 	}
-	return selection.MachineID
+	return selection.MachineID, selection.Workspace
 }
 
 // Unusable is why the selected exit carries nothing now, or nil. Before the first list from the server it is nil: the
@@ -135,6 +136,23 @@ func (r *Rule) Routes(host string) bool {
 	_, selected, _, own := r.current()
 	local, known := r.local()
 	return known && selected && !Excluded(host, local, own)
+}
+
+// Direct is Paperboat's own hosts (Selection.Direct).
+func (r *Rule) Direct() []string {
+	selection, _, _, _ := r.current()
+	return selection.Direct
+}
+
+// Off reports that no exit node is selected and host is one it would take. Only the user's own pb exit off (or sign-out)
+// makes it true: an exit node that is offline or withdrawn stays selected, and a selection that cannot be read counts as one.
+func (r *Rule) Off(host string) bool {
+	if _, selected, err := Load(r.path); err != nil || selected {
+		return false
+	}
+	_, _, _, own := r.current()
+	local, known := r.local()
+	return known && !Excluded(host, local, own)
 }
 
 // PAC is the exit statements for the one PAC, "" while no exit node is selected. When this computer's networks cannot

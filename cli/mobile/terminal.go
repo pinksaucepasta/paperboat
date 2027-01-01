@@ -3,7 +3,6 @@
 package mobile
 
 import (
-	"cmp"
 	"context"
 	"errors"
 	"strconv"
@@ -23,7 +22,7 @@ import (
 // A device terminal is one attachment to a durable session on a machine. The session lives on the machine; this
 // attachment reconnects after network changes and app backgrounding with the host's resume secret first (no new grant),
 // then with a fresh descriptor, replaying only the output it missed — the same order as `pb terminal`
-// (cli/cmd/pb/connect_run.go:654-690, resumeConnectInfo :1096).
+// (cli/cmd/pb/connect_run.go).
 type terminal struct {
 	core        *Core
 	handle      string
@@ -36,6 +35,7 @@ type terminal struct {
 	ctx    context.Context
 	cancel context.CancelFunc
 	kick   chan struct{} // reconnect now (network back, app foregrounded, user tapped)
+	moved  atomic.Bool   // the kick is for a changed network
 	wrote  chan struct{} // wakes the writer: input or a new size waits to go out
 
 	stateMu     sync.Mutex // orders a link's "attached" with a drop's "reconnecting"
@@ -53,11 +53,14 @@ type terminal struct {
 	queue        *resolver.TerminalInputQueue
 	pending      []byte // input typed while no connection was attached
 	pendingAt    time.Time
-	attached     bool   // a connection was linked before
-	linked       bool   // conn has a current link: the writer may send to it
-	sentCols     uint16 // the size the current link was last given
+	unsentAt     time.Time // when keys typed during a gap were last dropped
+	attached     bool      // a connection was linked before
+	linked       bool      // conn has a current link: the writer may send to it
+	sentCols     uint16    // the size the current link was last given
 	sentRows     uint16
 	wantFit      bool   // the person asked for this window's size: the next flush tells the host it is the active window
+	visible      bool   // the terminal is on this phone's screen
+	sentVisible  bool   // the current link was told
 	epoch        uint64 // counts drops: a link made before the latest one is not current
 	attachmentID string // InputAttachmentID, stable across redials so the host never runs input twice
 	// closedBy is why the core closed this attachment (a workspace switch), shown on its final "closed" state.
@@ -73,6 +76,8 @@ const (
 	terminalReadSize = 32 << 10
 	maxPendingInput  = 64 << 10
 	pendingInputAge  = 3 * time.Second
+	unsentShown      = 6 * time.Second
+	unsentMessage    = "The last keys you typed were not sent. Check the screen before typing again."
 	pathCheckEvery   = 2 * time.Second
 )
 
@@ -125,10 +130,10 @@ func (c *Core) terminalOpen(a arguments) (any, error) {
 	defer cancel()
 	machine, err := client.GetUserMachine(ctx, machineID)
 	if err != nil {
-		return nil, cmp.Or(c.tooOld(err), apiFailure("Paperboat could not find this machine", err))
+		return nil, apiFailure("Paperboat could not find this machine", err)
 	}
 	if machine.PolicyOff("terminal") {
-		return nil, failure("forbidden", "Your access rules do not allow terminals on "+machine.Alias+". Ask the workspace owner.", nil)
+		return nil, failure("forbidden", "Your access rules do not allow terminals on "+machine.Alias+". Ask the workspace owner or an admin.", nil)
 	}
 	named := false
 	if sessionID == "" {
@@ -136,7 +141,7 @@ func (c *Core) terminalOpen(a arguments) (any, error) {
 		// apply; create the session, then ask for its descriptor (resolver.connect with a session id).
 		created, err := client.CreateUserMachineTerminalSession(ctx, machineID, name, uuid.NewString())
 		if err != nil {
-			return nil, cmp.Or(c.tooOld(err), apiFailure("Paperboat could not start a terminal on "+machine.Alias, err))
+			return nil, apiFailure("Paperboat could not start a terminal on "+machine.Alias, err)
 		}
 		sessionID, name, named = created.ID, created.Name, created.Named
 	}
@@ -222,11 +227,23 @@ func (c *Core) TerminalFit(handle string) error {
 	})
 }
 
+// TerminalVisible says whether the terminal is on the phone's screen: the machine calls nobody to one they look at.
+func (c *Core) TerminalVisible(handle string, visible bool) error {
+	return c.withTerminal(handle, func(t *terminal) error {
+		t.mu.Lock()
+		t.visible, t.sentVisible = visible, false
+		t.mu.Unlock()
+		t.wake()
+		return nil
+	})
+}
+
 // TerminalReconnectAll is called when the network comes back or the app returns to the foreground.
 func (c *Core) TerminalReconnectAll() {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	for _, t := range c.terminals {
+		t.moved.Store(true)
 		t.reconnectNow()
 	}
 }
@@ -299,6 +316,11 @@ func (t *terminal) stop() {
 }
 
 func (t *terminal) state(state, message string) {
+	t.mu.Lock()
+	if state == "attached" && time.Since(t.unsentAt) < unsentShown {
+		message = unsentMessage
+	}
+	t.mu.Unlock()
 	fields := map[string]any{"handle": t.handle, "state": state}
 	if message != "" {
 		fields["message"] = message
@@ -316,8 +338,7 @@ func (t *terminal) state(state, message string) {
 }
 
 // refreshPath shows a new carrier under a live link. The engine starts every peer on the relay and moves the same
-// flow to a direct path once its probes get through, seconds after the attach (~/ref/tailscale/wgengine/magicsock/
-// endpoint.go:636 addrForSendLocked), so the path read at the attach stayed "Via relay" until the next reconnect.
+// flow to a direct path once its probes get through, seconds after the attach, so the path read at the attach stayed "Via relay" until the next reconnect.
 func (t *terminal) refreshPath() {
 	if t.core.background.Load() {
 		return // nothing is on screen; the app is told on its return, by the next tick
@@ -358,6 +379,7 @@ func (t *terminal) run(s *session) {
 				case <-t.ctx.Done():
 					return
 				case <-t.kick:
+					t.moved.Store(false)
 					t.state("reconnecting", "")
 					continue
 				}
@@ -399,7 +421,7 @@ func refused(err error) bool {
 }
 
 // supervised puts an attachment under the reconnect supervisor of desktop pb (tunnel.ReconnectingConn, as
-// cli/cmd/pb/connect_run.go:653 does): a lost link is redialed at once (resume secret first, output from the cursor,
+// cli/cmd/pb/connect_run.go does): a lost link is redialed at once (resume secret first, output from the cursor,
 // input once by attachment id), a silent one is kept while a fresh one is probed, and a clean end of a link still
 // silent is a lost link, not the session's end. Its states are the terminal's. After a refusal, or with its budget
 // spent, it ends with the transport lost and run starts over.
@@ -421,7 +443,7 @@ func (t *terminal) supervised(s *session, raw tunnel.Conn) *tunnel.ReconnectingC
 
 // described passes on what the session shows, live: its tab is named after it.
 func (t *terminal) described(d terminaldetails.Session) {
-	t.core.emit("terminal.details", map[string]any{"handle": t.handle, "title": d.Title, "folder": firstNonEmpty(d.CurrentDirectory, d.StartedIn), "running": d.ForegroundProcess})
+	t.core.emit("terminal.details", map[string]any{"handle": t.handle, "title": d.Title, "folder": firstNonEmpty(d.CurrentDirectory, d.StartedIn), "running": d.ForegroundProcess, "status": d.Status})
 }
 
 // supervisedBy is supervised with its reattach given: the next link, whether the same attachment resumed, or why not.
@@ -452,8 +474,7 @@ func (t *terminal) supervisedBy(raw tunnel.Conn, reattach func(context.Context) 
 			}
 			t.dropped(message)
 		case tunnel.ReconnectStalled:
-			// The link is called silent StallAfter after the machine was last heard; the app counts up from then,
-			// as mosh shows "Last contact Ns ago" (~/ref/mosh/src/frontend/terminaloverlay.cc).
+			// The link is called silent StallAfter after the machine was last heard; the app counts up from then.
 			t.whileLinked(func() {
 				t.mu.Lock()
 				t.shown = "reconnecting"
@@ -472,7 +493,7 @@ func (t *terminal) supervisedBy(raw tunnel.Conn, reattach func(context.Context) 
 				t.redialing, t.redialAgain = false, false
 				t.redialMu.Unlock()
 				if again {
-					go conn.Redial() // the network moved while this link was being dialed, maybe on the old one
+					go conn.Redial("network_changed") // the network moved while this link was being dialed, maybe on the old one
 				}
 			}
 		}
@@ -490,6 +511,7 @@ func (t *terminal) wait(delay time.Duration) bool {
 	case <-t.ctx.Done():
 		return false
 	case <-t.kick:
+		t.moved.Store(false)
 		return true
 	case <-timer.C:
 		return true
@@ -514,7 +536,11 @@ func (t *terminal) pump(conn *tunnel.ReconnectingConn) (ended bool, code int) {
 				// While it is dialing there is no link to close; it redials again once that dial is done. Held across
 				// Redial, the lock keeps the supervisor from starting a dial unseen in between.
 				t.redialMu.Lock()
-				if t.redialing || !conn.Redial() {
+				why := "asked"
+				if t.moved.Swap(false) {
+					why = "network_changed"
+				}
+				if t.redialing || !conn.Redial(why) {
 					t.redialAgain = true
 				}
 				t.redialMu.Unlock()
@@ -619,11 +645,17 @@ func (t *terminal) link(conn tunnel.Conn, resumed bool, epoch uint64) {
 		return
 	}
 	if t.attached && !resumed || time.Since(t.pendingAt) > pendingInputAge {
+		if len(t.pending) > 0 {
+			t.unsentAt = time.Now()
+			time.AfterFunc(unsentShown, func() {
+				t.whileLinked(func() { t.state("attached", "") })
+			})
+		}
 		t.pending = nil
 	}
 	t.attached = true
 	t.conn, t.linked = conn, true
-	t.sentCols, t.sentRows = 0, 0
+	t.sentCols, t.sentRows, t.sentVisible = 0, 0, false
 	t.mu.Unlock()
 	t.wake()
 	t.state("attached", "")
@@ -707,7 +739,14 @@ func (t *terminal) flush() {
 		t.pending = nil
 		fit := t.wantFit
 		t.wantFit = false
+		show, visible := !t.sentVisible, t.visible
+		t.sentVisible = true
 		t.mu.Unlock()
+		if show {
+			if window, ok := conn.(interface{ Show(bool) error }); ok {
+				_ = window.Show(visible)
+			}
+		}
 		if resize {
 			_ = conn.Resize(rows, cols)
 		}
@@ -785,4 +824,34 @@ func (c *Core) terminalSetTheme(a arguments) (any, error) {
 		return nil, remoteFailure("Paperboat could not save your terminal theme", err)
 	}
 	return map[string]any{"id": id}, nil
+}
+
+// accountHideEmail and accountSetHideEmail read and change "Hide my email" of the account (console Account page).
+func (c *Core) accountHideEmail(arguments) (any, error) {
+	client, ctx, cancel, _, err := c.listClient()
+	if err != nil {
+		return nil, err
+	}
+	defer cancel()
+	me, err := client.Me(ctx)
+	if err != nil {
+		return nil, remoteFailure("Paperboat could not read your account", err)
+	}
+	return map[string]any{"on": me.HideEmail}, nil
+}
+
+func (c *Core) accountSetHideEmail(a arguments) (any, error) {
+	on, ok := a["on"].(bool)
+	if !ok {
+		return nil, failure("invalid_request", "Say whether your email is hidden.", nil)
+	}
+	client, ctx, cancel, _, err := c.listClient()
+	if err != nil {
+		return nil, err
+	}
+	defer cancel()
+	if err := client.SetHideEmail(ctx, on); err != nil {
+		return nil, remoteFailure("Paperboat could not save whether your email is hidden", err)
+	}
+	return map[string]any{"on": on}, nil
 }

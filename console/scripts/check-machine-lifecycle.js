@@ -1,10 +1,5 @@
-// Browser check for F2-07 (machine details, rename, revoke). Paste into the console of a signed-in tab
-// on a machine's page (/machines/<id>, Personal workspace) of a THROWAWAY machine you own, with
-// `window.__machineId` set to its exact id and `window.__alias` to its current name. It compares
-// the page with `GET /v1/machines/{id}` (name, owner "You", address on the configured local domain,
-// machine ID), renames the machine from the page and restores the name, then removes it from the
-// Remove dialog (the name must be typed) and checks the server no longer has it and the list does
-// not show it. Only run it on a machine made for the check. Prints the steps (window.__checkSteps).
+// Browser check of machine details, rename and remove. It REMOVES the machine: paste into a signed-in tab on a throwaway
+// machine's page, with window.__machineId and window.__alias set. Prints the steps (window.__checkSteps).
 ;(async () => {
   const id = window.__machineId
   const alias = window.__alias
@@ -46,7 +41,7 @@
   }
 
   const machine = (await get(`machines/${id}`)).data
-  pass("the machine is yours and not shared", machine?.alias === alias && machine?.shared === false, machine?.alias)
+  pass("the machine is yours and not shared", machine?.alias === alias && machine?.in_team === false, machine?.alias)
   const config = (await get("client-configuration")).data
   const text = await until(() => (main()?.innerText.includes("Machine ID") ? main().innerText : null))
   pass(

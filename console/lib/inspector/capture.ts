@@ -47,18 +47,40 @@ export function fixedHeader(name: string) {
   )
 }
 
-/** Matches text anywhere in a capture: address, visitor, headers and bodies. */
-export function captureMatcher(text: string): (record: Capture) => boolean {
-  if (!text) return () => true
-  const wanted = new RegExp(text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "i")
-  const inHeaders = (headers: Headers | null) =>
-    Object.entries(headers ?? {}).some(([name, values]) => values.some((value) => wanted.test(`${name}: ${value}`)))
-  return (record) =>
-    wanted.test(`${record.method} ${record.url} ${record.response_status || ""}`) ||
-    inHeaders(record.request_headers) ||
-    inHeaders(record.response_headers) ||
-    (record.request_body_encoding !== "base64" && wanted.test(record.request_body ?? "")) ||
-    (record.response_body_encoding !== "base64" && wanted.test(record.response_body ?? ""))
+/** The status the visitor got: 502 when the service didn’t answer, 0 for a private connection. */
+export const statusOf = (record: Capture) =>
+  record.response_status || (record.error_code === "opaque_native_connection" ? 0 : 502)
+
+/** Every header as a line, in one order; what two captures' headers are compared by. */
+export const allHeaderLines = (headers: Headers | null) =>
+  Object.keys(headers ?? {})
+    .sort()
+    .flatMap((name) => headers![name].map((value) => `${name}: ${value}`))
+
+/** The list with each replay directly above the request it repeats, where that one stands (newest first, like `records`). */
+export function withReplays(records: Capture[]): { record: Capture; original?: Capture }[] {
+  const byId = new Map(records.map((record) => [record.id, record]))
+  const originalOf = (record: Capture) => {
+    let found = record
+    // Bounded: a replay's original is always older, but the records come from outside.
+    for (let steps = 0; found.replay_of && steps < records.length; steps++) {
+      const next = byId.get(found.replay_of)
+      if (!next) break
+      found = next
+    }
+    return found
+  }
+  const replays = new Map<string, Capture[]>()
+  const originals: Capture[] = []
+  for (const record of records) {
+    const original = originalOf(record)
+    if (original === record) originals.push(record)
+    else replays.set(original.id, [...(replays.get(original.id) ?? []), record])
+  }
+  return originals.flatMap((record) => [
+    ...(replays.get(record.id) ?? []).map((replay) => ({ record: replay, original: record })),
+    { record },
+  ])
 }
 
 /** The headers a person can edit, one "Name: value" per line. */

@@ -102,3 +102,31 @@ func TestParentElevationIsFalseOnceTheElevatedParentExited(t *testing.T) {
 	}
 	t.Fatal("the grandchild did not answer within 30 s")
 }
+
+// A process that exited with 259 (STILL_ACTIVE) has exited.
+func TestAProcessThatExitedWith259IsNotRunning(t *testing.T) {
+	child := exec.Command("cmd.exe", "/c", "set /p x= & exit 259")
+	input, err := child.StdinPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := child.Start(); err != nil {
+		t.Fatal(err)
+	}
+	process, err := windows.OpenProcess(windows.SYNCHRONIZE|windows.PROCESS_QUERY_LIMITED_INFORMATION, false, uint32(child.Process.Pid))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer windows.CloseHandle(process)
+	if !running(process) {
+		t.Error("a running process counts as exited")
+	}
+	_ = input.Close()
+	_ = child.Wait()
+	if code := child.ProcessState.ExitCode(); code != 259 {
+		t.Fatalf("exit code %d", code)
+	}
+	if running(process) {
+		t.Fatal("an exited process counts as running")
+	}
+}

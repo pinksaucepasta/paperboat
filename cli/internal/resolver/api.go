@@ -203,10 +203,10 @@ const OfflineTerminalPrefix = sessionname.OfflinePrefix
 // IsOfflineTerminalSessionID reports whether ref is the id of a session opened without Paperboat.
 func IsOfflineTerminalSessionID(ref string) bool { return sessionname.IsOfflineID(ref) }
 
-// offlineTerminal is a NEW terminal session opened while Paperboat is unreachable (F21-11): the host admits it from its
-// own signed scopes and names the session by the stream's operation, so the session id is made here and the machine
-// is the one the daemon resolved. Attaching to an existing session, or a machine the daemon did not resolve, still
-// needs Paperboat: the grant names the session and the server holds the inventory.
+// offlineTerminal is a NEW terminal session opened while Paperboat is unreachable: the host admits it from its own
+// signed scopes and names the session by the stream's operation, so the session id is made here and the machine is the
+// one the daemon resolved. Attaching to an existing session, or a machine the daemon did not resolve, still needs
+// Paperboat: the grant names the session and the server holds the inventory.
 func (r *APIResolver) offlineTerminal(req ConnectRequest, target target) (ConnectInfo, bool) {
 	create, resolved := req.CreateTerminalSession, req.ResolvedMachine
 	if create == nil || req.TerminalSessionID != "" || resolved == nil || resolved.EnvironmentID == "" {
@@ -494,7 +494,7 @@ func (r *APIResolver) validateFileTransfer(transfer *api.FileTransfer, descripto
 	if transfer == nil {
 		return errors.New("server returned an incomplete file transfer descriptor")
 	}
-	// A native upload streams over the peer connection: its endpoint only names the destination machine (Taildrop model).
+	// A native upload streams over the peer connection: its endpoint only names the destination machine.
 	u, err := secureEndpoint(transfer.Endpoint, "https")
 	if err != nil || strings.TrimRight(u.Path, "/") != "/v1/file-transfers" || u.Hostname() != transfer.DestinationMachineID {
 		return errors.New("file transfer endpoint does not name its destination machine")

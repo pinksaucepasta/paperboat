@@ -46,8 +46,9 @@ type PeerNetworkConfigurationRequest struct {
 	// HomeRelay is the node id of the regional relay this machine is homed on, sent with every renewal so peers
 	// send their relay handshake there; empty on a CLI, which nobody dials.
 	HomeRelay string `json:"home_relay,omitempty"`
-	// Authority "until_revoked_v1" asks for machine_network scopes and host session rights without expiry
-	// (expires_at 0): this client keeps its last verified configuration while Paperboat is unreachable (F21-01).
+	// Authority "until_revoked_v1" asks for machine_network scopes and host session rights without
+	// expiry (expires_at 0): this client keeps its last verified configuration while Paperboat is
+	// unreachable.
 	Authority string `json:"authority,omitempty"`
 	// BaseGeneration is the generation of the configuration this endpoint holds (0: none), so the answer can be a
 	// delta from it.

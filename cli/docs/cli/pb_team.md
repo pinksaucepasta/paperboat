@@ -4,9 +4,9 @@ Manage teams, members and permissions
 
 ### Synopsis
 
-Manage teams and explicit resource permissions. Owners appoint admins, transfer ownership, delete teams and reset ENV. Admins manage ordinary members and grants; ENV rotation requires authorized keys. Owners must transfer ownership before leaving. Removal ends team access and adopted defaults; independently granted Git access and previously received files or secrets remain. Team deletion revokes team-owned machines and preserves personal resources.
+Manage teams and explicit resource permissions. Owners appoint admins, transfer ownership, delete teams and reset ENV. Admins manage ordinary members and grants; ENV rotation requires authorized keys. Owners must transfer ownership before leaving. Removal ends team access and adopted defaults; independently granted Git access and previously received files or secrets remain. Team deletion revokes team-owned machines and preserves personal resources. Membership alone does not grant machine use, ENV values or tunnels. Mutations use the current team generation to reject stale edits; read pb team get before retrying a conflicting change.
 
-With --json, this command group lists its available commands.
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
 
 ```
 pb team [flags]
@@ -24,16 +24,6 @@ pb team [flags]
 
 ```
   -h, --help   help for team
-```
-
-### Options inherited from parent commands
-
-```
-      --config string      path to the CLI config file
-      --json               print machine-readable JSON
-      --no-customization   ignore local shortcuts, command defaults, and TUI preferences
-      --server string      paperboat-server base URL override
-      --workspace string   resource workspace selector: personal or a team slug
 ```
 
 ### SEE ALSO
@@ -57,7 +47,7 @@ pb team [flags]
 * [pb team machine](pb_team_machine.md)	 - Share machines and manage exact team access
 * [pb team remove](pb_team_remove.md)	 - Remove a team member
 * [pb team role](pb_team_role.md)	 - Change a team member's role
-* [pb team scim](pb_team_scim.md)	 - Directory sync (SCIM) for a team (owners and admins)
+* [pb team scim](pb_team_scim.md)	 - People and groups from your company (SCIM) for a team (owners and admins)
 * [pb team sso](pb_team_sso.md)	 - Single sign-on for a team (owners and admins)
 * [pb team transfer](pb_team_transfer.md)	 - Transfer team ownership
 

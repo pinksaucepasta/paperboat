@@ -7,11 +7,14 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
 	installed "github.com/pinksaucepasta/paperboat/server/internal/installation"
+	"github.com/pinksaucepasta/paperboat/shared/dnsrecords/companies"
 	"github.com/pinksaucepasta/paperboat/shared/installation"
+	"github.com/pinksaucepasta/paperboat/shared/serverfeature"
 )
 
 // registerInstallationMachines adds the routes of the machines that run this installation: those for pbh, which signs what it sends,
@@ -32,7 +35,16 @@ func registerInstallationMachines(mux *http.ServeMux, opts Options) {
 		if err := machines.Pages(r.Context(), r, body); err != nil {
 			return nil, err
 		}
-		return installed.PageSettings(opts.Config.StateDirectory)
+		out, err := installed.PageSettings(opts.Config.StateDirectory)
+		if err != nil {
+			return nil, err
+		}
+		id, err := installation.MachineID(r) // Pages has checked its signature
+		if err != nil {
+			return nil, err
+		}
+		out.Tracker, err = installed.TrackerSetup(opts.Config.StateDirectory, id)
+		return out, err
 	}))
 	if certificates := opts.InstallationCertificates; certificates != nil {
 		mux.Handle("POST /v1/selfhost/installation/certificate", installationRequest(func(r *http.Request, body []byte) (any, error) {
@@ -51,6 +63,10 @@ func registerInstallationMachines(mux *http.ServeMux, opts Options) {
 		}
 		p, _ := principalFromContext(r.Context())
 		code, expires, err := machines.CreateCode(r.Context(), p.User.ID, in.Parts)
+		if errors.Is(err, installed.ErrRunsElsewhere) && !slices.Contains(opts.Features, serverfeature.Pbh) {
+			writeError(w, r, http.StatusConflict, "part_runs_elsewhere", "Another machine already runs this part.")
+			return
+		}
 		if err != nil {
 			installationError(w, r, err)
 			return
@@ -81,11 +97,24 @@ func registerInstallationMachines(mux *http.ServeMux, opts Options) {
 			err = json.Unmarshal(raw, &out.Settings)
 		}
 		if err != nil {
-			writeError(w, r, http.StatusServiceUnavailable, "operator_unavailable", "The settings could not be read. Run pbh apply on the server's machine.", err)
+			writeError(w, r, http.StatusServiceUnavailable, "operator_unavailable", "The settings could not be read. Run pbh apply on the server’s machine.", err)
 			return
 		}
+		out.Settings = slices.DeleteFunc(out.Settings, func(s installation.ShownSetting) bool { // pbh's own, for the pages: nobody wrote them
+			return s.Name == installation.ConsoleSentryDSN || s.Name == installation.AdminSentryDSN
+		})
+		nameDNSProvider(out.Settings)
 		writeJSON(w, http.StatusOK, SuccessResponse{Data: out})
 	})))
+}
+
+// nameDNSProvider shows the DNS company by the name pbh setup offers it under ("Cloudflare"), not by the file's word for it.
+func nameDNSProvider(settings []installation.ShownSetting) {
+	for i, s := range settings {
+		if company, ok := companies.Lookup(s.Value); ok && s.Name == "PAPERBOAT_DNS_PROVIDER" {
+			settings[i].Value = company.Label
+		}
+	}
 }
 
 // installationRequest answers a request of pbh. The body is read whole, because its signature covers it.
@@ -114,7 +143,9 @@ func installationError(w http.ResponseWriter, r *http.Request, err error) {
 	case errors.Is(err, installed.ErrParts), errors.Is(err, installed.ErrMachine):
 		writeError(w, r, http.StatusBadRequest, "validation_failed", sentence(err))
 	case errors.Is(err, installed.ErrRunsElsewhere):
-		writeError(w, r, http.StatusConflict, "part_runs_elsewhere", "Another machine already runs this part. Remove it there first.")
+		writeError(w, r, http.StatusConflict, "part_runs_elsewhere", "Another machine already runs this part. Take it out of PAPERBOAT_PARTS there and run pbh apply first.")
+	case errors.Is(err, installed.ErrOwnTracker):
+		writeError(w, r, http.StatusConflict, "part_runs_elsewhere", "Errors go to your own error tracker. Take PAPERBOAT_SENTRY_DSN out of the settings file and run pbh apply first.")
 	case errors.Is(err, installed.ErrCertificateNames):
 		writeError(w, r, http.StatusConflict, "certificate_names_changed", "The signing request is not for this machine's names. Ask for the names and send a new one.")
 	case errors.Is(err, installed.ErrRunsServer):
@@ -122,7 +153,7 @@ func installationError(w http.ResponseWriter, r *http.Request, err error) {
 	case errors.Is(err, installed.ErrMachineNotFound):
 		writeError(w, r, http.StatusNotFound, "not_found", "This machine was not found. It may have been removed.")
 	case errors.Is(err, installation.ErrSignature):
-		writeError(w, r, http.StatusUnauthorized, "installation_signature_refused", "This machine is not part of the installation. Add it again from Main servers.")
+		writeError(w, r, http.StatusUnauthorized, "installation_signature_refused", "This machine is not part of the installation. Add it again under Servers.")
 	case errors.Is(err, installation.ErrClock):
 		writeError(w, r, http.StatusUnauthorized, "installation_clock_wrong", "This machine's clock is more than five minutes off. Set it to the right time.")
 	default:

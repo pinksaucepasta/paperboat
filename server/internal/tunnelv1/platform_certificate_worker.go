@@ -400,17 +400,16 @@ func platformRetryError(code string) error {
 	}
 }
 
-// Revoke performs durable local/edge/authority revocation through the same
-// coordinator path as user certificates, then terminally disables the target
-// so a background renewal cannot resurrect it.
 // platformTargetAlreadyReady is true when the target row already records this certificate as ready: the worker
-// reconciles every tick, and rewriting an unchanged row was most of the table's writes.
+// reconciles every tick and must not rewrite an unchanged row.
 func platformTargetAlreadyReady(target tunnelcert.PlatformCertificateTarget, certificate tunnelcert.StoredCertificate) bool {
 	return target.CertificateState == "ready" && target.CertificateReference == certificate.CertificateReference &&
 		target.CertificateExpiresAt.Equal(certificate.ExpiresAt) && target.CertificateFailureCode == "" &&
 		target.RetryCount == 0 && target.NextRetryAt.IsZero()
 }
 
+// Revoke revokes through the coordinator path of user certificates, then disables the target so that a background
+// renewal cannot bring it back.
 func (w *PlatformCertificateWorker) Revoke(ctx context.Context, targetID, reason string) error {
 	if w == nil || w.store == nil || w.coordinator == nil || !validPlatformTargetID(targetID) {
 		return ErrInvalidInput
@@ -459,7 +458,9 @@ func (w *PlatformCertificateWorker) Worker(interval time.Duration, limit int) wo
 					return err
 				}
 				if _, err := w.Reconcile(ctx, limit); err != nil && !errors.Is(err, context.Canceled) {
-					workers.IterationFailure(ctx, "platform_certificate_reconciliation", "platform_certificate_reconcile_failed", err)
+					if !errors.Is(err, ErrPlatformCertificateNoEdges) { // the server waits for its first node
+						workers.IterationFailure(ctx, "platform_certificate_reconciliation", "platform_certificate_reconcile_failed", err)
+					}
 					w.setLastError(err)
 				}
 

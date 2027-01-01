@@ -1,15 +1,5 @@
-// Tiny mock control plane for the flow-state check (scripts/check-flow-state.mjs).
-// It answers what the console's pages need (shapes generated from
-// ../lib/api-responses.generated.json, so the console's response validation passes),
-// and treats any request carrying a session cookie as signed in: no WorkOS, no prod server.
-//
-// Run (from console/):
-//   node scripts/flow-state-mock.mjs            # listens on 127.0.0.1:4101 (MOCK_PORT to change)
-//   PAPERBOAT_SERVER_URL=http://127.0.0.1:4101 WORKOS_REDIRECT_URI=http://127.0.0.1:3101/auth/callback \
-//     bun run dev -- --port 3101               # or: nice -n 15 bunx next build && nice -n 15 bunx next start --port 3101
-//   CONSOLE_ORIGIN=http://127.0.0.1:3101 PW_MODULE=/tmp/opencode/flowstate/node_modules/playwright-core/index.mjs \
-//     CHROME=$HOME/.cache/ms-playwright/chromium-1248/chrome-linux-arm64/chrome \
-//     node scripts/check-flow-state.mjs
+// Mock control plane for check-flow-state.mjs: any session cookie is signed in. Listens on 127.0.0.1:4101 (MOCK_PORT).
+//   PAPERBOAT_SERVER_URL=http://127.0.0.1:4101 WORKOS_REDIRECT_URI=http://127.0.0.1:3101/auth/callback bun run dev -- --port 3101
 import http from "node:http"
 import { readFileSync } from "node:fs"
 
@@ -90,6 +80,7 @@ const ME = {
   status: "active",
   role: "owner",
   workos_subject: "sub-flow",
+  hide_email: false,
 }
 const WS = [
   { id: "personal", name: "Personal", kind: "personal", role: "owner", default_access: { tunnels: "public" } },
@@ -98,7 +89,7 @@ const WS = [
 const cap = { configured: true, observed: true }
 const machine = (id, alias, platform) =>
   Object.assign(synth({ $ref: "Machine" }), {
-    phone: undefined,
+    app: undefined,
     reach: undefined, // your own computer: synth fills every optional field
     ownership: "personal",
     id,
@@ -112,7 +103,8 @@ const machine = (id, alias, platform) =>
     seat_state: "active",
     public_identity_key: "mock-key",
     can_manage: true,
-    shared: false,
+    can_maintain: true,
+    in_team: false,
     online: true,
     network_approved: true,
     permissions: ["terminal", "files", "ssh", "tunnel", "config", "access"],
@@ -144,7 +136,7 @@ const phone = (id, alias, online) => ({
   online,
   state: online ? "online" : "offline",
   device_type: "phone",
-  phone: { signed_in_at: now(), waiting_files: 0, waiting_bytes: 0, waiting_on: [], waiting: [] },
+  app: { signed_in_at: now(), waiting_files: 0, waiting_bytes: 0, waiting_on: [], waiting: [] },
 })
 const PHONES = [phone("m-pixel", "Pixel 9", true), phone("m-spare", "Spare phone", false)]
 let enrollment = null
@@ -274,9 +266,14 @@ const server = http.createServer((req, res) => {
     }
     if (method === "POST" && path === "teams") return send(200, { data: { url: "https://example.test/checkout" } })
     if (method === "GET" && path === "teams") return send(200, { data: [] })
-    if (method === "GET" && path === "domains") return send(200, { data: { items: [] } })
+    if (method === "GET" && path === "domains")
+      return send(200, {
+        data: { items: [], total: 0, pagination: { total: 0, limit: 50, offset: 0, next_offset: null } },
+      })
     if (method === "GET" && path === "workspaces/personal/recipes")
-      return send(200, { data: { recipes: [recipeSeed()] } })
+      return send(200, {
+        data: { items: [recipeSeed()], total: 1, pagination: { limit: 50, offset: 0, total: 1, next_offset: null } },
+      })
     if ((m = path.match(/^workspaces\/[^/]+\/recipes\/([^/]+)$/)) && method === "GET")
       return send(200, { data: { recipe: { ...recipeSeed(), name: decodeURIComponent(m[1]) }, machines: [] } })
     if ((m = path.match(/^workspaces\/[^/]+\/tags$/)) && method === "GET")

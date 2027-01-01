@@ -69,8 +69,8 @@ func TestCertificateSelectorCompletesTLSForUnavailableRoute(t *testing.T) {
 	if err := handshake(t, selector.TLSConfig(), pool, "down.tunnels.example.test"); err != nil {
 		t.Fatalf("handshake for unavailable route: %v", err)
 	}
-	// A stopped or unknown temporary tunnel also completes TLS and gets the branded page (2026-11-04: a stopped
-	// temporary tunnel dropped the handshake with SSL_ERROR_SYSCALL); a name the wildcard does not cover is refused.
+	// A stopped or unknown temporary tunnel also completes TLS and gets the branded page; a name the wildcard
+	// does not cover is refused.
 	if err := handshake(t, selector.TLSConfig(), pool, "stopped.tunnels.example.test"); err != nil {
 		t.Fatalf("handshake for a stopped temporary tunnel: %v", err)
 	}
@@ -79,9 +79,8 @@ func TestCertificateSelectorCompletesTLSForUnavailableRoute(t *testing.T) {
 	}
 }
 
-// 2026-11-05: the not-found page used the full selector, so every handshake to a stopped or unknown name
-// asked the server for an on-demand certificate (5xx flood at /v1/edge/certificates/distributions/request).
-// The wildcard-only config completes TLS for covered names without one on-demand request.
+// The wildcard-only config completes TLS for covered names without one on-demand certificate request, so
+// unknown names cannot flood the server.
 func TestWildcardTLSConfigNeverRequestsOnDemandCertificates(t *testing.T) {
 	cert, pool := wildcardTestCertificate(t, "*.tunnels.example.test")
 	requests := &countingOnDemand{}

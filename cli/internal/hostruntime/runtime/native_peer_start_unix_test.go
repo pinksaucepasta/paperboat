@@ -15,9 +15,7 @@ import (
 	peeridentityenrollment "github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/peeridentity"
 )
 
-// Every fresh pair on the shared account failed at "installing system services" once the server
-// answered its peer network configuration with 409 peer_network_too_large: the carrier treated it as
-// invalid and exited (2026-10-22). A refused peer network keeps the carrier serving and retries; an
+// A refused peer network (409 peer_network_too_large) keeps the carrier serving and retries; an
 // authorization refusal or any other conflict still fails start closed.
 func TestRefusedPeerNetworkKeepsTheCarrierRunning(t *testing.T) {
 	for _, test := range []struct {
@@ -45,10 +43,8 @@ type scriptedPeerEnrollment struct{ err error }
 
 func (e scriptedPeerEnrollment) Ensure(context.Context) error { return e.err }
 
-// A fresh pair on round 26 failed at "installing system services" because the carrier's first peer
-// identity registration hit one DNS timeout and the carrier exited (a test VM, 2026-10-24). A transient
-// control-plane failure is left to the enrollment service that retries every 2 s, like a pending
-// approval; an authorization refusal or invalid state still fails the start closed.
+// A transient control-plane failure of the first peer identity registration is left to the enrollment
+// service's retries; an authorization refusal or invalid state still fails the start.
 func TestTransientPeerEnrollmentFailureKeepsTheCarrierStarting(t *testing.T) {
 	dnsTimeout := &url.Error{Op: "Post", URL: "https://control.example.test/v1/peer-identity", Err: &net.OpError{Op: "dial", Net: "tcp", Err: &net.DNSError{Err: "i/o timeout", Name: "control.example.test", IsTimeout: true}}}
 	for _, test := range []struct {
@@ -100,9 +96,7 @@ func (e *sequencePeerEnrollment) Ensure(context.Context) error {
 	return result
 }
 
-// The background registration keeps retrying after a transient failure (it used to stop on any error but
-// pending, so a carrier that started past a DNS timeout never registered its peer identity), and still
-// stops on a refusal.
+// The background registration keeps retrying after a transient failure and stops on a refusal.
 func TestPeerEnrollmentRetriesTransientFailuresUntilRegistered(t *testing.T) {
 	timeout := &url.Error{Op: "Post", URL: "https://control.example.test/v1/peer-identity", Err: &net.OpError{Op: "dial", Net: "tcp", Err: &net.DNSError{Err: "i/o timeout", Name: "control.example.test", IsTimeout: true}}}
 	enrollment := &sequencePeerEnrollment{results: []error{timeout, &clientapi.APIError{Status: 503, Code: "service_unavailable"}, nil}}

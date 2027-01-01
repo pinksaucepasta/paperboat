@@ -168,7 +168,7 @@ func (a *memoryAddressAdmission) Reserve(ctx context.Context, count int) (contex
 	select {
 	case a.concurrent <- struct{}{}:
 	default:
-		return nil, nil, addressError(AddressPublicationPending, "provider concurrency unavailable")
+		return nil, nil, addressError(AddressPublicationPending, stepSlotDetail)
 	}
 	a.mu.Lock()
 	now := time.Now()
@@ -177,7 +177,7 @@ func (a *memoryAddressAdmission) Reserve(ctx context.Context, count int) (contex
 	if now.Before(a.blocked) || a.tokens < float64(count) {
 		a.mu.Unlock()
 		<-a.concurrent
-		return nil, nil, addressError(AddressPublicationPending, "provider step budget unavailable")
+		return nil, nil, addressError(AddressPublicationPending, stepBudgetDetail)
 	}
 	a.tokens -= float64(count)
 	a.mu.Unlock()
@@ -202,11 +202,10 @@ func (a *memoryAddressAdmission) Reserve(ctx context.Context, count int) (contex
 	return context.WithValue(ctx, addressReservationKey{}, reservation), reservation.close, nil
 }
 
-// providerBlockDelay is how long a 429's Retry-After holds back every write to the zone. The provider's rate-limit
-// window is five minutes, so a longer value never describes real throttling; honouring one blocked all tunnel
-// DNS writes for 94 minutes, during which new tunnels resolved through the shared wildcard to the wrong edge.
+// addressMaxBlock is the provider's rate-limit window: a longer Retry-After never describes real throttling.
 const addressMaxBlock = 5 * time.Minute
 
+// providerBlockDelay is how long a 429's Retry-After holds back every write to the zone.
 func providerBlockDelay(retryAfter string, now time.Time) time.Duration {
 	return min(parseRetryAfter(retryAfter, now), addressMaxBlock)
 }

@@ -489,7 +489,7 @@ test("a small fleet is asked node by node; a big one by region, plus the nodes t
     role: i % 2 ? "edge" : "relay",
     region: `r${i % 6}`,
     region_name: "R",
-    site: "",
+    name: "",
     host: "h",
     tcp_port: 1,
   }))
@@ -510,7 +510,7 @@ test("a quiet cron minute costs few database calls and writes: the free plan all
       role,
       region: r,
       region_name: r,
-      site: "",
+      name: "",
       host: `${r}.example.test`,
       tcp_port: 1,
     })),

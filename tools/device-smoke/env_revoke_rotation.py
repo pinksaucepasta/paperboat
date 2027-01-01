@@ -81,7 +81,7 @@ def main():
             time.sleep(3)
         before = fence(show)
         confirmed_command(PB, 'machine', 'revoke', args.revoked)
-        # A removal never withholds ENV from the others (bbb8f2bb2): the delivery stays published and applied at the same fence.
+        # A removal never withholds ENV from the others: the delivery stays published and applied at the same fence.
         time.sleep(10)
         launch(args.survivor)
         code, show = host(args.survivor)

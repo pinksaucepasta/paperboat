@@ -85,7 +85,7 @@ func (unsafeLogValue) LogValue() slog.Value { panic("arbitrary LogValuer must no
 func TestQueueRetainsOnlyBoundedPrimitiveAttributes(t *testing.T) {
 	args := []any{"error", errors.New("PRIVATE"), "payload", map[string]string{"PRIVATE": "PRIVATE"}, "valuer", unsafeLogValue{}, "machine_id", "machine_01234567-89ab-4def-8123-456789abcdef", "count", uint64(3), "oversized", strings.Repeat("x", 4096)}
 	safe := boundedArgs(args)
-	if len(safe) != 3 {
+	if len(safe) != 4 {
 		t.Fatalf("primitive attrs=%d", len(safe))
 	}
 	for _, raw := range safe {
@@ -111,7 +111,7 @@ type quietRefusal struct{}
 func (quietRefusal) Error() string      { return "held back" }
 func (quietRefusal) QuietFailure() bool { return true }
 
-// X-41: a runtime loop's warning about a locally explained refusal (a revoked identity waiting out its backoff) is dropped.
+// A runtime loop's warning about a locally explained refusal (a revoked identity in backoff) is dropped.
 func TestWarnAboutAQuietRefusalIsNotQueued(t *testing.T) {
 	if !carriesQuietFailure([]any{"error", errors.Join(errors.New("fetch"), quietRefusal{})}) {
 		t.Fatal("a held-back refusal would be queued")

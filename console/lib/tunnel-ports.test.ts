@@ -30,12 +30,9 @@ test("they stay two rows where the service, the port or the state differs", () =
   expect(two({ desired_state: "disabled" })).toHaveLength(2)
 })
 
-test("a port's address is its region's name or an IP address, IPv6 in brackets", () => {
+test("a port's address is its region's name and its number", () => {
   const at = (hostname?: string) => portAddress(route("t", "tcp", { host_match: { type: "managed_exact", hostname } }))
   expect(at("eu.example.test")).toBe("eu.example.test:24567")
-  expect(at("203.0.113.7")).toBe("203.0.113.7:24567")
-  expect(at("2001:db8::7")).toBe("[2001:db8::7]:24567")
-  expect(at("[2001:db8::7]")).toBe("[2001:db8::7]:24567")
   expect(at()).toBe("")
   expect(portAddress(route("p", "tcp_private", { host_match: { type: "catch_all" } }))).toBe("")
 })

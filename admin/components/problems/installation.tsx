@@ -1,15 +1,19 @@
 "use client"
 
 import { useMutation, useQueryClient } from "@tanstack/react-query"
+import Link from "next/link"
+import { Button } from "@/components/button"
 import { ErrorBlock } from "@/components/error-block"
 import { errorToastOf } from "@/components/error-reference"
 import { OneLine } from "@/components/one-line"
-import { Panel } from "@/components/page"
+import { NeedsAttention, Panel } from "@/components/page"
 import { ActionMenu } from "@/components/row-menu"
+import { StatusDot, WithDot } from "@/components/status-dot"
 import { Time } from "@/components/time"
 import { Skeleton } from "@/components/ui/skeleton"
 import { ApiError, operatorAction, useApiQuery, type Data, type Schemas } from "@/lib/api"
 import { idempotencyKey } from "@/lib/request"
+import { useCount } from "@/lib/last-count"
 import { useNow } from "@/lib/use-now"
 import { cn } from "@/lib/utils"
 
@@ -22,36 +26,57 @@ const row = "flex min-h-12 items-center gap-3 border-b border-divider py-2 text-
 /** What the server itself finds wrong with its own installation; nothing where the server does not look. */
 export function InstallationProblems() {
   const query = useApiQuery<Problems>(["installation-problems"], "/v1/admin/problems", 30_000)
-  if (query.error instanceof ApiError && query.error.code === "not_on_this_server") return null
+  const here = !(query.error instanceof ApiError && query.error.code === "not_on_this_server")
+  const openCount = useCount("installation-open", query.data?.open.length, 1)
+  const fixedCount = useCount("installation-fixed", query.data?.fixed.length)
+  // Remembered too: a server that does not look has no such part, also not while the page loads.
+  const looks = useCount("installation", query.data ? 1 : here ? undefined : 0, 1) > 0
+  if (!looks || !here) return null
   const data = query.data
   return (
     <>
+      <NeedsAttention
+        ready={!query.isPending}
+        items={[
+          data !== undefined &&
+            !data.mail && {
+              key: "mail",
+              title: "You get no mail about problems",
+              detail: "No mail server is set, so they show only in this panel.",
+              action: (
+                <Button size="lg" variant="outline" nativeButton={false} render={<Link href="/settings?tab=server" />}>
+                  Set mail server
+                </Button>
+              ),
+            },
+        ]}
+      />
       <Panel title="This installation">
         {query.isError && !data ? (
           <ErrorBlock what="the problems" error={query.error} retry={() => query.refetch()} />
         ) : (
           <>
-            {data && !data.mail && <p className="text-sm text-muted-foreground">Mail is off, so nobody is told.</p>}
             <ul className="border-t border-divider" data-installation-problems={data?.open.length}>
-              {!data && (
-                <li className={row}>
-                  <Skeleton className="h-8 w-72 max-w-full" />
-                </li>
-              )}
+              {!data && Array.from({ length: openCount || 1 }, (_, n) => <LoadingRow key={n} />)}
               {data?.open.map((problem) => (
                 <Open key={problem.problem_id} problem={problem} />
               ))}
               {data?.open.length === 0 && (
-                <li className={cn(row, "text-muted-foreground")}>Nothing is wrong right now.</li>
+                <li className={row}>
+                  <WithDot capitals before dot={<StatusDot online />}>
+                    <span className="text-muted-foreground">Nothing is wrong right now.</span>
+                  </WithDot>
+                </li>
               )}
             </ul>
           </>
         )}
       </Panel>
-      {data && data.fixed.length > 0 && (
+      {fixedCount > 0 && (
         <Panel title="Fixed">
           <ul className="border-t border-divider">
-            {data.fixed.map((problem) => (
+            {!data && Array.from({ length: fixedCount }, (_, n) => <LoadingRow key={n} />)}
+            {data?.fixed.map((problem) => (
               <li key={problem.problem_id} className={row}>
                 <span className="size-2 shrink-0 rounded-full bg-success" aria-hidden />
                 <What problem={problem} />
@@ -69,11 +94,28 @@ export function InstallationProblems() {
   )
 }
 
+const LoadingRow = () => (
+  <li className={row}>
+    <Skeleton className="size-2 shrink-0 rounded-full" />
+    <Skeleton className="h-4 w-72 max-w-full" />
+  </li>
+)
+
 function What({ problem }: { problem: Problem }) {
+  const link = ownPage(problem.link)
   return (
     <span className="flex min-w-0 flex-1 flex-col">
       <OneLine>
-        <span className="font-medium">{problem.title}</span>{" "}
+        {link ? (
+          <Link
+            href={link}
+            className="rounded-sm font-medium outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring/30"
+          >
+            {problem.title}
+          </Link>
+        ) : (
+          <span className="font-medium">{problem.title}</span>
+        )}{" "}
         <span className="text-xs text-muted-foreground">{problem.detail}</span>
       </OneLine>
     </span>
@@ -81,8 +123,9 @@ function What({ problem }: { problem: Problem }) {
 }
 
 /** A link of the server's own page only: never another address. */
+const ownPage = (link: string | undefined) => (link?.startsWith("/") && !link.startsWith("//") ? link : undefined)
 const openPage = (link: string | undefined) =>
-  link?.startsWith("/") && !link.startsWith("//") ? [{ key: "open", label: "Open", href: link }] : []
+  ownPage(link) ? [{ key: "open", label: "Open", href: ownPage(link) }] : []
 
 function Open({ problem }: { problem: Problem }) {
   const client = useQueryClient()

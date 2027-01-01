@@ -12,7 +12,7 @@ func (e causedStep) Error() string                { return RuntimeInstallFailure
 func (e causedStep) Unwrap() error                { return e.cause }
 func (e causedStep) ElevationFailureCode() string { return "install_commit" }
 
-// Windows parity with 83b3408ab: a failed elevated step said only "failed while committing runtime state".
+// A failed elevated step names its cause, not only "failed while committing runtime state".
 func TestRuntimeStepFailureMessageNamesTheCause(t *testing.T) {
 	got := RuntimeStepFailureMessage(causedStep{errors.New("install inventory: lock held")})
 	if !strings.HasPrefix(got, RuntimeInstallFailureMessage("install_commit")) || !strings.Contains(got, "install inventory: lock held") {

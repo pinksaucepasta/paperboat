@@ -8,7 +8,7 @@ Paperboat. Then run pb domain verify. Once the domain is verified, any name one 
 works with --domain on tunnels.
 
 With --for private the domain names your machines: homelab.home.example.com, 3000.homelab.home.example.com
-and the services on them open on every computer and phone of the workspace, and nowhere else. A workspace has
+and the services on them open on every computer and app machine of the workspace, and nowhere else. A workspace has
 one such domain, and nothing has to be set up on the computers.`,
 		Example: `
   pb domain add dev.example.com
@@ -101,7 +101,7 @@ a remote terminal sized like this one (80x24 when unknown). --json prints
 paperboat.exec-event/v1 events, one JSON object per line.
 
 --record records this run, on your own machine or where your team lets you start recordings. The
-first recording sets up its encryption key, and asks for a vault password if you have none. A
+first recording sets up its encryption key, and asks for an environment password if you have none. A
 refusal says why and stops the command before it runs. On a team machine, a team rule can also
 record the runs of the people it names. A recording holds the output, never the input,
 and plays with pb recordings play. pb prints how to
@@ -126,8 +126,8 @@ or ID), or with pb session attach. --name and --session cannot be combined. A se
 new is accepted and means the same as leaving --session out; it cannot be combined with
 --session. In a terminal, pb connect without a machine asks which one.
 
-The status bar shows connection and recording state: --status-bar auto, on or off,
---status-bar-fullscreen hide or show, --status-bar-theme terminal, dark, light or mono.
+The status bar shows connection and recording state: --status-bar auto or off,
+--status-bar-fullscreen hide or show, --status-bar-theme terminal, dark or light.
 --debug shows the pb versions in use. If the connection drops, pb reconnects; at the start of a
 line, Enter ~ r reconnects now, Enter ~ . disconnects, and ~~ sends a literal ~.
 

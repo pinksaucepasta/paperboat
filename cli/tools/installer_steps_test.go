@@ -59,12 +59,10 @@ func runCapturedStep(t *testing.T, shell, helpers string, env []string, script s
 	return string(data)
 }
 
-// The curl installer looked frozen during long steps (2026.12.01.1). Each waiting step must show live progress:
-// braille frames on a UTF-8 terminal, | / - \ on another terminal, and plain "still waiting" lines without a
-// terminal, in every POSIX shell the installer meets. Each step runs until the output being checked has appeared
-// (no fixed sleeps: a loaded macOS runner drew only one frame in 0.4 s), and the elapsed seconds are matched as
-// any number, since a step can start just before a second boundary. For the same reason (whole-second clock, a
-// 1 s cadence here) a quick step may show one "still waiting" tick, so the Verifying step allows it.
+// Each waiting step must show live progress: braille frames on a UTF-8 terminal, | / - \ on another terminal, and plain
+// "still waiting" lines without a terminal, in every POSIX shell the installer meets. Each step runs until the output
+// being checked has appeared (no fixed sleeps), and the elapsed seconds are matched as any number. A quick step may
+// show one "still waiting" tick, so the Verifying step allows it.
 func TestShellInstallerStepsShowLiveProgress(t *testing.T) {
 	helpers := stepHelpers(t)
 	shells := []string{"sh"}

@@ -9,8 +9,8 @@ import (
 	"time"
 )
 
-// a test VM feat8: foreground temporary tunnels paused ~9 s at pb update until the CLI
-// reattached. The next generation must hold the lease, and pass its owner
+// Foreground temporary tunnels must not pause at pb update until the CLI
+// reattaches. The next generation must hold the lease, and pass its owner
 // session to the temporary tunnel restore, before the CLI talks to it.
 func TestForegroundLeaseIsTakenOverByTheNextGeneration(t *testing.T) {
 	now := time.Date(2026, 11, 5, 12, 0, 0, 0, time.UTC)
@@ -95,4 +95,21 @@ func ownerAcquired(registry *RuntimeOwnerSessionRegistry, ownerSessionID string)
 	defer registry.mu.Unlock()
 	session := registry.unbound[ownerSessionID]
 	return session != nil && !session.closed
+}
+
+// A record cut off by a power cut (it is not flushed) neither stops the start nor stays.
+func TestADamagedHandoverRecordIsDropped(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "lease_damaged.json")
+	if err := os.WriteFile(path, []byte(`{"schema":"paper`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	registry, _ := NewRuntimeOwnerSessionRegistry(RuntimeOwnerSessionRegistryConfig{MachineID: "machine_01", RuntimeDone: make(chan struct{})})
+	manager, err := NewOwnerSessionLeaseManager(OwnerSessionLeaseManagerConfig{MachineID: "machine_01", ControlToken: "control_secret", Registry: registry, HandoverDir: dir})
+	if err != nil || len(manager.leases) != 0 {
+		t.Fatalf("start with a damaged record: %v", err)
+	}
+	if _, err := os.Stat(path); !os.IsNotExist(err) {
+		t.Fatalf("the damaged record stays: %v", err)
+	}
 }

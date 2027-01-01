@@ -18,8 +18,8 @@ func userSupervisorEnvironment(t *testing.T) func(string) string {
 	return func(key string) string { return environment[key] }
 }
 
-// pb login/pair (non-root, no systemd) start the detached supervisor from a unit: the same pb daemon --foreground,
-// on the state root they enrolled into (main 15fc66e584 TestUserSupervisorDefinitionRunsForegroundOnTheLoginState).
+// pb login and pair (non-root, no systemd) start the detached supervisor from a unit running
+// pb daemon --foreground on the state root they enrolled into.
 func TestUserSupervisorDefinitionRunsForegroundOnTheLoginState(t *testing.T) {
 	path, err := userSupervisorDefinition(userSupervisorEnvironment(t), "/opt/pb/pb", "https://api.example.test/", "")
 	if err != nil {
@@ -40,8 +40,7 @@ func TestUserSupervisorDefinitionRunsForegroundOnTheLoginState(t *testing.T) {
 	}
 }
 
-// pb pair --state-root enrolls into its own root: the supervisor's unit names that root, not the default one (main
-// 15fc66e584 TestUserSupervisorDefinitionNamesThePairingStateRoot).
+// pb pair --state-root enrolls into its own root, which the supervisor's unit names.
 func TestUserSupervisorDefinitionNamesThePairingStateRoot(t *testing.T) {
 	environ := userSupervisorEnvironment(t)
 	custom := filepath.Join(environ("HOME"), "data", "state")
@@ -59,8 +58,7 @@ func TestUserSupervisorDefinitionNamesThePairingStateRoot(t *testing.T) {
 	}
 }
 
-// Ported from the deleted renderSystemd service test onto the live
-// userSupervisorDefinition writer: a spaced executable and state root must stay
+// A spaced executable and state root must stay
 // one quoted ExecStart word and one quoted Environment value.
 func TestServiceDefinitionsSafelyPreservePathsWithSpaces(t *testing.T) {
 	path, err := userSupervisorDefinition(userSupervisorEnvironment(t),
@@ -78,8 +76,7 @@ func TestServiceDefinitionsSafelyPreservePathsWithSpaces(t *testing.T) {
 	}
 }
 
-// Ported from the deleted renderSystemd escaping test onto
-// userSupervisorDefinition: % and $ in the executable and state root are doubled
+// % and $ in the executable and state root are doubled
 // so systemd neither expands specifiers nor environment variables in them.
 func TestSystemdDefinitionEscapesSpecifiersAndEnvironmentExpansion(t *testing.T) {
 	path, err := userSupervisorDefinition(userSupervisorEnvironment(t),

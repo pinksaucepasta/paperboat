@@ -37,14 +37,14 @@ func retainReconnectMetadata(record slog.Record, fields map[string]string) bool 
 		"carrier shutdown":             "/internal/hostruntime/runtime.",
 		"hostd maintenance busy":       "/internal/hostruntime/hostdproto.",
 		"temporary tunnel owner lease": "/internal/hostruntime/tunnellease.",
-		// Bounded reason codes of the handover admission path (a test VM feat8).
+		// Bounded reason codes of the handover admission path.
 		"native worker admission refused":   "/internal/hostruntime/server.",
 		"native dispatch admission refused": "/internal/hostruntime/server.",
 		"native owner admission refused":    "/internal/hostruntime/workloadbridge.",
 		"native stream admission refused":   "/internal/peertransport/native.",
 		"config comparison failed":          "/internal/hostruntime/server.",
 		connector.CarrierEventMessage:       "/internal/hostruntime/connector.",
-		// Why each identity renewal started and how a local failure failed (G-32: a backoff with no renewal due).
+		// Why each identity renewal started and how a local failure failed.
 		"identity renewal attempt":        "/internal/hostruntime/enrollment.",
 		"identity renewal failed locally": "/internal/hostruntime/enrollment.",
 	}

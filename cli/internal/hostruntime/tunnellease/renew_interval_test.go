@@ -5,8 +5,8 @@ import (
 	"time"
 )
 
-// F21-168: a background temporary tunnel renews once a minute (the server forgives 5 minutes), a foreground one every 10 s
-// (the server forgives 30 s).
+// A background temporary tunnel renews once a minute (the server forgives 5 minutes), a foreground one
+// every 10 s (the server forgives 30 s).
 func TestRenewIntervalFitsTheServersGraceForTheKindOfLease(t *testing.T) {
 	deadline := time.Now().Add(time.Hour)
 	if got := renewIntervalFor(OwnerSessionLocalLease, &deadline); got != TunnelLeaseBackgroundRenewInterval {

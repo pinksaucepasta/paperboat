@@ -1,10 +1,6 @@
-// Browser check for F8-08. Paste into the console of a signed-in tab on /tunnels (Personal
-// workspace) after creating a tunnel on a machine with its local service up:
-//   pb tunnel create test-f808 --port 18088     (any name/port; set window.__tunnel / __port)
-// Lists the tunnel and compares the page with `GET /v1/tunnels`, opens the "New tunnel" form,
-// opens the tunnel page (status, address, machine), renames and restores it, pauses and resumes
-// it, adds a public hostname route with a path, edits its service, turns it off, removes it, and
-// checks the server after every step. Leaves the tunnel as it found it. Prints the steps.
+// Browser check of the Tunnels pages against the API, leaving the tunnel as found. First:
+//   pb tunnel create test-f808 --port 18088     (any name and port; set window.__tunnel / __port)
+// then paste into a signed-in tab on /tunnels (Personal). Prints the steps.
 ;(async () => {
   const name = window.__tunnel ?? "test-f808"
   const port = window.__port ?? "18088"
@@ -67,16 +63,16 @@
   const host = new URL(mine.stable_endpoint).hostname
   pass("row shows its address", listed.includes(host))
 
-  // New tunnel: machine, port, access, address and how long; Create without a port says so. Nothing is created.
+  // New tunnel: where it leads, port, access, address and how long; Create without a port says so. Nothing is created.
   button("New tunnel")?.click()
   const create = await until(() => dialog())
   const submit = create && button("Create tunnel", create)
   pass(
-    "New tunnel asks for a machine, a port, who can open it and an address",
+    "New tunnel asks where it leads, a port, who can open it and an address",
     Boolean(
       create?.querySelector("#tunnel-address") &&
       create.querySelector("#tunnel-port") &&
-      /Machine/.test(create.innerText) &&
+      /Forwards to/.test(create.innerText) &&
       create.querySelector('[aria-label^="Who can open it"]'),
     ),
     create?.innerText.replace(/\s+/g, " ").slice(0, 120) ?? "",
@@ -156,7 +152,22 @@
   const addedRoute = async () => (await get(`${base}/routes`)).items.find((r) => !knownRoutes.has(r.id))
   const section = () => text().slice(text().indexOf("Public hostnames"), text().indexOf("Danger zone"))
   button("Add")?.click()
-  const pathInput = await until(() => document.getElementById("hostname-path"))
+  // The path is asked for on request; without a name it is the tunnel's own address.
+  const chooseOwn = async () => {
+    ;(await until(() => button("Add a path", dialog())))?.click()
+    const domainMenu = dialog()?.querySelector('[aria-label^="Domain: "]')
+    const ours = host.slice(host.indexOf(".") + 1)
+    if (domainMenu && !domainMenu.getAttribute("aria-label").endsWith(` ${ours}`)) {
+      domainMenu.click()
+      ;(
+        await until(() =>
+          [...document.querySelectorAll("[role=menuitemradio]")].find((i) => i.textContent.trim() === ours),
+        )
+      )?.click()
+    }
+    return until(() => document.getElementById("hostname-path"))
+  }
+  const pathInput = await chooseOwn()
   if (pathInput) {
     type(pathInput, path)
     type(document.getElementById("hostname-service"), port)
@@ -216,7 +227,7 @@
     pass("route gone from the page", Boolean(await until(() => !section().includes(`${host}${path}`))))
     // The same hostname and path can be added again after removal.
     button("Add")?.click()
-    const again = await until(() => document.getElementById("hostname-path"))
+    const again = await chooseOwn()
     if (again) {
       type(again, path)
       type(document.getElementById("hostname-service"), port)

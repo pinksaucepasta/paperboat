@@ -138,7 +138,7 @@ func TestMacLeavesAFixedProxyInPlace(t *testing.T) {
 	adapter.log = &strings.Builder{}
 	path := filepath.Join(t.TempDir(), "j")
 	manager, _ := New(path, adapter)
-	pac := "http://127.0.0.1:17391/proxy.pac"
+	pac := "http://127.0.0.1:17391/proxy-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.pac"
 	if err := manager.Install(t.Context(), pac); err != nil || runner.written["Wi-Fi"] || !runner.services[1].Enabled {
 		t.Fatalf("install: %v %+v", err, runner.services)
 	}
@@ -157,7 +157,7 @@ func TestMacLeavesAFixedProxyInPlace(t *testing.T) {
 func TestMacRemovedAdapterDoesNotBlockUndo(t *testing.T) {
 	runner := &macMutationRunner{services: []macService{{Name: "Wi-Fi"}, {Name: "USB LAN"}}}
 	manager, _ := New(filepath.Join(t.TempDir(), "j"), NewMacOSAdapter(runner))
-	if err := manager.Install(t.Context(), "http://127.0.0.1:17391/proxy.pac"); err != nil {
+	if err := manager.Install(t.Context(), "http://127.0.0.1:17391/proxy-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.pac"); err != nil {
 		t.Fatal(err)
 	}
 	runner.services = runner.services[:1]
@@ -169,10 +169,10 @@ func TestMacRemovedAdapterDoesNotBlockUndo(t *testing.T) {
 func TestScutilBrowser(t *testing.T) {
 	const scoped = "  __SCOPED__ : <dictionary> {\n    en0 : <dictionary> {\n      HTTPEnable : 1\n    }\n  }\n}\n"
 	for output, want := range map[string]Browser{
-		"<dictionary> {\n  ProxyAutoConfigEnable : 1\n  ProxyAutoConfigURLString : http://127.0.0.1:17391/proxy.pac\n" + scoped: BrowserPaperboat,
-		"<dictionary> {\n  ProxyAutoConfigEnable : 1\n  ProxyAutoConfigURLString : http://wpad.example.test/p.pac\n}\n":         BrowserOther,
-		"<dictionary> {\n  HTTPSEnable : 1\n  HTTPSProxy : proxy.example.test\n}\n":                                             BrowserOther,
-		"<dictionary> {\n  HTTPEnable : 0\n" + scoped:                                                                           BrowserUnset,
+		"<dictionary> {\n  ProxyAutoConfigEnable : 1\n  ProxyAutoConfigURLString : http://127.0.0.1:17391/proxy-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.pac\n" + scoped: BrowserPaperboat,
+		"<dictionary> {\n  ProxyAutoConfigEnable : 1\n  ProxyAutoConfigURLString : http://wpad.example.test/p.pac\n}\n":                                                                          BrowserOther,
+		"<dictionary> {\n  HTTPSEnable : 1\n  HTTPSProxy : proxy.example.test\n}\n":                                                                                                              BrowserOther,
+		"<dictionary> {\n  HTTPEnable : 0\n" + scoped: BrowserUnset,
 	} {
 		if got := scutilBrowser(output); got != want {
 			t.Errorf("%q: %s, want %s", output, got, want)

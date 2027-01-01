@@ -226,11 +226,8 @@ void main() {
     await settle(tester);
     await tester.tap(find.text('Delete'));
     await settle(tester);
-    expect(
-      find.text('It’s removed from this phone. This can’t be undone.'),
-      findsOneWidget,
-    );
-    await tester.tap(find.widgetWithText(TextButton, 'Delete'));
+    expect(find.text('Deleted readme.md'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 6));
     await settle(tester);
     expect(core.calls, contains('inbox.delete f2'));
     expect(find.text('readme.md'), findsNothing);
@@ -336,7 +333,7 @@ void main() {
         alias: 'team-host',
         online: true,
         canReceiveFiles: true,
-        shared: true,
+        teamOwned: true,
       );
       final core = FakeCore()
         ..onMachines = (() async => const MachineList([teamHost]))
@@ -355,6 +352,51 @@ void main() {
       expect(core.calls, isNot(contains('files.sendToPhone p1')));
     },
   );
+
+  for (final manages in [true, false]) {
+    testWidgets(
+      manages
+          ? 'a team’s machine I manage carries files for an offline one'
+          : 'a team’s machine I do not manage carries nothing',
+      (tester) async {
+        final core = FakeCore()
+          ..onMachines = (() async => MachineList([
+            Machine(
+              id: 'm9',
+              alias: 'team-host',
+              online: true,
+              canReceiveFiles: true,
+              teamOwned: true,
+              canManage: manages,
+            ),
+            const Machine(
+              id: 'm8',
+              alias: 'team-away',
+              teamOwned: true,
+              canReceiveLater: true,
+            ),
+            const Machine(id: 'm7', alias: 'my-away', canReceiveLater: true),
+          ]));
+        await pumpApp(tester, core);
+        await openFiles(tester);
+        await tester.tap(find.text('Send files'));
+        await settle(tester);
+        await tester.tap(find.text('Choose files'));
+        await settle(tester);
+        await tester.tap(find.text('team-away'));
+        await settle(tester);
+        expect(
+          find.text('Send to team-away'),
+          manages ? findsOneWidget : findsNothing,
+        );
+        if (!manages) return;
+        // The server lets a team's machine keep nothing for one's own computer.
+        await tester.tap(find.text('my-away'));
+        await settle(tester);
+        expect(find.text('Send to 2 machines'), findsNothing);
+      },
+    );
+  }
 
   testWidgets('a folder waits for more, then all of it goes to one machine', (
     tester,
@@ -522,6 +564,9 @@ void main() {
           tags: tags,
         );
     final core = FakeCore()
+      ..otherPhones = const [
+        Phone(id: 'p1', name: 'Pixel', online: true, tags: ['tag:web']),
+      ]
       ..onMachines = () async => MachineList([
         machine('a', ['tag:ci']),
         machine('b', ['tag:ci', 'tag:web']),
@@ -535,7 +580,15 @@ void main() {
     await tester.tap(find.text('Choose files'));
     await settle(tester);
     expect(find.text('Choose a machine'), findsOneWidget);
+    expect(find.text('Add all 4'), findsOneWidget);
+
+    // An app is in its tags like a machine.
+    await tester.tap(find.widgetWithText(FilterChip, 'web'));
+    await settle(tester);
+    expect(find.text('Pixel'), findsOneWidget);
     expect(find.text('Add all 3'), findsOneWidget);
+    await tester.tap(find.widgetWithText(FilterChip, 'web'));
+    await settle(tester);
 
     // Two tags are the machines with both; one is every machine with it, the offline one not counted.
     await tester.tap(find.widgetWithText(FilterChip, 'ci'));
@@ -804,6 +857,7 @@ void main() {
           'size': 100,
           'state': 'sending',
           'incoming': true,
+          'received': true,
         }),
       ),
     );

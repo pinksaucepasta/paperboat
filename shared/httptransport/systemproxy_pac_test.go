@@ -228,7 +228,7 @@ func TestPACURLFromNativeSettings(t *testing.T) {
 	if !mac.PACOnly || mac.PACURL != "http://wpad.corp/proxy.pac" {
 		t.Fatalf("mac %+v", mac)
 	}
-	if own := parseScutilProxy("<dictionary> {\n  ProxyAutoConfigEnable : 1\n  ProxyAutoConfigURLString : http://127.0.0.1:17391/proxy.pac\n}\n"); own.PACURL != "" {
+	if own := parseScutilProxy("<dictionary> {\n  ProxyAutoConfigEnable : 1\n  ProxyAutoConfigURLString : http://127.0.0.1:17391/proxy-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.pac\n}\n"); own.PACURL != "" {
 		t.Fatalf("own PAC %+v", own)
 	}
 	win := snapshotFromWinINET(false, "", "", "http://wpad.corp/proxy.pac")
@@ -367,7 +367,7 @@ func TestControlPlaneFollowsCompanyProxyButNotOwnPAC(t *testing.T) {
 	}{
 		"company PAC":   {scutil("http://127.0.0.1:8899/proxy.pac"), "http://p.corp:8080"},
 		"HTTPS proxy":   {ProxySnapshot{HTTPSProxy: "http://p.corp:3128"}, "http://p.corp:3128"},
-		"guard own PAC": {scutil("http://127.0.0.1:17391/proxy.pac"), ""},
+		"guard own PAC": {scutil("http://127.0.0.1:17391/proxy-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.pac"), ""},
 	} {
 		calls.Store(0)
 		source := PriorityProxySource{Administrator: StaticProxySource{}, Environment: StaticProxySource{}, System: StaticProxySource{Value: test.system}}

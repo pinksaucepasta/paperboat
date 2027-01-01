@@ -40,13 +40,10 @@ const (
 	copyAbandoned
 )
 
-// snapshotSupplied copies the supplied file at path into a new file in dir (copySupplied: the custody-checked
-// handle, a regular file of 1 byte to limit) before ctx's deadline; everything after works on that local copy. The
-// open, the checks and every read run in one worker goroutine, because Go cannot cancel an open or read blocked in a
-// FUSE or network file system. On the deadline the update returns ErrFileSystemTimeout (on a cancel, the context's
-// error) and its lock is released; the
-// worker holds only its own handle and copy, which it closes and removes when the file system finally answers. Until
-// then u.stuckReader refuses further supplied installs (ErrSuppliedStuck): at most one abandoned worker.
+// snapshotSupplied copies the supplied file into dir before ctx's deadline; everything after works on
+// that copy. The open, checks and reads run in one goroutine, because Go cannot cancel one blocked in
+// a FUSE or network file system. On the deadline the update returns ErrFileSystemTimeout and releases
+// its lock; until the worker returns, further supplied installs are refused (ErrSuppliedStuck).
 func (u *Updater) snapshotSupplied(ctx context.Context, path, dir string, limit int64) (string, string, error) {
 	if !u.stuckReader.CompareAndSwap(false, true) {
 		return "", "", ErrSuppliedStuck

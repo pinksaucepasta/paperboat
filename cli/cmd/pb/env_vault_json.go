@@ -89,16 +89,16 @@ func trimOneTrailingNewline(value []byte) []byte {
 
 func readBoundedVaultSecret(input io.Reader) ([]byte, error) {
 	if input == nil {
-		return nil, errors.New("could not read vault password")
+		return nil, errors.New("could not read environment password")
 	}
 	value, err := io.ReadAll(io.LimitReader(input, vaultSecretMaximumBytes+1))
 	if err != nil {
 		clear(value)
-		return nil, safeCommandFailureFor("could not read vault password", err)
+		return nil, safeCommandFailureFor("could not read environment password", err)
 	}
 	if len(value) > vaultSecretMaximumBytes {
 		clear(value)
-		return nil, localArgumentError("vault password exceeds 1024 bytes")
+		return nil, localArgumentError("environment password exceeds 1024 bytes")
 	}
 	return value, nil
 }

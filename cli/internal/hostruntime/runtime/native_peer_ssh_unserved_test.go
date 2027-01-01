@@ -19,8 +19,8 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/peertransport/streamauth"
 )
 
-// An SSH stream the carrier cannot serve (no target from the worker, SSH stopped on the carrier, or no SSH host) is
-// told so: it used to end with zero bytes.
+// An SSH stream the carrier cannot serve (no target, SSH stopped or no SSH host) is told so, not
+// ended with zero bytes.
 func TestSSHStreamTheCarrierCannotServeIsToldWhy(t *testing.T) {
 	serve := func(status int, body string, host *managedssh.Host) error {
 		worker := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {

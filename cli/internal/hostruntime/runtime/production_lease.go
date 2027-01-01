@@ -93,7 +93,7 @@ func newProductionLeaseAssembly(config productionLeaseAssemblyConfig) (*producti
 		}
 	}
 	privateService, err := privatetunnelproxy.NewAccessService(privatetunnelproxy.AccessServiceConfig{
-		Proxy:        privatetunnelproxy.AccessProxyConfig{Source: privateSource, LAN: daemonLANSource(), AddressFile: addressFile},
+		Proxy:        privatetunnelproxy.AccessProxyConfig{Source: privateSource, LAN: daemonLANSource(), AddressFile: addressFile, Switch: switchToExit},
 		Configurator: privatePAC, NoDesktop: privateproxyconfig.NothingToSet,
 	})
 	if err != nil {
@@ -167,7 +167,19 @@ func newProductionLeaseAssembly(config productionLeaseAssemblyConfig) (*producti
 		_ = runtime.Close(context.WithoutCancel(config.RunContext))
 		return nil, errors.Join(ErrProductionInvalid, err)
 	}
-	return &productionLeaseAssembly{runtime: runtime, keeper: keeper, owners: owners, ownerLeases: ownerLeases, privateAccess: privateService, privateTCP: privateTCP, cancel: cancel, runtimeDone: runtimeDone, createTunnel: apiClient.CreateTunnelV1}, nil
+	return &productionLeaseAssembly{runtime: runtime, keeper: keeper, owners: owners, ownerLeases: ownerLeases, privateAccess: privateService, privateTCP: privateTCP, cancel: cancel, runtimeDone: runtimeDone, createTunnel: createTunnelFor(apiClient)}, nil
+}
+
+// createTunnelFor creates a tunnel the person asked this machine for, in the workspace the request names: the machine's own client
+// is bound to none, and a client refuses a request for a workspace that is not its own.
+func createTunnelFor(client *clientapi.Client) server.TunnelCreator {
+	return func(ctx context.Context, in clientapi.TunnelCreateInput, key, askedBy string) (clientapi.TunnelMutation, error) {
+		bound, err := client.ForWorkspace(in.Workspace)
+		if err != nil {
+			return clientapi.TunnelMutation{}, err
+		}
+		return bound.CreateTunnelAskedV1(ctx, in, key, askedBy)
+	}
 }
 
 // daemonLANSource is the local daemon's LAN route table (published LAN services, subnets, exit node), which the

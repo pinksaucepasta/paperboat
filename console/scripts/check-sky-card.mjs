@@ -56,8 +56,9 @@ const meetings = (card) => {
       break
     }
   }
-  // Two lines: "Thank you for" and "choosing Paperboat", with the version under them.
-  if (words.length !== 3) found.push(`${words.length} lines of words`)
+  // The thanks in two lines, three on a narrow card, with the version under them.
+  const lines = new Set(words.map((w) => Math.round(w.bottom))).size
+  if (lines !== (card.clientWidth < 260 ? 4 : 3)) found.push(`${lines} lines of words`)
   if (words.some((w) => w.right > card.getBoundingClientRect().right - 8)) found.push("words reach the edge")
   return found
 }

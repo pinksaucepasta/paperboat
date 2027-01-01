@@ -14,10 +14,10 @@ import (
 	"golang.org/x/sys/windows/svc/mgr"
 )
 
-// StartStoppedService starts the Paperboat service when SCM has it stopped and waits until paperboatd answers (pb
-// doctor --repair, P-14). A running service is not started again but is waited for; a missing one is
-// ErrNotInstalled. It asks SCM only for query and start, which interactive users hold (windowsServiceSDDL), so it
-// needs no elevation there; other logons get ErrNotPrivileged.
+// StartStoppedService starts the Paperboat service when SCM has it stopped and waits until paperboatd
+// answers (pb doctor --repair). A running service is only waited for; a missing one is
+// ErrNotInstalled. It asks SCM only for query and start, which interactive users hold, so it needs no
+// elevation there; other logons get ErrNotPrivileged.
 func StartStoppedService(ctx context.Context) error {
 	manager, err := windows.OpenSCManager(nil, nil, windows.SC_MANAGER_CONNECT)
 	if err != nil {

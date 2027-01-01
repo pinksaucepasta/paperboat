@@ -22,9 +22,7 @@ import (
 
 // Report a problem: the same redacted diagnostic bundle `pb bugreport` uploads (internal/bugreport.Run), made from the
 // failures this app recorded, sent with the signed-in account, and answered with the support reference the person
-// quotes. Prior art for a report path in a VPN app: the references' log viewers export or share a log
-// (WireGuard LogViewerActivity.kt:114-149, Mullvad ViewLogsScreen.kt:83-109, NetBird TroubleshootFragment.java:236-325);
-// Paperboat sends the bundle to support instead, so there is no file for the person to hand around.
+// quotes. There is no file for the person to hand around.
 
 const (
 	// bundleTimeout bounds making and uploading one bundle.
@@ -35,7 +33,7 @@ const (
 )
 
 // recording is the process-wide recorder of this app's failures: the core is reopened on sign-out and server change,
-// and the failures before that are still what support needs.
+// and the failures before that still belong in a report.
 var recording struct {
 	mu       sync.Mutex
 	owner    *Core // the core that started it: only that core stops it
@@ -43,9 +41,8 @@ var recording struct {
 	restore  func()
 }
 
-// startDiagnostics records every failure the core reports (errorreport fault observer, as pb's process diagnostics do:
-// cmd/pb/process_diagnostics.go:79) into a bounded ring under dataDir. A core opened again replaces the earlier one's
-// recorder and keeps its history, because both write the same directory.
+// startDiagnostics records every failure the core reports (errorreport fault observer, as pb's process diagnostics do)
+// into a bounded ring under dataDir. A core opened again replaces the earlier recorder and keeps its history.
 func (c *Core) startDiagnostics() {
 	recording.mu.Lock()
 	defer recording.mu.Unlock()
@@ -91,7 +88,8 @@ func (b bundleMaker) CreateBugreport(ctx context.Context) (diagnostics.Bundle, e
 	return b.create(ctx)
 }
 
-// reportSend makes the bundle, uploads it and answers {"reference"}: the support reference of the upload. It needs
+// reportSend makes the bundle, uploads it and answers {"reference","next"}: the support reference of the upload and
+// what to do with it. It needs
 // the signed-in account (the upload is authorized by it).
 func (c *Core) reportSend(arguments) (any, error) {
 	s, err := c.currentSession()
@@ -121,20 +119,24 @@ func (c *Core) reportSend(arguments) (any, error) {
 			return bundle, err
 		}},
 	})
+	sent := func() map[string]any {
+		to := bugreport.RecipientOf(c.lifetime, s.issuer, client.ClientConfiguration)
+		return map[string]any{"reference": result.ServerCorrelationID, "next": to.Next()}
+	}
 	if bundlePath != "" { // sent or not, the copy on this device is not kept: a retry makes a new one
 		_ = os.Remove(bundlePath)
 	}
 	if err != nil {
 		var stage *bugreport.StageError
 		if result.Uploaded { // only closing the local copy failed: the report is with support, a retry would send it twice
-			return map[string]any{"reference": result.ServerCorrelationID}, nil
+			return sent(), nil
 		}
 		if errors.As(err, &stage) && stage.Stage == "create local bundle" { // the bundle was not made: not a network failure
 			return nil, failure("internal", "Paperboat could not prepare the report. Free some storage on this phone and try again.", err)
 		}
 		return nil, apiFailure("Paperboat could not send the report", err)
 	}
-	return map[string]any{"reference": result.ServerCorrelationID}, nil
+	return sent(), nil
 }
 
 // aboutInfo is what the About page shows besides the app's own version: the core's source revision, and the privacy

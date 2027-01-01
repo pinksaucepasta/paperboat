@@ -75,7 +75,7 @@ SELECT 'control_plane_signed','retire_bulk_'||$1||'_'||g,$2,$3,$4,$5,'',$6,'acti
 	}
 }
 
-// Account topic bumps (migration 450) are bounded: one worker tick folds them into their base rows, more than one
+// Account topic bumps are bounded: one worker tick folds them into their base rows, more than one
 // batch at a time, and the topic generation every reader sees (the account_topic_generations view) does not change.
 func TestAccountTopicBumpsAreFoldedByTheWorkerOnPostgres(t *testing.T) {
 	store := testStore(t)

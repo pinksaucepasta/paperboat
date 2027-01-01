@@ -18,8 +18,7 @@ var errPeerNetworkBusy = errors.New("peer network configuration requests in flig
 
 // peerNetworkShedder refuses configuration requests past max in flight, before any database work. After a server
 // restart every machine reconnects into a cold policy cache at once; building them all at once exhausts the pool and
-// delays every one, so the excess gets 503 with a jittered Retry-After and returns spread out (headscale bounds its
-// mapper work queue the same way: hscontrol/mapper/batcher.go workCh).
+// delays every one, so the excess gets 503 with a jittered Retry-After and returns spread out.
 type peerNetworkShedder struct {
 	peerNetworkService
 	inflight atomic.Int64

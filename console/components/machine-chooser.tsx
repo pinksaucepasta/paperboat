@@ -13,17 +13,14 @@ import { useWorkspaceId } from "@/lib/workspace"
 import { AddMachineDialog } from "@/components/add-machine-dialog"
 import { ListToolbar } from "@/components/list-toolbar"
 import { LoadError } from "@/components/load-error"
-import { StatusDot } from "@/components/status-dot"
-import { RememberedEmpty } from "@/components/remembered-empty"
+import { StatusDot, WithDot } from "@/components/status-dot"
+import { ListOrEmpty } from "@/components/list-or-empty"
 import { Empty, EmptyContent, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
 import { Table } from "@/components/data-table"
 
 /**
- * For pages that show one machine at a time (Files): the workspace's machines to pick from,
- * online first, in the machines table's row pattern (name, then status dot; offline ones say since
- * when under the name). Each row opens `href(id)`, the same URL the header's machine picker sets; offline
- * machines are listed too (the page says what it can't reach). Arrow keys move between rows and
- * Enter opens one. A workspace with one machine goes straight to it. `action` sits at the right of the search field.
+ * The machine list for pages that show one machine at a time (Files): online first, offline ones listed too. A
+ * workspace with one machine goes straight to it. `action` sits at the right of the search field.
  */
 export function MachineChooser({ href, action }: { href: (id: string) => string; action?: React.ReactNode }) {
   const router = useRouter()
@@ -32,11 +29,6 @@ export function MachineChooser({ href, action }: { href: (id: string) => string;
   const q = useDeferredValue(search.trim().toLowerCase())
   const workspaceId = useWorkspaceId()
   const lastRows = useLastCount(`machine-chooser:${workspaceId}`, machines.data?.length)
-  // Whether there was no machine last time: then the page loads as its empty state, not as a table.
-  const lastEmpty = useLastCount(
-    `machine-chooser-empty:${workspaceId}:`,
-    machines.data && Number(!machines.data.length),
-  )
   const only = machines.data?.length === 1 ? machines.data[0].id : undefined
   useEffect(() => {
     if (only) router.replace(href(only))
@@ -70,8 +62,6 @@ export function MachineChooser({ href, action }: { href: (id: string) => string;
       </EmptyContent>
     </Empty>
   )
-  if (machines.data ? !machines.data.length : machines.isPending && lastEmpty === 1) return empty
-
   const list = (
     <section className="flex flex-col gap-3" onKeyDown={move}>
       <ListToolbar search={{ value: search, onChange: setSearch, placeholder: "Search machines" }}>
@@ -92,20 +82,25 @@ export function MachineChooser({ href, action }: { href: (id: string) => string;
               dot: true,
               cell: (machine) => (
                 <div className="flex h-[1lh] min-w-0 items-center gap-2">
-                  <Link
-                    href={href(machine.id)}
-                    data-machine
-                    className={cn(
-                      "min-w-0 font-medium outline-none after:absolute after:inset-0",
-                      !machine.online && "text-muted-foreground",
-                    )}
-                  >
-                    <span className="block truncate-x trim-cap">{machine.alias}</span>
-                  </Link>
                   {/* The dot says offline; since when is on the machine's page. */}
-                  <span role="img" aria-label={machine.online ? "Online" : "Offline"}>
-                    <StatusDot online={machine.online} letters="small" />
-                  </span>
+                  <WithDot
+                    dot={
+                      <span role="img" aria-label={machine.online ? "Online" : "Offline"}>
+                        <StatusDot online={machine.online} />
+                      </span>
+                    }
+                  >
+                    <Link
+                      href={href(machine.id)}
+                      data-machine
+                      className={cn(
+                        "min-w-0 font-medium outline-none after:absolute after:inset-0",
+                        !machine.online && "text-muted-foreground",
+                      )}
+                    >
+                      <span className="block truncate-x trim-cap">{machine.alias}</span>
+                    </Link>
+                  </WithDot>
                 </div>
               ),
             },
@@ -127,11 +122,9 @@ export function MachineChooser({ href, action }: { href: (id: string) => string;
       )}
     </section>
   )
-  return machines.isPending && lastEmpty === undefined ? (
-    <RememberedEmpty name="machine-chooser-empty" empty={empty}>
+  return (
+    <ListOrEmpty isEmpty={machines.data ? !machines.data.length : machines.isError ? false : undefined} empty={empty}>
       {list}
-    </RememberedEmpty>
-  ) : (
-    list
+    </ListOrEmpty>
   )
 }

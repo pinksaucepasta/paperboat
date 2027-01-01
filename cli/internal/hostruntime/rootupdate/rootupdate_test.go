@@ -225,7 +225,7 @@ func TestConfirmClearsPendingWhenHostReady(t *testing.T) {
 	var deadline time.Time
 	err := New(next).ConfirmOrRollback(context.Background(), func(context.Context) bool {
 		if calls++; calls == 1 {
-			// win-diff-3 F4: while confirming, pending.json names the latest rollback time for pb doctor.
+			// While confirming, pending.json names the latest rollback time for pb doctor.
 			if pending, err := readPending(); err == nil && pending != nil {
 				deadline = pending.Deadline
 			}
@@ -524,8 +524,8 @@ func TestAutomaticProceedsWhenBusyEnds(t *testing.T) {
 	h.waitExit()
 }
 
-// win-diff-3 F1b: work that starts while the automatic update downloads (after the idle check) defers the swap; the
-// installed binary stays and the window stays pending, as the pre-L9 drain kept a transfer from being cut.
+// Work that starts while the automatic update downloads (after the idle check) defers the swap; the
+// installed binary stays and the window stays pending, so a transfer is not cut.
 func TestAutomaticDefersWhenWorkStartsDuringTheDownload(t *testing.T) {
 	h := setup(t, oldVersion)
 	automaticReady(t, oldVersion)
@@ -587,10 +587,8 @@ func TestAutomaticOffOnlyChecks(t *testing.T) {
 	}
 }
 
-// S11/P3 (e2e update matrix): the release server is unreachable at the maintenance window, either since before it or
-// from a retime a few minutes ahead (pb update settings --time) made while offline. The offline check at the window
-// keeps it due, and the first check once the server answers installs; it used to record the window as done and wait
-// for tomorrow. A retime to a time already passed today still waits for tomorrow.
+// The release server is unreachable at the maintenance window: the check keeps it due and the first
+// check once the server answers installs. A retime to a time already past today waits for tomorrow.
 func TestAutomaticOfflineWindowInstallsOnceOnline(t *testing.T) {
 	day := func(hour, minute int) time.Time { return time.Date(2026, 12, 10, hour, minute, 0, 0, time.Local) }
 	offline := &net.OpError{Op: "dial", Net: "tcp", Err: errors.New("connection refused")}

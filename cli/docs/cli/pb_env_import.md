@@ -6,7 +6,7 @@ Set every variable in a .env file
 
 Set every variable in a .env file for all your machines, one machine (--machine), your team (--team) or a vault (--vault), in one step: all of them or none. Names already set there get the file's value; others stay. Use - to read stdin. The file is not changed.
 
-JSON output is supported with --json.
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
 
 ```
 pb env import <file> [flags]
@@ -28,15 +28,6 @@ pb env import <file> [flags]
       --machine string   one of your machines only
       --team             everyone in the active team workspace
       --vault string     a vault that recipes read (pb env vault list)
-```
-
-### Options inherited from parent commands
-
-```
-      --config string      path to the CLI config file
-      --no-customization   ignore local shortcuts, command defaults, and TUI preferences
-      --server string      paperboat-server base URL override
-      --workspace string   resource workspace selector: personal or a team slug
 ```
 
 ### SEE ALSO

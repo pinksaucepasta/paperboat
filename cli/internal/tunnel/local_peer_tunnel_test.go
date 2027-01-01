@@ -58,9 +58,9 @@ func TestHelperRemoteErrorExposesOnlySafeEnvironmentCode(t *testing.T) {
 	}
 }
 
-// F21-11: a terminal resolved while Paperboat was unreachable is requested offline: no credential and no grant to
-// obtain, the one new session named by the operation, and a request the daemon accepts. The same request for a
-// consumer that may not start offline is refused by the daemon's validation.
+// A terminal resolved while Paperboat was unreachable is requested offline: no credential and no grant to obtain, the
+// one new session named by the operation, and a request the daemon accepts. The same request for a consumer that may
+// not start offline is refused by the daemon's validation.
 func TestLocalPeerOfflineTerminalRequestCarriesNoCredential(t *testing.T) {
 	info := resolver.ConnectInfo{MachineID: "machine_1", MachineGeneration: 2, Terminal: &resolver.TerminalTarget{
 		EnvironmentID: "environment_1", SessionID: "terminal_offline_1",

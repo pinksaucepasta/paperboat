@@ -31,7 +31,7 @@ func WorkspaceTeam(ctx context.Context) (bool, sql.NullString) {
 }
 
 // ForCapability is the one machine authorization of terminal, exec, managed SSH and
-// files. A request made with an API token is also held to the token's scope (PLAN F18-06).
+// files. A request made with an API token is also held to the token's scope.
 // sql.ErrNoRows is a machine the account may not use so, teams.ErrSSORequired one it may after its team's SSO sign-in.
 func ForCapability(ctx context.Context, q *dbsqlc.Queries, in dbsqlc.GetUserMachineForCapabilityParams) (dbsqlc.UserMachine, error) {
 	var row dbsqlc.UserMachine

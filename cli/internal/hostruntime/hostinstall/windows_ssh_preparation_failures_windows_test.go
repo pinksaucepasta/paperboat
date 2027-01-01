@@ -12,20 +12,8 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/windowsopenssh"
 )
 
-// Restored from main 15fc66e584 TestWindowsSSHPreparationFailuresStopTheInstall, adapted to the one-service
-// model. The old guard was prepareWindowsSSHWithinAttempts (deleted with windows_service_plan.go in the p6
-// rewrite, bcb3b983ee): every managed-SSH preparation failure, an expired preparation budget included, stopped
-// the install wrapped in the step name and the remedy "…then run the command again". The tip's equivalent step
-// is setupWindowsSSHD (paperboat_service_windows.go:379), which wraps any windowsopenssh.Setup failure as
-// "setting up PaperboatSshd: %w" and InstallService returns before starting the service (line 219). The
-// expired-budget case is driven here with an already-expired context: Setup's first step (the read-only
-// OpenSSH inventory probe) fails under it and nothing is installed.
-//
-// PRODUCT BUG (expected to fail on the tip): the universal remedy wording is gone. setupWindowsSSHD adds no
-// advice, and the inventory failure it surfaces ("could not read Windows OpenSSH inventory",
-// windowsopenssh/inventory_windows.go:20) carries none either, although other Setup failures do (for example
-// the winget install failure at provision.go:229 and the MSI download failure at msi.go:131). Fix in product
-// code (not here): give the SSH setup failure its remedy again, e.g. wrap in setupWindowsSSHD.
+// A managed SSH setup failure, an expired preparation budget included, stops the install before the
+// service starts. The expired budget is driven with an already-expired context.
 func TestWindowsSSHPreparationFailuresStopTheInstall(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), time.Millisecond)
 	defer cancel()

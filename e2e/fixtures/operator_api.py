@@ -85,8 +85,9 @@ class Operator:
             raise V.SetupError('the operator needs a second factor: put the authenticator key on line 3 of the '
                                f'credential file {self.cred} (mfa state: {data["data"].get("mfa")})')
         for offset in (0, 1):  # a code works once per 30 s step: the next step's code is also accepted
-            status, _ = self.call('POST', '/v1/operator/mfa/verify', {'code': totp(secret, offset)}, reason='golden update floor')
+            status, data = self.call('POST', '/v1/operator/mfa/verify', {'code': totp(secret, offset)}, reason='golden update floor')
             if status == 200:
+                self.csrf = data['data']['csrf_token']
                 return
         raise Refused('operator second factor', status)
 

@@ -12,10 +12,9 @@ import (
 	"time"
 )
 
-// HostManager is the service manager of this machine for a machine-wide (root) install: systemd when
-// it runs, launchd on macOS, none in a container without an init (shells, pb exec/ssh and the dotenv
-// file cover it there). A plain user's install gets none: the service managers' environment is root's
-// to set (`launchctl setenv` from the user's daemon fails, P-06); the root host runtime applies the
+// HostManager is the service manager of this machine for a machine-wide (root) install: systemd when it runs, launchd
+// on macOS, none in a container without an init (shells, pb exec/ssh and the dotenv file cover it there). A plain
+// user's install gets none: the service managers' environment is root's to set, and the root host runtime applies the
 // recipe ENV machine-wide.
 func HostManager(e Env) Manager {
 	switch {

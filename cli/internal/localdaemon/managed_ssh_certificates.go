@@ -9,9 +9,9 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/managedssh"
 )
 
-// renewManagedSSHCertificates keeps the certificates of machines a connection used in the last day under an hour
-// old (valid for 11 of their 12 hours), so a control-plane outage leaves new logins working for most of the
-// certificate validity (F5-08) and connections never wait on a renewal. A failure is retried at the next refresh.
+// renewManagedSSHCertificates keeps the certificates of machines a connection used in the last day under an hour old
+// (valid for 11 of their 12 hours), so a control-plane outage leaves new logins working for most of the certificate
+// validity and connections never wait on a renewal. A failure is retried at the next refresh.
 func renewManagedSSHCertificates(ctx context.Context, client *api.Client, home, publicKey, session string, machines []api.UserMachine) {
 	used := managedssh.RecentlyUsedCertificates(home, time.Now().Add(-24*time.Hour))
 	for _, machine := range machines {

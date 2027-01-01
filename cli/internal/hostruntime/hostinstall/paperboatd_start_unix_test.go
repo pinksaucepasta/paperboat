@@ -14,9 +14,8 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/usermode"
 )
 
-// pb doctor --repair after systemctl stop or launchctl bootout (P-14): the installed, stopped unit is started as
-// install starts it; a running or missing one is not, starting needs root, and without systemd (a container) nothing
-// is asked of a service manager.
+// pb doctor --repair: the installed, stopped unit is started as install starts it; a running or
+// missing one is not, starting needs root, and without systemd nothing is asked of a service manager.
 func TestStartStoppedServiceStartsOnlyAStoppedInstalledUnit(t *testing.T) {
 	for _, platform := range []string{"linux", "darwin"} {
 		h, commands := testHost(t, platform)
@@ -87,7 +86,7 @@ func TestStartStoppedServiceWaitsForARunningUnitToAnswer(t *testing.T) {
 	}
 }
 
-// L15: pb install restarts the unit over a running paperboatd. root/restarting is in place before the restart (or
+// pb install restarts the unit over a running paperboatd. root/restarting is in place before the restart (or
 // launchd bootout) stops it, so that paperboatd leaves its host child to hand over to the next one's.
 func TestStartUnitMarksTheRestartFirst(t *testing.T) {
 	for _, platform := range []string{"linux", "darwin"} {

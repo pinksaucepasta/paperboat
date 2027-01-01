@@ -13,9 +13,9 @@ type namesTestConn struct {
 	id int
 }
 
-// Multi-account hosts (PLAN 3b, F23-01): publications are keyed by (uid, hostname), so two OS users both publish
-// Linux test machine.<domain> for their own accounts' machines; a clash with another connection of the same user refuses only
-// that name and keeps the rest (a clash degrades one item, never the whole reconcile).
+// Publications are keyed by (uid, hostname), so two OS users both publish the same <machine>.<domain> for their own
+// accounts' machines; a clash with another connection of the same user refuses only that name and keeps the rest (a
+// clash degrades one item, never the whole reconcile).
 func TestTwoOSUsersPublishTheSameMachineNameAndAClashDegradesOnlyThatName(t *testing.T) {
 	state := t.TempDir()
 	recordTestDefaultDomain(t, state)
@@ -51,9 +51,7 @@ func TestTwoOSUsersPublishTheSameMachineNameAndAClashDegradesOnlyThatName(t *tes
 	}
 }
 
-// a test VM, 2026-11-05: a second OS user paired into the SAME account went degraded ("Local machine access is
-// unavailable", local_access_machine_names_failed): both daemons publish every machine of the account under the
-// same names, and the guard refused the second user's whole names batch. Each uid gets its own address for the
+// A second OS user paired into the same account publishes the same machine names. Each uid gets its own address for the
 // same (account, machine) claim and publishes the account's names without a clash.
 func TestTwoOSUsersInTheSameAccountGetDistinctAddressesAndBothPublishTheirNames(t *testing.T) {
 	state := t.TempDir()

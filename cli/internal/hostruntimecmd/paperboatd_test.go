@@ -75,21 +75,22 @@ func (h *fakeHost) Stop(context.Context) error {
 }
 
 type fakePlatform struct {
-	mu           sync.Mutex
-	root         bool
-	crash        bool  // every host child exits at once
-	parkErr      error // ParkUserDir's answer
-	repairSSHErr error // RepairManagedSSH's answer
-	hostStopErr  error // every host child's Stop answer
-	ensureErr    error // RunUserDir("ensure")'s answer
-	startErr     error // StartHost's answer while set
-	keepAwakeErr error // KeepAwake's answer
-	sessionsErr  error // StartSessions' answer
-	keepAwakes   []bool
-	calls        []string
-	hosts        []*fakeHost
-	starts       []time.Time
-	enrollments  [][]byte
+	mu              sync.Mutex
+	root            bool
+	crash           bool  // every host child exits at once
+	parkErr         error // ParkUserDir's answer
+	repairSSHErr    error // RepairManagedSSH's answer
+	hostStopErr     error // every host child's Stop answer
+	ensureErr       error // RunUserDir("ensure")'s answer
+	startErr        error // StartHost's answer while set
+	keepAwakeErr    error // KeepAwake's answer
+	sessionsErr     error // StartSessions' answer
+	stopSessionsErr error // StopSessions' answer
+	keepAwakes      []bool
+	calls           []string
+	hosts           []*fakeHost
+	starts          []time.Time
+	enrollments     [][]byte
 }
 
 func (p *fakePlatform) record(call string) {
@@ -119,7 +120,7 @@ func (p *fakePlatform) RepairManagedSSH(context.Context, statedir.Install) error
 }
 func (p *fakePlatform) StopSessions(context.Context, statedir.Install) error {
 	p.record("stop-sessions")
-	return nil
+	return p.stopSessionsErr
 }
 func (p *fakePlatform) RunUserDir(_ context.Context, _ statedir.Install, op string, _ []byte) ([]byte, error) {
 	p.record("userdir " + op)
@@ -374,6 +375,7 @@ func TestPaperboatdResetKeepsStateWhenItFailsBeforeTheWipe(t *testing.T) {
 		kept     bool
 	}{
 		{name: "host child does not stop", platform: &fakePlatform{root: true, hostStopErr: errors.New("still running")}, kept: true},
+		{name: "a terminals process does not end", platform: &fakePlatform{root: true, stopSessionsErr: errors.New("access denied")}, kept: true},
 		{name: "recipe ENV removal fails", platform: &fakePlatform{root: true}, recipe: errors.New("locked"), kept: true},
 		{name: "re-creating user/ fails after the wipe", platform: &fakePlatform{root: true, ensureErr: errors.New("disk full")}},
 	} {
@@ -468,7 +470,7 @@ func TestPaperboatdEnrollmentGoesToTheFirstHostOnly(t *testing.T) {
 	platform := &fakePlatform{}
 	d := testPaperboatd(t, platform)
 	d.enrollment = []byte(`{"enrollment_credential":"pbe_x"}`)
-	var confirmed atomic.Int32 // Windows removes root\enrollment.json here, not at the first start (win-diff-1 W3)
+	var confirmed atomic.Int32 // Windows removes root\enrollment.json here, not at the first start
 	d.enrollmentConfirmed = func() { confirmed.Add(1) }
 	stop := supervise(t, d)
 	defer stop()
@@ -590,9 +592,8 @@ func TestPaperboatdSSHKeysAndUpdateSettings(t *testing.T) {
 	}
 }
 
-// With no root/update/settings.json, automatic updates follow the running build: on for an official release, off for a
-// custom build (PLAN F14-06, what pb install prints). `pb update settings --time` on a fresh machine keeps that default,
-// and an owner's saved off stays off on an official build.
+// With no update settings, automatic updates follow the build: on for an official release, off for a
+// custom one. `pb update settings --time` keeps that default, and a saved off stays off.
 func TestPaperboatdAutomaticUpdatesDefaultByDistribution(t *testing.T) {
 	t.Setenv(usermode.Env, "1") // the test's root/update is this user's: user mode trusts it as the service's own
 	previous := buildinfo.Distribution
@@ -673,7 +674,7 @@ func TestPaperboatdRolledBackStopsOnlyOnRollback(t *testing.T) {
 	}
 }
 
-// S10/P3 (e2e update matrix): a machine whose paperboatd service the owner disabled is not eligible for the automatic
+// A machine whose paperboatd service the owner disabled is not eligible for the automatic
 // updater, and the host is not even asked; `pb update --from` (Now, ApplySupplied) does not read Eligible.
 func TestPaperboatdUpdateEligibleLeavesADisabledService(t *testing.T) {
 	d := testPaperboatd(t, &fakePlatform{root: true})
@@ -891,7 +892,7 @@ func TestKeepAwakePersistsAndAppliesAtStart(t *testing.T) {
 	}
 }
 
-// L15: pb install restarts paperboatd's unit over a running install. The installer's fresh root/restarting marker
+// pb install restarts paperboatd's unit over a running install. The installer's fresh root/restarting marker
 // makes the stopping paperboatd leave its host child running (it reads EOF when paperboatd exits and hands over to
 // the next host child); any other stop, or a stale marker, still stops the host child.
 func TestPaperboatdInstallRestartLeavesTheHostChildToHandOver(t *testing.T) {
@@ -939,7 +940,7 @@ func (w *syncWriter) Write(p []byte) (int, error) {
 }
 func (w *syncWriter) String() string { w.mu.Lock(); defer w.mu.Unlock(); return w.b.String() }
 
-// A host child that runs but never says ready is logged (Windows 2026-12-14: its line was lost and nothing said so).
+// A host child that runs but never says ready is logged.
 func TestPaperboatdLogsAHostChildThatNeverReportsReady(t *testing.T) {
 	platform := &fakePlatform{root: true}
 	d := testPaperboatd(t, platform)
@@ -952,7 +953,7 @@ func TestPaperboatdLogsAHostChildThatNeverReportsReady(t *testing.T) {
 	})
 }
 
-// L15: the updater's restart (exec in place, or exit for the service manager) tells the running host child to hand
+// The updater's restart (exec in place, or exit for the service manager) tells the running host child to hand
 // over first, so the next paperboatd's host child takes its listeners over instead of the machine going dark.
 func TestPaperboatdUpdaterRestartRetiresTheHostChild(t *testing.T) {
 	platform := &fakePlatform{root: true}
@@ -972,17 +973,15 @@ func TestPaperboatdUpdaterRestartRetiresTheHostChild(t *testing.T) {
 	}
 }
 
-// win-diff-1 W4: paperboatd's bounded stop of the host child must end before the Windows service manager's limit.
+// paperboatd's bounded stop of the host child must end before the Windows service manager's limit.
 func TestPaperboatdStopFitsTheServiceManagerLimit(t *testing.T) {
 	if own := hostStopLimit + 10*time.Second; own+5*time.Second > service.PaperboatdStopLimit {
 		t.Fatalf("paperboatd stops in up to %s, but the service ends after %s", own, service.PaperboatdStopLimit)
 	}
 }
 
-// G-08 (golden 2026-12-17): a container given a spent PAPERBOAT_ENROLLMENT_CREDENTIAL restarted its host child with
-// the same token forever (1 s .. 30 s), so pb daemon --foreground neither served nor exited. A final refusal
-// (EnrollmentRefusedExitCode) ends a container's supervision with a failure; elsewhere the credential is dropped
-// and the next host child starts without it.
+// A container given a spent enrollment credential must not restart its host child forever: a final
+// refusal ends a container's supervision with a failure; elsewhere the credential is dropped.
 func TestPaperboatdStopsOfferingARefusedEnrollment(t *testing.T) {
 	for _, container := range []bool{true, false} {
 		platform := &fakePlatform{}

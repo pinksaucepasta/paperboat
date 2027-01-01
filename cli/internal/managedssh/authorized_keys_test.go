@@ -99,7 +99,7 @@ func TestReconcileAuthorizedKeysRejectsMarkerConflictSymlinkAndPermissions(t *te
 	}
 }
 
-// Report §4 T2 twin: the Unix guard (authorized_keys_unix.go:40) refuses more than MaxUserCAs before touching
+// The Unix guard (authorized_keys_unix.go) refuses more than MaxUserCAs before touching
 // the owner's authorized_keys.
 func TestReconcileAuthorizedKeysRejectsMoreThanMaxUserCAsWithoutChangingFile(t *testing.T) {
 	home := managedSSHTestHome(t)

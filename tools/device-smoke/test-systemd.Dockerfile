@@ -1,4 +1,4 @@
-# The disposable machines of the final re-check (fresh_pair_lib.sh start_ct): Ubuntu 24.04 with systemd, a login-capable user
+# The disposable machines of the device checks (fresh_pair_lib.sh start_ct): Ubuntu 24.04 with systemd, a login-capable user
 # pbt (uid 1000, passwordless sudo) and the tools the checks use inside a machine. Build: docker build -t test-systemd -f test-systemd.Dockerfile .
 FROM ubuntu:24.04
 ENV DEBIAN_FRONTEND=noninteractive

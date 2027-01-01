@@ -34,6 +34,7 @@ type menuScript struct {
 	yes           bool
 	cancelAnswers bool // Esc on every text prompt, which is then listed in asked
 	asked         []string
+	explained     string                         // what the last question said below its title
 	output        func([]string) (string, error) // what a pb command prints
 	runs          [][]string
 	shown         []string
@@ -101,7 +102,7 @@ func (s *menuScript) command(ctx context.Context) *cobra.Command {
 	ctx = withHomeDependencies(ctx, func(d *homeDependencies) {
 		d.menu = s.menu
 		d.confirm = func(options prompt.ConfirmOptions) (bool, error) {
-			s.asked = append(s.asked, options.Title)
+			s.asked, s.explained = append(s.asked, options.Title), options.Description
 			return s.yes, nil
 		}
 		d.promptText = func(options prompt.TextOptions) (string, error) {

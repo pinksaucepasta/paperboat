@@ -90,8 +90,6 @@ def main():
         if args[1] not in {'SMOKE_WINDOWS_SSH', 'SMOKE_WINDOWS_HOME'}:
             raise SystemExit('development targets: load passwords through the smoke launcher')
         print(value)
-    elif args == ['windows_name']:
-        print(smoke_environment(settings).get('SMOKE_WINDOWS_NAME', 'windows'))
     elif len(args) == 1:
         value = settings.get(args[0], '')
         if not isinstance(value, str):

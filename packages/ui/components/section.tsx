@@ -30,8 +30,10 @@ export function SectionHeading({ title, id, info, action, className }: Heading &
   }, [anchor])
   return (
     <div ref={row} id={anchor} className="flex min-h-8 scroll-mt-20 flex-wrap items-center gap-x-1.5 gap-y-3">
-      <h2 id={id} className={cn("flex items-center gap-1.5 text-sm font-medium", className)}>
-        <span className="trim-cap">{title}</span>
+      <h2 id={id} className={cn("flex min-w-0 items-center gap-1.5 text-sm font-medium", className)}>
+        <span className="truncate-x trim-cap" title={title}>
+          {title}
+        </span>
         {info && (
           <InfoTip label={`About ${title.toLowerCase()}`}>
             <span className="font-medium">{info.title}</span>
@@ -100,18 +102,29 @@ export function DangerRow({
 
 export function Row({
   label,
+  tip,
   htmlFor,
   children,
 }: {
   label: React.ReactNode
+  tip?: React.ReactNode
   htmlFor?: string
   children: React.ReactNode
 }) {
   return (
     <div className="flex min-h-11 items-center justify-between gap-6 border-b border-divider py-1 text-sm">
-      <Label htmlFor={htmlFor} className="block text-muted-foreground">
-        {label}
-      </Label>
+      {tip ? (
+        <div className="flex items-center gap-1.5">
+          <Label htmlFor={htmlFor} className="block text-muted-foreground">
+            {label}
+          </Label>
+          {tip}
+        </div>
+      ) : (
+        <Label htmlFor={htmlFor} className="block text-muted-foreground">
+          {label}
+        </Label>
+      )}
       <div className="min-w-0 truncate text-right">{children}</div>
     </div>
   )

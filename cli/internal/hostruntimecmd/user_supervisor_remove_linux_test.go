@@ -14,9 +14,8 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/service"
 )
 
-// golden G-07 userbox (non-root, no systemd): `pb uninstall` reported success while the detached user supervisor and
-// the hostd, worker and session owner under it kept running and kept the user's state. Removing the supervisor ends
-// its whole process group and removes its directory.
+// Removing the detached user supervisor ends its whole process group and removes its directory, so
+// `pb uninstall` leaves nothing running.
 func TestRemoveUserSupervisorEndsItsProcessGroup(t *testing.T) {
 	home := t.TempDir()
 	environ := func(key string) string {

@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -32,6 +33,10 @@ const (
 // do runs one menu item. An action already running ignores repeated clicks.
 func (f *trayFeed) do(ctx context.Context, action string) {
 	id, target, _ := strings.Cut(action, ":")
+	if id == tray.ActionConnect || id == tray.ActionDisconnect {
+		f.runSwitch(ctx)
+		return
+	}
 	f.mu.Lock()
 	if f.busy[id] {
 		f.mu.Unlock()
@@ -46,18 +51,63 @@ func (f *trayFeed) do(ctx context.Context, action string) {
 	}()
 	if err := f.act(ctx, id, target); err != nil {
 		f.notify(trayFailureTitle(id), err.Error(), "")
-		if id == tray.ActionConnect || id == tray.ActionDisconnect {
-			f.resend() // the app's switch already moved: draw it back
-		}
 	}
 }
 
-// resend sends the menu again even though it did not change.
-func (f *trayFeed) resend() {
+// wantSwitch records a click on the connection switch; the menu shows it until runSwitch reached it or failed.
+func (f *trayFeed) wantSwitch(on bool, click int) {
+	f.update(func(s *tray.State) {
+		f.switched++
+		s.Switch = tray.Switch{Pending: true, On: on, Click: click}
+	})
+}
+
+// runSwitch brings the connection to the last click, one change at a time: clicks made meanwhile end in the last one.
+func (f *trayFeed) runSwitch(ctx context.Context) {
+	f.switchMu.Lock()
+	defer f.switchMu.Unlock()
 	f.mu.Lock()
-	f.sentMenu = ""
+	want, turn := f.state.Switch, f.switched
 	f.mu.Unlock()
-	f.update(func(*tray.State) {})
+	if !want.Pending {
+		return // an earlier run already took the last click
+	}
+	op := adminapi.OpOnline
+	if !want.On {
+		op = adminapi.OpOffline
+	}
+	err := f.admin(ctx, adminapi.Request{Op: op}, trayActionTimeout)
+	last := false
+	f.update(func(s *tray.State) {
+		if last = turn == f.switched; !last {
+			return // clicked again: that click's run follows
+		}
+		f.switched++
+		switch {
+		case err != nil:
+			s.Switch.Pending, s.Switch.Error, f.switchFailed = false, err.Error(), f.deps.now()
+		case want.On:
+			s.Switch.Pending = false
+			if s.Service != tray.ServiceReady || s.Snapshot.DaemonState == "" {
+				s.Service = tray.ServiceStarting // ready once the daemon's snapshot comes
+			}
+		default:
+			s.Switch.Pending = false
+			s.Service, s.Snapshot = tray.ServiceOff, localapi.Snapshot{}
+		}
+	})
+	switch {
+	case !last:
+		return
+	case err != nil:
+		f.notify(trayFailureTitle(tray.SwitchAction(want.On)), err.Error(), "")
+	case want.On:
+		select {
+		case f.reopen <- struct{}{}:
+		default:
+		}
+	}
+	f.askRefresh()
 }
 
 func trayFailureTitle(id string) string {
@@ -109,12 +159,6 @@ func (f *trayFeed) askedAboutCuts(ctx context.Context) bool {
 
 func (f *trayFeed) act(ctx context.Context, id, target string) error {
 	switch id {
-	case tray.ActionConnect, tray.ActionDisconnect:
-		op := adminapi.OpOnline
-		if id == tray.ActionDisconnect {
-			op = adminapi.OpOffline
-		}
-		return f.admin(ctx, adminapi.Request{Op: op}, trayActionTimeout)
 	case tray.ActionUpdate:
 		if f.askedAboutCuts(ctx) {
 			return nil
@@ -143,19 +187,23 @@ func (f *trayFeed) act(ctx context.Context, id, target string) error {
 		f.askRefresh()
 		return nil
 	case tray.ActionWorkspace:
-		runCtx, cancel := context.WithTimeout(ctx, trayActionTimeout)
-		defer cancel()
-		if _, err := f.deps.pb(runCtx, "switch", "--", target); err != nil {
-			return err
-		}
-		f.askRefresh()
-		return nil
+		return f.switchWorkspace(ctx, target)
 	case tray.ActionExitNode:
 		runCtx, cancel := context.WithTimeout(ctx, trayActionTimeout)
 		defer cancel()
 		args := []string{"exit", "off"}
 		if target != "" {
-			args = []string{"exit", "use", "--", target}
+			f.mu.Lock()
+			active := slices.IndexFunc(f.state.Workspace, func(w tray.Workspace) bool { return w.Active })
+			workspace := ""
+			if active >= 0 {
+				workspace = f.state.Workspace[active].ID
+			}
+			f.mu.Unlock()
+			if workspace == "" {
+				return errors.New("the active workspace isn't known yet; try again in a moment")
+			}
+			args = []string{"exit", "use", "--workspace", workspace, "--", target}
 		}
 		if _, err := f.deps.pb(runCtx, args...); err != nil {
 			return err
@@ -197,6 +245,75 @@ func (f *trayFeed) act(ctx context.Context, id, target string) error {
 		return f.hide()
 	}
 	return errors.New("this menu item is unknown to this pb (" + id + ")")
+}
+
+// switchWorkspace makes target the active workspace. A team that needs company sign-in opens its page in the browser, and
+// the switch follows once that is done; choosing any workspace meanwhile ends the wait.
+func (f *trayFeed) switchWorkspace(ctx context.Context, target string) error {
+	f.mu.Lock()
+	if f.stopTeam != nil {
+		f.stopTeam()
+		f.stopTeam = nil
+	}
+	f.mu.Unlock()
+	if target == "personal" {
+		return f.switchTo(ctx, target)
+	}
+	pageCtx, cancel := context.WithTimeout(ctx, trayActionTimeout)
+	defer cancel()
+	page, err := f.deps.teamPage(pageCtx, target)
+	if err != nil {
+		return err
+	}
+	if page == "" {
+		return f.switchTo(ctx, target)
+	}
+	name, account := target, ""
+	signIn, stop := context.WithCancel(ctx)
+	f.mu.Lock()
+	f.stopTeam = stop
+	if f.account != nil {
+		account = firstNonEmpty(f.account.Email, f.account.DisplayName)
+		for _, workspace := range f.account.Workspaces {
+			if workspace.ID == target {
+				name = workspace.Name
+			}
+		}
+	}
+	f.mu.Unlock()
+	if f.openWeb(page) != nil {
+		f.notify("Sign in to "+name, strings.TrimSpace("Open this page on any device with the Paperboat account "+account)+": "+page, "")
+	}
+	go func() {
+		defer stop()
+		if err := f.deps.teamSignedIn(signIn, target); err != nil {
+			// Another choice, the app ends, or the login itself has ended: observeSnapshot says that.
+			if signIn.Err() == nil && !loginEnded(err) {
+				f.notify("Couldn't sign in to "+name, err.Error(), "")
+			}
+			return
+		}
+		if err := f.switchTo(signIn, target); err != nil && signIn.Err() == nil {
+			f.notify(trayFailureTitle(tray.ActionWorkspace), err.Error(), "")
+		}
+	}()
+	return nil
+}
+
+// switchTo runs one switch at a time. A click ends the wait for a sign-in before it comes here, so its choice is the last.
+func (f *trayFeed) switchTo(ctx context.Context, target string) error {
+	f.switching.Lock()
+	defer f.switching.Unlock()
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
+	runCtx, cancel := context.WithTimeout(ctx, trayActionTimeout)
+	defer cancel()
+	if _, err := f.deps.pb(runCtx, "switch", "--", target); err != nil {
+		return err
+	}
+	f.askRefresh()
+	return nil
 }
 
 // admin runs one paperboatd operation as this account. A role refusal means another account installed Paperboat
@@ -308,7 +425,6 @@ func (f *trayFeed) signIn(ctx context.Context) error {
 			ApprovalURL string `json:"approval_url"`
 			SignedIn    bool   `json:"signed_in"`
 			Account     struct {
-				Email       string `json:"email"`
 				DisplayName string `json:"display_name"`
 			} `json:"account"`
 		}
@@ -322,7 +438,11 @@ func (f *trayFeed) signIn(ctx context.Context) error {
 			}
 		}
 		if line.SignedIn {
-			account = firstNonEmpty(line.Account.Email, line.Account.DisplayName)
+			// Whether a new sign-in hides its email is not known yet, so the address is not said.
+			account = line.Account.DisplayName
+			if account == "" || strings.Contains(account, "@") {
+				account = "Account"
+			}
 		}
 	}
 	if err := command.Wait(); err != nil {
@@ -355,25 +475,27 @@ func (f *trayFeed) trust(ctx context.Context) error {
 func (f *trayFeed) report(ctx context.Context) error {
 	f.update(func(s *tray.State) { s.Report = tray.Report{Sending: true} })
 	f.notify("Sending a problem report", "Paperboat is collecting and uploading a redacted diagnostic bundle.", "")
-	reference, err := f.uploadReport(ctx)
+	reference, next, err := f.uploadReport(ctx)
 	if err != nil {
 		f.update(func(s *tray.State) { s.Report = tray.Report{Error: err.Error()} })
 		return err
 	}
-	f.update(func(s *tray.State) { s.Report = tray.Report{Reference: reference} })
+	f.update(func(s *tray.State) { s.Report = tray.Report{Reference: reference, Next: next} })
 	_ = f.send(tray.Message{Copy: reference})
-	f.notify("Problem report sent", "Support reference "+reference+" (copied). Include it when you contact support.", "")
+	f.notify("Problem report sent", "Support reference "+reference+" (copied). "+next, "")
 	return nil
 }
 
-// uploadReport runs `pb bugreport --json` and returns the support reference the upload got (server_correlation_id).
-func (f *trayFeed) uploadReport(ctx context.Context) (string, error) {
+// uploadReport runs `pb bugreport --json` and returns the support reference the upload got (server_correlation_id)
+// and what to do with it.
+func (f *trayFeed) uploadReport(ctx context.Context) (reference, next string, err error) {
 	runCtx, cancel := context.WithTimeout(ctx, trayReportTimeout)
 	defer cancel()
 	output, err := f.deps.pb(runCtx, "bugreport", "--json")
 	var result struct {
 		Uploaded  bool   `json:"uploaded"`
 		Reference string `json:"server_correlation_id"`
+		Next      string `json:"next"`
 		Error     *struct {
 			Message string `json:"message"`
 		} `json:"error"`
@@ -381,13 +503,13 @@ func (f *trayFeed) uploadReport(ctx context.Context) (string, error) {
 	_ = json.Unmarshal(output, &result)
 	switch {
 	case err != nil && result.Error != nil && result.Error.Message != "":
-		return "", errors.New(result.Error.Message)
+		return "", "", errors.New(result.Error.Message)
 	case err != nil:
-		return "", err
+		return "", "", err
 	case !result.Uploaded || result.Reference == "":
-		return "", errors.New("the report was sent but no support reference came back")
+		return "", "", errors.New("the report was sent but no support reference came back")
 	}
-	return result.Reference, nil
+	return result.Reference, result.Next, nil
 }
 
 // copyReport puts the last report's support reference on the clipboard and clears its row.

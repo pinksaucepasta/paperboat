@@ -290,8 +290,8 @@ func TestSystemServiceEntryStopIsBounded(t *testing.T) {
 	}
 }
 
-// win-diff-1 W4: SCM was told 30 s while paperboatd's own stop allows the host child 60 s of drain plus 10 s, so a
-// slow drain was cut off by the service process ending. The stop now lasts PaperboatdStopLimit and keeps SCM
+// paperboatd's own stop allows the host child 60 s of drain plus 10 s, and SCM must be told at least that, or a
+// slow drain is cut off by the service process ending. The stop lasts PaperboatdStopLimit and keeps SCM
 // informed with advancing StopPending checkpoints until the workload returns.
 func TestSystemServiceStopReportsProgressUntilTheWorkloadEnds(t *testing.T) {
 	previousLimit, previousEvery := systemServiceStopLimit, stopCheckpointEvery

@@ -1,8 +1,5 @@
-// Package health is the one definition of Paperboat's typed health model. The host
-// runtime, the edge and the control plane all track and export it, so one decoder
-// reads health from every side of the product.
-//
-// Prior art: tailscale health/health.go (one Tracker imported by every binary).
+// Package health is the one definition of Paperboat's typed health model: the host runtime, the edge and
+// the control plane all track and export it, so one decoder reads health everywhere.
 package health
 
 import (

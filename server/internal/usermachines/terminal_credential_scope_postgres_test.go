@@ -52,9 +52,10 @@ func TestTerminalConnectIsHeldToTheCredentialPostgres(t *testing.T) {
 	})
 	exec(`INSERT INTO paperboat.team_resource_bindings(team_id,resource_kind,resource_id,owner_account,terminal_process_generation) VALUES($1,'terminal_session',$2,$3,1)`, f.teamOne, shared, mate)
 	exec(`INSERT INTO paperboat.team_terminal_session_grants(team_id,terminal_session_id,audience,role,active) VALUES($1,$2,'all_members','viewer',true)`, f.teamOne, shared)
+	from := source
 	open := func(pin workspace.Scope) error {
 		pinned := auth.WithRecipe(workspace.WithPin(f.ctx, pin), recipe, "")
-		descriptor, err := f.service.ConnectSharedTerminalSession(pinned, f.account, source, session, shared)
+		descriptor, err := f.service.ConnectSharedTerminalSession(pinned, f.account, from, session, shared)
 		if err == nil && !descriptor.Connectable {
 			t.Fatalf("shared terminal: %s", descriptor.Reason)
 		}
@@ -111,6 +112,21 @@ func TestTerminalConnectIsHeldToTheCredentialPostgres(t *testing.T) {
 	}
 	exec(`UPDATE paperboat.teams SET owner_account=$2 WHERE team_id=$1`, f.teamOne, f.account)
 	exec(`UPDATE paperboat.teams SET sso_required=false WHERE team_id=$1`, f.teamOne)
+	// From a machine of the team that the teammate added, and not from the teammate's own.
+	from = "tc_team_source_" + f.suffix
+	exec(`INSERT INTO paperboat.user_machines(id,user_id,environment_id,platform,architecture,workspace_root,state,seat_state,online,owner_team_id) VALUES($1,$2,'env_'||$1,'linux','amd64','/workspace','online','occupied',true,$3)`, from, mate, f.teamOne)
+	exec(`UPDATE paperboat.cli_client_sessions SET user_machine_id=$2 WHERE id=$1`, session, from)
+	if err := open(team); err != nil {
+		t.Errorf("from the team's machine a teammate added: %v", err)
+	}
+	exec(`UPDATE paperboat.user_machines SET owner_team_id=NULL WHERE id=$1`, from)
+	if err := open(team); err == nil {
+		t.Error("a teammate's own machine was a source")
+	}
+	exec(`UPDATE paperboat.cli_client_sessions SET user_machine_id=$2 WHERE id=$1`, session, source)
+	exec(`DELETE FROM paperboat.user_machine_access_sessions WHERE terminal_session_id=$1`, shared)
+	exec(`DELETE FROM paperboat.user_machines WHERE id=$1`, from)
+	from = source
 	if err := open(workspace.Scope{ID: "personal"}); !errors.Is(err, ErrTerminalSessionNotFound) {
 		t.Fatalf("a Personal recipe opened a team's terminal: %v", err)
 	}

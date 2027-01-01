@@ -68,8 +68,7 @@ func TestManagedSSHKeysSafetyRefreshAfterFiveMinutes(t *testing.T) {
 	}
 }
 
-// A port saved while the worker runs takes effect without a restart: a worker that started on a port nobody listens on
-// used to keep it, and every SSH stream then failed until the next restart.
+// A port saved while the worker runs takes effect without a restart.
 func TestManagedSSHFollowsASavedPort(t *testing.T) {
 	if goruntime.GOOS == "windows" {
 		t.Skip("Windows serves the port of its installed sshd generation")

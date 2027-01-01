@@ -6,7 +6,7 @@ import (
 	"testing"
 )
 
-// F21-170: a scope holds 256 KiB (MaximumScopeBytes) of names and values, however many variables that is.
+// A scope holds MaximumScopeBytes of names and values, however many variables that is.
 func TestScopeIsBoundedByBytesNotByCount(t *testing.T) {
 	scope := func(count, valueBytes int) map[string][]byte {
 		values := make(map[string][]byte, count)

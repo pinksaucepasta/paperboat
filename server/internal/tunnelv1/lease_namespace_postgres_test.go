@@ -13,7 +13,7 @@ import (
 )
 
 func TestIndependentTemporaryTunnelsShareTLSNamespaceWithoutSerializationFailure(t *testing.T) {
-	f := newTRK07PostgresFixture(t)
+	f := newTunnelPostgresFixture(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	user, host := f.addAccount(t, "temporary-first")

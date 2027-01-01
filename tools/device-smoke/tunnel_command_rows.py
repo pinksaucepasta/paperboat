@@ -31,7 +31,7 @@ def redacted(value):
     return value
 
 
-# C102 (tunnel domain instructions) and C105 (tunnel domain verify) are gone: hostnames inherit their
+# There is no tunnel domain instructions or verify command: hostnames inherit their
 # workspace domain's verification. C123 (tunnel stop) is gone: `pb tunnel delete` ends a temporary tunnel.
 ROWS = [f'C{i:03d}' for i in range(98, 123) if i not in (102, 105)] + ['C242', 'C279']
 
@@ -132,7 +132,7 @@ class Suite:
         }
         for row, words in cases.items():
             self.check(row, 'error', lambda words=words: self.command(*words, expect_error=True))
-        # C279 also refuses a create with no origin and one with a malformed --from.
+        # It also refuses a create with no origin and one with a malformed --from.
         self.check('C279', 'error', lambda: self.command('create', self.name + '-noorigin', expect_error=True))
         self.check('C279', 'error', lambda: self.command('create', self.name + '-badfrom', '--from', 'ftp://127.0.0.1:1', expect_error=True))
         for row, group in [('C100', 'domain'), ('C110', 'policy'), ('C116', 'route')]:

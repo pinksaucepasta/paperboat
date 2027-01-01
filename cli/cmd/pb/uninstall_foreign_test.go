@@ -10,8 +10,8 @@ import (
 	"testing"
 )
 
-// Oracle 2026-11-22: a pb reset or uninstall removed the whole ~/.config/paperboat, and credentials the user had put
-// there with it. Only what Paperboat creates is removed; the rest stays, is reported, and no link is followed.
+// Only what Paperboat creates is removed; other files in its directories, such as the user's own credentials, stay and
+// are reported, and no link is followed.
 func TestUserStateRemovalLeavesWhatPaperboatDidNotCreate(t *testing.T) {
 	base, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {

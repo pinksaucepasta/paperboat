@@ -33,12 +33,15 @@ func TestTunnelErrorPureTypedDomainOutcomes(t *testing.T) {
 		{name: "host actor required", err: tunnelapi.ErrHostActorRequired, status: http.StatusForbidden, code: "forbidden", outcome: "unchanged", repairAction: "authenticate_with_required_host"},
 		{name: "forbidden", err: tunnelapi.ErrForbidden, status: http.StatusForbidden, code: "forbidden", outcome: "unchanged", repairAction: "authenticate_with_required_host"},
 		{name: "host not found", err: tunnelv1.ErrHostNotFound, status: http.StatusForbidden, code: "forbidden", outcome: "unchanged", repairAction: "authenticate_with_required_host"},
+		{name: "machine offline", err: tunnelstore.ErrOwnerOffline, status: http.StatusConflict, code: "machine_offline", outcome: "unchanged", retryable: true, repairAction: "refresh_and_retry"},
+		{name: "no right on the machine", err: tunnelstore.ErrOwnerNotFound, status: http.StatusForbidden, code: "forbidden", outcome: "unchanged", repairAction: "authenticate_with_required_host"},
 		{name: "machine owned by a team", err: &tunnelv1.HostTeamOwnedError{Team: "team-x"}, status: http.StatusForbidden, code: "machine_team_owned", outcome: "unchanged", repairAction: "grant_machine_tunnel_access"},
 		{name: "not found", err: tunnelv1.ErrNotFound, status: http.StatusNotFound, code: "tunnel_not_found", outcome: "unchanged", repairAction: "refresh"},
 		{name: "generation conflict", err: tunnelv1.ErrGenerationConflict, status: http.StatusPreconditionFailed, code: "generation_conflict", outcome: "unchanged", repairAction: "fetch_current_tunnel"},
 		{name: "idempotency conflict", err: tunnelv1.ErrIdempotencyConflict, status: http.StatusConflict, code: "idempotency_conflict", outcome: "unchanged", repairAction: "retry_with_new_idempotency_key"},
 		{name: "conflict", err: tunnelv1.ErrConflict, status: http.StatusConflict, code: "tunnel_conflict", outcome: "unchanged", repairAction: "refresh_and_retry"},
 		{name: "name conflict", err: tunnelv1.ErrNameConflict, status: http.StatusConflict, code: "tunnel_name_conflict", outcome: "unchanged", repairAction: "choose_another_name"},
+		{name: "ended", err: tunnelv1.ErrEnded, status: http.StatusConflict, code: "tunnel_ended", outcome: "unchanged", repairAction: "create_new_tunnel"},
 		{name: "terminal state", err: tunnelv1.ErrTerminalState, status: http.StatusConflict, code: "tunnel_deleted", outcome: "unchanged", repairAction: "create_new_tunnel"},
 		{name: "operation in progress", err: tunnelv1.ErrOperationInProgress, status: http.StatusConflict, code: "operation_in_progress", outcome: "uncertain", retryable: true, repairAction: "inspect_operation"},
 		{name: "invalid input", err: tunnelv1.ErrInvalidInput, status: http.StatusBadRequest, code: "invalid_request", outcome: "unchanged", repairAction: "fix_request"},
@@ -70,7 +73,7 @@ func TestTunnelErrorKeepsPureWorkspaceDenialAndReportsMixedFailure(t *testing.T)
 	}
 
 	const privateCanary = "PUBLICATION_URL_PRIVATE_CANARY"
-	_, targetErr := publicationdns.Target("https://operator:"+privateCanary+"@bad host.example/tunnel", "")
+	_, targetErr := publicationdns.Target("https://operator:" + privateCanary + "@bad host.example/tunnel")
 	if targetErr == nil {
 		t.Fatal("malformed publication endpoint was accepted")
 	}
@@ -169,8 +172,7 @@ func TestTunnelErrorMixedDomainFailuresReachFaultOwner(t *testing.T) {
 	}
 }
 
-// A machine that belongs to a team has no tunnel access of its own: the owner is told which team, and the two ways out,
-// instead of a bare "forbidden".
+// A tunnel the policy of a machine's team refuses is not a bare "forbidden": the message says which team, and who can allow it.
 func TestTunnelCreateOnATeamMachineNamesTheTeamAndTheFix(t *testing.T) {
 	request, _, _ := diagnosticRequest("/v1/tunnels")
 	response := httptest.NewRecorder()
@@ -179,7 +181,7 @@ func TestTunnelCreateOnATeamMachineNamesTheTeamAndTheFix(t *testing.T) {
 	if err := json.Unmarshal(response.Body.Bytes(), &body); err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"team team-x", "pb team machine grant", "pb team machine transfer-to-personal"} {
+	for _, want := range []string{"team team-x", "owner or admin", "policy"} {
 		if !strings.Contains(body.Error.Message, want) {
 			t.Errorf("the message lacks %q: %s", want, body.Error.Message)
 		}

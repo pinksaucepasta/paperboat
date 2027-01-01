@@ -22,7 +22,7 @@ func TestPhoneKeepsItsMachineIDPostgres(t *testing.T) {
 	mine := loginCookies(t, router, "workos_phone_id:phone-id@example.com:Phone")
 	theirs := loginCookies(t, router, "workos_phone_id_2:phone-id-2@example.com:Other")
 	account, other := userIDByEmail(t, store, "phone-id@example.com"), userIDByEmail(t, store, "phone-id-2@example.com")
-	scopes := []string{"account:read", "machines:read", "machines:connect", "session:refresh", "tunnels:read", "inbox:share"}
+	scopes := []string{"account:read", "machines:read", "machines:connect", "session:refresh", "tunnels:read", "inbox:share", "diagnostics:upload"}
 	signIn := func(cookies []*http.Cookie, installation, name string) tokenResponse {
 		t.Helper()
 		return approveDevice(t, router, cookies, requestDevice(t, router, map[string]any{"client_id": "paperboat", "client_label": name,
@@ -51,7 +51,7 @@ func TestPhoneKeepsItsMachineIDPostgres(t *testing.T) {
 	if !strings.HasPrefix(first.MachineID, "machine_") {
 		t.Fatalf("machine id = %q", first.MachineID)
 	}
-	if _, err := machines.RenamePhone(ctx, account, first.MachineID, "Pocket", 120); err != nil {
+	if _, err := machines.UpdatePhone(ctx, account, first.MachineID, new("Pocket"), nil, 120); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := store.SQL().Exec(`INSERT INTO paperboat.user_machines(id,user_id,environment_id,platform,architecture,workspace_root,state,seat_state,online) VALUES('um_phone_id',$1,'env_phone_id','linux','amd64','/w','online','occupied',true)`, account); err != nil {

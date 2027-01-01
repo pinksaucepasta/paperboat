@@ -1,7 +1,6 @@
 import { expect, test } from "bun:test"
 
-// G-10/G-23/G-31: a terminal view that unmounted while the runtime loaded terminated the one worker
-// every other terminal on the page shared, and their calls failed with "The terminal worker stopped".
+// The worker is shared by every terminal on the page, so a view unmounting while it loads must not end it.
 test("consumers share one runtime and none of them can terminate it", async () => {
   let terminated = 0
   class FakeWorker {
@@ -31,7 +30,7 @@ test("consumers share one runtime and none of them can terminate it", async () =
   }
 })
 
-// G-10 webkit after reload: a stopped worker left the terminal in transport-error for good. The rejection is
+// A stopped worker must not leave the terminal in transport-error for good. The rejection is
 // typed so the terminal reconnects, and the next load starts a fresh worker.
 test("a stopped worker rejects with WorkerStopped and the next load starts a fresh one", async () => {
   const workers: { onerror: (() => void) | null }[] = []
@@ -72,4 +71,15 @@ test("a stopped worker rejects with WorkerStopped and the next load starts a fre
   } finally {
     Object.assign(globalThis, saved)
   }
+})
+
+// The worker refuses a method it does not list, and the page may ignore the refusal: nobody saw that "visible" never left.
+test("the worker takes every method the page calls", async () => {
+  const page = await Bun.file(new URL("./browser-terminal-wasm.ts", import.meta.url)).text()
+  const worker = await Bun.file(new URL("../../public/terminal/browser-terminal-worker.js", import.meta.url)).text()
+  const called = new Set([...page.matchAll(/\bcall\(\s*"(\w+)"/g)].map((match) => match[1]))
+  const listed = /\[([^\]]*)\]\.includes\(data\.method\)/.exec(worker)?.[1] ?? ""
+  const taken = [...listed.matchAll(/"(\w+)"/g), ...worker.matchAll(/data\.method === "(\w+)"/g)].map((match) => match[1])
+  expect(called.size).toBeGreaterThan(15)
+  expect([...called].filter((method) => !taken.includes(method))).toEqual([])
 })

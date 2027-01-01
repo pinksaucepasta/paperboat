@@ -435,8 +435,8 @@ func TestPTYMergesOutputAndReportsExit(t *testing.T) {
 	}
 }
 
-// Regression X-17 M>W: `pb exec --pty host cmd </dev/null` sends stdin EOF at once. Closing the terminal for it hung
-// the command up before it finished (exec_wait_failed on Windows, SIGHUP on Unix).
+// `pb exec --pty host cmd </dev/null` sends stdin EOF at once. Closing the terminal for it would hang
+// the command up before it finished.
 func TestPTYInputEOFDoesNotEndARunningCommand(t *testing.T) {
 	root := t.TempDir()
 	manager := testManager(t, root, nil)

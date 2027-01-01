@@ -16,8 +16,7 @@ def done(code=0, out='', err=''):
 
 
 class PbBackedCredential(unittest.TestCase):
-    """The CLI's token files live in the daemon's root-owned state directory and their layout is pb's; the checks ask pb (G-48 linux
-    2026-12-17: 'no CLI access secret file under /home/runner/.config/paperboat')."""
+    """The CLI's token files live in the daemon's root-owned state directory and their layout is pb's; the checks ask pb."""
 
     def setUp(self):
         patch.object(cli_credential, '_token', None).start()

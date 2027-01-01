@@ -134,7 +134,7 @@ func TestHostHeaderFlagIsValidatedBeforeAnythingStarts(t *testing.T) {
 	}
 }
 
-// G-48: a refused temporary tunnel ttl or target is told to the user, not "could not finish the command".
+// A refused temporary tunnel ttl or target is told to the user.
 func TestTemporaryRefusalsNameTheirLimit(t *testing.T) {
 	for _, test := range []struct {
 		args []string

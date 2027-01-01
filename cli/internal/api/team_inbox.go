@@ -1,6 +1,7 @@
 package api
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"net/http"
@@ -27,6 +28,7 @@ type TeamInboxRequest struct {
 	RequestID              string `json:"request_id"`
 	TeamID                 string `json:"team_id"`
 	SenderAccount          string `json:"sender_account"`
+	SenderName             string `json:"sender_name"`
 	RecipientAccount       string `json:"recipient_account"`
 	SourceMachineID        string `json:"source_machine_id"`
 	SourceMachineName      string `json:"source_machine_name"`
@@ -51,6 +53,9 @@ type TeamInboxRequest struct {
 	PauseReason    string `json:"pause_reason,omitempty"`
 	CommittedBytes int64  `json:"committed_bytes"`
 }
+
+// From is who sends, in words; the server names nobody who is not in the team with this person any more.
+func (r TeamInboxRequest) From() string { return cmp.Or(r.SenderName, "a teammate") }
 
 type TeamInboxPolicy struct {
 	Acceptance   string `json:"acceptance"`
@@ -140,15 +145,15 @@ func (r *TeamInboxRequest) Name(files []TeamInboxFile) {
 	r.FilesDiffer = files != nil && !storedfiles.Declared(files, r.FileCount, r.TotalBytes)
 }
 
-// TeamInboxRequestsPage reads at most maxItems requests and the server's total (PQ-04).
+// TeamInboxRequestsPage reads at most maxItems requests and the server's total.
 func (c *Client) TeamInboxRequestsPage(ctx context.Context, filters url.Values, maxItems int) ([]TeamInboxRequest, int, error) {
-	return collectOffsetInventoryPage[TeamInboxRequest](ctx, c, "/v1/team-inbox/requests", "requests", filters, maxItems)
+	return collectOffsetInventoryPage[TeamInboxRequest](ctx, c, "/v1/team-inbox/requests", filters, maxItems)
 }
 
 // PendingTeamInboxRequests filters at the authorization-owning server before
 // pagination so newer history cannot hide an actionable approval.
 func (c *Client) PendingTeamInboxRequests(ctx context.Context) ([]TeamInboxRequest, error) {
-	return collectOffsetInventory[TeamInboxRequest](ctx, c, "/v1/team-inbox/requests", "requests", url.Values{"state": {"pending"}, "owner": {"mine"}})
+	return collectOffsetInventory[TeamInboxRequest](ctx, c, "/v1/team-inbox/requests", url.Values{"state": {"pending"}, "owner": {"mine"}})
 }
 
 // PendingInboxCount is the number of Team Inbox requests in this client's workspace waiting for account.
@@ -203,8 +208,8 @@ func (c *Client) HeldFilesDescriptor(ctx context.Context, requestID, holder stri
 	return out, err
 }
 
-// TransferProgress is the sender's report on a transfer it started from an approved request (PLAN 3b File
-// transfer modes): its mode, state (sending, paused, done, failed), the pause reason and committed bytes.
+// TransferProgress is the sender's report on a transfer it started from an approved request: its
+// mode, state (sending, paused, done, failed), pause reason and committed bytes.
 type TransferProgress struct {
 	TransferMode   string `json:"transfer_mode"`
 	TransferState  string `json:"transfer_state"`

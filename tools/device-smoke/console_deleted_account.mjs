@@ -1,4 +1,4 @@
-// F2-09 after the deletion: the confirmation mail arrives in the account's disposable inbox, and the same address signs up
+// After the account deletion: the confirmation mail arrives in the account's disposable inbox, and the same address signs up
 // again as a new account without any of the old one's machines; that account is deleted by the caller (state.json).
 // usage: ORIGIN=... STATE=<DIR/state.json> [PW_MODULE=...] node console_deleted_account.mjs DIR
 import { chmodSync, readFileSync, writeFileSync } from "node:fs"

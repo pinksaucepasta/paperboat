@@ -409,12 +409,16 @@ func TestDeleteTeamRegionHeldByAMembersPersonalPair(t *testing.T) {
 	t.Cleanup(func() {
 		_, _ = f.store.SQL().Exec(`DELETE FROM paperboat.workspace_edge_sets WHERE scope_id=$1`, f.member)
 	})
-	// A member's personal pair that names the team's region, via the team's servers it may use.
+	// A member's personal workspace cannot use a team's servers, so its pair does not hold the team's region.
 	f.exec(`INSERT INTO paperboat.workspace_edge_sets(scope_kind,scope_id,mode,regions) VALUES('account',$1,'self-hosted-only',ARRAY[$2])`, f.member, lab.ID)
-	if err = f.service.DeleteRegion(f.ctx, f.admin, f.teamScope, lab.ID); !errors.Is(err, ErrRegionInUse) {
-		t.Fatalf("team region held by a personal pair: %v", err)
+	if err = f.service.DeleteRegion(f.ctx, f.admin, f.teamScope, lab.ID); err != nil {
+		t.Fatalf("team region named only by a personal pair should be deletable: %v", err)
 	}
-	// The team's own pair holds it as well.
+	lab, err = f.service.CreateRegion(f.ctx, f.admin, f.teamScope, "Team lab", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The team's own pair still holds it.
 	f.exec(`DELETE FROM paperboat.workspace_edge_sets WHERE scope_id=$1`, f.member)
 	f.exec(`INSERT INTO paperboat.workspace_edge_sets(scope_kind,scope_id,mode,regions) VALUES('team',$1,'self-hosted-only',ARRAY[$2])`, f.team, lab.ID)
 	if err = f.service.DeleteRegion(f.ctx, f.admin, f.teamScope, lab.ID); !errors.Is(err, ErrRegionInUse) {

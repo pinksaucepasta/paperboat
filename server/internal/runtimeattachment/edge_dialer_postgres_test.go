@@ -89,10 +89,9 @@ func TestEdgeDialerPrefersAReadyCarrierOnANonDrainingEdgePostgres(t *testing.T) 
 	}
 }
 
-// Support support_50a7f460 (2026-11-05 12:06:42Z): an edge restart answered a tunnel create 503
-// machine_unavailable while the machine's carrier on the other edge was ready, because the helper route
-// lookups required the route's applied edge itself to be ready. Every lookup must find the route while
-// any edge's carrier can serve it; the dialer then picks that edge.
+// Every helper route lookup must find the route while any edge's carrier can serve it, not only the route's
+// applied edge; the dialer then picks that edge. Otherwise an edge restart answers a tunnel create 503
+// machine_unavailable while the carrier on the other edge is ready.
 func TestHelperRouteSurvivesItsAppliedEdgeRestartPostgres(t *testing.T) {
 	f := newAgentFixture(t, "helperroute")
 	a, err := f.service.Attach(f.ctx, f.proof, f.request)

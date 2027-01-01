@@ -9,7 +9,7 @@ import (
 	"github.com/spf13/cobra"
 )
 
-// machineTagCommand edits one machine's tags in the workspace policy file (PLAN F18): each change
+// machineTagCommand edits one machine's tags in the workspace policy file: each change
 // is a new policy version, reviewed like pb policy set when it changes anyone's access.
 func machineTagCommand() *cobra.Command {
 	command := &cobra.Command{Use: "tag <machine> [add|remove|set] [tag...]", Short: "Show or change a machine's tags", Long: `Show a machine's tags, or change them in the active workspace's policy: add
@@ -23,7 +23,7 @@ may tag only machines they shared.`, Example: "  pb machine tag db\n  pb machine
 			if err != nil {
 				return err
 			}
-			machine, err := resolveUserMachine(command.Context(), client, args[0])
+			machine, err := resolveMachineOrPhone(command.Context(), client, args[0]) // an app is tagged too
 			if err != nil {
 				return friendlyCommandError(err)
 			}

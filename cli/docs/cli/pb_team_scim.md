@@ -1,12 +1,12 @@
 ## pb team scim
 
-Directory sync (SCIM) for a team (owners and admins)
+People and groups from your company (SCIM) for a team (owners and admins)
 
 ### Synopsis
 
-Directory sync for a team through WorkOS: connect your company directory (Okta, Entra ID, Google Workspace and others) and Paperboat adds, updates and removes members to match it within seconds. Map directory groups to team roles. Removing someone in the directory removes them from the team at once and ends their open sessions.
+People and groups from your company for a team: Okta, Microsoft Entra ID or another provider adds, updates and removes members over SCIM. Map its groups to team roles. Deactivating or removing someone there removes them from the team at once and ends their open sessions; their private account stays.
 
-With --json, this command group lists its available commands.
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
 
 ```
 pb team scim [flags]
@@ -18,20 +18,10 @@ pb team scim [flags]
   -h, --help   help for scim
 ```
 
-### Options inherited from parent commands
-
-```
-      --config string      path to the CLI config file
-      --json               print machine-readable JSON
-      --no-customization   ignore local shortcuts, command defaults, and TUI preferences
-      --server string      paperboat-server base URL override
-      --workspace string   resource workspace selector: personal or a team slug
-```
-
 ### SEE ALSO
 
 * [pb team](pb_team.md)	 - Manage teams, members and permissions
-* [pb team scim map](pb_team_scim_map.md)	 - Map a directory group to a team role
-* [pb team scim setup](pb_team_scim_setup.md)	 - Open the WorkOS Admin Portal to connect your directory
-* [pb team scim status](pb_team_scim_status.md)	 - Show directory sync state, last sync and group roles
+* [pb team scim map](pb_team_scim_map.md)	 - Map a group of your company to a team role
+* [pb team scim status](pb_team_scim_status.md)	 - Show people, groups and roles from your company
+* [pb team scim token](pb_team_scim_token.md)	 - Create a token for your identity provider
 

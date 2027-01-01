@@ -147,6 +147,8 @@ func (s *Server) ServeAuthenticated(conn Connection, authorizer Authorizer) (ser
 	terminalState := newTerminalConnectionState(revocationFlag)
 	terminalState.done = connectionCtx.Done()
 	terminalState.ctx = connectionCtx
+	started, lastHeard := time.Now(), time.Now()
+	defer func() { reportTerminalLoss(terminalState, started, lastHeard, serveErr) }()
 
 	frames := make(chan readResult, 1)
 	readerDone := make(chan struct{})
@@ -179,6 +181,7 @@ func (s *Server) ServeAuthenticated(conn Connection, authorizer Authorizer) (ser
 			if result.err != nil {
 				return result.err
 			}
+			lastHeard = time.Now()
 			if len(result.binary) == 0 && result.frame.Type == "heartbeat" {
 				// A probe (a client checking its connection on resume, with its own deadline) gets the
 				// same heartbeat back at once, ahead of queued output. Other heartbeats, including a
@@ -206,11 +209,10 @@ func (s *Server) ServeAuthenticated(conn Connection, authorizer Authorizer) (ser
 	}
 }
 
-// offersInterrupt says whether the read loop offers a lone control byte as an interrupt now. A busy worker needs it everywhere (a paste
-// stuck in a program that never reads). On Windows it is also needed when idle: a pipe ETX written into the ConPTY does not become a console
-// Ctrl-C for the program running in the foreground (measured on Windows 11: cmd.exe running ping, powershell Start-Sleep), so only
-// pty.Process.Interrupt (ETX plus the fallback that ends the foreground program) makes Ctrl-C work; the fallback only ends a program it has
-// positive evidence for (pty.Process.foregroundTree), so an idle prompt and background jobs are never touched.
+// offersInterrupt says whether the read loop offers a lone control byte as an interrupt. A busy worker
+// needs it everywhere. Windows needs it when idle too: a pipe ETX written into ConPTY does not become a
+// console Ctrl-C for the foreground program, so only pty.Process.Interrupt works there. Its fallback
+// ends only a program it has positive evidence for.
 func offersInterrupt(busy bool) bool { return busy || interruptWhenIdle }
 
 // interruptWhenIdle is a variable so a test can exercise both hosts.

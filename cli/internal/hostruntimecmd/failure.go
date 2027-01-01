@@ -104,8 +104,8 @@ var errHostdStoppedServing = errors.New("hostd stopped by a signal")
 var errAlreadyEnrolled = runtimeFailure("this OS user already has a Paperboat machine enrollment; if it was removed from the account, run `pb login` to add it again; to complete or repair it, sign in to the same account and run `pb setup --name <machine-alias>`; run `pb uninstall` only before enrolling another account")
 
 // expectedRuntimeFailure reports a terminal failure that is not a fault in pb, so it is observed and not sent as an
-// exception: a signal stopping hostd (GO-3A), pairing an enrolled account again (GO-39), sudo refusing or missing
-// (GO-4T), or a state directory another account can change (the machine's doing). A failure joined beside any of them is still sent.
+// exception: a signal stopping hostd, pairing an enrolled account again, sudo refusing or missing,
+// or a state directory another account can change (the machine's doing). A failure joined beside any of them is still sent.
 func expectedRuntimeFailure(err error) bool {
 	var unsupported *windowsbuild.UnsupportedWindowsError
 	return runtimeCausesOnly(err, errHostdStoppedServing, errAlreadyEnrolled, ownerpath.ErrChangeableByOthers) || SudoRefused(err) ||
@@ -384,7 +384,7 @@ func withCleanup(message string, primary error, cleanups ...error) error {
 var errAdministratorApproval = errors.New("administrator approval was not granted")
 
 // errRecipeNeedsRoot marks a recipe install (PB_RECIPE) without root or passwordless sudo: it never
-// asks for a password, so it names both ways out (PLAN F26).
+// asks for a password, so it names both ways out.
 var errRecipeNeedsRoot = errors.New("a recipe install needs root or passwordless sudo")
 
 const recipeNeedsRootMessage = "Installing needs root or passwordless sudo, and this shell has neither. Run the installer as root (in Docker the default user is root), or allow passwordless sudo for this user. Recipe installs never ask for a password, so they never hang a CI job."
@@ -449,7 +449,7 @@ func (e *installationStageError) Error() string {
 	return message
 }
 
-const teamSSOMessage = "This computer belongs to a team that requires single sign-on. Sign in to the console through your company's identity provider, then run this command again."
+const teamSSOMessage = "This computer belongs to a team, and your company sign-in for it has run out. Open the team in the console to sign in again, then run this command again."
 
 // otherAccountMessage: the machine key kept after a failed pair (or a working enrollment) belongs to another
 // account; only an uninstall drops it. commandhint rewrites `pb` to a working, quoted path when pb is not on PATH.

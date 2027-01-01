@@ -28,7 +28,7 @@ func ServerHeartbeatReceiptPath(stateRoot string) string {
 }
 
 // WorkerGeneration is the generation of the last hostd that started on this state (each start records the next
-// one), 0 when none ever started. Pairing reads it once the old host has stopped: a receipt only a newer hostd wrote
+// one), 0 when none ever started. Pairing reads it before it restarts the host: a receipt only a newer hostd wrote
 // proves the new host is online.
 func WorkerGeneration(stateRoot string) (uint64, error) {
 	var boot workerBootState

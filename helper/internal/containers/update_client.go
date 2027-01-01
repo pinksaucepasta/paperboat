@@ -23,6 +23,7 @@ type UpdateRequest struct {
 	ID            string `json:"id"`
 	TargetVersion string `json:"target_version"`
 	State         string `json:"state"`
+	WayBackHours  int    `json:"way_back_hours"` // how long the server may take this update back
 }
 
 // ServerRun is what a workspace's own server is to run now, and whether pbh still has to do its part of a port check.
@@ -151,14 +152,14 @@ func (u *UpdateNode) Check(ctx context.Context, version string, usage *nodemetri
 		}
 		_ = json.Unmarshal(body, &refusal)
 		if refusal.Error.Message == "" { // a proxy's or empty answer: still say what to do
-			refusal.Error.Message = ErrUpdateRequired.Error() + ": run `pbh update`"
+			refusal.Error.Message = ErrUpdateRequired.Error() + ": run pbh update"
 		}
 		return NodeCheck{}, ResponseError{Step: "check for an update", Status: status, SupportReference: reference, Message: refusal.Error.Message}
 	case status != http.StatusOK:
 		return NodeCheck{}, ResponseError{Step: "check for an update", Status: status, SupportReference: reference}
 	}
 	if err := json.Unmarshal(body, &out); err != nil {
-		return NodeCheck{}, errors.New("update check response is invalid")
+		return NodeCheck{}, errors.New("could not read the server's answer to the update check")
 	}
 	return out.Data, nil
 }

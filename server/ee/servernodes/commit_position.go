@@ -10,7 +10,7 @@ import (
 )
 
 // commitPositionHeader carries the primary's WAL position after a write and the highest position a client has
-// seen on later reads (read-your-writes on regional replicas, PLAN 3b).
+// seen on later reads (read-your-writes on regional replicas).
 const commitPositionHeader = "Paperboat-Commit-Position"
 
 var lsnPattern = regexp.MustCompile(`^[0-9A-F]{1,8}/[0-9A-F]{1,8}$`)

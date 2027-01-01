@@ -1,11 +1,11 @@
 package connector
 
-// Data-carrier lifecycle log. When a visitor's connection drops, the edge's log shows its side only; these lines are
-// the host's: one per carrier event, in the service log (journalctl on Linux, the hostd log on macOS and Windows).
+// Data-carrier lifecycle log: the host's side of a dropped visitor connection, one line per carrier
+// event in the service log.
 //
-// Path: this file hands each event to the process logger (slog, through diagnosticlog so no carrier path waits for a
-// log). Carriers live in the runtime worker, whose stderr hostd keeps only as a crash tail: the worker's handler
-// renders the event with WriteCarrierEvent, and hostd passes those lines on to its own stderr (NewCarrierEventSplitter).
+// Events go to the process logger through diagnosticlog, so no carrier path waits for a log. Carriers
+// live in the runtime worker, whose stderr hostd keeps only as a crash tail: the worker renders them
+// with WriteCarrierEvent and hostd passes those lines to its own stderr (NewCarrierEventSplitter).
 
 import (
 	"bytes"

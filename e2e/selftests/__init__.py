@@ -1,5 +1,12 @@
+import json
 import os
 import tempfile
+
+# The selftests' own development targets, with made-up machines: never the operator's.
+os.environ['PB_DEV_TARGETS_FILE'] = os.path.join(tempfile.mkdtemp(prefix='e2e-selftest-targets-'), 'targets.json')
+with open(os.environ['PB_DEV_TARGETS_FILE'], 'w') as targets:
+    json.dump({'live_hosts': ['lane', 'desk', 'ctl', 'edge'], 'build_hosts': ['lane2'],
+               'rehearsal_edges': ['eu-1', 'us-west-1', 'edge1']}, targets)
 
 # The boards of the fakes list linuxpool hosts.
 os.environ.setdefault('E2E_LINUX_POOL', 'linuxpool')

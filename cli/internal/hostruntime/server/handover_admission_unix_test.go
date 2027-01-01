@@ -158,8 +158,8 @@ func startHandoverGeneration(t *testing.T, ctx context.Context, name string, sha
 	return g
 }
 
-// a test VM feat8: a pb update left 3-10 s in which no generation admitted new
-// native work and foreground temporary tunnels lost their owner. Every 50 ms a stream
+// A pb update must leave no gap in which no generation admits new native work,
+// or foreground temporary tunnels lose their owner. Every 50 ms a stream
 // opens through the shared listener while a second generation starts with the
 // update-pending fence, takes the listener over and the old one stops
 // accepting; a foreground lease heartbeats whichever generation answers.

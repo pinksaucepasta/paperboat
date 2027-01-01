@@ -318,7 +318,7 @@ func validateClaim(c Config, r ClaimRequest) error {
 	if r.ScopeType == "global" {
 		for _, v := range c.Components {
 			if v.Capability == "tunnel" && (c.TunnelDomain == "" || c.RuntimeDomain == "") {
-				return errors.New("this node was not installed for everyone. Uninstall it and run the install line of the admin panel (Regions, the region, Add node)")
+				return errors.New("this node was not installed for everyone. Run pbh uninstall --remove-data on it, which deletes its data there, then the install command of the admin panel (Regions, the region, Add node)")
 			}
 		}
 	}
@@ -428,7 +428,8 @@ func serve(ctx context.Context, dir string, listen func(string) (net.Listener, e
 	if err != nil {
 		return err
 	}
-	srv := &http.Server{Handler: claimServerHandler(dir, onClaim, observe), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second, WriteTimeout: 20 * time.Second, IdleTimeout: 15 * time.Second, MaxHeaderBytes: 8 << 10, TLSConfig: liveTLSConfig(dir, cert), BaseContext: func(net.Listener) context.Context { return ctx }}
+	srv := &http.Server{Handler: claimServerHandler(dir, onClaim, observe), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second, WriteTimeout: 20 * time.Second, IdleTimeout: 15 * time.Second, MaxHeaderBytes: 8 << 10, TLSConfig: liveTLSConfig(dir, cert), BaseContext: func(net.Listener) context.Context { return ctx },
+		ErrorLog: httpaccess.ErrorLog()}
 	done := make(chan error, 1)
 	go func() { defer safego.Report(); done <- srv.ServeTLS(listener, "", "") }()
 	return awaitServe(ctx, srv, done)
@@ -447,8 +448,8 @@ func claimServerHandler(dir string, onClaim func(), observe func(context.Context
 	}))
 }
 
-// awaitServe returns when ServeTLS ends or ctx does. A real ServeTLS error that arrives together with the cancel is still the
-// answer: select picks at random between the two ready cases, and the shutdown path used to report only Shutdown's own error.
+// awaitServe returns when ServeTLS ends or ctx does. A real ServeTLS error that arrives together with the
+// cancel is still the answer, since select picks between ready cases at random.
 func awaitServe(ctx context.Context, srv *http.Server, done <-chan error) error {
 	select {
 	case err := <-done:

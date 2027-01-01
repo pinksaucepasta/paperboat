@@ -9,8 +9,8 @@ import (
 )
 
 // An ordinary stop (paperboatd's ctx ended, so the guard is handing over) keeps no lease on macOS, which has no
-// descriptor store, and reapplies the rules with none before the sockets close: applyProtection then retires every
-// machine alias with its PF states (darwinRetireLocked(all): pfctl -k per address, or the whole range past a batch),
+// descriptor store, and reapplies the rules with none before the sockets close: applyProtection then ends every
+// machine connection's PF state (pfctl -k on the whole range) and takes the guard's address off lo0,
 // so open connections to the machine addresses end when pb stops. RunInProcess's FailClosed follows on the same path.
 func TestDarwinOrdinaryStopReappliesRulesWithoutLeases(t *testing.T) {
 	var applied [][]*guardedLease

@@ -8,8 +8,7 @@ import (
 )
 
 // sshTargetNotReadyError is a managed SSH connection to a machine whose SSH the daemon already knows is
-// not ready: it names why and what to do instead of an OpenSSH banner error (F5: cloned host
-// keys showed as "kex_exchange_identification: Connection closed").
+// not ready: it names why and what to do instead of an OpenSSH banner error.
 type sshTargetNotReadyError struct {
 	machine, title, recovery string
 }

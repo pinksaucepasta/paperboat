@@ -155,8 +155,8 @@ func (c *CA) IssueCertificateFor(domain string, domains []string) ([]byte, []byt
 	if len(domains) == 0 || len(domains) > 8 {
 		return nil, nil, errors.New("certificate requires 1 to 8 bounded names")
 	}
-	// P-256, not RSA: a reset re-issues every machine's leaf inside one reconcile, and an RSA-2048 keygen takes
-	// seconds on a loaded host (tailscale feature/acme/cert.go uses P-256 leaves too). The CA key stays RSA.
+	// P-256, not RSA: a reset re-issues every machine's leaf inside one reconcile, and an RSA-2048 keygen takes seconds
+	// on a loaded host. The CA key stays RSA.
 	leafKey, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	if err != nil {
 		return nil, nil, fmt.Errorf("generate leaf key: %w", err)

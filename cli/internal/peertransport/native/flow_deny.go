@@ -1,13 +1,17 @@
 package native
 
 import (
+	"encoding/base64"
+	"encoding/json"
 	"errors"
 	"net"
+	"strings"
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/nativeprivate"
 	"github.com/pinksaucepasta/paperboat/cli/internal/peertransport/streamauth"
 	"github.com/pinksaucepasta/paperboat/cli/internal/peertransport/tailnet"
+	"github.com/pinksaucepasta/paperboat/shared/nativeflow"
 	"github.com/pinksaucepasta/paperboat/shared/peerconsumer"
 )
 
@@ -40,7 +44,11 @@ func (s *Session) Deny(header streamauth.Header, reason string) {
 	if peerconsumer.NetworkCapability(consumer) == "" {
 		consumer = "unknown"
 	}
-	s.owner.denyIncoming(DeniedStream{PeerAccountID: s.binding.AccountID, PeerEndpointID: s.binding.EndpointID, Consumer: consumer, Target: flowTarget(header), Reason: reason, Carriage: s.owner.authority.PeerCarriage(s.peerID)})
+	target, exit := flowTarget(header)
+	if exit {
+		consumer = nativeflow.ExitNode
+	}
+	s.owner.denyIncoming(DeniedStream{PeerAccountID: s.binding.AccountID, PeerEndpointID: s.binding.EndpointID, Consumer: consumer, Target: target, Reason: reason, Carriage: s.owner.authority.PeerCarriage(s.peerID)})
 }
 
 // headerDenial is the reason for a header that could not be read or parsed.
@@ -51,22 +59,44 @@ func headerDenial(err error) string {
 	return DenyHeaderInvalid
 }
 
-// flowTarget is the private_tcp or private_udp port or the ssh login user, and only when it decoded as a
-// valid binding for that consumer (Validate already checked the login user): a refused peer's free-form target never
-// reaches the log.
-func flowTarget(header streamauth.Header) string {
+// flowTarget is what the flow log says a stream reached: the machine's port or a LAN target's host:port for
+// private streams, the login user for ssh, and only when it decoded as a valid binding for that consumer (Validate
+// already checked the login user): a refused peer's free-form target never reaches the log. exit is a stream through
+// this machine as an exit node, whose destination is never logged.
+func flowTarget(header streamauth.Header) (target string, exit bool) {
 	switch header.Consumer {
 	case peerconsumer.SSH:
-		return header.LoginUser
+		return header.LoginUser, false
 	case peerconsumer.PrivateTCP, peerconsumer.PrivateUDP:
 		binding, err := nativeprivate.Decode([]byte(header.Target), time.Time{}) // shape only: an expired binding still names its target
-		if err != nil {
-			return ""
+		if err != nil || header.Consumer != "private_"+binding.Protocol {
+			return "", false
 		}
-		if header.Consumer == "private_"+binding.Protocol {
-			_, port, _ := net.SplitHostPort(binding.TargetAddress)
-			return port
+		switch {
+		case binding.ResourceKind == nativeprivate.KindExit:
+			return "", true
+		case nativeprivate.LAN(binding.ResourceKind):
+			return binding.TargetAddress, false
 		}
+		_, port, _ := net.SplitHostPort(binding.TargetAddress)
+		return port, false
 	}
-	return ""
+	return "", false
+}
+
+// credentialWorkspace is the workspace a stream's credential names, "" when it has none. It is read only for a
+// stream the host admitted, so the credential was verified.
+func credentialWorkspace(credential string) string {
+	var claims struct {
+		WorkspaceID string `json:"workspace_id"`
+	}
+	parts := strings.Split(credential, ".")
+	if len(parts) != 3 {
+		return ""
+	}
+	raw, err := base64.RawURLEncoding.DecodeString(parts[1])
+	if err != nil || json.Unmarshal(raw, &claims) != nil {
+		return ""
+	}
+	return claims.WorkspaceID
 }

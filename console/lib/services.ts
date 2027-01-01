@@ -1,9 +1,10 @@
 "use client"
 
-import { queryOptions, type QueryClient } from "@tanstack/react-query"
-import { allPages, api, apiAction, type Data, type Machine, type Schemas } from "@/lib/api"
-import { cursorPage } from "@/lib/cursor-pages"
+import { infiniteQueryOptions, queryOptions, type QueryClient } from "@tanstack/react-query"
+import { allPages, api, apiAction, machineOwner, type Data, type Machine, type Me, type Schemas } from "@/lib/api"
+import { cursorPage, cursorPageSize } from "@/lib/cursor-pages"
 import { queryKeys } from "@/lib/query-keys"
+import { portEntries, type ServicePorts } from "@/lib/service-commands"
 
 /*
  * Services (GET/POST /v1/services): a name on a machine for one of its own ports, a host on its network, or a whole
@@ -27,6 +28,27 @@ const at = (workspace: string) => `?${new URLSearchParams({ workspace })}`
 const awaitingMachine = (items: Pick<Service, "ports_checking" | "wake">[] | undefined) =>
   items?.some((item) => item.ports_checking || item.wake?.state === "waiting") ? 2_000 : false
 
+/** How often a services list refreshes: 2 s while a machine checks ports or wakes a host, else 15 s. */
+export const servicesPoll = (items: Pick<Service, "ports_checking" | "wake">[] | undefined) =>
+  awaitingMachine(items) || 15_000
+
+/** How often a subnet's hosts refresh: 2 s while checking/waking, 3 s throughout the scan, else 15 s. */
+export const subnetHostsPoll = (items: Pick<Service, "ports_checking" | "wake">[] | undefined, scanning: boolean) =>
+  awaitingMachine(items) || (scanning ? 3_000 : 15_000)
+
+/** Whether the temporary snapshot of a just-published service can be dropped once the list has it, answered without it, or the sheet closed. */
+export const shouldDropFreshService = ({
+  freshId,
+  openId,
+  foundInList,
+  settled,
+}: {
+  freshId: string
+  openId: string
+  foundInList: boolean
+  settled: boolean
+}) => freshId !== openId || foundInList || settled
+
 /** One server page of a workspace's services, or of one machine's. */
 export const servicesQuery = (workspace: string, machineId: string | undefined, q: string, page: number) =>
   queryOptions({
@@ -41,7 +63,7 @@ export const servicesQuery = (workspace: string, machineId: string | undefined, 
     // Kept while searching and paging, never from another workspace's or machine's list.
     placeholderData: (previous, query) =>
       query?.queryKey[1] === workspace && query.queryKey[3] === (machineId ?? "all") ? previous : undefined,
-    refetchInterval: (query) => awaitingMachine(query.state.data?.items),
+    refetchInterval: (query) => servicesPoll(query.state.data?.items),
     enabled: Boolean(workspace),
   })
 
@@ -49,13 +71,35 @@ export const servicesQuery = (workspace: string, machineId: string | undefined, 
 export const allServicesQuery = (workspace: string, machineId: string | undefined, q: string) =>
   queryOptions({
     queryKey: ["services", workspace, "every", machineId ?? "all", q],
-    queryFn: ({ signal }) =>
-      allPages<Service>(
+    queryFn: async ({ signal }) => ({
+      items: await allPages<Service>(
         "services",
         { workspace, ...(machineId && { machine_id: machineId }), ...(q && { q }) },
         signal,
       ),
-    refetchInterval: (query) => awaitingMachine(query.state.data?.items),
+    }),
+    refetchInterval: (query) => servicesPoll(query.state.data?.items),
+  })
+
+/** Cursor-paged services for a picker: bounded to cursorPageSize per request and searchable on the server. */
+export const servicesPagesQuery = (workspace: string, machineId: string | undefined, q: string, kind?: ServiceKind) =>
+  infiniteQueryOptions({
+    queryKey: ["services", workspace, "picker", machineId ?? "all", kind ?? "all", q] as const,
+    initialPageParam: "",
+    queryFn: ({ pageParam, signal }) =>
+      api<Data<"/v1/services">>(
+        `services?${new URLSearchParams({
+          workspace,
+          ...(machineId && { machine_id: machineId }),
+          ...(kind && { kind }),
+          ...(q && { q }),
+          limit: String(cursorPageSize),
+          ...(pageParam && { cursor: pageParam }),
+        })}`,
+        { signal },
+      ),
+    getNextPageParam: (last) => last.next_cursor || undefined,
+    enabled: Boolean(workspace),
   })
 
 /** The ports listening on your online machines, as the machines announce them; read again while they are on screen. */
@@ -74,6 +118,20 @@ const patchService = (workspace: string, id: string, body: Schemas["ServiceChang
 
 export const renameService = (workspace: string, id: string, name: string) => patchService(workspace, id, { name })
 
+/** Moves a published device to another IP address or DNS name; its name and own address stay. */
+export const changeTarget = (workspace: string, id: string, target: string) => patchService(workspace, id, { target })
+
+/** Says that the network the machine is in now is this service's, though its router is another one. */
+export const confirmNetwork = (workspace: string, id: string) => patchService(workspace, id, { same_network: true })
+
+/** Asks for every port of a device (ip: one found in a network) to be checked; the server does it at most once a minute. */
+export const checkDevicePorts = (workspace: string, id: string, ip?: string) =>
+  apiAction(`services/${enc(id)}/check${at(workspace)}`, {
+    method: "POST",
+    headers: json,
+    body: JSON.stringify({ ip }),
+  })
+
 /** Adds or removes ports or ranges ("5498", "8000-8100", "53/udp"). */
 export const changePorts = (
   workspace: string,
@@ -81,9 +139,17 @@ export const changePorts = (
   change: { add_ports: string[] } | { remove_ports: string[] },
 ) => patchService(workspace, id, change)
 
-/** A port service's port is changed by publishing the same name again. */
-export const changePort = (workspace: string, { machine_id, name, scope }: Service, port: number) =>
-  publishService(workspace, { name, kind: "port", scope, port, ...(scope !== "all_machines" && { machine_id }) })
+/** An app's port is changed by publishing the same name again. */
+export const changePort = (workspace: string, { machine_id, name, kind, scope, on, target }: Service, port: number) =>
+  publishService(workspace, {
+    name,
+    kind,
+    scope,
+    port,
+    ...(scope !== "all_machines" && { machine_id }),
+    ...(on && { on: on.id }),
+    ...(on?.kind === "subnet" && { target }),
+  })
 
 export const unpublishService = (workspace: string, id: string) =>
   apiAction(`services/${enc(id)}${at(workspace)}`, { method: "DELETE" })
@@ -109,7 +175,26 @@ export const subnetHostsQuery = (workspace: string, id: string, q: string, page:
       ),
     // Another subnet's hosts are never a placeholder for this one's.
     placeholderData: (previous, query) => (query?.queryKey[3] === id ? previous : undefined),
-    refetchInterval: ({ state: { data } }) => (scanning && data?.total === 0 ? 3_000 : awaitingMachine(data?.items)),
+    refetchInterval: ({ state: { data } }) => subnetHostsPoll(data?.items, scanning),
+  })
+
+/** Offset-paged hosts of a published subnet for a picker. */
+export const subnetHostsPagesQuery = (workspace: string, id: string, q: string) =>
+  infiniteQueryOptions({
+    queryKey: ["services", workspace, "hosts-picker", id, q] as const,
+    initialPageParam: 0,
+    queryFn: ({ pageParam, signal }) =>
+      api<Data<"/v1/services/{service_id}/hosts">>(
+        `services/${enc(id)}/hosts?${new URLSearchParams({
+          workspace,
+          ...(q && { q }),
+          limit: String(subnetHostPageSize),
+          offset: String(pageParam),
+        })}`,
+        { signal },
+      ),
+    getNextPageParam: (last) => last.pagination.next_offset ?? undefined,
+    enabled: Boolean(workspace && id),
   })
 
 /** Gives one host of a subnet an address, for a host the scan does not see. */
@@ -121,11 +206,13 @@ export const addSubnetHost = (workspace: string, id: string, ip: string) =>
   })
 
 /** Re-read every two seconds while a scan is running; a finished scan stays as it is. */
-export const discoveredQuery = (machineId: string) =>
+export const discoveredQuery = (workspace: string, machineId: string) =>
   queryOptions({
-    queryKey: queryKeys.discovered(machineId),
-    queryFn: ({ signal }) => api<Schemas["MachineDiscovery"]>(`machines/${enc(machineId)}/discovered`, { signal }),
+    queryKey: queryKeys.discovered(workspace, machineId),
+    queryFn: ({ signal }) =>
+      api<Schemas["MachineDiscovery"]>(`machines/${enc(machineId)}/discovered${at(workspace)}`, { signal }),
     refetchInterval: (query) => (query.state.data?.state === "pending" ? 2_000 : false),
+    enabled: Boolean(workspace),
   })
 
 /** `warm`: the machine greets every address of its network first, so quiet hosts answer too. */
@@ -136,34 +223,58 @@ export const scanMachine = (machineId: string) =>
     body: JSON.stringify({ warm: true }),
   })
 
-export const setExitNode = (machineId: string, offered: boolean) =>
-  api<{ offered: boolean }>(`machines/${enc(machineId)}/exit-node`, {
+/** An offer is one workspace's: another the machine is in does not see it. */
+export const setExitNode = (workspace: string, machineId: string, offered: boolean) =>
+  api<{ offered: boolean }>(`machines/${enc(machineId)}/exit-node${at(workspace)}`, {
     method: "PUT",
     headers: json,
     body: JSON.stringify({ offered }),
   })
 
+/** Whether the machine, from a workspace's list or read alone, is an exit node of the workspace. */
+export const exitOffered = (machine: Machine, workspace: string) =>
+  machine.exit_workspaces ? machine.exit_workspaces.includes(workspace) : machine.exit_node_offered
+
+/** Who may offer it in the selected workspace: who looks after it there, and the owner of a machine shared into a team. */
+export const mayOfferExit = (machine: Machine, me: Me | undefined) =>
+  machine.can_maintain || machineOwner(machine, me) === "you"
+
 /** `?service=` of an exit node's row, beside the services' own ids. */
 export const exitId = (machineId: string) => `exit:${machineId}`
 
-/** Every machine list in this browser says it at once, so the Services table and its count need no new read. */
-export const exitNodeChanged = (client: QueryClient, id: string, offered: boolean) => {
-  const changed = (machine: Machine) => (machine.id === id ? { ...machine, exit_node_offered: offered } : machine)
-  client.setQueriesData<Machine | { items: Machine[] }>({ queryKey: ["machines"] }, (data) => {
-    if (!data || typeof data !== "object") return data
-    if ("items" in data && Array.isArray(data.items)) return { ...data, items: data.items.map(changed) }
-    return "id" in data ? changed(data) : data
+/** Every list of the workspace's machines in this browser says it at once, so the Services table and its count need no new read. */
+export const exitNodeChanged = (client: QueryClient, workspace: string, id: string, offered: boolean) => {
+  client.setQueriesData<{ items?: Machine[] }>({ queryKey: ["machines", workspace] }, (data) =>
+    Array.isArray(data?.items)
+      ? {
+          ...data,
+          items: data.items.map((machine) =>
+            machine.id === id ? { ...machine, exit_node_offered: offered } : machine,
+          ),
+        }
+      : data,
+  )
+  client.setQueryData<Machine>(queryKeys.machine(id), (machine) => {
+    if (!machine) return machine
+    const others = (machine.exit_workspaces ?? []).filter((each) => each !== workspace)
+    const exit_workspaces = offered ? [...others, workspace] : others
+    return { ...machine, exit_node_offered: exit_workspaces.length > 0, exit_workspaces }
   })
 }
 
-export const frontDeskQuery = (machineId: string) =>
+export const frontDeskQuery = (workspace: string, machineId: string) =>
   queryOptions({
-    queryKey: ["front-desk", machineId],
-    queryFn: ({ signal }) => api<FrontDesk>(`machines/${enc(machineId)}/front-desk`, { signal }),
+    queryKey: ["front-desk", workspace, machineId],
+    queryFn: ({ signal }) => api<FrontDesk>(`machines/${enc(machineId)}/front-desk${at(workspace)}`, { signal }),
+    enabled: Boolean(workspace),
   })
 
-export const saveFrontDesk = (machineId: string, desk: FrontDesk) =>
-  api<FrontDesk>(`machines/${enc(machineId)}/front-desk`, { method: "PUT", headers: json, body: JSON.stringify(desk) })
+export const saveFrontDesk = (workspace: string, machineId: string, desk: FrontDesk) =>
+  api<FrontDesk>(`machines/${enc(machineId)}/front-desk${at(workspace)}`, {
+    method: "PUT",
+    headers: json,
+    body: JSON.stringify(desk),
+  })
 
 /** One lowercase DNS label that is not a number (the server's rule). */
 export const serviceNamePattern = /^(?!\d+$)[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/
@@ -172,7 +283,7 @@ export const validPort = (value: number) => Number.isInteger(value) && value >= 
 
 /**
  * "22, 80, 53/udp, 8000-8100" as the server stores it ("22,80,8000-8100,53/udp": TCP then UDP, sorted, merged, at most
- * 32 ranges), or undefined when it isn't a list of ports.
+ * 128 ranges), or undefined when it isn't a list of ports.
  */
 export function canonicalPorts(text: string): string | undefined {
   const ranges: { udp: boolean; from: number; to: number }[] = []
@@ -191,8 +302,18 @@ export function canonicalPorts(text: string): string | undefined {
     if (last?.udp === range.udp && range.from <= last.to + 1) last.to = Math.max(last.to, range.to)
     else merged.push({ ...range })
   }
-  if (merged.length === 0 || merged.length > 32) return undefined
+  if (merged.length === 0 || merged.length > 128) return undefined
   return merged.map(({ udp, from, to }) => `${from === to ? from : `${from}-${to}`}${udp ? "/udp" : ""}`).join(",")
+}
+
+/** What is wrong with ports typed to add to a service, or undefined when they can be added (or nothing is typed). */
+export function addPortsProblem(text: string, existing?: ServicePorts): string | undefined {
+  if (!text.trim()) return undefined
+  const added = canonicalPorts(text)
+  if (!added) return "Use ports from 1 to 65535, like 8096 or 53/udp."
+  const current = existing?.length ? canonicalPorts(existing.join(",")) : undefined
+  if (current && canonicalPorts(`${current},${added}`) === current) return "Already in the list."
+  return undefined
 }
 
 const ipv4 = /^\d{1,3}(\.\d{1,3}){3}$/
@@ -238,6 +359,13 @@ export function defaultName(kind: "host" | "subnet", target: string, hints: stri
   return hintLabel(target)
 }
 
+/** The TCP ports of a list to choose one from; a range too long to list is left out. */
+export const singlePorts = (ports: ServicePorts | undefined): number[] =>
+  portEntries(ports).flatMap((range) => {
+    const [from, to = from] = range.split("-").map(Number)
+    return to - from < 10 ? Array.from({ length: to - from + 1 }, (_, i) => from + i) : []
+  })
+
 /** What usually listens on a port no other app is known for; `app-3000` for the rest. */
 const usualApps: Record<number, string> = {
   22: "ssh",
@@ -265,10 +393,6 @@ export const defaultAppName = (port: number) => usualApp(port) ?? `app-${port}`
 export const listeningPorts = (services: { port: number }[]): number[] =>
   [...new Set(services.map(({ port }) => port))].sort((a, b) => Number(!usualApp(a)) - Number(!usualApp(b)) || a - b)
 
-/** What a found host is called in a list: its own name, else its maker, else nothing (its LAN address is shown). */
-export const neighborName = (neighbor: Neighbor) =>
-  neighbor.names.map((name) => name.replace(/\.(local|lan)\.?$/i, "")).find(Boolean) ?? neighbor.vendor
-
 /** The ports a found host announced for itself, as a port list ("22,5683/udp"); empty when it announced none. */
 export const neighborPorts = (neighbor: Neighbor) =>
   canonicalPorts(
@@ -289,9 +413,12 @@ export function foundSubnets(neighbors: Neighbor[]): string[] {
 /** `grafana.*.example.test` as people read it: every machine's own name goes in the middle. */
 export const readableName = (fqdn: string) => fqdn.replace(".*.", ".<any machine>.")
 
-/** The address a service gets, as the server names it (Service.fqdn). */
-export const serviceAddress = (name: string, scope: ServiceScope, machine: string, domain: string) =>
-  readableName([name, ...(scope === "top_level" ? [] : [scope === "machine" ? machine : "*"]), domain].join("."))
+/** The address a service gets, as the server names it (Service.fqdn). `under`: its machine, or the device it runs on. */
+export const serviceAddress = (name: string, scope: ServiceScope, under: string, domain: string) =>
+  readableName([name, ...(scope === "top_level" ? [] : [scope === "machine" ? under : "*"]), domain].join("."))
+
+/** What an app on another device runs on: the published device, or an address in the published network. */
+export const runsOn = ({ on, target }: Service) => (on?.kind === "host" ? on.name : target)
 
 /** The browser address of a port or host: a name with HTTPS for what the 127.100 address opens. */
 export const browserUrl = (service: Service): string | undefined =>
@@ -312,10 +439,28 @@ function hostLabels(ip: string): string {
   return groups.map((group) => group.padStart(4, "0")).join("-")
 }
 
+/** What a device of a network is named, made from the range typed so far: the .10 of it, or its first where it is small. */
+export function deviceExample(range: string): string {
+  const [address, bits] = range && !targetProblem("subnet", range) ? range.split("/") : ["192.168.1.0", "24"]
+  if (address.includes(":")) return hostLabels(address)
+  const step = Number(bits) <= 28 ? 10 : Number(bits) < 32 ? 1 : 0
+  return address.replace(/\d+$/, (last) => String(Number(last) + step))
+}
+
+/** An address in a network's range to show as an example: its first ("192.168.31.0/24" → "192.168.31.1"). */
+export function firstInRange(range: string | undefined): string | undefined {
+  const [base] = (range ?? "").split("/")
+  if (!base) return undefined
+  if (base.includes(":")) return base.endsWith("::") ? `${base}1` : base
+  return base.replace(/\d+$/, (last) => String(Number(last) + 1))
+}
+
 /** The name that opens a host service, or a host of a subnet (`<ip>.<machine>.<domain>`); ssh shows it through sshName. */
 export const hostName = (service: Service, ip = "<ip>") =>
   service.kind === "subnet" ? `${hostLabels(ip)}.${machineDomain(service)}` : service.fqdn
 
-/** How the access policy names a service, or undefined for a name of no single machine. */
+/** How the access policy names a service, or undefined for an app's name that is not one machine's. */
 export const policyTarget = (service: Service): string | undefined =>
-  service.scope === "machine" && service.machine_alias ? `service:${service.machine_alias}/${service.name}` : undefined
+  (service.scope === "machine" || service.kind !== "port") && service.machine_alias
+    ? `service:${service.machine_alias}/${service.name}${service.on?.kind === "host" ? `.${service.on.name}` : ""}`
+    : undefined

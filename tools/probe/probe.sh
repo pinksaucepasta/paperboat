@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Production canary (R-06): one pass of the core paths between two dedicated canary machines A and B.
+# Production canary: one pass of the core paths between two dedicated canary machines A and B.
 # Every step runs (one failure does not hide the others); one JSON line per step; exit 1 if any failed.
 # A temporary tunnel visit is judged by its FIRST request to each address: retries never turn a failure into a pass, they only
 # add "ok after N s" to it and set "recovered" (what the public status page reads). A failed step carries the

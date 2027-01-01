@@ -11,8 +11,8 @@ or ID), or with pb session attach. --name and --session cannot be combined. A se
 new is accepted and means the same as leaving --session out; it cannot be combined with
 --session. In a terminal, pb connect without a machine asks which one.
 
-The status bar shows connection and recording state: --status-bar auto, on or off,
---status-bar-fullscreen hide or show, --status-bar-theme terminal, dark, light or mono.
+The status bar shows connection and recording state: --status-bar auto or off,
+--status-bar-fullscreen hide or show, --status-bar-theme terminal, dark or light.
 --debug shows the pb versions in use. If the connection drops, pb reconnects; at the start of a
 line, Enter ~ r reconnects now, Enter ~ . disconnects, and ~~ sends a literal ~.
 
@@ -21,7 +21,7 @@ line, Enter ~ r reconnects now, Enter ~ . disconnects, and ~~ sends a literal ~.
 Everyone attached sees REC. The first recording sets up its encryption key and asks for a vault
 password if you have none. pb prints how to play it when you leave.
 
-This command does not support --json output; it rejects that mode before execution. Use --help --json for structured command help.
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
 
 ```
 pb connect <machine> [new] [flags]
@@ -45,19 +45,9 @@ pb connect <machine> [new] [flags]
       --name string                    name for the fresh terminal session
       --record                         record this terminal, or do not open it
       --session string                 attach an existing terminal session by name or ID
-      --status-bar string              status bar for this attach: auto, on, or off
+      --status-bar string              status bar for this attach: auto or off
       --status-bar-fullscreen string   status bar in full-screen applications: hide or show
-      --status-bar-theme string        status bar theme: terminal, dark, light, or mono
-```
-
-### Options inherited from parent commands
-
-```
-      --config string      path to the CLI config file
-      --json               print machine-readable JSON
-      --no-customization   ignore local shortcuts, command defaults, and TUI preferences
-      --server string      paperboat-server base URL override
-      --workspace string   resource workspace selector: personal or a team slug
+      --status-bar-theme string        status bar theme: terminal, dark, or light
 ```
 
 ### SEE ALSO

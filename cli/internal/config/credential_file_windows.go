@@ -124,9 +124,9 @@ func unprotectWindowsFileSecretV2(path string, protected []byte) ([]byte, error)
 	return append([]byte(nil), value...), nil
 }
 
-// createCredentialDirectory creates the folder owner-only for the current user. os.MkdirAll from an elevated
-// administrator token leaves it owned by Administrators with an inherited ACL, which writeCredentialFile then
-// refuses as foreign-owned (pb login with auth.allow_file_fallback in an isolated profile, X-35).
+// createCredentialDirectory creates the folder owner-only for the current user. os.MkdirAll from an
+// elevated administrator token leaves it owned by Administrators with an inherited ACL, which
+// writeCredentialFile then refuses as foreign-owned.
 func createCredentialDirectory(path string) error {
 	sddl, err := currentUserDirectorySDDL()
 	if err != nil {

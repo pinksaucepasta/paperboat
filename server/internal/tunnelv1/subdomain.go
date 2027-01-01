@@ -8,7 +8,6 @@ import (
 	"strings"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/tunnelapi"
-	"github.com/pinksaucepasta/paperboat/server/internal/workspacedomain"
 )
 
 var (
@@ -27,8 +26,7 @@ var (
 	ErrAddressChangePending = errors.New("an address change is already in progress")
 )
 
-// subdomainPattern is the strictest union of the reference products' public-name rules (zrok util/names.go,
-// tailscale dnsname.go, cloudflared quicktunnelauth/state.go): lowercase ASCII, 3-63, no edge hyphens.
+// subdomainPattern is a strict public-name rule: lowercase ASCII, 3-63, no edge hyphens.
 var subdomainPattern = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{1,61}[a-z0-9])$`)
 
 // validateSubdomain rejects (never rewrites) a label that cannot be a tunnel address. reserved holds lowercase labels.
@@ -47,9 +45,8 @@ func validateSubdomain(label string, reserved map[string]struct{}) error {
 	return nil
 }
 
-// reservedSet always holds the custom-domain routing label: a tunnel named so would take every custom domain's traffic.
 func reservedSet(labels []string) (map[string]struct{}, error) {
-	set := map[string]struct{}{workspacedomain.RoutingLabel: {}}
+	set := map[string]struct{}{}
 	for _, label := range labels {
 		if !subdomainPattern.MatchString(label) {
 			return nil, fmt.Errorf("reserved subdomain %q is not a valid label", label)

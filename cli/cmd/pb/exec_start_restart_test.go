@@ -37,8 +37,7 @@ func (h *restartingHost) open(operationID string) (tunnel.ExecConn, error) {
 	return &cutConn{host: &hostStdin{}}, nil
 }
 
-// hop-89 / a Windows test VM pb install: the first exec while the peer restarted (worker unavailable 41 s) gave up after three
-// 10 s opens with exec_start_uncertain. The start is now retried with the same operation ID for the reattach window, so
+// The first exec while the peer restarts can outlast three 10 s opens. The start is retried with the same operation ID for the reattach window, so
 // the exec runs once the machine answers, and only once.
 func TestFirstExecAfterPeerRestartRunsOnceWithTheSameOperation(t *testing.T) {
 	host := &restartingHost{down: 4, starts: map[string]int{}, attached: map[string]bool{}}
@@ -98,7 +97,7 @@ func TestUncertainExecStartEndsAtTheWindowStillUncertain(t *testing.T) {
 	}
 }
 
-// W1: `pb exec --timeout 2s` against a machine in the middle of an update waited 10 s, because the uncertain-start
+// `pb exec --timeout 2s` against a machine in the middle of an update waited 10 s, because the uncertain-start
 // recovery (up to 90 s) ignored the user's timeout. The timeout bounds the start too: the exec returns at the
 // timeout, still reporting that the start is uncertain, whether the opens keep failing or the first one never answers.
 // Checked on the deadline every open is handed, not on how long the run took: a loaded runner makes wall time
@@ -155,10 +154,9 @@ func TestUncertainStartEndsAtTheUserTimeout(t *testing.T) {
 	}
 }
 
-// L15: a machine whose worker just handed over closes its peer connection, and the daemon answers the exec open
-// with peer_transport_unavailable at once (nothing started). The next open reaches the new worker, so the exec runs,
-// not uncertain; before, it failed with transport_unavailable (device run: one pb exec per update). A failure that
-// is not a transport blip still returns at once.
+// A machine whose worker just handed over closes its peer connection, and the daemon answers the exec open with
+// peer_transport_unavailable at once (nothing started). The next open reaches the new worker, so the exec runs. A
+// failure that is not a transport blip still returns at once.
 func TestExecOpenAfterAWorkerHandoverRetriesAndIsNotUncertain(t *testing.T) {
 	opens := 0
 	conn, uncertain, err := startExec(context.Background(), 0, func(context.Context) (tunnel.ExecConn, error) {

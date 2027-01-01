@@ -109,14 +109,10 @@ var (
 	stopCheckpointEvery    = 5 * time.Second
 )
 
-// stopSystemWorkload cancels the workload and waits for it to return, at most systemServiceStopLimit: a workload that
-// does not stop, or a second Stop, ends the service anyway instead of leaving SCM in StopPending. That exit is clean:
-// a stop was asked for, and an error exit would make SCM's recovery start the service again (failure actions run on
-// non-crash failures) under the uninstall or binary replacement that stopped it.
-// The limit is PaperboatdStopLimit, longer than paperboatd's own bounded stop, so SCM never cuts its drain short.
-// Prior art: teleport lib/windowsservice/run_windows.go (bounded terminate timeout), cloudflared
-// cmd/cloudflared/windows_service.go (a second stop returns at once); StopPending checkpoints as in Go's
-// golang.org/x/sys/windows/svc/example and the SCM docs (SERVICE_STATUS.dwCheckPoint / dwWaitHint).
+// stopSystemWorkload cancels the workload and waits at most systemServiceStopLimit: a workload that
+// does not stop, or a second Stop, ends the service anyway instead of leaving SCM in StopPending. That
+// exit is clean, since an error exit would make SCM's recovery restart it under the uninstall or binary
+// replacement that stopped it. The limit exceeds paperboatd's own bounded stop.
 func stopSystemWorkload(cancel context.CancelFunc, done <-chan error, requests <-chan svc.ChangeRequest, statuses chan<- svc.Status,
 	accepts svc.Accepted, clean func(error) bool) (bool, uint32) {
 	// SCM counts a stop as hung when CheckPoint does not advance within WaitHint: report progress until the limit.

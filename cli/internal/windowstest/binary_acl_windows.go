@@ -8,7 +8,7 @@ import (
 )
 
 // RequireUsersReadRunNoWrite fails t unless BUILTIN\Users may read and run path and no allow entry gives anyone but
-// SYSTEM or Administrators a write right (P-17: a second, standard account must be able to start pb.exe).
+// SYSTEM or Administrators a write right: a second, standard account must be able to start pb.exe.
 func RequireUsersReadRunNoWrite(t testing.TB, path string) {
 	t.Helper()
 	descriptor, err := windows.GetNamedSecurityInfo(path, windows.SE_FILE_OBJECT, windows.DACL_SECURITY_INFORMATION)

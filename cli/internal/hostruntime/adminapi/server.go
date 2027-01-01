@@ -61,8 +61,8 @@ const maxConns = 32
 // recipe-bind and pb pair pbr_ wait longer than it.
 const RecipeEnrollLimit = 10 * time.Minute
 
-// opTimeout is the handler deadline per operation. update-now waits for the host child to go idle (P7 bounds the
-// work at 15 minutes); uninstall, reset and set-user stop and start children.
+// opTimeout is the handler deadline per operation. update-now waits for the host child to go idle (the work
+// is bounded); uninstall, reset and set-user stop and start children.
 func opTimeout(op Op) time.Duration {
 	switch op {
 	case OpStatus, OpUpdateState:
@@ -520,9 +520,10 @@ func errorResponse(err error) Response {
 	}
 }
 
-// refusal checks who may run op now. bind-owner pins the account managed SSH trusts for the login user's sign-in, so
-// only that user's own processes send it (Tailscale's same-SID rule): another administrator is refused too. The local
-// network operations are for the host worker alone: any other program would get around macOS's own permission with them.
+// refusal checks who may run op now. bind-owner pins the account managed SSH trusts for the login
+// user's sign-in, so only that user's own processes send it: another administrator is refused too.
+// The local network operations are for the host worker alone, so no other program gets around macOS's
+// permission through them.
 func refusal(who peer, op Op, sup Supervisor) (Response, bool) {
 	from := who()
 	need := Required[op]

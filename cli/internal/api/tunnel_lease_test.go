@@ -199,7 +199,7 @@ func TestLeaseResponseValidationDoesNotExposePayload(t *testing.T) {
 	}
 }
 
-// A terminal lease says endpoint_state "ended" with no endpoint; any other state or an endpoint is refused.
+// A terminal lease says endpoint_state "ended", with the address it had when it had one.
 func TestTunnelLeaseAcceptsEndedOnlyForTerminalLeases(t *testing.T) {
 	now := time.Now().UTC()
 	lease := TunnelLease{
@@ -220,7 +220,11 @@ func TestTunnelLeaseAcceptsEndedOnlyForTerminalLeases(t *testing.T) {
 		t.Fatalf("ended ready lease accepted: %v", err)
 	}
 	lease.State, lease.Endpoint = "stopped", "https://p.example.test"
+	if err := validateTunnelLease(lease); err != nil {
+		t.Fatalf("ended lease with its former address refused: %v", err)
+	}
+	lease.Endpoint = "http://p.example.test"
 	if err := validateTunnelLease(lease); !errors.Is(err, ErrTunnelLeaseInvalid) {
-		t.Fatalf("ended lease with an endpoint accepted: %v", err)
+		t.Fatalf("ended lease with an unsafe address accepted: %v", err)
 	}
 }

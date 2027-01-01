@@ -1,12 +1,9 @@
 // How a terminal on a Windows machine changes its size (tested by mobile/native/test/conpty_resize_test.cpp).
 //
-// ConPTY keeps a screen without scrollback: rows it pushed off when the screen shrank are gone for it, so when the
-// screen grows again it adds blank rows below and repaints its own rows from the top. An emulator that pulls rows out
-// of scrollback at that moment has them overwritten by the repaint. So the emulator does as xterm.js does for ConPTY
-// (src/common/buffer/Buffer.ts, windowsPty): it adds blank rows and leaves the scrollback alone.
-//
-// On a phone that would leave the prompt half way up after the keyboard closes. The rows are still there, so the
-// viewport shows them: it sits `lift` rows above the bottom, over the blank rows, until output fills those.
+// ConPTY keeps no scrollback: rows pushed off when the screen shrank are gone for it, so when it grows again it adds
+// blank rows below and repaints from the top, over any rows the emulator pulled out of scrollback. So the emulator
+// adds blank rows and leaves the scrollback alone, and the viewport sits `lift` rows above the bottom, over those
+// blank rows, until output fills them: the prompt does not end up half way up when the keyboard closes.
 #pragma once
 
 #include <algorithm>

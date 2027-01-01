@@ -242,7 +242,7 @@ func TestWorkspaceServicePersonalCheckoutReplayScopeAndWebhook(t *testing.T) {
 	if fake.customers != 1 || fake.checkouts != 1 {
 		t.Fatalf("provider calls customer/checkout=%d/%d", fake.customers, fake.checkouts)
 	}
-	// The Stripe read for the earlier checkout runs with no database lock held (F21-20): another
+	// The Stripe read for the earlier checkout runs with no database lock held: another
 	// transaction takes the team write lock meanwhile.
 	fake.lockProbe = func() error {
 		return store.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
@@ -288,7 +288,7 @@ func TestWorkspaceServicePersonalCheckoutReplayScopeAndWebhook(t *testing.T) {
 	if _, err = store.SQL().ExecContext(ctx, `UPDATE paperboat.billing_products SET active=false WHERE code=$1`, code); err != nil {
 		t.Fatal(err)
 	}
-	// The subscription read runs with no lock on the workspace row (F21-20).
+	// The subscription read runs with no lock on the workspace row.
 	fake.lockProbe = func() error {
 		return store.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
 			var id string
@@ -458,7 +458,7 @@ func TestWorkspaceServiceNilProviderIsExplicit(t *testing.T) {
 	}
 }
 
-// L38: an abandoned, still-open checkout no longer blocks a new one for a day; it is expired first. One that
+// An abandoned, still-open checkout does not block a new one for a day; it is expired first. One that
 // completed meanwhile still blocks, so no second subscription is started.
 func TestAbandonedCheckoutIsExpiredForNewCheckout(t *testing.T) {
 	store := testStore(t)

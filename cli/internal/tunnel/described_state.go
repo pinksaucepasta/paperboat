@@ -1,6 +1,7 @@
 package tunnel
 
 import (
+	"reflect"
 	"sync"
 
 	"github.com/pinksaucepasta/paperboat/shared/terminaldetails"
@@ -16,11 +17,11 @@ type describedState struct {
 }
 
 // report takes an event's texts; a machine is not trusted to keep them free of control and direction characters.
-func (s *describedState) report(title, startedIn, directory, program string) {
+func (s *describedState) report(title, startedIn, directory, program string, status *terminaldetails.Status) {
 	next := terminaldetails.Session{Title: terminaldetails.Text(title, 128), StartedIn: terminaldetails.Text(startedIn, 1024),
-		CurrentDirectory: terminaldetails.Text(directory, 1024), ForegroundProcess: terminaldetails.Text(program, 128)}
+		CurrentDirectory: terminaldetails.Text(directory, 1024), ForegroundProcess: terminaldetails.Text(program, 128), Status: status.Clean()}
 	s.mu.Lock()
-	changed := !s.known || s.last != next
+	changed := !s.known || !reflect.DeepEqual(s.last, next)
 	s.known, s.last = true, next
 	observer := s.observer
 	s.mu.Unlock()

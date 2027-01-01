@@ -12,20 +12,13 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/adminapi"
 )
 
-// Restores the surviving half of main 15fc66e584
-// TestWaitDaemonReadyReportsTheDegradedDaemonHealth
-// (daemoncmd/service_readiness_unix_test.go:85) onto the tip's readiness owner, unixHost.waitReady
-// (paperboatd_unix.go:501) with readyFrom (paperboatd_unix.go:257): an online machine whose host
-// child is not ready is reported with the reason and the repair command, not as a bare deadline.
-//
-// Not restored: a typed degraded-daemon error carrying the health item's Title and Recovery; the
-// tip's adminapi.Status carries no health items for a title to come from, so that type was deleted. Mutation that fails this test: waitReady returning its context error instead of
-// wrapping the last failure.
+// An online machine whose host child is not ready is reported with the reason and the repair command,
+// not as a bare deadline.
 func TestWaitDaemonReadyReportsTheDegradedDaemonHealth(t *testing.T) {
 	h, _ := testHost(t, "linux")
 	h.readyWait = 300 * time.Millisecond
 	h.ready = func(context.Context) error {
-		// Degraded as StatusState names it (daemoncmd/service_command.go:114): online, host not ready.
+		// Degraded as `pb service` names it: online, host not ready.
 		return readyFrom(adminapi.Status{Online: true})
 	}
 	err := h.waitReady(context.Background())

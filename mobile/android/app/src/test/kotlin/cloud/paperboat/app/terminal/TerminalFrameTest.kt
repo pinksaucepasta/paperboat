@@ -67,6 +67,15 @@ class TerminalFrameTest {
   }
 
   @Test
+  fun aWideCharacterReadsAsOneWithoutASpaceAfterIt() {
+    val spacer = Triple(0, 1 shl 9, "")
+    val frame = TerminalFrame.decode(
+      snapshot(6, 1, listOf(Triple(0, 0, "日"), spacer, Triple(0, 0, "本"), spacer, Triple(0, 0, ""), Triple(0, 0, "x"))),
+    )!!
+    assertEquals(listOf("日本 x"), frame.lines())
+  }
+
+  @Test
   fun invisibleCellsReadAsBlanks() {
     val frame = TerminalFrame.decode(snapshot(2, 1, listOf(Triple(0, 1 shl 4, "s"), Triple(0, 0, "x"))))!!
     assertEquals(listOf(" x"), frame.lines())

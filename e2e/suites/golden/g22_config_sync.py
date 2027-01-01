@@ -123,9 +123,9 @@ def run(t):
         return True
 
     with t.step('pb config repository connect and config sync init'):
-        connected = common.pb_json(t, machine, 'config', 'repository', 'connect', repository.bare, '--name',
-                                   t.unique('cfg'), '--json', timeout=120)
-        repository_id = connected['repository']['id']
+        repository_name = t.unique('cfg')
+        common.pb_json(t, machine, 'config', 'repository', 'connect', repository.bare, '--name',
+                                   repository_name, '--json', timeout=120)
         common.pb_json(t, machine, 'config', 'sync', 'init', '--json', timeout=60)
         located = machine.pb('config', 'sync', 'path', '--json', timeout=60)
         t.equal(located.code, 0, 'pb config sync path exit')
@@ -135,8 +135,8 @@ def run(t):
 
     with t.step('pb config sync apply writes the tracked file'):
         machine.write(machine_file, json.dumps({
-            'version': 1, 'enabled': True, 'automatic_updates': True, 'mode': 'bidirectional',
-            'pull': {'repository_id': repository_id}, 'push': {'repository_id': repository_id},
+            'automatic_updates': True, 'mode': 'bidirectional',
+            'pull': {'repository': repository_name}, 'push': {'repository': repository_name},
             'paths': {TRACKED: {'local_path': managed, 'kind': 'file'}}}).encode())
         if t.broken('worker-stopped'):
             mask_worker(t, machine)

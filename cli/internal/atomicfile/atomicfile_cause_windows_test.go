@@ -126,8 +126,8 @@ func TestWindowsAtomicNativeHandleProbeFailureAndRecovery(t *testing.T) {
 	}
 }
 
-// X-41: a reset right after a revoke failed with "atomic file write failed: Access is denied" because another process held
-// the destination for a moment; the replacement now waits for the reader instead of failing the whole install commit.
+// Another process may hold the destination for a moment (Access is denied): the replacement waits
+// for the reader instead of failing.
 func TestWindowsAtomicReplacementWaitsForABriefReader(t *testing.T) {
 	root := t.TempDir()
 	path := filepath.Join(root, "private-destination.json")

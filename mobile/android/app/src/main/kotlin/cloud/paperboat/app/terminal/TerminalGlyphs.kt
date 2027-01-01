@@ -77,11 +77,10 @@ private const val ARC = 0.25f
 private const val CACHE_BYTES = 4 * 1024 * 1024
 
 /**
- * The characters that must meet their neighbours, drawn on the cell's own pixels instead of from the font: box drawing,
- * blocks, Braille, Powerline and the block shapes of Symbols for Legacy Computing. A font draws them for its own line
- * height, so they leave gaps and soft edges in any other cell. The rules are Ghostty's (src/font/sprite/draw); the console
- * draws them the same way (console/lib/terminal/glyphs.ts). The shapes of 1FB3C-1FB6F are written as xterm.js has them
- * (addons/addon-webgl/src/customGlyphs). The media signs 23F4-23FA are ours: neither JetBrains Mono nor Android has them.
+ * Characters that must meet their neighbours (box drawing, blocks, Braille, Powerline, legacy computing blocks), drawn
+ * on the cell's own pixels because a font leaves gaps in any other cell. The rules are Ghostty's (src/font/sprite/draw),
+ * the shapes of 1FB3C-1FB6F are written as xterm.js has them (addons/addon-webgl/src/customGlyphs), and the console
+ * draws the same (console/lib/terminal/glyphs.ts). The media signs 23F4-23FA are ours: no bundled font has them.
  */
 internal class TerminalGlyphs {
   // Alpha masks: the caller's paint gives the colour. A zoom or another window's grid changes the cell and so the key.
