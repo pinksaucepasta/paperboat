@@ -72,3 +72,14 @@ test("a stopped worker rejects with WorkerStopped and the next load starts a fre
     Object.assign(globalThis, saved)
   }
 })
+
+// The worker refuses a method it does not list, and the page may ignore the refusal: nobody saw that "visible" never left.
+test("the worker takes every method the page calls", async () => {
+  const page = await Bun.file(new URL("./browser-terminal-wasm.ts", import.meta.url)).text()
+  const worker = await Bun.file(new URL("../../public/terminal/browser-terminal-worker.js", import.meta.url)).text()
+  const called = new Set([...page.matchAll(/\bcall\(\s*"(\w+)"/g)].map((match) => match[1]))
+  const listed = /\[([^\]]*)\]\.includes\(data\.method\)/.exec(worker)?.[1] ?? ""
+  const taken = [...listed.matchAll(/"(\w+)"/g), ...worker.matchAll(/data\.method === "(\w+)"/g)].map((match) => match[1])
+  expect(called.size).toBeGreaterThan(15)
+  expect([...called].filter((method) => !taken.includes(method))).toEqual([])
+})
