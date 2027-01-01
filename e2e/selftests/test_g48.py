@@ -75,9 +75,9 @@ class Burst(unittest.TestCase):
 
 
 class Sizes(unittest.TestCase):
-    def test_the_files_sit_either_side_of_the_five_mebibyte_limit(self):
-        self.assertLess(S.OK_BYTES, 5 << 20)
-        self.assertEqual(S.BIG_BYTES, (5 << 20) + 1)
+    def test_the_files_sit_either_side_of_the_25_mebibyte_limit(self):
+        self.assertLess(S.OK_BYTES, 25 << 20)
+        self.assertEqual(S.BIG_BYTES, (25 << 20) + 1)
 
     def test_the_env_name_is_129_bytes_and_the_value_is_one_over_256_kib(self):
         self.assertEqual(len(S.NAME_129.encode()), 129)

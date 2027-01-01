@@ -102,7 +102,7 @@ func planRefusal(err error, branch, file string) error {
 		{ErrRepositoryBranchMissing, "The repository has no branch " + branch + ". Create it, or connect the repository with the branch it has."},
 		{ErrRepositoryCredentials, "The machine has no working credentials for this repository. Add them there with `pb config repository credentials set`."},
 		{ErrRepositoryUnavailable, "The machine could not reach the repository. Check that the address works from there."},
-		{ErrRepositoryReadLimit, "The repository is larger than config sync reads. Use a small one that holds only your configuration."},
+		{ErrRepositoryReadLimit, "The repository is larger than config sync reads (" + RepositoryReadLimits + "). Use one that holds only your configuration."},
 	} {
 		if errors.Is(err, known.err) {
 			return &PlanRefusal{known.message}

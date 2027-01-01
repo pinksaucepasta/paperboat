@@ -24,9 +24,15 @@ type PathRule = configsync.PathRule
 
 var ErrPathRuleInvalid = errors.New("invalid config path rule")
 
+// ErrTooManyFiles: the paths hold more files than the policy takes. Leaving some out would read as deleting them.
+var ErrTooManyFiles = errors.New("too many files for config sync")
+
 type PathRuleError struct{ RuleID, Code string }
 
 func (e *PathRuleError) Error() string {
+	if e.Code == "too_many_rules" {
+		return fmt.Sprintf("config sync takes at most %d paths; sync a directory instead of its single files", configsync.MaxPathRules)
+	}
 	return fmt.Sprintf("config path rule %s: %s; choose an explicit safe, writable destination", e.RuleID, e.Code)
 }
 func (e *PathRuleError) Unwrap() error { return ErrPathRuleInvalid }
@@ -42,7 +48,7 @@ func ResolvePathRules(home string, rules []PathRule) (*PathMapping, error) {
 }
 func resolvePathRules(home string, rules []PathRule, inspect bool) (*PathMapping, error) {
 	m := &PathMapping{home: home, rules: append([]PathRule(nil), rules...)}
-	if len(rules) > 256 {
+	if len(rules) > configsync.MaxPathRules {
 		return nil, &PathRuleError{Code: "too_many_rules"}
 	}
 	ids := map[string]bool{}
@@ -51,7 +57,7 @@ func resolvePathRules(home string, rules []PathRule, inspect bool) (*PathMapping
 		r.Include = append([]string(nil), r.Include...)
 		r.Exclude = append([]string(nil), r.Exclude...)
 		fail := func(code string) (*PathMapping, error) { return nil, &PathRuleError{r.ID, code} }
-		if len(r.Include)+len(r.Exclude) > 64 || r.ID == "" || ids[r.ID] || !safePortableRepositoryPath(r.RepositoryPath) || (r.Kind != "file" && r.Kind != "directory") {
+		if r.ID == "" || ids[r.ID] || !safePortableRepositoryPath(r.RepositoryPath) || (r.Kind != "file" && r.Kind != "directory") {
 			return fail("invalid_selection")
 		}
 		ids[r.ID] = true
@@ -319,11 +325,11 @@ func (m *PathMapping) SnapshotContext(ctx context.Context, policy RuntimePolicy,
 		// Over the bounds a file is reported by its own name and left alone, like every other file the mapping cannot carry,
 		// not an error that stops the whole sync with no file named.
 		if info.Size() > policy.MaxFileBytes {
-			skip(name, "max_file_bytes", "")
+			skip(name, "max_file_bytes", fmt.Sprintf("at most %d MiB", policy.MaxFileBytes>>20))
 			return nil
 		}
 		if info.Size() > policy.MaxBatchBytes-total {
-			skip(name, "max_batch_bytes", "")
+			skip(name, "max_batch_bytes", fmt.Sprintf("at most %d MiB", policy.MaxBatchBytes>>20))
 			return nil
 		}
 		value, opened, err := secureReadFile(source, policy.MaxFileBytes)
@@ -340,7 +346,7 @@ func (m *PathMapping) SnapshotContext(ctx context.Context, policy RuntimePolicy,
 			return ErrSourceChanged
 		}
 		if len(result.Files) >= policy.ManifestMaxLines {
-			return ErrSnapshotInvalid
+			return fmt.Errorf("%w: at most %d; leave some out with \"exclude\"", ErrTooManyFiles, policy.ManifestMaxLines)
 		}
 		result.Files[name] = state
 		total += state.Bytes

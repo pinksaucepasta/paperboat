@@ -156,7 +156,7 @@ func ReadBaseline(path string) (Baseline, error) {
 		return Baseline{}, ErrBaselineInvalid
 	}
 	info, err := os.Lstat(path)
-	if err != nil || !privateControlFile(path, info) || info.Size() > 64<<20 {
+	if err != nil || !privateControlFile(path, info) {
 		return Baseline{}, errors.Join(ErrBaselineInvalid, err)
 	}
 	file, err := os.Open(path)
@@ -165,7 +165,7 @@ func ReadBaseline(path string) (Baseline, error) {
 	}
 	defer file.Close()
 	var baseline Baseline
-	decoder := json.NewDecoder(io.LimitReader(file, 64<<20))
+	decoder := json.NewDecoder(file)
 	decoder.DisallowUnknownFields()
 	if decoder.Decode(&baseline) != nil || !errors.Is(decoder.Decode(&struct{}{}), io.EOF) ||
 		!validBaseline(baseline) {

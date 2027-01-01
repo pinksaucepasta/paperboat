@@ -124,12 +124,14 @@ func validConfigRuleSource(source string) bool {
 	return false
 }
 func ValidateConfigMachineRules(rules []ConfigPathRule, bindings []ConfigRepositoryBinding, pull, push string) error {
-	if len(rules) > 256 || len(bindings) > 2 {
+	if len(rules) > configsync.MaxPathRules || len(bindings) > 2 {
 		return ErrAssignmentInvalid
 	}
 	ids := map[string]bool{}
-	for _, r := range rules {
-		if !validConfigRuleSource(r.Source) || !safeCoordinateText(r.ID) || len(r.ID) > 128 || ids[r.ID] || !validRepositoryPath(r.RepositoryPath) || !validConfigDestination(r.LocalPath, r.Kind) || (r.Kind != "file" && r.Kind != "directory") || len(r.Include)+len(r.Exclude) > 64 {
+	destinations := make([]string, len(rules))
+	for i, r := range rules {
+		destinations[i] = configDestinationCoordinate(r.LocalPath)
+		if !validConfigRuleSource(r.Source) || !safeCoordinateText(r.ID) || len(r.ID) > 128 || ids[r.ID] || !validRepositoryPath(r.RepositoryPath) || !validConfigDestination(r.LocalPath, r.Kind) || (r.Kind != "file" && r.Kind != "directory") {
 			return ErrAssignmentInvalid
 		}
 		if r.RepositoryPath == "." && r.Kind != "directory" {
@@ -149,12 +151,12 @@ func ValidateConfigMachineRules(rules []ConfigPathRule, bindings []ConfigReposit
 	}
 
 	for i, a := range rules {
-		for _, b := range rules[i+1:] {
+		for j, b := range rules[i+1:] {
 			if a.Source == b.Source && configCoordinatesOverlap(a.RepositoryPath, b.RepositoryPath) {
 				return ErrAssignmentInvalid
 			}
 			// Effective rules must own distinct destinations, including across sources.
-			if configCoordinatesOverlap(configDestinationCoordinate(a.LocalPath), configDestinationCoordinate(b.LocalPath)) && !configNaturalNestedOverride(a, b) {
+			if configCoordinatesOverlap(destinations[i], destinations[i+1+j]) && !configNaturalNestedOverride(a, b) {
 				return ErrAssignmentInvalid
 			}
 		}

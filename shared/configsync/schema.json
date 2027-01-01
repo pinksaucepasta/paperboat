@@ -87,7 +87,6 @@
             "minLength": 1,
             "type": "string"
           },
-          "maxItems": 64,
           "type": "array"
         },
         "include": {
@@ -103,7 +102,6 @@
             "minLength": 1,
             "type": "string"
           },
-          "maxItems": 64,
           "type": "array"
         },
         "kind": {

@@ -66,7 +66,7 @@ func writeResolutionCommit(path string, value resolutionCommit) error {
 
 func readResolutionCommit(path string) (resolutionCommit, error) {
 	info, err := os.Lstat(path)
-	if err != nil || !privateControlFile(path, info) || info.Size() > 64<<20 {
+	if err != nil || !privateControlFile(path, info) {
 		return resolutionCommit{}, errors.Join(ErrBaselineInvalid, err)
 	}
 	file, err := os.Open(path)
@@ -75,7 +75,7 @@ func readResolutionCommit(path string) (resolutionCommit, error) {
 	}
 	defer file.Close()
 	var value resolutionCommit
-	decoder := json.NewDecoder(io.LimitReader(file, 64<<20))
+	decoder := json.NewDecoder(file)
 	decoder.DisallowUnknownFields()
 	if decoder.Decode(&value) != nil || !errors.Is(decoder.Decode(&struct{}{}), io.EOF) ||
 		value.Format != "paperboat-config-resolution-commit-v1" || value.CommitID == "" ||

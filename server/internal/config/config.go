@@ -719,8 +719,9 @@ func Default() Config {
 		Tunnel:            Tunnel{BaseDomain: "tunnel.localhost", SharedFileMaxBytes: 2 << 30, ReservedSubdomains: defaultReservedSubdomains(), AddressMoveTimeout: 5 * time.Minute, AddressCooldown: 24 * time.Hour},
 		ConfigSync: ConfigSync{
 			ManifestContract: "paperboat-manifest-v1", ManifestMaxBytes: 256 << 10,
-			ManifestMaxLines: 4096, ManifestMaxPatternBytes: 1024,
-			MaxFileBytes: 5 << 20, MaxBatchBytes: 25 << 20,
+			ManifestMaxLines: 20_000, ManifestMaxPatternBytes: 1024,
+			// A machine holds a file, and the old versions of all files one sync replaces, in memory.
+			MaxFileBytes: 25 << 20, MaxBatchBytes: 100 << 20,
 			// A watched write publishes after Debounce; repeated writes at most every MinPushInterval
 			// (Syncthing: fsWatcherDelayS 10 s, no push floor).
 			Debounce: 2 * time.Second, MinPushInterval: 10 * time.Second, MaxDirtyDelay: time.Minute,

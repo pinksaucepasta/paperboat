@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	git "github.com/go-git/go-git/v5"
 	"os"
 	"path/filepath"
@@ -582,5 +583,50 @@ func TestSourceConfigErrorsSayWhereAndWhatWasMeant(t *testing.T) {
 		if _, err := ParseSourceConfig([]byte(c.src), DefaultSourceConfigLimits()); !errors.Is(err, ErrSourceConfigInvalid) || !strings.Contains(err.Error(), c.want) {
 			t.Errorf("%s\n got %v\nwant %s", c.src, err, c.want)
 		}
+	}
+}
+
+// A file takes any number of patterns and up to the limit of paths; over a limit the error names it.
+func TestSourceConfigLimits(t *testing.T) {
+	file := func(paths, patterns int) []byte {
+		config := SourceConfig{Paths: map[string]RuleConfig{}}
+		list := make([]string, patterns)
+		for i := range list {
+			list[i] = fmt.Sprintf("p%d/**", i)
+		}
+		local, kind := "~/x", "directory"
+		for i := range paths {
+			local := fmt.Sprintf("%s%d", local, i)
+			config.Paths[fmt.Sprintf("d%d", i)] = RuleConfig{LocalPath: &local, Kind: &kind, Include: &list}
+		}
+		data, err := json.Marshal(config)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return data
+	}
+	limits := DefaultSourceConfigLimits()
+	for _, data := range [][]byte{file(1, 5000), file(limits.MaxPaths, 1)} {
+		config, err := ParseSourceConfig(data, limits)
+		if err != nil {
+			t.Fatal(err)
+		}
+		mode := ModePullOnly
+		config.Mode, config.Pull = &mode, &RepositoryTarget{Repository: "dotfiles"}
+		effective, err := MergeSourceConfigs(config, SourceConfig{}, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := ResolveEffectiveConfig(resolvedTempDir(t), effective); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := ParseSourceConfig(file(limits.MaxPaths+1, 1), limits); err == nil || !strings.Contains(err.Error(), "at most 1000") {
+		t.Fatalf("too many paths: %v", err)
+	}
+	path := filepath.Join(resolvedTempDir(t), "config-sync.jsonc")
+	writeTestFile(t, path, strings.Repeat(" ", limits.MaxBytes+1))
+	if _, err := LoadSourceConfig(path, limits); err == nil || !strings.Contains(err.Error(), "at most 262144") {
+		t.Fatalf("too large a file: %v", err)
 	}
 }

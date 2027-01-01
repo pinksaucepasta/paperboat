@@ -141,6 +141,7 @@ const errors: Record<string, string> = {
   network_error: "Couldn’t reach the repository",
   provider_outcome_uncertain: "Couldn’t confirm the last sync",
   repository_not_allowed: "Repository not allowed",
+  too_many_files: "Too many files: leave some out with exclude",
   repository_unreachable: "The repository is gone or GitHub no longer gives access",
 }
 const errorLabel = (code: string) => errors[code] ?? "Couldn’t sync"

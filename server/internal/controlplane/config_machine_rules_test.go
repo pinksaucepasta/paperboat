@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+
+	"github.com/pinksaucepasta/paperboat/shared/configsync"
 )
 
 func TestConfigRepositoryTransport(t *testing.T) {
@@ -20,18 +22,21 @@ func TestConfigRepositoryTransport(t *testing.T) {
 		}
 	}
 }
-func TestConfigMachineRulesAcceptEncodingAboveOldLimit(t *testing.T) {
-	// 256 rules x 64 selectors is about 180 KB encoded, above the old 64 KiB cap and within MaximumSnapshotBytes.
-	include := make([]string, 64)
+func TestConfigMachineRulesUpToTheLimit(t *testing.T) {
+	include := make([]string, 200)
 	for i := range include {
 		include[i] = "**/*.json"
 	}
-	rules := make([]ConfigPathRule, 256)
+	rules := make([]ConfigPathRule, configsync.MaxPathRules)
 	for i := range rules {
 		rules[i] = ConfigPathRule{Source: "machine", ID: fmt.Sprintf("rule%03d", i), RepositoryPath: fmt.Sprintf("r%03d", i), LocalPath: fmt.Sprintf("~/d%03d", i), Kind: "directory", Include: include}
 	}
 	if err := ValidateConfigMachineRules(rules, nil, "", ""); err != nil {
-		t.Fatalf("assignment above 64 KiB encoded rejected: %v", err)
+		t.Fatalf("rules at the limit rejected: %v", err)
+	}
+	over := append(rules, ConfigPathRule{Source: "machine", ID: "over", RepositoryPath: "over", LocalPath: "~/over", Kind: "file"})
+	if ValidateConfigMachineRules(over, nil, "", "") == nil {
+		t.Fatal("rules over the limit accepted")
 	}
 }
 

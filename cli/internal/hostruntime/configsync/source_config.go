@@ -46,13 +46,13 @@ type SourceConfig struct {
 type RuleConfig struct {
 	LocalPath *string   `json:"local_path,omitempty" minLength:"1" maxLength:"4096" doc:"Where the path lives on this machine: absolute, or starting with ~ or %APPDATA%; destinations are never inferred." examples:"[\"~/.config/editor\", \"%APPDATA%/editor/settings.json\"]"`
 	Kind      *string   `json:"kind,omitempty" ref:"kind" doc:"Whether the path is a single file or a directory tree." examples:"[\"directory\"]"`
-	Include   *[]string `json:"include,omitempty" maxItems:"64" minLength:"1" maxLength:"1024" doc:"For a directory, the patterns of the files that sync (** matches across directories); patterns are relative, use / and contain no .." examples:"[[\"*.json\", \"snippets/**\"]]"`
-	Exclude   *[]string `json:"exclude,omitempty" maxItems:"64" minLength:"1" maxLength:"1024" doc:"The patterns of files that never sync, with the same rules as include." examples:"[[\"**/*.tmp\", \"private/**\"]]"`
+	Include   *[]string `json:"include,omitempty" minLength:"1" maxLength:"1024" doc:"For a directory, the patterns of the files that sync (** matches across directories); patterns are relative, use / and contain no .." examples:"[[\"*.json\", \"snippets/**\"]]"`
+	Exclude   *[]string `json:"exclude,omitempty" minLength:"1" maxLength:"1024" doc:"The patterns of files that never sync, with the same rules as include." examples:"[[\"**/*.tmp\", \"private/**\"]]"`
 }
-type SourceConfigLimits struct{ MaxBytes, MaxPaths, MaxPatterns, MaxPatternBytes int }
+type SourceConfigLimits struct{ MaxBytes, MaxPaths, MaxPatternBytes int }
 
 func DefaultSourceConfigLimits() SourceConfigLimits {
-	return SourceConfigLimits{MaxBytes: 256 << 10, MaxPaths: 256, MaxPatterns: 64, MaxPatternBytes: 1024}
+	return SourceConfigLimits{MaxBytes: 256 << 10, MaxPaths: wire.MaxPathRules, MaxPatternBytes: 1024}
 }
 
 type EffectiveConfig struct {
@@ -70,7 +70,8 @@ func LoadSourceConfig(path string, limits SourceConfigLimits) (SourceConfig, err
 	if !canonicalAbsolutePath(path) {
 		return SourceConfig{}, ErrSourceConfigInvalid
 	}
-	if _, err := os.Lstat(path); errors.Is(err, os.ErrNotExist) {
+	info, err := os.Lstat(path)
+	if errors.Is(err, os.ErrNotExist) {
 		return SourceConfig{}, nil
 	} else if err != nil {
 		return SourceConfig{}, fmt.Errorf("%w: %w", ErrSourceConfigInvalid, err)
@@ -78,18 +79,24 @@ func LoadSourceConfig(path string, limits SourceConfigLimits) (SourceConfig, err
 	if err := checkSafeAbsolutePath(path); err != nil {
 		return SourceConfig{}, fmt.Errorf("%w: %w", ErrSourceConfigInvalid, err)
 	}
+	if info.Size() > int64(limits.MaxBytes) {
+		return SourceConfig{}, sourceConfigTooLarge(info.Size(), limits)
+	}
 	data, _, err := secureReadFile(path, int64(limits.MaxBytes))
 	if err != nil {
 		return SourceConfig{}, fmt.Errorf("%w: %w", ErrSourceConfigInvalid, err)
 	}
 	return ParseSourceConfig(data, limits)
 }
+func sourceConfigTooLarge(size int64, limits SourceConfigLimits) error {
+	return fmt.Errorf("%w: it is %d bytes; at most %d", ErrSourceConfigInvalid, size, limits.MaxBytes)
+}
 func ParseSourceConfig(data []byte, limits SourceConfigLimits) (SourceConfig, error) {
-	if limits.MaxBytes < 1 || limits.MaxPaths < 1 || limits.MaxPatterns < 1 || limits.MaxPatternBytes < 1 {
+	if limits.MaxBytes < 1 || limits.MaxPaths < 1 || limits.MaxPatternBytes < 1 {
 		return SourceConfig{}, ErrSourceConfigInvalid
 	}
 	if len(data) > limits.MaxBytes {
-		return SourceConfig{}, fmt.Errorf("%w: it is %d bytes; at most %d", ErrSourceConfigInvalid, len(data), limits.MaxBytes)
+		return SourceConfig{}, sourceConfigTooLarge(int64(len(data)), limits)
 	}
 	value, err := hujson.Parse(bytes.Clone(data)) // Standardize blanks comments in the buffer it is given
 	if err != nil {
@@ -284,7 +291,7 @@ func validateSourceConfig(config SourceConfig, limits SourceConfigLimits, path [
 	}
 	path = child(path, "paths")
 	if len(config.Paths) > limits.MaxPaths {
-		return badValue(path, "\"paths\" has %d entries; at most %d", len(config.Paths), limits.MaxPaths)
+		return badValue(path, "\"paths\" has %d entries; at most %d. Sync a directory instead of its single files", len(config.Paths), limits.MaxPaths)
 	}
 	keys := slices.Sorted(maps.Keys(config.Paths))
 	for i, name := range keys {
@@ -343,17 +350,12 @@ func validatePath(name string, rule RuleConfig, limits SourceConfigLimits, path 
 			return err
 		}
 	}
-	count := 0
 	for _, list := range []struct {
 		key      string
 		patterns *[]string
 	}{{"include", rule.Include}, {"exclude", rule.Exclude}} {
 		if list.patterns == nil {
 			continue
-		}
-		count += len(*list.patterns)
-		if count > limits.MaxPatterns {
-			return badValue(child(path, list.key), "%q has more than %d patterns", name, limits.MaxPatterns)
 		}
 		for i, pattern := range *list.patterns {
 			if !doublestar.ValidatePattern(pattern) || len(pattern) > limits.MaxPatternBytes || pattern == "" || strings.Contains(pattern, "\\") || strings.HasPrefix(pattern, "/") || strings.Contains(pattern, "..") {
