@@ -189,7 +189,7 @@ func classifyCLIJSONFailure(err error, failure commandFailure) cliJSONError {
 			result.Recovery = "Run `pb env unlock` if this account already uses ENV, or `pb env init` to set it up."
 		}
 		if onlyEnvironmentFailureLeaves(typed.cause, func(leaf error) bool {
-			return leaf == environmente2ee.ErrVaultUnlock || leaf == environmentmanager.ErrVaultLocked || leaf == environmentmanager.ErrVaultPending || leaf == environmentmanager.ErrVaultChanged || leaf == environmentmanager.ErrVaultTeamGrantRequired || leaf == environmentmanager.ErrVariableNotConfigured
+			return leaf == environmente2ee.ErrVaultUnlock || leaf == environmentmanager.ErrVaultLocked || leaf == environmentmanager.ErrVaultPending || leaf == environmentmanager.ErrVaultChanged || leaf == environmentmanager.ErrVaultTeamGrantRequired || leaf == environmentmanager.ErrVaultNotTeamMember || leaf == environmentmanager.ErrVaultMemberMayNotRead || leaf == environmentmanager.ErrVariableNotConfigured
 		}) {
 			result.StateChanged = false
 		}

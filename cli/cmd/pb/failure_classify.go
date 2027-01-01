@@ -347,7 +347,7 @@ func classifyCommandFailure(err error) (failure commandFailure) {
 		case errUsage:
 			set(commandUsage, current)
 			continue
-		case tunnelrouterules.ErrInvalid, api.ErrUnauthenticated, config.ErrSecretNotFound, config.ErrNoCredentials, environmente2ee.ErrVaultUnlock, environmentmanager.ErrVaultPending, environmentmanager.ErrVaultNotSetUp, environmentmanager.ErrVaultLocked, environmentmanager.ErrVaultChanged, environmentmanager.ErrVaultTeamGrantRequired, environmentmanager.ErrVariableNotConfigured, preferences.ErrChanged, preferences.ErrBusy, localdaemon.ErrServiceNotInstalled, localwait.ErrMachineNotFound, localwait.ErrMachineAmbiguous, resolver.ErrMachineNotFound, resolver.ErrMachineAmbiguous, resolver.ErrSharedSessionAuthority, localwait.ErrInvalid, tailnet.ErrAuthority, tailnet.ErrAdmission:
+		case tunnelrouterules.ErrInvalid, api.ErrUnauthenticated, config.ErrSecretNotFound, config.ErrNoCredentials, environmente2ee.ErrVaultUnlock, environmentmanager.ErrVaultPending, environmentmanager.ErrVaultNotSetUp, environmentmanager.ErrVaultLocked, environmentmanager.ErrVaultChanged, environmentmanager.ErrVaultTeamGrantRequired, environmentmanager.ErrVaultNotTeamMember, environmentmanager.ErrVaultMemberMayNotRead, environmentmanager.ErrVariableNotConfigured, preferences.ErrChanged, preferences.ErrBusy, localdaemon.ErrServiceNotInstalled, localwait.ErrMachineNotFound, localwait.ErrMachineAmbiguous, resolver.ErrMachineNotFound, resolver.ErrMachineAmbiguous, resolver.ErrSharedSessionAuthority, localwait.ErrInvalid, tailnet.ErrAuthority, tailnet.ErrAdmission:
 			set(commandRejected, current)
 			continue
 		case tunnel.ErrTransportLost, localapi.ErrTransportUnavailable, localapi.ErrDaemonNotAnswering:

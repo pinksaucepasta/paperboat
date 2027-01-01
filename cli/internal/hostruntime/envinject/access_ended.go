@@ -17,12 +17,17 @@ const (
 type AccessEndedError struct{ Kind string }
 
 func (e *AccessEndedError) Error() string {
-	text := "access ended (" + e.Kind + ")"
-	if e.Kind == AccessNoAccess {
-		text += ": you may not use this workspace's variables on this computer. A team's variables load on your own computer " +
-			"with the team's key and `env_read`, and on a team's computer where the policy lets you run commands; ask a team admin"
+	switch e.Kind {
+	case AccessNoAccess:
+		return "access ended: you may not use this workspace's variables on this computer. On your own computer a team's variables " +
+			"need the team's key, `env_read` in its access policy and, where the team approves new machines, its approval of this one " +
+			"(`pb team machine share`); on a team's computer they load where the policy lets you run commands. Ask a team admin"
+	case AccessRemoved:
+		return "access ended: this machine was removed"
+	case AccessRevoked:
+		return "access ended: this machine's session was revoked"
 	}
-	return text
+	return "access ended: Paperboat no longer accepts this machine; run `pb doctor`"
 }
 
 // KnownAccessEndedKind reports whether kind is one the runtime sends.

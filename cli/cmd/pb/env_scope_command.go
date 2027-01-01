@@ -466,7 +466,7 @@ func runVaultTeamCreate(command *cobra.Command, teamID string) error {
 	if err := manager.CreateTeamAt(command.Context(), teamID, expectedGeneration, membershipGeneration); err != nil {
 		return safeEnvironmentVariableCommandError(command.Context(), err)
 	}
-	return writeVaultMutationResult(command, map[string]any{"team": teamID, "created": true}, "Team variables are on for "+teamID+". Give members the key with pb env team grant "+teamID+" <account>.")
+	return writeVaultMutationResult(command, map[string]any{"team": teamID, "created": true}, "Team variables are on for "+teamID+". Let members read them (env_read on env:team in the access policy, or Environment, Settings in the console), then give them the key with pb env team grant "+teamID+" <account>.")
 }
 
 func runVaultTeamGrant(command *cobra.Command, teamID, accountID string) error {

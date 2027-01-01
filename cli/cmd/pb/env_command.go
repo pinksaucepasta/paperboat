@@ -533,6 +533,10 @@ func safeEnvironmentVariableCommandError(ctx context.Context, err error) error {
 		return envCommandError(err, "An earlier change is unfinished; run `pb env resume`, then try again")
 	case onlyEnvironmentFailureLeaves(err, func(leaf error) bool { return errors.Is(leaf, environmentmanager.ErrVaultTeamGrantRequired) }):
 		return envCommandError(err, "You don't have this team's current key; ask an owner or admin for it, then run `pb env grants sync`")
+	case onlyEnvironmentFailureLeaves(err, func(leaf error) bool { return leaf == environmentmanager.ErrVaultMemberMayNotRead }):
+		return envCommandError(err, "This member may not read the team's variables yet, so they did not get the key. Allow it first: a rule with env_read on env:team in the access policy (pb policy), or in the console under Environment, Settings. Then run this again.")
+	case onlyEnvironmentFailureLeaves(err, func(leaf error) bool { return leaf == environmentmanager.ErrVaultNotTeamMember }):
+		return envCommandError(err, "That account is not a member of this team. Use the account ID that `pb team get <team>` shows.")
 	case onlyEnvironmentFailureLeaves(err, func(leaf error) bool { return leaf == config.ErrSecretNotFound }):
 		// The account's vault record is absent here: ENV was never set up or unlocked on this computer. Offline that
 		// cannot be told from an account that uses ENV: unlocking needs Paperboat.

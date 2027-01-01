@@ -202,10 +202,10 @@ func TestEnvRunFallsBackToTheRecipeCopyOnlyUntilPaperboatsFinalAnswer(t *testing
 				}
 				return
 			}
-			if started || err == nil || !strings.Contains(err.Error(), "Paperboat ENV not loaded: access ended (") || !strings.Contains(err.Error(), "did not run") || !envAccessEnded(err) {
+			if started || err == nil || !strings.Contains(err.Error(), "Paperboat ENV not loaded: access ended") || !strings.Contains(err.Error(), "did not run") || !envAccessEnded(err) {
 				t.Fatalf("err = %v", err)
 			}
-			if tc.kind != "recipe" && !strings.Contains(err.Error(), "access ended ("+tc.kind+")") {
+			if tc.kind != "recipe" && !strings.Contains(err.Error(), (&envinject.AccessEndedError{Kind: tc.kind}).Error()) {
 				t.Fatalf("err = %v, want kind %s", err, tc.kind)
 			}
 			if wiped := len(env.Values()) == 0; wiped != tc.wiped {
@@ -243,8 +243,8 @@ func TestShellEnvironmentAccessEndedRoundTrip(t *testing.T) {
 			t.Fatalf("%v: result %+v", tc.failure, result)
 		}
 	}
-	for _, want := range []string{"(no_access)", "`env_read`", "on your own computer", "on a team's computer", "ask a team admin"} {
-		if text := (&envinject.AccessEndedError{Kind: envinject.AccessNoAccess}).Error(); !strings.Contains(text, want) {
+	for _, want := range []string{"`env_read`", "On your own computer", "`pb team machine share`", "on a team's computer", "Ask a team admin"} {
+		if text := (&envinject.AccessEndedError{Kind: envinject.AccessNoAccess}).Error(); !strings.Contains(text, want) || strings.Contains(text, envinject.AccessNoAccess) {
 			t.Errorf("the refusal does not say %q: %s", want, text)
 		}
 	}
