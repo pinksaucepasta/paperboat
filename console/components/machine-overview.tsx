@@ -231,11 +231,12 @@ function Network() {
       .map((item) => ({ id: item.region, name: item.name, status: undefined })),
   ]
   // The regions this machine is connected to, fastest first. Until that is known (a machine that has not reported yet)
-  // every region is listed; while it is being asked, placeholders, so tiles do not appear and go.
+  // every region in service is listed; while it is being asked, placeholders, so tiles do not appear and go.
   const isPending = !isError && (!edges || measuring)
   const used = tiles.filter((tile) => edgeLatency.get(tile.id)?.placement)
   const rtt = (id: string) => edgeLatency.get(id)?.rtt_ms ?? Infinity
-  const shown = (used.length ? used : tiles).toSorted((a, b) => rtt(a.id) - rtt(b.id))
+  const inService = tiles.filter((tile) => !tile.status || tile.status === "ready")
+  const shown = (used.length ? used : inService).toSorted((a, b) => rtt(a.id) - rtt(b.id))
   const relays: Relay[] = (measured ?? [])
     .filter((item) => item.role === "relay")
     .map(({ region, rtt_ms, ...item }) => ({ ...item, id: region, latency_ms: rtt_ms }))
