@@ -285,11 +285,7 @@ const questions = [
         computers.
       </p>
       <div id="install" class="glass">
-        <Install tone="light"
-          ><a slot="link" class="host" href="/features/self-hosting/"
-            >Host it yourself <Icon name="caret-right" size={14}
-          /></a></Install
-        >
+        <Install tone="light" />
       </div>
     </section>
 
@@ -639,22 +635,6 @@ const questions = [
   .glass :global(.install) {
     gap: 0;
     width: 100%;
-  }
-
-  .host {
-    display: inline-flex;
-    align-items: center;
-    gap: 4px;
-    min-height: 26px;
-    padding-inline: 6px 2px;
-    font-size: var(--text-small);
-    font-weight: 500;
-    color: var(--ink);
-    white-space: nowrap;
-  }
-
-  .host:hover {
-    color: var(--cobalt);
   }
 
   /* A narrow window cuts the picture's sides, and the boat with them: the boat's own part of it lies under the words. */
