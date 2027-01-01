@@ -143,7 +143,7 @@ func startE2E(t *testing.T, machines []string) *e2eCore {
 	e.step("machine image", func() error {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
 		defer cancel()
-		build := exec.CommandContext(ctx, "docker", "build", "--progress=plain", "--network=host", "-t", "paperboat-e2e-machine", "-f", "server/ee/e2e/multi/machine.Dockerfile", "tools/e2e")
+		build := exec.CommandContext(ctx, "docker", "build", "--progress=plain", "--network=host", "-t", "paperboat-e2e-machine", "-f", "server/ee/e2e/multi/machine.Dockerfile", "server/ee/e2e/multi")
 		build.Dir = e.root // --network=host: the runner's resolver (GitHub's docker build network resolves no names)
 		out, err := build.CombinedOutput()
 		if err != nil {
