@@ -56,7 +56,7 @@ const nextConfig: NextConfig = {
     resolveAlias: Object.fromEntries(
       ["shiki/langs", "shiki/wasm", "@pierre/theming/themes", "@pierre/highlights/themes/loader"].map((name) => [
         name,
-        "./lib/no-shiki-catalogue.js",
+        "./lib/no-shiki-catalogue.ts",
       ]),
     ),
     // Icon files without the three weights the console never draws.
