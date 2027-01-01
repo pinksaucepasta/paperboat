@@ -147,6 +147,9 @@ func (h unixHost) uninstall(ctx context.Context) error {
 		}
 	}
 	finishReplace(h.binary, h.unitPath, h.link)
+	if !usermode.Enabled() {
+		result = errors.Join(result, installlock.Remove())
+	}
 	if result == nil {
 		return homeErr
 	}

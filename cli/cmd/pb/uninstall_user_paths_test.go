@@ -61,6 +61,18 @@ func TestUninstallRemovesTheDaemonRuntimeRoot(t *testing.T) {
 }
 
 // Removal commands keep diagnostics in memory; services keep them on disk.
+// A finished uninstall looks for no state folder: that would make it again.
+func TestUninstallMakesNoStateFolderAtItsEnd(t *testing.T) {
+	looked := 0
+	ctx := withHostDependencies(t.Context(), func(d *hostDependencies) {
+		d.daemonPaths = func() (localapi.Paths, error) { looked++; return localapi.Paths{StateRoot: t.TempDir()}, nil }
+	})
+	forgetSetupFailure(ctx, &cobra.Command{Use: "uninstall"})
+	if looked != 0 {
+		t.Error("uninstall looked for the state folder")
+	}
+}
+
 func TestRemovalCommandsKeepDiagnosticsInMemory(t *testing.T) {
 	runtimeService := &cobra.Command{Use: "__runtime-service"}
 	cases := []struct {

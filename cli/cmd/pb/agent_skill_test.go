@@ -102,6 +102,27 @@ func TestAgentsAreOneList(t *testing.T) {
 	}
 }
 
+// A container's pb without an install record has nobody else who takes the skill away.
+func TestUninstallRemovesTheAgentSkill(t *testing.T) {
+	uninstallIsolatePurgeHome(t)
+	home := t.TempDir()
+	previous := agentSkillHome
+	agentSkillHome = func() (string, error) { return home, nil }
+	t.Cleanup(func() { agentSkillHome = previous })
+	for name, clean := range map[string]func(){
+		"the user's own uninstall": func() { _ = purgeUserPaperboatState(accountTestCommand(t), nil) },
+		"the login user's step":    func() { cleanOwnAccount(accountTestCommand(t)) },
+	} {
+		if _, _, err := agentskill.Sync(home, nil, true); err != nil {
+			t.Fatal(err)
+		}
+		clean()
+		if _, err := os.Stat(filepath.Join(home, ".agents", "skills", agentskill.Name)); !os.IsNotExist(err) {
+			t.Errorf("%s left the skill: %v", name, err)
+		}
+	}
+}
+
 func TestConfigSetAgentSkill(t *testing.T) {
 	home := t.TempDir()
 	previous := agentSkillHome

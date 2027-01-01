@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -14,6 +15,7 @@ import (
 	doctorpkg "github.com/pinksaucepasta/paperboat/cli/internal/doctor"
 	"github.com/pinksaucepasta/paperboat/cli/internal/errorreport"
 	"github.com/pinksaucepasta/paperboat/shared/supportref"
+	"github.com/spf13/cobra"
 )
 
 // lastSetupFailureFile keeps the latest failed install/sign-in/pairing command (fixed vocabulary only: operation,
@@ -61,6 +63,17 @@ func setupOperation(operation string) bool { return slices.Contains(setupOperati
 func clearSetupFailure(directory string) {
 	if directory != "" {
 		_ = os.Remove(filepath.Join(directory, lastSetupFailureFile))
+	}
+}
+
+// forgetSetupFailure is clearSetupFailure for the command that succeeded. An uninstall removed the folder with the record,
+// and looking for it would make the folder again.
+func forgetSetupFailure(ctx context.Context, executed *cobra.Command) {
+	if executed.Name() == "uninstall" {
+		return
+	}
+	if directory, err := processDiagnosticsDirectory(ctx, executed); err == nil {
+		clearSetupFailure(directory)
 	}
 }
 

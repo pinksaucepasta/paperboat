@@ -23,6 +23,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/adminclient"
 	"github.com/pinksaucepasta/paperboat/cli/internal/config"
+	"github.com/pinksaucepasta/paperboat/cli/internal/daemoncmd"
 	helperconfig "github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/config"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/hostinstall"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
@@ -130,7 +131,7 @@ func uninstallCommand() *cobra.Command {
 						return err
 					}
 					daemonStopConfirmed = true
-					return nil
+					return daemoncmd.RemoveStartLog()
 				}},
 				{name: "remove managed OpenSSH configuration", run: func() error {
 					if rootFixedPathsOnly {
@@ -404,9 +405,10 @@ var (
 )
 
 func purgeUserPaperboatState(command *cobra.Command, preserved []string) error {
+	skillErr := removeAgentSkill(command) // before the configuration, which names the Claude Code folders
 	paths, pathErr := userPaperboatRemovalPaths(command)
 	note, signInErr := removeSavedSignIns(signInsOutOfReach(command))
-	result := errors.Join(signInErr, pathErr)
+	result := errors.Join(skillErr, signInErr, pathErr)
 	if note != "" {
 		fmt.Fprintln(command.ErrOrStderr(), note)
 	}

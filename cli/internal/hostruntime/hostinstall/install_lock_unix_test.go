@@ -17,6 +17,8 @@ import (
 // While another install holds the install lock, install and uninstall refuse with installlock.ErrBusy
 // and change nothing; each releases the lock when it ends.
 func TestASecondInstallOrUninstallRefusesWhileAnotherRuns(t *testing.T) {
+	lockDirectory := t.TempDir()
+	t.Cleanup(installlock.SetForTest(lockDirectory))
 	t.Setenv(usermode.Env, "") // a root install: user mode has no root install or updater to race
 	h, commands := testHost(t, "linux")
 	request := ServiceRequest{Executable: sourceBinary(t), ControlURL: "https://pprbt.example", Source: installsource.Source{Version: "1"}}
@@ -52,6 +54,9 @@ func TestASecondInstallOrUninstallRefusesWhileAnotherRuns(t *testing.T) {
 	}
 	if err := h.uninstall(context.Background()); err != nil {
 		t.Fatalf("uninstall once the lock is free: %v", err)
+	}
+	if entries, err := os.ReadDir(lockDirectory); err != nil || len(entries) != 0 {
+		t.Fatalf("uninstall left %v (%v)", entries, err)
 	}
 	if release, err = installlock.Try(); err != nil {
 		t.Fatalf("uninstall did not release the lock: %v", err)

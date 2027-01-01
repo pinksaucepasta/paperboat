@@ -50,6 +50,7 @@ func TestUninstallStillCallsEveryG07CleanupStep(t *testing.T) {
 		{"uninstallCommand", "RemoveUserSupervisor"},  // the detached user supervisor's definition
 		{"uninstallCommand", "cleanAccount"},          // AI agents, sign-ins and folders in the login user's account
 		{"uninstallCommand", "AddRerunArgs"},          // where that account really keeps them
+		{"uninstallCommand", "RemoveStartLog"},
 		{"purgeUserPaperboatState", "removeSessionOwnerRuntime"},
 	} {
 		if !callsIn(t, "uninstall_command.go", want.fn, want.call) {

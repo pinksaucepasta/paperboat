@@ -21,3 +21,6 @@ func runDetachedDaemonStart(*cobra.Command, io.Writer) error {
 func StartContainerSupervisor(context.Context, string) error {
 	return errors.New("no service manager to start Paperboat with")
 }
+
+// RemoveStartLog: only Linux starts a detached daemon that writes one.
+func RemoveStartLog() error { return nil }
