@@ -140,3 +140,22 @@ func TestPostgresWaitingFilesAfterAStorageChange(t *testing.T) {
 		t.Fatal("after changing back the files do not open")
 	}
 }
+
+// A storage that does not answer when the server starts lets the console's pages in once it does.
+func TestPostgresBrowsersAreAllowedOnceTheStorageAnswers(t *testing.T) {
+	f := newStoredFixture(t)
+	files, s3 := filestoragetest.New(t, f.db)
+	admin := "opr_" + strings.ReplaceAll(uuid.NewString(), "-", "")
+	f.exec(`INSERT INTO paperboat.operator_accounts(id,email,password_hash) VALUES($1,$1||'@example.test','x')`, admin)
+	if _, err := files.Save(f.ctx, admin, filestoragetest.Place("one")); err != nil {
+		t.Fatal(err)
+	}
+	s3.Refuse(http.MethodGet)
+	if err := files.AllowBrowsers(f.ctx); err == nil {
+		t.Fatal("a storage that refuses counts as done")
+	}
+	s3.Refuse("")
+	if err := files.AllowBrowsers(f.ctx); err != nil {
+		t.Fatal(err)
+	}
+}
