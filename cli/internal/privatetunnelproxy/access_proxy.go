@@ -97,6 +97,7 @@ type AccessProxy struct {
 	exitFile   string          // its exit rule, kept for the next start
 	exitKept   string          // guarded by mu: the rule in exitFile
 	openWait   time.Duration
+	dialDirect func(ctx context.Context, network, address string) (net.Conn, error) // tests replace it
 	runContext context.Context
 	cancel     context.CancelFunc
 	done       chan error
@@ -204,7 +205,7 @@ func StartAccessProxy(ctx context.Context, config AccessProxyConfig) (*AccessPro
 	runContext, cancel := context.WithCancel(ctx)
 	proxy := &AccessProxy{
 		listener: listener, source: config.Source, lan: config.LAN,
-		openWait: config.OpenTimeout, runContext: runContext, cancel: cancel, done: make(chan error, 1),
+		openWait: config.OpenTimeout, dialDirect: (&net.Dialer{}).DialContext, runContext: runContext, cancel: cancel, done: make(chan error, 1),
 		active: make(map[io.Closer]string), snapshotGate: make(chan struct{}, 1),
 	}
 	if proxy.gate = config.gate; proxy.gate == nil {
@@ -321,7 +322,7 @@ func (p *AccessProxy) serveConnect(writer http.ResponseWriter, request *http.Req
 		_ = writeAccessProxyError(writer, http.StatusBadRequest)
 		return false
 	}
-	remote, cancel, err := p.openRoute(request.Context(), host, port)
+	remote, cancel, err := p.openRoute(request.Context(), host, port, p.openForBrowser)
 	if err != nil {
 		owner.writeFailure(writer, accessHTTPStatus(err), err)
 		return false
@@ -355,9 +356,9 @@ func (p *AccessProxy) serveConnect(writer http.ResponseWriter, request *http.Req
 }
 
 // openRoute decides and opens host:port for CONNECT and SOCKS5 alike. Tunnel hosts keep their rule: port 443 only, by
-// name. Any other host goes to the daemon's route table, which decides it (exit node) on any port. The stream lives
+// name. Any other host goes to open (openLAN or openForBrowser), which decides it on any port. The stream lives
 // until the caller calls the returned cancel or the proxy stops; ctx and the open bound only limit the opening.
-func (p *AccessProxy) openRoute(ctx context.Context, host string, port uint16) (io.ReadWriteCloser, context.CancelCauseFunc, error) {
+func (p *AccessProxy) openRoute(ctx context.Context, host string, port uint16, open func(context.Context, string, uint16) (io.ReadWriteCloser, error)) (io.ReadWriteCloser, context.CancelCauseFunc, error) {
 	leased, err := p.leaseHost(ctx, host)
 	switch {
 	case err != nil:
@@ -374,7 +375,7 @@ func (p *AccessProxy) openRoute(ctx context.Context, host string, port uint16) (
 	if leased {
 		remote, err = p.source.Open(connection, host)
 	} else {
-		remote, err = p.openLAN(connection, host, port)
+		remote, err = open(connection, host, port)
 	}
 	if !openingTimer.Stop() {
 		cancel(context.DeadlineExceeded)
@@ -456,7 +457,7 @@ func (p *AccessProxy) endOtherExits(ctx context.Context) {
 	var old []io.Closer
 	p.mu.Lock()
 	for closer, node := range p.active {
-		if node != "" && node != current {
+		if node != "" && node != current && !(node == directNode && current == "") {
 			old = append(old, closer)
 		}
 	}

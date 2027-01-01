@@ -34,6 +34,9 @@ const (
 var (
 	// ErrNotRouted: the name is no published service or host this user may reach, and no exit node takes it.
 	ErrNotRouted = errors.New("this name is not a published service you can reach")
+	// ErrExitOff is ErrNotRouted for a host that an exit node would take, while the user has none selected: a browser that
+	// still has the PAC from before may go direct.
+	ErrExitOff = fmt.Errorf("%w: no exit node is selected", ErrNotRouted)
 	// ErrNotPublished: the service was unpublished since this computer last read the list.
 	ErrNotPublished = errors.New("this service is no longer published")
 	// ErrNoAccess: the server refused the grant: no access rule allows this user this port.
@@ -133,6 +136,8 @@ type Target struct {
 type ExitRule interface {
 	Selected() (machine, workspace string)
 	Routes(host string) bool
+	// Off reports that the user has no exit node selected and host is one it would take; false when that is not known.
+	Off(host string) bool
 	PAC() string
 	Unusable() error
 }
@@ -361,7 +366,11 @@ func (r *Router) resolve(host string, port uint16) (Target, string, error) {
 		machine, workspace := r.exit.Selected()
 		return Target{Kind: KindExit, MachineID: machine, Workspace: workspace, Address: net.JoinHostPort(host, strconv.Itoa(int(port)))}, "the exit node", nil
 	}
-	return Target{}, "", notRouted(host)
+	refusal := notRouted(host)
+	if port != 0 && r.exit != nil && r.exit.Off(host) {
+		refusal.Err = ErrExitOff
+	}
+	return Target{}, "", refusal
 }
 
 func (s Service) target(host string, port uint16) Target {

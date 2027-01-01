@@ -26,6 +26,7 @@ func (testExit) Routes(host string) bool {
 }
 func (testExit) PAC() string     { return "  return proxy;\n" }
 func (testExit) Unusable() error { return nil }
+func (testExit) Off(string) bool { return false }
 
 func testRouter() *Router {
 	r := NewRouter(nil)

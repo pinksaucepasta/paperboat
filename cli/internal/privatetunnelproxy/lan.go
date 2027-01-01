@@ -124,6 +124,35 @@ func (p *AccessProxy) openLAN(ctx context.Context, host string, port uint16) (io
 	return conn, nil
 }
 
+// openForBrowser is openLAN for a browser's request (CONNECT or plain HTTP). One that is open when the user turns the exit
+// node off sends everything here until it has read the new PAC: it is connected directly, as it will connect itself then.
+// Only the daemon's answer that the user has none selected does that; an exit node that is offline, withdrawn or not
+// known is refused, and so is a program set to the SOCKS5 address, which must never go direct.
+func (p *AccessProxy) openForBrowser(ctx context.Context, host string, port uint16) (io.ReadWriteCloser, error) {
+	if p.lan == nil {
+		return nil, ErrAccessForbidden
+	}
+	conn, err := p.lan.OpenLAN(ctx, host, port)
+	if err == nil {
+		return conn, nil
+	}
+	if !errors.Is(err, lanroute.ErrExitOff) {
+		return nil, lanError(err)
+	}
+	direct, err := p.dialDirect(ctx, "tcp", net.JoinHostPort(host, strconv.Itoa(int(port))))
+	if err != nil {
+		return nil, errors.Join(errLANNotAnswering, context.Cause(ctx))
+	}
+	return directStream{direct.(*net.TCPConn)}, nil
+}
+
+// directStream ends like the stream of a former exit node once one is selected (endOtherExits).
+type directStream struct{ *net.TCPConn }
+
+const directNode = "direct"
+
+func (directStream) ExitNode() string { return directNode }
+
 // serveForward relays one absolute-URI plain-HTTP request (GET http://host:port/path, and the other methods a
 // browser sends through a proxy) to a LAN or exit route over a fresh stream. Tunnel hosts are HTTPS-only and
 // never take this path. The origin's own cookies and credentials pass through, as through any forward proxy;
@@ -160,7 +189,7 @@ func (p *AccessProxy) serveForward(writer http.ResponseWriter, request *http.Req
 			DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
 				opening, cancel := context.WithTimeout(ctx, p.openWait)
 				defer cancel()
-				stream, err := p.openLAN(opening, host, port)
+				stream, err := p.openForBrowser(opening, host, port)
 				if err != nil {
 					return nil, err
 				}

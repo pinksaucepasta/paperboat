@@ -163,7 +163,7 @@ func (p *AccessProxy) serveSOCKS(conn net.Conn, timeout time.Duration) {
 	if conn.SetDeadline(time.Time{}) != nil {
 		return
 	}
-	remote, cancel, err := p.openRoute(owner.ctx, host, port)
+	remote, cancel, err := p.openRoute(owner.ctx, host, port, p.openLAN)
 	if err != nil {
 		owner.fail(err)
 		_ = conn.SetWriteDeadline(time.Now().Add(timeout))

@@ -476,3 +476,68 @@ func TestStreamsOfAFormerExitNodeEnd(t *testing.T) {
 		t.Fatalf("a stream to a published service ended too: %v", err)
 	}
 }
+
+// A browser that still has the PAC from before pb exit off is connected directly; every other refusal stays one, a program
+// set to the SOCKS5 address never goes direct, and the direct connections end once an exit node is selected.
+func TestBrowserWithTheOldPACGoesDirectOnlyWhenTheExitIsOff(t *testing.T) {
+	origin, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer origin.Close()
+	go func() {
+		for {
+			conn, err := origin.Accept()
+			if err != nil {
+				return
+			}
+			go func() { defer conn.Close(); _, _ = io.Copy(conn, conn) }()
+		}
+	}()
+	refused := func(reason error) error { return &lanroute.Refusal{Err: reason, Message: "refused"} }
+	lan := &lanTestSource{refuse: map[string]error{
+		"off.example.org": refused(lanroute.ErrExitOff), "offline.example.org": refused(lanroute.ErrOffline),
+		"withdrawn.example.org": refused(lanroute.ErrNoAccess), "unrouted.example.org": refused(lanroute.ErrNotRouted),
+		"unknown.example.org": errors.New("the daemon does not answer"),
+	}}
+	proxy := startLANProxy(t, lan)
+	var dialed []string
+	proxy.dialDirect = func(ctx context.Context, network, address string) (net.Conn, error) {
+		dialed = append(dialed, address)
+		return (&net.Dialer{}).DialContext(ctx, network, origin.Addr().String())
+	}
+	for _, host := range []string{"offline", "withdrawn", "unrouted", "unknown"} {
+		if status, _, _ := connect(t, proxy, host+".example.org:443"); status == http.StatusOK || len(dialed) != 0 {
+			t.Fatalf("%s: status %d, went direct to %v", host, status, dialed)
+		}
+	}
+	if reply, _ := socksDial(t, proxy.ProxyAddress, socksDomain("off.example.org", 443)); reply == 0 || len(dialed) != 0 {
+		t.Fatalf("SOCKS5: reply %d, went direct to %v", reply, dialed)
+	}
+	status, conn, reader := connect(t, proxy, "off.example.org:443")
+	if status != http.StatusOK || len(dialed) != 1 || dialed[0] != "off.example.org:443" {
+		t.Fatalf("status %d, direct %v", status, dialed)
+	}
+	alive := func() error {
+		_ = conn.SetDeadline(time.Now().Add(5 * time.Second))
+		if _, err := conn.Write([]byte("x")); err != nil {
+			return err
+		}
+		_, err := reader.ReadByte()
+		return err
+	}
+	proxy.endOtherExits(t.Context())
+	if err := alive(); err != nil {
+		t.Fatalf("a direct connection ended while the exit node is off: %v", err)
+	}
+	lan.mu.Lock()
+	lan.routes = lanroute.Routes{Exit: "  return proxy; // exit\n", ExitNode: "personal/a"}
+	lan.mu.Unlock()
+	if _, err := proxy.publishPAC(t.Context(), ""); err != nil {
+		t.Fatal(err)
+	}
+	proxy.endOtherExits(t.Context())
+	if alive() == nil {
+		t.Fatal("a direct connection goes on after an exit node is selected")
+	}
+}

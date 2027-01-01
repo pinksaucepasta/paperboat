@@ -1,6 +1,7 @@
 // Package browsertest keeps one page open in the installed Chrome for tests of what an open browser does when the system
 // proxy changes. The page asks for /tick over and over, downloads /download without end and holds a quiet WebSocket on
-// /socket; each starts again when it ends. The site knows which way every one of them came.
+// /socket; each starts again when it ends. Every /tick is a new connection, as a new tab's is. The site knows which way
+// every one of them came, and how many ticks the page could not load.
 package browsertest
 
 import (
@@ -15,6 +16,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"sync"
 	"testing"
 	"time"
@@ -24,8 +26,9 @@ import (
 
 // The ways a request reaches the site.
 const (
-	Direct = "direct"
-	Exit   = "exit"
+	Direct    = "direct"
+	Exit      = "exit"
+	OtherExit = "other exit"
 )
 
 // What the page does.
@@ -37,32 +40,35 @@ const (
 
 const page = `<!doctype html><title>open page</title><script>
 const sleep = ms => new Promise(done => setTimeout(done, ms));
-(async () => { for (;;) { try { await (await fetch('/tick', {cache: 'no-store'})).text() } catch {} await sleep(250) } })();
+let failed = 0;
+(async () => { for (;;) { try { await (await fetch('/tick?failed=' + failed, {cache: 'no-store'})).text() } catch { failed++ } await sleep(250) } })();
 (async () => { for (;;) { try { const r = (await fetch('/download', {cache: 'no-store'})).body.getReader(); while (!(await r.read()).done); } catch {} await sleep(250) } })();
 (function open() { const s = new WebSocket('wss://' + location.host + '/socket'); s.onclose = () => setTimeout(open, 250) })();
 </script>`
 
-// Site serves the page on two addresses: what reaches the second one came through an exit.
+// Site serves the page on one address per way: what reaches another than the page's own came through an exit.
 type Site struct {
-	direct, exit *httptest.Server
-	mu           sync.Mutex
-	started      map[string]int
-	open         map[string]int
+	servers map[string]*httptest.Server
+	mu      sync.Mutex
+	failed  int
+	started map[string]int
+	open    map[string]int
 }
 
 // NewSite serves on ip, an address of this computer that no PAC or browser takes for a local one.
 func NewSite(t testing.TB, ip string) *Site {
 	t.Helper()
-	s := &Site{started: map[string]int{}, open: map[string]int{}}
+	s := &Site{servers: map[string]*httptest.Server{}, started: map[string]int{}, open: map[string]int{}}
 	listener, err := net.Listen("tcp", net.JoinHostPort(ip, "0"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	s.direct, s.exit = httptest.NewUnstartedServer(s.handler(Direct)), httptest.NewUnstartedServer(s.handler(Exit))
-	_ = s.direct.Listener.Close()
-	s.direct.Listener = listener
-	for _, server := range []*httptest.Server{s.direct, s.exit} {
-		server.EnableHTTP2 = true
+	for _, way := range []string{Direct, Exit, OtherExit} {
+		server := httptest.NewUnstartedServer(s.handler(way))
+		if s.servers[way] = server; way == Direct {
+			_ = server.Listener.Close()
+			server.Listener = listener
+		}
 		server.Config.ErrorLog = log.New(io.Discard, "", 0)
 		server.StartTLS()
 		t.Cleanup(func() { server.CloseClientConnections(); server.Close() })
@@ -71,11 +77,11 @@ func NewSite(t testing.TB, ip string) *Site {
 }
 
 // Address is the site's host and port.
-func (s *Site) Address() string { return s.direct.Listener.Addr().String() }
+func (s *Site) Address() string { return s.servers[Direct].Listener.Addr().String() }
 
-// DialExit is what an exit node does for the site.
-func (s *Site) DialExit() (net.Conn, error) {
-	return net.Dial("tcp", s.exit.Listener.Addr().String())
+// DialExit is what an exit node (Exit or OtherExit) does for the site.
+func (s *Site) DialExit(way string) (net.Conn, error) {
+	return net.Dial("tcp", s.servers[way].Listener.Addr().String())
 }
 
 func (s *Site) handler(way string) http.Handler {
@@ -89,6 +95,9 @@ func (s *Site) handler(way string) http.Handler {
 		s.mu.Lock()
 		s.started[key]++
 		s.open[key]++
+		if failed, err := strconv.Atoi(r.URL.Query().Get("failed")); err == nil {
+			s.failed = max(s.failed, failed)
+		}
 		s.mu.Unlock()
 		defer func() {
 			s.mu.Lock()
@@ -96,6 +105,8 @@ func (s *Site) handler(way string) http.Handler {
 			s.mu.Unlock()
 		}()
 		switch r.URL.Path[1:] {
+		case Tick:
+			w.Header().Set("Connection", "close")
 		case Download:
 			for r.Context().Err() == nil {
 				if _, err := w.Write(make([]byte, 1024)); err != nil {
@@ -127,6 +138,13 @@ func (s *Site) Open(what, way string) int {
 	return s.open[what+" "+way]
 }
 
+// Failed is how many ticks the page could not load so far.
+func (s *Site) Failed() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.failed
+}
+
 // WaitNext waits until what starts on way more often than it had before, and reports how long that took.
 func (s *Site) WaitNext(what, way string, before int, within time.Duration) (time.Duration, error) {
 	start := time.Now()
@@ -149,7 +167,7 @@ func (s *Site) Proxy(t testing.TB) string {
 			http.Error(w, "CONNECT only", http.StatusMethodNotAllowed)
 			return
 		}
-		remote, err := s.DialExit()
+		remote, err := s.DialExit(Exit)
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusBadGateway)
 			return
@@ -168,9 +186,9 @@ func (s *Site) Proxy(t testing.TB) string {
 	return proxy.Listener.Addr().String()
 }
 
-// OpenChrome opens the page in a Chrome of its own, which follows the system proxy, until the test ends. prepare changes
-// the command before it starts (the user, the environment); profile is its directory.
-func (s *Site) OpenChrome(t testing.TB, prepare func(command *exec.Cmd, profile string) error) {
+// OpenChrome opens the page in a Chrome of its own, which follows the system proxy, until the test ends. Under
+// sudo on macOS it runs as the user who called sudo, in that user's login session: it finds its system services only there.
+func (s *Site) OpenChrome(t testing.TB) {
 	t.Helper()
 	binary, err := chrome()
 	if err != nil {
@@ -184,17 +202,35 @@ func (s *Site) OpenChrome(t testing.TB, prepare func(command *exec.Cmd, profile 
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = os.RemoveAll(profile) }) // best effort: Chrome's helpers may still be going
-	command := exec.Command(binary, "--headless=new", "--no-first-run", "--no-default-browser-check", "--ignore-certificate-errors",
-		"--disable-component-update", "--disable-gpu", "--user-data-dir="+profile, "https://"+s.Address()+"/")
-	if prepare != nil {
-		if err := prepare(command, profile); err != nil {
+	// --no-sandbox: root may run it only then.
+	arguments := []string{binary, "--headless=new", "--no-first-run", "--no-default-browser-check", "--ignore-certificate-errors",
+		"--disable-component-update", "--disable-gpu", "--no-sandbox", "--use-mock-keychain", "--enable-logging=stderr", "--user-data-dir=" + profile, "https://" + s.Address() + "/"}
+	if uid, _ := strconv.Atoi(os.Getenv("SUDO_UID")); runtime.GOOS == "darwin" && os.Geteuid() == 0 && uid != 0 {
+		if err := os.Chown(profile, uid, -1); err != nil {
 			t.Fatal(err)
 		}
+		user := strconv.Itoa(uid)
+		arguments = append([]string{"/bin/launchctl", "asuser", user, "/usr/bin/sudo", "-n", "-u", "#" + user}, arguments...)
+		t.Cleanup(func() { _ = exec.Command("/usr/bin/pkill", "-f", profile).Run() })
 	}
+	command := exec.Command(arguments[0], arguments[1:]...)
+	output, err := os.Create(profile + ".log")
+	if err != nil {
+		t.Fatal(err)
+	}
+	command.Stdout, command.Stderr = output, output
 	if err := command.Start(); err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = command.Process.Kill(); _ = command.Wait() })
+	t.Cleanup(func() {
+		_ = command.Process.Kill()
+		_ = command.Wait()
+		_ = output.Close()
+		if text, _ := os.ReadFile(output.Name()); t.Failed() {
+			t.Logf("Chrome said:\n%s", text[:min(len(text), 8<<10)])
+		}
+		_ = os.Remove(output.Name())
+	})
 }
 
 func chrome() (string, error) {

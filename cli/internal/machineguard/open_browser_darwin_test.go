@@ -7,7 +7,6 @@ import (
 	"os"
 	"os/exec"
 	"strconv"
-	"syscall"
 	"testing"
 	"time"
 
@@ -21,7 +20,6 @@ const openBrowserIP = "203.0.113.7"
 // that is turned on, and directly after it is turned off.
 func TestOpenBrowserFollowsTheExitNode(t *testing.T) {
 	uid, _ := strconv.Atoi(os.Getenv("SUDO_UID"))
-	gid, _ := strconv.Atoi(os.Getenv("SUDO_GID"))
 	if os.Getenv("GITHUB_ACTIONS") != "true" || os.Geteuid() != 0 || uid == 0 {
 		t.Skip("setting the proxy needs root on a CI machine")
 	}
@@ -54,11 +52,7 @@ func TestOpenBrowserFollowsTheExitNode(t *testing.T) {
 		}
 	}
 	register(directPAC)
-	site.OpenChrome(t, func(command *exec.Cmd, profile string) error {
-		command.SysProcAttr = &syscall.SysProcAttr{Credential: &syscall.Credential{Uid: uint32(uid), Gid: uint32(gid)}}
-		command.Env = append(os.Environ(), "HOME="+profile)
-		return os.Chown(profile, uid, gid)
-	})
+	site.OpenChrome(t)
 	if _, err := site.WaitNext(browsertest.Tick, browsertest.Direct, 3, time.Minute); err != nil {
 		t.Fatal(err)
 	}

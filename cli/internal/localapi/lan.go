@@ -52,6 +52,7 @@ var lanRefusals = []struct {
 	status int
 	err    error
 }{
+	{"lan_exit_off", http.StatusForbidden, lanroute.ErrExitOff},
 	{"lan_not_routed", http.StatusForbidden, lanroute.ErrNotRouted},
 	{"lan_not_published", http.StatusForbidden, lanroute.ErrNotPublished},
 	{"lan_blocked", http.StatusForbidden, lanroute.ErrBlocked},
