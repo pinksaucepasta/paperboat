@@ -1,5 +1,7 @@
 # deploy
 
+## What it is
+
 The gated release: one command that tags a version, waits for its builds, puts it on the servers step by step and
 publishes it. Every step is checked, and a red step is rolled back. People who run their own Paperboat do not need it:
 [`pbh`](../helper/README.md) installs and updates theirs.

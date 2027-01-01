@@ -20,7 +20,7 @@ FENCE = re.compile(r"^\s*(```|~~~)")
 SITE = "marketing/"
 PACKAGES = ("cli", "server", "relay", "edge", "helper", "shared", "console", "admin", "packages/ui", "app", "marketing", "brand",
             "status", "deploy", "e2e")
-HEADINGS = ["How it works", "Run it", "Test it", "Settings", "Layout", "Licence"]
+HEADINGS = ["What it is", "How it works", "Run it", "Test it", "Settings", "Layout", "Licence"]
 
 
 def targets(text: str):
@@ -64,15 +64,15 @@ def broken(files: dict[str, str], exists) -> list[str]:
 
 
 def without_headings(files: dict[str, str]) -> list[str]:
-    """Packages whose README is missing, starts without saying what the package is, or has other headings."""
+    """Packages whose README is missing or has other headings."""
     found = []
     for package in PACKAGES:
         path = f"{package}/README.md"
         prose = re.sub(r"^```.*?^```", "", files.get(path, ""), flags=re.S | re.M)
         if path not in files:
             found.append(f"{path}: missing")
-        elif re.findall(r"^## (.+?)\s*$", prose, re.M) != HEADINGS or not re.match(r"# .+\n+[^#\s]", prose):
-            found.append(f"{path}: wants a title, what it is, then the headings {', '.join(HEADINGS)}")
+        elif re.findall(r"^## (.+?)\s*$", prose, re.M) != HEADINGS:
+            found.append(f"{path}: wants the headings {', '.join(HEADINGS)}")
     return found
 
 

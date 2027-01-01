@@ -70,8 +70,8 @@ two runs at a time.
   or `packages/ui/` (web).
 - Root `tools/` holds only what several packages or the whole repository use. What one package needs lives in that
   package's own `tools/`. Nothing belongs in both.
-- Every package has a README: its name and what it is, then the headings **How it works**, **Run it**, **Test it**,
-  **Settings**, **Layout** and **Licence**, in this order. CI checks them.
+- Every package has a README with the headings **What it is**, **How it works**, **Run it**, **Test it**, **Settings**,
+  **Layout** and **Licence**, in this order. CI checks them.
 - Documentation for users is on the documentation site (`docs/site/`), not in the packages.
 
 ## Pull requests
