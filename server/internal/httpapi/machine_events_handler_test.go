@@ -280,7 +280,7 @@ func TestAccountEventsWaitRefusesTokensWorkspacesAndTooManyWaits(t *testing.T) {
 		request.Header.Set("Content-Type", "application/json")
 		request = request.WithContext(context.WithValue(request.Context(), authContextKey{}, who))
 		response := httptest.NewRecorder()
-		accountEventsWait(waiter).ServeHTTP(response, request)
+		accountEventsWait(waiter, nil).ServeHTTP(response, request)
 		return response
 	}
 	user := auth.User{ID: "account_01"}
@@ -323,7 +323,7 @@ func TestAccountEventsWaitIsLimitedToThePrincipalsAccountAndTopics(t *testing.T)
 			mutate(request)
 		}
 		response := httptest.NewRecorder()
-		accountEventsWait(waiter).ServeHTTP(response, request)
+		accountEventsWait(waiter, nil).ServeHTTP(response, request)
 		return response
 	}
 	changed := &accountEventWaiterFake{changed: map[string]int64{"inventory": 7}}

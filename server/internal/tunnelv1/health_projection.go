@@ -44,6 +44,8 @@ func refreshHealth(ctx context.Context, executor healthExecutor, accountIDs, tun
  SELECT t.id,t.account_id,t.desired_state,CASE WHEN t.desired_state='deleted' THEN 'deleted'
  WHEN t.expires_at IS NOT NULL AND t.expires_at<=$3 THEN 'expired'
  WHEN t.desired_state='paused' THEN 'paused'
+ WHEN EXISTS(SELECT 1 FROM tunnel_routes sr CROSS JOIN LATERAL paperboat.tunnel_route_service(sr.id) service
+ WHERE sr.tunnel_id=t.id AND sr.desired_state='active' AND sr.deleted_at IS NULL AND sr.service_id IS NOT NULL AND NOT service.stands) THEN 'service_unavailable'
  WHEN paperboat.workspace_edge_mode(t.account_id,paperboat.publication_workspace_team('tunnel',t.id))='self-hosted-only'
  AND EXISTS(SELECT 1 FROM tunnel_routes needed WHERE needed.tunnel_id=t.id AND needed.protocol IN('http','tls') AND needed.desired_state='active' AND needed.deleted_at IS NULL AND NOT EXISTS(SELECT 1 FROM tunnel_domains d WHERE d.route_id=needed.id AND d.account_id=t.account_id AND d.deleted_at IS NULL AND EXISTS(SELECT 1 FROM paperboat.workspace_domains wd WHERE wd.id=d.workspace_domain_id AND wd.ownership_state='verified') AND d.conflict_state='clear')) THEN 'custom_domain_required'
  WHEN count(r.id)>0 AND bool_and(coalesce(probe.ready,false)) AND EXISTS(SELECT 1 FROM tunnel_route_origin_health oh JOIN tunnel_routes orr ON orr.id=oh.route_id
@@ -88,7 +90,7 @@ func refreshHealth(ctx context.Context, executor healthExecutor, accountIDs, tun
  ), passthrough AS (
  -- A passthrough domain (no certificate) is added once every live edge holding its route serves the route and
  -- has fetched a route snapshot begun after the binding was written, so either edge of the pair answers it.
- -- shortcut: a passthrough add deleted before it completes stays running (no caller waits on it after delete).
+ -- One whose domain is removed before that is failed by RefreshPendingStateOperations.
  UPDATE operations o SET state='succeeded',phase='ready',progress=100,outcome='changed',
  result_reference=d.id,retrying=false,next_retry_at=NULL,error_code=NULL,completed_at=$3,updated_at=$3
  FROM tunnel_domains d JOIN tunnel_routes r ON r.id=d.route_id

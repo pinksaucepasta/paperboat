@@ -3,7 +3,7 @@
 `pb uninstall`, the harness's purge and `docker rm` delete what explains a failure later: the services' logs (hostd's
 among them), the local diagnostic events (the only place the product records a failed identity renewal) and the renewal
 records, and what a failing machine wrote last matters most: those are read immediately before each
-removal, newest first. So whoever removes pb - the cell's uninstall check, a row's own step, the cleanup of a finished lane's
+removal, newest first. So whoever removes pb - the cell's uninstall check, a row's own step, the cleanup of a finished run's
 leftovers, cleanup itself - the driver calls save() first (platforms/base.py), whatever the verdict. What each platform
 reads is platforms/pblogs.py.
 

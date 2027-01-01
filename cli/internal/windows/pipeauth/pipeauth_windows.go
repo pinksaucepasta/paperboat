@@ -1,14 +1,11 @@
 //go:build windows
 
-// Package pipeauth authenticates local Windows named-pipe servers before any
-// application bytes are exchanged.
+// Package pipeauth authenticates local Windows named-pipe servers before any application bytes are exchanged.
 //
-// A named pipe name is shared by all of its instances and a client is served by whichever instance waits. The
-// first instance's security descriptor governs the rest: creating another instance needs
-// FILE_CREATE_PIPE_INSTANCE, which write access grants. So the server on the other end is trusted if and only if
-// a trusted account created the pipe (its owner: only administrators can set an owner other than themselves) and
-// the DACL lets no one else write to it. Prior art: tailscale safesocket/pipe_windows.go
-// checkPipeExclusiveToCurrentUser.
+// A named pipe name is shared by all of its instances and a client is served by whichever instance waits. The first
+// instance's security descriptor governs the rest: creating another instance needs FILE_CREATE_PIPE_INSTANCE, which
+// write access grants. So the server on the other end is trusted if and only if a trusted account created the pipe (its
+// owner: only administrators can set an owner other than themselves) and the DACL lets no one else write to it.
 package pipeauth
 
 import (
@@ -197,11 +194,10 @@ func CheckOwnedBy(descriptor *windows.SECURITY_DESCRIPTOR, owner string) error {
 	return checkDescriptor(descriptor, []string{owner}, []string{owner, systemSID, administratorsSID}, false)
 }
 
-// CheckService accepts a pipe created by SYSTEM, Administrators, the current user self or owner (the enrolled
-// account that runs the server, "" when there is none besides those). Its DACL must grant access to no one else
-// (tailscale's exclusive check). SYSTEM's per-user pipes also grant their one enrolled user, who can therefore
-// serve them as well: a pipe created by SYSTEM or Administrators may name one further account SID (accountSID cannot tell a domain group from
-// a user; only SYSTEM or Administrators could have written that DACL, so the entry is theirs, never a built-in group).
+// CheckService accepts a pipe created by SYSTEM, Administrators, the current user self or owner (the enrolled account
+// that runs the server, "" when there is none besides those), whose DACL grants access to no one else. A pipe created
+// by SYSTEM or Administrators may also name one further account SID, the enrolled user of a per-user pipe: only those
+// two could have written that DACL, and accountSID cannot tell a domain group from a user.
 func CheckService(descriptor *windows.SECURITY_DESCRIPTOR, self, owner string) error {
 	trusted := []string{systemSID, administratorsSID, self}
 	if owner != "" {

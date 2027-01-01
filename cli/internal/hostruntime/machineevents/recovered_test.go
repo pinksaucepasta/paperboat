@@ -54,7 +54,7 @@ func TestRecoveredSignalsWhenTheWaitLoopSucceedsAgainAfterFailing(t *testing.T) 
 	}
 }
 
-// A stream that comes back after a long time wakes every consumer once, whatever topics moved: the peer-network renewal then idles on a 15-25 minute fallback, not a short poll.
+// A stream that comes back after a long time wakes every consumer once, whatever topics moved.
 func TestRecoveryWakesEveryConsumer(t *testing.T) {
 	var calls atomic.Int32
 	wait := func(ctx context.Context, _ map[machineevents.Topic]int64) (map[machineevents.Topic]int64, error) {

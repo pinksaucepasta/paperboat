@@ -2,12 +2,10 @@
 
 import { ArrowSquareOutIcon } from "@phosphor-icons/react"
 import Link from "next/link"
-import { Fragment, type ReactNode } from "react"
+import type { ReactNode } from "react"
 import { ApiError, useMachine } from "@/lib/api"
 import { hostOf, isWebAddress } from "@/lib/tunnels"
 import { CopyIcons, useCopy } from "@/components/copy-button"
-import { Detail } from "@/components/detail"
-import { SectionHeading } from "@/components/section"
 import { Button } from "@/components/button"
 import { Skeleton } from "@/components/ui/skeleton"
 
@@ -43,27 +41,23 @@ export function LinkHeader({
   )
 }
 
-/** An address that breaks, where it is too long for the line, after a dot or an IPv6 group: not in a word, nor before its port. */
-export function AddressText({ value }: { value: string }) {
-  if (/^[\d.]+(:\d+)?$/.test(value)) return value
-  return value.split(value.startsWith("[") ? /(?<=[^\]]:)/ : /(?<=\.)/).map((part, index) => (
-    <Fragment key={index}>
-      {index > 0 && <wbr />}
-      {part}
-    </Fragment>
-  ))
-}
-
-/** The address, opened on click; a host:port is only text. */
+/** The address on one line, opened on click; a host:port is only text. */
 export function LinkAddress({ href, className }: { href: string; className?: string }) {
-  const text = <AddressText value={hostOf(href)} />
-  if (!isWebAddress(href)) return <span className={`min-w-0 font-mono wrap-anywhere ${className ?? ""}`}>{text}</span>
+  const text = hostOf(href)
+  const shared = `min-w-0 truncate font-mono ${className ?? ""}`
+  if (!isWebAddress(href))
+    return (
+      <span className={shared} title={text}>
+        {text}
+      </span>
+    )
   return (
     <a
       href={href}
       target="_blank"
       rel="noopener"
-      className={`min-w-0 font-mono wrap-anywhere underline-offset-4 outline-none hover:underline focus-visible:underline ${className ?? ""}`}
+      title={text}
+      className={`${shared} underline-offset-4 outline-none hover:underline focus-visible:underline`}
     >
       {text}
     </a>
@@ -81,8 +75,8 @@ export function LinkActions({
   const { copied, copy } = useCopy(href)
   return (
     <>
-      <Button variant="secondary" size="lg" onClick={copy}>
-        <CopyIcons copied={copied} />
+      <Button variant="outline" size="lg" onClick={copy}>
+        <CopyIcons copied={copied} data-icon="inline-start" />
         {copied ? "Copied" : isWebAddress(href) ? "Copy link" : command ? "Copy command" : "Copy address"}
       </Button>
       {isWebAddress(href) && (
@@ -127,39 +121,5 @@ export function AudienceRow({ label, detail, choice }: { label: string; detail?:
       {choice ?? <span className="font-medium">{label}</span>}
       <span className="text-muted-foreground">{detail}</span>
     </div>
-  )
-}
-
-/** The loaded page with placeholders for its values. */
-export function LinkPageSkeleton({ titled, details }: { titled?: boolean; details: string[] }) {
-  return (
-    <>
-      <LinkHeader
-        title={titled && <Skeleton className="my-1 h-6 w-48" />}
-        link={<Skeleton className={titled ? "my-0.5 h-4 w-72 max-w-full" : "my-1 h-5 w-80 max-w-full"} />}
-        state={<Skeleton className="my-0.5 h-4 w-56" />}
-      >
-        <Skeleton className="h-9 w-20" />
-        <Skeleton className="h-9 w-32" />
-        <Skeleton className="h-9 w-28" />
-        <Skeleton className="h-9 w-20" />
-      </LinkHeader>
-      <section className="flex flex-col gap-3">
-        <SectionHeading title="Who can open it" />
-        <div className="flex h-12 items-center border-y border-divider">
-          <Skeleton className="h-4 w-40" />
-        </div>
-      </section>
-      <section className="flex flex-col gap-3">
-        <SectionHeading title="Details" />
-        <dl className="grid border-t border-divider sm:grid-cols-2 sm:gap-x-10">
-          {details.map((label) => (
-            <Detail key={label} label={label}>
-              <Skeleton className="h-4 w-32 max-w-full" />
-            </Detail>
-          ))}
-        </dl>
-      </section>
-    </>
   )
 }

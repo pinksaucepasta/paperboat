@@ -421,7 +421,7 @@ func (unreachableAuth) Credential() (config.Credential, error) {
 	return config.Credential{}, &url.Error{Op: "Post", URL: "https://api.example.test/refresh", Err: errors.New("network is unreachable")}
 }
 
-// F21-01: an expired access token whose refresh cannot reach Paperboat must not stop the command before the
+// An expired access token whose refresh cannot reach Paperboat must not stop the command before the
 // daemon opens its offline session; a refusal from the server stays an error.
 func TestWorkspaceAPIClientSurvivesAnUnreachableRefresh(t *testing.T) {
 	root := newRootCommand()

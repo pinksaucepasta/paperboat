@@ -23,9 +23,7 @@ func writeInput(t *testing.T, name, value string) string {
 // serverEnvText is a complete settings file: secrets inline and as NAME_FILE.
 func serverEnvText(t *testing.T, extra ...string) string {
 	return strings.Join(append([]string{"# my server", "PAPERBOAT_PARTS=server", "PAPERBOAT_DOMAIN=pb.example.test", "PAPERBOAT_OPERATOR_EMAIL=ops@example.test",
-		"PAPERBOAT_CERTIFICATES_DNS_PROVIDER=cloudflare", "PAPERBOAT_DIAGNOSTICS_OBJECT_BUCKET=pb-diagnostics",
-		"PAPERBOAT_DIAGNOSTICS_OBJECT_ENDPOINT=https://s3.example.test", "PAPERBOAT_DIAGNOSTICS_ACCESS_KEY=minioadmin",
-		"PAPERBOAT_DIAGNOSTICS_SECRET_KEY_FILE=" + writeInput(t, "dsk", "minioadmin-secret"), "PAPERBOAT_WORKOS_CLIENT_ID=client_123",
+		"PAPERBOAT_CERTIFICATES_DNS_PROVIDER=cloudflare", "PAPERBOAT_CONSOLE_CLIENT_IP_KEY=ip-key-1", "PAPERBOAT_WORKOS_CLIENT_ID=client_123",
 		"PAPERBOAT_WORKOS_API_KEY_FILE=" + writeInput(t, "workos", "sk_test_1"), "PAPERBOAT_CERTIFICATES_DNS_SETTINGS_FILE=" + writeInput(t, "dns", `{"api_token":"cf_token_1"}`),
 		"PAPERBOAT_DATABASE_DSN_FILE=" + writeInput(t, "dsn", testDatabaseURL)}, extra...), "\n") + "\n"
 }
@@ -71,17 +69,17 @@ func TestApplyKeepsSecretsOutOfWhatTheContainerIsStartedWith(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, secret := range []string{"sk_test_1", "cf_token_1", "pw@db", "minioadmin", "client_123"} {
+	for _, secret := range []string{"sk_test_1", "cf_token_1", "pw@db", "ip-key-1", "client_123"} {
 		if strings.Contains(string(raw), secret) || strings.Contains(string(env), secret) {
 			t.Fatalf("secret %q in server.json or the container's settings", secret)
 		}
 	}
 	if secretValue(t, dir, "workos-api-key") != "sk_test_1" || secretValue(t, dir, "workos-client-id") != "client_123" || secretValue(t, dir, "database-dsn") != testDatabaseURL ||
-		secretValue(t, dir, "diagnostics-access-key") != "minioadmin" {
+		secretValue(t, dir, "console-client-ip-key") != "ip-key-1" {
 		t.Fatal("secrets not stored")
 	}
 	want := "PAPERBOAT_DATABASE_DSN_FILE=" + filepath.Join(containers.ServerSecretsDir(dir), "database-dsn") + "\n"
-	if !strings.Contains(string(env), want) || !strings.Contains(string(env), "PAPERBOAT_DIAGNOSTICS_OBJECT_BUCKET=pb-diagnostics\n") || strings.Contains(string(env), "PAPERBOAT_PARTS") {
+	if !strings.Contains(string(env), want) || !strings.Contains(string(env), "PAPERBOAT_CERTIFICATES_DNS_PROVIDER=cloudflare\n") || strings.Contains(string(env), "PAPERBOAT_PARTS") {
 		t.Fatalf("the container's settings:\n%s", env)
 	}
 }
@@ -94,13 +92,13 @@ func TestApplyFollowsTheFileButNeverToAnotherDomain(t *testing.T) {
 		t.Fatal(err)
 	}
 	// A rotated secret, one that is gone, and another address for the first admin.
-	next := strings.Replace(text, "PAPERBOAT_DIAGNOSTICS_ACCESS_KEY=minioadmin", "PAPERBOAT_DIAGNOSTICS_ACCESS_KEY=rotated", 1)
+	next := strings.Replace(text, "CLIENT_IP_KEY=ip-key-1", "CLIENT_IP_KEY=rotated", 1)
 	next = strings.Replace(next, "PAPERBOAT_WORKOS_CLIENT_ID=client_123\n", "", 1)
 	useSettings(t, strings.Replace(next, "ops@example.test", "else@example.test", 1))
 	if err := applyIn(dir, "--server-image", "example.test/server:2"+testDigest); err != nil {
 		t.Fatal(err)
 	}
-	if secretValue(t, dir, "diagnostics-access-key") != "rotated" || secretValue(t, dir, "workos-client-id") != "" || secretValue(t, dir, "database-dsn") != testDatabaseURL {
+	if secretValue(t, dir, "console-client-ip-key") != "rotated" || secretValue(t, dir, "workos-client-id") != "" || secretValue(t, dir, "database-dsn") != testDatabaseURL {
 		t.Fatal("the secrets do not follow the settings file")
 	}
 	if c, err := containers.LoadServerConfig(dir); err != nil || c.Images.Server != "example.test/server:2"+testDigest || c.Email != "else@example.test" {
@@ -119,6 +117,7 @@ func TestApplyRefusesAFileItCannotUseAndWritesNothing(t *testing.T) {
 	dir := stateDir(t)
 	text := serverEnvText(t)
 	for name, c := range map[string]struct{ text, want string }{
+		"own storage":    {text + "PAPERBOAT_DIAGNOSTICS_OBJECT_BUCKET=boat\n", "is set by pbh"},
 		"typo":           {text + "PAPERBOAT_TYPO=1\n", "does not know PAPERBOAT_TYPO"},
 		"no parts":       {strings.Replace(text, "PAPERBOAT_PARTS=server\n", "", 1), "PAPERBOAT_PARTS is missing"},
 		"unknown part":   {strings.Replace(text, "PARTS=server", "PARTS=server,toaster", 1), `"toaster" is not a part`},
@@ -176,16 +175,16 @@ func TestTheDatabaseOnThisMachine(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if dsn, err := databaseHere(t.Context(), dir, file, false, io.Discard); err != nil || dsn != "" || made != 0 {
+	if dsn, err := databaseHere(t.Context(), dir, file, nil, false, io.Discard); err != nil || dsn != "" || made != 0 {
 		t.Fatalf("a check: %q %v, installed %d times", dsn, err, made)
 	}
-	if dsn, err := databaseHere(t.Context(), dir, file, true, io.Discard); err != nil || dsn != "postgres://made" || made != 1 {
+	if dsn, err := databaseHere(t.Context(), dir, file, nil, true, io.Discard); err != nil || dsn != "postgres://made" || made != 1 {
 		t.Fatalf("%q %v, installed %d times", dsn, err, made)
 	}
 	if err := file.Set(databaseSetting, "postgres://other"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := databaseHere(t.Context(), dir, file, true, io.Discard); err == nil || made != 1 {
+	if _, err := databaseHere(t.Context(), dir, file, nil, true, io.Discard); err == nil || made != 1 {
 		t.Fatalf("two databases: %v, installed %d times", err, made)
 	}
 }

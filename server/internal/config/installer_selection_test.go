@@ -23,3 +23,18 @@ func TestInstallLinesNameEveryServerButTheOneThatPublishesTheReleases(t *testing
 		}
 	}
 }
+
+func TestTheInstallLineOfAnOwnServerInstallsItsVersion(t *testing.T) {
+	saved := buildinfo.Version
+	t.Cleanup(func() { buildinfo.Version = saved })
+	buildinfo.Version = "2026.12.24.1"
+	cfg := Default()
+	cfg.HTTP.PublicBaseURL, cfg.ReleaseBaseURL = "https://api.boat.example.test/", "https://get.example.test/"
+	if got, want := cfg.InstallCommand(), "curl -fsSL https://get.example.test | PB_SERVER='https://api.boat.example.test' PB_VERSION='2026.12.24.1' sh"; got != want {
+		t.Fatalf("%q, want %q", got, want)
+	}
+	cfg.ReleaseDirectory = "/srv/releases/current" // Paperboat's own server: the newest release
+	if got := cfg.InstallCommand(); got != "curl -fsSL https://get.example.test | sh" {
+		t.Fatal(got)
+	}
+}

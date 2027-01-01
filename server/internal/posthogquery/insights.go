@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 )
 
@@ -88,11 +89,26 @@ type Console struct {
 	Errors    map[string]string `json:"errors,omitempty"`
 }
 
-// Features the adoption view counts, by the server's feature_used label.
-const adoptionFeatures = `'terminal','exec','ssh','transfer','tunnel','env','recipe'`
+// AdoptionFeatures are what the adoption view counts, by the server's feature_used label.
+var AdoptionFeatures = []string{"terminal", "exec", "ssh", "transfer", "tunnel", "env", "recipe"}
 
-// The first-use features that end the activation funnel.
-const activationFeatures = `'terminal','exec','transfer','tunnel'`
+// ActivationFeatures are the first uses that end the activation funnel.
+var ActivationFeatures = []string{"terminal", "exec", "transfer", "tunnel"}
+
+func quoted(names []string) string { return "'" + strings.Join(names, "','") + "'" }
+
+// Funnel names the steps from sign-up to first use; it is empty while nobody signed up.
+func Funnel(signups, machines, used int64) []FunnelStep {
+	if signups == 0 {
+		return []FunnelStep{}
+	}
+	return []FunnelStep{{"Signed up", signups}, {"Added a machine", machines}, {"Used a terminal, command, transfer or tunnel", used}}
+}
+
+// EveryActiveDay fills the days nobody was active on.
+func EveryActiveDay(now time.Time, days int, got []ActiveDay) []ActiveDay {
+	return everyDay(now, days, got, func(d ActiveDay) string { return d.Day }, func(day string) ActiveDay { return ActiveDay{Day: day} })
+}
 
 func cur(days int) string  { return fmt.Sprintf("timestamp >= now() - INTERVAL %d DAY", days) }
 func prev(days int) string { return fmt.Sprintf("timestamp < now() - INTERVAL %d DAY", days) }
@@ -174,7 +190,7 @@ func funnelQuery(days int) string {
 	return fmt.Sprintf(`SELECT count(), countIf(machines > 0), countIf(machines > 0 AND used > 0) FROM (
  SELECT distinct_id, minIf(timestamp, event='signed_up') AS signup, countIf(event='machine_enrolled') AS machines,
   countIf(event='feature_used' AND properties.feature IN (%s)) AS used
- FROM events WHERE properties.app='server' GROUP BY distinct_id HAVING signup >= now() - INTERVAL %d DAY)`, activationFeatures, days)
+ FROM events WHERE properties.app='server' GROUP BY distinct_id HAVING signup >= now() - INTERVAL %d DAY)`, quoted(ActivationFeatures), days)
 }
 
 func retentionQuery(days int) string {
@@ -186,7 +202,7 @@ func retentionQuery(days int) string {
 
 func adoptionQuery(days int) string {
 	return `SELECT toString(properties.feature) AS feature, uniq(distinct_id) AS n FROM events WHERE event='feature_used' AND properties.app='server' AND properties.feature IN (` +
-		adoptionFeatures + `) AND ` + cur(days) + ` GROUP BY feature ORDER BY n DESC`
+		quoted(AdoptionFeatures) + `) AND ` + cur(days) + ` GROUP BY feature ORDER BY n DESC`
 }
 
 func activeAccountsQuery(days int) string {
@@ -221,7 +237,7 @@ func (s *Service) Site(ctx context.Context, days int) (Site, error) {
 	if err != nil {
 		return Site{}, err
 	}
-	value, err := s.cachedValue(fmt.Sprint("site/", days), cacheTTL, func() (any, error) { return s.fetchSite(ctx, days) })
+	value, err := s.cache.Get(fmt.Sprint("site/", days), cacheTTL, s.now, func() (any, error) { return s.fetchSite(ctx, days) })
 	if err != nil {
 		return Site{}, err
 	}
@@ -232,7 +248,7 @@ func (s *Service) Site(ctx context.Context, days int) (Site, error) {
 
 // online is the visitors with an event in the last five minutes, read fresh every half minute.
 func (s *Service) online(ctx context.Context, apps string) (int64, error) {
-	value, err := s.cachedValue("online/"+apps, onlineTTL, func() (any, error) {
+	value, err := s.cache.Get("online/"+apps, onlineTTL, s.now, func() (any, error) {
 		rows, err := s.query(ctx, onlineQuery(apps))
 		if err != nil || len(rows) != 1 || len(rows[0]) != 1 {
 			return nil, errors.New("online count unavailable")
@@ -272,7 +288,7 @@ func (s *Service) Console(ctx context.Context, days int) (Console, error) {
 	if err != nil {
 		return Console{}, err
 	}
-	value, err := s.cachedValue(fmt.Sprint("console/", days), cacheTTL, func() (any, error) { return s.fetchConsole(ctx, days) })
+	value, err := s.cache.Get(fmt.Sprint("console/", days), cacheTTL, s.now, func() (any, error) { return s.fetchConsole(ctx, days) })
 	if err != nil {
 		return Console{}, err
 	}
@@ -282,7 +298,7 @@ func (s *Service) Console(ctx context.Context, days int) (Console, error) {
 }
 
 func (s *Service) fetchConsole(ctx context.Context, days int) (Console, error) {
-	out := Console{ObservedAt: s.now().UTC(), Days: days, URL: s.projectURL("/activity/explore"), Funnel: []FunnelStep{}, Adoption: []Count{}, Daily: []ActiveDay{}, Weekly: []Count{}}
+	out := Console{ObservedAt: s.now().UTC(), Days: days, URL: s.projectURL("/activity/explore"), Adoption: []Count{}, Daily: []ActiveDay{}, Weekly: []Count{}}
 	var signups, machines, used int64
 	jobs := []job{
 		{"active", activeQuery(), one(4, func(r []any) {
@@ -311,10 +327,8 @@ func (s *Service) fetchConsole(ctx context.Context, days int) (Console, error) {
 	failures, err := s.runJobs(ctx, jobs)
 	out.Errors = failures
 	if failures["daily"] == "" {
-		out.Daily = everyDay(s.now(), days, out.Daily, func(d ActiveDay) string { return d.Day }, func(day string) ActiveDay { return ActiveDay{Day: day} })
+		out.Daily = EveryActiveDay(s.now(), days, out.Daily)
 	}
-	if signups > 0 {
-		out.Funnel = []FunnelStep{{"Signed up", signups}, {"Added a machine", machines}, {"Used a terminal, command, transfer or tunnel", used}}
-	}
+	out.Funnel = Funnel(signups, machines, used)
 	return out, err
 }

@@ -17,6 +17,7 @@ type membershipStripeFake struct {
 	subs    map[string]billing.StripeSubscription
 	fail    map[string]bool
 	updates map[string]int
+	decline map[string]bool // the card is refused, for good
 	results map[string]billing.SeatPreview
 	// probe runs at the start of every provider call (outside f.mu); seat tests use it to prove the
 	// call is made without holding the team write lock.
@@ -24,6 +25,11 @@ type membershipStripeFake struct {
 	probed []error
 	// reductions records every ChangeSeats call.
 	reductions []billing.SeatChange
+	declines   int
+	// refuseReductions: Stripe takes no planned removal.
+	refuseReductions bool
+	// price is what a purchase costs now, by its change; nil is 750 a seat.
+	price func(billing.SeatChange) int64
 }
 
 func (f *membershipStripeFake) runProbe() {
@@ -71,6 +77,9 @@ func (f *membershipStripeFake) PreviewSeats(_ context.Context, in billing.SeatCh
 	amount := int64(0)
 	if in.Quantity > in.PreviousQuantity {
 		amount = int64(in.Quantity-in.PreviousQuantity) * 750
+		if f.price != nil {
+			amount = f.price(in)
+		}
 	}
 	return billing.SeatPreview{AmountDueNow: amount, Currency: "usd", NextInvoiceAmount: int64(in.Quantity) * 1500, NextInvoiceAt: in.PeriodEnd}, nil
 }
@@ -83,6 +92,16 @@ func (f *membershipStripeFake) ChangeSeats(_ context.Context, in billing.SeatCha
 	}
 	if out, ok := f.results[key]; ok {
 		return out, nil
+	}
+	if in.Quantity < in.PreviousQuantity && f.refuseReductions {
+		return billing.SeatPreview{}, billing.StripeAPIError{StatusCode: 400}
+	}
+	if f.decline[in.SubscriptionID] && in.Quantity >= in.PreviousQuantity {
+		f.declines++
+		sub := f.subs[in.SubscriptionID]
+		sub.ScheduleID = "" // Stripe released it before the charge
+		f.subs[in.SubscriptionID] = sub
+		return billing.SeatPreview{}, billing.StripeAPIError{StatusCode: 402}
 	}
 	out := in.Preview
 	f.results[key] = out
@@ -169,7 +188,7 @@ func TestWorkspaceMembershipRecoveryAcrossTeamsAndOwnerChange(t *testing.T) {
 	})
 	service := billing.NewWorkspaceService(store, fake, "membership-test-key")
 	fake.fail["sub_a_"+x] = true
-	if _, err := service.ChangeSeats(ctx, ownerA, teamA, 3, "seat-timeout-"+x); !errors.Is(err, billing.ErrProviderOutcomeUnknown) {
+	if _, err := service.ChangeSeats(ctx, ownerA, teamA, 3, "seat-timeout-"+x, nil); !errors.Is(err, billing.ErrProviderOutcomeUnknown) {
 		t.Fatalf("timeout error=%v", err)
 	}
 	stateA, err := ts.Mutate(ctx, ownerA, teamA, teams.MutationRequest{OperationID: "transfer_" + x, Action: "transfer", ExpectedGeneration: stateA.Generation, AccountID: shared})

@@ -59,8 +59,8 @@ func TestDoctorJSONCarriesTheLastSetupFailure(t *testing.T) {
 	}
 }
 
-// e2e S5 doctor: a failed pb update recorded {update connection_refused} and later successful updates never cleared
-// it, so pb doctor kept reporting it. Every operation whose failure is recorded clears the record when it succeeds.
+// Every operation whose failure is recorded clears the record when it succeeds, so pb doctor does not keep reporting an
+// old failure.
 func TestEveryRecordedOperationClearsItsFailureOnSuccess(t *testing.T) {
 	for _, operation := range []string{"login", "pair", "setup", "install", "update"} {
 		if !capturesSetupFailure(commandOperational, operation, nil) || !setupOperation(operation) {

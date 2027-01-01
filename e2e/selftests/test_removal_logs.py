@@ -20,7 +20,7 @@ from e2e.platforms.container import ContainerDevice
 from e2e.platforms.linux import LinuxDevice
 from e2e.platforms.macos import MacDevice
 from e2e.platforms.windows import WindowsDevice
-from e2e.selftests.test_mac_last import World, synthetic
+from e2e.selftests.world import World, synthetic
 from e2e.suites.golden import g33_real_user
 
 EMAIL = 'person@example.com'
@@ -218,7 +218,7 @@ class Saving(unittest.TestCase):
 
 def claimed():
     host = mock.Mock()
-    host.claimed_as = host.alias = 'linuxpool-1'
+    host.claimed_as = host.alias = 'linux-1'
     return host
 
 
@@ -361,7 +361,7 @@ class TheServerThroughTheUninstall(unittest.TestCase):
         with mock.patch.object(serverlogs, 'TOOL', directory / 'no-such-tool'):
             serverlogs.collect(t, directory, 1000.0, 1100.0, '_through_uninstall')
         self.assertTrue((directory / 'server-logs.txt').read_text().startswith('NOT COLLECTED: '))
-        self.assertIn('not on this controller', t.notes['logs_not_collected_through_uninstall'])
+        self.assertIn('names no program', t.notes['logs_not_collected_through_uninstall'])
 
     def test_g32_and_g33_ask_for_it(self):
         flagged = {test_id for test_id, module in meta.modules().items()
@@ -472,7 +472,7 @@ class PosixReads(unittest.TestCase):
                         self.assertNotIn(gone, text)
 
     def test_a_renewal_attempts_five_fields_reach_the_evidence_redaction_included(self):
-        """Made-up records in the shape pb d90985008d allows into diagnostics (cli/cmd/pb/reconnect_metadata.go). This
+        """Made-up records in the shape pb allows into diagnostics (cli/cmd/pb/reconnect_metadata.go). This
         shows only that the reads and the redaction keep such records; it cannot show that any build writes them."""
         record = ('{"schema":"paperboat.diagnostic-event/v1","at":"2026-12-01T14:11:55.1Z","category":"terminal",'
                   '"code":"reconnect_transport","severity":"%s","fields":{"component":"paperboat-daemon",'

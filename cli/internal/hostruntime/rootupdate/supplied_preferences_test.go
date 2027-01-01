@@ -9,10 +9,9 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/autoupdate"
 )
 
-// Restored from main 15fc66e584 (hostinstall/bundle_replace_test.go): installing an official bundle, or a supplied
-// build, never changes the machine's automatic-update choice. The choice lives in root/update/settings.json alone
-// (LoadSettings); install (rootupdate.go install) writes no settings. The default on a machine without the file is
-// the opposite of the saved choice, so a settings file that an install deleted or rewrote shows as a change.
+// Installing a bundle or a supplied build never changes the automatic-update choice, which lives in
+// settings.json alone. The default without the file is the opposite of the saved choice, so a deleted
+// or rewritten file shows.
 func TestBundleKeepsTheAutomaticUpdatePreferenceOfWhatItReplaces(t *testing.T) {
 	apply := map[string]func(*testing.T, *harness) error{
 		"official bundle": func(t *testing.T, h *harness) error {

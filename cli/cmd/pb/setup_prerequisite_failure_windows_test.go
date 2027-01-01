@@ -12,9 +12,8 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/command"
 )
 
-// Report §5/T5(1): the Windows branch of setup (setup_command.go:278) must stop when the OpenSSH prerequisite
-// fails — before the sign-in/backend is ever touched — instead of setting up against a machine whose sshd was
-// never prepared. Windows-only because the branch itself is runtime.GOOS-gated.
+// On Windows, setup must stop when the OpenSSH prerequisite fails, before sign-in or the server is touched, instead of
+// setting up a machine whose sshd was never prepared.
 func TestSetupStopsWhenOpenSSHPrerequisiteFails(t *testing.T) {
 	root := commandRuntimeTestRoot(t)
 	stateRoot := filepath.Join(root, "identity")

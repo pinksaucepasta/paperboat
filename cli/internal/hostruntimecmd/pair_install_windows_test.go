@@ -43,7 +43,7 @@ func TestWindowsPairInstallsOnlyTheAccountTheAdministratorConfirmed(t *testing.T
 		steps = append(steps, "owner "+token)
 		return wire.PairingOwnerClaims{AccountID: "user_1", Email: "ana@example.test"}, ownerErr
 	}
-	// D14: the elevated install pins exactly this pb's verified bytes.
+	// The elevated install pins exactly this pb's verified bytes.
 	_, source, err := installsource.Current()
 	if err != nil {
 		t.Fatal(err)
@@ -93,7 +93,7 @@ func TestWindowsPairInstallsOnlyTheAccountTheAdministratorConfirmed(t *testing.T
 	if _, _ = pair(OwnerConfirmation{Yes: true, Account: "user_1"}); strings.Join(steps, ", ") != "owner pbe_token, install pbe_token user_1 ana@example.test, enrolled" {
 		t.Fatalf("--yes --account user_1 ran %q", steps)
 	}
-	// H1: started through UAC by a standard process (standard parent), --yes --account is ignored: without a console
+	// Started through UAC by a standard process (standard parent), --yes --account is ignored: without a console
 	// nothing is installed; a standard pb with --yes refuses before asking UAC at all.
 	parentElevated = false
 	if _, err := pair(OwnerConfirmation{Yes: true, Account: "user_1"}); err == nil || strings.Join(steps, ", ") != "owner pbe_token" {
@@ -104,7 +104,7 @@ func TestWindowsPairInstallsOnlyTheAccountTheAdministratorConfirmed(t *testing.T
 		t.Fatalf("--yes from a standard pb: %v, ran %q", err, steps)
 	}
 	windowsProcessElevated, parentElevated = func() bool { return true }, true
-	// H2: only this build's server or the installed one; another is refused before anything is asked or written.
+	// Only this build's server or the installed one; another is refused before anything is asked or written.
 	serverURL = "https://evil.example.test"
 	if _, err := pair(OwnerConfirmation{Yes: true, Account: "user_1"}); err == nil || !strings.Contains(err.Error(), "refuses the server") || len(steps) != 0 {
 		t.Fatalf("a foreign server: %v, ran %q", err, steps)

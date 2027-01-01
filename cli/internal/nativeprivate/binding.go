@@ -1,6 +1,5 @@
-// Package nativeprivate owns the v1 authorization binding carried by native
-// private machine-service and LAN streams. It intentionally contains no edge or
-// connector identity: those belong to the browser/public trust boundary.
+// Package nativeprivate owns the authorization binding carried by native private machine-service and LAN streams. It
+// intentionally contains no edge or connector identity: those belong to the browser/public trust boundary.
 package nativeprivate
 
 import (
@@ -20,7 +19,7 @@ const (
 
 var ErrInvalid = errors.New("invalid native private target binding")
 
-// ErrExpired is a well-formed binding past its server-issued expiry, judged on the server clock (F21-02).
+// ErrExpired is a well-formed binding past its server-issued expiry, judged on the server clock.
 var ErrExpired = errors.New("native private target binding expired")
 
 type Binding struct {

@@ -15,7 +15,7 @@ import (
 )
 
 // A machine paired from a recipe opens the vaults the recipe reads with the saved recipe key, with
-// nobody online, and the runtime's own values win over a vault value of the same name (F26-04).
+// nobody online, and the runtime's own values win over a vault value of the same name.
 func TestRecipeMachineReadsItsVaultValues(t *testing.T) {
 	token, _ := recipe.NewToken("")
 	key, _ := recipe.NewVaultKey()

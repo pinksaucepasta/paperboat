@@ -17,8 +17,7 @@ import (
 
 // newRoot (new-root -out DIR) makes the first root of a new release origin: DIR/root.json (the public root that goes to
 // shared/tufroot/trusted-root.json), DIR/root.key (offline, never in CI) and DIR/online.key (PAPERBOAT_TUF_ONLINE_KEY).
-// Installed clients trust the root they shipped with, so an existing origin rotates its root instead
-// (server/docs/runbooks/release-metadata.md).
+// Installed clients trust the root they shipped with, so an existing origin rotates its root instead.
 func newRoot(args []string) error {
 	fs := flag.NewFlagSet("new-root", flag.ContinueOnError)
 	out := fs.String("out", "", "absent output directory")

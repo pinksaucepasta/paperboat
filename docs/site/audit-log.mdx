@@ -1,0 +1,35 @@
+---
+title: "Audit log"
+description: "Who did what, and how to keep or stream it."
+---
+
+In the console: **Logs**, **Activity**. From a terminal:
+
+```sh
+pb team activity <team> --since 7d
+pb team activity <team> --actor ann@example.com --action team --result denied
+pb team activity export <team> --format csv -o activity.csv
+```
+
+Filters: `--actor` (account, email or API token ID), `--action` (an action, or its start such as `team`), `--target`, `--result`, `--since`, `--until`, `--search`. A page holds 50 events, at most 200 (`--limit`); `--cursor` gets the next one.
+
+## Who sees what
+
+- Team owners, admins and auditors see everything. Other members see their own actions and events on their own machines.
+- Actions by Paperboat staff show as **Paperboat**.
+- The log holds who, what, when, the address and program. It never holds terminal content, keystrokes, file names or contents, or secrets.
+- Refused machine access is recorded with its reason. For `policy`, `pb policy explain` tells you which rule.
+
+## How long
+
+30 days on Free, 90 on Pro, 365 on Team. Events cannot be edited or deleted before then. Connection (network) logs are kept 30 days on Pro, 90 on Team, and are off on Free.
+
+## Stream it (Team)
+
+Under **Logs**, **Streaming**, owners and admins can add one HTTPS destination and one S3-compatible bucket.
+
+- Events arrive about half a minute after they happen, in order, at least once. Remove duplicates by `id`.
+- **HTTPS**: batches of JSON lines, up to 1 MiB, with an optional header for your log system's key. Each request carries `Pb-Signature: t=<time>,v1=<hex>`, an HMAC-SHA256 of `<time>.<body>` with a secret shown once. Check it, and reject old times.
+- **S3**: gzip files under your prefix. The key needs only permission to write.
+- The address must be a public `https` one. Failures retry; after an hour owners and admins get an email.
+- **Send test event** checks the setup. Network logs can be included.

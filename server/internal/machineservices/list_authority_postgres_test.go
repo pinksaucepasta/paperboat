@@ -77,7 +77,7 @@ func TestListMatchesResolveTxOnPostgres(t *testing.T) {
 	}
 	for i := range machines { // a name for two of the ports asked for below
 		for _, port := range []int{22, 5432} {
-			exec(`INSERT INTO paperboat.machine_port_names(id,scope,name,machine_id,created_by,kind,port) VALUES($1,'machine','p'||$2::int,$3,$4,'port',$2::int)`, fmt.Sprintf("%s-%d", id("s", i), port), port, id("m", i), id("u", 0))
+			exec(`INSERT INTO paperboat.machine_port_names(id,scope,owner_team_id,name,machine_id,created_by,kind,port) VALUES($1,'machine',$5,'p'||$2::int,$3,$4,'port',$2::int)`, fmt.Sprintf("%s-%d", id("s", i), port), port, id("m", i), id("u", 0), id("t", i%teamCount))
 		}
 	}
 	for i := range machines {
@@ -108,7 +108,7 @@ func TestListMatchesResolveTxOnPostgres(t *testing.T) {
 			`UPDATE paperboat.user_machines SET owner_team_id=CASE WHEN random()<.5 THEN $2||'t'||floor(random()*3)::int END,personal_auto_enabled=random()<.5,seat_state=CASE WHEN random()<.08 THEN 'released' ELSE 'occupied' END,revoked_at=CASE WHEN random()<.06 THEN now() END WHERE id LIKE $1`,
 			`UPDATE paperboat.team_resource_bindings b SET active=random()<.6,owner_account=CASE WHEN random()<.15 THEN $2||'u0' ELSE
  coalesce((SELECT user_id FROM paperboat.user_machines m WHERE m.id=b.resource_id),(SELECT account_id FROM paperboat.tunnels n WHERE n.id=b.resource_id),(SELECT account_id FROM paperboat.lazy_access_policies l WHERE l.id=b.resource_id)) END WHERE team_id LIKE $1`,
-			`UPDATE paperboat.team_resource_grants SET active=random()<.5,permission=CASE WHEN resource_kind='tunnel' AND random()<.3 THEN 'inspect' ELSE (ARRAY['use','manage'])[1+floor(random()*2)::int] END WHERE team_id LIKE $1`,
+			`UPDATE paperboat.team_resource_grants SET active=random()<.5,automatic=random()<.5,permission=CASE WHEN resource_kind='tunnel' AND random()<.3 THEN 'inspect' ELSE (ARRAY['use','manage'])[1+floor(random()*2)::int] END WHERE team_id LIKE $1`,
 			`UPDATE paperboat.lazy_access_policies SET access_mode=CASE WHEN random()<.5 THEN 'team' ELSE 'private' END,authorization_source=CASE WHEN random()<.2 THEN 'machine_service' ELSE 'explicit' END,target_address=(ARRAY['127.0.0.1:22','[::1]:80','127.0.0.1:9'])[1+floor(random()*3)::int],installation_generation=CASE WHEN random()<.1 THEN 2 ELSE 1 END,expires_at=now()+(random()-.2)*interval '1 hour',deleted_at=CASE WHEN random()<.1 THEN now() END WHERE id LIKE $1`,
 			`UPDATE paperboat.tunnels SET access_mode=(ARRAY['public','private','team'])[1+floor(random()*3)::int],owner_team_id=CASE WHEN random()<.4 THEN $2||'t'||floor(random()*3)::int END,account_id=CASE WHEN random()<.1 THEN $2||'u0' ELSE (SELECT user_id FROM paperboat.user_machines m WHERE m.id=created_by_host_id) END,(desired_state,deleted_at)=(SELECT s,CASE WHEN s='deleted' THEN now() END FROM (SELECT (ARRAY['paused','deleted','active','active','active','active','active','active'])[1+floor(random()*8)::int] AS s WHERE tunnels.id IS NOT NULL) d),created_at=now()-interval '2 hours',expires_at=CASE WHEN random()<.4 THEN now()+(random()-.2)*interval '1 hour' END WHERE id LIKE $1`,
 			`UPDATE paperboat.tunnel_routes SET protocol=CASE WHEN random()<.1 THEN 'http' ELSE 'private_tcp' END,(desired_state,deleted_at)=(SELECT s,CASE WHEN s='deleted' THEN now() END FROM (SELECT (ARRAY['disabled','deleted','active','active','active','active','active','active'])[1+floor(random()*8)::int] AS s WHERE tunnel_routes.id IS NOT NULL) d),origin_address=(ARRAY['127.0.0.1:22','[::1]:22','[::1]:5432'])[1+floor(random()*3)::int] WHERE tunnel_id LIKE $1`,
@@ -118,7 +118,7 @@ func TestListMatchesResolveTxOnPostgres(t *testing.T) {
  SELECT r.policy_id,r.n,r.deny,r.sk,CASE r.sk WHEN 'all' THEN '' WHEN 'account' THEN $2||'u'||r.pick%5 WHEN 'group' THEN 'g' ELSE (ARRAY['owner','admin','member'])[1+r.pick%3] END,
  r.tk,CASE r.tk WHEN 'all_machines' THEN '' WHEN 'all_services' THEN '' WHEN 'service' THEN $2||'s'||r.pick%10||'-'||(ARRAY[22,5432])[1+r.pick%2] WHEN 'machine' THEN $2||'m'||r.pick%10 WHEN 'machine_services' THEN $2||'m'||r.pick%10 ELSE (ARRAY['a','b'])[1+r.pick%2] END,r.action,r.ports
  FROM (SELECT p.id policy_id,n,random()<.25 deny,(ARRAY['all','role','account','group'])[1+floor(random()*4)::int] sk,(ARRAY['all_machines','machine','tag','service','machine_services','all_services'])[1+floor(random()*6)::int] tk,
-  floor(random()*30)::int pick,CASE WHEN random()<.85 THEN 'private_access' ELSE 'terminal' END action,(ARRAY[int4range(1,65536),int4range(22,23),int4range(80,6000),int4range(5000,9000),int4range(1,1024),int4range(1024,65536)])[1+floor(random()*6)::int] ports
+  floor(random()*30)::int pick,CASE WHEN random()<.85 THEN 'private_access' ELSE 'tunnel_manage' END action,(ARRAY[int4range(1,65536),int4range(22,23),int4range(80,6000),int4range(5000,9000),int4range(1,1024),int4range(1024,65536)])[1+floor(random()*6)::int] ports
   FROM paperboat.workspace_policies p,generate_series(0,7) n WHERE p.team_id LIKE $1) r`,
 			`UPDATE paperboat.workspace_policy_rules r SET service_machine=n.machine_id,service_kind=n.kind,service_port=n.port FROM paperboat.machine_port_names n WHERE n.id=r.target_id AND r.target_kind='service' AND n.id LIKE $1`,
 		} {

@@ -1,14 +1,17 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
+	"github.com/pinksaucepasta/paperboat/cli/internal/config"
 	"github.com/pinksaucepasta/paperboat/cli/internal/preferences"
 	"github.com/pinksaucepasta/paperboat/shared/lazyre"
 	"github.com/spf13/cobra"
@@ -35,12 +38,12 @@ func preparePreferences(root *cobra.Command, args []string, ctx context.Context)
 	if err != nil {
 		return nil, ctx, err
 	}
-	doc, err := preferences.Load(path)
-	if err != nil {
+	doc, err := loadUsablePreferences(root, path)
+	if err != nil && doc.Version != 1 {
 		return nil, ctx, preferenceLoadFailure{path: path, cause: err}
 	}
-	if err := validatePreferencesCommands(root, doc); err != nil {
-		return nil, ctx, preferenceLoadFailure{path: path, cause: invocationError(err)}
+	if err != nil {
+		warnPreferences(path, err)
 	}
 	resolved, _, err := resolvePreferences(root, doc, args)
 	if err != nil {
@@ -53,6 +56,45 @@ func preparePreferences(root *cobra.Command, args []string, ctx context.Context)
 func explainPreferences(root *cobra.Command, doc preferences.Document, args []string) (preferenceResolution, error) {
 	_, result, err := resolvePreferences(root, doc, args)
 	return result, err
+}
+
+// loadUsablePreferences is the file's preferences and what is wrong with it. With an error, a document of
+// version 1 is the file with every value pb does not take at its default; any other cannot be used.
+func loadUsablePreferences(root *cobra.Command, path string) (preferences.Document, error) {
+	doc, err := preferences.Load(path)
+	if doc.Version != 1 {
+		return doc, err
+	}
+	wrong := validatePreferencesCommands(root, doc)
+	if wrong == nil {
+		return doc, err
+	}
+	for name, shortcut := range doc.Shortcuts {
+		if validatePreferencesCommands(root, preferences.Document{Shortcuts: map[string]preferences.Shortcut{name: shortcut}}) != nil {
+			delete(doc.Shortcuts, name)
+			doc.TUI.Favorites = slices.DeleteFunc(doc.TUI.Favorites, func(v string) bool { return v == name })
+		}
+	}
+	for command, flags := range doc.Defaults {
+		if validatePreferencesCommands(root, preferences.Document{Defaults: map[string]map[string]string{command: flags}}) != nil {
+			delete(doc.Defaults, command)
+		}
+	}
+	return doc, cmp.Or(err, wrong)
+}
+
+var warnedPreferences sync.Map
+
+// warnPreferences says once for each file that pb goes on without a value it does not take.
+func warnPreferences(path string, err error) {
+	if _, warned := warnedPreferences.LoadOrStore(path, true); warned {
+		return
+	}
+	var invalid *preferences.InvalidError
+	if errors.As(err, &invalid) {
+		err = invalid.Unwrap()
+	}
+	config.Warn(fmt.Sprintf("%s: %v; the default is used for it. Run `pb config customize reset` to repair the file.", path, err))
 }
 
 func validatePreferencesCommands(root *cobra.Command, doc preferences.Document) error {
@@ -539,9 +581,8 @@ func preferenceRecoveryInvocation(root *cobra.Command, args []string) bool {
 		(args[i] == "auth" && i+1 < len(args) && args[i+1] == "login")
 }
 
-// preferenceSetupInvocation is a command that sets up or removes pb, or a service entry point those start (daemon,
-// __*). It runs without preferences it cannot load: a file a failed uninstall or an older build left must never block
-// a reinstall or a removal (2026-12-17, a Mac).
+// preferenceSetupInvocation is a command that sets up or removes pb, or a service entry point those start (daemon, __*).
+// It runs without preferences it cannot load, so a bad file never blocks a reinstall or a removal.
 func preferenceSetupInvocation(root *cobra.Command, args []string) bool {
 	i := preferenceCommandIndex(root, args)
 	return i >= 0 && (setupOperation(args[i]) || args[i] == "uninstall" || args[i] == "reset" || args[i] == "daemon" ||

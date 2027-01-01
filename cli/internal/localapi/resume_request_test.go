@@ -28,8 +28,8 @@ func TestResumeRequestNeedsNoCredentialOnlyForATerminal(t *testing.T) {
 	}
 }
 
-// F21-11: a NEW terminal opened while Paperboat is unreachable is an offline request with no credential. The daemon's
-// pending validator must pass it (a terminal is never "pending"), while a credential-less online terminal stays refused.
+// A NEW terminal opened while Paperboat is unreachable is an offline request with no credential. The daemon's pending
+// validator must pass it (a terminal is never "pending"), while a credential-less online terminal stays refused.
 func TestOfflineTerminalRequestPassesThePendingValidator(t *testing.T) {
 	now := time.Now()
 	offline := PeerStreamRequest{Workspace: "personal", Schema: PeerStreamSchemaV1, MachineID: "machine_1", EnvironmentID: "env_1", MachineGeneration: 1, Consumer: "terminal", OperationID: "op_1", Deadline: now.Add(time.Hour), MaximumBytes: 1 << 20, Offline: true}

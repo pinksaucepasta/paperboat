@@ -20,7 +20,7 @@ func TestDarwinPurgeSharedManualLifetime(t *testing.T) {
 			pages := manualPages(t, h.manDir)
 			foreign, link := filepath.Join(section, "pb-foreign.1"), filepath.Join(section, "pb-link.1")
 			// >= 32 bytes, so the page reaches the ownership-marker comparison in removeOwned: a shorter page
-			// is skipped on the short read alone and would not notice the marker check being dropped (M7).
+			// is skipped on the short read alone and would not notice the marker check being dropped.
 			foreignPage := "foreign manual from another program\n"
 			if err := os.WriteFile(foreign, []byte(foreignPage), 0o644); err != nil {
 				t.Fatal(err)

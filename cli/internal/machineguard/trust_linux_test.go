@@ -189,7 +189,7 @@ func TestLinuxUserTrustInstallsAndRemovesExactOwnedRoot(t *testing.T) {
 // without an NSS command and leaves the home directory untouched (the unprivileged test above covers the user path).
 func TestLinuxUserTrustIsSystemTrustForRoot(t *testing.T) {
 	if os.Geteuid() != 0 {
-		t.Skip("needs root; runs in tools/cli-root-tests.sh")
+		t.Skip("needs root; runs in cli/tools/root-tests.sh")
 	}
 	rootPEM := localRootPEM(t)
 	root, err := parseLocalTrustRoot(rootPEM)
@@ -468,9 +468,9 @@ func TestLinuxUserTrustInstallsTheActiveRootDespiteAnUnretirableOldEntry(t *test
 	}
 }
 
-// certutil -A writes the certificate and its trust apart: a write killed between them (dadape, 2026-11-26) left
-// Paperboat's own root without SSL trust under a pending receipt, and every later pass refused it. The next pass
-// finishes that install; a root without trust and without our pending receipt stays preserved.
+// certutil -A writes the certificate and its trust apart: a write killed between them left Paperboat's own root without
+// SSL trust under a pending receipt, and every later pass refused it. The next pass finishes that install; a root
+// without trust and without our pending receipt stays preserved.
 func TestLinuxUserTrustFinishesAnInstallCutOffBeforeItsTrust(t *testing.T) {
 	if os.Geteuid() == 0 {
 		t.Skip("browser trust refuses root by design; this runs in the unprivileged test step")

@@ -26,9 +26,8 @@ const (
 
 // checkWorkerHandover runs pb update's worker handover for a public tunnel and an engine tunnel while
 // the edge sends each a request every 50 ms on the carrier it holds the route on. Every request needs
-// an ingress decision for that carrier (Linux test VM prefix1, 2026-11-05: the next worker's attachment
-// withdrew the old carrier's decisions before the new carrier served the routes, and 20 tunnel and 16
-// tunnel requests failed for 4.6 s). After the run f.request is the new worker's.
+// an ingress decision for that carrier: the next worker's attachment must not withdraw the old carrier's
+// decisions before the new carrier serves the routes. After the run f.request is the new worker's.
 func checkWorkerHandover(t *testing.T, f *agentFixture, control *controlplane.EdgeService, tunnelRoute string) {
 	t.Helper()
 	both := []string{runtimewire.CapabilityEndpoints, runtimewire.CapabilityTunnelEndpoints}
@@ -99,8 +98,8 @@ func checkWorkerHandover(t *testing.T, f *agentFixture, control *controlplane.Ed
 
 	old := attach(f.request)
 	// Before readiness: the route is assigned to the edge on the carrier, so the edge gets the decision at once, without
-	// waiting for the host's readiness report (every holder serving, then the host's retry): india/anvit 2026-12-17 02:40Z served
-	// smooth-orange-station-4603 ~6 s after us-west-1 and refused visitors meanwhile.
+	// waiting for the host's readiness report (every holder serving, then the host's retry), during which it would refuse
+	// visitors.
 	serve(old, true)
 	if got, err := authorized(); err != nil || !got[leasedRoute][old.Binding.SessionID] || !got[tunnelRoute][old.Binding.SessionID] {
 		t.Fatalf("before readiness, the carrier of the edge serving the temporary tunnel is not authorized: %v, %v", got, err)

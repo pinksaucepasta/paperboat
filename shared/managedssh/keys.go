@@ -33,14 +33,14 @@ const (
 	CertificateSourceAddress = "127.0.0.0/8,::1/128"
 )
 
-// loopbackSourceSlots is how many source addresses the bridge spreads users over: macOS routes only aliased 127/8
-// addresses, so its machine guard aliases each of LoopbackSources.
+// loopbackSourceSlots is how many source addresses the bridge spreads users over: macOS binds no unconfigured
+// 127/8 address, so there the machine guard's PF rules give a connection its source.
 const loopbackSourceSlots = 64
 
 // LoopbackSource is the IPv4 address the host's bridge connects to sshd from for one user (account ID). OpenSSH 9.8+
 // PerSourcePenalties throttle a source address after failed logins; with one source per user, one user's failures
 // never lock the others out of the machine's sshd. One /24 per slot keeps users apart even under
-// PerSourceNetBlockSize 24. Users whose hashes collide share a slot (as all shared 127.0.0.1 before).
+// PerSourceNetBlockSize 24. Users whose hashes collide share a slot.
 func LoopbackSource(accountID string) netip.Addr {
 	sum := sha256.Sum256([]byte(accountID))
 	return netip.AddrFrom4([4]byte{127, 0, sum[0] % loopbackSourceSlots, 200})

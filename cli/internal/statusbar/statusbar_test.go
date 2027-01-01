@@ -119,7 +119,7 @@ func TestLayoutAnchorsIdentityActivityAndConnection(t *testing.T) {
 
 func TestTransportIndicatorIsAlwaysLast(t *testing.T) {
 	bar, _ := newTestBar(t, ModeAuto, "xterm-256color", 80, 24, true, time.Second)
-	bar.layout = Layout{Left: []string{"project"}, Center: []string{}, Right: []string{"connection"}}
+	bar.layout = Layout{Left: []string{"computer"}, Center: []string{}, Right: []string{"connection"}}
 	bar.SetIdentity("demo", "default")
 	bar.SetConnection("connected")
 
@@ -147,7 +147,7 @@ func TestTransportIndicatorIsAlwaysLast(t *testing.T) {
 
 func TestDebugVersionIsSessionScopedAndPrecedesTransport(t *testing.T) {
 	bar, _ := newTestBar(t, ModeAuto, "xterm-256color", 96, 24, true, time.Second)
-	bar.layout = Layout{Left: []string{"project"}, Center: []string{}, Right: []string{"connection"}}
+	bar.layout = Layout{Left: []string{"computer"}, Center: []string{}, Right: []string{"connection"}}
 	bar.SetIdentity("win-target", "shell-1")
 	bar.SetConnection("connected")
 	if line := bar.Render(96); strings.Contains(line, "pb ") {
@@ -161,28 +161,26 @@ func TestDebugVersionIsSessionScopedAndPrecedesTransport(t *testing.T) {
 	}
 }
 
-func TestLayoutUsesConfiguredRegionsAndAccountWidgets(t *testing.T) {
+func TestLayoutUsesConfiguredRegions(t *testing.T) {
 	bar, _ := newTestBar(t, ModeAuto, "xterm-256color", 96, 24, true, time.Second)
 	bar.layout = Layout{
-		Left:   []string{"credits", "project"},
-		Center: []string{"storage", "activity"},
-		Right:  []string{"config_sync", "connection"},
+		Left:   []string{"terminal", "computer"},
+		Center: []string{"activity"},
+		Right:  []string{"connection"},
 	}
 	bar.SetIdentity("demo", "default")
 	bar.SetConnection("connected")
-	bar.SetUsage("100", "12 GB")
-	bar.SetConfigSync("healthy")
 	bar.Loading("Uploading image")
 	bar.mu.Lock()
 	line := bar.layoutLocked(96)
 	bar.mu.Unlock()
-	if !strings.HasPrefix(line, "credits 100  demo") {
+	if !strings.HasPrefix(line, "default  demo") {
 		t.Fatalf("left layout = %q", line)
 	}
-	if !strings.Contains(line, "storage 12 GB") || !strings.Contains(line, "| Uploading image") {
+	if !strings.Contains(line, "| Uploading image") {
 		t.Fatalf("center layout = %q", line)
 	}
-	if !strings.HasSuffix(line, "sync healthy  connected") {
+	if !strings.HasSuffix(line, "connected") {
 		t.Fatalf("right layout = %q", line)
 	}
 	if got := ansi.StringWidth(line); got != 96 {
@@ -190,14 +188,13 @@ func TestLayoutUsesConfiguredRegionsAndAccountWidgets(t *testing.T) {
 	}
 }
 
-func TestResponsiveLayoutKeepsConnectionAndDropsUsageFirst(t *testing.T) {
+func TestResponsiveLayoutKeepsConnectionOnANarrowScreen(t *testing.T) {
 	bar, _ := newTestBar(t, ModeAuto, "xterm-256color", 30, 24, true, time.Second)
-	bar.layout = Layout{Left: []string{"project", "session"}, Center: []string{"activity"}, Right: []string{"storage", "credits", "connection"}}
+	bar.layout = Layout{Left: []string{"computer", "terminal"}, Center: []string{"activity"}, Right: []string{"connection"}}
 	bar.SetIdentity("long-project", "default")
-	bar.SetUsage("1000", "999 GB")
 	bar.SetConnection("reconnecting")
 	line := bar.Render(30)
-	if !strings.Contains(line, "reconnecting") || strings.Contains(line, "storage") || strings.Contains(line, "credits") {
+	if !strings.Contains(line, "reconnecting") || strings.Contains(line, "default") {
 		t.Fatalf("responsive layout = %q", line)
 	}
 	if ansi.StringWidth(line) != 30 {
@@ -265,7 +262,7 @@ func TestFullscreenShowKeepsReservedRow(t *testing.T) {
 	}
 }
 
-func TestThemePrivacyAndSemanticColors(t *testing.T) {
+func TestThemeAndSemanticColors(t *testing.T) {
 	t.Setenv("NO_COLOR", "")
 	input, _, _ := os.Pipe()
 	reader, output, _ := os.Pipe()
@@ -273,16 +270,12 @@ func TestThemePrivacyAndSemanticColors(t *testing.T) {
 	defer reader.Close()
 	defer output.Close()
 	bar := New(Options{
-		Mode: ModeAuto, Theme: "dark", Privacy: true, Colors: Colors{Accent: "#00ff88"}, Term: "xterm", Input: input, Output: output,
+		Mode: ModeAuto, Theme: "dark", Colors: Colors{Accent: "#00ff88"}, Term: "xterm", Input: input, Output: output,
 		IsTerminal: func(int) bool { return true }, GetSize: func(int) (int, int, error) { return 80, 24, nil },
 	})
-	bar.SetIdentity("secret-project", "secret-session")
-	bar.SetUsage("100", "12 GB")
+	bar.SetIdentity("project", "session")
 	bar.SetConnection("connected")
 	line := bar.Render(80)
-	if strings.Contains(line, "secret") || strings.Contains(line, "credits") || strings.Contains(line, "storage") {
-		t.Fatalf("privacy leaked data: %q", line)
-	}
 	if !strings.Contains(line, "\x1b[") || ansi.StringWidth(line) != 80 {
 		t.Fatalf("themed line = %q width=%d", line, ansi.StringWidth(line))
 	}
@@ -306,8 +299,8 @@ func TestTerminalTitleIsPushedAndRestored(t *testing.T) {
 	}
 }
 
-// X-25: a screen checkpoint that enters the alternate screen must not be written under the bar's scroll margin: its last
-// CRLF would scroll the first row away on a terminal that keeps the margin across the switch (seen through ConPTY).
+// A screen checkpoint that enters the alternate screen must not be written under the bar's scroll margin: its last CRLF
+// would scroll the first row away on a terminal that keeps the margin across the switch (seen through ConPTY).
 func TestScrollMarginIsClearedBeforeTheChunkThatEntersTheAlternateScreen(t *testing.T) {
 	t.Setenv("TERM_PROGRAM", "")
 	input, _, _ := os.Pipe()
@@ -319,7 +312,8 @@ func TestScrollMarginIsClearedBeforeTheChunkThatEntersTheAlternateScreen(t *test
 		IsTerminal: func(int) bool { return true }, GetSize: func(int) (int, int, error) { return 80, 24, nil },
 	})
 	_, _ = bar.Write([]byte("main row\r\n"))
-	_, _ = bar.Write([]byte("\x1b[?1049h\x1b[HALT_ROW\r\nrow2"))
+	_, _ = bar.Write([]byte("\x1b[?10")) // split between two reads
+	_, _ = bar.Write([]byte("49h\x1b[HALT_ROW\r\nrow2"))
 	_ = bar.Close()
 	_ = output.Close()
 	raw, _ := io.ReadAll(reader)
@@ -328,8 +322,8 @@ func TestScrollMarginIsClearedBeforeTheChunkThatEntersTheAlternateScreen(t *test
 	if enter < 0 || clear < 0 || strings.Index(text, "main row") > clear {
 		t.Fatalf("no margin reset between the main row and the alternate-screen chunk: %q", text)
 	}
-	// ESC[r homes the cursor and the terminal saves the cursor at ?1049h: the reset must be wrapped in a cursor save/restore, or the
-	// shell prompt comes back on row 1 after vim (X-24, found in a real Terminal.app window)
+	// ESC[r homes the cursor and the terminal saves the cursor at ?1049h: the reset must be wrapped in a cursor
+	// save/restore, or the shell prompt comes back on row 1 after vim.
 	if !strings.HasPrefix(text[clear:enter], "\x1b[r\x1b[u") || !strings.HasSuffix(text[:clear], "\x1b[s") {
 		t.Fatalf("margin reset before the alternate screen is not wrapped in a cursor save/restore: %q", text[:enter])
 	}
@@ -371,7 +365,7 @@ func TestWriteDefersRedrawUntilSplitANSICompletes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := strings.Count(string(raw), "\x1b[3;1H"); got != 3 { // initial draw, reset redraw, cleanup
+	if got := strings.Count(string(raw), "\x1b[3;1H"); got != 4 { // initial draw, erase before the clear, reset redraw, cleanup
 		t.Fatalf("bottom-row operations = %d, raw=%q", got, raw)
 	}
 	if !strings.Contains(string(raw), "\x1b[2Jhello") {
@@ -508,7 +502,7 @@ func TestAppleTerminalSavesTheCursorWithDECSCAndDefersToTheRemotesSave(t *testin
 	}
 }
 
-// X-24: Terminal.app scrolls the screen one line at the alternate-screen swap when the bar filled the last column.
+// Terminal.app scrolls the screen one line at the alternate-screen swap when the bar filled the last column.
 func TestAppleTerminalBarLeavesTheLastColumnFree(t *testing.T) {
 	for program, want := range map[string]int{"Apple_Terminal": 39, "iTerm.app": 40} {
 		t.Run(program, func(t *testing.T) {
@@ -740,7 +734,7 @@ func BenchmarkWritePlainRemoteOutput(b *testing.B) {
 		b.Fatal(err)
 	}
 	defer input.Close()
-	bar := New(Options{Mode: "on", Term: "xterm-256color", Input: input, Output: output, IsTerminal: func(int) bool { return true }, GetSize: func(int) (int, int, error) { return 120, 40, nil }})
+	bar := New(Options{Mode: ModeAuto, Term: "xterm-256color", Input: input, Output: output, IsTerminal: func(int) bool { return true }, GetSize: func(int) (int, int, error) { return 120, 40, nil }})
 	defer bar.Close()
 	payload := []byte("terminal output without control sequences\r\n")
 	b.ReportAllocs()
@@ -764,7 +758,7 @@ func BenchmarkWriteANSIRemoteOutput(b *testing.B) {
 		b.Fatal(err)
 	}
 	defer input.Close()
-	bar := New(Options{Mode: "on", Term: "xterm-256color", Input: input, Output: output, IsTerminal: func(int) bool { return true }, GetSize: func(int) (int, int, error) { return 120, 40, nil }})
+	bar := New(Options{Mode: ModeAuto, Term: "xterm-256color", Input: input, Output: output, IsTerminal: func(int) bool { return true }, GetSize: func(int) (int, int, error) { return 120, 40, nil }})
 	defer bar.Close()
 	payload := []byte("\x1b[38;5;42mcolored terminal output\x1b[0m\r\n")
 	b.ReportAllocs()
@@ -825,8 +819,8 @@ func TestTerminalNameWindowsHasNoTERM(t *testing.T) {
 	}
 }
 
-// X-24 in a real GUI terminal: vim hid the whole bar, REC with it. While the session is recorded the bar keeps its row in
-// full-screen applications, whether the recording began before or inside them.
+// While the session is recorded the bar keeps its row in full-screen applications, whether the recording began before
+// or inside them.
 func TestRecordingKeepsTheBarInFullscreenApplications(t *testing.T) {
 	bar, _ := newTestBar(t, ModeAuto, "xterm-256color", 80, 24, true, time.Second)
 	bar.SetRecording(true)
@@ -851,8 +845,8 @@ func TestRecordingKeepsTheBarInFullscreenApplications(t *testing.T) {
 	}
 }
 
-// X-24 in a real GUI terminal: after the window grew, the bar row of the old height stayed in the middle of the screen
-// ("connecting" above the prompt). The next draw erases it before painting the bar on the new last row.
+// After the window grew, the next draw erases the bar row of the old height before painting the bar on the new last
+// row.
 func TestTallerWindowErasesTheOldBarRow(t *testing.T) {
 	input, _, _ := os.Pipe()
 	reader, output, _ := os.Pipe()
@@ -878,8 +872,8 @@ func TestTallerWindowErasesTheOldBarRow(t *testing.T) {
 	}
 }
 
-// X-24 in gnome-terminal against a macOS target: vim's clear (ESC[2J) arrived in a chunk that ended inside the next escape
-// sequence, the erase was forgotten and the bar (REC with it) stayed blank until the window was resized.
+// A clear (ESC[2J) in a chunk that ends inside the next escape sequence must not be forgotten, or the bar stays blank
+// until the window is resized.
 func TestEraseInAChunkEndingMidSequenceStillRepaintsTheBar(t *testing.T) {
 	bar, reader := newTestBar(t, ModeAuto, "xterm-256color", 98, 28, true, time.Second)
 	bar.SetIdentity("rx24c-m", "s")
@@ -934,7 +928,7 @@ type pipeReader struct {
 
 var pipeReaders sync.Map // *os.File -> *pipeReader
 
-// X-24 in Terminal.app: the bar was reverse video only, so under vim it took vim's colours (a green or blue REC bar).
+// The bar sets its own colours: reverse video alone would take the application's colours under vim.
 func TestBarStartsFromDefaultColoursAndRestoresTheApplications(t *testing.T) {
 	bar, _ := newTestBar(t, ModeAuto, "xterm-256color", 80, 24, true, time.Second)
 	bar.SetIdentity("demo", "default")
@@ -947,9 +941,8 @@ func TestBarStartsFromDefaultColoursAndRestoresTheApplications(t *testing.T) {
 	}
 }
 
-// X-24 in gnome-terminal: after the window was resized inside vim, a stale copy of the bar row stood in the middle of the main
-// screen (VTE re-flows the main screen it keeps while the application owns the alternate one). The bar row is erased from the
-// main screen before the alternate screen is entered, and painted again on the screen shown, in every full-screen mode.
+// VTE re-flows the main screen it keeps while the application owns the alternate one, so the bar row is erased from the
+// main screen before the alternate screen is entered, and painted again on the screen shown.
 func TestBarRowLeavesTheMainScreenBeforeTheAlternateScreenIsEntered(t *testing.T) {
 	for name, configure := range map[string]func(*Bar){
 		"hide":      func(b *Bar) { b.fullscreen = FullscreenHide },
@@ -981,9 +974,9 @@ func TestBarRowLeavesTheMainScreenBeforeTheAlternateScreenIsEntered(t *testing.T
 	}
 }
 
-// X-24 in gnome-terminal: VTE pushes a cleared screen into its scrollback, the bar row with it, and pulls the row back into view
-// when the window grows, so a stale bar stood in the middle of the screen after a resize inside vim. Every clear of the main
-// screen (the remote's, the attach's, the exit's) and of a visible alternate screen erases the bar row first.
+// VTE pushes a cleared screen into its scrollback, the bar row with it, and pulls the row back when the window grows.
+// Every clear of the main screen (the remote's, the attach's, the exit's) and of a visible alternate screen erases the
+// bar row first.
 func TestBarRowIsErasedBeforeAClearOfTheMainScreen(t *testing.T) {
 	row := "\x1b[24;1H\x1b[2K"
 	t.Run("remote clear", func(t *testing.T) {
@@ -991,7 +984,8 @@ func TestBarRowIsErasedBeforeAClearOfTheMainScreen(t *testing.T) {
 		bar.RemoteSize()
 		time.Sleep(200 * time.Millisecond)
 		readPipe(reader)
-		_, _ = bar.Write([]byte("\x1b[H\x1b[2Jprompt"))
+		_, _ = bar.Write([]byte("\x1b[H\x1b[2")) // split between two reads
+		_, _ = bar.Write([]byte("Jprompt"))
 		time.Sleep(300 * time.Millisecond)
 		out := readPipe(reader)
 		erase, clear := strings.Index(out, row), strings.Index(out, "\x1b[2J")
@@ -1038,8 +1032,8 @@ func TestBarRowIsErasedBeforeAClearOfTheMainScreen(t *testing.T) {
 	})
 }
 
-// X-24: a taller window inside vim (recorded session, the bar keeps its row) left a blank row in vim's screen: the old bar row was
-// erased after vim had repainted it. Nothing is erased on the alternate screen; the main screen's row went before it was entered.
+// A taller window inside vim (recorded session) erases nothing on the alternate screen: the main screen's bar row went
+// before it was entered.
 func TestTallerWindowInsideAFullscreenApplicationErasesNothingOnTheAlternateScreen(t *testing.T) {
 	rows := 24
 	input, _, _ := os.Pipe()
@@ -1062,5 +1056,16 @@ func TestTallerWindowInsideAFullscreenApplicationErasesNothingOnTheAlternateScre
 	_ = bar.Close()
 	if strings.Contains(out, "\x1b[24;1H\x1b[2K") || !strings.Contains(out, "\x1b[30;1H\x1b[2K") {
 		t.Fatalf("old bar row erased on the alternate screen, or the new row not painted: %q", out)
+	}
+}
+
+func TestEveryThemeLooksDifferent(t *testing.T) {
+	seen := map[string]string{}
+	for _, theme := range []string{ThemeTerminal, "dark", ThemeLight} {
+		style, _ := (&Bar{theme: theme}).barStyleLocked()
+		if other, ok := seen[style]; ok {
+			t.Fatalf("theme %s looks like %s", theme, other)
+		}
+		seen[style] = theme
 	}
 }

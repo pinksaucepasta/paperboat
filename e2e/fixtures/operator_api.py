@@ -1,6 +1,6 @@
 """The operator API of the configured test environment, for the row that sets the client update floor
-(G-64; F14-07). Ported from the deleted device-smoke update_floor.py's Operator and region_drain.Operator:
-the credential file (email, password, authenticator key on lines 1-3, mode 600, never printed) signs in
+(G-64; F14-07).
+The credential file (email, password, authenticator key on lines 1-3, mode 600, never printed) signs in
 here, in the cell process on the controller; the password never crosses a command line. The API origin is
 the run's configured one (`config.api_url()`), never a name of its own.
 """
@@ -31,8 +31,7 @@ def totp(secret, offset=0, now=None):
 
 def credential_path():
     """The operator credential file: $E2E_OPERATOR_CRED / SMOKE_OPERATOR_CRED, else the smoke default."""
-    return Path(config.setting('E2E_OPERATOR_CRED', 'SMOKE_OPERATOR_CRED',
-                               default='~/.config/paperboat-dev/operator-cred')).expanduser()
+    return Path(config.setting('E2E_OPERATOR_CRED')).expanduser()
 
 
 class Refused(Exception):
@@ -85,8 +84,9 @@ class Operator:
             raise V.SetupError('the operator needs a second factor: put the authenticator key on line 3 of the '
                                f'credential file {self.cred} (mfa state: {data["data"].get("mfa")})')
         for offset in (0, 1):  # a code works once per 30 s step: the next step's code is also accepted
-            status, _ = self.call('POST', '/v1/operator/mfa/verify', {'code': totp(secret, offset)}, reason='golden update floor')
+            status, data = self.call('POST', '/v1/operator/mfa/verify', {'code': totp(secret, offset)}, reason='golden update floor')
             if status == 200:
+                self.csrf = data['data']['csrf_token']
                 return
         raise Refused('operator second factor', status)
 

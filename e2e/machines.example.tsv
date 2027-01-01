@@ -1,0 +1,11 @@
+# The machines the e2e suite may use. Copy this file to e2e/machines.tsv (git ignores it) or point E2E_MACHINES at yours.
+#
+# WARNING: the suite INSTALLS AND REMOVES PAPERBOAT on every machine listed here, creates users, cuts networks and
+# reboots the ones marked `reboot`. List only test machines you can reinstall, never one you work on.
+#
+# name   ssh-alias (from ~/.ssh/config or user@host)   linux|macos|windows   [reboot: comes back after a reboot]
+linux-1    test-linux-1    linux
+linux-2    test-linux-2    linux
+linux-3    test-linux-3    linux   reboot
+mac-1      test-mac        macos
+windows-1  test-windows    windows

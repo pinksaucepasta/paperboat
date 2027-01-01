@@ -40,8 +40,10 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntimecmd"
 	"github.com/pinksaucepasta/paperboat/cli/internal/localapi"
+	"github.com/pinksaucepasta/paperboat/cli/internal/managedssh"
 	"github.com/pinksaucepasta/paperboat/cli/internal/resolver"
 	"github.com/pinksaucepasta/paperboat/cli/internal/windows/elevation"
+	"github.com/pinksaucepasta/paperboat/shared/dnscap"
 	"github.com/pinksaucepasta/paperboat/shared/httptransport"
 	"github.com/pinksaucepasta/paperboat/shared/reporting"
 	"github.com/pinksaucepasta/paperboat/shared/safego"
@@ -52,6 +54,9 @@ import (
 )
 
 func main() {
+	if err := statedir.StartAsLoginUser(); err != nil {
+		os.Exit(reportLoginUserFailure(os.Args[1:], err, os.Stdout, os.Stderr))
+	}
 	if err := enforceOperatorGate(os.Args[1:]); err != nil {
 		os.Exit(reportLoginUserFailure(os.Args[1:], err, os.Stdout, os.Stderr))
 	}
@@ -60,6 +65,7 @@ func main() {
 	if err := becomeLoginUserUnlessAdmin(os.Args[1:]); err != nil {
 		os.Exit(reportLoginUserFailure(os.Args[1:], err, os.Stdout, os.Stderr))
 	}
+	dnscap.Install()                                                 // a dead first DNS server costs one lookup, not every one
 	httptransport.UseForDefaultTransport()                           // plain clients (sign-in among them) use the OS proxy and PAC too
 	httptransport.SetRouteSource(routeSource(statedir.Privileged())) // pb, the daemon and its workers are all this binary
 	startCPUProfile()
@@ -100,6 +106,7 @@ func mainExit() (exitCode int) {
 	}()
 	dnsfile.Open(localapi.DNSFile())
 	errorreport.UseCommand(os.Args[1:])
+	errorreport.UseServerAccess(errorreport.ServerAccess{Sign: signReport})
 	reporter := errorreport.FromEnvironment()
 	restoreReporter := errorreport.Install(reporter)
 	defer restoreReporter()
@@ -125,7 +132,7 @@ func mainExit() (exitCode int) {
 				fmt.Fprintf(os.Stderr, "pb: Paperboat stopped unexpectedly. Retry; if this continues, contact support with reference %s.\n", supportref.FromContext(ctx))
 			}
 			// Root host-service steps keep diagnostics in memory only, so stderr (their caller's terminal and failure
-			// record) is the one place the panic site survives (a revoked machine's install inventory, 2026-11-26).
+			// record) is the one place the panic site survives.
 			writePanicDetail(os.Stderr, failure, debug.Stack())
 			exitCode = 1
 		}
@@ -283,7 +290,7 @@ func runWithInput(ctx context.Context, args []string, stdin io.Reader, stdout, s
 		outcome = "rejected"
 	}
 	diagnosticReference := ""
-	setupFault := errorreport.Fault{}
+	setupFault, observed := errorreport.Fault{}, errorreport.Fault{}
 	refusedRecording := false // a normal state with its own next step: nothing to report or refer to
 	if remote, ok := failure.owner.(*localapi.RemoteError); ok {
 		refusedRecording = recordingRefusals[remote.Code] != ""
@@ -294,18 +301,20 @@ func runWithInput(ctx context.Context, args []string, stdin io.Reader, stdout, s
 			faultCtx = supportref.WithContext(ctx, failure.supportReference)
 		}
 		if failure.kind == commandUnexpected {
-			diagnosticReference = reporter.CaptureFailure(faultCtx, processComponent(args), operation, "command", "unexpected_cli_failure", err).SupportReference
+			observed = reporter.CaptureFailure(faultCtx, processComponent(args), operation, "command", "unexpected_cli_failure", err)
+			diagnosticReference = observed.SupportReference
 			if directory, dirErr := processDiagnosticsDirectory(ctx, executed); dirErr == nil {
 				_ = recordUnexpectedFailureCause(directory, operation, diagnosticReference, err)
 			}
 		} else if capturesSetupFailure(failure.kind, operation, failure.owner) {
 			setupFault = reporter.CaptureSetupFailure(faultCtx, processComponent(args), operation, "command", "command_failed", err)
-			diagnosticReference = setupFault.SupportReference
+			observed, diagnosticReference = setupFault, setupFault.SupportReference
 			if directory, dirErr := processDiagnosticsDirectory(ctx, executed); dirErr == nil {
 				_ = recordSetupFailure(directory, setupFault, time.Now())
 			}
 		} else if failure.kind == commandOperational || failure.kind == commandDeadline || failure.kind == commandRejected {
-			diagnosticReference = reporter.ObserveFailure(faultCtx, processComponent(args), operation, "command", "command_failed", err).SupportReference
+			observed = reporter.ObserveFailure(faultCtx, processComponent(args), operation, "command", "command_failed", err)
+			diagnosticReference = observed.SupportReference
 		}
 	}
 
@@ -358,6 +367,7 @@ func runWithInput(ctx context.Context, args []string, stdin io.Reader, stdout, s
 		return 2
 	}
 	if failure.kind == commandNativeExit {
+		observeSSHFailure(ctx, reporter, processComponent(args), operation, err)
 		if exit, ok := failure.owner.(interface{ ExitCode() int }); ok {
 			if _, ok := failure.owner.(jsonFailureExitCodeError); ok && jsonOutput {
 				_ = writeCLIJSONError(stdout, err)
@@ -376,12 +386,15 @@ func runWithInput(ctx context.Context, args []string, stdin io.Reader, stdout, s
 	}
 	cause, causeShown := failureCause(failure.kind, operation, internalCommand(executed), err)
 	if jsonOutput {
-		_ = writeCLIJSONErrorWithReference(stdout, err, diagnosticReference, cause)
+		_ = writeCLIJSONErrorWithReference(stdout, err, diagnosticReference, cause, func(message string) string { return withOlderServer(executed, message, err) })
 		return code
 	}
 	if message := commandFailureMessage(err, failure); message != "" {
 		// failure.supportReference is set only when a remote answer carried the reference.
-		message = withGenericCause(message, setupFault)
+		message = withOlderServer(executed, withGenericCause(message, setupFault), err)
+		if !supportNeeded(failure, observed) {
+			diagnosticReference = ""
+		}
 		fmt.Fprintln(stderr, cliout.Paint(cliout.Color(stderr), "1", "pb:"), commandhint.Rewrite(withSupportReference(message, diagnosticReference, supportref.Valid(failure.supportReference))))
 		if cause != "" && !causeShown {
 			fmt.Fprintln(stderr, "pb: cause:", commandhint.Rewrite(cause))
@@ -403,7 +416,11 @@ In scripts, use the commands below with --json: they never open a menu or ask a 
 pb 3000 shares that port with a link that ends by itself (short for pb tunnel 3000).
 pb COMMAND --help explains a command; add --json for a structured version.
 Shortcuts and command defaults come from your settings (pb config); flags you type always win and
---no-customization ignores them.`,
+--no-customization ignores them.
+
+Exit status is 0 on success, 1 when a command fails, 2 for wrong use and 130 when cancelled.
+pb exec and the ssh tools return the remote command's exit status instead; pb doctor and pb wait
+have their own statuses, named in their help.`,
 		Example: "  pb                            open home\n  pb ls                         your machines and whether they are online\n  pb connect studio             a terminal on studio\n  pb 3000                       a link to port 3000 on this computer\n  pb send photo.jpg --to studio\n  pb exec studio -- uptime\n  pb doctor                     what is wrong and how to fix it",
 		Args: commandArgs(func(command *cobra.Command, args []string) error {
 			if command.ArgsLenAtDash() == 1 && len(args) >= 2 {
@@ -542,7 +559,7 @@ Shortcuts and command defaults come from your settings (pb config); flags you ty
 	execCommand.Flags().Bool("json", false, "emit paperboat.exec-event/v1 JSON Lines")
 	execCommand.Flags().Bool("record", false, "record this run (output only, never input)")
 	root.AddCommand(execCommand)
-	sshCommand := &cobra.Command{Use: "ssh [user@]<machine> [-- <OpenSSH arguments...>]", Short: "Connect to a machine with OpenSSH", Long: "Connect to a machine with OpenSSH over Paperboat.\n\nForwarding follows the machine's sshd: port and agent forwarding work as it allows; pb never requests X11 and does not strip -X/-Y. Windows machines cannot forward an agent (a Microsoft OpenSSH limitation); port forwarding works there.\n\nOn Windows, Git for Windows' own ssh cannot use the Paperboat agent, so pb install points Git at the built-in OpenSSH, unless you chose an ssh program for Git yourself. If you install Git later, run pb install again; pb ssh doctor says when that applies.\n\nOn Windows, `pb ssh <machine> -- <ssh options> ...` run from a PowerShell pipeline or background job can hang after the command finishes (a Win32-OpenSSH issue: ssh.exe waits on an open input pipe). Run it from cmd with `<NUL`, or from an interactive console.", Args: commandArgs(cobra.ArbitraryArgs), RunE: actionSSH}
+	sshCommand := &cobra.Command{Use: "ssh [user@]<machine> [-- <OpenSSH arguments...>]", Short: "Connect to a machine with OpenSSH", Long: "Connect to a machine with OpenSSH over Paperboat.\n\nForwarding follows the machine's sshd: port and agent forwarding work as it allows; pb never requests X11 and does not strip -X/-Y. Windows machines cannot forward an agent (a Microsoft OpenSSH limitation); port forwarding works there.\n\nOn Windows, pb install sets up Git (core.sshCommand) so that clone, pull and push over ssh reach your machines; other addresses still use Git's own ssh. An ssh program you chose for Git yourself is left alone. If you install Git later, run pb install again; pb ssh doctor says when that applies.\n\nOn Windows, `pb ssh <machine> -- <ssh options> ...` run from a PowerShell pipeline or background job can hang after the command finishes (a Win32-OpenSSH issue: ssh.exe waits on an open input pipe). Run it from cmd with `<NUL`, or from an interactive console.", Args: commandArgs(cobra.ArbitraryArgs), RunE: actionSSH}
 	sshCommand.Flags().String("user", "", "remote operating-system user")
 	sshTrustHost := &cobra.Command{Use: "trust-host <machine>", Short: "Approve a changed SSH host identity", Args: commandArgs(cobra.ExactArgs(1)), RunE: actionSSHTrustHost}
 	sshTrustHost.Flags().String("fingerprint", "", "exact pending SHA256 fingerprint to trust (required outside a terminal and with --json)")
@@ -559,7 +576,9 @@ Shortcuts and command defaults come from your settings (pb config); flags you ty
 	sshProxyCommand.Flags().String("host", "", "")
 	sshProxyCommand.Flags().String("port", "", "")
 	sshProxyCommand.Flags().String("user", "", "")
+	sshProxyCommand.Flags().Bool("service", false, "")
 	root.AddCommand(sshProxyCommand)
+	root.AddCommand(&cobra.Command{Use: gitSSHCommand, Hidden: true, DisableFlagParsing: true, RunE: actionGitSSH})
 	sshCertificateCommand := &cobra.Command{Use: "__ssh-certificate", Hidden: true, Args: commandArgs(cobra.NoArgs), RunE: actionSSHCertificate}
 	sshCertificateCommand.Flags().String("host", "", "")
 	root.AddCommand(sshCertificateCommand)
@@ -567,6 +586,7 @@ Shortcuts and command defaults come from your settings (pb config); flags you ty
 	sshKnownHostsCommand.Flags().String("host", "", "")
 	sshKnownHostsCommand.Flags().String("port", "", "")
 	sshKnownHostsCommand.Flags().String("key", "", "")
+	sshKnownHostsCommand.Flags().Bool("service", false, "")
 	root.AddCommand(sshKnownHostsCommand)
 	root.AddCommand(trayFeedCommand())
 	root.AddCommand(pushHeldFilesCommand())
@@ -755,7 +775,7 @@ func addSendManagementCommands(root *cobra.Command) {
 		if jsonOutput {
 			return json.NewEncoder(command.OutOrStdout()).Encode(map[string]any{"schema_version": "1.0", "ok": true, "data": manifest})
 		}
-		fmt.Fprintf(command.OutOrStdout(), "%s  %s  %s -> %s\n", manifest.TransferID, manifest.State, manifest.SourceMachineID, manifest.DestinationMachineID)
+		fmt.Fprintf(command.OutOrStdout(), "%s  %s  from %s to %s\n", manifest.TransferID, manifest.State, manifest.SourceMachineID, manifest.DestinationMachineID)
 		return nil
 	}}
 	cancelTransfer := &cobra.Command{Use: "cancel <id>", Short: "Take back a waiting send, or with --on cancel a file transfer batch", Args: commandArgs(cobra.ExactArgs(1)), RunE: func(command *cobra.Command, args []string) error {
@@ -777,7 +797,7 @@ func addSendManagementCommands(root *cobra.Command) {
 		fmt.Fprintf(command.OutOrStdout(), "%s: canceled\n", args[0])
 		return nil
 	}}
-	list := &cobra.Command{Use: "list", Short: "List sends that wait for a machine or phone, or with --on the file transfers to one", Args: commandArgs(cobra.NoArgs), RunE: func(command *cobra.Command, args []string) error {
+	list := &cobra.Command{Use: "list", Short: "List sends that wait for a machine or app, or with --on the file transfers to one", Args: commandArgs(cobra.NoArgs), RunE: func(command *cobra.Command, args []string) error {
 		if isWaitingSend(command) {
 			for _, flag := range []string{"session", "limit", "offset", "q", "state"} {
 				if command.Flags().Changed(flag) {
@@ -805,10 +825,7 @@ func addSendManagementCommands(root *cobra.Command) {
 			return json.NewEncoder(command.OutOrStdout()).Encode(map[string]any{"schema_version": "1.0", "ok": true, "data": page})
 		}
 		writer := tabwriter.NewWriter(command.OutOrStdout(), 0, 4, 2, ' ', 0)
-		fmt.Fprintln(writer, "TRANSFER\tSTATE\tFILE\tDESTINATION")
-		for _, item := range page.Items {
-			fmt.Fprintf(writer, "%s\t%s\t%s\t%s\n", item.TransferID, item.State, item.Basename, item.DestinationMachineID)
-		}
+		writeTransfers(writer, page.Items)
 		if err := writer.Flush(); err != nil {
 			return err
 		}
@@ -839,6 +856,23 @@ func addSendManagementCommands(root *cobra.Command) {
 		command.Flags().Bool("json", false, "print JSON")
 	}
 	root.AddCommand(destination, list, status, cancelTransfer)
+}
+
+// writeTransfers names who sent the files only where that is known: in this computer's own Inbox.
+func writeTransfers(w io.Writer, items []filetransfer.Manifest) {
+	named := slices.ContainsFunc(items, func(item filetransfer.Manifest) bool { return item.Sender != "" })
+	header := "TRANSFER\tSTATE\tFILE\tDESTINATION"
+	if named {
+		header += "\tFROM"
+	}
+	fmt.Fprintln(w, header)
+	for _, item := range items {
+		fmt.Fprintf(w, "%s\t%s\t%s\t%s", item.TransferID, item.State, item.Basename, item.DestinationMachineID)
+		if named {
+			fmt.Fprint(w, "\t"+item.Sender)
+		}
+		fmt.Fprintln(w)
+	}
 }
 
 func transferClientForCommand(cobraCommand *cobra.Command, args []string) (transferHistory, api.UserMachine, io.Closer, error) {
@@ -972,7 +1006,7 @@ func openNativeFileTransfer(ctx context.Context, local *localapi.Client, machine
 	return client, lease, nil
 }
 
-// automaticTransferLimits bounds an Automatic send before any network call (PLAN 3b, File transfer modes): one
+// automaticTransferLimits bounds an Automatic send before any network call: one
 // send totals at most 2,000,000,000 bytes, every file of it included.
 var automaticTransferLimits = filetransfer.Limits{MaxFileBytes: api.AutomaticTransferLimit, MaxBatchFiles: filetransfer.DefaultMaxBatchFiles, MaxBatchBytes: api.AutomaticTransferLimit}
 
@@ -999,15 +1033,24 @@ func subcommandOwnsVersionFlag(root *cobra.Command, args []string) bool {
 	return err == nil && target != root && target.LocalNonPersistentFlags().Lookup("version") != nil
 }
 
+// observeSSHFailure records ssh's own failure, not the exit status of what ran over it.
+func observeSSHFailure(ctx context.Context, reporter *errorreport.Reporter, component, operation string, err error) {
+	var exited managedssh.NativeExitError
+	var launch managedssh.NativeLaunchError
+	if errors.As(err, &launch) || errors.As(err, &exited) && exited.Code == 255 {
+		reporter.ObserveFailure(ctx, component, operation, "ssh_exit", "managed_ssh_failed", err)
+	}
+}
+
 // capturesSetupFailure reports whether a terminal failure of an install/sign-in/pairing command is sent as an
 // exception. These print a support reference the user is told to share; an observed-only failure left that reference
-// with no GlitchTip event (2026.12.01.1 macOS: support_66b79296, support_e53725b7), so support could not see why the
+// with no GlitchTip event, so support could not see why the
 // computer was not added. Admission and flood limits still bound the volume.
 func capturesSetupFailure(kind commandFailureKind, operation string, owner error) bool {
 	if kind != commandOperational && kind != commandDeadline && kind != commandRejected {
 		return false
 	}
-	// A command's own refusal already says what happened and what to do (GO-46: the updater restarting). A failed
+	// A command's own refusal already says what happened and what to do. A failed
 	// update verification is a failure worded as a refusal, so it is still sent.
 	if refusal, ok := owner.(commandRejection); ok && refusal.reason != commandRejectUpdateVerification {
 		return false
@@ -1015,17 +1058,17 @@ func capturesSetupFailure(kind commandFailureKind, operation string, owner error
 	if failure, ok := owner.(*hostruntimecmd.CommandFailure); ok && hostruntimecmd.SudoRefused(failure) {
 		return false
 	}
-	// The service not running, or the command needing another account: the refusal says what to do (GO-46).
+	// The service not running, or the command needing another account: the refusal says what to do.
 	if refusal, ok := owner.(*adminclient.Refusal); ok && (errors.Is(refusal, adminapi.ErrUnavailable) || errors.Is(refusal, adminapi.ErrRoleRequired)) {
 		return false
 	}
 	return setupOperation(operation)
 }
 
-// failureCause is why a command failed, beside a public message that does not carry it. Only pb install (three
-// different failures read the same until it was shown, 2026-12-11) and the internal service children get it: a
+// failureCause is why a command failed, beside a public message that does not carry it. Only pb install and the
+// internal service children get it: a
 // child's stderr is its own protected log (host.log, sessions.log), so the cause survives a diagnostics store that
-// cannot be written (Windows 2026-12-14: host.log said only "hostd initialization failed"). Other commands keep
+// cannot be written. Other commands keep
 // their causes out of terminal and JSON output, which may hold private paths and payloads. shown: the privileged
 // step already printed it on this terminal.
 func failureCause(kind commandFailureKind, operation string, internal bool, err error) (cause string, shown bool) {
@@ -1053,10 +1096,9 @@ func internalCommand(command *cobra.Command) bool {
 }
 
 // withGenericCause adds the failed step and cause class (fixed vocabulary from the fault projection, never error
-// text) to the generic line of an install/sign-in/pairing failure. 2026.12.01.1's rerun said only "could not finish
-// the command", and neither the user nor support could tell which step had failed.
+// text) to the generic line of an install/sign-in/pairing failure.
 func withGenericCause(message string, fault errorreport.Fault) string {
-	if fault.Operation == "" || !strings.HasPrefix(message, "Paperboat could not finish the command.") {
+	if fault.Operation == "" || !strings.HasPrefix(message, "The command did not finish.") {
 		return message
 	}
 	detail := "pb " + fault.Operation + " failed"
@@ -1066,5 +1108,5 @@ func withGenericCause(message string, fault errorreport.Fault) string {
 	if fault.Cause != "" && fault.Cause != "internal" {
 		detail += " (" + strings.ReplaceAll(fault.Cause, "_", " ") + ")"
 	}
-	return strings.Replace(message, "Paperboat could not finish the command.", "Paperboat could not finish the command: "+detail+".", 1)
+	return strings.Replace(message, "The command did not finish.", "The command did not finish: "+detail+".", 1)
 }

@@ -70,8 +70,8 @@ func runSystemEnvironmentHook(command *cobra.Command, install bool) error {
 	if install {
 		values, spec, isRecipe, err := readRecipeMachineEnvironment(command.Context(), command)
 		if err != nil && sessionauth.RecipeAccessEnded(err) {
-			// The server said, finally, that this machine may no longer read the recipe (revoked, machine
-			// removed): its values go too (P-21). `pb daemon --foreground` containers have only this refresh.
+			// The server said, finally, that this machine may no longer read the recipe (revoked, machine removed): its values go
+			// too. `pb daemon --foreground` containers have only this refresh.
 			if removeErr := declineRecipeEnv(env); removeErr != nil {
 				return errors.Join(err, removeErr)
 			}
@@ -107,8 +107,8 @@ func runSystemEnvironmentHook(command *cobra.Command, install bool) error {
 	return err
 }
 
-// declineRecipeEnv removes the recipe ENV of env's scope after the server's final answer (P-21) and
-// records the decline, so `pb env run` does not wait for values that will never come.
+// declineRecipeEnv removes the recipe ENV of env's scope after the server's final answer and records the decline, so
+// `pb env run` does not wait for values that will never come.
 func declineRecipeEnv(env systemenv.Env) error {
 	if _, err := env.Decline(envHookSystemManager(env)); err != nil {
 		return fmt.Errorf("remove the recipe ENV this machine may no longer read: %w", err)
@@ -116,8 +116,8 @@ func declineRecipeEnv(env systemenv.Env) error {
 	return nil
 }
 
-// recipeEnvScopeName names the scope of the recipe ENV in pb's messages: machine-wide (root or an
-// administrator installed it) or this user's only (the daemon runs as the signed-in user, P-06).
+// recipeEnvScopeName names the scope of the recipe ENV in pb's messages: machine-wide (root or an administrator
+// installed it) or this user's only (the daemon runs as the signed-in user).
 func recipeEnvScopeName(env systemenv.Env) string {
 	if env.MachineWide() {
 		return "Machine-wide recipe ENV"
@@ -158,8 +158,8 @@ func removeRecipeEnv(home string) error {
 	env := envHookSystemEnv()
 	var err error
 	if env.Home == "" {
-		// The root binding goes first: whatever fails later, a paperboatd still running finds no binding and
-		// removes what it applied, and the next boot applies nothing (P8 #6).
+		// The root binding goes first: whatever fails later, a paperboatd still running finds no binding and removes what it
+		// applied, and the next boot applies nothing.
 		err = removeIfExists(statedir.RecipeBindingFile())
 	}
 	_, removeErr := env.Uninstall(envHookSystemManager(env))

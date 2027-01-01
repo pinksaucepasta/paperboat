@@ -7,8 +7,8 @@ import (
 	"testing"
 )
 
-// X-28: the endpoint is per Windows user. One host-wide pipe let a second OS user's daemon (or a leftover one of
-// the previous user) take it, and every other user's managed SSH failed to start with "access denied".
+// The endpoint is per Windows user. One host-wide pipe let a second OS user's daemon (or a leftover one of the previous
+// user) take it, and every other user's managed SSH failed to start with "access denied".
 func TestInstalledAgentSocketIsPerUserNamedPipe(t *testing.T) {
 	got, err := InstalledAgentSocket(`C:\Users\Tester\AppData\Local\paperboat\run`)
 	if err != nil {

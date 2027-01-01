@@ -20,6 +20,8 @@ export function S3Fields({
   value,
   onChange,
   keepsSecret,
+  lowercaseRegion,
+  wholeBucket,
   children,
 }: {
   /** The fields' ids are `<id>-<name>`. */
@@ -28,6 +30,10 @@ export function S3Fields({
   onChange: (name: keyof S3Values, value: string) => void
   /** A secret is stored for this address, so an empty field keeps it. */
   keepsSecret: boolean
+  /** The server takes the region in lowercase only. */
+  lowercaseRegion?: boolean
+  /** No folder is asked for. */
+  wholeBucket?: boolean
   children?: React.ReactNode
 }) {
   const field = (name: keyof S3Values, label: string, props: Partial<React.ComponentProps<typeof TextField>> = {}) => (
@@ -49,10 +55,10 @@ export function S3Fields({
         placeholder: "https://s3.eu-central-1.amazonaws.com",
       })}
       <div className="grid grid-cols-2 gap-3">
-        {field("region", "Region", { required: true })}
-        {field("bucket", "Bucket", { required: true })}
+        {field("region", "Region", { required: true, lowercase: lowercaseRegion })}
+        {field("bucket", "Bucket", { required: true, lowercase: true })}
       </div>
-      {field("prefix", "Folder", { optional: true })}
+      {!wholeBucket && field("prefix", "Folder", { optional: true })}
       {field("access_key_id", "Access key ID", { required: true })}
       {field("secret_access_key", "Secret access key", {
         type: "password",

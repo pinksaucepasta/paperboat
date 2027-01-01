@@ -58,6 +58,13 @@ var ErrWriteUncertain = errors.New("terminal write outcome is uncertain")
 // three 10 s stall periods (helperStallAfter).
 var reattachRefillAfter = 30 * time.Second
 
+// A link lost within shortLink of its attach counts as one that did not work: the third such loss in a row and each
+// after it wait, doubling up to shortLinkMaxWait, before the next dial.
+const (
+	shortLink        = 5 * time.Second
+	shortLinkMaxWait = 30 * time.Second
+)
+
 func ReattachAttempts(dialRetries int) int { return min(dialRetries, 1) * 600 }
 
 var ErrTransportLost = errors.New("terminal transport lost")
@@ -246,6 +253,7 @@ func (c *ReconnectingConn) supervise(conn Conn) {
 	defer close(c.out)
 	var recovery *reattach.Recovery
 	var firstAttempt bool
+	var shortLinks int // links lost in a row within shortLink of their attach
 	attachedAt := time.Now()
 	lifetimeOutcome := "failure"
 	defer func() {
@@ -316,8 +324,8 @@ func (c *ReconnectingConn) supervise(conn Conn) {
 		code, err := conn.Wait()
 		c.recordOldLink(connection, "supervise", "wait_returned", err)
 		if err == nil && silent.Load() && c.ctx.Err() == nil {
-			// A shell exit is heard before it is reported, and hearing the host clears the stall; a clean end of a
-			// link still flagged silent is the daemon tearing it down (F3-15 N4), not the terminal ending.
+			// A shell exit is heard before it is reported, and hearing the host clears the stall; a clean end of a link
+			// still flagged silent is the daemon tearing it down, not the terminal ending.
 			err = ErrTransportLost
 		}
 		cleanupCtx := diagnostics.WithReconnect(c.ctx, "old-link", "supervise", connection)
@@ -389,17 +397,23 @@ func (c *ReconnectingConn) supervise(conn Conn) {
 		c.setUnavailable(conn)
 		c.reason.Store(reconnectReason(err, requested))
 		c.notify(ReconnectStarted)
-		// A link that stayed up reattachRefillAfter gets a fresh budget, like EternalTerminal's per-disconnect
-		// pollReconnect loop (~/ref/EternalTerminal/src/base/ClientConnection.cpp:210), so a held terminal outlives
-		// many peer restarts; a link that dies right after each reattach keeps spending one budget (51db8129).
-		// ET dials immediately on loss, then sleeps only after a failed attempt.
+		// A link that stayed up reattachRefillAfter gets a fresh budget, so a held terminal outlives many peer
+		// restarts; a link that dies right after each reattach keeps spending one budget, and waits between dials.
+		if requested || time.Since(attachedAt) >= shortLink {
+			shortLinks = 0
+		} else {
+			shortLinks++
+		}
 		if c.passive || recovery == nil || time.Since(attachedAt) >= reattachRefillAfter {
 			recovery = reattach.New(reattach.Policy{Attempts: c.maxRetries, Backoff: func(int) time.Duration {
-				if firstAttempt {
-					firstAttempt = false
+				if !firstAttempt {
+					return c.delay
+				}
+				firstAttempt = false
+				if shortLinks < 3 {
 					return 0
 				}
-				return c.delay
+				return reattach.Backoff(c.delay, shortLinkMaxWait)(shortLinks - 2)
 			}, Retryable: func(err error) bool { var stopped stopReconnectError; return !errors.As(err, &stopped) }})
 		}
 		firstAttempt = true
@@ -645,6 +659,18 @@ func (c *ReconnectingConn) Activate() error {
 	}
 	return nil
 }
+
+// Show says whether this window is on screen; the caller says it again on each new link.
+func (c *ReconnectingConn) Show(visible bool) error {
+	conn, err := c.waitCurrent(c.ctx)
+	if err != nil {
+		return err
+	}
+	if window, ok := conn.(interface{ Show(bool) error }); ok {
+		return window.Show(visible)
+	}
+	return nil
+}
 func (c *ReconnectingConn) CloseWrite() error {
 	conn, err := c.waitCurrent(c.ctx)
 	if err != nil {
@@ -658,9 +684,10 @@ func (c *ReconnectingConn) CloseWrite() error {
 func (c *ReconnectingConn) Wait() (int, error) { r := <-c.done; return r.code, r.err }
 
 // Redial replaces the current connection with a fresh one from the reconnect function, as after a
-// lost transport, for example when the terminal's authorization changed. Output resumes at the cursor.
+// lost transport, for example when the terminal's authorization changed. Output resumes at the cursor;
+// why is for the record of the old link.
 // It reports false when there was no link to close: one is being dialed already, or the terminal is done.
-func (c *ReconnectingConn) Redial() bool {
+func (c *ReconnectingConn) Redial(why string) bool {
 	c.mu.Lock()
 	conn := c.current
 	if conn != nil {
@@ -669,6 +696,9 @@ func (c *ReconnectingConn) Redial() bool {
 	c.mu.Unlock()
 	if conn == nil {
 		return false
+	}
+	if link, ok := conn.(*cursorTerminal); ok {
+		link.redialed.Store(&why)
 	}
 	_ = conn.Close()
 	return true
@@ -694,9 +724,8 @@ const probeAttemptTimeout = 2 * time.Minute
 type probedLink struct{ stalled, conn Conn }
 
 // probeStalled dials, with backoff, while a link is silent, keeping the silent link: a machine whose carrier restarted
-// leaves it dead until TCP gives up (~2 min), while a network that comes back resumes it. A fresh link replaces
-// it; the daemon carries unanswered input to it by input owner. ET does the same on keepalive loss
-// (~/ref/EternalTerminal/src/base/ClientConnection.cpp:210).
+// leaves it dead until TCP gives up, while a network that comes back resumes it. A fresh link replaces it; the daemon
+// carries unanswered input to it by input owner.
 func (c *ReconnectingConn) probeStalled(ctx context.Context, stalled Conn, connection string) {
 	if c.reconnect == nil || c.maxRetries <= 0 || !c.probing.TryLock() {
 		return
@@ -720,10 +749,9 @@ func (c *ReconnectingConn) probeStalled(ctx context.Context, stalled Conn, conne
 		cancel()
 		var stop stopReconnectError
 		if errors.As(err, &stop) {
-			// Revoked access ends the terminal now; keeping the silent link only delayed it until the transport
-			// gave up, about 150 s of silence (F3-15 N13). Any other permanent refusal (pb wraps every dial error
-			// that is not retryable, such as the open timeout while the network is down) stops probing and keeps
-			// the link, which the normal reconnect replaces once it is lost (F3-15 N4).
+			// Revoked access ends the terminal now instead of when the silent link's transport gives up. Any other
+			// permanent refusal (pb wraps every dial error that is not retryable, such as the open timeout while the
+			// network is down) stops probing and keeps the link, which the normal reconnect replaces once it is lost.
 			var revoked revokedError
 			if errors.As(err, &revoked) && still() {
 				c.refused.Store(&err)
@@ -732,9 +760,9 @@ func (c *ReconnectingConn) probeStalled(ctx context.Context, stalled Conn, conne
 			return
 		}
 		if err == nil && next != nil {
-			// An attached probe has the terminal: the host hands it over from the old link, whose last message
-			// clears its stall before the host ends it. Discarding the probe then left no link at all and the
-			// terminal silent (F3-15 N4/N13, probe_discarded). Like ET and mosh, the newest attachment wins.
+			// An attached probe has the terminal: the host hands it over from the old link, whose last message clears
+			// its stall before the host ends it. Discarding the probe would leave no link at all, so the newest
+			// attachment wins.
 			if !current() {
 				c.recordOldLink(connection, "probeStalled", "probe_discarded", nil)
 				_ = next.Close()

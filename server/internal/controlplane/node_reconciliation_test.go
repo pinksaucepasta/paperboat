@@ -161,3 +161,43 @@ func TestReconcileExpiredDrainsFinalizesOnlyExpiredWithinBatch(t *testing.T) {
 		t.Fatalf("repeat count=%d err=%v, want 0", count, err)
 	}
 }
+
+// An edge that stops reports draining without a deadline; when it never comes back its region must not stay draining.
+func TestReconcileStaleNodesTakesASilentStoppedEdgeOffline(t *testing.T) {
+	store := openControlPlaneTestDB(t)
+	ctx := context.Background()
+	suffix := time.Now().Format("150405.000000000")
+	now := time.Date(2001, 1, 1, 12, 0, 0, 0, time.UTC) // older than every other test's heartbeat
+	nodes := []struct {
+		id        string
+		heartbeat time.Time
+		deadline  any
+		want      string
+	}{
+		{"stopped_" + suffix, now.Add(-time.Hour), nil, "offline"},
+		{"stopping_" + suffix, now.Add(-5 * time.Minute), nil, "draining"},
+		{"drained_" + suffix, now.Add(-time.Hour), now.Add(time.Hour), "draining"},
+	}
+	for _, n := range nodes {
+		if _, err := store.SQL().ExecContext(ctx, `INSERT INTO paperboat.control_tunnel_nodes (id,edge_pool,protocol_version,process_epoch,state,ready,last_heartbeat_at,drain_deadline) VALUES ($1,'default','1.0',$2,'draining',false,$3,$4)`, n.id, "epoch_"+n.id, n.heartbeat, n.deadline); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() {
+			_, _ = store.SQL().ExecContext(context.Background(), `DELETE FROM paperboat.control_tunnel_nodes WHERE id=$1`, n.id)
+		})
+	}
+	service := NewEdgeService(store, "test")
+	service.SetClock(func() time.Time { return now })
+	if _, err := service.ReconcileStaleNodes(ctx, now.Add(-time.Minute), 100); err != nil {
+		t.Fatal(err)
+	}
+	for _, n := range nodes {
+		var got string
+		if err := store.SQL().QueryRowContext(ctx, `SELECT state FROM paperboat.control_tunnel_nodes WHERE id=$1`, n.id).Scan(&got); err != nil {
+			t.Fatal(err)
+		}
+		if got != n.want {
+			t.Errorf("%s state = %s, want %s", n.id, got, n.want)
+		}
+	}
+}

@@ -4,14 +4,14 @@ import Page from "../layouts/Page.astro"
 import Icon from "../components/Icon.astro"
 import { breadcrumbSchema } from "../schema"
 import { company } from "../legal-data"
-import { sourceUrl } from "../site"
+import { docsUrl, sourceUrl } from "../site"
 
 const routes = [
   {
     title: "Help with Paperboat",
     body: "Start with the docs. If something is broken, open an issue on GitHub so others can find the answer too.",
     links: [
-      { href: "/docs/", label: "Docs" },
+      { href: docsUrl, label: "Docs", external: true },
       { href: `${sourceUrl}/issues`, label: "GitHub issues", external: true },
     ],
   },

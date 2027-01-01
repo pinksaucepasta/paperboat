@@ -32,11 +32,10 @@ var trustPromptsAtScreen = runtime.GOOS == "darwin"
 var macScreenUser = func(ctx context.Context) bool { return machineguard.DarwinConsoleUID(ctx) > 0 }
 
 // macPromptBlocked is why nobody can answer the certificate prompt now, or "". macOS shows it only on the Mac's
-// screen (the service raises it there with launchctl asuser), so a session over SSH would wait 2 minutes for a dialog
-// nobody here sees. SSH is read from the environment, as Tailscale's isSSHOverTailscale does (cli/ssh_unix.go);
-// shortcut: a pb started with sudo has lost those variables, so install and pb trust check before they escalate.
+// screen (the service raises it there with launchctl asuser), so a session over SSH would wait for a dialog
+// nobody here sees.
 func macPromptBlocked(ctx context.Context) string {
-	if os.Getenv("SSH_CLIENT") != "" || os.Getenv("SSH_CONNECTION") != "" || os.Getenv("SSH_TTY") != "" {
+	if underSSH(ctx) {
 		return trustOverSSH
 	}
 	if !macScreenUser(ctx) {

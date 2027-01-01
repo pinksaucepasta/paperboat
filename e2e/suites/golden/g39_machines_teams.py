@@ -1,4 +1,4 @@
-"""G-39: machines and teams, by wrapping the device-smoke scripts that already check them (tools/device-smoke).
+"""G-39: machines and teams, by wrapping the scripts that already check them (checks/).
 
 Nothing of their logic is repeated here: each script runs unchanged, on the cell's own machine or on the controller, and what
 it reports becomes one step.
@@ -16,7 +16,7 @@ it reports becomes one step.
              roles, machine access in the personal log, audit log search and export, audit streaming to an HTTPS receiver
              and to an S3 store (versitygw in a container on the cell's own host). Runs beside the other parts.
   SSO team   on the smoke's SSO FIXTURE TEAM (E2E_SSO_TEAM, default paperboat-smoke-sso: the WorkOS organization with the
-             fixture IdP's SAML connection and verified domain, the SSO and SCIM add-ons), under one cross-copy lock, the
+             fixture IdP's SAML connection and verified domain, the SAML add-on), under one cross-copy lock, the
              only steps copies take turns for: the cell's second account joins it, team_business.py --parts identity (SSO
              and SCIM status, setup links, Require SSO review/confirm, exempt, group-role map and its audit events), directory
               provisioning of a throwaway directory user (fixtures/identity.py, F19-05/06), SSO sign-in (JIT on) and
@@ -234,10 +234,10 @@ def run_business(t, biz, peer, team, store_down):
 
 
 def remote_browser_env(t):
-    """The billing checks' browsers run on the cell's browser runner (tools/device-smoke/remote_chrome.sh): node and the
-    sessions stay on the controller, Chromium does not (last night's controller ran ~40 of them at load 22)."""
+    """The billing checks' browsers run on the cell's browser runner (checks/remote_chrome.sh): node and the
+    sessions stay on the controller, Chromium does not: many of them overload the controller."""
     host = browser.host_for(t)
-    return {'SMOKE_PW_CHROMIUM': str(Path(config.DEVICE_SMOKE) / 'remote_chrome.sh'),
+    return {'SMOKE_PW_CHROMIUM': str(Path(config.CHECKS) / 'remote_chrome.sh'),
             'SMOKE_BROWSER_HOST': host.alias, 'SMOKE_BROWSER_BIN': browser.chromium_on(host)}
 
 
@@ -366,7 +366,7 @@ def run(t):
         if not profile:
             token = smoke_g39.mint_token(t, member, t.unique('g39mate'))
             # the empty parent is the harness's too: left behind, uninstall reports it and the cleanup check fails
-            t.cleanup(lambda: machine.sh('d="$HOME/.local/state/paperboat/device-smoke"; rm -rf "$d/teammate"; '
+            t.cleanup(lambda: machine.sh('d="$HOME/.local/state/paperboat/e2e"; rm -rf "$d/teammate"; '
                                          'rmdir "$d" 2>/dev/null || true', timeout=60),
                       'the teammate profile of the second account')
             login = smoke_g39.run(t, machine, 'teammate_login.py', team.id, input=token + '\n', limit=300)

@@ -294,7 +294,7 @@ export async function runHub(
   const w = world(cat, decided, rows, open, heard, Boolean(env.NET_CHECK_URL), now)
   const step = advance(open, findings(w), w)
   const at = new Date(now).toISOString()
-  // What wakes an agent (tools/probe/alerts_relay.py): our own key, source, level and link, never a title, which strangers can write. GitHub's
+  // What wakes an agent: our own key, source, level and link, never a title, which strangers can write. GitHub's
   // problems are not in it: the relay reads the issues our CI opens itself.
   const loud = (p: { level: Problem["level"]; source: string }) => p.level !== "later" && p.source !== "github"
   const log = (kind: "red" | "recovered", p: { key: string; source: string; level: string; link?: string }) =>

@@ -1,10 +1,10 @@
-// Package recipe is the recipe file (PLAN F26): its schema, validation with file:line:col errors
-// and did-you-mean suggestions, the canonical JSON the server stores, and the recipe token. The
-// CLI, the server and the console (through the server) use this one package.
+// Package recipe is the recipe file: its schema, validation with file:line:col errors and suggestions, the
+// canonical JSON the server stores, and the recipe token. The CLI, server and console use this package.
 package recipe
 
 import (
 	"bytes"
+	"crypto/sha256"
 	"encoding/json"
 	"fmt"
 	"path/filepath"
@@ -12,7 +12,9 @@ import (
 	"strings"
 	"time"
 
+	"github.com/pinksaucepasta/paperboat/shared/jsonfile"
 	"github.com/pinksaucepasta/paperboat/shared/lazyre"
+	"github.com/pinksaucepasta/paperboat/shared/machineservices"
 	"github.com/pinksaucepasta/paperboat/shared/policy"
 	"github.com/tailscale/hujson"
 )
@@ -41,8 +43,8 @@ type Recipe struct {
 	MachineLifetime    string              `json:"machine_lifetime,omitempty" ref:"durationLifetime" doc:"How long after pairing a machine is removed, online or not; never when left out." examples:"[\"8h\", \"7d\"]"`
 	Env                *Env                `json:"env,omitempty" doc:"The ENV vaults machines paired from this recipe read." examples:"[{\"vaults\": [\"canary-env\"]}]"`
 	Config             *Config             `json:"config,omitempty" doc:"The config sync repository these machines pull; a machine with this section only pulls, never pushes." examples:"[{\"repository\": \"dotfiles\"}]"`
-	Tunnel             []Tunnel            `json:"tunnel,omitempty" maxItems:"16" doc:"Tunnels opened on each machine when it pairs." examples:"[[{\"port\": 8123, \"private\": true}]]"`
-	Services           []Service           `json:"services,omitempty" maxItems:"16" doc:"Services each machine publishes when it pairs: one of its ports, a LAN host or a LAN range reached through it." examples:"[[{\"target\": \"192.168.1.10\", \"name\": \"nas\", \"ports\": \"22,443\"}]]"`
+	Tunnels            []Tunnel            `json:"tunnels,omitempty" maxItems:"16" doc:"Tunnels opened on each machine when it pairs." examples:"[[{\"target\": \"8123\", \"access\": \"private\"}]]"`
+	Services           []Service           `json:"services,omitempty" maxItems:"16" doc:"Services each machine publishes when it pairs: one of its ports, a LAN host or a LAN range reached through it." examples:"[[{\"target\": \"192.168.1.10\", \"name\": \"nas\", \"ports\": [22, 443]}]]"`
 	ExitNode           bool                `json:"exit_node,omitempty" doc:"Whether each machine is offered as an exit node when it pairs; policy decides who may use it." examples:"[true]"`
 }
 
@@ -53,25 +55,54 @@ type Env struct {
 
 type Config struct {
 	Repository string `json:"repository" required:"true" minLength:"1" maxLength:"253" doc:"The name of a config sync repository of this workspace." examples:"[\"dotfiles\"]"`
+	OnConflict string `json:"on_conflict,omitempty" ref:"onConflict" doc:"What happens when a file differs on the machine and in the repository, also at the first sync: ask, or repository_wins, which keeps the machine's version as a copy; later changes still wait for approval unless the repository's config sync file sets automatic_updates." examples:"[\"repository_wins\"]"`
 }
 
 type Tunnel struct {
-	Name       string `json:"name,omitempty" pattern:"^[a-z0-9][a-z0-9-]{0,62}$" doc:"The tunnel's name: lowercase letters, digits and -, up to 63 characters." examples:"[\"dashboard\"]"`
-	Port       int    `json:"port,omitempty" minimum:"1" maximum:"65535" doc:"The local port to open a tunnel to; a tunnel has port or from, not both." examples:"[8123]"`
-	From       string `json:"from,omitempty" minLength:"1" maxLength:"253" doc:"A local address to open a tunnel to, like http://localhost:8123, instead of a port; a tunnel has port or from, not both." examples:"[\"http://localhost:8123\"]"`
-	Private    bool   `json:"private,omitempty" doc:"Whether only members signed in to Paperboat can reach the tunnel." examples:"[true]"`
-	Team       bool   `json:"team,omitempty" doc:"Whether only members of the workspace's team can reach the tunnel." examples:"[true]"`
-	TTL        string `json:"ttl,omitempty" ref:"durationTunnel" doc:"How long the tunnel stays open; until the machine is removed when left out." examples:"[\"2h\", \"7d\"]"`
-	Domain     string `json:"domain,omitempty" minLength:"1" maxLength:"253" doc:"A custom domain of this workspace to serve the tunnel on." examples:"[\"tunnel.example.test\"]"`
-	HostHeader string `json:"host_header,omitempty" minLength:"1" maxLength:"253" doc:"The Host header sent to the local server, for servers that check it." examples:"[\"localhost:3000\"]"`
+	Name       string   `json:"name,omitempty" pattern:"^[a-z0-9][a-z0-9-]{0,62}$" doc:"The tunnel's name: lowercase letters, digits and -, up to 63 characters." examples:"[\"dashboard\"]"`
+	Target     string   `json:"target" required:"true" minLength:"1" maxLength:"253" doc:"What the tunnel opens: one of the machine's ports, a host and port, or an address with http, https, h2c, tcp, udp or unix in front." examples:"[\"8123\", \"192.168.1.10:8080\", \"https://localhost:8443\"]"`
+	Access     string   `json:"access,omitempty" ref:"accessMode" doc:"Who can open the tunnel; the policy's default_access when left out." examples:"[\"private\"]"`
+	Allow      []string `json:"allow,omitempty" minItems:"1" maxItems:"100" minLength:"3" maxLength:"254" doc:"The people who can also open this private web tunnel after signing in: email addresses, or *@example.com for everyone at a domain." examples:"[[\"ana@example.com\", \"*@example.com\"]]"`
+	Subdomain  string   `json:"subdomain,omitempty" pattern:"^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$" doc:"The name a web tunnel address starts with instead of a random one, which only the first of several machines from this recipe gets." examples:"[\"my-shop\"]"`
+	TTL        string   `json:"ttl,omitempty" ref:"durationTunnel" doc:"How long the tunnel stays open; until the machine is removed when left out." examples:"[\"2h\", \"7d\"]"`
+	Domain     string   `json:"domain,omitempty" minLength:"1" maxLength:"253" doc:"A custom domain of this workspace to serve the tunnel on." examples:"[\"tunnel.example.test\"]"`
+	HostHeader string   `json:"host_header,omitempty" minLength:"1" maxLength:"253" doc:"The host name sent to the local server in the Host header, for servers that check it, without a port." examples:"[\"localhost\"]"`
+}
+
+func (t Tunnel) scheme() string {
+	port, origin := t.Origin()
+	if port != 0 {
+		return "http"
+	}
+	scheme, _, _ := strings.Cut(origin, "://")
+	return scheme
+}
+
+// Key names this entry of a recipe's tunnels. A machine keeps the tunnel it made from an entry while the entry's key stays;
+// who may open it (Allow) is no part of it, because that changes on the tunnel itself.
+func (t Tunnel) Key() string {
+	t.Allow = nil
+	entry, _ := json.Marshal(t)
+	return fmt.Sprintf("%x", sha256.Sum256(entry))
+}
+
+// Origin is the tunnel's target as pb tunnel create takes it: a port alone, or scheme://address.
+func (t Tunnel) Origin() (port int, origin string) {
+	if port, err := strconv.Atoi(t.Target); err == nil {
+		return port, ""
+	}
+	if !strings.Contains(t.Target, "://") {
+		return 0, "http://" + t.Target
+	}
+	return 0, t.Target
 }
 
 // Service is published from the pairing machine: target is a port, an IP address, a DNS name or a CIDR, as in
 // pb service publish.
 type Service struct {
-	Target string `json:"target" required:"true" minLength:"1" maxLength:"253" doc:"What the service points at: one of the machine's ports, a LAN IP address or DNS name, or a LAN range in CIDR form." examples:"[\"192.168.1.10\", \"10.0.0.0/24\", \"3000\"]"`
-	Name   string `json:"name,omitempty" pattern:"^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$" doc:"The service's name, <name>.<machine>.<domain>: lowercase letters, digits and -, not a number; derived from the target when left out, required for a port." examples:"[\"nas\"]"`
-	Ports  string `json:"ports,omitempty" minLength:"1" maxLength:"253" doc:"The ports of a LAN host or range, like 22,80,8000-8100,53/udp; left out, a host gets the common ports its machine finds open and you add the rest." examples:"[\"22,443\", \"8000-8100\"]"`
+	Target string                   `json:"target" required:"true" minLength:"1" maxLength:"253" doc:"What the service points at: one of the machine's ports, a LAN IP address or DNS name, or a LAN range in CIDR form." examples:"[\"192.168.1.10\", \"10.0.0.0/24\", \"3000\"]"`
+	Name   string                   `json:"name,omitempty" pattern:"^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$" doc:"The service's name, <name>.<machine>.<domain>: lowercase letters, digits and -, not a number; derived from the target when left out, required for a port." examples:"[\"nas\"]"`
+	Ports  machineservices.PortList `json:"ports,omitempty" minItems:"1" ref:"servicePort" doc:"The ports of a LAN host or range, each a port or a range, a UDP one with /udp; left out, a host gets the common ports its machine finds open and you add the rest." examples:"[[22, 443], [\"8000-8100\", \"53/udp\"]]"`
 }
 
 // Canonical is the JSON the client sends and the server stores.
@@ -168,7 +199,7 @@ func Parse(file string, src []byte) (Recipe, error) {
 	if err != nil {
 		return Recipe{}, syntaxError(file, err)
 	}
-	loc := newLocator(src, v)
+	loc := jsonfile.Locate(src, v)
 	v.Standardize()
 	dec := json.NewDecoder(bytes.NewReader(v.Pack()))
 	dec.UseNumber()

@@ -72,8 +72,8 @@ git add {add}; git commit -qm seed; git remote add origin "$R/repo.git"; git pus
 '''
 
 
-def machine_file(repository_id, out):
+def machine_file(repository, out):
     """The device's config sync file (what `pb config sync path` names): both files, pulled from one repository into out/."""
     paths = {f'cfg/{name}': {'local_path': f'{out}/{name}', 'kind': 'file'} for name in ('ok.bin', 'big.bin')}
-    return json.dumps({'version': 1, 'enabled': True, 'automatic_updates': True, 'mode': 'bidirectional',
-                       'pull': {'repository_id': repository_id}, 'push': {'repository_id': repository_id}, 'paths': paths})
+    return json.dumps({'automatic_updates': True, 'mode': 'bidirectional',
+                       'pull': {'repository': repository}, 'push': {'repository': repository}, 'paths': paths})

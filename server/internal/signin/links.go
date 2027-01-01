@@ -12,8 +12,10 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/credentials"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/operatorauth"
+	"github.com/pinksaucepasta/paperboat/server/internal/passkeys"
 	"github.com/pinksaucepasta/paperboat/server/internal/signinlinks"
 	"github.com/pinksaucepasta/paperboat/server/internal/teams"
+	"github.com/pinksaucepasta/paperboat/server/internal/transactionalmail"
 )
 
 // LinkInfo is what the page of a one-time link shows and asks for.
@@ -189,9 +191,19 @@ func (s *Service) useLink(ctx context.Context, use linkUse) (Outcome, error) {
 func (s *Service) useInvitationTx(ctx context.Context, tx *db.Tx, use linkUse) (out Outcome, wrong bool, err error) {
 	userID := use.userID
 	if userID != "" {
-		right, err := s.spendTx(ctx, tx, use.present)
+		right, err := s.spendTx(ctx, tx, use.present, false)
 		if err != nil || !right {
 			return Outcome{}, true, err
+		}
+		if _, err = auth.ApproveTx(ctx, tx, userID, true); err != nil {
+			return Outcome{}, false, err
+		}
+		if use.teamID != "" {
+			// Only the team that invited them takes them in. Confirming the address would first put them into the team for new people,
+			// and when that is this team, the invitation could never be accepted.
+			if _, err = tx.Exec(ctx, `UPDATE user_credentials SET joins_team=false WHERE user_id=$1`, userID); err != nil {
+				return Outcome{}, false, err
+			}
 		}
 		if use.link.Mailed {
 			if _, err = s.confirmAddressTx(ctx, tx, userID); err != nil {
@@ -235,15 +247,16 @@ func (s *Service) useConfirmTx(ctx context.Context, tx *db.Tx, use linkUse) (Out
 // useResetTx sets a new password and ends every sign-in of the person. The second factor is still asked for, and its lock
 // stays: a link must not buy fresh guesses at the code.
 func (s *Service) useResetTx(ctx context.Context, tx *db.Tx, use linkUse) (Outcome, error) {
-	if err := s.newPasswordTx(ctx, tx, use.userID, use.hash); err != nil {
-		return Outcome{}, err
-	}
 	var joined *auth.JoinedTeam
 	var err error
 	if use.link.Mailed {
 		if joined, err = s.confirmAddressTx(ctx, tx, use.userID); err != nil {
 			return Outcome{}, err
 		}
+	}
+	// After it, so that the notice names only what is left.
+	if err = s.newPasswordTx(ctx, tx, use.userID, use.hash); err != nil {
+		return Outcome{}, err
 	}
 	out, err := s.beginTx(ctx, tx, use.userID, methodLink)
 	out.JoinedTeam = joined
@@ -266,7 +279,11 @@ func (s *Service) newPasswordTx(ctx context.Context, tx *db.Tx, userID, hash str
 	if err := s.eventTx(ctx, tx, userID, "user.password_reset", nil); err != nil {
 		return err
 	}
-	return s.NoticeTx(ctx, tx, userID, "A new password was set through a link")
+	kept, err := keptPasskeysTx(ctx, tx, userID)
+	if err != nil {
+		return err
+	}
+	return s.NoticeTx(ctx, tx, userID, "A new password was set through a link", kept...)
 }
 
 // useFirstAdminTx makes the first admin of the server. The link came from the server's own machine, so the address counts as
@@ -285,8 +302,10 @@ func (s *Service) useFirstAdminTx(ctx context.Context, tx *db.Tx, use linkUse) (
 			return Outcome{}, err
 		}
 		err = credentials.People.SetPassword(ctx, tx, userID, use.hash)
-	} else if _, err = s.confirmAddressTx(ctx, tx, userID); err == nil {
-		err = s.newPasswordTx(ctx, tx, userID, use.hash)
+	} else if _, err = auth.ApproveTx(ctx, tx, userID, true); err == nil {
+		if _, err = s.confirmAddressTx(ctx, tx, userID); err == nil {
+			err = s.newPasswordTx(ctx, tx, userID, use.hash)
+		}
 	}
 	if err != nil {
 		return Outcome{}, err
@@ -299,7 +318,7 @@ func (s *Service) useFirstAdminTx(ctx context.Context, tx *db.Tx, use linkUse) (
 }
 
 // useAdminTx opens the admin panel from any address for an admin who is locked out, with a new password or without the lost
-// second factor when they asked for that on the server's machine.
+// second factor when they asked for that on the server’s machine.
 func (s *Service) useAdminTx(ctx context.Context, tx *db.Tx, use linkUse) (Outcome, error) {
 	operatorID, _, err := operatorauth.AccountOperatorTx(ctx, tx, use.userID)
 	if errors.Is(err, operatorauth.ErrNotFound) {
@@ -308,13 +327,12 @@ func (s *Service) useAdminTx(ctx context.Context, tx *db.Tx, use linkUse) (Outco
 	if err != nil {
 		return Outcome{}, err
 	}
-	if use.hash != "" {
-		if err = s.newPasswordTx(ctx, tx, use.userID, use.hash); err != nil {
-			return Outcome{}, err
-		}
-	}
 	if use.link.ResetsFactor {
 		if err = credentials.People.RemoveFactor(ctx, tx, use.userID); err != nil {
+			return Outcome{}, err
+		}
+		// A passkey is a second factor too, and may be on what was lost.
+		if err = passkeys.RemoveAccountsTx(ctx, tx, use.userID); err != nil {
 			return Outcome{}, err
 		}
 		if err = s.endSignInsTx(ctx, tx, use.userID, ""); err != nil {
@@ -324,6 +342,11 @@ func (s *Service) useAdminTx(ctx context.Context, tx *db.Tx, use linkUse) (Outco
 			return Outcome{}, err
 		}
 		if err = s.NoticeTx(ctx, tx, use.userID, "Two-step sign-in was turned off"); err != nil {
+			return Outcome{}, err
+		}
+	}
+	if use.hash != "" {
+		if err = s.newPasswordTx(ctx, tx, use.userID, use.hash); err != nil {
 			return Outcome{}, err
 		}
 	}
@@ -352,13 +375,17 @@ func (s *Service) resetLinkTx(ctx context.Context, tx *db.Tx, userID, by string)
 	if err = tx.QueryRow(ctx, `SELECT primary_email FROM users WHERE id=$1`, userID).Scan(&email); err != nil {
 		return "", expires, err
 	}
+	mailOn, err := transactionalmail.OnTx(ctx, tx)
+	if err != nil {
+		return "", expires, err
+	}
 	expires = time.Now().Add(signinlinks.ResetLifetime)
-	token, err := signinlinks.CreateTx(ctx, tx, signinlinks.Link{Kind: signinlinks.Reset, Email: email, UserID: userID, Mailed: s.Mail.Enabled(), CreatedBy: by, ExpiresAt: expires})
+	token, err := signinlinks.CreateTx(ctx, tx, signinlinks.Link{Kind: signinlinks.Reset, Email: email, UserID: userID, Mailed: mailOn, CreatedBy: by, ExpiresAt: expires})
 	if err != nil {
 		return "", expires, err
 	}
 	url = signinlinks.URL(s.ConsoleOrigin, token)
-	if s.Mail.Enabled() {
+	if mailOn {
 		return "", expires, s.mailTx(ctx, tx, email, resetMail(url, by != "forgot"))
 	}
 	return url, expires, nil

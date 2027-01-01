@@ -86,8 +86,8 @@ func TestRunPropagatesRemoteOutputExitAndCloses(t *testing.T) {
 	}
 }
 
-// The host's in-band resize broadcast resizes Terminal.app's window to the last typer's size (a 100x1 window on the Mac VM, X-24), so no
-// platform may pass it to the local terminal.
+// The host's in-band resize broadcast would resize Terminal.app's window to the last typer's size, so no platform may
+// pass it to the local terminal.
 func TestRunDropsTheHostsInBandResizeRequest(t *testing.T) {
 	inR, inW, _ := os.Pipe()
 	_ = inW.Close()
@@ -207,8 +207,8 @@ func (s *lockedSink) Write(p []byte) (int, error) {
 func (s *lockedSink) Close() error   { return nil }
 func (s *lockedSink) String() string { s.mu.Lock(); defer s.mu.Unlock(); return s.buf.String() }
 
-// F3-06: a viewer upgraded to interactive while joined starts sending input without a rejoin;
-// what it typed while still a viewer stays local.
+// A viewer upgraded to interactive while joined starts sending input without a rejoin; what it typed while still a
+// viewer stays local.
 func TestRunStartsSendingInputWhenReadOnlyEnds(t *testing.T) {
 	inR, inW, err := os.Pipe()
 	if err != nil {
@@ -246,7 +246,7 @@ func TestRunStartsSendingInputWhenReadOnlyEnds(t *testing.T) {
 	}
 }
 
-// A user's Ctrl-C with no remote exit returns 130 at once; Run no longer waits for an exit that is not coming.
+// A user's Ctrl-C with no remote exit returns 130 at once; Run does not wait for an exit that is not coming.
 func TestRunExternalCancelReturns130Promptly(t *testing.T) {
 	inR, inW, _ := os.Pipe()
 	outR, outW, _ := os.Pipe()

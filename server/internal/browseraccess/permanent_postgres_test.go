@@ -127,7 +127,7 @@ VALUES($1,$2,$3,$4,$5,'exact','dns:test','edge.example.test','managed','ready','
 	f.want("people", "specific_emails 1", `SELECT audience||' '||generation FROM paperboat.browser_viewer_policies WHERE resource_kind='tunnel' AND resource_id=$1`, id)
 	f.want("IP rules", "{192.0.2.0/24}", `SELECT allow_cidrs::text FROM paperboat.access_ip_rules WHERE resource_kind='tunnel' AND resource_id=$1`, id)
 	f.want("domain", domain+" ready reference", `SELECT id||' '||certificate_state||' '||certificate_reference FROM paperboat.tunnel_domains WHERE tunnel_id=$1 AND deleted_at IS NULL`, id)
-	f.want("listed as a lasting tunnel", id, `SELECT paperboat.listed_tunnel_ids($1,false,NULL,$2,'','lasting','','',NULL,NULL,1)`, f.owner, id)
+	f.want("listed as a lasting tunnel", id, `SELECT unnest(ids) FROM paperboat.tunnel_page($1,false,NULL,$2,'','lasting','','',NULL,'',false,NULL,NULL,1)`, f.owner, id)
 	// Made permanent just before its limit, it has no lease left to end with the old limit.
 	f.want("lease", "lasting active", leaseState, id)
 

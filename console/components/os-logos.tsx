@@ -1,10 +1,9 @@
 import type { ComponentProps } from "react"
 
 /*
- * Operating-system logos from Simple Icons (https://simpleicons.org), CC0 1.0 Universal: path data only,
- * 24 x 24, drawn in currentColor. The marks are trademarks of their owners and only name a machine's
- * operating system. The windows path is from simple-icons 12.0.0 (later releases dropped it). Same files
- * as the mobile app's mobile/assets/icons, whose LICENSE-simple-icons.txt holds the CC0 text.
+ * Operating-system logos from Simple Icons (https://simpleicons.org), CC0 1.0 Universal: path data only, drawn in
+ * currentColor. The marks are trademarks of their owners. The windows path is from simple-icons 12.0.0. CC0 text:
+ * app/assets/icons/LICENSE-simple-icons.txt.
  */
 const paths = {
   linux:

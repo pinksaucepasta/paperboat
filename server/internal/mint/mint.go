@@ -151,9 +151,8 @@ type Key struct {
 }
 
 // Provider signs and verifies infrastructure proofs with Ed25519 keys selected by kid.
-// Prior art: teleport lib/auth/rotate.go (a signing key leaves service through a phased
-// state change, never an in-place edit of the set verifiers read); this type keeps one
-// set of keys plus a withdrawn set that is published in the same trust document.
+// A signing key leaves service through a state change, never an in-place edit of the set verifiers
+// read: this type keeps one set of keys plus a withdrawn set that is published in the same trust document.
 type Provider struct {
 	admissionLifetime time.Duration
 	mu                sync.RWMutex
@@ -275,13 +274,16 @@ type CredentialInput struct {
 	RelayCarriers  []string
 	// Email and Name are the person a native_private credential connects; TokenName is the API token or recipe that
 	// connects instead. The machine tells its app (Paperboat-User-* and Paperboat-Token-Name headers).
-	Email, Name, TokenName string
+	// Name is also who sends with a file_transfer or browser_terminal_operation credential, and SourceMachineName from
+	// which machine: the receiving machine keeps both with the file.
+	Email, Name, TokenName, SourceMachineName string
 }
 
 type CredentialClaims struct {
 	Email                  string   `json:"email,omitempty"`
 	Name                   string   `json:"name,omitempty"`
 	TokenName              string   `json:"token_name,omitempty"`
+	SourceMachineName      string   `json:"source_machine_name,omitempty"`
 	Issuer                 string   `json:"iss"`
 	Audience               string   `json:"aud"`
 	Subject                string   `json:"sub"`
@@ -442,6 +444,7 @@ var credentialPolicies = map[string]struct {
 	"exec_operation":                {audience: "paperboat-machine", scopes: []string{"exec:operate"}, maxTTL: 5 * time.Minute},
 	"ssh_operation":                 {audience: "paperboat-machine", scopes: []string{"ssh:operate"}, maxTTL: 5 * time.Minute},
 	"tunnel_create":                 {audience: "paperboat-machine", scopes: []string{"tunnel:create"}, maxTTL: 2 * time.Minute},
+	"config_plan":                   {audience: "paperboat-machine", scopes: []string{"config:plan"}, maxTTL: 2 * time.Minute},
 	"inbox_read":                    {audience: "paperboat-machine", scopes: []string{"inbox:read"}, maxTTL: 2 * time.Minute},
 	"inbox_delete":                  {audience: "paperboat-machine", scopes: []string{"inbox:delete"}, maxTTL: 2 * time.Minute},
 	"inbox_send":                    {audience: "paperboat-machine", scopes: []string{"inbox:send"}, maxTTL: 2 * time.Minute},
@@ -743,6 +746,9 @@ func (p *Provider) SignCredential(input CredentialInput) (string, error) {
 		claims["machine_id"], claims["user_id"], claims["account_id"], claims["session_id"] = input.MachineID, input.UserID, input.AccountID, input.SessionID
 		claims["browser_attachment_id"], claims["expected_generation"], claims["policy_generation"] = input.BrowserAttachmentID, input.ExpectedGeneration, input.PolicyGeneration
 		claims["browser_public_key_sha256"] = input.BrowserPublicKeySHA256
+		if input.Name != "" {
+			claims["name"] = input.Name
+		}
 	case "browser_inspector_operation", machinechannel.CredentialClass:
 		// A console inspector or machine channel: no terminal session. Every request on an inspector
 		// channel still carries a per-action inspector grant the machine re-verifies.
@@ -801,9 +807,9 @@ func (p *Provider) SignCredential(input CredentialInput) (string, error) {
 			claims["session_id"], claims["delivery_client_id"] = input.SessionID, input.DeliveryClientID
 			claims["transfer_mode"], claims["max_bytes"] = input.TransferMode, input.MaxBytes
 		}
-	case "tunnel_create":
-		if !validTunnelCreate(input.AccountID, input.UserID, input.ActorID, input.Subject, input.MachineID, input.OperationID, input.IdempotencyKey, input.RequestHash, input.RequestID, input.CorrelationID) {
-			return "", errors.New("tunnel create bindings are required")
+	case "tunnel_create", "config_plan":
+		if !validPersonRequest(input.AccountID, input.UserID, input.ActorID, input.Subject, input.MachineID, input.OperationID, input.IdempotencyKey, input.RequestHash, input.RequestID, input.CorrelationID) {
+			return "", errors.New("machine request bindings are required")
 		}
 		claims["account_id"], claims["machine_id"], claims["user_id"], claims["actor_id"] = input.AccountID, input.MachineID, input.UserID, input.ActorID
 		claims["operation_id"], claims["idempotency_key"], claims["request_hash"] = input.OperationID, input.IdempotencyKey, input.RequestHash
@@ -848,6 +854,11 @@ func (p *Provider) SignCredential(input CredentialInput) (string, error) {
 		}
 		if input.MachineID == "" || input.UserID == "" || input.CLIClientSessionID == "" || !validFileSource(input.SourceMachineID, input.TransferDirection, input.TransferMode, input.OperationID, input.MaxBytes) {
 			return "", errors.New("machine transfer bindings are required")
+		}
+		for name, value := range map[string]string{"name": input.Name, "source_machine_name": input.SourceMachineName} {
+			if value != "" {
+				claims[name] = value
+			}
 		}
 		if input.TransferDirection == "receive" {
 			claims["transfer_direction"] = input.TransferDirection
@@ -1022,8 +1033,8 @@ func (p *Provider) verifyCredential(token, expectedIssuer, expectedClass string,
 		if err := validateInboxInput(claims.CredentialClass, claims.AccountID, claims.MachineID, claims.UserID, claims.ActorID, claims.Subject, claims.OperationID, claims.ResourceKind, claims.ResourceID, claims.IdempotencyKey, claims.RequestID, claims.CorrelationID); err != nil || claims.CredentialClass == "inbox_hold" && !validInboxHold(claims.SessionID, claims.DeliveryClientID, claims.TransferMode, claims.MaxBytes) {
 			return CredentialClaims{}, CredentialVerificationError{Code: CredentialClaimsInvalid}
 		}
-	case "tunnel_create":
-		if !validTunnelCreate(claims.AccountID, claims.UserID, claims.ActorID, claims.Subject, claims.MachineID, claims.OperationID, claims.IdempotencyKey, claims.RequestHash, claims.RequestID, claims.CorrelationID) {
+	case "tunnel_create", "config_plan":
+		if !validPersonRequest(claims.AccountID, claims.UserID, claims.ActorID, claims.Subject, claims.MachineID, claims.OperationID, claims.IdempotencyKey, claims.RequestHash, claims.RequestID, claims.CorrelationID) {
 			return CredentialClaims{}, CredentialVerificationError{Code: CredentialClaimsInvalid}
 		}
 	case "private_access":
@@ -1124,9 +1135,10 @@ func validateInboxInput(class, accountID, machineID, userID, actorID, subject, o
 	return nil
 }
 
-// validTunnelCreate: a tunnel_create credential lets one machine create one tunnel for the person it belongs to, from
+// validPersonRequest: a tunnel_create credential lets one machine create one tunnel, and a config_plan credential has it
+// work out its config sync once, for the person it belongs to, from
 // exactly one request body, once.
-func validTunnelCreate(accountID, userID, actorID, subject, machineID, operationID, idempotencyKey, requestHash, requestID, correlationID string) bool {
+func validPersonRequest(accountID, userID, actorID, subject, machineID, operationID, idempotencyKey, requestHash, requestID, correlationID string) bool {
 	return validCredentialBindingID(accountID) && userID == accountID && actorID == accountID && subject == accountID && validCredentialBindingID(machineID) &&
 		ValidOperationID(operationID) && validRequestHash(requestHash) && validTrace(idempotencyKey, 1, 256) &&
 		validTrace(requestID, 3, 128) && validTrace(correlationID, 3, 128)

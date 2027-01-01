@@ -1,5 +1,5 @@
 """G-37: terminal sessions (replay, rename, close, delete, sharing) and managed SSH (doctor, -L/-A forwarding, refusals,
-revocation, another OS user), by running the device-smoke checks unchanged against this cell's own account and hosts.
+revocation, another OS user), by running the checks unchanged against this cell's own account and hosts.
 
 Nothing of the smoke logic is rewritten: e2e/fixtures/smoke_wrap.py runs each script and the row maps its result to one
 step. Python checks run on the signed-in client machine; the ssh_*.sh checks run from the controller against the client's

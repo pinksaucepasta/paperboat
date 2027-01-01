@@ -19,7 +19,7 @@ defaults:
 jobs:
   refresh:
     name: Refresh signed TUF metadata
-    runs-on: ubuntu-24.04-arm
+    runs-on: ${{ vars.RUNNER_LINUX_ARM || 'ubuntu-24.04-arm' }}
     timeout-minutes: 25
     environment: paperboat-tuf-published
     env:
@@ -220,7 +220,7 @@ jobs:
     if: ${{ !cancelled() && github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') }}
     needs:
       - refresh
-    runs-on: ubuntu-24.04
+    runs-on: ${{ vars.RUNNER_LINUX || 'ubuntu-24.04' }}
     timeout-minutes: 5
     permissions:
       issues: write

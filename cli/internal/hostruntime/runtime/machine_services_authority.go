@@ -57,12 +57,14 @@ func (s *runtimeObservationSender) nativePrivateGrant(ctx context.Context, bindi
 }
 
 // nativePrivateAuthority is the server's answer for a live private flow. Service is set for machine_lan_service:
-// the published service's kind ("host" or "subnet") and target (IP, DNS name or CIDR).
+// the published service, its kind ("host" or "subnet"), target (IP, DNS name or CIDR) and network.
 type nativePrivateAuthority struct {
 	ExpiresAt time.Time `json:"expires_at"`
 	Service   *struct {
-		Kind   string `json:"kind"`
-		Target string `json:"target"`
+		ID      string `json:"id"`
+		Kind    string `json:"kind"`
+		Target  string `json:"target"`
+		Network string `json:"network"`
 	} `json:"service,omitempty"`
 	Denied []string `json:"denied,omitempty"` // targets a deny rule closes to this grant (IP, DNS name or CIDR)
 }
@@ -98,7 +100,7 @@ func (s *runtimeObservationSender) authorizeNativePrivate(ctx context.Context, b
 	defer cancel()
 	token, err := s.tokens.Token(callCtx)
 	if err != nil {
-		return nativePrivateAuthority{}, err
+		return nativePrivateAuthority{}, refusal(err)
 	}
 	operation, err := s.operationID()
 	if err != nil {
@@ -117,7 +119,7 @@ func (s *runtimeObservationSender) authorizeNativePrivate(ctx context.Context, b
 	req.Header.Set("Content-Type", "application/json")
 	resp, err := s.client.Do(req)
 	if err != nil {
-		return nativePrivateAuthority{}, err
+		return nativePrivateAuthority{}, refusal(err)
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode == http.StatusForbidden || resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusNotFound {
@@ -134,6 +136,15 @@ func (s *runtimeObservationSender) authorizeNativePrivate(ctx context.Context, b
 		return nativePrivateAuthority{}, errMachineServiceAuthorityInvalid
 	}
 	return result.Data, nil
+}
+
+// refusal is ErrRevoked for a request held back because the server just refused this machine's sign-in: that is its answer, not
+// an outage.
+func refusal(err error) error {
+	if errors.Is(err, api.ErrUnauthenticated) {
+		return errors.Join(admission.ErrRevoked, err)
+	}
+	return err
 }
 
 // machineServiceAnnounced reports whether the announced set holds the loopback target address

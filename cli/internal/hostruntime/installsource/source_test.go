@@ -161,7 +161,7 @@ func rememberedEntry(path string) verifiedFile {
 }
 
 // A file changed within racyWindow of its hash is hashed again: a same-size rewrite in the same file-time tick keeps
-// the identity (Windows run 43960352441: TestDigestIsRehashedAfterARewrite got the first body's digest).
+// the identity.
 func TestDigestOfARecentlyChangedFileIsNotServedFromTheCache(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "pb")
 	if err := os.WriteFile(path, []byte("body"), 0700); err != nil {

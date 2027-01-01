@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net"
 	"net/netip"
 	"strings"
@@ -71,7 +72,7 @@ func (l *LocalHTTPS) pass(ctx context.Context, visitor net.Conn) error {
 	client, clientErr := netip.ParseAddrPort(visitor.RemoteAddr().String())
 	target, targetErr := netip.ParseAddrPort(visitor.LocalAddr().String())
 	if err := errors.Join(clientErr, targetErr); err != nil {
-		return fmt.Errorf("local HTTPS: the visitor's address: %w", err)
+		return fmt.Errorf("local HTTPS: the visitor’s address: %w", err)
 	}
 	client = netip.AddrPortFrom(client.Addr().Unmap().WithZone(""), client.Port())
 	target = netip.AddrPortFrom(target.Addr().Unmap().WithZone(""), target.Port())
@@ -144,6 +145,7 @@ func (l *LocalHTTPS) drain(ctx context.Context, listenerDone <-chan struct{}) {
 		}
 		select {
 		case <-ctx.Done():
+			slog.Warn("local https: connections still open at the end of the restart wait were cut", "reason", "drain_deadline", "open_connections", open)
 			return
 		case <-ticker.C:
 		}

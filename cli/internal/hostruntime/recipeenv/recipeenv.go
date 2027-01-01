@@ -1,22 +1,19 @@
-// Package recipeenv is paperboatd's machine-wide recipe ENV (ARCH-SIMPLIFY 1.6; L9 contract P8, amendment A7/B8).
+// Package recipeenv is paperboatd's machine-wide recipe ENV.
 //
-// An administrator binds the machine to a recipe (`sudo pb pair pbr_…` -> admin op recipe-bind -> Bind): paperboatd
-// starts the recipe session from the token itself, hands the host child only that session and root's recipe key
-// (work socket POST /v1/local/recipe/enroll, answering machine id, identity public key, token id and machine public
-// key) and writes them plus the recipe key into root/recipe-binding.json. The pbr_ token never leaves root.
-// root/ is the only source of the recipe key; root never reads the user/ copy or any file inside user/.
+// An administrator binds the machine to a recipe (`sudo pb pair pbr_…`): paperboatd starts the recipe
+// session from the token itself, hands the host child only that session and root's recipe key, and
+// writes them into root/recipe-binding.json. The pbr_ token never leaves root, and root never reads
+// any file inside user/.
 //
-// paperboatd then fetches this machine's recipe itself over its own TLS client (POST /v1/machine-recipe) at start, on
-// a recipe event and every 5 minutes. The machine proof comes from `pb daemon __userdir machine-proof`, run as the
-// login user (UserSideMachineProof); paperboatd checks that the proof is signed by the bound identity key and covers
-// exactly its request before sending it. Values are applied with the systemenv backends only when the answer's token
-// id and machine id equal the binding's.
+// paperboatd fetches the machine's recipe over its own TLS client at start, on a recipe event and
+// every 5 minutes. The login user produces the machine proof (`pb daemon __userdir machine-proof`);
+// paperboatd checks that it is signed by the bound identity key and covers exactly its request.
 //
-// Trust: the binding comes only from root; the login user can only withhold a proof (like an outage). HPKE base mode
-// has no sender authentication, so a vault that opens proves nothing: the server-asserted token id and machine id are
-// compared with the root-held binding. A failed fetch, decrypt or check changes nothing; only the exact final answers
-// (404 not_recipe_machine, 404 recipe_revoked, 401 machine_not_active) remove the ENV, and only what
-// root/systemenv-applied.json records paperboatd applied.
+// Trust: the binding comes only from root; the login user can only withhold a proof. HPKE base mode
+// has no sender authentication, so the server-asserted token id and machine id are compared with the
+// root-held binding. A failed fetch, decrypt or check changes nothing; only the final answers
+// (404 not_recipe_machine, 404 recipe_revoked, 401 machine_not_active) remove the ENV that
+// paperboatd applied.
 package recipeenv
 
 import (
@@ -103,7 +100,7 @@ var (
 	ErrInvalidToken = errors.New("that is not a recipe token (pbr_…)")
 )
 
-// EnrollRequest is the body of the host child's POST /v1/local/recipe/enroll (contract A7 as amended for P8 #8/#9):
+// EnrollRequest is the body of the host child's POST /v1/local/recipe/enroll:
 // the recipe session root started from the token (limited to pairing this machine) and root's recipe key, which the
 // host child saves as is. It carries a session and a private key: never log it.
 type EnrollRequest struct {
@@ -127,13 +124,13 @@ func ValidName(name string) bool {
 	return true
 }
 
-// Enrollment is the host child's answer to POST /v1/local/recipe/enroll (P3).
+// Enrollment is the host child's answer to POST /v1/local/recipe/enroll.
 type Enrollment struct {
 	MachineID         string `json:"machine_id"`
 	IdentityPublicKey string `json:"identity_public_key"` // ed25519, base64 (URL or standard, padded or not)
 	TokenID           string `json:"token_id"`
 	// MachinePublicKey is the public half of the recipe machine key the host child saved and reported to the server
-	// (base64). It must equal MachinePublic() of the key root sent, or the binding is refused (L9 D2).
+	// (base64). It must equal MachinePublic() of the key root sent, or the binding is refused.
 	MachinePublicKey string `json:"machine_public_key"`
 }
 
@@ -155,18 +152,19 @@ type Deps struct {
 	Transport http.RoundTripper
 	// Events wakes a refresh (the recipe machine-events topic). Optional.
 	Events <-chan struct{}
-	// Enroll sends request to the host child's work socket POST /v1/local/recipe/enroll (P2 wires, P3 serves; L9 D2):
+	// Enroll sends request to the host child's work socket POST /v1/local/recipe/enroll:
 	// the host child completes the sign-in with request.Session, pairs this machine, saves request.RecipeKey as is and
 	// reports the machine key's public half; it never generates its own. Never log the body, keep the work socket's
 	// body limit, and on Windows verify the pipe server's owner is the install SID before sending.
 	Enroll func(ctx context.Context, request EnrollRequest) (Enrollment, error)
 	// MachineProof runs `pb daemon __userdir machine-proof` as the login user with digest on stdin and returns its
-	// stdout (P2 wires it to supervisor.Platform.RunUserDir; the helper calls UserSideMachineProof).
+	// stdout (the helper calls UserSideMachineProof).
 	MachineProof func(ctx context.Context, digest []byte) ([]byte, error)
 	// BindOwner records the recipe's account as the machine's owner once the host child enrolled it (paperboatd's
 	// bind-owner on Windows; nil where managed SSH needs no owner): pinning another account removes the previous one's
 	// managed SSH CAs, so a pairing that fails changes nothing there. The account comes from root's own recipe session.
-	BindOwner func(ctx context.Context, accountID string) error
+	// A team's machine that is trusted already stays as it is.
+	BindOwner func(ctx context.Context, accountID, machineID, accessToken string) error
 	// Interval, EventGap and ProofTimeout override DefaultInterval, DefaultEventGap and DefaultProofTimeout (tests).
 	Interval     time.Duration
 	EventGap     time.Duration
@@ -288,7 +286,7 @@ func (s *Service) Run(ctx context.Context) error {
 		case <-ticker.C:
 		case <-s.poke:
 		case <-s.deps.Events:
-			// Events that arrive meanwhile wait in P2's channel; the refresh after the gap covers them.
+			// Events that arrive meanwhile wait in the channel; the refresh after the gap covers them.
 			select {
 			case <-ctx.Done():
 				return nil
@@ -322,6 +320,9 @@ func (s *Service) Bind(ctx context.Context, token, name string) error {
 		return err
 	}
 	session, err := s.startSession(ctx, parsed)
+	if refused := (*api.APIError)(nil); errors.As(err, &refused) && api.AuthoredRefusal(refused.Status, refused.Code, refused.Details) != nil {
+		return &NotKeptError{Message: refused.Error(), Refused: true} // it says itself what to do
+	}
 	if err != nil {
 		return fmt.Errorf("start pairing from the recipe: %w", err)
 	}
@@ -357,7 +358,7 @@ func (s *Service) Bind(ctx context.Context, token, name string) error {
 		return notBound("pairing from the recipe reported another recipe machine key; the binding was not written")
 	}
 	if s.deps.BindOwner != nil {
-		if err := s.deps.BindOwner(ctx, session.AccountID); err != nil {
+		if err := s.deps.BindOwner(ctx, session.AccountID, enrolled.MachineID, session.AccessToken); err != nil {
 			return fmt.Errorf("trust the recipe's account for managed SSH; run the same pb pair again: %w", err)
 		}
 	}

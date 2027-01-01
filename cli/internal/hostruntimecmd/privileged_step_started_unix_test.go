@@ -10,11 +10,7 @@ import (
 	"time"
 )
 
-// Main 15fc66e584 TestFailedInstallInventoryIsBoundedAndCancelledInstallStartsNone
-// (install_running_inventory_unix_test.go:30). CI 42029070896: a cancelled pb install still started a privileged
-// child under context.WithoutCancel, with no deadline, and the workspace test hung for 30 minutes. A cancelled install
-// starts no privileged child (install_unix.go:61); the one that does start runs under suppliedInstallBound
-// (install_unix.go:130). Adapted: the tip has no inventory step, so the bound is checked on the install step itself.
+// A cancelled install starts no privileged child; one that starts runs under suppliedInstallBound.
 func TestFailedInstallInventoryIsBoundedAndCancelledInstallStartsNone(t *testing.T) {
 	executable, source, server := privilegedStepFixture(t)
 	original := privilegedInstallCommand

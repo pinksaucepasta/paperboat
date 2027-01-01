@@ -39,7 +39,7 @@ func (c Compiled) SeenBy(account string) Compiled {
 }
 
 // seenActions are the actions that make a machine reachable. Being recorded there does not, and publish_service is the
-// managers' right, which Decide does not check.
+// managers' right, which Decide does not check. public_tunnel comes with tunnel_manage.
 var seenActions = append(slices.Clone(MachineActions), ActionRecordingView, ActionExitNode)
 
 func (c Compiled) reaches(account string, t Target, actions []string) bool {

@@ -1,4 +1,4 @@
-"""Server, edge and relay logs for the seconds of a cell, through the read-only rehearsal tool. A stream the tool
+"""Server, edge and relay logs for the seconds of a cell, through the operator's read-only log tool. A stream the tool
 could not read is said so, in the cell's log, its notes and window.txt: an empty file must not look like a quiet
 node.
 
@@ -6,10 +6,7 @@ Each cell keeps every line of its own window and nothing else. The window is [ce
 seconds, inclusive at both ends (the stamps window.txt records and the tool is asked for); a line whose first
 timestamp is inside it is kept, a line outside it is dropped, and no other dropping or capping happens: a line
 without a timestamp inherits the previous line's, and a line before any timestamp is kept (its time is unknown, so
-it cannot be shown to be outside). The kept text is redacted, then written gzipped as <name>.gz. Before, each cell
-stored the whole plain answer unfiltered (the tool's window is only as exact as the log source's), so cells of a
-long run stored the same server seconds hundreds of times over: the Dec 8 golden run kept ~11 GB of these captures
-against 90 MB of transcripts."""
+it cannot be shown to be outside). The kept text is redacted, then written gzipped as <name>.gz (the tool's window is only as exact as the log source's)."""
 import calendar
 import gzip
 import os
@@ -19,10 +16,12 @@ import subprocess
 import time
 
 from e2e.core import verdict as V
+from e2e.core import config
 from e2e.fixtures import build
 
-TOOL = Path.home() / 'bin' / 'pb-rehearsal-ro'
-EDGES = ('eu-1', 'us-west-1', 'anvit')  # the EU, US and India nodes that serve the rehearsal, by the tool's names
+# a program of the server's operator that prints logs, and the names it knows the edge and relay nodes by (e2e/README.md)
+TOOL = os.environ.get('E2E_SERVER_TOOL', '')
+EDGES = tuple(name for name in os.environ.get('E2E_SERVER_EDGES', '').split(',') if name)
 PAD = 15  # seconds either side of the cell: the window is [since - PAD, until + PAD], both ends inclusive
 
 _TS_ISO = re.compile(rb'(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2}):(\d{2})(?:\.\d+)?(Z|[+-]\d{2}:?\d{2})?')
@@ -137,12 +136,14 @@ def collect(t, directory, since, until, key=''):
     relay stream (redacted, windowed, uncapped) and tracker-events.json plain as before: one JSON document for the
     window, with no line stamps to window by, read as JSON by a person searching a support ref in it."""
     window = [stamp(since - PAD), stamp(until + PAD)]
-    if not TOOL.is_file():
-        said = f'{TOOL} is not on this controller; window {window}'
+    if not Path(TOOL).is_file():
+        said = f'E2E_SERVER_TOOL names no program on this computer; window {window}'
         (directory / 'server-logs.txt').write_text(f'NOT COLLECTED: {said}\n')
         t.note('logs_not_collected' + key, said)
         return
     streams = [('server.log', ['server-logs', *window], None)]
+    if not EDGES:
+        t.note('logs_not_collected' + key, 'edge and relay logs: E2E_SERVER_EDGES is not set')
     for edge in EDGES:
         streams += [(f'edge-{edge}.log', ['edge-logs', edge, *window], None),
                     (f'relay-{edge}.log', ['edge-logs', edge, *window], {'RELAY': '1'})]

@@ -281,23 +281,6 @@ FROM tunnel_certificate_edge_distributions
 WHERE certificate_id = sqlc.arg(certificate_id)
 ORDER BY edge_node_id, edge_process_epoch;
 
--- name: CompleteTunnelDomainCreateAfterCertificateV1 :execrows
-UPDATE operations AS op
-SET state = 'succeeded', phase = 'ready', progress = 100,
-    outcome = 'changed', completed_at = sqlc.arg(now), updated_at = sqlc.arg(now)
-WHERE op.account_id = sqlc.arg(account_id)
-  AND op.resource_kind = 'domain_binding'
-  AND op.resource_id = sqlc.arg(domain_id)
-  AND op.operation_type = 'domain.create'
-  AND op.state IN ('pending','running')
-  AND EXISTS (
-    SELECT 1 FROM tunnel_certificate_records cert
-    WHERE cert.domain_id = sqlc.arg(domain_id)
-      AND cert.leaf_hostname IS NULL
-      AND cert.state = 'active'
-      AND cert.certificate_generation = sqlc.arg(certificate_generation)
-  );
-
 -- The coordinator uses these small rows inside its serializable finalization
 -- transaction. Keeping the SQL here avoids raw database calls in the
 -- certificate lifecycle and makes the generation fence visible to sqlc.

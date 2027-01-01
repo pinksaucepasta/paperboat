@@ -2,6 +2,8 @@ package native
 
 import (
 	"context"
+	"encoding/base64"
+	"encoding/json"
 	"errors"
 	"io"
 	"net"
@@ -9,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/pinksaucepasta/paperboat/cli/internal/nativeprivate"
 	"github.com/pinksaucepasta/paperboat/cli/internal/peertransport/streamauth"
 	"github.com/pinksaucepasta/paperboat/cli/internal/peertransport/tailnet"
 )
@@ -93,22 +96,81 @@ func TestAdmitRecordsOneTypedDenialPerRefusedStream(t *testing.T) {
 	}
 }
 
-// A target is logged only when it decodes as a valid binding for its consumer; free-form text never reaches the log.
+// A target is logged only when it decodes as a valid binding for its consumer; free-form text never reaches the log,
+// nor does anything about an exit node's destination.
 func TestFlowTargetDecodesShapeAndProtocol(t *testing.T) {
 	expired := strings.Replace(flowTestBinding, "2030-", "2000-", 1)
+	lan := func(kind string) string {
+		return strings.NewReplacer("machine_service", kind, "127.0.0.1:5432", "192.168.1.9:5432").Replace(flowTestBinding)
+	}
 	for _, tc := range []struct {
 		header streamauth.Header
 		want   string
+		exit   bool
 	}{
-		{streamauth.Header{Consumer: "private_tcp", Target: flowTestBinding}, "5432"},
-		{streamauth.Header{Consumer: "private_tcp", Target: expired}, "5432"},     // expired still names its port
-		{streamauth.Header{Consumer: "private_udp", Target: flowTestBinding}, ""}, // a tcp binding on a udp stream
-		{streamauth.Header{Consumer: "private_tcp", Target: `{"route_id":"` + string(make([]byte, 300)) + `"}`}, ""},
-		{streamauth.Header{Consumer: "ssh", LoginUser: "deploy"}, "deploy"},
-		{streamauth.Header{Consumer: "terminal", Target: flowTestBinding}, ""},
+		{streamauth.Header{Consumer: "private_tcp", Target: flowTestBinding}, "5432", false},
+		{streamauth.Header{Consumer: "private_tcp", Target: expired}, "5432", false},     // expired still names its port
+		{streamauth.Header{Consumer: "private_udp", Target: flowTestBinding}, "", false}, // a tcp binding on a udp stream
+		{streamauth.Header{Consumer: "private_tcp", Target: lan("machine_lan_service")}, "192.168.1.9:5432", false},
+		{streamauth.Header{Consumer: "private_tcp", Target: lan("machine_exit")}, "", true},
+		{streamauth.Header{Consumer: "private_tcp", Target: `{"route_id":"` + string(make([]byte, 300)) + `"}`}, "", false},
+		{streamauth.Header{Consumer: "ssh", LoginUser: "deploy"}, "deploy", false},
+		{streamauth.Header{Consumer: "terminal", Target: flowTestBinding}, "", false},
 	} {
-		if got := flowTarget(tc.header); got != tc.want {
-			t.Errorf("flowTarget(%s) = %q, want %q", tc.header.Consumer, got, tc.want)
+		if got, exit := flowTarget(tc.header); got != tc.want || exit != tc.exit {
+			t.Errorf("flowTarget(%s) = %q %v, want %q %v", tc.header.Consumer, got, exit, tc.want, tc.exit)
 		}
+	}
+}
+
+// The workspace keeps one person's team and personal connections apart in the flow log.
+func TestCredentialWorkspace(t *testing.T) {
+	token := "e30." + base64.RawURLEncoding.EncodeToString([]byte(`{"workspace_id":"team_1"}`)) + ".sig"
+	if got := credentialWorkspace(token); got != "team_1" {
+		t.Fatalf("workspace %q", got)
+	}
+	for _, bad := range []string{"", "credential", "a.!.c"} {
+		if got := credentialWorkspace(bad); got != "" {
+			t.Errorf("workspace of %q = %q", bad, got)
+		}
+	}
+}
+
+// Without a credential, a stream asks for one more destination of an exit node in use: only for the login and account the
+// session proved, only through this machine, and never for a port or service of it.
+func TestOfflineExitNamesTheProvenPeer(t *testing.T) {
+	exit := func(change func(*nativeprivate.Binding)) []byte {
+		binding, err := nativeprivate.Decode([]byte(flowTestBinding), time.Time{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		binding.ResourceKind, binding.RouteID, binding.TargetAddress, binding.ExpiresAt = nativeprivate.KindExit, "tcp:443", "example.com:443", time.Now().Add(time.Minute)
+		change(&binding)
+		raw, _ := json.Marshal(binding)
+		return raw
+	}
+	self := tailnet.NetworkBinding{MachineID: "machine_1"}
+	session := &Session{owner: &Owner{}, peerID: "cli_1", binding: tailnet.NetworkBinding{AccountID: "user_1", EndpointID: "cli_1"}}
+	for name, tc := range map[string]struct {
+		target []byte
+		want   string
+	}{
+		"its own exit access": {exit(func(*nativeprivate.Binding) {}), ""},
+		"another login":       {exit(func(b *nativeprivate.Binding) { b.CLIClientSessionID = "cli_2" }), DenyScope},
+		"another account":     {exit(func(b *nativeprivate.Binding) { b.UserID = "user_2" }), DenyScope},
+		"another machine":     {exit(func(b *nativeprivate.Binding) { b.ResourceID, b.OwnerEndpointID = "machine_2", "machine_2" }), DenyScope},
+		"a port of it":        {[]byte(flowTestBinding), DenyScope},
+		"a late one":          {exit(func(b *nativeprivate.Binding) { b.ExpiresAt = time.Now().Add(-time.Minute) }), DenyHeaderInvalid},
+	} {
+		header, err := streamauth.NewOfflineExit("operation_1", "stream_1", time.Now().Add(time.Minute), 1<<20, tc.target)
+		if err != nil {
+			t.Fatal(name, err)
+		}
+		host, client := net.Pipe()
+		conn, reason, err := session.acceptOfflineExit(host, header, self)
+		if reason != tc.want || (err == nil) != (tc.want == "") || (conn != nil) != (tc.want == "") {
+			t.Errorf("%s: reason %q, error %v, want %q", name, reason, err, tc.want)
+		}
+		_, _ = host.Close(), client.Close()
 	}
 }

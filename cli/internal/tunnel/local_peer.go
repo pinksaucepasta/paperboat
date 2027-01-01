@@ -150,11 +150,9 @@ type localPeerMetadataPayload struct {
 	RuntimeVersion string `json:"runtime_version,omitempty"`
 }
 
-// A client of the local stream tells the daemon how many output bytes it has taken (localPeerTerminalAck, a running total),
-// and the daemon keeps at most localPeerWindowBytes ahead of that. Without it the stream, the pipe or socket buffers and the
-// client's queue hold output the Ctrl-C cut cannot reach, and a slow console (a Windows ConPTY, 160 KB/s) paints it for
-// seconds after the key (X-24); what stays behind the window is cut by the host. Prior art: ttyd pauses the PTY while its
-// websocket send buffer is full, tmux stops reading a pane while the client's backlog is large.
+// A client of the local stream tells the daemon how many output bytes it has taken (localPeerTerminalAck, a running
+// total), and the daemon keeps at most localPeerWindowBytes ahead of that. Without it, the pipe or socket buffers and
+// the client's queue hold output the Ctrl-C cut cannot reach, and a slow console paints it for seconds after the key.
 const (
 	localPeerWindowBytes  = 32 << 10
 	localPeerAckStepBytes = 8 << 10
@@ -957,10 +955,9 @@ func (c *localPeerConn) Write(value []byte) (int, error) {
 	return len(value), nil
 }
 
-// SkipDelivered makes this link, once adopted, drop replayed output up to the sequence the terminal had
-// delivered when the first Read arrives. A probe link attaches from the cursor of its dial; the stalled link it
-// replaces can still deliver output while the probe attaches (the network returning), and that output came back
-// as duplicate lines (F3-15 N4, 1-3 lines). The carrier-move path trims the same way (helperTerminalConn.skipThrough).
+// SkipDelivered makes this link, once adopted, drop replayed output up to the sequence the terminal had delivered when
+// the first Read arrives. A probe link attaches from the cursor of its dial while the stalled link it replaces can
+// still deliver output, which would otherwise show twice.
 func (c *localPeerConn) SkipDelivered(delivered func() int) {
 	c.mu.Lock()
 	defer c.mu.Unlock()

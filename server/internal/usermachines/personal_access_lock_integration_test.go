@@ -111,8 +111,8 @@ func TestPostgresPersonalAccessSessionsDoNotQueueOnTheTeamLock(t *testing.T) {
 	if after := generation(); after != before+10 {
 		t.Errorf("peer_network topic generation %d -> %d: want exactly the 10 team sessions to wake the host, not the 10 personal exec sessions", before, after)
 	}
-	// Sessions of one machine must not conflict with each other: they used to replay ~4 times each on the machine's
-	// topic row (bumped by an insert trigger), and 20 at once ran out of retries (40001 to the caller).
+	// Sessions of one machine must not conflict with each other on the machine's topic row
+	// (bumped by an insert trigger).
 	if stats := store.TransactionStats().Serializable; stats.Retries > 2 || stats.Exhausted != 0 {
 		t.Errorf("20 concurrent access sessions of one machine replayed %d times (%+v); they must not conflict", stats.Retries, stats)
 	}

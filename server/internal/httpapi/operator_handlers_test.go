@@ -15,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/pinksaucepasta/paperboat/server/internal/analytics"
 	"github.com/pinksaucepasta/paperboat/server/internal/audit"
 	"github.com/pinksaucepasta/paperboat/server/internal/auth"
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
@@ -22,6 +23,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/operator"
 	"github.com/pinksaucepasta/paperboat/server/internal/operatoractions"
 	"github.com/pinksaucepasta/paperboat/server/internal/operatorinfra"
+	"github.com/pinksaucepasta/paperboat/server/internal/operatorreporting"
 	"github.com/pinksaucepasta/paperboat/server/internal/planlimits"
 	"github.com/pinksaucepasta/paperboat/server/internal/posthogquery"
 )
@@ -45,6 +47,7 @@ func operatorTestRequest(method, pattern string, role auth.Role, at time.Time) *
 	r.SetPathValue("mail_id", "op_test")
 	r.SetPathValue("account_id", "usr_target")
 	r.SetPathValue("serverID", "op_test")
+	r.SetPathValue("invitation_id", "op_test")
 	r.Header.Set("Operator-Target", "op_test")
 	r.Header.Set("Operator-Reason", "ticket_123")
 	r.Header.Set("Idempotency-Key", "retry_123")
@@ -82,6 +85,10 @@ func TestOperatorCapability(t *testing.T) {
 		{"billing_no_installation", "GET", "GET /v1/admin/selfhost/servers/{serverID}", auth.RoleBilling, now, 403},
 		{"support_reads_a_customers_servers", "GET", "GET /v1/admin/accounts/{account_id}/servers", auth.RoleSupport, now, 200},
 		{"operations_no_customers_servers", "GET", "GET /v1/admin/accounts/{account_id}/servers", auth.RoleOperations, now, 403},
+		{"admin_lists_invitations", "GET", "GET /v1/admin/users/invitations", auth.RoleAdmin, now, 200},
+		{"support_lists_no_invitations", "GET", "GET /v1/admin/users/invitations", auth.RoleSupport, now, 403},
+		{"admin_revokes_an_invitation", "DELETE", "DELETE /v1/admin/users/invitations/{invitation_id}", auth.RoleAdmin, now, 200},
+		{"support_revokes_no_invitation", "DELETE", "DELETE /v1/admin/users/invitations/{invitation_id}", auth.RoleSupport, now, 403},
 		{"user_no_installation", "GET", "GET /v1/admin/selfhost/servers/{serverID}", auth.Role("user"), now, 403},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -373,7 +380,7 @@ func TestOperatorPoliciesNameTheirEvents(t *testing.T) {
 		switch {
 		case method == http.MethodGet && policy.event != "" && policy.event != customerRecordOpened, policy.event != "" && !audit.Known(policy.event):
 			t.Errorf("%s: event %q", route, policy.event)
-		case method != http.MethodGet && policy.event == "" && path != "/v1/admin/selfhost/servers/{serverID}/port-check" && path != "/v1/admin/updates/check" && path != "/v1/admin/private-domains/{domain_id}/check": // these only look
+		case method != http.MethodGet && policy.event == "" && path != "/v1/admin/selfhost/servers/{serverID}/port-check" && path != "/v1/admin/updates/check" && path != "/v1/admin/private-domains/{domain_id}/check" && path != "/v1/admin/settings/github/setups" && path != "/v1/admin/settings/mail/test" && path != "/v1/admin/bell/read": // these only look, begin what another route finishes, or keep what the operator read
 			t.Errorf("%s changes something and has no event", route)
 		case policy.event != "" && operatorTargetKind(route) == "operator_target":
 			t.Errorf("%s: its target has no kind", route)
@@ -565,27 +572,77 @@ func TestMachinesCapabilityIsForSupportBillingAndOperationsStaff(t *testing.T) {
 	}
 }
 
-func TestAnalyticsRoutesAreAdminOnlyAndSayWhenNotConfigured(t *testing.T) {
+// ownNumbers is the server's own source, unreadable for 90 days.
+type ownNumbers struct{}
+
+func (ownNumbers) Site(context.Context, int) (posthogquery.Site, error) {
+	return posthogquery.Site{}, posthogquery.ErrNotConfigured
+}
+
+func (ownNumbers) Console(_ context.Context, days int) (posthogquery.Console, error) {
+	if days == 90 {
+		return posthogquery.Console{}, errors.New("no database")
+	}
+	return posthogquery.Console{Online: 4}, nil
+}
+
+func TestAnalyticsRoutesAreAdminOnlyAndSayWhatIsMissing(t *testing.T) {
 	for _, route := range []string{"GET /v1/admin/analytics/site", "GET /v1/admin/analytics/console"} {
 		if operatorPolicies[route].capability != "admin" {
 			t.Errorf("%s must be admin only", route)
 		}
 	}
+	set := func(cfg posthogquery.Config, err error) analytics.Sources {
+		return analytics.Sources{Own: ownNumbers{}, PostHog: &posthogquery.Live{Current: func(context.Context) (posthogquery.Config, error) { return cfg, err }}}
+	}
+	refuses := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusUnauthorized) }))
+	defer refuses.Close()
+	down := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusBadGateway) }))
+	defer down.Close()
+	project := func(host *httptest.Server) posthogquery.Config {
+		return posthogquery.Config{Host: host.URL, ProjectID: "1", Key: "k", Client: host.Client()}
+	}
+	off, on := set(posthogquery.Config{}, nil), set(project(down), nil)
 	for _, tc := range []struct {
 		handler http.Handler
 		path    string
 		code    int
 		body    string
 	}{
-		{analyticsRead(nil, siteRead), "/x", 503, `analytics_not_configured`},
-		{analyticsRead(nil, consoleRead), "/x", 503, `analytics_not_configured`},
-		{analyticsRead(nil, siteRead), "/x?days=nope", 400, `invalid_request`},
-		{analyticsRead(posthogquery.New(posthogquery.Config{Host: "https://posthog.example.test", ProjectID: "1", Key: "k"}), consoleRead), "/x?days=5", 400, `invalid_request`},
+		{analyticsRead(off, siteRead), "/x", 503, `analytics_not_configured`},
+		{analyticsRead(off, consoleRead), "/x", 200, `"online":4`},
+		{analyticsRead(off, consoleRead), "/x?days=90", 503, `analytics_read_failed`},
+		{analyticsRead(on, consoleRead), "/x", 503, `analytics_unavailable`},
+		{analyticsRead(set(project(refuses), nil), consoleRead), "/x", 503, `analytics_key_needed`},
+		{analyticsRead(set(posthogquery.Config{}, analytics.ErrKeyLost), consoleRead), "/x", 503, `analytics_key_needed`},
+		{analyticsRead(off, siteRead), "/x?days=nope", 400, `invalid_request`},
+		{analyticsRead(on, consoleRead), "/x?days=5", 400, `invalid_request`},
 	} {
 		w := httptest.NewRecorder()
 		tc.handler.ServeHTTP(w, httptest.NewRequest("GET", tc.path, nil))
 		if w.Code != tc.code || !strings.Contains(w.Body.String(), tc.body) {
 			t.Errorf("%s: %d %s", tc.path, w.Code, w.Body.String())
+		}
+	}
+}
+
+func TestTrackerDetailSaysWhatWentWrong(t *testing.T) {
+	for _, tc := range []struct {
+		err  error
+		code int
+		body string
+	}{
+		{operatorreporting.ErrInvalid, 400, `invalid_request`},
+		{operatorreporting.ErrNotFound, 404, `not_found`},
+		{operatorreporting.ErrUnavailable, 503, `operator_evidence_unavailable`},
+		{nil, 200, `"frames"`},
+	} {
+		w := httptest.NewRecorder()
+		trackerDetail(func(*http.Request) (operatorreporting.Detail, error) {
+			return operatorreporting.Detail{Frames: []operatorreporting.Frame{}}, tc.err
+		}).ServeHTTP(w, httptest.NewRequest("GET", "/v1/admin/sentry/events/x", nil))
+		if w.Code != tc.code || !strings.Contains(w.Body.String(), tc.body) {
+			t.Errorf("%v: %d %s", tc.err, w.Code, w.Body)
 		}
 	}
 }

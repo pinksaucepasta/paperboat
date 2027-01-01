@@ -1,7 +1,7 @@
 "use client"
 
 import { queryOptions } from "@tanstack/react-query"
-import { api, idempotencyKey, type Data } from "@/lib/api"
+import { allPages, api, idempotencyKey, type Data } from "@/lib/api"
 import { queryKeys } from "@/lib/query-keys"
 import type { components } from "@/lib/api-schema"
 
@@ -22,12 +22,12 @@ export type TeamRole = "owner" | "admin" | "billing" | "auditor" | "member"
 
 /**
  * Team features whose server side is not deployed yet; their controls render disabled.
- * `businessRoles`: billing and auditor roles (F19, live 2026.10.23.8); `security`: the Security
- * tab (SSO, directory sync; live 2026.10.23.10).
+ * `businessRoles`: billing and auditor roles; `security`: the Security
+ * tab (SSO, directory sync).
  */
 export const teamLive = { inviteRole: true, rename: true, mail: true, businessRoles: true, security: true } as const
 
-/** Role names and what each is for (server/docs/teams-business.md "Roles"). */
+/** Role names and what each is for (server/docs/roles-and-events.md). */
 export const roleLabels: Record<string, string> = {
   owner: "Owner",
   admin: "Admin",
@@ -44,7 +44,7 @@ export const roleDescriptions: Record<string, string> = {
 export const roleOrder: Record<string, number> = { owner: 0, admin: 1, billing: 2, auditor: 3, member: 4 }
 
 /**
- * The roles `actor` may give `target` (teams-business.md): the owner gives any role but owner;
+ * The roles `actor` may give `target`: the owner gives any role but owner;
  * an admin manages only people without member management (not owners or admins) and never makes
  * an admin. Empty when the actor may not change the target's role.
  */
@@ -94,20 +94,9 @@ const teamPath = (team: string) => `teams/${encodeURIComponent(team)}`
 const freshGeneration = async (team: Pick<TeamSummary, "team_id">) =>
   (await api<TeamSummary>(teamPath(team.team_id))).generation
 
-/** Every row of a team list (`members`, `grants`, `machines`), 200 per page, bounded at 50 pages. */
-async function teamRows<T>(team: string, list: string, signal: AbortSignal): Promise<T[]> {
-  const rows: T[] = []
-  let cursor = ""
-  // Safety cap: 100 pages of 200 rows, room for a 10,000-member team.
-  for (let page = 0; page < 100; page++) {
-    const query = new URLSearchParams({ limit: "200", ...(cursor && { cursor }) })
-    const next = await api<{ items: T[]; next_cursor?: string }>(`${teamPath(team)}/${list}?${query}`, { signal })
-    rows.push(...next.items)
-    if (!next.next_cursor) return rows
-    cursor = next.next_cursor
-  }
-  throw new Error(`The team's ${list} list is too long to load.`)
-}
+/** Every row of a team list (`members`, `grants`, `machines`). */
+const teamRows = <T>(team: string, list: string, signal: AbortSignal) =>
+  allPages<T>(`${teamPath(team)}/${list}`, {}, signal)
 
 export const teamQuery = (team: string) =>
   queryOptions({
@@ -124,12 +113,23 @@ export const teamQuery = (team: string) =>
     staleTime: minute,
   })
 
+/** Members whose name or e-mail has `q`, searched on the server; without it the first ones. */
+export const memberSearchQuery = (team: string, q: string) =>
+  queryOptions({
+    queryKey: [...queryKeys.team(team), "members", q],
+    queryFn: ({ signal }) =>
+      api<Data<"/v1/teams/{team_id}/members">>(
+        `${teamPath(team)}/members?${new URLSearchParams({ limit: "20", active: "true", ...(q && { q }) })}`,
+        { signal },
+      ),
+    staleTime: 30_000,
+  })
+
 /** Invitations a team has sent; the page shows the pending ones. */
 export const teamInvitationsQuery = (team: string) =>
   queryOptions({
     queryKey: queryKeys.teamInvitations(team),
-    queryFn: async ({ signal }) =>
-      (await api<Data<"/v1/teams/{team_id}/invitations">>(`${teamPath(team)}/invitations`, { signal })).items,
+    queryFn: ({ signal }) => allPages<TeamInvitation>(`${teamPath(team)}/invitations`, {}, signal),
     staleTime: minute,
   })
 
@@ -138,24 +138,25 @@ export const myInvitationsQuery = queryOptions({
   queryKey: queryKeys.myInvitations,
   // `direction=received` is the server default once the mail producer ships; until then the page
   // also filters out invitations the user sent.
-  queryFn: async ({ signal }) => (await api<Data<"/v1/team-invitations">>("team-invitations", { signal })).items,
+  queryFn: ({ signal }) => allPages<TeamInvitation>("team-invitations", {}, signal),
   staleTime: minute,
 })
 
-export function createTeam(teamId: string) {
+export function createTeam(teamId: string, name: string) {
   return api<TeamSummary>("teams", {
     method: "POST",
     headers: json,
-    body: JSON.stringify({ operation_id: idempotencyKey(), team_id: teamId }),
+    body: JSON.stringify({ operation_id: idempotencyKey(), team_id: teamId, name }),
   })
 }
 
 /**
- * Creating a team is paying first (NOTES.md "Teams"): the server returns Checkout for the seats,
+ * Creating a team is paying first: the server returns Checkout for the seats,
  * and the team exists once payment succeeds. Used when `billingLive.paidTeamCreate` is on.
  */
 export async function createPaidTeam(
   teamId: string,
+  name: string,
   seats: number,
   interval: "month" | "year",
   key: string,
@@ -170,6 +171,7 @@ export async function createPaidTeam(
     body: JSON.stringify({
       operation_id: key,
       team_id: teamId,
+      name,
       seats,
       interval,
       success_url: `${back}?created=${encodeURIComponent(teamId)}`,
@@ -193,6 +195,22 @@ export function inviteMember(team: TeamSummary, email: string, role: TeamRole = 
     }),
   })
 }
+
+/** What inviting each address would do now: whether it takes a seat, and why the server would refuse it. Nothing is sent. */
+export const invitationCheckQuery = (team: string, emails: string[], role: TeamRole) =>
+  queryOptions({
+    queryKey: ["invitation-check", team, role, ...emails],
+    queryFn: async ({ signal }) =>
+      (
+        await api<Data<"/v1/teams/{team_id}/invitations/check", "post">>(`${teamPath(team)}/invitations/check`, {
+          method: "POST",
+          headers: json,
+          body: JSON.stringify({ emails, role }),
+          signal,
+        })
+      ).items,
+    staleTime: 0,
+  })
 
 export async function cancelInvitation(team: TeamSummary, invitation: string) {
   const expected_generation = await freshGeneration(team)
@@ -294,41 +312,122 @@ export const machineCapabilities = [
   {
     id: "private_access",
     label: "Private network access",
-    hint: "Reach its services (ports 80, 443 and 1024 and up) over the private network, encrypted end to end.",
+    hint: "Reach its services over the private network, encrypted end to end.",
   },
 ] as const
 
 export type MachineCapability = (typeof machineCapabilities)[number]["id"]
 
+/** Who has access to each team machine, as the access policy decides it. */
+export const machineAccessQuery = (team: string) =>
+  queryOptions({
+    // Under the team's key, so a change to the team reads it again; a saved policy changes it too, so it is never fresh.
+    queryKey: [...queryKeys.team(team), "machine-access"],
+    queryFn: ({ signal }) => teamRows<Schemas["TeamMachineAccessRow"]>(team, "machine-access", signal),
+    staleTime: 0,
+  })
+
+/** What everybody in the team and each of `accounts` may do on one machine. */
+export const machineAccessOfQuery = (team: string, machine: string, accounts: string[]) =>
+  queryOptions({
+    queryKey: [...queryKeys.team(team), "machine-access", machine, accounts],
+    queryFn: ({ signal }) =>
+      api<Schemas["TeamMachineAccess"]>(
+        `${teamPath(team)}/machine-access/${encodeURIComponent(machine)}?${new URLSearchParams(
+          accounts.map((account) => ["account_id", account]),
+        )}`,
+        { signal },
+      ),
+    staleTime: 0,
+  })
+
+export type MachineAccessEntry = Pick<
+  Schemas["TeamMachineAccess"]["items"][number],
+  "granted" | "policy" | "blocked" | "always"
+>
+
+/** Whether somebody has an action whatever is ticked here: by the policy, or because the machine is theirs. */
+const settled = (entry: MachineAccessEntry, id: MachineCapability) =>
+  entry.policy.includes(id) || entry.always.includes(id)
+
+/** The people one access change can be about (the server's limit). */
+export const maximumAccessPeople = 100
+
 /**
- * Sets what the whole team (`account` empty) or one member may do on a team machine. `capabilities`
- * is the complete set; turning access off sends the previous set with `active: false`.
+ * One action's box for the chosen people, about those of them whom a deny does not keep from it: ticked when all of them
+ * have it, mixed when only some do; fixed when the policy or owning the machine decides it for everybody chosen. `touched` is what the person
+ * ticked (true) or cleared (false); it counts only while saving it would change something.
  */
-export async function grantMachine(
-  team: TeamSummary,
+export function accessBox<Entry extends MachineAccessEntry>(
+  entries: Entry[],
+  id: MachineCapability,
+  touched: boolean | undefined,
+) {
+  const byPolicy = entries.filter((entry) => entry.policy.includes(id))
+  const always = entries.filter((entry) => entry.always.includes(id))
+  const blocked = entries.filter((entry) => entry.blocked.includes(id))
+  const open = entries.filter((entry) => !entry.blocked.includes(id))
+  const have = open.filter((entry) => settled(entry, id) || entry.granted.includes(id)).length
+  const { add, remove } = accessChange(entries, { [id]: touched })
+  const wanted = add.length || remove.length ? touched : undefined
+  return {
+    byPolicy,
+    always,
+    blocked,
+    fixed: entries.length > 0 && open.every((entry) => settled(entry, id)),
+    checked: wanted ?? (open.length > 0 && have === open.length),
+    mixed: wanted === undefined && have > 0 && have < open.length,
+  }
+}
+
+/** Which of the `chosen` people a line is about, by name up to two; nothing when it is about all of them. */
+export function whichPeople(names: string[], chosen: number) {
+  if (names.length === chosen) return ""
+  return names.length > 2 ? `${names.length} of the ${chosen} people you chose` : names.join(" and ")
+}
+
+/** What saving sends: only the touched actions that change something for somebody chosen. A deny holds whatever is saved. */
+export function accessChange(entries: MachineAccessEntry[], touched: Partial<Record<MachineCapability, boolean>>) {
+  const changes = (on: boolean, has: (entry: MachineAccessEntry, id: MachineCapability) => boolean) =>
+    machineCapabilities
+      .map((capability) => capability.id)
+      .filter((id) => touched[id] === on && entries.some((entry) => !entry.blocked.includes(id) && has(entry, id)))
+  return {
+    add: changes(true, (entry, id) => !settled(entry, id) && !entry.granted.includes(id)),
+    remove: changes(false, (entry, id) => !settled(entry, id) && entry.granted.includes(id)),
+  }
+}
+
+/** Gives and takes actions on a team machine for everybody (`accounts` empty) or for each of `accounts`: all or nothing. */
+export async function changeMachineAccess(
+  team: Pick<TeamSummary, "team_id">,
   machineId: string,
-  audience: { account?: string },
-  capabilities: string[],
-  active: boolean,
+  accounts: string[],
+  change: ReturnType<typeof accessChange>,
 ) {
   const expected_generation = await freshGeneration(team)
-  return api<TeamSummary>(`${teamPath(team.team_id)}/machine-grants`, {
+  return api<TeamSummary>(`${teamPath(team.team_id)}/machine-access`, {
     method: "POST",
     headers: json,
     body: JSON.stringify({
       operation_id: idempotencyKey(),
       expected_generation,
       machine_id: machineId,
-      audience: audience.account ? "selected_member" : "all_members",
-      ...(audience.account ? { account_id: audience.account } : {}),
-      capabilities,
-      active,
+      ...(accounts.length ? { account_ids: accounts } : { everyone: true }),
+      ...change,
     }),
   })
 }
 
 /** The server's team ID rule: lowercase letters, digits and inner dashes, 1–63. */
 export const teamIdPattern = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/
+/** Why the server refuses a team ID; undefined when it takes it. */
+export function teamIdProblem(id: string) {
+  if (id === "personal") return "“personal” is reserved."
+  if (teamIdPattern.test(id)) return
+  if (id.length > 63) return "Use at most 63 characters."
+  return "Start and end with a letter or number."
+}
 
 /**
  * Moves a machine between Personal and the team: `transfer_to_team` makes the team its owner (its

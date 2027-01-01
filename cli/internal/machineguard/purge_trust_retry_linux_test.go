@@ -11,10 +11,8 @@ import (
 	"testing"
 )
 
-// Restored from main 15fc66e584 uninstall_linux_test.go TestUninstallLinuxRetainsDenyAndRetriesTrustRemoval: a purge
-// whose trust update failed keeps the root records and names the retry, and the retry finishes the trust removal
-// from them. Main's partial uninstall kept the default-deny unit and reservations for good; the one-service purge
-// removes the deny table and all state by design (purge_linux.go: "a purge removes it"), so that half is gone.
+// A purge whose trust update failed keeps the root records and names the retry, and the retry finishes the trust
+// removal from them.
 func TestPurgeLinuxRetriesTrustRemovalAfterAFailedUpdate(t *testing.T) {
 	if os.Geteuid() != 0 {
 		t.Skip("the guard's state locks need a root-owned state directory")

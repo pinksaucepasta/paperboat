@@ -53,8 +53,7 @@ func (m *memorySecrets) Delete(ref string) error {
 
 // After the server refused the pairing, Undo puts back the sign-in the recipe one replaced (or removes the recipe one)
 // and revokes the recipe session; when the server cannot revoke it now, it stays queued. The restored session is never
-// queued for revocation. Run twice: a rerun gets the same state, not a kept recipe sign-in (main's
-// TestRecipePairUndoesItsSignInWhenSetupIsRefused, at the store).
+// queued for revocation. Run twice: a rerun gets the same state, not a kept recipe sign-in.
 func TestUndoPutsThePreviousSignInBackAndRevokesTheRecipeSession(t *testing.T) {
 	for _, test := range []struct {
 		name                  string

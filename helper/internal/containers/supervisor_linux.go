@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"syscall"
+	"time"
 
 	"github.com/pinksaucepasta/paperboat/relay/selfhost"
 )
@@ -34,7 +35,7 @@ func Serve(ctx context.Context, dir, release string, out io.Writer, roles <-chan
 	if err != nil {
 		return err
 	}
-	config, err := selfhost.ReadConfig(dir)
+	config, err := selfhost.WaitConfig(ctx, dir, 10*time.Second) // pbh apply may be reading it
 	if err != nil {
 		return err
 	}

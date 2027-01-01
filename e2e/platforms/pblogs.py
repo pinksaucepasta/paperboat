@@ -8,7 +8,7 @@ Where the lines are: a service's own output is in its unit journal (Linux), its 
 without systemd) or the container's daemon log. Renewals are not there: pb's log handler
 (cli/cmd/pb/process_diagnostics.go) writes nothing to stderr. They are events in <state>/diagnostics/events-*.ndjson
 (Linux ~/.local/state/paperboat, macOS ~/Library/Application Support/Paperboat/state, Windows
-%LOCALAPPDATA%\\Paperboat\\state). Where a build records an attempt in the shape d90985008d allows through
+%LOCALAPPDATA%\\Paperboat\\state). Where a build records an attempt in the shape pb allows through
 (cli/cmd/pb/reconnect_metadata.go), the record (source_file renewal.go, source_function in enrollment) has the fields
 reason, after_backoff and first_in_process, a local failure's reason, error_class and caller_canceled. Whether a build
 writes any such record is the product's: no reading here or selftest shows it, so no record is no proof that no renewal

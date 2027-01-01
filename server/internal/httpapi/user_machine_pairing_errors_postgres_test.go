@@ -8,6 +8,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"github.com/pinksaucepasta/paperboat/server/internal/auth"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -60,7 +61,7 @@ func TestPairingTokenErrorsPreserveEnrollmentPostgres(t *testing.T) {
 		{"unsupported platform", "", "pairing_platform_unsupported", http.StatusBadRequest},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			enrollment, err := service.StartEnrollment(ctx, owner, fmt.Sprintf("%s-%d", owner, i))
+			enrollment, err := service.StartEnrollmentWithOptions(ctx, owner, fmt.Sprintf("%s-%d", owner, i), usermachines.EnrollmentOptions{Origin: auth.ByPerson()})
 			if err != nil {
 				t.Fatal(err)
 			}

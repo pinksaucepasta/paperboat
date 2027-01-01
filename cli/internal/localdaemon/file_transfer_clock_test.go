@@ -10,8 +10,8 @@ import (
 	"github.com/pinksaucepasta/paperboat/shared/serverclock"
 )
 
-// TestFileTransferBrokerJudgesTheDeadlineOnTheServerClock: on a machine whose clock is 10 minutes ahead,
-// a server-issued transfer deadline 2 minutes away is still valid (F21-02; pb send failed on a skewed Mac).
+// TestFileTransferBrokerJudgesTheDeadlineOnTheServerClock: on a machine whose clock is 10 minutes ahead, a
+// server-issued transfer deadline 2 minutes away is still valid.
 func TestFileTransferBrokerJudgesTheDeadlineOnTheServerClock(t *testing.T) {
 	serverclock.Observe(time.Now().UTC().Add(-10*time.Minute).Format(http.TimeFormat), time.Now(), time.Now())
 	t.Cleanup(func() { serverclock.Observe(time.Now().UTC().Format(http.TimeFormat), time.Now(), time.Now()) })

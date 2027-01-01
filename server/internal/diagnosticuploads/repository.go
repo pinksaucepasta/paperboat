@@ -111,13 +111,19 @@ func (r *SQLRepository) Get(ctx context.Context, userID, intentID string) (Inten
 	return result, err
 }
 
-func (r *SQLRepository) UploadedForCorrelation(ctx context.Context, userID, correlationID string) (string, error) {
-	var uploader string
-	err := r.store.SQL().QueryRowContext(ctx, `SELECT coalesce((SELECT user_id FROM (
- SELECT user_id,created_at FROM paperboat.diagnostic_upload_intents WHERE state='uploaded' AND correlation_id=$2
- UNION ALL SELECT user_id,created_at FROM paperboat.diagnostic_upload_intents WHERE state='uploaded' AND failure_references @> ARRAY[$2::text]
-) found WHERE $1::text='' OR user_id=$1 ORDER BY created_at DESC LIMIT 1),'')`, userID, correlationID).Scan(&uploader)
-	return uploader, err
+func (r *SQLRepository) Find(ctx context.Context, userID, reference string) (Intent, error) {
+	var found Intent
+	var uploadedAt sql.NullTime
+	err := r.store.SQL().QueryRowContext(ctx, `SELECT id,user_id,object_key,expected_bytes,state,created_at,uploaded_at,retain_until FROM (
+ SELECT *,true AS own FROM paperboat.diagnostic_upload_intents WHERE correlation_id=$2
+ UNION ALL SELECT *,false FROM paperboat.diagnostic_upload_intents WHERE state='uploaded' AND failure_references @> ARRAY[$2::text]
+) found WHERE $1::text='' OR user_id=$1 ORDER BY state='uploaded' DESC,own DESC,created_at DESC LIMIT 1`, userID, reference).
+		Scan(&found.ID, &found.UserID, &found.ObjectKey, &found.Bytes, &found.State, &found.CreatedAt, &uploadedAt, &found.RetainUntil)
+	if errors.Is(err, sql.ErrNoRows) {
+		return Intent{}, ErrNotFound
+	}
+	found.UploadedAt = uploadedAt.Time
+	return found, err
 }
 
 func (r *SQLRepository) Complete(ctx context.Context, userID, intentID string, metadata ObjectMetadata, now time.Time) (Intent, error) {

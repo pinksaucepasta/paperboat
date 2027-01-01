@@ -1,0 +1,30 @@
+---
+title: "Menu bar app"
+description: "Paperboat in the macOS menu bar or the Windows and Linux tray."
+---
+
+The installer adds it on computers with a desktop, and it starts when you sign in. On Linux the panel must show tray icons (for GNOME, the AppIndicator extension).
+
+## Leave it out or bring it back
+
+```sh
+pb install --no-menu-bar      # leave it out
+pb install                    # add it back
+```
+
+**Quit Paperboat** closes only the menu; your machine stays reachable. Open the Paperboat app to show it again.
+
+## What is in the menu
+
+- The state: connected, connecting, disconnected, signed out or not running, and what needs attention.
+- A **Paperboat** switch to connect or disconnect.
+- Your account and workspace.
+- **Machines**: each machine with its state, **Open Terminal**, **Copy SSH Command** and **Show in Console**.
+- Your [exit node](/exit-node).
+- **Inbox: N waiting**, which opens **Files** in the console.
+- Updates, including **Update Automatically**.
+- **Set Up Browser HTTPS** when a certificate still needs approval.
+- **Settings**: **Open at Login**, **Report a Problem**, and the version.
+- **Open Console**.
+
+If `pb` is broken or missing, the menu says **Paperboat isn't available** with the first line of the error.

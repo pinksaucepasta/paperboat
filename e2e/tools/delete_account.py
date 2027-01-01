@@ -2,10 +2,10 @@
 
     python3 -m e2e.tools.delete_account REF [REF ...]
 
-One at a time, each on a freshly claimed Linux pool runner, with the same driver the cell's cleanup runs
+One at a time, each on a freshly claimed Linux machine of the list, with the same driver the cell's cleanup runs
 (suites/golden/browser/account_delete.mjs: remove its machines, delete it signed in as itself, prove the session is
 gone). Only a login the harness's own sign-up made (gp-<hex>@...) is taken. Prints the account id and whether it is
-deleted; the login goes to the runner over stdin and is never printed. A deleted account's copy is removed."""
+deleted; the login goes to the machine over stdin and is never printed. A deleted account's copy is removed."""
 import argparse
 import json
 from pathlib import Path

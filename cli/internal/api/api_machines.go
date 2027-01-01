@@ -24,29 +24,32 @@ type Pagination struct {
 // UserMachine describes an enrolled machine. The control plane owns its lifecycle
 // and authorization; the CLI uses this metadata to select and manage it.
 type UserMachine struct {
-	Ownership    string `json:"ownership"`
-	OwnerAccount string `json:"owner_account,omitempty"`
-	OwnerTeamID  string `json:"owner_team_id,omitempty"`
-	// RecordingTeamID is set only for the caller's own personal machine shared into a team: whose key it records with.
-	RecordingTeamID string   `json:"recording_team_id,omitempty"`
-	Permissions     []string `json:"permissions"`
+	Ownership    string   `json:"ownership"`
+	OwnerAccount string   `json:"owner_account,omitempty"`
+	OwnerTeamID  string   `json:"owner_team_id,omitempty"`
+	Permissions  []string `json:"permissions"`
 	// Reach is set when only a rule for ports, services or the exit node lets the account see the machine: its details
 	// are empty then.
 	Reach *MachineReach `json:"reach,omitempty"`
 	// Tags are the machine's tags in the selected workspace's policy (tag:<name>).
-	Tags          []string   `json:"tags,omitempty"`
-	CanManage     bool       `json:"can_manage"`
-	Shared        bool       `json:"shared"`
-	ID            string     `json:"id"`
-	EnvironmentID string     `json:"environment_id"`
-	Alias         string     `json:"alias"`
-	State         string     `json:"state"`
-	SeatState     string     `json:"seat_state"`
-	Online        bool       `json:"online"`
-	LastSeenAt    *time.Time `json:"last_seen_at,omitempty"`
-	Platform      string     `json:"platform"`
-	Architecture  string     `json:"architecture"`
-	WorkspaceRoot string     `json:"workspace_root"`
+	Tags      []string `json:"tags,omitempty"`
+	CanManage bool     `json:"can_manage"`
+	// CanMaintain: the account may look after the machine (policy action machine_manage); CanManage holds it too.
+	CanMaintain bool `json:"can_maintain"`
+	// ExitNodeOffered: a manager offers the machine as an exit node, in the asked workspace or else in ExitWorkspaces.
+	ExitNodeOffered bool       `json:"exit_node_offered"`
+	ExitWorkspaces  []string   `json:"exit_workspaces"`
+	InTeam          bool       `json:"in_team"`
+	ID              string     `json:"id"`
+	EnvironmentID   string     `json:"environment_id"`
+	Alias           string     `json:"alias"`
+	State           string     `json:"state"`
+	SeatState       string     `json:"seat_state"`
+	Online          bool       `json:"online"`
+	LastSeenAt      *time.Time `json:"last_seen_at,omitempty"`
+	Platform        string     `json:"platform"`
+	Architecture    string     `json:"architecture"`
+	WorkspaceRoot   string     `json:"workspace_root"`
 	// DeviceType is the effective type (shared/devicetype id, "" unknown); DeviceTypeDetected is what the
 	// machine reported; DeviceTypeOverride is the user's choice, nil for Automatic.
 	DeviceType         string  `json:"device_type"`
@@ -70,8 +73,8 @@ type UserMachine struct {
 	SSHUser       string       `json:"-"`
 	SSHPort       uint16       `json:"-"`
 	SSHHostKeys   []string     `json:"-"`
-	// Phone is set on a phone, and only there: a signed-in Paperboat app, which receives files and hosts nothing.
-	Phone *Phone `json:"phone,omitempty"`
+	// Phone is set on a machine running the Paperboat app, and only there.
+	Phone *Phone `json:"app,omitempty"`
 }
 
 // Phone is what a phone says it runs on and what waits for it on the account's machines.
@@ -82,7 +85,12 @@ type Phone struct {
 	WaitingFiles int      `json:"waiting_files"`
 	WaitingOn    []string `json:"waiting_on"`
 	// Waiting is each send that waits for it, oldest first.
-	Waiting []AppDelivery `json:"waiting"`
+	Waiting []WaitingDelivery `json:"waiting"`
+}
+
+// ExitOfferedIn reports whether the machine is offered as an exit node in workspace, in a machine read with or without one.
+func (m UserMachine) ExitOfferedIn(workspace string) bool {
+	return m.ExitNodeOffered && (len(m.ExitWorkspaces) == 0 || slices.Contains(m.ExitWorkspaces, workspace))
 }
 
 // MachineReach is what an account that does not see a machine's details may use on it.
@@ -344,7 +352,7 @@ func (c *Client) ListUserMachines(ctx context.Context) ([]UserMachine, error) {
 }
 
 // ListUserMachinesPage reads at most maxItems machines, phones included, by the server's keyset cursor, filtered on the server
-// (q, state, owner, tag), and the server's total (PQ-04).
+// (q, state, owner, tag), and the server's total.
 func (c *Client) ListUserMachinesPage(ctx context.Context, filters url.Values, maxItems int) ([]UserMachine, int, error) {
 	query := url.Values{"sort": {"alias"}}
 	for _, key := range []string{"q", "state", "owner", "tag"} {
@@ -369,7 +377,7 @@ func (c *Client) ListMachines(ctx context.Context, filters url.Values) ([]UserMa
 			query.Set(key, value)
 		}
 	}
-	return collectOffsetInventory[UserMachine](ctx, c, "/v1/machines", "items", query)
+	return collectOffsetInventory[UserMachine](ctx, c, "/v1/machines", query)
 }
 
 // GetUserMachine reads one machine by id across every workspace the caller can see (personal and team),

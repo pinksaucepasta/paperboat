@@ -2,7 +2,7 @@
 
 package hostinstall
 
-// The Windows installation of the one-service design (CONTRACT P6): exactly two services, Paperboat (paperboatd,
+// The Windows installation of the one-service design: exactly two services, Paperboat (paperboatd,
 // LocalSystem) and PaperboatSshd (unchanged role), the binary in Program Files\Paperboat\bin, and the state under
 // ProgramData\Paperboat (statedir). No generations, pinned copies, activator, updater or per-role services.
 
@@ -29,6 +29,7 @@ import (
 	winenv "github.com/pinksaucepasta/paperboat/cli/internal/windowsenvironment"
 	"github.com/pinksaucepasta/paperboat/cli/internal/windowsfirewall"
 	"github.com/pinksaucepasta/paperboat/cli/internal/windowsopenssh"
+	"github.com/pinksaucepasta/paperboat/cli/internal/windowssecurity"
 	"github.com/pinksaucepasta/paperboat/shared/machinename"
 	wire "github.com/pinksaucepasta/paperboat/shared/managedssh"
 	"golang.org/x/sys/windows"
@@ -121,9 +122,9 @@ func windowsServiceConfig(executable string) mgr.Config {
 	}
 }
 
-// windowsServiceRecovery restarts paperboatd after every failure, backing off to a minute; SCM repeats the last
-// action, so it never gives up. paperboatd exits non-zero to restart itself after an update (rootupdate), so
-// non-crash failures count too. The ladder is tailscaled's (cmd/tailscaled/install_windows.go).
+// windowsServiceRecovery restarts paperboatd after every failure, backing off to a minute; SCM repeats
+// the last action, so it never gives up. paperboatd exits non-zero to restart itself after an update
+// (rootupdate), so non-crash failures count too.
 func windowsServiceRecovery() []mgr.RecoveryAction {
 	var actions []mgr.RecoveryAction
 	for _, seconds := range []time.Duration{1, 2, 4, 9, 16, 25, 36, 49, 64} {
@@ -145,7 +146,7 @@ type InstallRequest struct {
 	SourceSHA256 string
 	// EnrollmentCredential is the one-shot dashboard enrollment token of a pairing. The installer hands it to
 	// paperboatd in root\enrollment.json (SYSTEM and Administrators only); paperboatd gives it to the host child on
-	// stdin and deletes the file (AMENDMENT 1 A4). Empty for an install without pairing.
+	// stdin and deletes the file. Empty for an install without pairing.
 	EnrollmentCredential string
 	// MachineID, when set, makes the host child refuse a state enrolled as another machine.
 	MachineID string
@@ -180,7 +181,7 @@ func validateInstallRequest(request InstallRequest) error {
 	if request.MachineName != "" && machinename.Validate(request.MachineName) != nil {
 		return fmt.Errorf("%w: the machine name is invalid", ErrInvalidRequest)
 	}
-	// Required, as on Unix: the pinned pb.exe must be the bytes the caller verified (D14).
+	// Required, as on Unix: the pinned pb.exe must be the bytes the caller verified.
 	if digest, err := hex.DecodeString(request.SourceSHA256); err != nil || len(digest) != sha256.Size || request.SourceSHA256 != strings.ToLower(request.SourceSHA256) || request.SourceLength < 1 || request.SourceLength > installsource.MaxBytes {
 		return fmt.Errorf("%w: the executable to install has no verified digest", ErrInvalidRequest)
 	}
@@ -259,8 +260,7 @@ func installWindows(ctx context.Context, manager *mgr.Mgr, request InstallReques
 	if err != nil {
 		return fmt.Errorf("reading the Paperboat service's registration: %w", err)
 	}
-	// Refused before anything is stopped or replaced (tailscaled's install refuses an existing service of its name,
-	// cmd/tailscaled/install_windows.go:44).
+	// Refused before anything is stopped or replaced.
 	if registered && !ownsWindowsService(previous.config, binary) {
 		return foreignServiceError(name, previous.config)
 	}
@@ -282,7 +282,7 @@ func installWindows(ctx context.Context, manager *mgr.Mgr, request InstallReques
 	changes = append(changes, installChange{"the staged pb.exe", func(context.Context) error { return removeStaged(staged) }})
 	// Replacing the binary of a running service (an install over an install): stopped only once the new one is
 	// staged and verified, so a failed copy leaves it running. The marker first: the stopping paperboatd then tells
-	// its host child to hand over to the next one's instead of stopping it (L15); the next paperboatd removes it.
+	// its host child to hand over to the next one's instead of stopping it; the next paperboatd removes it.
 	_ = statedir.WriteRootFile(statedir.RestartingFile(), nil)
 	stopped, err := stopWindowsServiceIfRunning(ctx, manager, name)
 	if stopped {
@@ -307,9 +307,9 @@ func installWindows(ctx context.Context, manager *mgr.Mgr, request InstallReques
 	}
 	sshdStopped := false
 	if staged != "" {
-		// PaperboatSshd's service runs pb.exe too: stopped before the image changes, setupWindowsSSHD starts it on the
-		// new one (a running healthy one is left as it is, P-08, so it would keep the old image for good). Its undo
-		// runs after pb.exe's, so it starts again on the restored image; a stop still pending finishes first.
+		// PaperboatSshd's service runs pb.exe too: it is stopped before the image changes and
+		// setupWindowsSSHD starts it on the new one (a healthy running one would otherwise keep the old
+		// image). Its undo runs after pb.exe's, so it starts again on the restored image.
 		sshdStopped, err = stopWindowsServiceIfRunning(ctx, manager, sshd.ServiceName)
 		if sshdStopped {
 			changes = append(changes, installChange{"the stopped " + sshd.ServiceName + " service", func(context.Context) error {
@@ -542,10 +542,9 @@ func deleteWindowsService(manager *mgr.Mgr, name string) error {
 	return nil
 }
 
-// windowsOwnerStartType is the start type the owner gave an installed Paperboat service instead of automatic (manual:
-// not at boot, as a disabled systemd unit; or disabled), or 0 for a first install or an automatic service. A reinstall
-// starts the service on automatic (SCM refuses to start a disabled one), then puts this back; the running service
-// keeps running. Prior art: teleport lib/autoupdate/agent/process.go (IsEnabled read, never changed by an update).
+// windowsOwnerStartType is the start type the owner gave an installed Paperboat service instead of
+// automatic (manual or disabled), or 0 for a first install or an automatic service. A reinstall starts
+// the service on automatic (SCM refuses to start a disabled one), then puts this back.
 func windowsOwnerStartType(manager *mgr.Mgr, name string) uint32 {
 	current, err := manager.OpenService(name)
 	if err != nil {
@@ -570,9 +569,9 @@ func ServiceDisabled(context.Context) bool {
 	return windowsOwnerStartType(manager, WindowsServiceName) != 0
 }
 
-// UpdateRestartBlocked refuses an update that would leave the machine offline: paperboatd swaps pb.exe and exits for
-// the service manager's recovery restart, which it refuses for a disabled service (a manual one still restarts). The
-// update keeps the owner's start type (teleport lib/autoupdate/agent/process.go), so it names the change instead.
+// UpdateRestartBlocked refuses an update that would leave the machine offline: paperboatd swaps pb.exe
+// and exits for the service manager's recovery restart, which it refuses for a disabled service. The
+// update keeps the owner's start type, so it names the change instead.
 func UpdateRestartBlocked(context.Context) error {
 	manager, err := mgr.Connect()
 	if err != nil {
@@ -690,8 +689,8 @@ func registerWindowsService(manager *mgr.Mgr, name, executable string) error {
 		len(got.Dependencies) != 0 || !isWindowsSystemAccount(got.ServiceStartName) || got.SidType != windows.SERVICE_SID_TYPE_UNRESTRICTED {
 		return fmt.Errorf("the Paperboat service did not keep its configuration (%+v): %w", got, err)
 	}
-	// A short reset period restarts the ladder after a minute of uptime (tailscaled resetPeriodSecs = 60): a day-long
-	// window let crashes spread over a day exhaust it.
+	// A short reset period restarts the ladder after a minute of uptime, so crashes spread over a day do
+	// not exhaust it.
 	if err := current.SetRecoveryActions(windowsServiceRecovery(), service.WindowsRecoveryResetSeconds); err != nil {
 		return fmt.Errorf("setting the Paperboat service's recovery: %w", err)
 	}
@@ -703,7 +702,7 @@ func registerWindowsService(manager *mgr.Mgr, name, executable string) error {
 
 // ownsWindowsService: an existing registration is Paperboat's only when it runs this executable as LocalSystem. Only
 // administrators write that executable's folder; a same-name service running anything else is refused, not taken
-// over (the pre-L9 Enable did the same). The arguments are rewritten anyway.
+// over. The arguments are rewritten anyway.
 func ownsWindowsService(config mgr.Config, executable string) bool {
 	if strings.TrimSpace(config.BinaryPathName) == "" {
 		return false // CommandLineToArgvW reads a blank command line as this process's own image
@@ -907,7 +906,7 @@ func stopWindowsServiceIfRunning(ctx context.Context, manager *mgr.Mgr, name str
 			return true, nil
 		}
 		if status.State != svc.StopPending {
-			// A service mid-transition (start pending) refuses the stop: it is sent again on the next turn (GO-4J).
+			// A service mid-transition (start pending) refuses the stop: it is sent again on the next turn.
 			if _, refusal = current.Control(svc.Stop); refusal != nil && !service.WindowsStopRefusalIsTransient(refusal) {
 				return false, fmt.Errorf("stopping the %s service: %w", name, refusal)
 			}
@@ -993,8 +992,8 @@ func waitWindowsHostReady(ctx context.Context, timeout time.Duration) error {
 }
 
 // Uninstall removes Paperboat from this computer. The elevated CLI runs it after adminapi uninstall stopped both
-// children (amendment D15), and also when paperboatd is already down. It removes only fixed, owned paths: the two
-// services, the processes started from the installed pb.exe (sessions owners outlive the service, C14),
+// children, and also when paperboatd is already down. It removes only fixed, owned paths: the two
+// services, the processes started from the installed pb.exe (sessions owners outlive the service),
 // ProgramData\Paperboat and the binary directory. A file Windows keeps open (the running pb.exe) is renamed aside and
 // deleted at the next restart.
 func Uninstall(ctx context.Context) error {
@@ -1120,20 +1119,45 @@ func installedImageCandidates(processes []windowsProcess, self uint32, exe strin
 	return ids
 }
 
-// stopInstalledPrograms stops what runs the installed pb.exe: the Paperboat service, then PaperboatSshd through the
-// service manager (stopped and deleted), and only then every remaining pb.exe process (sessions owners outlive the
-// service). PaperboatSshd's wrapper is pb.exe too: terminated while its service ran, the service manager counted a
-// crash (event 7031, G-13 2026-12-14 03:07:53) and its recovery started it again 5 s later, in the middle of the
-// removal, holding pb.exe and ssh\logs\service.log open. sshdErr is PaperboatSshd's removal, which decides whether
-// pb.exe may go.
+// stopInstalledPrograms stops what runs the installed pb.exe: the Paperboat service, then
+// PaperboatSshd through the service manager (stopped and deleted), and only then every remaining
+// pb.exe process. PaperboatSshd's wrapper is pb.exe: killed while its service ran, the service manager
+// would count a crash and restart it mid-removal. sshdErr is PaperboatSshd's removal, which decides
+// whether pb.exe may go.
 func stopInstalledPrograms(stopPaperboat, removeSSHD, terminate func() error) (sshdErr, err error) {
 	err = stopPaperboat()
 	sshdErr = removeSSHD()
 	return sshdErr, errors.Join(err, terminate())
 }
 
-// terminateInstalledProcesses ends every process whose image is the installed pb.exe, except this one and its ancestors.
+// IsInstalledImage reports whether image runs from the file at installed, also one an update or an install moved aside
+// while it ran: pb.old-<version>.exe, .pb.exe.pb-install-previous and pb.exe.delete-<time> for pb.exe,
+// Paperboat.old-<time>.exe for the menu bar app. Only SYSTEM and Administrators write that folder.
+func IsInstalledImage(image, installed string) bool {
+	image, installed = filepath.Clean(image), filepath.Clean(installed)
+	if strings.EqualFold(image, installed) {
+		return true
+	}
+	aside := map[string]string{"pb.exe": "pb.", "paperboat.exe": "paperboat.old-"}[strings.ToLower(filepath.Base(installed))]
+	name := strings.ToLower(strings.TrimPrefix(filepath.Base(image), "."))
+	return aside != "" && strings.EqualFold(filepath.Dir(image), filepath.Dir(installed)) && strings.HasPrefix(name, aside)
+}
+
+// terminateInstalledProcesses ends every process whose image is installed at executable (IsInstalledImage), except this
+// one and its ancestors. SeDebugPrivilege reaches those of other signed-in accounts.
 func terminateInstalledProcesses(executable string) error {
+	ran := false
+	err := windowssecurity.WithDebugPrivilege(func() error {
+		ran = true
+		return sweepInstalledProcesses(executable)
+	})
+	if !ran {
+		return sweepInstalledProcesses(executable) // not held (a policy took it away): end what can be opened
+	}
+	return err
+}
+
+func sweepInstalledProcesses(executable string) error {
 	snapshot, err := windows.CreateToolhelp32Snapshot(windows.TH32CS_SNAPPROCESS, 0)
 	if err != nil {
 		return err
@@ -1147,22 +1171,46 @@ func terminateInstalledProcesses(executable string) error {
 	}
 	var result error
 	for _, id := range installedImageCandidates(processes, windows.GetCurrentProcessId(), filepath.Base(executable)) {
-		handle, err := windows.OpenProcess(windows.PROCESS_QUERY_LIMITED_INFORMATION|windows.PROCESS_TERMINATE|windows.SYNCHRONIZE, false, id)
-		if err != nil {
-			continue
+		if err := terminateInstalledProcess(id, executable); err != nil {
+			result = errors.Join(result, fmt.Errorf("ending the %s process %d failed; restart this computer to end it: %w", filepath.Base(executable), id, err))
 		}
-		buffer := make([]uint16, windows.MAX_LONG_PATH)
-		size := uint32(len(buffer))
-		if windows.QueryFullProcessImageName(handle, 0, &buffer[0], &size) == nil && strings.EqualFold(filepath.Clean(windows.UTF16ToString(buffer[:size])), filepath.Clean(executable)) {
-			if err := windows.TerminateProcess(handle, 1); err == nil {
-				_, _ = windows.WaitForSingleObject(handle, 10_000)
-			} else {
-				result = errors.Join(result, err)
-			}
-		}
-		_ = windows.CloseHandle(handle)
 	}
 	return result
+}
+
+// terminateInstalledProcess ends process id if it runs the installed file, and waits for it.
+func terminateInstalledProcess(id uint32, executable string) error {
+	query, err := windows.OpenProcess(windows.PROCESS_QUERY_LIMITED_INFORMATION, false, id)
+	if errors.Is(err, windows.ERROR_INVALID_PARAMETER) {
+		return nil // it ended
+	}
+	if err != nil {
+		// Unknown whose it is, so neither ours nor a failure: a file it holds is reported by the removal.
+		fmt.Fprintf(os.Stderr, "Could not check whether process %d (%s) is Paperboat's, so it was left running: %v\n", id, filepath.Base(executable), err)
+		return nil
+	}
+	defer windows.CloseHandle(query) // held to the end, so the ID is not reused
+	buffer := make([]uint16, windows.MAX_LONG_PATH)
+	size := uint32(len(buffer))
+	if windows.QueryFullProcessImageName(query, 0, &buffer[0], &size) != nil || !IsInstalledImage(windows.UTF16ToString(buffer[:size]), executable) {
+		return nil
+	}
+	handle, err := windows.OpenProcess(windows.PROCESS_TERMINATE|windows.SYNCHRONIZE, false, id)
+	if err == nil {
+		defer windows.CloseHandle(handle)
+		err = windows.TerminateProcess(handle, 1)
+	}
+	if err != nil {
+		var code uint32
+		if windows.GetExitCodeProcess(query, &code) == nil && code != 259 { // 259: STILL_ACTIVE
+			return nil
+		}
+		return err
+	}
+	if event, err := windows.WaitForSingleObject(handle, 10_000); event != windows.WAIT_OBJECT_0 {
+		return errors.Join(errors.New("it did not end within 10 seconds"), err)
+	}
+	return nil
 }
 
 // removeOwnedTree deletes root, which SYSTEM or Administrators must own, by handle: every directory is listed

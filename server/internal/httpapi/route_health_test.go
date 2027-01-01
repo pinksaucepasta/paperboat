@@ -267,7 +267,7 @@ func TestRouteHealthReachesTheRealRecorder(t *testing.T) {
 	}
 }
 
-// A request whose caller gave up while its handler wrote nothing used to end as "status=200 response_bytes=0".
+// A request whose caller gave up while its handler wrote nothing must not be logged as "status=200 response_bytes=0".
 func TestHungUpRequestWithNoAnswerIsNotLoggedAs200(t *testing.T) {
 	var logs lockedBuffer
 	logger := slog.New(slog.NewJSONHandler(&logs, nil))

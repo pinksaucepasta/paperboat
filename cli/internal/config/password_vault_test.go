@@ -11,8 +11,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/shared/vaultprotocol"
 )
 
-// sealPasswordVaultForTest replicates the deleted
-// environmente2ee.SealPasswordVault wrapper with the live
+// sealPasswordVaultForTest seals a vault with the live
 // ParseVaultKeys/NewVaultProtection/SealProtectedVault APIs.
 func sealPasswordVaultForTest(ctx context.Context, head environmente2ee.VaultHead, previous environmente2ee.DocumentID, password, payload []byte) ([]byte, environmente2ee.VaultHead, error) {
 	keys, err := environmente2ee.ParseVaultKeys(payload)

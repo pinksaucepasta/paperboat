@@ -124,9 +124,8 @@ func (e *e2eCore) holdFilesForOfflineMachines() {
 			return nil
 		})
 	})
-	// The team's machine is its owner's; the member's files need an approval there.
-	var asked string
-	e.step(fmt.Sprintf("held files: the member sends to %s, which is off, and the owner accepts", team), func() error {
+	// A team's machine takes the files of whoever the team lets send there: nobody approves them.
+	e.step(fmt.Sprintf("held files: the member sends to %s, which is off", team), func() error {
 		if _, err := e.docker(member, "sudo", "-u", "pbt", "bash", "-c", "cd /home/pbt && printf three >asked.txt && printf four >refused.txt"); err != nil {
 			return err
 		}
@@ -134,13 +133,10 @@ func (e *e2eCore) holdFilesForOfflineMachines() {
 			return err
 		}
 		id, status, err := send(member, e2eTeam, "asked.txt", "--to", team)
-		if err == nil && status != "pending" {
-			err = fmt.Errorf("send %s is %q, want pending", id, status)
+		if err == nil && status != "approved" {
+			err = fmt.Errorf("send %s is %q, want approved", id, status)
 		}
 		if err != nil {
-			return err
-		}
-		if _, err := e.pb(a, "--workspace", e2eTeam, "inbox", "approve", id, "--json"); err != nil {
 			return err
 		}
 		if err := daemon(team, "start"); err != nil {
@@ -152,11 +148,8 @@ func (e *e2eCore) holdFilesForOfflineMachines() {
 		if err := daemon(team, "stop"); err != nil {
 			return err
 		}
-		var err error
-		if asked, _, err = send(member, e2eTeam, "refused.txt", "--to", team); err != nil {
-			return err
-		}
-		if _, err := e.pb(a, "--workspace", e2eTeam, "inbox", "approve", asked, "--json"); err != nil {
+		asked, _, err := send(member, e2eTeam, "refused.txt", "--to", team)
+		if err != nil {
 			return err
 		}
 		if err := e.memberCapabilities(a, team, "terminal,exec"); err != nil {

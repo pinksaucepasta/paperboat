@@ -71,7 +71,7 @@ func PrivateAddress(ip netip.Addr) bool {
 	return !refused && (ip.IsPrivate() || carrierNAT.Contains(ip))
 }
 
-// carrierNAT is also what overlay networks such as Tailscale use.
+// carrierNAT is also what overlay networks use.
 var carrierNAT = netip.MustParsePrefix("100.64.0.0/10")
 
 func publicAddress(ip netip.Addr) bool {

@@ -51,10 +51,9 @@ func TestCutIdleHoldsAtEveryInstantOnceTheIdleTimeoutHasPassed(t *testing.T) {
 	}
 }
 
-// The upload was cut by the idle timeout but the transport's error is a plain stream reset / cancelled context (whichever of its read
-// and write failed first). The handler must still answer 408 and not take it for a client that left: it used to look at request.Body,
-// which http.MaxBytesReader wraps in production, so it never found the idle body and the visitor got an empty 200 (11-15% of
-// TestStalledUploadThroughDurableTunnelGets408 runs under -race).
+// The idle timeout cut the upload but the transport reports a stream reset or cancelled context: the
+// handler still answers 408, not "client left". It must find the idle body although
+// http.MaxBytesReader wraps request.Body.
 func TestErrorHandlerAnswers408WhenTheIdleCutSurfacedAsACancelledStream(t *testing.T) {
 	idle := &proxyRequestBody{body: io.NopCloser(strings.NewReader("")), idle: time.Millisecond}
 	idle.idleExpired.Store(true)

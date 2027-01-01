@@ -36,7 +36,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/tunnelv1"
 )
 
-// PLAN 3a step 4.1: a tunnel moves onto the endpoint engine only when its agent and every edge the
+// A tunnel moves onto the endpoint engine only when its agent and every edge the
 // agent holds carriers to serve tunnel endpoints, and only while all its routes are HTTP; its route
 // is then assigned to each edge over the agent's runtime carrier, never as a tunnel admission.
 func TestTunnelsMoveOntoTheEngineOnlyWhenAgentAndEdgesServeThemOnPostgres(t *testing.T) {
@@ -156,8 +156,7 @@ VALUES($1,1,sha256(convert_to($1::text,'UTF8')),convert_to(json_build_object('ro
 	}
 	// A second tunnel moves with the scoped sync a create runs: only that tunnel is synced, to the same state the full
 	// sync gives it. Another tunnel's missing endpoint route (removed by hand here) stays missing until the next full
-	// sync, which proves the scope; the full sync then changes nothing for the new tunnel (F21-168: the machine-wide
-	// sync on every create read every tunnel and reconcile every assignment).
+	// sync, which proves the scope; the full sync then changes nothing for the new tunnel.
 	tunnelTwo, routeTwo, endpointTwo := tunnel+"_two", route+"_two", uuid.NewString()
 	f.exec(t, `INSERT INTO tunnels(id,account_id,name,desired_state,access_mode,generation,stable_endpoint_id,stable_endpoint,created_by_host_id,created_by_actor_id) VALUES($1,$2,$1,'active','public',1,$3,$4,$5,$2)`,
 		tunnelTwo, f.account, "endpoint_"+endpointTwo, "https://"+endpointTwo+".tunnels.example.test", f.machine)
@@ -314,7 +313,7 @@ VALUES($1,1,sha256(convert_to($1::text,'UTF8')),convert_to(json_build_object('ro
 	}
 	f.controlSession(t)
 	// `pb tunnel create --wait` polls this operation: it must not end while the backup edge would still
-	// answer a visitor 404/502 (smoke 11-26: 3 of 4 new tunnels failed their first request).
+	// answer a visitor 404/502.
 	createOperation := "op_create_" + f.prefix
 	f.exec(t, `INSERT INTO operations (id,account_id,idempotency_key,request_hash,operation_type,resource_kind,resource_id,phase,state,progress,outcome,correlation_id,created_at,updated_at)
 VALUES ($1,$2,$3,decode(repeat('43',32),'hex'),'tunnel.create','tunnel',$4,'connecting','running',50,'changed',$5,now(),now())`, createOperation, f.account, "idem_"+createOperation, tunnel, "cor_"+createOperation)
@@ -376,6 +375,10 @@ VALUES ($1,$2,$3,decode(repeat('43',32),'hex'),'tunnel.create','tunnel',$4,'conn
 	if served[0].RouteGenerations[route] != routeGeneration {
 		t.Fatalf("engine tunnel generations = %v, want %s:%d", served[0].RouteGenerations, route, routeGeneration)
 	}
+	// Asked about the routes it keeps a capture setting for, the server names only those that are gone.
+	if gone, err := f.service.GoneRoutes(f.ctx, f.proof, []string{route, "route_deleted_" + f.prefix}); err != nil || len(gone) != 1 || gone[0] != "route_deleted_"+f.prefix {
+		t.Fatalf("gone routes = %q, %v", gone, err)
+	}
 	if _, err := f.service.Tunnels(f.ctx, f.proof, runtimewire.TunnelsRequest{OperationID: "other"}); err != ErrInvalid {
 		t.Fatalf("tunnels request not bound to its proof: %v", err)
 	}
@@ -415,9 +418,8 @@ VALUES ($1,$2,$3,decode(repeat('43',32),'hex'),'tunnel.create','tunnel',$4,'conn
 		decision.Binding.Hostname != endpointID+".tunnels.example.test" || decision.Binding.OriginAddress != "127.0.0.1:3000" || decision.Binding.Audience != "public" {
 		t.Fatalf("engine ingress decision = %+v (of %d)", decision, len(decisions))
 	}
-	// 2026-11-30 (support_7dd7f9b5…): the owner of a Free plan public tunnel signed in, and every page load answered
-	// 503: the gated sign-in decision asked the public projection's accounting with no quota checker. It resolves
-	// to the route's decision as a private grant.
+	// The owner of a Free plan public tunnel who signs in must not get 503 from the gated sign-in decision asking the
+	// public projection's accounting with no quota checker. It resolves to the route's decision as a private grant.
 	now := time.Now().UTC()
 	var serverLog bytes.Buffer
 	previous := slog.Default()
@@ -436,10 +438,9 @@ VALUES ($1,$2,$3,decode(repeat('43',32),'hex'),'tunnel.create','tunnel',$4,'conn
 	if err != nil || gated.Binding.Audience != "private" || gated.Binding.RouteID != route || gated.PrincipalID != f.account {
 		t.Fatalf("gated owner decision = %+v, %v; server log:\n%s", gated.Binding, err, serverLog.String())
 	}
-	// 2026-12-02 14:30:16Z (support_126bed46…): a worker restart re-attached with a new session, and in the 30 s
-	// handover overlap the projection held the route on both carriers; the owner's gated lookup found two rows and was
-	// refused (no_edge_decision). The lookup names the carrier the edge serves: the old one until the edge observes the
-	// new one ready.
+	// A worker restart re-attaches with a new session, and in the handover overlap the projection holds the route on
+	// both carriers: the owner's gated lookup must not find two rows and refuse (no_edge_decision). The lookup names the
+	// carrier the edge serves: the old one until the edge observes the new one ready.
 	var wasReady bool
 	if err := f.database.SQL().QueryRowContext(f.ctx, `SELECT x.observed_ready FROM endpoint_edge_assignments x JOIN endpoint_routes er ON er.id=x.route_id WHERE er.tunnel_route_id=$1 AND x.edge_node_id=$2`, route, f.node).Scan(&wasReady); err != nil {
 		t.Fatal(err)
@@ -460,7 +461,7 @@ VALUES ($1,$2,$3,decode(repeat('43',32),'hex'),'tunnel.create','tunnel',$4,'conn
 	f.exec(t, `UPDATE runtime_carrier_attachments SET previous_admission=NULL,previous_until=NULL WHERE machine_id=$1 AND edge_node_id=$2`, f.machine, f.node)
 	f.exec(t, `UPDATE endpoint_edge_assignments x SET previous_carrier_session_id=NULL,previous_generation=NULL,generation=x.generation-1,observed_ready=$3 FROM endpoint_routes er WHERE er.id=x.route_id AND er.tunnel_route_id=$1 AND x.edge_node_id=$2`, route, f.node, wasReady)
 	// A replacement server's warm-up projects read-only: the same decisions, and no accounting binding written, so it
-	// never queues on the session lock the serving server's desired-state answer takes (deploys 2026-11-12 19:54Z/19:57Z).
+	// never queues on the session lock the serving server's desired-state answer takes.
 	f.exec(t, `DELETE FROM usage_accounting_authorities WHERE edge_node_id=$1`, f.node)
 	warm, err := ingressprojection.SQLIngressSource{DB: f.database, ReadOnly: true}.Edge(f.ctx, f.node, f.edge.ProcessEpoch)
 	var bindings int
@@ -470,13 +471,13 @@ VALUES ($1,$2,$3,decode(repeat('43',32),'hex'),'tunnel.create','tunnel',$4,'conn
 	if err != nil || len(warm) != len(decisions) || bindings != 0 {
 		t.Fatalf("read-only projection: %d decisions (want %d), %d accounting bindings written, %v", len(warm), len(decisions), bindings, err)
 	}
-	// F21-38: with nothing changed between two pulls the ingress and route answers keep the same
+	// With nothing changed between two pulls the ingress and route answers keep the same
 	// version (decision ids and times are outside it), so an edge holding it gets "unchanged".
 	again, err := ingressprojection.SQLIngressSource{DB: f.database, Quota: openQuota{}}.Edge(f.ctx, f.node, f.edge.ProcessEpoch)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if first, second := wire.IngressVersion(decisions, nil, nil, nil, nil, nil, nil, ""), wire.IngressVersion(again, nil, nil, nil, nil, nil, nil, ""); len(decisions) == 0 || first != second {
+	if first, second := wire.IngressVersion(decisions, nil, nil, nil, nil, nil, nil, nil), wire.IngressVersion(again, nil, nil, nil, nil, nil, nil, nil); len(decisions) == 0 || first != second {
 		t.Fatalf("ingress version moved between idle pulls: %d decisions, %s then %s", len(decisions), first, second)
 	}
 	// F1: a drained edge keeps the routes it holds until its drain deadline (a plain drain and a drain-move's
@@ -493,6 +494,40 @@ VALUES ($1,$2,$3,decode(repeat('43',32),'hex'),'tunnel.create','tunnel',$4,'conn
 		}
 		return false
 	}
+	// A route on another device is served as a published service only, and while that stands.
+	nas := "pn_nas_" + f.prefix
+	f.exec(t, `UPDATE tunnel_routes SET origin_address='192.168.31.20:8080' WHERE id=$1`, route)
+	if hasRoute("typed address of another device") {
+		t.Fatal("a typed address of another device is served")
+	}
+	f.exec(t, `INSERT INTO machine_port_names(id,scope,owner_account_id,name,machine_id,created_by,kind,target,address) VALUES($1,'machine',$3,'nas',$2,$3,'host','192.168.31.20','127.100.128.1')`, nas, f.machine, f.account)
+	f.exec(t, `UPDATE tunnel_routes SET service_id=$2 WHERE id=$1`, route, nas)
+	if !hasRoute("published device") {
+		t.Fatal("a published device is not served")
+	}
+	closed := func() []string {
+		t.Helper()
+		served, err := f.service.Tunnels(f.ctx, f.proof, runtimewire.TunnelsRequest{OperationID: f.proof.OperationID})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var ids []string
+		for _, tunnel := range served {
+			ids = append(ids, tunnel.ClosedRoutes...)
+		}
+		return ids
+	}
+	if ids := closed(); len(ids) != 0 {
+		t.Fatalf("the machine is told to close %v while the device is published", ids)
+	}
+	f.exec(t, `DELETE FROM machine_port_names WHERE id=$1`, nas)
+	if ids := closed(); len(ids) != 1 || ids[0] != route {
+		t.Fatalf("the machine is told to close %v of a removed device", ids)
+	}
+	if hasRoute("removed device") {
+		t.Fatal("a removed device is still served")
+	}
+	f.exec(t, `UPDATE tunnel_routes SET service_id=NULL,origin_address='127.0.0.1:3000' WHERE id=$1`, route)
 	for _, grace := range []string{"10 minutes", "90 seconds"} {
 		f.exec(t, `UPDATE control_tunnel_nodes SET state='draining',ready=false,drain_deadline=now()+$2::interval WHERE id=$1`, f.node, grace)
 		if !hasRoute("draining " + grace) {
@@ -570,9 +605,8 @@ VALUES ($1,$2,$3,decode(repeat('43',32),'hex'),'tunnel.create','tunnel',$4,'conn
 	if endpoint, _, _ := state(); !endpoint {
 		t.Fatal("started tunnel not back on the engine")
 	}
-	// A custom domain on an engine tunnel gets certificate targets from the engine's ready edge assignments:
-	// the certificate worker read only connector-path route assignments, so such a domain never got an
-	// edge to place its certificate on (staging 4.3).
+	// A custom domain on an engine tunnel gets certificate targets from the engine's ready edge assignments, so the
+	// certificate worker has an edge to place its certificate on.
 	domain := "domain_" + f.prefix
 	ws := strings.ReplaceAll(uuid.NewString(), "-", "")
 	f.exec(t, `INSERT INTO workspace_domains(id,account_id,hostname,challenge_reference,ownership_state,created_by_actor_id) VALUES($1,$2,$3,'x','verified',$2)`, "wsd_"+ws, f.account, ws+".example.test")

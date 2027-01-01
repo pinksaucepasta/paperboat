@@ -14,16 +14,18 @@ import (
 	"strings"
 	"time"
 
-	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/pinksaucepasta/paperboat/server/internal/audit"
 	"github.com/pinksaucepasta/paperboat/server/internal/auth"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/db/dbsqlc"
+	"github.com/pinksaucepasta/paperboat/server/internal/emailpolicy"
 	"github.com/pinksaucepasta/paperboat/server/internal/machineaccess"
+	"github.com/pinksaucepasta/paperboat/server/internal/machinealias"
 	"github.com/pinksaucepasta/paperboat/server/internal/mint"
 	"github.com/pinksaucepasta/paperboat/server/internal/planlimits"
 	"github.com/pinksaucepasta/paperboat/server/internal/secrets"
 	"github.com/pinksaucepasta/paperboat/server/internal/teams"
+	"github.com/pinksaucepasta/paperboat/server/internal/workspace"
 	"github.com/pinksaucepasta/paperboat/shared/base64url"
 	"github.com/pinksaucepasta/paperboat/shared/terminalprotocol"
 )
@@ -129,6 +131,8 @@ type SetupInput struct {
 	AliasExplicit bool
 	// CLIClientSessionID is the session doing the setup; a recipe session is bound to the machine.
 	CLIClientSessionID string
+	// SignedInWithToken: an API token signed the machine in, not a person.
+	SignedInWithToken bool
 }
 
 func optInUserMachineKeepAwake(ctx context.Context, tx *db.Tx, userID string, row dbsqlc.UserMachine, keepAwake bool) (dbsqlc.UserMachine, error) {
@@ -161,27 +165,21 @@ func (s *Service) Setup(ctx context.Context, userID string, in SetupInput) (User
 	var refusedID string // the team machine this account may not manage now
 	// Setup may occupy a seat: it queues on the account's machine lock before its snapshot, as approve does.
 	err := planlimits.InTxHolding(ctx, s.db, planlimits.Scope{Account: userID}, planlimits.Machines, func(ctx context.Context, tx *db.Tx) error {
+		in := in // written below, and this runs again after a serialization failure
 		if err := teams.Lock(ctx, tx); err != nil {
 			return err
 		}
 		key := sql.NullString{String: strings.TrimSpace(in.PublicIdentityKey), Valid: true}
 		row, err := tx.Queries().GetUserMachineByPublicIdentityForUpdate(ctx, key)
 		if err == nil {
-			if row.UserID != userID {
-				return ErrMachineIdentityConflict
-			}
-			if row.OwnerTeamID.Valid {
-				var canManage bool
-				if err := tx.QueryRow(ctx, `SELECT machine_management_allowed($1,$2)`, userID, row.ID).Scan(&canManage); err != nil {
-					return err
-				}
-				if !canManage {
-					refusedID = row.ID
-					return ErrMachineIdentityConflict
-				}
+			if refusedID, err = mayInstallTx(ctx, tx, userID, row); err != nil {
+				return err
 			}
 			// Before the platform check: a recipe session learns nothing about a machine that is not its own.
 			if err := refuseRecipeAdoptionTx(ctx, tx, row.ID); err != nil {
+				return err
+			}
+			if err := refuseOutsideTokenTeamTx(ctx, tx, teamTokenTeam(ctx), row.ID); err != nil {
 				return err
 			}
 			if row.Platform != strings.ToLower(strings.TrimSpace(in.Platform)) || row.Architecture != strings.ToLower(strings.TrimSpace(in.Architecture)) || row.WorkspaceRoot != in.WorkspaceRoot {
@@ -230,11 +228,16 @@ func (s *Service) Setup(ctx context.Context, userID string, in SetupInput) (User
 		if err := refuseRecipeNewMachineTx(ctx); err != nil {
 			return err
 		}
+		if err := emailpolicy.ConfirmedTx(ctx, tx, userID); err != nil {
+			return err
+		}
 		machineID := newID("machine")
-		alias, err := allocateMachineAlias(ctx, tx.Queries(), userID, in.Alias, in.AliasExplicit)
+		team := teamTokenTeam(ctx)
+		alias, err := allocateMachineAlias(ctx, tx.Queries(), userID, in.Alias, in.AliasExplicit && team == "")
 		if err != nil {
 			return err
 		}
+		asked := in.Alias
 		in.Alias = alias // the installation step below writes in.Alias again
 		row, err = tx.Queries().CreateEnrolledMachine(ctx, dbsqlc.CreateEnrolledMachineParams{
 			ID: machineID, UserID: userID, EnvironmentID: machineID, Alias: alias,
@@ -242,14 +245,20 @@ func (s *Service) Setup(ctx context.Context, userID string, in SetupInput) (User
 			WorkspaceRoot: in.WorkspaceRoot, RuntimeVersions: in.RuntimeVersions, ConfiguredCapabilities: defaultConfiguredCapabilities(), PublicIdentityKey: key,
 			DeviceTypeDetected: detectedDeviceType(in.DeviceType),
 		})
-		if userMachineTerminalSessionUniqueViolation(err) {
-			return ErrMachineNameConflict
+		if taken := machinealias.Taken(err, ErrMachineNameConflict, alias); taken != nil {
+			return taken
 		}
 		if err != nil {
 			return err
 		}
 		if _, err := tx.Queries().CreateControlEnvironment(ctx, dbsqlc.CreateControlEnvironmentParams{ID: row.ID, WorkspaceID: row.ID, OwnerUserID: sql.NullString{String: userID, Valid: true}, DesiredState: "active"}); err != nil {
 			return err
+		}
+		if team != "" {
+			if row, err = giveToTokenTeamTx(ctx, tx, userID, team, row, asked, in.AliasExplicit); err != nil {
+				return err
+			}
+			in.Alias = row.Alias
 		}
 
 		row, err = s.completeAuthenticatedMachineInstallationTx(ctx, tx, userID, row, in)
@@ -268,12 +277,16 @@ func (s *Service) Setup(ctx context.Context, userID string, in SetupInput) (User
 		if err := attachRecipeMachineTx(ctx, tx, userID, row.ID, in.CLIClientSessionID); err != nil {
 			return err
 		}
+		if _, recipe := auth.RecipeFromContext(ctx); s.Notice != nil && !recipe && !in.SignedInWithToken {
+			if err := s.Notice(ctx, tx, userID, "A new machine was added to your account", "Its name is "+row.Alias+". If you do not know it, remove it under Machines first."); err != nil {
+				return err
+			}
+		}
 		result = mapMachine(row)
 		return s.audit.WriteTx(ctx, tx, audit.Event{ActorUserID: userID, ActorType: audit.ActorUser, EventType: "machine.set_up", ResourceType: "machine", ResourceID: row.ID, IdempotencyKey: "machine.set_up:" + row.ID})
 	})
-	var aliasConflict *pgconn.PgError
-	if errors.As(err, &aliasConflict) && aliasConflict.Code == "23505" && (aliasConflict.ConstraintName == "user_machines_owner_alias" || aliasConflict.ConstraintName == "user_machines_active_alias") {
-		return UserMachine{}, ErrMachineNameConflict
+	if taken := machinealias.Taken(err, ErrMachineNameConflict, in.Alias); taken != nil {
+		return UserMachine{}, taken
 	}
 
 	if refusedID != "" {
@@ -295,10 +308,7 @@ func (s *Service) completeAuthenticatedMachineInstallationTx(ctx context.Context
 		return dbsqlc.UserMachine{}, err
 	}
 	if row.SeatState == "released" {
-		if s.seats == nil {
-			return dbsqlc.UserMachine{}, ErrSeatUnavailable
-		}
-		if err := s.seats.ReserveUserMachineSeat(ctx, tx, userID); err != nil {
+		if err := s.reserveSeat(ctx, tx, userID, row.OwnerTeamID); err != nil {
 			return dbsqlc.UserMachine{}, err
 		}
 		if n, err := tx.Queries().OccupyUserMachineSeat(ctx, dbsqlc.OccupyUserMachineSeatParams{ID: row.ID, UserID: userID}); err != nil || n != 1 {
@@ -363,8 +373,7 @@ func (s *Service) CreatePairing(ctx context.Context, in PairingInput) (Pairing, 
 				return ErrEnrollmentTokenInvalid
 			}
 			// The same client retrying after a lost response (same token, verifier and key) resumes its own
-			// claim instead of a 409: only the holder of the verifier can do this (Tailscale's
-			// control/controlclient/auth.go replays a registration with the same node key the same way).
+			// claim instead of a 409: only the holder of the verifier can do this.
 			sameClient := bytes.Equal(enrollment.VerifierHash, verifierHash[:]) && enrollment.PublicIdentityKey == params.PublicIdentityKey
 			// An approval that failed without a named refusal (a lost serialization race) released the claim before
 			// any machine existed; the same client's retry reopens it for a fresh approval window.
@@ -421,7 +430,8 @@ func (s *Service) CreatePairing(ctx context.Context, in PairingInput) (Pairing, 
 	if enrollmentUserID != "" {
 		// A lost serialization race still releases the claim; the client gets a retryable 503 and its identical
 		// retry reopens the claim above.
-		if _, err := s.approve(ctx, enrollmentUserID, row.UserCode.String); err != nil {
+		ctx := withPairingToken(ctx, row.BootstrapOwnerAccount, row.ApiTokenID)
+		if _, err := s.approve(ctx, auth.Origin{}, enrollmentUserID, row.UserCode.String); err != nil {
 			// CreatePairing has already claimed the one-shot enrollment before
 			// automatic approval. Approval runs in its own transaction because it
 			// also serves the explicit dashboard approval endpoint; if it rolls
@@ -437,6 +447,9 @@ func (s *Service) CreatePairing(ctx context.Context, in PairingInput) (Pairing, 
 				// The console names a refusal it can act on (remove machines or upgrade).
 				FailureCode: enrollmentFailureCode(err),
 			}); cleanupErr != nil || n != 1 {
+				if cleanupErr == nil && errors.Is(err, ErrEnrollmentTokenExpired) {
+					return Pairing{}, err // its token ended, and the command with it
+				}
 				if cleanupErr == nil {
 					cleanupErr = fmt.Errorf("updated %d rows, want 1", n)
 				}
@@ -457,26 +470,25 @@ func enrollmentFailureCode(err error) sql.NullString {
 }
 
 type UserMachine struct {
-	Ownership    string `json:"ownership"`
-	OwnerAccount string `json:"owner_account,omitempty"`
-	OwnerTeamID  string `json:"owner_team_id,omitempty"`
-	// RecordingTeamID is set only for the viewer's own personal machine shared into a team: the team whose recording
-	// policy and key it records with (paperboat.recording_team), so the console makes or uses that team's key, not a
-	// personal one. Never shown to other viewers: it would name a team they may not belong to.
-	RecordingTeamID string   `json:"recording_team_id,omitempty"`
-	Permissions     []string `json:"permissions"`
+	Ownership    string   `json:"ownership"`
+	OwnerAccount string   `json:"owner_account,omitempty"`
+	OwnerTeamID  string   `json:"owner_team_id,omitempty"`
+	Permissions  []string `json:"permissions"`
 	// Tags are the machine's tags in the selected workspace's policy file (tag:<name>).
 	Tags []string `json:"tags"`
 	// Recipe is the name of the recipe the machine was paired from; set only by the machine list.
 	Recipe string `json:"recipe,omitempty"`
 	// Update is the machine's latest update observation, null before its first report.
-	Update        *UpdateObservation `json:"update"`
-	CanManage     bool               `json:"can_manage"`
-	Shared        bool               `json:"shared"`
-	ID            string             `json:"id"`
-	EnvironmentID string             `json:"environment_id"`
-	Alias         string             `json:"alias"`
-	Platform      string             `json:"platform"`
+	Update    *UpdateObservation `json:"update"`
+	CanManage bool               `json:"can_manage"`
+	// CanMaintain: the viewer may look after the machine (policy action machine_manage); CanManage holds it too.
+	CanMaintain bool `json:"can_maintain"`
+	// InTeam: a team owns the machine or it is added to one. Whose it is: OwnerAccount and OwnerTeamID.
+	InTeam        bool   `json:"in_team"`
+	ID            string `json:"id"`
+	EnvironmentID string `json:"environment_id"`
+	Alias         string `json:"alias"`
+	Platform      string `json:"platform"`
 	// DeviceType is the machine's effective device type (shared/devicetype): the user's override, else what the
 	// daemon detected, else "". DeviceTypeOverride is null for Automatic.
 	DeviceType         string  `json:"device_type"`
@@ -504,13 +516,17 @@ type UserMachine struct {
 	RuntimeDiagnostics       RuntimeDiagnostics  `json:"runtime_diagnostics"`
 	Installation             *ClientInstallation `json:"installation,omitempty"`
 	SSH                      *MachineSSH         `json:"ssh,omitempty"`
-	// ExitNodeOffered: a machine manager offers the machine as an exit node (PUT /v1/machines/{id}/exit-node).
+	// ExitNodeOffered: a machine manager offers the machine as an exit node (PUT /v1/machines/{id}/exit-node) in the selected
+	// workspace; with none selected, in one of ExitWorkspaces.
 	ExitNodeOffered bool `json:"exit_node_offered"`
+	// ExitWorkspaces are the workspaces ("personal" or a team) it is offered in, as far as the viewer manages the machine or
+	// may use it there. Only without a selected workspace.
+	ExitWorkspaces []string `json:"exit_workspaces,omitempty"`
 	// Reach is set when only a rule for ports, services or the exit node lets the viewer see the machine: what they may
 	// use on it. The details they do not see are empty then (withoutDetails).
 	Reach *MachineReach `json:"reach,omitempty"`
-	// Phone is set on a phone, and only there.
-	Phone *Phone `json:"phone,omitempty"`
+	// Phone is set on a machine running the Paperboat app, and only there.
+	Phone *Phone `json:"app,omitempty"`
 	// sortKey is the machine list's sort key of this row (Position).
 	sortKey string
 }
@@ -526,9 +542,10 @@ type MachineReach struct {
 func (m UserMachine) withoutDetails(reach MachineReach) UserMachine {
 	out := mapMachine(dbsqlc.UserMachine{})
 	out.ID, out.EnvironmentID, out.Alias, out.State, out.SeatState, out.Online = m.ID, m.EnvironmentID, m.Alias, m.State, m.SeatState, m.Online
-	out.Ownership, out.OwnerAccount, out.OwnerTeamID, out.Shared, out.Permissions = m.Ownership, m.OwnerAccount, m.OwnerTeamID, m.Shared, m.Permissions
+	out.Ownership, out.OwnerAccount, out.OwnerTeamID, out.InTeam, out.Permissions = m.Ownership, m.OwnerAccount, m.OwnerTeamID, m.InTeam, m.Permissions
 	out.PublicIdentityKey, out.InstallationGeneration = m.PublicIdentityKey, m.InstallationGeneration
 	out.NetworkApproved, out.AssignedIP, out.ExitNodeOffered = m.NetworkApproved, m.AssignedIP, reach.ExitNode
+	out.ExitWorkspaces = m.ExitWorkspaces
 	out.Tags, out.Reach, out.sortKey = []string{}, &reach, m.sortKey
 	return out
 }
@@ -614,8 +631,15 @@ type BandwidthReservation struct {
 	Exhausted    bool  `json:"exhausted"`
 }
 
+func transferDestinationWorkspace(ctx context.Context) string {
+	if scope, ok := workspace.FromContext(ctx); ok {
+		return scope.TeamID
+	}
+	return ""
+}
+
 func (s *Service) TransferDestinationDefault(ctx context.Context, userID string) (UserMachine, error) {
-	row, err := s.db.Queries().GetUserTransferDestinationDefault(ctx, userID)
+	row, err := s.db.Queries().GetUserTransferDestinationDefault(ctx, dbsqlc.GetUserTransferDestinationDefaultParams{UserID: userID, WorkspaceTeamID: transferDestinationWorkspace(ctx)})
 	if errors.Is(err, sql.ErrNoRows) {
 		return UserMachine{}, ErrNotFound
 	}
@@ -635,13 +659,14 @@ func (s *Service) TransferDestinationDefault(ctx context.Context, userID string)
 
 func (s *Service) SetTransferDestinationDefault(ctx context.Context, userID, machineID string) (UserMachine, error) {
 	var result UserMachine
+	wsTeam := transferDestinationWorkspace(ctx)
 	err := s.db.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
-		if _, err := tx.Queries().SetUserTransferDestinationDefault(ctx, dbsqlc.SetUserTransferDestinationDefaultParams{UserID: userID, MachineID: machineID}); errors.Is(err, sql.ErrNoRows) {
+		if _, err := tx.Queries().SetUserTransferDestinationDefault(ctx, dbsqlc.SetUserTransferDestinationDefaultParams{UserID: userID, WorkspaceTeamID: wsTeam, MachineID: machineID}); errors.Is(err, sql.ErrNoRows) {
 			return ErrTransferDestinationInvalid
 		} else if err != nil {
 			return err
 		}
-		row, err := tx.Queries().GetUserMachineForUser(ctx, dbsqlc.GetUserMachineForUserParams{ID: machineID, UserID: userID})
+		row, err := tx.Queries().GetUserTransferDestinationDefault(ctx, dbsqlc.GetUserTransferDestinationDefaultParams{UserID: userID, WorkspaceTeamID: wsTeam})
 		if err != nil {
 			return err
 		}
@@ -652,8 +677,9 @@ func (s *Service) SetTransferDestinationDefault(ctx context.Context, userID, mac
 }
 
 func (s *Service) ClearTransferDestinationDefault(ctx context.Context, userID string) error {
+	wsTeam := transferDestinationWorkspace(ctx)
 	return s.db.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
-		changed, err := tx.Queries().ClearUserTransferDestinationDefault(ctx, userID)
+		changed, err := tx.Queries().ClearUserTransferDestinationDefault(ctx, dbsqlc.ClearUserTransferDestinationDefaultParams{UserID: userID, WorkspaceTeamID: wsTeam})
 		if err != nil || changed == 0 {
 			return err
 		}
@@ -798,8 +824,6 @@ type ExecDescriptor = terminalprotocol.Operation
 
 // ExecDescriptor issues an exec operation credential. The client runs the operation over its native peer connection,
 // direct or relayed, so no edge route is needed (the descriptor names no address).
-// Prior art: Tailscale SSH authorizes per connection from the netmap, independent of DERP reachability
-// (ssh/tailssh/tailssh.go).
 func (s *Service) ExecDescriptor(ctx context.Context, userID, sourceMachineID, userMachineID, cliClientSessionID, operationID string) (ExecDescriptor, error) {
 	return s.operationDescriptor(ctx, execOperation, userID, sourceMachineID, userMachineID, cliClientSessionID, operationID)
 }

@@ -1,4 +1,4 @@
-// G-28: the marketing site, as a stranger. args {marketing, breakDocs}. Every check runs; the failure lists all.
+// G-28: the marketing site, as a stranger. args {marketing, domains, breakDocs}. Every check runs; the failure lists all.
 import { randomUUID } from "node:crypto"
 import { HarnessError, check, drive, equal, fail, see, textOf, until, where } from "./lib.mjs"
 import { getWithRetry, judgeThirdParty } from "./thirdparty.mjs"
@@ -8,6 +8,7 @@ const PLACEHOLDER = /\b(TODO|TBD|FIXME|XXX|lorem ipsum|coming soon|placeholder t
 
 await drive(async (h) => {
   const site = h.args.marketing
+  const domains = h.args.domains
   const page = await h.page({ viewport: { width: 1280, height: 1600 } })
   // sabotage: the docs page is gone
   if (h.args.breakDocs) await h.main.route(/\/docs\/?(\?.*)?$/, (route) => route.fulfill({ status: 404, contentType: "text/html", body: "<html><title>Not found</title><body>Not found</body></html>" }))
@@ -104,7 +105,8 @@ await drive(async (h) => {
   await section(`every link on those pages`, async () => {
     const broken = []
     const unverified = []
-    const ours = (url) => /(^|\.)(paperboat\.cloud|pprbt\.dev)$/.test(new URL(url).hostname) || new URL(url).origin === new URL(site).origin
+    const ours = (url) => new URL(url).origin === new URL(site).origin
+      || domains.some((domain) => new URL(url).hostname === domain || new URL(url).hostname.endsWith(`.${domain}`))
     const bodies = new Map()
     const queue = [...links.entries()]
     check(queue.length >= 10, `only ${queue.length} links were found`)

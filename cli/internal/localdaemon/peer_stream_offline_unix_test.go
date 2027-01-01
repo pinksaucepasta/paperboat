@@ -12,8 +12,8 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/localapi"
 )
 
-// F21-11: a request the client marked offline goes straight to the transport (the host admits it from its signed
-// scopes), while a pending request (no credential, not offline) still goes through descriptor issuance.
+// A request the client marked offline goes straight to the transport (the host admits it from its signed scopes), while
+// a pending request (no credential, not offline) still goes through descriptor issuance.
 func TestPeerStreamBrokerOpensAnOfflineRequestWithoutIssuingADescriptor(t *testing.T) {
 	var issued, opened []localapi.PeerStreamRequest
 	broker := peerStreamBroker{

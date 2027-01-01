@@ -74,7 +74,7 @@ func TestClientUpdatePolicyOperatorPostgres(t *testing.T) {
 			}
 		}
 	}()
-	opts := Options{OperatorAuth: op, OperatorAudit: audit.NewWriter(store), ClientUpdatePolicy: policy, Config: config.Config{HTTP: config.HTTPConfig{AllowedOrigins: []string{"https://console.example.test"}, RequestTimeout: 5 * time.Second, MaxBodyBytes: 8192}}}
+	opts := Options{OperatorAuth: op, OperatorAudit: audit.NewWriter(store), ClientUpdatePolicy: policy, Config: config.Config{HTTP: config.HTTPConfig{AllowedOrigins: []string{"https://console.example.test"}, AdminOrigin: "https://admin.example.test", RequestTimeout: 5 * time.Second, MaxBodyBytes: 8192}}}
 	router := NewRouter(opts)
 	request := func(method, path, body, token, csrf, origin, target, key string) *httptest.ResponseRecorder {
 		r := httptest.NewRequest(method, path, strings.NewReader(body))
@@ -90,7 +90,7 @@ func TestClientUpdatePolicyOperatorPostgres(t *testing.T) {
 		router.ServeHTTP(w, r)
 		return w
 	}
-	origin := "https://console.example.test"
+	origin := "https://admin.example.test"
 	setupToken, e := op.SetupToken()
 	if e != nil {
 		t.Fatal(e)
@@ -151,6 +151,7 @@ func TestClientUpdatePolicyOperatorPostgres(t *testing.T) {
 		want                             int
 	}{
 		{"missing_csrf", "admin", origin, "", "client-update-policy", 403},
+		{"console_origin", "admin", "https://console.example.test", csrf, "client-update-policy", 403},
 		{"wrong_origin", "admin", "https://untrusted.example.test", csrf, "client-update-policy", 403},
 		{"support", "support", origin, csrf, "client-update-policy", 403},
 		{"wrong_target", "admin", origin, csrf, "other", 400},

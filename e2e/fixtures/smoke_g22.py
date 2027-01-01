@@ -1,4 +1,4 @@
-"""G-22 wrappers: two existing tools/device-smoke checks, run unchanged on the cell's own machine and browser runner.
+"""G-22 wrappers: two scripts of checks/, run unchanged on the cell's own machine and browser runner.
 
 config_sync_lifecycle.py runs on the machine (smokerun: one receipt, one step per F11 check). console_github.mjs runs on the
 browser runner with the account's signed-in state; it prints one PASS or FAIL line per check and exits 0 or 1."""
@@ -9,7 +9,7 @@ import shlex
 from e2e.core import config, verdict as V
 from e2e.fixtures.browser import PW_DIR
 
-GITHUB_SMOKE = config.DEVICE_SMOKE / 'console_github.mjs'
+GITHUB_SMOKE = config.CHECKS / 'console_github.mjs'
 GITHUB_SECONDS = 600
 LIFECYCLE_SECONDS = 2400
 LIFECYCLE_CHECKS = ('F11-01 connect+list local/http/ssh', 'F11-01 credentials set/remove (http)',

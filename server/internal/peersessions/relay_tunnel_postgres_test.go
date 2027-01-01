@@ -46,9 +46,9 @@ VALUES($1,$2,1,'test',now(),1,'["192.0.2.20"]','verified',now(),now())`, host, "
 	signedTunnels := func() map[string]string {
 		t.Helper()
 		f.service.nodes.mu.Lock()
-		delete(f.service.nodes.entries, f.account) // relayNodes caches per account
+		delete(f.service.nodes.entries, f.account+"\x00") // relayNodes caches per account and team
 		f.service.nodes.mu.Unlock()
-		rows, err := f.service.relayNodes(context.Background(), f.service.store.SQL(), f.account, f.now)
+		rows, err := f.service.relayNodes(context.Background(), f.service.store.SQL(), f.account, "", f.now)
 		if err != nil {
 			t.Fatal(err)
 		}

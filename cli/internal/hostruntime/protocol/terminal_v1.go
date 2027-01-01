@@ -55,18 +55,24 @@ func TerminalCompressionMetrics() CompressionMetrics {
 // Terminal v1 uses one WebSocket binary message per frame. WebSocket message
 // boundaries provide framing, so terminal frames do not carry another length.
 const (
-	TerminalInputOpcode  byte = 1
-	TerminalOutputOpcode byte = 2
-	TerminalACKOpcode    byte = 3
-	TerminalResizeOpcode byte = 4
-	TerminalEOFOpcode    byte = 5
+	TerminalInputOpcode byte = iota + 1
+	TerminalOutputOpcode
+	TerminalACKOpcode
+	TerminalResizeOpcode
+	TerminalEOFOpcode
 	// TerminalActivityOpcode says the sending window is in use (it was clicked); the PTY size follows the window that
 	// was last active. Typing says the same without a frame.
-	TerminalActivityOpcode byte = 6
+	TerminalActivityOpcode
 	// TerminalInputZstdOpcode is input whose data is one zstd frame: the input header, then the uncompressed length
 	// (uint32). Exec stdin uses it when compression pays, like output (EncodeTerminalInputAdaptive).
-	TerminalInputZstdOpcode byte = 7
+	TerminalInputZstdOpcode
+	// TerminalVisibleOpcode says whether the sending window is on screen: what a program finished counts as seen there.
+	TerminalVisibleOpcode
+	// TerminalOpcodeEnd stays last: a new opcode goes above it and is then accepted.
+	TerminalOpcodeEnd
+)
 
+const (
 	TerminalStdout byte = 1
 	TerminalStderr byte = 2
 	// Output channel 3 carries a browser screen checkpoint before live PTY
@@ -97,6 +103,7 @@ const (
 	terminalResizeLen                     = 17
 	terminalEOFLen                        = 13
 	terminalActivityLen                   = 5
+	terminalVisibleLen                    = terminalActivityLen + 1
 )
 
 type TerminalInputFrame struct {
@@ -159,6 +166,11 @@ type TerminalResizeFrame struct {
 }
 
 type TerminalActivityFrame struct{ StreamID uint32 }
+
+type TerminalVisibleFrame struct {
+	StreamID uint32
+	Visible  bool
+}
 
 type TerminalEOFFrame struct {
 	StreamID uint32
@@ -343,7 +355,8 @@ func EncodeOutput(gate *CompressionGate, streamID uint32, channel byte, startSeq
 	return EncodeTerminalOutputGated(TerminalOutputFrame{Channel: channel, StreamID: streamID, StartSequence: startSequence, Data: data}, nil, gate)
 }
 
-// EncodeTerminalOutputGated is EncodeTerminalOutputAdaptive with the stream's CompressionGate (nil tries every chunk).
+// EncodeTerminalOutputGated encodes a frame, compressing only when the stream's CompressionGate allows (nil tries
+// every chunk).
 func EncodeTerminalOutputGated(frame TerminalOutputFrame, dst []byte, gate *CompressionGate) ([]byte, error) {
 	started := time.Now()
 	frame.Encoding = TerminalOutputRaw
@@ -505,6 +518,30 @@ func DecodeTerminalActivity(message []byte) (TerminalActivityFrame, error) {
 	return frame, nil
 }
 
+func EncodeTerminalVisible(frame TerminalVisibleFrame, dst []byte) ([]byte, error) {
+	if frame.StreamID == 0 {
+		return nil, &Error{Code: InvalidFrame}
+	}
+	dst = growFrame(dst, terminalVisibleLen)
+	dst[0], dst[5] = TerminalVisibleOpcode, 0
+	binary.BigEndian.PutUint32(dst[1:5], frame.StreamID)
+	if frame.Visible {
+		dst[5] = 1
+	}
+	return dst, nil
+}
+
+func DecodeTerminalVisible(message []byte) (TerminalVisibleFrame, error) {
+	if len(message) != terminalVisibleLen || message[0] != TerminalVisibleOpcode || message[5] > 1 {
+		return TerminalVisibleFrame{}, &Error{Code: InvalidFrame}
+	}
+	frame := TerminalVisibleFrame{StreamID: binary.BigEndian.Uint32(message[1:5]), Visible: message[5] == 1}
+	if frame.StreamID == 0 {
+		return TerminalVisibleFrame{}, &Error{Code: InvalidFrame}
+	}
+	return frame, nil
+}
+
 func DecodeTerminalResize(message []byte) (TerminalResizeFrame, error) {
 	if len(message) != terminalResizeLen || message[0] != TerminalResizeOpcode {
 		return TerminalResizeFrame{}, &Error{Code: InvalidFrame}
@@ -542,7 +579,7 @@ func TerminalOpcode(message []byte) (byte, error) {
 	if len(message) == 0 {
 		return 0, &Error{Code: InvalidFrame, Cause: errors.New("terminal frame is empty")}
 	}
-	if message[0] < TerminalInputOpcode || message[0] > TerminalInputZstdOpcode {
+	if message[0] < TerminalInputOpcode || message[0] >= TerminalOpcodeEnd {
 		return 0, &Error{Code: UnsupportedChannel}
 	}
 	return message[0], nil

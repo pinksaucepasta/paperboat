@@ -58,7 +58,7 @@ func TestReconnectDiagnosticsCorrelateOverlappingRecovery(t *testing.T) {
 	case <-ctx.Done():
 		t.Fatal("probe did not enter")
 	}
-	c.Redial()
+	c.Redial("asked")
 	select {
 	case caller := <-entered:
 		if caller != "supervise" {

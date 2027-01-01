@@ -21,7 +21,7 @@ const unit = (id: string, over: Partial<Unit> = {}): Unit => ({
   state: "operational",
   since: NOW - 9 * MIN,
   component: "api",
-  component_name: "Sign-in & API",
+  component_name: "API and sign-in",
   ...over,
 })
 const edge = (id: string, region: string, over: Partial<Unit> = {}) =>
@@ -152,7 +152,7 @@ test("a problem is kept while it is found and ends when it is not", () => {
   step = advance([problem({ key: "site:api" })], findings(w), w)
   assert.deepEqual(
     [step.insert.length, step.update.map((p) => p.title), step.end.length],
-    [0, ["Sign-in & API is down"], 0],
+    [0, ["API and sign-in is down"], 0],
   )
   assert.equal(advance([problem({ key: "k" })], [], world()).end.length, 1)
 })

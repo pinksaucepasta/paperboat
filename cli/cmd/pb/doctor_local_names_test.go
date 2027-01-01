@@ -12,7 +12,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/splitdns"
 )
 
-// F21-50: local browser names are a public wildcard answering the loopback gateway; with no DNS or behind a
+// Local browser names are a public wildcard answering the loopback gateway; with no DNS or behind a
 // DNS-rebinding filter they do not resolve, and doctor says what to do instead of leaving a browser error.
 func TestDoctorLocalNamesSaysWhatToDoWhenTheNamesDoNotResolve(t *testing.T) {
 	resolves := func(context.Context, string) ([]string, error) { return []string{splitdns.BrowserGatewayIP}, nil }

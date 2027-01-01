@@ -33,6 +33,7 @@ type Notification struct {
 // Request is one line from the app: the ID of the item (or notification) the user clicked.
 type Request struct {
 	Action string `json:"action"`
+	Click  int    `json:"click,omitempty"` // the number of this click on the connection switch (Latch)
 }
 
 // maxLine bounds one protocol line (a menu of MaxMachines machines is a few KiB).

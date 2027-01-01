@@ -16,8 +16,7 @@ import (
 
 // Which version this computer runs. The server it is registered with names one, its own, and this updater goes up to it.
 // The name is only a wish: the bytes, their digest and whether the version may be installed at all come from our signed
-// list (tuf.go). Going down happens in two places, both started by a person at this computer: ToServer after the question
-// `pb update --to-server-version` asks, and Join before a computer that belongs nowhere joins its server.
+// list (tuf.go). Going down happens in one place, ToServer after the question `pb update --to-server-version` asks.
 
 const (
 	serverName     = "server.json" // the server's last word, for when it cannot be reached
@@ -198,7 +197,7 @@ func (u *Updater) goDown(ctx context.Context, source Source, version string, agr
 	return u.applied(ctx, source, release)
 }
 
-// Join brings pb to the version of the server this computer is about to join, up or down, before anything is saved. Only an
+// Join brings an older pb up to the version of the server this computer is about to join, before anything is saved. Only an
 // administrator reaches it (adminapi.OpJoinVersion): the version comes from the caller, because no server is recorded yet.
 func (u *Updater) Join(ctx context.Context, version string) (json.RawMessage, error) {
 	ctx, cancel, source, err := u.startManual(ctx)
@@ -216,9 +215,6 @@ func (u *Updater) Join(ctx context.Context, version string) (json.RawMessage, er
 	}
 	if !validVersion(version) || !validVersion(u.deps.Version) {
 		return nil, fmt.Errorf("%w: pb goes from one release to another", ErrInvalidRelease)
-	}
-	if compareVersion(version, u.deps.Version) < 0 {
-		return u.goDown(ctx, source, version, true)
 	}
 	return u.upTo(ctx, source, serverWord{Version: version, reached: true})
 }

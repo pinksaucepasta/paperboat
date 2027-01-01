@@ -1,0 +1,10 @@
+# The area label of a pull request, from the paths it changes (.github/workflows/labels.yml).
+"area: cli": [{changed-files: [{any-glob-to-any-file: "cli/**"}]}]
+"area: app": [{changed-files: [{any-glob-to-any-file: ["app/**", "cli/appcore/**"]}]}]
+"area: console": [{changed-files: [{any-glob-to-any-file: ["console/**", "admin/**", "packages/**"]}]}]
+"area: server": [{changed-files: [{any-glob-to-any-file: "server/**"}]}]
+"area: relay": [{changed-files: [{any-glob-to-any-file: "relay/**"}]}]
+"area: edge": [{changed-files: [{any-glob-to-any-file: "edge/**"}]}]
+"area: self-hosting": [{changed-files: [{any-glob-to-any-file: "helper/**"}]}]
+"area: docs-site": [{changed-files: [{any-glob-to-any-file: "docs/site/**"}]}]
+"area: ci": [{changed-files: [{any-glob-to-any-file: [".github/**", ".circleci/**", "tools/**", "e2e/**"]}]}]

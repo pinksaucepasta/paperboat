@@ -15,7 +15,7 @@ import (
 // start, logged to root\logs\sessions.log); a request while one is still waiting is dropped, not queued, and an
 // over-long line is skipped without ending the reading.
 func TestSupervisorPipeCarriesTheHostChildsSessionsRequest(t *testing.T) {
-	server, childEnd := covR3win09NamedPipePair(t)
+	server, childEnd := namedPipePair(t)
 	child := &UserChild{pipe: server, ready: make(chan struct{}), sessions: make(chan struct{}, 1)}
 	t.Cleanup(func() {
 		_ = windows.CloseHandle(childEnd)

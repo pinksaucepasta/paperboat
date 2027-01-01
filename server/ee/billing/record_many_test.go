@@ -13,9 +13,9 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 )
 
-// F21-168: an edge's ingress pull re-admits every route it serves. One transaction for the whole group of a node gives each
+// An edge's ingress pull re-admits every route it serves. One transaction for the whole group of a node gives each
 // binding the same row Record gives it alone, answers a binding that cannot be admitted by itself, and costs one
-// transaction, not one per route (1,000 tunnels took 10 s, longer than the 10 s the decisions lived).
+// transaction, not one per route (which would outlast the decisions' lifetime with many tunnels).
 func TestRecordManyAdmitsAGroupLikeRecordDoesOneByOne(t *testing.T) {
 	store := testStore(t)
 	ctx := context.Background()

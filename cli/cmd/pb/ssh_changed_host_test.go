@@ -20,7 +20,7 @@ import (
 	"github.com/spf13/cobra"
 )
 
-// C066: after the target's host keys change, OpenSSH fails (exit 255) with its own known_hosts advice; pb
+// After the target's host keys change, OpenSSH fails (exit 255) with its own known_hosts advice; pb
 // ssh adds the exact pending identity and the trust-host command. Other failures add nothing.
 func TestManagedSSHNamesTheTrustHostCommandAfterAHostKeyChange(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -54,7 +54,7 @@ func TestManagedSSHNamesTheTrustHostCommandAfterAHostKeyChange(t *testing.T) {
 	}
 }
 
-// F5-10: a session closed by revocation says so: a signed-out CLI (401), a machine the account can no longer see (a
+// A session closed by revocation says so: a signed-out CLI (401), a machine the account can no longer see (a
 // withdrawn grant or share, a removed member: 404 user_machine_not_found; the host-key reads answer 404 for that and for an
 // ordinary missing pending set alike, so they cannot be the probe) and a machine still visible without managed_ssh. A
 // machine that is still usable, and other failures, say nothing.
@@ -106,7 +106,7 @@ func TestManagedSSHSaysAccessWasRevoked(t *testing.T) {
 	}
 }
 
-// F5-10: after `pb logout` this computer has no credentials, so no server can be asked; the session the host
+// After `pb logout` this computer has no credentials, so no server can be asked; the session the host
 // closed is still explained as a revocation.
 func TestManagedSSHSaysAccessWasRevokedWhenSignedOut(t *testing.T) {
 	var stderr bytes.Buffer
@@ -121,7 +121,7 @@ func TestManagedSSHSaysAccessWasRevokedWhenSignedOut(t *testing.T) {
 	}
 }
 
-// F5-10: a plain `ssh` through the managed config shows this ProxyCommand's stderr. The host closing the stream
+// A plain `ssh` through the managed config shows this ProxyCommand's stderr. The host closing the stream
 // while OpenSSH still holds it open, after `pb logout`, says the access was revoked.
 func TestSSHProxySaysAccessWasRevokedWhenTheHostClosedTheStream(t *testing.T) {
 	var stderr bytes.Buffer

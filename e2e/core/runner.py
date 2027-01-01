@@ -11,29 +11,17 @@ import time
 from e2e.core import meta, plan as plans, verdict as V
 from e2e.core.cell import CLEANUP_GRACE, SETUP_BUDGET
 from e2e.core.context import QUEUE_WAIT, RUNNER_WAIT
-from e2e.fixtures import durations
 
 ROOT = Path(__file__).resolve().parents[2]
 
 
-def longest_first(cells, data=None):
-    """The same cells, in the order they are started: rows nobody has measured on the platform first (the longest they
-    can take is their declared timeout, so the one that may take longest goes first), then by measured p95, longest
-    first. A tie goes by id and platform, and the copies of a row stay together. `data`: durations.json."""
-    if data is None:
-        try:
-            data = durations.load()
-        except (OSError, ValueError):
-            data = {'cells': {}, 'tests': {}}  # nothing measured: every row goes by its declared timeout
-
-    def key(cell):
-        test, platform, copy = cell
-        p95 = durations.measured_p95(data, test.id, platform)
-        return (0, -test.timeout, test.id, platform, copy) if p95 is None else (1, -p95, test.id, platform, copy)
-    return sorted(cells, key=key)
+def longest_first(cells):
+    """The same cells, in the order they are started: the longest declared timeout first. A tie goes by id and platform,
+    and the copies of a row stay together."""
+    return sorted(cells, key=lambda cell: (-cell[0].timeout, cell[0].id, cell[1], cell[2]))
 
 
-def plan(tests, ids=None, platforms=None, copies=3, data=None):
+def plan(tests, ids=None, platforms=None, copies=3):
     """[(Test, platform, copy)] in the order they start (longest first). Asking for an unknown id, or a selection with
     no cells, is an error."""
     unknown = sorted(set(ids or ()) - set(tests))
@@ -45,17 +33,15 @@ def plan(tests, ids=None, platforms=None, copies=3, data=None):
              for copy in range(1, plans.copies_of(test_id, copies) + 1)]
     if not cells:
         raise ValueError('the selection has no cells')
-    return longest_first(cells, data)
+    return longest_first(cells)
 
 
-def plan_grouped(tests, ids=None, platforms=None, copies=3, data=None):
+def plan_grouped(tests, ids=None, platforms=None, copies=3):
     """The cells of `e2e run --grouped`: the group cells (longest first), then the cells of their own as plan() orders
     them. Every group cell is one process; every row of it still gets a record."""
-    # packed: a group's rows that allow containers without systemd are a cell of their own (`<name>-box`)
-    groups, own = plans.group_cells(tests, ids, platforms, copies, containers=plans.packs(), limit=plans.LIMIT)
-    table = plans.measured()
-    groups.sort(key=lambda group: (-plans.group_cost(group, table, None)['seconds'], group.name, group.platform, group.copy))
-    return groups + (longest_first(own, data) if own else [])
+    groups, own = plans.group_cells(tests, ids, platforms, copies, limit=plans.LIMIT)
+    groups.sort(key=lambda group: (-plans.group_cost(group)['seconds'], group.name, group.platform, group.copy))
+    return groups + longest_first(own)
 
 
 def cell_directory(run_dir, test, platform, copy, attempt=1):
@@ -200,7 +186,7 @@ def cell_key(record):
     return (record['id'], record['platform'], record['copy'])
 
 
-def run(run_dir, run_id, cells, jobs, broken=None, announce=print, broken_env=None, previous=(), left=None, dev_env=None,
+def run(run_dir, run_id, cells, jobs, broken=None, announce=print, broken_env=None, previous=(), dev_env=None,
         limits=None):
     """broken: {test_id: sabotage name}. Returns the records of every attempt; results.json and report.md are rewritten as
     they come. A cell is (Test, platform, copy), or a plan.Group: one process for its rows (`e2e run --grouped`).
@@ -208,10 +194,9 @@ def run(run_dir, run_id, cells, jobs, broken=None, announce=print, broken_env=No
     starts; those cells go last, so no slot idles while they build.
     previous: the attempts an earlier `run` of this run dir made. A plain cell in `cells` that has one is a rerun: its next
     attempt, in its own `attempt-N` directory, same copy number.
-    left: a list the runner keeps to the cells that have not finished (fixtures/poolwatch.py starts runners for them).
     dev_env: () -> env, as broken_env, before a cell that needs a dev build (build.dev_env).
-    limits: {job pool (plan.job_pool): cells at once}, what a pool of real runners holds (macOS 10): a cell beyond it
-    waits holding nothing, never in a claim whose wait for a runner (context.RUNNER_WAIT) runs out."""
+    limits: {job pool (plan.job_pool): cells at once}, how many Macs and Windows machines are listed: a cell beyond it
+    waits holding nothing, never in a claim whose wait for a machine (context.RUNNER_WAIT) runs out."""
     run_dir = Path(run_dir)
     run_dir.mkdir(parents=True, exist_ok=True)
     operator_lock, write_lock, records = threading.Lock(), threading.Lock(), list(previous)
@@ -257,18 +242,14 @@ def run(run_dir, run_id, cells, jobs, broken=None, announce=print, broken_env=No
     if broken_env or dev_env:
         cells = sorted(cells, key=lambda cell: needs_broken(cell) or needs_dev(cell))  # stable: False first
     try:
-        if left is not None:
-            left[:] = cells
-        waiting = {pool.submit(start, cell): cell for cell in cells}
+        waiting = [pool.submit(start, cell) for cell in cells]
         planned = len(attempts) + sum(len(cell.tests) + 1 if isinstance(cell, plans.Group) else 1 for cell in cells
                                       if isinstance(cell, plans.Group) or (cell[0].id, cell[1], cell[2]) not in attempts)
         for done in futures.as_completed(waiting):
-            if left is not None:
-                left.remove(waiting[done])
             records.extend(done.result())
             with write_lock:
                 write_report(run_dir, records, planned)
-    except (KeyboardInterrupt, SystemExit):  # Ctrl-C, SIGTERM: cells not started never start, so the caller can free their hosts
+    except (KeyboardInterrupt, SystemExit):  # Ctrl-C, SIGTERM: cells not started never start, so the caller can free their machines
         pool.shutdown(wait=False, cancel_futures=True)
         raise
     except BaseException:

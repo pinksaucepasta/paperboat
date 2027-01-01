@@ -87,10 +87,13 @@ CGO_ENABLED=0 GOOS="$platform" GOARCH="$architecture" go build \
   -ldflags "$tray_ldflags" \
   -o internal/traybin/pb-tray \
   ./cmd/pb-tray
+# The licence texts of what is linked in (`pb version --licenses`), for this platform.
+go run github.com/pinksaucepasta/paperboat/shared/notices/gen -goos "$platform" -goarch "$architecture" -extra 'upstream/licenses/*' \
+  -o ../shared/notices/notices.txt.gz ./cmd/pb ./cmd/pb-tray
 CGO_ENABLED=0 GOOS="$platform" GOARCH="$architecture" go build \
   -buildvcs=false \
   -trimpath \
-  -tags traybundle \
+  -tags traybundle,notices \
   -ldflags "$ldflags" \
   -o "$output" \
   ./cmd/pb

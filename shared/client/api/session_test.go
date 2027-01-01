@@ -12,7 +12,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/shared/recipe"
 )
 
-// A CLI on a paired machine names it at token sign-in (F18-06); an SDK endpoint names none.
+// A CLI on a paired machine names it at token sign-in; an SDK endpoint names none.
 func TestStartAPITokenSessionNamesThePairedMachineOnlyWhenGiven(t *testing.T) {
 	var got []map[string]string
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

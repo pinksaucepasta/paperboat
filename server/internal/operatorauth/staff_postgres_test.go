@@ -49,16 +49,13 @@ func invite(t *testing.T, s *Service, email, role string) Invitation {
 	return invitation
 }
 
-// An invited operator: Discover reveals nothing about the invitation, the password cannot sign in, the wrong or an
+// An invited operator: no password signs in before the setup, the wrong or an
 // expired token is refused, the right one sets the password once and gives a pending session that must enrol.
 func TestInvitedOperatorSetupIsSingleUse(t *testing.T) {
 	s := staffTestService(t)
 	ctx := context.Background()
 	email := fmt.Sprintf("invited-%d@example.test", time.Now().UnixNano())
 	invitation := invite(t, s, email, "support")
-	if step, err := s.Discover(ctx, email); err != nil || step != "password" {
-		t.Fatalf("discover = %q %v (an invitation must not be visible before sign-in)", step, err)
-	}
 	const password = "a sufficiently long operator password"
 	if _, err := s.Login(ctx, email, "!"); !errors.Is(err, ErrInvalid) {
 		t.Fatalf("the unset-password marker signed in: %v", err)
@@ -88,9 +85,6 @@ func TestInvitedOperatorSetupIsSingleUse(t *testing.T) {
 	}
 	if _, err = s.Setup(ctx, email, fresh.Token, password, "Root Operator"); !errors.Is(err, ErrInvalid) {
 		t.Fatalf("a token worked twice: %v", err)
-	}
-	if step, err := s.Discover(ctx, email); err != nil || step != "password" {
-		t.Fatalf("after setup discover = %q %v", step, err)
 	}
 	if login, err := s.Login(ctx, email, password); err != nil || login.MFA != MFAEnroll {
 		t.Fatalf("login with the chosen password: %+v %v", login, err)

@@ -122,26 +122,25 @@ class Wiring(unittest.TestCase):
         import pathlib, tempfile
         from unittest import mock
         from e2e.fixtures import build
-        host = mock.Mock(alias='linuxpool-7')
+        host = mock.Mock(alias='linux-7')
         host.run.return_value = SimpleNamespace(code=1, stdout='', stderr='boom')
         archive = SimpleNamespace(returncode=0, stdout=b'tar')
-        with mock.patch.object(build, 'claim_builder', return_value=(mock.Mock(), host)), \
-                mock.patch.object(build, 'git', return_value=SimpleNamespace(stdout='a' * 40 + '\n')), \
+        with mock.patch.object(build, 'git', return_value=SimpleNamespace(stdout='a' * 40 + '\n')), \
                 mock.patch.object(smoke_g45.subprocess, 'run', return_value=archive) as run, \
                 mock.patch.object(build, 'CACHE', pathlib.Path(tempfile.mkdtemp())), \
                 self.assertRaises(V.SetupError):
-            smoke_g45.build_helper(FakeDevice(output='Linux x86_64'))
+            smoke_g45.build_helper(FakeDevice(output='Linux x86_64'), SimpleNamespace(host=host))
         self.assertIn('.go-version', run.call_args.args[0])
-        self.assertIn('tools/go-ensure.sh', run.call_args.args[0])
+        self.assertIn('tools/dev/go-ensure.sh', run.call_args.args[0])
         script = next(call.args[0] for call in host.run.call_args_list if call.args[0].startswith('set -e; '))
-        ensure = 'gobin=$(./tools/go-ensure.sh) || exit; export PATH=$gobin:$PATH GOTOOLCHAIN=local; '
+        ensure = 'gobin=$(./tools/dev/go-ensure.sh) || exit; export PATH=$gobin:$PATH GOTOOLCHAIN=local; '
         self.assertLess(script.index('tar -x'), script.index(ensure))
         self.assertLess(script.index(ensure), script.index('go build'))
         self.assertNotIn('hostedtoolcache', script)
 
     def test_the_helper_is_not_built_for_an_architecture_it_has_no_build_for(self):
         with self.assertRaises(V.SetupError):
-            smoke_g45.build_helper(FakeDevice(output='riscv64'))
+            smoke_g45.build_helper(FakeDevice(output='riscv64'), None)
 
     def test_the_helper_is_built_for_the_os_and_architecture_of_the_device(self):
         for said, want in (('Linux x86_64', ('linux', 'amd64')), ('Linux aarch64', ('linux', 'arm64')),
@@ -256,12 +255,12 @@ class Row(unittest.TestCase):
     def test_the_client_cut_script_that_network_drop_runs_next_to_itself_is_staged(self):
         self.assertTrue(smoke_g45.CUT_SCRIPT[1].is_file())
         self.assertIn('CUT_SCRIPT', inspect.getsource(g45.run))
-        self.assertIn(smoke_g45.CUT_SCRIPT[0], (config.DEVICE_SMOKE / 'network_drop.py').read_text())
+        self.assertIn(smoke_g45.CUT_SCRIPT[0], (config.CHECKS / 'network_drop.py').read_text())
 
-    def test_the_wrapper_reads_its_checks_from_the_device_smoke_folder(self):
-        self.assertTrue((config.DEVICE_SMOKE / 'network_drop.py').is_file())
-        self.assertTrue((config.DEVICE_SMOKE / 'net_blip.py').is_file())
-        self.assertTrue((config.DEVICE_SMOKE / 'udp_blocked.py').is_file())
+    def test_the_wrapper_reads_its_checks_from_the_checks_folder(self):
+        self.assertTrue((config.CHECKS / 'network_drop.py').is_file())
+        self.assertTrue((config.CHECKS / 'net_blip.py').is_file())
+        self.assertTrue((config.CHECKS / 'udp_blocked.py').is_file())
 
 
 if __name__ == '__main__':

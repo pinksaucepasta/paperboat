@@ -11,9 +11,8 @@ import (
 	"github.com/pinksaucepasta/paperboat/shared/redact"
 )
 
-// A rollback keeps the failed version's last output in last.json, so `pb update status` and support can say why it
-// failed (G-25: a candidate died 2 s after it started and nothing recorded why). Every local account reads last.json
-// (OpUpdateState), so each line is reduced by redact.ErrorText: no credentials, home paths, names or quoted values.
+// A rollback keeps the failed version's last output in last.json, so `pb update status` and support
+// can say why. Every local account reads it, so each line goes through redact.ErrorText.
 const (
 	maxCandidateRead     = 16 << 10 // raw output read from the log or journal
 	maxCandidateOutput   = 4 << 10  // recorded, after redaction

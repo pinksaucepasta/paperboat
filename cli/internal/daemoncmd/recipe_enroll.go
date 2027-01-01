@@ -44,12 +44,11 @@ type recipeEnrollSteps struct {
 // recipeMachineRemovedMessage is pb pair's answer for a machine whose sign-in the server rejects: it was removed.
 const recipeMachineRemovedMessage = "This machine was removed from Paperboat (its recipe was revoked, or machine_lifetime or remove_after_offline removed it). Run `pb uninstall`, then the recipe install again."
 
-// hostChildRecipeEnroll is POST /v1/local/recipe/enroll in the host child (contract A7 as amended for P8, decision
-// D2): paperboatd, binding a recipe as root, hands over the recipe session it started from the token and root's recipe
-// key; this login-user process signs in with that session, stores the key as is, adds the machine (pb setup
-// --enroll-only, a same-user child process) and answers who this machine is with the key's public half (base64). A
-// machine already added only stores the key and answers, so binding again does not enroll again. The pbr_ token never
-// reaches this process. A failure that leaves the session unkept is a recipeenv.NotKeptError, so root revokes it.
+// hostChildRecipeEnroll is POST /v1/local/recipe/enroll in the host child: paperboatd, binding a recipe as root, hands
+// over the recipe session and root's recipe key; this login-user process signs in with that session, stores the key,
+// adds the machine (pb setup --enroll-only) and answers who this machine is with the key's public half (base64).
+// Binding again does not enroll again. The pbr_ token never reaches this process. A failure that leaves the session
+// unkept is a recipeenv.NotKeptError, so root revokes it.
 func hostChildRecipeEnroll(steps recipeEnrollSteps) func(context.Context, localapi.RecipeEnrollRequest) (localapi.RecipeEnrollResult, error) {
 	return func(ctx context.Context, request localapi.RecipeEnrollRequest) (_ localapi.RecipeEnrollResult, resultErr error) {
 		kept := false

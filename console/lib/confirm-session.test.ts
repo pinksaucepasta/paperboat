@@ -23,7 +23,7 @@ test("reads failing together share one /me check", async () => {
   expect(calls).toBe(2)
 })
 
-// G-02: an ended session redirects only from the page the request started on.
+// An ended session redirects only from the page the request started on.
 function fakeWindow(path: string) {
   const assigned: string[] = []
   const location = { pathname: path, search: "", assign: (url: string) => assigned.push(url) }

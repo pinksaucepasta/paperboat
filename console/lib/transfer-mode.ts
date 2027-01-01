@@ -5,7 +5,7 @@ import { api, type Schemas } from "@/lib/api"
 import { queryKeys } from "@/lib/query-keys"
 
 /**
- * File transfer modes (PLAN 3b), turned on as the parts deploy: the account preference
+ * File transfer modes, turned on as the parts deploy: the account preference
  * (GET/PATCH /v1/me/preferences), then transfer progress on Team Inbox requests.
  */
 export const transferModesLive = { preference: true, progress: true } as const
@@ -24,11 +24,11 @@ export const transferModes: Record<TransferMode, { label: string; detail: string
   },
 }
 
-/** Why a transfer is paused (pause_reason), in the app's words too (mobile/lib/ui/files/team_rows.dart). */
+/** Why a transfer is paused (pause_reason), in the app's words too (app/lib/ui/files/team_rows.dart). */
 export function pauseText(reason: string | undefined, to: string): string {
   if (reason === "destination_offline") return `${to} is offline. It continues when it is back.`
   if (reason === "no_eligible_path")
-    return "Waiting for a direct connection or your relay. These machines can’t connect directly and you have no relay of your own."
+    return "These machines can’t connect directly and you have no relay. Connect them to the same network or add a relay."
   return "Paused"
 }
 

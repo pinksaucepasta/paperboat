@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"maps"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -23,6 +24,8 @@ const (
 	errorsOften  = 10               // times within the last half to whole hour
 	errorWindow  = 30 * time.Minute
 	errorQuiet   = 24 * time.Hour // an error nobody saw for this long is over
+	manyNew      = 3              // more new errors than this are one problem
+	newErrors    = "errors:new"   // its key
 )
 
 // ErrorLook is what the tracker answered so far; a check keeps it for the next one.
@@ -39,11 +42,11 @@ type errorCount struct {
 }
 
 type errorIssue struct {
-	Name, URL    string
-	Last         time.Time
-	Older, Newer errorCount // the rate is what lies between them
-	Opened       time.Time  // zero: it was there at the first answer and has not stood out since
-	Back, Often  bool
+	Name, Project string
+	Last          time.Time
+	Older, Newer  errorCount // the rate is what lies between them
+	Opened        time.Time  // zero: it was there at the first answer and has not stood out since
+	Back, Often   bool
 }
 
 // nextErrors is the look after the tracker answered again.
@@ -75,7 +78,7 @@ func nextErrors(old ErrorLook, open, solved []operatorreporting.Issue, now time.
 		} else {
 			issue.Newer.N = max(issue.Newer.N, i.Count)
 		}
-		issue.Name, issue.URL, issue.Last = i.ShortID, i.URL, i.LastSeen
+		issue.Name, issue.Project, issue.Last = i.ShortID, i.Project, i.LastSeen
 		if issue.Name == "" {
 			issue.Name = i.Project + " " + i.ID
 		}
@@ -95,21 +98,38 @@ func errorFindings(w World) []Finding {
 		return nil
 	}
 	var out []Finding
+	var newest time.Time
+	var seen int64
+	fresh, parts := map[string]bool{}, map[string]bool{}
 	for _, id := range slices.Sorted(maps.Keys(w.Errors.Issues)) {
 		i := w.Errors.Issues[id]
 		if i.Opened.IsZero() || w.Now.Sub(i.Last) > errorQuiet {
 			continue
 		}
-		rule, title, what := "error_new", "New error "+i.Name, "It is new."
-		if i.Often {
-			rule, title, what = "error_often", "Error "+i.Name+" happens often", fmt.Sprintf("%d times in the last hour.", i.Newer.N-i.Older.N)
-		} else if i.Back {
-			rule, title, what = "error_back", "Error "+i.Name+" came back", "It was solved and came back."
+		// The key names the error's page in the admin panel (Problem.link).
+		key := "error:" + i.Project + "/" + id
+		rule, title, what := "error_new", "New error "+i.Name, fmt.Sprintf("New in %s, seen %s.", i.Project, plural(int(i.Newer.N), "time"))
+		switch {
+		case i.Often:
+			rule, title, what = "error_often", "Error "+i.Name+" happens often", fmt.Sprintf("In %s, %d times in the last hour.", i.Project, i.Newer.N-i.Older.N)
+		case i.Back:
+			rule, title, what = "error_back", "Error "+i.Name+" came back", fmt.Sprintf("In %s, solved before and seen again.", i.Project)
+		default:
+			fresh[key], parts[i.Project], seen = true, true, seen+i.Newer.N
+			if i.Opened.After(newest) {
+				newest = i.Opened
+			}
 		}
-		out = append(out, finding(rule, "error:"+id, "errors", title, "Errors. "+what+" "+i.URL, i.Opened))
+		out = append(out, finding(rule, key, "errors", title, what, i.Opened))
+	}
+	if len(fresh) > manyNew {
+		all := finding("error_new", newErrors, "errors", fmt.Sprintf("%d new errors", len(fresh)),
+			fmt.Sprintf("New in %s, seen %s in all.", strings.Join(slices.Sorted(maps.Keys(parts)), ", "), plural(int(seen), "time")), newest)
+		all.Renews = true
+		out = append(slices.DeleteFunc(out, func(f Finding) bool { return fresh[f.Key] }), all)
 	}
 	if w.Now.Sub(w.Errors.Seen) > silentErrors {
-		out = append(out, finding("report_stopped", "silent:errors", "errors", "The error tracker stopped answering", "Errors. New ones are not noticed.", w.Errors.Seen))
+		out = append(out, finding("report_stopped", "silent:errors", "errors", "The error tracker stopped answering", "New errors are not noticed.", w.Errors.Seen))
 	}
 	return out
 }

@@ -27,7 +27,7 @@ func TestMacRealNetworkSettings(t *testing.T) {
 	}
 	path := filepath.Join(t.TempDir(), "journal.json")
 	manager, _ := New(path, adapter)
-	if err := manager.Install(t.Context(), "http://127.0.0.1:17391/proxy.pac"); err != nil {
+	if err := manager.Install(t.Context(), "http://127.0.0.1:17391/proxy-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.pac"); err != nil {
 		t.Fatal(err)
 	}
 	browser, browserErr := BrowserProxy(t.Context())

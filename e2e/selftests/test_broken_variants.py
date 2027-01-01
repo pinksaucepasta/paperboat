@@ -192,7 +192,7 @@ class Selected(unittest.TestCase):
         done = mock.Mock(returncode=0, stdout=COMMIT, stderr='')
         for name in candidate.VARIANTS:
             ran = []
-            host = mock.Mock(alias='linuxpool-1')
+            host = mock.Mock(alias='linux-1')
             host.run.side_effect = lambda command, **k: ran.append(command) or base.Result(
                 1 if 'build_devices.py' in command else 0, '', '', 1.0, command)
             with mock.patch.object(build, 'DSN_FILE', dsn), mock.patch.object(build, 'git'), \

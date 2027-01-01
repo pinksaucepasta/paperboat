@@ -23,10 +23,8 @@ import (
 	"time"
 )
 
-// parseCode, pinnedClient and the verify* helpers below are test-only copies of the
-// deleted production helpers ParseCode, PinnedClient, VerifyInspection and
-// VerifyReceipt (relay/selfhost/protocol.go): the live tests use them only as the
-// client/signature oracle for the still-live Handler, CreateCode and signing code.
+// parseCode, pinnedClient and the verify* helpers are the client side and signature check these tests use
+// against Handler, CreateCode and the signing code.
 func parseCode(code string) (pin, secret []byte, err error) {
 	parts := strings.Split(strings.TrimSpace(code), ".")
 	if len(parts) != 3 || parts[0] != "pbh1" {

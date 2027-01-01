@@ -1,4 +1,4 @@
-"""t.browser(): Playwright drivers (suites/golden/browser/*.mjs) on a claimed Linux pool runner, never on the
+"""t.browser(): Playwright drivers (suites/golden/browser/*.mjs) on a claimed Linux machine, never on the
 controller.
 
 One runner per cell, claimed through fixtures/devices.py, holds everything the cell's browsers and accounts need
@@ -53,21 +53,26 @@ _HOSTS_LOCK = threading.Lock()
 # a public page of the console that carries the commit it was built from (next.config.ts bakes it into the build)
 CONSOLE_RELEASE_PAGE = '/auth/failed'
 CONSOLE_RELEASE = re.compile(r'sentry-release=([0-9a-f]{40})(?![0-9a-f])')
-# everything the console is built from: its own tree, the API description it checks against, and its two WASM
-# programs with every package of this repository they import (the selftests prove this list covers the imports)
-CONSOLE_INPUTS = (
-    'console', 'server/docs/openapi.json', 'cli/go.mod', 'cli/go.sum', 'shared/go.mod', 'shared/go.sum',
-    'cli/cmd/browserterminal-wasm', 'cli/cmd/environmentvault-wasm', 'cli/internal/environmente2ee',
-    'cli/internal/dotenv', 'cli/internal/hostruntime/browserbroadcast', 'cli/internal/hostruntime/protocol', 'cli/internal/recording',
-    'cli/internal/storedmanifest',
-    'shared/addrlimit', 'shared/base64url', 'shared/capver', 'shared/carriertunnel', 'shared/clientcaps',
-    'shared/clockleeway',
-    'shared/connectorprotocol', 'shared/diagnosticlog', 'shared/dnscap', 'shared/envname', 'shared/httptransport',
-    'shared/lanaddr', 'shared/lazyre', 'shared/machinechannel', 'shared/machineservices', 'shared/nodemesh',
-    'shared/peernetwork', 'shared/peertransport/endpointidentity', 'shared/policy', 'shared/recipe', 'shared/recording',
-    'shared/relaylimits', 'shared/schemagen', 'shared/serverclock', 'shared/storedfiles', 'shared/supportref',
-    'shared/strictjson', 'shared/teambucket', 'shared/terminaldetails',
-    'shared/terminalend', 'shared/terminalprotocol', 'shared/vaultprotocol')
+
+
+def wasm_packages(root):
+    """The console's two WASM programs and every package of this repository they import, as directories."""
+    todo, seen = ['cli/cmd/browserterminal-wasm', 'cli/cmd/environmentvault-wasm'], set()
+    while todo:
+        directory = todo.pop()
+        if directory in seen:
+            continue
+        seen.add(directory)
+        for source in (root / directory).glob('*.go'):
+            if not source.name.endswith('_test.go'):
+                todo += [f'{module}/{rest}' for module, rest in re.findall(
+                    r'"github\.com/pinksaucepasta/paperboat/(\w+)/([\w/.-]+)"', source.read_text().split('\nfunc ')[0])]
+    return sorted(seen)
+
+
+# everything the console is built from: its own tree, the API description it checks against, and its WASM programs
+CONSOLE_INPUTS = ('console', 'server/docs/openapi.json', 'cli/go.mod', 'cli/go.sum', 'shared/go.mod', 'shared/go.sum',
+                  *wasm_packages(config.REPO))
 
 
 def deployed_console_sha():
@@ -198,7 +203,7 @@ class BrowserHost:
 
     def stage(self):
         files = [(path.name, path) for path in sorted(DRIVERS.glob('*.mjs'))] \
-            + [(name, config.DEVICE_SMOKE / name) for name in SHARED]
+            + [(name, config.CHECKS / name) for name in SHARED]
 
         def make():
             packed = io.BytesIO()
