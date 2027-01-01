@@ -135,8 +135,8 @@ const frameworks = [
 const limits = [
   [
     "Request body",
-    "100 MB per request; larger is refused with 413.",
-    "Upload in chunks, or use a TCP route for bulk transfer.",
+    "2 GB per request; larger is refused with 413.",
+    "Upload in chunks, or run your own region, which has no limit.",
   ],
   ["Request headers", "32 KB in total; larger is refused with 431.", "Trim cookies."],
   [

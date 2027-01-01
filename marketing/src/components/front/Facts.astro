@@ -22,9 +22,9 @@ const { rows, heads, label, mono = false } = Astro.props
     <tbody>
       {rows.map(([name, ...cells]) => <tr>
         <th scope="row" set:html={name} />
-        {cells.map((cell, i) => (
-          <td class:list={{ ours: heads?.[i + 1] === "Paperboat" }} data-head={heads?.[i + 1]} set:html={cell} />
-        ))}
+        {cells.map((cell, i) => <td class:list={{ ours: heads?.[i + 1] === "Paperboat" }} data-head={heads?.[i + 1]}>
+          <span set:html={cell} />
+        </td>)}
       </tr>)}
     </tbody>
   </table>
@@ -135,6 +135,10 @@ const { rows, heads, label, mono = false } = Astro.props
       grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
       gap: 16px;
       margin-top: 6px;
+    }
+
+    .compared .ours {
+      padding-block: 6px;
     }
 
     .compared td::before {
