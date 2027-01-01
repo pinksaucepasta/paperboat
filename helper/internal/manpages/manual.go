@@ -1,18 +1,18 @@
-// Package pbhdocs carries pbh's man pages inside the pbh binary: pbh install and pbh apply write them to the system man
+// Package manpages carries pbh's man pages inside the pbh binary: pbh install and pbh apply write them to the system man
 // directory (as root), pbh uninstall removes what it owns, and pbh update refreshes them through the install it runs.
-package pbhdocs
+package manpages
 
 import (
 	"embed"
 	"fmt"
 
-	"github.com/pinksaucepasta/paperboat/shared/clidocs/manpages"
+	"github.com/pinksaucepasta/paperboat/shared/clidocs/maninstall"
 )
 
 //go:embed man/man1/*.1
 var manuals embed.FS
 
-var pages = manpages.Set{Program: "pbh", Pages: manuals}
+var pages = maninstall.Set{Program: "pbh", Pages: manuals}
 
 // Install writes this binary's man pages to a man root (not its man1 subdirectory).
 func Install(directory string) error {

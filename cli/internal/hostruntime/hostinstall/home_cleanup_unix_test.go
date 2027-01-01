@@ -15,7 +15,7 @@ import (
 	"time"
 
 	"github.com/adrg/xdg"
-	documentation "github.com/pinksaucepasta/paperboat/cli/docs"
+	documentation "github.com/pinksaucepasta/paperboat/cli/internal/manpages"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/agentskill"
 	"github.com/pinksaucepasta/paperboat/cli/internal/envhook"

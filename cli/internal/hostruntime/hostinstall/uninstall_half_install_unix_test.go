@@ -15,8 +15,8 @@ import (
 	"testing"
 	"time"
 
-	documentation "github.com/pinksaucepasta/paperboat/cli/docs"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
+	documentation "github.com/pinksaucepasta/paperboat/cli/internal/manpages"
 )
 
 // An install that stopped before registering the launchd job leaves binary, record, state, a stale

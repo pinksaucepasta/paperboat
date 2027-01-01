@@ -24,7 +24,7 @@ var manItalics = regexp.MustCompile(`\\fI(.*?)\\fP`)
 var manDate = regexp.MustCompile(`(?m)^(\.TH "[^"]*" "[^"]*" )"[^"]*"`)
 
 // Generate renders one man page per available command of root, and the documentation site's one page for the tool. The
-// returned map is keyed by slash path under the docs directory ("man/man1/pb-team-list.1"). A command whose description
+// returned map is keyed by slash path under the module's internal/manpages directory ("man/man1/pb-team-list.1"). A command whose description
 // is too thin to stand alone is reported in the error, with its page still generated.
 func Generate(root *cobra.Command, manual string) (map[string][]byte, error) {
 	root.InitDefaultHelpCmd()
@@ -96,8 +96,8 @@ func Generate(root *cobra.Command, manual string) (map[string][]byte, error) {
 		}
 	}
 	visit(root)
-	// Relative to a module's docs directory, like every other key.
-	files["../../docs/site/reference/"+root.Name()+".mdx"] = []byte(page.String())
+	// Relative to a module's internal/manpages directory, like every other key.
+	files["../../../docs/site/reference/"+root.Name()+".mdx"] = []byte(page.String())
 	if len(short) > 0 {
 		sort.Strings(short)
 		return files, fmt.Errorf("%s", strings.Join(short, "\n"))

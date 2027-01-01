@@ -1,7 +1,7 @@
 package main
 
 import (
-	documentation "github.com/pinksaucepasta/paperboat/cli/docs"
+	documentation "github.com/pinksaucepasta/paperboat/cli/internal/manpages"
 	"github.com/spf13/cobra"
 )
 

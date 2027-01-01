@@ -1,6 +1,6 @@
 //go:build unix
 
-package manpages
+package maninstall
 
 import "syscall"
 

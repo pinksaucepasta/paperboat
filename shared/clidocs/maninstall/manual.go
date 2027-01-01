@@ -1,5 +1,5 @@
-// Package manpages installs and removes the man pages a program carries inside its executable: pb's and pbh's.
-package manpages
+// Package maninstall installs and removes the man pages a program carries inside its executable: pb's and pbh's.
+package maninstall
 
 import (
 	"bytes"

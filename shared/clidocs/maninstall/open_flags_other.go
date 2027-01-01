@@ -1,5 +1,5 @@
 //go:build !unix
 
-package manpages
+package maninstall
 
 const manualOpenFlags = 0

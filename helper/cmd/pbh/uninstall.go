@@ -12,9 +12,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/pinksaucepasta/paperboat/helper/docs"
 	"github.com/pinksaucepasta/paperboat/helper/internal/containers"
 	"github.com/pinksaucepasta/paperboat/helper/internal/database"
+	"github.com/pinksaucepasta/paperboat/helper/internal/manpages"
 	"github.com/pinksaucepasta/paperboat/relay/selfhost"
 	"github.com/pinksaucepasta/paperboat/shared/installation"
 	"github.com/spf13/cobra"
@@ -133,7 +133,7 @@ func defaultUninstallEnv() uninstallEnv {
 		},
 		removeLogs: containers.RemoveJournalSetup,
 		removeManuals: func() error {
-			return pbhdocs.Remove(manualDirectory)
+			return manpages.Remove(manualDirectory)
 		},
 		removeLocal: func() error {
 			if _, err := containers.LoadMachine(defaultState); containers.ServerInstalled(defaultState) || databaseIsOurs() || !errors.Is(err, os.ErrNotExist) {

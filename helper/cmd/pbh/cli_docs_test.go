@@ -21,7 +21,7 @@ func TestCLIReference(t *testing.T) {
 		t.Error(err)
 	}
 	t.Logf("documented %d public commands", len(files))
-	base := filepath.Join("..", "..", "docs")
+	base := filepath.Join("..", "..", "internal", "manpages")
 	for name, data := range files {
 		path := filepath.Join(base, filepath.FromSlash(name))
 		if *updateCLIReference {

@@ -1,16 +1,16 @@
-// Package climan carries pb's man pages inside the authenticated executable.
-package climan
+// Package manpages carries pb's man pages inside the authenticated executable.
+package manpages
 
 import (
 	"embed"
 
-	"github.com/pinksaucepasta/paperboat/shared/clidocs/manpages"
+	"github.com/pinksaucepasta/paperboat/shared/clidocs/maninstall"
 )
 
 //go:embed man/man1/*.1
 var manuals embed.FS
 
-var pages = manpages.Set{Program: "pb", Pages: manuals}
+var pages = maninstall.Set{Program: "pb", Pages: manuals}
 
 // Install writes this binary's man pages to a man root (not its man1 subdirectory). A failed invocation can be retried.
 func Install(directory string) error {

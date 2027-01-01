@@ -1,4 +1,4 @@
-package climan
+package manpages
 
 import (
 	"errors"
@@ -8,7 +8,7 @@ import (
 	"testing"
 )
 
-// The pages are installed by shared/clidocs/manpages; pb's failure message names no path.
+// The pages are installed by shared/clidocs/maninstall; pb's failure message names no path.
 func TestManualFailureKeepsTheCauseAndNamesNoPath(t *testing.T) {
 	dir := t.TempDir()
 	if err := os.WriteFile(filepath.Join(dir, "man1"), nil, 0o644); err != nil {
