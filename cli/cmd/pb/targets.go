@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/http"
 	"net/url"
 	"os"
 	"strings"
@@ -210,10 +211,10 @@ func terminalHostMachines(machines []api.UserMachine) []api.UserMachine {
 
 func terminalHostError(machine api.UserMachine) error {
 	if !machine.Capabilities.TerminalHost.Configured {
-		return &api.APIError{Code: "machine_capability_unavailable", Message: "This machine is not configured to host terminals."}
+		return &api.APIError{Status: http.StatusConflict, Code: "machine_capability_unavailable", Message: "This machine is not configured to host terminals."}
 	}
 	if machine.PolicyOff("terminal") {
-		return &api.APIError{Code: "machine_capability_unavailable", Message: "The access policy gives you no terminal on this machine; see pb policy explain."}
+		return &api.APIError{Status: http.StatusConflict, Code: "machine_capability_unavailable", Message: "The access policy gives you no terminal on this machine; see pb policy explain."}
 	}
 	if !machine.Online || !machine.Capabilities.TerminalHost.Observed {
 		return &api.APIError{Code: "machine_offline", Message: "This terminal host is offline.", Machine: machine.Alias}

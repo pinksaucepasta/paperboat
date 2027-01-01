@@ -669,10 +669,10 @@ func destinationRefusal(destination api.UserMachine, sessionID string) error {
 		return errors.New("destination machine is revoked")
 	}
 	if sessionID == "" && !destination.Capabilities.FileReceive.Configured {
-		return &api.APIError{Code: "machine_capability_unavailable", Message: "This machine is not configured to receive files."}
+		return &api.APIError{Status: http.StatusConflict, Code: "machine_capability_unavailable", Message: "This machine is not configured to receive files."}
 	}
 	if sessionID == "" && destination.PolicyOff("files") {
-		return &api.APIError{Code: "machine_capability_unavailable", Message: "The access policy does not let you send files to this machine; see pb policy explain."}
+		return &api.APIError{Status: http.StatusConflict, Code: "machine_capability_unavailable", Message: "The access policy does not let you send files to this machine; see pb policy explain."}
 	}
 	return nil
 }

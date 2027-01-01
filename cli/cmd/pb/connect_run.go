@@ -1077,6 +1077,8 @@ func friendlyAPIError(err error) string {
 	case "policy_version_conflict", "policy_changes_unconfirmed", "invalid_policy", "policy_refuses_change", "policy_edit_forbidden", "policy_read_forbidden", "policy_explain_forbidden", "api_token_name_taken", "invalid_api_token_scope", "api_token_invalid", "outside_token_scope", "outside_recipe_reach",
 		api.TeamApprovalRequiredCode, "directory_managed", "invitation_domain_not_verified":
 		return api.PublicMessage(apiErr.Code)
+	case "machine_capability_unavailable": // one code for several refusals: pb's own sentence says which
+		return apiErr.Message
 	case "machine_team_limit": // the server's sentence has the number
 		return sentence(cmp.Or(apiErr.ServerMessage, apiErr.Message))
 	case "tunnel_domain_required": // the server's sentence says what is missing

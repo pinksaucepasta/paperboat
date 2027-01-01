@@ -29,6 +29,24 @@ func TestSendRefusalsReportNothingChanged(t *testing.T) {
 	}
 }
 
+// What the policy or the machine refuses is said as it is, never as Paperboat being unavailable.
+func TestRefusalsPbKnowsItselfAreSaid(t *testing.T) {
+	var noReceive, policyOff, noTerminal api.UserMachine
+	policyOff.Capabilities.FileReceive.Configured = true
+	policyOff.Permissions = []string{}
+	for want, err := range map[string]error{
+		"not configured to receive files":                                        destinationRefusal(noReceive, ""),
+		"The access policy does not let you send files to this machine":          destinationRefusal(policyOff, ""),
+		"This machine is not configured to host terminals":                       terminalHostError(noTerminal),
+		"Only the team's owner can turn on team variables. Nothing was changed.": errNotTeamOwner,
+	} {
+		message := commandFailureMessage(err, classifyCommandFailure(err))
+		if !strings.Contains(message, want) || strings.Contains(message, "temporarily unavailable") {
+			t.Errorf("%v is said as %q, want %q", err, message, want)
+		}
+	}
+}
+
 // A send over a transfer limit says which limit and by how much, and that nothing was sent.
 func TestSendOverTheTransferLimitsIsACodedRefusal(t *testing.T) {
 	paths := make([]string, 12)
