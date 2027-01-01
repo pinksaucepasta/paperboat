@@ -30,10 +30,25 @@
       { "group": "Work on your machines", "pages": ["terminals", "ssh-and-commands", "files"] },
       { "group": "Networking", "pages": ["tunnels", "web-apps", "services", "exit-node"] },
       { "group": "Settings and secrets", "pages": ["env", "config-sync", "recipes", "settings"] },
-      { "group": "Teams", "pages": ["teams", "policy-file", "company-sign-in", "audit-log"] },
+      { "group": "Teams", "pages": ["teams", "policy-file", "company-sign-in", "api-tokens", "audit-log"] },
       { "group": "Apps and agents", "pages": ["ai-agents", "phone-app", "menu-bar-app"] },
-      { "group": "Run it yourself", "pages": ["self-hosting"] },
-      { "group": "Help", "pages": ["troubleshooting", "security", "plans"] },
+      { "group": "Guides", "pages": ["guides/reach-home", "guides/show-a-teammate", "guides/headless-fleet"] },
+      {
+        "group": "Run it yourself",
+        "pages": [
+          "self-hosting",
+          "self-hosting/install",
+          "self-hosting/dns-providers",
+          "self-hosting/settings",
+          "self-hosting/home-network",
+          "self-hosting/admin-settings",
+          "self-hosting/nodes",
+          "self-hosting/updates",
+          "self-hosting/backups",
+          "self-hosting/day-to-day"
+        ]
+      },
+      { "group": "Help", "pages": ["troubleshooting", "network-requirements", "glossary", "security", "plans"] },
       {
         "group": "Reference",
         "pages": [
