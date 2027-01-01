@@ -485,7 +485,7 @@ func TestManagerMacInstallsFromTheJournaledSnapshot(t *testing.T) {
 	turnedOff := macService{Name: "Wi-Fi", URL: "http://127.0.0.1:8899/proxy.pac", Enabled: false}
 	noURL := macService{Name: "Thunderbolt", Enabled: true}
 	r := &macMutationRunner{
-		services: []macService{{Name: "Wi-Fi", URL: turnedOff.URL, Enabled: true}, noURL, {Name: "Ethernet"}},
+		services: []macService{{Name: "Wi-Fi", URL: turnedOff.URL, Enabled: true}, noURL, {Name: "Ethernet"}, {Name: "USB", URL: strings.ReplaceAll(pac, "aaaa", "bbbb")}},
 		flip:     map[string]macService{"Wi-Fi": turnedOff},
 	}
 	adapter := NewMacOSAdapter(r)
@@ -495,7 +495,7 @@ func TestManagerMacInstallsFromTheJournaledSnapshot(t *testing.T) {
 	if err := m.Install(ctx, pac); err != nil {
 		t.Fatal(err)
 	}
-	managed := []macService{turnedOff, noURL, {Name: "Ethernet", URL: pac, Enabled: true}}
+	managed := []macService{turnedOff, noURL, {Name: "Ethernet", URL: pac, Enabled: true}, {Name: "USB", URL: pac, Enabled: true}}
 	if !reflect.DeepEqual(r.services, managed) || r.written["Wi-Fi"] || r.written["Thunderbolt"] || !r.written["Ethernet"] {
 		t.Fatalf("services=%+v written=%v", r.services, r.written)
 	}
@@ -506,7 +506,7 @@ func TestManagerMacInstallsFromTheJournaledSnapshot(t *testing.T) {
 	if err := m.Remove(ctx); err != nil {
 		t.Fatal(err)
 	}
-	restored := []macService{turnedOff, noURL, {Name: "Ethernet"}} // its PAC address is gone too
+	restored := []macService{turnedOff, noURL, {Name: "Ethernet"}, {Name: "USB"}} // no PAC address of Paperboat's, old or new
 	if !reflect.DeepEqual(r.services, restored) || r.written["Wi-Fi"] || r.written["Thunderbolt"] {
 		t.Fatalf("restore: services=%+v written=%v", r.services, r.written)
 	}

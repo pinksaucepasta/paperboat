@@ -151,6 +151,9 @@ func (a *MacOSAdapter) managed(ctx context.Context, prior json.RawMessage) ([][2
 	var pairs [][2]macService
 	for _, before := range want.Services {
 		if service, present := now[before.Name]; present && !before.foreign() {
+			if !before.Enabled && httptransport.IsOwnPAC(before.URL) {
+				before.URL = "" // left by Paperboat, not the user's
+			}
 			pairs = append(pairs, [2]macService{before, service})
 		}
 	}
