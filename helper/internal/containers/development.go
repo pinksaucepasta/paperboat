@@ -39,12 +39,14 @@ const trackerSQLScript = `import sys
 from django.db import connection
 with connection.cursor() as cursor:
     cursor.execute(sys.stdin.read())
+    for row in cursor.fetchall() if cursor.description else []:
+        print("row", row[0])
 print("statement is done")
 `
 
 // trackerSQLInside is TrackerSQL for a computer that may have no psql: the statement runs in the tracker's own container.
-func trackerSQLInside(dir string) func(context.Context, string, string) error {
-	return func(ctx context.Context, _, sql string) error {
+func trackerSQLInside(dir string) func(context.Context, string, string) (string, error) {
+	return func(ctx context.Context, _, sql string) (string, error) {
 		ctx, cancel := context.WithTimeout(ctx, time.Minute)
 		defer cancel()
 		said, err := trackerShell(ctx, TrackerContainer(dir), trackerSQLScript, func(to io.Writer) error {
@@ -52,9 +54,11 @@ func trackerSQLInside(dir string) func(context.Context, string, string) error {
 			return err
 		})
 		if err != nil || !strings.Contains(said, "statement is done") {
-			return errors.New("holding the error tracker to its limits failed")
+			return "", errors.New("asking the error tracker's database failed")
 		}
-		return nil
+		_, row, _ := strings.Cut(said, "row ")
+		row, _, _ = strings.Cut(row, "\n")
+		return row, nil
 	}
 }
 

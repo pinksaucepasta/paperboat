@@ -243,8 +243,8 @@ func pageTrackers(file *settings.File, host string, keys *containers.TrackerKeys
 }
 
 func init() {
-	containers.TrackerSQL = func(ctx context.Context, connection, sql string) error {
-		_, err := database.Query(ctx, connection, sql)
-		return err
+	containers.TrackerSQL = database.Query
+	database.Restarted = func(ctx context.Context) {
+		_ = containers.RestartTracker(ctx, defaultState) // the service notices a tracker that is stuck, only later
 	}
 }

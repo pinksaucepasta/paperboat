@@ -1,6 +1,7 @@
 package containers
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"os"
@@ -61,6 +62,43 @@ func TestPrepareTracker(t *testing.T) {
 	for _, bad := range [][2]string{{"errors.example.test", ""}, {"errors.example.test", "a\nDEBUG=true"}, {"not a name", connection}, {"errors.example.test", connection + "&sslcert=/c&sslkey=/k"}} {
 		if err := PrepareTracker(dir, bad[0], bad[1], keys); err == nil {
 			t.Error("taken:", bad)
+		}
+	}
+}
+
+func TestAStuckTrackerIsStartedAgain(t *testing.T) {
+	dir, bin := t.TempDir(), t.TempDir()
+	log := filepath.Join(bin, "calls")
+	script := "#!/bin/sh\necho \"$@\" >> " + log + "\ncase $1 in\ncontainer) echo " + TrackerContainer(dir) + " ;;\ninspect) echo '{\"owner\":\"" +
+		installationOwner(dir) + "\",\"running\":true}' ;;\nesac\n"
+	if err := os.WriteFile(filepath.Join(bin, "docker"), []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	oldest, previous := "", TrackerSQL
+	t.Cleanup(func() { TrackerSQL = previous })
+	TrackerSQL = func(_ context.Context, _, sql string) (string, error) {
+		if sql == TrackerWaiting {
+			return oldest + "\n", nil
+		}
+		return "", nil
+	}
+	waiting, restarts := "", 0
+	for i, step := range []struct {
+		oldest string
+		stuck  bool
+	}{{"", false}, {"", false}, {"a", false}, {"b", false}, {"b", true}, {"b", true}, {"", false}, {"b", false}} {
+		var err error
+		oldest = step.oldest
+		if waiting, err = holdTracker(t.Context(), dir, "", waiting); (err != nil) != step.stuck {
+			t.Fatalf("step %d: stuck is %v, want %v", i, err, step.stuck)
+		}
+		if step.stuck {
+			restarts++
+		}
+		said, _ := os.ReadFile(log)
+		if got := strings.Count(string(said), "restart --time 10 "+TrackerContainer(dir)+"\n"); got != restarts {
+			t.Fatalf("step %d: %d restarts, want %d", i, got, restarts)
 		}
 	}
 }
@@ -161,7 +199,7 @@ func TestTrackerIntegration(t *testing.T) {
 			t.Errorf("the link's key is answered with %d, want %d", response.StatusCode, want)
 		}
 	}
-	if err := os.WriteFile(filepath.Join(dir, "limits.sql"), []byte(TrackerLimits()), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, "limits.sql"), []byte(TrackerLimits()+"\n"+TrackerWaiting), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	os.Stdout.WriteString("IT:NAME=" + TrackerContainer(dir) + "\n")

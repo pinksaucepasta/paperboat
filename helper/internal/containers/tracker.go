@@ -482,15 +482,48 @@ update organizations_ext_organization set is_accepting_events = pg_database_size
  where is_accepting_events <> (pg_database_size(current_database()) < %d);`, TrackerProjectEvents, trackerProjectLines, int64(trackerBytes), int64(trackerBytes))
 }
 
-// TrackerSQL runs a statement in the tracker's database (main sets it: this package does not know PostgreSQL).
-var TrackerSQL func(ctx context.Context, connection, sql string) error
+// TrackerWaiting is the statement that names the oldest event the tracker took at least two minutes ago and has not begun to store.
+const TrackerWaiting = `select id from db_queuedtask where queue = 'ingest' and status = 'QUEUED' and coalesce(run_after, created_at) < now() - interval '2 minutes'
+ order by created_at limit 1;`
+
+// TrackerSQL runs a statement in the tracker's database and returns what it selects (main sets it: this package does not know
+// PostgreSQL).
+var TrackerSQL func(ctx context.Context, connection, sql string) (string, error)
+
+// RestartTracker starts the tracker again if it runs here.
+func RestartTracker(ctx context.Context, dir string) error {
+	name := TrackerContainer(dir)
+	if running, err := containerRunning(ctx, name, installationOwner(dir)); err != nil || !running {
+		return err
+	}
+	ctx, cancel := context.WithTimeout(ctx, time.Minute)
+	defer cancel()
+	if _, err := dockerWithDeadline(ctx, "restart", "--time", "10", name); err != nil {
+		return errors.New("starting the error tracker again failed")
+	}
+	return nil
+}
+
+// holdTracker keeps the tracker within its limits and starts it again when the event that waited longest still is the one of the last
+// call, waiting: after PostgreSQL went away its worker can stay stuck for good, while its web part goes on taking events.
+func holdTracker(ctx context.Context, dir, connection, waiting string) (string, error) {
+	if _, err := TrackerSQL(ctx, connection, TrackerLimits()); err != nil {
+		return "", err
+	}
+	oldest, err := TrackerSQL(ctx, connection, TrackerWaiting)
+	oldest = strings.TrimSpace(oldest)
+	if err != nil || oldest == "" || oldest != waiting {
+		return oldest, err
+	}
+	return oldest, errors.Join(errors.New("it took errors and did not store them, so it was started again"), RestartTracker(ctx, dir))
+}
 
 // keepTracker has the error tracker run and keeps it within its limits as long as the service does. A failure is said once, tried
 // again ever more rarely, and touches nothing else.
 func (s *serverRuntime) keepTracker(ctx context.Context) {
 	defer safego.Report()
 	const shortest, longest = 10 * time.Second, 10 * time.Minute
-	name, said, wait := serverContainer(s.owner, "tracker"), "", shortest
+	name, said, waiting, wait := serverContainer(s.owner, "tracker"), "", "", shortest
 	for started, maps := false, false; ctx.Err() == nil; {
 		_, free, err := diskSpace(trackerFolder(s.dir))
 		if err == nil && free < trackerFreeBytes {
@@ -507,7 +540,7 @@ func (s *serverRuntime) keepTracker(ctx context.Context) {
 			if connection, err = trackerConnection(s.dir); err == nil {
 				// psql runs on this machine, where the authority is in the folder
 				connection = strings.Replace(connection, url.QueryEscape(trackerCAInContainer), url.QueryEscape(trackerCAFile(s.dir)), 1)
-				err = TrackerSQL(ctx, connection, TrackerLimits())
+				waiting, err = holdTracker(ctx, s.dir, connection, waiting)
 			}
 		}
 		problem := ""

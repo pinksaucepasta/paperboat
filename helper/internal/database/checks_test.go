@@ -1,6 +1,7 @@
 package database
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -301,5 +302,23 @@ func TestUninstallKeepsDataOfARestore(t *testing.T) {
 	}
 	if exists(replaced) || !exists(data) {
 		t.Fatal("only the replaced copies go")
+	}
+}
+
+func TestARestartIsPassedOn(t *testing.T) {
+	bin, told, previous := t.TempDir(), 0, Restarted
+	t.Cleanup(func() { Restarted = previous })
+	Restarted = func(context.Context) { told++ }
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	for _, c := range []struct {
+		exit string
+		told int
+	}{{"0", 1}, {"1", 1}} {
+		if err := os.WriteFile(filepath.Join(bin, "pg_ctlcluster"), []byte("#!/bin/sh\nexit "+c.exit+"\n"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := Restart(t.Context()); (err == nil) != (c.exit == "0") || told != c.told {
+			t.Fatalf("exit %s: error %v, told %d times", c.exit, err, told)
+		}
 	}
 }

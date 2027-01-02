@@ -40,9 +40,16 @@ const (
 	LogFile = "/var/log/postgresql/postgresql-" + pgVersion + "-" + pgCluster + ".log"
 )
 
+// Restarted is called after every restart of the database, for what does not survive losing its connections (main sets it: this
+// package does not know the containers).
+var Restarted = func(context.Context) {}
+
 // Restart restarts the database pbh runs.
 func Restart(ctx context.Context) error {
 	_, err := run(ctx, command{}, "pg_ctlcluster", pgVersion, pgCluster, "restart")
+	if err == nil {
+		Restarted(ctx)
+	}
 	return err
 }
 
@@ -210,6 +217,9 @@ func install(ctx context.Context, out io.Writer, a access) (string, int, error) 
 			}
 		}
 		return "", 0, fmt.Errorf("start the database (see %s): %w", LogFile, err)
+	}
+	if changed {
+		Restarted(ctx)
 	}
 	password, err := ensureRole(ctx, port, dbName)
 	if err != nil {

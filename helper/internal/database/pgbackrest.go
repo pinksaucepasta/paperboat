@@ -146,7 +146,7 @@ func applySetup(ctx context.Context, out io.Writer, b Backups, keys MachineKeys)
 	}
 	if !archiving(ctx, port) {
 		steps.Say(out, "Restarting the database")
-		if _, err := run(ctx, command{}, "pg_ctlcluster", pgVersion, pgCluster, "restart"); err != nil {
+		if err := Restart(ctx); err != nil {
 			return fmt.Errorf("restart the database: %w", err)
 		}
 	}

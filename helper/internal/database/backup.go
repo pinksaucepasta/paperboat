@@ -233,7 +233,7 @@ func backupsOff(ctx context.Context) error {
 		if _, err := psql(ctx, port, "postgres", "alter system reset archive_mode;\nalter system reset archive_command;\nalter system reset archive_timeout;"); err != nil {
 			return fmt.Errorf("turn archiving off: %w", err)
 		}
-		if _, err := run(ctx, command{}, "pg_ctlcluster", pgVersion, pgCluster, "restart"); err != nil {
+		if err := Restart(ctx); err != nil {
 			return fmt.Errorf("restart the database: %w", err)
 		}
 	}

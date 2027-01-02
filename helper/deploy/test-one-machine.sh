@@ -561,6 +561,7 @@ until_reported() { # PROJECT...: each of them holds an error
     [ -n "$missing" ] || return 0
     sleep 2
   done
+  pbh logs tracker | tail -n 150 | cut -c1-300
   fail "the tracker holds no error of: $missing"
 }
 given() { # the address every part was given, one a line
