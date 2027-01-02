@@ -59,6 +59,7 @@ printf '{"version":"2026.01.01.1","images":{"server":"%s@%s","caddy":"%s"}}\n' "
 sudo install -D -m 0755 /tmp/pbh /usr/local/lib/paperboat-selfhost/pbh && sudo install -m 0755 /tmp/pbh /usr/local/bin/pbh
 sudo install -m 0644 /tmp/images.json /usr/local/lib/paperboat-selfhost/images.json
 
+[ -z "${GITHUB_ACTIONS:-}" ] || sudo systemctl stop egress-outbound-proxy 2>/dev/null || true # as in helper/deploy/test-one-machine.sh
 step "stack: PostgreSQL, then pbh apply"
 rm -rf "$work"; mkdir -p "$work"/{secrets,probe,console}; chmod 700 "$work"; cd "$work"
 cp "$repo"/tools/release/status_report.py probe/

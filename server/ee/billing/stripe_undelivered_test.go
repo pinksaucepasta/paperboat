@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -82,12 +83,14 @@ func TestUndeliveredEventsAreWorkedThroughOnce(t *testing.T) {
 // stopsWhen is a context that is canceled when it is asked and due says so: exactly between two events.
 type stopsWhen struct {
 	context.Context
+	asking *sync.Mutex // database/sql reads Err in the background too: none is still asking once it is canceled
 	cancel context.CancelFunc
 	due    func() bool
 }
 
 func (c stopsWhen) Err() error {
-	// Asked no more once it is canceled: database/sql still reads Err in the background when the test is over.
+	c.asking.Lock()
+	defer c.asking.Unlock()
 	if c.Context.Err() == nil && c.due() {
 		c.cancel()
 	}
@@ -123,7 +126,7 @@ func TestAStoppedCatchUpGoesOn(t *testing.T) {
 				fetchErr = service.FetchUndelivered(ctx)
 				return fetchErr
 			}
-			stopped := stopsWhen{ctx, cancel, func() bool { return between && recorded() == 1 }}
+			stopped := stopsWhen{ctx, &sync.Mutex{}, cancel, func() bool { return between && recorded() == 1 }}
 			if err := maintenance.CatchUpPayments(stopped, store, fetch); err == nil || !errors.Is(fetchErr, context.Canceled) {
 				t.Fatalf("a stopped catch-up = %v, its fetch = %v", err, fetchErr)
 			}
