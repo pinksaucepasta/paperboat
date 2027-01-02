@@ -1,6 +1,6 @@
 """shards.py: every package and matrix cell lands in exactly one shard.
 Run: python3 tools/ci/test_shards.py"""
-import re, sys, unittest
+import os, re, subprocess, sys, tempfile, unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -47,6 +47,42 @@ class E2EShards(unittest.TestCase):
         jobs = {job["test"] for job in test_circle.jobs("test")[0].values() if job.get("job") == "e2e" and "test" in job}
         # TestE2EUpdateMatrix is the e2e shards; the server and the proxy are programs the tests start, not tests.
         self.assertEqual(tests - {"TestE2EUpdateMatrix", "TestE2EServe", "TestE2EProxy"}, jobs, "give the test a job in .circleci/continue.yml")
+
+
+class NoPackages(unittest.TestCase):
+    """A run that tested nothing is red, unless the package list was given by hand. `go` is a stand-in whose `go list` fails or finds nothing."""
+
+    def run_script(self, *command, listing, cwd=".", **env):
+        with tempfile.TemporaryDirectory() as home:
+            go = Path(home, ".local/go9.9.9/bin/go")
+            go.parent.mkdir(parents=True)
+            go.write_text(f'#!/bin/sh\ncase $1 in env) echo go9.9.9 ;; version) echo go9.9.9 ;; list) {listing} ;; *) echo "ran go $1"; exit 3 ;; esac\n')
+            go.chmod(0o755)
+            clean = {k: v for k, v in os.environ.items() if k not in ("RUN", "PACKAGES", "SHARD", "SHARDS", "RUNNER_OS", "GITHUB_ACTIONS", "CIRCLECI")}
+            done = subprocess.run([str(shards.ROOT / command[0]), *command[1:]], cwd=shards.ROOT / cwd, capture_output=True, text=True, timeout=60,
+                                  env={**clean, "HOME": home, "GO_VERSION": "9.9.9", "RUNNER_TEMP": home, "JOB_NAME": "test-no-packages", **env})
+        self.assertNotIn("ran go", done.stdout + done.stderr)
+        return done.returncode, done.stdout + done.stderr
+
+    def test_a_failing_go_list_and_an_empty_shard_are_red_and_an_empty_list_by_hand_is_not(self):
+        platform = {"command": ("tools/ci/job.sh", "platform"), "MODULE": "cli", "SHARED_STEPS": "false"}
+        windows = {"command": ("tools/ci/windows-test.sh",), "cwd": "cli"}
+        linux = {"command": ("tools/ci/job.sh", "relay")}
+        half = {"SHARD": "1", "SHARDS": "2"}
+        for name, listing, run, code, words in (
+                ("platform, go list fails", "exit 1", {**platform, **half}, 1, "go list failed"),
+                ("platform, empty half", ":", {**platform, **half}, 1, "has no test packages"),
+                ("platform, by hand", ":", {**platform, "PACKAGES": "./x"}, 0, "no test packages"),
+                ("windows, go list fails", "exit 1", {**windows, **half, "PACKAGES": "./x"}, 1, "go list failed"),
+                ("windows, empty half", ":", {**windows, **half, "PACKAGES": "./x"}, 1, "has no test packages"),
+                ("windows, by hand", ":", {**windows, "PACKAGES": "./x"}, 0, "no test packages"),
+                ("linux, go list fails", "exit 1", {**linux, "PACKAGES": "./x"}, 1, "go list failed"),
+                ("linux, by hand", ":", {**linux, "PACKAGES": "./x"}, 0, "no test packages")):
+            with self.subTest(name):
+                run = dict(run)
+                got, output = self.run_script(*run.pop("command"), listing=listing, **run)
+                self.assertEqual(got, code, output)
+                self.assertIn(words, output)
 
 
 if __name__ == "__main__":

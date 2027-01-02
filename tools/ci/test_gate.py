@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
 """Tests for gate: waits for every CircleCI job, fails on a failed job, a missing gate, no pipeline and a timeout."""
-import json, re, sys, unittest
+import json, os, re, subprocess, sys, unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import gate  # noqa: E402
+import yaml  # installed by the policy job (tools/ci/job.sh)  # noqa: E402
 
 
 def api(statuses=(), runs=()):
@@ -122,6 +123,15 @@ class MainCi(unittest.TestCase):
             raise OSError("rate limited")
         with self.assertRaises(OSError):  # the release step fails closed on a failed read
             gate.main(["--repo", "o/r", "--sha", "abc", "--main-ci-state"], fetch=broken)
+
+
+class MainRed(unittest.TestCase):
+    def test_every_result_but_success_and_skipped_keeps_the_issue_open(self):
+        action = yaml.safe_load((Path(__file__).resolve().parents[2] / ".github/actions/notify-main-red/action.yml").read_text())
+        line = next(line for line in action["runs"]["steps"][0]["run"].splitlines() if line.startswith("failed="))
+        needs = {name: {"result": name} for name in ("success", "skipped", "failure", "cancelled", "timed_out")}
+        done = subprocess.run(["bash", "-ec", line + '; echo "$failed"'], env={**os.environ, "NEEDS_JSON": json.dumps(needs)}, capture_output=True, text=True, check=True)
+        self.assertEqual(done.stdout.split("\n")[:-1], [f"- {name}: {name}" for name in ("failure", "cancelled", "timed_out")])
 
 
 class PinnedPackages(unittest.TestCase):
