@@ -253,6 +253,7 @@ SCRIPTS = {
     "cli/tools/windows-s4u-qualification.ps1": ("s4u",),
     "cli/tools/sign-release-assets.sh": ("helper",),
     "cli/tools/install.sh": ("e2e-multi",),
+    "helper/deploy/build-pbh.sh": ("package",),
     "helper/deploy/test-one-machine.sh": ("helper",),
     "helper/deploy/test-two-machines.sh": ("helper-two",),
     "helper/deploy/test-selfhost-database.sh": ("policy",),

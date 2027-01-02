@@ -91,7 +91,7 @@ SOURCES = {
     "platform-cli": (("cli",), (), ("shared/peernetwork",)),
     "s4u": (("cli/internal/hostruntime/service", "cli/internal/hostruntimecmd"), (), ()),
     "macos-root": ((), (), ("cli",)),  # tests: ROOT_TESTS; progress_sites_test.go reads every file of cli
-    "package": ((), ("cli/cmd/pb", "cli/cmd/pb-tray", "cli/tools/mkwinres", NOTICES), ()),
+    "package": ((), ("cli/cmd/pb", "cli/cmd/pb-tray", "cli/tools/mkwinres", "helper/cmd/pbh", NOTICES), ()),
     "app": (("cli/appcore",), (NOTICES,), ()),
 }
 # Files a test of the group walks for, whatever area they are in.
@@ -150,7 +150,7 @@ GROUPS = {
     "platform-cli": (("cli",), [cell["name"] for cell in PLATFORM if cell["module"] == "cli"]),
     "s4u": (("cli",), ["Windows logged-out S4U"]),
     "macos-root": (("cli",), ["cli root on macOS"]),
-    "package": (("cli",), [f"package {target}" for target in PACKAGES]),
+    "package": (("cli", "helper/deploy/build-pbh.sh"), [f"package {target}" for target in PACKAGES]),
     "app": (("app", "cli", "console/lib/terminal/themes.ts", "brand/styles/brand.css"), ["Android app"]),  # app/test
 }
 JOB_GROUP = {job: group for group, (_, jobs) in GROUPS.items() for job in jobs}
