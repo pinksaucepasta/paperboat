@@ -121,6 +121,15 @@ run_go() {
   python3 "$wrapper" --save "$events/$file.jsonl" ${RUN:+--verbose} "${verbose[@]}" go test "$@"
 }
 
+# with_tests PACKAGE...: those that have tests on this OS (go test refuses the others as "setup failed"). Only a list given by hand may have none:
+# a shard without any, or a go list that fails, is no green run.
+with_tests() {
+  local found
+  found=$(go list -e -f '{{if or .TestGoFiles .XTestGoFiles}}{{.ImportPath}}{{end}}' "$@") || { echo "go list failed: no test ran" >&2; return 1; }
+  [ -n "$found" ] || [ -z "$SHARD" ] || { echo "shard $SHARD of $SHARDS has no test packages" >&2; return 1; }
+  echo "$found"
+}
+
 go_module() {
   local module=$job run=() pg=false
   [ "$module" = server ] || [ "$module" = edge ] && pg=true
@@ -161,7 +170,7 @@ go_module() {
     # A package shard: only these packages; vet, policy and extras run in the lint job or not at all.
     # A list given by hand may name packages this module excludes by build constraints, which go test
     # refuses as "setup failed": keep the packages that have tests here (as platform_job does).
-    pkgs=$(go list -e -f '{{if or .TestGoFiles .XTestGoFiles}}{{.ImportPath}}{{end}}' $PACKAGES)
+    pkgs=$(with_tests $PACKAGES) || exit 1
     if [ -z "$pkgs" ]; then echo "no test packages in this shard"; return 0; fi
     check run_go main -race -count="$COUNT" -timeout 30m -exec "$root/tools/ci/pg-test-exec.sh" "${run[@]}" $pkgs
     clean_tree
@@ -641,7 +650,7 @@ platform_job() { # macOS and Windows: build, vet and test shared or cli; Go is .
   # A package list given by hand may name packages this OS excludes by build constraints, which go test
   # refuses as "setup failed": keep the packages that have tests here. No package left means nothing to run.
   if [ "$packages" != "./..." ]; then
-    packages=$(go list -e -f '{{if or .TestGoFiles .XTestGoFiles}}{{.ImportPath}}{{end}}' $packages)
+    packages=$(with_tests $packages) || exit 1
     [ -n "$packages" ] || { echo "no test packages for ${RUNNER_OS:-this OS} in this shard"; return 0; }
   fi
   # shellcheck disable=SC2086 # RACE and the package list are word lists

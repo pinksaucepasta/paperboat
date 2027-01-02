@@ -24,7 +24,8 @@ rm -f "$EVENTS"/*.jsonl
 # A package list given by hand may name packages this OS excludes by build constraints,
 # which go test refuses as "setup failed"; keep the packages that have tests here.
 if [ "$PACKAGES" != "./..." ]; then
-  PACKAGES=$(go list -e -f '{{if or .TestGoFiles .XTestGoFiles}}{{.ImportPath}}{{end}}' $PACKAGES)
+  PACKAGES=$(go list -e -f '{{if or .TestGoFiles .XTestGoFiles}}{{.ImportPath}}{{end}}' $PACKAGES) || { echo "go list failed: no test ran" >&2; exit 1; }
+  [ -n "$PACKAGES" ] || [ -z "${SHARD:-}" ] || { echo "shard $SHARD of $SHARDS has no test packages" >&2; exit 1; }
   [ -n "$PACKAGES" ] || { echo "no test packages for Windows in this shard"; exit 0; }
 fi
 
