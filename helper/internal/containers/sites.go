@@ -216,6 +216,15 @@ func certifySites(ctx context.Context, dir string) error {
 	return reloadProxy(ctx, serverContainer(installationOwner(dir), "proxy"), "--force")
 }
 
+// CertifyDownloads has the proxy ask for the certificate of the download name again, where there is one: it asked when it started,
+// before the name had a record.
+func CertifyDownloads(ctx context.Context, dir string, c ServerConfig) error {
+	if !c.publishesReleases() {
+		return nil
+	}
+	return reloadProxy(ctx, serverContainer(installationOwner(dir), "proxy"), "--force")
+}
+
 // withoutSites takes sites out of the proxy's configuration as it was written, which holds each one's text as it is.
 func withoutSites(config string, sites []Site) string {
 	for _, site := range sites {

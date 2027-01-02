@@ -48,9 +48,22 @@ func TestOneDomainInstallPublishesNodeNamesUnderTheDomain(t *testing.T) {
 	if names.LocalDomain != "local.example.test" {
 		t.Errorf("local-access records under %q", names.LocalDomain)
 	}
-	cfg.LocalAccessBaseDomain = "shared-local.test"
-	if other := newNodeNames(nil, cfg, nil); other.LocalDomain != "" {
-		t.Errorf("records under %q, which is not this server's", other.LocalDomain)
+	cfg.LocalAccessBaseDomain = "home.elsewhere.test"
+	if other := newNodeNames(nil, cfg, nil); other.LocalDomain != "home.elsewhere.test" {
+		t.Errorf("the owner's own local-access domain gets its records under %q", other.LocalDomain)
+	}
+	releases, shared := config.DefaultReleaseBaseURL, config.DefaultLocalAccessBaseDomain
+	t.Cleanup(func() { config.DefaultReleaseBaseURL, config.DefaultLocalAccessBaseDomain = releases, shared })
+	// The download name and the shared local-access domain belong to the installation that official images come from, not to one
+	// whose owner serves releases at the same name of their own domain.
+	config.DefaultLocalAccessBaseDomain = "shared-local.test"
+	cfg.LocalAccessBaseDomain, cfg.ReleaseBaseURL = "shared-local.test", "https://get.example.test"
+	if other := newNodeNames(nil, cfg, nil); other.ReleaseName != "" || other.LocalDomain != "" {
+		t.Errorf("a self-hosted server publishes %q and %q", other.ReleaseName, other.LocalDomain)
+	}
+	config.DefaultReleaseBaseURL = "https://get.example.test"
+	if ours := newNodeNames(nil, cfg, nil); ours.ReleaseName != "get.example.test" || ours.LocalDomain != "shared-local.test" {
+		t.Errorf("download name %q, local-access records under %q", ours.ReleaseName, ours.LocalDomain)
 	}
 	for _, own := range []string{"api", "app", "admin", "s3", "get", "errors", "status", "www", "docs", "mail", "tunnel", "runtime", "local", "challenges"} {
 		if !slices.Contains(names.Reserved, own) {

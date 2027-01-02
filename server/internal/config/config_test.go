@@ -133,6 +133,17 @@ func TestProductionValidationRejectsMissingProvidersAndWeakSecrets(t *testing.T)
 	}
 }
 
+func TestLocalAccessDomainIsNotTheTunnelsDomain(t *testing.T) {
+	cfg := validProductionConfig()
+	if err := cfg.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	cfg.LocalAccessBaseDomain = cfg.Tunnel.BaseDomain
+	if err := cfg.Validate(); err == nil || !strings.Contains(err.Error(), "local_access_base_domain must differ") {
+		t.Fatalf("one domain for both: %v", err)
+	}
+}
+
 func validProductionConfig() Config {
 	cfg := Default()
 	cfg.Environment = EnvironmentProduction

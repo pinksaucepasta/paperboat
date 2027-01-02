@@ -378,6 +378,9 @@ func applySettings(ctx context.Context, o applyOptions, out io.Writer) error {
 			if err := names.wait(ctx); err != nil {
 				return servedError{err}
 			}
+			if err := containers.CertifyDownloads(ctx, dir, c); err != nil { // the proxy tries again by itself, only later
+				fmt.Fprintln(out, "The certificate of the download name comes later: the proxy did not reload (pbh logs proxy).")
+			}
 		}
 		if err := containers.ClaimPages(ctx, dir); err != nil { // a page that came back from another machine
 			return servedError{joinError(err)}

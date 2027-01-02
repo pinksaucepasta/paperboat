@@ -24,8 +24,9 @@ func NewDNSRecords(database *db.DB, cfg config.Config, domains ...string) (*tunn
 	if err != nil {
 		return nil, err
 	}
+	_, local := downloadAndLocalNames(cfg)
 	var bases []string
-	for _, base := range append(domains, cfg.Tunnel.BaseDomain, cfg.RuntimeBaseDomain, cfg.Certificates.ChallengeZone, infrastructureDomain(cfg), installationNames(cfg)[parts.Console], cfg.TestFixtures.Domain) {
+	for _, base := range append(domains, cfg.Tunnel.BaseDomain, cfg.RuntimeBaseDomain, cfg.Certificates.ChallengeZone, infrastructureDomain(cfg), installationNames(cfg)[parts.Console], local, cfg.TestFixtures.Domain) {
 		if base != "" {
 			bases = append(bases, base)
 		}
@@ -63,14 +64,29 @@ func newNodeNames(database *db.DB, cfg config.Config, publisher *tunnelcert.Addr
 	if !cfg.Certificates.ManageEdgeWildcards || !cfg.UsesDNS() || domain == "" {
 		return nil
 	}
-	local := cfg.LocalAccessBaseDomain
-	if !strings.HasSuffix(local, "."+domain) { // not ours to write: the shared one of official images, or a domain elsewhere
-		local = ""
-	}
-	return &selfhost.NodeNames{LocalDomain: local, DB: database, Publisher: publisher, Domain: domain, RuntimeBaseDomain: cfg.RuntimeBaseDomain,
+	releases, local := downloadAndLocalNames(cfg)
+	return &selfhost.NodeNames{LocalDomain: local, ReleaseName: releases, DB: database, Publisher: publisher, Domain: domain, RuntimeBaseDomain: cfg.RuntimeBaseDomain,
 		TunnelBaseDomain: cfg.Tunnel.BaseDomain, PartNames: installationNames(cfg), Reserved: reservedNodeIDs(cfg, domain), Served: func(ctx context.Context, name string, addresses []string) error {
 			return selfhost.AuthoritativeServed(ctx, domain, name, addresses)
 		}}
+}
+
+// downloadAndLocalNames are the name official installers and releases are downloaded at and the local-access domain, each "" when its
+// records are not this server's to make. Only the installation that official images come from has the first, and the shared
+// local-access domain of those images; a domain that an owner chose is theirs, like the one of their tunnels.
+func downloadAndLocalNames(cfg config.Config) (releases, local string) {
+	domain := infrastructureDomain(cfg)
+	if domain == "" {
+		return "", ""
+	}
+	// Built into the image: an owner may set a release address, this one not.
+	if name := "get." + domain; urlHost(config.DefaultReleaseBaseURL) == name {
+		return name, cfg.LocalAccessBaseDomain
+	}
+	if cfg.LocalAccessBaseDomain == config.DefaultLocalAccessBaseDomain {
+		return "", ""
+	}
+	return "", cfg.LocalAccessBaseDomain
 }
 
 // reservedNodeIDs are the labels under domain that are Paperboat's own: those no tunnel takes either, and those this server is set up with.
@@ -90,17 +106,18 @@ func reservedNodeIDs(cfg config.Config, domain string) []string {
 
 // installationNames are the names of the installation's parts that people and machines open.
 func installationNames(cfg config.Config) installation.Names {
-	host := func(origin string) string {
-		u, err := url.Parse(origin)
-		if err != nil {
-			return ""
-		}
-		return strings.ToLower(u.Hostname())
-	}
 	domain := infrastructureDomain(cfg)
-	return installation.Names{parts.Server: host(cfg.HTTP.PublicBaseURL), parts.Console: host(cfg.HTTP.BrowserLoginOrigin),
+	return installation.Names{parts.Server: urlHost(cfg.HTTP.PublicBaseURL), parts.Console: urlHost(cfg.HTTP.BrowserLoginOrigin),
 		parts.Admin: "admin." + domain, parts.Storage: "s3." + domain,
 		parts.Tracker: strings.ToLower(cfg.Reporting.TrackerHost)}
+}
+
+func urlHost(raw string) string {
+	u, err := url.Parse(raw)
+	if err != nil {
+		return ""
+	}
+	return strings.ToLower(u.Hostname())
 }
 
 // newInstallationCertificates is nil when this server cannot prove names over DNS.

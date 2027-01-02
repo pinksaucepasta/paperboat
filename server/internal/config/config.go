@@ -1077,6 +1077,10 @@ func (c Config) Validate() error {
 	if (c.LocalAccessBaseDomain != "" || c.Environment == EnvironmentProduction) && !validEndpointBaseDomain(c.LocalAccessBaseDomain) {
 		errs = append(errs, fmt.Errorf("local_access_base_domain must be a DNS hostname"))
 	}
+	// Names of the first lead to people's own computers, those of the others to the servers that carry tunnels.
+	if d := c.LocalAccessBaseDomain; d != "" && (d == c.Tunnel.BaseDomain || d == c.RuntimeBaseDomain) {
+		errs = append(errs, fmt.Errorf("local_access_base_domain must differ from tunnel.base_domain and runtime_base_domain"))
+	}
 	if c.LocalAccessBaseDomain != "" || len(c.SSHEndings) != 0 {
 		if _, err := sshnames.New(c.LocalAccessBaseDomain, c.PublishedSSHEndings()); err != nil {
 			errs = append(errs, fmt.Errorf("ssh_endings: %w", err))

@@ -35,10 +35,13 @@ type NodeNames struct {
 	Publisher         namePublisher
 	// TunnelBaseDomain is the domain tunnels are named under; "" publishes no region names.
 	TunnelBaseDomain string
-	// LocalDomain is the local-access domain when it is under Domain: every name in it leads to the computer that asks. "" makes no record.
+	// LocalDomain is the local-access domain when its records are this server's to make: every name in it leads to the computer that
+	// asks. "" makes no record.
 	LocalDomain string
 	// PartNames are the names of the installation's own parts, published at the machine that runs each (installation_machines).
 	PartNames map[installation.Part]string
+	// ReleaseName is where official installers and releases are downloaded, at the server's machine; "" on every other installation.
+	ReleaseName string
 	// Reserved are the labels of Paperboat's own names under Domain, which no node takes.
 	Reserved []string
 	// Served waits until the zone's own nameservers answer a published name (AuthoritativeServed); nil skips the wait.
@@ -305,6 +308,9 @@ func (n *NodeNames) syncPartNames(ctx context.Context) error {
 		}
 		raw, err := json.Marshal([]string{ip.Unmap().String()})
 		hosts, owners, addresses = append(hosts, host), append(owners, partNameOwner+part), append(addresses, string(raw))
+		if installation.Part(part) == installation.Server && n.ReleaseName != "" {
+			hosts, owners, addresses = append(hosts, n.ReleaseName), append(owners, partNameOwner+"releases"), append(addresses, string(raw))
+		}
 		return err
 	})
 	if err != nil {

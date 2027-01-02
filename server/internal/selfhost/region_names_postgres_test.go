@@ -197,4 +197,12 @@ VALUES($1,$2,1,'test',now(),1,$3::jsonb,'[{"id":"r1"}]','verified',now(),now()) 
 	sync("back at the server's machine", []string{"10.0.0.5"})
 	machine(first, "10.0.0.5", "node", "server")
 	sync("no console", []string{})
+	// The download name of the installation official images come from is at the server's machine.
+	n.ReleaseName = "get-" + f.stamp + ".example.test"
+	if err := n.Sync(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if got := names.reconciled[n.ReleaseName]; !slices.Equal(got, []string{"10.0.0.5"}) {
+		t.Fatalf("the download name leads to %v", got)
+	}
 }

@@ -104,7 +104,7 @@ docker run -d --name pb-test-registry -p 127.0.0.1:5000:5000 -v "$work/htpasswd:
 registry=127.0.0.1:5000/pb-test image=$registry/server
 mkdir -p "$work/hosted" # our own cloud's edition
 (cd "$root/server" && CGO_ENABLED=0 go build -trimpath \
-  -ldflags "-X $shared/buildinfo.Version=$v1 -X $server/internal/config.DefaultReleaseBaseURL=https://get.example.test" -o "$work/hosted/paperboat-server" ./ee/cmd/paperboat-server)
+  -ldflags "-X $shared/buildinfo.Version=$v1 -X $server/internal/config.DefaultReleaseBaseURL=https://get.$domain" -o "$work/hosted/paperboat-server" ./ee/cmd/paperboat-server)
 cp "$work/$v1/Dockerfile" "$work/hosted/"
 for role in relay edge; do
   mkdir -p "$work/$role"
@@ -765,8 +765,7 @@ sudo test ! -e "$state" || fail "$state is still there"
 own_cloud() {
 step "our own cloud: the edition with WorkOS and Stripe, its console and tunnels under another domain"
 clear_zone
-# It also publishes the releases, under the get. name its pbh was built with: the one name whose record is made by hand and whose certificate comes over port 80.
-echo "update add get.$domain 5 A $here" | change
+# It also publishes the releases, under the get. name its pbh and server were built with: the one name whose certificate comes over port 80.
 sudo nft delete table inet pb_test
 sed 's/challenges dns-01/& http-01/' "$work/ca.conf" >"$work/ca2.conf" && cat "$work/ca2.conf" >"$work/ca.conf" # the mounted file stays the same one
 docker exec pb-test-ca caddy reload --config /etc/caddy/Caddyfile >/dev/null 2>&1 || fail "the certificate authority takes no http-01"
@@ -817,6 +816,8 @@ releases=/opt/paperboat/releases # as the release workflow finds an empty machin
 [ -d "$releases/staging" ] && [ -d "$releases/current" ] && [ ! -e "$releases/current/tuf" ] || fail "the machine is not ready for the first release"
 sudo install -d -m 0755 "$releases/current/tuf/targets"
 echo '{}' | sudo tee "$releases/current/tuf/targets/probe.json" >/dev/null
+[ "$(record "get.$domain")" = "$here" ] || fail "get.$domain leads to '$(record "get.$domain")'"
+for _ in $(seq 60); do [ "$(visit "get.$domain/tuf/targets/probe.json" 2>/dev/null)" = '{}' ] && break; sleep 1; done # its certificate is on the way
 [ "$(visit "get.$domain/tuf/targets/probe.json")" = '{}' ] || fail "the releases are not served"
 echo "update add shop.$domain 5 A $here" | change
 site "shop.$domain" shop
