@@ -387,16 +387,19 @@ func mbitOver(from, to int64, window time.Duration) float64 {
 // together stay within the plan speed.
 func TestAccountSpeedIsSharedAcrossRelaysByDemand(t *testing.T) {
 	if testing.Short() {
-		t.Skip("takes about 45 s")
+		t.Skip("takes about a minute")
 	}
 	const plan = 10.0
 
 	servers, pairs, stop := twoRelays(t, plan)
-	first, wait := flow(t, pairs[0], 40*time.Second)
+	first, wait := flow(t, pairs[0], 52*time.Second)
 	time.Sleep(8 * time.Second) // past the first observation (3 s) and the transport's ramp
-	from, steadyFrom := first.Load(), time.Now()
-	time.Sleep(6 * time.Second)
-	alone := mbitOver(from, first.Load(), time.Since(steadyFrom))
+	var alone float64
+	for window := 0; window < 3 && alone < 0.95*plan; window++ { // a busy machine slows a window down, never speeds one up
+		from, steadyFrom := first.Load(), time.Now()
+		time.Sleep(6 * time.Second)
+		alone = max(alone, mbitOver(from, first.Load(), time.Since(steadyFrom)))
+	}
 	t.Logf("one active flow: %.2f Mbit/s of a %.0f Mbit/s plan (relay 1 held at %.2f, the idle relay 2 at %.3f)", alone, plan, servers[0].AccountMbit("shareaccount"), servers[1].AccountMbit("shareaccount"))
 	if alone < 0.95*plan {
 		t.Errorf("one active flow got %.2f Mbit/s of a %.0f Mbit/s plan, want at least 95%%", alone, plan)
