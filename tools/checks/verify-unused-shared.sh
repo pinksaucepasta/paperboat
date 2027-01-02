@@ -7,15 +7,15 @@ set -eu
 cd "$(dirname -- "$0")/../.."
 work=$(mktemp -d); trap 'rm -rf "$work"' EXIT
 GOBIN=$work GOTOOLCHAIN=local go install golang.org/x/tools/cmd/deadcode@v0.50.0
-for target in linux/amd64 darwin/arm64 windows/amd64; do
-	modules='./cli/... ./shared/...'
-	[ "$target" != linux/amd64 ] || modules="$modules ./server/... ./relay/... ./edge/... ./helper/..."
-	out=$work/out.${target%/*}
+# One program at a time and a small heap: cli alone takes 8 GB, all of them together more than the CI machine has. Unused is what no
+# run reaches.
+runs=0
+for run in linux/amd64:cli linux/amd64:server linux/amd64:relay linux/amd64:edge linux/amd64:helper darwin/arm64:cli windows/amd64:cli; do
+	target=${run%:*} out=$work/out.$runs runs=$((runs + 1))
 	# deadcode exits 0 with findings; anything else is a load failure.
-	# shellcheck disable=SC2086 # the module list is deliberately word-split
-	GOOS=${target%/*} GOARCH=${target#*/} GOTOOLCHAIN=local "$work/deadcode" -test -filter 'paperboat/shared' $modules >"$out"
+	GOOS=${target%/*} GOARCH=${target#*/} GOTOOLCHAIN=local GOGC=40 "$work/deadcode" -test -filter 'paperboat/shared' "./${run#*:}/..." ./shared/... >"$out"
 	sed -i 's/:[0-9]*:[0-9]*:/:/' "$out"
 	sort -u -o "$out" "$out"
 done
-found=$(sort "$work"/out.* | uniq -c | awk '$1 == 3 { sub(/^ *3 /, ""); print }')
+found=$(sort "$work"/out.* | uniq -c | awk -v runs="$runs" '$1 == runs { sub(/^ *[0-9]+ /, ""); print }')
 [ -z "$found" ] || { echo "$found" >&2; exit 1; }
