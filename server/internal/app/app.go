@@ -540,7 +540,7 @@ func New(opts Options) (*App, error) {
 	if err != nil {
 		return nil, err
 	}
-	fileStorage := &ownstorage.Storage{DB: store, Timeout: opts.Config.HTTP.RequestTimeout}
+	fileStorage := &ownstorage.Storage{DB: store, Timeout: opts.Config.HTTP.RequestTimeout, MachineEndpoint: "https://" + opts.Config.StorageHost}
 	if d := opts.Config.Diagnostics; d.ObjectEndpoint != "" {
 		fileStorage.Here = &ownstorage.Place{Endpoint: d.ObjectEndpoint, Region: d.ObjectRegion, Bucket: d.ObjectBucket, PathStyle: d.ForcePathStyle,
 			AccessKey: opts.Config.Secrets.DiagnosticsAccessKey, SecretKey: opts.Config.Secrets.DiagnosticsSecretKey, InternalAddress: d.ObjectInternalAddress}
@@ -904,7 +904,7 @@ func New(opts Options) (*App, error) {
 		TunnelDomain: opts.Config.Tunnel.BaseDomain, RuntimeDomain: opts.Config.RuntimeBaseDomain, ClientAddressKey: opts.Config.Secrets.ConsoleClientIPKey,
 		OwnTracker: opts.Config.Secrets.SentryDSN != "" && opts.Config.Reporting.TrackerHost == "",
 		UseStorage: func(ctx context.Context, operator string, keys installed.StorageKeys, given func(context.Context, *db.Tx) error) error {
-			return fileStorageSetting.UseMachine(ctx, operator, "https://"+installationNames(opts.Config)[installed.Storage], keys, given)
+			return fileStorageSetting.UseMachine(ctx, operator, keys, given)
 		}}
 	installationCertificates, err := newInstallationCertificates(opts.Config, installationMachines)
 	if err != nil {

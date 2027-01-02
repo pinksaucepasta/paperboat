@@ -52,7 +52,7 @@ func PagesConfig(server string, images ServerImages, storage, tracker, internalC
 
 // SavePages stores c. controlCA, the server's own CA when it has one, is copied to where the page's user can read it.
 func SavePages(dir string, c ServerConfig, controlCA string) error {
-	if err := c.Validate(); err != nil {
+	if err := errors.Join(c.Validate(), c.checkNames()); err != nil {
 		return err
 	}
 	if key, err := ConsoleKey(dir, false); (err != nil || key == "") && c.Images.Console+c.Images.Admin != "" {

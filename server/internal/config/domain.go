@@ -80,11 +80,11 @@ func (c Config) checkNames() error {
 	}
 	domains := map[string]string{installation.TunnelDomain: c.Tunnel.BaseDomain, installation.RuntimeDomain: c.RuntimeBaseDomain,
 		installation.LocalAccessDomain: c.LocalAccessBaseDomain}
-	if err := installation.CheckNames(c.partNames(), domains); err != nil {
+	if err := installation.CheckNames(c.Domain, c.partNames(), domains); err != nil {
 		return err
 	}
 	for _, origin := range c.HTTP.BrowserLoginExtraOrigins { // one of them may be the admin panel's
-		if err := installation.CheckNames(map[string]string{installation.ConsoleOrigin: URLHost(origin)}, domains); err != nil {
+		if err := installation.CheckNames(c.Domain, map[string]string{installation.ConsoleOrigin: URLHost(origin)}, domains); err != nil {
 			return err
 		}
 	}

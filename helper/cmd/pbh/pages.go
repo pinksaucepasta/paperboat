@@ -2,8 +2,15 @@ package main
 
 import (
 	"cmp"
+	"context"
+	"crypto/x509"
+	"encoding/pem"
 	"errors"
+	"fmt"
 	"net/url"
+	"os"
+	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/pinksaucepasta/paperboat/helper/internal/containers"
@@ -34,8 +41,8 @@ func partsDomain(file *settings.File) string {
 	return c.PartsDomain()
 }
 
-// checkNames refuses names of parts that cannot be, wherever the parts run; tracker is the error tracker's.
-func checkNames(file *settings.File, tracker string) error {
+// checkPartNames refuses names of parts that cannot be, wherever the parts run; tracker is the error tracker's.
+func checkPartNames(file *settings.File, tracker string) error {
 	c := containers.ServerConfig{Tracker: tracker}
 	takeNames(&c, file)
 	if containers.ValidDomain(c.Domain) { // a missing or wrong one has its own message
@@ -44,12 +51,50 @@ func checkNames(file *settings.File, tracker string) error {
 		}
 	}
 	domain := c.PartsDomain()
-	return installation.CheckNames(c.PartNames(), map[string]string{
+	return installation.CheckNames(c.Domain, c.PartNames(), map[string]string{
 		installation.TunnelDomain:      cmp.Or(strings.TrimSpace(file.Get(installation.TunnelDomain)), "tunnel."+c.Domain),
 		installation.RuntimeDomain:     cmp.Or(strings.TrimSpace(file.Get(installation.RuntimeDomain)), "runtime."+domain),
 		installation.LocalAccessDomain: cmp.Or(strings.TrimSpace(file.Get(installation.LocalAccessDomain)), "local."+domain),
 	})
 }
+
+// followNames has pbh apply take over the names that the certificate of a machine without the server is for, when the settings of the
+// server's machine gave its parts others. A machine that is getting or giving away a part has another number of names, or Taking.
+func followNames(ctx context.Context, dir string) error {
+	c, err := containers.LoadProxyConfig(dir)
+	if err != nil || !c.PagesOnly {
+		return err
+	}
+	m, err := containers.LoadMachine(dir)
+	if err != nil {
+		return err
+	}
+	data, err := os.ReadFile(filepath.Join(containers.ProxyCertificateDir(dir), containers.ProxyCertificateFile))
+	if err != nil {
+		return err
+	}
+	block, _ := pem.Decode(data)
+	if block == nil {
+		return errors.New("the certificate is damaged")
+	}
+	leaf, err := x509.ParseCertificate(block.Bytes)
+	if err != nil {
+		return err
+	}
+	now, names := c.Hosts(), leaf.DNSNames
+	slices.Sort(now)
+	slices.Sort(names)
+	if len(m.Taking) > 0 || len(now) != len(names) || slices.Equal(now, names) {
+		return nil
+	}
+	if err := applyApart(ctx, "apply", "--unattended"); err != nil {
+		return err
+	}
+	return fmt.Errorf("pbh apply changes this machine's names to %s", strings.Join(names, " and ")) // asked again until it did
+}
+
+// applyApart is replaced by tests (it starts a system service).
+var applyApart = runApart
 
 // pageSettingNames is what each page reads and the setting it comes from.
 var pageSettingNames = []struct{ page, name, setting string }{

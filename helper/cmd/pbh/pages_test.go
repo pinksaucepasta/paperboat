@@ -110,7 +110,7 @@ func TestTheNamesOfTheParts(t *testing.T) {
 		if got := []string{c.APIHost(), c.ConsoleHost(), c.AdminHost(), c.FilesHost(), trackerHost(file)}; !slices.Equal(got, want) {
 			t.Errorf("%q: %q", text, got)
 		}
-		if err := checkNames(file, trackerHost(file)); err != nil {
+		if err := checkPartNames(file, trackerHost(file)); err != nil {
 			t.Errorf("%q: %v", text, err)
 		}
 	}
@@ -121,7 +121,7 @@ func TestTheNamesOfTheParts(t *testing.T) {
 		"PAPERBOAT_ERROR_TRACKER_HOST=x.runtime.boat.example.com\n":                                          {"PAPERBOAT_ERROR_TRACKER_HOST", "PAPERBOAT_RUNTIME_BASE_DOMAIN"},
 	} {
 		file := parseSettings(t, domain+text)
-		if err := checkNames(file, trackerHost(file)); err == nil || !strings.Contains(err.Error(), settings[0]) || !strings.Contains(err.Error(), settings[1]) {
+		if err := checkPartNames(file, trackerHost(file)); err == nil || !strings.Contains(err.Error(), settings[0]) || !strings.Contains(err.Error(), settings[1]) {
 			t.Errorf("%q: %v", text, err)
 		}
 	}

@@ -28,7 +28,7 @@ func TestPartsDomainIsTheAPIHostsDomain(t *testing.T) {
 func TestCheckNamesNamesBothSettings(t *testing.T) {
 	domains := map[string]string{TunnelDomain: "tunnel.example.com", RuntimeDomain: "runtime.example.com", LocalAccessDomain: ""}
 	good := map[string]string{APIAddress: "api.example.com", ConsoleOrigin: "app.example.org", StorageHost: "", TrackerHost: "", AdminOrigin: "my-tunnel.example.com"}
-	if err := CheckNames(good, domains); err != nil {
+	if err := CheckNames("example.com", good, domains); err != nil {
 		t.Fatal(err)
 	}
 	for name, c := range map[string]struct {
@@ -37,11 +37,24 @@ func TestCheckNamesNamesBothSettings(t *testing.T) {
 		"two parts":          {AdminOrigin, "app.example.org", ConsoleOrigin},
 		"in the tunnels":     {AdminOrigin, "panel.tunnel.example.com", TunnelDomain},
 		"the runtime domain": {StorageHost, "runtime.example.com", RuntimeDomain},
+		"the API at the top": {APIAddress, "tunnel.example.com", TunnelDomain},
 	} {
 		parts := map[string]string{APIAddress: "api.example.com", ConsoleOrigin: "app.example.org"}
 		parts[c.setting] = c.host
-		if err := CheckNames(parts, domains); err == nil || !strings.Contains(err.Error(), c.setting) || !strings.Contains(err.Error(), c.other) || !strings.Contains(err.Error(), c.host) {
+		if err := CheckNames("example.com", parts, domains); err == nil || !strings.Contains(err.Error(), c.setting) || !strings.Contains(err.Error(), c.other) || !strings.Contains(err.Error(), c.host) {
 			t.Errorf("%s: %v", name, err)
 		}
+	}
+}
+
+// The names of nodes go beside the API, or under PAPERBOAT_DOMAIN when nothing is beside it; no tunnel may be named there.
+func TestCheckNamesKeepsTheNodesDomainFree(t *testing.T) {
+	parts := map[string]string{APIAddress: "example.org", ConsoleOrigin: "app.example.net"}
+	if err := CheckNames("example.com", parts, map[string]string{TunnelDomain: "example.com"}); err == nil || !strings.Contains(err.Error(), TunnelDomain) {
+		t.Errorf("tunnels where the nodes are: %v", err)
+	}
+	parts[APIAddress] = "api.example.org"
+	if err := CheckNames("example.com", parts, map[string]string{TunnelDomain: "example.com"}); err != nil {
+		t.Errorf("the API has a domain beside it: %v", err)
 	}
 }

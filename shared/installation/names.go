@@ -40,9 +40,9 @@ func PartsDomain(apiHost, domain string) string {
 	return parent
 }
 
-// CheckNames refuses one name for two parts, and a part's name in a domain whose names lead to tunnels or people's computers. Both
-// maps are by setting; an empty name is none.
-func CheckNames(parts, domains map[string]string) error {
+// CheckNames refuses one name for two parts, a part's name in a domain whose names lead to tunnels or people's computers, and such a
+// domain where the names of Paperboat's own nodes go (PartsDomain, which takes domain). Both maps are by setting; an empty name is none.
+func CheckNames(domain string, parts, domains map[string]string) error {
 	settings := slices.Sorted(maps.Keys(parts))
 	for i, setting := range settings {
 		host := parts[setting]
@@ -55,9 +55,20 @@ func CheckNames(parts, domains map[string]string) error {
 			}
 		}
 		for _, domainSetting := range slices.Sorted(maps.Keys(domains)) {
-			if domain := domains[domainSetting]; domain != "" && (host == domain || strings.HasSuffix(host, "."+domain)) {
-				return fmt.Errorf("%s gives the name %s, which is in the domain %s of %s: choose a name outside it", setting, host, domain, domainSetting)
+			if taken := domains[domainSetting]; host == taken {
+				return fmt.Errorf("%s and %s both give %s: whatever runs at a name below it could set cookies for %s, so choose another domain", setting, domainSetting, host, host)
+			} else if taken != "" && strings.HasSuffix(host, "."+taken) {
+				return fmt.Errorf("%s gives the name %s, which is in the domain %s of %s: choose a name outside it", setting, host, taken, domainSetting)
 			}
+		}
+	}
+	if parts[APIAddress] == "" {
+		return nil
+	}
+	own := PartsDomain(parts[APIAddress], domain)
+	for _, setting := range slices.Sorted(maps.Keys(domains)) {
+		if own != "" && domains[setting] == own {
+			return fmt.Errorf("%s gives %s, where Paperboat's own nodes get their names: choose another domain, such as one below it", setting, own)
 		}
 	}
 	return nil

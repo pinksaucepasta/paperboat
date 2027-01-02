@@ -23,6 +23,18 @@ func TestAPageAloneRunsWithoutAnythingOfTheServer(t *testing.T) {
 			t.Errorf("%s: the API at %s, the console at %s: %v", server, c.APIHost(), c.ConsoleHost(), err)
 		}
 	}
+	// Where the API has the name a console has elsewhere, the server's settings say the console's.
+	moved, err := PagesConfig("https://app.example.org", ServerImages{Proxy: images.Proxy}, true, false, false, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := SavePages(t.TempDir(), moved, ""); err == nil || !strings.Contains(err.Error(), "PAPERBOAT_BROWSER_LOGIN_ORIGIN") {
+		t.Errorf("one name for the API and the console was saved: %v", err)
+	}
+	moved.Console = "console.example.org"
+	if err := SavePages(t.TempDir(), moved, ""); err != nil {
+		t.Error(err)
+	}
 	if _, err := PagesConfig("https://api.boat.example.test", ServerImages{Proxy: images.Proxy}, false, false, false, false); err == nil {
 		t.Error("a machine without a page was accepted")
 	}

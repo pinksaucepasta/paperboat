@@ -127,7 +127,7 @@ func validTrackerHost(host string, file *settings.File) error {
 	if !containers.ValidDomain(host) {
 		return errors.New("write a name such as errors." + partsDomain(file))
 	}
-	return checkNames(file, host)
+	return checkPartNames(file, host)
 }
 
 // installTracker and trackerElsewhere are replaced by tests (they need a PostgreSQL).

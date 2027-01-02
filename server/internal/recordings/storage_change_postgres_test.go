@@ -15,6 +15,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/filestorage"
 	"github.com/pinksaucepasta/paperboat/server/internal/filestorage/filestoragetest"
 	"github.com/pinksaucepasta/paperboat/server/internal/teambucket"
+	"github.com/pinksaucepasta/paperboat/shared/installation"
 	"github.com/pinksaucepasta/paperboat/shared/recording"
 	shared "github.com/pinksaucepasta/paperboat/shared/teambucket"
 )
@@ -159,4 +160,36 @@ func TestPostgresRecordingsAfterAStorageChange(t *testing.T) {
 	if err := change("two", false); err != nil || s3.Objects() >= held {
 		t.Fatalf("a deletion that can = %v, %d objects of %d", err, s3.Objects(), held)
 	}
+}
+
+// The storage another machine of the installation runs is at the address the settings give now; an outside one keeps its own.
+func TestPostgresTheStorageOfAMachineFollowsItsName(t *testing.T) {
+	f := newFixture(t)
+	files, _ := filestoragetest.New(t, f.store)
+	at := func(want string) {
+		t.Helper()
+		if place, err := files.Storage.Current(f.ctx, f.store.Pool()); err != nil || place == nil || place.Endpoint != want {
+			t.Fatalf("the files are at %+v (%v), want %s", place, err, want)
+		}
+	}
+	files.Storage.MachineEndpoint = "https://one.example.test"
+	keys := installation.StorageKeys{Region: "test-region", Bucket: "files", AccessKey: "test-access", SecretKey: "test-one"}
+	if err := files.UseMachine(f.ctx, "", keys, func(context.Context, *db.Tx) error { return nil }); err != nil {
+		t.Fatal(err)
+	}
+	files.Storage.MachineEndpoint = "https://two.example.test"
+	at("https://two.example.test")
+	again := filestoragetest.Place("two") // an admin enters another key for it
+	again.LeaveFiles = true
+	if _, err := files.Save(f.ctx, "", again); err != nil {
+		t.Fatal(err)
+	}
+	files.Storage.MachineEndpoint = "https://three.example.test"
+	at("https://three.example.test")
+	outside := filestoragetest.Place("outside")
+	outside.LeaveFiles = true
+	if _, err := files.Save(f.ctx, "", outside); err != nil {
+		t.Fatal(err)
+	}
+	at("https://outside.example.test")
 }

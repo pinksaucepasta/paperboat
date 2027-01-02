@@ -2,11 +2,16 @@ package main
 
 import (
 	"context"
+	"crypto/ecdsa"
+	"crypto/ed25519"
+	"crypto/elliptic"
+	"crypto/rand"
 	"crypto/tls"
 	"crypto/x509"
 	"encoding/json"
 	"encoding/pem"
 	"io"
+	"math/big"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -16,6 +21,7 @@ import (
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/helper/internal/containers"
+	"github.com/pinksaucepasta/paperboat/shared/installation"
 )
 
 // The running service asks the server for the certificate of this machine's HTTPS proxy, with a request for the machine's names.
@@ -64,5 +70,56 @@ func TestTheServiceAsksForTheProxysCertificate(t *testing.T) {
 		}
 	case <-time.After(20 * time.Second):
 		t.Fatal("the service never asked for the certificate")
+	}
+}
+
+// A part on a machine of its own takes the name that the settings of the server's machine give it.
+func TestAMachineFollowsTheNamesOfItsCertificate(t *testing.T) {
+	applied := 0
+	before := applyApart
+	applyApart = func(context.Context, ...string) error { applied++; return nil }
+	t.Cleanup(func() { applyApart = before })
+	dir := t.TempDir()
+	c, err := containers.PagesConfig("https://api.boat.example.test", containers.ServerImages{Proxy: "caddy:2"}, true, false, false, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := containers.SavePages(dir, c, ""); err != nil {
+		t.Fatal(err)
+	}
+	public, key, _ := ed25519.GenerateKey(rand.Reader)
+	signer, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, step := range []struct {
+		names  []string
+		taking []installation.Part
+		apply  bool
+	}{
+		{[]string{"s3.boat.example.test"}, nil, false},
+		{[]string{"app.boat.example.test", "s3.boat.example.test"}, nil, false}, // it is getting a part
+		{[]string{"files.example.org"}, []installation.Part{installation.Storage}, false},
+		{[]string{"files.example.org"}, nil, true},
+	} {
+		machine, err := json.Marshal(containers.Machine{ID: installation.IDOf(public), Key: key, Taking: step.taking})
+		if err != nil {
+			t.Fatal(err)
+		}
+		template := &x509.Certificate{SerialNumber: big.NewInt(1), DNSNames: step.names, NotAfter: time.Now().Add(time.Hour)}
+		der, err := x509.CreateCertificate(rand.Reader, template, template, &signer.PublicKey, signer)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := containers.WritePrivateFile(filepath.Join(dir, "machine.json"), machine); err != nil {
+			t.Fatal(err)
+		}
+		if err := containers.WritePrivateFile(filepath.Join(containers.ProxyCertificateDir(dir), containers.ProxyCertificateFile), pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der})); err != nil {
+			t.Fatal(err)
+		}
+		applied = 0
+		if err := followNames(t.Context(), dir); (err != nil) != step.apply || (applied == 1) != step.apply {
+			t.Errorf("%q: applied %d times, %v", step.names, applied, err)
+		}
 	}
 }

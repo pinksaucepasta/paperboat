@@ -62,7 +62,7 @@ Every part needs a name of its own, outside the domains of tunnels, machine conn
 
 Passkeys belong to the page's address. After you change the console's or the admin panel's, people sign in with their password there and add a new passkey; `pbh admin link` lets an admin in.
 
-A part on another machine takes its new name when you run `pbh apply` on the server's machine and then there. Do not change the file storage's name once it runs on another machine: the server keeps using the old one.
+After you change the name of a part on another machine, run `pbh apply` on the server's machine. The other machine follows by itself within a few minutes; the part cannot be reached until then. To hurry it, run `pbh apply` there too.
 
 ## Database
 

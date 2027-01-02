@@ -246,6 +246,11 @@ func (c ServerConfig) Validate() error {
 	if err := c.ValidateNames(); err != nil {
 		return err
 	}
+	if !c.PagesOnly { // SavePages checks the others, when it has their names from the server
+		if err := c.checkNames(); err != nil {
+			return err
+		}
+	}
 	for _, image := range append([]string{c.Images.Console, c.Images.Admin}, c.TrackerPages...) {
 		if image != "" && !imagePattern.MatchString(image) {
 			return errors.New("the console or admin panel image is invalid")
@@ -254,7 +259,12 @@ func (c ServerConfig) Validate() error {
 	return nil
 }
 
-// ValidateNames checks the names of all parts, also of those that run on another machine.
+// checkNames refuses one name for two parts: two sites for one name stop the proxy.
+func (c ServerConfig) checkNames() error {
+	return installation.CheckNames(c.Domain, c.PartNames(), nil)
+}
+
+// ValidateNames checks the form of the names of all parts, also of those that run on another machine.
 func (c ServerConfig) ValidateNames() error {
 	for _, origin := range [][2]string{{installation.APIAddress, c.APIHost()}, {installation.ConsoleOrigin, c.ConsoleHost()}, {installation.AdminOrigin, c.AdminHost()}} {
 		if !ValidDomain(origin[1]) {
@@ -267,7 +277,7 @@ func (c ServerConfig) ValidateNames() error {
 	if c.Tracker != "" && !ValidDomain(c.Tracker) {
 		return errors.New(installation.TrackerHost + " must be a lowercase DNS name such as errors.example.com")
 	}
-	return installation.CheckNames(c.PartNames(), nil) // two sites for one name stop the proxy
+	return nil
 }
 
 // ServerInstalled reports whether dir holds a server installation.

@@ -195,7 +195,8 @@ func (s *Service) next(in Input, set *ownstorage.Place) (ownstorage.Place, error
 		}
 		in.SecretKey = set.SecretKey
 	}
-	return ownstorage.Place{Endpoint: in.Endpoint, Region: in.Region, Bucket: in.Bucket, PathStyle: in.PathStyle, AccessKey: in.AccessKey, SecretKey: in.SecretKey}, nil
+	return ownstorage.Place{Endpoint: in.Endpoint, Region: in.Region, Bucket: in.Bucket, PathStyle: in.PathStyle, AccessKey: in.AccessKey, SecretKey: in.SecretKey,
+		Machine: in.given != nil || set != nil && set.Machine && set.Endpoint == in.Endpoint}, nil
 }
 
 // Save changes the place or its keys for admin, once a small file was written there, read back and deleted (else a
@@ -287,9 +288,10 @@ func (s *Service) Save(ctx context.Context, admin string, in Input) (Settings, e
 	return out, nil
 }
 
-// UseMachine changes to the storage pbh runs at endpoint on another machine. Files stay where they are: the storage beside the server was
+// UseMachine changes to the storage pbh runs on another machine (Storage.MachineEndpoint). Files stay where they are: the storage beside the server was
 // taken away before a machine could get one.
-func (s *Service) UseMachine(ctx context.Context, admin, endpoint string, keys installation.StorageKeys, given func(context.Context, *db.Tx) error) error {
+func (s *Service) UseMachine(ctx context.Context, admin string, keys installation.StorageKeys, given func(context.Context, *db.Tx) error) error {
+	endpoint := s.Storage.MachineEndpoint
 	_, err := s.Save(ctx, admin, Input{Place: S3, Endpoint: endpoint, Region: keys.Region, Bucket: keys.Bucket, PathStyle: true,
 		AccessKey: keys.AccessKey, SecretKey: keys.SecretKey, LeaveFiles: true, given: given})
 	var invalid Invalid

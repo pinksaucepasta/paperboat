@@ -28,6 +28,8 @@ type Place struct {
 	PathStyle bool   `json:"path_style"`
 	AccessKey string `json:"access_key"`
 	SecretKey string `json:"-"`
+	// Machine: another machine of the installation runs it, so its address is Storage.MachineEndpoint.
+	Machine bool `json:"machine,omitempty"`
 	// InternalAddress is set for the storage pbh runs beside the server only (config.Diagnostics).
 	InternalAddress string `json:"-"`
 }
@@ -44,6 +46,8 @@ type Storage struct {
 	DB      *db.DB
 	Here    *Place
 	Timeout time.Duration
+	// MachineEndpoint is the address of the storage that pbh runs on another machine, as the settings give it now.
+	MachineEndpoint string
 	// Transport is for tests: how the S3 an admin set is reached.
 	Transport http.RoundTripper
 
@@ -65,6 +69,9 @@ func (s *Storage) Set(ctx context.Context, q serversettings.Queryer) (*Place, er
 	place, sealed, set, err := serversettings.Get[Place](ctx, q, Setting)
 	if err != nil || !set {
 		return nil, err
+	}
+	if place.Machine {
+		place.Endpoint = s.MachineEndpoint
 	}
 	secret, err := s.DB.Unseal(sealed)
 	if errors.Is(err, secrets.ErrDecrypt) {

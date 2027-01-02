@@ -230,7 +230,7 @@ func applySettings(ctx context.Context, o applyOptions, out io.Writer) error {
 	if existing && c.APIHost() != previous.APIHost() {
 		return commandError(fmt.Sprintf("the API is at https://%s on this installation and %s cannot change that: its computers and servers know it by this address", previous.APIHost(), installation.APIAddress))
 	}
-	if err := checkNames(file, c.Tracker); err != nil {
+	if err := checkPartNames(file, c.Tracker); err != nil {
 		return commandError(settingsPath + ": " + err.Error())
 	}
 	backups, err := backupsIn(file)
