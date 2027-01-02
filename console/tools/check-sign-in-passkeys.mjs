@@ -103,7 +103,8 @@ await section("connecting a provider", async () => {
     await it.page.goto(`${origin}/account`, { timeout: 90_000 })
     await it.page.waitForFunction(() => !document.querySelector(".shell-delay"))
     await it.page.getByText("Company", { exact: true }).waitFor() // not what the server drew, which takes no click yet
-    await button(it.page, "Connect").click()
+    // Storage says "Connect" too while its bucket is still loading, and takes no click then.
+    await it.page.locator("button:not([inert] *)", { hasText: /^Connect$/ }).click()
     const dialog = it.page.getByRole("dialog")
     if (has) {
       await dialog.getByLabel("Password").fill(password)
