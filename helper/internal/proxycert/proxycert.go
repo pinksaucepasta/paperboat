@@ -50,10 +50,14 @@ type Keeper struct {
 	Key       ed25519.PrivateKey // the machine's own, which signs its requests
 	// Changed is called after File changed: the proxy loads it.
 	Changed func(context.Context) error
+	// Names is called once after every start and every Changed, and again until it returns no error: this machine takes over the names
+	// of its certificate. A start checks them too, since the last one may have ended before it was done.
+	Names func(context.Context) error
 	// Failed is told every failure; the next try is askEvery later.
 	Failed func(error)
 
 	unloaded bool // Changed failed: called again
+	named    bool // Names is done for the certificate in File
 }
 
 // Run asks until ctx ends.
@@ -125,11 +129,17 @@ func (k *Keeper) once(ctx context.Context) (have bool, err error) {
 }
 
 func (k *Keeper) load(ctx context.Context) error {
-	if !k.unloaded {
+	if k.unloaded {
+		if err := k.Changed(ctx); err != nil {
+			return err
+		}
+		k.unloaded, k.named = false, false
+	}
+	if k.named {
 		return nil
 	}
-	err := k.Changed(ctx)
-	k.unloaded = err != nil
+	err := k.Names(ctx)
+	k.named = err == nil
 	return err
 }
 

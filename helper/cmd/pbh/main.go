@@ -530,12 +530,8 @@ func keepProxyCertificate(ctx context.Context, dir string, out io.Writer) {
 		}
 		said := ""
 		_ = (&proxycert.Keeper{Dir: containers.ProxyCertificateDir(dir), Server: m.ServerURL, Client: client, MachineID: m.ID, Key: m.Key,
-			Changed: func(ctx context.Context) error {
-				if err := containers.LoadProxyCertificate(ctx, dir); err != nil {
-					return err
-				}
-				return followNames(ctx, dir)
-			},
+			Changed: func(ctx context.Context) error { return containers.LoadProxyCertificate(ctx, dir) },
+			Names:   func(ctx context.Context) error { return followNames(ctx, dir) },
 			Failed: func(err error) {
 				if err.Error() != said { // it tries again every minute
 					said = err.Error()

@@ -504,18 +504,34 @@ func RestartTracker(ctx context.Context, dir string) error {
 	return nil
 }
 
-// holdTracker keeps the tracker within its limits and starts it again when the event that waited longest still is the one of the last
-// call, waiting: after PostgreSQL went away its worker can stay stuck for good, while its web part goes on taking events.
-func holdTracker(ctx context.Context, dir, connection, waiting string) (string, error) {
+// trackerQueue is what the last calls of hold saw: the event that waited longest, and the one the tracker was started again for.
+type trackerQueue struct{ waiting, restarted string }
+
+// hold keeps the tracker within its limits and starts it again when the event that waited longest still is the one of the last call:
+// after PostgreSQL went away its worker can stay stuck for good, while its web part goes on taking events. Once for each event: one
+// that cannot be stored at all stays.
+func (q *trackerQueue) hold(ctx context.Context, dir, connection string) error {
+	last := q.waiting
+	q.waiting = ""
 	if _, err := TrackerSQL(ctx, connection, TrackerLimits()); err != nil {
-		return "", err
+		return err
 	}
 	oldest, err := TrackerSQL(ctx, connection, TrackerWaiting)
-	oldest = strings.TrimSpace(oldest)
-	if err != nil || oldest == "" || oldest != waiting {
-		return oldest, err
+	if err != nil {
+		return err
 	}
-	return oldest, errors.Join(errors.New("it took errors and did not store them, so it was started again"), RestartTracker(ctx, dir))
+	q.waiting = strings.TrimSpace(oldest)
+	switch {
+	case q.waiting == "" || q.waiting != last:
+		return nil
+	case q.waiting == q.restarted:
+		return errors.New("it takes errors and does not store them, also after it was started again")
+	}
+	if err := RestartTracker(ctx, dir); err != nil {
+		return err
+	}
+	q.restarted = q.waiting
+	return errors.New("it took errors and did not store them, so it was started again")
 }
 
 // keepTracker has the error tracker run and keeps it within its limits as long as the service does. A failure is said once, tried
@@ -523,7 +539,7 @@ func holdTracker(ctx context.Context, dir, connection, waiting string) (string, 
 func (s *serverRuntime) keepTracker(ctx context.Context) {
 	defer safego.Report()
 	const shortest, longest = 10 * time.Second, 10 * time.Minute
-	name, said, waiting, wait := serverContainer(s.owner, "tracker"), "", "", shortest
+	name, said, queue, wait := serverContainer(s.owner, "tracker"), "", trackerQueue{}, shortest
 	for started, maps := false, false; ctx.Err() == nil; {
 		_, free, err := diskSpace(trackerFolder(s.dir))
 		if err == nil && free < trackerFreeBytes {
@@ -540,7 +556,7 @@ func (s *serverRuntime) keepTracker(ctx context.Context) {
 			if connection, err = trackerConnection(s.dir); err == nil {
 				// psql runs on this machine, where the authority is in the folder
 				connection = strings.Replace(connection, url.QueryEscape(trackerCAInContainer), url.QueryEscape(trackerCAFile(s.dir)), 1)
-				waiting, err = holdTracker(ctx, s.dir, connection, waiting)
+				err = queue.hold(ctx, s.dir, connection)
 			}
 		}
 		problem := ""

@@ -83,22 +83,19 @@ func TestAStuckTrackerIsStartedAgain(t *testing.T) {
 		}
 		return "", nil
 	}
-	waiting, restarts := "", 0
+	var queue trackerQueue
 	for i, step := range []struct {
-		oldest string
-		stuck  bool
-	}{{"", false}, {"", false}, {"a", false}, {"b", false}, {"b", true}, {"b", true}, {"", false}, {"b", false}} {
-		var err error
+		oldest   string
+		stuck    bool
+		restarts int
+	}{{"", false, 0}, {"", false, 0}, {"a", false, 0}, {"b", false, 0}, {"b", true, 1}, {"b", true, 1}, {"b", true, 1}, {"", false, 1}, {"c", false, 1}, {"c", true, 2}} {
 		oldest = step.oldest
-		if waiting, err = holdTracker(t.Context(), dir, "", waiting); (err != nil) != step.stuck {
+		if err := queue.hold(t.Context(), dir, ""); (err != nil) != step.stuck {
 			t.Fatalf("step %d: stuck is %v, want %v", i, err, step.stuck)
 		}
-		if step.stuck {
-			restarts++
-		}
 		said, _ := os.ReadFile(log)
-		if got := strings.Count(string(said), "restart --time 10 "+TrackerContainer(dir)+"\n"); got != restarts {
-			t.Fatalf("step %d: %d restarts, want %d", i, got, restarts)
+		if got := strings.Count(string(said), "restart --time 10 "+TrackerContainer(dir)+"\n"); got != step.restarts {
+			t.Fatalf("step %d: %d restarts, want %d", i, got, step.restarts)
 		}
 	}
 }

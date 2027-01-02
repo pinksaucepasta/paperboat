@@ -78,12 +78,19 @@ func TestTheProxyGetsACertificateForItsNames(t *testing.T) {
 		_ = json.NewEncoder(w).Encode(map[string]any{"data": data})
 	}))
 	defer server.Close()
-	changed := 0
+	changed, followed := 0, 0
 	k := &Keeper{Dir: t.TempDir(), Server: server.URL, Client: server.Client(), MachineID: installation.IDOf(public), Key: private,
 		Changed: func(context.Context) error {
 			changed++
 			if changed == 1 {
 				return errors.New("the proxy did not load it")
+			}
+			return nil
+		},
+		Names: func(context.Context) error {
+			followed++
+			if followed == 2 {
+				return errors.New("the names are not taken over yet")
 			}
 			return nil
 		}}
@@ -124,12 +131,23 @@ func TestTheProxyGetsACertificateForItsNames(t *testing.T) {
 	}
 	served("api.example.test")
 	once(true) // the same certificate, loaded now
+	if followed != 1 {
+		t.Fatalf("the names were followed %d times", followed)
+	}
 	names = []string{"api.example.test", "app.example.test"}
-	once(true)
+	if _, err := k.once(t.Context()); err == nil {
+		t.Fatal("names that are not taken over are not told")
+	}
+	again := *k
+	k = &Keeper{Dir: again.Dir, Server: again.Server, Client: again.Client, MachineID: again.MachineID, Key: again.Key, Changed: again.Changed, Names: again.Names}
+	once(true) // the service started again in between: the same certificate, whose names are still to be taken over
 	served("app.example.test")
 	once(true)        // nothing new
 	if changed != 3 { // one failed, one again, one for the new names
 		t.Fatalf("the proxy loaded %d times", changed)
+	}
+	if followed != 3 { // one for each certificate, one again after the start
+		t.Fatalf("the names were followed %d times", followed)
 	}
 	if strings.Contains(seen, "PRIVATE") {
 		t.Fatal("a private key was sent")

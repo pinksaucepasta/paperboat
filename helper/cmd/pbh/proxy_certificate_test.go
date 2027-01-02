@@ -79,7 +79,20 @@ func TestAMachineFollowsTheNamesOfItsCertificate(t *testing.T) {
 	before := applyApart
 	applyApart = func(context.Context, ...string) error { applied++; return nil }
 	t.Cleanup(func() { applyApart = before })
-	dir := t.TempDir()
+	given := map[string]string{}
+	server := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/v1/selfhost/installation/pages" {
+			t.Errorf("asked for %s", r.URL.Path)
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"data": map[string]any{"settings": given}})
+	}))
+	server.TLS = &tls.Config{MinVersion: tls.VersionTLS13}
+	server.StartTLS()
+	defer server.Close()
+	dir, ca := t.TempDir(), filepath.Join(t.TempDir(), "ca.pem")
+	if err := os.WriteFile(ca, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: server.Certificate().Raw}), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	c, err := containers.PagesConfig("https://api.boat.example.test", containers.ServerImages{Proxy: "caddy:2"}, true, false, false, false)
 	if err != nil {
 		t.Fatal(err)
@@ -93,16 +106,20 @@ func TestAMachineFollowsTheNamesOfItsCertificate(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, step := range []struct {
-		names  []string
-		taking []installation.Part
-		apply  bool
+		names         []string
+		taking        []installation.Part
+		domain, files string // what the server hands out
+		apply, again  bool
 	}{
-		{[]string{"s3.boat.example.test"}, nil, false},
-		{[]string{"app.boat.example.test", "s3.boat.example.test"}, nil, false}, // it is getting a part
-		{[]string{"files.example.org"}, []installation.Part{installation.Storage}, false},
-		{[]string{"files.example.org"}, nil, true},
+		{[]string{"s3.boat.example.test"}, nil, "boat.example.test", "", false, false},
+		{[]string{"app.boat.example.test", "s3.boat.example.test"}, nil, "boat.example.test", "", false, false}, // it is getting a part
+		{[]string{"files.example.org"}, []installation.Part{installation.Storage}, "boat.example.test", "files.example.org", false, false},
+		{[]string{"files.example.org"}, nil, "", "", false, false},                 // a server without a settings file
+		{[]string{"files.example.org"}, nil, "boat.example.test", "", false, true}, // its apply is not done yet
+		{[]string{"files.example.org"}, nil, "boat.example.test", "files.example.org", true, true},
 	} {
-		machine, err := json.Marshal(containers.Machine{ID: installation.IDOf(public), Key: key, Taking: step.taking})
+		given = map[string]string{installation.BaseDomain: step.domain, installation.StorageHost: step.files}
+		machine, err := json.Marshal(containers.Machine{ID: installation.IDOf(public), Key: key, ServerURL: server.URL, ControlCA: ca, Taking: step.taking})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -118,7 +135,7 @@ func TestAMachineFollowsTheNamesOfItsCertificate(t *testing.T) {
 			t.Fatal(err)
 		}
 		applied = 0
-		if err := followNames(t.Context(), dir); (err != nil) != step.apply || (applied == 1) != step.apply {
+		if err := followNames(t.Context(), dir); (err != nil) != step.again || (applied == 1) != step.apply {
 			t.Errorf("%q: applied %d times, %v", step.names, applied, err)
 		}
 	}

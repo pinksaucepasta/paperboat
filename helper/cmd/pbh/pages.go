@@ -59,7 +59,8 @@ func checkPartNames(file *settings.File, tracker string) error {
 }
 
 // followNames has pbh apply take over the names that the certificate of a machine without the server is for, when the settings of the
-// server's machine gave its parts others. A machine that is getting or giving away a part has another number of names, or Taking.
+// server's machine gave its parts others. A machine that is getting or giving away a part has another number of names, or Taking. It
+// applies only when the server hands out those names: the certificate can be here long before, and each apply restarts the service.
 func followNames(ctx context.Context, dir string) error {
 	c, err := containers.LoadProxyConfig(dir)
 	if err != nil || !c.PagesOnly {
@@ -86,6 +87,32 @@ func followNames(ctx context.Context, dir string) error {
 	slices.Sort(names)
 	if len(m.Taking) > 0 || len(now) != len(names) || slices.Equal(now, names) {
 		return nil
+	}
+	from, tracker, err := m.PageSettings(ctx, dir)
+	if err != nil {
+		return fmt.Errorf("ask the server for this machine's names: %w", err)
+	}
+	if from[installation.BaseDomain] == "" {
+		return nil // a server without a settings file names none: apply would change nothing
+	}
+	none, err := settings.Parse("")
+	if err != nil {
+		return err
+	}
+	file, err := pagesFile(none, from)
+	if err != nil {
+		return err
+	}
+	api := c.API
+	takeNames(&c, file)
+	c.API = api
+	if tracker != nil && c.Tracker != "" {
+		c.Tracker = tracker.Host
+	}
+	given := c.Hosts()
+	slices.Sort(given)
+	if !slices.Equal(given, names) {
+		return fmt.Errorf("the server's machine does not say yet that this machine's names are %s", strings.Join(names, " and "))
 	}
 	if err := applyApart(ctx, "apply", "--unattended"); err != nil {
 		return err
