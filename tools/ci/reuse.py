@@ -39,7 +39,7 @@ EXTRA = {"shared": ("docs/site/reference", "docs/site/self-hosting"), "cli": ("s
          "console": ("cli", "server/docs", "packages", "app/android/app/src/main/assets/fonts/JetBrainsMono-Regular.ttf"),
          "admin": ("packages", "server/docs", "server/internal/httpapi/operator_handlers.go", "server/internal/operatoractions",
                    "console/tools/passkeys-stub.mjs")}
-OSES = ("xcode-27", "windows-latest", "windows-11-arm")  # xcode-27: macOS 27 on Apple silicon
+OSES = ("xcode-27", "windows-latest")  # xcode-27: macOS 27 on Apple silicon. ARM on Linux and Windows is only built and started: PACKAGES
 # The macOS and Windows jobs, the longest first; cli in two halves (tools/ci/shards.py).
 PLATFORM = [*({"name": f"cli {n}/2 on {os}", "os": os, "module": "cli", "shard": str(n), "shards": "2"} for os in OSES for n in (1, 2)),
             *({"name": f"shared on {os}", "os": os, "module": "shared"} for os in OSES)]

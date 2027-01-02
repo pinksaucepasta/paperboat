@@ -25,7 +25,7 @@ func hostileCapture(url, value, body string) inspectorCapture {
 }
 
 // The commands, run by the real shell, send exactly the captured requests and do nothing else. One shell runs them all:
-// PowerShell takes 20 s to start on the Windows ARM runners.
+// PowerShell can take 20 s to start.
 func TestCaptureCurlInRealShells(t *testing.T) {
 	type sent struct{ header, body, target string }
 	shells := map[string]string{"bash": "bash"}

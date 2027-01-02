@@ -19,7 +19,7 @@ func TestCommandRunnerEndsTheGrandchildrenOfACancelledCommand(t *testing.T) {
 	pidFile := filepath.Join(t.TempDir(), "pid")
 	script := "$p = Start-Process ping -ArgumentList '-n','120','127.0.0.1' -PassThru -WindowStyle Hidden; " +
 		"Set-Content -Path '" + pidFile + "' -Value $p.Id; Start-Sleep 120"
-	// The command is cancelled once the script wrote the pid (windows-11-arm starts PowerShell slowly), at most after 30 s.
+	// The command is cancelled once the script wrote the pid (PowerShell can start slowly), at most after 30 s.
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	go func() {
