@@ -376,6 +376,16 @@ class Documentation(unittest.TestCase):
         self.assertIn("server/ee/docs_test.go", top, "the search sees a known reader")
         self.assertEqual(sorted(p for p in top if not p.startswith(readers)), [])
 
+    def test_no_other_file_names_the_documentation_site(self):
+        """By path, by filepath.Join or by a Dockerfile COPY, in any tracked file but prose."""
+        pattern = "docs/site|[\"']docs[\"'], *[\"']site[\"']|^ *(COPY|ADD) +(--[^ ]+ +)*(\\./)?docs"
+        readers = ("shared/", "cli/", "helper/", "server/ee/docs_test.go", "marketing/tools/brand-assets.mjs",
+                   "tools/checks/check_doc_links.py", "tools/checks/test_check_doc_links.py", "tools/ci/reuse.py", "tools/ci/test_reuse.py")
+        found = sh("git", "grep", "-nIE", pattern, "--", ".", ":!docs", ":!*.md", ":!*.mdx", cwd=ROOT).splitlines()
+        comment = "server/ee/e2e/e2e_member_removed_test.go:"  # it names a page in a comment
+        self.assertEqual([line for line in found if not line.startswith(readers)
+                          and not (line.startswith(comment) and line.split(":", 2)[2].lstrip().startswith("//"))], [])
+
 
 class Table(unittest.TestCase):
     """The tables say what each group reads; these fail when the repository drifts from them."""
