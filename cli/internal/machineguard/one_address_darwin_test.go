@@ -394,6 +394,23 @@ func TestRealGuardGivesManagedSSHItsSource(t *testing.T) {
 		}
 		return string(rules)
 	}
+	// The guard ends a closed connection's rule on its own; pfctl prints nothing when it reads rules that are being replaced.
+	awaitOneSource := func() {
+		t.Helper()
+		deadline := time.Now().Add(5 * time.Second)
+		for {
+			g.mu.Lock()
+			left := len(g.sshSources)
+			g.mu.Unlock()
+			if left == 1 {
+				break
+			}
+			if time.Now().After(deadline) {
+				t.Fatalf("%d sources held after a close, want 1", left)
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+	}
 	first, second := dial("127.0.3.200"), dial("127.0.9.200")
 	if got := lo0Addresses(t); !slices.Equal(got, []string{"127.0.0.1"}) {
 		t.Fatalf("lo0 during managed SSH: %q", got)
@@ -413,19 +430,7 @@ func TestRealGuardGivesManagedSSHItsSource(t *testing.T) {
 	case <-time.After(2 * time.Second):
 		t.Fatal("closing the bridge's connection did not end sshd's")
 	}
-	deadline := time.Now().Add(5 * time.Second)
-	for {
-		g.mu.Lock()
-		left := len(g.sshSources)
-		g.mu.Unlock()
-		if left == 1 {
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Fatalf("%d sources held after a close, want 1", left)
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
+	awaitOneSource()
 	if got, err := plain(held); err == nil && got.String() != "127.0.0.1" {
 		t.Fatalf("a program on a former source port arrived from %s", got)
 	}
@@ -440,6 +445,7 @@ func TestRealGuardGivesManagedSSHItsSource(t *testing.T) {
 	}
 	third := dial("127.0.3.200")
 	_ = third.Close()
+	awaitOneSource()
 
 	// Only the managed SSH rules flushed: the policy watch sees it and puts them back.
 	if rules := sshRules(); !strings.Contains(rules, "-> 127.0.9.200") {

@@ -155,6 +155,10 @@ func TestOnlyTheAnswerToOurHandshakeRecordsItsRegion(t *testing.T) {
 	if got := s.lb.peerDERPRegion(peer); got != one.RegionID {
 		t.Fatalf("fixture: peer starts on %d, want %d", got, one.RegionID)
 	}
+	// A restart makes the engine ask once more in the background, under a probe of its own; the probes here are the test's.
+	s.peerReadyMu.Lock()
+	s.asking = map[key.NodePublic]bool{peer: true}
+	s.peerReadyMu.Unlock()
 	w := outstanding(7)
 	answer(two.RegionID, meowed{nonce: [meowNonceLen]byte{6}, start: testStart}.encode()) // late answer to an earlier handshake
 	if answered(w) || s.lb.peerDERPRegion(peer) != one.RegionID {
