@@ -2,7 +2,7 @@
 """Result reuse: a CI job group whose inputs are unchanged since a commit where the whole group was green is not run again.
 
 A group is the jobs that share one set of inputs (cli: cli-lint, cli-extras and the five cli shards). Its key is a hash of what of the
-commit the group reads (Bazel's action key: the digests of the declared inputs):
+commit the group reads:
   - the areas (module directories) it reads; of their *.go files only those its tests and builds compile (SOURCES, the import closure);
   - every file outside the areas, except the ones READERS gives to other groups: a file nobody listed is an input of every group;
   - of the two workflow files, everything but the other groups' own jobs (the whole file when its layout is not understood);
