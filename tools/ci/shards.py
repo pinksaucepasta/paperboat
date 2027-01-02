@@ -45,7 +45,7 @@ def packages(job):
                          capture_output=True, text=True, check=True).stdout
     found = set()
     for line in out.splitlines():
-        package = str((ROOT / Path(line)).parent.relative_to(ROOT / job))
+        package = (ROOT / line).parent.relative_to(ROOT / job).as_posix()
         found.add("./" + package if package != "." else "./...")
     return sorted(found)
 
@@ -66,7 +66,7 @@ def main():
         print(e2e_shards(args.shards)[args.shard - 1][2])
         return 0
     weights = json.loads(WEIGHTS.read_text())
-    print(" ".join(split({pkg: weights.get(pkg, DEFAULT) for pkg in packages(args.job)}, args.shards)[args.shard - 1][1]))
+    print(" ".join(split({pkg: weights.get(pkg, DEFAULT) for pkg in packages(args.job)}, args.shards)[args.shard - 1][1]), end="")  # no line end: Windows would add a \r to the last package
     return 0
 
 

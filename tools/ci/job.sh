@@ -22,7 +22,7 @@
 #   core-web      the console, admin and core server images as a self-hoster gets them (tools/ci/web-images.sh)
 #   e2e e2e-multi the end-to-end core; three server instances
 #   skip-audit    fails when a Go test skipped in every job (gotest-events/<job>/*.jsonl, tools/ci/skip_audit.py)
-#   platform      macOS or Windows: MODULE=shared|cli; SHARED_STEPS=false skips go build and go vet; PACKAGES, RACE, NATIVE as
+#   platform      macOS or Windows: MODULE=shared|cli; SHARED_STEPS=false skips go build and go vet; SHARD, PACKAGES, RACE, NATIVE as
 #                 in .github/workflows/test.yml
 #   macos-root    macOS: the cli tests that need root, under sudo (cli/tools/root-tests.sh); RUN narrows it
 # Only when named:
@@ -629,12 +629,13 @@ scim_job() { # our SCIM server against scim2-tester and a real authentik, and ou
 
 platform_job() { # macOS and Windows: build, vet and test shared or cli; Go is .go-version's, from actions/setup-go or tools/dev/go-ensure.sh
   local module=${MODULE:?} packages=${PACKAGES:-./...}
+  [ -z "$SHARD" ] || packages=$(python3 "$root/tools/ci/shards.py" --job "$module" --shards "${SHARDS:?}" --shard "$SHARD") || exit 2 # a half of cli
   install_go
   cd "$root/$module" || exit 2
   if [ "${SHARED_STEPS:-true}" = true ]; then step "go build"; check go build ./...; step "go vet"; check go vet ./...; fi
   step "tests"
   if [ "${RUNNER_OS:-}" = Windows ]; then
-    EVENTS="$RUNNER_TEMP/gotest-events" check "$root/tools/ci/windows-test.sh" # the unelevated token plus an elevated pass
+    PACKAGES=$packages EVENTS="$RUNNER_TEMP/gotest-events" check "$root/tools/ci/windows-test.sh" # the unelevated token plus an elevated pass
     return
   fi
   # A package list given by hand may name packages this OS excludes by build constraints, which go test

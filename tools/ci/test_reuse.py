@@ -311,11 +311,14 @@ class Table(unittest.TestCase):
     def test_the_github_job_names_are_the_ones_the_groups_name(self):
         import yaml
         jobs = yaml.safe_load((ROOT / ".github/workflows/test.yml").read_text())["jobs"]
-        self.assertEqual(jobs["platform"]["name"], "${{ matrix.module }} on ${{ matrix.os }}")
+        self.assertEqual(jobs["platform"]["name"], "${{ matrix.name }}")
         self.assertEqual(jobs["package"]["name"], "package ${{ matrix.target }}")
         self.assertEqual(jobs["s4u"]["name"], reuse.GROUPS["s4u"][1][0])
         self.assertEqual(jobs["macos-root"]["name"], reuse.GROUPS["macos-root"][1][0])
-        self.assertEqual(reuse.GROUPS["platform-cli"][1], [f"cli on {os}" for os in reuse.OSES])
+        self.assertEqual(reuse.GROUPS["platform-cli"][1], [f"cli {n}/2 on {os}" for os in reuse.OSES for n in (1, 2)])
+        self.assertEqual(jobs["macos-root"]["runs-on"], reuse.OSES[0])
+        macs = [c for c in reuse.PLATFORM if c["os"] == reuse.OSES[0]] + [t for t, on in reuse.PACKAGES.items() if on == reuse.OSES[0]] + ["macos-root"]
+        self.assertEqual(len(macs), 5, "GitHub runs five Mac jobs at once")
         self.assertEqual(reuse.GROUPS["package"][1], [f"package {t}" for t in reuse.PACKAGES])
 
     def test_the_package_jobs_retry_the_module_download_and_nothing_else(self):
@@ -347,6 +350,7 @@ class Plan(unittest.TestCase):
     def test_a_cli_only_donor_gap_runs_the_cli_cells_and_nothing_else(self):
         plan = reuse.github_plan(KEYS, find=lambda group, key: None if group in ("platform-cli", "package") else "a" * 40)
         self.assertEqual({(c["os"], c["module"]) for c in json.loads(plan["platform"])["include"]}, {(os, "cli") for os in reuse.OSES})
+        self.assertEqual(len(json.loads(plan["platform"])["include"]), 2 * len(reuse.OSES))
         self.assertEqual((plan["run_s4u"], plan["run_macos_root"], plan["run_package"]), ("false", "false", "true"))
         self.assertEqual(len(json.loads(plan["package"])["include"]), len(reuse.PACKAGES))
 
@@ -355,6 +359,18 @@ class Plan(unittest.TestCase):
         plan = reuse.github_plan(KEYS, dispatch=True, shared=False, find=never)  # a whole-suite dispatch has keys to record and still reuses nothing
         self.assertEqual({c["module"] for c in json.loads(plan["platform"])["include"]}, {"cli"})
         self.assertEqual((plan["run_s4u"], plan["run_macos_root"], plan["run_package"], plan["reused"]), ("false", "false", "false", ""))
+
+
+class ByHand(unittest.TestCase):
+    def test_platform_runs_every_macos_and_windows_job_and_nothing_else(self):
+        plan = reuse.github_plan({}, dispatch=True, job="platform")
+        self.assertEqual(json.loads(plan["platform"])["include"], reuse.PLATFORM)
+        self.assertEqual({k for k, v in plan.items() if k.startswith("run_") and v == "true"}, {"run_platform", "run_s4u", "run_macos_root", "run_package"})
+
+    def test_packages_named_by_hand_are_tested_once_on_each_system(self):
+        plan = reuse.github_plan({}, dispatch=True, packages="./tools")
+        names = [cell["name"] for cell in json.loads(plan["platform"])["include"]]
+        self.assertEqual(sorted(names), sorted(f"{module} on {os}" for module in ("cli", "shared") for os in reuse.OSES))
 
 
 class Linux(unittest.TestCase):

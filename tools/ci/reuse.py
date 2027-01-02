@@ -48,9 +48,12 @@ TESTS = {"shared": ("shared",), "cli": ("cli",), "relay": ("relay",), "helper": 
          "policy": AREAS,  # check_domains.py scans every tracked file, test_ci_shards.py reads a server test
          "app": ("cli/appcore",), "skip-audit": GO, "platform-shared": ("shared",), "platform-cli": ("cli",), "s4u": ("cli",), "macos-root": ("cli",)}
 
-OSES = ("macos-26", "windows-latest", "windows-11-arm")
+OSES = ("xcode-27", "windows-latest", "windows-11-arm")  # xcode-27: macOS 27 on Apple silicon
+# The macOS and Windows jobs, the longest first; cli in two halves (tools/ci/shards.py).
+PLATFORM = [*({"name": f"cli {n}/2 on {os}", "os": os, "module": "cli", "shard": str(n), "shards": "2"} for os in OSES for n in (1, 2)),
+            *({"name": f"shared on {os}", "os": os, "module": "shared"} for os in OSES)]
 PACKAGES = {"linux-amd64": "ubuntu-24.04", "linux-arm64": "ubuntu-24.04-arm", "windows-amd64": "windows-2025",
-            "windows-arm64": "windows-11-arm", "darwin-arm64": "macos-26"}
+            "windows-arm64": "windows-11-arm", "darwin-arm64": "xcode-27"}
 
 # Groups that run no `go test` of a module and only build binaries from it (or read one file of it) are keyed by the Go source the jobs
 # compile, not by the module: a *.go file of a Go area that no build below compiles is no input of the group (like Go's build cache key and
@@ -128,8 +131,8 @@ GROUPS = {
             "TestE2EMemberRemovedAfterAnOutage", "TestE2ELinkTiming", "TestE2ETeamEnvReachesAMember"]),
     "e2e-multi": (("cli", "server", "edge", "relay", "helper", "shared"), ["e2e-multi"]),
     "skip-audit": (GO, ["skip-audit"]),
-    "platform-shared": (("shared",), [f"shared on {os}" for os in OSES]),
-    "platform-cli": (("cli",), [f"cli on {os}" for os in OSES]),
+    "platform-shared": (("shared",), [cell["name"] for cell in PLATFORM if cell["module"] == "shared"]),
+    "platform-cli": (("cli",), [cell["name"] for cell in PLATFORM if cell["module"] == "cli"]),
     "s4u": (("cli",), ["Windows logged-out S4U"]),
     "macos-root": (("cli",), ["cli root on macOS"]),
     "package": (("cli",), [f"package {target}" for target in PACKAGES]),
@@ -335,26 +338,29 @@ def donor(group, key, run=None):
     return out[0] if out and out[1] == ref else None
 
 
-def github_plan(keys, dispatch=False, shared=True, find=donor, linux=False, skip=False, job=""):
+def github_plan(keys, dispatch=False, shared=True, find=donor, linux=False, skip=False, job="", packages=""):
     """The outputs of test.yml's `changes` job: which GitHub job groups run (matrix JSON and flags) and which were reused.
     A dispatched run (a narrowed one, by hand) reuses nothing and has no package jobs; shared=false is a cli package shard. linux: the Linux jobs run here too; skip: only what no code test reads
-    changed (tools/ci/changes.py), so of them only policy; job: one Linux job by hand and nothing else."""
+    changed (tools/ci/changes.py), so of them only policy; job: one Linux job by hand and nothing else, or `platform`, every macOS and Windows job;
+    packages: cli packages given by hand, which the halves of cli would each test."""
     def run(group):  # a group without a key (the plan could not make it) runs
         return dispatch or group not in keys or not find(group, keys[group])
     wanted = {"platform-shared": shared, "platform-cli": True, "s4u": shared, "macos-root": shared, "package": not dispatch, "app": shared,
               **({g: not skip or g == "policy" for g in [*dict.fromkeys(JOB_GROUP[n] for n in LINUX), "skip-audit"]} if linux else {})}
     if job:
-        wanted = dict.fromkeys(wanted, False)
+        wanted = {g: job == "platform" and g in ("platform-shared", "platform-cli", "s4u", "macos-root", "package") for g in wanted}
     runs = {g for g, want in wanted.items() if want and run(g)}
     reused = [g for g in wanted if wanted[g] and g not in runs]
-    modules = [m for m, g in (("shared", "platform-shared"), ("cli", "platform-cli")) if g in runs]
+    platform = [cell for cell in PLATFORM if f"platform-{cell['module']}" in runs]
+    if packages:
+        platform = [{"name": f"{module} on {os}", "os": os, "module": module} for os, module in dict.fromkeys((c["os"], c["module"]) for c in platform)]
     packages = [{"target": t, "runs_on": on} for t, on in PACKAGES.items()] if "package" in runs else []
     cells = [linux_job(name) for name in LINUX if JOB_GROUP[name] in runs]
-    if job:  # never a full job's name: its result must not stand for the full job (record)
+    if job and job != "platform":  # never a full job's name: its result must not stand for the full job (record)
         cells = [{"name": f"narrow-{job}", "job": job}]
-    return {"platform": json.dumps({"include": [{"os": os, "module": m} for m in modules for os in OSES]}),
+    return {"platform": json.dumps({"include": platform}),
             "linux": json.dumps({"include": cells}), "run_linux": str(bool(cells)).lower(), "run_skip_audit": str("skip-audit" in runs).lower(),
-            "package": json.dumps({"include": packages}), "run_platform": str(bool(modules)).lower(),
+            "package": json.dumps({"include": packages}), "run_platform": str(bool(platform)).lower(),
             "run_s4u": str("s4u" in runs).lower(), "run_macos_root": str("macos-root" in runs).lower(),
             "run_package": str(bool(packages)).lower(), "run_app": str("app" in runs).lower(),
             "reused": ",".join(reused), "keys": encode(keys)}
@@ -400,13 +406,14 @@ def main(argv=None):
     modes.choices["github"].add_argument("--linux", action="store_true")
     modes.choices["github"].add_argument("--skip", default="")
     modes.choices["github"].add_argument("--job", default="")
+    modes.choices["github"].add_argument("--packages", default="")
     modes.choices["record"].add_argument("--run-id", required=True)
     modes.add_parser("plan").add_argument("--sha", required=True)
     modes.choices["plan"].add_argument("groups", nargs="*")  # no choices: the old Python of CircleCI's setup image (3.8) refuses an empty list then
     args = parser.parse_args(argv)
     keys = decode(os.environ.get("REUSE_KEYS"))  # handed over by the job that planned the run
     if args.mode == "github":  # a narrowed run has no Linux jobs but the one it names
-        linux = {"linux": args.linux and not args.no_keys, "skip": args.skip == "true", "job": args.job}
+        linux = {"linux": args.linux and not args.no_keys, "skip": args.skip == "true", "job": args.job, "packages": args.packages}
     try:
         if args.mode == "plan":
             print(encode(plan_keys(args.sha, args.groups)))

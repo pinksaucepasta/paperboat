@@ -52,8 +52,11 @@ if [ -n "$elevated" ]; then
   wtest elevated $RACE -exec "$exec_dir/win-test-exec.exe -elevated" -run "^($(paste -sd'|' <<<"$elevated"))\$" \
     -timeout 15m -count "$COUNT" $PACKAGES || status=1
   # A renamed or deleted elevated test would make the second pass run nothing and look green.
-  if [ -z "$RUN" ] && [ "$PACKAGES" = "./..." ]; then
+  # A half of cli (SHARD) answers for the tests of its own packages.
+  if [ -z "$RUN" ] && { [ "$PACKAGES" = "./..." ] || [ -n "${SHARD:-}" ]; }; then
     while read -r name; do
+      file=$(git grep -lE "^func $name\(" -- '*_test.go' | head -n1)
+      [ -z "$file" ] || [ "$PACKAGES" = "./..." ] || grep -q "/cli/$(dirname "$file")\$" <<<"$PACKAGES" || continue
       # one grep, no pipe: under pipefail, grep -q ending the pipe early made the writer die of SIGPIPE and a test that ran look like it never did
       grep -Eq "\"Action\":\"(pass|fail)\".*\"Test\":\"$name\"," "$EVENTS/elevated.jsonl" ||
         { echo "elevated test $name never ran: fix or remove it in cli/tools/win-test-exec/elevated_tests.txt"; status=1; }
