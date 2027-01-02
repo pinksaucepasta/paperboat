@@ -131,6 +131,11 @@ class Keys(unittest.TestCase):
                 scim = set() if path in reuse.ONLY["scim"] else {"scim"}  # its inputs are a list of their own
                 self.assertEqual(self.changed(path), set(reuse.GROUPS) - scim)
 
+    def test_a_script_of_the_installation_tests_runs_only_what_reads_it(self):
+        readers = {g for g in reuse.GROUPS if reuse.read_by("helper/deploy/test-one-machine.sh", g)}
+        self.assertEqual(readers, {"helper", "helper-two", "server", "policy"})
+        self.assertTrue(all(reuse.read_by("helper/deploy/install.sh", g) for g in reuse.GROUPS))
+
     def test_a_requirement_of_any_module_runs_every_group_that_builds_go(self):
         self.assertTrue(set(reuse.GROUPS) - {"admin", "smoke", "scim"} <= self.changed("edge/go.sum", "x"))
 

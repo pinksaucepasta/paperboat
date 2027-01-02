@@ -35,7 +35,7 @@ AREAS = GO + WEB + ("app", "docs")  # the directories only some groups read
 WEB_ROOT = ("package.json", "bun.lock", "turbo.json")  # the workspace's own files: read by the groups that read one of WEB
 # What a module reads besides its go.mod dependencies (derived below): an area (the drain machine is built from cli, the server tests run
 # a built pbh, the console builds its WASM from cli) or one path of another area (the OpenAPI document, the helper's installer script).
-EXTRA = {"shared": ("docs/site/reference", "docs/site/self-hosting"), "cli": ("server/docs", "server/internal/mint/mint.go", "helper/deploy", "docs/site", "app/lib/core/channel_core.dart", "app/android/app/src/main/kotlin"), "edge": ("cli",), "helper": ("docs/site/self-hosting",), "server": ("helper", "cli/internal/api", "edge/internal/control", "docs/site/self-hosting"),
+EXTRA = {"shared": ("docs/site/reference", "docs/site/self-hosting"), "cli": ("server/docs", "server/internal/mint/mint.go", "helper/deploy/install.sh", "docs/site", "app/lib/core/channel_core.dart", "app/android/app/src/main/kotlin"), "edge": ("cli",), "helper": ("docs/site/self-hosting",), "server": ("helper", "cli/internal/api", "edge/internal/control", "docs/site/self-hosting"),
          "console": ("cli", "server/docs", "packages", "app/android/app/src/main/assets/fonts/JetBrainsMono-Regular.ttf"),
          "admin": ("packages", "server/docs", "server/internal/httpapi/operator_handlers.go", "server/internal/operatoractions",
                    "console/tools/passkeys-stub.mjs")}
@@ -193,6 +193,10 @@ READERS = {
     "tools/checks/": MODULE_CHECKS,
     "tools/hooks/": (), "tools/browser-files/": (), "tools/README.md": (),
     ".github/tests/": ("server",),
+    ".github/actions/android-apk/": ("app", "server"),
+    ".github/actions/notify-main-red/": ("server",),
+    # inside a module, which its other readers only build
+    "helper/deploy/test-": ("helper", "helper-two", "server"),
     ".github/workflows/release.yml": ("server", "helper", "helper-two"),
     **dict.fromkeys((f".github/workflows/{name}.yml" for name in ("nightly", "pr", "cla", "labels", "status-alive", "tuf-refresh", "tuf-rollout")), ("server",)),
     ".circleci/config.yml": ("server",),
@@ -210,10 +214,10 @@ GITHUB_JOBS = {"linux": CIRCLE_GROUPS, "skip-audit": ("skip-audit",), "platform"
 
 
 def read_by(path, group):
-    """Whether a file outside the module directories is an input of `group`."""
+    """Whether `group` reads a file: what READERS says, and every group a file it does not name."""
     if group == "policy":
         return True
-    entry = max((e for e in READERS if path == e or e.endswith(("/", "_")) and path.startswith(e)), key=len, default=None)
+    entry = max((e for e in READERS if path == e or e.endswith(("/", "_", "-")) and path.startswith(e)), key=len, default=None)
     return entry is None or group in READERS[entry]
 
 
@@ -393,6 +397,8 @@ def includes(path, group, read, paths, source):
     if area not in AREAS and not (area in WEB_ROOT and not read & set(WEB)):
         return area not in WEB_ROOT and read_by(path, group)
     if area == "docs" and group not in DOC_READERS:
+        return False
+    if not read_by(path, group):
         return False
     if source is None:
         return area in read or under(path, paths)
