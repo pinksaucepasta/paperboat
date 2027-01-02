@@ -87,7 +87,8 @@ type stopsWhen struct {
 }
 
 func (c stopsWhen) Err() error {
-	if c.due() {
+	// Asked no more once it is canceled: database/sql still reads Err in the background when the test is over.
+	if c.Context.Err() == nil && c.due() {
 		c.cancel()
 	}
 	return c.Context.Err()
