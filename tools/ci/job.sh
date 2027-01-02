@@ -40,7 +40,8 @@ cd "$(dirname "$0")/../.." || exit 2
 root=$PWD job=${1:-${MODULE:-}} RUN=${RUN:-} COUNT=${COUNT:-1} PACKAGES=${PACKAGES:-} SHARD=${SHARD:-} SHARDS=${SHARDS:-} LINT_ONLY=${LINT_ONLY:-}
 [ -z "${E2E_TEST:-}" ] || RUN="^$E2E_TEST\$"
 [ -n "$job" ] || { awk 'NR > 1 { if (!/^#/) exit; sub(/^# ?/, ""); print }' "$root/tools/ci/job.sh" >&2; exit 2; }
-events=$root/gotest-events/${CIRCLE_JOB:-$job}; mkdir -p "$events" # one directory per job name, so shards never share one
+on_ci=${CIRCLECI:-${GITHUB_ACTIONS:-}} # a throwaway machine of CircleCI or GitHub
+events=$root/gotest-events/${CIRCLE_JOB:-${JOB_NAME:-$job}}; mkdir -p "$events" /tmp/ci-output # one directory per job name, so shards never share one
 # tools/ci/testwrapper.py records a test that failed and passed on retry here; tools/ci/flaky_issues.py turns each into an issue.
 export PB_FLAKY_DIR=${RUNNER_TEMP:-$root}/flaky; mkdir -p "$PB_FLAKY_DIR"
 export GOTEST_EVENTS=$events PATH=/usr/local/go/bin:$HOME/.bun/bin:$PATH
@@ -367,11 +368,11 @@ helper_extras() {
 
 install_bun() { # DIR: the bun its package.json names, on CircleCI's bare machine
   local v; v=$(sed -n 's/.*"packageManager": "bun@\(.*\)".*/\1/p' "$1/package.json")
-  [ -z "${CIRCLECI:-}" ] || curl -fsSL https://bun.sh/install | bash -s "bun-v$v" >/dev/null
+  [ -z "$on_ci" ] || curl -fsSL https://bun.sh/install | bash -s "bun-v$v" >/dev/null
 }
 
 bun_module() { # console and admin
-  install_bun "$job"; [ -z "${CIRCLECI:-}" ] || install_go # the console's WASM builds need Go
+  install_bun "$job"; [ -z "$on_ci" ] || install_go # the console's WASM builds need Go
   step "bun install" && check bun install --frozen-lockfile
   if [[ $RUN == loading* ]]; then # -run loading: only what pages look like while they load, or loading-report: all looks, with pictures
     step "build $job" && (cd "$job" && bun run build) >/tmp/ci-output/build.log 2>&1 || { tail -n 60 /tmp/ci-output/build.log; failed=1; return 0; }
@@ -382,7 +383,7 @@ bun_module() { # console and admin
     step "check of $job and the shared parts (packages/ui)" && check bun run check --continue=always --filter="./$job"
     step "formatted (prettier)"; in_dir "$job" bun run format:check; in_dir packages/ui bun run format:check
   fi
-  [ -n "${CIRCLECI:-}" ] || return 0 # the browser step: the machine image has none
+  [ -n "$on_ci" ] || return 0 # the browser step: the machine image has none
   # The check builds last: after a failed test the browser checks still get their build, so that one run shows everything.
   if [ ! -f "$job/.next/BUILD_ID" ]; then in_dir "$job" bun run build; fi
   step "$job in a browser" && install_chromium
@@ -462,7 +463,7 @@ console_checks_b() {
 visual_job() { # RUN=<before>..<after>: console and admin of two commits photographed against the same stubs (tools/ci/web-visual-diff.mjs)
   local before=${RUN%%..*} after=${RUN##*..} side app dir=/tmp/visual pids=() pid
   { [ -n "$RUN" ] && [ "$before" != "$RUN" ]; } || { echo "visual: name the commits: -run <before>..<after>" >&2; return 2; }
-  install_bun console; [ -z "${CIRCLECI:-}" ] || install_go # the console's WASM builds need Go
+  install_bun console; [ -z "$on_ci" ] || install_go # the console's WASM builds need Go
   step "chromium" && install_chromium && check npm install --prefix /tmp/pw pngjs@7.0.0
   check bun install --frozen-lockfile # the page lists and stubs are this commit's
   for side in before after; do
@@ -484,7 +485,7 @@ smoke_job() {
 status_tests() { # the status Worker's own tests and type check (status/lib/decide.ts holds the rules); a workspace of the root bun.lock
   install_bun status
   step "status: bun install, test, check"; check bun install --frozen-lockfile; in_dir status bun run test; in_dir status bun run check; in_dir status bun run format:check
-  [ -n "${CIRCLECI:-}" ] || return 0 # the browser step: the machine image has none
+  [ -n "$on_ci" ] || return 0 # the browser step: the machine image has none
   step "status: the problems page in a browser"
   install_chromium
   in_dir status node test/check-problems.mjs /tmp/ci-output/shots
@@ -497,7 +498,7 @@ marketing_tests() { # after status_tests, whose bun and `bun install` it uses
   in_dir marketing bun run format:check
   in_dir marketing bun run check:brand # the committed logo downloads are what the script draws
   PAPERBOAT_SITE_URL=https://www.example.test in_dir marketing bun run check # the config refuses to load without an address
-  [ -n "${CIRCLECI:-}" ] || return 0 # the build reads marketing/.env, which may be someone's own elsewhere
+  [ -n "$on_ci" ] || return 0 # the build reads marketing/.env, which may be someone's own elsewhere
   step "marketing: build, and check:site with this commit's pb"
   node marketing/test/stub-server.mjs & local stub=$!
   printf '%s\n' PAPERBOAT_API_URL=http://127.0.0.1:18080 PAPERBOAT_SITE_URL=https://www.example.test \

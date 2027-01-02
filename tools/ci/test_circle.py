@@ -2,9 +2,12 @@
 Run: python3 tools/ci/test_circle.py"""
 import itertools
 import re
+import sys
 import unittest
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import reuse  # noqa: E402
 import yaml  # installed by the policy job (tools/ci/job.sh); a missing module must fail, not skip
 
 CONFIG = Path(__file__).resolve().parents[2] / ".circleci/continue.yml"
@@ -54,6 +57,14 @@ class WaitingTest(unittest.TestCase):
             if alias.endswith("-shards"):
                 count = int(jobs("test")[0][names[0]]["shards"])
                 self.assertEqual([re.search(r"\d+$", n)[0] for n in names], [str(n) for n in range(1, count + 1)], alias)
+
+    def test_github_runs_the_same_linux_jobs_with_the_same_settings(self):
+        """LINUX_TESTS chooses who runs them (tools/README.md): neither list may drift from the other."""
+        circle = {name: {key: job[key] for key in ("job", "lint", "shard", "shards", "test") if key in job}
+                  for name, job in jobs("test")[0].items() if name not in ("gate", "skip-audit")}  # skip-audit is a job of its own in test.yml
+        github = [reuse.linux_job(name) for name in reuse.LINUX]
+        self.assertEqual({cell["name"]: {k: v for k, v in cell.items() if k != "name"} for cell in github}, circle)
+        self.assertEqual(len(github), len(circle))
 
 
 if __name__ == "__main__":

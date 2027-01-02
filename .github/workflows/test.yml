@@ -1,5 +1,7 @@
 name: Test
 
+# The Linux tests run here too (job `linux`) unless the repository variable LINUX_TESTS is `circleci` (tools/README.md); what is said of CircleCI
+# below holds only then.
 # macOS and Windows: build and test shared and cli on GitHub-hosted runners. Every Linux test runs on CircleCI (.circleci/config.yml); both call
 # the same steps, tools/ci/job.sh. The `CI` job at the end is the one check that says whether everything passed on a commit: these two jobs
 # and every CircleCI job (it waits for CircleCI's commit statuses, bounded by a timeout). Runs on every push to main, to a batch/** branch and to a ci/** branch
@@ -12,8 +14,6 @@ name: Test
 on:
   push:
     branches: [main, 'batch/**', 'ci/**']
-    # Doc-only pushes start no CI.
-    paths-ignore: ['docs/**/*.md', '**/README.md']
   merge_group: # the whole set before a pull request lands
   workflow_call: # nightly.yml: the same jobs on an unchanged main, without reuse and without the verdict of the commit
     inputs:
@@ -50,6 +50,12 @@ on:
       shard:
         description: 'Label of a package shard, shown in the run title'
         default: ''
+      job:
+        description: 'Only this job of tools/ci/job.sh, on Linux'
+        default: ''
+      options:
+        description: "Its settings, for example RUN='^TestX$' PACKAGES='./a ./b' (tools/ci/options.py)"
+        default: ''
 
 # A package shard is named by its label.
 run-name: ${{ github.event_name == 'workflow_dispatch' && inputs.shard != '' && format('Test {0}', inputs.shard) || '' }}
@@ -74,6 +80,9 @@ jobs:
     outputs:
       skip: ${{ steps.changes.outputs.skip }}
       anchor: ${{ steps.changes.outputs.anchor }}
+      linux: ${{ steps.reuse.outputs.linux }}
+      run_linux: ${{ steps.reuse.outputs.run_linux }}
+      run_skip_audit: ${{ steps.reuse.outputs.run_skip_audit }}
       platform: ${{ steps.reuse.outputs.platform }}
       package: ${{ steps.reuse.outputs.package }}
       run_platform: ${{ steps.reuse.outputs.run_platform }}
@@ -100,14 +109,83 @@ jobs:
           SHA: ${{ github.sha }}
           SKIP: ${{ steps.changes.outputs.skip }}
           INPUTS_JSON: ${{ toJSON(inputs) }}
+          LINUX: ${{ vars.LINUX_TESTS != 'circleci' && '--linux' || '' }}
+          JOB: ${{ inputs.job }}
           DISPATCH: ${{ (inputs.nightly || github.event_name == 'workflow_dispatch') && '--dispatch' || '' }}
           SHARED: ${{ !inputs.nightly && github.event_name == 'workflow_dispatch' && format('{0}', inputs.shared) || 'true' }}
           # A push and a dispatch of the whole suite are a commit's verdict (the CI job records their green groups): they need the keys.
-          NO_KEYS: ${{ github.event_name == 'workflow_dispatch' && (inputs.packages != '' || inputs.run != '' || inputs.count != '1' || inputs.norace || !inputs.shared) && '--no-keys' || '' }}
+          NO_KEYS: ${{ github.event_name == 'workflow_dispatch' && (inputs.job != '' || inputs.packages != '' || inputs.run != '' || inputs.count != '1' || inputs.norace || !inputs.shared) && '--no-keys' || '' }}
         shell: bash
         run: |
           set -o pipefail
-          python3 tools/ci/reuse.py github --repo "$GITHUB_REPOSITORY" --sha "$SHA" --shared "$SHARED" $DISPATCH $NO_KEYS | tee -a "$GITHUB_OUTPUT"
+          python3 tools/ci/reuse.py github --repo "$GITHUB_REPOSITORY" --sha "$SHA" --shared "$SHARED" --skip "$SKIP" --job "$JOB" $LINUX $DISPATCH $NO_KEYS | tee -a "$GITHUB_OUTPUT"
+
+  # Every Linux job, the longest first (LINUX in tools/ci/reuse.py).
+  linux:
+    name: ${{ matrix.name }}
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.run_linux == 'true' }}
+    runs-on: ${{ vars.RUNNER_LINUX || 'ubuntu-24.04' }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.changes.outputs.linux) }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # as on CircleCI: some jobs read other commits
+      - name: tools/ci/job.sh ${{ matrix.job }}
+        env:
+          JOB: ${{ matrix.job }}
+          JOB_NAME: ${{ matrix.name }}
+          LINT_ONLY: ${{ matrix.lint }}
+          SHARD: ${{ matrix.shard }}
+          SHARDS: ${{ matrix.shards }}
+          E2E_TEST: ${{ matrix.test }}
+          OPTIONS: ${{ inputs.options }}
+          PYTHONUNBUFFERED: '1' # Python's lines in order with the subprocesses'
+        run: tools/ci/options.py tools/ci/job.sh "$JOB"
+      - name: Size of the Go caches, and the free disk
+        if: ${{ !cancelled() }}
+        run: du -sh ~/.cache/go-build ~/go/pkg/mod 2>/dev/null || true; df -h
+      # Every go test event, for the skip audit and for comparing runs.
+      - name: Test events
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: gotest-events-${{ matrix.name }}
+          path: gotest-events
+          if-no-files-found: ignore
+      - name: Pictures and logs
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: ci-output-${{ matrix.name }}
+          path: /tmp/ci-output
+          if-no-files-found: ignore
+      - name: Flaky tests
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: flaky-${{ matrix.name }}
+          path: ${{ runner.temp }}/flaky
+          if-no-files-found: ignore
+
+  # Fails when a Go test skipped in every Linux job.
+  skip-audit:
+    name: skip-audit
+    needs: [changes, linux]
+    if: ${{ !cancelled() && needs.changes.outputs.run_skip_audit == 'true' }}
+    runs-on: ${{ vars.RUNNER_LINUX || 'ubuntu-24.04' }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          pattern: gotest-events-*
+          path: gotest-events
+          merge-multiple: true
+      - run: tools/ci/job.sh skip-audit
 
   # Build and test shared and cli on macOS, Windows and Windows ARM (Windows through tools/ci/windows-test.sh, without the race detector unless winrace is set; never on ARM, which Go's race detector does not support).
   platform:
@@ -330,8 +408,8 @@ jobs:
   # wait. Reuse is recorded here, so a whole-suite dispatch of a ci/ commit leaves its green groups for later commits.
   ci:
     name: CI
-    needs: [changes, platform, s4u, macos-root, package, app]
-    if: ${{ always() && !inputs.nightly && (github.event_name == 'push' || github.event_name == 'merge_group' || (github.event_name == 'workflow_dispatch' && inputs.packages == '' && inputs.run == '' && inputs.count == '1' && !inputs.norace && inputs.shared)) }}
+    needs: [changes, linux, skip-audit, platform, s4u, macos-root, package, app]
+    if: ${{ always() && !inputs.nightly && (github.event_name == 'push' || github.event_name == 'merge_group' || (github.event_name == 'workflow_dispatch' && inputs.job == '' && inputs.packages == '' && inputs.run == '' && inputs.count == '1' && !inputs.norace && inputs.shared)) }}
     runs-on: ${{ vars.RUNNER_LINUX || 'ubuntu-24.04' }}
     timeout-minutes: 150 # CircleCI's jobs (140)
     permissions:
@@ -342,10 +420,15 @@ jobs:
       actions: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: wait for the CircleCI jobs of this commit
+      - name: every job passed, here and on CircleCI
         env:
           GH_TOKEN: ${{ github.token }}
           CHANGES: ${{ needs.changes.result }}
+          LINUX: ${{ needs.linux.result }}
+          SKIP_AUDIT: ${{ needs.skip-audit.result }}
+          RUN_LINUX: ${{ needs.changes.outputs.run_linux }}
+          RUN_SKIP_AUDIT: ${{ needs.changes.outputs.run_skip_audit }}
+          CIRCLECI: ${{ vars.LINUX_TESTS != 'circleci' && '--no-circleci' || '' }}
           PLATFORM: ${{ needs.platform.result }}
           S4U: ${{ needs.s4u.result }}
           MACOS_ROOT: ${{ needs.macos-root.result }}
@@ -361,7 +444,14 @@ jobs:
           SKIP: ${{ needs.changes.outputs.skip }}
           ANCHOR: ${{ needs.changes.outputs.anchor }}
         run: |
+          expect() { # NAME RESULT RAN
+            if [ "$3" = true ]; then [ "$2" = success ] || { echo "$1: $2" >&2; exit 1; }
+            elif [ "$3" = false ]; then [ "$2" = skipped ] || { echo "$1: reused, but its job is $2" >&2; exit 1; }
+            else echo "$1: no plan (changes outputs are empty)" >&2; exit 1; fi
+          }
           inherit=()
+          expect "Linux" "$LINUX" "$RUN_LINUX"
+          expect "skip audit" "$SKIP_AUDIT" "$RUN_SKIP_AUDIT"
           if [ "$SKIP" = true ]; then
             echo "no code changed since $ANCHOR: its run is this commit's platform and Linux verdict"
             inherit=(--inherit "$ANCHOR")
@@ -369,11 +459,6 @@ jobs:
             [ "$CHANGES" = success ] || { echo "changed paths and reuse plan: $CHANGES" >&2; exit 1; }
             # A group that ran must have passed; one that did not run must have been reused (its job is skipped), never failed or cancelled.
             [ -z "$REUSED" ] || echo "reused green results of the same inputs (tools/ci/reuse.py): $REUSED"
-            expect() { # NAME RESULT RAN
-              if [ "$3" = true ]; then [ "$2" = success ] || { echo "$1: $2" >&2; exit 1; }
-              elif [ "$3" = false ]; then [ "$2" = skipped ] || { echo "$1: reused, but its job is $2" >&2; exit 1; }
-              else echo "$1: no plan (changes outputs are empty)" >&2; exit 1; fi
-            }
             expect "macOS or Windows" "$PLATFORM" "$RUN_PLATFORM"
             expect "Windows logged-out S4U" "$S4U" "$RUN_S4U"
             expect "cli root on macOS" "$MACOS_ROOT" "$RUN_MACOS_ROOT"
@@ -381,7 +466,7 @@ jobs:
             expect "Android app" "$APP" "$RUN_APP"
           fi
           # CircleCI jobs can sit queued 30+ min before the first status appears, so wait up to an hour for the pipeline to start
-          python3 tools/ci/gate.py --repo "$GITHUB_REPOSITORY" --sha "$SHA" --timeout 8400 --start-wait 3600 "${inherit[@]}"
+          python3 tools/ci/gate.py --repo "$GITHUB_REPOSITORY" --sha "$SHA" --timeout 8400 --start-wait 3600 $CIRCLECI "${inherit[@]}"
       # The groups fully green on this commit, for the commits after it to reuse. Records what is green even when the check above failed.
       - name: record the green job groups
         if: ${{ always() }}
@@ -409,6 +494,8 @@ jobs:
     # Pull requests and cancelled runs are skipped.
     if: ${{ !cancelled() && !inputs.nightly && github.ref == 'refs/heads/main' && github.event_name == 'push' }}
     needs:
+      - linux
+      - skip-audit
       - platform
       - s4u
       - macos-root

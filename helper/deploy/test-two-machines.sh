@@ -4,7 +4,7 @@
 # then a person opens the real console there and signs in. At the end the console comes back.
 set -euo pipefail
 exec </dev/null # as in test-one-machine.sh: nobody is there to confirm a new recovery key
-[ -n "${CIRCLECI:-}" ] || { echo "only on a throwaway CI machine: it installs a system service" >&2; exit 2; }
+[ -n "${CIRCLECI:-${GITHUB_ACTIONS:-}}" ] || { echo "only on a throwaway CI machine: it installs a system service" >&2; exit 2; }
 root=$(cd "$(dirname "$0")/../.." && pwd) work=$(mktemp -d) commit=$(git -C "$(dirname "$0")" rev-parse HEAD)
 domain=boat.example.test console=my.site.example.test storage=files.site.example.test settings=/etc/paperboat/paperboat.env state=/var/lib/paperboat-selfhost lib=/usr/local/lib/paperboat-selfhost version=2026.12.24.1
 proxy=$(sed -n 's/.*echo "caddy \(caddy:2@sha256:[0-9a-f]\{64\}\)".*/\1/p' "$root/.github/workflows/release.yml")

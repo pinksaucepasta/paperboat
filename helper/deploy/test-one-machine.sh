@@ -11,7 +11,7 @@
 #   moves      the owner's own tracker and back, back in time, and the backup on a new machine
 set -euo pipefail
 exec </dev/null # as a script of a release does: nobody is there to confirm a new recovery key
-[ -n "${CIRCLECI:-}" ] || { echo "only on a throwaway CI machine: it installs a system service" >&2; exit 2; }
+[ -n "${CIRCLECI:-${GITHUB_ACTIONS:-}}" ] || { echo "only on a throwaway CI machine: it installs a system service" >&2; exit 2; }
 root=$(cd "$(dirname "$0")/../.." && pwd) work=$(mktemp -d)
 domain=boat.example.test other=site.example.test settings=/etc/paperboat/paperboat.env state=/var/lib/paperboat-selfhost
 proxy=$(sed -n 's/.*echo "caddy \(caddy:2@sha256:[0-9a-f]\{64\}\)".*/\1/p' "$root/.github/workflows/release.yml")

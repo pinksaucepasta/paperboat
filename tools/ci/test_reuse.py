@@ -357,6 +357,28 @@ class Plan(unittest.TestCase):
         self.assertEqual((plan["run_s4u"], plan["run_macos_root"], plan["run_package"], plan["reused"]), ("false", "false", "false", ""))
 
 
+class Linux(unittest.TestCase):
+    """The Linux jobs in test.yml, when GitHub's machines run them."""
+
+    def names(self, **options):
+        plan = reuse.github_plan(KEYS, **{"find": lambda group, key: None, "linux": True, **options})
+        return [cell["name"] for cell in json.loads(plan["linux"])["include"]], [k for k, v in plan.items() if k.startswith("run_") and v == "true"]
+
+    def test_every_job_runs_in_order_unless_its_group_is_reused_or_circleci_has_them(self):
+        self.assertEqual(self.names()[0], reuse.LINUX)
+        self.assertEqual(self.names(dispatch=True, find=lambda *args: self.fail("looks nothing up"))[0], reuse.LINUX)
+        self.assertEqual(self.names(find=lambda group, key: None if group == "relay" else "a" * 40), (["relay"], ["run_linux"]))
+        names, runs = self.names(linux=False)
+        self.assertEqual((names, {"run_linux", "run_skip_audit"} & set(runs)), ([], set()))
+
+    def test_a_change_no_code_test_reads_runs_policy_alone(self):
+        names, runs = self.names(skip=True)
+        self.assertEqual((names, "run_skip_audit" in runs), (["policy"], False))
+
+    def test_a_job_by_hand_runs_alone_and_never_under_a_full_jobs_name(self):
+        self.assertEqual(self.names(job="relay", linux=False, dispatch=True), (["narrow-relay"], ["run_linux"]))
+
+
 class Handover(unittest.TestCase):
     """The keys are made once and handed to the jobs: a job only looks its key up."""
 
@@ -464,10 +486,10 @@ class Loud(unittest.TestCase):
         import yaml
         jobs = yaml.safe_load((ROOT / ".github/workflows/test.yml").read_text())["jobs"]
         verdict = jobs["ci"]["if"]
-        for needed in ("github.event_name == 'push'", "inputs.packages == ''", "inputs.run == ''", "inputs.count == '1'", "!inputs.norace", "inputs.shared"):
+        for needed in ("github.event_name == 'push'", "inputs.job == ''", "inputs.packages == ''", "inputs.run == ''", "inputs.count == '1'", "!inputs.norace", "inputs.shared"):
             self.assertIn(needed, verdict)
         reuse = next(step for step in jobs["changes"]["steps"] if step.get("id") == "reuse")
-        for narrowed in ("inputs.packages != ''", "inputs.run != ''", "inputs.count != '1'", "inputs.norace", "!inputs.shared"):
+        for narrowed in ("inputs.job != ''", "inputs.packages != ''", "inputs.run != ''", "inputs.count != '1'", "inputs.norace", "!inputs.shared"):
             self.assertIn(narrowed, reuse["env"]["NO_KEYS"])  # the same cases, so no keys are made for a run nobody records
 
 

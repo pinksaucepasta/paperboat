@@ -10,7 +10,7 @@ that was green: the one place CircleCI jobs and GitHub jobs both read with `git 
 
   tools/ci/reuse.py plan --sha S [GROUP...]          # the keys of every group (or the named ones) as `group=key,...`: computed once per commit
   tools/ci/reuse.py hit JOB                          # CircleCI job (keys in $REUSE_KEYS): exit 0 = its group has a green donor (halt), 1 = run it
-  tools/ci/reuse.py github --repo R --sha S [--dispatch --no-keys --shared true|false]   # test.yml: which GitHub job groups run (key=value lines)
+  tools/ci/reuse.py github --repo R --sha S [--dispatch --no-keys --shared true|false --linux --skip true --job JOB]   # test.yml: which GitHub job groups run (key=value lines)
   tools/ci/reuse.py record --repo R --sha S --run-id ID   # after the CI gate (keys in $REUSE_KEYS): record every group that is fully green on S
 The keys (a go list per build, so Go) are computed once per commit by the job that plans the run (CircleCI `setup`, `changes` of test.yml) and handed to the jobs; a job without them (missing or malformed) runs, and a record without them records nothing.
 A group that only builds binaries from a module is keyed by the Go source its builds compile (PACKAGE_KEYS: `go list -deps`), not by the module;
@@ -136,6 +136,27 @@ GROUPS = {
     "app": (("app", "cli"), ["Android app"]),
 }
 JOB_GROUP = {job: group for group, (_, jobs) in GROUPS.items() for job in jobs}
+
+# The Linux jobs when GitHub's machines run them (tools/README.md "Who runs the Linux tests"): the jobs of .circleci/continue.yml, the longest first,
+# because about 20 run at once. tools/ci/test_circle.py compares both.
+LINUX = """e2e-shard-1 console-shard-4 cli-lint e2e-shard-3 e2e-shard-2 e2e-shard-4 e2e-shard-5 console-shard-2 policy console-shard-3 admin
+    server-shard-4 cli-extras server-shard-3 TestE2EUpdateIdleStreams TestE2EUpdateStreams TestE2ERelayRestart server-lint helper-shard-1 cli-shard-1
+    TestE2EBadNetwork TestE2EUpdateAccess cli-shard-3 helper-shard-4 TestE2EMemberRemovedAfterAnOutage helper-shard-5 console-shard-1
+    TestE2EMemberRemoved shared core-web server-shard-1 server-shard-2 TestE2ELinkTiming edge cli-shard-2 TestE2EServices TestE2ETeamServices
+    cli-shard-4 cli-shard-5 helper-shard-3 e2e-multi helper-shard-2 TestE2ECoreEdition TestE2EPrivateUDP TestE2EEdgeMoves
+    TestE2ETwoAccountsOneNode TestE2EScopedToken scim TestE2EAppCore TestE2EBrowserTerminal TestE2ETeamEnvReachesAMember TestE2EDeviceTunnel
+    TestE2EConsoleTunnel smoke relay""".split()
+LINT = {"cli-lint": "checks", "cli-extras": "extras", "server-lint": "1"}
+
+
+def linux_job(name):
+    """The matrix cell of a Linux job: its name, its job of tools/ci/job.sh and its settings."""
+    job, _, shard = name.partition("-shard-")
+    if shard:
+        return {"name": name, "job": job, "shard": shard, "shards": str(sum(n.startswith(f"{job}-shard-") for n in LINUX))}
+    if name in LINT:
+        return {"name": name, "job": name.split("-")[0], "lint": LINT[name]}
+    return {"name": name, "job": "e2e", "test": name} if name.startswith("TestE2E") else {"name": name, "job": name}
 
 
 def git(*args):
@@ -314,17 +335,25 @@ def donor(group, key, run=None):
     return out[0] if out and out[1] == ref else None
 
 
-def github_plan(keys, dispatch=False, shared=True, find=donor):
+def github_plan(keys, dispatch=False, shared=True, find=donor, linux=False, skip=False, job=""):
     """The outputs of test.yml's `changes` job: which GitHub job groups run (matrix JSON and flags) and which were reused.
-    A dispatched run (a narrowed one, by hand) reuses nothing and has no package jobs; shared=false is a cli package shard."""
+    A dispatched run (a narrowed one, by hand) reuses nothing and has no package jobs; shared=false is a cli package shard. linux: the Linux jobs run here too; skip: only what no code test reads
+    changed (tools/ci/changes.py), so of them only policy; job: one Linux job by hand and nothing else."""
     def run(group):  # a group without a key (the plan could not make it) runs
         return dispatch or group not in keys or not find(group, keys[group])
-    wanted = {"platform-shared": shared, "platform-cli": True, "s4u": shared, "macos-root": shared, "package": not dispatch, "app": shared}
+    wanted = {"platform-shared": shared, "platform-cli": True, "s4u": shared, "macos-root": shared, "package": not dispatch, "app": shared,
+              **({g: not skip or g == "policy" for g in [*dict.fromkeys(JOB_GROUP[n] for n in LINUX), "skip-audit"]} if linux else {})}
+    if job:
+        wanted = dict.fromkeys(wanted, False)
     runs = {g for g, want in wanted.items() if want and run(g)}
     reused = [g for g in wanted if wanted[g] and g not in runs]
     modules = [m for m, g in (("shared", "platform-shared"), ("cli", "platform-cli")) if g in runs]
     packages = [{"target": t, "runs_on": on} for t, on in PACKAGES.items()] if "package" in runs else []
+    cells = [linux_job(name) for name in LINUX if JOB_GROUP[name] in runs]
+    if job:  # never a full job's name: its result must not stand for the full job (record)
+        cells = [{"name": f"narrow-{job}", "job": job}]
     return {"platform": json.dumps({"include": [{"os": os, "module": m} for m in modules for os in OSES]}),
+            "linux": json.dumps({"include": cells}), "run_linux": str(bool(cells)).lower(), "run_skip_audit": str("skip-audit" in runs).lower(),
             "package": json.dumps({"include": packages}), "run_platform": str(bool(modules)).lower(),
             "run_s4u": str("s4u" in runs).lower(), "run_macos_root": str("macos-root" in runs).lower(),
             "run_package": str(bool(packages)).lower(), "run_app": str("app" in runs).lower(),
@@ -368,11 +397,16 @@ def main(argv=None):
     modes.choices["github"].add_argument("--dispatch", action="store_true")
     modes.choices["github"].add_argument("--no-keys", action="store_true")  # a narrowed run is no verdict: no key, no Go
     modes.choices["github"].add_argument("--shared", default="true")
+    modes.choices["github"].add_argument("--linux", action="store_true")
+    modes.choices["github"].add_argument("--skip", default="")
+    modes.choices["github"].add_argument("--job", default="")
     modes.choices["record"].add_argument("--run-id", required=True)
     modes.add_parser("plan").add_argument("--sha", required=True)
     modes.choices["plan"].add_argument("groups", nargs="*")  # no choices: the old Python of CircleCI's setup image (3.8) refuses an empty list then
     args = parser.parse_args(argv)
     keys = decode(os.environ.get("REUSE_KEYS"))  # handed over by the job that planned the run
+    if args.mode == "github":  # a narrowed run has no Linux jobs but the one it names
+        linux = {"linux": args.linux and not args.no_keys, "skip": args.skip == "true", "job": args.job}
     try:
         if args.mode == "plan":
             print(encode(plan_keys(args.sha, args.groups)))
@@ -385,7 +419,7 @@ def main(argv=None):
             return 0 if found else 1
         if args.mode == "github":
             keys = {} if args.no_keys else plan_keys(args.sha)  # a dispatched run reuses nothing but a full one is recorded
-            plan = github_plan(keys, args.dispatch, args.shared == "true")
+            plan = github_plan(keys, args.dispatch, args.shared == "true", **linux)
             print("\n".join(f"{k}={v}" for k, v in plan.items()))
             print(f"ci reuse: reused groups: {plan['reused'] or 'none'}", file=sys.stderr)
             return 0
@@ -399,7 +433,7 @@ def main(argv=None):
         if args.mode == "record":
             print(f"::warning::ci reuse: {args.mode}: {error}")  # shown on the run page: a skipped recording costs the next commit its reuse
         if args.mode == "github":
-            print("\n".join(f"{k}={v}" for k, v in github_plan({}, args.dispatch, args.shared == "true").items()))
+            print("\n".join(f"{k}={v}" for k, v in github_plan({}, args.dispatch, args.shared == "true", **linux).items()))
         return 0 if args.mode == "github" else 1
     return 0
 

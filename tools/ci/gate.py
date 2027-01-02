@@ -3,13 +3,14 @@
 `gate` job, passed. Run by the `CI` job of .github/workflows/test.yml after the macOS and Windows jobs, so one check means "every Linux job and every
 macOS and Windows job of this commit is green".
 
-  tools/ci/gate.py --repo OWNER/NAME --sha SHA [--timeout SECONDS] [--start-wait SECONDS] [--inherit SHA] [--since TIME]
+  tools/ci/gate.py --repo OWNER/NAME --sha SHA [--timeout SECONDS] [--start-wait SECONDS] [--inherit SHA] [--since TIME] [--no-circleci]
 
 CircleCI reports each job to GitHub as a commit status or a check run named `ci/circleci: <job>` (read with `gh api`, the GH_TOKEN of the
 job). Every job is waited for, so one run reports every failure; the exit status is 1 on a failure, on a gate that never ran and on a timeout.
 No job reported within --start-wait (default 600) means CircleCI did not start for this commit, which is a failure too.
 --inherit names the earlier commit whose code this one has unchanged (tools/ci/changes.py): its test.yml push run must also have passed.
---since (2027-01-02T01:15:00Z) ignores what CircleCI reported earlier: the nightly run repeats the jobs of a commit that are green already."""
+--since (2027-01-02T01:15:00Z) ignores what CircleCI reported earlier: the nightly run repeats the jobs of a commit that are green already.
+--no-circleci: GitHub's machines ran the Linux jobs (tools/README.md), so only --inherit is waited for."""
 import argparse, json, subprocess, sys, time
 
 PREFIX = "ci/circleci"
@@ -96,6 +97,7 @@ def main(argv=None, fetch=gh, now=time.monotonic, sleep=time.sleep):
     parser.add_argument("--interval", type=int, default=60)
     parser.add_argument("--inherit")
     parser.add_argument("--since", default="")
+    parser.add_argument("--no-circleci", action="store_true")
     args = parser.parse_args(argv)
     if args.main_ci_state:
         print(main_ci_state(args.repo, args.sha, fetch))
@@ -104,7 +106,10 @@ def main(argv=None, fetch=gh, now=time.monotonic, sleep=time.sleep):
     while True:
         waited = now() - begin
         try:
-            done, ok, message = verdict(circle_jobs(args.repo, args.sha, fetch, args.since), waited, args.start_wait)
+            if args.no_circleci:
+                done, ok, message = True, True, "the Linux jobs ran on GitHub"
+            else:
+                done, ok, message = verdict(circle_jobs(args.repo, args.sha, fetch, args.since), waited, args.start_wait)
             if args.inherit:  # both are waited for, so one run reports every failure
                 run_done, run_ok, run_message = run_verdict(args.repo, args.inherit, fetch)
                 done, ok, message = done and run_done, ok and run_ok, f"{message}; {run_message}"

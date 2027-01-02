@@ -72,6 +72,13 @@ class Gate(unittest.TestCase):
         jobs = gate.circle_jobs("o/r", "abc", api(statuses=[("ci/circleci: a", "error")], runs=[("ci/circleci: b", "completed", "cancelled")]))
         self.assertEqual(set(jobs.values()), {"failure"})
 
+    def test_without_circleci_only_the_inherited_run_counts(self):
+        def runs(conclusion):
+            return lambda path: json.dumps({"workflow_runs": [{"status": "completed", "conclusion": conclusion}]}) if "/actions/" in path else self.fail(path)
+        argv = ["--repo", "o/r", "--sha", "abc", "--no-circleci"]
+        self.assertEqual(gate.main(argv, fetch=runs("failure")), 0)
+        self.assertEqual([gate.main([*argv, "--inherit", "def"], fetch=runs(c)) for c in ("success", "failure")], [0, 1])
+
     def test_an_inherited_run_must_pass_too(self):
         def answers(status, conclusion, gate="success"):
             circle = api(statuses=[("ci/circleci: gate", gate)])

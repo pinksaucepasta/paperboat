@@ -233,6 +233,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           # Repository variable PAPERBOAT_RELEASE_GATES=off: this gate and the rehearsal pass without checking, pre-launch only.
           RELEASE_GATES: ${{ vars.PAPERBOAT_RELEASE_GATES }}
+          LINUX_TESTS: ${{ vars.LINUX_TESTS }}
           SOURCE_SHA: ${{ needs.release-authority.outputs.source_sha }}
         shell: bash
         run: |
@@ -249,7 +250,7 @@ jobs:
             sleep 10
           done
           [ "$state" = success ] || { echo "::error::The CI check of $SOURCE_SHA is still $state after 45 min."; exit 1; }
-          python3 tools/ci/gate.py --repo "$GITHUB_REPOSITORY" --sha "$SOURCE_SHA" --start-wait 120 --timeout 600
+          [ "$LINUX_TESTS" != circleci ] || python3 tools/ci/gate.py --repo "$GITHUB_REPOSITORY" --sha "$SOURCE_SHA" --start-wait 120 --timeout 600
 
   # tools/ci/job.sh release (the whole tools/release/release.py flow on one throwaway machine). Recorded on the
   # commit as the status paperboat/release-rehearsal; a commit that already has it green is not rehearsed again.

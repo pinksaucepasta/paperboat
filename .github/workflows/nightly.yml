@@ -35,6 +35,7 @@ jobs:
 
   linux:
     name: Linux tests
+    if: ${{ vars.LINUX_TESTS == 'circleci' }} # otherwise test.yml runs them
     runs-on: ${{ vars.RUNNER_LINUX || 'ubuntu-24.04' }}
     timeout-minutes: 100
     permissions:
