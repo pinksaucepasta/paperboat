@@ -1655,6 +1655,7 @@ controlplane
 controls
 convert
 cookie
+cookies
 cooling
 coordinate
 coordinator
@@ -5288,7 +5289,6 @@ paperboat_address
 paperboat_admin_origin
 paperboat_approved_winget
 paperboat_billing_stripe_tax
-paperboat_browser_login_origin
 paperboat_certificates_challenge
 paperboat_certificates_enabled
 paperboat_checkout_operation
@@ -9095,6 +9095,7 @@ went
 were
 wfp
 what
+whatever
 when
 where
 whether
