@@ -116,6 +116,15 @@ class Keys(unittest.TestCase):
                     self.assertIn(group, self.changed(path))
         self.assertIn("shared", self.changed("cli/internal/unused/x.go", "// e2e" + "test\n"), "a new file naming the seam")
 
+    def test_a_documentation_page_runs_only_the_groups_that_read_the_documentation(self):
+        for page in ("docs/site/machines.mdx", "docs/site/reference/pb/pb.mdx", "docs/site/self-hosting/settings.mdx"):
+            with self.subTest(page=page):
+                found = self.changed(page)
+                for group in ("relay", "edge", "helper-two", "scim", "console", "admin", "core-web", "smoke", "e2e", "e2e-multi", "s4u", "package", "app"):
+                    self.assertNotIn(group, found)
+                self.assertTrue({"cli", "policy"} <= found, found)
+                self.assertEqual("shared" in found, page != "docs/site/machines.mdx", "shared reads the reference and self-hosting pages")
+
     def test_a_new_file_outside_the_module_directories_runs_everything(self):
         for path in ("tools/new.sh", "tools/dev/go-ensure.sh", ".github/actions/new/action.yml", "NEW.md", "go.work", ".go-version", "newdir/x"):
             with self.subTest(path=path):
@@ -351,6 +360,21 @@ class OldPython(unittest.TestCase):
                   and any(isinstance(side, (ast.Dict, ast.DictComp)) for side in (n.left, n.right))]
         self.assertEqual(unions, [], "dict | dict")
         self.assertEqual([n.attr for n in ast.walk(module) if isinstance(n, ast.Attribute) and n.attr in ("removeprefix", "removesuffix")], [])
+
+
+class Documentation(unittest.TestCase):
+    def test_only_a_group_that_runs_when_docs_change_reads_them(self):
+        """A new reader of docs/ outside these puts its group into DOC_READERS."""
+        out = sh("git", "grep", "-oE", "[\"'`](\\.\\./)+docs/", "--", "*.go", "*.ts", "*.tsx", "*.mjs", "*.py", "*.sh", "*.dart", cwd=ROOT)
+        top = set()
+        for line in out.splitlines():
+            path, ref = line.split(":", 1)
+            target = os.path.normpath(os.path.join(os.path.dirname(path), ref[1:]))
+            if target == "docs" or target.startswith(("docs/", "..")):  # not a module's own docs/ folder
+                top.add(path)
+        readers = ("shared/", "cli/", "helper/", "server/ee/docs_test.go", "tools/", "marketing/tools/brand-assets.mjs")
+        self.assertIn("server/ee/docs_test.go", top, "the search sees a known reader")
+        self.assertEqual(sorted(p for p in top if not p.startswith(readers)), [])
 
 
 class Table(unittest.TestCase):

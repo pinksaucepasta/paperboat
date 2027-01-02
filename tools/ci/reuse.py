@@ -201,6 +201,8 @@ READERS = {
     **dict.fromkeys(("AGENTS.md", "CHANGELOG.md", "CLA.md", "CODE_OF_CONDUCT.md", "CONTRIBUTING.md", "ROADMAP.md", "SECURITY.md", "TRADEMARKS.md",
                      "Makefile", "renovate.json"), ()),
 }
+# The only groups with a test or check that reads docs/ (no go:embed reaches outside its module); skip-audit stays with the modules it audits.
+DOC_READERS = ("shared", "platform-shared", "cli", "platform-cli", "macos-root", "helper", "server", "skip-audit", "policy")
 TEST_WORKFLOW, CIRCLE_WORKFLOW = ".github/workflows/test.yml", ".circleci/continue.yml"
 # The jobs of test.yml that run only these groups; a job not named here is an input of every group.
 GITHUB_JOBS = {"linux": CIRCLE_GROUPS, "skip-audit": ("skip-audit",), "platform": ("platform-shared", "platform-cli"), "s4u": ("s4u",),
@@ -390,6 +392,8 @@ def includes(path, group, read, paths, source):
     area = path.split("/")[0]
     if area not in AREAS and not (area in WEB_ROOT and not read & set(WEB)):
         return area not in WEB_ROOT and read_by(path, group)
+    if area == "docs" and group not in DOC_READERS:
+        return False
     if source is None:
         return area in read or under(path, paths)
     found, packages = source
