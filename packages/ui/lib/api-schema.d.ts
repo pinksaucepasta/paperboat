@@ -12564,6 +12564,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/auth/teams": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Find a company sign-in by email domain
+         * @description For somebody who only knows their work address; only its domain is sent. The team whose company sign-in works now for addresses in the domain. Any other domain gets the same 404 company_sign_in_off. 400 company_domain_invalid.
+         */
+        get: operations["get_v1_auth_teams"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/auth/teams/{team_id}": {
         parameters: {
             query?: never;
@@ -50959,6 +50979,36 @@ export interface operations {
             403: components["responses"]["Error"];
             404: components["responses"]["Error"];
             409: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    get_v1_auth_teams: {
+        parameters: {
+            query: {
+                domain: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Result in a data envelope. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: {
+                            team_id: string;
+                        };
+                    };
+                };
+            };
+            400: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            429: components["responses"]["Error"];
             503: components["responses"]["Error"];
         };
     };

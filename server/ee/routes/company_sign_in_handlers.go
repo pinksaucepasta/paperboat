@@ -37,6 +37,7 @@ var companyRefusals = map[error]refusal{
 	teamidentity.ErrStillRequired:     {409, "company_still_required", "The team requires its company sign-in. Turn Require SSO off first."},
 	teamidentity.ErrOneReviewAtATime:  {409, "company_one_review", "Change Require SSO and private accounts one after the other."},
 	teamidentity.ErrNoCompanyProvider: {404, "company_sign_in_off", "This team has no company sign-in."},
+	teamidentity.ErrNoDomainSignIn:    {404, "company_sign_in_off", "No company sign-in is set up for this address."},
 	teamidentity.ErrSetupLinkEnded:    {410, "setup_link_ended", "This link has expired or was cancelled. Ask whoever sent it to you for a new one."},
 	teamidentity.ErrSetupLinkSoon:     {409, "setup_link_soon", "A setup link was made a moment ago. Wait a minute, then make another one."},
 	teamidentity.ErrSetupNotDone:      {409, "setup_not_done", "Nothing is set up yet. Finish the company sign-in or the directory first."},
@@ -126,6 +127,10 @@ func registerCompanySignIn(mux *http.ServeMux, opts httpapi.Options, s *teamiden
 			writeJSON(w, http.StatusOK, SuccessResponse{Data: out})
 		})
 	}
+	handle("GET /v1/auth/teams", func(_ http.ResponseWriter, r *http.Request, _ string) (any, error) {
+		team, err := s.TeamOfDomain(r.Context(), r.URL.Query().Get("domain"))
+		return map[string]string{"team_id": team}, err
+	})
 	handle("GET /v1/auth/teams/{team_id}", func(_ http.ResponseWriter, r *http.Request, team string) (any, error) {
 		user, err := signedIn(r.Context(), r)
 		if err != nil {

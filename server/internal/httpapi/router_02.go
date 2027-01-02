@@ -447,6 +447,7 @@ func markResendable(next http.Handler) http.Handler {
 var signInRoutes = map[string]bool{
 	"GET /v1/auth/workos/state":        true,
 	"POST /v1/auth/workos/callback":    true,
+	"GET /v1/auth/teams":               true,
 	"POST /v1/auth/device/authorize":   true,
 	"POST /v1/auth/device/cancel":      true,
 	"POST /v1/auth/api-token-sessions": true,

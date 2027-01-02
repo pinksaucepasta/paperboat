@@ -16,6 +16,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/oidclogin"
 	"github.com/pinksaucepasta/paperboat/server/internal/teams"
+	"github.com/pinksaucepasta/paperboat/server/internal/workspacedomain"
 )
 
 // Signing in to a team at its company. The provider's issuer and subject say who somebody is, for this team only. An address
@@ -24,6 +25,7 @@ import (
 // For somebody new the provider has to vouch for the address, and the team's DNS record has to be there right then.
 
 var (
+	ErrNoDomainSignIn    = errors.New("no company sign-in for this domain")
 	ErrNoAccess          = errors.New("you have no access to this team")
 	ErrAccessOff         = errors.New("the company turned this person's access off")
 	ErrWorkOnly          = errors.New("the team only allows work accounts")
@@ -135,6 +137,30 @@ func (s *Service) Entrance(ctx context.Context, team, user, invitation string) (
 		return err
 	})
 	return out, err
+}
+
+// TeamOfDomain is the team where somebody with a work address in the domain can sign in at the company now. Every other domain
+// gets the same answer, so that nobody learns which ones a team has proved.
+func (s *Service) TeamOfDomain(ctx context.Context, raw string) (string, error) {
+	domain, err := workspacedomain.NormalizeHostname(raw)
+	if err != nil {
+		return "", ErrDomain
+	}
+	var team string
+	var proved bool
+	err = s.db.Pool().QueryRow(ctx, `SELECT team_id,source='dns' FROM team_sso_domains WHERE domain=$1`, domain).Scan(&team, &proved)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", ErrNoDomainSignIn
+	}
+	if err != nil {
+		return "", err
+	}
+	organization, err := s.SAMLOrganization(ctx, team)
+	// The team's own provider lets new people in only from a domain with the team's DNS record.
+	if errors.Is(err, ErrNoCompanyProvider) || err == nil && organization == "" && !proved {
+		return "", ErrNoDomainSignIn
+	}
+	return team, err
 }
 
 // StartCompanySignIn sends the browser to the company. user is who is signed in here, for AccountThis only.

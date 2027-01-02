@@ -88025,6 +88025,66 @@
         }
       }
     },
+    "/v1/auth/teams": {
+      "get": {
+        "operationId": "get_v1_auth_teams",
+        "summary": "Find a company sign-in by email domain",
+        "description": "For somebody who only knows their work address; only its domain is sent. The team whose company sign-in works now for addresses in the domain. Any other domain gets the same 404 company_sign_in_off. 400 company_domain_invalid.",
+        "security": [],
+        "parameters": [
+          {
+            "name": "domain",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 253
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Result in a data envelope.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "team_id"
+                      ],
+                      "properties": {
+                        "team_id": {
+                          "type": "string"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
     "/v1/auth/teams/{team_id}": {
       "get": {
         "operationId": "get_v1_auth_teams_team_id",

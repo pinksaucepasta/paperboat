@@ -24,6 +24,8 @@ pb team sso status <team>
 
 Your team has its own sign-in page: `<console address>/login/team/<team>`. Members see one **Sign in with** button.
 
+Someone who doesn't have that link opens `<console address>/login/team` and enters their work email. It leads to the sign-in page of the team that verified the email's domain.
+
 - A new person gets an account only if the address is on a verified domain.
 - Someone who already has an account signs in to it first; the company sign-in is then connected to it.
 - **Join on first sign-in** (off by default) makes people on your verified domains members automatically, which adds a seat.

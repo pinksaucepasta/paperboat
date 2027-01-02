@@ -19,6 +19,7 @@ test("what signed-out visitors need is open", () => {
     "/auth/callback?code=x",
     "/login",
     "/login/failed",
+    "/login/team",
     "/setup",
     "/link",
     "/r/rsh_1",

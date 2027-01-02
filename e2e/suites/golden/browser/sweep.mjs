@@ -71,6 +71,7 @@ export const NOT_SWEPT = {
   "/login/provider/[providerId]": "needs a sign-in provider of a self-hosted server",
   "/login/failed":
     "only a self-hosted server that cannot start a sign-in leads here (console/lib/outage-report.test.ts)",
+  "/login/team": "finds the team of a work address, for somebody signed out (check-company-sign-in)",
   "/login/team/[team]": "needs a team with a company sign-in (check-company-sign-in)",
   "/setup": "the page of a team's setup link, for somebody without an account (check-company-sign-in)",
   "/login/team/[team]/callback": "the way back from a team's company (check-company-sign-in)",

@@ -12,6 +12,7 @@ import {
   entranceQuery,
   setupPage,
   startCompany,
+  teamOfEmail,
   testedFromSetup,
   type CompanySignIn,
   type Entrance,
@@ -22,8 +23,52 @@ import { AccountFirst } from "@/components/accounts/account-first"
 import { AccountCard } from "@/components/accounts/parts"
 import { Button } from "@/components/button"
 import { Failed } from "@/components/error-reference"
+import { TextField } from "@/components/fields"
 import { ProviderReturnCard, useProviderReturn } from "@/components/sign-in-links"
 import { Skeleton } from "@/components/ui/skeleton"
+
+/** /login/team: a work address leads to its team's page. */
+export function FindTeamSignIn() {
+  const after = safeReturnPath(useSearchParams().get("return_to"))
+  const [email, setEmail] = useState("")
+  const find = useMutation({
+    mutationFn: () => teamOfEmail(email),
+    onSuccess: ({ team_id }) => window.location.assign(teamSignInPath(team_id, after)),
+  })
+  return (
+    <AccountCard title="Company sign-in">
+      <form
+        className="flex flex-col gap-4"
+        onSubmit={(event) => {
+          event.preventDefault()
+          find.mutate()
+        }}
+      >
+        <TextField
+          label="Work email"
+          type="email"
+          autoComplete="email"
+          required
+          autoFocus
+          value={email}
+          onChange={setEmail}
+        />
+        <Failed error={find.error} />
+        <Button type="submit" size="lg" disabled={find.isPending}>
+          Continue
+        </Button>
+        <Button
+          size="lg"
+          variant="outline"
+          nativeButton={false}
+          render={<a href={`/auth/sign-in${after ? `?return_to=${encodeURIComponent(after)}` : ""}`} />}
+        >
+          Sign in another way
+        </Button>
+      </form>
+    </AccountCard>
+  )
+}
 
 /** /login/team/<team>: one button to the company, after showing which account is open in this browser. */
 export function TeamSignIn() {

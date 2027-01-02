@@ -22,6 +22,12 @@ export const entranceQuery = (team: string, invitation?: string) =>
     staleTime: 0,
   })
 
+/** The team whose company signs in people with this work address. Only the address's domain leaves the page. */
+export const teamOfEmail = (email: string) =>
+  api<Data<"/v1/auth/teams">>(
+    `auth/teams?${new URLSearchParams({ domain: email.slice(email.lastIndexOf("@") + 1).trim() })}`,
+  )
+
 const afterKey = (team: string) => `pb-after-company:${team}`
 
 /** Where the person was headed when they opened the team's link. */

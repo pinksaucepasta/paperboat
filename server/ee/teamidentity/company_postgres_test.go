@@ -1179,6 +1179,45 @@ func TestPostgresEntranceAfterTheSignIn(t *testing.T) {
 	}
 }
 
+// A work address finds the team only while its company sign-in works; every other domain gets one answer.
+func TestPostgresAWorkAddressFindsItsTeam(t *testing.T) {
+	c := newCompany(t)
+	none := func(what, domain string) {
+		t.Helper()
+		team, err := c.TeamOfDomain(c.ctx, domain)
+		if c.refused(what, ErrNoDomainSignIn, err); team != "" {
+			t.Fatalf("%s: gives away %q", what, team)
+		}
+	}
+	found := func(what, domain string) {
+		t.Helper()
+		if team, err := c.TeamOfDomain(c.ctx, domain); err != nil || team != c.team {
+			t.Fatalf("%s: %q %v, want %s", what, team, err, c.team)
+		}
+	}
+	none("unknown", c.domain)
+	c.live()
+	found("OpenID Connect", c.domain)
+	found("mixed case", strings.ToUpper(c.domain))
+	for _, wrong := range []string{"", "acme", "ana@" + c.domain, "192.0.2.1", "a b.test", strings.Repeat("a.", 130) + "test"} {
+		_, err := c.TeamOfDomain(c.ctx, wrong)
+		c.refused("invalid "+wrong, ErrDomain, err)
+	}
+	c.exec(`UPDATE paperboat.team_sso_domains SET source='workos' WHERE team_id=$1`, c.team)
+	none("the team's own provider without the DNS record", c.domain)
+
+	c.exec(`UPDATE paperboat.team_oidc_providers SET live=false WHERE team_id=$1`, c.team)
+	none("a provider that waits for its test", c.domain)
+	c.exec(`INSERT INTO paperboat.team_identity_state(team_id,connections) VALUES($1,'[{"id":"conn_1","state":"active"}]') ON CONFLICT (team_id) DO UPDATE SET connections=EXCLUDED.connections`, c.team)
+	none("SAML without an organization to go to", c.domain)
+	c.exec(`UPDATE paperboat.teams SET workos_organization_id=$2 WHERE team_id=$1`, c.team, "org_saml_"+c.x)
+	found("SAML", c.domain)
+	c.exec(`UPDATE paperboat.team_sso_domains SET source='dns' WHERE team_id=$1`, c.team)
+	found("SAML with the team's DNS record", c.domain)
+	c.exec(`UPDATE paperboat.team_identity_state SET connections='[{"id":"conn_1","state":"inactive"}]' WHERE team_id=$1`, c.team)
+	none("SAML turned off", c.domain)
+}
+
 // A SAML connection is set up, replaced or removed at WorkOS: the owner hears of each once, with who last opened its setup page.
 func TestPostgresSAMLConnectionNotices(t *testing.T) {
 	c := newCompany(t)
