@@ -11,6 +11,9 @@ parameters:
   options:
     type: string
     default: "" # its settings, e.g. RUN='^TestX$' PACKAGES='./a ./b' (tools/ci/options.py)
+  nightly:
+    type: string
+    default: "" # read by config.yml
   skip_code:
     type: boolean
     default: false # from the setup config: tools/ci/changes.py found only skippable paths

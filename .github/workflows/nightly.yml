@@ -1,8 +1,9 @@
 name: Nightly
 
 # Checks too slow for every push (tools/ci/nightly.sh): every fuzz target for a
-# bounded time, and the Docker network-fault topology tests. Also every macOS and Windows test again (test.yml), to find
-# tests that fail only sometimes. A failure fails its job. Nothing here runs on a push.
+# bounded time, and the Docker network-fault topology tests. Also every test again, to find tests that fail only
+# sometimes: macOS and Windows through test.yml, Linux through a schedule in CircleCI (parameter nightly) at 01:20 UTC, whose
+# result the linux job reads. A failure fails its job. Nothing here runs on a push.
 
 on:
   schedule:
@@ -32,10 +33,24 @@ jobs:
     with:
       nightly: true
 
+  linux:
+    name: Linux tests
+    runs-on: ${{ vars.RUNNER_LINUX || 'ubuntu-24.04' }}
+    timeout-minutes: 100
+    permissions:
+      contents: read
+      statuses: read
+      checks: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 tools/ci/gate.py --repo "$GITHUB_REPOSITORY" --sha "$GITHUB_SHA" --timeout 5400
+
   # An issue for each test that failed and passed on retry.
   flaky:
     name: Flaky tests
-    needs: tests
+    needs: [tests, linux]
     if: ${{ always() && github.ref == 'refs/heads/main' }}
     runs-on: ${{ vars.RUNNER_LINUX || 'ubuntu-24.04' }}
     timeout-minutes: 10
@@ -43,13 +58,14 @@ jobs:
       contents: read
       issues: write
       actions: read
+      statuses: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - env:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh run download "$GITHUB_RUN_ID" --pattern 'flaky-*' --dir flaky || echo "no flaky test"
-          python3 tools/ci/flaky_issues.py --repo "$GITHUB_REPOSITORY" --dir flaky
+          python3 tools/ci/flaky_issues.py --repo "$GITHUB_REPOSITORY" --sha "$GITHUB_SHA" --dir flaky
 
   fuzz:
     name: Fuzz targets
@@ -114,6 +130,7 @@ jobs:
     if: ${{ !cancelled() && github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'schedule') }}
     needs:
       - tests
+      - linux
       - fuzz
       - topology
       - vulncheck
