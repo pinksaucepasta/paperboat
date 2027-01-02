@@ -18,8 +18,16 @@ runs:
       with: {packages: 'ndk;28.2.13676358 cmake;3.22.1 platform-tools'}
     - uses: mlugg/setup-zig@d1434d08867e3ee9daa34448df10607b98908d29 # v2.2.1
       with: {version: '0.17.0'}
-    - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2.24.0
-      with: {channel: stable, flutter-version: 3.50.3}
+    - name: Flutter 3.50.3
+      shell: bash
+      run: | # the official archive; version and checksum from flutter_infra_release/releases/releases_linux.json
+        archive=$RUNNER_TEMP/flutter.tar.xz
+        curl -fsSL --retry 3 --retry-all-errors -o "$archive" \
+          https://storage.googleapis.com/flutter_infra_release/releases/stable/linux/flutter_linux_3.50.3-stable.tar.xz
+        echo "2e33e549e2dc61593bad95296ca55da2bae072c2d84e9c010d80a982037364ce  $archive" | sha256sum -c -
+        tar -xJf "$archive" -C "$RUNNER_TEMP" && rm "$archive"
+        echo "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
+        echo "$HOME/.pub-cache/bin" >> "$GITHUB_PATH"
     - name: Point ANDROID_NDK_HOME at the pinned NDK
       shell: bash
       run: echo "ANDROID_NDK_HOME=${ANDROID_HOME}/ndk/28.2.13676358" >> "$GITHUB_ENV"
