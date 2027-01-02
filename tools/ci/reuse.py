@@ -35,7 +35,7 @@ AREAS = GO + WEB + ("app", "docs")  # the directories only some groups read
 WEB_ROOT = ("package.json", "bun.lock", "turbo.json")  # the workspace's own files: read by the groups that read one of WEB
 # What a module reads besides its go.mod dependencies (derived below): an area (the drain machine is built from cli, the server tests run
 # a built pbh, the console builds its WASM from cli) or one path of another area (the OpenAPI document, the helper's installer script).
-EXTRA = {"shared": ("docs/site/reference",), "cli": ("server/docs", "server/internal/mint/mint.go", "helper/deploy", "docs/site", "app/lib/core/channel_core.dart", "app/android/app/src/main/kotlin"), "edge": ("cli",), "server": ("helper", "cli/internal/api", "edge/internal/control"),
+EXTRA = {"shared": ("docs/site/reference", "docs/site/self-hosting"), "cli": ("server/docs", "server/internal/mint/mint.go", "helper/deploy", "docs/site", "app/lib/core/channel_core.dart", "app/android/app/src/main/kotlin"), "edge": ("cli",), "helper": ("docs/site/self-hosting",), "server": ("helper", "cli/internal/api", "edge/internal/control", "docs/site/self-hosting"),
          "console": ("cli", "server/docs", "packages", "app/android/app/src/main/assets/fonts/JetBrainsMono-Regular.ttf"),
          "admin": ("packages", "server/docs", "server/internal/httpapi/operator_handlers.go", "server/internal/operatoractions",
                    "console/tools/passkeys-stub.mjs")}
