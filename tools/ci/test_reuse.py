@@ -1,6 +1,6 @@
 """reuse.py: a job group is reused only while its inputs are unchanged.
 Run: python3 tools/ci/test_reuse.py"""
-import json, os, re, subprocess, sys, tempfile, unittest
+import ast, json, os, re, subprocess, sys, tempfile, unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -180,8 +180,9 @@ READ_BY_A_TEST = {
     "shared": ("server/internal/unused/x.go",), "platform-shared": ("relay/cmd/paperboat-relay/main.go",),
     "cli": ("shared/peernetwork/x.go", "server/internal/mint/mint.go"), "macos-root": ("cli/internal/unused/x.go",),
     "server": ("cli/cmd/pb/team_machine_command.go", "shared/unused/a_test.go", "marketing/src/pages/legal/privacy.astro",
-               "admin/app/(panel)/errors/[reference]/page.tsx", "newfolder/x"),
-    "console": ("admin/lib/x.ts",), "admin": ("console/components/new.tsx",), "app": ("brand/styles/brand.css",),
+               "admin/app/(panel)/errors/[reference]/page.tsx", "cli/upstream/license-exceptions.json", "newfolder/x"),
+    "console": ("admin/lib/x.ts",), "admin": ("console/components/new.tsx", "console/patches/x.patch"), "app": ("brand/styles/brand.css",),
+    "scim": ("cli/go.mod", "relay/go.sum"),
 }
 
 
@@ -339,6 +340,17 @@ class Closure(unittest.TestCase):
                 with self.subTest(module=module, target=target):
                     self.assertTrue(listed, "go list found nothing")
                     self.assertEqual(sorted(f for f in listed if f.endswith(".go") and f not in found), [])
+
+
+class OldPython(unittest.TestCase):
+    def test_reuse_uses_nothing_python_3_8_lacks(self):
+        """CircleCI's setup image plans the run with Python 3.8."""
+        source = Path(reuse.__file__).read_text()
+        module = ast.parse(source, feature_version=(3, 8))
+        unions = [n.lineno for n in ast.walk(module) if isinstance(n, ast.BinOp) and isinstance(n.op, ast.BitOr)
+                  and any(isinstance(side, (ast.Dict, ast.DictComp)) for side in (n.left, n.right))]
+        self.assertEqual(unions, [], "dict | dict")
+        self.assertEqual([n.attr for n in ast.walk(module) if isinstance(n, ast.Attribute) and n.attr in ("removeprefix", "removesuffix")], [])
 
 
 class Table(unittest.TestCase):

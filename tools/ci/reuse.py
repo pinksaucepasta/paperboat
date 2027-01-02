@@ -115,7 +115,8 @@ def shards(name, count):
 
 
 # A group that proves one part against programs of others: its whole input, with the packages that part is built from.
-ONLY = {"scim": ("server/ee/teamidentity", "server/ee/settings", "server/internal", "shared", "server/go.mod", "server/go.sum", "go.work", "go.work.sum", ".go-version",
+ONLY = {"scim": ("server/ee/teamidentity", "server/ee/settings", "server/internal",
+                 *(f"{m}/go.{end}" for m in GO if m not in ("shared", "server") for end in ("mod", "sum")), "shared", "server/go.mod", "server/go.sum", "go.work", "go.work.sum", ".go-version",
                  ".gitattributes", "tools/ci/job.sh", "tools/ci/options.py", "tools/ci/testwrapper.py", "tools/ci/gotest_json.py", "tools/dev/go-ensure.sh")}
 # The member manifests `bun install --frozen-lockfile` and the console and admin images read of the workspace.
 MEMBERS = tuple(f"{member}/package.json" for member in ("admin", "brand", "console", "marketing", "packages/ui", "status"))
@@ -129,10 +130,11 @@ GROUPS = {
     "helper": (("helper", "relay/deploy", "edge/deploy", "cli/tools/sign-release-assets.sh"), shards("helper", 4)),
     "helper-two": (("helper", "console", *MEMBERS), ["helper-shard-5"]),  # its own group: it alone builds the console image
     "server": (("server", "app/tools", "app/android/release-cert.sha256", "cli/tools", "relay/deploy", "edge/deploy", "console/deploy", "admin/deploy",
-                "marketing/src/pages/legal/privacy.astro", "admin/app/(panel)/errors/[reference]/page.tsx"), ["server-lint", *shards("server", 4)]),
+                "marketing/src/pages/legal/privacy.astro", "admin/app/(panel)/errors/[reference]/page.tsx",
+                "cli/upstream/license-exceptions.json"), ["server-lint", *shards("server", 4)]),
     "scim": ((), ["scim"]),  # ONLY
     "console": (("console", *MEMBERS), shards("console", 4)),
-    "admin": (("admin", *MEMBERS), ["admin"]),
+    "admin": (("admin", "console/patches", *MEMBERS), ["admin"]),  # bun install at the root
     "core-web": (("server", "shared", "console", "admin", *MEMBERS), ["core-web"]),
     "smoke": (("cli", "shared"), ["smoke"]),  # test_ssh_mac_rows.py reads cli/cmd/pb/ssh_command.go, test_winhost.py shared/policy/schema.json
     "policy": (AREAS, ["policy"]),  # reads the whole repository: domains, doc links, migration numbers
@@ -256,7 +258,7 @@ def circle_jobs_of(text, group):
             continue
         key = re.match(r"( {0}| {2}| {4})([A-Za-z0-9_.-]+):", line)
         if key:
-            path = {depth: name for depth, name in path.items() if depth < len(key[1])} | {len(key[1]): key[2]}
+            path = {**{depth: name for depth, name in path.items() if depth < len(key[1])}, len(key[1]): key[2]}
         if path == {0: "workflows", 2: "test", 4: "jobs"} and not key:
             if line.startswith("      - "):
                 flush()
@@ -495,7 +497,7 @@ def green_groups(states):
 
 def record(repo, sha, run_id, keys, fetch=gate.gh, run=git):
     """Record the groups that are fully green on `sha` under the keys the jobs looked up (a group without a key is not recorded)."""
-    states = {name.removeprefix(gate.PREFIX + ": "): v for name, v in gate.circle_jobs(repo, sha, fetch).items()}
+    states = {re.sub("^" + re.escape(gate.PREFIX + ": "), "", name): v for name, v in gate.circle_jobs(repo, sha, fetch).items()}
     jobs = [j for page in gate.pages(fetch(f"repos/{repo}/actions/runs/{run_id}/jobs?per_page=100")) for j in page.get("jobs", [])]
     states.update({j["name"]: j.get("conclusion") for j in jobs if j.get("conclusion") != "skipped"})  # skipped here may be green on CircleCI
     recorded, failed = [], []
