@@ -3,12 +3,13 @@
 `gate` job, passed. Run by the `CI` job of .github/workflows/test.yml after the macOS and Windows jobs, so one check means "every Linux job and every
 macOS and Windows job of this commit is green".
 
-  tools/ci/gate.py --repo OWNER/NAME --sha SHA [--timeout SECONDS] [--start-wait SECONDS] [--inherit SHA]
+  tools/ci/gate.py --repo OWNER/NAME --sha SHA [--timeout SECONDS] [--start-wait SECONDS] [--inherit SHA] [--since TIME]
 
 CircleCI reports each job to GitHub as a commit status or a check run named `ci/circleci: <job>` (read with `gh api`, the GH_TOKEN of the
 job). Every job is waited for, so one run reports every failure; the exit status is 1 on a failure, on a gate that never ran and on a timeout.
 No job reported within --start-wait (default 600) means CircleCI did not start for this commit, which is a failure too.
---inherit names the earlier commit whose code this one has unchanged (tools/ci/changes.py): its test.yml push run must also have passed."""
+--inherit names the earlier commit whose code this one has unchanged (tools/ci/changes.py): its test.yml push run must also have passed.
+--since (2027-01-02T01:15:00Z) ignores what CircleCI reported earlier: the nightly run repeats the jobs of a commit that are green already."""
 import argparse, json, subprocess, sys, time
 
 PREFIX = "ci/circleci"
@@ -33,15 +34,17 @@ def pages(text):
         docs.append(doc)
 
 
-def circle_jobs(repo, sha, fetch=gh):
-    """{job name: 'pending' | 'success' | 'failure'} of the CircleCI jobs reported for the commit, from statuses and check runs."""
+def circle_jobs(repo, sha, fetch=gh, since=""):
+    """{job name: 'pending' | 'success' | 'failure'} of the CircleCI jobs reported for the commit since then, from statuses and check runs."""
     jobs = {}
     for page in pages(fetch(f"repos/{repo}/commits/{sha}/status?per_page=100")):
         for s in page.get("statuses", []):
-            if s.get("context", "").startswith(PREFIX):
+            if s.get("context", "").startswith(PREFIX) and s.get("updated_at", "") >= since:
                 jobs[s["context"]] = {"success": "success", "pending": "pending"}.get(s.get("state"), "failure")
     for page in pages(fetch(f"repos/{repo}/commits/{sha}/check-runs?per_page=100")):
         for run in page.get("check_runs", []):
+            if (run.get("started_at") or "") < since:
+                continue
             if run.get("name", "").startswith(PREFIX) or (run.get("app") or {}).get("slug") == "circleci":
                 done = run.get("status") == "completed"
                 jobs[run["name"]] = ("success" if run.get("conclusion") in ("success", "neutral", "skipped") else "failure") if done else "pending"
@@ -92,6 +95,7 @@ def main(argv=None, fetch=gh, now=time.monotonic, sleep=time.sleep):
     parser.add_argument("--start-wait", type=int, default=600)
     parser.add_argument("--interval", type=int, default=60)
     parser.add_argument("--inherit")
+    parser.add_argument("--since", default="")
     args = parser.parse_args(argv)
     if args.main_ci_state:
         print(main_ci_state(args.repo, args.sha, fetch))
@@ -100,7 +104,7 @@ def main(argv=None, fetch=gh, now=time.monotonic, sleep=time.sleep):
     while True:
         waited = now() - begin
         try:
-            done, ok, message = verdict(circle_jobs(args.repo, args.sha, fetch), waited, args.start_wait)
+            done, ok, message = verdict(circle_jobs(args.repo, args.sha, fetch, args.since), waited, args.start_wait)
             if args.inherit:  # both are waited for, so one run reports every failure
                 run_done, run_ok, run_message = run_verdict(args.repo, args.inherit, fetch)
                 done, ok, message = done and run_done, ok and run_ok, f"{message}; {run_message}"

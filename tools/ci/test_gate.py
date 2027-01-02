@@ -47,6 +47,15 @@ class Gate(unittest.TestCase):
     def test_no_circleci_job_at_all_fails_after_the_start_wait(self):
         self.assertEqual(self.run_gate([api(statuses=[("something else", "success")])], timeout=3600, start_wait=120), 1)
 
+    def test_since_ignores_what_was_reported_before(self):
+        def fetch(path):
+            if "/status" in path:
+                return json.dumps({"statuses": [{"context": f"ci/circleci: {n}", "state": "success", "updated_at": at} for n, at in
+                                                (("day", "2027-01-01T18:00:00Z"), ("night", "2027-01-02T01:30:00Z"))]})
+            return json.dumps({"check_runs": [{"name": "ci/circleci: old", "status": "completed", "conclusion": "success", "started_at": "2027-01-01T18:00:00Z"}]})
+        self.assertEqual(gate.circle_jobs("o/r", "abc", fetch, "2027-01-02T01:15:00Z"), {"ci/circleci: night": "success"})
+        self.assertEqual(len(gate.circle_jobs("o/r", "abc", fetch)), 3)
+
     def test_a_failing_api_is_retried(self):
         def broken(path):
             raise OSError("rate limited")

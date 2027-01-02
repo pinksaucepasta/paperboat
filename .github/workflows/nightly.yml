@@ -45,7 +45,11 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - env:
           GH_TOKEN: ${{ github.token }}
-        run: python3 tools/ci/gate.py --repo "$GITHUB_REPOSITORY" --sha "$GITHUB_SHA" --timeout 5400
+          SCHEDULED: ${{ github.event_name == 'schedule' }}
+        # Only what CircleCI reported since its schedule started counts; started by hand, the newest result.
+        run: |
+          [ "$SCHEDULED" = false ] || set -- --since "$(date -u +%FT01:15:00Z)"
+          python3 tools/ci/gate.py --repo "$GITHUB_REPOSITORY" --sha "$GITHUB_SHA" --timeout 5400 "$@"
 
   # An issue for each test that failed and passed on retry.
   flaky:
