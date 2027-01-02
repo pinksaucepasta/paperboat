@@ -19,6 +19,8 @@ diagnose() {
 }
 trap 'rc=$?; [ $rc -eq 0 ] || diagnose; docker rm -fv machine-b pb-test-postgres pb-test-registry >/dev/null 2>&1 || true; exit $rc' EXIT
 
+[ -z "${GITHUB_ACTIONS:-}" ] || sudo systemctl stop egress-outbound-proxy 2>/dev/null || true # as in test-one-machine.sh
+
 step "build pbh, the server and the console"
 (cd "$root/server" && CGO_ENABLED=0 go build -trimpath -ldflags "-X github.com/pinksaucepasta/paperboat/shared/buildinfo.Version=$version -X github.com/pinksaucepasta/paperboat/server/internal/config.DefaultReleaseBaseURL=https://get.example.test" -o "$work/server/paperboat-server" ./cmd/paperboat-server)
 (cd "$root/helper" && CGO_ENABLED=0 go build -trimpath -ldflags "-X github.com/pinksaucepasta/paperboat/shared/buildinfo.Version=$version" -o "$work/pbh" ./cmd/pbh)

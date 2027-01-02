@@ -36,6 +36,9 @@ answers() { # over HTTPS on this machine's port 443, with the certificate checke
   sudo curl -fsS --max-time 10 --cacert "$ca" --resolve "api.$domain:443:127.0.0.1" "https://api.$domain/healthz" >/dev/null
 }
 
+# Some of GitHub's machines come with a program of their own on port 443, which the proxy of the installation needs.
+[ -z "${GITHUB_ACTIONS:-}" ] || sudo systemctl stop egress-outbound-proxy 2>/dev/null || true
+
 step "a stand-in for Let's Encrypt, which only takes proof over DNS"
 here=$(hostname -I | cut -d' ' -f1) acme=acme-v02.api.letsencrypt.org
 printf '{\n\tskip_install_trust\n}\n%s {\n\ttls internal\n\troute {\n\t\trewrite /directory /acme/local/directory\n\t\tacme_server {\n\t\t\tchallenges dns-01\n\t\t\tresolvers %s:53\n\t\t}\n\t}\n}\n' "$acme" "$here" >"$work/ca.conf"
