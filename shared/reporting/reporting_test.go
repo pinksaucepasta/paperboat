@@ -322,8 +322,7 @@ func TestCaptureFailureKeepsSafeMetadataWhenSentryIsDisabled(t *testing.T) {
 	}
 }
 
-// A panic marker declared in another package cannot satisfy the unexported processPanic interface, which
-// is why relay and pbh must report reporting.PanicFailure to be classified as a process panic.
+// Only PanicFailure itself is classified as a process panic, so relay and pbh must report that type.
 func TestPanicFailureProjectsAsProcessPanic(t *testing.T) {
 	const reference = "support_01234567-89ab-4def-8123-456789abcdef"
 	fault := projectFault("paperboat-relay", failureDefinitions["process_panic"], reference, PanicFailure{})

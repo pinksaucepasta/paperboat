@@ -59,6 +59,11 @@ func TestProbeFailureKeepsCausePrivateAndCorrelated(t *testing.T) {
 	}
 }
 
+type referencedFailure struct{ reference string }
+
+func (referencedFailure) Error() string                        { return "descriptor refused" }
+func (e referencedFailure) DiagnosticSupportReference() string { return e.reference }
+
 // A failure the server recorded under its reference reaches pb with that reference, and the daemon reports it under
 // the same one, though pb's own request reference differs: one failure, one reference.
 func TestProbeFailurePassesOnTheServersReference(t *testing.T) {
@@ -78,7 +83,7 @@ func TestProbeFailurePassesOnTheServersReference(t *testing.T) {
 	restore := errorreport.InstallFaultObserver(func(_ context.Context, fault errorreport.Fault) { faults = append(faults, fault) })
 	defer restore()
 	response := httptest.NewRecorder()
-	(&Server{config: ServerConfig{PeerProbes: failingProbe{supportref.WrapError(errors.New("descriptor refused"), server)}}}).peerProbe(response, input, localRequestID(), Peer{})
+	(&Server{config: ServerConfig{PeerProbes: failingProbe{referencedFailure{server}}}}).peerProbe(response, input, localRequestID(), Peer{})
 	remote, ok := decodeRemoteErrorReader(response.Code, response.Body).(*RemoteError)
 	if !ok || remote.SupportReference != server || supportref.FromError(remote) != server {
 		t.Fatalf("remote error %#v, want the server's reference %q", remote, server)

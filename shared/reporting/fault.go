@@ -676,5 +676,3 @@ func writeLocalFault(fault Fault) {
 	}
 	localLogger.LogAttrs(context.Background(), level, fault.Name, attrs...)
 }
-
-func (PanicFailure) processPanic() {}

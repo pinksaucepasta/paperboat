@@ -25,21 +25,6 @@ func TestReferenceAndContext(t *testing.T) {
 	}
 }
 
-func TestWrapErrorCarriesReference(t *testing.T) {
-	base := errors.New("origin refused")
-	ref := New()
-	wrapped := WrapError(base, ref)
-	if !errors.Is(wrapped, base) || FromError(wrapped) != ref || !strings.Contains(wrapped.Error(), ref) {
-		t.Fatalf("wrapped = %v", wrapped)
-	}
-	if WrapError(wrapped, New()) != wrapped {
-		t.Fatal("a second reference replaced the first")
-	}
-	if WrapError(base, "<junk>") != base || WrapError(nil, ref) != nil || FromError(base) != "" {
-		t.Fatal("invalid input changed the error")
-	}
-}
-
 type carried struct {
 	reference string
 	err       error

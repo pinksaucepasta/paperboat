@@ -155,7 +155,7 @@ func nodeCause(err error, extra []NodeClassifier) (string, int, int) {
 			return cause, errno, rank
 		}
 	}
-	if _, ok := err.(interface{ processPanic() }); ok {
+	if _, ok := err.(PanicFailure); ok {
 		return "process_panic", 0, 95
 	}
 	if sameError(err, context.Canceled) {

@@ -4,7 +4,6 @@ package supportref
 
 import (
 	"context"
-	"errors"
 	"net/http"
 
 	"github.com/google/uuid"
@@ -48,38 +47,9 @@ func FromContext(ctx context.Context) string {
 	return ""
 }
 
-// referencedError is an error that names the request it happened in.
-type referencedError struct {
-	err       error
-	reference string
-}
-
-func (e *referencedError) Error() string {
-	return e.err.Error() + " (support reference " + e.reference + ")"
-}
-
-func (e *referencedError) Unwrap() error { return e.err }
-
-// DiagnosticSupportReference makes the reference WrapError put in err's chain readable by FromError.
-func (e *referencedError) DiagnosticSupportReference() string { return e.reference }
-
 // Carrier is an error that carries the support reference its producer recorded it under (a server's refusal, a
 // daemon's answer). Every client reads it through FromError, so the reference shown, sent and stored is that one.
 type Carrier interface{ DiagnosticSupportReference() string }
-
-// WrapError names reference in err, so the line or report that records it
-// carries the request's reference. A nil error or an invalid reference
-// returns err unchanged.
-func WrapError(err error, reference string) error {
-	if err == nil || !Valid(reference) {
-		return err
-	}
-	var existing *referencedError
-	if errors.As(err, &existing) {
-		return err
-	}
-	return &referencedError{err: err, reference: reference}
-}
 
 // FromError is the first valid reference a Carrier in err's chain names, joined errors included, or "". It visits at
 // most sixteen errors, so a cyclic chain ends (errors.As would loop forever).

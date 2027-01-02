@@ -23,7 +23,7 @@ server) deadcode_packages='./cmd/... ./ee/... ./internal/... ./tools/...'; targe
 edge) deadcode_packages='./cmd/... ./internal/... ./tools/...'; targets=linux/amd64 ;;
 relay) deadcode_packages='./cmd/... ./internal/... ./tools/...'; targets=linux/amd64 ;;
 helper) deadcode_packages='./cmd/... ./internal/...'; targets=linux/amd64 ;;
-shared) deadcode_packages= ;; # a library: every exported function is a root for the other modules
+shared) deadcode_packages= ;; # a library: verify-unused-shared.sh looks at it from every module
 *) echo "static analysis: no deadcode roots defined for $module" >&2; exit 64 ;;
 esac
 
