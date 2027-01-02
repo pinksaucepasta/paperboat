@@ -44,6 +44,9 @@ func PartsDomain(apiHost, domain string) string {
 // domain where the names of Paperboat's own nodes go (PartsDomain, which takes domain). Both maps are by setting; an empty name is none.
 func CheckNames(domain string, parts, domains map[string]string) error {
 	settings := slices.Sorted(maps.Keys(parts))
+	if i := slices.Index(settings, APIAddress); i > 0 { // first: the names of the others may follow from it
+		settings = slices.Insert(slices.Delete(settings, i, i+1), 0, APIAddress)
+	}
 	for i, setting := range settings {
 		host := parts[setting]
 		if host == "" {

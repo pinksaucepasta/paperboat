@@ -198,7 +198,7 @@ VALUES($1,$2,1,'test',now(),1,$3::jsonb,'[{"id":"r1"}]','verified',now(),now()) 
 	machine(first, "10.0.0.5", "node", "server")
 	sync("no console", []string{})
 	// The download name of the installation official images come from is at the server's machine.
-	n.ReleaseName = "get-" + f.stamp + ".example.test"
+	n.PartNames[installation.Server], n.ReleaseName = "api-"+f.stamp+".example.test", "get-"+f.stamp+".example.test"
 	if err := n.Sync(t.Context()); err != nil {
 		t.Fatal(err)
 	}
