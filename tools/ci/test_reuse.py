@@ -26,117 +26,143 @@ def commit(repo, files):
     return sh("git", "rev-parse", "HEAD", cwd=repo).strip()
 
 
+# group -> (a change that runs it again, a change that does not). A path ending in "_test.go" or ".go" is a Go file of that package.
+CASES = {
+    "shared": ("shared/lib/a_test.go", "cli/internal/unused/x.go"),
+    "cli": ("cli/internal/unused/x.go", "shared/unused/x.go"),
+    "relay": ("shared/lib/lib.go", "shared/unused/x.go"),
+    "edge": ("cli/internal/browserterminal/a_test.go", "cli/internal/unused/x.go"),
+    "helper": ("edge/cmd/paperboat-edge/new.go", "server/internal/unused/x.go"),
+    "helper-two": ("console/file.txt", "relay/cmd/paperboat-relay/new.go"),
+    "server": ("helper/internal/other/x.go", "cli/internal/unused/x.go"),
+    "scim": ("server/ee/teamidentity/x.go", "server/ee/routes/x.go"),
+    "console": ("shared/notices/gen/new.go", "cli/internal/unused/x.go"),
+    "admin": ("server/internal/operatoractions/x.go", "shared/lib/lib.go"),
+    "core-web": ("server/cmd/paperboat-server/new.go", "server/internal/unused/x.go"),
+    "smoke": ("cli/cmd/pb/ssh_command.go", "tools/release/x.py"),
+    "policy": ("marketing/file.txt", None),
+    "e2e": ("helper/internal/selfhost/a_test.go", "cli/cmd/pb/a_test.go"),
+    "e2e-multi": ("cli/cmd/pb/new.go", "edge/internal/unused/x.go"),
+    "skip-audit": ("relay/a_test.go", "e2e/checks/x.py"),
+    "platform-shared": ("cli/tools/win-test-exec/elevated_tests.txt", "cli/internal/unused/x.go"),
+    "platform-cli": ("README.md", "shared/unused/x.go"),
+    "s4u": ("cli/internal/hostruntimecmd/a_test.go", "cli/internal/unused/x.go"),
+    "macos-root": ("cli/internal/localapi/a_test.go", "tools/release/x.py"),
+    "package": ("cli/cmd/pb-tray/new.go", "cli/cmd/pb/a_test.go"),
+    "app": ("cli/appcore/a_test.go", "cli/internal/unused/x.go"),
+}
+
+
+def committed(path):
+    return subprocess.run(["git", "show", f"HEAD:{path}"], cwd=ROOT, capture_output=True, text=True, check=True).stdout
+
+
+def tree():
+    """A tiny repository shaped like this one: a Go package at every root of SOURCES, the real go.mod and workflow files."""
+    go = lambda *imports: "package p\n\nimport (\n" + "".join(f'\t_ "{reuse.MODULE_PREFIX}{i}"\n' for i in imports) + ")\n"
+    files = {f"{a}/file.txt": "1" for a in reuse.AREAS} | {"go.work": "1", "package.json": "1", "bun.lock": "1", "turbo.json": "1", "README.md": "1",
+                                                          "server/docs/openapi.json": "1", "helper/deploy/install.sh": "1", "e2e/checks/x.py": "1"}
+    roots = {r for tests, builds, _ in reuse.SOURCES.values() for r in (*tests, *builds)} | {f"cli/{p}" for p in re.findall(
+        r"\./((?:internal|cmd)/[\w/-]+)", committed(reuse.ROOT_TESTS))} | set(reuse.SOURCES["smoke"][2] and ())
+    for root in roots:
+        files[f"{root}/main.go"] = go("shared/lib", "shared/redact")
+    files |= {f"{d}/a_test.go": go() for d in (*roots, "shared/lib", "relay", "edge", "server")}
+    files |= {"shared/lib/lib.go": go(), "shared/unused/x.go": go(), "cli/internal/unused/x.go": go(), "server/internal/unused/x.go": go(),
+              "edge/internal/unused/x.go": go(), "cli/cmd/pb/ssh_command.go": go(), "shared/redact/redact.go": go(), "shared/redact/errorwords.txt": "1",
+              reuse.ROOT_TESTS: committed(reuse.ROOT_TESTS)}
+    files |= {f"{m}/go.mod": committed(f"{m}/go.mod") for m in GO_MODULES}
+    files |= {path: committed(path) for path in reuse.SLICES}
+    return files
+
+
 class Keys(unittest.TestCase):
-    """Which groups a change reruns, on a tree shaped like this repository (the real go.mod files give the module graph)."""
+    """Which groups a change runs again."""
 
-    def setUp(self):
-        self.dir = tempfile.TemporaryDirectory()
-        self.addCleanup(self.dir.cleanup)
-        sh("git", "init", "-q", cwd=self.dir.name)
-        files = {f"{a}/file.txt": "1" for a in reuse.AREAS} | {"tools/x.sh": "1", "go.work": "1", "package.json": "1", "bun.lock": "1", "turbo.json": "1",
-                                                                   "server/docs/openapi.json": "1", "helper/deploy/install.sh": "1",
-                                                                   "server/internal/httpapi/operator_handlers.go": "1"} | {f"{d}/a_test.go": "1" for d in (
-            "cli/cmd/pb", "cli/internal/browserterminal", "shared", "relay", "helper/internal/selfhost", "server", "edge")}
-        files |= {f"{m}/go.mod": subprocess.run(["git", "show", f"HEAD:{m}/go.mod"], cwd=ROOT, capture_output=True, text=True, check=True).stdout for m in GO_MODULES}
-        self.cwd = os.getcwd()
-        os.chdir(self.dir.name)
-        self.addCleanup(os.chdir, self.cwd)
-        self.base = commit(self.dir.name, files)
+    @classmethod
+    def setUpClass(cls):
+        cls.dir = tempfile.TemporaryDirectory()
+        cls.cwd = os.getcwd()
+        os.chdir(cls.dir.name)
+        sh("git", "init", "-q", cwd=cls.dir.name)
+        cls.base = commit(cls.dir.name, tree())
+        cls.before = {g: reuse.key(g, cls.base) for g in reuse.GROUPS}
 
-    def changed(self, path):
-        commit(self.dir.name, {path: "2"})
-        return {g for g in ALL if reuse.key(g, "HEAD") != reuse.key(g, self.base)}
+    @classmethod
+    def tearDownClass(cls):
+        os.chdir(cls.cwd)
+        cls.dir.cleanup()
 
-    CLI_READERS = {"cli", "core-web", "edge", "console", "policy", "smoke", "e2e", "e2e-multi", "skip-audit", "platform-cli", "s4u", "macos-root", "package", "app"}
-    CLI_TESTERS = {"cli", "policy", "skip-audit", "platform-cli", "s4u", "macos-root"}
+    def changed(self, path, text=None):
+        """The groups whose key differs when `path` is edited or added."""
+        self.addCleanup(sh, "git", "reset", "-q", "--hard", self.base, cwd=self.dir.name)
+        old = Path(path).read_text() if Path(path).is_file() else ""
+        commit(self.dir.name, {path: old + "\n// changed\n" if text is None else text})
+        found = {g for g in reuse.GROUPS if reuse.key(g, "HEAD") != self.before[g]}
+        sh("git", "reset", "-q", "--hard", self.base, cwd=self.dir.name)
+        return found
 
-    def test_a_cli_change_reruns_what_reads_cli_and_nothing_else(self):
-        for path in ("cli/file.txt", "cli/cmd/pb/new.go", "cli/cmd/pb/testdata/a_test.golden"):
-            with self.subTest(path=path):  # smoke reads one cli Go file (PACKAGE_KEYS), every other file of cli it reads whole
-                self.assertEqual(self.changed(path), self.CLI_READERS - ({"smoke"} if path.endswith(".go") else set()))
-                sh("git", "reset", "-q", "--hard", self.base, cwd=self.dir.name)
+    def test_every_group_has_a_change_that_runs_it_and_one_that_does_not(self):
+        self.assertEqual(set(CASES), set(reuse.GROUPS))
+        for group, (runs, stays) in CASES.items():
+            with self.subTest(group=group):
+                self.assertIn(group, self.changed(runs), runs)
+                if stays:
+                    self.assertNotIn(group, self.changed(stays), stays)
 
-    def test_a_cli_source_change_reruns_policy_which_runs_the_repository_wide_checks_such_as_error_words(self):
-        self.assertIn("policy", self.changed("cli/cmd/pb/new.go"))
-        self.assertNotIn("shared", self.changed("relay/new.go"))  # shared no longer reads other modules' strings: policy does
+    def test_a_file_a_test_reads_runs_its_group(self):
+        for group, paths in READ_BY_A_TEST.items():
+            for path in paths:
+                with self.subTest(group=group, path=path):
+                    self.assertIn(group, self.changed(path))
+        self.assertIn("shared", self.changed("cli/internal/unused/x.go", "// e2e" + "test\n"), "a new file naming the seam")
 
-    def test_a_cli_test_file_reruns_the_groups_that_run_cli_tests_and_not_the_ones_that_only_build_it(self):
-        for path in ("cli/cmd/pb/a_test.go", "cli/cmd/pb/new_test.go"):  # edited, and added
+    def test_a_new_file_outside_the_module_directories_runs_everything(self):
+        for path in ("tools/new.sh", "tools/dev/go-ensure.sh", ".github/actions/new/action.yml", "NEW.md", "go.work", ".go-version", "newdir/x"):
             with self.subTest(path=path):
-                self.assertEqual(self.changed(path), self.CLI_TESTERS)  # not e2e, e2e-multi, smoke, package, edge, console
-                sh("git", "reset", "-q", "--hard", self.base, cwd=self.dir.name)
+                scim = set() if path in reuse.ONLY["scim"] else {"scim"}  # its inputs are a list of their own
+                self.assertEqual(self.changed(path), set(reuse.GROUPS) - scim)
 
-    def test_edge_builds_the_browser_terminal_drain_test_binary_in_cli(self):
-        self.assertEqual(self.changed("cli/internal/browserterminal/a_test.go"), self.CLI_TESTERS | {"edge"})
+    def test_a_requirement_of_any_module_runs_every_group_that_builds_go(self):
+        self.assertTrue(set(reuse.GROUPS) - {"admin", "smoke", "scim"} <= self.changed("edge/go.sum", "x"))
 
-    def test_a_test_file_of_another_module_reruns_only_the_groups_that_run_that_module_tests(self):
-        for path, readers in (("shared/a_test.go", {"shared", "platform-shared", "policy", "skip-audit"}),
-                              ("server/a_test.go", {"server", "e2e", "e2e-multi", "policy", "skip-audit"}),
-                              ("relay/a_test.go", {"relay", "policy", "skip-audit"}),
-                              ("helper/internal/selfhost/a_test.go", {"helper", "e2e", "policy", "skip-audit"}),  # e2e builds pbh's selfhost test binary
-                              ("edge/a_test.go", {"edge", "policy", "skip-audit"})):
-            with self.subTest(path=path):
-                self.assertEqual(self.changed(path), readers)
-                sh("git", "reset", "-q", "--hard", self.base, cwd=self.dir.name)
+    def test_the_error_word_list_runs_every_group_that_compiles_redact(self):
+        found = self.changed("shared/redact/errorwords.txt", "2")
+        self.assertEqual(set(reuse.GROUPS) - found, {"admin", "smoke"})
 
-    def test_a_shared_change_reruns_every_group_that_imports_it(self):
-        self.assertEqual(self.changed("shared/file.txt"), ALL - {"admin"})  # admin reads no Go module
+    def test_a_workflow_job_runs_only_its_own_groups(self):
+        test, circle = reuse.TEST_WORKFLOW, reuse.CIRCLE_WORKFLOW
+        edit = lambda path, old, new: self.changed(path, Path(path).read_text().replace(old, new, 1))
+        self.assertEqual(edit(test, "name: Windows logged-out S4U\n", "name: Windows logged-out S4U # x\n    env: {A: b}\n"), {"s4u", "server", "policy"})
+        self.assertEqual(edit(circle, "{name: admin, job: admin}", "{name: admin, job: admin, size: medium}"), {"admin", "policy"})
+        self.assertEqual(edit(circle, 'shards: "4"\n      - ci: {name: scim', 'shards: "3"\n      - ci: {name: scim'), {"server", "policy"})
+        everyone = set(reuse.GROUPS)
+        self.assertEqual(edit(circle, "resource_class: << parameters.size >>", "resource_class: large"), everyone)
+        self.assertEqual(edit(test, "timeout-minutes: 10\n", "timeout-minutes: 11\n"), everyone)
 
-    def test_a_relay_change_reaches_only_the_groups_that_build_or_run_the_relay(self):
-        self.assertEqual(self.changed("relay/file.txt"), {"relay", "e2e", "e2e-multi", "policy", "skip-audit"})
+    def test_a_workflow_that_is_not_understood_is_read_whole(self):
+        for path in reuse.SLICES:
+            text = Path(path).read_text()
+            for broken in (text + "x: &a 1\n", text.replace("\njobs:\n", "\njobs:\n\t\n", 1)):
+                for group in ("admin", "app"):
+                    self.assertEqual(reuse.SLICES[path](broken, group), broken)
+        odd = Path(reuse.TEST_WORKFLOW).read_text().replace("\n  s4u:\n", '\n  "s4u":\n')
+        self.assertEqual(reuse.test_jobs_of(odd, "app"), odd)
 
-    def test_a_server_change_reruns_server_and_the_e2e_but_not_the_modules_that_read_only_its_documents(self):
-        self.assertEqual(self.changed("server/file.txt"), {"server", "core-web", "policy", "e2e", "e2e-multi", "skip-audit"})
+    def test_the_real_workflows_are_understood(self):
+        for path, cut in reuse.SLICES.items():
+            text = committed(path)
+            self.assertLess(len(cut(text, "admin")), len(text) * 0.7, path)
 
-    def test_a_group_with_a_whole_input_of_its_own_runs_only_when_that_changes(self):
-        before = reuse.key("scim")
-        for path, reruns in (("server/ee/teamidentity/scim.go", True), ("server/internal/teams/x.go", True), ("shared/policy/x.go", True), ("tools/ci/job.sh", True), ("server/ee/routes/x.go", False), ("tools/x.sh", False), ("cli/file.txt", False)):
-            with self.subTest(path=path):
-                commit(self.dir.name, {path: "2"})
-                self.assertEqual(reuse.key("scim") != before, reruns)
-                sh("git", "reset", "-q", "--hard", self.base, cwd=self.dir.name)
-
-    def test_the_server_documents_are_an_input_of_cli_console_and_admin(self):
-        self.assertEqual(self.changed("server/docs/openapi.json"),
-                         {"server", "cli", "console", "admin", "core-web", "policy", "smoke", "e2e", "e2e-multi", "skip-audit", "edge", "platform-cli", "s4u", "macos-root", "package", "app"})
-
-    def test_every_path_a_module_reads_outside_its_dependencies_reruns_that_module(self):
-        """Dropping an EXTRA entry (a path another area's tests or builds read) must fail here."""
-        for module, extras in reuse.EXTRA.items():
-            for extra in (e for e in extras if "/" in e):
-                with self.subTest(module=module, extra=extra):
-                    path = extra if "." in extra.rsplit("/", 1)[1] else extra + "/file.txt"
-                    commit(self.dir.name, {path: str(len(path)) + "x"})
-                    self.assertNotEqual(reuse.key(module, "HEAD"), reuse.key(module, self.base))
-                    sh("git", "reset", "-q", "--hard", self.base, cwd=self.dir.name)
-
-    def test_the_shared_web_package_and_the_workspace_files_rerun_both_apps_and_no_go_group(self):
-        for path in ("packages/file.txt", "packages/ui/components/x.tsx", "package.json", "bun.lock", "turbo.json"):
-            with self.subTest(path=path):
-                self.assertEqual(self.changed(path), {"console", "admin", "core-web", "policy"})
-                sh("git", "reset", "-q", "--hard", self.base, cwd=self.dir.name)
-
-    def test_smoke_reads_cli_and_shared(self):
-        for path in ("cli/file.txt", "shared/file.txt"):
-            with self.subTest(path=path):
-                self.assertIn("smoke", self.changed(path))
-                sh("git", "reset", "-q", "--hard", self.base, cwd=self.dir.name)
-
-    def test_anything_outside_the_module_directories_reruns_everything(self):
-        for path in ("tools/x.sh", "go.work", ".go-version", ".circleci/continue.yml"):
-            with self.subTest(path=path):
-                self.assertEqual(self.changed(path), ALL)
-
-    def test_only_policy_reads_marketing_and_the_app(self):
-        for path, readers in (("marketing/file.txt", {"policy"}),
-                              ("app/file.txt", {"policy", "app"})):
-            with self.subTest(path=path):
-                self.assertEqual(self.changed(path), readers)
-                sh("git", "reset", "-q", "--hard", self.base, cwd=self.dir.name)
+    def test_a_root_that_moved_keys_the_group_by_every_file(self):
+        self.addCleanup(sh, "git", "reset", "-q", "--hard", self.base, cwd=self.dir.name)
+        sh("git", "rm", "-qr", "cli/cmd/pb-tray", cwd=self.dir.name)
+        sh("git", "-c", "user.name=t", "-c", "user.email=t@example.test", "commit", "-qm", "gone", cwd=self.dir.name)
+        gone = sh("git", "rev-parse", "HEAD", cwd=self.dir.name).strip()
+        self.assertIsNone(reuse.compiled("package", gone))
+        self.assertIn("cli/internal/unused/x.go", reuse.inputs_of("package", gone))
 
     def test_the_server_and_policy_keys_change_every_week_and_the_others_do_not(self):
         import datetime
-        before = {g: reuse.key(g, self.base) for g in ALL}
         real = reuse.datetime.date
         class Later(real):
             @classmethod
@@ -144,116 +170,179 @@ class Keys(unittest.TestCase):
                 return real.today() + datetime.timedelta(days=7)
         reuse.datetime.date = Later
         try:
-            self.assertEqual({g for g in ALL if reuse.key(g, self.base) != before[g]}, set(reuse.WEEKLY))
+            self.assertEqual({g for g in reuse.GROUPS if reuse.key(g, self.base) != self.before[g]}, set(reuse.WEEKLY))
         finally:
             reuse.datetime.date = real
 
-    def test_the_same_tree_gives_the_same_key_and_groups_differ(self):
-        self.assertEqual(reuse.key("cli", self.base), reuse.key("cli", self.base))
-        self.assertEqual(len({reuse.key(g, self.base) for g in ALL}), len(ALL))
+
+# group -> a file only a test of it reads, by name or from another area (the audit of non-import reads)
+READ_BY_A_TEST = {
+    "shared": ("server/internal/unused/x.go",), "platform-shared": ("relay/cmd/paperboat-relay/main.go",),
+    "cli": ("shared/peernetwork/x.go", "server/internal/mint/mint.go"), "macos-root": ("cli/internal/unused/x.go",),
+    "server": ("cli/cmd/pb/team_machine_command.go", "shared/unused/a_test.go", "marketing/src/pages/legal/privacy.astro",
+               "admin/app/(panel)/errors/[reference]/page.tsx", "newfolder/x"),
+    "console": ("admin/lib/x.ts",), "admin": ("console/components/new.tsx",), "app": ("brand/styles/brand.css",),
+}
 
 
-def go_tree(repo):
-    """A tiny workspace with every package a PACKAGE_KEYS build lists, so `go list` runs for real (no third-party module, no network)."""
-    names = {m: f"github.com/pinksaucepasta/paperboat/{m}" for m in reuse.GO}
-    files = {"go.work": "go 1.21\n\nuse (\n" + "".join(f"\t./{m}\n" for m in reuse.GO) + ")\n", "tools/x.sh": "1"}
-    for m, name in names.items():
-        requires = "".join(f"require {names[d]} v0.0.0\n" for d in {"cli": ("shared", "relay"), "edge": ("shared",)}.get(m, ()))
-        files[f"{m}/go.mod"] = f"module {name}\n\ngo 1.21\n\n{requires}"
-    for build in (b for builds, _, _ in reuse.PACKAGE_KEYS.values() for b in builds):
-        for package in build.packages:
-            files[f"{build.dir}/{package[2:]}/main.go"] = "package main\n\nfunc main() {}\n"
-    imports = lambda *packages: "package main\n\nimport (\n" + "".join(f'\t_ "{names[p.split("/")[0]]}/{p.split("/", 1)[1]}"\n' for p in packages) + ")\n\nfunc main() {}\n"
-    files |= {"cli/cmd/pb/main.go": imports("cli/internal/core", "shared/lib", "shared/redact"), "cli/appcore/main.go": imports("shared/lib", "shared/redact"),
-              "shared/redact/redact.go": 'package redact\n\nimport _ "embed"\n\n//go:embed errorwords.txt\nvar Words string\n', "shared/redact/errorwords.txt": "1",
-              "cli/cmd/browserterminal-wasm/main.go": imports("shared/lib"), "cli/internal/browserterminal/main.go": imports("shared/lib"), "cli/cmd/pb/ssh_command.go": "package main\n",
-              "cli/internal/core/core.go": 'package core\n\nimport _ "embed"\n\n//go:embed embed.txt\nvar Text string\n', "cli/internal/core/embed.txt": "1",
-              "cli/internal/unused/unused.go": "package unused\n", "shared/lib/lib.go": "package lib\n",
-              "cli/cmd/pb/a_test.go": "package main\n", "cli/appcore/a_test.go": "package main\n"}
-    for name, text in files.items():
-        Path(repo, name).parent.mkdir(parents=True, exist_ok=True)
-        Path(repo, name).write_text(text)
+MODULE_GROUPS = ("shared", "cli", "relay", "edge", "helper", "server")
+PLATFORMS = ("platform-shared", "platform-cli")
+# Every script a job runs -> the groups that run it. An empty list: only a job that is named by hand, or none.
+SCRIPTS = {
+    "tools/ci/job.sh": (*reuse.CIRCLE_GROUPS, *PLATFORMS, "macos-root"),
+    "tools/checks/verify-go-version.sh": ("policy",),
+    "tools/checks/verify-unused-shared.sh": ("policy",),
+    "tools/checks/check_layout.py": ("policy",),
+    "tools/checks/check_domains.py": ("policy",),
+    "tools/checks/check_doc_links.py": ("policy",),
+    "tools/checks/check_doc_envvars.py": ("policy",),
+    "tools/checks/check_duplicate_packages.py": ("policy",),
+    "tools/checks/error_words.py": ("policy",),
+    "tools/ci/options.py": reuse.CIRCLE_GROUPS,
+    "tools/ci/shards.py": ("cli", "server", "e2e"),
+    "tools/ci/testwrapper.py": (*MODULE_GROUPS, *PLATFORMS, "e2e", "scim", "macos-root"),
+    "tools/ci/gotest_json.py": (*MODULE_GROUPS, *PLATFORMS, "e2e", "scim", "macos-root", "skip-audit"),
+    "tools/ci/pg-test-exec.sh": MODULE_GROUPS,
+    "tools/ci/web-loading.mjs": ("console", "admin"),
+    "tools/ci/web-images.sh": ("core-web",),
+    "tools/ci/core-web-pages.mjs": ("core-web",),
+    "tools/ci/web-visual-diff.mjs": (),
+    "tools/ci/windows-test.sh": PLATFORMS,
+    "tools/ci/skip_audit.py": ("skip-audit",),
+    "tools/ci/skip-allowlist.txt": ("skip-audit",),
+    "tools/ci/skip-baseline.txt": ("skip-audit",),
+    "tools/dev/go-ensure.sh": (*MODULE_GROUPS, *PLATFORMS, "helper-two", "console", "admin", "e2e", "e2e-multi", "scim", "macos-root", "policy"),
+    "tools/dev/dev-check.sh": (),
+    "tools/dev/dev-check.mjs": (),
+    "tools/ci/reuse.py": (),  # plans the run or reads its statuses: no job's input
+    "tools/ci/changes.py": (),  # plans the run or reads its statuses: no job's input
+    "tools/ci/gate.py": (),  # plans the run or reads its statuses: no job's input
+    "tools/ci/flaky_issues.py": (),  # plans the run or reads its statuses: no job's input
+    "tools/checks/verify-source-policy.sh": MODULE_GROUPS,
+    "tools/checks/verify-lib.sh": MODULE_GROUPS,
+    "tools/checks/verify-static-analysis.sh": MODULE_GROUPS,
+    "tools/checks/check-shared-imports.sh": ("shared",),
+    "tools/checks/verify-reproducible-builds.sh": ("server",),
+    "tools/checks/verify-vulnerabilities.sh": ("server",),
+    "tools/checks/verify-licenses.sh": ("server",),
+    "tools/release/check-image-args.sh": ("core-web",),
+    "tools/release/web-sourcemaps.sh": ("core-web", "helper-two"),
+    "tools/release/release-rehearsal.sh": (),
+    "tools/release/skew.sh": (),
+    "server/tools/verify-dependencies.sh": ("server",),
+    "server/tools/generate.sh": ("server",),
+    "server/tools/verify-binary-sizes.sh": ("server",),
+    "server/tools/check_server_core.py": ("server",),
+    "cli/tools/verify-peer-dependencies.sh": ("cli",),
+    "cli/tools/verify-container-image.sh": ("cli",),
+    "cli/tools/verify-container-compose.sh": ("cli",),
+    "cli/tools/root-tests.sh": ("cli", "macos-root"),
+    "cli/tools/package-smoke.sh": ("package",),
+    "cli/tools/package-smoke.ps1": ("package",),
+    "cli/tools/build-release-asset.sh": ("package",),
+    "cli/tools/windows-s4u-qualification.ps1": ("s4u",),
+    "cli/tools/sign-release-assets.sh": ("helper",),
+    "cli/tools/install.sh": ("e2e-multi",),
+    "helper/deploy/test-one-machine.sh": ("helper",),
+    "helper/deploy/test-two-machines.sh": ("helper-two",),
+    "helper/deploy/test-selfhost-database.sh": ("policy",),
+    "helper/deploy/test-selfhost-restore.sh": ("policy",),
+    "server/ee/e2e/multi/run.sh": ("e2e-multi",),
+    "server/ee/e2e/multi/point_installer.py": ("e2e-multi",),
+    "server/ee/e2e/multi/multi_check.py": ("e2e-multi",),
+    "console/tools/build-terminal-wasm.sh": ("console", "core-web", "helper-two"),
+    "console/tools/build-environment-vault-wasm.sh": ("console", "core-web", "helper-two"),
+    "app/tools/test-terminal-resize.sh": ("app",),
+    "app/tools/build-libghostty-android.sh": ("app",),
+    "app/tools/build-core.sh": ("app",),
+    "app/tools/version-code.sh": (),  # the APK build calls it for a release tag only, never in test.yml
+}
+SCRIPT = re.compile(r"[\w./-]*[\w-]\.(?:sh|py|mjs|ps1)\b")
+# The web apps' and the walk's own scripts are files of an area the group reads whole (or of e2e/, smoke's).
+# tools/ci/job.sh is every Linux job's script, so its builds belong to the job that reaches them.
+JOB_BUILDS = {"cmd/pbh": ("server",), "internal/browserterminal": ("edge",), "cmd/pb": ("policy",)}
+OWN_TREES = ("console/tools/check-", "console/tools/run-", "console/tools/pages-stub", "admin/tools/", "packages/", "marketing/", "status/", "e2e/")
 
 
-class PackageKeys(unittest.TestCase):
-    """Binary-only groups are keyed by the Go source their builds compile; `go list` runs on a real tiny workspace."""
-    CLI_TESTERS = {"cli", "policy", "skip-audit", "platform-cli", "s4u", "macos-root"}
-    BINARY_ONLY = {"e2e", "e2e-multi", "smoke", "package", "edge", "console"}
+class Scripts(unittest.TestCase):
+    def test_every_script_a_job_runs_is_in_its_key(self):
+        head = sh("git", "rev-parse", "HEAD", cwd=ROOT).strip()
+        cwd = os.getcwd()
+        os.chdir(ROOT)
+        self.addCleanup(os.chdir, cwd)
+        for group in reuse.GROUPS:
+            inputs = reuse.inputs_of(group, head)
+            missing = [path for path, groups in SCRIPTS.items() if group in groups and path not in inputs]
+            self.assertEqual(missing, [], group)
 
-    def setUp(self):
-        self.dir = tempfile.TemporaryDirectory()
-        self.addCleanup(self.dir.cleanup)
-        sh("git", "init", "-q", cwd=self.dir.name)
-        go_tree(self.dir.name)
-        self.cwd = os.getcwd()
-        os.chdir(self.dir.name)
-        self.addCleanup(os.chdir, self.cwd)
-        sh("git", "add", "-A", cwd=self.dir.name)
-        sh("git", "-c", "user.name=t", "-c", "user.email=t@example.test", "commit", "-qm", "base", cwd=self.dir.name)
-        self.base = sh("git", "rev-parse", "HEAD", cwd=self.dir.name).strip()
+    def test_every_script_the_jobs_name_is_listed(self):
+        tracked = sh("git", "ls-files", cwd=ROOT).split("\n")
+        seen = [p for p, groups in SCRIPTS.items() if groups and p.endswith((".sh", ".ps1"))] + [".github/workflows/test.yml", ".github/actions/android-apk/action.yml"]
+        for source in seen:
+            text = "\n".join(line for line in Path(ROOT, source).read_text().split("\n") if not line.lstrip().startswith("#"))
+            for name in SCRIPT.findall(text):
+                tail = re.sub(r"^(\.*/)+", "", name)
+                found = [p for p in tracked if p == tail or p.endswith("/" + tail)]
+                if found and not any(p in SCRIPTS or p.startswith(OWN_TREES) for p in found):
+                    self.fail(f"{source} names {name}: say in SCRIPTS which groups run it")
 
-    def changed(self, path, text="2"):
-        commit(self.dir.name, {path: text})
-        return {g for g in reuse.GROUPS if reuse.key(g, "HEAD") != reuse.key(g, self.base)}
+    def test_every_program_a_script_builds_is_in_the_key(self):
+        """A `go build` or `go run` of a package outside SOURCES would leave that program's code out of the key."""
+        head = sh("git", "rev-parse", "HEAD", cwd=ROOT).strip()
+        cwd = os.getcwd()
+        os.chdir(ROOT)
+        self.addCleanup(os.chdir, cwd)
+        packages = reuse.go_graph(head)[0]
+        for script, groups in SCRIPTS.items():
+            text = "\n".join(line for line in Path(ROOT, script).read_text().split("\n") if not line.lstrip().startswith("#"))
+            text = text.replace("\\\n", " ")
+            named = set(re.findall(r"github\.com/pinksaucepasta/paperboat/(shared/notices/gen)", text))
+            for command in re.findall(r"\bgo (?:build|run|test -c)\b([^\n;&|)]*)", text):
+                named |= set(re.findall(r"(?<![\w.])\./((?:cmd|tools|internal|ee)/[\w/-]*\w)", command))
+            if script == "tools/ci/job.sh":
+                self.assertEqual(named, set(JOB_BUILDS), "a build of job.sh: name its job in JOB_BUILDS")
+            for package in named:
+                candidates = [d for d in (package, *(f"{m}/{package}" for m in GO_MODULES)) if d in packages]
+                for group in set(JOB_BUILDS[package] if script == "tools/ci/job.sh" else groups) - set(reuse.WIDE):
+                    with self.subTest(script=script, package=package, group=group):
+                        inputs = reuse.inputs_of(group, head)
+                        self.assertTrue(any(all(f in inputs for f in packages[d] if not f.endswith("_test.go")) for d in candidates))
 
-    def test_the_listing_works_here(self):
-        self.assertIsNotNone(reuse.compiled("package", self.base), "go list failed on the fixture")
 
-    def test_a_change_in_appcore_only_reruns_the_cli_tests(self):
-        for path in ("cli/appcore/main.go", "cli/appcore/new.go"):  # edited and added, non-test
-            self.assertEqual(self.changed(path, "package main\n\nfunc main() { _ = 1 }\n"), self.CLI_TESTERS | {"app"}, path)
-            sh("git", "reset", "-q", "--hard", self.base, cwd=self.dir.name)
+@unittest.skipUnless(os.environ.get("CIRCLECI") or os.environ.get("GITHUB_ACTIONS"), "needs Go and every module: CI")
+class Closure(unittest.TestCase):
+    """The import closure of reuse.py holds every file `go list -deps -test` compiles, for every module on every system a job uses."""
 
-    def test_cli_test_only_changes_rerun_the_groups_that_run_those_tests(self):
-        self.assertEqual(self.changed("cli/cmd/pb/a_test.go", "package main\n\nvar x = 1\n"), self.CLI_TESTERS)
-        sh("git", "reset", "-q", "--hard", self.base, cwd=self.dir.name)
-        self.assertEqual(self.changed("cli/appcore/a_test.go", "package main\n\nvar x = 1\n"), self.CLI_TESTERS | {"app"})
-
-    def test_a_package_pb_imports_reruns_the_groups_that_build_pb(self):
-        changed = self.changed("cli/internal/core/core.go", "package core\n\nvar Text = \"x\"\n")
-        self.assertEqual(changed, self.CLI_TESTERS | {"e2e", "e2e-multi", "package", "app"})  # not smoke (no build), console or edge (they do not build pb)
-
-    def test_a_package_that_two_builds_import_reruns_both(self):
-        changed = self.changed("shared/lib/lib.go", "package lib\n\nvar X = 1\n")
-        self.assertTrue({"e2e", "e2e-multi", "package", "console", "edge"} <= changed, changed)
-
-    def test_an_embed_file_of_a_pb_package_reruns_what_builds_pb(self):
-        self.assertTrue({"e2e", "e2e-multi", "package"} <= self.changed("cli/internal/core/embed.txt"))
-
-    def test_the_error_word_list_reruns_every_group_that_compiles_redact_and_not_smoke_or_the_console(self):
-        # every module's tests and the builds of pb and the app core link shared/redact; smoke reads one Go file and the console builds only the WASM
-        # (the fixture's relay, helper and server go.mod do not require shared, which the real ones do: they are not in this set here)
-        self.assertEqual(self.changed("shared/redact/errorwords.txt"), (ALL | {"scim"}) - {"smoke", "console", "admin", "core-web", "relay", "helper", "server"})
-        sh("git", "reset", "-q", "--hard", self.base, cwd=self.dir.name)
-        self.assertEqual(self.changed("shared/lib/data.txt") & {"smoke", "console"}, {"smoke", "console"})  # any other shared data file reruns both
-
-    def test_the_file_smoke_reads_reruns_smoke_and_a_package_nobody_builds_reruns_no_binary_group(self):
-        self.assertIn("smoke", self.changed("cli/cmd/pb/ssh_command.go", "package main\n\nvar x = 1\n"))
-        sh("git", "reset", "-q", "--hard", self.base, cwd=self.dir.name)
-        self.assertEqual(self.changed("cli/internal/unused/unused.go", "package unused\n\nvar X = 1\n") & self.BINARY_ONLY, set())
-
-    def test_the_go_files_the_console_tests_read_rerun_the_console(self):
-        read = reuse.PACKAGE_KEYS["console"][1]
-        self.assertEqual([path for path in read if not (ROOT / path).is_file()], [], "a file that moved")
-        for path, package in (("cli/cmd/pb/service_target.go", "main"), ("cli/internal/agentskill/agentskill.go", "agentskill"),
-                              ("shared/mcpcatalog/links.go", "mcpcatalog")):
-            self.assertIn("console", self.changed(path, f"package {package}\n"), path)
-            sh("git", "reset", "-q", "--hard", self.base, cwd=self.dir.name)
-
-    def test_a_listing_that_fails_keys_the_group_by_module(self):
-        real = reuse.go_list
-        reuse.go_list = lambda *args: (_ for _ in ()).throw(ValueError("go list failed"))
-        reuse.compiled.cache_clear()
-        self.addCleanup(reuse.compiled.cache_clear)
-        self.addCleanup(setattr, reuse, "go_list", real)
-        self.assertEqual(self.changed("cli/internal/unused/unused.go", "package unused\n\nvar X = 1\n"),  # like before: everything that reads cli
-                         {"cli", "core-web", "edge", "console", "policy", "e2e", "e2e-multi", "skip-audit", "platform-cli", "s4u", "macos-root", "package", "app"})  # not smoke: it lists no build
-        sh("git", "reset", "-q", "--hard", self.base, cwd=self.dir.name)
-        self.assertEqual(self.changed("cli/appcore/a_test.go", "package main\n\nvar x = 1\n"), self.CLI_TESTERS | {"app"})  # tests: the groups that run them
+    def test_the_closure_holds_what_go_list_lists(self):
+        cwd = os.getcwd()
+        os.chdir(ROOT)
+        self.addCleanup(os.chdir, cwd)
+        head = sh("git", "rev-parse", "HEAD", cwd=ROOT).strip()
+        env = {**os.environ, "GOTOOLCHAIN": "local", "PATH": sh(str(ROOT / "tools/dev/go-ensure.sh"), cwd=ROOT).strip() + os.pathsep + os.environ["PATH"]}
+        targets = ("linux/amd64", "linux/arm64", "darwin/arm64", "windows/amd64", "windows/arm64", "android/arm64", "js/wasm")
+        fields = "-json=Dir,Standard,DepOnly,GoFiles,CgoFiles,TestGoFiles,XTestGoFiles,EmbedFiles,TestEmbedFiles,XTestEmbedFiles"
+        for module in reuse.GO:
+            found = reuse.closure(head, (module,), ())[0]
+            for target in targets:
+                goos, goarch = target.split("/")
+                out = subprocess.run(["go", "list", "-e", "-deps", "-test", "-tags", "e2e" + "test,pbe2efault,coreedition,traybundle,notices", fields, "./..."],
+                                     cwd=ROOT / module, env={**env, "GOOS": goos, "GOARCH": goarch}, capture_output=True, text=True, check=True, timeout=600).stdout
+                decoder, at, listed = json.JSONDecoder(), 0, set()
+                while at < len(out.rstrip()):
+                    package, at = decoder.raw_decode(out, len(out) - len(out[at:].lstrip()))
+                    directory = os.path.relpath(package.get("Dir") or "/", ROOT)
+                    if package.get("Standard") or directory.split("/")[0] not in reuse.GO:
+                        continue
+                    own = () if package.get("DepOnly") else ("TestGoFiles", "XTestGoFiles", "TestEmbedFiles", "XTestEmbedFiles")
+                    names = [n for field in ("GoFiles", "CgoFiles", "EmbedFiles", *own) for n in package.get(field, [])]
+                    listed |= {os.path.normpath(os.path.join(directory, n)) for n in names}
+                with self.subTest(module=module, target=target):
+                    self.assertTrue(listed, "go list found nothing")
+                    self.assertEqual(sorted(f for f in listed if f.endswith(".go") and f not in found), [])
 
 
 class Table(unittest.TestCase):
-    """The table says what each module reads; these fail when the repository drifts from it."""
+    """The tables say what each group reads; these fail when the repository drifts from them."""
 
     def test_an_embedded_data_file_has_one_reader_its_package(self):
         """EMBEDDED drops a file from groups that do not compile its package: nothing else may read it (grep, scripts, workflows)."""
@@ -266,23 +355,17 @@ class Table(unittest.TestCase):
                                          cwd=ROOT, capture_output=True, text=True).stdout.split()
                 self.assertEqual([r for r in readers if not r.endswith((".md", "errortext.go"))], [], f"{name} is read outside its package")
 
-    def test_a_module_group_keeps_its_own_tests_and_no_test_entry_names_a_stranger(self):
-        for module in GO_MODULES:
-            self.assertIn(module, reuse.TESTS[module], f"the {module} group runs {module}'s tests")
-        for group, entries in reuse.TESTS.items():
-            self.assertIn(group, reuse.GROUPS)
-            for entry in entries:
-                self.assertIn(entry.split("/")[0], reuse.AREAS, f"{group}: {entry} is not an area")
-
-    def test_every_package_a_group_builds_exists(self):
-        for group, (builds, files, _) in reuse.PACKAGE_KEYS.items():
-            self.assertIn(group, reuse.GROUPS)
-            for path in files:
-                self.assertTrue(subprocess.run(["git", "cat-file", "-e", f"HEAD:{path}"], cwd=ROOT).returncode == 0, f"{group} reads {path}")
-            for build in builds:
-                for package in build.packages:
-                    listed = subprocess.run(["git", "ls-tree", "HEAD", f"{build.dir}/{package[2:]}/"], cwd=ROOT, capture_output=True, text=True).stdout
-                    self.assertTrue(listed, f"{group} builds {build.dir}/{package}, which does not exist: update PACKAGE_KEYS")
+    def test_every_root_of_a_group_is_a_package_and_scim_reads_all_it_compiles(self):
+        cwd = os.getcwd()
+        os.chdir(ROOT)
+        self.addCleanup(os.chdir, cwd)
+        head = sh("git", "rev-parse", "HEAD", cwd=ROOT).strip()
+        self.assertEqual(set(reuse.SOURCES) | set(reuse.WIDE), set(reuse.GROUPS))
+        for group in reuse.SOURCES:
+            with self.subTest(group=group):
+                self.assertIsNotNone(reuse.compiled(group, head), "a root of SOURCES is not a package")
+        found = reuse.closure(head, ("server/ee/teamidentity",), ())[0]
+        self.assertEqual(sorted(found - reuse.inputs_of("scim", head)), [], "add it to ONLY")
 
     def test_the_go_modules_are_the_workspace(self):
         use = re.findall(r"^\s*\./(\w+)\s*$", (ROOT / "go.work").read_text(), re.M)
@@ -304,7 +387,7 @@ class Table(unittest.TestCase):
     def test_every_circleci_job_has_a_group(self):
         names = set(test_circle.jobs("test")[0]) - {"gate"}
         self.assertEqual(names - set(reuse.JOB_GROUP), set(), "a job without a group never reuses a result: add it to GROUPS")
-        self.assertEqual({j for g, (_, jobs) in reuse.GROUPS.items() for j in jobs if g in ("shared", "cli", "relay", "edge", "helper", "server",
+        self.assertEqual({j for g, (_, jobs) in reuse.GROUPS.items() for j in jobs if g in ("shared", "cli", "relay", "edge", "helper", "helper-two", "server",
                                                                                               "console", "admin", "smoke", "policy", "e2e", "e2e-multi",
                                                                                               "skip-audit")} - names, set(), "a group names a job the workflow does not run")
 
@@ -405,16 +488,16 @@ class Handover(unittest.TestCase):
 
     def test_a_job_looks_its_key_up_without_computing_one(self):
         def fail(*args, **kwargs):
-            raise AssertionError("a job must not compute keys (no go list)")
-        real = reuse.key, reuse.compiled, reuse.go_bin
-        reuse.key = reuse.compiled = reuse.go_bin = fail
+            raise AssertionError("a job must not compute keys")
+        real = reuse.key, reuse.compiled
+        reuse.key = reuse.compiled = fail
         try:
             ref = f"refs/ci-green/relay/{KEYS['relay']}"
             code, calls = self.hit("relay", reuse.encode(KEYS), lambda *args: f"{'a' * 40}\t{ref}\n")
             self.assertEqual((code, calls), (0, [("ls-remote", "origin", ref)]))
             self.assertEqual(self.hit("relay", reuse.encode(KEYS), lambda *args: "")[0], 1)  # no green ref: run
         finally:
-            reuse.key, reuse.compiled, reuse.go_bin = real
+            reuse.key, reuse.compiled = real
 
     def test_a_job_without_a_plan_runs_and_asks_git_nothing(self):
         for keys in ("", "garbage", f"cli={KEYS['cli']}"):  # nothing, unreadable, or no key for this job's group
