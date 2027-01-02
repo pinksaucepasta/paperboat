@@ -367,7 +367,7 @@ jobs:
           helper/deploy/build-pbh.sh "$RELEASE_VERSION" "${TARGET#*-}" "$RUNNER_TEMP/pbh"
           version=$("$RUNNER_TEMP/pbh" version); echo "$version"
           [[ $version == *"$RELEASE_VERSION"* ]]
-          "$RUNNER_TEMP/pbh" version --licenses | wc -l
+          [ "$("$RUNNER_TEMP/pbh" version --licenses | wc -l)" -gt 100 ]
       - name: Build and smoke test the package
         if: ${{ runner.os == 'Windows' }}
         shell: powershell
