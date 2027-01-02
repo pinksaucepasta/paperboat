@@ -1,7 +1,8 @@
 name: Nightly
 
 # Checks too slow for every push (tools/ci/nightly.sh): every fuzz target for a
-# bounded time, and the Docker network-fault topology tests. A failure fails its job. Nothing here runs on a push.
+# bounded time, and the Docker network-fault topology tests. Also every macOS and Windows test again (test.yml), to find
+# tests that fail only sometimes. A failure fails its job. Nothing here runs on a push.
 
 on:
   schedule:
@@ -19,6 +20,37 @@ concurrency:
   group: nightly-${{ github.ref }}
 
 jobs:
+  tests:
+    name: Tests
+    uses: ./.github/workflows/test.yml
+    permissions: # what the jobs of test.yml ask for; the ones that write do not run at night
+      contents: write
+      statuses: read
+      checks: read
+      issues: write
+      actions: read
+    with:
+      nightly: true
+
+  # An issue for each test that failed and passed on retry.
+  flaky:
+    name: Flaky tests
+    needs: tests
+    if: ${{ always() && github.ref == 'refs/heads/main' }}
+    runs-on: ${{ vars.RUNNER_LINUX || 'ubuntu-24.04' }}
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      issues: write
+      actions: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh run download "$GITHUB_RUN_ID" --pattern 'flaky-*' --dir flaky || echo "no flaky test"
+          python3 tools/ci/flaky_issues.py --repo "$GITHUB_REPOSITORY" --dir flaky
+
   fuzz:
     name: Fuzz targets
     runs-on: ${{ vars.RUNNER_LINUX || 'ubuntu-24.04' }}
@@ -81,6 +113,7 @@ jobs:
     # Pull requests and cancelled runs are skipped.
     if: ${{ !cancelled() && github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'schedule') }}
     needs:
+      - tests
       - fuzz
       - topology
       - vulncheck

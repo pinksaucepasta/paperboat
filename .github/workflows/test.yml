@@ -15,6 +15,11 @@ on:
     # Doc-only pushes start no CI.
     paths-ignore: ['docs/**/*.md', '**/README.md']
   merge_group: # the whole set before a pull request lands
+  workflow_call: # nightly.yml: the same jobs on an unchanged main, without reuse and without the verdict of the commit
+    inputs:
+      nightly:
+        type: boolean
+        default: false
   workflow_dispatch:
     inputs:
       packages:
@@ -83,7 +88,7 @@ jobs:
         with:
           fetch-depth: 200
       - id: changes
-        if: ${{ github.event_name == 'push' }}
+        if: ${{ !inputs.nightly && github.event_name == 'push' }}
         env:
           GH_TOKEN: ${{ github.token }}
           SHA: ${{ github.sha }}
@@ -95,8 +100,8 @@ jobs:
           SHA: ${{ github.sha }}
           SKIP: ${{ steps.changes.outputs.skip }}
           INPUTS_JSON: ${{ toJSON(inputs) }}
-          DISPATCH: ${{ github.event_name == 'workflow_dispatch' && '--dispatch' || '' }}
-          SHARED: ${{ github.event_name == 'workflow_dispatch' && format('{0}', inputs.shared) || 'true' }}
+          DISPATCH: ${{ (inputs.nightly || github.event_name == 'workflow_dispatch') && '--dispatch' || '' }}
+          SHARED: ${{ !inputs.nightly && github.event_name == 'workflow_dispatch' && format('{0}', inputs.shared) || 'true' }}
           # A push and a dispatch of the whole suite are a commit's verdict (the CI job records their green groups): they need the keys.
           NO_KEYS: ${{ github.event_name == 'workflow_dispatch' && (inputs.packages != '' || inputs.run != '' || inputs.count != '1' || inputs.norace || !inputs.shared) && '--no-keys' || '' }}
         shell: bash
@@ -139,7 +144,7 @@ jobs:
           # A package list given by hand names cli packages.
           PACKAGES: ${{ (matrix.module == 'cli' && inputs.packages) || './...' }}
           # A package shard leaves go build and go vet to shard 1.
-          SHARED_STEPS: ${{ github.event_name != 'workflow_dispatch' || inputs.shared }}
+          SHARED_STEPS: ${{ inputs.nightly || github.event_name != 'workflow_dispatch' || inputs.shared }}
           # A narrowed run is -v, so its log shows each test that ran (--- PASS).
           RUN: ${{ inputs.run }}
           COUNT: ${{ inputs.count || '1' }}
@@ -326,7 +331,7 @@ jobs:
   ci:
     name: CI
     needs: [changes, platform, s4u, macos-root, package, app]
-    if: ${{ always() && (github.event_name == 'push' || github.event_name == 'merge_group' || (github.event_name == 'workflow_dispatch' && inputs.packages == '' && inputs.run == '' && inputs.count == '1' && !inputs.norace && inputs.shared)) }}
+    if: ${{ always() && !inputs.nightly && (github.event_name == 'push' || github.event_name == 'merge_group' || (github.event_name == 'workflow_dispatch' && inputs.packages == '' && inputs.run == '' && inputs.count == '1' && !inputs.norace && inputs.shared)) }}
     runs-on: ${{ vars.RUNNER_LINUX || 'ubuntu-24.04' }}
     timeout-minutes: 150 # CircleCI's jobs (140)
     permissions:
@@ -402,7 +407,7 @@ jobs:
     # When a job fails on main, open "main is red: <workflow>" (or comment on it
     # if it is already open). When the workflow passes on main, close it.
     # Pull requests and cancelled runs are skipped.
-    if: ${{ !cancelled() && github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'schedule') }}
+    if: ${{ !cancelled() && !inputs.nightly && github.ref == 'refs/heads/main' && github.event_name == 'push' }}
     needs:
       - platform
       - s4u
