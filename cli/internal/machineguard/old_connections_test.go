@@ -76,17 +76,6 @@ func TestEndDirect(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		time.Sleep(4 * time.Second) // the new address is checked for duplicates before it can be used
 	}
-	// Linux adds the route to a new IPv6 address a moment after the address itself, from a kernel worker.
-	for end := time.Now().Add(10 * time.Second); ; time.Sleep(20 * time.Millisecond) {
-		conn, err := net.Dial("udp", net.JoinHostPort(ip6, "9"))
-		if err == nil {
-			_ = conn.Close()
-			break
-		}
-		if time.Now().After(end) {
-			t.Fatal(err)
-		}
-	}
 	serve := func(address string, each func(net.Conn)) string {
 		listener, err := net.Listen("tcp", address)
 		if err != nil {
@@ -107,6 +96,10 @@ func TestEndDirect(t *testing.T) {
 	}
 	dial := func(network, address string) net.Conn {
 		conn, err := net.Dial(network, address)
+		// Linux adds the route to a new IPv6 address after the address, from a kernel worker, and may still change it then.
+		for end := time.Now().Add(10 * time.Second); err != nil && time.Now().Before(end); time.Sleep(20 * time.Millisecond) {
+			conn, err = net.Dial(network, address)
+		}
 		if err != nil {
 			t.Fatal(err)
 		}
