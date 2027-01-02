@@ -162,7 +162,7 @@ workflows:
       - ci: {name: admin, job: admin}
       - ci: {name: core-web, job: core-web}
       - ci: {name: smoke, job: smoke, size: medium}
-      - ci: {name: policy, job: policy, size: medium}
+      - ci: {name: policy, job: policy} # verify-unused-shared.sh loads every module at once: 4 GB is not enough
       # balanced by the cells' measured seconds (tools/ci/shards.py E2E_SHARDS)
       - ci:
           matrix: {alias: e2e-shards, parameters: {shard: ["1", "2", "3", "4", "5"]}}
@@ -211,7 +211,7 @@ workflows:
         - equal: ["", << pipeline.parameters.job >>]
         - << pipeline.parameters.skip_code >>
     jobs:
-      - ci: {name: policy, job: policy, size: medium}
+      - ci: {name: policy, job: policy} # verify-unused-shared.sh loads every module at once: 4 GB is not enough
       - gate:
           requires: [policy]
   narrow:
