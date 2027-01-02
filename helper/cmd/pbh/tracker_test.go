@@ -43,8 +43,9 @@ func TestTrackerQuestion(t *testing.T) {
 			t.Errorf("taken: %q", bad)
 		}
 	}
-	for host, good := range map[string]bool{"errors.boat.example.com": true, "bugs.boat.example.com": true, "app.boat.example.com": false, "a.b.boat.example.com": false, "errors.example.net": false} {
-		if err := validTrackerHost(host, "boat.example.com"); (err == nil) != good {
+	for host, good := range map[string]bool{"errors.boat.example.com": true, "bugs.boat.example.com": true, "a.b.boat.example.com": true, "errors.example.net": true,
+		"app.boat.example.com": false, "bugs.tunnel.boat.example.com": false, "errors": false, "https://errors.example.net": false} {
+		if err := validTrackerHost(host, file); (err == nil) != good {
 			t.Error(host, err)
 		}
 	}

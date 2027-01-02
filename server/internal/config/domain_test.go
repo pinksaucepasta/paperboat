@@ -26,6 +26,7 @@ func TestDomainDerivesPublicNames(t *testing.T) {
 		{cfg.Mail.ConsoleOrigin, "https://app.example.com"},
 		{cfg.HTTP.AdminOrigin, "https://admin.example.com"},
 		{cfg.Mail.SiteURL, ""}, // the apex is the operator's own site, never derived into a marketing site: mail links the console
+		{cfg.StorageHost, "s3.example.com"},
 		{cfg.RuntimeBaseDomain, "runtime.example.com"},
 		{cfg.LocalAccessBaseDomain, "local.example.com"},
 		{cfg.Certificates.ChallengeZone, "challenges.example.com"},
@@ -73,17 +74,22 @@ func TestDomainDerivesPublicNames(t *testing.T) {
 		"PAPERBOAT_BROWSER_LOGIN_ORIGIN": "https://console.example.org,https://admin.example.com",
 	})
 	if over.Tunnel.BaseDomain != "tunnel.example-apps.net" || over.RuntimeBaseDomain != "runtime.example.com" ||
-		over.LocalAccessBaseDomain != "local.example.com" || over.Mail.SiteURL != "" ||
+		over.LocalAccessBaseDomain != "local.example.com" || over.StorageHost != "s3.example.com" || over.Mail.SiteURL != "" ||
 		over.CLIAuth.VerificationURL != "https://console.example.org/cli/authorize" ||
 		!slices.Equal(over.HTTP.AllowedOrigins, []string{"https://console.example.org", "https://admin.example.com"}) {
 		t.Errorf("overrides not kept: %+v %+v %v", over.Tunnel, over.Mail, over.HTTP.AllowedOrigins)
+	}
+	// An API host right under a public suffix has no domain beside it: the names are under the installation's own.
+	if top := load(map[string]string{"PAPERBOAT_DOMAIN": "example.com", "PAPERBOAT_PUBLIC_BASE_URL": "https://example.co.uk", "PAPERBOAT_STORAGE_HOST": "files.example.org"}); top.HTTP.BrowserLoginOrigin != "https://app.example.com" ||
+		top.RuntimeBaseDomain != "runtime.example.com" || top.StorageHost != "files.example.org" {
+		t.Errorf("the API at the top: %+v %q %q", top.HTTP, top.RuntimeBaseDomain, top.StorageHost)
 	}
 	if allowed := load(map[string]string{"PAPERBOAT_DOMAIN": "example.com", "PAPERBOAT_ALLOWED_ORIGINS": "https://only.example.org"}); !slices.Equal(allowed.HTTP.AllowedOrigins, []string{"https://only.example.org"}) {
 		t.Errorf("allowed origins override lost: %v", allowed.HTTP.AllowedOrigins)
 	}
 	// A console on a label customers can take stays refused.
-	inside := load(map[string]string{"PAPERBOAT_DOMAIN": "example.com", "PAPERBOAT_BROWSER_LOGIN_ORIGIN": "https://myapp.tunnel.example.com"})
-	if err := inside.Validate(); err == nil || !strings.Contains(err.Error(), "browser_login_origin must not be inside") {
+	inside := load(map[string]string{"PAPERBOAT_ENV": "production", "PAPERBOAT_DOMAIN": "example.com", "PAPERBOAT_BROWSER_LOGIN_ORIGIN": "https://myapp.tunnel.example.com"})
+	if err := inside.Validate(); err == nil || !strings.Contains(err.Error(), "PAPERBOAT_TUNNEL_BASE_DOMAIN") {
 		t.Errorf("a console inside the tunnel domain was accepted: %v", err)
 	}
 	if dev := load(nil); dev.HTTP.PublicBaseURL != Default().HTTP.PublicBaseURL || dev.Domain != "" {
@@ -94,21 +100,7 @@ func TestDomainDerivesPublicNames(t *testing.T) {
 	}
 }
 
-func TestParentDomainStopsAtPublicSuffixes(t *testing.T) {
-	for host, want := range map[string]string{
-		"app.example.com":     "example.com",
-		"app.example.co.uk":   "example.co.uk",
-		"example.co.uk":       "", // the parent is the suffix co.uk
-		"x.vercel.app":        "", // a private-section suffix
-		"app.example.test":    "example.test",
-		"localhost":           "",
-		"example.com":         "",
-		"deep.app.example.io": "app.example.io",
-	} {
-		if got := parentDomain(host); got != want {
-			t.Errorf("parentDomain(%q) = %q, want %q", host, got, want)
-		}
-	}
+func TestAConsoleUnderAPublicSuffixLeaksNothing(t *testing.T) {
 	cfg, err := Load(context.Background(), LoadOptions{LookupEnv: func(k string) (string, bool) {
 		v, ok := map[string]string{"PAPERBOAT_ENV": "production", "PAPERBOAT_DOMAIN": "apps-example.test",
 			"PAPERBOAT_BROWSER_LOGIN_ORIGIN": "https://example.co.uk"}[k]

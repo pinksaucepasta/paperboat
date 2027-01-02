@@ -1,6 +1,7 @@
 package containers
 
 import (
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -62,10 +63,12 @@ type ServerConfig struct {
 	// OverDNS: the server makes the certificate of the proxy over DNS (proxycert), so the proxy asks nobody for one and needs no port
 	// open to the internet.
 	OverDNS bool `json:"certificates_over_dns,omitempty"`
-	// Console is the console's name when the settings give it another one than app.<Domain> (PAPERBOAT_BROWSER_LOGIN_ORIGIN).
+	// API, Console, Admin and Files are the names of the API, the console, the admin panel and the file storage when the settings give
+	// them one of their own; APIHost, ConsoleHost, AdminHost and FilesHost know the others.
+	API     string `json:"api_host,omitempty"`
 	Console string `json:"console_host,omitempty"`
-	// Admin is the same for the admin panel and admin.<Domain> (PAPERBOAT_ADMIN_ORIGIN).
-	Admin string `json:"admin_host,omitempty"`
+	Admin   string `json:"admin_host,omitempty"`
+	Files   string `json:"storage_host,omitempty"`
 	// Storage: pbh runs the file storage here, which browsers and computers reach through the proxy.
 	Storage bool `json:"storage,omitempty"`
 	// Tracker is the public name of the error tracker pbh runs here, "" without one.
@@ -142,8 +145,23 @@ const (
 
 func caddyfilePath(dir string) string { return filepath.Join(dir, "server", "Caddyfile") }
 
-// APIHost is the public name of the server's API under the base domain (the server derives the same name).
-func (c ServerConfig) APIHost() string { return "api." + c.Domain }
+// APIHost is the public name of the server's API (the server derives the same name).
+func (c ServerConfig) APIHost() string { return cmp.Or(c.API, "api."+c.Domain) }
+
+// PartsDomain is the domain of the names the settings do not give (the server finds the same one).
+func (c ServerConfig) PartsDomain() string { return installation.PartsDomain(c.APIHost(), c.Domain) }
+
+func (c ServerConfig) downloadHost() string { return "get." + c.PartsDomain() }
+
+// PartNames are the names of all parts, wherever they run, by what gives each; the error tracker's only where c has it.
+func (c ServerConfig) PartNames() map[string]string {
+	names := map[string]string{installation.APIAddress: c.APIHost(), installation.ConsoleOrigin: c.ConsoleHost(), installation.AdminOrigin: c.AdminHost(),
+		installation.StorageHost: c.FilesHost(), installation.TrackerHost: c.Tracker}
+	if c.publishesReleases() {
+		names["the release downloads"] = c.downloadHost()
+	}
+	return names
+}
 
 // Hosts are the names the proxy serves. get.<domain> hands out the installer and the signed releases: only Paperboat's own
 // server, where the release workflow publishes them, has it. Every other installation gets releases from there.
@@ -153,7 +171,7 @@ func (c ServerConfig) Hosts() []string {
 		hosts = append(hosts, c.APIHost())
 	}
 	if !c.PagesOnly && c.publishesReleases() {
-		hosts = append(hosts, "get."+c.Domain)
+		hosts = append(hosts, c.downloadHost())
 	}
 	if c.Images.Console != "" {
 		hosts = append(hosts, c.ConsoleHost())
@@ -171,7 +189,7 @@ func (c ServerConfig) Hosts() []string {
 }
 
 func (c ServerConfig) publishesReleases() bool {
-	return ReleaseHost != "" && "get."+c.Domain == ReleaseHost
+	return ReleaseHost != "" && c.downloadHost() == ReleaseHost
 }
 
 // ReleaseHost is where every pbh of this build gets its updates (main sets it from the build's release address).
@@ -225,17 +243,8 @@ func (c ServerConfig) Validate() error {
 	if !c.PagesOnly && !imagePattern.MatchString(c.Images.Server) || !imagePattern.MatchString(c.Images.Proxy) {
 		return errors.New("the server and proxy images are missing or invalid")
 	}
-	if c.Console != "" && !ValidDomain(c.Console) {
-		return errors.New("PAPERBOAT_BROWSER_LOGIN_ORIGIN must begin with https:// and a lowercase DNS name")
-	}
-	if c.Admin != "" && !ValidDomain(c.Admin) {
-		return errors.New("PAPERBOAT_ADMIN_ORIGIN must begin with https:// and a lowercase DNS name")
-	}
-	if c.AdminHost() == c.ConsoleHost() {
-		return errors.New("PAPERBOAT_ADMIN_ORIGIN and PAPERBOAT_BROWSER_LOGIN_ORIGIN must be two names")
-	}
-	if c.Tracker != "" && !ValidDomain(c.Tracker) {
-		return errors.New(installation.TrackerHost + " must be a lowercase DNS name such as errors.example.com")
+	if err := c.ValidateNames(); err != nil {
+		return err
 	}
 	for _, image := range append([]string{c.Images.Console, c.Images.Admin}, c.TrackerPages...) {
 		if image != "" && !imagePattern.MatchString(image) {
@@ -243,6 +252,22 @@ func (c ServerConfig) Validate() error {
 		}
 	}
 	return nil
+}
+
+// ValidateNames checks the names of all parts, also of those that run on another machine.
+func (c ServerConfig) ValidateNames() error {
+	for _, origin := range [][2]string{{installation.APIAddress, c.APIHost()}, {installation.ConsoleOrigin, c.ConsoleHost()}, {installation.AdminOrigin, c.AdminHost()}} {
+		if !ValidDomain(origin[1]) {
+			return errors.New(origin[0] + " must be https:// and a lowercase DNS name, such as https://boat.example.com")
+		}
+	}
+	if !ValidDomain(c.FilesHost()) {
+		return errors.New(installation.StorageHost + " must be a lowercase DNS name such as s3.example.com")
+	}
+	if c.Tracker != "" && !ValidDomain(c.Tracker) {
+		return errors.New(installation.TrackerHost + " must be a lowercase DNS name such as errors.example.com")
+	}
+	return installation.CheckNames(c.PartNames(), nil) // two sites for one name stop the proxy
 }
 
 // ServerInstalled reports whether dir holds a server installation.

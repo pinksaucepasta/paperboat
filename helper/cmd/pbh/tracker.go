@@ -29,7 +29,7 @@ func trackerHost(file *settings.File) string {
 	if host := strings.TrimSpace(file.Get(installation.TrackerHost)); host != "" {
 		return host
 	}
-	return "errors." + strings.TrimSpace(file.Get("PAPERBOAT_DOMAIN"))
+	return "errors." + partsDomain(file)
 }
 
 func ownTracker(file *settings.File) bool {
@@ -110,28 +110,24 @@ func shownTracker(file *settings.File) string {
 }
 
 func (a asker) trackerAddress(_ context.Context, file *settings.File) error {
-	answer, err := a.text("Which address should the error tracker have?", "Paperboat makes the DNS record. It must be under "+file.Get("PAPERBOAT_DOMAIN")+".", trackerHost(file), func(v string) error {
-		return validTrackerHost(strings.TrimSpace(v), file.Get("PAPERBOAT_DOMAIN"))
+	answer, err := a.text("Which address should the error tracker have?", "Paperboat makes the DNS record. Any domain that your DNS key covers is fine.", trackerHost(file), func(v string) error {
+		return validTrackerHost(strings.TrimSpace(v), file)
 	})
 	if err != nil {
 		return err
 	}
-	if answer = strings.TrimSpace(answer); answer == "errors."+file.Get("PAPERBOAT_DOMAIN") {
+	if answer = strings.TrimSpace(answer); answer == "errors."+partsDomain(file) {
 		answer = ""
 	}
 	return file.Set(installation.TrackerHost, answer)
 }
 
-// validTrackerHost: one label under the domain that no other part has, so that its record and certificate are made like theirs.
-func validTrackerHost(host, domain string) error {
-	label, under := strings.CutSuffix(host, "."+domain)
-	if !under || strings.Contains(label, ".") || !containers.ValidDomain(host) {
-		return errors.New("write a name such as errors." + domain)
+// validTrackerHost takes any name that no other part has.
+func validTrackerHost(host string, file *settings.File) error {
+	if !containers.ValidDomain(host) {
+		return errors.New("write a name such as errors." + partsDomain(file))
 	}
-	if slices.Contains([]string{"api", "app", "admin", "s3", "get", "tunnel", "runtime", "local", "challenges"}, label) {
-		return errors.New(host + " is used by another part")
-	}
-	return nil
+	return checkNames(file, host)
 }
 
 // installTracker and trackerElsewhere are replaced by tests (they need a PostgreSQL).
@@ -155,7 +151,7 @@ func addTracker(ctx context.Context, dir string, c containers.ServerConfig, file
 		return nil, nil
 	}
 	host := trackerHost(file)
-	if err := validTrackerHost(host, c.Domain); err != nil {
+	if err := validTrackerHost(host, file); err != nil {
 		return nil, commandError(settingsPath + ": " + installation.TrackerHost + ": " + err.Error())
 	}
 	keys, err := containers.LoadTrackerKeys(dir, write)

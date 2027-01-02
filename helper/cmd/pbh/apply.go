@@ -222,9 +222,16 @@ func applySettings(ctx context.Context, o applyOptions, out io.Writer) error {
 	c.BehindEdge = slices.Contains(here, installation.Node)
 	c.Storage = slices.Contains(here, installation.Storage)
 	c.OverDNS = c.TLS == containers.TLSACME && file.Get(installation.DNSProvider) != ""
-	c.Domain, c.Email, c.Console, c.Admin = file.Get("PAPERBOAT_DOMAIN"), file.Get("PAPERBOAT_OPERATOR_EMAIL"), consoleHost(file), adminHost(file)
+	c.Email = file.Get("PAPERBOAT_OPERATOR_EMAIL")
+	takeNames(&c, file)
 	if existing && c.Domain != previous.Domain {
 		return commandError(fmt.Sprintf("PAPERBOAT_DOMAIN is %s on this installation and cannot change", previous.Domain))
+	}
+	if existing && c.APIHost() != previous.APIHost() {
+		return commandError(fmt.Sprintf("the API is at https://%s on this installation and %s cannot change that: its computers and servers know it by this address", previous.APIHost(), installation.APIAddress))
+	}
+	if err := checkNames(file, c.Tracker); err != nil {
+		return commandError(settingsPath + ": " + err.Error())
 	}
 	backups, err := backupsIn(file)
 	if err != nil {
@@ -596,7 +603,7 @@ func checkSettings(ctx context.Context, dir string, c containers.ServerConfig, e
 // readApplySites checks the owner's websites for apply. An update or a restore goes on past a broken file and keeps the websites
 // of the last apply.
 func readApplySites(ctx context.Context, dir string, c containers.ServerConfig, file *settings.File, src flagSource, out io.Writer) ([]containers.Site, bool, error) {
-	own := []string{file.Get("PAPERBOAT_TUNNEL_BASE_DOMAIN"), file.Get("PAPERBOAT_RUNTIME_BASE_DOMAIN"), file.Get("PAPERBOAT_LOCAL_ACCESS_BASE_DOMAIN")}
+	own := []string{file.Get(installation.TunnelDomain), file.Get(installation.RuntimeDomain), file.Get(installation.LocalAccessDomain)}
 	if node, err := selfhost.ReadConfig(dir); err == nil {
 		own = append(own, node.EndpointHost, node.TunnelDomain, node.RuntimeDomain)
 	}

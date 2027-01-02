@@ -108,6 +108,10 @@ func TestApplyFollowsTheFileButNeverToAnotherDomain(t *testing.T) {
 	if err := applyIn(dir); err == nil || !strings.Contains(err.Error(), "cannot change") {
 		t.Fatalf("another domain: %v", err)
 	}
+	useSettings(t, text+"PAPERBOAT_PUBLIC_BASE_URL=https://api.other.example.test\n")
+	if err := applyIn(dir); err == nil || !strings.Contains(err.Error(), "the API is at https://api.pb.example.test") {
+		t.Fatalf("another address of the API: %v", err)
+	}
 	if c, _ := containers.LoadServerConfig(dir); c.Domain != "pb.example.test" {
 		t.Fatal("a refused apply changed the installation")
 	}
@@ -124,6 +128,8 @@ func TestApplyRefusesAFileItCannotUseAndWritesNothing(t *testing.T) {
 		"no domain":      {strings.Replace(text, "PAPERBOAT_DOMAIN=pb.example.test\n", "", 1), "PAPERBOAT_DOMAIN is missing"},
 		"not a domain":   {strings.Replace(text, "DOMAIN=pb.example.test", "DOMAIN=localhost", 1), "PAPERBOAT_DOMAIN must be"},
 		"not an address": {strings.Replace(text, "ops@example.test", "ops", 1), "PAPERBOAT_OPERATOR_EMAIL must be"},
+		"one name twice": {text + "PAPERBOAT_STORAGE_HOST=app.pb.example.test\n", "PAPERBOAT_BROWSER_LOGIN_ORIGIN and PAPERBOAT_STORAGE_HOST both give"},
+		"not an origin":  {text + "PAPERBOAT_PUBLIC_BASE_URL=http://api.example.test\n", "PAPERBOAT_PUBLIC_BASE_URL must be https://"},
 		"given twice":    {text + "PAPERBOAT_DOMAIN=pb.example.test\n", "set twice"},
 	} {
 		useSettings(t, c.text)

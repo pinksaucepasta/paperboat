@@ -5,6 +5,8 @@ description: "Every DNS company pbh can use, and what it asks for."
 
 Paperboat makes all its DNS records itself, so it needs a key that may change your zone. `pbh setup` finds your provider from the domain's name servers when it can, asks for the fields below and checks them at once.
 
+If you use [more than one domain](/self-hosting/settings#addresses), the key has to cover every one of them, so all of them must be at the same DNS provider.
+
 In the [settings file](/self-hosting/settings), set `PAPERBOAT_DNS_PROVIDER` to the name in the second column, and one line for each field. Any field also works as `NAME_FILE=/path`. A field that asks for a file takes the path in `..._FILE`.
 
 A Cloudflare token needs **Zone / DNS / Edit** and **Zone / Zone / Read**:

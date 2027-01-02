@@ -1,6 +1,7 @@
 package containers
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -32,18 +33,19 @@ func CanLeave(part installation.Part) bool {
 // PagesInstalled reports whether dir runs pages without the server.
 func PagesInstalled(dir string) bool { return fileExists(filepath.Join(dir, pagesFile)) }
 
-// PagesConfig is the configuration of a machine that serves pages of the installation at server, https://api.<domain>.
+// PagesConfig is the configuration of a machine that serves pages of the installation whose API is at server. What the server's settings
+// say about names comes later, from the server (applyPages in cmd/pbh).
 func PagesConfig(server string, images ServerImages, storage, tracker, internalCA, behindEdge bool) (ServerConfig, error) {
-	domain, ok := strings.CutPrefix(server, "https://api.")
-	c := ServerConfig{PagesOnly: true, Domain: domain, TLS: TLSACME, Images: images, Storage: storage, BehindEdge: behindEdge}
+	host, ok := strings.CutPrefix(server, "https://")
+	c := ServerConfig{PagesOnly: true, API: host, Domain: cmp.Or(installation.PartsDomain(host, ""), host), TLS: TLSACME, Images: images, Storage: storage, BehindEdge: behindEdge}
 	if internalCA {
 		c.TLS = TLSInternal
 	}
 	if tracker {
-		c.Tracker = "errors." + domain // until the server's machine says its name
+		c.Tracker = "errors." + c.PartsDomain() // until the server's machine says its name
 	}
-	if !ok {
-		return c, fmt.Errorf("the server's address %s must be https://api. and a domain, so that the pages can have their names", server)
+	if !ok || !ValidDomain(host) {
+		return c, fmt.Errorf("the server's address %s must be https:// and a DNS name, so that the pages can have their names", server)
 	}
 	return c, c.Validate()
 }

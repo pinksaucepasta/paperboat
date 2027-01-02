@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -138,7 +139,9 @@ func applyPages(ctx context.Context, in machineInstall, m containers.Machine, re
 			return err
 		}
 	}
-	in.pages.Console, in.pages.Admin = consoleHost(file), adminHost(file)
+	api, domain := in.pages.API, in.pages.Domain
+	takeNames(in.pages, file)
+	in.pages.API, in.pages.Domain = api, cmp.Or(in.pages.Domain, domain) // a server without a settings file names none
 	if in.pages.Tracker != "" {
 		if err := takeTracker(ctx, in.dir, m, in.pages, tracker, out); err != nil {
 			return err

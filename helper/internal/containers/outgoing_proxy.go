@@ -29,8 +29,19 @@ func ProxyEnvironment(get func(string) string) []string {
 		return nil
 	}
 	direct := "localhost,127.0.0.1,::1"
-	if domain := strings.TrimSpace(get("PAPERBOAT_DOMAIN")); domain != "" {
+	domain := strings.TrimSpace(get(installation.BaseDomain))
+	if domain != "" {
 		direct += ",." + domain
+	}
+	if beside := installation.PartsDomain(strings.TrimPrefix(strings.TrimSpace(get(installation.APIAddress)), "https://"), ""); beside != "" && beside != domain {
+		direct += ",." + beside
+	}
+	for _, setting := range []string{installation.APIAddress, installation.ConsoleOrigin, installation.AdminOrigin, installation.StorageHost, installation.TrackerHost} {
+		for _, address := range strings.Split(get(setting), ",") {
+			if host := strings.TrimPrefix(strings.TrimSpace(address), "https://"); host != "" {
+				direct += "," + host
+			}
+		}
 	}
 	if more := strings.TrimSpace(get(installation.NoProxy)); more != "" {
 		direct += "," + more

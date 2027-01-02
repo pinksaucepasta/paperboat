@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"syscall"
 	"time"
@@ -235,8 +236,8 @@ func applyServerInstall(ctx context.Context, in serverInstall, noService bool, o
 		return err
 	}
 	timeout := serverHTTPSTimeout
-	// A page that is new here may need its certificate, and over DNS the first one may still be on its way, as after a restore.
-	samePages := c.Images.Console == in.previous.Images.Console && c.Images.Admin == in.previous.Images.Admin
+	// A page or a name that is new here may need its certificate, and over DNS the first one may still be on its way, as after a restore.
+	samePages := c.Images.Console == in.previous.Images.Console && c.Images.Admin == in.previous.Images.Admin && slices.Equal(c.Hosts(), in.previous.Hosts())
 	if in.existing && !in.certificates && !c.OverDNS && samePages {
 		timeout = time.Minute
 	}

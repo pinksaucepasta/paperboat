@@ -1,10 +1,8 @@
 package app
 
 import (
-	"cmp"
 	"context"
 	"net"
-	"net/url"
 	"strings"
 	"time"
 
@@ -25,10 +23,15 @@ func NewDNSRecords(database *db.DB, cfg config.Config, domains ...string) (*tunn
 	if err != nil {
 		return nil, err
 	}
-	names := installationNames(cfg)
 	_, local := downloadAndLocalNames(cfg)
+	domains = append(domains, cfg.Tunnel.BaseDomain, cfg.RuntimeBaseDomain, cfg.Certificates.ChallengeZone, infrastructureDomain(cfg), local, cfg.TestFixtures.Domain)
+	for _, name := range installationNames(cfg) {
+		if config.ValidBaseDomain(name) && net.ParseIP(name) == nil { // a server for development may be on localhost
+			domains = append(domains, name)
+		}
+	}
 	var bases []string
-	for _, base := range append(domains, cfg.Tunnel.BaseDomain, cfg.RuntimeBaseDomain, cfg.Certificates.ChallengeZone, infrastructureDomain(cfg), names[parts.Console], names[parts.Admin], local, cfg.TestFixtures.Domain) {
+	for _, base := range domains {
 		if base != "" {
 			bases = append(bases, base)
 		}
@@ -82,7 +85,7 @@ func downloadAndLocalNames(cfg config.Config) (releases, local string) {
 		return "", ""
 	}
 	// Built into the image: an owner may set a release address, this one not.
-	if name := "get." + domain; urlHost(config.DefaultReleaseBaseURL) == name {
+	if name := "get." + domain; config.URLHost(config.DefaultReleaseBaseURL) == name {
 		return name, cfg.LocalAccessBaseDomain
 	}
 	if cfg.LocalAccessBaseDomain == config.DefaultLocalAccessBaseDomain {
@@ -108,18 +111,8 @@ func reservedNodeIDs(cfg config.Config, domain string) []string {
 
 // installationNames are the names of the installation's parts that people and machines open.
 func installationNames(cfg config.Config) installation.Names {
-	domain := infrastructureDomain(cfg)
-	return installation.Names{parts.Server: urlHost(cfg.HTTP.PublicBaseURL), parts.Console: urlHost(cfg.HTTP.BrowserLoginOrigin),
-		parts.Admin: cmp.Or(urlHost(cfg.HTTP.AdminOrigin), "admin."+domain), parts.Storage: "s3." + domain,
-		parts.Tracker: strings.ToLower(cfg.Reporting.TrackerHost)}
-}
-
-func urlHost(raw string) string {
-	u, err := url.Parse(raw)
-	if err != nil {
-		return ""
-	}
-	return strings.ToLower(u.Hostname())
+	return installation.Names{parts.Server: config.URLHost(cfg.HTTP.PublicBaseURL), parts.Console: config.URLHost(cfg.HTTP.BrowserLoginOrigin),
+		parts.Admin: config.URLHost(cfg.HTTP.AdminOrigin), parts.Storage: cfg.StorageHost, parts.Tracker: strings.ToLower(cfg.Reporting.TrackerHost)}
 }
 
 // newInstallationCertificates is nil when this server cannot prove names over DNS.
@@ -134,15 +127,11 @@ func newInstallationCertificates(cfg config.Config, machines *installation.Machi
 	return &installation.Certificates{Store: machines.Store, Machines: machines, Names: installationNames(cfg), Issuer: issuer, Renewals: CertificateRenewals(cfg)}, nil
 }
 
-// infrastructureDomain is the API host without its first label; "" when that is no domain of ours or one users' names
-// are published under.
+// infrastructureDomain is the domain Paperboat's own names are under (parts.PartsDomain); "" when there is none or users' names
+// are published under it.
 func infrastructureDomain(cfg config.Config) string {
-	base, err := url.Parse(cfg.HTTP.PublicBaseURL)
-	if err != nil || net.ParseIP(base.Hostname()) != nil {
-		return ""
-	}
-	_, domain, _ := strings.Cut(strings.ToLower(base.Hostname()), ".")
-	if !strings.Contains(domain, ".") || domain == cfg.Tunnel.BaseDomain || domain == cfg.RuntimeBaseDomain {
+	domain := parts.PartsDomain(config.URLHost(cfg.HTTP.PublicBaseURL), cfg.Domain)
+	if domain == cfg.Tunnel.BaseDomain || domain == cfg.RuntimeBaseDomain {
 		return ""
 	}
 	return domain

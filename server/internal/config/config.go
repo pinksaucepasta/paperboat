@@ -92,6 +92,8 @@ type Config struct {
 	// to edges in the heartbeat answer. One set for all plans, from this one place.
 	EdgeIngressLimits     edgelimits.IngressLimits `json:"edge_ingress_limits"`
 	LocalAccessBaseDomain string                   `json:"local_access_base_domain"`
+	// StorageHost is the public name of the file storage pbh runs (PAPERBOAT_STORAGE_HOST).
+	StorageHost string `json:"storage_host,omitempty"`
 	// SSHEndings are the endings a machine's SSH name works under, the one clients show first. The local access domain
 	// always works and is added last when it is not listed. They are for ssh only: browser names and the local CA stay on
 	// the local access domain.
@@ -876,14 +878,6 @@ func (c Config) Validate() error {
 		// trailing dot): the console's sign-in checks and the browser-access redeem compare it exactly.
 		if port := origin.Port(); loginOrigin != strings.ToLower(loginOrigin) || strings.HasSuffix(origin.Hostname(), ".") || (origin.Scheme == "https" && port == "443") || (origin.Scheme == "http" && port == "80") {
 			errs = append(errs, fmt.Errorf("http.browser_login_origin must be written as a browser sends it: lower case, no default port, no trailing dot"))
-			continue
-		}
-		// The console must not live inside the tunnel domain: its hosts run customer apps. A reserved label directly
-		// under it (app.<domain> on a one-domain install) is no customer app: no tunnel can take it, and the session
-		// cookies are __Host- cookies a sibling host cannot set.
-		label, inside := strings.CutSuffix(origin.Hostname(), "."+c.Tunnel.BaseDomain)
-		if c.Tunnel.BaseDomain != "" && (origin.Hostname() == c.Tunnel.BaseDomain || inside && (strings.Contains(label, ".") || !slices.Contains(c.Tunnel.ReservedSubdomains, label))) {
-			errs = append(errs, fmt.Errorf("http.browser_login_origin must not be inside the tunnel domain"))
 		}
 	}
 	if c.HTTP.MaxBodyBytes <= 0 {
@@ -948,6 +942,9 @@ func (c Config) Validate() error {
 		errs = append(errs, fmt.Errorf("domain (PAPERBOAT_DOMAIN) is required in production"))
 	}
 	if c.Environment == EnvironmentProduction {
+		if err := c.checkNames(); err != nil { // elsewhere everything may be on localhost
+			errs = append(errs, err)
+		}
 		publicURL, publicURLErr := url.Parse(c.HTTP.PublicBaseURL)
 		if publicURLErr != nil || publicURL.Scheme != "https" || publicURL.User != nil || publicURL.Hostname() == "" || (publicURL.Path != "" && publicURL.Path != "/") || publicURL.RawQuery != "" || publicURL.Fragment != "" {
 			errs = append(errs, fmt.Errorf("http.public_base_url must be an HTTPS origin in production"))

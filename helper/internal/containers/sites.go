@@ -72,8 +72,9 @@ func SaveSites(dir string, sites []Site) error {
 // ReadSites reads and checks the owner's files for the proxy of c. The error names every file that cannot be used and why; own are
 // the names Paperboat uses besides those of c, each with everything below it.
 func ReadSites(ctx context.Context, dir string, c ServerConfig, own ...string) ([]Site, error) {
-	own = append(own, c.APIHost(), "get."+c.Domain, c.ConsoleHost(), c.AdminHost(), c.FilesHost(), "errors."+c.Domain, c.Tracker,
-		"tunnel."+c.Domain, "runtime."+c.Domain, "local."+c.Domain, "challenges."+c.Domain)
+	domain := c.PartsDomain()
+	own = append(own, c.APIHost(), c.downloadHost(), c.ConsoleHost(), c.AdminHost(), c.FilesHost(), "errors."+domain, c.Tracker,
+		"tunnel."+c.Domain, "runtime."+domain, "local."+domain, "challenges."+domain)
 	var sites []Site
 	var refused []error
 	for _, path := range SiteFiles() {

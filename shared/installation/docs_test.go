@@ -12,7 +12,7 @@ func TestTheDocsPageListsEveryPbhSetting(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	names := append([]string{TrackerHost}, SetByPbh...)
+	names := append([]string{APIAddress, StorageHost, TrackerHost}, SetByPbh...)
 	for name := range settings {
 		names = append(names, name)
 	}

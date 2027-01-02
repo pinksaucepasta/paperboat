@@ -49,7 +49,7 @@ func openServerNames(ctx context.Context, extra map[string]string, domain, addre
 		if name == domain || strings.HasSuffix(name, "."+domain) {
 			return account.List(ctx, zone, name)
 		}
-		other, _, err := dnsrecords.Zone(ctx, net.DefaultResolver.LookupNS, name) // the console may have a name elsewhere
+		other, _, err := dnsrecords.Zone(ctx, net.DefaultResolver.LookupNS, name) // every part may have a name elsewhere
 		if err != nil {
 			return nil, err
 		}
@@ -71,8 +71,8 @@ func (n *serverNames) missing(ctx context.Context) ([]string, error) {
 				continue
 			}
 			if r.Value != n.address.String() {
-				return nil, commandError(fmt.Sprintf("%s already points to %s (%s record), not to this machine (%s). Paperboat never changes a record it did not make: delete it at %s or choose another PAPERBOAT_DOMAIN, then run pbh apply again",
-					host, r.Value, r.Type, n.address, n.company))
+				return nil, commandError(fmt.Sprintf("%s already points to %s (%s record), not to this machine (%s). Paperboat never changes a record it did not make: delete it at %s or choose another name in %s, then run pbh apply again",
+					host, r.Value, r.Type, n.address, n.company, settingsPath))
 			}
 			here = true
 		}

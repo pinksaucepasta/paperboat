@@ -68,7 +68,7 @@ const reasons: [RegExp, string][] = [
   [/KEY|SECRET/, "It protects what this page stores."],
   [/IMAGE|REGISTRY/, "The server is installed from it."],
   [/^(PARTS|JOIN|REGION_|NODE_)/, "The machine is set up by it."],
-  [/DOMAIN|ORIGIN|ADDRESS|URL$|^SSH_ENDINGS$/, "Names and certificates are made from it."],
+  [/DOMAIN|ORIGIN|ADDRESS|URL$|^SSH_ENDINGS$|^STORAGE_HOST$/, "Names and certificates are made from it."],
 ]
 
 export const reason = (name: string) =>

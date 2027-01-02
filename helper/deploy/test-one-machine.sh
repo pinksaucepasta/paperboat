@@ -104,7 +104,7 @@ docker run -d --name pb-test-registry -p 127.0.0.1:5000:5000 -v "$work/htpasswd:
 registry=127.0.0.1:5000/pb-test image=$registry/server
 mkdir -p "$work/hosted" # our own cloud's edition
 (cd "$root/server" && CGO_ENABLED=0 go build -trimpath \
-  -ldflags "-X $shared/buildinfo.Version=$v1 -X $server/internal/config.DefaultReleaseBaseURL=https://get.$domain" -o "$work/hosted/paperboat-server" ./ee/cmd/paperboat-server)
+  -ldflags "-X $shared/buildinfo.Version=$v1 -X $server/internal/config.DefaultReleaseBaseURL=https://get.$other" -o "$work/hosted/paperboat-server" ./ee/cmd/paperboat-server)
 cp "$work/$v1/Dockerfile" "$work/hosted/"
 for role in relay edge; do
   mkdir -p "$work/$role"
@@ -715,6 +715,11 @@ pbh apply >"$work/applied" 2>&1 || { cat "$work/applied"; fail "an own tracker";
 for page in console admin; do docker exec "$(docker ps -qf name=$page-)" env | grep -qx PAPERBOAT_SENTRY_DSN=https://own@tracker.example.test/3 || fail "the $page does not report to the owner's tracker"; done
 [ -z "$(docker ps -qf name=-tracker)" ] || fail "the tracker of this machine still runs"
 sudo install -m 0600 /root/with-tracker.env "$settings"
+echo "PAPERBOAT_ERROR_TRACKER_HOST=bugs.$other" | sudo tee -a "$settings" >/dev/null # under another domain for a while
+pbh apply >"$work/applied" 2>&1 || { cat "$work/applied"; fail "the tracker under another domain"; }
+for _ in $(seq 60); do [ "$(record "bugs.$other")" = "$here" ] && break; sleep 1; done
+sudo curl -fsS --max-time 10 --cacert /etc/ssl/certs/ca-certificates.crt "https://bugs.$other/healthz" >/dev/null || fail "the tracker does not open under another domain, which leads to '$(record "bugs.$other")'"
+sudo install -m 0600 /root/with-tracker.env "$settings"
 sudo rm /root/with-tracker.env
 pbh apply >"$work/applied" 2>&1 || { cat "$work/applied"; fail "back to the tracker of this machine"; }
 for _ in $(seq 60); do tracker issues/ >/dev/null 2>&1 && break; sleep 2; done
@@ -763,14 +768,14 @@ sudo test ! -e "$state" || fail "$state is still there"
 [ ! -e /etc/paperboat ] && ! pg_lsclusters -h | grep -q paperboat || fail "the settings or the database are still there"
 }
 own_cloud() {
-step "our own cloud: the edition with WorkOS and Stripe, its console and tunnels under another domain"
+step "our own cloud: the edition with WorkOS and Stripe, every part under another domain than PAPERBOAT_DOMAIN"
 clear_zone
 # It also publishes the releases, under the get. name its pbh and server were built with: the one name whose certificate comes over port 80.
 sudo nft delete table inet pb_test
 sed 's/challenges dns-01/& http-01/' "$work/ca.conf" >"$work/ca2.conf" && cat "$work/ca2.conf" >"$work/ca.conf" # the mounted file stays the same one
 docker exec pb-test-ca caddy reload --config /etc/caddy/Caddyfile >/dev/null 2>&1 || fail "the certificate authority takes no http-01"
 install_line
-pbh_of "$v1" "$work/own" "get.$domain"
+pbh_of "$v1" "$work/own" "get.$other"
 for installed in /usr/local/lib/paperboat-selfhost/pbh /usr/local/bin/pbh; do sudo install -m 0755 "$work/own" "$installed"; done # the service's and the command
 sudo install -d -m 0755 /etc/paperboat
 openssl genrsa 2048 2>/dev/null | sudo install -m 0600 /dev/stdin /etc/paperboat/github-app.pem
@@ -780,7 +785,9 @@ PAPERBOAT_SERVER_IMAGE=$registry/server-ee
 PAPERBOAT_REGISTRY_USER=reader
 PAPERBOAT_REGISTRY_TOKEN=registry-token
 PAPERBOAT_DOMAIN=$domain
-PAPERBOAT_BROWSER_LOGIN_ORIGIN=https://app.$other
+PAPERBOAT_PUBLIC_BASE_URL=https://rpc.$other
+PAPERBOAT_STORAGE_HOST=files.$other
+PAPERBOAT_BROWSER_LOGIN_ORIGIN=https://start.$other
 PAPERBOAT_ADMIN_ORIGIN=https://panel.$other
 PAPERBOAT_TUNNEL_BASE_DOMAIN=tunnel.$other
 PAPERBOAT_MAIL_SITE_URL=https://$other
@@ -808,25 +815,29 @@ PAPERBOAT_STATUS_ADMIN_TOKEN=status-token-0123456789
 SETTINGS
 pbh apply >"$work/applied" 2>&1 || { sed 's/pbrk-[a-z0-9-]*/(key)/' "$work/applied"; fail "pbh apply"; }
 visit() { sudo curl -fsS --max-time 10 --cacert /etc/ssl/certs/ca-certificates.crt "https://$1"; }
-until_other() { for _ in $(seq 60); do [ "$(record "app.$other")" = "$here" ] && return; sleep 1; done; false; }
-until_other || fail "app.$other leads to '$(record "app.$other")'"
-[ -z "$(record "app.$domain")" ] || fail "the console has a second name"
-[ "$(visit "app.$other/")" = page-console:1 ] && [ "$(visit "panel.$other/")" = page-admin:1 ] || fail "the pages do not open"
-visit "api.$domain/healthz" >/dev/null || fail "the API does not answer"
+for name in rpc start panel files; do
+  for _ in $(seq 60); do [ "$(record "$name.$other")" = "$here" ] && break; sleep 1; done
+  [ "$(record "$name.$other")" = "$here" ] || fail "$name.$other leads to '$(record "$name.$other")'"
+done
+for name in api app admin s3; do [ -z "$(record "$name.$domain")$(record "$name.$other")" ] || fail "a part has a second name, $name."; done
+[ "$(visit "start.$other/")" = page-console:1 ] && [ "$(visit "panel.$other/")" = page-admin:1 ] || fail "the pages do not open"
+visit "rpc.$other/healthz" >/dev/null || fail "the API does not answer"
+visit "files.$other/healthz" >/dev/null || fail "the file storage does not answer"
+sudo grep -qx "PAPERBOAT_DIAGNOSTICS_OBJECT_ENDPOINT=https://files.$other" "$state/server/env" || fail "the server does not use the file storage by its name"
 releases=/opt/paperboat/releases # as the release workflow finds an empty machine and publishes the first release
 [ -d "$releases/staging" ] && [ -d "$releases/current" ] && [ ! -e "$releases/current/tuf" ] || fail "the machine is not ready for the first release"
 sudo install -d -m 0755 "$releases/current/tuf/targets"
 echo '{}' | sudo tee "$releases/current/tuf/targets/probe.json" >/dev/null
-[ "$(record "get.$domain")" = "$here" ] || fail "get.$domain leads to '$(record "get.$domain")'"
-for _ in $(seq 60); do [ "$(visit "get.$domain/tuf/targets/probe.json" 2>/dev/null)" = '{}' ] && break; sleep 1; done # its certificate is on the way
-[ "$(visit "get.$domain/tuf/targets/probe.json")" = '{}' ] || fail "the releases are not served"
+[ "$(record "get.$other")" = "$here" ] || fail "get.$other leads to '$(record "get.$other")'"
+for _ in $(seq 60); do [ "$(visit "get.$other/tuf/targets/probe.json" 2>/dev/null)" = '{}' ] && break; sleep 1; done # its certificate is on the way
+[ "$(visit "get.$other/tuf/targets/probe.json")" = '{}' ] || fail "the releases are not served"
 echo "update add shop.$domain 5 A $here" | change
 site "shop.$domain" shop
 pbh apply >/dev/null
 for _ in $(seq 60); do [ "$(visit "shop.$domain/" 2>/dev/null)" = shop ] && break; sleep 2; done
 [ "$(visit "shop.$domain/")" = shop ] || fail "the owner's website gets no certificate"
 sudo docker exec "$(docker ps -qf name=console-)" env >"$work/console" && sudo docker exec "$(docker ps -qf name=admin-)" env >"$work/admin"
-for line in WORKOS_CLIENT_ID=client_test "WORKOS_REDIRECT_URI=https://app.$other/auth/callback" PAPERBOAT_SENTRY_DSN=https://pages@errors.example.test/2; do
+for line in WORKOS_CLIENT_ID=client_test "WORKOS_REDIRECT_URI=https://start.$other/auth/callback" PAPERBOAT_SENTRY_DSN=https://pages@errors.example.test/2; do
   grep -qxF "$line" "$work/console" || fail "the console does not get ${line%%=*}"
 done
 grep -q STATUS_ADMIN_TOKEN "$work/console" && fail "the console holds the admin panel's token"

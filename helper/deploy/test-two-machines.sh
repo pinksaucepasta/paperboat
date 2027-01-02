@@ -6,7 +6,7 @@ set -euo pipefail
 exec </dev/null # as in test-one-machine.sh: nobody is there to confirm a new recovery key
 [ -n "${CIRCLECI:-}" ] || { echo "only on a throwaway CI machine: it installs a system service" >&2; exit 2; }
 root=$(cd "$(dirname "$0")/../.." && pwd) work=$(mktemp -d) commit=$(git -C "$(dirname "$0")" rev-parse HEAD)
-domain=boat.example.test console=my.site.example.test settings=/etc/paperboat/paperboat.env state=/var/lib/paperboat-selfhost lib=/usr/local/lib/paperboat-selfhost version=2026.12.24.1
+domain=boat.example.test console=my.site.example.test storage=files.site.example.test settings=/etc/paperboat/paperboat.env state=/var/lib/paperboat-selfhost lib=/usr/local/lib/paperboat-selfhost version=2026.12.24.1
 proxy=$(sed -n 's/.*echo "caddy \(caddy:2@sha256:[0-9a-f]\{64\}\)".*/\1/p' "$root/.github/workflows/release.yml")
 step() { printf '\n== %s\n' "$*"; }
 fail() { echo "FAIL: $*" >&2; exit 1; }
@@ -47,6 +47,7 @@ PAPERBOAT_DOMAIN=$domain
 PAPERBOAT_ADDRESS=$here
 PAPERBOAT_OPERATOR_EMAIL=ops@example.test
 PAPERBOAT_BROWSER_LOGIN_ORIGIN=https://$console
+PAPERBOAT_STORAGE_HOST=$storage
 PAPERBOAT_SENTRY_DSN=https://pages@errors.example.test/2
 PAPERBOAT_DATABASE_DSN=postgres://paperboat:pw@127.0.0.1:55432/paperboat?sslmode=disable
 PAPERBOAT_CERTIFICATES_DNS_PROVIDER=cloudflare
@@ -153,14 +154,14 @@ part back
 files() {
 step "the file storage alone on the second machine"
 ip=$(address machine-b)
-echo "$ip s3.$domain" | sudo tee -a /etc/hosts >/dev/null # the test domain has no DNS, and the server's container uses this machine's names
+echo "$ip $storage" | sudo tee -a /etc/hosts >/dev/null # the test domain has no DNS, and the server's container uses this machine's names
 line storage >"$work/files" 2>&1 & joining=$!
 for _ in $(seq 90); do there test -s "$state/server/internal-ca.crt" && there sh -c 'docker ps -qf name=-storage' | grep -q . && break; sleep 2; done
 # Its certificate comes from its own test CA, which the server has to trust. Real ones come from a public one.
 there cat "$state/server/internal-ca.crt" | sudo install -m 0600 /dev/stdin "$state/server/data/test-ca.crt" # pbh's backup takes only files nobody else reads
 sudo "$lib/pbh" restart server
 wait "$joining" || fail "the storage was not added: $(cat "$work/files")"
-[ "$(sql "select value->>'endpoint' from paperboat.installation_settings where name='file_storage'")" = "https://s3.$domain" ] || fail "the server keeps its files elsewhere"
+[ "$(sql "select value->>'endpoint' from paperboat.installation_settings where name='file_storage'")" = "https://$storage" ] || fail "the server keeps its files elsewhere"
 there grep -q storage "$settings" || fail "the settings file there does not name it"
 [ "$(sql "select count(*) from paperboat.installation_machines where 'storage'=any(parts) and name='machine-b'")" = 1 ] || fail "the list of servers does not have it"
 }

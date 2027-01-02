@@ -30,6 +30,7 @@ test("a setting says why it is in the file", () => {
   expect(reason("PAPERBOAT_DATABASE_DSN_FILE")).toContain("stored there")
   expect(reason("PAPERBOAT_ENCRYPTION_KEY")).toContain("protects")
   expect(reason("PAPERBOAT_SERVER_URL")).toContain("Names and certificates")
+  expect(reason("PAPERBOAT_STORAGE_HOST")).toContain("Names and certificates")
   expect(reason("PAPERBOAT_ENV")).toContain("when it starts")
 })
 

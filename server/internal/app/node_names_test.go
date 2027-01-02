@@ -53,6 +53,15 @@ func TestOneDomainInstallPublishesNodeNamesUnderTheDomain(t *testing.T) {
 	if got := installationNames(cfg)[installation.Admin]; got != "panel.elsewhere.test" {
 		t.Errorf("the admin panel's record is %q", got)
 	}
+	elsewhere := cfg
+	elsewhere.HTTP.PublicBaseURL = "https://example.net" // nothing of ours beside it
+	if got := infrastructureDomain(elsewhere); got != "example.test" {
+		t.Errorf("with the API at the top of a domain the other names are under %q", got)
+	}
+	cfg.StorageHost = "files.elsewhere.test"
+	if got := installationNames(cfg)[installation.Storage]; got != "files.elsewhere.test" {
+		t.Errorf("the file storage's record is %q", got)
+	}
 	cfg.LocalAccessBaseDomain = "home.elsewhere.test"
 	if other := newNodeNames(nil, cfg, nil); other.LocalDomain != "home.elsewhere.test" {
 		t.Errorf("the owner's own local-access domain gets its records under %q", other.LocalDomain)

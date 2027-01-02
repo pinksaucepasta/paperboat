@@ -14,8 +14,14 @@ import (
 func TestAPageAloneRunsWithoutAnythingOfTheServer(t *testing.T) {
 	dir := t.TempDir()
 	images := ServerImages{Proxy: "registry.example.test/caddy:2", Console: "registry.example.test/console:1"}
-	if _, err := PagesConfig("https://boat.example.test", images, false, false, false, false); err == nil {
-		t.Error("a server without api. in its name was accepted")
+	if _, err := PagesConfig("https://192.0.2.1", images, false, false, false, false); err == nil {
+		t.Error("a server without a name was accepted")
+	}
+	for server, want := range map[string]string{"https://rpc.example.org": "app.example.org", "https://example.org": "app.example.org"} {
+		c, err := PagesConfig(server, images, false, false, false, false)
+		if err != nil || "https://"+c.APIHost() != server || c.ConsoleHost() != want {
+			t.Errorf("%s: the API at %s, the console at %s: %v", server, c.APIHost(), c.ConsoleHost(), err)
+		}
 	}
 	if _, err := PagesConfig("https://api.boat.example.test", ServerImages{Proxy: images.Proxy}, false, false, false, false); err == nil {
 		t.Error("a machine without a page was accepted")

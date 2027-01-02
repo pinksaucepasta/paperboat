@@ -447,15 +447,10 @@ func (a asker) domain(_ context.Context, file *settings.File) error {
 }
 
 func nodeDomainHint(file *settings.File) string {
-	if domain := strings.TrimSpace(file.Get("PAPERBOAT_DOMAIN")); domain != "" {
-		return domain
+	if file.Get(installation.BaseDomain) != "" {
+		return partsDomain(file)
 	}
-	if u, err := url.Parse(file.Get(installation.ServerAddress)); err == nil && u.Hostname() != "" {
-		if domain, ok := strings.CutPrefix(u.Hostname(), "api."); ok && domain != "" {
-			return domain
-		}
-	}
-	return "<domain>"
+	return cmp.Or(installation.PartsDomain(originHost(file.Get(installation.ServerAddress)), ""), "<domain>")
 }
 
 func (a asker) regionName(_ context.Context, file *settings.File) error {
@@ -476,7 +471,7 @@ func (a asker) regionID(_ context.Context, file *settings.File) error {
 		suggestion = installation.SlugBase(name, installation.RegionPrefixMax)
 	}
 	initial := cmp.Or(file.Get(installation.RegionID), suggestion)
-	tunnel := cmp.Or(strings.TrimSpace(file.Get("PAPERBOAT_TUNNEL_BASE_DOMAIN")), "tunnel."+nodeDomainHint(file))
+	tunnel := cmp.Or(strings.TrimSpace(file.Get(installation.TunnelDomain)), "tunnel."+cmp.Or(file.Get(installation.BaseDomain), nodeDomainHint(file)))
 	about := fmt.Sprintf("TCP and UDP tunnels: %s.%s. Can't be changed later.", cmp.Or(initial, "mumbai"), tunnel)
 	answer, err := a.text("What is the region's ID?", about, initial, func(v string) error {
 		id := strings.TrimSpace(v)

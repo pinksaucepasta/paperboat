@@ -14,7 +14,7 @@ The settings file is `/etc/paperboat/paperboat.env`, owned by `root`, mode `0600
 | Name | Meaning | Default | File |
 |---|---|---|---|
 | `PAPERBOAT_PARTS` | What runs on this machine, separated by commas: `database`, `storage`, `tracker`, `server`, `console`, `admin`, `node`, `watcher`. | none, required | |
-| `PAPERBOAT_DOMAIN` | Your domain. It cannot change later. The API is at `api.<domain>`. | none, required with the server | |
+| `PAPERBOAT_DOMAIN` | Your domain. It cannot change later. Every address is under it unless you set another one, see [Addresses](#addresses). | none, required with the server | |
 | `PAPERBOAT_OPERATOR_EMAIL` | First administrator; also used for certificates. | none, required with the server | |
 | `PAPERBOAT_SERVER_URL` | Your server's address, on a machine that does not run it. | none | |
 | `PAPERBOAT_ADDRESS` | Where others reach this machine. | the public address found automatically | |
@@ -41,14 +41,17 @@ The settings file is `/etc/paperboat/paperboat.env`, owned by `root`, mode `0600
 
 ## Addresses
 
-The server derives all of these from `PAPERBOAT_DOMAIN`. Set one only to use another name. It may be under another domain: the server makes the DNS record and the certificate there too, when your DNS key covers that domain.
+Every part can have a domain of its own. `PAPERBOAT_DOMAIN` only gives the defaults: set one of these to use another name, under any domain that your DNS key covers. The server makes its DNS record and certificate.
 
-Three names are always under `PAPERBOAT_DOMAIN`: `api.<domain>`, `s3.<domain>` (file storage) and the error tracker's, by default `errors.<domain>`.
+Every part needs a name of its own, outside the domains of tunnels, machine connections and private machine names. If you set the API's address, `<domain>` in the other defaults is the API's domain (`example.org` for `https://api.example.org`), except for tunnels.
 
 | Name | Meaning | Default | File |
 |---|---|---|---|
+| `PAPERBOAT_PUBLIC_BASE_URL` | The API's address. It cannot change later: your computers and servers know it. | `https://api.<domain>` | |
 | `PAPERBOAT_BROWSER_LOGIN_ORIGIN` | The console's address. Several, separated by commas, may sign in; the first is the one links use. | `https://app.<domain>` | |
 | `PAPERBOAT_ADMIN_ORIGIN` | The admin panel's address. | `https://admin.<domain>` | |
+| `PAPERBOAT_STORAGE_HOST` | Name of the file storage `pbh` runs, without `https://`. | `s3.<domain>` | |
+| `PAPERBOAT_ERROR_TRACKER_HOST` | Name of the error tracker `pbh` runs, without `https://`. | `errors.<domain>` | |
 | `PAPERBOAT_ALLOWED_ORIGINS` | Web pages that may call the API, separated by commas. | console and admin panel | |
 | `PAPERBOAT_TUNNEL_BASE_DOMAIN` | Domain of tunnel addresses. | `tunnel.<domain>` | |
 | `PAPERBOAT_RUNTIME_BASE_DOMAIN` | Domain of machine connections. | `runtime.<domain>` | |
@@ -56,6 +59,10 @@ Three names are always under `PAPERBOAT_DOMAIN`: `api.<domain>`, `s3.<domain>` (
 | `PAPERBOAT_SSH_ENDINGS` | Extra endings for SSH names, separated by commas; the first is shown. | none | |
 | `PAPERBOAT_MAIL_SITE_URL` | Your own public website, if mail and pages should link to one. | none | |
 | `PAPERBOAT_RELEASE_BASE_URL` | Where releases of `pb` are downloaded from. | built in | |
+
+Passkeys belong to the page's address. After you change the console's or the admin panel's, people sign in with their password there and add a new passkey; `pbh admin link` lets an admin in.
+
+A part on another machine takes its new name when you run `pbh apply` on the server's machine and then there. Do not change the file storage's name once it runs on another machine: the server keeps using the old one.
 
 ## Database
 
@@ -95,7 +102,6 @@ Only when `pbh` runs the database. A second place takes the same names with `PAP
 
 | Name | Meaning | Default | File |
 |---|---|---|---|
-| `PAPERBOAT_ERROR_TRACKER_HOST` | Public name of the error tracker `pbh` runs. | `errors.<domain>` | |
 | `PAPERBOAT_SENTRY_DSN` | Your own error tracker, instead of the `tracker` part. | none | file |
 | `PAPERBOAT_SENTRY_API_BASE_URL` | Address of that tracker's API, for the **Errors** page. | set by `pbh` for its own | |
 | `PAPERBOAT_SENTRY_ORGANIZATION` | Organisation in that tracker. | none | |
@@ -176,4 +182,4 @@ These connect a server to the sign-in and payment providers of the hosted servic
 
 ## Names `pbh` sets itself
 
-The file may not contain these: `PAPERBOAT_ENV`, `PAPERBOAT_PUBLIC_BASE_URL`, `PAPERBOAT_HTTP_ADDRESS`, `PAPERBOAT_STATE_DIRECTORY`, `PAPERBOAT_RELEASE_DIRECTORY`, `PAPERBOAT_TRUSTED_PROXY_CIDRS`, `PAPERBOAT_SENTRY_ENABLED`, `PAPERBOAT_SENTRY_INTERNAL_ADDRESS`, `PAPERBOAT_SENTRY_PROJECT_DSNS`, and every `PAPERBOAT_DIAGNOSTICS_` name. Use the admin panel for your own S3 storage.
+The file may not contain these: `PAPERBOAT_ENV`, `PAPERBOAT_HTTP_ADDRESS`, `PAPERBOAT_STATE_DIRECTORY`, `PAPERBOAT_RELEASE_DIRECTORY`, `PAPERBOAT_TRUSTED_PROXY_CIDRS`, `PAPERBOAT_SENTRY_ENABLED`, `PAPERBOAT_SENTRY_INTERNAL_ADDRESS`, `PAPERBOAT_SENTRY_PROJECT_DSNS`, and every `PAPERBOAT_DIAGNOSTICS_` name. Use the admin panel for your own S3 storage.

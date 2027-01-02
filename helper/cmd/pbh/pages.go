@@ -1,30 +1,54 @@
 package main
 
 import (
+	"cmp"
 	"errors"
 	"net/url"
 	"strings"
 
+	"github.com/pinksaucepasta/paperboat/helper/internal/containers"
 	"github.com/pinksaucepasta/paperboat/helper/internal/settings"
 	"github.com/pinksaucepasta/paperboat/shared/installation"
 )
 
-// consoleHost and adminHost are the names of the console and the admin panel when the file gives them one of their own (the server
-// reads the same settings), "" otherwise.
-func consoleHost(file *settings.File) string {
-	return originHost(file, "PAPERBOAT_BROWSER_LOGIN_ORIGIN")
+// takeNames gives c the names of the parts as the file gives them; the server reads the same settings.
+func takeNames(c *containers.ServerConfig, file *settings.File) {
+	console, _, _ := strings.Cut(file.Get(installation.ConsoleOrigin), ",")
+	c.Domain = file.Get(installation.BaseDomain)
+	c.API, c.Console, c.Admin = originHost(file.Get(installation.APIAddress)), originHost(console), originHost(file.Get(installation.AdminOrigin))
+	c.Files = strings.TrimSpace(file.Get(installation.StorageHost))
 }
-func adminHost(file *settings.File) string { return originHost(file, "PAPERBOAT_ADMIN_ORIGIN") }
 
-func originHost(file *settings.File, setting string) string {
-	first, _, _ := strings.Cut(file.Get(setting), ",")
-	if first = strings.TrimSpace(first); first == "" {
-		return ""
-	}
-	if u, err := url.Parse(first); err == nil && u.Scheme == "https" && u.Host != "" && first == "https://"+u.Host {
+func originHost(origin string) string {
+	origin = strings.TrimSpace(origin)
+	if u, err := url.Parse(origin); err == nil && u.Scheme == "https" && u.Host != "" && origin == "https://"+u.Host {
 		return u.Host
 	}
-	return first // ServerConfig.Validate refuses it
+	return origin // ServerConfig.Validate refuses it
+}
+
+// partsDomain is the domain of the names the file does not give.
+func partsDomain(file *settings.File) string {
+	var c containers.ServerConfig
+	takeNames(&c, file)
+	return c.PartsDomain()
+}
+
+// checkNames refuses names of parts that cannot be, wherever the parts run; tracker is the error tracker's.
+func checkNames(file *settings.File, tracker string) error {
+	c := containers.ServerConfig{Tracker: tracker}
+	takeNames(&c, file)
+	if containers.ValidDomain(c.Domain) { // a missing or wrong one has its own message
+		if err := c.ValidateNames(); err != nil {
+			return err
+		}
+	}
+	domain := c.PartsDomain()
+	return installation.CheckNames(c.PartNames(), map[string]string{
+		installation.TunnelDomain:      cmp.Or(strings.TrimSpace(file.Get(installation.TunnelDomain)), "tunnel."+c.Domain),
+		installation.RuntimeDomain:     cmp.Or(strings.TrimSpace(file.Get(installation.RuntimeDomain)), "runtime."+domain),
+		installation.LocalAccessDomain: cmp.Or(strings.TrimSpace(file.Get(installation.LocalAccessDomain)), "local."+domain),
+	})
 }
 
 // pageSettingNames is what each page reads and the setting it comes from.

@@ -30,9 +30,9 @@ func TestPbhTakesNoSettingFromTheShell(t *testing.T) {
 	if len(env) != len(shellKept) || slices.ContainsFunc(env, func(v string) bool { return strings.Contains(v, "PAPERBOAT") || strings.Contains(v, "PROXY") }) {
 		t.Fatalf("from the shell: %v", env)
 	}
-	env = ownEnvironment(shell, settingsFile(t, "PAPERBOAT_DOMAIN=boat.example.test\nPAPERBOAT_HTTPS_PROXY=http://proxy.example.test:3128\nPAPERBOAT_NO_PROXY=10.0.0.0/8\nPAPERBOAT_SENTRY_DSN=https://key@errors.example.test/1\n"))
+	env = ownEnvironment(shell, settingsFile(t, "PAPERBOAT_DOMAIN=boat.example.test\nPAPERBOAT_PUBLIC_BASE_URL=https://rpc.example.org\nPAPERBOAT_STORAGE_HOST=files.example.net\nPAPERBOAT_HTTPS_PROXY=http://proxy.example.test:3128\nPAPERBOAT_NO_PROXY=10.0.0.0/8\nPAPERBOAT_SENTRY_DSN=https://key@errors.example.test/1\n"))
 	for _, want := range []string{"HTTPS_PROXY=http://proxy.example.test:3128", "https_proxy=http://proxy.example.test:3128",
-		"NO_PROXY=localhost,127.0.0.1,::1,.boat.example.test,10.0.0.0/8", "PAPERBOAT_SENTRY_DSN=https://key@errors.example.test/1",
+		"NO_PROXY=localhost,127.0.0.1,::1,.boat.example.test,.example.org,rpc.example.org,files.example.net,10.0.0.0/8", "PAPERBOAT_SENTRY_DSN=https://key@errors.example.test/1",
 		"PAPERBOAT_SENTRY_ENABLED=true", "PAPERBOAT_SENTRY_RELEASE=" + version} {
 		if !slices.Contains(env, want) {
 			t.Errorf("%s is missing: %v", want, env)

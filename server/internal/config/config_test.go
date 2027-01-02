@@ -461,20 +461,54 @@ func TestValidationRejectsAnAutomaticBoundOver2GB(t *testing.T) {
 
 func TestBrowserLoginOriginMustStayOutOfTheTunnelDomain(t *testing.T) {
 	for _, origin := range []string{"https://customer.tunnel.example.test", "https://a.app.tunnel.example.test", "https://tunnel.example.test"} {
-		cfg := Default()
-		cfg.Tunnel.BaseDomain = "tunnel.example.test"
-		cfg.HTTP.BrowserLoginOrigin = origin
-		if err := cfg.Validate(); err == nil || !strings.Contains(err.Error(), "inside the tunnel domain") {
-			t.Fatalf("login origin %q: %v, want refusal", origin, err)
+		for _, origins := range [][]string{{origin}, {"https://app.example.test", origin}} {
+			cfg := validProductionConfig()
+			cfg.HTTP.BrowserLoginOrigin, cfg.HTTP.BrowserLoginExtraOrigins = origins[0], origins[1:]
+			if err := cfg.Validate(); err == nil || !strings.Contains(err.Error(), "PAPERBOAT_TUNNEL_BASE_DOMAIN") {
+				t.Fatalf("login origins %q: %v, want refusal", origins, err)
+			}
 		}
 	}
-	cfg := Default()
-	cfg.Tunnel.BaseDomain = "tunnel.example.test"
-	for _, origin := range []string{"https://app.example.test", "https://app.tunnel.example.test"} { // app. is a reserved label
-		cfg.HTTP.BrowserLoginOrigin = origin
-		if err := cfg.Validate(); err != nil && strings.Contains(err.Error(), "browser_login_origin") {
-			t.Fatalf("console %q refused: %v", origin, err)
+}
+
+// Every part may have a name under any domain, but one of its own, and none that a customer's tunnel or machine could have.
+func TestEveryPartHasANameOfItsOwn(t *testing.T) {
+	parts := map[string]func(*Config, string){
+		"PAPERBOAT_PUBLIC_BASE_URL":      func(c *Config, host string) { c.HTTP.PublicBaseURL = "https://" + host },
+		"PAPERBOAT_BROWSER_LOGIN_ORIGIN": func(c *Config, host string) { c.HTTP.BrowserLoginOrigin = "https://" + host },
+		"PAPERBOAT_ADMIN_ORIGIN":         func(c *Config, host string) { c.HTTP.AdminOrigin = "https://" + host },
+		"PAPERBOAT_STORAGE_HOST":         func(c *Config, host string) { c.StorageHost = host },
+		"PAPERBOAT_ERROR_TRACKER_HOST":   func(c *Config, host string) { c.Reporting.TrackerHost = host },
+	}
+	for setting, set := range parts {
+		for host, other := range map[string]string{
+			"panel.example.org": "", "panel.tunnel.example.test": "PAPERBOAT_TUNNEL_BASE_DOMAIN", "panel.runtime.example.test": "PAPERBOAT_RUNTIME_BASE_DOMAIN",
+			"local.example.test": "PAPERBOAT_LOCAL_ACCESS_BASE_DOMAIN",
+		} {
+			cfg := validProductionConfig()
+			cfg.RuntimeBaseDomain = "runtime.example.test"
+			set(&cfg, host)
+			if err := cfg.Validate(); (err == nil) != (other == "") || err != nil && (!strings.Contains(err.Error(), setting) || !strings.Contains(err.Error(), other)) {
+				t.Errorf("%s at %s: %v", setting, host, err)
+			}
 		}
+		for second, setSecond := range parts {
+			if second == setting {
+				continue
+			}
+			cfg := validProductionConfig()
+			set(&cfg, "one.example.org")
+			setSecond(&cfg, "one.example.org")
+			if err := cfg.Validate(); err == nil || !strings.Contains(err.Error(), setting) || !strings.Contains(err.Error(), second) {
+				t.Errorf("%s and %s with one name: %v", setting, second, err)
+			}
+		}
+	}
+	// The admin panel may be one of the pages people sign in on.
+	cfg := validProductionConfig()
+	cfg.HTTP.AdminOrigin, cfg.HTTP.BrowserLoginExtraOrigins = "https://panel.example.org", []string{"https://panel.example.org"}
+	if err := cfg.Validate(); err != nil {
+		t.Error(err)
 	}
 }
 

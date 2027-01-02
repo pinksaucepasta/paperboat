@@ -34,6 +34,10 @@ func TestServerConfigValidateRefusesWhatReachesCommandLines(t *testing.T) {
 		"missing server image":    func(c *ServerConfig) { c.Images.Server = "" },
 		"admin panel over http":   func(c *ServerConfig) { c.Admin = "http://panel.example.test" },
 		"one name for both pages": func(c *ServerConfig) { c.Admin = c.ConsoleHost() },
+		"storage at the API":      func(c *ServerConfig) { c.Files = c.APIHost() },
+		"tracker at the storage":  func(c *ServerConfig) { c.Tracker = c.FilesHost() },
+		"API with a path":         func(c *ServerConfig) { c.API = "https://api.example.test/v1" },
+		"storage with a port":     func(c *ServerConfig) { c.Files = "s3.example.test:443" },
 		"image with space":        func(c *ServerConfig) { c.Images.Proxy = "caddy 2" },
 	} {
 		c := testServerConfig()

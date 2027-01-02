@@ -1,6 +1,7 @@
 package containers
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
@@ -48,21 +49,11 @@ func (c ServerConfig) webParts(dir string) []webPart {
 }
 
 // ConsoleHost and AdminHost are the names of the console and the admin panel (the server derives them too).
-func (c ServerConfig) ConsoleHost() string {
-	if c.Console != "" {
-		return c.Console
-	}
-	return "app." + c.Domain
-}
-func (c ServerConfig) AdminHost() string {
-	if c.Admin != "" {
-		return c.Admin
-	}
-	return "admin." + c.Domain
-}
+func (c ServerConfig) ConsoleHost() string { return cmp.Or(c.Console, "app."+c.PartsDomain()) }
+func (c ServerConfig) AdminHost() string   { return cmp.Or(c.Admin, "admin."+c.PartsDomain()) }
 
-// FilesHost is the name of the file storage pbh runs.
-func (c ServerConfig) FilesHost() string { return "s3." + c.Domain }
+// FilesHost is the name of the file storage pbh runs (likewise).
+func (c ServerConfig) FilesHost() string { return cmp.Or(c.Files, "s3."+c.PartsDomain()) }
 
 func webContainer(owner, role string, slot int) string {
 	return serverContainer(owner, role+"-"+string(rune('a'+slot)))
