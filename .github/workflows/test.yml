@@ -386,10 +386,10 @@ jobs:
           SHA: ${{ github.sha }}
           REUSE_KEYS: ${{ needs.changes.outputs.keys }} # the keys the jobs looked up, made once by `changes`; none = nothing is recorded
         run: python3 tools/ci/reuse.py record --repo "$GITHUB_REPOSITORY" --sha "$SHA" --run-id "$GITHUB_RUN_ID"
-      # Every test that failed and passed on retry (macOS, Windows and the CircleCI jobs) gets an issue on main, and the alert relay
-      # sends it. Never fails the gate: it only reports.
+      # Every test that failed and passed on retry (macOS, Windows and the CircleCI jobs) gets an issue, in the merge queue and on main,
+      # and the alert relay sends it. Never fails the gate: it only reports.
       - name: flaky tests
-        if: ${{ always() && github.ref == 'refs/heads/main' }}
+        if: ${{ always() && (github.ref == 'refs/heads/main' || github.event_name == 'merge_group') }}
         continue-on-error: true
         env:
           GH_TOKEN: ${{ github.token }}

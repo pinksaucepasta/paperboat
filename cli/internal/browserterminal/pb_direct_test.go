@@ -193,9 +193,9 @@ func TestPBJoinsASharedTerminal(t *testing.T) {
 	defer cancel()
 	m := newDrainMachine(t, ctx, t.TempDir(), drainEdge{})
 	// quiet hides a character from the echo of what is typed, so only the command's own output matches.
-	quiet, arguments := `\`, []string{"-c", `while read -r line; do eval "$line"; done`}
+	quiet, pause, arguments := `\`, "sleep 1; ", []string{"-c", `while read -r line; do eval "$line"; done`}
 	if runtime.GOOS == "windows" {
-		quiet, arguments = "^", []string{"/d", "/q"}
+		quiet, pause, arguments = "^", "ping -n 2 127.0.0.1 >nul & ", []string{"/d", "/q"}
 	}
 	open := func(id string) {
 		t.Helper()
@@ -293,7 +293,7 @@ func TestPBJoinsASharedTerminal(t *testing.T) {
 	say(terminal, "before")
 	seen.wait(t, ctx, "said-before")
 	// Output that was under way arrives after the lost typing: it is no answer to it.
-	if _, err := terminal.Write([]byte("sleep 1; echo said-" + quiet + "later\r")); err != nil {
+	if _, err := terminal.Write([]byte(pause + "echo said-" + quiet + "later\r")); err != nil {
 		t.Fatal(err)
 	}
 	time.Sleep(200 * time.Millisecond)
