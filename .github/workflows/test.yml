@@ -355,6 +355,19 @@ jobs:
         env:
           TARGET: ${{ matrix.target }}
         run: cli/tools/package-smoke.sh "${TARGET%-*}" "${TARGET#*-}" "dist/pb-$TARGET" "$RELEASE_VERSION" "$DEFAULT_SERVER_URL" "$DEFAULT_SERVER_URL"
+      - name: Build pbh as it is released, and start it
+        if: ${{ !cancelled() && runner.os == 'Linux' }}
+        shell: bash
+        env:
+          TARGET: ${{ matrix.target }}
+          PAPERBOAT_SELFHOST_ADDRESS_URL: https://api.example.test/selfhost/address
+          PAPERBOAT_SELFHOST_DOCS_URL: https://docs.example.test
+          PAPERBOAT_SELFHOST_RELEASE_URL: https://get.example.test/tuf
+        run: |
+          helper/deploy/build-pbh.sh "$RELEASE_VERSION" "${TARGET#*-}" "$RUNNER_TEMP/pbh"
+          version=$("$RUNNER_TEMP/pbh" version); echo "$version"
+          [[ $version == *"$RELEASE_VERSION"* ]]
+          "$RUNNER_TEMP/pbh" version --licenses | wc -l
       - name: Build and smoke test the package
         if: ${{ runner.os == 'Windows' }}
         shell: powershell

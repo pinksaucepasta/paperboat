@@ -89,7 +89,7 @@ A name nothing reads is refused, so a typo is caught before anything changes.
 | `internal/report/` | what the machine reports to the server |
 | `internal/steps/` | what an installation is doing, one line per step |
 | `internal/manpages/` | the man pages built into pbh |
-| `deploy/` | `install.sh` (the installer), `package-selfhost.sh` (the release's packages) and their tests |
+| `deploy/` | `install.sh` (the installer), `package-selfhost.sh` (the release's packages; `build-pbh.sh` builds pbh for them) and their tests |
 
 The relay and edge programs are in [`../relay`](../relay/README.md) and [`../edge`](../edge/README.md).
 

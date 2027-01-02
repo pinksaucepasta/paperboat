@@ -30,7 +30,6 @@ sentry_dsn=${SENTRY_DSN:-}
 case "$sentry_dsn" in *[!A-Za-z0-9:/@.-]*) echo 'SENTRY_DSN contains unsupported characters.' >&2; exit 2;; esac
 [ -z "$sentry_dsn" ] || printf '%s\n' "$sentry_dsn" | LC_ALL=C grep -Eq '^https://[A-Za-z0-9]+@[A-Za-z0-9.-]+(:[0-9]+)?/[0-9]+$' || {
   echo 'SENTRY_DSN must be an HTTPS DSN.' >&2; exit 2; }
-reporting=github.com/pinksaucepasta/paperboat/shared/reporting
 case "$arch" in amd64|arm64) ;; *) echo 'Architecture must be amd64 or arm64.' >&2; exit 2;; esac
 case "$output" in /*/.build/*) ;; *) echo 'Output must be an absolute path beneath an ignored .build directory.' >&2; exit 2;; esac
 repo=$(CDPATH= cd -- "$(dirname -- "$0")/../.." && pwd)
@@ -42,8 +41,7 @@ if [ -n "$changes" ]; then echo "refused: the checkout has uncommitted changes, 
 mkdir -p "$output"
 package_tmp=$(mktemp -d "$output/.package.XXXXXX")
 trap 'rm -rf "$package_tmp"' EXIT HUP INT TERM
-(cd "$repo/helper" && go run github.com/pinksaucepasta/paperboat/shared/notices/gen -goos linux -goarch "$arch" -o ../shared/notices/notices.txt.gz ./cmd/pbh)
-(cd "$repo/helper" && CGO_ENABLED=0 GOOS=linux GOARCH="$arch" go build -trimpath -tags notices -ldflags "-s -w -X github.com/pinksaucepasta/paperboat/shared/buildinfo.Version=$version -X github.com/pinksaucepasta/paperboat/shared/buildinfo.Commit=$commit -X main.defaultAddressURL=$address_url -X main.defaultReleaseURL=$release_url -X main.defaultDocsURL=$docs_url -X $reporting.DefaultDSN=$sentry_dsn -X $reporting.DefaultRelease=paperboat-selfhost:$version" -o "$package_tmp/pbh" ./cmd/pbh)
+"$repo/helper/deploy/build-pbh.sh" "$version" "$arch" "$package_tmp/pbh"
 cp "$repo/LICENSE" "$package_tmp/LICENSE"
 (cd "$repo/relay" && cp "$(go list -m -f '{{.Dir}}' tailscale.com)/LICENSE" "$package_tmp/tailscale.LICENSE")
 printf '{"version":"%s","os":"linux","arch":"%s"}\n' "$version" "$arch" > "$package_tmp/manifest.json"

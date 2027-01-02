@@ -107,7 +107,7 @@ class RequireTest(unittest.TestCase):
 
     def test_pbh_is_packaged_only_from_a_clean_checkout_of_main_and_stamped_with_that_commit(self):
         repo = Path(__file__).resolve().parents[2]
-        for source in ('tools/release/main_commit.py', 'helper/deploy/package-selfhost.sh'):
+        for source in ('tools/release/main_commit.py', 'helper/deploy/package-selfhost.sh', 'helper/deploy/build-pbh.sh'):
             (self.author / source).parent.mkdir(parents=True, exist_ok=True)
             shutil.copy(repo / source, self.author / source)
         for name in ('.gitignore', 'LICENSE', 'relay/tailscale-module/LICENSE', 'shared/notices/notices.go'):
