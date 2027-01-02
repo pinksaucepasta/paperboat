@@ -9,6 +9,8 @@ import (
 )
 
 func TestSnapshot(t *testing.T) {
+	// macOS can hide every other program's listeners: with none of its own the answer would be "unknown", an error.
+	defer listenTCP4(t, "127.0.0.1:0").Close()
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
 
