@@ -189,7 +189,7 @@ jobs:
           merge-multiple: true
       - run: tools/ci/job.sh skip-audit
 
-  # Build and test shared and cli on macOS, Windows and Windows ARM (Windows through tools/ci/windows-test.sh, without the race detector unless winrace is set; never on ARM, which Go's race detector does not support).
+  # Build and test shared and cli on macOS and Windows (Windows through tools/ci/windows-test.sh, without the race detector unless winrace is set).
   platform:
     name: ${{ matrix.name }}
     needs: changes
@@ -199,7 +199,7 @@ jobs:
     timeout-minutes: 90
     strategy:
       fail-fast: false
-      # os x module (macOS, Windows, Windows ARM x shared, cli in two halves: PLATFORM in tools/ci/reuse.py) without the modules whose result is reused. A package shard (shared=false)
+      # os x module (macOS, Windows x shared, cli in two halves: PLATFORM in tools/ci/reuse.py) without the modules whose result is reused. A package shard (shared=false)
       # tests cli only: every shard would otherwise repeat the shared module on the scarce macOS runners.
       matrix: ${{ fromJSON(needs.changes.outputs.platform) }}
     defaults:
@@ -231,7 +231,6 @@ jobs:
           RUN: ${{ inputs.run }}
           COUNT: ${{ inputs.count || '1' }}
           NATIVE: ${{ inputs.native && '1' || '' }}
-          # The race detector has no windows/arm64 support: windows-11-arm never races.
           RACE: ${{ !inputs.norace && (matrix.os == 'xcode-27' || (matrix.os == 'windows-latest' && inputs.winrace)) && '-race' || '' }}
         run: tools/ci/job.sh platform
       # Every test's result, readable without the log (go test -json lines). Not named gotest-events-*: the skip audit reads those
@@ -240,14 +239,14 @@ jobs:
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: platform-events-${{ matrix.module }}-${{ matrix.os == 'xcode-27' && 'macos' || matrix.os == 'windows-11-arm' && 'windows-arm64' || 'windows' }}${{ matrix.shard && format('-{0}', matrix.shard) }}
+          name: platform-events-${{ matrix.module }}-${{ matrix.os == 'xcode-27' && 'macos' || 'windows' }}${{ matrix.shard && format('-{0}', matrix.shard) }}
           path: ${{ runner.temp }}/gotest-events
       # Tests that failed and passed on retry; the CI job opens an issue for each (tools/ci/flaky_issues.py).
       - name: Flaky tests
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: flaky-${{ matrix.module }}-${{ matrix.os == 'xcode-27' && 'macos' || matrix.os == 'windows-11-arm' && 'windows-arm64' || 'windows' }}${{ matrix.shard && format('-{0}', matrix.shard) }}
+          name: flaky-${{ matrix.module }}-${{ matrix.os == 'xcode-27' && 'macos' || 'windows' }}${{ matrix.shard && format('-{0}', matrix.shard) }}
           path: ${{ runner.temp }}/flaky
           if-no-files-found: ignore
 
