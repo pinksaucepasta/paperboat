@@ -31,6 +31,9 @@ const write = (name, svg, pngWidth) => {
   put(`${name}.png`, new Resvg(svg, { fitTo: { mode: "width", value: pngWidth } }).render().asPng())
 }
 
+// The brand bar's lines at a fixed address, for the hosted sign-in page's style.
+put("../topography.svg", readFileSync(new URL("../../packages/ui/styles/topography.svg", import.meta.url)))
+
 // The mark alone, with 2 cells (120 units) of clear space on every side.
 const gradient = (id) =>
   `<defs><linearGradient id="${id}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${colors.sky}"/><stop offset=".55" stop-color="${colors.cobalt}"/><stop offset="1" stop-color="${colors.deep}"/></linearGradient></defs>`
