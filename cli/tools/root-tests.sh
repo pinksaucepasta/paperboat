@@ -74,7 +74,9 @@ trap 'exit 130' INT TERM
 
 userdownloads=$(go env GOMODCACHE)/cache/download
 proxy=$(go env GOPROXY)
+# On Linux the open browser test needs a desktop session, which tools/ci/job.sh cli_extras gives it in a step of its own.
+on_github=; [ "$(uname -s)" != Darwin ] || on_github=${GITHUB_ACTIONS:-}
 sudo -H env "PATH=$PATH" GOTOOLCHAIN=local GOCACHE=/tmp/pb-root-gocache GOPATH=/tmp/pb-root-gopath \
   GOMODCACHE=/tmp/pb-root-gopath/pkg/mod GOPROXY="file://$userdownloads,$proxy" GOFLAGS=-modcacherw \
-  PB_TWO_USER_UIDS=64001,64002 CI="${CI:-}" GITHUB_ACTIONS="${GITHUB_ACTIONS:-}" \
+  PB_TWO_USER_UIDS=64001,64002 CI="${CI:-}" GITHUB_ACTIONS="$on_github" \
   python3 "$wrapper" ${PB_TESTWRAPPER_SAVE:+--save "$PB_TESTWRAPPER_SAVE"} go test -count=1 -timeout 30m "$@" $packages
