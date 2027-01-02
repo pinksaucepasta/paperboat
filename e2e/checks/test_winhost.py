@@ -1323,13 +1323,15 @@ class EnvFamilyInPowerShell(FakeShellMixin, unittest.TestCase):
         import windows_target
         with tempfile.TemporaryDirectory() as root:
             directory = pathlib.Path(root) / 'Paperboat' / 'state' / 'diagnostics' / 'nested'
+            env = {'LOCALAPPDATA': root, 'ProgramData': str(pathlib.Path(root) / 'all')}
+            (pathlib.Path(root) / 'all/Paperboat/root/diagnostics').mkdir(parents=True)  # the daemon's
             script = windows_target.diagnostics_scan_script(['p-secret', 'o-secret'])
-            self.assertEqual(b'', self.run_ps(script, {'LOCALAPPDATA': root}).stdout)  # no directory yet
+            self.assertEqual(b'', self.run_ps(script, env).stdout)  # no directory yet
             directory.mkdir(parents=True)
             (directory / 'clean.ndjson').write_text('{"event":"p-other"}\n')
-            self.assertEqual(b'', self.run_ps(script, {'LOCALAPPDATA': root}).stdout)
+            self.assertEqual(b'', self.run_ps(script, env).stdout)
             (directory / 'leak.ndjson').write_text('{"event":"x","value":"o-secret"}\n')
-            done = self.run_ps(script, {'LOCALAPPDATA': root})
+            done = self.run_ps(script, env)
             self.assertEqual((0, [str(directory / 'leak.ndjson')]), (done.returncode, done.stdout.decode().split()))
 
     def test_recursive_count_finds_a_value_below_the_directory(self):

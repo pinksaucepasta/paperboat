@@ -82,6 +82,7 @@ jobs:
       anchor: ${{ steps.changes.outputs.anchor }}
       linux: ${{ steps.reuse.outputs.linux }}
       run_linux: ${{ steps.reuse.outputs.run_linux }}
+      circleci: ${{ vars.LINUX_TESTS == 'circleci' }} # read once: the variable may change before `CI` runs
       run_skip_audit: ${{ steps.reuse.outputs.run_skip_audit }}
       platform: ${{ steps.reuse.outputs.platform }}
       package: ${{ steps.reuse.outputs.package }}
@@ -114,7 +115,7 @@ jobs:
           DISPATCH: ${{ (inputs.nightly || github.event_name == 'workflow_dispatch') && '--dispatch' || '' }}
           SHARED: ${{ !inputs.nightly && github.event_name == 'workflow_dispatch' && format('{0}', inputs.shared) || 'true' }}
           # A push and a dispatch of the whole suite are a commit's verdict (the CI job records their green groups): they need the keys.
-          NO_KEYS: ${{ github.event_name == 'workflow_dispatch' && (inputs.job != '' || inputs.packages != '' || inputs.run != '' || inputs.count != '1' || inputs.norace || !inputs.shared) && '--no-keys' || '' }}
+          NO_KEYS: ${{ !inputs.nightly && github.event_name == 'workflow_dispatch' && (inputs.job != '' || inputs.packages != '' || inputs.run != '' || inputs.count != '1' || inputs.norace || !inputs.shared) && '--no-keys' || '' }}
         shell: bash
         run: |
           set -o pipefail
@@ -142,7 +143,7 @@ jobs:
           SHARD: ${{ matrix.shard }}
           SHARDS: ${{ matrix.shards }}
           E2E_TEST: ${{ matrix.test }}
-          OPTIONS: ${{ inputs.options }}
+          OPTIONS: ${{ inputs.job != '' && inputs.options || '' }} # without a job the run is a whole one
           PYTHONUNBUFFERED: '1' # Python's lines in order with the subprocesses'
         run: tools/ci/options.py tools/ci/job.sh "$JOB"
       - name: Size of the Go caches, and the free disk
@@ -175,7 +176,7 @@ jobs:
   skip-audit:
     name: skip-audit
     needs: [changes, linux]
-    if: ${{ !cancelled() && needs.changes.outputs.run_skip_audit == 'true' }}
+    if: ${{ !cancelled() && needs.changes.outputs.run_skip_audit == 'true' && (needs.linux.result == 'success' || needs.linux.result == 'skipped') }}
     runs-on: ${{ vars.RUNNER_LINUX || 'ubuntu-24.04' }}
     timeout-minutes: 10
     steps:
@@ -428,7 +429,7 @@ jobs:
           SKIP_AUDIT: ${{ needs.skip-audit.result }}
           RUN_LINUX: ${{ needs.changes.outputs.run_linux }}
           RUN_SKIP_AUDIT: ${{ needs.changes.outputs.run_skip_audit }}
-          CIRCLECI: ${{ vars.LINUX_TESTS != 'circleci' && '--no-circleci' || '' }}
+          CIRCLECI: ${{ needs.changes.outputs.circleci == 'false' && '--no-circleci' || '' }}
           PLATFORM: ${{ needs.platform.result }}
           S4U: ${{ needs.s4u.result }}
           MACOS_ROOT: ${{ needs.macos-root.result }}

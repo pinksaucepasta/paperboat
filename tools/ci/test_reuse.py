@@ -491,6 +491,15 @@ class Loud(unittest.TestCase):
         reuse = next(step for step in jobs["changes"]["steps"] if step.get("id") == "reuse")
         for narrowed in ("inputs.job != ''", "inputs.packages != ''", "inputs.run != ''", "inputs.count != '1'", "inputs.norace", "!inputs.shared"):
             self.assertIn(narrowed, reuse["env"]["NO_KEYS"])  # the same cases, so no keys are made for a run nobody records
+        self.assertTrue(reuse["env"]["NO_KEYS"].startswith("${{ !inputs.nightly && "), "a night started by hand is a whole run: event_name is workflow_dispatch in it")
+        step = next(step for step in jobs["linux"]["steps"] if "OPTIONS" in step.get("env", {}))
+        self.assertEqual(step["env"]["OPTIONS"], "${{ inputs.job != '' && inputs.options || '' }}", "options never narrow a whole run")
+
+    def test_who_runs_linux_is_decided_once_and_the_audit_needs_every_linux_job(self):
+        import yaml
+        jobs = yaml.safe_load((ROOT / ".github/workflows/test.yml").read_text())["jobs"]
+        self.assertEqual([name for name, job in jobs.items() if "vars.LINUX_TESTS" in json.dumps(job)], ["changes"])
+        self.assertIn("(needs.linux.result == 'success' || needs.linux.result == 'skipped')", jobs["skip-audit"]["if"])
 
 
 class Record(unittest.TestCase):
@@ -514,6 +523,12 @@ class Record(unittest.TestCase):
         self.assertEqual(reuse.record("o/r", "HEAD", "1", {}, fetch, run), ([], []), "no keys, nothing recorded")
         self.assertEqual(pushed, ["relay", "s4u"])
         self.assertEqual(run_refs, [f"HEAD:refs/ci-green/relay/{KEYS['relay']}", f"HEAD:refs/ci-green/s4u/{KEYS['s4u']}"])
+
+    def test_a_job_github_skipped_does_not_hide_circlecis_result(self):
+        def fetch(path):
+            return json.dumps({"statuses": [{"context": "ci/circleci: skip-audit", "state": "success"}]} if path.endswith("/status?per_page=100") else
+                              {"check_runs": []} if "check-runs" in path else {"jobs": [{"name": "skip-audit", "conclusion": "skipped"}]})
+        self.assertEqual(reuse.record("o/r", "HEAD", "1", KEYS, fetch, lambda *args: ""), (["skip-audit"], []))
 
 
 if __name__ == "__main__":

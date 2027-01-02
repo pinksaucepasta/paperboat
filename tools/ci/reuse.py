@@ -369,7 +369,7 @@ def record(repo, sha, run_id, keys, fetch=gate.gh, run=git):
     """Record the groups that are fully green on `sha` under the keys the jobs looked up (a group without a key is not recorded)."""
     states = {name.removeprefix(gate.PREFIX + ": "): v for name, v in gate.circle_jobs(repo, sha, fetch).items()}
     jobs = [j for page in gate.pages(fetch(f"repos/{repo}/actions/runs/{run_id}/jobs?per_page=100")) for j in page.get("jobs", [])]
-    states.update({j["name"]: j.get("conclusion") for j in jobs})
+    states.update({j["name"]: j.get("conclusion") for j in jobs if j.get("conclusion") != "skipped"})  # skipped here may be green on CircleCI
     recorded, failed = [], []
     for group in green_groups(states):
         if group not in keys or donor(group, keys[group], run):
