@@ -447,7 +447,6 @@ func markResendable(next http.Handler) http.Handler {
 var signInRoutes = map[string]bool{
 	"GET /v1/auth/workos/state":        true,
 	"POST /v1/auth/workos/callback":    true,
-	"GET /v1/auth/teams":               true,
 	"POST /v1/auth/device/authorize":   true,
 	"POST /v1/auth/device/cancel":      true,
 	"POST /v1/auth/api-token-sessions": true,
@@ -520,7 +519,7 @@ var secretProvenRefusals = map[string]bool{
 // signInLimited covers the routes above, the providers', a team's company sign-in and setup link, and a team's pasted GitHub token, whose path carries the team's id.
 func signInLimited(r *http.Request) bool {
 	team, ok := strings.CutPrefix(r.URL.Path, "/v1/teams/")
-	return signInRoutes[r.Method+" "+r.URL.Path] || strings.HasPrefix(r.URL.Path, "/v1/auth/providers/") || strings.HasPrefix(r.URL.Path, "/v1/auth/teams/") || r.Method != http.MethodGet && strings.HasPrefix(r.URL.Path, "/v1/setup-link") ||
+	return signInRoutes[r.Method+" "+r.URL.Path] || strings.HasPrefix(r.URL.Path, "/v1/auth/providers/") || r.URL.Path == "/v1/auth/teams" || strings.HasPrefix(r.URL.Path, "/v1/auth/teams/") || r.Method != http.MethodGet && strings.HasPrefix(r.URL.Path, "/v1/setup-link") ||
 		ok && r.Method == http.MethodPost && strings.HasSuffix(team, "/config-repositories")
 }
 

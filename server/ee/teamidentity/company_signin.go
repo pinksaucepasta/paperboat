@@ -66,6 +66,12 @@ const (
 // companyAccountSQL: the address of the account u is in one of the domains of team $1.
 const companyAccountSQL = `EXISTS(SELECT 1 FROM team_sso_domains d WHERE d.team_id=$1 AND d.domain=split_part(lower(u.primary_email),'@',2))`
 
+// What a working company sign-in of team t is: its own provider, or an active SAML connection.
+const (
+	ownSignInSQL  = `EXISTS(SELECT 1 FROM team_oidc_providers p WHERE p.team_id=t.team_id AND p.live)`
+	samlSignInSQL = `EXISTS(SELECT 1 FROM team_identity_state s, jsonb_array_elements(s.connections) c WHERE s.team_id=t.team_id AND c->>'state'='active')`
+)
+
 // Entrance is the team's sign-in page for one visitor.
 type Entrance struct {
 	TeamID string `json:"team_id"`
@@ -80,9 +86,7 @@ type Entrance struct {
 func (s *Service) entrance(ctx context.Context, tx *db.Tx, team, user, invitation string) (Entrance, error) {
 	out := Entrance{TeamID: team, Next: NextSignIn}
 	var private, jit, own, saml bool
-	err := tx.QueryRow(ctx, `SELECT coalesce(display_name,team_id),allow_private_accounts,sso_jit OR `+groupsMappedSQL+`,
- EXISTS(SELECT 1 FROM team_oidc_providers p WHERE p.team_id=t.team_id AND p.live),
- EXISTS(SELECT 1 FROM team_identity_state s, jsonb_array_elements(s.connections) c WHERE s.team_id=t.team_id AND c->>'state'='active')
+	err := tx.QueryRow(ctx, `SELECT coalesce(display_name,team_id),allow_private_accounts,sso_jit OR `+groupsMappedSQL+`,`+ownSignInSQL+`,`+samlSignInSQL+`
  FROM teams t WHERE team_id=$1 AND deleted_at IS NULL`, team).Scan(&out.Name, &private, &jit, &own, &saml)
 	if errors.Is(err, pgx.ErrNoRows) || err == nil && !own && !saml {
 		return Entrance{}, ErrNoCompanyProvider
@@ -140,25 +144,21 @@ func (s *Service) Entrance(ctx context.Context, team, user, invitation string) (
 }
 
 // TeamOfDomain is the team where somebody with a work address in the domain can sign in at the company now. Every other domain
-// gets the same answer, so that nobody learns which ones a team has proved.
+// gets the same answer after the same one query, so that nobody learns which ones a team has proved. The team's own provider
+// lets new people in only from a domain with the team's DNS record; SAML needs an organization to go to.
 func (s *Service) TeamOfDomain(ctx context.Context, raw string) (string, error) {
 	domain, err := workspacedomain.NormalizeHostname(raw)
 	if err != nil {
 		return "", ErrDomain
 	}
+	if s.company == nil {
+		return "", ErrNoDomainSignIn
+	}
 	var team string
-	var proved bool
-	err = s.db.Pool().QueryRow(ctx, `SELECT team_id,source='dns' FROM team_sso_domains WHERE domain=$1`, domain).Scan(&team, &proved)
+	err = s.db.Pool().QueryRow(ctx, `SELECT t.team_id FROM team_sso_domains d JOIN teams t ON t.team_id=d.team_id AND t.deleted_at IS NULL
+ WHERE d.domain=$1 AND CASE WHEN `+ownSignInSQL+` THEN d.source='dns' ELSE `+samlSignInSQL+` AND coalesce(t.workos_organization_id,'')<>'' END`, domain).Scan(&team)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return "", ErrNoDomainSignIn
-	}
-	if err != nil {
-		return "", err
-	}
-	organization, err := s.SAMLOrganization(ctx, team)
-	// The team's own provider lets new people in only from a domain with the team's DNS record.
-	if errors.Is(err, ErrNoCompanyProvider) || err == nil && organization == "" && !proved {
-		return "", ErrNoDomainSignIn
+		err = ErrNoDomainSignIn
 	}
 	return team, err
 }

@@ -22,6 +22,11 @@ test("the failed page shows only a real support reference, never text a link put
   expect(forged).not.toContain("<code")
 })
 
+test("a failed sign-in also offers the company's, a refused account does not", async () => {
+  expect(await html({})).toContain('href="/login/team"')
+  expect(await html({ reason: "account_banned" })).not.toContain("/login/team")
+})
+
 test("a refusal asks to quote the reference only when a real one is shown", async () => {
   for (const reason of ["account_banned", "ip_blocked"]) {
     expect(await html({ reason, ref: reference })).toContain("Quote the reference below")

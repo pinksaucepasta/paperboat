@@ -152,11 +152,15 @@ await step("a work address leads to its team, and only its domain is sent", entr
   const usual = await button(t.page, "Sign in another way").getAttribute("href")
   expect(usual === "/auth/sign-in?return_to=%2Ftunnels", `Sign in another way leads to ${usual}`)
   await t.picture("find-team")
+  t.table["GET auth/teams"] = { refused: 400, code: "company_domain_invalid", message: "Enter your company's domain." }
+  await t.page.getByLabel("Work email").fill("ana@acme")
+  await button(t.page, "Continue").click()
+  await t.page.getByText("Enter your full work email.").waitFor()
   t.table["GET auth/teams"] = { team_id: "acme" }
   await t.page.getByLabel("Work email").fill("ana@Acme.example.test")
   await button(t.page, "Continue").click()
   await t.page.waitForURL(`${origin}/login/team/acme?return_to=%2Ftunnels`)
-  same(asked, ["?domain=unknown.example.test", "?domain=Acme.example.test"])
+  same(asked, ["?domain=unknown.example.test", "?domain=acme", "?domain=Acme.example.test"])
 })
 await step("the team's page shows the open account and goes to the company with it", entrance("sign_in"), async (t) => {
   await visit(t.page, "/login/team/acme")

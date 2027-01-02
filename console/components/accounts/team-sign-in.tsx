@@ -22,7 +22,7 @@ import { Email } from "@/components/email"
 import { AccountFirst } from "@/components/accounts/account-first"
 import { AccountCard } from "@/components/accounts/parts"
 import { Button } from "@/components/button"
-import { Failed } from "@/components/error-reference"
+import { ErrorMessage, Failed } from "@/components/error-reference"
 import { TextField } from "@/components/fields"
 import { ProviderReturnCard, useProviderReturn } from "@/components/sign-in-links"
 import { Skeleton } from "@/components/ui/skeleton"
@@ -35,6 +35,7 @@ export function FindTeamSignIn() {
     mutationFn: () => teamOfEmail(email),
     onSuccess: ({ team_id }) => window.location.assign(teamSignInPath(team_id, after)),
   })
+  const wrong = find.error instanceof ApiError && find.error.code === "company_domain_invalid"
   return (
     <AccountCard title="Company sign-in">
       <form
@@ -53,7 +54,13 @@ export function FindTeamSignIn() {
           value={email}
           onChange={setEmail}
         />
-        <Failed error={find.error} />
+        {wrong ? (
+          <p role="alert" className="text-sm text-destructive">
+            <ErrorMessage error={find.error} message="Enter your full work email." />
+          </p>
+        ) : (
+          <Failed error={find.error} />
+        )}
         <Button type="submit" size="lg" disabled={find.isPending}>
           Continue
         </Button>

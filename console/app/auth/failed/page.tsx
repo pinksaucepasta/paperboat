@@ -3,7 +3,7 @@ import { cookies } from "next/headers"
 import { redirect } from "next/navigation"
 import { Suspense } from "react"
 import { AccountFirst } from "@/components/accounts/account-first"
-import { BrandScreen, brandPrimary } from "@/components/brand-screen"
+import { BrandScreen, brandPrimary, brandSecondary } from "@/components/brand-screen"
 import { Button } from "@/components/button"
 import { isSupportReference } from "@/lib/error-reference"
 import { safeReturnPath } from "@/lib/return-path"
@@ -56,9 +56,14 @@ async function Failure({ searchParams }: { searchParams: Search }) {
           {refusal && isSupportReference(ref) && " Quote the reference below."}
         </p>
         {!refusal && (
-          <Button size="lg" className={`mt-3 ${brandPrimary}`} render={<a href="/auth/sign-in" />} nativeButton={false}>
-            Sign in
-          </Button>
+          <div className="mt-3 flex flex-wrap justify-center gap-3">
+            <Button size="lg" className={brandPrimary} render={<a href="/auth/sign-in" />} nativeButton={false}>
+              Sign in
+            </Button>
+            <Button size="lg" className={brandSecondary} render={<a href="/login/team" />} nativeButton={false}>
+              Company sign-in
+            </Button>
+          </div>
         )}
         {isSupportReference(ref) && (
           <code className="rounded-md bg-white/10 px-2 py-1 text-sm text-white/85">{ref}</code>
