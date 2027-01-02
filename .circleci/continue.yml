@@ -177,6 +177,7 @@ workflows:
             alias: e2e-tests
             parameters:
               test:
+                - TestE2ECore
                 - TestE2EServices
                 - TestE2ETeamServices
                 - TestE2EPrivateUDP

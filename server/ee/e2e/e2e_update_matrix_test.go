@@ -27,7 +27,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/auth"
 )
 
-// The upgrade matrix of TestE2ECore (states S2-S12; S1 is updateFromHealthy and the `pb install of HEAD` skew step).
+// TestE2EUpdateMatrix is the upgrade matrix (states S2-S12; S1 is updateFromHealthy and the `pb install of HEAD` skew step).
 // Each state is set up on a machine running HEAD (FROM), then the candidate "ok" build (TO) is installed over it by:
 //   P1  `pb install` of the TO binary
 //   P2  `pb update --from <TO binary>`
@@ -131,6 +131,13 @@ type mxSnap struct {
 	Registered   bool
 	Auth         string
 	Server       string // status and state as the server answers for the machine
+}
+
+// TestE2EUpdateMatrix runs as the e2e shards, each with its cells (tools/ci/shards.py); every cell starts a machine of its own.
+func TestE2EUpdateMatrix(t *testing.T) {
+	e := startE2E(t, nil)
+	e.step("build the candidate", func() error { return e.buildCandidate("ok") })
+	e.updateMatrix()
 }
 
 func (e *e2eCore) updateMatrix() {

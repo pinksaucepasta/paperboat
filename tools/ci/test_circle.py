@@ -62,7 +62,7 @@ class WaitingTest(unittest.TestCase):
         """LINUX_TESTS chooses who runs them (tools/README.md): neither list may drift from the other."""
         circle = {name: {key: job[key] for key in ("job", "lint", "shard", "shards", "test") if key in job}
                   for name, job in jobs("test")[0].items() if name not in ("gate", "skip-audit")}  # skip-audit is a job of its own in test.yml
-        github = [reuse.linux_job(name) for name in reuse.LINUX]
+        github = [reuse.linux_job(name) for name in reuse.LINUX_JOBS]
         self.assertEqual({cell["name"]: {k: v for k, v in cell.items() if k != "name"} for cell in github}, circle)
         self.assertEqual(len(github), len(circle))
 

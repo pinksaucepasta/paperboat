@@ -45,8 +45,8 @@ class E2EShards(unittest.TestCase):
     def test_every_end_to_end_test_runs_in_a_job_of_the_full_run(self):
         tests = {name for file in (shards.ROOT / "server/ee/e2e").glob("*_test.go") for name in re.findall(r"^func (TestE2E\w+)\(", file.read_text(), re.M)}
         jobs = {job["test"] for job in test_circle.jobs("test")[0].values() if job.get("job") == "e2e" and "test" in job}
-        # TestE2ECore is the e2e shards; the server and the proxy are programs the tests start, not tests.
-        self.assertEqual(tests - {"TestE2ECore", "TestE2EServe", "TestE2EProxy"}, jobs, "give the test a job in .circleci/continue.yml")
+        # TestE2EUpdateMatrix is the e2e shards; the server and the proxy are programs the tests start, not tests.
+        self.assertEqual(tests - {"TestE2EUpdateMatrix", "TestE2EServe", "TestE2EProxy"}, jobs, "give the test a job in .circleci/continue.yml")
 
 
 if __name__ == "__main__":

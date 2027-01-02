@@ -14,8 +14,8 @@ WEIGHTS = ROOT / "tools/ci/shard-weights.json"
 DEFAULT = 2  # seconds of a package not in the weights file
 
 # The cells of server/ee/e2e/e2e_update_matrix_test.go updateMatrix() (update-matrix/<id>_<name>_<path>; paths default to
-# P1,P2, S1 runs P3 only) and the seconds each takes in CircleCI. A shard takes about 560 s of setup before its cells;
-# S11_offline_P3 is the longest cell and fills a shard alone. tools/ci/test_shards.py fails when this table and the Go
+# P1,P2, S1 runs P3 only) and the seconds each takes in CircleCI. S11_offline_P3 waits for
+# the updater's own retry, is the longest cell and fills a shard alone. tools/ci/test_shards.py fails when this table and the Go
 # test's states differ.
 E2E_CELLS = {
     "S1_healthy_P3": 225, "S2_stopped_P1": 14, "S2_stopped_P2": 16, "S2_stopped_P3": 159, "S3_signed_out_P1": 25, "S3_signed_out_P2": 82,
@@ -52,7 +52,7 @@ def packages(job):
 
 def e2e_shards(count):
     """(seconds, cells, -run pattern) per shard, cells balanced by their measured seconds."""
-    return [(seconds, cells, "TestE2ECore/update-matrix/^(" + "|".join(cells) + ")$")
+    return [(seconds, cells, "TestE2EUpdateMatrix/update-matrix/^(" + "|".join(cells) + ")$")
             for seconds, cells in split(dict(E2E_CELLS), count)]
 
 

@@ -124,7 +124,7 @@ GROUPS = {
     "smoke": (("cli", "shared"), ["smoke"]),  # test_ssh_mac_rows.py reads cli/cmd/pb/ssh_command.go, test_winhost.py shared/policy/schema.json
     "policy": (AREAS, ["policy"]),  # reads the whole repository: domains, doc links, migration numbers
     "e2e": (("cli", "server", "edge", "relay", "helper", "shared", "console/public/terminal"), [*shards("e2e", 5),
-            "TestE2EServices", "TestE2ETeamServices", "TestE2EPrivateUDP", "TestE2EScopedToken", "TestE2EConsoleTunnel",
+            "TestE2ECore", "TestE2EServices", "TestE2ETeamServices", "TestE2EPrivateUDP", "TestE2EScopedToken", "TestE2EConsoleTunnel",
             "TestE2EEdgeMoves", "TestE2ETwoAccountsOneNode", "TestE2ECoreEdition", "TestE2EUpdateStreams",
             "TestE2EUpdateIdleStreams", "TestE2EUpdateAccess", "TestE2ERelayRestart", "TestE2EBadNetwork",
             "TestE2EAppCore", "TestE2EDeviceTunnel", "TestE2EBrowserTerminal", "TestE2EMemberRemoved",
@@ -142,8 +142,9 @@ JOB_GROUP = {job: group for group, (_, jobs) in GROUPS.items() for job in jobs}
 
 # The Linux jobs when GitHub's machines run them (tools/README.md "Who runs the Linux tests"): the jobs of .circleci/continue.yml, the longest first,
 # because about 20 run at once. tools/ci/test_circle.py compares both.
-LINUX = """e2e-shard-1 console-shard-4 cli-lint e2e-shard-3 e2e-shard-2 e2e-shard-4 e2e-shard-5 console-shard-2 policy console-shard-3 admin
-    server-shard-4 cli-extras server-shard-3 TestE2EUpdateIdleStreams TestE2EUpdateStreams TestE2ERelayRestart server-lint helper-shard-1 cli-shard-1
+LINUX_JOBS = """console-shard-4 cli-lint e2e-shard-1 console-shard-2 policy console-shard-3 admin TestE2ECore
+    server-shard-4 cli-extras server-shard-3 TestE2EUpdateIdleStreams TestE2EUpdateStreams TestE2ERelayRestart e2e-shard-3
+    e2e-shard-2 e2e-shard-4 e2e-shard-5 server-lint helper-shard-1 cli-shard-1
     TestE2EBadNetwork TestE2EUpdateAccess cli-shard-3 helper-shard-4 TestE2EMemberRemovedAfterAnOutage helper-shard-5 console-shard-1
     TestE2EMemberRemoved shared core-web server-shard-1 server-shard-2 TestE2ELinkTiming edge cli-shard-2 TestE2EServices TestE2ETeamServices
     cli-shard-4 cli-shard-5 helper-shard-3 e2e-multi helper-shard-2 TestE2ECoreEdition TestE2EPrivateUDP TestE2EEdgeMoves
@@ -156,7 +157,7 @@ def linux_job(name):
     """The matrix cell of a Linux job: its name, its job of tools/ci/job.sh and its settings."""
     job, _, shard = name.partition("-shard-")
     if shard:
-        return {"name": name, "job": job, "shard": shard, "shards": str(sum(n.startswith(f"{job}-shard-") for n in LINUX))}
+        return {"name": name, "job": job, "shard": shard, "shards": str(sum(n.startswith(f"{job}-shard-") for n in LINUX_JOBS))}
     if name in LINT:
         return {"name": name, "job": name.split("-")[0], "lint": LINT[name]}
     return {"name": name, "job": "e2e", "test": name} if name.startswith("TestE2E") else {"name": name, "job": name}
@@ -346,7 +347,7 @@ def github_plan(keys, dispatch=False, shared=True, find=donor, linux=False, skip
     def run(group):  # a group without a key (the plan could not make it) runs
         return dispatch or group not in keys or not find(group, keys[group])
     wanted = {"platform-shared": shared, "platform-cli": True, "s4u": shared, "macos-root": shared, "package": not dispatch, "app": shared,
-              **({g: not skip or g == "policy" for g in [*dict.fromkeys(JOB_GROUP[n] for n in LINUX), "skip-audit"]} if linux else {})}
+              **({g: not skip or g == "policy" for g in [*dict.fromkeys(JOB_GROUP[n] for n in LINUX_JOBS), "skip-audit"]} if linux else {})}
     if job:
         wanted = {g: job == "platform" and g in ("platform-shared", "platform-cli", "s4u", "macos-root", "package") for g in wanted}
     runs = {g for g, want in wanted.items() if want and run(g)}
@@ -355,7 +356,7 @@ def github_plan(keys, dispatch=False, shared=True, find=donor, linux=False, skip
     if packages:
         platform = [{"name": f"{module} on {os}", "os": os, "module": module} for os, module in dict.fromkeys((c["os"], c["module"]) for c in platform)]
     packages = [{"target": t, "runs_on": on} for t, on in PACKAGES.items()] if "package" in runs else []
-    cells = [linux_job(name) for name in LINUX if JOB_GROUP[name] in runs]
+    cells = [linux_job(name) for name in LINUX_JOBS if JOB_GROUP[name] in runs]
     if job and job != "platform":  # never a full job's name: its result must not stand for the full job (record)
         cells = [{"name": f"narrow-{job}", "job": job}]
     return {"platform": json.dumps({"include": platform}),

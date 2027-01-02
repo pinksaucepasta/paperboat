@@ -553,7 +553,7 @@ e2e_job() { # e2e (TestE2ECore, with the throughput run when THROUGHPUT is set) 
   echo "127.0.0.1 e2e-server.example.test" | sudo tee -a /etc/hosts >/dev/null # the edge's control client dials the server by name
   sudo sysctl -w net.ipv4.ip_unprivileged_port_start=80 >/dev/null # the edge serves HTTP and HTTPS on 80 and 443
   cd server || exit 2
-  # TestE2ECore takes 22-29 min and CircleCI's free plan ends a job at 60 min, so a retry cannot fit after a late failure and
+  # A job here takes up to 22 min and CircleCI's free plan ends a job at 60 min, so a retry cannot fit after a late failure and
   # would be killed before the summary and artifacts are saved: no retries, and a go test -timeout that ends the job in time.
   local tags=(); [[ $RUN != *TestE2ECoreEdition* ]] || tags=(-tags coreedition) # the server without server/ee
   PB_TESTWRAPPER_MAX_RETRIES=0 PAPERBOAT_E2E_CORE=1 PAPERBOAT_E2E_THROUGHPUT=${THROUGHPUT:+1} python3 "$wrapper" --save "$events/core.jsonl" go test -count=1 -timeout 50m -v "${tags[@]}" -run "${RUN:-^TestE2ECore$}" ./ee/e2e | tee /tmp/core.log
@@ -562,7 +562,7 @@ e2e_job() { # e2e (TestE2ECore, with the throughput run when THROUGHPUT is set) 
     grep -q -- '^--- PASS: TestE2ECore ' /tmp/core.log || { echo "TestE2ECore did not pass (skipped or missing)"; failed=1; } # a skipped test exits 0
   elif [[ $RUN == *update-matrix* ]]; then
     # An e2e shard (tools/ci/shards.py e2e): its matrix cells must have run; a -run that matches nothing is green but empty.
-    grep -qE -- '--- (PASS|FAIL|SKIP): TestE2ECore/update-matrix/' /tmp/core.log || { echo "e2e shard ran no update-matrix cells for -run $RUN"; failed=1; }
+    grep -qE -- '--- (PASS|FAIL|SKIP): TestE2EUpdateMatrix/update-matrix/' /tmp/core.log || { echo "e2e shard ran no update-matrix cells for -run $RUN"; failed=1; }
   else
     grep -q -- '^--- PASS: ' /tmp/core.log || { echo "no end-to-end test passed for -run $RUN"; failed=1; }
   fi

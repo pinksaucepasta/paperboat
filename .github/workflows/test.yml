@@ -122,7 +122,7 @@ jobs:
           set -o pipefail
           python3 tools/ci/reuse.py github --repo "$GITHUB_REPOSITORY" --sha "$SHA" --shared "$SHARED" --skip "$SKIP" --job "$JOB" --packages "$PACKAGES" $LINUX $DISPATCH $NO_KEYS | tee -a "$GITHUB_OUTPUT"
 
-  # Every Linux job, the longest first (LINUX in tools/ci/reuse.py).
+  # Every Linux job, the longest first (LINUX_JOBS in tools/ci/reuse.py).
   linux:
     name: ${{ matrix.name }}
     needs: changes
@@ -363,7 +363,7 @@ jobs:
           TARGET: ${{ matrix.target }}
         run: ./cli/tools/package-smoke.ps1 -Arch ($env:TARGET.Split('-')[1]) -Version $env:RELEASE_VERSION -ServerUrl $env:DEFAULT_SERVER_URL
 
-  # The Android app: its APK, Dart and Kotlin tests, the terminal library's tests and its Go core (cli/appcore). Linux on GitHub, since
+  # The Android app: its APK, Dart and Kotlin tests, the terminal library's tests and go vet of its Go core (cli/appcore). Linux on GitHub, since
   # CircleCI has no Android toolchain. Every step runs even after one failed.
   app:
     name: Android app
@@ -397,15 +397,11 @@ jobs:
             sleep 60
           done
           exit 1
-      - name: Go core vet and tests
+      - name: Go core vet for Android
         if: ${{ !cancelled() }}
         working-directory: cli
         run: |
-          status=0
-          GOOS=android GOARCH=arm64 CGO_ENABLED=0 go vet ./appcore/ || status=1
-          go vet ./appcore/ || status=1
-          go test -race -count=1 ./appcore/ || status=1
-          exit "$status"
+          GOOS=android GOARCH=arm64 CGO_ENABLED=0 go vet ./appcore/ # its tests and its vet for Linux: cli's jobs
 
   # The one check for a commit: the jobs above and every CircleCI job. A narrowed dispatch is not a commit's
   # verdict, so only pushes and whole-suite dispatches (no packages, no -run, count 1, race detector, shared)

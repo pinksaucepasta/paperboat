@@ -61,7 +61,6 @@ func TestE2ECore(t *testing.T) {
 	}
 	if e.previous == "" && os.Getenv("PAPERBOAT_E2E_SKIP_UPDATE_FROM") == "" {
 		e.updateFromRollback()
-		e.updateMatrix()
 	}
 	// Relayed before any restart too: a relay restart must not hide a broken relayed pair.
 	e.step("block the direct path (before the restarts)", e.blockDirect)

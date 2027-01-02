@@ -381,8 +381,8 @@ class Linux(unittest.TestCase):
         return [cell["name"] for cell in json.loads(plan["linux"])["include"]], [k for k, v in plan.items() if k.startswith("run_") and v == "true"]
 
     def test_every_job_runs_in_order_unless_its_group_is_reused_or_circleci_has_them(self):
-        self.assertEqual(self.names()[0], reuse.LINUX)
-        self.assertEqual(self.names(dispatch=True, find=lambda *args: self.fail("looks nothing up"))[0], reuse.LINUX)
+        self.assertEqual(self.names()[0], reuse.LINUX_JOBS)
+        self.assertEqual(self.names(dispatch=True, find=lambda *args: self.fail("looks nothing up"))[0], reuse.LINUX_JOBS)
         self.assertEqual(self.names(find=lambda group, key: None if group == "relay" else "a" * 40), (["relay"], ["run_linux"]))
         names, runs = self.names(linux=False)
         self.assertEqual((names, {"run_linux", "run_skip_audit"} & set(runs)), ([], set()))
