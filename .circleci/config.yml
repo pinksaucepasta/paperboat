@@ -13,9 +13,6 @@ parameters:
   options:
     type: string
     default: "" # its settings, e.g. RUN='^TestX$' PACKAGES='./a ./b' (tools/ci/options.py)
-  nightly:
-    type: string
-    default: "" # "1" = the nightly schedule: every job runs, also when nothing changed
 
 jobs:
   setup:
@@ -32,12 +29,11 @@ jobs:
           name: what changed since the previous pipeline
           environment:
             JOB: << pipeline.parameters.job >>
-            NIGHTLY: << pipeline.parameters.nightly >>
           command: |
             skip=false keys=
-            [ -n "$JOB$NIGHTLY" ] || skip=$(python3 tools/ci/changes.py circle ~/.ci-last-head) || skip=false
+            [ -n "$JOB" ] || skip=$(python3 tools/ci/changes.py circle ~/.ci-last-head) || skip=false
             # Without these keys (tools/ci/reuse.py) no earlier result is reused and every job runs.
-            [ -n "$JOB$NIGHTLY" ] || [ "$skip" = true ] || keys=$(python3 tools/ci/reuse.py plan --sha "$(git rev-parse HEAD)") || keys=
+            [ -n "$JOB" ] || [ "$skip" = true ] || keys=$(python3 tools/ci/reuse.py plan --sha "$(git rev-parse HEAD)") || keys=
             printf '{"skip_code": %s, "reuse_keys": "%s"}' "$skip" "$keys" | tee /tmp/continue.json
             git rev-parse HEAD > ~/.ci-last-head
       - continuation/continue:

@@ -28,7 +28,9 @@ MIT, see [LICENSE](../LICENSE).
 
 ## Who runs the Linux tests
 
-The repository variable `LINUX_TESTS` decides. `circleci`: CircleCI runs them (`.circleci/`) and the `CI` check waits for it. Anything else, or
-unset: GitHub's machines run them, as the job `linux` of `test.yml`. Nothing else changes: job names, shards, steps (`ci/job.sh`) and reused results are the
-same. A new Linux job goes into `.circleci/continue.yml` and into `LINUX_JOBS` in `ci/reuse.py`; `ci/test_circle.py` fails when they differ.
-CircleCI cannot read the variable: a project that is still connected there goes on testing until its pipelines are turned off.
+CircleCI or GitHub's machines, for pushes and the merge queue. To switch, set the repository variable `LINUX_TESTS` to `circleci`, or remove
+it for GitHub's machines. That counts from the next run, and nothing else changes: job names, shards, steps (`ci/job.sh`), reused results and
+the `CI` check are the same. The night runs them on GitHub's machines either way, so that side is proved every day.
+
+A new Linux job goes into `.circleci/continue.yml` and into `LINUX_JOBS` in `ci/reuse.py`; `ci/test_circle.py` fails when they differ. CircleCI
+cannot read the variable: without it, a project that is still connected there goes on testing every push too.

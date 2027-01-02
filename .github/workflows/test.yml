@@ -1,6 +1,6 @@
 name: Test
 
-# The Linux tests run here too (job `linux`) unless the repository variable LINUX_TESTS is `circleci` (tools/README.md); what is said of CircleCI
+# The Linux tests run here too (job `linux`) unless the repository variable LINUX_TESTS is `circleci` (tools/README.md), and every night; what is said of CircleCI
 # below holds only then.
 # macOS and Windows: build and test shared and cli on GitHub-hosted runners. Every Linux test runs on CircleCI (.circleci/config.yml); both call
 # the same steps, tools/ci/job.sh. The `CI` job at the end is the one check that says whether everything passed on a commit: these two jobs
@@ -110,7 +110,7 @@ jobs:
           SHA: ${{ github.sha }}
           SKIP: ${{ steps.changes.outputs.skip }}
           INPUTS_JSON: ${{ toJSON(inputs) }}
-          LINUX: ${{ vars.LINUX_TESTS != 'circleci' && '--linux' || '' }}
+          LINUX: ${{ (inputs.nightly || vars.LINUX_TESTS != 'circleci') && '--linux' || '' }}
           JOB: ${{ inputs.job }}
           PACKAGES: ${{ inputs.packages }}
           DISPATCH: ${{ (inputs.nightly || github.event_name == 'workflow_dispatch') && '--dispatch' || '' }}

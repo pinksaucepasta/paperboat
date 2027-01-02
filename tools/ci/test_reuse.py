@@ -511,6 +511,19 @@ class Loud(unittest.TestCase):
         step = next(step for step in jobs["linux"]["steps"] if "OPTIONS" in step.get("env", {}))
         self.assertEqual(step["env"]["OPTIONS"], "${{ inputs.job != '' && inputs.options || '' }}", "options never narrow a whole run")
 
+    def test_the_night_runs_every_linux_job_here_whatever_the_variable_says_and_a_retry_makes_it_red(self):
+        import yaml
+        read = lambda name: yaml.safe_load((ROOT / f".github/workflows/{name}.yml").read_text())["jobs"]
+        step = next(step for step in read("test")["changes"]["steps"] if step.get("id") == "reuse")
+        self.assertEqual(step["env"]["LINUX"], "${{ (inputs.nightly || vars.LINUX_TESTS != 'circleci') && '--linux' || '' }}")
+        self.assertIn("inputs.nightly ||", step["env"]["DISPATCH"], "nothing is reused at night")
+        night = read("nightly")
+        self.assertNotIn("LINUX_TESTS", json.dumps(night))
+        self.assertTrue(night["tests"]["with"]["nightly"])
+        self.assertEqual(night["flaky"]["if"], "${{ !cancelled() }}")
+        self.assertTrue(night["flaky"]["steps"][-1]["run"].rstrip().endswith("exit 1"))
+        self.assertLessEqual({"tests", "flaky"}, set(night["notify-main-red"]["needs"]))
+
     def test_who_runs_linux_is_decided_once_and_the_audit_needs_every_linux_job(self):
         import yaml
         jobs = yaml.safe_load((ROOT / ".github/workflows/test.yml").read_text())["jobs"]
