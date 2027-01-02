@@ -23,16 +23,18 @@ func TestServerConfigValidateRefusesWhatReachesCommandLines(t *testing.T) {
 		t.Fatal(err)
 	}
 	for name, change := range map[string]func(*ServerConfig){
-		"uppercase domain":     func(c *ServerConfig) { c.Domain = "PB.example.test" },
-		"single label":         func(c *ServerConfig) { c.Domain = "localhost" },
-		"domain with port":     func(c *ServerConfig) { c.Domain = "pb.example.test:443" },
-		"ip domain":            func(c *ServerConfig) { c.Domain = "10.0.0.1" },
-		"email with brace":     func(c *ServerConfig) { c.Email = "a}@example.test" },
-		"email with name":      func(c *ServerConfig) { c.Email = "Ops <ops@example.test>" },
-		"unknown tls":          func(c *ServerConfig) { c.TLS = "selfsigned" },
-		"empty tls":            func(c *ServerConfig) { c.TLS = "" },
-		"missing server image": func(c *ServerConfig) { c.Images.Server = "" },
-		"image with space":     func(c *ServerConfig) { c.Images.Proxy = "caddy 2" },
+		"uppercase domain":        func(c *ServerConfig) { c.Domain = "PB.example.test" },
+		"single label":            func(c *ServerConfig) { c.Domain = "localhost" },
+		"domain with port":        func(c *ServerConfig) { c.Domain = "pb.example.test:443" },
+		"ip domain":               func(c *ServerConfig) { c.Domain = "10.0.0.1" },
+		"email with brace":        func(c *ServerConfig) { c.Email = "a}@example.test" },
+		"email with name":         func(c *ServerConfig) { c.Email = "Ops <ops@example.test>" },
+		"unknown tls":             func(c *ServerConfig) { c.TLS = "selfsigned" },
+		"empty tls":               func(c *ServerConfig) { c.TLS = "" },
+		"missing server image":    func(c *ServerConfig) { c.Images.Server = "" },
+		"admin panel over http":   func(c *ServerConfig) { c.Admin = "http://panel.example.test" },
+		"one name for both pages": func(c *ServerConfig) { c.Admin = c.ConsoleHost() },
+		"image with space":        func(c *ServerConfig) { c.Images.Proxy = "caddy 2" },
 	} {
 		c := testServerConfig()
 		change(&c)

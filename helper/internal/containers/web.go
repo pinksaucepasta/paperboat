@@ -47,14 +47,19 @@ func (c ServerConfig) webParts(dir string) []webPart {
 	return here
 }
 
-// ConsoleHost and AdminHost are the names of the console and the admin panel (the server derives the console's too).
+// ConsoleHost and AdminHost are the names of the console and the admin panel (the server derives them too).
 func (c ServerConfig) ConsoleHost() string {
 	if c.Console != "" {
 		return c.Console
 	}
 	return "app." + c.Domain
 }
-func (c ServerConfig) AdminHost() string { return "admin." + c.Domain }
+func (c ServerConfig) AdminHost() string {
+	if c.Admin != "" {
+		return c.Admin
+	}
+	return "admin." + c.Domain
+}
 
 // FilesHost is the name of the file storage pbh runs.
 func (c ServerConfig) FilesHost() string { return "s3." + c.Domain }

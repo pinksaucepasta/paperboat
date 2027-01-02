@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
+	"github.com/pinksaucepasta/paperboat/shared/installation"
 )
 
 // Global nodes are named beside the API host, never under a domain users' names live in.
@@ -47,6 +48,10 @@ func TestOneDomainInstallPublishesNodeNamesUnderTheDomain(t *testing.T) {
 	}
 	if names.LocalDomain != "local.example.test" {
 		t.Errorf("local-access records under %q", names.LocalDomain)
+	}
+	cfg.HTTP.AdminOrigin = "https://panel.elsewhere.test"
+	if got := installationNames(cfg)[installation.Admin]; got != "panel.elsewhere.test" {
+		t.Errorf("the admin panel's record is %q", got)
 	}
 	cfg.LocalAccessBaseDomain = "home.elsewhere.test"
 	if other := newNodeNames(nil, cfg, nil); other.LocalDomain != "home.elsewhere.test" {

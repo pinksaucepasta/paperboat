@@ -9,9 +9,15 @@ import (
 	"github.com/pinksaucepasta/paperboat/shared/installation"
 )
 
-// consoleHost is the console's name when the file gives it one of its own (the server reads the same setting), "" otherwise.
+// consoleHost and adminHost are the names of the console and the admin panel when the file gives them one of their own (the server
+// reads the same settings), "" otherwise.
 func consoleHost(file *settings.File) string {
-	first, _, _ := strings.Cut(file.Get("PAPERBOAT_BROWSER_LOGIN_ORIGIN"), ",")
+	return originHost(file, "PAPERBOAT_BROWSER_LOGIN_ORIGIN")
+}
+func adminHost(file *settings.File) string { return originHost(file, "PAPERBOAT_ADMIN_ORIGIN") }
+
+func originHost(file *settings.File, setting string) string {
+	first, _, _ := strings.Cut(file.Get(setting), ",")
 	if first = strings.TrimSpace(first); first == "" {
 		return ""
 	}

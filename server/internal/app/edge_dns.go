@@ -1,6 +1,7 @@
 package app
 
 import (
+	"cmp"
 	"context"
 	"net"
 	"net/url"
@@ -24,9 +25,10 @@ func NewDNSRecords(database *db.DB, cfg config.Config, domains ...string) (*tunn
 	if err != nil {
 		return nil, err
 	}
+	names := installationNames(cfg)
 	_, local := downloadAndLocalNames(cfg)
 	var bases []string
-	for _, base := range append(domains, cfg.Tunnel.BaseDomain, cfg.RuntimeBaseDomain, cfg.Certificates.ChallengeZone, infrastructureDomain(cfg), installationNames(cfg)[parts.Console], local, cfg.TestFixtures.Domain) {
+	for _, base := range append(domains, cfg.Tunnel.BaseDomain, cfg.RuntimeBaseDomain, cfg.Certificates.ChallengeZone, infrastructureDomain(cfg), names[parts.Console], names[parts.Admin], local, cfg.TestFixtures.Domain) {
 		if base != "" {
 			bases = append(bases, base)
 		}
@@ -108,7 +110,7 @@ func reservedNodeIDs(cfg config.Config, domain string) []string {
 func installationNames(cfg config.Config) installation.Names {
 	domain := infrastructureDomain(cfg)
 	return installation.Names{parts.Server: urlHost(cfg.HTTP.PublicBaseURL), parts.Console: urlHost(cfg.HTTP.BrowserLoginOrigin),
-		parts.Admin: "admin." + domain, parts.Storage: "s3." + domain,
+		parts.Admin: cmp.Or(urlHost(cfg.HTTP.AdminOrigin), "admin."+domain), parts.Storage: "s3." + domain,
 		parts.Tracker: strings.ToLower(cfg.Reporting.TrackerHost)}
 }
 

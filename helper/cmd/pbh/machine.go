@@ -138,7 +138,7 @@ func applyPages(ctx context.Context, in machineInstall, m containers.Machine, re
 			return err
 		}
 	}
-	in.pages.Console = consoleHost(file)
+	in.pages.Console, in.pages.Admin = consoleHost(file), adminHost(file)
 	if in.pages.Tracker != "" {
 		if err := takeTracker(ctx, in.dir, m, in.pages, tracker, out); err != nil {
 			return err

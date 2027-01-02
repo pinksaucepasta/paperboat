@@ -106,10 +106,10 @@ func PbhReads(name string) bool {
 	return false
 }
 
-// SetByPbh are the server's settings pbh gives it itself (its proxy, slots, state and release directories, the storage it
+// SetByPbh are the server's settings pbh gives it itself (its address, its proxy, slots, state and release directories, the storage it
 // runs, and error reporting on only with the owner's own DSN); the file may not.
 var SetByPbh = []string{
-	"PAPERBOAT_ENV", "PAPERBOAT_HTTP_ADDRESS", "PAPERBOAT_STATE_DIRECTORY",
+	"PAPERBOAT_ENV", "PAPERBOAT_PUBLIC_BASE_URL", "PAPERBOAT_HTTP_ADDRESS", "PAPERBOAT_STATE_DIRECTORY",
 	"PAPERBOAT_RELEASE_DIRECTORY", "PAPERBOAT_TRUSTED_PROXY_CIDRS", "PAPERBOAT_SENTRY_ENABLED", "PAPERBOAT_SENTRY_INTERNAL_ADDRESS", "PAPERBOAT_SENTRY_PROJECT_DSNS",
 	"PAPERBOAT_DIAGNOSTICS_OBJECT_ENDPOINT", "PAPERBOAT_DIAGNOSTICS_OBJECT_REGION", "PAPERBOAT_DIAGNOSTICS_OBJECT_BUCKET", "PAPERBOAT_DIAGNOSTICS_OBJECT_INTERNAL_ADDRESS",
 	"PAPERBOAT_DIAGNOSTICS_FORCE_PATH_STYLE", "PAPERBOAT_DIAGNOSTICS_ACCESS_KEY", "PAPERBOAT_DIAGNOSTICS_SECRET_KEY",
@@ -121,7 +121,7 @@ const ShownSettingsFile = "settings-file.json"
 
 // PageSettings are the settings the console and the admin panel read that every browser may see: the server hands them to a machine
 // that runs a page without it.
-var PageSettings = []string{"PAPERBOAT_BROWSER_LOGIN_ORIGIN", "PAPERBOAT_WORKOS_CLIENT_ID", "PAPERBOAT_MAIL_SITE_URL",
+var PageSettings = []string{"PAPERBOAT_BROWSER_LOGIN_ORIGIN", "PAPERBOAT_ADMIN_ORIGIN", "PAPERBOAT_WORKOS_CLIENT_ID", "PAPERBOAT_MAIL_SITE_URL",
 	ConsoleSentryDSN, AdminSentryDSN, StatusAdminURL, StripeDashboard}
 
 // StorageKeys are how the server signs in to the file storage pbh runs on another machine, which made them and gives them to the server.

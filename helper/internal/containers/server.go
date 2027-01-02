@@ -64,6 +64,8 @@ type ServerConfig struct {
 	OverDNS bool `json:"certificates_over_dns,omitempty"`
 	// Console is the console's name when the settings give it another one than app.<Domain> (PAPERBOAT_BROWSER_LOGIN_ORIGIN).
 	Console string `json:"console_host,omitempty"`
+	// Admin is the same for the admin panel and admin.<Domain> (PAPERBOAT_ADMIN_ORIGIN).
+	Admin string `json:"admin_host,omitempty"`
 	// Storage: pbh runs the file storage here, which browsers and computers reach through the proxy.
 	Storage bool `json:"storage,omitempty"`
 	// Tracker is the public name of the error tracker pbh runs here, "" without one.
@@ -225,6 +227,12 @@ func (c ServerConfig) Validate() error {
 	}
 	if c.Console != "" && !ValidDomain(c.Console) {
 		return errors.New("PAPERBOAT_BROWSER_LOGIN_ORIGIN must begin with https:// and a lowercase DNS name")
+	}
+	if c.Admin != "" && !ValidDomain(c.Admin) {
+		return errors.New("PAPERBOAT_ADMIN_ORIGIN must begin with https:// and a lowercase DNS name")
+	}
+	if c.AdminHost() == c.ConsoleHost() {
+		return errors.New("PAPERBOAT_ADMIN_ORIGIN and PAPERBOAT_BROWSER_LOGIN_ORIGIN must be two names")
 	}
 	if c.Tracker != "" && !ValidDomain(c.Tracker) {
 		return errors.New(installation.TrackerHost + " must be a lowercase DNS name such as errors.example.com")

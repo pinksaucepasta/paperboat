@@ -32,6 +32,7 @@ PAPERBOAT_STATUS_ADMIN_URL=https://status.example.test
 PAPERBOAT_STATUS_ADMIN_TOKEN=token-1
 PAPERBOAT_SENTRY_DSN=https://server@tracker.example.test/1
 PAPERBOAT_BROWSER_LOGIN_ORIGIN=https://console.example.test, https://other.example.test
+PAPERBOAT_ADMIN_ORIGIN=https://panel.example.org
 `)
 	if err != nil {
 		t.Fatal(err)
@@ -54,6 +55,9 @@ PAPERBOAT_BROWSER_LOGIN_ORIGIN=https://console.example.test, https://other.examp
 	if got := consoleHost(file); got != "console.example.test" {
 		t.Errorf("the console is %q", got)
 	}
+	if got := adminHost(file); got != "panel.example.org" {
+		t.Errorf("the admin panel is %q", got)
+	}
 	handed := map[string]string{} // what the server gives a machine that runs a page without it
 	for _, s := range append(shownSettings(file, containers.ServerSettingNames{Secrets: []string{"PAPERBOAT_WORKOS_CLIENT_ID"}}), shownPageTrackers(trackers)...) {
 		if s.Value != "" && slices.Contains(installation.PageSettings, s.Name) {
@@ -72,8 +76,8 @@ PAPERBOAT_BROWSER_LOGIN_ORIGIN=https://console.example.test, https://other.examp
 		t.Fatal(err)
 	}
 	there, err := pageSettings(away, nil)
-	if err != nil || string(there["console"]) != string(pages["console"]) || string(there["admin"]) != string(pages["admin"]) || consoleHost(away) != "console.example.test" {
-		t.Errorf("on a machine of their own the pages read %s, the console is %q (%v)", there, consoleHost(away), err)
+	if err != nil || string(there["console"]) != string(pages["console"]) || string(there["admin"]) != string(pages["admin"]) || consoleHost(away) != "console.example.test" || adminHost(away) != "panel.example.org" {
+		t.Errorf("on a machine of their own the pages read %s, the console is %q and the admin panel %q (%v)", there, consoleHost(away), adminHost(away), err)
 	}
 }
 

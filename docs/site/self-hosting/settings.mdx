@@ -41,11 +41,12 @@ The settings file is `/etc/paperboat/paperboat.env`, owned by `root`, mode `0600
 
 ## Addresses
 
-The server derives all of these from `PAPERBOAT_DOMAIN`. Set one only to use another name.
+The server derives all of these from `PAPERBOAT_DOMAIN`. Set one only to use another name. It may be under another domain: the server makes the DNS record and the certificate there too, when your DNS key covers that domain.
+
+Three names are always under `PAPERBOAT_DOMAIN`: `api.<domain>`, `s3.<domain>` (file storage) and the error tracker's, by default `errors.<domain>`.
 
 | Name | Meaning | Default | File |
 |---|---|---|---|
-| `PAPERBOAT_PUBLIC_BASE_URL` | The API's address. | `https://api.<domain>` | |
 | `PAPERBOAT_BROWSER_LOGIN_ORIGIN` | The console's address. Several, separated by commas, may sign in; the first is the one links use. | `https://app.<domain>` | |
 | `PAPERBOAT_ADMIN_ORIGIN` | The admin panel's address. | `https://admin.<domain>` | |
 | `PAPERBOAT_ALLOWED_ORIGINS` | Web pages that may call the API, separated by commas. | console and admin panel | |
@@ -175,4 +176,4 @@ These connect a server to the sign-in and payment providers of the hosted servic
 
 ## Names `pbh` sets itself
 
-The file may not contain these: `PAPERBOAT_ENV`, `PAPERBOAT_HTTP_ADDRESS`, `PAPERBOAT_STATE_DIRECTORY`, `PAPERBOAT_RELEASE_DIRECTORY`, `PAPERBOAT_TRUSTED_PROXY_CIDRS`, `PAPERBOAT_SENTRY_ENABLED`, `PAPERBOAT_SENTRY_INTERNAL_ADDRESS`, `PAPERBOAT_SENTRY_PROJECT_DSNS`, and every `PAPERBOAT_DIAGNOSTICS_` name. Use the admin panel for your own S3 storage.
+The file may not contain these: `PAPERBOAT_ENV`, `PAPERBOAT_PUBLIC_BASE_URL`, `PAPERBOAT_HTTP_ADDRESS`, `PAPERBOAT_STATE_DIRECTORY`, `PAPERBOAT_RELEASE_DIRECTORY`, `PAPERBOAT_TRUSTED_PROXY_CIDRS`, `PAPERBOAT_SENTRY_ENABLED`, `PAPERBOAT_SENTRY_INTERNAL_ADDRESS`, `PAPERBOAT_SENTRY_PROJECT_DSNS`, and every `PAPERBOAT_DIAGNOSTICS_` name. Use the admin panel for your own S3 storage.

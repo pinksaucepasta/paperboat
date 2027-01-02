@@ -781,6 +781,7 @@ PAPERBOAT_REGISTRY_USER=reader
 PAPERBOAT_REGISTRY_TOKEN=registry-token
 PAPERBOAT_DOMAIN=$domain
 PAPERBOAT_BROWSER_LOGIN_ORIGIN=https://app.$other
+PAPERBOAT_ADMIN_ORIGIN=https://panel.$other
 PAPERBOAT_TUNNEL_BASE_DOMAIN=tunnel.$other
 PAPERBOAT_MAIL_SITE_URL=https://$other
 PAPERBOAT_ADDRESS=$here
@@ -810,7 +811,7 @@ visit() { sudo curl -fsS --max-time 10 --cacert /etc/ssl/certs/ca-certificates.c
 until_other() { for _ in $(seq 60); do [ "$(record "app.$other")" = "$here" ] && return; sleep 1; done; false; }
 until_other || fail "app.$other leads to '$(record "app.$other")'"
 [ -z "$(record "app.$domain")" ] || fail "the console has a second name"
-[ "$(visit "app.$other/")" = page-console:1 ] && [ "$(visit "admin.$domain/")" = page-admin:1 ] || fail "the pages do not open"
+[ "$(visit "app.$other/")" = page-console:1 ] && [ "$(visit "panel.$other/")" = page-admin:1 ] || fail "the pages do not open"
 visit "api.$domain/healthz" >/dev/null || fail "the API does not answer"
 releases=/opt/paperboat/releases # as the release workflow finds an empty machine and publishes the first release
 [ -d "$releases/staging" ] && [ -d "$releases/current" ] && [ ! -e "$releases/current/tuf" ] || fail "the machine is not ready for the first release"
