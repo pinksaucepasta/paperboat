@@ -1,5 +1,6 @@
 import type { Metadata } from "next"
 import { cookies } from "next/headers"
+import Link from "next/link"
 import { redirect } from "next/navigation"
 import { Suspense } from "react"
 import { AccountFirst } from "@/components/accounts/account-first"
@@ -60,7 +61,7 @@ async function Failure({ searchParams }: { searchParams: Search }) {
             <Button size="lg" className={brandPrimary} render={<a href="/auth/sign-in" />} nativeButton={false}>
               Sign in
             </Button>
-            <Button size="lg" className={brandSecondary} render={<a href="/login/team" />} nativeButton={false}>
+            <Button size="lg" className={brandSecondary} render={<Link href="/login/team" />} nativeButton={false}>
               Company sign-in
             </Button>
           </div>
